@@ -1,4 +1,8 @@
 use crate::cli::terminal_output::{errln, outln};
+use crate::diagnostics::{
+    Diagnostic, DiagnosticPhase, STRICT_CONFIGURATION_FAILURE, render_unlocated_diagnostic,
+};
+use crate::lexer::SourceSpan;
 use std::fs;
 use std::path::Path;
 
@@ -13,7 +17,13 @@ pub(super) fn lock_command(mut arguments: impl Iterator<Item = String>) -> i32 {
         }
     };
     let Some(manifest) = crate::configuration::manifest_path_in_directory(Path::new(".")) else {
-        errln!("error: cannot find `Actus.toml` in the current project");
+        let missing = Diagnostic::error(
+            STRICT_CONFIGURATION_FAILURE,
+            SourceSpan::new(0, 0),
+            "cannot find `Actus.toml` in the current project",
+        )
+        .with_phase(DiagnosticPhase::Configuration);
+        errln!("{}", render_unlocated_diagnostic(&missing));
         return 1;
     };
     if check_only {
@@ -24,7 +34,7 @@ pub(super) fn lock_command(mut arguments: impl Iterator<Item = String>) -> i32 {
             outln!("updated `{}`", path.display());
             0
         }
-        Err(error) => report_lock_error(error),
+        Err(error) => report_lock_error(error, &manifest.with_file_name("Actus.lock")),
     }
 }
 
@@ -47,8 +57,8 @@ fn check_lockfile(manifest: &Path) -> i32 {
     let source = match fs::read_to_string(&path) {
         Ok(source) => source,
         Err(error) => {
-            errln!("error: cannot read `{}`: {error}", path.display());
-            return 1;
+            let failure = LockfileError::new(format!("cannot read `{}`: {error}", path.display()));
+            return report_lock_error(failure, &path);
         }
     };
     match ActusLock::parse(&source).and_then(|lock| lock.validate_against_manifest(manifest)) {
@@ -56,11 +66,13 @@ fn check_lockfile(manifest: &Path) -> i32 {
             outln!("checked `{}` successfully", path.display());
             0
         }
-        Err(error) => report_lock_error(error),
+        Err(error) => report_lock_error(error, &path),
     }
 }
 
-fn report_lock_error(error: LockfileError) -> i32 {
-    errln!("error: {error}");
+/// Prints a lock failure as `<file>: error[E####]: message`, on `Actus.lock`
+/// unless the manifest or the environment caused it.
+fn report_lock_error(error: LockfileError, lock_path: &Path) -> i32 {
+    errln!("{}", error.report(lock_path));
     1
 }

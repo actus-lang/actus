@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use crate::codegen::link_objects;
 use crate::configuration::{CompilerConfiguration, EntryContract};
-use crate::diagnostics::{render_diagnostic, semantic_diagnostic};
+use crate::diagnostics::{render_diagnostic, render_unlocated_diagnostic, semantic_diagnostic};
 
 use super::collection::{DiscoveredTest, TestGroup};
 use super::dispatcher::append_entry;
@@ -43,7 +43,11 @@ fn emit_unit_object(
                 format!("{}: {}", path.display(), render_diagnostic(&source, &diagnostic))
             })
             .unwrap_or_else(|| {
-                format!("{}: {}", tests[0].1.path.display(), render_diagnostic("", &diagnostic))
+                format!(
+                    "{}: {}",
+                    tests[0].1.path.display(),
+                    render_unlocated_diagnostic(&diagnostic)
+                )
             })
     };
     let mut program = group.program.clone();

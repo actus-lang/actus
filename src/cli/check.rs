@@ -1,6 +1,5 @@
 use crate::SharedSourceMap;
 use crate::cli::terminal_output::{errln, outln};
-use crate::diagnostics::{module_diagnostic, render_diagnostic};
 use crate::modules::{
     ModuleError, ModuleResolver, build_compilation_plan, parse_module, validate_compilation_plan,
 };
@@ -8,7 +7,8 @@ use crate::session::CompilationSession;
 use std::fs;
 
 use super::conformance::{ConformanceMode, parse_strict_option, validate_package_sources};
-use super::diagnostics::{report_frontend_error, report_mapped_diagnostic};
+use super::diagnostics::report_frontend_error;
+use super::module_report::report_module_failure;
 
 pub(super) fn check_command(mut arguments: impl Iterator<Item = String>) -> i32 {
     let options = match parse_check_options(&mut arguments) {
@@ -129,8 +129,7 @@ fn resolve_check_program(
     match plan {
         Ok(plan) => Some(plan),
         Err(error) => {
-            let diagnostic = module_diagnostic(&error);
-            report_mapped_diagnostic(session.source_map(), input, source, diagnostic);
+            report_module_failure(session.source_map(), input, source, &error);
             None
         }
     }
@@ -149,7 +148,7 @@ fn analyze_check_program(
         configuration.target(),
         configuration.native_backend().backend().name(),
     ) {
-        report_mapped_diagnostic(source_map, input, source, module_diagnostic(&error));
+        report_module_failure(source_map, input, source, &error);
         return 1;
     }
     if !validate_package_sources(Some(input), configuration, mode) {
@@ -181,18 +180,18 @@ fn check_module(
     .with_session(session.clone());
     let program = match parse_module(&resolver, module_path) {
         Ok(program) => program,
-        Err(error) => return report_module_error(module_path, error, source_map),
+        Err(error) => return report_module_error(input_path, error, source_map),
     };
     let plan = match build_compilation_plan(&program, &resolver) {
         Ok(plan) => plan,
-        Err(error) => return report_module_error(module_path, error, source_map),
+        Err(error) => return report_module_error(input_path, error, source_map),
     };
     if let Err(error) = validate_compilation_plan(
         &plan,
         configuration.target(),
         configuration.native_backend().backend().name(),
     ) {
-        report_mapped_diagnostic(source_map, input_path, "", module_diagnostic(&error));
+        report_module_failure(source_map, input_path, "", &error);
         return 1;
     }
     if !validate_package_sources(Some(input_path), configuration, mode) {
@@ -206,12 +205,11 @@ fn check_module(
     0
 }
 
-fn report_module_error(module_path: &str, error: ModuleError, source_map: &SharedSourceMap) -> i32 {
-    let diagnostic = module_diagnostic(&error);
-    if let Some((path, source, diagnostic)) = source_map.lock().localize(&diagnostic) {
-        errln!("{}: {}", path.display(), render_diagnostic(&source, &diagnostic));
-    } else {
-        errln!("{module_path}: {}", render_diagnostic("", &diagnostic));
-    }
+fn report_module_error(
+    input_path: &std::path::Path,
+    error: ModuleError,
+    source_map: &SharedSourceMap,
+) -> i32 {
+    report_module_failure(source_map, input_path, "", &error);
     1
 }

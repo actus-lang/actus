@@ -63,6 +63,12 @@ impl SourceMap {
         base
     }
 
+    /// The source registered for `path`, when that file was read.
+    pub(crate) fn source_of(&self, path: &std::path::Path) -> Option<&str> {
+        let identity = canonical_path(path);
+        self.files.iter().rev().find(|file| file.identity == identity).map(|file| &*file.source)
+    }
+
     pub(crate) fn localize(
         &self,
         diagnostic: &Diagnostic,

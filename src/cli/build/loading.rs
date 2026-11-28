@@ -4,13 +4,13 @@ use std::path::Path;
 
 use crate::SharedSourceMap;
 use crate::configuration::CompilerConfiguration;
-use crate::diagnostics::module_diagnostic;
 use crate::modules::{
     ModuleCompilationPlan, ModuleResolver, build_compilation_plan, validate_compilation_plan,
 };
 use crate::session::CompilationSession;
 
-use super::super::diagnostics::{report_frontend_error, report_mapped_diagnostic};
+use super::super::diagnostics::report_frontend_error;
+use super::super::module_report::report_module_failure;
 
 pub(super) fn load_build_program(
     input: &str,
@@ -68,8 +68,7 @@ fn resolve_build_program(
     match plan {
         Ok(plan) => Some(plan),
         Err(error) => {
-            let diagnostic = module_diagnostic(&error);
-            report_mapped_diagnostic(session.source_map(), Path::new(input), source, diagnostic);
+            report_module_failure(session.source_map(), Path::new(input), source, &error);
             None
         }
     }
@@ -84,7 +83,7 @@ pub(super) fn validate_plan(
 ) -> bool {
     let backend = configuration.native_backend().backend().name();
     if let Err(error) = validate_compilation_plan(plan, configuration.target(), backend) {
-        report_mapped_diagnostic(source_map, Path::new(input), source, module_diagnostic(&error));
+        report_module_failure(source_map, Path::new(input), source, &error);
         return false;
     }
     true
