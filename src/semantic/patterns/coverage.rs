@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use crate::ast::{CaseBody, CaseBranch, Expr, Stmt, primitive_type};
+use crate::ast::{Block, CaseBody, CaseBranch, Expr, IfBranch, Stmt, primitive_type};
 use crate::lexer::SourceSpan;
 
 use super::analyzer::Analyzer;
@@ -69,6 +69,11 @@ impl Analyzer {
         let mut result_type: Option<String> = None;
         let mut seen = HashSet::new();
         let mut wildcard_seen = false;
+        // A statement `case` discards the value of its arms, and so does the
+        // `return case` of a verb that returns nothing.
+        let returned_nothing = !self.returns_value() && self.returned_expression == Some(case_span);
+        let value_used = !self.discarded_expression && !returned_nothing;
+        let mut valueless_arm = false;
         for branch in branches {
             self.restore_binding_states(branch_state);
             self.validate_branch_order(&mut seen, &mut wildcard_seen, branch)?;
@@ -80,28 +85,16 @@ impl Analyzer {
             if leaves || case_branch_diverges(&branch.body) {
                 self.end_leaving_holder_borrows(watermark);
             }
-            if let Some(candidate) = super::analyzer::case_branch_type(self, &branch.body)
-                .map(|candidate| self.normalize_imported_type_key(&candidate))
-            {
-                if let Some(expected) = &result_type
-                    && expected != &candidate
-                {
-                    return Err(SemanticError {
-                        kind: SemanticErrorKind::TypeMismatch {
-                            callee: "case".to_owned(),
-                            parameter: "branches".to_owned(),
-                            expected: expected.clone(),
-                            found: candidate,
-                        },
-                        span: branch.span,
-                    });
-                }
-                result_type = Some(candidate);
-            }
+            self.merge_arm_type(&mut result_type, branch)?;
+            valueless_arm |=
+                !case_branch_diverges(&branch.body) && !case_branch_has_value(self, &branch.body);
             self.leave_scope();
             if !leaves && !case_branch_diverges(&branch.body) {
                 branch_results.push(self.snapshot_binding_prefix(branch_count));
             }
+        }
+        if value_used && valueless_arm {
+            self.reject_valueless_arm(result_type.as_deref(), case_span)?;
         }
         self.record_conditional_views(case_span, arm_views);
         if let Some(result_type) = result_type
@@ -110,6 +103,58 @@ impl Analyzer {
             self.case_result_types.insert(self.expression_cache_key(case_span), type_name);
         }
         Ok(branch_results)
+    }
+
+    /// Joins the type of the value of `branch` into the type of the `case`;
+    /// an arm of another type is a type mismatch (E1025).
+    fn merge_arm_type(
+        &self,
+        result_type: &mut Option<String>,
+        branch: &CaseBranch,
+    ) -> Result<(), SemanticError> {
+        let Some(candidate) = super::analyzer::case_branch_type(self, &branch.body)
+            .map(|candidate| self.normalize_imported_type_key(&candidate))
+        else {
+            return Ok(());
+        };
+        if let Some(expected) = result_type.as_ref()
+            && expected != &candidate
+        {
+            return Err(SemanticError {
+                kind: SemanticErrorKind::TypeMismatch {
+                    callee: "case".to_owned(),
+                    parameter: "branches".to_owned(),
+                    expected: expected.clone(),
+                    found: candidate,
+                },
+                span: branch.span,
+            });
+        }
+        *result_type = Some(candidate);
+        Ok(())
+    }
+
+    /// Rejects a `case` whose value is used while an arm yields none, the
+    /// way an `if` does (E1025). `arm_type` is the type of the valued arms;
+    /// without one the declared type of the position is the expected type.
+    fn reject_valueless_arm(
+        &self,
+        arm_type: Option<&str>,
+        case_span: SourceSpan,
+    ) -> Result<(), SemanticError> {
+        let expected = arm_type.map(str::to_owned).or_else(|| {
+            self.expected_expression_type.as_ref().map(super::analyzer::canonical_type_name)
+        });
+        let expected = expected.unwrap_or_else(|| "value".to_owned());
+        Err(SemanticError {
+            kind: SemanticErrorKind::TypeMismatch {
+                callee: "case".to_owned(),
+                parameter: "branches".to_owned(),
+                expected,
+                found: "Void".to_owned(),
+            },
+            span: case_span,
+        })
     }
 
     /// Opens the scope of one arm of a `case`, binds the variables of its
@@ -274,6 +319,53 @@ fn case_body_tail(body: &CaseBody) -> Option<(&Expr, SourceSpan)> {
             _ => None,
         },
     }
+}
+
+/// Whether an arm produces a value: an expression arm, or a block that ends
+/// in an expression or `if` that has a type. The value of the arm may be
+/// written with a trailing `;` (`Err(e);`, a nested `case`), which is why
+/// the type of the tail decides, not the `;`.
+fn case_branch_has_value(analyzer: &Analyzer, body: &CaseBody) -> bool {
+    let CaseBody::Block(block) = body else { return true };
+    match block.statements.last() {
+        Some(Stmt::If { then_branch, else_branch, .. }) => {
+            if_yields_value(analyzer, then_branch, else_branch.as_ref())
+        }
+        Some(Stmt::Expression { expression, .. }) => {
+            analyzer.expression_type_name(expression).is_some_and(|name| name != "Void")
+        }
+        _ => false,
+    }
+}
+
+/// Whether an `if` at the end of an arm yields a value: it needs an `else`
+/// and every branch, through `else if` chains, must yield one or leave.
+fn if_yields_value(
+    analyzer: &Analyzer,
+    then_branch: &Block,
+    else_branch: Option<&IfBranch>,
+) -> bool {
+    let block_yields = |block: &Block| match block.statements.last() {
+        Some(Stmt::Return { .. } | Stmt::Break { .. } | Stmt::Continue { .. }) => true,
+        Some(Stmt::If { then_branch, else_branch, .. }) => {
+            if_yields_value(analyzer, then_branch, else_branch.as_ref())
+        }
+        Some(Stmt::Expression { expression, .. }) => {
+            analyzer.expression_type_name(expression).is_some_and(|name| name != "Void")
+        }
+        _ => false,
+    };
+    block_yields(then_branch)
+        && match else_branch {
+            Some(IfBranch::Block(block)) => block_yields(block),
+            Some(IfBranch::ElseIf(expression)) => match expression.as_ref() {
+                Expr::If { then_branch, else_branch, .. } => {
+                    if_yields_value(analyzer, then_branch, else_branch.as_ref())
+                }
+                _ => false,
+            },
+            None => false,
+        }
 }
 
 fn case_branch_diverges(body: &CaseBody) -> bool {

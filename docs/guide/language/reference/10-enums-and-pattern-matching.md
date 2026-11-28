@@ -47,6 +47,13 @@ case status {
 };
 ```
 
+A `case` must cover every value of its subject. An enum is covered when each
+variant has an unguarded branch, and `Bool` when unguarded `true` and `false`
+branches are both present; neither needs a `_`. An integer or `String` subject
+needs one. A `_` that follows branches covering every value can never match
+and is rejected (`E1046`), and a missing `Bool` value is named in `E1045`
+(`missing: false`). A branch with a guard never counts toward coverage.
+
 A boolean guard may follow a pattern:
 
 ```act
@@ -57,7 +64,10 @@ case value {
 ```
 
 The branch body may be an expression or a block. Branches must satisfy the
-expected type when used as an expression. Diverging branches such as `return`
+expected type when used as an expression, and a block branch whose block ends
+in a statement has no value (`E1025`, as for an `if`) unless it leaves with
+`return`, `break` or `continue`. A `case` used as a statement discards the
+values of its branches. Diverging branches such as `return`
 do not produce a value and do not incorrectly force an unrelated type join.
 
 ### 10.3 `Option` and `Result` patterns

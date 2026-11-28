@@ -1,0 +1,176 @@
+//! Bug #135: a value `case` is checked like an `if`. An arm whose block has
+//! no value and does not leave the verb is `E1025` when the value is used;
+//! it never reaches code generation. A statement `case`, an arm that ends in
+//! a `case` or `if` written with `;`, and an arm that leaves are accepted.
+use actus::lexer::scan;
+use actus::parser::parse;
+use actus::semantic::analyze;
+
+/// The code and message of the first error of `source`, or `None` if it is
+/// accepted.
+fn analyze_source(source: &str) -> Option<(String, String)> {
+    let (tokens, errors) = scan(source);
+    assert!(errors.is_empty(), "unexpected lexer errors: {errors:?}");
+    let program = parse(tokens).expect("source should parse");
+    analyze(&program).err().map(|error| {
+        let rendered = actus::diagnostics::semantic_diagnostic(&error);
+        (rendered.code().to_owned(), rendered.message().to_owned())
+    })
+}
+
+fn pick(body: &str) -> String {
+    format!(
+        "verb pick() -> Int {{ erg o = Option[Int].Some(1); {body} }} verb main() -> Int {{ return pick(); }}"
+    )
+}
+
+const MISMATCH: &str = "type mismatch for `branches` in `case`: expected `Int`, found `Void`";
+
+fn assert_void_arm(label: &str, body: &str) {
+    let (code, message) = analyze_source(&pick(body))
+        .unwrap_or_else(|| panic!("{label}: a case arm without a value must be rejected"));
+    assert_eq!((code.as_str(), message.as_str()), ("E1025", MISMATCH), "{label}");
+}
+
+#[test]
+fn a_valueless_arm_after_a_valued_arm_is_rejected() {
+    assert_void_arm(
+        "after",
+        "return case dat o { Option.None => 30, Option.Some(_) => { erg x: Int = 5; }, };",
+    );
+}
+
+#[test]
+fn a_valueless_arm_before_a_valued_arm_is_rejected() {
+    assert_void_arm(
+        "before",
+        "return case dat o { Option.None => { erg x: Int = 5; }, Option.Some(_) => 30, };",
+    );
+}
+
+#[test]
+fn a_returned_case_whose_arms_all_lack_a_value_is_rejected() {
+    assert_void_arm(
+        "all",
+        "return case dat o { Option.None => { erg x: Int = 5; }, \
+Option.Some(_) => { erg y: Int = 6; }, };",
+    );
+}
+
+#[test]
+fn a_bound_case_with_a_valueless_arm_is_rejected() {
+    assert_void_arm(
+        "bound",
+        "erg r: Int = case dat o { Option.None => 30, Option.Some(_) => { erg x: Int = 5; }, }; \
+return r;",
+    );
+}
+
+#[test]
+fn a_statement_case_may_have_arms_without_a_value() {
+    let source = pick(
+        "case dat o { Option.None => { erg x: Int = 5; }, Option.Some(_) => { erg y: Int = 6; }, }; \
+return 1;",
+    );
+    assert_eq!(analyze_source(&source), None);
+}
+
+#[test]
+fn an_arm_ending_in_a_case_written_with_a_semicolon_has_that_value() {
+    let source = "verb pick(abs inner: Option[Int]) -> Int { erg outer = Option[Int].Some(1); \
+return case dat outer { Option.None => 30, Option.Some(_) => { case inner { \
+Option.None => 31, Option.Some(_) => { return 0; }, }; }, }; } \
+verb main() -> Int { erg inner = Option[Int].None; return pick(inner: abs inner); }";
+    assert_eq!(analyze_source(source), None);
+}
+
+#[test]
+fn an_arm_that_leaves_the_verb_needs_no_value() {
+    let source = pick("return case dat o { Option.None => 30, Option.Some(_) => { return 7; }, };");
+    assert_eq!(analyze_source(&source), None);
+}
+
+#[test]
+fn an_arm_ending_in_a_constructor_written_with_a_semicolon_has_that_value() {
+    let source = "verb pick() -> Option[Int] { erg o = Option[Int].Some(1); \
+return case dat o { Option.None => Option[Int].Some(2), \
+Option.Some(_) => { Option[Int].None; }, }; } \
+verb main() -> Int { erg r: Option[Int] = pick(); return 0; }";
+    assert_eq!(analyze_source(source), None);
+}
+
+#[test]
+fn an_arm_ending_in_a_call_without_a_result_has_no_value() {
+    let source = "verb note() { } verb pick() -> Int { erg o = Option[Int].Some(1); \
+return case dat o { Option.None => 30, Option.Some(_) => { note(); }, }; } \
+verb main() -> Int { return pick(); }";
+    let (code, _) = analyze_source(source).expect("an arm without a value must be rejected");
+    assert_eq!(code, "E1025");
+}
+
+fn assert_rejected(label: &str, source: &str, construct: &str, expected: &str) {
+    let (code, message) = analyze_source(source)
+        .unwrap_or_else(|| panic!("{label}: a used value without a value must be rejected"));
+    let text = format!(
+        "type mismatch for `branches` in `{construct}`: expected `{expected}`, found `Void`"
+    );
+    assert_eq!((code.as_str(), message.as_str()), ("E1025", text.as_str()), "{label}");
+}
+
+#[test]
+fn an_arm_ending_in_an_if_without_a_value_is_rejected() {
+    let source = "verb pick(abs c: Bool) -> Int { erg o = Option[Int].Some(1); \
+return case dat o { Option.None => 30, Option.Some(_) => { if c { erg x: Int = 1; } }, }; } \
+verb main() -> Int { erg c: Bool = true; return pick(c: abs c); }";
+    assert_rejected("tail if", source, "case", "Int");
+}
+
+#[test]
+fn an_arm_ending_in_an_if_without_an_else_branch_value_is_rejected() {
+    let source = "verb pick(abs c: Bool) -> Int { erg o = Option[Int].Some(1); \
+return case dat o { Option.None => 30, Option.Some(_) => { \
+if c { return 1; } else if c { return 2; } else { erg x: Int = 1; } }, }; } \
+verb main() -> Int { erg c: Bool = true; return pick(c: abs c); }";
+    assert_rejected("else chain", source, "case", "Int");
+}
+
+#[test]
+fn an_arm_ending_in_an_if_whose_branches_all_leave_is_accepted() {
+    let source = "verb pick(abs c: Bool) -> Int { erg o = Option[Int].Some(1); \
+return case dat o { Option.None => 30, Option.Some(_) => { \
+if c { return 1; } else if c { return 2; } else { return 3; } }, }; } \
+verb main() -> Int { erg c: Bool = true; return pick(c: abs c); }";
+    assert_eq!(analyze_source(source), None);
+}
+
+#[test]
+fn an_untyped_case_value_without_any_arm_value_is_rejected() {
+    let source = "verb main() -> Int { erg o = Option[Int].Some(1); \
+erg x = case dat o { Option.None => { erg a: Int = 1; }, Option.Some(_) => { erg b: Int = 2; }, }; \
+return 0; }";
+    assert_rejected("untyped case", source, "case", "value");
+}
+
+#[test]
+fn an_untyped_if_value_without_any_branch_value_is_rejected() {
+    let source = "verb main() -> Int { erg c: Bool = true; \
+erg x = if c { erg a: Int = 1; } else { erg b: Int = 2; }; return 0; }";
+    assert_rejected("untyped if", source, "if", "value");
+}
+
+#[test]
+fn a_statement_if_and_case_may_have_branches_without_a_value() {
+    let source = "verb main() -> Int { erg c: Bool = true; erg o = Option[Int].Some(1); \
+if c { erg a: Int = 1; } else { erg b: Int = 2; }; \
+case dat o { Option.None => { erg a: Int = 1; }, Option.Some(_) => { erg b: Int = 2; }, }; \
+return 0; }";
+    assert_eq!(analyze_source(source), None);
+}
+
+#[test]
+fn a_returned_case_in_a_verb_without_a_result_may_have_arms_without_a_value() {
+    let source = "verb note() { } verb dispatch(erg flag: Bool) { \
+return case flag { true => { note(); }, _ => { erg x: Int = 1; }, }; } \
+verb main() -> Int { return 0; }";
+    assert_eq!(analyze_source(source), None);
+}

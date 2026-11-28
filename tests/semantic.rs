@@ -8,6 +8,8 @@ mod arenas;
 mod array_copy;
 #[path = "semantic/arrays.rs"]
 mod arrays;
+#[path = "semantic/bool_coverage.rs"]
+mod bool_coverage;
 #[path = "semantic/borrowing.rs"]
 mod borrowing;
 #[path = "semantic/branch_state_messages.rs"]
@@ -16,6 +18,8 @@ mod branch_state_messages;
 mod branch_value_types;
 #[path = "semantic/call_result_views.rs"]
 mod call_result_views;
+#[path = "semantic/case_arm_values.rs"]
+mod case_arm_values;
 #[path = "semantic/case_view_scope.rs"]
 mod case_view_scope;
 #[path = "semantic/casts.rs"]
@@ -30,6 +34,8 @@ mod dynamic;
 mod element_reads;
 #[path = "semantic/enum_payload_moves.rs"]
 mod enum_payload_moves;
+#[path = "semantic/enum_redundant_wildcard.rs"]
+mod enum_redundant_wildcard;
 #[path = "semantic/enum_view_payloads.rs"]
 mod enum_view_payloads;
 #[path = "semantic/enums.rs"]

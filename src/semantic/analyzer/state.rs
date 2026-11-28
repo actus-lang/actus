@@ -109,6 +109,9 @@ pub(crate) struct Analyzer {
     /// its arms leaves the verb by a `return` of its own, so each arm gets an
     /// exit list of its own (ADR-0125); the `case` or `if` takes it.
     pub(crate) returned_arms: Option<crate::lexer::SourceSpan>,
+    /// The span of the expression of the `return` being analysed, so that a
+    /// `return case` in a verb that returns nothing is known as one.
+    pub(crate) returned_expression: Option<crate::lexer::SourceSpan>,
     pub(crate) expression_value_consumed: bool,
     /// Set by a parent just before it visits the one child whose value is
     /// dropped: a statement expression, the inside of a grouping, or an arm

@@ -231,7 +231,16 @@ impl Analyzer {
             IfBranch::Block(block) => block_tail_type(self, block),
             IfBranch::ElseIf(nested) => self.expression_type_name(nested),
         };
-        if then_type == else_type || (then_type.is_none() && else_type.is_none()) {
+        if then_type.is_none() && else_type.is_none() {
+            // A used value needs a branch that yields one, unless every
+            // branch leaves; a typed position reports it at the use site.
+            let leaves = branch_diverges(then_branch) || else_branch_diverges(self, else_branch);
+            if !self.discarded_expression && self.expected_expression_type.is_none() && !leaves {
+                return Err(self.if_type_mismatch("value", "Void", expression));
+            }
+            return Ok(());
+        }
+        if then_type == else_type {
             return Ok(());
         }
         if then_type.is_none() && branch_diverges(then_branch) {
