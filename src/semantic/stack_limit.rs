@@ -26,6 +26,12 @@ fn first_stack_limit_span(program: &crate::ast::Program) -> Option<SourceSpan> {
     })
 }
 
+/// The targets for which the LLVM backend proves a frame size (ADR-0103): hosted
+/// Linux, the primary Cortex-M4F target `thumbv7em-none-eabihf` and the
+/// secondary soft-float target `thumbv7em-none-eabi`.
+const LLVM_STACK_LIMIT_TARGETS: [&str; 3] =
+    ["x86_64-unknown-linux-gnu", "thumbv7em-none-eabihf", "thumbv7em-none-eabi"];
+
 /// Rejects `meta stack_limit` when the backend cannot prove it for the target.
 /// The error points at the declaration that carries the contract.
 pub fn validate_stack_limit_backend_target(
@@ -37,8 +43,7 @@ pub fn validate_stack_limit_backend_target(
         return Ok(());
     };
     let target_name = target.triple().to_string();
-    let supported_target =
-        matches!(target_name.as_str(), "x86_64-unknown-linux-gnu" | "thumbv7em-none-eabi");
+    let supported_target = LLVM_STACK_LIMIT_TARGETS.contains(&target_name.as_str());
     if backend == "llvm" && supported_target {
         return Ok(());
     }

@@ -8,6 +8,58 @@ use super::Analyzer;
 
 type CallGraph = HashMap<String, Vec<(String, SourceSpan)>>;
 
+/// What a call-graph walk knows about the body it walks.
+struct CallContext<'a> {
+    /// `perform::Role::Target` of a performance body; `None` for a plain verb.
+    performance_prefix: Option<&'a str>,
+    /// The `dynamic` parameters of the body: parameter name to role name.
+    dynamic_roles: HashMap<&'a str, &'a str>,
+}
+
+impl<'a> CallContext<'a> {
+    fn new(performance_prefix: Option<&'a str>, params: &'a [crate::ast::Param]) -> Self {
+        let dynamic_roles = params
+            .iter()
+            .filter(|param| param.dispatch == crate::ast::DispatchMode::Dynamic)
+            .map(|param| (param.name.as_str(), param.ty.name.as_str()))
+            .collect();
+        Self { performance_prefix, dynamic_roles }
+    }
+
+    /// The call target of `receiver.method()`: the role when the receiver is a
+    /// `dynamic` parameter, so another role's method of the same name is not
+    /// mistaken for it.
+    fn method_target(&self, receiver: &Expr, method: &str) -> String {
+        if let Some(prefix) = self.performance_prefix {
+            return format!("{prefix}::{method}");
+        }
+        match receiver {
+            Expr::Identifier { name, .. } if self.dynamic_roles.contains_key(name.as_str()) => {
+                format!("@method::{}::{method}", role_key(self.dynamic_roles[name.as_str()]))
+            }
+            _ => format!("@method::{method}"),
+        }
+    }
+}
+
+/// The last path segment of a role name, so a qualified and an unqualified
+/// spelling of one role name the same role.
+fn role_key(role: &str) -> &str {
+    role.rsplit("::").next().unwrap_or(role)
+}
+
+/// Whether the performance node `perform::Role::Target::method` implements
+/// `target`, which is `method` or `Role::method` (text after `@method::`).
+fn performs_method(node: &str, target: &str) -> bool {
+    match target.split_once("::") {
+        Some((role, method)) => {
+            node.starts_with(&format!("perform::{role}::"))
+                && node.ends_with(&format!("::{method}"))
+        }
+        None => node.ends_with(&format!("::{target}")),
+    }
+}
+
 impl Analyzer {
     pub(crate) fn validate_bounded_recursion(
         &self,
@@ -179,12 +231,14 @@ fn unresolved_call_graph(program: &Program) -> CallGraph {
     for declaration in &program.declarations {
         match declaration {
             TopLevelDecl::Verb(verb) => {
-                graph.insert(verb.name.clone(), block_calls(&verb.body, None));
+                let context = CallContext::new(None, &verb.params);
+                graph.insert(verb.name.clone(), block_calls(&verb.body, &context));
             }
             TopLevelDecl::Perform(perform) if !perform.module_import => {
                 for method in &perform.methods {
                     let node = performance_node(perform, &method.name);
-                    graph.insert(node.clone(), block_calls(&method.body, Some(node_prefix(&node))));
+                    let context = CallContext::new(Some(node_prefix(&node)), &method.params);
+                    graph.insert(node.clone(), block_calls(&method.body, &context));
                 }
             }
             _ => {}
@@ -205,7 +259,7 @@ fn resolve_method_edges(graph: CallGraph) -> CallGraph {
                     if let Some(method) = callee.strip_prefix("@method::") {
                         performance_nodes
                             .iter()
-                            .filter(|node| node.ends_with(&format!("::{method}")))
+                            .filter(|node| performs_method(node, method))
                             .cloned()
                             .map(|node| (node, span))
                             .collect::<Vec<_>>()
@@ -230,10 +284,12 @@ fn visit_dynamic_targets(
     }
     for (callee, span) in graph.get(name).into_iter().flatten() {
         if let Some(method) = callee.strip_prefix("@method::")
-            && !performance_nodes.iter().any(|node| node.ends_with(&format!("::{method}")))
+            && !performance_nodes.iter().any(|node| performs_method(node, method))
         {
             return Err(SemanticError {
-                kind: SemanticErrorKind::OpenStackLimitDispatch { method: method.to_owned() },
+                kind: SemanticErrorKind::OpenStackLimitDispatch {
+                    method: method.rsplit("::").next().unwrap_or(method).to_owned(),
+                },
                 span: *span,
             });
         }
@@ -245,7 +301,7 @@ fn visit_dynamic_targets(
 }
 
 fn performance_node(perform: &crate::ast::PerformDecl, method: &str) -> String {
-    format!("perform::{}::{}::{method}", perform.role_name, perform.target.name)
+    format!("perform::{}::{}::{method}", role_key(&perform.role_name), perform.target.name)
 }
 
 fn node_prefix(node: &str) -> &str {
@@ -288,39 +344,32 @@ fn stack_limit_recursion_error(span: SourceSpan) -> SemanticError {
     SemanticError { kind: SemanticErrorKind::StackLimitRecursion, span }
 }
 
-fn block_calls(block: &Block, performance_prefix: Option<&str>) -> Vec<(String, SourceSpan)> {
-    block
-        .statements
-        .iter()
-        .flat_map(|statement| statement_calls(statement, performance_prefix))
-        .collect()
+fn block_calls(block: &Block, context: &CallContext<'_>) -> Vec<(String, SourceSpan)> {
+    block.statements.iter().flat_map(|statement| statement_calls(statement, context)).collect()
 }
 
-fn statement_calls(
-    statement: &Stmt,
-    performance_prefix: Option<&str>,
-) -> Vec<(String, SourceSpan)> {
+fn statement_calls(statement: &Stmt, context: &CallContext<'_>) -> Vec<(String, SourceSpan)> {
     match statement {
-        Stmt::OwnerDecl { initializer, .. } => expression_calls(initializer, performance_prefix),
+        Stmt::OwnerDecl { initializer, .. } => expression_calls(initializer, context),
         Stmt::Assignment { value, .. } | Stmt::CompoundAssignment { value, .. } => {
-            expression_calls(value, performance_prefix)
+            expression_calls(value, context)
         }
-        Stmt::Expression { expression, .. } => expression_calls(expression, performance_prefix),
-        Stmt::Return { value, .. } => value
-            .as_ref()
-            .map_or_else(Vec::new, |value| expression_calls(value, performance_prefix)),
+        Stmt::Expression { expression, .. } => expression_calls(expression, context),
+        Stmt::Return { value, .. } => {
+            value.as_ref().map_or_else(Vec::new, |value| expression_calls(value, context))
+        }
         Stmt::If { condition, then_branch, else_branch, .. } => {
-            conditional_calls(condition, then_branch, else_branch, performance_prefix)
+            conditional_calls(condition, then_branch, else_branch, context)
         }
-        Stmt::Loop(block) | Stmt::Block(block) => block_calls(block, performance_prefix),
-        Stmt::ForRange { start, end, body, .. } => expression_calls(start, performance_prefix)
+        Stmt::Loop(block) | Stmt::Block(block) => block_calls(block, context),
+        Stmt::ForRange { start, end, body, .. } => expression_calls(start, context)
             .into_iter()
-            .chain(expression_calls(end, performance_prefix))
-            .chain(block_calls(body, performance_prefix))
+            .chain(expression_calls(end, context))
+            .chain(block_calls(body, context))
             .collect(),
-        Stmt::ForArray { collection, body, .. } => expression_calls(collection, performance_prefix)
+        Stmt::ForArray { collection, body, .. } => expression_calls(collection, context)
             .into_iter()
-            .chain(block_calls(body, performance_prefix))
+            .chain(block_calls(body, context))
             .collect(),
         Stmt::Drop { .. } | Stmt::Break { .. } | Stmt::Continue { .. } => Vec::new(),
     }
@@ -330,53 +379,45 @@ fn conditional_calls(
     condition: &Expr,
     then_branch: &Block,
     else_branch: &Option<IfBranch>,
-    performance_prefix: Option<&str>,
+    context: &CallContext<'_>,
 ) -> Vec<(String, SourceSpan)> {
-    let mut calls = expression_calls(condition, performance_prefix);
-    calls.extend(block_calls(then_branch, performance_prefix));
+    let mut calls = expression_calls(condition, context);
+    calls.extend(block_calls(then_branch, context));
     if let Some(IfBranch::Block(block)) = else_branch {
-        calls.extend(block_calls(block, performance_prefix));
+        calls.extend(block_calls(block, context));
     }
     calls
 }
 
-fn expression_calls(
-    expression: &Expr,
-    performance_prefix: Option<&str>,
-) -> Vec<(String, SourceSpan)> {
+fn expression_calls(expression: &Expr, context: &CallContext<'_>) -> Vec<(String, SourceSpan)> {
     match expression {
         Expr::Call { callee, arguments, span, .. } => {
-            call_expression_calls(callee, arguments, *span, performance_prefix)
+            call_expression_calls(callee, arguments, *span, context)
         }
         Expr::MethodCall { receiver, method, arguments, span, .. } => {
-            method_expression_calls(receiver, method, arguments, *span, performance_prefix)
+            method_expression_calls(receiver, method, arguments, *span, context)
         }
         Expr::If { condition, then_branch, else_branch, .. } => {
-            conditional_calls(condition, then_branch, else_branch, performance_prefix)
+            conditional_calls(condition, then_branch, else_branch, context)
         }
-        Expr::Case { subject, branches, .. } => {
-            case_expression_calls(subject, branches, performance_prefix)
-        }
+        Expr::Case { subject, branches, .. } => case_expression_calls(subject, branches, context),
         Expr::Grouping { expression, .. }
         | Expr::Unary { expression, .. }
         | Expr::Borrow { expression, .. }
         | Expr::Try { expression, .. }
         | Expr::Cast { expression, .. }
-        | Expr::FieldAccess { object: expression, .. } => {
-            expression_calls(expression, performance_prefix)
+        | Expr::FieldAccess { object: expression, .. } => expression_calls(expression, context),
+        Expr::Binary { left, right, .. } => expression_calls(left, context)
+            .into_iter()
+            .chain(expression_calls(right, context))
+            .collect(),
+        Expr::Index { target, index, .. } => expression_calls(target, context)
+            .into_iter()
+            .chain(expression_calls(index, context))
+            .collect(),
+        Expr::StructLit { fields, .. } => {
+            fields.iter().flat_map(|field| expression_calls(&field.value, context)).collect()
         }
-        Expr::Binary { left, right, .. } => expression_calls(left, performance_prefix)
-            .into_iter()
-            .chain(expression_calls(right, performance_prefix))
-            .collect(),
-        Expr::Index { target, index, .. } => expression_calls(target, performance_prefix)
-            .into_iter()
-            .chain(expression_calls(index, performance_prefix))
-            .collect(),
-        Expr::StructLit { fields, .. } => fields
-            .iter()
-            .flat_map(|field| expression_calls(&field.value, performance_prefix))
-            .collect(),
         _ => Vec::new(),
     }
 }
@@ -385,13 +426,11 @@ fn call_expression_calls(
     callee: &str,
     arguments: &[crate::ast::Argument],
     span: SourceSpan,
-    performance_prefix: Option<&str>,
+    context: &CallContext<'_>,
 ) -> Vec<(String, SourceSpan)> {
     std::iter::once((callee.to_owned(), span))
         .chain(
-            arguments
-                .iter()
-                .flat_map(|argument| expression_calls(&argument.expression, performance_prefix)),
+            arguments.iter().flat_map(|argument| expression_calls(&argument.expression, context)),
         )
         .collect()
 }
@@ -401,17 +440,13 @@ fn method_expression_calls(
     method: &str,
     arguments: &[crate::ast::Argument],
     span: SourceSpan,
-    performance_prefix: Option<&str>,
+    context: &CallContext<'_>,
 ) -> Vec<(String, SourceSpan)> {
-    let callee = performance_prefix
-        .map(|prefix| format!("{prefix}::{method}"))
-        .unwrap_or_else(|| format!("@method::{method}"));
+    let callee = context.method_target(receiver, method);
     std::iter::once((callee, span))
-        .chain(expression_calls(receiver, performance_prefix))
+        .chain(expression_calls(receiver, context))
         .chain(
-            arguments
-                .iter()
-                .flat_map(|argument| expression_calls(&argument.expression, performance_prefix)),
+            arguments.iter().flat_map(|argument| expression_calls(&argument.expression, context)),
         )
         .collect()
 }
@@ -419,17 +454,15 @@ fn method_expression_calls(
 fn case_expression_calls(
     subject: &Expr,
     branches: &[crate::ast::CaseBranch],
-    performance_prefix: Option<&str>,
+    context: &CallContext<'_>,
 ) -> Vec<(String, SourceSpan)> {
-    let mut calls = expression_calls(subject, performance_prefix);
+    let mut calls = expression_calls(subject, context);
     for branch in branches {
         match &branch.body {
             crate::ast::CaseBody::Expression(expression) => {
-                calls.extend(expression_calls(expression, performance_prefix))
+                calls.extend(expression_calls(expression, context))
             }
-            crate::ast::CaseBody::Block(block) => {
-                calls.extend(block_calls(block, performance_prefix))
-            }
+            crate::ast::CaseBody::Block(block) => calls.extend(block_calls(block, context)),
         }
     }
     calls
