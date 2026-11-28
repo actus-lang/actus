@@ -13,7 +13,7 @@ fn scratch(name: &str) -> PathBuf {
     path
 }
 
-const COMMANDS: [&str; 14] = [
+const COMMANDS: [&str; 15] = [
     "check",
     "build",
     "run",
@@ -28,6 +28,7 @@ const COMMANDS: [&str; 14] = [
     "version",
     "conformance",
     "parse",
+    "explain",
 ];
 
 #[test]

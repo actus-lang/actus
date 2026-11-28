@@ -13,6 +13,27 @@ Use the package manifest from the project root. Check validates source and
 configuration, test runs the package's tests, and build emits native output for
 the selected target and runtime.
 
+## Explain a diagnostic code
+
+`actus explain <code>` prints the catalog entry of a diagnostic code: what the
+code means, programs that trigger it and the fix. The catalog is part of the
+`actus` binary, so the command works offline and matches the compiler that
+prints the code.
+
+```sh
+actus explain E1140
+actus explain E1005 --format json
+```
+
+The text shows the title, the explanation, the examples and the fixes; code is
+indented by four spaces. With `--format json` the entry is one JSON document on
+standard output with the fields `schema_version` (1), `command` (`"explain"`),
+`code`, `title` (the title without the code) and `markdown` (the entry text,
+unchanged). An argument that is not of the form `E####` (the letter is
+upper case), a code without an entry, a retired code, a missing or second code
+and an unknown option exit with 2 and plain text on standard error. The entries
+are the files of `docs/language/diagnostics/`.
+
 ## Machine-readable check output
 
 `actus check --format json` writes the result as one JSON document on standard

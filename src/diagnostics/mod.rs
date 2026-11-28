@@ -1,8 +1,10 @@
+mod catalog;
 mod code;
 mod model;
 mod renderer;
 mod strict_codes;
 
+pub use catalog::{CatalogEntry, catalog_entries, catalog_entry};
 pub use code::DiagnosticCode;
 pub use model::{
     Diagnostic, DiagnosticCatalogError, DiagnosticDefinition, DiagnosticPhase,

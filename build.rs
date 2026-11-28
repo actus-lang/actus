@@ -7,6 +7,7 @@ use serde::Deserialize;
 fn main() {
     println!("cargo:rerun-if-changed=src/runtime");
     println!("cargo:rerun-if-changed=.cargo/config.toml");
+    println!("cargo:rerun-if-changed=docs/language/diagnostics");
     println!("cargo:rerun-if-env-changed=CARGO_FEATURE_LLVM");
     println!("cargo:rerun-if-env-changed=DEP_LLVM_23_CONFIG_PATH");
     println!("cargo:rerun-if-env-changed=LLVM_CONFIG_PATH");
@@ -19,6 +20,7 @@ fn main() {
     }
 
     let output_dir = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo must provide OUT_DIR"));
+    generate_diagnostic_catalog(&output_dir);
     let archive = output_dir.join("libactus_runtime.a");
     let rustc = env::var_os("RUSTC").expect("Cargo must provide RUSTC");
     let mut command = Command::new(rustc);
@@ -45,6 +47,38 @@ fn main() {
     } else {
         emit_identity(&LlvmBuildIdentity::not_built());
     }
+}
+
+/// Writes `diagnostic_catalog.rs` into `output_dir`: a table of every catalog
+/// entry `docs/language/diagnostics/E####.md`, sorted by code, each embedded
+/// with `include_str!` so the compiler carries the explanations it ships with
+/// (ADR-0123). The directory is read from the package root, so an archived
+/// package builds the same table.
+fn generate_diagnostic_catalog(output_dir: &std::path::Path) {
+    let root = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("Cargo must provide it"));
+    let directory = root.join("docs/language/diagnostics");
+    let mut codes: Vec<String> = std::fs::read_dir(&directory)
+        .expect("the diagnostic catalog directory must exist")
+        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+        .filter_map(|name| name.strip_suffix(".md").map(str::to_owned))
+        .filter(|code| {
+            code.len() == 5
+                && code.starts_with('E')
+                && code[1..].bytes().all(|byte| byte.is_ascii_digit())
+        })
+        .collect();
+    codes.sort();
+    let mut table = String::from("&[\n");
+    for code in &codes {
+        let path = directory.join(format!("{code}.md"));
+        table.push_str(&format!(
+            "    ({code:?}, include_str!({:?})),\n",
+            path.display().to_string()
+        ));
+    }
+    table.push_str("]\n");
+    std::fs::write(output_dir.join("diagnostic_catalog.rs"), table)
+        .expect("failed to write the diagnostic catalog table");
 }
 
 #[derive(Deserialize)]

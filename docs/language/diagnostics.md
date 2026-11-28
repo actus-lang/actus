@@ -11,6 +11,10 @@ checks the catalog against the registry of codes, so an entry cannot drift from
 the compiler. Codes without an entry are listed in `diagnostics/missing.txt`
 until their entry is written.
 
+`actus explain E1140` prints an entry. The entries are embedded in the compiler
+when it is built, so the command works offline and matches the compiler it
+ships with; a retired code or a code in `missing.txt` has no entry.
+
 Every diagnostic prints in one format, whatever finds it. A diagnostic that
 points into a file is `<path>: error[E####] at line:column: message`. A
 manifest error names the manifest (`Actus.toml`) and the line and column of the

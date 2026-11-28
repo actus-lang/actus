@@ -34,6 +34,10 @@ returns its exit code, and removes the temporary executable.
 To read the result of `check` in a program, run `actus check --format json`: it
 writes one JSON document on standard output and nothing on standard error. See
 [Check, test, and build](../../workflow/check-test-and-build.md).
+To learn what a diagnostic code means and how to fix it, run
+`actus explain E####` (or `actus explain E#### --format json`); the entry is
+embedded in the binary, so it needs no network and matches the compiler. See
+[Check, test, and build](../../workflow/check-test-and-build.md).
 To check code before it is saved, pass its text on standard input with
 `actus check --stdin-path <path>`; no source file is written.
 
