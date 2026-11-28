@@ -131,6 +131,9 @@ facade contract:
 - a sibling is externally eligible only when the canonical facade opens it;
 - a declaration is externally eligible only when it is itself `open` under
   the applicable Actus declaration rules;
+- a declaration marked `open` in the facade file itself is exported exactly
+  like an `open` declaration of an opened sibling, and a single-file module,
+  whose file is its own facade, exports its `open` declarations;
 - declarations not present in the public export table are not visible to an
   importing source file;
 - an `open unsafe extern "C"` bridge is implementation-private by default;

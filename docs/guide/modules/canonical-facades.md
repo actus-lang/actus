@@ -10,6 +10,11 @@ open frame;
 open checksum;
 ```
 
+A facade of a directory module should hold only re-exports, but a declaration
+written in the facade file itself is exported when it is marked `open`, exactly
+like an `open` declaration of an opened sibling. A single-file module is its
+own facade, so its `open` declarations are exported without any `open <file>;`.
+
 A declaration that is not exposed remains private to the module's internal
 scope. The compiler resolves sibling discovery and facade exports
 deterministically and rejects duplicate or unknown exports.

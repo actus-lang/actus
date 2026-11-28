@@ -171,6 +171,9 @@ fn collect_exports(parsed: &[(PathBuf, Program)]) -> ModuleExports {
             _ => None,
         })
         .collect::<Vec<_>>();
+    // A declaration marked `open` in the facade file itself is exported, and a
+    // single-file module is its own facade.
+    push_open_declarations(&parsed[0].0, &parsed[0].1, &mut symbols);
     for sibling_name in facade_opens {
         collect_open_sibling_exports(sibling_name, parsed, &mut visited, &mut symbols);
     }
@@ -193,6 +196,18 @@ fn collect_open_sibling_exports(
     else {
         return;
     };
+    push_open_declarations(path, program, symbols);
+    for declaration in &program.declarations {
+        if let TopLevelDecl::OpenSibling(open) = declaration
+            && !open.unit
+        {
+            collect_open_sibling_exports(&open.name, parsed, visited, symbols);
+        }
+    }
+}
+
+/// Exports every declaration of `program` that is marked `open`.
+fn push_open_declarations(path: &Path, program: &Program, symbols: &mut Vec<ExportedSymbol>) {
     for declaration in &program.declarations {
         if let Some((kind, name)) = export_identity(declaration)
             && declaration_is_open(declaration)
@@ -200,14 +215,9 @@ fn collect_open_sibling_exports(
             symbols.push(ExportedSymbol {
                 kind: kind.to_owned(),
                 name,
-                source: path.clone(),
+                source: path.to_owned(),
                 target: target_selector(declaration).map(str::to_owned),
             });
-        }
-        if let TopLevelDecl::OpenSibling(open) = declaration
-            && !open.unit
-        {
-            collect_open_sibling_exports(&open.name, parsed, visited, symbols);
         }
     }
 }
