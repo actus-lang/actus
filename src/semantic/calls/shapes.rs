@@ -25,10 +25,7 @@ pub(in crate::semantic) fn argument_type_matches(
         return true;
     }
     match primitive_type(expected) {
-        Some(PrimitiveType::Integer { .. }) => {
-            is_integer_literal(expression)
-                && integer_literal_suffix(expression).is_none_or(|suffix| suffix == expected)
-        }
+        Some(PrimitiveType::Integer { .. }) => integer_literal_takes_type(expected, expression),
         Some(PrimitiveType::Float { .. }) => match expression {
             Expr::FloatLiteral { suffix, .. } => {
                 suffix.as_deref().is_none_or(|found| found == expected)
@@ -38,6 +35,15 @@ pub(in crate::semantic) fn argument_type_matches(
         Some(PrimitiveType::Void) => false,
         None => false,
     }
+}
+
+/// True when `expression` is an integer literal that takes the integer type
+/// `expected`: it has no suffix, or its suffix names that type (ADR-0119). The
+/// range check stays with `validate_expected_literal`.
+pub(in crate::semantic) fn integer_literal_takes_type(expected: &str, expression: &Expr) -> bool {
+    matches!(primitive_type(expected), Some(PrimitiveType::Integer { .. }))
+        && is_integer_literal(expression)
+        && integer_literal_suffix(expression).is_none_or(|suffix| suffix == expected)
 }
 
 fn is_integer_literal(expression: &Expr) -> bool {

@@ -320,7 +320,10 @@ impl Analyzer {
     }
 
     fn expression_if_type_name(&self, expression: &Expr) -> Option<String> {
-        let Expr::If { then_branch, else_branch, .. } = expression else { return None };
+        let Expr::If { then_branch, else_branch, span, .. } = expression else { return None };
+        if let Some(type_name) = self.if_result_types.get(&self.expression_cache_key(*span)) {
+            return Some(super::super::analyzer::canonical_type_name(type_name));
+        }
         let then_type = block_tail_type_name(self, then_branch);
         let else_type = else_branch.as_ref().and_then(|branch| match branch {
             crate::ast::IfBranch::Block(block) => block_tail_type_name(self, block),

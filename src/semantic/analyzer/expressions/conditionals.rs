@@ -1,8 +1,10 @@
-use crate::ast::{Expr, IfBranch, Stmt};
+use crate::ast::{Expr, IfBranch, PrimitiveType, Stmt, primitive_type};
 
 use super::super::errors::{SemanticError, SemanticErrorKind};
 use super::Analyzer;
+use crate::semantic::analyzer::canonical_type_name;
 use crate::semantic::analyzer::validation::expression_span;
+use crate::semantic::calls::shapes::integer_literal_takes_type;
 
 /// The ownership and access state of one binding at the end of a branch.
 type BranchState = (crate::semantic::state::OwnershipState, crate::semantic::state::AccessState);
@@ -32,6 +34,7 @@ impl Analyzer {
             self.reject_void_block_value(block)?;
         }
         self.validate_if_result(then_branch, else_branch.as_ref(), expression)?;
+        self.record_if_result_type(then_branch, else_branch.as_ref(), expression)?;
         self.model.conditional_facts.push(super::super::model::ConditionalFact {
             span: expression_span(expression),
             condition_span: expression_span(condition),
@@ -242,6 +245,53 @@ impl Analyzer {
         ))
     }
 
+    /// The type of the tail of an `if` arm. An unsuffixed integer literal
+    /// takes the integer type that the `if` is declared to produce (ADR-0119).
+    fn arm_tail_type(&self, expression: &Expr) -> Option<String> {
+        if let Some(expected) = self.expected_expression_type.as_ref() {
+            let name = canonical_type_name(expected);
+            if integer_literal_takes_type(&name, expression) {
+                return Some(name);
+            }
+        }
+        self.expression_type_name(expression)
+    }
+
+    /// Remembers the declared integer type of an `if` value when one of its
+    /// arms has it, so the type of the whole `if` is that type and not `Int`.
+    fn record_if_result_type(
+        &mut self,
+        then_branch: &crate::ast::Block,
+        else_branch: Option<&IfBranch>,
+        expression: &Expr,
+    ) -> Result<(), SemanticError> {
+        let Some(expected) = self.expected_expression_type.clone() else { return Ok(()) };
+        let name = canonical_type_name(&expected);
+        if !matches!(primitive_type(&name), Some(PrimitiveType::Integer { .. })) {
+            return Ok(());
+        }
+        let arms = std::iter::once(then_branch).chain(match else_branch {
+            Some(IfBranch::Block(block)) => Some(block),
+            _ => None,
+        });
+        for arm in arms {
+            if let Some(Stmt::Expression { expression: tail, .. }) = arm.statements.last()
+                && integer_literal_takes_type(&name, tail)
+            {
+                self.validate_expected_literal(tail, &expected)?;
+            }
+        }
+        let else_type = else_branch.and_then(|branch| match branch {
+            IfBranch::Block(block) => block_tail_type(self, block),
+            IfBranch::ElseIf(nested) => self.expression_type_name(nested),
+        });
+        if block_tail_type(self, then_branch).or(else_type).as_deref() == Some(name.as_str()) {
+            let key = self.expression_cache_key(expression_span(expression));
+            self.if_result_types.insert(key, expected);
+        }
+        Ok(())
+    }
+
     fn if_type_mismatch(&self, expected: &str, found: &str, expression: &Expr) -> SemanticError {
         SemanticError {
             kind: SemanticErrorKind::TypeMismatch {
@@ -259,8 +309,7 @@ fn block_tail_type(analyzer: &Analyzer, block: &crate::ast::Block) -> Option<Str
     let Some(Stmt::Expression { expression, span }) = block.statements.last() else {
         return None;
     };
-    (span.end == expression_span(expression).end)
-        .then(|| analyzer.expression_type_name(expression))?
+    (span.end == expression_span(expression).end).then(|| analyzer.arm_tail_type(expression))?
 }
 
 fn branch_diverges(block: &crate::ast::Block) -> bool {

@@ -100,6 +100,9 @@ pub(crate) struct Analyzer {
     pub(crate) expected_expression_type: Option<crate::ast::TypeName>,
     pub(crate) inferred_expression_types: HashMap<ExpressionCacheKey, crate::ast::TypeName>,
     pub(crate) case_result_types: HashMap<ExpressionCacheKey, crate::ast::TypeName>,
+    /// The integer type that an `if` value took from its declared target, so
+    /// that its literal arms are typed by it (ADR-0119).
+    pub(crate) if_result_types: HashMap<ExpressionCacheKey, crate::ast::TypeName>,
     pub(crate) type_registry: super::super::types::TypeRegistry,
     pub(crate) discarded_expression: bool,
     /// The span of the `case` or `if` whose value a `return` returns. Each of

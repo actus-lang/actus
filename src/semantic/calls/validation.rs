@@ -4,7 +4,7 @@ use crate::lexer::SourceSpan;
 use super::analyzer::Analyzer;
 use super::errors::{SemanticError, SemanticErrorKind};
 use super::model::{ArgumentRoleFact, ArgumentRoleSource};
-use super::shapes::argument_span;
+use super::shapes::{argument_span, integer_literal_takes_type};
 use super::state::OwnershipState;
 use super::{VerbSignature, shapes};
 
@@ -133,7 +133,7 @@ impl Analyzer {
             .unwrap_or_else(|| "unknown".to_owned());
         let expected =
             self.normalize_imported_type_key(&super::analyzer::canonical_type_name(payload_type));
-        if found != expected {
+        if found != expected && !integer_literal_takes_type(&expected, &argument.expression) {
             return Err(SemanticError {
                 kind: SemanticErrorKind::TypeMismatch {
                     callee: constructor.to_owned(),

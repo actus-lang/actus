@@ -46,6 +46,8 @@ mod generics;
 mod integer_comparisons;
 #[path = "semantic/integer_operands.rs"]
 mod integer_operands;
+#[path = "semantic/literal_contexts.rs"]
+mod literal_contexts;
 #[path = "semantic/literal_range.rs"]
 mod literal_range;
 #[path = "semantic/loans.rs"]
