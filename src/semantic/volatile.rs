@@ -37,11 +37,9 @@ impl Analyzer {
         if !structure.is_volatile() {
             return Err(SemanticError {
                 kind: SemanticErrorKind::InvalidReprC {
-                    declaration: address_type.to_owned(),
-                    reason: format!(
-                        "address target `{}` must be declared `meta volatile`",
-                        target.name
-                    ),
+                    declaration: target.name.clone(),
+                    reason: "the address target must be declared `meta volatile`".to_owned(),
+                    address_type: Some(address_type.to_owned()),
                 },
                 span: target.span,
             });

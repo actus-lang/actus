@@ -394,6 +394,7 @@ fn repr_error_at(
         kind: SemanticErrorKind::InvalidReprC {
             declaration: declaration.to_owned(),
             reason: reason.into(),
+            address_type: None,
         },
         span,
     }

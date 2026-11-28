@@ -157,7 +157,8 @@ fn expression_pattern_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
         SemanticErrorKind::EnumVariantArgumentCount { .. } => {
             DiagnosticCode::ENUM_VARIANT_ARGUMENT_COUNT
         }
-        SemanticErrorKind::EnumVariantArgumentName { .. } => {
+        SemanticErrorKind::EnumVariantArgumentName { .. }
+        | SemanticErrorKind::EnumVariantArgumentUnnamed { .. } => {
             DiagnosticCode::ENUM_VARIANT_ARGUMENT_NAME
         }
         SemanticErrorKind::EnumVariantArgumentTypeMismatch { .. } => {
@@ -268,7 +269,10 @@ fn ownership_call_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
 fn type_semantic_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
     Some(match kind {
         SemanticErrorKind::UnknownType { .. } => DiagnosticCode::UNKNOWN_TYPE,
-        SemanticErrorKind::UnknownTypeParameter { .. } => DiagnosticCode::UNKNOWN_TYPE_PARAMETER,
+        SemanticErrorKind::UnknownTypeParameter { .. }
+        | SemanticErrorKind::UninferredTypeParameter { .. } => {
+            DiagnosticCode::UNKNOWN_TYPE_PARAMETER
+        }
         SemanticErrorKind::GenericArityMismatch { .. } => DiagnosticCode::GENERIC_ARITY_MISMATCH,
         SemanticErrorKind::GenericConstraintMismatch { .. } => {
             DiagnosticCode::GENERIC_CONSTRAINT_MISMATCH

@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use crate::ast::{Argument, GenericParam, TypeIdentity, TypeName};
+use crate::ast::{Argument, GenericParam, GenericParamKind, TypeIdentity, TypeName};
 use crate::lexer::SourceSpan;
 
 use super::analyzer::Analyzer;
@@ -39,7 +39,7 @@ impl Analyzer {
             self.infer_generic_bindings(signature, arguments)
         };
         self.record_generic_call_instance(name, signature, &bindings, span);
-        let specialized = self.specialize_signature(signature, bindings, span)?;
+        let specialized = self.specialize_signature(name, signature, bindings, span)?;
         self.record_specialized_signature_instances(&specialized)?;
         Ok(specialized)
     }
@@ -117,6 +117,7 @@ impl Analyzer {
 
     fn specialize_signature(
         &self,
+        name: &str,
         signature: &VerbSignature,
         bindings: HashMap<String, TypeName>,
         span: SourceSpan,
@@ -124,7 +125,11 @@ impl Analyzer {
         for parameter in &signature.generic_parameters {
             if !bindings.contains_key(&parameter.name) {
                 return Err(SemanticError {
-                    kind: SemanticErrorKind::UnknownTypeParameter { name: parameter.name.clone() },
+                    kind: SemanticErrorKind::UninferredTypeParameter {
+                        verb: name.to_owned(),
+                        parameter: parameter.name.clone(),
+                        call: explicit_call_example(name, signature),
+                    },
                     span,
                 });
             }
@@ -189,4 +194,20 @@ fn substitute_type(type_name: &TypeName, bindings: &HashMap<String, TypeName>) -
         span: type_name.span,
         resolved: type_name.resolved,
     }
+}
+
+/// A call of `name` that names every generic parameter, such as `make[Int]()`
+/// or `pair[Int, Int](...)`; a constant parameter gets the argument `1`.
+fn explicit_call_example(name: &str, signature: &VerbSignature) -> String {
+    let arguments = signature
+        .generic_parameters
+        .iter()
+        .map(|parameter| match parameter.kind {
+            GenericParamKind::Type => "Int",
+            GenericParamKind::Const { .. } => "1",
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    let parameters = if signature.params.is_empty() { "" } else { "..." };
+    format!("{name}[{arguments}]({parameters})")
 }

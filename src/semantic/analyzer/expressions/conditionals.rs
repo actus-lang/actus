@@ -1,6 +1,6 @@
 use crate::ast::{Expr, IfBranch, PrimitiveType, Stmt, primitive_type};
 
-use super::super::errors::{SemanticError, SemanticErrorKind};
+use super::super::errors::{BranchConstruct, SemanticError, SemanticErrorKind, describe_ownership};
 use super::Analyzer;
 use crate::semantic::analyzer::canonical_type_name;
 use crate::semantic::analyzer::validation::expression_span;
@@ -126,8 +126,9 @@ impl Analyzer {
                 return Err(SemanticError {
                     kind: SemanticErrorKind::BranchStateMismatch {
                         name: binding.name.clone(),
-                        expected: format!("{before:?}"),
-                        found: format!("{after:?}"),
+                        construct: BranchConstruct::ShortCircuit,
+                        expected: describe_ownership(before).to_owned(),
+                        found: describe_ownership(after).to_owned(),
                     },
                     span: expression_span(right),
                 });
@@ -203,6 +204,7 @@ impl Analyzer {
             (false, false) => {
                 self.validate_branch_join(
                     &[then_state.to_vec(), else_state.to_vec()],
+                    BranchConstruct::If,
                     expression_span(expression),
                 )?;
                 self.restore_binding_states(then_state);

@@ -7,7 +7,8 @@ use super::super::analyzer::Analyzer;
 use super::super::analyzer::cast_literal_fits;
 use super::super::errors::{SemanticError, SemanticErrorKind};
 use super::diagnostics::{
-    duplicate_pattern, is_wildcard, non_exhaustive, pattern_type_mismatch, variant_key,
+    declared_payload_shape, duplicate_pattern, is_wildcard, non_exhaustive, pattern_type_mismatch,
+    variant_key, written_payload_shape,
 };
 
 impl Analyzer {
@@ -95,11 +96,14 @@ impl Analyzer {
             {
                 return Ok(());
             }
-            return Err(non_exhaustive("primitive", vec!["_".to_owned()], span));
+            let subject_type =
+                self.expression_type_name(subject).unwrap_or_else(|| "value".to_owned());
+            return Err(non_exhaustive(&subject_type, vec!["_".to_owned()], span));
         };
         if branches.iter().any(|branch| is_wildcard(&branch.pattern) && branch.guard.is_none()) {
             return Ok(());
         }
+        self.validate_variant_names(&enum_name, branches)?;
         let covered = branches
             .iter()
             .filter(|branch| branch.guard.is_none())
@@ -112,6 +116,28 @@ impl Analyzer {
             .map(|variant| variant.name.clone())
             .collect::<Vec<_>>();
         if missing.is_empty() { Ok(()) } else { Err(non_exhaustive(&enum_name, missing, span)) }
+    }
+
+    /// Rejects the first variant pattern of `enum_name` that names no variant
+    /// of it, so a misspelt variant is not reported as a missing one.
+    fn validate_variant_names(
+        &self,
+        enum_name: &str,
+        branches: &[CaseBranch],
+    ) -> Result<(), SemanticError> {
+        for branch in branches {
+            let Some(variant) = variant_key(&branch.pattern, enum_name) else { continue };
+            if !self.enum_types[enum_name].variants.iter().any(|item| item.name == variant) {
+                return Err(SemanticError {
+                    kind: SemanticErrorKind::UnknownEnumVariant {
+                        enum_name: enum_name.to_owned(),
+                        variant,
+                    },
+                    span: super::diagnostics::pattern_span(&branch.pattern),
+                });
+            }
+        }
+        Ok(())
     }
 
     pub(super) fn validate_pattern(
@@ -141,7 +167,12 @@ impl Analyzer {
                         span: *span,
                     });
                 };
-                self.validate_variant_payload(candidate.payload.clone(), payload, *span)
+                self.validate_variant_payload(
+                    (enum_name, variant),
+                    candidate.payload.clone(),
+                    payload,
+                    *span,
+                )
             }
         }
     }
@@ -167,24 +198,30 @@ impl Analyzer {
 
     fn validate_variant_payload(
         &self,
+        (enum_name, variant): (&str, &str),
         payload: EnumPayload,
         pattern: &VariantPayload,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        match (payload, pattern) {
+        match (&payload, pattern) {
             (EnumPayload::Unit, VariantPayload::Unit) => Ok(()),
             (EnumPayload::Tuple(types), VariantPayload::Positional(bindings)) => {
-                self.validate_payload_count(types.len(), bindings.len(), span)
+                self.validate_payload_count((enum_name, variant), types.len(), bindings.len(), span)
             }
             (EnumPayload::Struct(fields), VariantPayload::Named(patterns)) => {
-                self.validate_named_payload(fields.len(), &fields, patterns, span)
+                self.validate_named_payload((enum_name, variant), fields, patterns, span)
             }
-            _ => Err(pattern_type_mismatch("matching payload", "different payload", span)),
+            _ => Err(pattern_type_mismatch(
+                &declared_payload_shape(enum_name, variant, &payload),
+                &written_payload_shape(enum_name, variant, pattern),
+                span,
+            )),
         }
     }
 
     fn validate_payload_count(
         &self,
+        (enum_name, variant): (&str, &str),
         expected: usize,
         found: usize,
         span: SourceSpan,
@@ -194,8 +231,8 @@ impl Analyzer {
         }
         Err(SemanticError {
             kind: SemanticErrorKind::EnumVariantArgumentCount {
-                enum_name: "pattern".to_owned(),
-                variant: "payload".to_owned(),
+                enum_name: enum_name.to_owned(),
+                variant: variant.to_owned(),
                 expected,
                 found,
             },
@@ -205,12 +242,12 @@ impl Analyzer {
 
     fn validate_named_payload(
         &self,
-        expected: usize,
+        (enum_name, variant): (&str, &str),
         fields: &[crate::ast::EnumField],
         patterns: &[crate::ast::NamedPattern],
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        self.validate_payload_count(expected, patterns.len(), span)?;
+        self.validate_payload_count((enum_name, variant), fields.len(), patterns.len(), span)?;
         let mut names = HashSet::new();
         for item in patterns {
             if !names.insert(item.name.clone()) {
@@ -219,8 +256,8 @@ impl Analyzer {
             if !fields.iter().any(|field| field.name == item.name) {
                 return Err(SemanticError {
                     kind: SemanticErrorKind::EnumVariantArgumentName {
-                        enum_name: "pattern".to_owned(),
-                        variant: "payload".to_owned(),
+                        enum_name: enum_name.to_owned(),
+                        variant: variant.to_owned(),
                         name: item.name.clone(),
                     },
                     span: item.span,

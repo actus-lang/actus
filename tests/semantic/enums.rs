@@ -152,7 +152,7 @@ fn rejects_non_exhaustive_enum_and_primitive_patterns() {
             .expect_err("primitive matches require a wildcard");
     assert!(matches!(
         primitive_error.kind,
-        SemanticErrorKind::NonExhaustiveMatch { subject, .. } if subject == "primitive"
+        SemanticErrorKind::NonExhaustiveMatch { subject, .. } if subject == "Int"
     ));
 }
 
@@ -164,7 +164,7 @@ fn guarded_patterns_do_not_provide_exhaustiveness() {
     .expect_err("a guarded primitive wildcard must not cover every value");
     assert!(matches!(
         primitive_error.kind,
-        SemanticErrorKind::NonExhaustiveMatch { subject, .. } if subject == "primitive"
+        SemanticErrorKind::NonExhaustiveMatch { subject, .. } if subject == "Int"
     ));
 
     let enum_error = analyze_source(

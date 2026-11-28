@@ -1,7 +1,7 @@
 use crate::ast::{Block, CaseBody, Expr, IfBranch, Stmt};
 use crate::lexer::SourceSpan;
 
-use super::super::errors::{SemanticError, SemanticErrorKind};
+use super::super::errors::{BranchConstruct, SemanticError, SemanticErrorKind, describe_ownership};
 use super::Analyzer;
 
 impl Analyzer {
@@ -55,8 +55,9 @@ impl Analyzer {
                     return Err(SemanticError {
                         kind: SemanticErrorKind::BranchStateMismatch {
                             name: self.model.bindings[index].name.clone(),
-                            expected: format!("{expected:?}"),
-                            found: format!("{found:?}"),
+                            construct: BranchConstruct::Loop,
+                            expected: describe_ownership(expected).to_owned(),
+                            found: describe_ownership(found).to_owned(),
                         },
                         span,
                     });

@@ -10,6 +10,8 @@ mod array_copy;
 mod arrays;
 #[path = "semantic/borrowing.rs"]
 mod borrowing;
+#[path = "semantic/branch_state_messages.rs"]
+mod branch_state_messages;
 #[path = "semantic/branch_value_types.rs"]
 mod branch_value_types;
 #[path = "semantic/call_result_views.rs"]
@@ -60,6 +62,8 @@ mod loop_breaks;
 mod loop_moves;
 #[path = "semantic/misleading_messages.rs"]
 mod misleading_messages;
+#[path = "semantic/message_names.rs"]
+mod message_names;
 #[path = "semantic/move_only_fields.rs"]
 mod move_only_fields;
 #[path = "semantic/move_out_of_view.rs"]
@@ -74,6 +78,8 @@ mod partial_field_moves;
 mod pattern_literals;
 #[path = "semantic/pattern_ownership.rs"]
 mod pattern_ownership;
+#[path = "semantic/pattern_messages.rs"]
+mod pattern_messages;
 #[path = "semantic/place_replacements.rs"]
 mod place_replacements;
 #[path = "semantic/repr.rs"]

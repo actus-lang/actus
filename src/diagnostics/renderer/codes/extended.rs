@@ -171,6 +171,11 @@ fn enum_variant_message(kind: &SemanticErrorKind) -> Option<String> {
         SemanticErrorKind::EnumVariantArgumentName { enum_name, variant, name } => {
             format!("unknown field `{name}` for variant `{enum_name}.{variant}`")
         }
+        SemanticErrorKind::EnumVariantArgumentUnnamed { enum_name, variant } => {
+            format!(
+                "variant `{enum_name}.{variant}` takes named fields; write each argument as `name: value`"
+            )
+        }
         SemanticErrorKind::EnumVariantArgumentTypeMismatch {
             variant,
             parameter,
@@ -220,9 +225,10 @@ fn guard_semantic_message(kind: &SemanticErrorKind) -> Option<String> {
         SemanticErrorKind::ConditionTypeMismatch { found } => {
             format!("`if` condition must be `Bool`, found `{found}`")
         }
-        SemanticErrorKind::BranchStateMismatch { name, expected, found } => {
+        SemanticErrorKind::BranchStateMismatch { name, construct, expected, found } => {
             format!(
-                "case branch state mismatch for `{name}`: expected `{expected}`, found `{found}`"
+                "{} leave `{name}` in different states: {expected} on one path, {found} on another",
+                construct.paths()
             )
         }
         _ => return None,
@@ -242,7 +248,12 @@ fn struct_declaration_message(kind: &SemanticErrorKind) -> Option<String> {
         SemanticErrorKind::DuplicatePackName { name } => {
             format!("duplicate pack declaration `{name}`")
         }
-        SemanticErrorKind::InvalidReprC { declaration, reason } => {
+        SemanticErrorKind::InvalidReprC { declaration, address_type: Some(address), .. } => {
+            format!(
+                "`{declaration}` cannot be the target of `{address}`; declare it `meta volatile`"
+            )
+        }
+        SemanticErrorKind::InvalidReprC { declaration, reason, .. } => {
             format!("invalid `repr(C)` declaration `{declaration}`: {reason}")
         }
         SemanticErrorKind::InvalidCopyType { declaration, reason } => {
@@ -379,7 +390,7 @@ fn type_signature_message(kind: &SemanticErrorKind) -> Option<String> {
 fn type_result_message(kind: &SemanticErrorKind) -> Option<String> {
     let message = match kind {
         SemanticErrorKind::ReceiverTypeMismatch { method, expected, found } => {
-            format!("receiver type mismatch for `{method}`: expected `{expected}`, found `{found}")
+            format!("receiver type mismatch for `{method}`: expected `{expected}`, found `{found}`")
         }
         SemanticErrorKind::MissingReturnValue => {
             "verb must return a value on every path".to_owned()
@@ -394,6 +405,9 @@ fn type_contract_message(kind: &SemanticErrorKind) -> Option<String> {
         SemanticErrorKind::UnknownType { name } => format!("unknown type `{name}`"),
         SemanticErrorKind::UnknownTypeParameter { name } => {
             format!("undeclared generic type parameter `{name}`")
+        }
+        SemanticErrorKind::UninferredTypeParameter { verb, parameter, call } => {
+            format!("type parameter `{parameter}` of `{verb}` cannot be inferred; write `{call}`")
         }
         SemanticErrorKind::GenericArityMismatch { name, expected, found } => {
             format!(

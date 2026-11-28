@@ -161,6 +161,12 @@ pub enum SemanticErrorKind {
     UnknownTypeParameter {
         name: String,
     },
+    /// A type parameter no argument fixes; `call` names every parameter.
+    UninferredTypeParameter {
+        verb: String,
+        parameter: String,
+        call: String,
+    },
     GenericArityMismatch {
         name: String,
         expected: usize,
@@ -281,6 +287,8 @@ pub enum SemanticErrorKind {
     InvalidReprC {
         declaration: String,
         reason: String,
+        /// The volatile address type whose target is `declaration`.
+        address_type: Option<String>,
     },
     InvalidCopyType {
         declaration: String,
@@ -423,6 +431,11 @@ pub enum SemanticErrorKind {
         variant: String,
         name: String,
     },
+    /// A positional argument was given to a variant that declares named fields.
+    EnumVariantArgumentUnnamed {
+        enum_name: String,
+        variant: String,
+    },
     EnumVariantArgumentTypeMismatch {
         variant: String,
         parameter: String,
@@ -458,6 +471,7 @@ pub enum SemanticErrorKind {
     },
     BranchStateMismatch {
         name: String,
+        construct: super::BranchConstruct,
         expected: String,
         found: String,
     },

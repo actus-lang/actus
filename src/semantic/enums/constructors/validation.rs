@@ -116,10 +116,9 @@ impl Analyzer {
         for argument in arguments {
             let Some(name) = &argument.name else {
                 return Err(SemanticError {
-                    kind: SemanticErrorKind::EnumVariantArgumentName {
+                    kind: SemanticErrorKind::EnumVariantArgumentUnnamed {
                         enum_name: enum_name.to_owned(),
                         variant: variant.to_owned(),
-                        name: "<positional>".to_owned(),
                     },
                     span: variants::argument_span(argument),
                 });
