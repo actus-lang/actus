@@ -9,12 +9,14 @@
 use std::path::Path;
 
 use crate::SharedSourceMap;
-use crate::ast::TopLevelDecl;
+use crate::ast::{Program, TopLevelDecl};
 use crate::diagnostics::{Diagnostic, module_diagnostic};
 use crate::lexer::{SourceSpan, scan};
 use crate::modules::{ModuleError, ModuleResolutionError};
 
-use super::diagnostics::mapped_finding;
+use super::diagnostics::{
+    mapped_finding, parse_diagnostic_with_fixes, semantic_diagnostic_with_fixes,
+};
 use super::reporting::{ColorPolicy, Finding, FindingSink, TerminalSink};
 
 /// The finding of a failure about a whole module file, or `None` when the
@@ -59,14 +61,28 @@ pub(super) fn file_failure_line(
 /// The finding of a module failure: at its file when it is about a whole file,
 /// at its source location otherwise. `fallback_source` is the text of
 /// `fallback_path`, when it is known.
+///
+/// `programs` are the programs a semantic failure was found in; they let the
+/// finding carry the fixes that need a declaration (a struct, an enum, a verb).
 pub(super) fn module_failure_finding(
     source_map: &SharedSourceMap,
     fallback_path: &Path,
     fallback_source: Option<&str>,
     error: &ModuleError,
+    programs: &[&Program],
 ) -> Finding {
     file_failure_finding(source_map, fallback_path, error).unwrap_or_else(|| {
-        mapped_finding(source_map, fallback_path, fallback_source, module_diagnostic(error))
+        let diagnostic = match error {
+            ModuleError::Parse { error: parse_error, path } => {
+                parse_diagnostic_with_fixes(source_map, parse_error)
+                    .with_source_path(path.display().to_string())
+            }
+            ModuleError::Semantic(semantic_error) => {
+                semantic_diagnostic_with_fixes(source_map, semantic_error, programs)
+            }
+            _ => module_diagnostic(error),
+        };
+        mapped_finding(source_map, fallback_path, fallback_source, diagnostic)
     })
 }
 
@@ -82,6 +98,7 @@ pub(super) fn report_module_failure(
         fallback_path,
         Some(fallback_source),
         error,
+        &[],
     ));
 }
 

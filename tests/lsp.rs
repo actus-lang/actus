@@ -15,6 +15,8 @@ mod lsp_platform;
 mod lsp_production;
 #[path = "lsp/protocol.rs"]
 mod lsp_protocol;
+#[path = "lsp/quick_fixes.rs"]
+mod lsp_quick_fixes;
 #[path = "lsp/semantic.rs"]
 mod lsp_semantic;
 #[path = "lsp/semantic_intelligence.rs"]

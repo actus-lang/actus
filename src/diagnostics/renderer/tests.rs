@@ -2,7 +2,9 @@ use serde_json::Value;
 
 use crate::lexer::SourceSpan;
 
-use super::super::{Diagnostic, DiagnosticCode, DiagnosticRelatedLocation};
+use super::super::{
+    Diagnostic, DiagnosticCode, DiagnosticFix, DiagnosticRelatedLocation, FixApplicability, FixEdit,
+};
 use super::{DiagnosticPlace, diagnostic_json, render_json_diagnostics};
 
 /// A line that starts with two characters of two bytes each, so a byte
@@ -29,6 +31,7 @@ fn keys_are_snake_case() {
             "code",
             "end",
             "explanation",
+            "fixes",
             "message",
             "phase",
             "related",
@@ -97,4 +100,66 @@ fn the_list_renderer_has_byte_spans_and_no_positions() {
     assert_eq!(entries[0]["span"]["start"], 10);
     assert_eq!(entries[0]["start"], Value::Null);
     assert_eq!(entries[0]["end"], Value::Null);
+}
+
+fn fix_with(edits: Vec<FixEdit>, applicability: FixApplicability) -> DiagnosticFix {
+    DiagnosticFix::new("rename to `xy`", applicability, edits).expect("applicable edits")
+}
+
+#[test]
+fn a_diagnostic_without_a_fix_has_an_empty_fixes_list() {
+    let entry = diagnostic_json(&diagnostic_at(SourceSpan::new(0, 1)), DiagnosticPlace::ByteSpan);
+    assert_eq!(entry["fixes"], serde_json::json!([]));
+}
+
+#[test]
+fn a_fix_has_a_title_an_applicability_and_located_edits() {
+    // `x` is the third character of line 2 and at byte 10.
+    let edit = FixEdit::new(None, SourceSpan::new(10, 11), "xy");
+    let fix = fix_with(vec![edit], FixApplicability::Safe);
+    let diagnostic = diagnostic_at(SourceSpan::new(10, 11)).with_fix(fix);
+    let entry = diagnostic_json(&diagnostic, DiagnosticPlace::InSource(SOURCE));
+    assert_eq!(
+        entry["fixes"],
+        serde_json::json!([{
+            "title": "rename to `xy`",
+            "applicability": "safe",
+            "edits": [{
+                "source_path": "src/main.act",
+                "span": { "start": 10, "end": 11 },
+                "start": { "line": 2, "column": 3 },
+                "end": { "line": 2, "column": 4 },
+                "replacement": "xy"
+            }]
+        }])
+    );
+}
+
+#[test]
+fn a_review_fix_says_review() {
+    let fix =
+        fix_with(vec![FixEdit::new(None, SourceSpan::new(0, 1), "")], FixApplicability::Review);
+    let entry = diagnostic_json(
+        &diagnostic_at(SourceSpan::new(0, 1)).with_fix(fix),
+        DiagnosticPlace::ByteSpan,
+    );
+    assert_eq!(entry["fixes"][0]["applicability"], "review");
+    assert_eq!(entry["fixes"][0]["edits"][0]["start"], Value::Null);
+}
+
+#[test]
+fn an_edit_in_another_file_names_it_and_has_no_position() {
+    let edits = vec![
+        FixEdit::new(None, SourceSpan::new(10, 11), "a"),
+        FixEdit::new(Some("src/other.act".to_owned()), SourceSpan::new(0, 5), "b"),
+    ];
+    let diagnostic =
+        diagnostic_at(SourceSpan::new(10, 11)).with_fix(fix_with(edits, FixApplicability::Safe));
+    let entry = diagnostic_json(&diagnostic, DiagnosticPlace::InSource(SOURCE));
+    let edits = &entry["fixes"][0]["edits"];
+    assert_eq!(edits[0]["source_path"], "src/main.act");
+    assert_eq!(edits[0]["start"], serde_json::json!({ "line": 2, "column": 3 }));
+    assert_eq!(edits[1]["source_path"], "src/other.act");
+    assert_eq!(edits[1]["start"], Value::Null);
+    assert_eq!(edits[1]["span"]["end"], 5);
 }

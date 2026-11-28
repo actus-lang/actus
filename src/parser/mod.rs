@@ -5,6 +5,7 @@ mod cursor;
 mod declarations;
 mod enums;
 mod expressions;
+mod fix_suggestions;
 mod generics;
 mod grammar;
 mod metadata;
@@ -16,7 +17,11 @@ mod state;
 mod statements;
 mod structs;
 
+pub(crate) use fix_suggestions::missing_token_fix;
 pub use grammar::parse;
 pub(crate) use spans::expression_span;
 use state::identifier_text;
 pub use state::{ParseError, ParseErrorCode, ParseErrorKind, Parser};
+
+#[cfg(test)]
+mod tests;

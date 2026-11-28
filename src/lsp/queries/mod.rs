@@ -10,7 +10,9 @@ pub(super) mod source;
 
 use self::model as semantic_model;
 use self::{bounds as query_bounds, cache as query_cache, handlers as query_handlers};
-use super::editor::{code_lens, completion, definition, formatting, hover, rename, workflow};
+use super::editor::{
+    code_lens, completion, definition, formatting, hover, quick_fixes, rename, workflow,
+};
 use super::protocol;
 use super::protocol::{cancellation, server};
 use super::workspace::{documents, position};

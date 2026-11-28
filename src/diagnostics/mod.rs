@@ -1,11 +1,13 @@
 mod catalog;
 mod code;
+mod fix;
 mod model;
 mod renderer;
 mod strict_codes;
 
 pub use catalog::{CatalogEntry, catalog_entries, catalog_entry};
 pub use code::DiagnosticCode;
+pub use fix::{DiagnosticFix, FixApplicability, FixEdit, FixError};
 pub use model::{
     Diagnostic, DiagnosticCatalogError, DiagnosticDefinition, DiagnosticPhase,
     DiagnosticRelatedLocation, DiagnosticSeverity, sort_diagnostics, validate_diagnostic_catalog,
@@ -16,6 +18,7 @@ pub use renderer::{
     render_parse_error, render_semantic_error, render_unlocated_diagnostic,
     render_unlocated_semantic_error, semantic_diagnostic,
 };
+pub(crate) use renderer::{parse_error_fixes, semantic_error_fixes};
 pub use strict_codes::{
     STRICT_ACTUS_FIXTURE_RUST_SOURCE, STRICT_BUNDLED_COMPONENT_MISSING, STRICT_CODE_RANGE_END,
     STRICT_CODE_RANGE_START, STRICT_CONFIGURATION_FAILURE, STRICT_DOCUMENTATION_CONTRADICTION,
@@ -29,3 +32,6 @@ pub use strict_codes::{
     STRICT_SOURCE_FUNCTION_HARD_LIMIT, STRICT_SOURCE_FUNCTION_SPLIT_REQUIRED,
     STRICT_SOURCE_LIMIT_SUPPRESSION, StrictDiagnosticCategory, strict_code_category,
 };
+
+#[cfg(test)]
+mod tests;

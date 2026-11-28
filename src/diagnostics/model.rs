@@ -2,6 +2,8 @@ use std::collections::BTreeMap;
 
 use crate::lexer::SourceSpan;
 
+use super::fix::DiagnosticFix;
+
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 /// The compiler phase that produced a validation diagnostic.
 pub enum DiagnosticPhase {
@@ -128,6 +130,7 @@ pub struct Diagnostic {
     explanation: Option<String>,
     suggestion: Option<String>,
     related: Vec<DiagnosticRelatedLocation>,
+    fixes: Vec<DiagnosticFix>,
 }
 
 impl Diagnostic {
@@ -185,6 +188,18 @@ impl Diagnostic {
         self
     }
 
+    /// Attaches one way to correct the program. Two fixes of one diagnostic
+    /// are alternatives.
+    pub fn with_fix(mut self, fix: DiagnosticFix) -> Self {
+        self.fixes.push(fix);
+        self
+    }
+
+    /// Returns the fixes in the order they were attached.
+    pub fn fixes(&self) -> &[DiagnosticFix] {
+        &self.fixes
+    }
+
     /// Returns the stable diagnostic code.
     pub fn code(&self) -> &str {
         &self.code
@@ -235,10 +250,12 @@ impl Diagnostic {
         source_path: Option<String>,
         span: SourceSpan,
         related: Vec<DiagnosticRelatedLocation>,
+        fixes: Vec<DiagnosticFix>,
     ) -> Self {
         self.source_path = source_path;
         self.span = span;
         self.related = related;
+        self.fixes = fixes;
         self
     }
 
@@ -258,6 +275,7 @@ impl Diagnostic {
             explanation: None,
             suggestion: None,
             related: Vec::new(),
+            fixes: Vec::new(),
         }
     }
 }

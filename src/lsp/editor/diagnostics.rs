@@ -1,15 +1,17 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::ast::Program;
 use crate::configuration::CompilerConfiguration;
 use crate::diagnostics::{
     Diagnostic, DiagnosticSeverity, lex_diagnostic, module_diagnostic, parse_diagnostic,
-    render_diagnostic, semantic_diagnostic, sort_diagnostics,
+    parse_error_fixes, render_diagnostic, semantic_diagnostic, semantic_error_fixes,
+    sort_diagnostics,
 };
 use crate::lexer::{SourceSpan, TokenKind, scan};
 use crate::modules::{ModuleError, ModuleResolver};
 use crate::parser::{ParseError, ParseErrorKind, parse};
-use crate::semantic::{analyze, filter_program_for_target_checked};
+use crate::semantic::{SemanticError, analyze, filter_program_for_target_checked};
 use crate::target::TargetSpec;
 
 use super::position::{LineIndex, LspRange};
@@ -39,13 +41,30 @@ pub fn analyze_document_for_target(
     overlays: &std::collections::HashMap<PathBuf, String>,
     target: &TargetSpec,
 ) -> Vec<LspDiagnostic> {
-    let diagnostics = collect_diagnostics(uri, source, overlays, target);
     let index = LineIndex::new(source);
-    diagnostics
-        .into_iter()
-        .map(|diagnostic| to_lsp_diagnostic(source, &index, &diagnostic))
-        .take(MAX_DIAGNOSTICS)
+    document_diagnostics(uri, source, overlays, target)
+        .iter()
+        .map(|diagnostic| to_lsp_diagnostic(source, &index, diagnostic))
         .collect()
+}
+
+/// The diagnostics of one document in the shared model, each with the fixes
+/// `actus check` offers for it (ADR-0127).
+///
+/// The fixes are computed by the same pure functions as the command line, from
+/// the document text given here, so unsaved edits are what the fixes see. A
+/// code action recomputes them from the current text instead of reading a
+/// cache that an edit could leave stale. The result is bounded like the
+/// published list, so a code action sees the diagnostics the editor shows.
+pub(super) fn document_diagnostics(
+    uri: &str,
+    source: &str,
+    overlays: &std::collections::HashMap<PathBuf, String>,
+    target: &TargetSpec,
+) -> Vec<Diagnostic> {
+    let mut diagnostics = collect_diagnostics(uri, source, overlays, target);
+    diagnostics.truncate(MAX_DIAGNOSTICS);
+    diagnostics
 }
 
 fn collect_diagnostics(
@@ -67,7 +86,7 @@ fn collect_diagnostics(
         }
     };
     if let Some(result) = analyze_package_module(uri, &program, overlays, target) {
-        let mut diagnostics = package_diagnostics(result);
+        let mut diagnostics = package_diagnostics(result, source, &program);
         if diagnostics.is_empty() {
             diagnostics.extend(stack_limit_target_diagnostic(uri, &program, target));
         }
@@ -75,7 +94,7 @@ fn collect_diagnostics(
         return diagnostics;
     }
     if let Some(result) = analyze_test_fixture(uri, &program, target) {
-        let mut diagnostics = package_diagnostics(result);
+        let mut diagnostics = package_diagnostics(result, source, &program);
         sort_diagnostics(&mut diagnostics);
         return diagnostics;
     }
@@ -84,7 +103,7 @@ fn collect_diagnostics(
         Err(error) => return vec![semantic_diagnostic(&error)],
     };
     if let Err(error) = analyze(&program) {
-        return vec![semantic_diagnostic(&error)];
+        return vec![semantic_diagnostic_with_fixes(&error, &[&program], source)];
     }
     stack_limit_target_diagnostic(uri, &program, target).into_iter().collect()
 }
@@ -216,11 +235,33 @@ fn is_project_entry_with_imports(
             .any(|declaration| matches!(declaration, crate::ast::TopLevelDecl::Import(_)))
 }
 
-fn package_diagnostics(result: Result<(), ModuleError>) -> Vec<Diagnostic> {
+/// The diagnostics of a package analysis. A semantic failure carries the fixes
+/// computed from the document's own program: the fix producers check the
+/// tokens under the error span, so a failure that belongs to another file of
+/// the package gets no fix, and a declaration that lives in another file is
+/// not found.
+fn package_diagnostics(
+    result: Result<(), ModuleError>,
+    source: &str,
+    program: &Program,
+) -> Vec<Diagnostic> {
     match result {
         Ok(()) => Vec::new(),
+        Err(ModuleError::Semantic(error)) => {
+            vec![semantic_diagnostic_with_fixes(&error, &[program], source)]
+        }
         Err(error) => vec![module_diagnostic(&error)],
     }
+}
+
+fn semantic_diagnostic_with_fixes(
+    error: &SemanticError,
+    programs: &[&Program],
+    source: &str,
+) -> Diagnostic {
+    semantic_error_fixes(error, programs, source, 0)
+        .into_iter()
+        .fold(semantic_diagnostic(error), Diagnostic::with_fix)
 }
 
 fn clamp_span(span: crate::lexer::SourceSpan, source_length: usize) -> crate::lexer::SourceSpan {
@@ -251,7 +292,9 @@ fn path_components(path: &Path) -> Vec<String> {
 }
 
 fn recovered_parse_diagnostic(source: &str, error: &ParseError) -> Diagnostic {
-    let diagnostic = parse_diagnostic(error);
+    let diagnostic = parse_error_fixes(error, source, 0)
+        .into_iter()
+        .fold(parse_diagnostic(error), Diagnostic::with_fix);
     if matches!(
         error.kind,
         ParseErrorKind::UnexpectedEndOfInput { .. }
@@ -263,7 +306,11 @@ fn recovered_parse_diagnostic(source: &str, error: &ParseError) -> Diagnostic {
     }
 }
 
-fn to_lsp_diagnostic(source: &str, index: &LineIndex, diagnostic: &Diagnostic) -> LspDiagnostic {
+pub(super) fn to_lsp_diagnostic(
+    source: &str,
+    index: &LineIndex,
+    diagnostic: &Diagnostic,
+) -> LspDiagnostic {
     let span = clamp_span(diagnostic.span(), source.len());
     let start = index.position(source, span.start);
     let end = index.position(source, span.end.max(span.start));

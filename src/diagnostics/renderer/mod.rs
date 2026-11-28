@@ -2,6 +2,7 @@ mod codes;
 mod json;
 mod module;
 mod render;
+mod suggested_fixes;
 mod token_names;
 
 #[cfg(test)]
@@ -16,3 +17,4 @@ pub use render::{
     render_lex_error, render_parse_error, render_semantic_error, render_unlocated_diagnostic,
     render_unlocated_semantic_error, semantic_diagnostic,
 };
+pub(crate) use suggested_fixes::{parse_error_fixes, semantic_error_fixes};

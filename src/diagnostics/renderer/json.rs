@@ -3,7 +3,8 @@ use serde_json::{Value, json};
 use crate::lexer::SourceSpan;
 
 use super::super::{
-    Diagnostic, DiagnosticPhase, DiagnosticRelatedLocation, DiagnosticSeverity, sort_diagnostics,
+    Diagnostic, DiagnosticFix, DiagnosticPhase, DiagnosticRelatedLocation, DiagnosticSeverity,
+    FixApplicability, FixEdit, sort_diagnostics,
 };
 use super::render::line_column;
 
@@ -43,7 +44,8 @@ pub fn render_json_diagnostics(diagnostics: &[Diagnostic]) -> Result<String, ser
 ///
 /// A related location gets its `start` and `end` when the text of its file is
 /// at hand: it is the file of the diagnostic, unless the location names
-/// another path.
+/// another path. A fix edit follows the same rule, and an edit without a path
+/// names the diagnostic's own file.
 pub fn diagnostic_json(diagnostic: &Diagnostic, place: DiagnosticPlace<'_>) -> Value {
     let related = diagnostic
         .related_locations()
@@ -59,6 +61,11 @@ pub fn diagnostic_json(diagnostic: &Diagnostic, place: DiagnosticPlace<'_>) -> V
         "source_path": diagnostic.source_path(),
         "suggestion": diagnostic.suggestion(),
         "related": related,
+        "fixes": diagnostic
+            .fixes()
+            .iter()
+            .map(|fix| fix_json(diagnostic, fix, place))
+            .collect::<Vec<_>>(),
     });
     add_place(&mut entry, diagnostic.span(), place);
     entry
@@ -80,6 +87,33 @@ fn related_json(
         "source_path": location.source_path(),
     });
     add_place(&mut entry, location.span(), place);
+    entry
+}
+
+fn fix_json(diagnostic: &Diagnostic, fix: &DiagnosticFix, place: DiagnosticPlace<'_>) -> Value {
+    let edits =
+        fix.edits().iter().map(|edit| edit_json(diagnostic, edit, place)).collect::<Vec<_>>();
+    json!({
+        "title": fix.title(),
+        "applicability": match fix.applicability() {
+            FixApplicability::Safe => "safe",
+            FixApplicability::Review => "review",
+        },
+        "edits": edits,
+    })
+}
+
+fn edit_json(diagnostic: &Diagnostic, edit: &FixEdit, place: DiagnosticPlace<'_>) -> Value {
+    let source_path = edit.source_path().or(diagnostic.source_path());
+    let place = match place {
+        DiagnosticPlace::InSource(_) if source_path == diagnostic.source_path() => place,
+        _ => DiagnosticPlace::ByteSpan,
+    };
+    let mut entry = json!({
+        "source_path": source_path,
+        "replacement": edit.replacement(),
+    });
+    add_place(&mut entry, edit.span(), place);
     entry
 }
 

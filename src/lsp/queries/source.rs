@@ -7,6 +7,7 @@ use super::documents::DocumentStore;
 use super::formatting::{format_document, organize_imports};
 use super::protocol::ResponseMetadata;
 use super::query_handlers::stale_version;
+use super::quick_fixes::quick_fixes;
 use crate::target::TargetSpec;
 
 pub(in crate::lsp) struct Context<'a, W> {
@@ -57,16 +58,47 @@ fn code_action(
         metadata.result_state = "stale";
         return super::server::respond(output, id, json!([]), metadata, cancellation);
     }
-    let Some((range, new_text)) = format_document(&document.text) else {
-        metadata.result_state = "invalid";
-        return super::server::respond(output, id, json!([]), metadata, cancellation);
-    };
-    let format_action = json!({"title":"Format document","kind":"source.format","edit":{"changes":{uri:[{"range":range,"newText":new_text}]}}});
-    let mut actions = vec![format_action];
-    if let Some((range, new_text)) = organize_imports(&document.text) {
-        actions.push(json!({"title":"Organize imports and facade opens","kind":"source.organizeImports","edit":{"changes":{uri:[{"range":range,"newText":new_text}]}}}));
+    let only = requested_kinds(&params);
+    let mut actions = Vec::new();
+    if kind_is_requested(&only, "quickfix") {
+        actions.extend(quick_fixes(&params, uri, &document.text, store, context.target));
+    }
+    if kind_is_requested(&only, "source") {
+        match source_actions(uri, &document.text) {
+            Some(source) => actions.extend(source),
+            None if actions.is_empty() => metadata.result_state = "invalid",
+            None => {}
+        }
     }
     super::server::respond(output, id, Value::Array(actions), metadata, cancellation)
+}
+
+/// The `source.format` and `source.organizeImports` actions, or `None` when
+/// the document does not parse and cannot be formatted.
+fn source_actions(uri: &str, text: &str) -> Option<Vec<Value>> {
+    let (range, new_text) = format_document(text)?;
+    let format_action = json!({"title":"Format document","kind":"source.format","edit":{"changes":{uri:[{"range":range,"newText":new_text}]}}});
+    let mut actions = vec![format_action];
+    if let Some((range, new_text)) = organize_imports(text) {
+        actions.push(json!({"title":"Organize imports and facade opens","kind":"source.organizeImports","edit":{"changes":{uri:[{"range":range,"newText":new_text}]}}}));
+    }
+    Some(actions)
+}
+
+/// The kinds of `context.only`, or `None` when the client did not restrict them.
+fn requested_kinds(params: &Value) -> Option<Vec<&str>> {
+    let only = params.get("context")?.get("only")?.as_array()?;
+    Some(only.iter().filter_map(Value::as_str).collect())
+}
+
+/// Whether the client wants actions of `family` (`quickfix` or `source`): it
+/// sent no restriction, or one of its kinds is the family or a kind inside it.
+fn kind_is_requested(only: &Option<Vec<&str>>, family: &str) -> bool {
+    only.as_ref().is_none_or(|kinds| {
+        kinds.iter().any(|kind| {
+            *kind == family || kind.strip_prefix(family).is_some_and(|rest| rest.starts_with('.'))
+        })
+    })
 }
 
 pub(in crate::lsp) fn rename(

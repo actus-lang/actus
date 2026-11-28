@@ -33,7 +33,7 @@ pub(super) fn initialize_result(target: &TargetSpec, params: &Value) -> Value {
             "completionProvider": {"triggerCharacters": ["u", "i", "f"], "resolveProvider": true},
             "signatureHelpProvider": {"triggerCharacters": ["(", ","]},
             "renameProvider": {"prepareProvider": true},
-            "codeActionProvider": {"codeActionKinds": ["source.format", "source.organizeImports"]},
+            "codeActionProvider": {"codeActionKinds": ["quickfix", "source.format", "source.organizeImports"]},
             "codeLensProvider": {"resolveProvider": false},
             "semanticTokensProvider": {
                 "full": true,
