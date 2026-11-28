@@ -119,8 +119,22 @@ is never removed or renamed without one.
 
 A later change adds `fixes` to each diagnostic. Each fix is one way to
 correct the program; when a diagnostic has two fixes, they are alternatives.
-A fix is a list of edits, each a `source_path`, a `span` and the replacement
-text. An insertion has an empty span, a deletion an empty replacement.
+A fix has a short `title`, an `applicability` and a list of edits, each a
+`source_path`, a `span` and the replacement text. An insertion has an empty
+span, a deletion an empty replacement.
+
+The `applicability` is one of two values:
+
+- `safe`: applying the fix cannot change what the program means, such as
+  inserting a missing `;` or renaming a misspelled parameter, field or
+  variant to the only name that fits. A tool or an agent may apply it
+  without asking.
+- `review`: the fix changes behaviour or removes code, such as changing the
+  role of an argument (`dat` transfers ownership) or deleting an arm that can
+  never match. A person or an agent looks at it before it is applied.
+
+Tools apply only `safe` fixes automatically. A fix whose effect the compiler
+cannot judge is `review`.
 
 The edits of one fix follow three rules, so a tool can apply them without
 recomputing offsets:

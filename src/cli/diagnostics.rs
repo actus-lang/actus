@@ -1,7 +1,14 @@
 use std::path::Path;
 
 use crate::SharedSourceMap;
-use crate::diagnostics::{Diagnostic, lex_diagnostic, parse_diagnostic, sort_diagnostics};
+use crate::ast::Program;
+use crate::diagnostics::{
+    Diagnostic, lex_diagnostic, parse_diagnostic, parse_error_fixes, semantic_diagnostic,
+    semantic_error_fixes, sort_diagnostics,
+};
+use crate::lexer::SourceSpan;
+use crate::parser::ParseError;
+use crate::semantic::SemanticError;
 use crate::session::FrontendError;
 
 use super::reporting::{ColorPolicy, Finding, FindingSink, TerminalSink};
@@ -108,7 +115,8 @@ pub(super) fn frontend_findings(
             mapped_findings(source_map, path, source, errors.iter().map(lex_diagnostic).collect())
         }
         FrontendError::Parse(error) => {
-            vec![mapped_finding(source_map, path, Some(source), parse_diagnostic(error))]
+            let diagnostic = parse_diagnostic_with_fixes(source_map, error);
+            vec![mapped_finding(source_map, path, Some(source), diagnostic)]
         }
     }
 }
@@ -120,4 +128,35 @@ pub(super) fn report_frontend_error(
     error: &FrontendError,
 ) {
     TerminalSink.report_all(frontend_findings(source_map, path, source, error));
+}
+
+/// The text of the file that holds `span`, and the number that turns an offset
+/// in it into an offset of the source map (the base of the file).
+fn file_text_at(map: &SharedSourceMap, span: SourceSpan) -> Option<(String, usize)> {
+    let location = map.lock().location(span)?;
+    Some((location.source, span.start - location.span.start))
+}
+
+/// The diagnostic of a parse error with the fixes the check offers for it.
+/// The edits are in source-map offsets, like the span, until the diagnostic
+/// is localized.
+pub(super) fn parse_diagnostic_with_fixes(map: &SharedSourceMap, error: &ParseError) -> Diagnostic {
+    let diagnostic = parse_diagnostic(error);
+    let Some((source, base)) = file_text_at(map, error.span) else { return diagnostic };
+    parse_error_fixes(error, &source, base).into_iter().fold(diagnostic, Diagnostic::with_fix)
+}
+
+/// The diagnostic of a semantic error with the fixes the check offers for it.
+/// `programs` are the programs the error was found in, which hold the
+/// declarations the error names.
+pub(super) fn semantic_diagnostic_with_fixes(
+    map: &SharedSourceMap,
+    error: &SemanticError,
+    programs: &[&Program],
+) -> Diagnostic {
+    let diagnostic = semantic_diagnostic(error);
+    let Some((source, base)) = file_text_at(map, error.span) else { return diagnostic };
+    semantic_error_fixes(error, programs, &source, base)
+        .into_iter()
+        .fold(diagnostic, Diagnostic::with_fix)
 }

@@ -8,12 +8,14 @@ mod copy_types;
 mod dynamic;
 mod enums;
 mod errors;
+mod fix_suggestions;
 mod generated_locals;
 mod generics;
 mod intrinsics;
 mod loans;
 mod methods;
 mod model;
+mod name_suggestion;
 mod nested_tries;
 mod origins;
 mod ownership;
@@ -47,6 +49,7 @@ pub use cleanup::{
 pub use errors::{
     BranchConstruct, PackLayoutError, ScalarViewTypeError, SemanticError, SemanticErrorKind,
 };
+pub(crate) use fix_suggestions::{SuggestedFix, SuggestionApplicability, suggest_semantic_fixes};
 pub(crate) use generated_locals::normalize_program as normalize_generated_locals;
 pub(crate) use generics::substitution::TypeSubstitution;
 pub use model::{
@@ -60,3 +63,6 @@ pub use state::{AccessState, OwnershipState, ResourceState};
 pub use target_filter::{filter_program_for_target, filter_program_for_target_checked};
 use try_positions::misplaced_try;
 pub use types::{SemanticType, TypeRegistry};
+
+#[cfg(test)]
+mod tests;

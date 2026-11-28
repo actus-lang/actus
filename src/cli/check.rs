@@ -252,7 +252,13 @@ fn resolve_check_program(
     match plan {
         Ok(plan) => Some(plan),
         Err(error) => {
-            sink.report(module_failure_finding(session.source_map(), input, Some(source), &error));
+            sink.report(module_failure_finding(
+                session.source_map(),
+                input,
+                Some(source),
+                &error,
+                &[],
+            ));
             None
         }
     }
@@ -272,7 +278,14 @@ fn analyze_check_program(
         configuration.target(),
         configuration.native_backend().backend().name(),
     ) {
-        sink.report(module_failure_finding(session.source_map(), input, Some(source), &error));
+        let programs = plan_programs(&plan);
+        sink.report(module_failure_finding(
+            session.source_map(),
+            input,
+            Some(source),
+            &error,
+            &programs,
+        ));
         return 1;
     }
     finish_check(session, input, configuration, mode, sink)
@@ -315,18 +328,19 @@ fn check_module(
     .with_session(session.clone());
     let program = match parse_module(&resolver, module_path) {
         Ok(program) => program,
-        Err(error) => return report_module_error(input_path, error, source_map, sink),
+        Err(error) => return report_module_error(input_path, error, source_map, &[], sink),
     };
     let plan = match build_compilation_plan(&program, &resolver) {
         Ok(plan) => plan,
-        Err(error) => return report_module_error(input_path, error, source_map, sink),
+        Err(error) => return report_module_error(input_path, error, source_map, &[], sink),
     };
     if let Err(error) = validate_compilation_plan(
         &plan,
         configuration.target(),
         configuration.native_backend().backend().name(),
     ) {
-        return report_module_error(input_path, error, source_map, sink);
+        let programs = plan_programs(&plan);
+        return report_module_error(input_path, error, source_map, &programs, sink);
     }
     finish_check(session, input_path, configuration, mode, sink)
 }
@@ -335,11 +349,26 @@ fn report_module_error(
     input_path: &std::path::Path,
     error: ModuleError,
     source_map: &SharedSourceMap,
+    programs: &[&crate::ast::Program],
     sink: &mut dyn FindingSink,
 ) -> i32 {
     // The entry file is in the map once it has been read; without its text a
     // failure cannot be placed in it.
     let source = source_map.lock().source_of(input_path).map(str::to_owned);
-    sink.report(module_failure_finding(source_map, input_path, source.as_deref(), &error));
+    sink.report(module_failure_finding(
+        source_map,
+        input_path,
+        source.as_deref(),
+        &error,
+        programs,
+    ));
     1
+}
+
+/// The programs of a compilation plan, which hold the declarations that a
+/// semantic failure of the plan names.
+fn plan_programs(plan: &crate::modules::ModuleCompilationPlan) -> Vec<&crate::ast::Program> {
+    let mut programs = vec![plan.caller(), plan.local()];
+    programs.extend(plan.units().iter().map(|unit| unit.implementation()));
+    programs
 }

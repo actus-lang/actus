@@ -71,7 +71,8 @@ applies.
       "start": { "line": 4, "column": 19 },
       "end": { "line": 4, "column": 24 },
       "suggestion": null,
-      "related": []
+      "related": [],
+      "fixes": []
     }
   ]
 }
@@ -106,6 +107,55 @@ Each diagnostic holds `code` (the `E####` code, see
 - `related`: other places that explain the diagnostic, each with `message`,
   `source_path`, `span`, `start` and `end`. `start` and `end` are `null` when
   the text of that file is not at hand.
+
+- `fixes`: the ways the tool can correct the program, `[]` when there is none.
+  Each fix has a `title` (a short imperative such as `rename to `height``), an
+  `applicability` and a list of `edits`. When a diagnostic has two fixes, they
+  are alternatives: apply one, not both.
+  - `applicability` is `safe` when applying the fix cannot change what the
+    program means, so a tool may apply it automatically, or `review` when it
+    changes behavior or removes code, so a person or an agent must look at it
+    first. A tool applies only `safe` fixes on its own.
+  - Each edit has `source_path` (the file, named like the diagnostic's own),
+    `span`, `start` and `end` (as for the diagnostic; `start` and `end` are
+    `null` when the text of that file is not at hand) and `replacement`, the
+    text that takes the place of the bytes in `span`. An empty span is an
+    insertion; an empty `replacement` is a deletion.
+
+```json
+"fixes": [
+  {
+    "title": "rename to `height`",
+    "applicability": "safe",
+    "edits": [
+      {
+        "source_path": "/home/you/hello/src/main.act",
+        "span": { "start": 107, "end": 113 },
+        "start": { "line": 7, "column": 41 },
+        "end": { "line": 7, "column": 47 },
+        "replacement": "height"
+      }
+    ]
+  }
+]
+```
+
+Three rules let a tool apply a fix without recomputing offsets:
+
+- Every `span` is a byte range of the file as the check read it, before any
+  edit of the fix is applied.
+- No two edits of one fix in the same file overlap, and two insertions never
+  share a position.
+- The edits are sorted by `source_path` and then by `span.start`. Apply them
+  from the last to the first, so an earlier edit never moves the offsets of a
+  later one.
+
+Applying a fix changes the file, so every other span in the document is stale
+afterwards: run `check` again before using another fix. Today `check` offers
+fixes for `E0003` (insert the one missing `;`, `)`, `]`, `}` or `,`), `E1012`,
+`E1031` and `E1040` (rename to the one close name), `E1016` (write the role the
+parameter declares) and `E1046` and `E1047` (remove the arm that can never
+run).
 
 A failure that is not about a place in a file still has a code: an input file
 that cannot be read is `E1105`, a current directory that cannot be read is
