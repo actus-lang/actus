@@ -3,7 +3,7 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::diagnostics::Diagnostic;
+use crate::diagnostics::{Diagnostic, DiagnosticSeverity};
 
 use super::diagnostics::{report_diagnostics, report_unlocated_diagnostic};
 
@@ -171,7 +171,7 @@ pub(super) fn conformance_command(arguments: impl Iterator<Item = String>) -> i3
     let enforce_limits =
         configuration.source_limit_mode() == crate::configuration::SourceLimitMode::Enabled;
     let scan = scan_conformance_paths(&paths, enforce_limits, mode);
-    let (diagnostics_count, approvals_count) = match scan {
+    let (diagnostics_count, approvals_count, error_count) = match scan {
         Ok(counts) => counts,
         Err(error) => {
             errln!("error: {error}");
@@ -185,7 +185,7 @@ pub(super) fn conformance_command(arguments: impl Iterator<Item = String>) -> i3
         approvals_count,
         if mode.is_strict() { " (strict)" } else { "" }
     );
-    i32::from(mode.is_strict() && diagnostics_count != 0)
+    i32::from(error_count != 0)
 }
 
 fn conformance_paths() -> Result<Vec<PathBuf>, String> {
@@ -197,16 +197,19 @@ fn conformance_paths() -> Result<Vec<PathBuf>, String> {
         .map_err(|error| format!("cannot scan source roots: {error}"))
 }
 
-/// Reports the findings of every source file. Outside strict mode a finding keeps
-/// its own severity and does not fail the run; in strict mode every finding
-/// is an error and fails it (ADR-0041).
+/// Reports the findings of every source file and returns the number of
+/// findings, of accepted limitless scopes and of findings that are errors. A
+/// finding keeps its own severity outside strict mode, so a warning does not
+/// fail the run but an error does; in strict mode every finding is an error
+/// (ADR-0041).
 fn scan_conformance_paths(
     paths: &[PathBuf],
     enforce_limits: bool,
     mode: ConformanceMode,
-) -> Result<(usize, usize), String> {
+) -> Result<(usize, usize, usize), String> {
     let mut diagnostics_count = 0;
     let mut approvals_count = 0;
+    let mut error_count = 0;
     for path in paths {
         let source = fs::read_to_string(path)
             .map_err(|error| format!("cannot read `{}`: {error}", path.display()))?;
@@ -223,6 +226,10 @@ fn scan_conformance_paths(
             } else {
                 report.diagnostics
             };
+            error_count += diagnostics
+                .iter()
+                .filter(|diagnostic| diagnostic.severity() == DiagnosticSeverity::Error)
+                .count();
             report_diagnostics(path, &source, diagnostics);
         }
     }
@@ -232,9 +239,10 @@ fn scan_conformance_paths(
         .map_err(|error| format!("cannot scan Actus fixture tree: {error}"))?
     {
         diagnostics_count += 1;
+        error_count += usize::from(diagnostic.severity() == DiagnosticSeverity::Error);
         report_unlocated_diagnostic(&diagnostic);
     }
-    Ok((diagnostics_count, approvals_count))
+    Ok((diagnostics_count, approvals_count, error_count))
 }
 
 fn parse_conformance_mode(
