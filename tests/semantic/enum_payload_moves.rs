@@ -52,8 +52,7 @@ fn a_payload_moves_every_move_only_source_into_the_enum_value() {
         let error = analyze_main(&format!("{declare}erg holder = {construct}; {reuse}"))
             .expect_err(&format!("{label}: the payload must consume its source"));
         assert!(
-            matches!(&error, SemanticErrorKind::UseAfterMove { name }
-                | SemanticErrorKind::DoubleDrop { name } if name == "source"),
+            matches!(&error, SemanticErrorKind::UseAfterMove { name } if name == "source"),
             "{label}: {error:?}"
         );
     }

@@ -88,3 +88,19 @@ fn places_in_a_nested_scope_that_gives_the_arena_away() {
     );
     assert_eq!(run_on_every_backend("nested", &source), BACKENDS_BUILT);
 }
+
+#[test]
+fn places_through_an_arena_binding_after_it_is_reassigned() {
+    let source = format!(
+        "{PRELUDE}verb main() -> Int {{ erg arena: Arena[64] = Arena[64](); arena = Arena[64](); erg first = arena.place(value: Node {{ value: 20, }}); erg second = arena.place(value: Node {{ value: 22, }}); return first.value + second.value; }}"
+    );
+    assert_eq!(run_on_every_backend("reassigned", &source), BACKENDS_BUILT);
+}
+
+#[test]
+fn places_into_an_arena_a_callee_borrowed_with_ins() {
+    let source = format!(
+        "{PRELUDE}verb fill(ins held: Arena[64]) -> Int {{ erg first = held.place(value: Node {{ value: 20, }}); erg second = held.place(value: Node {{ value: 22, }}); return first.value + second.value; }} verb main() -> Int {{ erg arena: Arena[64] = Arena[64](); return fill(held: ins arena); }}"
+    );
+    assert_eq!(run_on_every_backend("ins-parameter", &source), BACKENDS_BUILT);
+}

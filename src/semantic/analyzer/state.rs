@@ -87,6 +87,8 @@ pub(crate) struct Analyzer {
     pub(crate) field_arena_provenance: HashMap<(usize, String), usize>,
     pub(crate) expression_arena_provenance: HashMap<ExpressionCacheKey, usize>,
     pub(crate) next_arena_id: usize,
+    /// Bindings that are parameters of the verb being analyzed.
+    pub(crate) parameter_bindings: HashSet<usize>,
     pub(crate) generic_scopes: Vec<HashSet<String>>,
     pub(crate) const_generic_scopes: Vec<HashSet<String>>,
     pub(crate) generic_bounds: HashMap<String, Vec<String>>,

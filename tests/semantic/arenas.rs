@@ -179,3 +179,60 @@ fn accepts_arena_uses_that_the_adr_allows() {
             .unwrap_or_else(|error| panic!("{label}: {error:?}"));
     }
 }
+
+#[test]
+fn keeps_arena_provenance_after_the_binding_is_reassigned() {
+    analyze_source(
+        "verb main() -> Int { erg arena = Arena[64](); arena = Arena[64](); erg slot = arena.place(value: 1); return 0; }",
+    )
+    .expect("an arena binding must still place after it is reassigned");
+}
+
+#[test]
+fn places_into_an_arena_that_a_verb_receives_as_a_parameter() {
+    for role in ["ins", "erg", "dat"] {
+        let source = format!(
+            "verb fill({role} arena: Arena[64]) -> Int {{ erg slot = arena.place(value: 1); return 0; }}"
+        );
+        analyze_source(&source)
+            .unwrap_or_else(|error| panic!("{role} arena parameter must place: {error:?}"));
+    }
+}
+
+#[test]
+fn rejects_returning_a_value_placed_in_an_arena_parameter() {
+    let error = analyze_source(
+        "struct Node { value: Int, } verb leak(ins arena: Arena[64]) -> Node { erg node = arena.place(value: Node { value: 1, }); return node; }",
+    )
+    .expect_err("a value placed in an arena parameter must not be returned");
+    assert!(matches!(error, SemanticErrorKind::ArenaReferenceEscape { name } if name == "node"));
+}
+
+#[test]
+fn rejects_linking_a_value_of_an_arena_parameter_with_a_local_arena() {
+    let error = analyze_source(
+        "struct Node { value: Int, } struct Pair { left: Node, right: Node, } verb join(ins arena: Arena[64]) -> Int { erg local: Arena[64] = Arena[64](); erg first = arena.place(value: Node { value: 1, }); erg second = local.place(value: Node { value: 2, }); erg pair = Pair { left: first, right: second, }; return 0; }",
+    )
+    .expect_err("values of two arenas must not be linked");
+    assert!(matches!(error, SemanticErrorKind::CrossArenaReference { .. }));
+}
+
+#[test]
+fn rejects_storing_a_placed_value_in_an_ins_parameter_that_outlives_the_call() {
+    for (label, body) in [("whole binding", "target = node;"), ("field", "holder.inner = node;")] {
+        let error = analyze_source(&format!(
+            "struct Node {{ value: Int, }} struct Holder {{ inner: Node, }} verb fill(ins arena: Arena[64], ins target: Node, ins holder: Holder) -> Int {{ erg node = arena.place(value: Node {{ value: 1, }}); {body} return 0; }}"
+        ))
+        .expect_err(label);
+        assert!(
+            matches!(error, SemanticErrorKind::ArenaReferenceEscape { .. }),
+            "{label}: {error:?}"
+        );
+    }
+}
+
+#[test]
+fn hands_on_the_arena_that_an_owning_parameter_holds() {
+    analyze_source("verb pass(dat held: Arena[64]) -> Arena[64] { return held; }")
+        .expect("a dat arena parameter can be returned to the caller");
+}

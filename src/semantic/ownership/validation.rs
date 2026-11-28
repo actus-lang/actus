@@ -316,7 +316,15 @@ impl Analyzer {
         let moved_fields = match &binding.ownership {
             OwnershipState::Active => Vec::new(),
             OwnershipState::PartiallyMoved { fields } => fields.clone(),
-            OwnershipState::Moved | OwnershipState::Dropped => {
+            // A moved binding is a use of a moved binding; only a second
+            // `drop` of a dropped binding is a double drop.
+            OwnershipState::Moved => {
+                return Err(SemanticError {
+                    kind: SemanticErrorKind::UseAfterMove { name: name.to_owned() },
+                    span,
+                });
+            }
+            OwnershipState::Dropped => {
                 return Err(SemanticError {
                     kind: SemanticErrorKind::DoubleDrop { name: name.to_owned() },
                     span,

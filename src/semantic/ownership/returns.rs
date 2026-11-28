@@ -111,7 +111,15 @@ impl Analyzer {
             return Ok(());
         }
         let name = match unwrap_grouping(expression) {
-            Expr::Identifier { name, .. } => name.clone(),
+            Expr::Identifier { name, span } => {
+                // Returning the arena an `erg` or `dat` parameter owns hands
+                // the arena itself to the caller; it is not a derived value.
+                if self.binding(name, *span).is_ok_and(|index| self.is_arena_owner_parameter(index))
+                {
+                    return Ok(());
+                }
+                name.clone()
+            }
             _ => "arena-derived value".to_owned(),
         };
         if name.is_empty() {

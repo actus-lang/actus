@@ -84,6 +84,17 @@ impl Analyzer {
         })
     }
 
+    /// Whether `index` is an `erg` or `dat` arena parameter, which the callee
+    /// owns and may hand on, as opposed to an `ins` loan of the caller's arena.
+    pub(in crate::semantic) fn is_arena_owner_parameter(&self, index: usize) -> bool {
+        self.parameter_bindings.contains(&index) && self.is_arena_owner(index)
+    }
+
+    /// Whether `index` is an `ins` parameter, which outlives the verb call.
+    pub(in crate::semantic) fn is_ins_parameter(&self, index: usize) -> bool {
+        self.parameter_bindings.contains(&index) && self.model.bindings[index].role == Role::Ins
+    }
+
     fn is_arena_owner(&self, index: usize) -> bool {
         matches!(self.model.bindings[index].role, Role::Erg | Role::Dat)
             && self

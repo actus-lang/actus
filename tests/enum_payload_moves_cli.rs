@@ -34,7 +34,7 @@ fn check_rejects_use_of_a_source_that_a_payload_took() {
         (
             "option-arena-drop",
             "erg arena: Arena[64] = Arena[64](); erg held = Option[Arena[64]].Some(arena); drop(arena);",
-            "E1007",
+            "E1005",
         ),
         (
             "option-buffer",
@@ -44,17 +44,17 @@ fn check_rejects_use_of_a_source_that_a_payload_took() {
         (
             "result-arena",
             "erg arena: Arena[64] = Arena[64](); erg held = Result[Arena[64], Int].Ok(arena); drop(arena);",
-            "E1007",
+            "E1005",
         ),
         (
             "user-arena",
             "erg arena: Arena[64] = Arena[64](); erg held = Mine.Arena(arena); drop(arena);",
-            "E1007",
+            "E1005",
         ),
         (
             "nested",
             "erg buffer: Buffer = Buffer[4]; erg inner = Option[Buffer].Some(buffer); erg held = Option[Option[Buffer]].Some(inner); drop(inner);",
-            "E1007",
+            "E1005",
         ),
     ] {
         let output = actus(label, "check", &format!("{PRELUDE}verb main() {{ {body} }}"));
