@@ -5,6 +5,8 @@
 //! when it does not, it is `<manifest>: error[E####]: message`. A failure of the
 //! toolchain or the environment names no file: `error[E####]: message`.
 
+use std::path::{Path, PathBuf};
+
 use crate::diagnostics::{
     Diagnostic, DiagnosticPhase, render_diagnostic, render_unlocated_diagnostic,
 };
@@ -12,13 +14,57 @@ use crate::lexer::SourceSpan;
 
 use super::ConfigurationError;
 
-impl ConfigurationError {
+/// A configuration failure as data: the diagnostic, the manifest it is about
+/// and, when the manifest gives the place, the manifest text the diagnostic's
+/// span points into. A failure of the toolchain or the environment has no
+/// manifest. A front end renders it ([`ConfigurationFinding::render`] is the
+/// terminal line) or serializes it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ConfigurationFinding {
+    diagnostic: Diagnostic,
+    manifest: Option<PathBuf>,
+    source: Option<String>,
+}
+
+impl ConfigurationFinding {
+    /// The renderer-independent diagnostic. Its span is the located offset in
+    /// [`Self::source`], or empty when the failure has no place in a file.
+    pub fn diagnostic(&self) -> &Diagnostic {
+        &self.diagnostic
+    }
+
+    /// The manifest the failure is about, or `None` for a toolchain or
+    /// environment failure.
+    pub fn manifest(&self) -> Option<&Path> {
+        self.manifest.as_deref()
+    }
+
+    /// The manifest text, present exactly when the failure is located in it.
+    pub fn source(&self) -> Option<&str> {
+        self.source.as_deref()
+    }
+
     /// The complete line to print for this failure, without any `error: ` prefix.
-    pub fn report(&self) -> String {
+    pub fn render(&self) -> String {
+        let Some(manifest) = &self.manifest else {
+            return render_unlocated_diagnostic(&self.diagnostic);
+        };
+        let rendered = match &self.source {
+            Some(source) => render_diagnostic(source, &self.diagnostic),
+            None => render_unlocated_diagnostic(&self.diagnostic),
+        };
+        format!("{}: {rendered}", manifest.display())
+    }
+}
+
+impl ConfigurationError {
+    /// The structured finding for this failure: what [`Self::report`] prints,
+    /// before it is rendered.
+    pub fn finding(&self) -> ConfigurationFinding {
         let diagnostic = Diagnostic::error(self.code(), SourceSpan::new(0, 0), &self.message)
             .with_phase(DiagnosticPhase::Configuration);
         let Some(manifest) = &self.place.manifest else {
-            return render_unlocated_diagnostic(&diagnostic);
+            return ConfigurationFinding { diagnostic, manifest: None, source: None };
         };
         let located = std::fs::read_to_string(manifest).ok().and_then(|source| {
             let offset = self
@@ -28,13 +74,21 @@ impl ConfigurationError {
             let offset = offset.min(source.len());
             Some((source, offset))
         });
-        let rendered = match located {
-            Some((source, offset)) => {
-                render_diagnostic(&source, &diagnostic.with_span(SourceSpan::new(offset, offset)))
+        match located {
+            Some((source, offset)) => ConfigurationFinding {
+                diagnostic: diagnostic.with_span(SourceSpan::new(offset, offset)),
+                manifest: Some(manifest.clone()),
+                source: Some(source),
+            },
+            None => {
+                ConfigurationFinding { diagnostic, manifest: Some(manifest.clone()), source: None }
             }
-            None => render_unlocated_diagnostic(&diagnostic),
-        };
-        format!("{}: {rendered}", manifest.display())
+        }
+    }
+
+    /// The complete line to print for this failure, without any `error: ` prefix.
+    pub fn report(&self) -> String {
+        self.finding().render()
     }
 }
 

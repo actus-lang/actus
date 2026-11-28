@@ -2,8 +2,11 @@ use std::path::{Path, PathBuf};
 
 use crate::configuration::CompilerConfiguration;
 use crate::configuration::{BackendKind, BuildProfile};
+use crate::diagnostics::{Diagnostic, DiagnosticCode, DiagnosticPhase};
+use crate::lexer::SourceSpan;
 
 use super::conformance::ConformanceMode;
+use super::reporting::Finding;
 
 pub(super) fn configuration_for_input(
     input: Option<&str>,
@@ -17,28 +20,48 @@ pub(super) fn configuration_for_input_with_mode(
     input: Option<&str>,
     mode: ConformanceMode,
 ) -> Result<CompilerConfiguration, String> {
-    let path = input.map_or_else(
-        || {
-            std::env::current_dir()
-                .map_err(|error| format!("error: cannot read current directory: {error}"))
-        },
-        |path| Ok(PathBuf::from(path)),
-    )?;
-    configuration_for_path(&path, mode)
+    configuration_finding_for_input(input, mode).map_err(|finding| finding.render(false))
 }
 
-/// Loads the configuration of the manifest that governs `path`. The error is
-/// the complete line to print: a configuration failure keeps its own code and
-/// place, in strict mode and outside it (ADR-0041, ADR-0123).
-pub(super) fn configuration_for_path(
+/// Loads the configuration for the project of `input`, or of the current
+/// directory. The error is the finding to report.
+pub(super) fn configuration_finding_for_input(
+    input: Option<&str>,
+    mode: ConformanceMode,
+) -> Result<CompilerConfiguration, Finding> {
+    let path = input.map_or_else(
+        || std::env::current_dir().map_err(|error| current_directory_finding(&error)),
+        |path| Ok(PathBuf::from(path)),
+    )?;
+    configuration_finding_for_path(&path, mode)
+}
+
+/// The finding of a current directory that cannot be read, so no project can
+/// be found. It is about the environment and names no file: the configuration
+/// cannot be loaded (`E1800`).
+fn current_directory_finding(error: &std::io::Error) -> Finding {
+    let diagnostic = Diagnostic::error(
+        DiagnosticCode::STRICT_CONFIGURATION_FAILURE.as_str(),
+        SourceSpan::new(0, 0),
+        format!("cannot read current directory: {error}"),
+    )
+    .with_phase(DiagnosticPhase::Configuration);
+    Finding::unlocated(None, diagnostic)
+}
+
+/// Loads the configuration of the manifest that governs `path`. A configuration
+/// failure keeps its own code and place, in strict mode and outside it
+/// (ADR-0041, ADR-0123).
+fn configuration_finding_for_path(
     path: &Path,
     mode: ConformanceMode,
-) -> Result<CompilerConfiguration, String> {
+) -> Result<CompilerConfiguration, Finding> {
     if mode.is_strict() {
         return CompilerConfiguration::from_input_path_strict(path)
-            .map_err(|error| error.to_string());
+            .map_err(|error| Finding::from_configuration(error.finding()));
     }
-    CompilerConfiguration::from_input_path(path).map_err(|error| error.report())
+    CompilerConfiguration::from_input_path(path)
+        .map_err(|error| Finding::from_configuration(&error.finding()))
 }
 
 pub(super) fn entry_path(configuration: &CompilerConfiguration, input: Option<&str>) -> PathBuf {
@@ -99,7 +122,11 @@ pub(super) fn parse_profile_option(
     Ok(true)
 }
 
-pub(super) fn module_path_for_file(source_root: &Path, file: &Path) -> Option<String> {
+pub(super) fn module_path_for_file(
+    session: &crate::session::CompilationSession,
+    source_root: &Path,
+    file: &Path,
+) -> Option<String> {
     // The outermost module that contains the file: a child module sees the
     // declarations of its ancestors (ADR-0110), so it is checked together with
     // them, as the language server does.
@@ -107,7 +134,7 @@ pub(super) fn module_path_for_file(source_root: &Path, file: &Path) -> Option<St
     let mut directory = file.parent()?;
     while directory.starts_with(source_root) && directory != source_root {
         let name = directory.file_name()?.to_str()?;
-        if directory.join(format!("{name}.act")).is_file() {
+        if session.source_exists(&directory.join(format!("{name}.act"))) {
             let relative = directory.strip_prefix(source_root).ok()?;
             let segments = relative
                 .components()

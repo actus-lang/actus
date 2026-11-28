@@ -96,8 +96,8 @@ fn supported_options_still_work() {
     assert!(actus(&["check", source, "--strict"]).status.success());
     assert!(actus(&["fmt", source, "--check"]).status.success());
     assert!(actus(&["parse", source]).status.success());
-    assert!(actus(&["version", "--json"]).status.success());
-    assert!(actus(&["--version", "--json"]).status.success());
+    assert!(actus(&["version", "--format", "json"]).status.success());
+    assert!(actus(&["--version", "--format", "json"]).status.success());
     let watch = actus(&["watch", source, "--once", "--interval", "50"]);
     assert!(watch.status.success(), "stderr: {}", String::from_utf8_lossy(&watch.stderr));
     let listed = actus(&["test", "--list", "--strict"]);

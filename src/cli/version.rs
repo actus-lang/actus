@@ -1,34 +1,31 @@
+use crate::cli::output_format::{OutputFormat, parse_format_option};
 use crate::cli::terminal_output::{errln, outln};
 use serde::Serialize;
 
 pub(super) fn version_command(arguments: impl Iterator<Item = String>) -> i32 {
-    let json = match parse_json_flag(arguments) {
-        Ok(json) => json,
-        Err(()) => return 2,
+    let format = match parse_arguments(arguments) {
+        Ok(format) => format,
+        Err(message) => {
+            errln!("error: {message}");
+            return 2;
+        }
     };
     let identity = identity();
-    if json {
-        return print_json(&identity);
-    } else {
-        print_human(&identity);
+    match format {
+        OutputFormat::Json => return print_json(&identity),
+        OutputFormat::Human => print_human(&identity),
     }
     0
 }
 
-fn parse_json_flag(arguments: impl Iterator<Item = String>) -> Result<bool, ()> {
-    let mut json = false;
-    for argument in arguments {
-        if argument == "--json" && !json {
-            json = true;
-        } else if argument == "--json" {
-            errln!("error: duplicate --json option");
-            return Err(());
-        } else {
-            errln!("error: {}", super::input::argument_error("version", &argument));
-            return Err(());
+fn parse_arguments(mut arguments: impl Iterator<Item = String>) -> Result<OutputFormat, String> {
+    let mut format = None;
+    while let Some(argument) = arguments.next() {
+        if !parse_format_option(&argument, &mut arguments, &mut format)? {
+            return Err(super::input::argument_error("version", &argument));
         }
     }
-    Ok(json)
+    Ok(format.unwrap_or_default())
 }
 
 fn print_json(identity: &VersionIdentity) -> i32 {

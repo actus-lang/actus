@@ -5,7 +5,9 @@ use std::path::{Path, PathBuf};
 
 use crate::diagnostics::{Diagnostic, DiagnosticSeverity};
 
-use super::diagnostics::{report_diagnostics, report_unlocated_diagnostic};
+use super::diagnostics::{file_findings, report_diagnostics, report_unlocated_diagnostic};
+use super::reporting::{Finding, FindingSink, TerminalSink};
+use crate::session::{CompilationSession, list_source_directory, overlay_key, read_source_file};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum ConformanceMode {
@@ -13,31 +15,45 @@ pub(super) enum ConformanceMode {
     Strict,
 }
 
-pub(super) fn validate_source_limits(
+/// The source-limit findings of one file: none outside strict mode. Strict mode
+/// fails the run on every finding, so every finding is an error (ADR-0041:
+/// every warning is an error).
+pub(super) fn source_limit_findings(
     path: &Path,
     source: &str,
     mode: ConformanceMode,
     configuration: &crate::configuration::CompilerConfiguration,
-) -> bool {
+) -> Vec<Finding> {
     if !mode.is_strict() {
-        return true;
+        return Vec::new();
     }
     let diagnostics = crate::conformance::inspect_source_with_enforcement(
         path,
         source,
         configuration.source_limit_mode() == crate::configuration::SourceLimitMode::Enabled,
     );
-    if diagnostics.is_empty() {
-        return true;
-    }
-    // Strict mode fails the run on every finding, so every finding is an error
-    // (ADR-0041: every warning is an error).
-    report_diagnostics(
+    file_findings(
         path,
         source,
         diagnostics.into_iter().map(Diagnostic::promoted_to_error).collect(),
-    );
-    false
+    )
+}
+
+/// Reports the source-limit findings of one file on the terminal; true when
+/// there are none.
+pub(super) fn validate_source_limits(
+    path: &Path,
+    source: &str,
+    mode: ConformanceMode,
+    configuration: &crate::configuration::CompilerConfiguration,
+) -> bool {
+    report_on_terminal(source_limit_findings(path, source, mode, configuration))
+}
+
+fn report_on_terminal(findings: Vec<Finding>) -> bool {
+    let valid = findings.is_empty();
+    TerminalSink.report_all(findings);
+    valid
 }
 
 /// Every production `.act` file under the package source root, in lexical
@@ -45,12 +61,15 @@ pub(super) fn validate_source_limits(
 /// directories are not production source. This is the one set that strict
 /// source limits and strict documentation are checked on, whatever the command
 /// and whether or not a file is imported by anything.
-pub(super) fn production_source_files(source_root: &Path) -> Vec<PathBuf> {
+pub(super) fn production_source_files(
+    session: Option<&CompilationSession>,
+    source_root: &Path,
+) -> Vec<PathBuf> {
     let mut files = Vec::new();
     let mut pending = vec![source_root.to_path_buf()];
     while let Some(directory) = pending.pop() {
-        let Ok(entries) = fs::read_dir(&directory) else { continue };
-        for path in entries.flatten().map(|entry| entry.path()) {
+        let Ok(entries) = list_source_directory(session, &directory) else { continue };
+        for path in entries {
             let name = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
             if path.is_dir() {
                 if !matches!(name, "tests" | "fixtures" | "snapshots") {
@@ -68,44 +87,55 @@ pub(super) fn production_source_files(source_root: &Path) -> Vec<PathBuf> {
 /// Strict mode checks source limits and public and private-verb documentation
 /// on every production file of the package (ADR-0041), plus the explicit entry
 /// file when it lies outside that set. Each file is read and checked once and
-/// every finding is reported, not only the first. Outside strict mode nothing
+/// every finding is returned, not only the first. Outside strict mode nothing
 /// is checked. A file that does not lex or parse is reported by the frontend,
 /// so its documentation is skipped here.
+pub(super) fn package_source_findings(
+    session: Option<&CompilationSession>,
+    entry: Option<&Path>,
+    configuration: &crate::configuration::CompilerConfiguration,
+    mode: ConformanceMode,
+) -> Vec<Finding> {
+    if !mode.is_strict() {
+        return Vec::new();
+    }
+    let mut files = std::collections::BTreeMap::new();
+    for path in production_source_files(session, configuration.source_root())
+        .into_iter()
+        .chain(entry.map(Path::to_path_buf))
+    {
+        let identity = overlay_key(&path);
+        files.entry(identity).or_insert(path);
+    }
+    let mut findings = Vec::new();
+    for path in files.into_values() {
+        if let Ok(source) = read_source_file(session, &path) {
+            findings.extend(source_limit_findings(&path, &source, mode, configuration));
+            findings.extend(documentation_findings(&path, &source, mode));
+        }
+    }
+    findings
+}
+
+/// Reports the findings of [`package_source_findings`] on the terminal; true
+/// when there are none.
 pub(super) fn validate_package_sources(
     entry: Option<&Path>,
     configuration: &crate::configuration::CompilerConfiguration,
     mode: ConformanceMode,
 ) -> bool {
-    if !mode.is_strict() {
-        return true;
-    }
-    let mut files = std::collections::BTreeMap::new();
-    for path in production_source_files(configuration.source_root())
-        .into_iter()
-        .chain(entry.map(Path::to_path_buf))
-    {
-        let identity = fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
-        files.entry(identity).or_insert(path);
-    }
-    let mut valid = true;
-    for path in files.into_values() {
-        if let Ok(source) = fs::read_to_string(&path) {
-            valid &= validate_source_limits(&path, &source, mode, configuration);
-            valid &= validate_file_documentation(&path, &source, mode);
-        }
-    }
-    valid
+    report_on_terminal(package_source_findings(None, entry, configuration, mode))
 }
 
-/// Reports the documentation findings of one source file as errors.
-fn validate_file_documentation(path: &Path, source: &str, mode: ConformanceMode) -> bool {
+/// The documentation findings of one source file, as errors.
+fn documentation_findings(path: &Path, source: &str, mode: ConformanceMode) -> Vec<Finding> {
     if !mode.is_strict() {
-        return true;
+        return Vec::new();
     }
     let (tokens, errors) = crate::lexer::scan(source);
-    let Ok(program) = crate::parser::parse(tokens) else { return true };
+    let Ok(program) = crate::parser::parse(tokens) else { return Vec::new() };
     if !errors.is_empty() {
-        return true;
+        return Vec::new();
     }
     let diagnostics = crate::documentation::validate_public_documentation(&program)
         .into_iter()
@@ -126,11 +156,7 @@ fn validate_file_documentation(path: &Path, source: &str, mode: ConformanceMode)
             .with_phase(crate::diagnostics::DiagnosticPhase::Conformance)
         })
         .collect::<Vec<_>>();
-    if diagnostics.is_empty() {
-        return true;
-    }
-    report_diagnostics(path, source, diagnostics);
-    false
+    file_findings(path, source, diagnostics)
 }
 
 pub(super) fn conformance_command(arguments: impl Iterator<Item = String>) -> i32 {

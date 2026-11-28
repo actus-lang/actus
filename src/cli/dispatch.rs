@@ -158,7 +158,7 @@ fn command_help_text(command: &str) -> Option<&'static str> {
             "usage: actus init [--runtime core|std] [--no-git|--vcs none]\n\nInitialize the current directory as an Actus project.",
         ),
         "check" => Some(
-            "usage: actus check [file.act] [--strict]\n\nParse, resolve, and validate an Actus project without code generation.",
+            "usage: actus check [file.act] [--strict] [--format <human|json>] [--stdin-path <path>]\n\nParse, resolve, and validate an Actus project without code generation.\n\nWith `--stdin-path <path>` standard input is read as the text of the `.act` file `<path>` instead of the file on disk, for a file that is not saved yet; without a file argument `<path>` is the input. Nothing is written to disk, and `Actus.toml` and `Actus.lock` are still read from disk.\n\nWith `--format json` the result is one JSON document on standard output and nothing on standard error; the exit status is unchanged.",
         ),
         "parse" => Some("usage: actus parse <file.act>\n\nParse a source file and print its AST."),
         "build" => Some(
@@ -186,9 +186,9 @@ fn command_help_text(command: &str) -> Option<&'static str> {
         "publish" => Some(
             "usage: actus publish [path]\n\nValidate and publish a local deterministic package archive.",
         ),
-        "version" => {
-            Some("usage: actus --version [--json]\n\nPrint compiler and toolchain identity.")
-        }
+        "version" => Some(
+            "usage: actus --version [--format <human|json>]\n\nPrint compiler and toolchain identity.",
+        ),
         _ => None,
     }
 }

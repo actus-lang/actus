@@ -10,27 +10,25 @@ use std::path::Path;
 
 use crate::SharedSourceMap;
 use crate::ast::TopLevelDecl;
-use crate::cli::terminal_output::errln;
-use crate::diagnostics::{
-    Diagnostic, module_diagnostic, render_diagnostic, render_unlocated_diagnostic,
-};
+use crate::diagnostics::{Diagnostic, module_diagnostic};
 use crate::lexer::{SourceSpan, scan};
 use crate::modules::{ModuleError, ModuleResolutionError};
 
-use super::diagnostics::report_mapped_diagnostic;
+use super::diagnostics::mapped_finding;
+use super::reporting::{ColorPolicy, Finding, FindingSink, TerminalSink};
 
-/// The line to print for a failure about a whole module file, or `None` when
-/// the failure has a source location of its own. `fallback_path` names the
-/// file when the failure itself names none.
-pub(super) fn file_failure_line(
+/// The finding of a failure about a whole module file, or `None` when the
+/// failure has a source location of its own. `fallback_path` names the file
+/// when the failure itself names none.
+pub(super) fn file_failure_finding(
     source_map: &SharedSourceMap,
     fallback_path: &Path,
     error: &ModuleError,
-) -> Option<String> {
+) -> Option<Finding> {
     let diagnostic = module_diagnostic(error);
     match error {
         ModuleError::UnknownSiblingModule { sibling, facade, .. } => {
-            Some(unknown_sibling_line(source_map, facade, sibling, &diagnostic))
+            Some(unknown_sibling_finding(source_map, facade, sibling, diagnostic))
         }
         // The module is not there to be read, so the file at fault is the one
         // that imports it; the message names the path that is missing.
@@ -39,51 +37,74 @@ pub(super) fn file_failure_line(
             ModuleResolutionError::InvalidPath(_)
             | ModuleResolutionError::StandardLibraryUnavailable(_),
         ) => None,
-        ModuleError::Resolution(_) => Some(unlocated_line(None, fallback_path, &diagnostic)),
+        ModuleError::Resolution(_) => Some(unlocated_finding(None, fallback_path, diagnostic)),
         ModuleError::Read { .. } => {
-            Some(unlocated_line(diagnostic.source_path(), fallback_path, &diagnostic))
+            let path = diagnostic.source_path().map(str::to_owned);
+            Some(unlocated_finding(path.as_deref(), fallback_path, diagnostic))
         }
         _ => None,
     }
 }
 
-/// Prints a module failure: at its file when it is about a whole file, at its
-/// source location otherwise.
+/// The line to print for a failure about a whole module file, or `None` when
+/// the failure has a source location of its own.
+pub(super) fn file_failure_line(
+    source_map: &SharedSourceMap,
+    fallback_path: &Path,
+    error: &ModuleError,
+) -> Option<String> {
+    file_failure_finding(source_map, fallback_path, error).map(|finding| finding.render(false))
+}
+
+/// The finding of a module failure: at its file when it is about a whole file,
+/// at its source location otherwise. `fallback_source` is the text of
+/// `fallback_path`, when it is known.
+pub(super) fn module_failure_finding(
+    source_map: &SharedSourceMap,
+    fallback_path: &Path,
+    fallback_source: Option<&str>,
+    error: &ModuleError,
+) -> Finding {
+    file_failure_finding(source_map, fallback_path, error).unwrap_or_else(|| {
+        mapped_finding(source_map, fallback_path, fallback_source, module_diagnostic(error))
+    })
+}
+
+/// Prints a module failure on the terminal.
 pub(super) fn report_module_failure(
     source_map: &SharedSourceMap,
     fallback_path: &Path,
     fallback_source: &str,
     error: &ModuleError,
 ) {
-    match file_failure_line(source_map, fallback_path, error) {
-        Some(line) => errln!("{line}"),
-        None => report_mapped_diagnostic(
-            source_map,
-            fallback_path,
-            fallback_source,
-            module_diagnostic(error),
-        ),
-    }
+    TerminalSink.report(module_failure_finding(
+        source_map,
+        fallback_path,
+        Some(fallback_source),
+        error,
+    ));
 }
 
-fn unlocated_line(path: Option<&str>, fallback_path: &Path, diagnostic: &Diagnostic) -> String {
+fn unlocated_finding(path: Option<&str>, fallback_path: &Path, diagnostic: Diagnostic) -> Finding {
     let path = path.map_or_else(|| fallback_path.display().to_string(), str::to_owned);
-    format!("{path}: {}", render_unlocated_diagnostic(diagnostic))
+    Finding::unlocated(Some(&path), diagnostic)
 }
 
-fn unknown_sibling_line(
+fn unknown_sibling_finding(
     source_map: &SharedSourceMap,
     facade: &Path,
     sibling: &str,
-    diagnostic: &Diagnostic,
-) -> String {
+    diagnostic: Diagnostic,
+) -> Finding {
     let located = source_map.lock().source_of(facade).and_then(|source| {
         let offset = open_sibling_offset(source, sibling)?;
         let span = SourceSpan::new(offset, offset);
-        Some(render_diagnostic(source, &diagnostic.clone().with_span(span)))
+        Some((source.to_owned(), diagnostic.clone().with_span(span)))
     });
-    let rendered = located.unwrap_or_else(|| render_unlocated_diagnostic(diagnostic));
-    format!("{}: {rendered}", facade.display())
+    match located {
+        Some((source, located)) => Finding::located(facade, source, located, ColorPolicy::Never),
+        None => Finding::unlocated(Some(&facade.display().to_string()), diagnostic),
+    }
 }
 
 /// The byte offset of the `open <sibling>;` declaration of a facade.

@@ -139,3 +139,72 @@ fn different_keys_compute_in_parallel() {
     });
     assert_eq!(cache.len(), 2);
 }
+
+fn overlay_directory(name: &str) -> std::path::PathBuf {
+    let directory =
+        std::env::temp_dir().join(format!("actus-session-overlay-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).expect("create directory");
+    std::fs::canonicalize(directory).expect("canonical directory")
+}
+
+#[test]
+fn overlay_key_of_an_existing_file_is_its_canonical_path() {
+    let directory = overlay_directory("key-existing");
+    let file = directory.join("kept.act");
+    std::fs::write(&file, "verb a() { }").expect("write");
+    let roundabout = directory.join("..").join(directory.file_name().unwrap()).join("kept.act");
+    assert_eq!(super::overlay_key(&file), file);
+    assert_eq!(super::overlay_key(&roundabout), file);
+}
+
+#[test]
+fn overlay_key_of_a_new_file_joins_its_canonical_parent_and_name() {
+    let directory = overlay_directory("key-new");
+    let roundabout = directory.join("..").join(directory.file_name().unwrap()).join("new.act");
+    assert!(!roundabout.exists());
+    assert_eq!(super::overlay_key(&roundabout), directory.join("new.act"));
+    assert_eq!(super::overlay_key(&directory.join("new.act")), directory.join("new.act"));
+}
+
+#[test]
+fn read_prefers_the_overlay_and_falls_back_to_the_disk() {
+    let directory = overlay_directory("read");
+    std::fs::write(directory.join("on_disk.act"), "disk text").expect("write");
+    std::fs::write(directory.join("replaced.act"), "disk text").expect("write");
+    let mut overlays = super::SourceOverlays::new();
+    overlays.insert(&directory.join("replaced.act"), "overlay text");
+    overlays.insert(&directory.join("only_overlay.act"), "new text");
+    let session = CompilationSession::with_overlays(overlays);
+    assert_eq!(session.read_source(&directory.join("on_disk.act")).unwrap(), "disk text");
+    assert_eq!(session.read_source(&directory.join("replaced.act")).unwrap(), "overlay text");
+    assert_eq!(session.read_source(&directory.join("only_overlay.act")).unwrap(), "new text");
+    assert!(session.read_source(&directory.join("absent.act")).is_err());
+    assert!(session.source_exists(&directory.join("only_overlay.act")));
+    assert!(!session.source_exists(&directory.join("absent.act")));
+    assert!(!directory.join("only_overlay.act").exists());
+}
+
+#[test]
+fn listing_merges_overlay_files_without_duplicates_in_lexical_order() {
+    let directory = overlay_directory("listing");
+    std::fs::write(directory.join("b.act"), "").expect("write");
+    std::fs::write(directory.join("d.act"), "").expect("write");
+    std::fs::create_dir(directory.join("c")).expect("create child directory");
+    let mut overlays = super::SourceOverlays::new();
+    overlays.insert(&directory.join("d.act"), "replaces the disk file");
+    overlays.insert(&directory.join("a.act"), "new first");
+    overlays.insert(&directory.join("e.act"), "new last");
+    let session = CompilationSession::with_overlays(overlays);
+    let names = |session: &CompilationSession| {
+        session
+            .list_source_directory(&directory)
+            .expect("list")
+            .iter()
+            .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(names(&session), ["a.act", "b.act", "c", "d.act", "e.act"]);
+    assert_eq!(names(&CompilationSession::new()), ["b.act", "c", "d.act"]);
+    assert_eq!(names(&session), names(&session));
+}

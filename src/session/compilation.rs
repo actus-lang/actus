@@ -7,6 +7,7 @@ use crate::ast::Program;
 use crate::modules::aggregation::registry::DeclarationRegistry;
 use crate::source_map::canonical_path;
 
+use super::overlays::SourceOverlays;
 use super::parsed::ParsedSource;
 use super::queries::QueryCache;
 
@@ -14,10 +15,11 @@ use super::queries::QueryCache;
 /// queries shared by every compilation in that run.
 #[derive(Clone)]
 pub(crate) struct CompilationSession {
-    state: Arc<SessionState>,
+    pub(super) state: Arc<SessionState>,
 }
 
-struct SessionState {
+pub(super) struct SessionState {
+    pub(super) overlays: SourceOverlays,
     source_map: SharedSourceMap,
     parsed: QueryCache<PathBuf, Arc<ParsedSource>>,
     unit_declarations: QueryCache<String, Arc<DeclarationRegistry>>,
@@ -34,8 +36,15 @@ pub(crate) struct AnnotatedUnit {
 
 impl CompilationSession {
     pub(crate) fn new() -> Self {
+        Self::with_overlays(SourceOverlays::new())
+    }
+
+    /// A session whose source reads see `overlays` in place of the files
+    /// (ADR-0127). The set is fixed for the life of the session.
+    pub(crate) fn with_overlays(overlays: SourceOverlays) -> Self {
         Self {
             state: Arc::new(SessionState {
+                overlays,
                 source_map: SharedSourceMap::new(),
                 parsed: QueryCache::new(),
                 unit_declarations: QueryCache::new(),

@@ -4,9 +4,12 @@ mod module;
 mod render;
 mod token_names;
 
+#[cfg(test)]
+mod tests;
+
 use super::model::{Diagnostic, DiagnosticPhase, DiagnosticSeverity};
 
-pub use json::render_json_diagnostics;
+pub use json::{DiagnosticPlace, diagnostic_json, render_json_diagnostics};
 pub use module::module_diagnostic;
 pub use render::{
     lex_diagnostic, parse_diagnostic, render_colored_diagnostic, render_diagnostic,

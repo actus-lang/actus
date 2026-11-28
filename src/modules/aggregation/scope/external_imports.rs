@@ -44,10 +44,9 @@ fn reject_unopened_child(
         let facade = resolved.facade();
         let source = match context.overlays.get(facade) {
             Some(source) => source.clone(),
-            None => std::fs::read_to_string(facade).map_err(|error| ModuleError::Read {
-                path: facade.to_owned(),
-                message: error.to_string(),
-            })?,
+            None => crate::session::read_source_file(context.resolver.session(), facade).map_err(
+                |error| ModuleError::Read { path: facade.to_owned(), message: error.to_string() },
+            )?,
         };
         let program = crate::session::parse_source(context.resolver.session(), facade, &source)
             .program()
