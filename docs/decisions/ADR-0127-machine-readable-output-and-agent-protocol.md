@@ -1,0 +1,240 @@
+# ADR-0127: Machine-Readable Output and the Agent Protocol
+
+## Status
+
+Accepted.
+
+## Context
+
+A coding agent that writes Actus learns the language from text written outside
+the compiler: a guide, a website, an earlier conversation. That text drifts.
+The website still described Actus 0.1.5 rules after 0.2.0 changed how scalars,
+structs and `case` behave, and every example had to be run again to find out.
+The compiler is the only source that cannot be out of date, but an agent can
+reach it only by running a command and reading text meant for a person.
+
+The compiler already holds most of what an agent needs:
+
+- Every diagnostic is a value independent of terminal rendering, with a stable
+  `E####` code, a phase, a severity, a span, related locations and an optional
+  suggestion (`src/diagnostics/model.rs`). Diagnostics are sorted
+  deterministically.
+- `src/diagnostics/renderer/json.rs` serializes diagnostics as JSON, but no
+  command uses it. Its spans are byte offsets only, and a suggestion is free
+  text, not an edit a tool can apply.
+- `actus check` reports from several places (configuration, parsing, module
+  resolution, strict conformance), each writing to standard error directly.
+- `actus version --json` prints the toolchain identity with snake_case keys.
+  The CI and the release verification script read it.
+- The language server already answers `actus/semanticModel` and
+  `actus/memoryGraph`: types and the ownership state of bindings (owned,
+  moved, frozen, borrowed) for an open document.
+- [ADR-0123](ADR-0123-diagnostic-code-catalog.md) accepted `actus explain
+  E####` and a catalog embedded in the binary. Neither is implemented yet.
+
+## Decision
+
+### One body of knowledge, several renderers
+
+What the compiler knows is computed once, by the compiler pipeline, and shown
+in several forms: terminal text, LSP messages, JSON, and later the agent
+protocol. A form never computes knowledge of its own. A capability offered to
+an agent is first a capability of the command line or the language server, so
+a person can use it too. Nothing exists only for agents.
+
+### `--format`
+
+Commands that report results take `--format <name>`. The default is `human`,
+the current text. This change adds `json`. The names `sarif`, `github` and
+`junit` are reserved for later; until they exist, an unknown name is a usage
+error (exit status 2) that lists the accepted names.
+
+- `actus version --format json` (and `actus --version --format json`) replaces
+  `--json`, which is removed. Actus has no users who depend on it yet. The
+  identity document keeps its fields and `schema_version: 1`.
+- `actus check --format json` is the first diagnostic command with JSON
+  output. `build`, `test` and `fmt --check` follow with the same document
+  shape when they need it.
+
+A repeated `--format` is a usage error.
+
+### The `check` document
+
+With `--format json`, `actus check` writes exactly one JSON document to
+standard output and nothing to standard error, whether the check passes or
+fails. The exit status does not change: 0 when the check passes, 1 when it
+reports an error, 2 for a usage error. A usage error is found before the
+format is known to apply and stays plain text on standard error.
+
+```json
+{
+  "schema_version": 1,
+  "command": "check",
+  "input": "/home/you/hello/src/main.act",
+  "strict": false,
+  "success": false,
+  "diagnostics": [
+    {
+      "code": "E1005",
+      "severity": "error",
+      "phase": "semantic",
+      "message": "use of moved binding `first`",
+      "explanation": null,
+      "source_path": "/home/you/hello/src/main.act",
+      "span": { "start": 81, "end": 86 },
+      "start": { "line": 4, "column": 19 },
+      "end": { "line": 4, "column": 24 },
+      "suggestion": null,
+      "related": []
+    }
+  ]
+}
+```
+
+- Every key is snake_case, like the identity document. The keys `sourcePath`
+  and `relatedInformation` of the current renderer become `source_path` and
+  `related`. The language server keeps the camelCase of the LSP
+  specification; that is its protocol, not this contract.
+- `span` holds byte offsets into the file named by `source_path`. `start` and
+  `end` hold the 1-based line and the 1-based column counted in characters,
+  the same numbers the terminal output prints after `at`.
+- A diagnostic about a whole file has `null` for `span`, `start` and `end`.
+- Diagnostics appear in the order of `sort_diagnostics`, warnings included.
+  The terminal hint line about `actus explain` is not part of the document.
+- Every failure that `check` can report is a `Diagnostic` with a catalog code.
+  A failure that is plain text today, such as an unreadable input file, gets
+  a code in the catalog when it moves into the document.
+- `success` is `true` exactly when the exit status is 0.
+
+`check` collects its findings through one diagnostic sink with a terminal
+form and a JSON form, instead of writing to standard error from each stage.
+The terminal output of `actus check` stays byte for byte the same.
+
+A field may be added to the document without a new `schema_version`; a field
+is never removed or renamed without one.
+
+### Fixes
+
+A later change adds `fixes` to each diagnostic. Each fix is one way to
+correct the program; when a diagnostic has two fixes, they are alternatives.
+A fix is a list of edits, each a `source_path`, a `span` and the replacement
+text. An insertion has an empty span, a deletion an empty replacement.
+
+The edits of one fix follow three rules, so a tool can apply them without
+recomputing offsets:
+
+- Every span is a byte range of the source as the diagnostic saw it, before
+  any edit of the fix is applied.
+- No two edits of one fix in the same file overlap, and two insertions never
+  share a position.
+- The edits are sorted by `source_path` and then by span start. A tool that
+  applies them one at a time applies them from the last to the first, so an
+  earlier edit never moves the offsets of a later one.
+
+Applying a fix changes the source, so the spans of every other diagnostic and
+fix are stale afterwards; the tool runs `check` again. The free-text
+`suggestion` stays. The same edits become LSP code actions, so the person in
+an editor gets the fix the agent gets.
+
+### Unsaved source
+
+An agent checks code before it writes it to disk, and the server must not
+create temporary files to do so. The compilation session therefore accepts
+overlays: a path and the text that replaces that file's contents for one
+check. Module resolution, diagnostics and spans use the overlay as if it were
+the file, and the file on disk is not read or written. The language server
+already keeps open documents in memory; overlays give the same ability to
+the whole project check.
+
+The command line reaches overlays through `actus check --stdin-path <path>`:
+the text of `<path>` is read from standard input, and `<path>` names the file
+in diagnostics and decides its module. The server passes overlays in memory,
+without standard input.
+
+### `actus mcp`
+
+After the JSON contract exists, the same binary gains `actus mcp`, a Model
+Context Protocol server on standard input and output. It needs no separate
+installation. It reads and checks; it never writes a file, and it runs no
+program in its first version. Its first tools are:
+
+- **check**: the `check` document for a project, with unsaved files as
+  overlays;
+- **explain**: the catalog entry of an `E####` code, from the catalog
+  embedded in the binary (the ADR-0123 part that is not implemented yet is
+  implemented first, as `actus explain`);
+- **binding state**: the type and ownership state of a binding at a line, from
+  the analysis behind `actus/memoryGraph`;
+- **signature**: the signature, roles and documentation block of a verb,
+  from the project or the standard library.
+
+The server reports the compiler version and edition, so an agent knows which
+rules apply. More tools are added when the use of these shows they are
+needed. The server uses the same analysis as `actus check` and the language
+server and has no logic of its own.
+
+The protocol code lives in `src/mcp/`, a module beside `src/lsp/`: message
+framing, the tool descriptions and the request handlers. `src/cli/mcp.rs` only
+starts the server, as `src/cli/lsp.rs` starts the language server.
+
+`src/mcp/` does not use the internals of `src/lsp/`. The analysis behind
+`actus/semanticModel` and `actus/memoryGraph` lives in `src/lsp/queries/`
+today. Before the server uses it, it moves to the queries of the compilation
+session (`src/session/`), and both servers call it there. Protocol plumbing
+that both servers need, such as standard-input framing, moves to a shared
+module the same way, and only when both actually use it.
+
+### Not part of this decision
+
+Typed holes, a placeholder that `check` answers with the expected type, role
+and visible bindings, are a language feature, not part of the protocol. They
+need their own ADR once `actus mcp` works.
+
+## Order
+
+1. This ADR.
+2. `actus version --format json`, replacing `--json`.
+3. One diagnostic sink in `check`, with no change to its terminal output.
+4. `actus check --format json`.
+5. Overlays in the compilation session and `actus check --stdin-path`.
+6. `actus explain` and the embedded catalog (ADR-0123).
+7. Structured fixes.
+8. The binding-state and semantic-model analysis moves from `src/lsp/` to the
+   session queries, with no change to the language server's responses.
+9. `actus mcp` in `src/mcp/` with the four tools.
+
+## Consequences
+
+- Agents, CI jobs and editors read one contract that comes from the compiler
+  itself and cannot fall behind it.
+- `check` gains a sink abstraction, and every stage reports through it.
+- Scripts that ran `actus --version --json` must use `--format json`. The CI
+  workflow and the release verification script change in the same commit.
+- The MCP server stays thin; a missing capability is added to the compiler
+  first.
+- `src/mcp/` and `src/lsp/` depend on the shared session queries and never on
+  each other.
+
+## Alternatives Considered
+
+### Build the MCP server first
+
+Rejected. The knowledge would be shaped for one protocol and locked inside it.
+JSON output serves CI, editors and scripts on its own, and the server becomes
+a thin layer over it.
+
+### Keep `--json`
+
+Rejected. A boolean flag cannot grow to SARIF, GitHub annotations or JUnit,
+and two spellings for one choice would remain forever.
+
+### A separate agent binary or package
+
+Rejected. It would need its own installation and could fall out of step with
+the compiler it describes.
+
+### Let the server edit files and run programs
+
+Rejected for the first version. A server that only reads cannot damage a
+project; the agent applies edits through its own tools, where the person sees
+them.
