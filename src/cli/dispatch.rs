@@ -186,9 +186,9 @@ fn command_help_text(command: &str) -> Option<&'static str> {
         "publish" => Some(
             "usage: actus publish [path]\n\nValidate and publish a local deterministic package archive.",
         ),
-        "version" => {
-            Some("usage: actus --version [--json]\n\nPrint compiler and toolchain identity.")
-        }
+        "version" => Some(
+            "usage: actus --version [--format <human|json>]\n\nPrint compiler and toolchain identity.",
+        ),
         _ => None,
     }
 }

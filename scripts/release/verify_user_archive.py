@@ -105,7 +105,7 @@ def verify_licenses(root: Path) -> None:
 
 
 def verify_identity(binary: Path, commit: str) -> None:
-    result = run([str(binary), "--version", "--json"])
+    result = run([str(binary), "--version", "--format", "json"])
     if result.returncode != 0:
         raise SystemExit(result.stderr)
     identity = json.loads(result.stdout)

@@ -759,7 +759,7 @@ jobs:
         if: runner.os != 'Windows'
         shell: bash
         run: |
-          identity="$(cargo run --quiet --bin actus -- --version --json)"
+          identity="$(cargo run --quiet --bin actus -- --version --format json)"
           printf '%s\n' "$identity"
           IDENTITY="$identity" python3 - <<'PY'
           import json
@@ -787,7 +787,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $identity = & cargo run --quiet --bin actus -- --version --json | ConvertFrom-Json
+          $identity = & cargo run --quiet --bin actus -- --version --format json | ConvertFrom-Json
           $manifest = Get-Content -Raw -LiteralPath 'toolchains/llvm/llvm-23.1.2.json' | ConvertFrom-Json
           $expected = $manifest.archives.'x86_64-pc-windows-msvc'
           if ($identity.llvm.version -ne '23.1.2') { throw 'LLVM version identity mismatch' }

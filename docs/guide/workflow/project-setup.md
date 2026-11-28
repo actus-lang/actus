@@ -42,7 +42,7 @@ Inspect the selected compiler and toolchain identity with:
 
 \`\`\`sh
 actus --version
-actus --version --json
+actus --version --format json
 \`\`\`
 
 ## Installing a release
@@ -100,4 +100,4 @@ To remove an installation, delete its extracted archive directory and remove
 that directory's `bin/` entry from `PATH`; restore the previous `PATH` value if
 the entry was added manually. To roll back, remove the current installation,
 extract the previous archive into the same location, and rerun
-`actus --version --json` before using it.
+`actus --version --format json` before using it.
