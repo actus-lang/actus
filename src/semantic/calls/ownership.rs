@@ -11,6 +11,13 @@ impl Analyzer {
         expression: &Expr,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
+        // A literal, an operator expression, a call result, a field or an
+        // element of scalar type is a value with nothing to move (ADR-0126).
+        // A field of a `zero_on_drop` owner is still rejected below, because
+        // a copy would leave part of the secret where nothing zeroes it.
+        if self.is_scalar_value_expression(expression) && !self.is_zero_on_drop_field(expression) {
+            return Ok(());
+        }
         // A field of an `ins` loan keeps its established message, which names
         // the loan (`E1082`); the view check adds the path for every other read.
         let through_loan = self
@@ -23,6 +30,13 @@ impl Analyzer {
             return self.move_struct_field(object, field, span);
         }
         if matches!(expression, Expr::Call { callee, .. } if matches!(callee.as_str(), "Ok" | "Err"))
+        {
+            return Ok(());
+        }
+        // The result of a written copy is a new owned value that no binding
+        // holds, so there is nothing to move (ADR-0126).
+        if let Expr::Call { callee, arguments, .. } = expression
+            && self.should_use_scalar_copy_intrinsic(callee, arguments)
         {
             return Ok(());
         }
@@ -59,6 +73,10 @@ impl Analyzer {
             });
         }
         self.ensure_arena_references_inactive(index, name, span)?;
+        // A scalar is copied into the callee and stays usable (ADR-0126).
+        if self.binding_is_scalar(index) {
+            return Ok(());
+        }
         self.update_dat_ownership(index, name, span)
     }
 
@@ -171,6 +189,13 @@ impl Analyzer {
         self.model.bindings[index].ownership = OwnershipState::PartiallyMoved { fields: updated };
         self.ownership_change_spans.insert(index, span);
         Ok(())
+    }
+
+    fn is_zero_on_drop_field(&self, expression: &Expr) -> bool {
+        let Expr::FieldAccess { object, .. } = expression else { return false };
+        self.expression_struct_type(object).is_some_and(|name| {
+            self.struct_types.get(&name).is_some_and(|definition| definition.is_zero_on_drop())
+        })
     }
 
     fn validate_struct_field_move(

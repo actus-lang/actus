@@ -76,6 +76,8 @@ mod place_replacements;
 mod repr;
 #[path = "semantic/roles.rs"]
 mod roles;
+#[path = "semantic/scalar_values.rs"]
+mod scalar_values;
 #[path = "semantic/stack_limit.rs"]
 mod stack_limit;
 #[path = "semantic/state.rs"]

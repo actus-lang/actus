@@ -12,6 +12,9 @@ impl Analyzer {
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
         let (index, name) = self.validate_dat_case_subject(subject, span)?;
+        if self.binding_is_scalar(index) {
+            return Ok(());
+        }
         match self.model.bindings[index].ownership {
             OwnershipState::Active => {
                 self.model.bindings[index].ownership = OwnershipState::Moved;
@@ -74,6 +77,10 @@ impl Analyzer {
         let Some((index, name)) = self.validate_owner_source(expression, span)? else {
             return Ok(());
         };
+        // A scalar is copied and stays usable (ADR-0126).
+        if self.binding_is_scalar(index) {
+            return Ok(());
+        }
         match self.model.bindings[index].ownership {
             OwnershipState::Active => {
                 self.model.bindings[index].ownership = OwnershipState::Moved;
@@ -213,6 +220,22 @@ impl Analyzer {
         }
         self.ensure_arena_references_inactive(index, name, span)?;
         Ok(Some((index, name.clone())))
+    }
+
+    /// `xs[0].x` reads through the element of `xs`, so `xs` and the index must
+    /// be readable too: a moved array has no elements (ADR-0126).
+    pub(in crate::semantic) fn ensure_indexed_path_readable(
+        &mut self,
+        object: &Expr,
+    ) -> Result<(), SemanticError> {
+        let mut path = object;
+        while let Expr::FieldAccess { object, .. } = path {
+            path = object;
+        }
+        if matches!(path, Expr::Index { .. }) {
+            self.visit_consumed_expression(path)?;
+        }
+        Ok(())
     }
 
     pub(in crate::semantic) fn ensure_readable(

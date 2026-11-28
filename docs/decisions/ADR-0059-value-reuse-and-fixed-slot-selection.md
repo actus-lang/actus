@@ -78,8 +78,12 @@ the reader.
 
 ### Implicit copy for every scalar
 
-Rejected. It would weaken the language's explicit ownership model and make
-future resource-like scalar types unsafe by default.
+Rejected at the time, because a future resource-like scalar type would have
+been duplicated silently by default. Superseded by
+[ADR-0126](ADR-0126-scalars-are-values.md): a resource is never a bare scalar,
+it is a struct that declares a `Drop` contract, so a scalar carries no
+ownership and every read of it is a copy. `copy(value: abs x)` stays valid for
+a scalar but is no longer required.
 
 ### Manual source unrolling
 
@@ -118,6 +122,11 @@ The compiler accepts `Int`, `Bool`, and fixed-width integer values. It rejects
 calls without an explicit `abs` role and rejects cleanup-bearing aggregates.
 Semantic coverage is in `tests/semantic_intrinsics.rs`; native executable
 coverage is in `tests/arrays_cli.rs`.
+
+This gate made the written copy the only way to reuse a scalar that a binding
+had moved. [ADR-0126](ADR-0126-scalars-are-values.md) supersedes that part: a
+binding such as `erg b = a` copies a scalar and leaves `a` usable, so
+`copy(value: abs x)` is an optional explicit form for a scalar.
 
 ## Gate 32.3 implementation evidence
 

@@ -1,4 +1,4 @@
-use crate::ast::{EnumPayload, Expr, Role, TypeName};
+use crate::ast::{BuiltinType, EnumPayload, Expr, PrimitiveType, Role, TypeName, primitive_type};
 
 use crate::semantic::analyzer::Analyzer;
 
@@ -15,9 +15,33 @@ impl Analyzer {
         self.type_holds_resource_within(type_name, 0)
     }
 
+    /// Whether the named type is a scalar (ADR-0126): `Int`, `Bool`, `Usize`,
+    /// a fixed-width integer or a float. A scalar has no ownership state.
+    pub(in crate::semantic) fn type_is_scalar(&self, type_name: &TypeName) -> bool {
+        self.type_name_is_scalar(&type_name.name)
+    }
+
+    /// Whether the canonical type name is a scalar (ADR-0126).
+    pub(in crate::semantic) fn type_name_is_scalar(&self, name: &str) -> bool {
+        matches!(name, "Int" | "Bool")
+            || primitive_type(name)
+                .is_some_and(|primitive| !matches!(primitive, PrimitiveType::Void))
+    }
+
+    /// Whether the binding at `index` holds a scalar, which is copied by every
+    /// read and never moves (ADR-0126).
+    pub(in crate::semantic) fn binding_is_scalar(&self, index: usize) -> bool {
+        matches!(self.model.bindings[index].ty, Some(BuiltinType::Int | BuiltinType::Bool))
+            || self
+                .binding_type_names
+                .get(&index)
+                .is_some_and(|type_name| self.type_is_scalar(type_name))
+    }
+
     /// Whether a value of this type moves out of its source when it is stored
     /// or passed to an owner (ADR-0124): every struct, enum and pack, a
-    /// resource, and an array that holds one. A scalar is not moved here.
+    /// resource, and an array that holds one. A scalar is not moved here, and
+    /// a type parameter is judged for the worst case, a resource (ADR-0126).
     pub(in crate::semantic) fn type_moves_on_store(&self, type_name: &TypeName) -> bool {
         if self.type_holds_resource(type_name) {
             return true;
@@ -26,7 +50,8 @@ impl Analyzer {
             return false;
         }
         let head = type_name.name.split('[').next().unwrap_or(&type_name.name);
-        self.struct_types.contains_key(head)
+        self.is_generic_parameter(head)
+            || self.struct_types.contains_key(head)
             || self.enum_types.contains_key(head)
             || self.pack_types.contains_key(head)
     }

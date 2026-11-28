@@ -1,0 +1,157 @@
+# ADR-0126: Scalars Are Values
+
+## Status
+
+Accepted.
+
+## Context
+
+ADR-0059 rejected "implicit copy for every scalar" because a future
+resource-like scalar type, such as a file handle or a hardware address held in
+an integer, would then be duplicated silently and released twice. Its first gate
+made `erg b = a` move an `Int`. ADR-0124 made every struct, enum and pack
+move-only with a written `copy(...)`, called scalars "copy types without a
+declaration", and left the question of where a scalar binding moves open as
+bug #93.
+
+The compiler never applied one rule to scalars. Today:
+
+- `erg b = a` and `erg m = n` (from an `erg` parameter) move a scalar of every
+  type (`Int`, `Bool`, `u8`, `f64`, `Usize`) and report the later use with
+  `E1005`; a `dat` argument and a `case` on a `dat` subject move it too.
+- An assignment (`b = a`), a struct field initializer (`P { x: a }`), an enum
+  payload (`Option[Int].Some(a)`), an `erg` argument and a `return` copy a
+  scalar and leave the source usable.
+- `copy(value: abs a)` is accepted as a binding initializer but rejected as an
+  `erg` argument with `E1016`, although the plain binding `a` is accepted
+  there (bug #112). A scalar expression such as `a + 1` is rejected there too,
+  and as a `dat` argument.
+- An array moves on a binding and a field initializer whatever its element
+  type, but reading a field of an element of the moved array (`xs[0].x`) is
+  not checked, so a program that binds `erg ys = xs` and keeps reading `xs`
+  compiles and two names use one array (bug #92). `copy(value: abs xs)`
+  already accepts an array of copy types and rejects an array of resources
+  with `E1021`.
+- Inside a generic verb, `Option[T].Some(item)` does not move `item: T`, so a
+  resource can be placed in two payloads and released twice (bug #100).
+- The `&&`/`||` right-operand check (`E1061`) covers resource holders only; a
+  scalar moved there was invisible (bug #129).
+
+A reader cannot tell from a scalar's type whether reading it is a move, and the
+standard library and twin-e use `copy(value: abs x)` where the type system
+has no reason to ask for it.
+
+## Decision
+
+### A scalar is a value
+
+The scalar types are `Int`, `Bool`, `Usize`, the fixed-width integers
+`u1..u128` and `i1..i128`, and the floats `f32` and `f64`. A scalar has no
+ownership state. Every read of a scalar binding is a copy of its machine word
+and leaves the binding usable: a binding (`erg b = a`), an assignment, a struct
+field initializer, an enum payload, an `erg`, `dat` or `abs` argument, a
+`return`, a `case` subject and an element store. The branch-join rule
+(`E1061`) has nothing to track for a scalar, and a scalar is never released.
+
+Parameter roles keep their meaning for the caller: `abs n: Int` is a read-only
+value in the callee (it is passed by value, which is why an `abs` field of
+scalar type is rejected with `E1147`), `ins n: Int` updates the caller's
+binding in place, and `erg n: Int` or `dat n: Int` gives the callee a value of
+its own. For a scalar the caller's binding stays usable after every one of
+them.
+
+`copy(value: abs a)` stays valid for a scalar and means the same as `a`. It is
+never required; the guide presents it as the explicit form for a reader who
+wants the duplication spelled out, not as a rule. Its result is an owned value
+and is accepted wherever an owned value is: an `erg` or `dat` argument, a
+return, a payload, a field initializer (bug #112). The same holds for every
+expression of scalar type: a literal, an operator expression such as `a + 1`
+and a call that returns a scalar are values and are accepted as `erg` and
+`dat` arguments. One guard stays: a scalar field of a `meta zero_on_drop`
+owner is not passed to a `dat` parameter (`E1145`), because the copy would
+leave part of the secret where nothing zeroes it.
+
+### A resource is never a bare scalar
+
+The reason ADR-0059 gave against copying scalars is answered in the type, not
+in the scalar: a resource is a struct, never a bare integer. A handle, a
+descriptor, an address or any other value whose duplication would mean two
+owners of one resource is held in a struct that is not `meta copy` and that
+declares a `Drop` contract, as `Walker` in `std::fs` holds its `handle: Int`.
+A public Actus API, in the standard library or in an application, does not
+accept, return or store a resource as a bare scalar. The `unsafe extern "C"`
+bridges that pass a handle to the runtime take it as `abs handle: Int` and are
+private to their module; the owning struct is the only public form. This is a
+standing rule for every API review.
+
+### An array of copy types is a copy type, and the copy is written
+
+An array is a copy type when its element type is a copy type: a scalar, a
+`meta copy` struct, enum or pack, or another such array. Like every aggregate
+(ADR-0124), an array moves on a binding, an assignment, a field initializer, an
+enum payload, an `erg` or `dat` argument and a `return`, whatever its element
+type. It is duplicated only by `copy(value: abs xs)`, which the compiler
+already accepts for an array of copy types and rejects for an array of
+resources (`E1021`). Reading a field of an element checks that the array is
+still owned, so a use of `xs[0].x` after `erg ys = xs` is `E1005`, and the
+written copy is the fix. An array that holds a resource (`Array[Buffer, N]`)
+moves and cannot be copied, as before.
+
+### A type parameter is treated as a resource
+
+Inside a generic verb the type `T` of a parameter or a binding is not known.
+Every operation that moves an aggregate moves a value of type `T`: a binding,
+an assignment, a field initializer, an enum payload (`Option[T].Some(item)`),
+an `erg` or `dat` argument and a `return`. The generic body is checked once, so
+it is checked for the worst case, a resource. When `T` is a scalar at the
+specialization the move costs nothing and releases nothing. `erg first = item`
+already moved `item: T`; the enum payload now does too (bug #100).
+
+### `&&` and `||`
+
+With no ownership state on a scalar, the right operand of `&&` or `||` can
+change the ownership only of an aggregate or a resource holder, which the
+existing check covers (a struct moved there and used after the condition is
+rejected). No new check is added; bug #129 is closed by this decision.
+
+## Consequences
+
+- `erg b = a` on a scalar, the reuse of an `erg` scalar parameter after
+  binding it, a scalar given to a `dat` parameter and read again, and a scalar
+  expression given to an `erg` or `dat` parameter compile. No program that
+  compiled before stops compiling because of the scalar rule.
+- `copy(value: abs scalar)` keeps compiling. The guide, the operator reference
+  and the style guide describe it as optional for a scalar and required for a
+  `meta copy` aggregate and for an array of copy types.
+- A program that read an element of a moved array reports `E1005` at that
+  read; the fix is `copy(value: abs xs)`. Compiler tests that relied on the old
+  binding move of a scalar are changed only with the owner's approval, and the
+  change is listed in the pull request.
+- A generic verb that placed one `T` value into two payloads reports `E1005`.
+- ADR-0059's rejected alternative "Implicit copy for every scalar" is
+  superseded by this decision, with the resource rule above as the reason it is
+  safe; its gate 32.1 statement that `erg b = a` moves an `Int` no longer
+  holds. ADR-0124's context and its "Scalars" section point here.
+- Bugs #92, #93, #100, #112 and #129 are closed by this decision.
+
+## Alternatives considered
+
+### Keep moving a scalar on a binding and a `dat` argument
+
+Rejected. It is the current behaviour for two of the eight places a scalar is
+read, while the other six copy it. A machine word has no identity: nothing is
+released, nothing is shared, and a move protects nothing. Ada, the language of
+most airborne software, passes a scalar as a value for the same reason.
+
+### Move every scalar everywhere
+
+Rejected. It is consistent, but every reuse of an `Int` in the standard
+library, the examples and twin-e would have to be written `copy(value: abs
+x)`, and the resource rule above already removes the only danger a scalar move
+guarded against.
+
+### Copy an array of copy types implicitly
+
+Rejected. An array is the largest aggregate in the language, and a hidden copy
+of it is both the data-flow defect ADR-0124 removes and a hidden cost. The
+written copy keeps every duplication visible.

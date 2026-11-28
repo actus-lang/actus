@@ -378,6 +378,7 @@ impl Analyzer {
             return self.validate_enum_unit_variant(object, field, span);
         }
         self.validate_field_access(object, field, span)?;
+        self.ensure_indexed_path_readable(object)?;
         self.ensure_field_access_readable(object, field, span)
     }
 

@@ -117,11 +117,11 @@ fn reads_do_not_move_a_struct_or_an_enum() {
 #[test]
 fn scalars_keep_their_rules() {
     let body = "erg count: Int = 1; take_count(held: count); take_count(held: count); \
-        erg other = count; print(count);";
+        erg other = count; print(count); print(other);";
     let source = format!("verb take_count(erg held: Int) {{}} verb main() {{ {body} }}");
-    // A scalar binding moves (bug #93 is separate); a scalar argument is a value.
-    let error = analyze_source(&source).expect_err("the binding moves a scalar as before");
-    assert!(matches!(&error, SemanticErrorKind::UseAfterMove { name } if name == "count"));
+    // A scalar is a value (ADR-0126): the binding `erg other = count` copies it
+    // and `count` stays usable, as it does after an `erg` argument.
+    analyze_source(&source).expect("a scalar bound to another owner stays usable");
     let arguments = "verb take_count(erg held: Int) {} verb main() { erg count: Int = 1; take_count(held: count); take_count(held: count); print(count); }";
     analyze_source(arguments).expect("a scalar passed to an erg parameter stays usable");
 }

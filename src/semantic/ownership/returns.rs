@@ -72,7 +72,9 @@ impl Analyzer {
                 span,
             });
         }
-        if matches!(self.model.bindings[index].ownership, OwnershipState::Active) {
+        if matches!(self.model.bindings[index].ownership, OwnershipState::Active)
+            && !self.binding_is_scalar(index)
+        {
             self.model.bindings[index].ownership = OwnershipState::Moved;
         }
         Ok(())

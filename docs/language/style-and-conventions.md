@@ -264,16 +264,19 @@ Dynamic dispatch does not grant ownership or mutation capabilities.
 
 ### Explicit scalar reuse
 
-`copy(value: abs value)` is the explicit scalar reuse operation. It requires an
-`abs` argument and is accepted only for compiler-approved integer and boolean
-scalar values and for structs and enums declared `meta copy` (ADR-0124). It
-does not copy buffers, strings, resources, or aggregates with cleanup
-obligations. Ownership roles remain visible at
-the call boundary; an owning call still moves its `erg` or `dat` argument.
+A scalar has no ownership state (ADR-0126): reading it, binding it or passing
+it to an `erg` or `dat` parameter copies it and leaves the source usable.
+`copy(value: abs value)` is the explicit copy operation. It requires an `abs`
+argument and is accepted for scalar values, for structs, enums and packs
+declared `meta copy` (ADR-0124), and for arrays of copy types. It is optional
+for a scalar and required for the other two. It does not copy buffers, strings,
+resources, or aggregates with cleanup obligations. Ownership roles remain
+visible at the call boundary; an owning call still moves an aggregate passed to
+its `erg` or `dat` parameter.
 
-Use this operation when the same eligible scalar must be passed to multiple
-owning-role call sites. Do not use identity arithmetic such as `value + 0u32`
-to express a copy. Unsupported types and calls without an explicit `abs` role
+Write the copy of a scalar only when the duplication should be visible to the
+reader. Do not use identity arithmetic such as `value + 0u32` to express a
+copy. Unsupported types and calls without an explicit `abs` role
 or a provably safe inferred role are rejected during semantic analysis.
 
 If an imported generic verb named `copy` is also visible, the compiler resolves

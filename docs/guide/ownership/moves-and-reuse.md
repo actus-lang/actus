@@ -17,7 +17,22 @@ subject do not move it.
 
 ## Scalar reuse
 
-Eligible scalar values can be reused explicitly:
+A scalar (`Int`, `Bool`, `Usize`, the fixed-width integers and the floats) has
+no ownership state (ADR-0126). Every read of a scalar binding copies it and
+leaves it usable: a binding, an assignment, a struct field initializer, an enum
+payload, an `erg`, `dat` or `abs` argument and a return never move it, so
+`erg b = a` followed by a read of `a` is valid. A resource is never a bare
+scalar: a handle or an address that must be released is held in a struct with a
+`Drop` contract, and that struct moves.
+
+An array of copy types moves like every aggregate, so `erg ys = xs` makes a
+later use of `xs` an error. The copy is written with `copy(value: abs xs)`.
+Inside a generic verb a value of a type parameter moves like a resource.
+
+`copy(value: abs value)` is accepted for a scalar and means the same as reading
+it. It is optional there, and it is the explicit form for a reader who wants the
+duplication spelled out; its result is an owned value that an `erg` or `dat`
+argument, a return, a payload or a field initializer accepts:
 
 ```actus
 verb read(abs value: u32) -> Int {
@@ -30,10 +45,11 @@ verb main() -> Int {
 }
 ```
 
-Use `copy(value: abs value)` only for a scalar or for a struct, an enum or a pack
-declared [`meta copy`](../meta-attributes/copy.md). It does not make buffers,
-strings, resources, or cleanup-bearing aggregates copyable. Identity
-arithmetic such as `value + 0u32` is not a substitute for explicit reuse.
+`copy(value: abs value)` is required for a struct, an enum or a pack declared
+[`meta copy`](../meta-attributes/copy.md) and for an array of copy types. It
+does not make buffers, strings, resources, or cleanup-bearing aggregates
+copyable. Identity arithmetic such as `value + 0u32` is not a substitute for
+the copy.
 
 ## Struct, enum and pack reuse
 
