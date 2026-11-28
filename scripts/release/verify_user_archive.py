@@ -152,7 +152,11 @@ def verify_hosted(binary: Path, work: Path) -> bool:
         print("NOT RUN: hosted Windows hello requires the MSVC linker and Windows SDK")
         return False
     source = work / "hello.act"
-    source.write_text("verb main() -> Int { return 0; }\n", encoding="utf-8")
+    source.write_text(
+        "\"\"\"Entry point of the hosted archive check: takes no input, allocates nothing and exits with status zero.\"\"\"\n"
+        "verb main() -> Int { return 0; }\n",
+        encoding="utf-8",
+    )
     output = work / ("hello.exe" if os.name == "nt" else "hello")
     result = run([str(binary), "build", "--strict", "--emit", "exe", "-o", str(output), str(source)])
     if result.returncode != 0:
@@ -224,7 +228,7 @@ def verify_arm(root: Path, binary: Path, startup: Path, work: Path) -> None:
         encoding="utf-8",
     )
     (arm / "main.act").write_text(
-        "struct Pair { erg left: u64, erg right: u64, erg extra0: u64, erg extra1: u64, erg extra2: u64, erg extra3: u64, erg extra4: u64, erg extra5: u64, } verb dividend() -> u64 { return 80u64; } verb divisor() -> u64 { return 2u64; } verb boot() -> Int { erg source: Pair = Pair { left: 1u64, right: 1u64, extra0: 0u64, extra1: 0u64, extra2: 0u64, extra3: 0u64, extra4: 0u64, extra5: 0u64, }; erg copied: Pair = source; erg numerator: u64 = dividend(); erg denominator: u64 = divisor(); erg quotient: u64 = numerator / denominator; return (copied.left + copied.right + quotient) as Int; }\n",
+        "struct Pair { erg left: u64, erg right: u64, erg extra0: u64, erg extra1: u64, erg extra2: u64, erg extra3: u64, erg extra4: u64, erg extra5: u64, } \"\"\"Numerator of the freestanding division check: takes no input, owns nothing and returns the constant eighty.\"\"\" verb dividend() -> u64 { return 80u64; } \"\"\"Denominator of the freestanding division check: takes no input, owns nothing and returns the constant two.\"\"\" verb divisor() -> u64 { return 2u64; } \"\"\"Reset entry point of the freestanding image: copies an owned pair, divides the two constants and returns their sum as the exit status.\"\"\" verb boot() -> Int { erg source: Pair = Pair { left: 1u64, right: 1u64, extra0: 0u64, extra1: 0u64, extra2: 0u64, extra3: 0u64, extra4: 0u64, extra5: 0u64, }; erg copied: Pair = source; erg numerator: u64 = dividend(); erg denominator: u64 = divisor(); erg quotient: u64 = numerator / denominator; return (copied.left + copied.right + quotient) as Int; }\n",
         encoding="utf-8",
     )
     (arm / "memory.x").write_text(
