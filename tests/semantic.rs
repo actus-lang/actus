@@ -8,6 +8,8 @@ mod arenas;
 mod array_copy;
 #[path = "semantic/arrays.rs"]
 mod arrays;
+#[path = "semantic/bool_coverage.rs"]
+mod bool_coverage;
 #[path = "semantic/borrowing.rs"]
 mod borrowing;
 #[path = "semantic/branch_state_messages.rs"]

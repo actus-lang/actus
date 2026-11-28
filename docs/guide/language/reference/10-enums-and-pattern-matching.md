@@ -47,6 +47,13 @@ case status {
 };
 ```
 
+A `case` must cover every value of its subject. An enum is covered when each
+variant has an unguarded branch, and `Bool` when unguarded `true` and `false`
+branches are both present; neither needs a `_`. An integer or `String` subject
+needs one. A `_` that follows unguarded `true` and `false` branches can never
+match and is rejected (`E1046`), and a missing `Bool` value is named in `E1045`
+(`missing: false`). A branch with a guard never counts toward coverage.
+
 A boolean guard may follow a pattern:
 
 ```act

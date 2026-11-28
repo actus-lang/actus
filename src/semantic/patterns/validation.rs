@@ -7,9 +7,59 @@ use super::super::analyzer::Analyzer;
 use super::super::analyzer::cast_literal_fits;
 use super::super::errors::{SemanticError, SemanticErrorKind};
 use super::diagnostics::{
-    declared_payload_shape, duplicate_pattern, is_wildcard, non_exhaustive, pattern_type_mismatch,
-    variant_key, written_payload_shape,
+    declared_payload_shape, duplicate_pattern, is_wildcard, non_exhaustive, pattern_name,
+    pattern_span, pattern_type_mismatch, unreachable_pattern, variant_key, written_payload_shape,
 };
+
+/// Whether an arm without a guard matches every value with `_`.
+fn has_unguarded_wildcard(branches: &[CaseBranch]) -> bool {
+    branches.iter().any(|branch| is_wildcard(&branch.pattern) && branch.guard.is_none())
+}
+
+/// Rejects an unguarded `_` that follows unguarded arms naming every value in
+/// `values`: it can never match (`E1046`, at the `_`). `name` gives the value
+/// a pattern names. A `_` placed before the last value is left to the order
+/// check of the arms, which rejects the arms behind it.
+fn reject_redundant_wildcard(
+    branches: &[CaseBranch],
+    values: &[String],
+    name: impl Fn(&Pattern) -> Option<String>,
+) -> Result<(), SemanticError> {
+    let mut named = HashSet::new();
+    for branch in branches.iter().filter(|branch| branch.guard.is_none()) {
+        if is_wildcard(&branch.pattern) {
+            if !values.is_empty() && values.iter().all(|value| named.contains(value)) {
+                let span = pattern_span(&branch.pattern);
+                return Err(unreachable_pattern(pattern_name(&branch.pattern), span));
+            }
+            return Ok(());
+        }
+        named.extend(name(&branch.pattern));
+    }
+    Ok(())
+}
+
+/// `Bool` is exhaustive when unguarded `true` and `false` arms are both
+/// present; otherwise an unguarded `_` is required, and the message names the
+/// missing values when there is none.
+fn validate_bool_coverage(branches: &[CaseBranch], span: SourceSpan) -> Result<(), SemanticError> {
+    let values = ["true".to_owned(), "false".to_owned()];
+    let name = |pattern: &Pattern| match pattern {
+        Pattern::Literal { value: LiteralPattern::Bool(value), .. } => Some(value.to_string()),
+        _ => None,
+    };
+    reject_redundant_wildcard(branches, &values, name)?;
+    if has_unguarded_wildcard(branches) {
+        return Ok(());
+    }
+    let covered = branches
+        .iter()
+        .filter(|branch| branch.guard.is_none())
+        .filter_map(|branch| name(&branch.pattern))
+        .collect::<HashSet<_>>();
+    let missing = values.into_iter().filter(|value| !covered.contains(value)).collect::<Vec<_>>();
+    if missing.is_empty() { Ok(()) } else { Err(non_exhaustive("Bool", missing, span)) }
+}
 
 impl Analyzer {
     pub(super) fn validate_case_guard(
@@ -114,15 +164,17 @@ impl Analyzer {
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
         let Some(enum_name) = self.expression_enum_type(subject) else {
-            if branches.iter().any(|branch| is_wildcard(&branch.pattern) && branch.guard.is_none())
-            {
-                return Ok(());
-            }
             let subject_type =
                 self.expression_type_name(subject).unwrap_or_else(|| "value".to_owned());
+            if subject_type == "Bool" {
+                return validate_bool_coverage(branches, span);
+            }
+            if has_unguarded_wildcard(branches) {
+                return Ok(());
+            }
             return Err(non_exhaustive(&subject_type, vec!["_".to_owned()], span));
         };
-        if branches.iter().any(|branch| is_wildcard(&branch.pattern) && branch.guard.is_none()) {
+        if has_unguarded_wildcard(branches) {
             return Ok(());
         }
         self.validate_variant_names(&enum_name, branches)?;
