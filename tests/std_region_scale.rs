@@ -22,6 +22,7 @@ fn run_case(
         "[package]\nname = \"std_region_scale_fixture\"\nversion = \"0.1.0\"\nedition = \"alpha\"\nentry = \"main\"\n\n[build]\nruntime = \"std\"\nverify_no_float_ir = true\n",
     )
     .expect("scale fixture manifest should be written");
+    let _ = actus::configuration::ActusLock::sync(&root.join("Actus.toml"));
     fs::write(
         source_root.join("main.act"),
         format!(

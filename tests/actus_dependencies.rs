@@ -48,6 +48,7 @@ fn dependency_fixture() -> Fixture {
         "foo/src/foo/ops.act",
         "open verb add(erg left: Int, erg right: Int) -> Int { return left + right; }",
     );
+    let _ = actus::configuration::ActusLock::sync(&fixture.root.join("app/Actus.toml"));
     fixture
 }
 

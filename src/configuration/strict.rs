@@ -2,7 +2,7 @@ use std::fmt::{Display, Formatter};
 use std::path::Path;
 
 use super::report::ConfigurationFinding;
-use super::{CompilerConfiguration, ConfigurationError, manifest};
+use super::{CompilerConfiguration, ConfigurationError, MissingLockfile, manifest};
 use crate::diagnostics::{Diagnostic, DiagnosticPhase, STRICT_MANUAL_FREESTANDING_LINKER};
 use crate::lexer::SourceSpan;
 
@@ -43,24 +43,47 @@ impl std::error::Error for StrictConfigurationError {}
 
 impl CompilerConfiguration {
     pub fn from_manifest_strict(path: &Path) -> Result<Self, StrictConfigurationError> {
-        Self::from_manifest_with_lockfile_policy(path, true)
+        Self::from_manifest_strict_with_lockfile_policy(path, MissingLockfile::Require)
+    }
+
+    /// Like `from_manifest_strict`, with the given policy for a missing lockfile.
+    pub(crate) fn from_manifest_strict_with_lockfile_policy(
+        path: &Path,
+        missing_lockfile: MissingLockfile,
+    ) -> Result<Self, StrictConfigurationError> {
+        Self::from_manifest_with_lockfile_policy(path, missing_lockfile)
             .and_then(validate_strict_linker)
             .map_err(|error| StrictConfigurationError::from_configuration(error.in_manifest(path)))
     }
 
     pub fn from_current_manifest_strict() -> Result<Self, StrictConfigurationError> {
+        Self::from_current_manifest_strict_with_lockfile_policy(MissingLockfile::Require)
+    }
+
+    /// Like `from_current_manifest_strict`, with the given policy for a missing lockfile.
+    pub(crate) fn from_current_manifest_strict_with_lockfile_policy(
+        missing_lockfile: MissingLockfile,
+    ) -> Result<Self, StrictConfigurationError> {
         let Some(path) = manifest::manifest_in_directory(Path::new(".")) else {
             return Ok(Self::from_environment());
         };
-        Self::from_manifest_strict(&path)
+        Self::from_manifest_strict_with_lockfile_policy(&path, missing_lockfile)
     }
 
     pub fn from_input_path_strict(path: &Path) -> Result<Self, StrictConfigurationError> {
+        Self::from_input_path_strict_with_lockfile_policy(path, MissingLockfile::Require)
+    }
+
+    /// Like `from_input_path_strict`, with the given policy for a missing lockfile.
+    pub(crate) fn from_input_path_strict_with_lockfile_policy(
+        path: &Path,
+        missing_lockfile: MissingLockfile,
+    ) -> Result<Self, StrictConfigurationError> {
         let start = if path.is_dir() { path } else { path.parent().unwrap_or(path) };
         let Some(manifest) = manifest::find_manifest(start) else {
             return Ok(Self::from_environment());
         };
-        Self::from_manifest_strict(&manifest)
+        Self::from_manifest_strict_with_lockfile_policy(&manifest, missing_lockfile)
     }
 }
 

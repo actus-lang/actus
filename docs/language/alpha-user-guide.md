@@ -50,7 +50,9 @@ path = { path = "library/std" }
 ```
 
 Run `actus lock` after changing dependencies. `actus lock --check` verifies
-that the committed `Actus.lock` matches the manifest and package checksums.
+that the committed `Actus.lock` matches the manifest and package checksums. Only `actus lock` (and `actus new`
+and `actus init` for a new project) writes `Actus.lock`; `check`, `build`, `run`
+and `test` fail with `E1800` when a needed lockfile is missing.
 
 ## 2. Ownership at the call site
 

@@ -143,6 +143,7 @@ fn all_hosted_standard_library_facades_and_runtime_bridge_contracts_pass_llvm() 
         "[package]\nname = \"llvm_stdlib_bridge_audit\"\nversion = \"0.1.0\"\nedition = \"alpha\"\nentry = \"main\"\n\n[build]\nruntime = \"std\"\nbackend = \"llvm\"\nverify_no_float_ir = true\n",
     )
     .expect("LLVM bridge audit manifest should be written");
+    let _ = actus::configuration::ActusLock::sync(&root.join("Actus.toml"));
     fs::write(
         &source,
         "import { open std::io, open std::fs, open std::path, open std::process, open std::region, open std::wire, open std::charmap, open std::string, open std::time };\n\"\"\"Entry point that returns 0 without doing any work.\"\"\"\nverb main() -> Int { return 0; }\n",

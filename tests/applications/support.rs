@@ -62,6 +62,7 @@ pub(crate) fn project(name: &str, source: &str) -> (PathBuf, PathBuf, PathBuf) {
         "[package]\nname = \"application\"\nversion = \"0.1.0\"\nsource_root = \"src\"\n",
     )
     .expect("write application manifest");
+    let _ = actus::configuration::ActusLock::sync(&root.join("Actus.toml"));
     copy_standard_library(&root);
     let input = root.join("src/main.act");
     fs::write(&input, source).expect("write application source");

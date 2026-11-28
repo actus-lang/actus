@@ -53,6 +53,12 @@ actus lock --check
 actus watch --once
 ```
 
+`actus lock` is the only command that writes `Actus.lock` (`actus new` and
+`actus init` write it with a new project). When it is missing and the project
+needs one (a dependency, the `std` runtime or `source_limits = "limitless"`),
+`check`, `watch`, `build`, `run`, `test` and `publish` fail with `E1800` on
+`Actus.lock`; run `actus lock`.
+
 `--strict` is a release/conformance validation mode for supported `check`,
 `build`, and `test` workflows. It validates fail-closed source, ownership,
 architecture, documentation, target, lockfile, and execution contracts.

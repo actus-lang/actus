@@ -12,6 +12,7 @@ fn nested_runtime_facade_qualifies_sibling_imports() {
         "[package]\nname = \"application\"\nversion = \"0.1.0\"\nsource_root = \"src\"\n\n[build]\nruntime = \"std\"\n",
     )
     .expect("enable standard runtime");
+    let _ = actus::configuration::ActusLock::sync(&root.join("Actus.toml"));
     fs::create_dir_all(root.join("src/feature")).expect("create feature module");
     fs::write(
         root.join("src/feature/feature.act"),
@@ -137,6 +138,7 @@ fn generic_region_facade_object_emits_size_of_with_concrete_element_type() {
         "[package]\nname = \"application\"\nversion = \"0.1.0\"\nsource_root = \"src\"\n\n[build]\nruntime = \"std\"\n",
     )
     .expect("enable standard runtime");
+    let _ = actus::configuration::ActusLock::sync(&root.join("Actus.toml"));
     let object = output.with_extension("obj");
     let build = Command::new(env!("CARGO_BIN_EXE_actus"))
         .args(["build", input.to_str().expect("source path"), "--strict", "--emit", "obj", "-o"])
@@ -207,6 +209,7 @@ open pack Minicolumn {
         "[package]\nname = \"application\"\nversion = \"0.1.0\"\nsource_root = \"src\"\n\n[build]\nruntime = \"std\"\nverify_no_float_ir = true\n",
     )
     .expect("enable standard runtime");
+    let _ = actus::configuration::ActusLock::sync(&root.join("Actus.toml"));
 
     build(&root, &input, &output);
     let execution = run(&root, &output, b"");
@@ -357,6 +360,7 @@ open pack Minicolumn {
         "[package]\nname = \"application\"\nversion = \"0.1.0\"\nsource_root = \"src\"\n\n[build]\nruntime = \"std\"\nverify_no_float_ir = true\n",
     )
     .expect("enable standard runtime");
+    let _ = actus::configuration::ActusLock::sync(&root.join("Actus.toml"));
 
     build(&root, &input, &output);
     let execution = run(&root, &output, b"");
@@ -611,6 +615,7 @@ verb main() -> Int {
         "[package]\nname = \"application\"\nversion = \"0.1.0\"\nsource_root = \"src\"\n\n[build]\nruntime = \"std\"\nverify_no_float_ir = true\n",
     )
     .expect("enable standard runtime");
+    let _ = actus::configuration::ActusLock::sync(&root.join("Actus.toml"));
 
     build(&root, &input, &output);
     let execution = run(&root, &output, b"");

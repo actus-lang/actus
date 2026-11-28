@@ -41,6 +41,7 @@ fn typed_volatile_read_fixture_emits_checked_native_call() {
         "[package]\nname = \"volatile_read_fixture\"\nversion = \"0.1.0\"\nedition = \"alpha\"\nentry = \"main\"\n\n[build]\nruntime = \"std\"\nverify_no_float_ir = true\n",
     )
     .expect("write fixture manifest");
+    let _ = actus::configuration::ActusLock::sync(&root.join("Actus.toml"));
     fs::write(
         source_root.join("main.act"),
         r#"
@@ -131,6 +132,7 @@ fn typed_volatile_write_fixture_requires_capability_and_emits_checked_native_cal
         "[package]\nname = \"volatile_write_fixture\"\nversion = \"0.1.0\"\nedition = \"alpha\"\nentry = \"main\"\n\n[build]\nruntime = \"std\"\nverify_no_float_ir = true\n",
     )
     .expect("write fixture manifest");
+    let _ = actus::configuration::ActusLock::sync(&root.join("Actus.toml"));
     fs::write(
         source_root.join("main.act"),
         r#"

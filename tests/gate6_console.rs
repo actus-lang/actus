@@ -54,6 +54,7 @@ fn write_console_project(root: &Path) {
         ),
     )
     .expect("write project manifest");
+    let _ = actus::configuration::ActusLock::sync(&root.join("Actus.toml"));
     fs::write(
         root.join("src/main.act"),
         "import { open io }; verb main() -> Int { erg text = Buffer[0]; append(text, 79); append(text, 75); printlnb(text: abs text); eprintln(buffer: abs text); return 9; }\n",

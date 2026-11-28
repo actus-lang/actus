@@ -20,6 +20,7 @@ fn generic_result_facade_project_named(
         "[package]\nname = \"application\"\nversion = \"0.1.0\"\nsource_root = \"src\"\n\n[build]\nruntime = \"std\"\n",
     )
     .expect("enable hosted standard library");
+    let _ = actus::configuration::ActusLock::sync(&root.join("Actus.toml"));
     fs::create_dir_all(root.join("src/feature/runtime")).expect("create nested facade");
     fs::write(
         root.join("src/feature/feature.act"),

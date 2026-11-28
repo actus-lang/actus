@@ -1,5 +1,6 @@
 use crate::SharedSourceMap;
 use crate::cli::terminal_output::{errln, outln};
+use crate::configuration::MissingLockfile;
 use crate::diagnostics::{Diagnostic, DiagnosticCode, DiagnosticPhase};
 use crate::lexer::SourceSpan;
 use crate::modules::{
@@ -50,14 +51,17 @@ fn check_json(options: &CheckOptions) -> i32 {
 /// `--stdin-path` is the input when no positional input is given.
 fn run_check(options: &CheckOptions, sink: &mut dyn FindingSink) -> (i32, String) {
     let explicit_input = options.input.as_deref().or(options.stdin_path.as_deref());
-    let configuration =
-        match super::input::configuration_finding_for_input(explicit_input, options.mode) {
-            Ok(configuration) => configuration,
-            Err(finding) => {
-                sink.report(finding);
-                return (1, explicit_input.map_or_else(project_directory, str::to_owned));
-            }
-        };
+    let configuration = match super::input::configuration_finding_for_input(
+        explicit_input,
+        options.mode,
+        MissingLockfile::Require,
+    ) {
+        Ok(configuration) => configuration,
+        Err(finding) => {
+            sink.report(finding);
+            return (1, explicit_input.map_or_else(project_directory, str::to_owned));
+        }
+    };
     let input_path = super::input::entry_path(&configuration, explicit_input);
     let session = match session_with_stdin(options.stdin_path.as_deref()) {
         Ok(session) => session,

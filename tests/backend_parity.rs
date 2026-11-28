@@ -35,6 +35,7 @@ fn write_fixture(
         ),
     )
     .expect("write parity fixture manifest");
+    let _ = actus::configuration::ActusLock::sync(&root.join("Actus.toml"));
     let input = source_root.join("main.act");
     fs::write(&input, source).expect("write parity fixture source");
     input

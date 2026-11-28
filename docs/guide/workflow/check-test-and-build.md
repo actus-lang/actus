@@ -137,7 +137,8 @@ actus check src/main.act --stdin-path src/shapes/circle.act < circle.act
   from disk, and the project is the one that governs `<path>`.
 - The check writes no source: the file on disk is not read for `<path>` and is
   not changed, and no temporary file is created. As for any `actus check`, a
-  missing `Actus.lock` is still created from the manifest.
+  missing `Actus.lock` is never created; a project that needs one fails with
+  `E1800` until `actus lock` has written it.
 - Standard input that is not valid UTF-8 is `E1105` on `<path>`. A missing
   value or a repeated `--stdin-path` is a usage error that exits with 2.
 - It works with `--strict` and `--format json`.

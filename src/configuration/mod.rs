@@ -3,6 +3,7 @@ mod checksum;
 mod dependencies;
 mod loading;
 mod lockfile;
+mod lockfile_policy;
 mod manifest;
 mod report;
 pub(crate) mod resolution;
@@ -14,6 +15,7 @@ pub use crate::codegen::BackendKind;
 pub use crate::target::{EntryContract, LinkerFlavor, RelocationModel, SymbolVisibility};
 pub use loading::package_identity;
 pub use lockfile::{ActusLock, LockedPackage, LockfileError};
+pub(crate) use lockfile_policy::MissingLockfile;
 pub use manifest::OptimizationLevel;
 pub use manifest::{BuildProfile, LibraryKind, RuntimeProfile, SourceLimitMode};
 pub use report::ConfigurationFinding;
@@ -23,5 +25,8 @@ pub use types::{
     PackageIdentity,
 };
 pub use version::{Version, VersionConstraint, VersionError};
+
+#[cfg(test)]
+mod tests;
 
 pub(crate) use loading::manifest_path_in_directory;

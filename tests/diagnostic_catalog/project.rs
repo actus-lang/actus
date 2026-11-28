@@ -73,7 +73,20 @@ impl TempProject {
             let body = super::repeat::expand(&block.body)?;
             fs::write(&path, body).map_err(|error| error.to_string())?;
         }
+        project.lock_unless_given(group);
         Ok(project)
+    }
+
+    /// The lockfile `actus new` wrote belongs to the template manifest. When no
+    /// block supplies an `Actus.lock`, `actus lock` writes the one that
+    /// belongs to the manifest the blocks left (a manifest it cannot read is
+    /// the failure the example is about).
+    fn lock_unless_given(&self, group: &[&Block]) {
+        if group.iter().any(|block| block.target() == "Actus.lock") {
+            return;
+        }
+        let _ =
+            Command::new(env!("CARGO_BIN_EXE_actus")).arg("lock").current_dir(&self.root).output();
     }
 
     /// Runs `actus <command>` (with `--strict` when `strict`) in the project

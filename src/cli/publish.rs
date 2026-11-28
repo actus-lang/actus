@@ -2,7 +2,7 @@ use crate::cli::terminal_output::{errln, outln};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::configuration::{CompilerConfiguration, package_identity};
+use crate::configuration::{CompilerConfiguration, MissingLockfile, package_identity};
 use crate::packaging::create_package_archive;
 use crate::registry::{LocalRegistry, PackageCache, PackageRecord, TrustPolicy};
 
@@ -21,7 +21,10 @@ pub(super) fn publish_command(arguments: impl Iterator<Item = String>) -> i32 {
         }
     };
     let manifest = manifest_path(&options.input);
-    let configuration = match CompilerConfiguration::from_manifest(&manifest) {
+    let configuration = match CompilerConfiguration::from_manifest_with_lockfile_policy(
+        &manifest,
+        MissingLockfile::Require,
+    ) {
         Ok(configuration) => configuration,
         Err(error) => {
             errln!("{}", error.report());

@@ -3,7 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::configuration::RuntimeProfile;
+use crate::configuration::{ActusLock, RuntimeProfile};
 
 const MANIFEST: &str = "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"alpha\"\nentry = \"main\"\n\n[build]\ntarget = \"host\"\nprofile = \"debug\"{runtime}\n";
 const MAIN_SOURCE: &str = "\"\"\"Entry point of the new program: print a greeting to standard output.\"\"\"\nverb main() {\n    print(string: \"Hello, world!\");\n}\n";
@@ -152,7 +152,20 @@ fn initialize_project_files(
     fs::write(source.join("main.act"), MAIN_SOURCE)
         .map_err(|error| format!("cannot write src/main.act: {error}"))?;
     fs::write(path.join(".gitignore"), GITIGNORE)
-        .map_err(|error| format!("cannot write .gitignore: {error}"))
+        .map_err(|error| format!("cannot write .gitignore: {error}"))?;
+    write_needed_lockfile(path)
+}
+
+/// Writes `Actus.lock` with the new project when it has something to lock, so
+/// that `actus check` passes in it without a further step (ADR-0009).
+fn write_needed_lockfile(path: &Path) -> Result<(), String> {
+    let manifest = path.join("Actus.toml");
+    let lockfile =
+        ActusLock::generate_from_manifest(&manifest).map_err(|error| error.to_string())?;
+    if lockfile.is_needed() {
+        lockfile.write(&path.join("Actus.lock")).map_err(|error| error.to_string())?;
+    }
+    Ok(())
 }
 
 fn manifest_for(name: &str, runtime: RuntimeProfile) -> String {

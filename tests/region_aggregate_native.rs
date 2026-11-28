@@ -10,6 +10,7 @@ fn write_fixture(root: &std::path::Path, source: &str) {
         "[package]\nname = \"region_aggregate_fixture\"\nversion = \"0.1.0\"\nedition = \"alpha\"\nentry = \"main\"\n\n[build]\nruntime = \"std\"\nverify_no_float_ir = true\n",
     )
     .expect("fixture manifest should be written");
+    let _ = actus::configuration::ActusLock::sync(&root.join("Actus.toml"));
     fs::write(source_root.join("main.act"), source).expect("fixture source should be written");
 }
 
@@ -74,6 +75,7 @@ fn build_and_run_with_backend(
         ),
     )
     .expect("backend fixture manifest should be written");
+    let _ = actus::configuration::ActusLock::sync(&root.join("Actus.toml"));
     fs::write(source_root.join("main.act"), source)
         .expect("backend fixture source should be written");
     build_and_run(root)
@@ -117,6 +119,7 @@ verb main() -> Int {
         "[package]\nname = \"llvm_region_aggregate_fixture\"\nversion = \"0.1.0\"\nedition = \"alpha\"\nentry = \"main\"\n\n[build]\nruntime = \"std\"\nbackend = \"llvm\"\nverify_no_float_ir = true\n",
     )
     .expect("LLVM Region manifest should be written");
+    let _ = actus::configuration::ActusLock::sync(&root.join("Actus.toml"));
     fs::write(source_root.join("main.act"), source).expect("LLVM Region source should be written");
     let output = build_and_run(&root);
     assert_eq!(output.status.code(), Some(0));
