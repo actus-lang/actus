@@ -28,9 +28,11 @@ perform Drop for File {
 }
 ```
 
-The equivalent contract may be expressed directly as `verb drop(ins self:
-Type)`. In both forms, the declaration is a language-level cleanup contract;
-the compiler does not infer a destructor from a field name or a host-language
+The only cleanup form is `perform Drop for T { verb drop(ins self: T) { ... } }`.
+A free verb named `drop` is rejected with `E1022`, because `drop` is reserved
+for the cleanup intrinsic; the diagnostic shows the `perform Drop` form to
+write instead. The declaration is a language-level cleanup contract; the
+compiler does not infer a destructor from a field name or a host-language
 implementation detail.
 
 The cleanup action is emitted exactly once for every live owned resource.

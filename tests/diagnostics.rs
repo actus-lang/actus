@@ -80,6 +80,36 @@ fn renders_unknown_verb_diagnostics_with_a_stable_code() {
 }
 
 #[test]
+fn reserved_drop_message_names_the_perform_drop_form() {
+    let source = "struct Counter { n: Int, }\nverb drop(ins self: Counter) {}\nverb main() {}\n";
+    let (tokens, errors) = scan(source);
+    assert!(errors.is_empty());
+    let program = parse(tokens).expect("source should parse");
+    let error = analyze(&program).expect_err("a free `drop` verb is reserved");
+
+    assert_eq!(
+        render_semantic_error(source, &error),
+        "error[E1022] at 2:1: `drop` is reserved for the cleanup intrinsic; write the cleanup as \
+         `perform Drop for Counter { verb drop(ins self: Counter) { ... } }`"
+    );
+    assert_eq!(semantic_diagnostic(&error).code(), "E1022");
+}
+
+#[test]
+fn other_reserved_names_keep_the_intrinsic_message() {
+    let source = "verb crc32() {}\nverb main() {}\n";
+    let (tokens, errors) = scan(source);
+    assert!(errors.is_empty());
+    let program = parse(tokens).expect("source should parse");
+    let error = analyze(&program).expect_err("`crc32` is reserved");
+
+    assert_eq!(
+        render_semantic_error(source, &error),
+        "error[E1022] at 1:1: `crc32` is reserved for a built-in intrinsic"
+    );
+}
+
+#[test]
 fn renders_duplicate_pack_diagnostics_with_a_stable_code() {
     let error = actus::semantic::SemanticError {
         kind: SemanticErrorKind::DuplicatePackName { name: "Register".to_owned() },

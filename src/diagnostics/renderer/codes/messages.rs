@@ -220,6 +220,12 @@ fn ownership_loan_message(kind: &SemanticErrorKind) -> Option<String> {
         SemanticErrorKind::ReservedIntrinsicName { name } => {
             format!("`{name}` is reserved for a built-in intrinsic")
         }
+        SemanticErrorKind::ReservedDropName { cleanup_type } => {
+            let ty = cleanup_type.as_deref().unwrap_or("T");
+            format!(
+                "`drop` is reserved for the cleanup intrinsic; write the cleanup as `perform Drop for {ty} {{ verb drop(ins self: {ty}) {{ ... }} }}`"
+            )
+        }
         SemanticErrorKind::ExclusiveLoanAlias { name } => {
             format!("exclusive loan aliases resource `{name}` more than once")
         }

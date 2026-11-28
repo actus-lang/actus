@@ -152,6 +152,9 @@ pub enum SemanticErrorKind {
     ReservedIntrinsicName {
         name: String,
     },
+    ReservedDropName {
+        cleanup_type: Option<String>,
+    },
     UnknownType {
         name: String,
     },

@@ -1,4 +1,4 @@
-use crate::ast::{DispatchMode, GenericParam, Param, Program, ReturnType, TopLevelDecl};
+use crate::ast::{DispatchMode, GenericParam, Param, Program, ReturnType, Role, TopLevelDecl};
 
 use super::super::analyzer::Analyzer;
 use super::super::calls::VerbSignature;
@@ -62,9 +62,7 @@ impl Analyzer {
         result?;
         if super::super::intrinsics::is_reserved_name(registration.name) {
             return Err(SemanticError {
-                kind: SemanticErrorKind::ReservedIntrinsicName {
-                    name: registration.name.to_owned(),
-                },
+                kind: reserved_name_kind(registration.name, registration.params),
                 span: registration.span,
             });
         }
@@ -159,4 +157,18 @@ fn equivalent_signature(left: &VerbSignature, right: &VerbSignature) -> bool {
         && left.realtime == right.realtime
         && left.bounded == right.bounded
         && left.generic_parameters == right.generic_parameters
+}
+
+/// Builds the E1022 kind for a verb declared with a reserved name. A free
+/// `drop` carries the type of its single `ins self` parameter so the message
+/// can show the one cleanup form, `perform Drop for T`.
+fn reserved_name_kind(name: &str, params: &[Param]) -> SemanticErrorKind {
+    if name != "drop" {
+        return SemanticErrorKind::ReservedIntrinsicName { name: name.to_owned() };
+    }
+    let cleanup_type = match params {
+        [only] if only.role == Role::Ins && only.name == "self" => Some(only.ty.name.clone()),
+        _ => None,
+    };
+    SemanticErrorKind::ReservedDropName { cleanup_type }
 }
