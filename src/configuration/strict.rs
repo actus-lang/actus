@@ -1,6 +1,7 @@
 use std::fmt::{Display, Formatter};
 use std::path::Path;
 
+use super::report::ConfigurationFinding;
 use super::{CompilerConfiguration, ConfigurationError, manifest};
 use crate::diagnostics::{Diagnostic, DiagnosticPhase, STRICT_MANUAL_FREESTANDING_LINKER};
 use crate::lexer::SourceSpan;
@@ -10,7 +11,7 @@ use crate::lexer::SourceSpan;
 /// as the same line as the failure outside strict mode, with the same code.
 pub struct StrictConfigurationError {
     diagnostic: Box<Diagnostic>,
-    report: String,
+    finding: Box<ConfigurationFinding>,
 }
 
 impl StrictConfigurationError {
@@ -19,16 +20,22 @@ impl StrictConfigurationError {
         self.diagnostic.as_ref()
     }
 
+    /// Returns the structured finding: the line this failure prints as, before
+    /// it is rendered.
+    pub fn finding(&self) -> &ConfigurationFinding {
+        self.finding.as_ref()
+    }
+
     fn from_configuration(error: ConfigurationError) -> Self {
         let diagnostic = Diagnostic::error(error.code(), SourceSpan::new(0, 0), error.to_string())
             .with_phase(DiagnosticPhase::Configuration);
-        Self { diagnostic: Box::new(diagnostic), report: error.report() }
+        Self { diagnostic: Box::new(diagnostic), finding: Box::new(error.finding()) }
     }
 }
 
 impl Display for StrictConfigurationError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(&self.report)
+        formatter.write_str(&self.finding.render())
     }
 }
 

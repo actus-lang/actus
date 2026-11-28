@@ -1,57 +1,68 @@
-use crate::cli::terminal_output::errln;
-use std::io::{self, IsTerminal};
 use std::path::Path;
 
 use crate::SharedSourceMap;
-use crate::diagnostics::{
-    Diagnostic, lex_diagnostic, parse_diagnostic, render_colored_diagnostic,
-    render_unlocated_diagnostic, sort_diagnostics,
-};
+use crate::diagnostics::{Diagnostic, lex_diagnostic, parse_diagnostic, sort_diagnostics};
 use crate::session::FrontendError;
 
-pub(super) fn report_diagnostics(path: &Path, source: &str, mut diagnostics: Vec<Diagnostic>) {
+use super::reporting::{ColorPolicy, Finding, FindingSink, TerminalSink};
+
+/// The findings of one source file, sorted: each diagnostic names `path` as its
+/// own file and is located in `source`.
+pub(super) fn file_findings(
+    path: &Path,
+    source: &str,
+    mut diagnostics: Vec<Diagnostic>,
+) -> Vec<Finding> {
     let source_path = path.display().to_string();
     for diagnostic in &mut diagnostics {
         *diagnostic = diagnostic.clone().with_source_path(source_path.clone());
     }
     sort_diagnostics(&mut diagnostics);
-    for diagnostic in diagnostics {
-        report_diagnostic(path, source, diagnostic);
-    }
+    diagnostics
+        .into_iter()
+        .map(|diagnostic| Finding::located(path, source, diagnostic, ColorPolicy::WhenTerminal))
+        .collect()
 }
 
-pub(super) fn report_diagnostic(path: &Path, source: &str, diagnostic: Diagnostic) {
-    let colored = io::stderr().is_terminal();
-    errln!("{}: {}", path.display(), render_colored_diagnostic(source, &diagnostic, colored));
+pub(super) fn report_diagnostics(path: &Path, source: &str, diagnostics: Vec<Diagnostic>) {
+    TerminalSink.report_all(file_findings(path, source, diagnostics));
 }
 
-/// Reports a finding about a whole file, which has no line and column:
+/// The finding about a whole file, which has no line and column:
 /// `<path>: error[E####]: message`. The path is the diagnostic's own.
-pub(super) fn report_unlocated_diagnostic(diagnostic: &Diagnostic) {
-    let path = diagnostic.source_path().unwrap_or("<unknown>");
-    errln!("{path}: {}", render_unlocated_diagnostic(diagnostic));
+pub(super) fn unlocated_finding(diagnostic: Diagnostic) -> Finding {
+    let path = diagnostic.source_path().unwrap_or("<unknown>").to_owned();
+    Finding::unlocated(Some(&path), diagnostic)
 }
 
-pub(super) fn report_mapped_diagnostic(
+pub(super) fn report_unlocated_diagnostic(diagnostic: &Diagnostic) {
+    TerminalSink.report(unlocated_finding(diagnostic.clone()));
+}
+
+/// The finding of a diagnostic whose span is in the source map, mapped to the
+/// file it is in; a diagnostic the map does not know is in the fallback file.
+pub(super) fn mapped_finding(
     map: &SharedSourceMap,
     fallback_path: &Path,
     fallback_source: &str,
     diagnostic: Diagnostic,
-) {
+) -> Finding {
     let mapped = map.lock().localize(&diagnostic);
     if let Some((path, source, diagnostic)) = mapped {
-        report_diagnostic(&path, &source, diagnostic);
+        Finding::located(&path, source, diagnostic, ColorPolicy::WhenTerminal)
     } else {
-        report_diagnostic(fallback_path, fallback_source, diagnostic);
+        Finding::located(fallback_path, fallback_source, diagnostic, ColorPolicy::WhenTerminal)
     }
 }
 
-pub(super) fn report_mapped_diagnostics(
+/// The findings of several diagnostics, mapped like [`mapped_finding`] and
+/// sorted as diagnostics are.
+pub(super) fn mapped_findings(
     map: &SharedSourceMap,
     fallback_path: &Path,
     fallback_source: &str,
     diagnostics: Vec<Diagnostic>,
-) {
+) -> Vec<Finding> {
     let localized = diagnostics
         .into_iter()
         .map(|diagnostic| match map.lock().localize(&diagnostic) {
@@ -64,15 +75,35 @@ pub(super) fn report_mapped_diagnostics(
         })
         .collect::<Vec<_>>();
     let mut sorted = localized.iter().map(|entry| entry.2.clone()).collect::<Vec<_>>();
-    crate::diagnostics::sort_diagnostics(&mut sorted);
+    sort_diagnostics(&mut sorted);
     let mut localized = localized;
-    for diagnostic in sorted {
-        let index = localized
-            .iter()
-            .position(|entry| entry.2 == diagnostic)
-            .expect("localized diagnostic must retain its source");
-        let (path, source, diagnostic) = localized.remove(index);
-        report_diagnostic(&path, &source, diagnostic);
+    sorted
+        .into_iter()
+        .map(|diagnostic| {
+            let index = localized
+                .iter()
+                .position(|entry| entry.2 == diagnostic)
+                .expect("localized diagnostic must retain its source");
+            let (path, source, diagnostic) = localized.remove(index);
+            Finding::located(&path, source, diagnostic, ColorPolicy::WhenTerminal)
+        })
+        .collect()
+}
+
+/// The findings of a lexing or parsing failure of `path`.
+pub(super) fn frontend_findings(
+    source_map: &SharedSourceMap,
+    path: &Path,
+    source: &str,
+    error: &FrontendError,
+) -> Vec<Finding> {
+    match error {
+        FrontendError::Lex(errors) => {
+            mapped_findings(source_map, path, source, errors.iter().map(lex_diagnostic).collect())
+        }
+        FrontendError::Parse(error) => {
+            vec![mapped_finding(source_map, path, source, parse_diagnostic(error))]
+        }
     }
 }
 
@@ -82,15 +113,5 @@ pub(super) fn report_frontend_error(
     source: &str,
     error: &FrontendError,
 ) {
-    match error {
-        FrontendError::Lex(errors) => report_mapped_diagnostics(
-            source_map,
-            path,
-            source,
-            errors.iter().map(lex_diagnostic).collect(),
-        ),
-        FrontendError::Parse(error) => {
-            report_mapped_diagnostic(source_map, path, source, parse_diagnostic(error));
-        }
-    }
+    TerminalSink.report_all(frontend_findings(source_map, path, source, error));
 }

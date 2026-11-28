@@ -6,9 +6,10 @@ use crate::modules::{
 use crate::session::CompilationSession;
 use std::fs;
 
-use super::conformance::{ConformanceMode, parse_strict_option, validate_package_sources};
-use super::diagnostics::report_frontend_error;
-use super::module_report::report_module_failure;
+use super::conformance::{ConformanceMode, package_source_findings, parse_strict_option};
+use super::diagnostics::frontend_findings;
+use super::module_report::module_failure_finding;
+use super::reporting::{Finding, FindingSink, TerminalSink};
 
 pub(super) fn check_command(mut arguments: impl Iterator<Item = String>) -> i32 {
     let options = match parse_check_options(&mut arguments) {
@@ -19,18 +20,19 @@ pub(super) fn check_command(mut arguments: impl Iterator<Item = String>) -> i32 
         }
     };
     let explicit_input = options.input;
-    let configuration = match super::input::configuration_for_input_with_mode(
+    let mut sink = TerminalSink;
+    let configuration = match super::input::configuration_finding_for_input(
         explicit_input.as_deref(),
         options.mode,
     ) {
         Ok(configuration) => configuration,
-        Err(error) => {
-            errln!("{error}");
+        Err(finding) => {
+            sink.report(finding);
             return 1;
         }
     };
     let input_path = super::input::entry_path(&configuration, explicit_input.as_deref());
-    check_input(&configuration, &input_path, explicit_input.is_some(), options.mode)
+    check_input(&configuration, &input_path, explicit_input.is_some(), options.mode, &mut sink)
 }
 
 struct CheckOptions {
@@ -59,37 +61,39 @@ fn check_input(
     input_path: &std::path::Path,
     explicit: bool,
     mode: ConformanceMode,
+    sink: &mut dyn FindingSink,
 ) -> i32 {
     if explicit
         && let Some(module_path) =
             super::input::module_path_for_file(configuration.source_root(), input_path)
     {
-        return check_module(configuration, input_path, &module_path, mode);
+        return check_module(configuration, input_path, &module_path, mode, sink);
     }
-    check_source(configuration, input_path, mode)
+    check_source(configuration, input_path, mode, sink)
 }
 
 fn check_source(
     configuration: &crate::configuration::CompilerConfiguration,
     input_path: &std::path::Path,
     mode: ConformanceMode,
+    sink: &mut dyn FindingSink,
 ) -> i32 {
     let input = input_path.to_path_buf();
-    let Some(source) = read_check_source(&input) else { return 1 };
+    let Some(source) = read_check_source(&input, sink) else { return 1 };
     let session = CompilationSession::new();
-    let Some(program) = parse_check_source(&input, &session, &source) else { return 1 };
-    let Some(plan) = resolve_check_program(configuration, &input, &source, program, &session)
+    let Some(program) = parse_check_source(&input, &session, &source, sink) else { return 1 };
+    let Some(plan) = resolve_check_program(configuration, &input, &source, program, &session, sink)
     else {
         return 1;
     };
-    analyze_check_program(&input, &source, session.source_map(), configuration, mode, plan)
+    analyze_check_program(&input, &source, session.source_map(), configuration, mode, plan, sink)
 }
 
-fn read_check_source(input: &std::path::Path) -> Option<String> {
+fn read_check_source(input: &std::path::Path, sink: &mut dyn FindingSink) -> Option<String> {
     match fs::read_to_string(input) {
         Ok(source) => Some(source),
         Err(error) => {
-            errln!("error: cannot read `{}`: {error}", input.display());
+            sink.report(Finding::message(format!("cannot read `{}`: {error}", input.display())));
             None
         }
     }
@@ -99,11 +103,12 @@ fn parse_check_source(
     input: &std::path::Path,
     session: &CompilationSession,
     source: &str,
+    sink: &mut dyn FindingSink,
 ) -> Option<crate::ast::Program> {
     match session.parse(input, source).program() {
         Ok(program) => Some(program),
         Err(error) => {
-            report_frontend_error(session.source_map(), input, source, &error);
+            sink.report_all(frontend_findings(session.source_map(), input, source, &error));
             None
         }
     }
@@ -115,6 +120,7 @@ fn resolve_check_program(
     source: &str,
     program: crate::ast::Program,
     session: &CompilationSession,
+    sink: &mut dyn FindingSink,
 ) -> Option<crate::modules::ModuleCompilationPlan> {
     let resolver = ModuleResolver::with_dependencies_and_runtime(
         configuration.source_root(),
@@ -129,7 +135,7 @@ fn resolve_check_program(
     match plan {
         Ok(plan) => Some(plan),
         Err(error) => {
-            report_module_failure(session.source_map(), input, source, &error);
+            sink.report(module_failure_finding(session.source_map(), input, source, &error));
             None
         }
     }
@@ -142,16 +148,29 @@ fn analyze_check_program(
     configuration: &crate::configuration::CompilerConfiguration,
     mode: ConformanceMode,
     plan: crate::modules::ModuleCompilationPlan,
+    sink: &mut dyn FindingSink,
 ) -> i32 {
     if let Err(error) = validate_compilation_plan(
         &plan,
         configuration.target(),
         configuration.native_backend().backend().name(),
     ) {
-        report_module_failure(source_map, input, source, &error);
+        sink.report(module_failure_finding(source_map, input, source, &error));
         return 1;
     }
-    if !validate_package_sources(Some(input), configuration, mode) {
+    finish_check(input, configuration, mode, sink)
+}
+
+/// The strict package checks and the success line, once the program is valid.
+fn finish_check(
+    input: &std::path::Path,
+    configuration: &crate::configuration::CompilerConfiguration,
+    mode: ConformanceMode,
+    sink: &mut dyn FindingSink,
+) -> i32 {
+    let findings = package_source_findings(Some(input), configuration, mode);
+    if !findings.is_empty() {
+        sink.report_all(findings);
         return 1;
     }
     if mode.is_strict() {
@@ -167,6 +186,7 @@ fn check_module(
     input_path: &std::path::Path,
     module_path: &str,
     mode: ConformanceMode,
+    sink: &mut dyn FindingSink,
 ) -> i32 {
     let session = CompilationSession::new();
     let source_map = session.source_map();
@@ -180,36 +200,28 @@ fn check_module(
     .with_session(session.clone());
     let program = match parse_module(&resolver, module_path) {
         Ok(program) => program,
-        Err(error) => return report_module_error(input_path, error, source_map),
+        Err(error) => return report_module_error(input_path, error, source_map, sink),
     };
     let plan = match build_compilation_plan(&program, &resolver) {
         Ok(plan) => plan,
-        Err(error) => return report_module_error(input_path, error, source_map),
+        Err(error) => return report_module_error(input_path, error, source_map, sink),
     };
     if let Err(error) = validate_compilation_plan(
         &plan,
         configuration.target(),
         configuration.native_backend().backend().name(),
     ) {
-        report_module_failure(source_map, input_path, "", &error);
-        return 1;
+        return report_module_error(input_path, error, source_map, sink);
     }
-    if !validate_package_sources(Some(input_path), configuration, mode) {
-        return 1;
-    }
-    if mode.is_strict() {
-        outln!("checked `{}` successfully (strict)", input_path.display());
-    } else {
-        outln!("checked `{}` successfully", input_path.display());
-    }
-    0
+    finish_check(input_path, configuration, mode, sink)
 }
 
 fn report_module_error(
     input_path: &std::path::Path,
     error: ModuleError,
     source_map: &SharedSourceMap,
+    sink: &mut dyn FindingSink,
 ) -> i32 {
-    report_module_failure(source_map, input_path, "", &error);
+    sink.report(module_failure_finding(source_map, input_path, "", &error));
     1
 }

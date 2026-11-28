@@ -4,6 +4,7 @@ use crate::configuration::CompilerConfiguration;
 use crate::configuration::{BackendKind, BuildProfile};
 
 use super::conformance::ConformanceMode;
+use super::reporting::Finding;
 
 pub(super) fn configuration_for_input(
     input: Option<&str>,
@@ -17,28 +18,39 @@ pub(super) fn configuration_for_input_with_mode(
     input: Option<&str>,
     mode: ConformanceMode,
 ) -> Result<CompilerConfiguration, String> {
+    configuration_finding_for_input(input, mode).map_err(|finding| finding.render(false))
+}
+
+/// Loads the configuration for the project of `input`, or of the current
+/// directory. The error is the finding to report.
+pub(super) fn configuration_finding_for_input(
+    input: Option<&str>,
+    mode: ConformanceMode,
+) -> Result<CompilerConfiguration, Finding> {
     let path = input.map_or_else(
         || {
-            std::env::current_dir()
-                .map_err(|error| format!("error: cannot read current directory: {error}"))
+            std::env::current_dir().map_err(|error| {
+                Finding::message(format!("cannot read current directory: {error}"))
+            })
         },
         |path| Ok(PathBuf::from(path)),
     )?;
-    configuration_for_path(&path, mode)
+    configuration_finding_for_path(&path, mode)
 }
 
-/// Loads the configuration of the manifest that governs `path`. The error is
-/// the complete line to print: a configuration failure keeps its own code and
-/// place, in strict mode and outside it (ADR-0041, ADR-0123).
-pub(super) fn configuration_for_path(
+/// Loads the configuration of the manifest that governs `path`. A configuration
+/// failure keeps its own code and place, in strict mode and outside it
+/// (ADR-0041, ADR-0123).
+fn configuration_finding_for_path(
     path: &Path,
     mode: ConformanceMode,
-) -> Result<CompilerConfiguration, String> {
+) -> Result<CompilerConfiguration, Finding> {
     if mode.is_strict() {
         return CompilerConfiguration::from_input_path_strict(path)
-            .map_err(|error| error.to_string());
+            .map_err(|error| Finding::from_configuration(error.finding()));
     }
-    CompilerConfiguration::from_input_path(path).map_err(|error| error.report())
+    CompilerConfiguration::from_input_path(path)
+        .map_err(|error| Finding::from_configuration(&error.finding()))
 }
 
 pub(super) fn entry_path(configuration: &CompilerConfiguration, input: Option<&str>) -> PathBuf {
