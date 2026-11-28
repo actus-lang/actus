@@ -13,6 +13,84 @@ Use the package manifest from the project root. Check validates source and
 configuration, test runs the package's tests, and build emits native output for
 the selected target and runtime.
 
+## Machine-readable check output
+
+`actus check --format json` writes the result as one JSON document on standard
+output, for a script, a CI job or an agent. It writes nothing on standard
+error, whether the check passes or fails, and it does not print the
+`checked ... successfully` line. `--format human` is the default text.
+
+```sh
+actus check --format json
+actus check --strict --format json src/main.act
+```
+
+The exit status is the same as without the option: 0 when the check passes, 1
+when it reports an error. A usage error, such as `--format sarif` (only `human`
+and `json` exist), a repeated `--format` or a missing value, exits with 2 and
+prints plain text on standard error, because it is found before the format
+applies.
+
+```json
+{
+  "schema_version": 1,
+  "command": "check",
+  "input": "/home/you/hello/src/main.act",
+  "strict": false,
+  "success": false,
+  "diagnostics": [
+    {
+      "code": "E1005",
+      "severity": "error",
+      "phase": "semantic",
+      "message": "use of moved binding `first`",
+      "explanation": null,
+      "source_path": "/home/you/hello/src/main.act",
+      "span": { "start": 81, "end": 86 },
+      "start": { "line": 4, "column": 19 },
+      "end": { "line": 4, "column": 24 },
+      "suggestion": null,
+      "related": []
+    }
+  ]
+}
+```
+
+Every key is snake_case. The top level holds:
+
+- `schema_version`: 1. A field may be added without a new version; a field is
+  never removed or renamed without one.
+- `command`: `"check"`.
+- `input`: the file that was checked, as the success line names it. When the
+  configuration cannot be loaded before the entry file is known, it is the file
+  or directory given, or the current directory.
+- `strict`: whether `--strict` was given.
+- `success`: `true` exactly when the exit status is 0.
+- `diagnostics`: the findings, in the order the terminal prints them; empty
+  when the check passes.
+
+Each diagnostic holds `code` (the `E####` code, see
+[the diagnostic catalog](../../language/diagnostics.md)), `severity`
+(`error` or `warning`), `phase`, `message`, and these fields that can be
+`null`:
+
+- `explanation` and `suggestion`: `null` when the diagnostic has none.
+- `source_path`: the file the diagnostic is about; `null` when it is about no
+  file, such as an unreadable current directory.
+- `span`: byte offsets, `start` inclusive and `end` exclusive, into the file
+  named by `source_path`. `null` for a diagnostic about a whole file.
+- `start` and `end`: the position of the two ends as a 1-based `line` and a
+  1-based `column` counted in characters, the numbers the terminal prints after
+  `at`. `null` when `span` is `null`.
+- `related`: other places that explain the diagnostic, each with `message`,
+  `source_path`, `span`, `start` and `end`. `start` and `end` are `null` when
+  the text of that file is not at hand.
+
+A failure that is not about a place in a file still has a code: an input file
+that cannot be read is `E1105`, a current directory that cannot be read is
+`E1800`, and a module that does not exist is `E1101`. The order of the keys in
+an object carries no meaning; read them by name. See ADR-0127.
+
 ## Focused tests and internal fixtures
 
 `actus test` accepts a Rust-style positional substring filter, so a large test

@@ -158,7 +158,7 @@ fn command_help_text(command: &str) -> Option<&'static str> {
             "usage: actus init [--runtime core|std] [--no-git|--vcs none]\n\nInitialize the current directory as an Actus project.",
         ),
         "check" => Some(
-            "usage: actus check [file.act] [--strict]\n\nParse, resolve, and validate an Actus project without code generation.",
+            "usage: actus check [file.act] [--strict] [--format <human|json>]\n\nParse, resolve, and validate an Actus project without code generation.\n\nWith `--format json` the result is one JSON document on standard output and nothing on standard error; the exit status is unchanged.",
         ),
         "parse" => Some("usage: actus parse <file.act>\n\nParse a source file and print its AST."),
         "build" => Some(

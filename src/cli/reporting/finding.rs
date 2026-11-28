@@ -12,7 +12,7 @@ pub(in crate::cli) enum ColorPolicy {
 }
 
 /// One reported failure: a [`Diagnostic`] with what the terminal needs to
-/// print it, or a plain message for a failure that is not a diagnostic yet.
+/// print it. Every failure has a code (ADR-0127).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(in crate::cli) enum Finding {
     /// A diagnostic (boxed: it is large) at a place in a file. `source` is
@@ -22,8 +22,6 @@ pub(in crate::cli) enum Finding {
     /// A diagnostic without a place: a finding about a whole file (`path` is
     /// that file) or a toolchain or environment failure (`path` is `None`).
     Unlocated { path: Option<String>, diagnostic: Box<Diagnostic> },
-    /// A failure without a code, printed as `error: <text>`.
-    Message(String),
 }
 
 impl Finding {
@@ -43,10 +41,6 @@ impl Finding {
 
     pub(in crate::cli) fn unlocated(path: Option<&str>, diagnostic: Diagnostic) -> Self {
         Self::Unlocated { path: path.map(str::to_owned), diagnostic: Box::new(diagnostic) }
-    }
-
-    pub(in crate::cli) fn message(text: impl Into<String>) -> Self {
-        Self::Message(text.into())
     }
 
     /// The finding of a configuration failure, which is always printed plain.
@@ -79,7 +73,6 @@ impl Finding {
                 format!("{path}: {}", render_unlocated_diagnostic(diagnostic))
             }
             Self::Unlocated { path: None, diagnostic } => render_unlocated_diagnostic(diagnostic),
-            Self::Message(text) => format!("error: {text}"),
         }
     }
 }

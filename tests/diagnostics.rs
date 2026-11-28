@@ -292,10 +292,10 @@ fn json_renderer_preserves_shared_diagnostic_metadata() {
     assert_eq!(entries[0]["code"], "E1800");
     assert_eq!(entries[0]["phase"], "configuration");
     assert_eq!(entries[0]["severity"], "warning");
-    assert_eq!(entries[0]["sourcePath"], "Actus.toml");
+    assert_eq!(entries[0]["source_path"], "Actus.toml");
     assert_eq!(entries[0]["span"]["start"], 3);
     assert_eq!(entries[0]["explanation"], "strict mode rejects unresolved warnings");
-    assert_eq!(entries[0]["relatedInformation"][0]["message"], "origin of the warning");
+    assert_eq!(entries[0]["related"][0]["message"], "origin of the warning");
     assert_eq!(entries[1]["code"], "E0001");
     assert_eq!(entries[1]["phase"], "lexical");
     assert_eq!(diagnostics[0].code(), "E1800");

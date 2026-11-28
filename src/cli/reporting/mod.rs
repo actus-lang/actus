@@ -7,10 +7,12 @@
 //! diagnostics themselves stay in `crate::diagnostics`.
 
 mod finding;
+mod json_sink;
 mod sink;
 
 #[cfg(test)]
 mod tests;
 
 pub(in crate::cli) use finding::{ColorPolicy, Finding};
+pub(in crate::cli) use json_sink::JsonSink;
 pub(in crate::cli) use sink::{FindingSink, TerminalSink};

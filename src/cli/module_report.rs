@@ -57,11 +57,12 @@ pub(super) fn file_failure_line(
 }
 
 /// The finding of a module failure: at its file when it is about a whole file,
-/// at its source location otherwise.
+/// at its source location otherwise. `fallback_source` is the text of
+/// `fallback_path`, when it is known.
 pub(super) fn module_failure_finding(
     source_map: &SharedSourceMap,
     fallback_path: &Path,
-    fallback_source: &str,
+    fallback_source: Option<&str>,
     error: &ModuleError,
 ) -> Finding {
     file_failure_finding(source_map, fallback_path, error).unwrap_or_else(|| {
@@ -76,7 +77,12 @@ pub(super) fn report_module_failure(
     fallback_source: &str,
     error: &ModuleError,
 ) {
-    TerminalSink.report(module_failure_finding(source_map, fallback_path, fallback_source, error));
+    TerminalSink.report(module_failure_finding(
+        source_map,
+        fallback_path,
+        Some(fallback_source),
+        error,
+    ));
 }
 
 fn unlocated_finding(path: Option<&str>, fallback_path: &Path, diagnostic: Diagnostic) -> Finding {

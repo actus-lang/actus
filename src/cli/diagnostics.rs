@@ -40,18 +40,24 @@ pub(super) fn report_unlocated_diagnostic(diagnostic: &Diagnostic) {
 }
 
 /// The finding of a diagnostic whose span is in the source map, mapped to the
-/// file it is in; a diagnostic the map does not know is in the fallback file.
+/// file it is in; a diagnostic the map does not know is in the fallback file,
+/// whose text is `fallback_source`. Without that text the finding has no
+/// place, because a span means nothing without the text it points into.
 pub(super) fn mapped_finding(
     map: &SharedSourceMap,
     fallback_path: &Path,
-    fallback_source: &str,
+    fallback_source: Option<&str>,
     diagnostic: Diagnostic,
 ) -> Finding {
     let mapped = map.lock().localize(&diagnostic);
-    if let Some((path, source, diagnostic)) = mapped {
-        Finding::located(&path, source, diagnostic, ColorPolicy::WhenTerminal)
-    } else {
-        Finding::located(fallback_path, fallback_source, diagnostic, ColorPolicy::WhenTerminal)
+    match (mapped, fallback_source) {
+        (Some((path, source, diagnostic)), _) => {
+            Finding::located(&path, source, diagnostic, ColorPolicy::WhenTerminal)
+        }
+        (None, Some(source)) => {
+            Finding::located(fallback_path, source, diagnostic, ColorPolicy::WhenTerminal)
+        }
+        (None, None) => Finding::unlocated(Some(&fallback_path.display().to_string()), diagnostic),
     }
 }
 
@@ -102,7 +108,7 @@ pub(super) fn frontend_findings(
             mapped_findings(source_map, path, source, errors.iter().map(lex_diagnostic).collect())
         }
         FrontendError::Parse(error) => {
-            vec![mapped_finding(source_map, path, source, parse_diagnostic(error))]
+            vec![mapped_finding(source_map, path, Some(source), parse_diagnostic(error))]
         }
     }
 }

@@ -45,12 +45,6 @@ fn an_unlocated_finding_without_a_path_prints_no_path() {
 }
 
 #[test]
-fn a_message_finding_prints_as_an_error_line() {
-    let finding = Finding::message("cannot read `x.act`: gone");
-    assert_eq!(finding.render(true), "error: cannot read `x.act`: gone");
-}
-
-#[test]
 fn a_configuration_finding_renders_exactly_as_the_error_report() {
     let directory = std::env::temp_dir().join(format!("actus-reporting-{}", std::process::id()));
     std::fs::create_dir_all(&directory).expect("create the manifest directory");
@@ -70,11 +64,34 @@ fn a_configuration_finding_renders_exactly_as_the_error_report() {
 
 #[test]
 fn a_vector_sink_collects_findings_in_order_without_printing() {
+    let finding = |offset| Finding::unlocated(None, diagnostic_at(offset));
     let mut sink: Vec<Finding> = Vec::new();
-    sink.report(Finding::message("first"));
-    sink.report_all(vec![Finding::message("second"), Finding::message("third")]);
-    assert_eq!(
-        sink,
-        vec![Finding::message("first"), Finding::message("second"), Finding::message("third")]
-    );
+    sink.report(finding(1));
+    sink.report_all(vec![finding(2), finding(3)]);
+    assert_eq!(sink, vec![finding(1), finding(2), finding(3)]);
+}
+
+#[test]
+fn the_json_sink_builds_the_check_document_in_report_order() {
+    let mut sink = super::JsonSink::default();
+    sink.report(Finding::unlocated(Some("lib/api.act"), diagnostic_at(0)));
+    sink.report(Finding::located(
+        Path::new("src/main.act"),
+        "one\n\u{e9}\u{e9}x\n",
+        diagnostic_at(8),
+        ColorPolicy::WhenTerminal,
+    ));
+    sink.report_success("checked".to_owned());
+    let document = sink.check_document("src/main.act", true, false);
+    assert_eq!(document["schema_version"], 1);
+    assert_eq!(document["command"], "check");
+    assert_eq!(document["input"], "src/main.act");
+    assert_eq!(document["strict"], true);
+    assert_eq!(document["success"], false);
+    let entries = document["diagnostics"].as_array().expect("diagnostics");
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[0]["source_path"], "lib/api.act");
+    assert_eq!(entries[0]["span"], serde_json::Value::Null);
+    assert_eq!(entries[1]["source_path"], "src/main.act");
+    assert_eq!(entries[1]["start"], serde_json::json!({ "line": 2, "column": 3 }));
 }

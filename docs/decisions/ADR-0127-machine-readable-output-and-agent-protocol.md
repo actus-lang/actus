@@ -99,8 +99,10 @@ format is known to apply and stays plain text on standard error.
   `end` hold the 1-based line and the 1-based column counted in characters,
   the same numbers the terminal output prints after `at`.
 - A diagnostic about a whole file has `null` for `span`, `start` and `end`.
-- Diagnostics appear in the order of `sort_diagnostics`, warnings included.
-  The terminal hint line about `actus explain` is not part of the document.
+- Diagnostics appear in the order the terminal prints them, warnings
+  included, so the two forms never disagree. The terminal hint line about
+  `actus explain` is not part of the document. The order of the keys in an
+  object carries no meaning.
 - Every failure that `check` can report is a `Diagnostic` with a catalog code.
   A failure that is plain text today, such as an unreadable input file, gets
   a code in the catalog when it moves into the document.

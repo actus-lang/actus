@@ -2,6 +2,8 @@ use std::path::{Path, PathBuf};
 
 use crate::configuration::CompilerConfiguration;
 use crate::configuration::{BackendKind, BuildProfile};
+use crate::diagnostics::{Diagnostic, DiagnosticCode, DiagnosticPhase};
+use crate::lexer::SourceSpan;
 
 use super::conformance::ConformanceMode;
 use super::reporting::Finding;
@@ -28,14 +30,23 @@ pub(super) fn configuration_finding_for_input(
     mode: ConformanceMode,
 ) -> Result<CompilerConfiguration, Finding> {
     let path = input.map_or_else(
-        || {
-            std::env::current_dir().map_err(|error| {
-                Finding::message(format!("cannot read current directory: {error}"))
-            })
-        },
+        || std::env::current_dir().map_err(|error| current_directory_finding(&error)),
         |path| Ok(PathBuf::from(path)),
     )?;
     configuration_finding_for_path(&path, mode)
+}
+
+/// The finding of a current directory that cannot be read, so no project can
+/// be found. It is about the environment and names no file: the configuration
+/// cannot be loaded (`E1800`).
+fn current_directory_finding(error: &std::io::Error) -> Finding {
+    let diagnostic = Diagnostic::error(
+        DiagnosticCode::STRICT_CONFIGURATION_FAILURE.as_str(),
+        SourceSpan::new(0, 0),
+        format!("cannot read current directory: {error}"),
+    )
+    .with_phase(DiagnosticPhase::Configuration);
+    Finding::unlocated(None, diagnostic)
 }
 
 /// Loads the configuration of the manifest that governs `path`. A configuration

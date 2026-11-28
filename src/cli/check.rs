@@ -1,5 +1,7 @@
 use crate::SharedSourceMap;
 use crate::cli::terminal_output::{errln, outln};
+use crate::diagnostics::{Diagnostic, DiagnosticCode, DiagnosticPhase};
+use crate::lexer::SourceSpan;
 use crate::modules::{
     ModuleError, ModuleResolver, build_compilation_plan, parse_module, validate_compilation_plan,
 };
@@ -9,7 +11,8 @@ use std::fs;
 use super::conformance::{ConformanceMode, package_source_findings, parse_strict_option};
 use super::diagnostics::frontend_findings;
 use super::module_report::module_failure_finding;
-use super::reporting::{Finding, FindingSink, TerminalSink};
+use super::output_format::{OutputFormat, parse_format_option};
+use super::reporting::{Finding, FindingSink, JsonSink, TerminalSink};
 
 pub(super) fn check_command(mut arguments: impl Iterator<Item = String>) -> i32 {
     let options = match parse_check_options(&mut arguments) {
@@ -19,32 +22,67 @@ pub(super) fn check_command(mut arguments: impl Iterator<Item = String>) -> i32 
             return 2;
         }
     };
-    let explicit_input = options.input;
-    let mut sink = TerminalSink;
-    let configuration = match super::input::configuration_finding_for_input(
-        explicit_input.as_deref(),
-        options.mode,
-    ) {
-        Ok(configuration) => configuration,
-        Err(finding) => {
-            sink.report(finding);
+    match options.format {
+        OutputFormat::Human => run_check(&options, &mut TerminalSink).0,
+        OutputFormat::Json => check_json(&options),
+    }
+}
+
+/// Runs the check and writes its one JSON document: nothing else is written
+/// on either stream (ADR-0127).
+fn check_json(options: &CheckOptions) -> i32 {
+    let mut sink = JsonSink::default();
+    let (status, input) = run_check(options, &mut sink);
+    let document = sink.check_document(&input, options.mode.is_strict(), status == 0);
+    match serde_json::to_string_pretty(&document) {
+        Ok(text) => outln!("{text}"),
+        Err(error) => {
+            errln!("error: cannot serialize the check document: {error}");
             return 1;
         }
-    };
-    let input_path = super::input::entry_path(&configuration, explicit_input.as_deref());
-    check_input(&configuration, &input_path, explicit_input.is_some(), options.mode, &mut sink)
+    }
+    status
+}
+
+/// Checks the input and reports into `sink`. Returns the exit status and the
+/// input as the success line names it; a failure before the entry file is
+/// known names the input argument, or the project directory.
+fn run_check(options: &CheckOptions, sink: &mut dyn FindingSink) -> (i32, String) {
+    let explicit_input = options.input.as_deref();
+    let configuration =
+        match super::input::configuration_finding_for_input(explicit_input, options.mode) {
+            Ok(configuration) => configuration,
+            Err(finding) => {
+                sink.report(finding);
+                return (1, explicit_input.map_or_else(project_directory, str::to_owned));
+            }
+        };
+    let input_path = super::input::entry_path(&configuration, explicit_input);
+    let status =
+        check_input(&configuration, &input_path, explicit_input.is_some(), options.mode, sink);
+    (status, input_path.display().to_string())
+}
+
+fn project_directory() -> String {
+    std::env::current_dir().map_or_else(|_| ".".to_owned(), |path| path.display().to_string())
 }
 
 struct CheckOptions {
     input: Option<String>,
     mode: ConformanceMode,
+    format: OutputFormat,
 }
 
-fn parse_check_options(arguments: impl Iterator<Item = String>) -> Result<CheckOptions, String> {
+fn parse_check_options(
+    mut arguments: impl Iterator<Item = String>,
+) -> Result<CheckOptions, String> {
     let mut input = None;
     let mut mode = ConformanceMode::Standard;
-    for argument in arguments {
-        if parse_strict_option(&argument, &mut mode)? {
+    let mut format = None;
+    while let Some(argument) = arguments.next() {
+        if parse_strict_option(&argument, &mut mode)?
+            || parse_format_option(&argument, &mut arguments, &mut format)?
+        {
             continue;
         }
         if input.is_none() && !argument.starts_with('-') {
@@ -53,7 +91,7 @@ fn parse_check_options(arguments: impl Iterator<Item = String>) -> Result<CheckO
         }
         return Err(super::input::argument_error("check", &argument));
     }
-    Ok(CheckOptions { input, mode })
+    Ok(CheckOptions { input, mode, format: format.unwrap_or_default() })
 }
 
 fn check_input(
@@ -93,10 +131,22 @@ fn read_check_source(input: &std::path::Path, sink: &mut dyn FindingSink) -> Opt
     match fs::read_to_string(input) {
         Ok(source) => Some(source),
         Err(error) => {
-            sink.report(Finding::message(format!("cannot read `{}`: {error}", input.display())));
+            sink.report(read_failure_finding(input, &error));
             None
         }
     }
+}
+
+/// The finding of an input file that cannot be read: `E1105`, about the whole
+/// file, like a module source file that cannot be read.
+fn read_failure_finding(input: &std::path::Path, error: &std::io::Error) -> Finding {
+    let diagnostic = Diagnostic::error(
+        DiagnosticCode::MODULE_READ_FAILURE.as_str(),
+        SourceSpan::new(0, 0),
+        format!("cannot read `{}`: {error}", input.display()),
+    )
+    .with_phase(DiagnosticPhase::Module);
+    Finding::unlocated(Some(&input.display().to_string()), diagnostic)
 }
 
 fn parse_check_source(
@@ -135,7 +185,7 @@ fn resolve_check_program(
     match plan {
         Ok(plan) => Some(plan),
         Err(error) => {
-            sink.report(module_failure_finding(session.source_map(), input, source, &error));
+            sink.report(module_failure_finding(session.source_map(), input, Some(source), &error));
             None
         }
     }
@@ -155,7 +205,7 @@ fn analyze_check_program(
         configuration.target(),
         configuration.native_backend().backend().name(),
     ) {
-        sink.report(module_failure_finding(source_map, input, source, &error));
+        sink.report(module_failure_finding(source_map, input, Some(source), &error));
         return 1;
     }
     finish_check(input, configuration, mode, sink)
@@ -173,11 +223,8 @@ fn finish_check(
         sink.report_all(findings);
         return 1;
     }
-    if mode.is_strict() {
-        outln!("checked `{}` successfully (strict)", input.display());
-    } else {
-        outln!("checked `{}` successfully", input.display());
-    }
+    let strict = if mode.is_strict() { " (strict)" } else { "" };
+    sink.report_success(format!("checked `{}` successfully{strict}", input.display()));
     0
 }
 
@@ -222,6 +269,9 @@ fn report_module_error(
     source_map: &SharedSourceMap,
     sink: &mut dyn FindingSink,
 ) -> i32 {
-    sink.report(module_failure_finding(source_map, input_path, "", &error));
+    // The entry file is in the map once it has been read; without its text a
+    // failure cannot be placed in it.
+    let source = source_map.lock().source_of(input_path).map(str::to_owned);
+    sink.report(module_failure_finding(source_map, input_path, source.as_deref(), &error));
     1
 }

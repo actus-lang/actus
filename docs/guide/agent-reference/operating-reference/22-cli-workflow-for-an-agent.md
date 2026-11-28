@@ -31,6 +31,10 @@ actus run
 emits an object or executable. `run` builds a temporary executable, runs it,
 returns its exit code, and removes the temporary executable.
 
+To read the result of `check` in a program, run `actus check --format json`: it
+writes one JSON document on standard output and nothing on standard error. See
+[Check, test, and build](../../workflow/check-test-and-build.md).
+
 ### Tests, formatting, lockfile, and watch
 
 ```sh
