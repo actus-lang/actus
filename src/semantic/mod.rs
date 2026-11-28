@@ -8,6 +8,7 @@ mod copy_types;
 mod dynamic;
 mod enums;
 mod errors;
+mod facts;
 mod fix_suggestions;
 mod generated_locals;
 mod generics;
@@ -48,6 +49,11 @@ pub use cleanup::{
 };
 pub use errors::{
     BranchConstruct, PackLayoutError, ScalarViewTypeError, SemanticError, SemanticErrorKind,
+};
+pub use facts::{
+    BindingFact, DeclarationFact, FactsUnavailable, IndexedTypeFact, PackFact, PackFieldFact,
+    SemanticFacts, SerializationFact, SerializationSectionFact, TargetCapability, TargetFacts,
+    TargetPlatform, layout_endianness_label,
 };
 pub(crate) use fix_suggestions::{SuggestedFix, SuggestionApplicability, suggest_semantic_fixes};
 pub(crate) use generated_locals::normalize_program as normalize_generated_locals;
