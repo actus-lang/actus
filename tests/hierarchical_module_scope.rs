@@ -254,3 +254,46 @@ fn qualified_call_through_an_unimported_binding_is_rejected() {
     assert_scope_error(&root, "imported by module `pkg`, not by `pkg::worker`");
     fs::remove_dir_all(root).expect("remove binding-not-inherited fixture");
 }
+
+fn nested_job_sources(job: &'static str) -> Vec<(&'static str, &'static str)> {
+    vec![
+        (
+            "main.act",
+            "import { open pkg };\n\"\"\"Entry point that returns the result of run, a u32, as Int minus 7.\"\"\"\nverb main() -> Int { return run() as Int - 7; }\n",
+        ),
+        (
+            "pkg/pkg.act",
+            "\"\"\"Re-export the base module declarations for the fixture project.\"\"\" open base;\n\"\"\"Re-export the worker module declarations for the fixture project.\"\"\" open worker;\n",
+        ),
+        (
+            "pkg/base.act",
+            "\"\"\"Returns the u32 constant 7.\"\"\"\nverb seven() -> u32 { return 7u32; }\n",
+        ),
+        (
+            "pkg/worker/worker.act",
+            "\"\"\"Re-export the job module declarations for the fixture project.\"\"\" open job;\n",
+        ),
+        ("pkg/worker/job.act", job),
+    ]
+}
+
+#[test]
+fn checking_a_nested_module_file_alone_sees_the_ancestor_declarations() {
+    let job = "\"\"\"Return the unsigned 32-bit value that the private ancestor verb seven reports.\"\"\" open verb run() -> u32 { return seven(); }\n";
+    let root = project("nested-file-check", &nested_job_sources(job));
+    for file in ["src/pkg/worker/job.act", "src/pkg/worker/worker.act", "src/pkg/base.act"] {
+        let output = actus(&root, &["check", file]);
+        assert!(output.status.success(), "check {file} stderr: {}", stderr(&output));
+    }
+    fs::remove_dir_all(root).expect("remove nested-file-check fixture");
+}
+
+#[test]
+fn checking_a_nested_module_file_alone_still_rejects_an_unknown_name() {
+    let job = "\"\"\"Return the unsigned 32-bit value that an unknown verb reports.\"\"\" open verb run() -> u32 { return missing(); }\n";
+    let root = project("nested-file-reject", &nested_job_sources(job));
+    let output = actus(&root, &["check", "src/pkg/worker/job.act"]);
+    assert!(!output.status.success(), "an unknown verb was accepted");
+    assert!(stderr(&output).contains("missing"), "{}", stderr(&output));
+    fs::remove_dir_all(root).expect("remove nested-file-reject fixture");
+}

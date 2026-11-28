@@ -100,6 +100,10 @@ pub(super) fn parse_profile_option(
 }
 
 pub(super) fn module_path_for_file(source_root: &Path, file: &Path) -> Option<String> {
+    // The outermost module that contains the file: a child module sees the
+    // declarations of its ancestors (ADR-0110), so it is checked together with
+    // them, as the language server does.
+    let mut module = None;
     let mut directory = file.parent()?;
     while directory.starts_with(source_root) && directory != source_root {
         let name = directory.file_name()?.to_str()?;
@@ -109,11 +113,11 @@ pub(super) fn module_path_for_file(source_root: &Path, file: &Path) -> Option<St
                 .components()
                 .map(|component| component.as_os_str().to_str())
                 .collect::<Option<Vec<_>>>()?;
-            return Some(segments.join("::"));
+            module = Some(segments.join("::"));
         }
         directory = directory.parent()?;
     }
-    None
+    module
 }
 
 /// Rejects a `meta test` verb in an entry file that is production source:
