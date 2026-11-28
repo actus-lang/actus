@@ -4,6 +4,7 @@ use crate::ast::{Argument, GenericParam, TypeIdentity, TypeName};
 use crate::lexer::SourceSpan;
 
 use super::analyzer::Analyzer;
+use super::arity_error;
 use crate::semantic::calls::VerbSignature;
 use crate::semantic::errors::{SemanticError, SemanticErrorKind};
 
@@ -17,6 +18,14 @@ impl Analyzer {
         span: SourceSpan,
     ) -> Result<VerbSignature, SemanticError> {
         let bindings = if let Some(explicit_arguments) = explicit_arguments {
+            if explicit_arguments.len() > signature.generic_parameters.len() {
+                return Err(arity_error(
+                    name,
+                    signature.generic_parameters.len(),
+                    explicit_arguments.len(),
+                    span,
+                ));
+            }
             self.validate_type_arguments(&signature.generic_parameters, explicit_arguments)?;
             signature
                 .generic_parameters

@@ -293,3 +293,42 @@ fn rejects_direct_recursive_generic_layouts() {
         SemanticErrorKind::RecursiveType { name } if name == "Node"
     ));
 }
+
+#[test]
+fn rejects_surplus_explicit_type_arguments_on_a_generic_verb() {
+    let error = analyze_source(
+        "verb identity[T](dat item: T) -> T { return item; } verb main() -> Int { erg v: Int = 1; return identity[Int, Int](item: v); }",
+    )
+    .expect_err("a surplus type argument must fail");
+    assert!(matches!(
+        error.kind,
+        SemanticErrorKind::GenericArityMismatch { name, expected: 1, found: 2 } if name == "identity"
+    ));
+}
+
+#[test]
+fn accepts_the_exact_explicit_type_argument_count_on_a_generic_verb() {
+    analyze_source(
+        "verb identity[T](dat item: T) -> T { return item; } verb main() -> Int { erg v: Int = 1; return identity[Int](item: v); }",
+    )
+    .expect("one type argument for one parameter should resolve");
+}
+
+#[test]
+fn rejects_missing_explicit_type_arguments_on_a_two_parameter_generic_verb() {
+    analyze_source(
+        "verb pick[A, B](dat first: A, dat second: B) -> A { return first; } verb main() -> Int { erg v: Int = 1; erg w: Int = 2; return pick[Int](first: v, second: w); }",
+    )
+    .expect_err("a missing type argument must fail");
+}
+
+#[test]
+fn rejects_surplus_type_arguments_on_a_generic_struct_and_enum() {
+    for source in [
+        "struct Box[T] { item: T, } verb main() -> Int { erg b: Box[Int, Int] = Box[Int] { item: 1, }; return 0; }",
+        "enum Maybe[T] { Some(T), None, } verb main() -> Int { erg m: Maybe[Int, Int] = Maybe[Int].None; return 0; }",
+    ] {
+        let error = analyze_source(source).expect_err("surplus type argument must fail");
+        assert!(matches!(error.kind, SemanticErrorKind::GenericArityMismatch { .. }), "{source}");
+    }
+}
