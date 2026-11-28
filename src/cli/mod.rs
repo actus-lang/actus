@@ -7,6 +7,7 @@ mod fmt;
 mod input;
 mod lock;
 mod lsp;
+mod module_report;
 mod project;
 mod publish;
 mod run;

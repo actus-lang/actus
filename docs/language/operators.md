@@ -108,12 +108,13 @@ unsigned primitive integer types. Array capacity and Buffer length are checked
 before the native load or store; an invalid index traps deterministically.
 Array slots may be passed as exclusive `ins` loans without copying the array.
 
-Eligible scalar values can be reused explicitly with `copy(value: abs value)`.
-The operation requires the `abs` role and is limited to compiler-approved
-integer and boolean scalars and to structs and enums declared `meta copy`
-(ADR-0124). It preserves the type and does not consume the caller. Buffers,
-strings, resources, cleanup-bearing aggregates, and other user-defined types
-are rejected.
+A scalar is copied by every read and has no ownership state (ADR-0126), so
+`copy(value: abs value)` is optional for it. The operation requires the `abs`
+role and is accepted for scalars, for structs, enums and packs declared
+`meta copy`, and for arrays of copy types (ADR-0124). It preserves the type and
+does not consume the caller, and its result is an owned value that an `erg` or
+`dat` argument accepts. Buffers, strings, resources, cleanup-bearing
+aggregates, and other user-defined types are rejected.
 
 Pack fields are read and written through native shift/mask lowering. Source
 code uses field access rather than manually reproducing the packed layout.

@@ -409,7 +409,7 @@ verb main(erg value Int) -> Int {
 The parser expects `:` after `value`:
 
 ```text
-error[E0003] at 1:22: expected `:`, found Identifier("Int")
+error[E0003] at 1:22: expected `:`, found identifier `Int`
 ```
 
 The parser knows the expected grammar element, found token, and source span.

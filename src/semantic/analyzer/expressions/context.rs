@@ -25,4 +25,19 @@ impl Analyzer {
         self.expression_value_consumed = previous;
         result
     }
+
+    /// Visits an expression whose value is consumed and whose type is the
+    /// declared `expected` type, so an unsuffixed integer literal and the
+    /// arms of an `if` or `case` take that type (ADR-0119).
+    pub(crate) fn visit_consumed_expression_with_expected(
+        &mut self,
+        expression: &Expr,
+        expected: &crate::ast::TypeName,
+    ) -> Result<(), SemanticError> {
+        let previous = self.expression_value_consumed;
+        self.expression_value_consumed = true;
+        let result = self.visit_expression_with_expected(expression, Some(expected));
+        self.expression_value_consumed = previous;
+        result
+    }
 }

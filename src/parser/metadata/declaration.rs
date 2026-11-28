@@ -3,11 +3,14 @@ use crate::lexer::{SourceSpan, TokenKind};
 use crate::parser::{ParseError, ParseErrorCode, ParseErrorKind, Parser};
 
 impl Parser {
-    pub(in crate::parser) fn file_metadata_error(&self) -> ParseError {
+    pub(in crate::parser) fn file_metadata_error(&self, metadata: &[MetaAttribute]) -> ParseError {
+        let is_file_scope = |attribute: &MetaAttribute| {
+            matches!(attribute, MetaAttribute::Limitless(crate::ast::LimitlessScope::File))
+        };
         ParseError {
             code: ParseErrorCode::MetadataFileScopeNotAllowed,
             kind: ParseErrorKind::MetadataFileScopeNotAllowed,
-            span: self.peek().map(|token| token.span).unwrap_or(SourceSpan::new(0, 0)),
+            span: self.metadata_attribute_span(metadata, is_file_scope),
         }
     }
 
@@ -21,17 +24,18 @@ impl Parser {
         ensure_type_metadata_target(self, &metadata)?;
         if self.check_simple(&TokenKind::Verb) {
             let verb = self.parse_verb_with_metadata(is_open, metadata.clone(), doc)?;
-            ensure_must_use_return(&metadata, verb.return_type.is_some(), verb.span)?;
+            let must_use = self.must_use_span(&metadata);
+            ensure_must_use_return(&metadata, verb.return_type.is_some(), must_use)?;
             return Ok(TopLevelDecl::Verb(verb));
         }
         if self.check_simple(&TokenKind::Struct) {
-            ensure_repr_type_metadata(&metadata, self.metadata_span())?;
+            ensure_repr_type_metadata(self, &metadata)?;
             return Ok(TopLevelDecl::Struct(
                 self.parse_struct_def_with_metadata(is_open, metadata, doc)?,
             ));
         }
         if self.check_simple(&TokenKind::Enum) {
-            ensure_repr_type_metadata(&metadata, self.metadata_span())?;
+            ensure_repr_type_metadata(self, &metadata)?;
             return Ok(TopLevelDecl::Enum(
                 self.parse_enum_def_with_metadata(is_open, metadata, doc)?,
             ));
@@ -42,7 +46,9 @@ impl Parser {
                 return Err(ParseError {
                     code: ParseErrorCode::MetadataTargetNotAllowed,
                     kind: ParseErrorKind::MetadataTargetNotAllowed,
-                    span: self.metadata_span(),
+                    span: self.metadata_attribute_span(&metadata, |attribute| {
+                        !matches!(attribute, MetaAttribute::Copy)
+                    }),
                 });
             }
             let mut pack = self.parse_pack_decl(is_open, doc)?;
@@ -56,23 +62,25 @@ impl Parser {
                 metadata,
                 doc,
             )?;
-            ensure_must_use_return(&verb.metadata, verb.return_type.is_some(), verb.span)?;
+            let must_use = self.must_use_span(&verb.metadata);
+            ensure_must_use_return(&verb.metadata, verb.return_type.is_some(), must_use)?;
             return Ok(TopLevelDecl::ExternalVerb(verb));
         }
         Err(ParseError {
             code: ParseErrorCode::MetadataTargetNotAllowed,
             kind: ParseErrorKind::MetadataTargetNotAllowed,
-            span: self.metadata_span(),
+            span: self.metadata_attribute_span(&metadata, |_| true),
         })
     }
 
     fn validate_metadata_target(&self, metadata: &[MetaAttribute]) -> Result<(), ParseError> {
-        let span = self.metadata_span();
         if has_fault(metadata) && !has_test(metadata) {
             return Err(ParseError {
                 code: ParseErrorCode::FaultRequiresTest,
                 kind: ParseErrorKind::FaultRequiresTest,
-                span,
+                span: self.metadata_attribute_span(metadata, |attribute| {
+                    matches!(attribute, MetaAttribute::Fault(_))
+                }),
             });
         }
         if has_test_or_fault(metadata)
@@ -81,7 +89,9 @@ impl Parser {
             return Err(ParseError {
                 code: ParseErrorCode::TestMetadataRequiresVerb,
                 kind: ParseErrorKind::TestMetadataRequiresVerb,
-                span,
+                span: self.metadata_attribute_span(metadata, |attribute| {
+                    matches!(attribute, MetaAttribute::Test | MetaAttribute::Fault(_))
+                }),
             });
         }
         Ok(())
@@ -114,18 +124,32 @@ fn ensure_type_metadata_target(
             )
         }) && !is_type)
     {
+        let on_struct = parser.check_simple(&TokenKind::Struct);
+        let span = parser.metadata_attribute_span(metadata, |attribute| match attribute {
+            MetaAttribute::Volatile | MetaAttribute::ZeroOnDrop => !on_struct,
+            MetaAttribute::Repr(_) | MetaAttribute::Copy => !is_type,
+            _ => false,
+        });
         return Err(ParseError {
             code: ParseErrorCode::MetadataTargetNotAllowed,
             kind: ParseErrorKind::MetadataTargetNotAllowed,
-            span: parser.metadata_span(),
+            span,
         });
     }
     Ok(())
 }
 
+impl Parser {
+    fn must_use_span(&self, metadata: &[MetaAttribute]) -> SourceSpan {
+        self.metadata_attribute_span(metadata, |attribute| {
+            matches!(attribute, MetaAttribute::MustUse(_))
+        })
+    }
+}
+
 fn ensure_repr_type_metadata(
+    parser: &Parser,
     metadata: &[MetaAttribute],
-    span: SourceSpan,
 ) -> Result<(), ParseError> {
     if metadata.iter().all(|attribute| {
         matches!(
@@ -138,6 +162,15 @@ fn ensure_repr_type_metadata(
     }) {
         return Ok(());
     }
+    let span = parser.metadata_attribute_span(metadata, |attribute| {
+        !matches!(
+            attribute,
+            MetaAttribute::Repr(_)
+                | MetaAttribute::Volatile
+                | MetaAttribute::ZeroOnDrop
+                | MetaAttribute::Copy
+        )
+    });
     Err(ParseError {
         code: ParseErrorCode::MetadataTargetNotAllowed,
         kind: ParseErrorKind::MetadataTargetNotAllowed,

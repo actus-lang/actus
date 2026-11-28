@@ -94,6 +94,47 @@ fn open_declaration_in_unlisted_file_asks_to_open_the_file() {
 }
 
 #[test]
+fn declaration_not_open_in_the_facade_itself_asks_to_mark_it_open() {
+    assert_help(
+        "facade-not-open",
+        &[("m/m.act", "verb f() -> Int { return 1; }\n")],
+        "mark `f` as `open` in its module to export it",
+    );
+}
+
+/// `check` must accept the project: its `open` declarations reach `main`.
+fn assert_exported(name: &str, main: &str, files: &[(&str, &str)]) {
+    let root = project(name, files);
+    fs::write(root.join("src/main.act"), main).expect("rewrite main");
+    let output = actus(&root, &["check", "src/main.act"]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{name}: rejected: {stderr}");
+    fs::remove_dir_all(root).expect("remove fixture");
+}
+
+#[test]
+fn open_declaration_in_the_facade_itself_is_exported() {
+    assert_exported("facade-open", MAIN, &[("m/m.act", OPEN_F)]);
+}
+
+#[test]
+fn open_declaration_in_a_single_file_module_is_exported() {
+    assert_exported("single-file-open", MAIN, &[("m.act", OPEN_F)]);
+}
+
+#[test]
+fn facade_declaration_and_opened_sibling_are_both_exported() {
+    assert_exported(
+        "facade-and-sibling",
+        "import m;\nverb main() -> Int {\n    return m::f() + m::g();\n}\n",
+        &[
+            ("m/m.act", "open api;\nopen verb f() -> Int { return 1; }\n"),
+            ("m/api.act", "open verb g() -> Int { return 2; }\n"),
+        ],
+    );
+}
+
+#[test]
 fn nested_facade_that_limits_its_file_names_the_nested_facade() {
     assert_help(
         "nested-unit-only",

@@ -50,8 +50,7 @@ fn an_erg_parameter_moves_every_move_only_argument() {
         let error = analyze_main(&format!("{declare}{call} {reuse}"))
             .expect_err(&format!("{label}: the call must consume its argument"));
         assert!(
-            matches!(&error, SemanticErrorKind::UseAfterMove { name }
-                | SemanticErrorKind::DoubleDrop { name } if name == "source"),
+            matches!(&error, SemanticErrorKind::UseAfterMove { name } if name == "source"),
             "{label}: {error:?}"
         );
     }

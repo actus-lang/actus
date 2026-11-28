@@ -87,6 +87,8 @@ pub(crate) struct Analyzer {
     pub(crate) field_arena_provenance: HashMap<(usize, String), usize>,
     pub(crate) expression_arena_provenance: HashMap<ExpressionCacheKey, usize>,
     pub(crate) next_arena_id: usize,
+    /// Bindings that are parameters of the verb being analyzed.
+    pub(crate) parameter_bindings: HashSet<usize>,
     pub(crate) generic_scopes: Vec<HashSet<String>>,
     pub(crate) const_generic_scopes: Vec<HashSet<String>>,
     pub(crate) generic_bounds: HashMap<String, Vec<String>>,
@@ -98,6 +100,9 @@ pub(crate) struct Analyzer {
     pub(crate) expected_expression_type: Option<crate::ast::TypeName>,
     pub(crate) inferred_expression_types: HashMap<ExpressionCacheKey, crate::ast::TypeName>,
     pub(crate) case_result_types: HashMap<ExpressionCacheKey, crate::ast::TypeName>,
+    /// The integer type that an `if` value took from its declared target, so
+    /// that its literal arms are typed by it (ADR-0119).
+    pub(crate) if_result_types: HashMap<ExpressionCacheKey, crate::ast::TypeName>,
     pub(crate) type_registry: super::super::types::TypeRegistry,
     pub(crate) discarded_expression: bool,
     /// The span of the `case` or `if` whose value a `return` returns. Each of

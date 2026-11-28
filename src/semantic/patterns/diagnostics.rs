@@ -1,4 +1,4 @@
-use crate::ast::{LiteralPattern, Pattern};
+use crate::ast::{EnumPayload, LiteralPattern, Pattern, VariantPayload};
 use crate::lexer::SourceSpan;
 
 use crate::semantic::errors::{SemanticError, SemanticErrorKind};
@@ -69,4 +69,38 @@ pub(in crate::semantic) fn pattern_type_mismatch(
         },
         span,
     }
+}
+
+/// The pattern that matches a variant's declared payload, in source syntax:
+/// `Shape.Dot`, `Shape.Circle(_)` or `Shape.Rect(width: _, height: _)`.
+pub(in crate::semantic) fn declared_payload_shape(
+    enum_name: &str,
+    variant: &str,
+    payload: &EnumPayload,
+) -> String {
+    let arguments = match payload {
+        EnumPayload::Unit => return format!("{enum_name}.{variant}"),
+        EnumPayload::Tuple(types) => vec!["_".to_owned(); types.len()],
+        EnumPayload::Struct(fields) => {
+            fields.iter().map(|field| format!("{}: _", field.name)).collect()
+        }
+    };
+    format!("{enum_name}.{variant}({})", arguments.join(", "))
+}
+
+/// The payload shape a pattern wrote, in the syntax of
+/// [`declared_payload_shape`].
+pub(in crate::semantic) fn written_payload_shape(
+    enum_name: &str,
+    variant: &str,
+    payload: &VariantPayload,
+) -> String {
+    let arguments = match payload {
+        VariantPayload::Unit => return format!("{enum_name}.{variant}"),
+        VariantPayload::Positional(bindings) => vec!["_".to_owned(); bindings.len()],
+        VariantPayload::Named(patterns) => {
+            patterns.iter().map(|item| format!("{}: _", item.name)).collect()
+        }
+    };
+    format!("{enum_name}.{variant}({})", arguments.join(", "))
 }

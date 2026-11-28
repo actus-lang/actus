@@ -1,4 +1,4 @@
-use crate::semantic::SemanticErrorKind;
+use crate::semantic::{ScalarViewTypeError, SemanticErrorKind};
 
 use super::packing;
 
@@ -171,6 +171,11 @@ fn enum_variant_message(kind: &SemanticErrorKind) -> Option<String> {
         SemanticErrorKind::EnumVariantArgumentName { enum_name, variant, name } => {
             format!("unknown field `{name}` for variant `{enum_name}.{variant}`")
         }
+        SemanticErrorKind::EnumVariantArgumentUnnamed { enum_name, variant } => {
+            format!(
+                "variant `{enum_name}.{variant}` takes named fields; write each argument as `name: value`"
+            )
+        }
         SemanticErrorKind::EnumVariantArgumentTypeMismatch {
             variant,
             parameter,
@@ -211,18 +216,19 @@ fn enum_pattern_message(kind: &SemanticErrorKind) -> Option<String> {
 
 fn guard_semantic_message(kind: &SemanticErrorKind) -> Option<String> {
     let message = match kind {
-        SemanticErrorKind::InvalidGuardAccess { name } => {
-            format!("case guard `{name}` requires read-only access")
-        }
+        SemanticErrorKind::InvalidGuardAccess { name } => format!(
+            "case guard `{name}` must be read-only: a guard may read bindings and call verbs whose parameters are all `abs`; bind anything else before the `case`"
+        ),
         SemanticErrorKind::GuardTypeMismatch { found } => {
             format!("case guard must return `Bool`, found `{found}`")
         }
         SemanticErrorKind::ConditionTypeMismatch { found } => {
             format!("`if` condition must be `Bool`, found `{found}`")
         }
-        SemanticErrorKind::BranchStateMismatch { name, expected, found } => {
+        SemanticErrorKind::BranchStateMismatch { name, construct, expected, found } => {
             format!(
-                "case branch state mismatch for `{name}`: expected `{expected}`, found `{found}`"
+                "{} leave `{name}` in different states: {expected} on one path, {found} on another",
+                construct.paths()
             )
         }
         _ => return None,
@@ -242,7 +248,12 @@ fn struct_declaration_message(kind: &SemanticErrorKind) -> Option<String> {
         SemanticErrorKind::DuplicatePackName { name } => {
             format!("duplicate pack declaration `{name}`")
         }
-        SemanticErrorKind::InvalidReprC { declaration, reason } => {
+        SemanticErrorKind::InvalidReprC { declaration, address_type: Some(address), .. } => {
+            format!(
+                "`{declaration}` cannot be the target of `{address}`; declare it `meta volatile`"
+            )
+        }
+        SemanticErrorKind::InvalidReprC { declaration, reason, .. } => {
             format!("invalid `repr(C)` declaration `{declaration}`: {reason}")
         }
         SemanticErrorKind::InvalidCopyType { declaration, reason } => {
@@ -277,6 +288,20 @@ fn struct_field_message(kind: &SemanticErrorKind) -> Option<String> {
         SemanticErrorKind::ScalarViewField { struct_name, field, type_name } => {
             format!(
                 "field `{field}` of `{struct_name}` is an `abs` view of the scalar type `{type_name}`; a scalar is copied, so declare a plain field"
+            )
+        }
+        SemanticErrorKind::ScalarViewType(ScalarViewTypeError::Argument { type_name }) => {
+            format!(
+                "`abs {type_name}` is not a view: a scalar is a value (ADR-0126); write `{type_name}`"
+            )
+        }
+        SemanticErrorKind::ScalarViewType(ScalarViewTypeError::Instantiation {
+            declaration,
+            parameter,
+            type_name,
+        }) => {
+            format!(
+                "`{declaration}` holds `abs {parameter}`, but `{parameter}` is the scalar `{type_name}`; a scalar is a value, not a view (ADR-0126)"
             )
         }
         SemanticErrorKind::FrozenStructField { struct_name, field } => {
@@ -323,9 +348,9 @@ fn type_role_declaration_message(kind: &SemanticErrorKind) -> Option<String> {
         }
         SemanticErrorKind::RoleMethodEffectMismatch { role, method, expected, found } => {
             format!(
-                "method `{method}` effects do not match role `{role}`: expected [{}], found [{}]",
-                expected.iter().map(|effect| effect.name()).collect::<Vec<_>>().join(", "),
-                found.iter().map(|effect| effect.name()).collect::<Vec<_>>().join(", "),
+                "method `{method}` effects do not match role `{role}`: the role allows {}, the implementation declares {}",
+                effect_list(expected),
+                effect_list(found),
             )
         }
         SemanticErrorKind::InvalidRoleReceiver { role, method } => {
@@ -365,7 +390,7 @@ fn type_signature_message(kind: &SemanticErrorKind) -> Option<String> {
 fn type_result_message(kind: &SemanticErrorKind) -> Option<String> {
     let message = match kind {
         SemanticErrorKind::ReceiverTypeMismatch { method, expected, found } => {
-            format!("receiver type mismatch for `{method}`: expected `{expected}`, found `{found}")
+            format!("receiver type mismatch for `{method}`: expected `{expected}`, found `{found}`")
         }
         SemanticErrorKind::MissingReturnValue => {
             "verb must return a value on every path".to_owned()
@@ -380,6 +405,9 @@ fn type_contract_message(kind: &SemanticErrorKind) -> Option<String> {
         SemanticErrorKind::UnknownType { name } => format!("unknown type `{name}`"),
         SemanticErrorKind::UnknownTypeParameter { name } => {
             format!("undeclared generic type parameter `{name}`")
+        }
+        SemanticErrorKind::UninferredTypeParameter { verb, parameter, call } => {
+            format!("type parameter `{parameter}` of `{verb}` cannot be inferred; write `{call}`")
         }
         SemanticErrorKind::GenericArityMismatch { name, expected, found } => {
             format!(
@@ -401,4 +429,12 @@ fn type_contract_message(kind: &SemanticErrorKind) -> Option<String> {
         _ => return None,
     };
     Some(message)
+}
+
+/// Effect names as quoted words (`filesystem`, `network`), or `none`.
+fn effect_list(effects: &[crate::ast::Effect]) -> String {
+    if effects.is_empty() {
+        return "none".to_owned();
+    }
+    effects.iter().map(|effect| format!("`{}`", effect.name())).collect::<Vec<_>>().join(", ")
 }

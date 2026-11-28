@@ -187,7 +187,7 @@ fn assigning_a_resource_to_a_field_or_an_element_moves_its_source() {
         let (tokens, _) = scan(&source);
         let error = analyze(&parse(tokens).expect("source should parse")).expect_err(label).kind;
         assert!(
-            matches!(error, SemanticErrorKind::DoubleDrop { name } if name == "source"),
+            matches!(error, SemanticErrorKind::UseAfterMove { name } if name == "source"),
             "{label}"
         );
     }

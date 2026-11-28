@@ -231,6 +231,7 @@ pub(super) fn validate_configuration_source(
     }) {
         return Err(ModuleError::ConfigurationImport {
             module: module_path.to_owned(),
+            imported: import.path.clone(),
             path: source_path.to_owned(),
             span: import.span,
         });

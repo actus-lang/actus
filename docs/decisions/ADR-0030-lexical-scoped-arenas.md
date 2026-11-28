@@ -39,10 +39,24 @@ The representation and alignment of arena objects are target contracts. The
 arena API does not define a general-purpose global allocator and does not
 permit hidden process-wide storage.
 
+## Arena parameters
+
+An arena received as an `ins`, `erg` or `dat` parameter is a lexical arena of
+the callee: it carries provenance, so the callee can `place` into it (bug #81).
+An `ins` arena stays the caller's; a value placed in it cannot be returned and
+cannot be stored into another `ins` parameter, because both would outlive the
+call while the callee cannot see how long the caller keeps the arena (`E1077`).
+An `erg` or `dat` arena parameter is owned by the callee and may be returned as
+the arena itself, which hands it back whole; a value placed in it follows the
+same rules as a value placed in a local arena. Assigning a new arena to an
+arena binding keeps the binding's provenance and releases the arena it replaces
+(bug #80, ADR-0125).
+
 ## Constraints and verification
 
 - [ ] Define `Arena[N]` layout and target alignment rules.
-- [ ] Track arena provenance in semantic analysis.
+- [x] Track arena provenance in semantic analysis (declared and inferred
+  bindings, assignments, `ins`/`erg`/`dat` parameters).
 - [ ] Enforce non-escaping `ins` and `abs` references.
 - [x] Lower teardown to one deterministic bulk release operation (ADR-0125:
   the arena is emptied at every exit of its scope; its storage is a fixed

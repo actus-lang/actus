@@ -210,7 +210,28 @@ impl Analyzer {
                 || self.expression_type(expression).is_some())
     }
 
+    /// Whether the expression is not a plain binding and has a scalar type: a
+    /// literal, an operator expression, a call result, a field or an element.
+    /// Reading it copies a machine word, so there is nothing to move.
+    pub(in crate::semantic) fn is_scalar_value_expression(&self, expression: &Expr) -> bool {
+        !matches!(expression, Expr::Identifier { .. })
+            && self
+                .expression_type_name(expression)
+                .is_some_and(|name| self.type_name_is_scalar(&name))
+    }
+
     fn is_active_owner_argument(&self, expression: &Expr) -> bool {
+        // The result of a written copy is a new owned value (ADR-0126).
+        if let Expr::Call { callee, arguments, .. } = expression
+            && self.should_use_scalar_copy_intrinsic(callee, arguments)
+        {
+            return true;
+        }
+        // Any other expression of scalar type is a value (ADR-0126); a
+        // binding keeps the checks of its ownership state below.
+        if self.is_scalar_value_expression(expression) {
+            return true;
+        }
         let Some(index) = self.root_binding_index(expression) else { return false };
         let role_allowed = matches!(self.model.bindings[index].role, Role::Erg | Role::Dat)
             || (self.model.bindings[index].role == Role::Ins

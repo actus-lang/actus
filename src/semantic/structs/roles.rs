@@ -8,7 +8,7 @@ use super::super::errors::{SemanticError, SemanticErrorKind};
 /// Whether `name` is a scalar that has no view: `Int`, `Bool`, `Usize`, a
 /// fixed-width integer or a float. `String`, `Buffer` and aggregates can be
 /// viewed and are not scalars for this rule (ADR-0046 2.3, E1147).
-fn is_scalar_view_type(name: &str) -> bool {
+pub(in crate::semantic) fn is_scalar_view_type(name: &str) -> bool {
     matches!(lookup_builtin_type(name), Some(BuiltinType::Int | BuiltinType::Bool))
         || matches!(
             primitive_type(name),

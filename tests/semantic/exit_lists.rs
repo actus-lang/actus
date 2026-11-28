@@ -83,6 +83,19 @@ fn an_assignment_releases_the_replaced_value_unless_the_value_consumed_it() {
 }
 
 #[test]
+fn an_assignment_releases_the_arena_it_replaces_and_the_binding_still_places() {
+    let model = analyze_main(
+        "erg arena: Arena[64] = Arena[64](); arena = Arena[64](); erg slot = arena.place(value: 1);",
+    )
+    .expect("a reassigned arena stays a placing owner");
+    let owner = binding(&model, "arena");
+    assert_eq!(model.replacement_drops.len(), 1);
+    assert_eq!(model.replacement_drops[0].binding_index, owner);
+    let verb = model.verb_cleanups.iter().find(|verb| verb.name == "main").expect("main plans");
+    assert!(releases(&model.cleanup_plans[verb.scopes.end - 1].actions, owner));
+}
+
+#[test]
 fn a_wildcard_arm_of_case_dat_releases_the_whole_subject() {
     let model = analyze_main(
         "erg b: Buffer = Buffer[1]; erg held: Slot = Slot.Held(b); \

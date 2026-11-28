@@ -552,10 +552,7 @@ fn renders_parser_errors_with_stable_codes_and_locations() {
     let (tokens, errors) = scan(source);
     assert!(errors.is_empty());
     let error = parse(tokens).expect_err("fixture must fail parsing");
-    assert_eq!(
-        render_parse_error(source, &error),
-        "error[E0003] at 3:1: expected `;`, found RightBrace"
-    );
+    assert_eq!(render_parse_error(source, &error), "error[E0003] at 3:1: expected `;`, found `}`");
 }
 
 #[test]

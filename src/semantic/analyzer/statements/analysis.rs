@@ -167,7 +167,11 @@ impl Analyzer {
         self.visit_expression(value)?;
         self.move_aggregate_assignment_source(name, value, span)?;
         self.validate_arena_provenance_target(index, name, value, span)?;
+        let previous_arena = self.binding_arena_provenance.get(&index).copied();
         self.record_binding_provenance(index, value)?;
+        if self.binding_is_arena(index) {
+            self.restore_arena_assignment(index, previous_arena);
+        }
         self.plan_try_unwind(value);
         self.replace_owned_value(index, span);
         Ok(())
@@ -311,17 +315,36 @@ impl Analyzer {
             self.record_inferred_binding_type(binding_index, initializer, span);
         }
         self.record_binding_provenance(binding_index, initializer)?;
-        self.record_arena_binding(declared_type, binding_index);
+        self.record_arena_binding(binding_index);
         self.record_origin_binding(role, name, initializer, span)
     }
 
-    fn record_arena_binding(&mut self, declared_type: Option<&crate::ast::TypeName>, index: usize) {
-        if declared_type.is_some_and(|type_name| type_name.name == "Arena") {
+    /// Gives an `Arena` binding a fresh arena provenance, whether its type was
+    /// declared or inferred from the initializer. An arena moved from another
+    /// owner keeps the provenance of that arena.
+    pub(in crate::semantic) fn record_arena_binding(&mut self, index: usize) {
+        if self.binding_is_arena(index) && !self.binding_arena_provenance.contains_key(&index) {
             let provenance = self.next_arena_id;
             self.next_arena_id += 1;
             self.binding_arena_provenance.insert(index, provenance);
             self.arena_scope_depth.insert(provenance, self.scopes.len());
         }
+    }
+
+    fn binding_is_arena(&self, index: usize) -> bool {
+        self.binding_type_names.get(&index).is_some_and(|type_name| type_name.name == "Arena")
+    }
+
+    /// Restores the provenance an arena binding had before an assignment
+    /// replaced its value: the binding is the same lexical arena owner, so it
+    /// keeps its identity and scope depth (ADR-0030).
+    fn restore_arena_assignment(&mut self, index: usize, previous: Option<usize>) {
+        if let Some(provenance) = previous
+            && !self.binding_arena_provenance.contains_key(&index)
+        {
+            self.binding_arena_provenance.insert(index, provenance);
+        }
+        self.record_arena_binding(index);
     }
 
     fn record_origin_binding(
@@ -411,8 +434,9 @@ impl Analyzer {
             });
         }
         if let Some(arena_id) = arenas.iter().next()
-            && self.binding_scope_depth.get(&binding_index).copied().unwrap_or(0)
-                < *self.arena_scope_depth.get(arena_id).unwrap_or(&0)
+            && (self.is_ins_parameter(binding_index)
+                || self.binding_scope_depth.get(&binding_index).copied().unwrap_or(0)
+                    < *self.arena_scope_depth.get(arena_id).unwrap_or(&0))
         {
             return Err(SemanticError {
                 kind: super::super::errors::SemanticErrorKind::ArenaReferenceEscape {

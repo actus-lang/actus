@@ -55,6 +55,12 @@ pages from them.
    `E1841` and `E1842` stay in `missing.txt`. Strict mode already requires
    a docstring on every verb, private ones included; the same ADR decides
    whether private structs, enums, fields and constants are required too.
+   Until that ADR, the keyword checks match at word starts only: a keyword never
+   matches inside another word (`value` in `advalue`), a keyword of three
+   letters or fewer must be a whole word (`ins` in `inside`), and the short
+   filler words `to`, `one` and `new` are no longer keywords. This
+   narrows the false passes but it is not the redesign; the structure that the
+   ADR defines replaces the keyword lists.
 6. **Release assets.** The release archive or the repository at the release
    tag carries the generated catalog and standard-library pages, so the
    website can take the pages of the exact version it documents.

@@ -11,6 +11,8 @@ mod identity;
 #[cfg(feature = "cranelift")]
 #[path = "modules/imports.rs"]
 mod imports;
+#[path = "modules/message_wording.rs"]
+mod message_wording;
 #[path = "modules/plan.rs"]
 mod plan;
 #[path = "modules/reproducibility.rs"]

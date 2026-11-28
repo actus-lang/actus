@@ -91,7 +91,9 @@ fn declaration_semantic_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode>
         SemanticErrorKind::SelfAssignment { .. } => DiagnosticCode::SELF_ASSIGNMENT,
         SemanticErrorKind::InvalidReprC { .. } => DiagnosticCode::INVALID_REPR_C,
         SemanticErrorKind::InvalidCopyType { .. } => DiagnosticCode::INVALID_COPY_TYPE,
-        SemanticErrorKind::ScalarViewField { .. } => DiagnosticCode::SCALAR_VIEW_FIELD,
+        SemanticErrorKind::ScalarViewField { .. } | SemanticErrorKind::ScalarViewType(_) => {
+            DiagnosticCode::SCALAR_VIEW_FIELD
+        }
         _ => return None,
     })
 }
@@ -155,7 +157,8 @@ fn expression_pattern_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
         SemanticErrorKind::EnumVariantArgumentCount { .. } => {
             DiagnosticCode::ENUM_VARIANT_ARGUMENT_COUNT
         }
-        SemanticErrorKind::EnumVariantArgumentName { .. } => {
+        SemanticErrorKind::EnumVariantArgumentName { .. }
+        | SemanticErrorKind::EnumVariantArgumentUnnamed { .. } => {
             DiagnosticCode::ENUM_VARIANT_ARGUMENT_NAME
         }
         SemanticErrorKind::EnumVariantArgumentTypeMismatch { .. } => {
@@ -224,7 +227,8 @@ fn ownership_call_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
         SemanticErrorKind::LoopControlOutsideLoop { .. } => {
             DiagnosticCode::LOOP_CONTROL_OUTSIDE_LOOP
         }
-        SemanticErrorKind::ReservedIntrinsicName { .. } => DiagnosticCode::RESERVED_INTRINSIC_NAME,
+        SemanticErrorKind::ReservedIntrinsicName { .. }
+        | SemanticErrorKind::ReservedDropName { .. } => DiagnosticCode::RESERVED_INTRINSIC_NAME,
         SemanticErrorKind::ExclusiveLoanAlias { .. } => DiagnosticCode::EXCLUSIVE_LOAN_ALIAS,
         SemanticErrorKind::EscapingLoan { .. } => DiagnosticCode::ESCAPING_LOAN,
         SemanticErrorKind::MustUseIgnored { .. } => DiagnosticCode::MUST_USE_IGNORED,
@@ -265,7 +269,10 @@ fn ownership_call_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
 fn type_semantic_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
     Some(match kind {
         SemanticErrorKind::UnknownType { .. } => DiagnosticCode::UNKNOWN_TYPE,
-        SemanticErrorKind::UnknownTypeParameter { .. } => DiagnosticCode::UNKNOWN_TYPE_PARAMETER,
+        SemanticErrorKind::UnknownTypeParameter { .. }
+        | SemanticErrorKind::UninferredTypeParameter { .. } => {
+            DiagnosticCode::UNKNOWN_TYPE_PARAMETER
+        }
         SemanticErrorKind::GenericArityMismatch { .. } => DiagnosticCode::GENERIC_ARITY_MISMATCH,
         SemanticErrorKind::GenericConstraintMismatch { .. } => {
             DiagnosticCode::GENERIC_CONSTRAINT_MISMATCH

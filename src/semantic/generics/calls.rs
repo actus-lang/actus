@@ -1,9 +1,10 @@
 use std::collections::HashMap;
 
-use crate::ast::{Argument, GenericParam, TypeIdentity, TypeName};
+use crate::ast::{Argument, GenericParam, GenericParamKind, TypeIdentity, TypeName};
 use crate::lexer::SourceSpan;
 
 use super::analyzer::Analyzer;
+use super::arity_error;
 use crate::semantic::calls::VerbSignature;
 use crate::semantic::errors::{SemanticError, SemanticErrorKind};
 
@@ -17,6 +18,14 @@ impl Analyzer {
         span: SourceSpan,
     ) -> Result<VerbSignature, SemanticError> {
         let bindings = if let Some(explicit_arguments) = explicit_arguments {
+            if explicit_arguments.len() > signature.generic_parameters.len() {
+                return Err(arity_error(
+                    name,
+                    signature.generic_parameters.len(),
+                    explicit_arguments.len(),
+                    super::type_arguments_span(explicit_arguments, span),
+                ));
+            }
             self.validate_type_arguments(&signature.generic_parameters, explicit_arguments)?;
             signature
                 .generic_parameters
@@ -30,7 +39,7 @@ impl Analyzer {
             self.infer_generic_bindings(signature, arguments)
         };
         self.record_generic_call_instance(name, signature, &bindings, span);
-        let specialized = self.specialize_signature(signature, bindings, span)?;
+        let specialized = self.specialize_signature(name, signature, bindings, span)?;
         self.record_specialized_signature_instances(&specialized)?;
         Ok(specialized)
     }
@@ -108,6 +117,7 @@ impl Analyzer {
 
     fn specialize_signature(
         &self,
+        name: &str,
         signature: &VerbSignature,
         bindings: HashMap<String, TypeName>,
         span: SourceSpan,
@@ -115,7 +125,11 @@ impl Analyzer {
         for parameter in &signature.generic_parameters {
             if !bindings.contains_key(&parameter.name) {
                 return Err(SemanticError {
-                    kind: SemanticErrorKind::UnknownTypeParameter { name: parameter.name.clone() },
+                    kind: SemanticErrorKind::UninferredTypeParameter {
+                        verb: name.to_owned(),
+                        parameter: parameter.name.clone(),
+                        call: explicit_call_example(name, signature),
+                    },
                     span,
                 });
             }
@@ -180,4 +194,20 @@ fn substitute_type(type_name: &TypeName, bindings: &HashMap<String, TypeName>) -
         span: type_name.span,
         resolved: type_name.resolved,
     }
+}
+
+/// A call of `name` that names every generic parameter, such as `make[Int]()`
+/// or `pair[Int, Int](...)`; a constant parameter gets the argument `1`.
+fn explicit_call_example(name: &str, signature: &VerbSignature) -> String {
+    let arguments = signature
+        .generic_parameters
+        .iter()
+        .map(|parameter| match parameter.kind {
+            GenericParamKind::Type => "Int",
+            GenericParamKind::Const { .. } => "1",
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    let parameters = if signature.params.is_empty() { "" } else { "..." };
+    format!("{name}[{arguments}]({parameters})")
 }

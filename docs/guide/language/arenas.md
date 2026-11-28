@@ -105,6 +105,35 @@ Use the ownership rules for [shared views](../ownership/abs.md),
 [borrowing and loans](../ownership/borrowing-and-loans.md), and
 [cleanup](../ownership/cleanup-and-scope.md) when traversing these values.
 
+## Arenas as parameters
+
+A verb can place into an arena it receives. An `ins` parameter lends the
+caller's arena for the call:
+
+```actus
+verb fill(ins held: Arena[64]) -> Int {
+    erg first = held.place(value: Node { value: 20, });
+    erg second = held.place(value: Node { value: 22, });
+    return first.value + second.value;
+}
+
+verb main() -> Int {
+    erg arena: Arena[64] = Arena[64]();
+    return fill(held: ins arena);
+}
+```
+
+A value placed in an `ins` arena belongs to the caller's arena, but the callee
+cannot see how long the caller keeps it, so the value may not leave the call:
+returning it, or storing it into another `ins` parameter, is rejected with
+`E1077`. Return a result computed from it instead, or place into an arena the
+verb owns. An `erg` or `dat` arena parameter is owned by the callee; it can be
+returned whole to hand the arena back, and a value placed in it follows the
+rules of a local arena.
+
+Assigning a new arena to an arena binding (`arena = Arena[64]();`) releases the
+arena it replaces and keeps the binding a placing owner.
+
 ## Lifetime and cleanup
 
 The arena owner controls the lifetime of every value placed into it. When the

@@ -1,4 +1,4 @@
-use super::PackLayoutError;
+use super::{PackLayoutError, ScalarViewTypeError};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum SemanticErrorKind {
@@ -152,11 +152,20 @@ pub enum SemanticErrorKind {
     ReservedIntrinsicName {
         name: String,
     },
+    ReservedDropName {
+        cleanup_type: Option<String>,
+    },
     UnknownType {
         name: String,
     },
     UnknownTypeParameter {
         name: String,
+    },
+    /// A type parameter no argument fixes; `call` names every parameter.
+    UninferredTypeParameter {
+        verb: String,
+        parameter: String,
+        call: String,
     },
     GenericArityMismatch {
         name: String,
@@ -278,6 +287,8 @@ pub enum SemanticErrorKind {
     InvalidReprC {
         declaration: String,
         reason: String,
+        /// The volatile address type whose target is `declaration`.
+        address_type: Option<String>,
     },
     InvalidCopyType {
         declaration: String,
@@ -420,6 +431,11 @@ pub enum SemanticErrorKind {
         variant: String,
         name: String,
     },
+    /// A positional argument was given to a variant that declares named fields.
+    EnumVariantArgumentUnnamed {
+        enum_name: String,
+        variant: String,
+    },
     EnumVariantArgumentTypeMismatch {
         variant: String,
         parameter: String,
@@ -455,6 +471,7 @@ pub enum SemanticErrorKind {
     },
     BranchStateMismatch {
         name: String,
+        construct: super::BranchConstruct,
         expected: String,
         found: String,
     },
@@ -474,6 +491,8 @@ pub enum SemanticErrorKind {
     MissingReturnValue,
     /// A pack declaration whose storage, field types or bit layout is invalid.
     PackLayout(PackLayoutError),
+    /// An `abs` role written on a scalar type argument or enum payload.
+    ScalarViewType(ScalarViewTypeError),
     InvalidSerializationContract {
         contract: String,
         reason: String,

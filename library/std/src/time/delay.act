@@ -26,7 +26,8 @@ verb wait_until(abs deadline: Deadline) -> Result[Int, TimeError] {
 """
 Busy-wait until the requested monotonic duration has elapsed.
 
-Returns `Ok(0)` after the deadline is reached or propagates a typed provider
+The `abs` duration is a read-only view and is not consumed. Returns `Ok(0)`
+after the deadline is reached or propagates a typed provider
 or overflow error. This operation may monopolize the current execution core;
 callers needing scheduler cooperation must use `sleep` instead.
 """

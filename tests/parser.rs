@@ -1,5 +1,9 @@
 #[path = "parser/cast_precedence.rs"]
 mod cast_precedence;
+#[path = "parser/contract_sections.rs"]
+mod contract_sections;
+#[path = "parser/enum_payload_roles.rs"]
+mod enum_payload_roles;
 #[path = "parser/expressions.rs"]
 mod expressions;
 #[path = "parser/imports.rs"]
@@ -12,3 +16,5 @@ mod returns;
 mod roles;
 #[path = "parser/suite.rs"]
 mod suite;
+#[path = "parser/token_names.rs"]
+mod token_names;

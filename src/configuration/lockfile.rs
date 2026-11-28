@@ -2,6 +2,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use super::ConfigurationError;
+
 const LOCKFILE_VERSION: u32 = 3;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -30,8 +32,20 @@ pub struct ActusLock {
     pub packages: Vec<LockedPackage>,
 }
 
+/// A failure of the lockfile: what is wrong and which file it is reported on.
+///
+/// A problem of `Actus.lock` itself (it cannot be read, parsed or written, or it
+/// is out of date) is reported on the lockfile. A problem that the manifest or
+/// its dependencies cause while the lockfile is generated keeps the
+/// configuration failure that describes it and is reported on the manifest.
 #[derive(Debug)]
-pub struct LockfileError(pub String);
+pub struct LockfileError {
+    message: String,
+    /// The byte offset in the lockfile, when the TOML parser gave one.
+    offset: Option<usize>,
+    /// The failure of the manifest or of the environment behind this one.
+    configuration: Option<Box<ConfigurationError>>,
+}
 
 fn source_limits_are_enabled(mode: &super::manifest::SourceLimitMode) -> bool {
     *mode == super::manifest::SourceLimitMode::Enabled
@@ -39,11 +53,44 @@ fn source_limits_are_enabled(mode: &super::manifest::SourceLimitMode) -> bool {
 
 impl std::fmt::Display for LockfileError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(&self.0)
+        formatter.write_str(&self.message)
     }
 }
 
 impl std::error::Error for LockfileError {}
+
+impl LockfileError {
+    /// A failure of the lockfile itself, reported on `Actus.lock`.
+    pub fn new(message: impl Into<String>) -> Self {
+        Self { message: message.into(), offset: None, configuration: None }
+    }
+
+    fn from_configuration(error: ConfigurationError, manifest: &Path) -> Self {
+        Self {
+            message: error.to_string(),
+            offset: None,
+            configuration: Some(Box::new(error.in_manifest(manifest))),
+        }
+    }
+
+    /// The configuration failure that describes this one: on the manifest or
+    /// the environment when they caused it, otherwise on the lockfile at
+    /// `lock_path`, with the code `E1800`.
+    pub(super) fn into_configuration(self, lock_path: &Path) -> ConfigurationError {
+        match self.configuration {
+            Some(error) => *error,
+            None => {
+                ConfigurationError::new(self.message).at_offset(self.offset).in_manifest(lock_path)
+            }
+        }
+    }
+
+    /// The complete line to print for this failure of the lockfile at
+    /// `lock_path`, without any `error: ` prefix.
+    pub fn report(self, lock_path: &Path) -> String {
+        self.into_configuration(lock_path).report()
+    }
+}
 
 impl ActusLock {
     pub fn from_packages(mut packages: Vec<LockedPackage>) -> Self {
@@ -66,21 +113,25 @@ impl ActusLock {
     }
 
     pub fn serialize(&self) -> Result<String, LockfileError> {
-        toml::to_string_pretty(self).map_err(|error| LockfileError(error.to_string()))
+        toml::to_string_pretty(self).map_err(|error| LockfileError::new(error.to_string()))
     }
 
     pub fn parse(source: &str) -> Result<Self, LockfileError> {
-        let lockfile = toml::from_str::<Self>(source)
-            .map_err(|error| LockfileError(format!("cannot parse Actus.lock: {error}")))?;
+        let lockfile = toml::from_str::<Self>(source).map_err(|error| {
+            let mut failure =
+                LockfileError::new(format!("cannot parse Actus.lock: {}", error.message()));
+            failure.offset = error.span().map(|span| span.start);
+            failure
+        })?;
         lockfile.validate_shape()?;
         Ok(lockfile)
     }
 
     pub fn generate_from_manifest(path: &Path) -> Result<Self, LockfileError> {
-        let manifest =
-            super::manifest::read(path).map_err(|error| LockfileError(error.to_string()))?;
-        let graph =
-            super::dependencies::resolve(path).map_err(|error| LockfileError(error.to_string()))?;
+        let manifest = super::manifest::read(path)
+            .map_err(|error| LockfileError::from_configuration(error, path))?;
+        let graph = super::dependencies::resolve(path)
+            .map_err(|error| LockfileError::from_configuration(error, path))?;
         let packages = graph
             .packages
             .into_iter()
@@ -97,10 +148,10 @@ impl ActusLock {
         lockfile.source_limits = manifest.package.source_limits.unwrap_or_default();
         if lockfile.runtime == super::manifest::RuntimeProfile::Std {
             let source_root = super::resolution::runtime_source_root(lockfile.runtime)
-                .map_err(|error| LockfileError(error.to_string()))?;
+                .map_err(|error| LockfileError::from_configuration(error, path))?;
             (lockfile.runtime_version, lockfile.runtime_checksum) =
                 super::resolution::runtime_identity(lockfile.runtime, source_root.as_deref())
-                    .map_err(|error| LockfileError(error.to_string()))?;
+                    .map_err(|error| LockfileError::from_configuration(error, path))?;
         }
         Ok(lockfile)
     }
@@ -113,8 +164,8 @@ impl ActusLock {
             || self.runtime_checksum != expected.runtime_checksum
             || self.packages != expected.packages
         {
-            return Err(LockfileError(
-                "LockfileOutOfDate: Actus.lock does not match Actus.toml dependencies".to_owned(),
+            return Err(LockfileError::new(
+                "Actus.lock is out of date: it does not match the dependencies in Actus.toml; run `actus lock` to update it",
             ));
         }
         Ok(())
@@ -125,14 +176,14 @@ impl ActusLock {
         let lockfile = Self::generate_from_manifest(manifest_path)?;
         let serialized = lockfile.serialize()?;
         std::fs::write(&lock_path, serialized).map_err(|error| {
-            LockfileError(format!("cannot write `{}`: {error}", lock_path.display()))
+            LockfileError::new(format!("cannot write `{}`: {error}", lock_path.display()))
         })?;
         Ok(lock_path)
     }
 
     fn validate_shape(&self) -> Result<(), LockfileError> {
         if self.lockfile_version != LOCKFILE_VERSION {
-            return Err(LockfileError(format!(
+            return Err(LockfileError::new(format!(
                 "unsupported Actus.lock version {}; expected {}",
                 self.lockfile_version, LOCKFILE_VERSION
             )));
@@ -142,9 +193,7 @@ impl ActusLock {
             .windows(2)
             .any(|packages| package_key(&packages[0]) > package_key(&packages[1]))
         {
-            return Err(LockfileError(
-                "Actus.lock packages must be sorted deterministically".to_owned(),
-            ));
+            return Err(LockfileError::new("Actus.lock packages must be sorted deterministically"));
         }
         Ok(())
     }

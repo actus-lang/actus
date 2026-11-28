@@ -43,6 +43,45 @@ type. The comparison uses the enum discriminant and is lowered consistently by
 the Cranelift and LLVM backends. Enums with payloads do not support whole-value
 equality; compare their selected payloads explicitly after pattern matching.
 
+## View payloads
+
+A payload may be an `abs` view of a value that lives elsewhere. The enum value
+then holds the view, exactly like an `abs` struct field or an
+`Option[abs Buffer]`:
+
+```actus compiles
+enum Slot {
+    Held(abs Buffer),
+    Empty,
+}
+
+verb length_of(abs slot: Slot) -> Int {
+    return case slot {
+        Slot.Held(inner) => buffer_length(inner),
+        Slot.Empty => 0,
+    };
+}
+
+verb main() -> Int {
+    erg source: Buffer = Buffer[42];
+    erg slot = Slot.Held(source);
+    return length_of(slot: abs slot);
+}
+```
+
+Building `Slot.Held(source)` does not move `source`. The source stays frozen
+for as long as `slot` lives: it cannot be moved, dropped or mutated, and the
+view ends with the block of `slot`. A view of a binding from an inner block
+cannot be stored in a holder of an outer block, and a verb cannot return a
+holder of a view of its own local. A variable bound by a `case` pattern from
+the payload is a view that inherits the views of the subject.
+
+Only a viewable type can be an `abs` payload. A scalar (`Int`, `Bool`, a
+fixed-width integer or a float) is a value and has no view, so `V(abs Int)` is
+rejected with `E1147`; write `V(Int)`. Only the `abs` role is allowed on a
+payload: `ins`, `erg` and `dat` payloads are parse errors, because a payload is
+either a value or an `abs` view.
+
 ## Enums are moved, not copied
 
 An enum value is never duplicated implicitly (ADR-0124). A binding, an

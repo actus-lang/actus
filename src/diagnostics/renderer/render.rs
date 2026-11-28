@@ -4,6 +4,7 @@ use crate::parser::{ParseError, ParseErrorKind};
 use crate::semantic::SemanticError;
 
 use super::codes::{lex_code, parse_code, semantic_code, semantic_message};
+use super::token_names::describe_token;
 use super::{Diagnostic, DiagnosticPhase, DiagnosticSeverity};
 
 /// Converts a lexical failure into the stable diagnostic model.
@@ -95,7 +96,8 @@ fn with_explanation_and_suggestion(mut rendered: String, diagnostic: &Diagnostic
 ///
 /// When `enabled` is false, the result is byte-for-byte identical to the
 /// plain renderer. Only the severity label and code receive presentation
-/// coloring; the diagnostic content remains unchanged.
+/// coloring; the diagnostic content, including its note and help text,
+/// remains unchanged.
 pub fn render_colored_diagnostic(source: &str, diagnostic: &Diagnostic, enabled: bool) -> String {
     if !enabled {
         return render_diagnostic(source, diagnostic);
@@ -103,11 +105,12 @@ pub fn render_colored_diagnostic(source: &str, diagnostic: &Diagnostic, enabled:
     let (line, column) = line_column(source, diagnostic.span().start);
     let severity = severity_name(diagnostic.severity());
     let color = severity_color(diagnostic.severity());
-    format!(
+    let head = format!(
         "{color}{severity}[{}]\x1b[0m at {line}:{column}: {}",
         diagnostic.code(),
         diagnostic.message()
-    )
+    );
+    with_explanation_and_suggestion(head, diagnostic)
 }
 
 fn severity_name(severity: DiagnosticSeverity) -> &'static str {
@@ -154,7 +157,7 @@ fn foreign_loop_message(name: &str) -> String {
 fn parse_message(error: &ParseError) -> String {
     match &error.kind {
         ParseErrorKind::UnexpectedToken { expected, found } => {
-            format!("expected {expected}, found {found:?}")
+            format!("expected {expected}, found {}", describe_token(found))
         }
         ParseErrorKind::UnexpectedEndOfInput { expected } => {
             format!("expected {expected}, found end of input")

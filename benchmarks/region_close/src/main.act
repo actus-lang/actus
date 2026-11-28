@@ -11,6 +11,15 @@ import {
     open std::time,
 };
 
+"""
+Open one single-byte region, close it explicitly and report the outcome.
+
+The one-byte backing buffer is allocated for the call and transferred to the
+region with `dat`. Returns 0 when the region opened and closed, 1 when opening
+failed and 2 when closing failed. The `allocation` effect is declared because
+`region_open` allocates its resident and published copies.
+"""
+meta effect("allocation")
 verb close_once() -> Int {
     erg backing: Buffer = Buffer[1];
     erg logical_length: u64 = 1u64;
@@ -34,6 +43,15 @@ verb close_once() -> Int {
     };
 }
 
+"""
+Open one single-byte region and let lexical cleanup release it.
+
+The one-byte backing buffer is allocated for the call and transferred to the
+region with `dat`; `drop` releases the region without an explicit close.
+Returns 0 when the region opened and 1 when opening failed. The `allocation`
+effect is declared because `region_open` allocates.
+"""
+meta effect("allocation")
 verb drop_once() -> Int {
     erg backing: Buffer = Buffer[1];
     erg logical_length: u64 = 1u64;
@@ -54,6 +72,15 @@ verb drop_once() -> Int {
     };
 }
 
+"""
+Time 10000 explicit closes and 10000 drops of a one-byte region.
+
+Prints the elapsed nanoseconds of the close loop and of the drop loop, one
+per line, and returns 0 on success or the non-zero status of the failing
+iteration. The `allocation` and `clock` effects are declared because the
+iterations allocate regions and the loops read the monotonic clock.
+"""
+meta effect("allocation", "clock")
 verb main() -> Int {
     erg close_started: u64 = monotonic_nanos();
     for erg iteration: u32 in 0u32..10000u32 {

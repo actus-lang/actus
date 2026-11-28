@@ -336,14 +336,16 @@ fn validate_lockfile(path: &Path, sync_missing_lockfile: bool) -> Result<(), Con
     let lock_path = path.with_file_name("Actus.lock");
     if !lock_path.is_file() {
         if sync_missing_lockfile {
-            ActusLock::sync(path).map_err(|error| ConfigurationError::new(error.to_string()))?;
+            ActusLock::sync(path).map_err(|error| error.into_configuration(&lock_path))?;
         }
         return Ok(());
     }
+    // A failure of the lockfile is reported on `Actus.lock`, not on the manifest.
     let lock_source = std::fs::read_to_string(&lock_path).map_err(|error| {
         ConfigurationError::new(format!("cannot read `{}`: {error}", lock_path.display()))
+            .in_manifest(&lock_path)
     })?;
     ActusLock::parse(&lock_source)
         .and_then(|lock| lock.validate_against_manifest(path))
-        .map_err(|error| ConfigurationError::new(error.to_string()))
+        .map_err(|error| error.into_configuration(&lock_path))
 }

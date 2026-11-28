@@ -1,0 +1,128 @@
+//! A scalar has no view (ADR-0126), so a type argument written `abs <scalar>`
+//! is rejected with `E1147`: the payload is a pointer, but a scalar `abs` is
+//! passed by value. The same holds when a generic declaration holds `abs T` and
+//! is instantiated with a scalar.
+use actus::lexer::scan;
+use actus::parser::parse;
+use actus::semantic::{ScalarViewTypeError, SemanticErrorKind, analyze};
+
+fn analyze_source(source: &str) -> Result<(), SemanticErrorKind> {
+    let (tokens, errors) = scan(source);
+    assert!(errors.is_empty(), "unexpected lexer errors: {errors:?}");
+    let program = parse(tokens).expect("source should parse");
+    analyze(&program).map(|_| ()).map_err(|error| error.kind)
+}
+
+fn rejected_argument(source: &str) -> String {
+    match analyze_source(source).expect_err("a scalar `abs` argument must be rejected") {
+        SemanticErrorKind::ScalarViewType(ScalarViewTypeError::Argument { type_name }) => type_name,
+        other => panic!("expected a scalar view argument error, found {other:?}"),
+    }
+}
+
+#[test]
+fn option_of_an_abs_scalar_is_rejected() {
+    let name = rejected_argument(
+        "verb pick(abs number: Int) -> Option[abs Int] { return Option[abs Int].Some(number); } \
+         verb main() {}",
+    );
+    assert_eq!(name, "Int");
+}
+
+#[test]
+fn result_of_an_abs_fixed_width_integer_is_rejected() {
+    let name = rejected_argument(
+        "enum IoErrorLike { Failed, } \
+         verb keep(abs byte: u8) -> Result[abs u8, IoErrorLike] { \
+         return Result[abs u8, IoErrorLike].Ok(byte); } verb main() {}",
+    );
+    assert_eq!(name, "u8");
+}
+
+#[test]
+fn a_user_generic_given_an_abs_scalar_is_rejected() {
+    let name = rejected_argument(
+        "struct Box[T] { item: T, } verb take(abs held: Box[abs Int]) {} verb main() {}",
+    );
+    assert_eq!(name, "Int");
+}
+
+#[test]
+fn an_array_of_abs_scalars_is_rejected() {
+    let name = rejected_argument("verb take(abs held: Array[abs Int, 2]) {} verb main() {}");
+    assert_eq!(name, "Int");
+}
+
+#[test]
+fn instantiating_a_declaration_with_abs_t_by_a_scalar_is_rejected() {
+    let error = analyze_source(
+        "struct Box[T] { abs item: Option[abs T], } verb take(abs held: Box[Int]) {} \
+         verb main() {}",
+    )
+    .expect_err("`Box[Int]` holds `abs Int` after substitution");
+    assert_eq!(
+        error,
+        SemanticErrorKind::ScalarViewType(ScalarViewTypeError::Instantiation {
+            declaration: "Box".to_owned(),
+            parameter: "T".to_owned(),
+            type_name: "Int".to_owned(),
+        })
+    );
+}
+
+#[test]
+fn an_abs_buffer_argument_stays_accepted() {
+    analyze_source(
+        "verb pick(abs source: Buffer) -> Option[abs Buffer] { \
+         return Option[abs Buffer].Some(source); } verb main() {}",
+    )
+    .expect("a buffer can be viewed");
+}
+
+#[test]
+fn instantiating_an_abs_t_declaration_by_an_aggregate_stays_accepted() {
+    analyze_source(
+        "struct Box[T] { abs item: Option[abs T], } verb take(abs held: Box[Buffer]) {} \
+         verb main() {}",
+    )
+    .expect("a buffer can be viewed");
+}
+
+#[test]
+fn a_plain_generic_instantiated_by_a_buffer_or_a_scalar_stays_accepted() {
+    analyze_source(
+        "struct Box[T] { item: T, } verb first(abs held: Box[Buffer]) {} \
+         verb second(abs held: Box[Int]) {} verb main() {}",
+    )
+    .expect("a plain generic field is not a view");
+}
+
+/// Renders the first semantic error of `source` as `error[CODE] at L:C: ...`.
+fn rendered_error(source: &str) -> String {
+    let (tokens, errors) = scan(source);
+    assert!(errors.is_empty(), "unexpected lexer errors: {errors:?}");
+    let program = parse(tokens).expect("source should parse");
+    let error = analyze(&program).expect_err("the literal is out of range");
+    actus::diagnostics::render_semantic_error(source, &error)
+}
+
+#[test]
+fn an_out_of_range_field_literal_points_at_the_literal() {
+    let source = "struct S { a: u8, }\nverb main() -> Int { erg s = S { a: 300, }; return 0; }\n";
+    let message = rendered_error(source);
+    assert!(message.starts_with("error[E1068] at 2:37:"), "{message}");
+}
+
+#[test]
+fn an_out_of_range_payload_literal_points_at_the_literal() {
+    let source = "enum E { V(u8), }\nverb main() -> Int { erg e = E.V(300); return 0; }\n";
+    let message = rendered_error(source);
+    assert!(message.starts_with("error[E1068] at 2:34:"), "{message}");
+}
+
+#[test]
+fn an_out_of_range_if_arm_literal_points_at_the_literal() {
+    let source = "verb main() -> Int { erg c: Bool = true; erg a: u8 = if c { 300 } else { 2 }; return 0; }\n";
+    let message = rendered_error(source);
+    assert!(message.starts_with("error[E1068] at 1:61:"), "{message}");
+}

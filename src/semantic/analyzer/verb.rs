@@ -115,6 +115,14 @@ impl Analyzer {
             self.bind(parameter.role.clone(), parameter.name.clone(), ty, parameter.span)?;
             let index = self.binding(&parameter.name, parameter.span)?;
             self.binding_type_names.insert(index, parameter_type.clone());
+            self.parameter_bindings.insert(index);
+            if matches!(
+                parameter.role,
+                crate::ast::Role::Erg | crate::ast::Role::Dat | crate::ast::Role::Ins
+            ) {
+                // An arena parameter is a lexical arena of the callee (ADR-0030).
+                self.record_arena_binding(index);
+            }
             if parameter.dispatch == crate::ast::DispatchMode::Dynamic {
                 let index = self.binding(&parameter.name, parameter.span)?;
                 self.binding_dynamic_roles.insert(index, parameter.ty.name.clone());

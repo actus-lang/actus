@@ -9,7 +9,8 @@ Accepted.
 ADR-0059 forbids the compiler from inventing a copy: a value is duplicated
 only by an explicit operation, and only when its type is declared safe to
 duplicate. Its first gate added `copy(value: abs x)` for `Int`, `Bool` and
-fixed-width integers, and `erg b = a` on an `Int` moves `a`.
+fixed-width integers, and `erg b = a` on an `Int` moved `a` (superseded by
+[ADR-0126](ADR-0126-scalars-are-values.md): a scalar is copied by a binding).
 
 The rule was not applied to structs. A struct that holds no resource was
 duplicated silently by an assignment, a plain field initializer, an `erg`
@@ -148,11 +149,12 @@ the original.
 
 ### Scalars
 
-This decision does not change scalars. They keep the rules of ADR-0059: they
-are copy types without a declaration, `copy(value: abs x)` duplicates them,
-and a scalar passed to a parameter is a value, as in Ada, the language of most
-airborne software. Where a scalar binding moves and where it is read is a
-separate question (bug #93) for its own decision.
+This decision does not change scalars. They are copy types without a
+declaration, `copy(value: abs x)` duplicates them, and a scalar passed to a
+parameter is a value, as in Ada, the language of most airborne software. Where
+a scalar binding moves and where it is read was left to a separate decision,
+[ADR-0126](ADR-0126-scalars-are-values.md): a scalar has no ownership state,
+every read of it is a copy, and `copy(value: abs x)` is optional for it.
 
 ## Consequences
 

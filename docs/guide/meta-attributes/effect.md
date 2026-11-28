@@ -64,11 +64,14 @@ perform Writer for File {
 }
 ```
 
-The role method and every implementation must carry exactly the same effect
-set. An implementation may not omit a role effect or add an effect that the
-role interface does not expose, because either case would make a dynamic or
-generic call graph unsound. Dynamic and generic role-bound calls therefore use
-the role method's declared effects when checking their caller.
+The role method declares every effect that any implementation may have. An
+implementation declares the same set or a subset of it: an implementation
+with fewer effects, or with none, is accepted, while an implementation that
+adds an effect the role does not declare is rejected with `E1122`, because it
+would make a dynamic or generic call graph unsound. Dynamic and generic
+role-bound calls use the role method's declared effects when checking their
+caller, and a direct call to an implementation uses that implementation's
+own effects.
 
 External ABI declarations use the same rule as ordinary verbs:
 

@@ -34,9 +34,12 @@ impl Parser {
         &mut self,
     ) -> Result<Vec<crate::ast::MetaAttribute>, ParseError> {
         let mut metadata = Vec::new();
+        self.metadata_spans.clear();
         while self.check_simple(&TokenKind::Meta) {
             let metadata_start = self.peek().map_or(0, |token| token.span.start);
             let parsed = self.parse_metadata()?;
+            let line = SourceSpan::new(metadata_start, self.previous().span.end);
+            self.metadata_spans.extend(parsed.iter().map(|_| line));
             self.reject_conflicting_targets(&metadata, &parsed, metadata_start)?;
             metadata.extend(parsed);
             if metadata.iter().any(|attribute| {

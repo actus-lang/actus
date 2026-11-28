@@ -10,6 +10,8 @@ mod array_copy;
 mod arrays;
 #[path = "semantic/borrowing.rs"]
 mod borrowing;
+#[path = "semantic/branch_state_messages.rs"]
+mod branch_state_messages;
 #[path = "semantic/branch_value_types.rs"]
 mod branch_value_types;
 #[path = "semantic/call_result_views.rs"]
@@ -18,6 +20,8 @@ mod call_result_views;
 mod case_view_scope;
 #[path = "semantic/casts.rs"]
 mod casts;
+#[path = "semantic/contract_messages.rs"]
+mod contract_messages;
 #[path = "semantic/drop.rs"]
 mod drop;
 #[path = "semantic/dynamic.rs"]
@@ -26,6 +30,8 @@ mod dynamic;
 mod element_reads;
 #[path = "semantic/enum_payload_moves.rs"]
 mod enum_payload_moves;
+#[path = "semantic/enum_view_payloads.rs"]
+mod enum_view_payloads;
 #[path = "semantic/enums.rs"]
 mod enums;
 #[path = "semantic/erg_argument_moves.rs"]
@@ -46,6 +52,8 @@ mod generics;
 mod integer_comparisons;
 #[path = "semantic/integer_operands.rs"]
 mod integer_operands;
+#[path = "semantic/literal_contexts.rs"]
+mod literal_contexts;
 #[path = "semantic/literal_range.rs"]
 mod literal_range;
 #[path = "semantic/loans.rs"]
@@ -54,6 +62,8 @@ mod loans;
 mod loop_breaks;
 #[path = "semantic/loop_moves.rs"]
 mod loop_moves;
+#[path = "semantic/message_names.rs"]
+mod message_names;
 #[path = "semantic/misleading_messages.rs"]
 mod misleading_messages;
 #[path = "semantic/move_only_fields.rs"]
@@ -68,6 +78,8 @@ mod packs;
 mod partial_field_moves;
 #[path = "semantic/pattern_literals.rs"]
 mod pattern_literals;
+#[path = "semantic/pattern_messages.rs"]
+mod pattern_messages;
 #[path = "semantic/pattern_ownership.rs"]
 mod pattern_ownership;
 #[path = "semantic/place_replacements.rs"]
@@ -76,6 +88,10 @@ mod place_replacements;
 mod repr;
 #[path = "semantic/roles.rs"]
 mod roles;
+#[path = "semantic/scalar_values.rs"]
+mod scalar_values;
+#[path = "semantic/scalar_view_arguments.rs"]
+mod scalar_view_arguments;
 #[path = "semantic/stack_limit.rs"]
 mod stack_limit;
 #[path = "semantic/state.rs"]
@@ -88,6 +104,8 @@ mod suite;
 mod temporaries;
 #[path = "semantic/try_positions.rs"]
 mod try_positions;
+#[path = "semantic/type_error_locations.rs"]
+mod type_error_locations;
 #[path = "semantic/view_lifetimes.rs"]
 mod view_lifetimes;
 #[path = "semantic/void_values.rs"]

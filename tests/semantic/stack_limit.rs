@@ -101,3 +101,60 @@ fn the_unsupported_stack_limit_target_error_points_at_the_declaration() {
     assert!(error.span.start > 0, "the error must not carry the empty span 0..0");
     assert!(source[error.span.start..].starts_with("verb main"));
 }
+
+const TWO_ROLES: &str = "struct File { value: Int, } \
+    role Writer { verb write(abs self: File) -> Int; } \
+    role Logger { verb write(abs self: File) -> Int; } \
+    perform Logger for File { verb write(abs self: File) -> Int { return self.value; } } ";
+const DYNAMIC_WRITER: &str = "meta stack_limit(bytes: 256u32) \
+    verb send(abs writer: dynamic Writer) -> Int { return writer.write(); }";
+
+#[test]
+fn rejects_dynamic_dispatch_when_only_another_role_performs_the_method() {
+    let error = analyze_source(&format!("{TWO_ROLES}{DYNAMIC_WRITER}"))
+        .expect_err("a perform of Logger must not close the dispatch set of Writer");
+    assert!(matches!(
+        error.kind,
+        SemanticErrorKind::OpenStackLimitDispatch { ref method } if method == "write"
+    ));
+    assert_eq!(semantic_diagnostic(&error).code(), "E1862");
+}
+
+#[test]
+fn accepts_dynamic_dispatch_when_the_called_role_performs_the_method() {
+    let source = format!(
+        "{TWO_ROLES}perform Writer for File {{ verb write(abs self: File) -> Int {{ return 1; }} }} {DYNAMIC_WRITER}"
+    );
+    analyze_source(&source).expect("the performance of Writer closes the dispatch set");
+}
+
+fn stack_limit_target_check(
+    target: &str,
+    backend: &str,
+) -> Result<(), actus::semantic::SemanticError> {
+    let source = "meta stack_limit(bytes: 256u32) verb main() -> Int { return 0; }";
+    let (tokens, errors) = scan(source);
+    assert!(errors.is_empty(), "unexpected lexer errors: {errors:?}");
+    let program = parse(tokens).expect("stack_limit target fixture should parse");
+    let target = TargetSpec::parse(target).expect("target should parse");
+    validate_stack_limit_backend_target(&program, &target, backend)
+}
+
+#[test]
+fn accepts_stack_limit_for_the_llvm_cortex_m_targets_of_adr_0103() {
+    for target in ["thumbv7em-none-eabihf", "thumbv7em-none-eabi", "x86_64-unknown-linux-gnu"] {
+        stack_limit_target_check(target, "llvm")
+            .unwrap_or_else(|error| panic!("{target} must be accepted: {error:?}"));
+    }
+}
+
+#[test]
+fn rejects_stack_limit_for_an_unsupported_target_and_for_cranelift_on_cortex_m() {
+    for (target, backend) in
+        [("aarch64-unknown-linux-gnu", "llvm"), ("thumbv7em-none-eabihf", "cranelift")]
+    {
+        let error = stack_limit_target_check(target, backend)
+            .expect_err("an unproven backend and target pair must be rejected");
+        assert_eq!(semantic_diagnostic(&error).code(), "E1863");
+    }
+}

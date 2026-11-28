@@ -43,6 +43,14 @@ An unsuffixed integer literal operand, on either side, takes the type of the
 other operand and must fit it. A suffixed literal, a cast, and a constant
 expression such as `2 * 3` keep their own type.
 
+An unsuffixed integer literal also takes the integer type of the place it is
+stored in: a struct field in a literal or an assignment, an array element, an
+enum payload (including `Option[u8].Some(2)`), an argument for a parameter, and
+the arms of an `if` or `case` whose value has a declared type. So
+`S { a: 200, }` is a `u8` when `a: u8`, and `erg a: u8 = if c { 1 } else { 2 };`
+types both arms as `u8`. The literal must fit that type (`E1068` otherwise),
+and a literal with a suffix of another type is still a mismatch.
+
 ### Comparisons
 
 `<`, `<=`, `>`, and `>=` return `Bool`. Integer operands must have the same

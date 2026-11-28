@@ -13,3 +13,15 @@ pub(in crate::semantic) fn arity_error(
         span,
     }
 }
+
+/// Span from the first to the last of `arguments`, or `fallback` when there
+/// are none: the part of a call that a type argument error points at.
+pub(in crate::semantic) fn type_arguments_span(
+    arguments: &[crate::ast::TypeName],
+    fallback: SourceSpan,
+) -> SourceSpan {
+    match (arguments.first(), arguments.last()) {
+        (Some(first), Some(last)) => SourceSpan::new(first.span.start, last.span.end),
+        _ => fallback,
+    }
+}

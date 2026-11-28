@@ -10,6 +10,7 @@ mod limitless;
 mod must_use;
 mod realtime;
 mod repr;
+mod spans;
 mod stack_limit;
 mod syntax;
 mod target;

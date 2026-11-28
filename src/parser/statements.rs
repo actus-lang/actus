@@ -299,21 +299,26 @@ impl Parser {
     }
 
     fn parse_owner_declaration(&mut self) -> Result<Stmt, ParseError> {
-        let (role, name, ty, start) = self.parse_owner_header()?;
+        let (role, name, declared_type, start) = self.parse_owner_header()?;
         self.expect_simple(TokenKind::Equals, "`=`")?;
         let initializer = self.parse_owner_initializer(&role, start)?;
         let end = self.expect_simple(TokenKind::Semicolon, "`;`")?.span.end;
+        // The spelling is what later passes rewrite; the unresolved type only
+        // carries the source spans of the type and its arguments, which the
+        // module annotation copies onto the resolved type.
         Ok(Stmt::OwnerDecl {
             role,
             name,
-            ty,
-            resolved_type: None,
+            ty: declared_type.as_ref().map(format_type_name),
+            resolved_type: declared_type,
             initializer,
             span: SourceSpan::new(start, end),
         })
     }
 
-    fn parse_owner_header(&mut self) -> Result<(Role, String, Option<String>, usize), ParseError> {
+    fn parse_owner_header(
+        &mut self,
+    ) -> Result<(Role, String, Option<crate::ast::TypeName>, usize), ParseError> {
         let role_token = self.advance_required("binding role")?;
         let role = match role_token.kind {
             TokenKind::Erg => Role::Erg,
@@ -332,11 +337,8 @@ impl Parser {
         };
         let name_token = self.take_identifier("binding name")?;
         let name = identifier_text(&name_token.kind);
-        let ty = if self.match_simple(TokenKind::Colon) {
-            Some(format_type_name(&self.parse_type_name()?))
-        } else {
-            None
-        };
+        let ty =
+            if self.match_simple(TokenKind::Colon) { Some(self.parse_type_name()?) } else { None };
         Ok((role, name, ty, role_token.span.start))
     }
 

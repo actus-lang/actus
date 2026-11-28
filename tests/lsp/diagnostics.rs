@@ -214,3 +214,55 @@ fn lsp_publishes_current_version_and_clears_after_replacement_and_close() {
     );
     let _ = response_with_id(&stdout, 2);
 }
+
+fn stack_limit_document(root: &std::path::Path, target: &str) -> String {
+    let source = "meta stack_limit(bytes: 256u32)\nverb main() {\n}\n";
+    fs::create_dir_all(root.join("src")).expect("create source directory");
+    fs::write(
+        root.join("Actus.toml"),
+        "[package]\nname = \"stack-lsp\"\nversion = \"0.1.0\"\nedition = \"alpha\"\nentry = \"main\"\n",
+    )
+    .expect("write manifest");
+    fs::write(root.join("src/main.act"), source).expect("write package entry");
+    let uri = file_uri(&root.join("src/main.act"));
+    let messages = [
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"initializationOptions":{"target":target}}}),
+        json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":uri,"version":1,"text":source}}}),
+        json!({"jsonrpc":"2.0","id":2,"method":"shutdown","params":null}),
+        json!({"jsonrpc":"2.0","method":"exit","params":null}),
+    ];
+    run_lsp(messages.to_vec())
+}
+
+#[test]
+fn lsp_reports_an_unsupported_stack_limit_target() {
+    let root = temp_root();
+    let stdout = stack_limit_document(&root, "aarch64-unknown-linux-gnu");
+    assert!(stdout.contains("\"code\":\"E1863\""), "stack_limit target error missing: {stdout}");
+    assert!(stdout.contains("aarch64-unknown-linux-gnu"), "target not named: {stdout}");
+    let _ = fs::remove_dir_all(root);
+}
+
+/// Only LLVM proves a frame size for a Cortex-M target (ADR-0103), and the
+/// backend of the package decides, so this is the LLVM build's expectation.
+#[cfg(feature = "llvm")]
+#[test]
+fn lsp_accepts_stack_limit_for_a_supported_target() {
+    let root = temp_root();
+    let stdout = stack_limit_document(&root, "thumbv7em-none-eabihf");
+    assert!(!stdout.contains("E1863"), "supported target was rejected: {stdout}");
+    assert!(stdout.contains("\"diagnostics\":[]"), "unexpected diagnostics: {stdout}");
+    let _ = fs::remove_dir_all(root);
+}
+
+/// A compiler built with Cranelift alone cannot prove a frame size for any
+/// Cortex-M target, so the editor reports `E1863` there as `check` does.
+#[cfg(all(feature = "cranelift", not(feature = "llvm")))]
+#[test]
+fn lsp_reports_a_cortex_m_stack_limit_as_unsupported_for_cranelift() {
+    let root = temp_root();
+    let stdout = stack_limit_document(&root, "thumbv7em-none-eabihf");
+    assert!(stdout.contains("\"code\":\"E1863\""), "stack_limit target error missing: {stdout}");
+    assert!(stdout.contains("cranelift"), "backend not named: {stdout}");
+    let _ = fs::remove_dir_all(root);
+}

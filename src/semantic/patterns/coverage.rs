@@ -7,7 +7,7 @@ use super::analyzer::Analyzer;
 use super::diagnostics::{
     duplicate_pattern, is_wildcard, pattern_name, pattern_span, unreachable_pattern,
 };
-use super::errors::{SemanticError, SemanticErrorKind};
+use super::errors::{BranchConstruct, SemanticError, SemanticErrorKind, describe_branch_state};
 use super::state::{AccessState, OwnershipState};
 
 impl Analyzer {
@@ -44,7 +44,7 @@ impl Analyzer {
             branch_count,
             span,
         )?;
-        self.validate_branch_join(&branch_results, span)?;
+        self.validate_branch_join(&branch_results, BranchConstruct::Case, span)?;
         if let Some(joined_state) = branch_results.first() {
             self.restore_binding_states(joined_state);
         }
@@ -180,6 +180,7 @@ impl Analyzer {
     pub(in crate::semantic) fn validate_branch_join(
         &self,
         branch_results: &[Vec<(OwnershipState, AccessState)>],
+        construct: BranchConstruct,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
         let Some(expected_states) = branch_results.first() else { return Ok(()) };
@@ -190,8 +191,9 @@ impl Analyzer {
                     return Err(SemanticError {
                         kind: SemanticErrorKind::BranchStateMismatch {
                             name,
-                            expected: format!("{expected:?}"),
-                            found: format!("{found:?}"),
+                            construct,
+                            expected: describe_branch_state(&expected.0, &expected.1),
+                            found: describe_branch_state(&found.0, &found.1),
                         },
                         span,
                     });

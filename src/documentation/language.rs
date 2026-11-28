@@ -20,7 +20,7 @@ pub(super) fn contains_section(
 }
 
 fn has_all_roles(doc: &str, contract: &Contract) -> bool {
-    contract.roles.iter().all(|role| role_present(doc, role))
+    contract.ownership_roles.iter().all(|role| role_present(doc, role))
 }
 
 fn has_return_language(doc: &str) -> bool {
@@ -37,7 +37,6 @@ fn has_return_language(doc: &str) -> bool {
             "err(",
             "success",
             "zero",
-            "one",
             "reports",
             "contains",
             "confirms",
@@ -51,23 +50,26 @@ fn has_return_language(doc: &str) -> bool {
 }
 
 fn has_error_language(doc: &str) -> bool {
-    contains_any(
-        doc,
-        &[
-            "error",
-            "failure",
-            "failed",
-            "invalid",
-            "reject",
-            "err(",
-            "negative",
-            "status",
-            "typed",
-            "result",
-            "operation",
-            "reports",
-        ],
-    )
+    // A named error variant such as `IoError.Unsupported` is an error contract
+    // even though `error` is only the end of the type name.
+    doc.contains("error.")
+        || contains_any(
+            doc,
+            &[
+                "error",
+                "failure",
+                "failed",
+                "invalid",
+                "reject",
+                "err(",
+                "negative",
+                "status",
+                "typed",
+                "result",
+                "operation",
+                "reports",
+            ],
+        )
 }
 
 fn has_mutation_language(doc: &str) -> bool {
@@ -192,12 +194,12 @@ fn has_erg_language(doc: &str) -> bool {
             "status",
             "capacity",
             "length",
+            "ownership",
+            "owns",
             "position",
-            "one",
             "regular",
             "read",
             "create",
-            "new",
             "pending",
             "current",
             "logical",
@@ -237,7 +239,6 @@ fn has_abs_language(doc: &str) -> bool {
             "suffix",
             "self",
             "from",
-            "to",
             "extension",
             "name",
             "iter",
@@ -280,6 +281,29 @@ fn has_ins_language(doc: &str) -> bool {
     )
 }
 
+/// Whether `text` holds any needle at the start of a word. A short needle
+/// (three letters or fewer, such as `ins` or `abs`) must be the whole word,
+/// optionally with a plain inflection; a longer needle may be continued by
+/// the rest of its word (`return` finds `returns`). A needle ending in `(` is
+/// a call form. A needle never starts inside another word, so `value` is not
+/// found in `advalue` and `ins` is not found in `inside`.
 fn contains_any(text: &str, needles: &[&str]) -> bool {
-    needles.iter().any(|needle| text.contains(needle))
+    needles.iter().any(|needle| contains_word(text, needle))
+}
+
+fn contains_word(text: &str, needle: &str) -> bool {
+    let needle = needle.strip_suffix('*').unwrap_or(needle);
+    let continues = needle.len() > 3 || needle.ends_with('(');
+    text.match_indices(needle).any(|(start, _)| {
+        let starts_word =
+            text[..start].chars().next_back().is_none_or(|before| !before.is_alphanumeric());
+        starts_word && (continues || ends_word(&text[start + needle.len()..]))
+    })
+}
+
+fn ends_word(rest: &str) -> bool {
+    ["", "s", "es", "ed", "d", "ing"].iter().any(|suffix| {
+        rest.strip_prefix(suffix)
+            .is_some_and(|after| after.chars().next().is_none_or(|next| !next.is_alphanumeric()))
+    })
 }

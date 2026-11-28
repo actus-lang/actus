@@ -68,6 +68,8 @@ open verb wire_sequence_reset(ins window: WireSequenceWindow) -> Void {
 """
 Replace the active context and discard its sequence history.
 
+The `ins` window is an exclusive loan restored to the caller.
+
 The new context identifier is stored before the first sequence is accepted.
 The operation is bounded and allocation-free; callers must use this explicit
 verb when changing a stream or session context.

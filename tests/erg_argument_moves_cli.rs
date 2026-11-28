@@ -32,11 +32,11 @@ fn check_rejects_use_of_a_source_that_an_erg_parameter_took() {
             "erg buf: Buffer = Buffer[4]; hold_buffer(held: buf); append(buf, 1u8);",
             "E1005",
         ),
-        ("buffer-drop", "erg buf: Buffer = Buffer[4]; hold_buffer(held: buf); drop(buf);", "E1007"),
+        ("buffer-drop", "erg buf: Buffer = Buffer[4]; hold_buffer(held: buf); drop(buf);", "E1005"),
         (
             "buffer-explicit-role",
             "erg buf: Buffer = Buffer[4]; hold_buffer(held: erg buf); drop(buf);",
-            "E1007",
+            "E1005",
         ),
         (
             "arena-place",

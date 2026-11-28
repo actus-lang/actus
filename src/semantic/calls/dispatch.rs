@@ -45,7 +45,7 @@ impl Analyzer {
                     callee.split_once('[').map_or(callee, |(base, _)| base),
                     generic_arguments.to_vec(),
                     None,
-                    span,
+                    crate::semantic::generics::type_arguments_span(generic_arguments, span),
                 )
             })
         });
@@ -103,7 +103,11 @@ impl Analyzer {
         Ok(intrinsic)
     }
 
-    fn should_use_scalar_copy_intrinsic(&self, callee: &str, arguments: &[Argument]) -> bool {
+    pub(in crate::semantic) fn should_use_scalar_copy_intrinsic(
+        &self,
+        callee: &str,
+        arguments: &[Argument],
+    ) -> bool {
         if callee != "copy" || arguments.len() != 1 || arguments[0].name.as_deref() != Some("value")
         {
             return false;

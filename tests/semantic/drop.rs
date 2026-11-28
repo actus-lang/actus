@@ -93,3 +93,27 @@ fn try_error_path_plans_drop_cleanup() {
         })
     }));
 }
+
+#[test]
+fn explains_that_a_moved_arena_cannot_be_dropped() {
+    let source = "verb take(dat held: Arena[64]) -> Int { return 0; }\nverb main() -> Int {\n    erg arena = Arena[64]();\n    take(held: dat arena);\n    drop(arena);\n    return 0;\n}\n";
+    let error = analyze_source(source).expect_err("a moved arena must not be dropped");
+    assert!(matches!(&error.kind, SemanticErrorKind::UseAfterMove { name } if name == "arena"));
+    let message = actus::diagnostics::render_semantic_error(source, &error);
+    assert!(message.contains("use of moved binding"), "unexpected message: {message}");
+}
+
+#[test]
+fn keeps_the_double_drop_message_for_a_second_drop() {
+    let source = "verb main() { erg buffer: Buffer = Buffer[4]; drop(buffer); drop(buffer); }\n";
+    let error = analyze_source(source).expect_err("a dropped buffer must not be dropped again");
+    let message = actus::diagnostics::render_semantic_error(source, &error);
+    assert!(matches!(&error.kind, SemanticErrorKind::DoubleDrop { name } if name == "buffer"));
+    assert!(message.contains("dropped twice"), "unexpected message: {message}");
+}
+
+#[test]
+fn drops_the_remaining_fields_of_a_partly_moved_owner_once() {
+    let source = "struct Holder { erg held: Buffer, } verb take(dat buffer: Buffer) { drop(buffer); } verb main() { erg holder = Holder { held: Buffer[4], }; take(buffer: dat holder.held); drop(holder); }";
+    analyze_source(source).expect("a partly moved owner is dropped for its remaining fields");
+}

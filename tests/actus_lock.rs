@@ -115,6 +115,27 @@ fn rejects_lockfile_that_does_not_match_manifest() {
             .validate_against_manifest(&manifest)
             .expect_err("stale lockfile must fail")
             .to_string()
-            .contains("LockfileOutOfDate")
+            .contains("Actus.lock is out of date")
+    );
+}
+
+#[test]
+fn a_stale_lockfile_is_described_in_a_sentence() {
+    let fixture = Fixture::new();
+    let manifest = fixture.manifest("alpha = \"2.0.0\"\n");
+    let stale = ActusLock::from_packages(vec![LockedPackage {
+        name: "alpha".to_owned(),
+        version: "1.0.0".to_owned(),
+        source: Some("registry".to_owned()),
+        path: None,
+        checksum: None,
+    }]);
+    let message = stale
+        .validate_against_manifest(&manifest)
+        .expect_err("stale lockfile must fail")
+        .to_string();
+    assert_eq!(
+        message,
+        "Actus.lock is out of date: it does not match the dependencies in Actus.toml; run `actus lock` to update it"
     );
 }

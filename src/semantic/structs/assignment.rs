@@ -124,11 +124,11 @@ impl Analyzer {
                 span,
             });
         };
-        self.visit_expression(value)?;
         let expected = self
             .resolved_type_name(object)
             .and_then(|type_name| self.specialized_field_type(&type_name, field))
             .unwrap_or_else(|| struct_field.ty.clone());
+        self.visit_expression_with_expected(value, Some(&expected))?;
         self.validate_field_value_type(struct_name, &struct_field, &expected, value, span)?;
         // A struct, an enum or a resource moves out of its source exactly as
         // in a struct literal (ADR-0046 2.2, 3, ADR-0124); an `abs` field only

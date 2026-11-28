@@ -379,3 +379,16 @@ fn lowers_runtime_integer_casts_with_checked_neutral_instruction() {
         ]
     ));
 }
+
+#[test]
+fn a_case_subject_that_is_not_an_enum_keeps_the_neutral_enum_rejection() {
+    let span = crate::lexer::SourceSpan { start: 0, end: 1 };
+    for subject in [BackendValueType::Pointer, BackendValueType::Bool] {
+        let error = super::constructors::enum_case_layout(subject, span)
+            .expect_err("a non-enum subject must not yield an enum layout");
+        assert!(
+            error.to_string().ends_with("enum case subject is not a neutral enum value"),
+            "unexpected message for {subject:?}: {error}"
+        );
+    }
+}

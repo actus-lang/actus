@@ -5,6 +5,7 @@ use crate::lexer::SourceSpan;
 
 use crate::semantic::TypeSubstitution;
 use crate::semantic::analyzer::Analyzer;
+use crate::semantic::calls::shapes::integer_literal_takes_type;
 use crate::semantic::errors::{SemanticError, SemanticErrorKind};
 
 use super::{type_parsing, variants};
@@ -115,10 +116,9 @@ impl Analyzer {
         for argument in arguments {
             let Some(name) = &argument.name else {
                 return Err(SemanticError {
-                    kind: SemanticErrorKind::EnumVariantArgumentName {
+                    kind: SemanticErrorKind::EnumVariantArgumentUnnamed {
                         enum_name: enum_name.to_owned(),
                         variant: variant.to_owned(),
-                        name: "<positional>".to_owned(),
                     },
                     span: variants::argument_span(argument),
                 });
@@ -161,15 +161,23 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         // `Result[Void, E].Ok(done())` builds the unit payload from a call that
         // returns nothing, so that call is not a missing value.
-        self.drops_next_value = primitive_type(&expected.name) == Some(PrimitiveType::Void);
-        self.visit_expression(&argument.expression)?;
+        let unit_payload = primitive_type(&expected.name) == Some(PrimitiveType::Void);
+        self.drops_next_value = unit_payload;
+        if unit_payload {
+            self.visit_expression(&argument.expression)?;
+        } else {
+            self.visit_expression_with_expected(&argument.expression, Some(expected))?;
+        }
         let found = self
             .expression_type_name(&argument.expression)
             .map(|name| self.normalize_imported_type_key(&name))
             .unwrap_or_else(|| "unknown".to_owned());
         let expected_name =
             self.normalize_imported_type_key(&type_parsing::canonical_type_name(expected));
-        if found == expected_name || found == variants::strip_reference_role(&expected_name) {
+        if found == expected_name
+            || found == variants::strip_reference_role(&expected_name)
+            || integer_literal_takes_type(&expected_name, &argument.expression)
+        {
             self.validate_expected_literal(&argument.expression, expected)?;
             self.store_enum_payload(
                 expected,

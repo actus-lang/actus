@@ -4,7 +4,9 @@ use std::path::{Path, PathBuf};
 use crate::SharedSourceMap;
 use crate::ast::{ImportDecl, MetaAttribute, Program, TestFault, TopLevelDecl};
 use crate::configuration::CompilerConfiguration;
-use crate::diagnostics::{module_diagnostic, render_diagnostic, semantic_diagnostic};
+use crate::diagnostics::{
+    module_diagnostic, render_diagnostic, render_unlocated_diagnostic, semantic_diagnostic,
+};
 use crate::modules::{
     ModuleCompilationPlan, ModuleError, ModuleResolver, build_compilation_plan,
     check_unique_declarations, load_module_unit, validate_plan_scopes,
@@ -318,7 +320,7 @@ fn parse_source_error(
 ) -> String {
     let diagnostic = crate::diagnostics::parse_diagnostic(&error);
     source_map.lock().localize(&diagnostic).map_or_else(
-        || format!("{}: {}", path.display(), render_diagnostic("", &diagnostic)),
+        || format!("{}: {}", path.display(), render_unlocated_diagnostic(&diagnostic)),
         |(localized_path, source, diagnostic)| {
             format!("{}: {}", localized_path.display(), render_diagnostic(&source, &diagnostic))
         },
@@ -331,6 +333,9 @@ fn module_source_error(
     source_map: &SharedSourceMap,
     error: ModuleError,
 ) -> String {
+    if let Some(line) = super::super::module_report::file_failure_line(source_map, path, &error) {
+        return line;
+    }
     let diagnostic = module_diagnostic(&error);
     source_map.lock().localize(&diagnostic).map_or_else(
         || format!("{}: {}", path.display(), render_diagnostic(source, &diagnostic)),

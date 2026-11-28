@@ -320,7 +320,9 @@ verb wire_parser_consume(
 """
 Consume one arbitrary bounded chunk.
 
-The chunk is borrowed for the call and is never retained. `Ok(consumed)`
+The `ins` parser and `ins` payload output are exclusive loans that are mutated
+in place and restored to the caller. The chunk is borrowed for the call and is
+never retained. `Ok(consumed)`
 reports how many bytes were consumed before the parser became ready or a
 typed error was returned. Incomplete chunks return `Ok(chunk_length)` and the
 status remains `Collecting`; a complete frame is copied only after CRC and

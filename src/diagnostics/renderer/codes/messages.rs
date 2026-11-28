@@ -172,7 +172,7 @@ fn ownership_contract_message(kind: &SemanticErrorKind) -> Option<String> {
             format!("stack_limit dynamic call `{method}` has no closed implementation set")
         }
         SemanticErrorKind::BoundedBudgetExceeded { dimension, limit, required } => {
-            format!("bounded contract for `{dimension}` allows {limit}, but the body requires {required}")
+            bounded_budget_message(dimension, *limit, required)
         }
         SemanticErrorKind::RoleMethodMustUseMismatch { role, method, .. } => {
             format!("role method `{role}::{method}` must preserve its must-use contract")
@@ -220,9 +220,32 @@ fn ownership_loan_message(kind: &SemanticErrorKind) -> Option<String> {
         SemanticErrorKind::ReservedIntrinsicName { name } => {
             format!("`{name}` is reserved for a built-in intrinsic")
         }
+        SemanticErrorKind::ReservedDropName { cleanup_type } => {
+            let ty = cleanup_type.as_deref().unwrap_or("T");
+            format!(
+                "`drop` is reserved for the cleanup intrinsic; write the cleanup as `perform Drop for {ty} {{ verb drop(ins self: {ty}) {{ ... }} }}`"
+            )
+        }
         SemanticErrorKind::ExclusiveLoanAlias { name } => {
             format!("exclusive loan aliases resource `{name}` more than once")
         }
         _ => return None,
     })
+}
+
+/// A numeric overrun states the limit and the requirement; any other cause
+/// (a recursive call path, an unbounded loop, a callee without a contract)
+/// is a bound the compiler cannot prove, and is said in words.
+fn bounded_budget_message(dimension: &str, limit: u64, required: &str) -> String {
+    if required.parse::<u64>().is_ok() {
+        return format!(
+            "bounded contract for `{dimension}` allows {limit}, but the body requires {required}"
+        );
+    }
+    let cause = match required {
+        "recursive call path" => "the body has a recursive call path",
+        "an unbounded path" => "the body has an unbounded path",
+        other => other,
+    };
+    format!("bounded contract for `{dimension}` cannot be proven: {cause}")
 }

@@ -7,6 +7,7 @@ use super::super::analyzer::Analyzer;
 use super::super::errors::{SemanticError, SemanticErrorKind};
 use super::canonical_type_name;
 use crate::semantic::TypeSubstitution;
+use crate::semantic::calls::shapes::integer_literal_takes_type;
 
 impl Analyzer {
     pub(crate) fn validate_struct_literal(
@@ -71,9 +72,9 @@ impl Analyzer {
                 span: initializer.span,
             });
         };
-        self.visit_consumed_expression(&initializer.value)?;
         let mut expected = substitution.apply(&field.ty);
         self.normalize_array_capacities(&mut expected)?;
+        self.visit_consumed_expression_with_expected(&initializer.value, &expected)?;
         self.validate_field_value_type(
             name,
             &field,
@@ -130,7 +131,9 @@ impl Analyzer {
         let expected = expected_type.name.as_str();
         let found = self.expression_type_name(value).unwrap_or_else(|| "unknown".to_owned());
         let normalized_found = self.normalize_imported_type_key(&found);
-        let matches = if expected_type.arguments.is_empty()
+        let matches = if integer_literal_takes_type(expected, value) {
+            true
+        } else if expected_type.arguments.is_empty()
             && let Some(expected_builtin) = lookup_builtin_type(expected)
         {
             self.expression_type(value) == Some(expected_builtin)

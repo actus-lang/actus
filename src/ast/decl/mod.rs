@@ -21,7 +21,9 @@ pub use top_level::{
     ConstantDecl, ImportDecl, OpenSiblingDecl, PerformDecl, Program, RoleDecl, RoleMethod,
     TopLevelDecl,
 };
-pub(crate) use type_keys::{TypeNameParseMode, parse_type_name_key, parse_type_name_with_mode};
+pub(crate) use type_keys::{
+    TypeNameParseMode, copy_source_spans, parse_type_name_key, parse_type_name_with_mode,
+};
 pub use type_keys::{decode_type_key, encode_type_key};
 pub use types::{
     DeclarationIdentity, DeclarationPath, GenericParam, GenericParamKind, ReturnAccess, ReturnType,

@@ -18,7 +18,9 @@ pub use decl::{
     TypeIdentity, TypeName, VerbContract, VerbContractSection, VerbContractSectionKind, VerbDecl,
     builtin_enum_definitions,
 };
-pub(crate) use decl::{TypeNameParseMode, parse_type_name_key, parse_type_name_with_mode};
+pub(crate) use decl::{
+    TypeNameParseMode, copy_source_spans, parse_type_name_key, parse_type_name_with_mode,
+};
 pub use decl::{decode_type_key, encode_type_key};
 pub use expr::{
     Argument, ArgumentRoleResolution, BinaryOp, CaseBody, CaseBranch, CaseMode, Expr, IfBranch,

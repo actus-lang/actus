@@ -12,6 +12,19 @@ pub(crate) fn parse_type_name_key(key: &str, span: SourceSpan) -> Option<TypeNam
     parse_type_name_with_mode(key, span, TypeNameParseMode::Strict)
 }
 
+/// Copies the source spans of `source` onto `target`, which spells the same
+/// type through a rewritten key. Arguments are paired by position and only
+/// while both sides have the same shape.
+pub(crate) fn copy_source_spans(source: &TypeName, target: &mut TypeName) {
+    target.span = source.span;
+    if source.arguments.len() != target.arguments.len() {
+        return;
+    }
+    for (source, target) in source.arguments.iter().zip(&mut target.arguments) {
+        copy_source_spans(source, target);
+    }
+}
+
 pub fn encode_type_key(type_name: &TypeName) -> String {
     let mut encoded = String::from("T");
     encoded.push(match type_name.reference_role {

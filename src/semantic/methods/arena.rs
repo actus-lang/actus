@@ -40,7 +40,7 @@ impl Analyzer {
         let source_arenas = self.arena_provenances(argument);
         if source_arenas.iter().any(|source_arena| *source_arena != arena_id) {
             return Err(SemanticError {
-                kind: SemanticErrorKind::CrossArenaReference { name: "placed value".to_owned() },
+                kind: SemanticErrorKind::CrossArenaReference { name: placed_value_label(argument) },
                 span: expression_span(argument),
             });
         }
@@ -148,5 +148,25 @@ impl Analyzer {
                 }
             }
         }
+    }
+}
+
+/// Names the value handed to `place` in a diagnostic: a binding or a field
+/// path as written, a call as `receiver.method(..)` or `name(..)`.
+fn placed_value_label(expression: &Expr) -> String {
+    match expression {
+        Expr::Identifier { name, .. } => name.clone(),
+        Expr::FieldAccess { object, field, .. } => {
+            format!("{}.{field}", placed_value_label(object))
+        }
+        Expr::MethodCall { receiver, method, .. } => {
+            format!("{}.{method}(..)", placed_value_label(receiver))
+        }
+        Expr::Call { callee, .. } => format!("{callee}(..)"),
+        Expr::StructLit { name, .. } => format!("{name} {{ .. }}"),
+        Expr::Grouping { expression, .. } | Expr::Borrow { expression, .. } => {
+            placed_value_label(expression)
+        }
+        _ => "the placed expression".to_owned(),
     }
 }

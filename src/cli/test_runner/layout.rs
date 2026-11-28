@@ -8,7 +8,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::configuration::CompilerConfiguration;
-use crate::diagnostics::{module_diagnostic, render_diagnostic};
+use crate::diagnostics::{module_diagnostic, render_unlocated_diagnostic};
 use crate::lexer::TokenKind;
 use crate::modules::{ModuleError, ModuleResolutionError, reject_test_verbs};
 use crate::session::CompilationSession;
@@ -251,7 +251,7 @@ fn layout_error(path: &Path, message: &str) -> String {
         path: path.to_owned(),
         message: message.to_owned(),
     });
-    format!("{}: {}", path.display(), render_diagnostic("", &module_diagnostic(&error)))
+    format!("{}: {}", path.display(), render_unlocated_diagnostic(&module_diagnostic(&error)))
 }
 
 fn sorted_entries(directory: &Path) -> Vec<PathBuf> {
