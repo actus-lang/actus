@@ -437,7 +437,7 @@ fn both_native_backends_share_logical_case_predicates() {
 #[cfg(all(unix, feature = "cranelift", feature = "llvm"))]
 #[test]
 fn both_native_backends_share_scalar_if_and_empty_case_continuation() {
-    let source = "enum Failure { Bad, }\n\"\"\"\ncontract:\npurpose:\n    Return an Ok result holding 7.\noutputs:\n    Result.Ok with 7.\n\"\"\"\nverb produce() -> Result[Int, Failure] { return Result[Int, Failure].Ok(7); }\n\"\"\"Entry point that returns 1 from inside a case arm when produce fails and falls through the Ok arm to return 0 when the check 7 equals 7 holds.\"\"\"\nverb main() -> Int { erg result = produce(); return case dat result { Result.Err(_) => { return 1; }, Result.Ok(_) => {}, }; return if 7 == 7 { 0 } else { 1 }; }\n";
+    let source = "enum Failure { Bad, }\n\"\"\"\ncontract:\npurpose:\n    Return an Ok result holding 7.\noutputs:\n    Result.Ok with 7.\n\"\"\"\nverb produce() -> Result[Int, Failure] { return Result[Int, Failure].Ok(7); }\n\"\"\"Entry point that returns 1 from inside a case arm when produce fails and falls through the Ok arm to return 0 when the check 7 equals 7 holds.\"\"\"\nverb main() -> Int { erg result = produce(); case dat result { Result.Err(_) => { return 1; }, Result.Ok(_) => {}, }; return if 7 == 7 { 0 } else { 1 }; }\n";
     for backend in ["cranelift", "llvm"] {
         let root = std::env::temp_dir()
             .join(format!("actus-cli-{backend}-scalar-if-case-{}", std::process::id()));
