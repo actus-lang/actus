@@ -122,7 +122,11 @@ pub(super) fn parse_profile_option(
     Ok(true)
 }
 
-pub(super) fn module_path_for_file(source_root: &Path, file: &Path) -> Option<String> {
+pub(super) fn module_path_for_file(
+    session: &crate::session::CompilationSession,
+    source_root: &Path,
+    file: &Path,
+) -> Option<String> {
     // The outermost module that contains the file: a child module sees the
     // declarations of its ancestors (ADR-0110), so it is checked together with
     // them, as the language server does.
@@ -130,7 +134,7 @@ pub(super) fn module_path_for_file(source_root: &Path, file: &Path) -> Option<St
     let mut directory = file.parent()?;
     while directory.starts_with(source_root) && directory != source_root {
         let name = directory.file_name()?.to_str()?;
-        if directory.join(format!("{name}.act")).is_file() {
+        if session.source_exists(&directory.join(format!("{name}.act"))) {
             let relative = directory.strip_prefix(source_root).ok()?;
             let segments = relative
                 .components()

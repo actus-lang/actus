@@ -1,9 +1,8 @@
 use std::collections::HashMap;
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::ast::Program;
-use crate::session::CompilationSession;
+use crate::session::{CompilationSession, read_source_file};
 
 use super::super::resolver::{ModuleResolver, TESTS_DIRECTORY};
 use super::types::ModuleError;
@@ -18,12 +17,7 @@ pub fn parse_module(resolver: &ModuleResolver, module_path: &str) -> Result<Prog
     let sources = resolved.source_files().map(Path::to_path_buf).collect::<Vec<_>>();
     let program = parse_sources(
         sources,
-        |path| {
-            fs::read_to_string(path).map_err(|error| ModuleError::Read {
-                path: path.to_owned(),
-                message: error.to_string(),
-            })
-        },
+        |path| source_for_path(resolver.session(), path, &HashMap::new()),
         module_path,
         resolved.facade(),
         resolved.siblings(),
@@ -43,7 +37,7 @@ pub fn parse_module_with_overlays(
     let sources = resolved.source_files().map(Path::to_path_buf).collect::<Vec<_>>();
     let program = parse_sources(
         sources,
-        |path| source_for_path(path, overlays),
+        |path| source_for_path(resolver.session(), path, overlays),
         module_path,
         resolved.facade(),
         resolved.siblings(),
@@ -132,7 +126,7 @@ fn parse_child_module_with_overlays(
     let sources = child.source_files().map(Path::to_path_buf).collect::<Vec<_>>();
     let program = parse_sources(
         sources,
-        |path| source_for_path(path, overlays),
+        |path| source_for_path(resolver.session(), path, overlays),
         child.module_path(),
         child.facade(),
         child.siblings(),
@@ -143,11 +137,12 @@ fn parse_child_module_with_overlays(
 }
 
 fn source_for_path(
+    session: Option<&CompilationSession>,
     path: &Path,
     overlays: &HashMap<PathBuf, String>,
 ) -> Result<String, ModuleError> {
     overlays.get(path).cloned().map(Ok).unwrap_or_else(|| {
-        fs::read_to_string(path).map_err(|error| ModuleError::Read {
+        read_source_file(session, path).map_err(|error| ModuleError::Read {
             path: path.to_owned(),
             message: error.to_string(),
         })

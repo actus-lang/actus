@@ -1,10 +1,9 @@
 use std::collections::{BTreeMap, HashSet};
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use super::package_sources::{PackageRole, PackageSourceIdentity};
 pub use super::resolution_error::ModuleResolutionError;
-use crate::session::CompilationSession;
+use crate::session::{CompilationSession, list_source_directory, source_file_exists};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ResolvedModule {
@@ -143,7 +142,8 @@ impl ModuleResolver {
         directory: &Path,
         module_name: &str,
     ) -> Result<ResolvedModule, ModuleResolutionError> {
-        let mut resolved = resolve_directory(module_path, directory, module_name)?;
+        let mut resolved =
+            resolve_directory(self.session.as_ref(), module_path, directory, module_name)?;
         if let Some(files) = self.module_tests.get(module_path) {
             resolved.siblings.extend(files.iter().cloned());
             resolved.siblings.sort_by_key(|path| normalized_path(path));
@@ -162,11 +162,11 @@ impl ModuleResolver {
         if module_segments.is_empty() {
             return Err(ModuleResolutionError::InvalidPath(module_path.to_owned()));
         }
-        reject_facade_bypass(&root, module_segments, module_path)?;
+        reject_facade_bypass(self.session.as_ref(), &root, module_segments, module_path)?;
         let directory =
             module_segments.iter().fold(root.clone(), |path, segment| path.join(segment));
         let file = self.module_file_root(&root, module_segments).with_extension("act");
-        if directory.is_dir() && file.is_file() {
+        if directory.is_dir() && source_file_exists(self.session.as_ref(), &file) {
             return Err(ModuleResolutionError::AmbiguousModule {
                 module: module_path.to_owned(),
                 directory,
@@ -176,7 +176,7 @@ impl ModuleResolver {
         if directory.is_dir() {
             return self.resolve_directory(module_path, &directory, segments.last().expect("path"));
         }
-        if file.is_file() {
+        if source_file_exists(self.session.as_ref(), &file) {
             return Ok(ResolvedModule {
                 module_path: module_path.to_owned(),
                 facade: file,
@@ -246,7 +246,7 @@ impl ModuleResolver {
                 ModuleResolutionError::StandardLibraryUnavailable(module_path.to_owned())
             })?;
             let expected = root.join(module_name).join(format!("{module_name}.act"));
-            return if expected.is_file() {
+            return if source_file_exists(self.session.as_ref(), &expected) {
                 Err(ModuleResolutionError::IncompatibleRuntime {
                     module: module_path.to_owned(),
                     expected,
@@ -341,6 +341,7 @@ fn valid_segment(segment: &str) -> bool {
 }
 
 fn reject_facade_bypass(
+    session: Option<&CompilationSession>,
     root: &Path,
     segments: &[&str],
     module_path: &str,
@@ -357,7 +358,7 @@ fn reject_facade_bypass(
         }
         let parent_name = segments[parent_length - 1];
         let facade = parent.join(format!("{parent_name}.act"));
-        if facade.is_file() {
+        if source_file_exists(session, &facade) {
             return Err(ModuleResolutionError::BypassesFacade {
                 module: module_path.to_owned(),
                 parent: segments[..parent_length].join("::"),
@@ -369,6 +370,7 @@ fn reject_facade_bypass(
 }
 
 fn resolve_directory(
+    session: Option<&CompilationSession>,
     module_path: &str,
     directory: &Path,
     module_name: &str,
@@ -377,27 +379,28 @@ fn resolve_directory(
         return Err(tests_directory_is_not_a_module(directory));
     }
     let facade = directory.join(format!("{module_name}.act"));
-    if !facade.is_file() {
+    if !source_file_exists(session, &facade) {
         return Err(ModuleResolutionError::MissingFacade {
             module: module_path.to_owned(),
             expected: facade,
         });
     }
-    let mut siblings = discover_siblings(directory, &facade)?;
+    let mut siblings = discover_siblings(session, directory, &facade)?;
     siblings.sort_by_key(|path| normalized_path(path));
-    let children = discover_children(module_path, directory, &siblings)?;
+    let children = discover_children(session, module_path, directory, &siblings)?;
     Ok(ResolvedModule { module_path: module_path.to_owned(), facade, siblings, children })
 }
 
 fn discover_siblings(
+    session: Option<&CompilationSession>,
     directory: &Path,
     facade: &Path,
 ) -> Result<Vec<PathBuf>, ModuleResolutionError> {
-    let entries = fs::read_dir(directory).map_err(|error| io_error(directory, error))?;
+    let entries =
+        list_source_directory(session, directory).map_err(|error| io_error(directory, error))?;
     let mut siblings = Vec::new();
-    for entry in entries {
-        let path = entry.map_err(|error| io_error(directory, error))?.path();
-        if is_act_file(&path) && path != facade {
+    for path in entries {
+        if is_act_file(session, &path) && path != facade {
             siblings.push(path);
         }
     }
@@ -405,6 +408,7 @@ fn discover_siblings(
 }
 
 fn discover_children(
+    session: Option<&CompilationSession>,
     module_path: &str,
     directory: &Path,
     siblings: &[PathBuf],
@@ -413,10 +417,10 @@ fn discover_children(
         .iter()
         .filter_map(|path| path.file_stem().and_then(|stem| stem.to_str()))
         .collect::<HashSet<_>>();
-    let entries = fs::read_dir(directory).map_err(|error| io_error(directory, error))?;
+    let entries =
+        list_source_directory(session, directory).map_err(|error| io_error(directory, error))?;
     let mut children = Vec::new();
-    for entry in entries {
-        let child_directory = entry.map_err(|error| io_error(directory, error))?.path();
+    for child_directory in entries {
         if !child_directory.is_dir() {
             continue;
         }
@@ -432,7 +436,7 @@ fn discover_children(
         if child_name == TESTS_DIRECTORY {
             // A tests directory belongs to its module and is never a child
             // module (ADR-0121); only a facade inside it is an error.
-            if child_facade.is_file() {
+            if source_file_exists(session, &child_facade) {
                 return Err(tests_directory_is_not_a_module(&child_directory));
             }
             continue;
@@ -444,7 +448,7 @@ fn discover_children(
                 file: directory.join(format!("{child_name}.act")),
             });
         }
-        if !child_facade.is_file() {
+        if !source_file_exists(session, &child_facade) {
             return Err(ModuleResolutionError::MissingFacade {
                 module: format!("{module_path}::{child_name}"),
                 expected: child_facade,
@@ -472,8 +476,9 @@ fn tests_directory_is_not_a_module(directory: &Path) -> ModuleResolutionError {
     }
 }
 
-fn is_act_file(path: &Path) -> bool {
-    path.is_file() && path.extension().and_then(|extension| extension.to_str()) == Some("act")
+fn is_act_file(session: Option<&CompilationSession>, path: &Path) -> bool {
+    source_file_exists(session, path)
+        && path.extension().and_then(|extension| extension.to_str()) == Some("act")
 }
 
 fn normalized_path(path: &Path) -> String {

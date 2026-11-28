@@ -91,6 +91,36 @@ that cannot be read is `E1105`, a current directory that cannot be read is
 `E1800`, and a module that does not exist is `E1101`. The order of the keys in
 an object carries no meaning; read them by name. See ADR-0127.
 
+## Checking source that is not saved
+
+`actus check --stdin-path <path>` reads all of standard input as the text of
+the `.act` file `<path>` and checks the project as if that text were the file.
+It is for an editor or an agent that has code that is not on disk yet.
+
+```sh
+printf 'verb main() {\n}\n' | actus check --stdin-path src/main.act
+actus check src/main.act --stdin-path src/shapes/circle.act < circle.act
+```
+
+- Without a file argument, `<path>` is the input, exactly as `actus check
+  <path>` treats a file, including a file inside a module. With a file
+  argument, that file is the input and the text replaces `<path>` wherever the
+  check reads it: its module, its facade and its siblings, and the strict
+  checks on the package's files.
+- `<path>` may be a file that does not exist yet, if its directory does. A
+  facade that opens it finds it; a directory that does not exist is not
+  created in the check.
+- Diagnostics name `<path>` as they name a file on disk, and their positions
+  are positions in the text from standard input.
+- Only `.act` files are replaced. `Actus.toml` and `Actus.lock` are always read
+  from disk, and the project is the one that governs `<path>`.
+- The check writes no source: the file on disk is not read for `<path>` and is
+  not changed, and no temporary file is created. As for any `actus check`, a
+  missing `Actus.lock` is still created from the manifest.
+- Standard input that is not valid UTF-8 is `E1105` on `<path>`. A missing
+  value or a repeated `--stdin-path` is a usage error that exits with 2.
+- It works with `--strict` and `--format json`.
+
 ## Focused tests and internal fixtures
 
 `actus test` accepts a Rust-style positional substring filter, so a large test

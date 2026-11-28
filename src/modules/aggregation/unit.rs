@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::ast::Program;
@@ -8,6 +7,7 @@ use super::super::resolver::{ModuleResolver, ResolvedModule};
 use super::identity::ModuleNamespace;
 use super::types::{ModuleError, ModuleExports};
 use super::visibility::validate_exported_signatures;
+use crate::session::read_source_file;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ModuleIdentity {
@@ -244,7 +244,7 @@ fn load_source(
     overlays: &HashMap<PathBuf, String>,
 ) -> Result<ModuleSource, ModuleError> {
     let source = overlays.get(path).cloned().map(Ok).unwrap_or_else(|| {
-        fs::read_to_string(path).map_err(|error| ModuleError::Read {
+        read_source_file(resolver.session(), path).map_err(|error| ModuleError::Read {
             path: path.to_owned(),
             message: error.to_string(),
         })

@@ -1,5 +1,4 @@
 use std::collections::{HashMap, HashSet};
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::ast::{Program, TopLevelDecl};
@@ -9,6 +8,7 @@ use super::types::{ExportedSymbol, ModuleError, ModuleExports};
 use super::validation::{
     export_identity, target_scopes_are_disjoint, target_selector, validate_open_siblings,
 };
+use crate::session::read_source_file;
 
 pub fn exports_module(
     resolver: &ModuleResolver,
@@ -120,9 +120,8 @@ where
         .into_iter()
         .map(|source_path| {
             let source = overlays.get(source_path).cloned().map(Ok).unwrap_or_else(|| {
-                fs::read_to_string(source_path).map_err(|error| ModuleError::Read {
-                    path: source_path.to_owned(),
-                    message: error.to_string(),
+                read_source_file(resolver.session(), source_path).map_err(|error| {
+                    ModuleError::Read { path: source_path.to_owned(), message: error.to_string() }
                 })
             })?;
             let program = crate::session::parse_source(resolver.session(), source_path, &source)

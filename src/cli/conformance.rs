@@ -7,6 +7,7 @@ use crate::diagnostics::{Diagnostic, DiagnosticSeverity};
 
 use super::diagnostics::{file_findings, report_diagnostics, report_unlocated_diagnostic};
 use super::reporting::{Finding, FindingSink, TerminalSink};
+use crate::session::{CompilationSession, list_source_directory, overlay_key, read_source_file};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum ConformanceMode {
@@ -60,12 +61,15 @@ fn report_on_terminal(findings: Vec<Finding>) -> bool {
 /// directories are not production source. This is the one set that strict
 /// source limits and strict documentation are checked on, whatever the command
 /// and whether or not a file is imported by anything.
-pub(super) fn production_source_files(source_root: &Path) -> Vec<PathBuf> {
+pub(super) fn production_source_files(
+    session: Option<&CompilationSession>,
+    source_root: &Path,
+) -> Vec<PathBuf> {
     let mut files = Vec::new();
     let mut pending = vec![source_root.to_path_buf()];
     while let Some(directory) = pending.pop() {
-        let Ok(entries) = fs::read_dir(&directory) else { continue };
-        for path in entries.flatten().map(|entry| entry.path()) {
+        let Ok(entries) = list_source_directory(session, &directory) else { continue };
+        for path in entries {
             let name = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
             if path.is_dir() {
                 if !matches!(name, "tests" | "fixtures" | "snapshots") {
@@ -87,6 +91,7 @@ pub(super) fn production_source_files(source_root: &Path) -> Vec<PathBuf> {
 /// is checked. A file that does not lex or parse is reported by the frontend,
 /// so its documentation is skipped here.
 pub(super) fn package_source_findings(
+    session: Option<&CompilationSession>,
     entry: Option<&Path>,
     configuration: &crate::configuration::CompilerConfiguration,
     mode: ConformanceMode,
@@ -95,16 +100,16 @@ pub(super) fn package_source_findings(
         return Vec::new();
     }
     let mut files = std::collections::BTreeMap::new();
-    for path in production_source_files(configuration.source_root())
+    for path in production_source_files(session, configuration.source_root())
         .into_iter()
         .chain(entry.map(Path::to_path_buf))
     {
-        let identity = fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
+        let identity = overlay_key(&path);
         files.entry(identity).or_insert(path);
     }
     let mut findings = Vec::new();
     for path in files.into_values() {
-        if let Ok(source) = fs::read_to_string(&path) {
+        if let Ok(source) = read_source_file(session, &path) {
             findings.extend(source_limit_findings(&path, &source, mode, configuration));
             findings.extend(documentation_findings(&path, &source, mode));
         }
@@ -119,7 +124,7 @@ pub(super) fn validate_package_sources(
     configuration: &crate::configuration::CompilerConfiguration,
     mode: ConformanceMode,
 ) -> bool {
-    report_on_terminal(package_source_findings(entry, configuration, mode))
+    report_on_terminal(package_source_findings(None, entry, configuration, mode))
 }
 
 /// The documentation findings of one source file, as errors.
