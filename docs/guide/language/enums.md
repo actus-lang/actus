@@ -36,7 +36,8 @@ case status {
 ```
 
 Patterns must be exhaustive unless the language form explicitly permits a
-validated wildcard. Duplicate and unreachable patterns are rejected.
+validated wildcard. Duplicate and unreachable patterns are rejected, including
+a `_` that follows branches naming every variant.
 
 Unit-only enums support `==` and `!=` when both operands have the same enum
 type. The comparison uses the enum discriminant and is lowered consistently by

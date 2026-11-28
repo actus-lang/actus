@@ -174,6 +174,12 @@ impl Analyzer {
             }
             return Err(non_exhaustive(&subject_type, vec!["_".to_owned()], span));
         };
+        let variants = self.enum_types[&enum_name]
+            .variants
+            .iter()
+            .map(|variant| variant.name.clone())
+            .collect::<Vec<_>>();
+        reject_redundant_wildcard(branches, &variants, |pattern| variant_key(pattern, &enum_name))?;
         if has_unguarded_wildcard(branches) {
             return Ok(());
         }
@@ -183,12 +189,8 @@ impl Analyzer {
             .filter(|branch| branch.guard.is_none())
             .filter_map(|branch| variant_key(&branch.pattern, &enum_name))
             .collect::<HashSet<_>>();
-        let missing = self.enum_types[&enum_name]
-            .variants
-            .iter()
-            .filter(|variant| !covered.contains(&variant.name))
-            .map(|variant| variant.name.clone())
-            .collect::<Vec<_>>();
+        let missing =
+            variants.into_iter().filter(|variant| !covered.contains(variant)).collect::<Vec<_>>();
         if missing.is_empty() { Ok(()) } else { Err(non_exhaustive(&enum_name, missing, span)) }
     }
 

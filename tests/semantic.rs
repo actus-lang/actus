@@ -34,6 +34,8 @@ mod dynamic;
 mod element_reads;
 #[path = "semantic/enum_payload_moves.rs"]
 mod enum_payload_moves;
+#[path = "semantic/enum_redundant_wildcard.rs"]
+mod enum_redundant_wildcard;
 #[path = "semantic/enum_view_payloads.rs"]
 mod enum_view_payloads;
 #[path = "semantic/enums.rs"]
