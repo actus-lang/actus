@@ -22,7 +22,10 @@ impl Fixture {
     fn write(&self, relative: &str, source: &str) {
         let path = self.root.join(relative);
         fs::create_dir_all(path.parent().expect("fixture parent")).expect("create parent");
-        fs::write(path, source).expect("write fixture");
+        fs::write(&path, source).expect("write fixture");
+        if relative == "Actus.toml" {
+            let _ = actus::configuration::ActusLock::sync(&path);
+        }
     }
 
     fn manifest(&self, source_root: Option<&str>) {

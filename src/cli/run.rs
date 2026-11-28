@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 use super::build::{EmitKind, build_file_quiet};
-use crate::configuration::{BackendKind, BuildProfile, CompilerConfiguration};
+use crate::configuration::{BackendKind, BuildProfile, CompilerConfiguration, MissingLockfile};
 
 struct RunOptions {
     input: Option<String>,
@@ -21,7 +21,10 @@ pub(super) fn run_command(mut arguments: impl Iterator<Item = String>) -> i32 {
             return 2;
         }
     };
-    let configuration = match super::input::configuration_for_input(options.input.as_deref()) {
+    let configuration = match super::input::configuration_for_input(
+        options.input.as_deref(),
+        MissingLockfile::Require,
+    ) {
         Ok(configuration) => configuration,
         Err(error) => {
             errln!("{error}");

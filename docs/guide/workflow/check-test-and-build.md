@@ -13,6 +13,27 @@ Use the package manifest from the project root. Check validates source and
 configuration, test runs the package's tests, and build emits native output for
 the selected target and runtime.
 
+## Explain a diagnostic code
+
+`actus explain <code>` prints the catalog entry of a diagnostic code: what the
+code means, programs that trigger it and the fix. The catalog is part of the
+`actus` binary, so the command works offline and matches the compiler that
+prints the code.
+
+```sh
+actus explain E1140
+actus explain E1005 --format json
+```
+
+The text shows the title, the explanation, the examples and the fixes; code is
+indented by four spaces. With `--format json` the entry is one JSON document on
+standard output with the fields `schema_version` (1), `command` (`"explain"`),
+`code`, `title` (the title without the code) and `markdown` (the entry text,
+unchanged). An argument that is not of the form `E####` (the letter is
+upper case), a code without an entry, a retired code, a missing or second code
+and an unknown option exit with 2 and plain text on standard error. The entries
+are the files of `docs/language/diagnostics/`.
+
 ## Machine-readable check output
 
 `actus check --format json` writes the result as one JSON document on standard
@@ -116,7 +137,8 @@ actus check src/main.act --stdin-path src/shapes/circle.act < circle.act
   from disk, and the project is the one that governs `<path>`.
 - The check writes no source: the file on disk is not read for `<path>` and is
   not changed, and no temporary file is created. As for any `actus check`, a
-  missing `Actus.lock` is still created from the manifest.
+  missing `Actus.lock` is never created; a project that needs one fails with
+  `E1800` until `actus lock` has written it.
 - Standard input that is not valid UTF-8 is `E1105` on `<path>`. A missing
   value or a repeated `--stdin-path` is a usage error that exits with 2.
 - It works with `--strict` and `--format json`.

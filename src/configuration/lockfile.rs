@@ -173,12 +173,32 @@ impl ActusLock {
 
     pub fn sync(manifest_path: &Path) -> Result<PathBuf, LockfileError> {
         let lock_path = manifest_path.with_file_name("Actus.lock");
-        let lockfile = Self::generate_from_manifest(manifest_path)?;
-        let serialized = lockfile.serialize()?;
-        std::fs::write(&lock_path, serialized).map_err(|error| {
-            LockfileError::new(format!("cannot write `{}`: {error}", lock_path.display()))
-        })?;
+        Self::generate_from_manifest(manifest_path)?.write(&lock_path)?;
         Ok(lock_path)
+    }
+
+    /// Writes this lockfile to `lock_path`.
+    pub(crate) fn write(&self, lock_path: &Path) -> Result<(), LockfileError> {
+        std::fs::write(lock_path, self.serialize()?).map_err(|error| {
+            LockfileError::new(format!("cannot write `{}`: {error}", lock_path.display()))
+        })
+    }
+
+    /// True when the project has something to lock, so it needs an
+    /// `Actus.lock`: at least one package, the `std` runtime, or
+    /// `source_limits = "limitless"` (the lockfile records that setting). A
+    /// `core` or `freestanding` project without dependencies and with the
+    /// default source limits locks nothing and needs no lockfile.
+    pub fn is_needed(&self) -> bool {
+        !self.packages.is_empty()
+            || self.runtime == super::manifest::RuntimeProfile::Std
+            || self.source_limits == super::manifest::SourceLimitMode::Limitless
+    }
+
+    /// The failure of a needed `Actus.lock` that does not exist, reported on
+    /// the lockfile.
+    pub(super) fn missing() -> LockfileError {
+        LockfileError::new("Actus.lock is missing; run `actus lock` to create it")
     }
 
     fn validate_shape(&self) -> Result<(), LockfileError> {

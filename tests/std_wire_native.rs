@@ -18,6 +18,7 @@ fn unused_wire_modules_are_absent_from_native_object_set() {
         "[package]\nname = \"wire_reachability\"\nversion = \"0.1.0\"\nedition = \"alpha\"\nentry = \"main\"\n\n[build]\nruntime = \"std\"\n",
     )
     .expect("manifest");
+    let _ = actus::configuration::ActusLock::sync(&root.join("Actus.toml"));
     copy_standard_library(
         &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("library/std/src"),
         &root.join("src"),
@@ -66,6 +67,7 @@ fn freestanding_wire_types_emit_without_host_runtime_imports() {
         "[package]\nname = \"wire_freestanding\"\nversion = \"0.1.0\"\nedition = \"alpha\"\nentry = \"boot\"\n\n[build]\nruntime = \"std\"\ntarget = \"x86_64-unknown-uefi\"\nentry_contract = \"freestanding\"\nverify_no_float_ir = true\n",
     )
     .expect("manifest");
+    let _ = actus::configuration::ActusLock::sync(&root.join("Actus.toml"));
     copy_standard_library(
         &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("library/std/src"),
         &root.join("src"),
@@ -119,6 +121,7 @@ fn hosted_wire_crc16_executes_with_deterministic_reference_value() {
         "[package]\nname = \"wire_native\"\nversion = \"0.1.0\"\nedition = \"alpha\"\nentry = \"main\"\n\n[build]\nruntime = \"std\"\nverify_no_float_ir = true\n",
     )
     .expect("manifest");
+    let _ = actus::configuration::ActusLock::sync(&root.join("Actus.toml"));
     copy_standard_library(
         &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("library/std/src"),
         &root.join("src"),
@@ -616,6 +619,7 @@ fn hosted_wire_endpoint_parser_is_optional_and_bounded() {
         "[package]\nname = \"wire_endpoint_native\"\nversion = \"0.1.0\"\nedition = \"alpha\"\nentry = \"main\"\n\n[build]\nruntime = \"std\"\nverify_no_float_ir = true\n",
     )
     .expect("manifest");
+    let _ = actus::configuration::ActusLock::sync(&root.join("Actus.toml"));
     copy_standard_library(
         &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("library/std/src"),
         &root.join("src"),
@@ -705,6 +709,7 @@ fn hosted_wire_parser_accepts_split_frame_chunks() {
         "[package]\nname = \"wire_parser\"\nversion = \"0.1.0\"\nedition = \"alpha\"\nentry = \"main\"\n\n[build]\nruntime = \"std\"\nverify_no_float_ir = true\n",
     )
     .expect("manifest");
+    let _ = actus::configuration::ActusLock::sync(&root.join("Actus.toml"));
     copy_standard_library(
         &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("library/std/src"),
         &root.join("src"),
@@ -935,6 +940,7 @@ fn hosted_wire_sequence_window_rejects_replays_and_stale_contexts() {
         "[package]\nname = \"wire_sequence\"\nversion = \"0.1.0\"\nedition = \"alpha\"\nentry = \"main\"\n\n[build]\nruntime = \"std\"\nverify_no_float_ir = true\n",
     )
     .expect("manifest");
+    let _ = actus::configuration::ActusLock::sync(&root.join("Actus.toml"));
     copy_standard_library(
         &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("library/std/src"),
         &root.join("src"),
@@ -1111,6 +1117,7 @@ fn hosted_wire_fragment_reassembly_executes_bounded_lifecycle() {
         "[package]\nname = \"wire_fragment_native\"\nversion = \"0.1.0\"\nedition = \"alpha\"\nentry = \"main\"\n\n[build]\nruntime = \"std\"\nverify_no_float_ir = true\n",
     )
     .expect("manifest");
+    let _ = actus::configuration::ActusLock::sync(&root.join("Actus.toml"));
     copy_standard_library(
         &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("library/std/src"),
         &root.join("src"),

@@ -28,6 +28,7 @@ impl Project {
             ),
         )
         .expect("write the manifest");
+        let _ = actus::configuration::ActusLock::sync(&root.join("Actus.toml"));
         Self { root }
     }
 

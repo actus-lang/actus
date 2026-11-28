@@ -3,6 +3,7 @@ mod check;
 mod conformance;
 mod diagnostics;
 mod dispatch;
+mod explain;
 mod fmt;
 mod input;
 mod lock;

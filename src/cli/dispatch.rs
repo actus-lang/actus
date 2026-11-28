@@ -7,7 +7,8 @@ use crate::lexer::scan;
 use crate::parser::parse;
 
 use super::{
-    build, check, conformance, fmt, lock, lsp, project, publish, test_runner, version, watch,
+    build, check, conformance, explain, fmt, lock, lsp, project, publish, test_runner, version,
+    watch,
 };
 
 mod run {
@@ -57,6 +58,7 @@ fn dispatch_command(command: &str, arguments: Vec<String>) -> i32 {
         "watch" => watch::watch_command(arguments),
         "version" => version::version_command(arguments),
         "parse" => parse_command(arguments),
+        "explain" => explain::explain_command(arguments),
         _ => unknown_command(command),
     }
 }
@@ -146,7 +148,7 @@ fn is_help_flag(argument: &str) -> bool {
 }
 
 fn usage_text() -> &'static str {
-    "usage: actus <command> [options]\n\nCommands:\n  new      Create a new Actus project.\n  init     Initialize an existing directory as an Actus project.\n  check    Parse, resolve, and validate without code generation.\n  parse    Parse one source file and print its AST.\n  build    Compile an object or executable from a file or project.\n  run      Build and execute a program once.\n  watch    Re-check or rebuild after source changes.\n  test     Discover and run `meta test` verbs.\n  conformance  Report source structure and size conformance.\n  fmt      Format Actus sources, or check formatting.\n  lsp      Serve the Language Server Protocol over stdio.\n  lock     Synchronize or validate Actus.lock.\n  publish  Validate and publish a local package archive.\n\nRun `actus <command> --help` for command-specific options."
+    "usage: actus <command> [options]\n\nCommands:\n  new      Create a new Actus project.\n  init     Initialize an existing directory as an Actus project.\n  check    Parse, resolve, and validate without code generation.\n  parse    Parse one source file and print its AST.\n  explain  Explain a diagnostic code, such as E1140.\n  build    Compile an object or executable from a file or project.\n  run      Build and execute a program once.\n  watch    Re-check or rebuild after source changes.\n  test     Discover and run `meta test` verbs.\n  conformance  Report source structure and size conformance.\n  fmt      Format Actus sources, or check formatting.\n  lsp      Serve the Language Server Protocol over stdio.\n  lock     Synchronize or validate Actus.lock.\n  publish  Validate and publish a local package archive.\n\nRun `actus <command> --help` for command-specific options."
 }
 
 fn command_help_text(command: &str) -> Option<&'static str> {
@@ -186,6 +188,9 @@ fn command_help_text(command: &str) -> Option<&'static str> {
         "publish" => Some(
             "usage: actus publish [path]\n\nValidate and publish a local deterministic package archive.",
         ),
+        "explain" => Some(
+            "usage: actus explain <E####> [--format <human|json>]\n\nPrint the catalog entry of a diagnostic code: what the code means, programs that trigger it and the fix. The catalog is part of this binary, so the command works offline and matches this compiler.\n\nWith `--format json` the entry is one JSON document on standard output with the fields `schema_version`, `command`, `code`, `title` and `markdown` (the entry text unchanged). An argument that is not a code, a code without an entry and a usage error exit with status 2 and plain text on standard error.",
+        ),
         "version" => Some(
             "usage: actus --version [--format <human|json>]\n\nPrint compiler and toolchain identity.",
         ),
@@ -220,6 +225,7 @@ mod tests {
             "lock",
             "publish",
             "version",
+            "explain",
         ] {
             assert!(command_help_text(command).is_some(), "missing help for {command}");
         }

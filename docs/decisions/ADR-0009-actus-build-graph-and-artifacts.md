@@ -99,6 +99,23 @@ Cycle diagnostics must be deterministic and identify the complete cycle.
 `Actus.toml` expresses version and configuration requirements. `Actus.lock`
 records the exact reproducible resolution used for a build.
 
+### Lockfile writes
+
+Only `actus lock` writes `Actus.lock`, and `actus new` and `actus init` write
+it together with the project they create. No other command writes it: `check`,
+`watch`, `build`, `run`, `test` and `publish` read and validate it and never
+create or update it, so a build is reproducible from the committed files.
+
+A project needs a lockfile when there is something to lock: at least one
+dependency, the `std` runtime, or `source_limits = "limitless"`, which the
+lockfile records. A `core` or `freestanding` project without dependencies and
+with the default source limits needs none. When a needed lockfile is missing,
+those commands fail with `E1800` on `Actus.lock`: ``Actus.lock is missing; run
+`actus lock` to create it``. An existing lockfile that does not match the
+manifest is still the `E1800` out-of-date failure. The language server,
+`actus fmt` and `actus conformance` do not depend on the lock and ignore a
+missing one.
+
 ## Cache Identity
 
 A cached unit is reusable only when all relevant inputs match. The cache key

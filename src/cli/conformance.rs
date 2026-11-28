@@ -187,7 +187,9 @@ pub(super) fn conformance_command(arguments: impl Iterator<Item = String>) -> i3
             return 1;
         }
     }
-    let configuration = match crate::configuration::CompilerConfiguration::from_current_manifest() {
+    let configuration = match crate::configuration::CompilerConfiguration::from_current_manifest_with_lockfile_policy(
+        crate::configuration::MissingLockfile::Ignore,
+    ) {
         Ok(configuration) => configuration,
         Err(error) => {
             errln!("{}", error.report());

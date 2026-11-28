@@ -16,6 +16,7 @@ fn write_region_object_fixture(root: &std::path::Path, logical_length: &str) {
         "[package]\nname = \"std_region_object_fixture\"\nversion = \"0.1.0\"\nedition = \"alpha\"\nentry = \"main\"\n\n[build]\nruntime = \"std\"\nverify_no_float_ir = true\n",
     )
     .expect("fixture manifest should be written");
+    let _ = actus::configuration::ActusLock::sync(&root.join("Actus.toml"));
     fs::write(
         source_root.join("main.act"),
         format!(
@@ -33,6 +34,7 @@ fn write_inline_object_fixture(root: &std::path::Path) {
         "[package]\nname = \"inline_object_fixture\"\nversion = \"0.1.0\"\nedition = \"alpha\"\nentry = \"main\"\n\n[build]\nruntime = \"std\"\nverify_no_float_ir = true\n",
     )
     .expect("inline fixture manifest should be written");
+    let _ = actus::configuration::ActusLock::sync(&root.join("Actus.toml"));
     fs::write(
         source_root.join("main.act"),
         "\"\"\"Entry point that creates a two-element u32 array and returns the first element as Int.\"\"\"\nverb main() -> Int { erg values: Array[u32, 2] = Array[u32, 2](); return values[0u32] as Int; }\n",
@@ -77,6 +79,7 @@ fn write_freestanding_region_fixture(root: &std::path::Path, backend: &str) {
         ),
     )
     .expect("freestanding parity manifest should be written");
+    let _ = actus::configuration::ActusLock::sync(&root.join("Actus.toml"));
     fs::write(
         source_root.join("main.act"),
         "import { open std::region };\n\"\"\"\ncontract:\npurpose:\n    Open a one-element u8 region over the given backing buffer and return without closing it.\ninputs:\n    backing: owned Buffer that becomes the region storage.\noutputs:\n    0 when the region opened, 1 when it did not.\nownership:\n    The backing buffer is moved into the region; the region is not used afterwards.\nerrors:\n    A RegionError from region_open is mapped to the exit code 1.\nside_effects:\n    Allocates region storage.\n\"\"\"\nmeta effect(\"allocation\") verb boot(erg backing: Buffer) -> Int { erg logical_length: u64 = 1u64; erg window_start: u64 = 0u64; erg window_count: u64 = 1u64; erg opened = region_open[u8](backing: dat backing, logical_length: erg logical_length, window_start: erg window_start, window_count: erg window_count); return case dat opened { Result.Err(_) => 1, Result.Ok(_region) => { return 0; }, }; }\n",
@@ -131,6 +134,7 @@ fn hosted_std_region_operations_build_and_run() {
         "[package]\nname = \"std_region_fixture\"\nversion = \"0.1.0\"\nedition = \"alpha\"\nentry = \"main\"\n\n[build]\nruntime = \"std\"\nverify_no_float_ir = true\n",
     )
     .expect("fixture manifest should be written");
+    let _ = actus::configuration::ActusLock::sync(&root.join("Actus.toml"));
     fs::write(
         source_root.join("main.act"),
         "import { open std::region };\n\"\"\"\ncontract:\npurpose:\n    Open a one-element u32 region over a four-byte buffer and read element 0 into a destination buffer.\noutputs:\n    0 on success, 1 when the region cannot be opened, 2 when the read fails.\nownership:\n    The backing buffer is moved into the region; the destination buffer is borrowed by the read.\nerrors:\n    region_open and region_read errors map to the exit codes 1 and 2.\nside_effects:\n    Allocates region storage.\n\"\"\"\nmeta effect(\"allocation\") verb main() -> Int { erg backing: Buffer = Buffer[4]; erg logical_length: u64 = 1u64; erg window_start: u64 = 0u64; erg window_count: u64 = 1u64; erg opened = region_open[u32](backing: dat backing, logical_length: erg logical_length, window_start: erg window_start, window_count: erg window_count); return case dat opened { Result.Err(_) => 1, Result.Ok(region) => { erg destination: Buffer = Buffer[4]; erg index: u64 = 0u64; erg read = region_read(region: abs region, index: erg index, destination: ins destination); return case dat read { Result.Err(_) => 2, Result.Ok(_) => 0, }; }, }; }",
@@ -205,6 +209,7 @@ fn hosted_std_region_inspection_and_clean_remap_run_natively() {
         "[package]\nname = \"std_region_remap_fixture\"\nversion = \"0.1.0\"\nedition = \"alpha\"\nentry = \"main\"\n\n[build]\nruntime = \"std\"\nverify_no_float_ir = true\n",
     )
     .expect("fixture manifest should be written");
+    let _ = actus::configuration::ActusLock::sync(&root.join("Actus.toml"));
     fs::write(
         source_root.join("main.act"),
         r#"import { open std::region };
@@ -321,6 +326,7 @@ fn hosted_std_region_bounded_ranges_run_natively() {
         "[package]\nname = \"std_region_range_fixture\"\nversion = \"0.1.0\"\nedition = \"alpha\"\nentry = \"main\"\n\n[build]\nruntime = \"std\"\nverify_no_float_ir = true\n",
     )
     .expect("fixture manifest should be written");
+    let _ = actus::configuration::ActusLock::sync(&root.join("Actus.toml"));
     fs::write(
         source_root.join("main.act"),
         r#"import { open std::region };
@@ -447,6 +453,7 @@ fn hosted_std_region_volatile_ranges_run_with_explicit_effects() {
         "[package]\nname = \"std_region_volatile_fixture\"\nversion = \"0.1.0\"\nedition = \"alpha\"\nentry = \"main\"\n\n[build]\nruntime = \"std\"\nverify_no_float_ir = true\n",
     )
     .expect("fixture manifest should be written");
+    let _ = actus::configuration::ActusLock::sync(&root.join("Actus.toml"));
     fs::write(
         source_root.join("main.act"),
         r#"import { open std::region };
@@ -529,6 +536,7 @@ fn hosted_std_region_accepts_exact_128_kib_bulk_transfer() {
         "[package]\nname = \"std_region_128k_fixture\"\nversion = \"0.1.0\"\nedition = \"alpha\"\nentry = \"main\"\n\n[build]\nruntime = \"std\"\nverify_no_float_ir = true\n",
     )
     .expect("fixture manifest should be written");
+    let _ = actus::configuration::ActusLock::sync(&root.join("Actus.toml"));
     fs::write(
         source_root.join("main.act"),
         "import { open std::region };\n\"\"\"\ncontract:\npurpose:\n    Open a u8 region of 131072 elements, bulk-write and publish all elements, bulk-read them back and close the region.\noutputs:\n    0 on success, otherwise 1 to 6 for the failing step.\nownership:\n    The backing buffer is moved into the region; the source and destination buffers are borrowed.\nerrors:\n    Each RegionError maps to the exit code of its step.\nside_effects:\n    Allocates region storage, writes and closes the region.\n\"\"\"\nmeta effect(\"allocation\") verb main() -> Int { erg backing: Buffer = Buffer[131072]; erg logical_length: u64 = 131072u64; erg window_start: u64 = 0u64; erg window_count: u64 = 131072u64; erg opened = region_open[u8](backing: dat backing, logical_length: erg logical_length, window_start: erg window_start, window_count: erg window_count); return case dat opened { Result.Err(_) => 1, Result.Ok(region) => { erg source: Buffer = Buffer[131072]; erg start: u64 = 0u64; erg count: u64 = 131072u64; erg written = region_write_range(region: ins region, start_index: erg start, element_count: erg count, source: abs source); return case dat written { Result.Err(_) => 2, Result.Ok(_) => { erg published = region_publish(region: ins region); return case dat published { Result.Err(_) => 3, Result.Ok(_) => { erg destination: Buffer = Buffer[131072]; erg read = region_read_range(region: abs region, start_index: erg start, element_count: erg count, destination: ins destination); return case dat read { Result.Err(_) => 4, Result.Ok(value) => { if value != 131072u64 { return 5; } erg closed = region_close(region: ins region); return case dat closed { Result.Err(_) => 6, Result.Ok(_) => 0, }; }, }; }, }; }, }; }, }; }",
@@ -567,6 +575,7 @@ fn hosted_std_region_write_publish_and_read_are_visible() {
         "[package]\nname = \"std_region_write_fixture\"\nversion = \"0.1.0\"\nedition = \"alpha\"\nentry = \"main\"\n\n[build]\nruntime = \"std\"\nverify_no_float_ir = true\n",
     )
     .expect("fixture manifest should be written");
+    let _ = actus::configuration::ActusLock::sync(&root.join("Actus.toml"));
     fs::write(
         source_root.join("main.act"),
         "import { open std::region };\n\"\"\"\ncontract:\npurpose:\n    Open a one-element u32 region, write, publish and read element 0, and close the region, dropping the close result.\noutputs:\n    0 on success, otherwise 1 to 4 for the failing step.\nownership:\n    The backing buffer is moved into the region; the source and destination buffers are borrowed.\nerrors:\n    Each RegionError maps to the exit code of its step.\nside_effects:\n    Allocates region storage, writes and closes the region.\n\"\"\"\nmeta effect(\"allocation\") verb main() -> Int { erg backing: Buffer = Buffer[4]; erg logical_length: u64 = 1u64; erg window_start: u64 = 0u64; erg window_count: u64 = 1u64; erg opened = region_open[u32](backing: dat backing, logical_length: erg logical_length, window_start: erg window_start, window_count: erg window_count); return case dat opened { Result.Err(_) => 1, Result.Ok(region) => { erg source: Buffer = Buffer[4]; erg index: u64 = 0u64; erg written = region_write(region: ins region, index: erg index, source: abs source); return case dat written { Result.Err(_) => 2, Result.Ok(_) => { erg published = region_publish(region: ins region); return case dat published { Result.Err(_) => 3, Result.Ok(_) => { erg destination: Buffer = Buffer[4]; erg read = region_read(region: abs region, index: erg index, destination: ins destination); return case dat read { Result.Err(_) => 4, Result.Ok(_) => { erg closed = region_close(region: ins region); drop(closed); return 0; }, }; }, }; }, }; }, }; }",
@@ -603,6 +612,7 @@ fn hosted_std_region_rejects_out_of_window_read_without_trap() {
         "[package]\nname = \"std_region_bounds_fixture\"\nversion = \"0.1.0\"\nedition = \"alpha\"\nentry = \"main\"\n\n[build]\nruntime = \"std\"\nverify_no_float_ir = true\n",
     )
     .expect("fixture manifest should be written");
+    let _ = actus::configuration::ActusLock::sync(&root.join("Actus.toml"));
     fs::write(
         source_root.join("main.act"),
         "import { open std::region };\n\"\"\"\ncontract:\npurpose:\n    Open a one-element u32 region, then read index 1, which is out of range, and expect the read to fail.\noutputs:\n    0 when the out-of-range read fails as expected, 1 when the region cannot be opened, 2 when the read unexpectedly succeeds.\nownership:\n    The backing buffer is moved into the region; the destination buffer is borrowed by the read.\nerrors:\n    region_read must report a RegionError for the out-of-range index.\nside_effects:\n    Allocates region storage.\n\"\"\"\nmeta effect(\"allocation\") verb main() -> Int { erg backing: Buffer = Buffer[4]; erg logical_length: u64 = 1u64; erg window_start: u64 = 0u64; erg window_count: u64 = 1u64; erg opened = region_open[u32](backing: dat backing, logical_length: erg logical_length, window_start: erg window_start, window_count: erg window_count); return case dat opened { Result.Err(_) => 1, Result.Ok(region) => { erg destination: Buffer = Buffer[4]; erg index: u64 = 1u64; erg read = region_read(region: abs region, index: erg index, destination: ins destination); return case dat read { Result.Err(_) => 0, Result.Ok(_) => 2, }; }, }; }\n",
@@ -642,6 +652,7 @@ fn hosted_std_region_pinning_blocks_remap_until_unpinned() {
         "[package]\nname = \"std_region_pinning_fixture\"\nversion = \"0.1.0\"\nedition = \"alpha\"\nentry = \"main\"\n\n[build]\nruntime = \"std\"\nverify_no_float_ir = true\n",
     )
     .expect("fixture manifest should be written");
+    let _ = actus::configuration::ActusLock::sync(&root.join("Actus.toml"));
     fs::write(
         source_root.join("main.act"),
         "import { open std::region };\n\"\"\"\ncontract:\npurpose:\n    Pin a region, check that it reports as pinned, verify that remapping a pinned region is rejected, then unpin and close it.\noutputs:\n    0 on success, otherwise 1 to 7 for the failing step.\nownership:\n    The region is lent exclusively to the pin, remap, unpin and close calls.\nerrors:\n    Remapping a pinned region must fail; every other RegionError maps to an exit code.\nside_effects:\n    Allocates region storage, pins, unpins and closes the region.\n\"\"\"\nmeta effect(\"allocation\") verb main() -> Int { erg backing: Buffer = Buffer[4]; erg logical_length: u64 = 1u64; erg window_start: u64 = 0u64; erg window_count: u64 = 1u64; erg opened = region_open[u32](backing: dat backing, logical_length: erg logical_length, window_start: erg window_start, window_count: erg window_count); return case dat opened { Result.Err(_) => 1, Result.Ok(region) => { erg pinned = region_pin(region: ins region); return case dat pinned { Result.Err(_) => 2, Result.Ok(_) => { erg state = region_pinned(region: abs region); return case dat state { Result.Err(_) => 3, Result.Ok(value) => { if value != 1 { return 4; } erg replacement: Buffer = Buffer[4]; erg remapped = region_remap(region: ins region, backing: dat replacement, window_start: erg window_start, window_count: erg window_count); return case dat remapped { Result.Ok(_) => 5, Result.Err(_) => { erg unpinned = region_unpin(region: ins region); return case dat unpinned { Result.Err(_) => 6, Result.Ok(_) => { erg closed = region_close(region: ins region); return case dat closed { Result.Err(_) => 7, Result.Ok(_) => 0, }; }, }; }, }; }, }; }, }; }, }; }",
@@ -680,6 +691,7 @@ fn hosted_std_region_rejects_access_after_close_without_trap() {
         "[package]\nname = \"std_region_closed_fixture\"\nversion = \"0.1.0\"\nedition = \"alpha\"\nentry = \"main\"\n\n[build]\nruntime = \"std\"\nverify_no_float_ir = true\n",
     )
     .expect("fixture manifest should be written");
+    let _ = actus::configuration::ActusLock::sync(&root.join("Actus.toml"));
     fs::write(
         source_root.join("main.act"),
         "import { open std::region };\n\"\"\"\ncontract:\npurpose:\n    Close a region and check that reading from it afterwards fails.\noutputs:\n    0 when the read after close fails, 1 or 2 when open or close fails, 3 when the read succeeds.\nownership:\n    The region is lent exclusively to close and then borrowed by read.\nerrors:\n    The read after close must report a RegionError.\nside_effects:\n    Allocates region storage and closes the region.\n\"\"\"\nmeta effect(\"allocation\") verb main() -> Int { erg backing: Buffer = Buffer[4]; erg logical_length: u64 = 1u64; erg window_start: u64 = 0u64; erg window_count: u64 = 1u64; erg opened = region_open[u32](backing: dat backing, logical_length: erg logical_length, window_start: erg window_start, window_count: erg window_count); return case dat opened { Result.Err(_) => 1, Result.Ok(region) => { erg closed = region_close(region: ins region); return case dat closed { Result.Err(_) => 2, Result.Ok(_) => { erg destination: Buffer = Buffer[4]; erg index: u64 = 0u64; erg read = region_read(region: abs region, index: erg index, destination: ins destination); return case dat read { Result.Err(_) => 0, Result.Ok(_) => 3, }; }, }; }, }; }\n",
@@ -719,6 +731,7 @@ fn hosted_std_region_cleanup_handles_early_return_and_nested_transfer() {
         "[package]\nname = \"std_region_cleanup_fixture\"\nversion = \"0.1.0\"\nedition = \"alpha\"\nentry = \"main\"\n\n[build]\nruntime = \"std\"\nverify_no_float_ir = true\n",
     )
     .expect("fixture manifest should be written");
+    let _ = actus::configuration::ActusLock::sync(&root.join("Actus.toml"));
     fs::write(
         source_root.join("main.act"),
         r#"import { open std::region };
@@ -929,6 +942,7 @@ fn freestanding_region_object_imports_only_target_provider_bridges() {
         "[package]\nname = \"freestanding_region_fixture\"\nversion = \"0.1.0\"\nedition = \"alpha\"\nsource_root = \"src\"\nentry = \"boot\"\n\n[build]\nruntime = \"std\"\ntarget = \"x86_64-unknown-uefi\"\nentry_contract = \"freestanding\"\nverify_no_float_ir = true\n",
     )
     .expect("freestanding fixture manifest should be written");
+    let _ = actus::configuration::ActusLock::sync(&root.join("Actus.toml"));
     fs::write(
         source_root.join("main.act"),
         r#"import { open std::region };
@@ -1106,6 +1120,7 @@ fn freestanding_region_object_scales_logical_capacity_with_bounded_output() {
             "[package]\nname = \"freestanding_region_scale_fixture\"\nversion = \"0.1.0\"\nedition = \"alpha\"\nsource_root = \"src\"\nentry = \"boot\"\n\n[build]\nruntime = \"std\"\ntarget = \"x86_64-unknown-uefi\"\nentry_contract = \"freestanding\"\nverify_no_float_ir = true\n",
         )
         .expect("freestanding scale fixture manifest should be written");
+        let _ = actus::configuration::ActusLock::sync(&root.join("Actus.toml"));
         fs::write(
             source_root.join("main.act"),
             format!(

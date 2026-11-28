@@ -269,6 +269,7 @@ fn accepts_multiple_aliases_for_the_compiler_owned_standard_library() {
         ),
     )
     .expect("write alias manifest");
+    let _ = actus::configuration::ActusLock::sync(&root.join("Actus.toml"));
 
     CompilerConfiguration::from_manifest_strict(&root.join("Actus.toml"))
         .expect("aliases for the compiler-owned standard library should load");

@@ -87,6 +87,7 @@ fn run_llvm_executable_fixture(name: &str, source: &str) -> i32 {
         "[package]\nname = \"llvm_region_bridge_fixture\"\nversion = \"0.1.0\"\nedition = \"alpha\"\nentry = \"main\"\n\n[build]\nruntime = \"std\"\nbackend = \"llvm\"\nverify_no_float_ir = true\n",
     )
     .expect("Region fixture manifest should be written");
+    let _ = actus::configuration::ActusLock::sync(&root.join("Actus.toml"));
     fs::write(&input, source).expect("Region fixture source should be written");
     let build = Command::new(env!("CARGO_BIN_EXE_actus"))
         .args([

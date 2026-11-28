@@ -16,6 +16,7 @@ fn hosted_string_byte_access_handles_ascii_multibyte_empty_and_bounds() {
         "[package]\nname = \"string_access\"\nversion = \"0.1.0\"\nedition = \"alpha\"\nentry = \"main\"\n\n[build]\nruntime = \"std\"\nverify_no_float_ir = true\n",
     )
     .expect("manifest");
+    let _ = actus::configuration::ActusLock::sync(&root.join("Actus.toml"));
     fs::write(
         root.join("src/main.act"),
         r#"meta limitless("file")
@@ -181,6 +182,7 @@ fn hosted_io_and_string_facades_share_compatible_buffer_bridge() {
         "[package]\nname = \"io_string_bridge\"\nversion = \"0.1.0\"\nedition = \"alpha\"\nentry = \"main\"\n\n[build]\nruntime = \"std\"\nverify_no_float_ir = true\n",
     )
     .expect("manifest");
+    let _ = actus::configuration::ActusLock::sync(&root.join("Actus.toml"));
     fs::write(
         root.join("src/main.act"),
         r#"import { open std::io, open std::string };
@@ -246,6 +248,7 @@ fn hosted_nested_facade_preserves_borrowed_string_arguments() {
         "[package]\nname = \"nested_string\"\nversion = \"0.1.0\"\nedition = \"alpha\"\nentry = \"main\"\n\n[build]\nruntime = \"std\"\nverify_no_float_ir = true\n",
     )
     .expect("manifest");
+    let _ = actus::configuration::ActusLock::sync(&root.join("Actus.toml"));
     fs::write(root.join("src/text/text.act"), "\"\"\"Re-export the tokenizer module declarations for the fixture project.\"\"\" open tokenizer;\n").expect("facade");
     fs::write(
         root.join("src/text/tokenizer/tokenizer.act"),

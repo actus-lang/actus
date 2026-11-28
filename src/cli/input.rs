@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
-use crate::configuration::CompilerConfiguration;
 use crate::configuration::{BackendKind, BuildProfile};
+use crate::configuration::{CompilerConfiguration, MissingLockfile};
 use crate::diagnostics::{Diagnostic, DiagnosticCode, DiagnosticPhase};
 use crate::lexer::SourceSpan;
 
@@ -10,8 +10,9 @@ use super::reporting::Finding;
 
 pub(super) fn configuration_for_input(
     input: Option<&str>,
+    missing_lockfile: MissingLockfile,
 ) -> Result<CompilerConfiguration, String> {
-    configuration_for_input_with_mode(input, ConformanceMode::Standard)
+    configuration_for_input_with_mode(input, ConformanceMode::Standard, missing_lockfile)
 }
 
 /// Loads the configuration for the project of `input`, or of the current
@@ -19,8 +20,10 @@ pub(super) fn configuration_for_input(
 pub(super) fn configuration_for_input_with_mode(
     input: Option<&str>,
     mode: ConformanceMode,
+    missing_lockfile: MissingLockfile,
 ) -> Result<CompilerConfiguration, String> {
-    configuration_finding_for_input(input, mode).map_err(|finding| finding.render(false))
+    configuration_finding_for_input(input, mode, missing_lockfile)
+        .map_err(|finding| finding.render(false))
 }
 
 /// Loads the configuration for the project of `input`, or of the current
@@ -28,12 +31,13 @@ pub(super) fn configuration_for_input_with_mode(
 pub(super) fn configuration_finding_for_input(
     input: Option<&str>,
     mode: ConformanceMode,
+    missing_lockfile: MissingLockfile,
 ) -> Result<CompilerConfiguration, Finding> {
     let path = input.map_or_else(
         || std::env::current_dir().map_err(|error| current_directory_finding(&error)),
         |path| Ok(PathBuf::from(path)),
     )?;
-    configuration_finding_for_path(&path, mode)
+    configuration_finding_for_path(&path, mode, missing_lockfile)
 }
 
 /// The finding of a current directory that cannot be read, so no project can
@@ -51,16 +55,21 @@ fn current_directory_finding(error: &std::io::Error) -> Finding {
 
 /// Loads the configuration of the manifest that governs `path`. A configuration
 /// failure keeps its own code and place, in strict mode and outside it
-/// (ADR-0041, ADR-0123).
+/// (ADR-0041, ADR-0123). `missing_lockfile` decides what a missing `Actus.lock`
+/// does (ADR-0009).
 fn configuration_finding_for_path(
     path: &Path,
     mode: ConformanceMode,
+    missing_lockfile: MissingLockfile,
 ) -> Result<CompilerConfiguration, Finding> {
     if mode.is_strict() {
-        return CompilerConfiguration::from_input_path_strict(path)
-            .map_err(|error| Finding::from_configuration(error.finding()));
+        return CompilerConfiguration::from_input_path_strict_with_lockfile_policy(
+            path,
+            missing_lockfile,
+        )
+        .map_err(|error| Finding::from_configuration(error.finding()));
     }
-    CompilerConfiguration::from_input_path(path)
+    CompilerConfiguration::from_input_path_with_lockfile_policy(path, missing_lockfile)
         .map_err(|error| Finding::from_configuration(&error.finding()))
 }
 
