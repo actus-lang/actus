@@ -33,7 +33,7 @@ fn lsp_hover_renders_compiler_binding_type_and_access_state() {
     ];
     let stdout = run_lsp(messages.to_vec());
     assert!(stdout.contains("erg count: Int"), "stdout: {stdout}");
-    assert!(stdout.contains("ownership: Moved"), "stdout: {stdout}");
+    assert!(stdout.contains("ownership: Active"), "stdout: {stdout}");
     assert!(stdout.contains("access: Mutable"), "stdout: {stdout}");
-    assert!(stdout.contains("erg count: Int [Moved; Mutable]"), "stdout: {stdout}");
+    assert!(stdout.contains("erg count: Int [Active; Mutable]"), "stdout: {stdout}");
 }

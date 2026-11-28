@@ -172,13 +172,19 @@ fn rejects_copy_of_owned_aggregate_values() {
 #[test]
 fn rejects_copy_after_an_owning_transfer() {
     let error = analyze_source(
-        "verb consume(dat value: u32) { } verb main() { erg value: u32 = 41u32; consume(value: dat value); erg repeated: u32 = copy(value: abs value); }",
+        "meta copy struct Stamp { tick: u32, } verb consume(dat value: Stamp) { } verb main() { erg value = Stamp { tick: 41u32, }; consume(value: dat value); erg repeated: Stamp = copy(value: abs value); }",
     )
     .expect_err("an owning transfer must leave the source unavailable");
     assert!(matches!(
         error.kind,
         SemanticErrorKind::UseAfterMove { name } if name == "value"
     ));
+    // A scalar is a value (ADR-0126): the same transfer of a u32 copies it and
+    // the source stays usable.
+    analyze_source(
+        "verb consume(dat value: u32) { } verb main() { erg value: u32 = 41u32; consume(value: dat value); erg repeated: u32 = copy(value: abs value); }",
+    )
+    .expect("a scalar given to a dat parameter stays usable");
 }
 
 #[test]

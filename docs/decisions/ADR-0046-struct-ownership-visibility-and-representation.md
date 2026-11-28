@@ -99,11 +99,21 @@ An `abs` field is a non-owning read-only view stored with explicit provenance.
 - Its type must be one that can be viewed: a scalar (`Int`, `Bool`, `Usize`, a
   fixed-width integer, a float) has no view, and the declaration is rejected
   (`E1147`).
-- Its type must be one that can be viewed: a scalar (`Int`, `Bool`, `Usize`, a
-  fixed-width integer, a float) has no view, and the declaration is rejected
-  (`E1147`).
+- The same holds for `abs` type arguments: `Option[abs Int]`,
+  `Result[abs u8, E]` and `Array[abs Int, 2]` are rejected (`E1147`), and so
+  is the instantiation `Box[Int]` of a declaration that holds `abs T`.
+  Aggregates, `String` and `Buffer` can be viewed and stay accepted.
 - An `abs` field may be present in standard-library view aggregates only when
   the existing single-origin and non-escaping borrow rules prove its safety.
+
+An enum payload may hold an `abs` view under the same rules: `enum Slot {
+Held(abs Buffer), Empty, }` stores a pointer-sized view, building `Slot.Held(b)`
+freezes `b` while the holder lives, a view of an inner block binding cannot be
+stored in an outer holder, and a `case` pattern variable bound from the payload
+inherits the views of its subject. A scalar payload (`V(abs Int)`) is rejected
+(`E1147`). Only the `abs` role is allowed on a payload: `ins`, `erg` and `dat`
+payloads are parse errors, and an `ins` payload in particular is not allowed
+because an exclusive loan cannot outlive its call.
 
 A call whose result type can hold a view (a struct, enum, pack or generic
 instance with an `abs` field or payload at any depth, such as `Option[abs

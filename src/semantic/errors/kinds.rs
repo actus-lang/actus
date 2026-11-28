@@ -1,4 +1,4 @@
-use super::PackLayoutError;
+use super::{PackLayoutError, ScalarViewTypeError};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum SemanticErrorKind {
@@ -477,6 +477,8 @@ pub enum SemanticErrorKind {
     MissingReturnValue,
     /// A pack declaration whose storage, field types or bit layout is invalid.
     PackLayout(PackLayoutError),
+    /// An `abs` role written on a scalar type argument or enum payload.
+    ScalarViewType(ScalarViewTypeError),
     InvalidSerializationContract {
         contract: String,
         reason: String,

@@ -26,6 +26,8 @@ mod dynamic;
 mod element_reads;
 #[path = "semantic/enum_payload_moves.rs"]
 mod enum_payload_moves;
+#[path = "semantic/enum_view_payloads.rs"]
+mod enum_view_payloads;
 #[path = "semantic/enums.rs"]
 mod enums;
 #[path = "semantic/erg_argument_moves.rs"]
@@ -80,6 +82,8 @@ mod repr;
 mod roles;
 #[path = "semantic/scalar_values.rs"]
 mod scalar_values;
+#[path = "semantic/scalar_view_arguments.rs"]
+mod scalar_view_arguments;
 #[path = "semantic/stack_limit.rs"]
 mod stack_limit;
 #[path = "semantic/state.rs"]

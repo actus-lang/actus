@@ -50,6 +50,12 @@ verb make_result[T](erg value: T) -> Result[T, Int] {
 Pattern matching still handles the concrete enum variants and preserves the
 normal ownership rules for the extracted payload.
 
+A type argument may be an `abs` view, as in `Option[abs Buffer]`, only when
+the argument can be viewed. A scalar is a value and has no view, so
+`Option[abs Int]` is rejected with `E1147`; write `Option[Int]`. The same
+applies when a declaration such as `struct Box[T] { abs item: Option[abs T], }`
+is instantiated with a scalar, as in `Box[Int]`.
+
 ## Ownership in generic code
 
 A generic parameter does not erase ownership. The role on a parameter remains

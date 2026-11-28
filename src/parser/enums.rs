@@ -82,7 +82,7 @@ impl Parser {
     fn parse_tuple_payload(&mut self) -> Result<Vec<crate::ast::TypeName>, ParseError> {
         let mut fields = Vec::new();
         while !self.check_simple(&TokenKind::RightParen) {
-            fields.push(self.parse_type_name()?);
+            fields.push(self.parse_payload_type_name()?);
             if !self.match_simple(TokenKind::Comma) {
                 break;
             }
@@ -105,7 +105,7 @@ impl Parser {
                 return Err(duplicate_name("enum payload field", name, name_token.span));
             }
             self.expect_simple(TokenKind::Colon, "`:`")?;
-            let ty = self.parse_type_name()?;
+            let ty = self.parse_payload_type_name()?;
             fields.push(EnumField {
                 doc,
                 name,

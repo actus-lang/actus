@@ -1,6 +1,7 @@
 mod cache;
 mod calls;
 mod errors;
+mod scalar_views;
 pub(super) mod substitution;
 mod types;
 

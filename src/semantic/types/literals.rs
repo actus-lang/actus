@@ -109,7 +109,7 @@ impl Analyzer {
                 ty: expected.name.clone(),
                 literal: format_literal(&literal, negative),
             },
-            span: expected.span,
+            span: super::super::analyzer::expression_span(expression),
         })?;
         let valid = if signed {
             signed_literal_fits(magnitude, negative, width)
@@ -124,7 +124,7 @@ impl Analyzer {
                 ty: expected.name.clone(),
                 literal: format_literal(&literal, negative),
             },
-            span: expected.span,
+            span: super::super::analyzer::expression_span(expression),
         })
     }
 }

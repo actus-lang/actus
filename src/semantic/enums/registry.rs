@@ -64,6 +64,7 @@ impl Analyzer {
                     EnumPayload::Struct(fields) => fields.iter().map(|field| &field.ty).collect(),
                 };
                 for type_name in types {
+                    analyzer.reject_scalar_view_payload(type_name)?;
                     analyzer.validate_type_reference(type_name)?;
                 }
             }

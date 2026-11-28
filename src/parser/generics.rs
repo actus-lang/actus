@@ -56,6 +56,28 @@ impl Parser {
         self.parse_type_name_with_reference_role(false)
     }
 
+    /// Parses the type of an enum payload: a value type or an `abs` view. The
+    /// `ins`, `erg` and `dat` roles are not payload types and are rejected.
+    pub(super) fn parse_payload_type_name(&mut self) -> Result<TypeName, ParseError> {
+        let rejected = self
+            .peek()
+            .filter(|token| matches!(token.kind, TokenKind::Ins | TokenKind::Erg | TokenKind::Dat))
+            .map(|token| (token.kind.clone(), token.span));
+        if let Some((found, span)) = rejected {
+            return Err(ParseError {
+                code: ParseErrorCode::UnexpectedToken,
+                kind: ParseErrorKind::UnexpectedToken {
+                    expected:
+                        "a payload type: a value or an `abs` view; `ins` payloads are not allowed"
+                            .to_owned(),
+                    found,
+                },
+                span,
+            });
+        }
+        self.parse_type_name_with_reference_role(self.check_simple(&TokenKind::Abs))
+    }
+
     fn parse_type_name_with_reference_role(
         &mut self,
         allow_reference_role: bool,

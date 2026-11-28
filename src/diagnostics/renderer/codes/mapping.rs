@@ -91,7 +91,9 @@ fn declaration_semantic_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode>
         SemanticErrorKind::SelfAssignment { .. } => DiagnosticCode::SELF_ASSIGNMENT,
         SemanticErrorKind::InvalidReprC { .. } => DiagnosticCode::INVALID_REPR_C,
         SemanticErrorKind::InvalidCopyType { .. } => DiagnosticCode::INVALID_COPY_TYPE,
-        SemanticErrorKind::ScalarViewField { .. } => DiagnosticCode::SCALAR_VIEW_FIELD,
+        SemanticErrorKind::ScalarViewField { .. } | SemanticErrorKind::ScalarViewType(_) => {
+            DiagnosticCode::SCALAR_VIEW_FIELD
+        }
         _ => return None,
     })
 }

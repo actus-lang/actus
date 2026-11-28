@@ -77,16 +77,20 @@ impl Analyzer {
                     }
                 })
                 .collect(),
-            Expr::MethodCall { receiver, arguments, .. }
+            Expr::MethodCall { receiver, method, arguments, .. }
                 if self.enum_receiver_name(receiver).is_some() =>
             {
+                let enum_name = self.enum_receiver_name(receiver).unwrap_or_default();
                 let stores_views = self.resolved_type_name(expression).is_some_and(|ty| {
                     ty.arguments.iter().any(|a| a.reference_role == Some(Role::Abs))
                 });
                 arguments
                     .iter()
-                    .flat_map(|argument| {
-                        if stores_views {
+                    .enumerate()
+                    .flat_map(|(position, argument)| {
+                        if stores_views
+                            || self.variant_slot_is_view(enum_name, method, position, argument)
+                        {
                             self.view_source_origins(&argument.expression)
                         } else {
                             self.value_view_origins(&argument.expression)
@@ -103,6 +107,30 @@ impl Analyzer {
             }
             _ => Vec::new(),
         }
+    }
+
+    /// Whether the payload slot that a constructor argument fills is declared
+    /// `abs` in the user enum, by position or by field name.
+    fn variant_slot_is_view(
+        &self,
+        enum_name: &str,
+        variant: &str,
+        position: usize,
+        argument: &Argument,
+    ) -> bool {
+        let Some(definition) = self.enum_types.get(enum_name) else { return false };
+        let Some(found) = definition.variants.iter().find(|found| found.name == variant) else {
+            return false;
+        };
+        let slot = match &found.payload {
+            EnumPayload::Unit => None,
+            EnumPayload::Tuple(types) => types.get(position),
+            EnumPayload::Struct(fields) => fields
+                .iter()
+                .find(|field| argument.name.as_ref() == Some(&field.name))
+                .map(|field| &field.ty),
+        };
+        slot.is_some_and(|ty| ty.reference_role == Some(Role::Abs))
     }
 
     fn held_views_of(&self, expression: &Expr) -> Vec<Origin> {

@@ -107,6 +107,7 @@ impl Analyzer {
         type_name: &TypeName,
     ) -> Result<ResolvedType, SemanticError> {
         let normalized_type_name = self.normalize_imported_type_name(type_name);
+        self.reject_scalar_view_arguments(&normalized_type_name)?;
         let name = normalized_type_name.name.as_str();
         if name == "Arena" {
             return self.resolve_arena_type(&normalized_type_name);
@@ -137,6 +138,7 @@ impl Analyzer {
                 normalized_type_name.span,
             )?;
             self.validate_type_arguments(parameters, &normalized_type_name.arguments)?;
+            self.reject_scalar_view_instantiation(name, &normalized_type_name.arguments)?;
         }
         let arguments = normalized_type_name
             .arguments
