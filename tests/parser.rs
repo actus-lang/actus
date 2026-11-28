@@ -16,3 +16,5 @@ mod returns;
 mod roles;
 #[path = "parser/suite.rs"]
 mod suite;
+#[path = "parser/token_names.rs"]
+mod token_names;

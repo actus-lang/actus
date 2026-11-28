@@ -2,6 +2,7 @@ mod codes;
 mod json;
 mod module;
 mod render;
+mod token_names;
 
 use super::model::{Diagnostic, DiagnosticPhase, DiagnosticSeverity};
 

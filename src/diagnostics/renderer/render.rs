@@ -4,6 +4,7 @@ use crate::parser::{ParseError, ParseErrorKind};
 use crate::semantic::SemanticError;
 
 use super::codes::{lex_code, parse_code, semantic_code, semantic_message};
+use super::token_names::describe_token;
 use super::{Diagnostic, DiagnosticPhase, DiagnosticSeverity};
 
 /// Converts a lexical failure into the stable diagnostic model.
@@ -154,7 +155,7 @@ fn foreign_loop_message(name: &str) -> String {
 fn parse_message(error: &ParseError) -> String {
     match &error.kind {
         ParseErrorKind::UnexpectedToken { expected, found } => {
-            format!("expected {expected}, found {found:?}")
+            format!("expected {expected}, found {}", describe_token(found))
         }
         ParseErrorKind::UnexpectedEndOfInput { expected } => {
             format!("expected {expected}, found end of input")
