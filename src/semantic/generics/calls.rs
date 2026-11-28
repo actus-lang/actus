@@ -23,7 +23,7 @@ impl Analyzer {
                     name,
                     signature.generic_parameters.len(),
                     explicit_arguments.len(),
-                    span,
+                    super::type_arguments_span(explicit_arguments, span),
                 ));
             }
             self.validate_type_arguments(&signature.generic_parameters, explicit_arguments)?;

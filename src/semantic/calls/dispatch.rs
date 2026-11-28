@@ -45,7 +45,7 @@ impl Analyzer {
                     callee.split_once('[').map_or(callee, |(base, _)| base),
                     generic_arguments.to_vec(),
                     None,
-                    span,
+                    crate::semantic::generics::type_arguments_span(generic_arguments, span),
                 )
             })
         });

@@ -149,13 +149,22 @@ impl DeclarationRegistry {
 
         match statement {
             Stmt::OwnerDecl { ty, resolved_type, initializer, span, .. } => {
+                // A type the parser carried is unresolved and only holds the
+                // source spans; the spelling may have been rewritten since.
+                let carried = resolved_type.take_if(|type_name| type_name.resolved.is_none());
                 if resolved_type.is_none()
                     && let Some(spelling) = ty
                     && let Some(mut type_name) =
                         crate::semantic::parse_type_name_key(spelling, *span)
                 {
+                    if let Some(carried) = &carried {
+                        crate::ast::copy_source_spans(carried, &mut type_name);
+                    }
                     self.resolve_scoped_type_name(scope, &mut type_name);
                     *resolved_type = Some(type_name);
+                }
+                if resolved_type.is_none() {
+                    *resolved_type = carried;
                 }
                 self.annotate_expr(scope, initializer);
             }

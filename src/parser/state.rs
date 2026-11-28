@@ -90,6 +90,10 @@ pub struct Parser {
     /// Whether the verb body being parsed declares a return value, so a final
     /// expression without `;` there is a value missing its `return` (ADR-0118).
     pub(super) verb_returns_value: bool,
+    /// Source span of each attribute of the `meta` group parsed last, in the
+    /// order of the attributes, so metadata errors point at the offending
+    /// `meta` line instead of the declaration after it.
+    pub(super) metadata_spans: Vec<SourceSpan>,
 }
 
 struct VerbSignature {
@@ -107,6 +111,7 @@ impl Parser {
             enum_names: HashSet::new(),
             case_subject: false,
             verb_returns_value: false,
+            metadata_spans: Vec::new(),
         }
     }
 
@@ -148,7 +153,7 @@ impl Parser {
                         || doc.is_some()
                         || metadata.len() != 1
                     {
-                        return Err(self.file_metadata_error());
+                        return Err(self.file_metadata_error(&metadata));
                     }
                     file_metadata.push(LimitlessScope::File);
                     continue;
@@ -164,7 +169,7 @@ impl Parser {
         Ok(Program { file_metadata, declarations })
     }
 
-    pub(in crate::parser) fn reject_duplicate_metadata(
+    pub(in crate::parser) fn check_duplicate_metadata(
         &self,
         metadata: &[MetaAttribute],
     ) -> Result<(), ParseError> {

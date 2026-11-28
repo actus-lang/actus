@@ -32,7 +32,9 @@ impl Parser {
                 return Err(ParseError {
                     code: super::ParseErrorCode::MustUseRequiresReturn,
                     kind: super::ParseErrorKind::MustUseRequiresReturn,
-                    span: method.span,
+                    span: self.metadata_attribute_span(&metadata, |attribute| {
+                        matches!(attribute, MetaAttribute::MustUse(_))
+                    }),
                 });
             }
             methods.push(method);
@@ -104,24 +106,26 @@ impl Parser {
         &self,
         metadata: &[MetaAttribute],
     ) -> Result<(), ParseError> {
-        if metadata.iter().all(|attribute| {
-            matches!(
-                attribute,
-                MetaAttribute::Effect(_)
-                    | MetaAttribute::MustUse(_)
-                    | MetaAttribute::Deterministic
-                    | MetaAttribute::Realtime
-                    | MetaAttribute::Bounded(_)
-                    | MetaAttribute::StackLimit(_)
-                    | MetaAttribute::Capability(_)
-            )
-        }) {
+        if metadata.iter().all(is_role_attribute) {
             return Ok(());
         }
         Err(ParseError {
             code: super::ParseErrorCode::MetadataTargetNotAllowed,
             kind: super::ParseErrorKind::MetadataTargetNotAllowed,
-            span: self.peek().map_or(SourceSpan::new(0, 0), |token| token.span),
+            span: self.metadata_attribute_span(metadata, |attribute| !is_role_attribute(attribute)),
         })
     }
+}
+
+fn is_role_attribute(attribute: &MetaAttribute) -> bool {
+    matches!(
+        attribute,
+        MetaAttribute::Effect(_)
+            | MetaAttribute::MustUse(_)
+            | MetaAttribute::Deterministic
+            | MetaAttribute::Realtime
+            | MetaAttribute::Bounded(_)
+            | MetaAttribute::StackLimit(_)
+            | MetaAttribute::Capability(_)
+    )
 }

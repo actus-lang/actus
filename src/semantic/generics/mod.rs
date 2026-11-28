@@ -8,5 +8,5 @@ mod types;
 use crate::semantic::{analyzer, model, packs};
 
 pub(super) use cache::GenericInstanceCache;
-pub(super) use errors::arity_error;
+pub(super) use errors::{arity_error, type_arguments_span};
 pub(super) use types::ResolvedType;
