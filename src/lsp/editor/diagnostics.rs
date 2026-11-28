@@ -68,6 +68,9 @@ fn collect_diagnostics(
     };
     if let Some(result) = analyze_package_module(uri, &program, overlays, target) {
         let mut diagnostics = package_diagnostics(result);
+        if diagnostics.is_empty() {
+            diagnostics.extend(stack_limit_target_diagnostic(uri, &program, target));
+        }
         sort_diagnostics(&mut diagnostics);
         return diagnostics;
     }
@@ -83,7 +86,24 @@ fn collect_diagnostics(
     if let Err(error) = analyze(&program) {
         return vec![semantic_diagnostic(&error)];
     }
-    Vec::new()
+    stack_limit_target_diagnostic(uri, &program, target).into_iter().collect()
+}
+
+/// The `E1863` finding `actus check` reports when the document declares
+/// `meta stack_limit` and the selected backend cannot prove it for `target`.
+/// The backend comes from the configuration of the document's package.
+fn stack_limit_target_diagnostic(
+    uri: &str,
+    program: &crate::ast::Program,
+    target: &TargetSpec,
+) -> Option<Diagnostic> {
+    let path = file_uri_to_path(uri)?;
+    let configuration = CompilerConfiguration::from_input_path_read_only(&path).ok()?;
+    let backend = configuration.native_backend().backend().name();
+    let targeted = filter_program_for_target_checked(program, target).ok()?;
+    crate::semantic::validate_stack_limit_backend_target(&targeted, target, backend)
+        .err()
+        .map(|error| semantic_diagnostic(&error))
 }
 
 fn analyze_test_fixture(
