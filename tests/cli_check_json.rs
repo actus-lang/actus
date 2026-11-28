@@ -7,6 +7,12 @@ use std::process::{Command, Output};
 
 use serde_json::Value;
 
+/// The path in a JSON string field, compared by component so that `/` and the
+/// Windows `\` separator are the same.
+fn path_in(value: &Value) -> &Path {
+    Path::new(value.as_str().expect("a path string"))
+}
+
 const MANIFEST: &str =
     "[package]\nname = \"checked\"\nversion = \"0.1.0\"\nedition = \"alpha\"\nentry = \"main\"\n";
 const EMPTY_MAIN: &str = "verb main() {\n}\n";
@@ -79,7 +85,7 @@ fn a_passing_project_has_no_diagnostics_and_prints_no_success_line() {
     assert_eq!(document["success"], true);
     assert_eq!(document["strict"], false);
     assert_eq!(document["diagnostics"], serde_json::json!([]));
-    assert!(document["input"].as_str().expect("input").ends_with("src/main.act"), "{document}");
+    assert!(path_in(&document["input"]).ends_with("src/main.act"), "{document}");
 }
 
 #[test]
@@ -93,7 +99,7 @@ fn a_semantic_error_has_the_code_file_span_and_the_terminal_position() {
     assert_eq!(entry["code"], "E1005");
     assert_eq!(entry["severity"], "error");
     assert_eq!(entry["phase"], "semantic");
-    assert!(entry["source_path"].as_str().expect("path").ends_with("src/main.act"));
+    assert!(path_in(&entry["source_path"]).ends_with("src/main.act"));
     assert!(entry["span"]["start"].as_u64() < entry["span"]["end"].as_u64(), "{entry}");
     assert_eq!(entry["explanation"], Value::Null);
     assert_eq!(entry["related"], serde_json::json!([]));
@@ -138,7 +144,7 @@ fn a_facade_that_opens_a_missing_sibling_is_located_at_its_open_line() {
     assert_eq!(status, 1);
     let entry = &document["diagnostics"][0];
     assert_eq!(entry["code"], "E1104");
-    assert!(entry["source_path"].as_str().expect("path").ends_with("src/shapes/shapes.act"));
+    assert!(path_in(&entry["source_path"]).ends_with("src/shapes/shapes.act"));
     assert_eq!(position(entry, "start"), (2, 1));
 }
 
@@ -149,7 +155,7 @@ fn a_missing_module_has_a_file_but_no_span_or_position() {
     assert_eq!(status, 1);
     let entry = &document["diagnostics"][0];
     assert_eq!(entry["code"], "E1101");
-    assert!(entry["source_path"].as_str().expect("path").ends_with("src/main.act"));
+    assert!(path_in(&entry["source_path"]).ends_with("src/main.act"));
     for key in ["span", "start", "end"] {
         assert_eq!(entry[key], Value::Null, "{key}");
     }
@@ -174,7 +180,7 @@ fn an_input_file_that_cannot_be_read_has_a_code_and_a_file() {
     assert_eq!(status, 1);
     let entry = &document["diagnostics"][0];
     assert_eq!(entry["code"], "E1105");
-    assert_eq!(entry["source_path"], "src/main.act");
+    assert_eq!(path_in(&entry["source_path"]), Path::new("src/main.act"));
     assert_eq!(entry["span"], Value::Null);
     assert!(entry["message"].as_str().expect("message").starts_with("cannot read `src/main.act`"));
     let human = run(&root, &["src/main.act"]);

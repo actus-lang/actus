@@ -9,6 +9,12 @@ use std::process::{Command, Output, Stdio};
 
 use serde_json::Value;
 
+/// The path in a JSON string field, compared by component so that `/` and the
+/// Windows `\` separator are the same.
+fn path_in(value: &Value) -> &Path {
+    Path::new(value.as_str().expect("a path string"))
+}
+
 const MANIFEST: &str =
     "[package]\nname = \"overlaid\"\nversion = \"0.1.0\"\nedition = \"alpha\"\nentry = \"main\"\n";
 const VALID_MAIN: &str = "import shapes;\n\nverb main() {\n}\n";
@@ -105,7 +111,7 @@ fn an_overlay_error_is_reported_at_the_overlay_position_and_the_disk_is_untouche
     let entries = document["diagnostics"].as_array().expect("diagnostics");
     assert_eq!(entries.len(), 1, "{document}");
     assert_eq!(entries[0]["code"], "E1005");
-    assert_eq!(entries[0]["source_path"], "src/main.act");
+    assert_eq!(path_in(&entries[0]["source_path"]), Path::new("src/main.act"));
     assert_eq!(start(&entries[0]), (10, 37), "two lines below the position in the plain text");
     assert_eq!(fs::read_to_string(root.join("src/main.act")).expect("read"), VALID_MAIN);
     assert_eq!(snapshot(&root), before);
@@ -130,7 +136,7 @@ fn an_overlay_of_a_module_file_changes_the_result_of_checking_the_entry() {
         document(&root, &["src/main.act", "--stdin-path", "src/shapes/circle.act"], BROKEN_CIRCLE);
     assert_eq!(status, 1);
     let entry = &document["diagnostics"][0];
-    assert_eq!(entry["source_path"], "src/shapes/circle.act", "{document}");
+    assert_eq!(path_in(&entry["source_path"]), Path::new("src/shapes/circle.act"), "{document}");
     assert_eq!(start(entry), (2, 12));
     let broken_root = project("module-fixed", &[("src/shapes/circle.act", BROKEN_CIRCLE)]);
     let fixed = check(
@@ -147,7 +153,10 @@ fn a_module_file_without_an_entry_is_checked_as_an_explicit_module_file() {
     let (status, document) =
         document(&root, &["--stdin-path", "src/shapes/circle.act"], BROKEN_CIRCLE);
     assert_eq!(status, 1);
-    assert_eq!(document["diagnostics"][0]["source_path"], "src/shapes/circle.act");
+    assert_eq!(
+        path_in(&document["diagnostics"][0]["source_path"]),
+        Path::new("src/shapes/circle.act")
+    );
     assert_eq!(start(&document["diagnostics"][0]), (2, 12));
     assert_eq!(fs::read_to_string(root.join("src/shapes/circle.act")).expect("read"), VALID_CIRCLE);
 }
@@ -184,7 +193,11 @@ fn a_new_sibling_overlay_with_an_error_is_reported_on_its_path() {
     let (status, document) =
         document(&root, &["src/main.act", "--stdin-path", "src/shapes/square.act"], broken);
     assert_eq!(status, 1);
-    assert_eq!(document["diagnostics"][0]["source_path"], "src/shapes/square.act", "{document}");
+    assert_eq!(
+        path_in(&document["diagnostics"][0]["source_path"]),
+        Path::new("src/shapes/square.act"),
+        "{document}"
+    );
 }
 
 #[test]
@@ -204,9 +217,8 @@ fn strict_reports_an_undocumented_verb_that_exists_only_in_the_overlay() {
     assert_eq!(status, 1);
     let entries = document["diagnostics"].as_array().expect("diagnostics");
     assert!(
-        entries.iter().any(
-            |entry| entry["code"] == "E1840" && entry["source_path"] == "src/shapes/circle.act"
-        ),
+        entries.iter().any(|entry| entry["code"] == "E1840"
+            && path_in(&entry["source_path"]) == Path::new("src/shapes/circle.act")),
         "{document}"
     );
 }
@@ -254,7 +266,8 @@ fn strict_sees_a_new_file_that_exists_only_as_an_overlay() {
             .as_array()
             .expect("diagnostics")
             .iter()
-            .any(|entry| entry["code"] == "E1840" && entry["source_path"] == "src/orphan.act"),
+            .any(|entry| entry["code"] == "E1840"
+                && path_in(&entry["source_path"]) == Path::new("src/orphan.act")),
         "{document}"
     );
 }
@@ -273,7 +286,7 @@ fn standard_input_that_is_not_utf8_is_a_read_failure_of_the_path() {
     assert_eq!(status, 1);
     let entry = &document["diagnostics"][0];
     assert_eq!(entry["code"], "E1105");
-    assert_eq!(entry["source_path"], "src/main.act");
+    assert_eq!(path_in(&entry["source_path"]), Path::new("src/main.act"));
     assert!(entry["message"].as_str().expect("message").starts_with("cannot read `src/main.act`"));
     let human = check(&root, &["--stdin-path", "src/main.act"], b"\xff\xfe nope");
     assert_eq!(human.status.code(), Some(1));
@@ -304,6 +317,6 @@ fn json_output_with_an_overlay_is_one_document_naming_the_path() {
     assert_eq!(status, 1);
     assert_eq!(document["schema_version"], 1);
     assert_eq!(document["command"], "check");
-    assert_eq!(document["diagnostics"][0]["source_path"], "src/main.act");
-    assert!(document["input"].as_str().expect("input").ends_with("src/main.act"));
+    assert_eq!(path_in(&document["diagnostics"][0]["source_path"]), Path::new("src/main.act"));
+    assert!(path_in(&document["input"]).ends_with("src/main.act"));
 }
