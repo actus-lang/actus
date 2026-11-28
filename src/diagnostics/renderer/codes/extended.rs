@@ -216,9 +216,9 @@ fn enum_pattern_message(kind: &SemanticErrorKind) -> Option<String> {
 
 fn guard_semantic_message(kind: &SemanticErrorKind) -> Option<String> {
     let message = match kind {
-        SemanticErrorKind::InvalidGuardAccess { name } => {
-            format!("case guard `{name}` requires read-only access")
-        }
+        SemanticErrorKind::InvalidGuardAccess { name } => format!(
+            "case guard `{name}` must be read-only: a guard may read bindings and call verbs whose parameters are all `abs`; bind anything else before the `case`"
+        ),
         SemanticErrorKind::GuardTypeMismatch { found } => {
             format!("case guard must return `Bool`, found `{found}`")
         }

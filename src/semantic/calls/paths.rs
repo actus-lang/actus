@@ -44,7 +44,7 @@ impl Analyzer {
         self.qualified_call_lookup_name(callee, SourceSpan::new(0, 0)).ok()
     }
 
-    pub(super) fn qualified_call_lookup_name(
+    pub(in crate::semantic) fn qualified_call_lookup_name(
         &self,
         callee: &str,
         span: SourceSpan,

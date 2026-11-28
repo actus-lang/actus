@@ -58,9 +58,10 @@ impl Analyzer {
             | Expr::Unary { expression, .. }
             | Expr::Cast { expression, .. } => self.validate_guard_access(expression),
             Expr::Binary { left, right, .. } => self.validate_binary_guard_access(left, right),
-            Expr::Call { callee, span, .. } | Expr::MethodCall { method: callee, span, .. } => {
-                Err(self.invalid_guard_access(callee, *span))
+            Expr::Call { callee, arguments, span, .. } => {
+                self.validate_guard_call(callee, arguments, *span)
             }
+            Expr::MethodCall { method, span, .. } => Err(self.invalid_guard_access(method, *span)),
             Expr::Integer { .. }
             | Expr::BoolLiteral { .. }
             | Expr::BufferLiteral { .. }
@@ -71,6 +72,27 @@ impl Analyzer {
             Expr::Case { span, .. } => Err(self.invalid_guard_access("case", *span)),
             Expr::If { span, .. } => Err(self.invalid_guard_access("if", *span)),
         }
+    }
+
+    /// Accepts a guard call only when the callee takes nothing but `abs`
+    /// parameters, so the call reads values and cannot move or change one.
+    fn validate_guard_call(
+        &self,
+        callee: &str,
+        arguments: &[crate::ast::Argument],
+        span: SourceSpan,
+    ) -> Result<(), SemanticError> {
+        let lookup = self.qualified_call_lookup_name(callee, span)?;
+        let Some(signature) = self.signatures.get(&lookup) else {
+            return Ok(());
+        };
+        if signature.params.iter().any(|(_, role, _)| *role != crate::ast::Role::Abs) {
+            return Err(self.invalid_guard_access(callee, span));
+        }
+        for argument in arguments {
+            self.validate_guard_access(&argument.expression)?;
+        }
+        Ok(())
     }
 
     fn validate_binary_guard_access(&self, left: &Expr, right: &Expr) -> Result<(), SemanticError> {
