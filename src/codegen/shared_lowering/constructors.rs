@@ -294,14 +294,7 @@ pub(super) fn lower_enum_variant_condition_value(
     let subject_type = provider
         .value_type(subject_value)
         .ok_or_else(|| unsupported(span, "enum case subject is not a neutral enum value"))?;
-    let layout = if matches!(subject_type, BackendValueType::Integer { .. }) {
-        provider
-            .nominal_type(subject_value)
-            .and_then(|type_name| provider.enum_layout(type_name))
-            .ok_or_else(|| unsupported(span, "unit enum case has no neutral layout"))?
-    } else {
-        enum_case_layout(subject_type, span)?
-    };
+    let layout = enum_subject_layout(provider, subject_value, subject_type, span)?;
     let discriminant =
         enum_case_discriminant(provider, subject_value, layout, subject_type, variant, span)?;
     let integer = BackendValueType::Integer { signed: false, width: 32 };
@@ -339,7 +332,31 @@ pub(super) fn lower_enum_variant_condition_value(
     Ok(condition)
 }
 
-fn enum_case_layout(
+/// Resolves the layout of a `case` subject. An integer subject is a unit enum,
+/// and a pointer subject is the address of an enum held behind an `abs` or
+/// `ins` field; both resolve through the subject's nominal enum type. Any
+/// other subject must itself be a neutral enum value.
+fn enum_subject_layout(
+    provider: &SharedExpressionProvider<'_>,
+    subject_value: BackendValueId,
+    subject_type: BackendValueType,
+    span: SourceSpan,
+) -> Result<BackendEnumLayout, BackendContractError> {
+    let nominal_layout = || {
+        provider.nominal_type(subject_value).and_then(|type_name| provider.enum_layout(type_name))
+    };
+    match subject_type {
+        BackendValueType::Integer { .. } => nominal_layout()
+            .ok_or_else(|| unsupported(span, "unit enum case has no neutral layout")),
+        BackendValueType::Pointer => match nominal_layout() {
+            Some(layout) => Ok(layout),
+            None => enum_case_layout(subject_type, span),
+        },
+        _ => enum_case_layout(subject_type, span),
+    }
+}
+
+pub(super) fn enum_case_layout(
     subject_type: BackendValueType,
     span: SourceSpan,
 ) -> Result<BackendEnumLayout, BackendContractError> {
