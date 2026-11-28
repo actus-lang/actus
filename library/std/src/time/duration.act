@@ -57,7 +57,7 @@ Construct a duration from whole seconds with checked nanosecond scaling.
 
 Returns `Err(TimeError.Overflow)` when multiplication by one billion would
 exceed `u64`. Whole seconds are exact; no rounding or fractional unit is
-accepted. The input is borrowed only for the call and no allocation occurs.
+accepted. The `seconds` input is passed by value and no allocation occurs.
 """
 open verb duration_seconds(erg seconds: u64) -> Result[Duration, TimeError] {
     if seconds > MAX_SECONDS {
@@ -111,7 +111,8 @@ open verb duration_as_seconds(abs duration: Duration) -> Result[u64, TimeError] 
 """
 Convert a duration to whole milliseconds without discarding precision.
 
-Returns `Err(TimeError.PrecisionLoss)` when microseconds or nanoseconds remain
+The `abs` duration is a read-only view and is not consumed. Returns `Err(TimeError.PrecisionLoss)`
+when microseconds or nanoseconds remain
 below the millisecond boundary.
 """
 open verb duration_as_milliseconds(abs duration: Duration) -> Result[u64, TimeError] {
@@ -124,7 +125,8 @@ open verb duration_as_milliseconds(abs duration: Duration) -> Result[u64, TimeEr
 """
 Convert a duration to whole microseconds without discarding nanoseconds.
 
-Returns `Err(TimeError.PrecisionLoss)` when the duration is not an exact whole
+The `abs` duration is a read-only view and is not consumed. Returns `Err(TimeError.PrecisionLoss)`
+when the duration is not an exact whole
 number of microseconds.
 """
 open verb duration_as_microseconds(abs duration: Duration) -> Result[u64, TimeError] {

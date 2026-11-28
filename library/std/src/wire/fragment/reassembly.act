@@ -46,7 +46,13 @@ open verb wire_reassembly_open(dat storage: Buffer) -> WireReassembly {
     };
 }
 
-"""Start one generation and reject messages larger than caller storage."""
+"""
+Start one generation and reject messages larger than caller storage.
+
+The `ins` reassembly is an exclusive loan restored to the caller. Returns
+`Ok(0)` when the generation starts or a typed `WireError` when the range is
+invalid.
+"""
 open verb wire_reassembly_begin(
     ins reassembly: WireReassembly,
     erg total_length: u32,

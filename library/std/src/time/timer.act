@@ -91,7 +91,8 @@ open verb timer_one_shot() -> Timer {
 Configure an owned timer as periodic with an explicit missed-tick policy.
 
 The timer is supplied through an exclusive `ins` loan, so the operation reuses
-caller-owned bounded storage. A zero period is rejected with
+caller-owned bounded storage. The `abs` period and policy are read-only views
+that are not consumed. A zero period is rejected with
 `TimeError.InvalidTimerPeriod`; an invalid lifecycle state is rejected without
 changing the timer. No aggregate timer value crosses a result ABI boundary.
 """
@@ -148,6 +149,8 @@ open verb timer_arm(ins timer: Timer, abs delay: Duration) -> Result[Int, TimeEr
 Arm an owned timer against an explicitly supplied instant.
 
 This is the deterministic fake-provider and embedded-provider boundary. The
+`ins` timer is an exclusive loan restored to the caller, and the `abs` start
+and delay are read-only views that are not consumed. The
 instant and resulting deadline must belong to the same monotonic provider
 domain; no wall-clock conversion is performed.
 """
@@ -233,7 +236,8 @@ verb timer_poll_lifecycle(ins timer: Timer) -> Result[Int, TimeError] {
 Poll an owned timer against a deterministic instant.
 
 The `ins timer` loan mutates only bounded lifecycle fields and is restored to
-the caller. `Ok` reports the timer event; `Err(TimeError)` reports invalid
+the caller; the `abs` instant is a read-only view that is not consumed. `Ok` reports the timer
+event; `Err(TimeError)` reports invalid
 state or deadline overflow. The operation performs no allocation or I/O.
 """
 open verb timer_poll_at(ins timer: Timer, abs instant: Instant) -> Result[TimerPoll, TimeError] {

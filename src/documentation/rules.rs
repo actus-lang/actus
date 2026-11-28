@@ -113,7 +113,7 @@ fn validate_struct(definition: &StructDef, issues: &mut Vec<DocumentationIssue>)
     for field in &definition.fields {
         let contract = match field.role {
             crate::ast::StructFieldRole::Value => Contract::type_definition(),
-            _ => Contract::field(field.role_name()),
+            _ => Contract::field(field.role_name(), &field.ty.name),
         };
         check_doc(
             field.doc.as_deref(),
@@ -137,7 +137,7 @@ fn validate_pack(definition: &PackDecl, issues: &mut Vec<DocumentationIssue>) {
         definition.storage_doc.as_deref(),
         format!("storage field {}.{}", definition.name, definition.storage_name),
         definition.storage.span(),
-        Contract::field("erg"),
+        Contract::field("erg", "Array"),
         issues,
     );
     for field in &definition.fields {
@@ -145,7 +145,7 @@ fn validate_pack(definition: &PackDecl, issues: &mut Vec<DocumentationIssue>) {
             field.doc.as_deref(),
             format!("pack field {}.{}", definition.name, field.name),
             field.span,
-            Contract::field(field.role_name()),
+            Contract::field(field.role_name(), &field.ty.name),
             issues,
         );
     }

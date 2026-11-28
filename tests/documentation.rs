@@ -127,3 +127,108 @@ fn rejects_contradictory_and_misrepresenting_contracts() {
     assert!(issues.iter().any(|issue| issue.code == "E1844"));
     assert!(issues.iter().any(|issue| issue.code == "E1845"));
 }
+
+fn contract_issues(source: &str) -> Vec<actus::documentation::DocumentationIssue> {
+    validate_public_documentation(&parse_source(source))
+        .into_iter()
+        .filter(|issue| issue.code == "E1841")
+        .collect()
+}
+
+#[test]
+fn accepts_an_erg_docstring_that_names_ownership_and_the_result() {
+    let issues = contract_issues(
+        r#"
+        """Takes ownership of `x` and returns the doubled value."""
+        open verb double(erg x: Int) -> Int { return x; }
+        "#,
+    );
+    assert!(issues.is_empty(), "unexpected contract issues: {issues:?}");
+}
+
+#[test]
+fn rejects_keywords_that_appear_only_inside_other_words() {
+    let issues = contract_issues(
+        r#"
+        """Compute the advalue of the doubled number for the caller."""
+        open verb double(erg x: Buffer) -> Int { return 0; }
+        "#,
+    );
+    assert!(issues.iter().any(|issue| issue.section == DocumentationSection::Ownership));
+    assert!(issues.iter().any(|issue| issue.section == DocumentationSection::Returns));
+}
+
+#[test]
+fn rejects_a_mutation_docstring_whose_only_keyword_hides_in_a_longer_word() {
+    let issues = contract_issues(
+        r#"
+        """Compute the total inside the loop and return the count."""
+        open verb total(ins counter: Buffer) -> Int { return 0; }
+        "#,
+    );
+    assert!(issues.iter().any(|issue| issue.section == DocumentationSection::Ownership));
+}
+
+#[test]
+fn filler_words_do_not_satisfy_the_return_section() {
+    let issues = contract_issues(
+        r#"
+        """Compute the doubled number and keep one copy to share."""
+        open verb double(erg x: Int) -> Int { return x; }
+        "#,
+    );
+    assert!(issues.iter().any(|issue| issue.section == DocumentationSection::Returns));
+}
+
+fn ownership_issues(source: &str) -> Vec<actus::documentation::DocumentationIssue> {
+    contract_issues(source)
+        .into_iter()
+        .filter(|issue| issue.section == DocumentationSection::Ownership)
+        .collect()
+}
+
+#[test]
+fn a_scalar_erg_field_needs_no_ownership_wording() {
+    let issues = ownership_issues(
+        r#"
+        """A directory marker record for the fixture."""
+        open struct Entry {
+            """One when the path identifies a directory, otherwise zero."""
+            erg is_dir: Int,
+        }
+        "#,
+    );
+    assert!(issues.is_empty(), "scalar field was asked for ownership wording: {issues:?}");
+}
+
+#[test]
+fn a_buffer_erg_field_with_the_same_sentence_still_needs_ownership_wording() {
+    let issues = ownership_issues(
+        r#"
+        """A directory marker record for the fixture."""
+        open struct Entry {
+            """One when the path identifies a directory, otherwise zero."""
+            erg is_dir: Buffer,
+        }
+        "#,
+    );
+    assert_eq!(issues.len(), 1, "{issues:?}");
+}
+
+#[test]
+fn a_scalar_parameter_needs_no_ownership_wording_but_a_buffer_parameter_does() {
+    let scalar = ownership_issues(
+        r#"
+        """Compute the doubled number and return it as the result."""
+        open verb double(erg x: Int) -> Int { return x; }
+        "#,
+    );
+    assert!(scalar.is_empty(), "{scalar:?}");
+    let buffer = ownership_issues(
+        r#"
+        """Compute the doubled number and return it as the result."""
+        open verb double(erg x: Buffer) -> Int { return 0; }
+        "#,
+    );
+    assert_eq!(buffer.len(), 1, "{buffer:?}");
+}

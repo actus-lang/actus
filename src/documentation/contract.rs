@@ -1,9 +1,14 @@
-use crate::ast::{PackField, Param, ReturnType, Role, StructField, StructFieldRole};
+use crate::ast::{
+    PackField, Param, PrimitiveType, ReturnType, Role, StructField, StructFieldRole, primitive_type,
+};
 
 use super::DocumentationSection;
 
 pub(super) struct Contract {
     pub(in crate::documentation) roles: Vec<&'static str>,
+    /// The roles whose ownership the documentation must describe: those of
+    /// non-scalar declarations, because a scalar has no ownership (ADR-0126).
+    pub(in crate::documentation) ownership_roles: Vec<&'static str>,
     pub(in crate::documentation) has_return: bool,
     pub(in crate::documentation) result_return: bool,
     pub(in crate::documentation) external: bool,
@@ -16,6 +21,7 @@ impl Contract {
     pub(super) fn type_definition() -> Self {
         Self {
             roles: Vec::new(),
+            ownership_roles: Vec::new(),
             has_return: false,
             result_return: false,
             external: false,
@@ -25,9 +31,12 @@ impl Contract {
         }
     }
 
-    pub(super) fn field(role: &'static str) -> Self {
+    pub(super) fn field(role: &'static str, type_name: &str) -> Self {
         let mut contract = Self::type_definition();
         contract.roles.push(role);
+        if !is_scalar_type(type_name) {
+            contract.ownership_roles.push(role);
+        }
         contract.mutation = role == "ins";
         contract.cleanup = role == "dat";
         contract
@@ -44,6 +53,11 @@ impl Contract {
             mutation: has_resource_loan(params),
             cleanup: has_resource_transfer(params),
             allocation: has_storage_type(params, return_type),
+            ownership_roles: params
+                .iter()
+                .filter(|param| !is_scalar_type(&param.ty.name))
+                .map(RoleLabel::role_name)
+                .collect(),
             roles,
             has_return: return_type.is_some(),
             result_return,
@@ -53,7 +67,7 @@ impl Contract {
 
     pub(super) fn required_sections(&self) -> Vec<DocumentationSection> {
         let mut sections = vec![DocumentationSection::Purpose];
-        if !self.roles.is_empty() {
+        if !self.ownership_roles.is_empty() {
             sections.push(DocumentationSection::Ownership);
         }
         if self.has_return {
@@ -78,6 +92,15 @@ impl Contract {
         sections.dedup();
         sections
     }
+}
+
+/// Integers, floats, `Int`, `Bool` and `Usize`: values without ownership.
+fn is_scalar_type(name: &str) -> bool {
+    matches!(name, "Int" | "Bool")
+        || matches!(
+            primitive_type(name),
+            Some(PrimitiveType::Integer { .. } | PrimitiveType::Float { .. })
+        )
 }
 
 fn has_storage_type(params: &[Param], return_type: Option<&ReturnType>) -> bool {
