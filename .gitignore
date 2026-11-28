@@ -27,6 +27,9 @@ fuzz/artifacts/
 fuzz/corpus/
 fuzz/coverage/
 
+# Agent tool directories (worktrees and build caches; never committed)
+.claude/
+
 # Editor and IDE files
 .vscode/
 .idea/
