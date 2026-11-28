@@ -323,3 +323,48 @@ fn tracks_partial_dat_payload_moves_without_double_drops() {
         })
     }));
 }
+
+#[test]
+fn accepts_a_struct_payload_declared_after_the_enum() {
+    analyze_source(
+        "enum Mine { A(Inner), B, } struct Inner { x: Int, } verb main() -> Int { erg m: Mine = Mine.A(Inner { x: 1, }); return 0; }",
+    )
+    .expect("an enum payload may name a struct declared later");
+}
+
+#[test]
+fn accepts_a_struct_payload_declared_before_the_enum() {
+    analyze_source(
+        "struct Inner { x: Int, } enum Mine { A(Inner), B, } verb main() -> Int { erg m: Mine = Mine.A(Inner { x: 1, }); return 0; }",
+    )
+    .expect("an enum payload may name a struct declared earlier");
+}
+
+#[test]
+fn accepts_a_pack_payload_in_either_order() {
+    let pack =
+        "pack Frame { erg storage: Array[u8, 1]; layout little; fields { erg marker: u8 at 0; } }";
+    for source in [
+        format!("enum Mine {{ A(Frame), B, }} {pack} verb main() -> Int {{ return 0; }}"),
+        format!("{pack} enum Mine {{ A(Frame), B, }} verb main() -> Int {{ return 0; }}"),
+    ] {
+        analyze_source(&source).expect("an enum payload may name a pack");
+    }
+}
+
+#[test]
+fn accepts_a_nested_enum_payload_in_either_order() {
+    for source in [
+        "enum Outer { A(Inner), B, } enum Inner { X, Y, } verb main() -> Int { return 0; }",
+        "enum Inner { X, Y, } enum Outer { A(Inner), B, } verb main() -> Int { return 0; }",
+    ] {
+        analyze_source(source).expect("an enum payload may name another enum");
+    }
+}
+
+#[test]
+fn rejects_an_enum_payload_with_an_unknown_type_name() {
+    let error = analyze_source("enum Mine { A(Missing), B, } verb main() -> Int { return 0; }")
+        .expect_err("an unknown payload type must fail");
+    assert!(matches!(error.kind, SemanticErrorKind::UnknownType { name } if name == "Missing"));
+}

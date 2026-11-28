@@ -9,6 +9,9 @@ use crate::semantic::analyzer::Analyzer;
 use crate::semantic::errors::{SemanticError, SemanticErrorKind};
 
 impl Analyzer {
+    /// Collects every enum name first, so payload types declared later in the
+    /// unit (structs, packs, other enums) can still be found. Payloads are
+    /// validated afterwards by `validate_enum_declarations`.
     pub(in crate::semantic) fn register_enums(
         &mut self,
         program: &Program,
@@ -30,6 +33,12 @@ impl Analyzer {
         for definition in builtin_enum_definitions() {
             self.enum_types.entry(definition.name.clone()).or_insert(definition);
         }
+        Ok(())
+    }
+
+    /// Validates the payload types of every registered enum. It runs after
+    /// structs and packs are registered, so a payload may name any of them.
+    pub(in crate::semantic) fn validate_enum_declarations(&mut self) -> Result<(), SemanticError> {
         let definitions = self.enum_types.values().cloned().collect::<Vec<_>>();
         for definition in definitions {
             self.validate_enum_definition(&definition)?;
