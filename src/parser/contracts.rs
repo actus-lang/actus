@@ -27,16 +27,20 @@ pub(super) fn parse_contract(
 ) -> Result<Option<VerbContract>, ContractParseError> {
     let Some(documentation) = documentation else { return Ok(None) };
     let mut lines = documentation.lines();
-    let Some(marker) = lines.next().map(str::trim) else { return Ok(None) };
-    if marker != "contract:" {
+    let Some(marker_line) = lines.next() else { return Ok(None) };
+    if marker_line.trim() != "contract:" {
         return Ok(None);
     }
 
+    let marker_indentation = indentation(marker_line);
     let mut sections = Vec::new();
     let mut current: Option<(VerbContractSectionKind, String)> = None;
     for line in lines {
         let trimmed = line.trim();
-        if trimmed.ends_with(':') && !trimmed.starts_with('-') {
+        let opens_section = trimmed.ends_with(':')
+            && !trimmed.starts_with('-')
+            && indentation(line) <= marker_indentation;
+        if opens_section {
             if let Some((kind, text)) = current.take() {
                 sections.push(VerbContractSection { kind, text: normalize_text(&text), span });
             }
@@ -70,6 +74,11 @@ pub(super) fn parse_contract(
         return Err(ContractParseError::EmptyContract);
     }
     Ok(Some(VerbContract { sections, span }))
+}
+
+/// Width of the whitespace that precedes the first visible character.
+fn indentation(line: &str) -> usize {
+    line.len() - line.trim_start().len()
 }
 
 fn normalize_text(text: &str) -> String {

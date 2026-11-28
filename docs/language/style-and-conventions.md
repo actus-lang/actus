@@ -93,6 +93,10 @@ open verb read_frame(abs source: Buffer) -> Result[Frame, DecodeError] {
 }
 ```
 
+A line opens a section only when it is not indented relative to the
+`contract:` line and ends with a colon; an indented line is body text, even
+when it ends with a colon.
+
 These sections are documentation metadata. They do not create runtime
 preconditions, alter ownership, or change native code generation. The full
 contract and rejection rules are defined in ADR-0065. This syntax is accepted

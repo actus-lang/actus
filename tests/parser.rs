@@ -1,5 +1,7 @@
 #[path = "parser/cast_precedence.rs"]
 mod cast_precedence;
+#[path = "parser/contract_sections.rs"]
+mod contract_sections;
 #[path = "parser/expressions.rs"]
 mod expressions;
 #[path = "parser/imports.rs"]
