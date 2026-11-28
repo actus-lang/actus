@@ -57,7 +57,10 @@ case value {
 ```
 
 The branch body may be an expression or a block. Branches must satisfy the
-expected type when used as an expression. Diverging branches such as `return`
+expected type when used as an expression, and a block branch whose block ends
+in a statement has no value (`E1025`, as for an `if`) unless it leaves with
+`return`, `break` or `continue`. A `case` used as a statement discards the
+values of its branches. Diverging branches such as `return`
 do not produce a value and do not incorrectly force an unrelated type join.
 
 ### 10.3 `Option` and `Result` patterns

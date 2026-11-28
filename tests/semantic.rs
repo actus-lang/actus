@@ -16,6 +16,8 @@ mod branch_state_messages;
 mod branch_value_types;
 #[path = "semantic/call_result_views.rs"]
 mod call_result_views;
+#[path = "semantic/case_arm_values.rs"]
+mod case_arm_values;
 #[path = "semantic/case_view_scope.rs"]
 mod case_view_scope;
 #[path = "semantic/casts.rs"]

@@ -49,7 +49,10 @@ impl Analyzer {
                     span: *span,
                 };
                 let expected = self.expected_expression_type.take();
+                // An `if` statement discards the values of its branches.
+                let discarded = std::mem::replace(&mut self.discarded_expression, true);
                 let result = self.visit_if_expression(&expression);
+                self.discarded_expression = discarded;
                 self.expected_expression_type = expected;
                 result
             }

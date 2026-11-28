@@ -22,8 +22,10 @@ impl Analyzer {
             return Ok(());
         };
         self.returned_arms = returned_arms_span(unwrap_grouping(expression));
+        self.returned_expression = Some(expression_span(unwrap_grouping(expression)));
         let validated = self.validate_return_expression(expression);
         self.returned_arms = None;
+        self.returned_expression = None;
         validated?;
         if self.current_return_access == Some(crate::ast::ReturnAccess::Abs) {
             self.plan_return_unwind(statement_span);
