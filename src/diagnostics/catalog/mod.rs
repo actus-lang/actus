@@ -3,9 +3,9 @@
 //! built, so `actus explain` works offline and matches the compiler it ships
 //! with.
 
-mod entry;
+mod explanations;
 
 #[cfg(test)]
 mod tests;
 
-pub use entry::{CatalogEntry, catalog_entries, catalog_entry};
+pub use explanations::{CatalogEntry, catalog_entries, catalog_entry};

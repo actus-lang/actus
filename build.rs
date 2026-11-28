@@ -49,12 +49,15 @@ fn main() {
     }
 }
 
-/// Writes `diagnostic_catalog.rs` into `output_dir`: a table of every catalog
-/// entry `docs/language/diagnostics/E####.md`, sorted by code, each embedded
-/// with `include_str!` so the compiler carries the explanations it ships with
-/// (ADR-0123). The directory is read from the package root, so an archived
-/// package builds the same table.
+/// Writes `diagnostic_catalog.txt` into `output_dir`: every catalog entry
+/// `docs/language/diagnostics/E####.md`, sorted by code and joined with the
+/// ASCII record separator U+001E, so the compiler carries the explanations it
+/// ships with (ADR-0123). The directory is read from the package root, so an
+/// archived package builds the same text. Each entry must begin with the
+/// heading `# <code>: ` and must not contain U+001E, which the runtime
+/// splitting relies on.
 fn generate_diagnostic_catalog(output_dir: &std::path::Path) {
+    const RECORD_SEPARATOR: char = '\u{1e}';
     let root = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("Cargo must provide it"));
     let directory = root.join("docs/language/diagnostics");
     let mut codes: Vec<String> = std::fs::read_dir(&directory)
@@ -68,17 +71,28 @@ fn generate_diagnostic_catalog(output_dir: &std::path::Path) {
         })
         .collect();
     codes.sort();
-    let mut table = String::from("&[\n");
-    for code in &codes {
+    let mut catalog = String::new();
+    for (index, code) in codes.iter().enumerate() {
         let path = directory.join(format!("{code}.md"));
-        table.push_str(&format!(
-            "    ({code:?}, include_str!({:?})),\n",
-            path.display().to_string()
-        ));
+        let markdown = std::fs::read_to_string(&path)
+            .unwrap_or_else(|error| panic!("cannot read `{}`: {error}", path.display()));
+        assert!(
+            !markdown.contains(RECORD_SEPARATOR),
+            "`{}` contains the record separator U+001E, which the catalog reserves",
+            path.display()
+        );
+        assert!(
+            markdown.starts_with(&format!("# {code}: ")),
+            "`{}` must begin with the heading `# {code}: `",
+            path.display()
+        );
+        if index > 0 {
+            catalog.push(RECORD_SEPARATOR);
+        }
+        catalog.push_str(&markdown);
     }
-    table.push_str("]\n");
-    std::fs::write(output_dir.join("diagnostic_catalog.rs"), table)
-        .expect("failed to write the diagnostic catalog table");
+    std::fs::write(output_dir.join("diagnostic_catalog.txt"), catalog)
+        .expect("failed to write the diagnostic catalog");
 }
 
 #[derive(Deserialize)]
