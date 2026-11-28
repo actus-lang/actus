@@ -47,6 +47,18 @@ fn lock_path(root: &Path) -> PathBuf {
     root.join("Actus.lock")
 }
 
+/// Asserts that `reported` names the same file as `expected`, which need not
+/// exist: the names must be equal and the directories the same after
+/// resolving links, since a temporary directory can be reached through a
+/// link (`/var` is `/private/var` on macOS).
+fn assert_same_location(reported: &Path, expected: &Path) {
+    assert_eq!(reported.file_name(), expected.file_name(), "{}", reported.display());
+    let directory = |path: &Path| {
+        fs::canonicalize(path.parent().expect("a parent directory")).expect("the directory exists")
+    };
+    assert_eq!(directory(reported), directory(expected), "{}", reported.display());
+}
+
 /// Asserts that the command failed with the missing-lockfile report on
 /// `Actus.lock` and that nothing was written.
 fn assert_missing_lockfile(root: &Path, output: &Output) {
@@ -88,10 +100,8 @@ fn json_check_reports_the_missing_lockfile_on_the_lockfile_without_a_span() {
     assert_eq!(diagnostic["message"], MISSING_MESSAGE);
     assert_eq!(diagnostic["phase"], "configuration");
     assert_eq!(diagnostic["span"], Value::Null);
-    assert_eq!(
-        Path::new(diagnostic["source_path"].as_str().expect("a source path")),
-        lock_path(&root)
-    );
+    let reported = Path::new(diagnostic["source_path"].as_str().expect("a source path"));
+    assert_same_location(reported, &lock_path(&root));
     assert!(!lock_path(&root).exists(), "the command wrote Actus.lock");
 }
 
@@ -143,7 +153,7 @@ fn a_dependency_needs_a_lockfile() {
         .expect("write helper source");
     let manifest = fs::read_to_string(root.join("Actus.toml")).expect("read manifest");
     let manifest =
-        manifest.replace("path = \"../helper\"", &format!("path = \"{}\"", helper.display()));
+        manifest.replace("path = \"../helper\"", &format!("path = '{}'", helper.display()));
     fs::write(root.join("Actus.toml"), manifest).expect("write manifest");
     assert_missing_lockfile(&root, &actus(&root, &["check"]));
     let _ = fs::remove_dir_all(helper);
