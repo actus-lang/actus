@@ -70,9 +70,9 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         if self.current_bounded.is_some() && signature.bounded.is_none() {
             return Err(bounded_error(
-                "max_iterations",
+                "max_calls",
                 0,
-                &format!("callee `{callee}` must declare a bounded contract"),
+                &format!("callee `{callee}` declares no bounded contract"),
                 span,
             ));
         }

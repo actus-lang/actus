@@ -20,6 +20,8 @@ mod call_result_views;
 mod case_view_scope;
 #[path = "semantic/casts.rs"]
 mod casts;
+#[path = "semantic/contract_messages.rs"]
+mod contract_messages;
 #[path = "semantic/drop.rs"]
 mod drop;
 #[path = "semantic/dynamic.rs"]
@@ -60,10 +62,10 @@ mod loans;
 mod loop_breaks;
 #[path = "semantic/loop_moves.rs"]
 mod loop_moves;
-#[path = "semantic/misleading_messages.rs"]
-mod misleading_messages;
 #[path = "semantic/message_names.rs"]
 mod message_names;
+#[path = "semantic/misleading_messages.rs"]
+mod misleading_messages;
 #[path = "semantic/move_only_fields.rs"]
 mod move_only_fields;
 #[path = "semantic/move_out_of_view.rs"]
@@ -76,10 +78,10 @@ mod packs;
 mod partial_field_moves;
 #[path = "semantic/pattern_literals.rs"]
 mod pattern_literals;
-#[path = "semantic/pattern_ownership.rs"]
-mod pattern_ownership;
 #[path = "semantic/pattern_messages.rs"]
 mod pattern_messages;
+#[path = "semantic/pattern_ownership.rs"]
+mod pattern_ownership;
 #[path = "semantic/place_replacements.rs"]
 mod place_replacements;
 #[path = "semantic/repr.rs"]

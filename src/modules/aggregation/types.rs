@@ -22,6 +22,8 @@ pub enum ModuleError {
     },
     ConfigurationImport {
         module: String,
+        /// The module the import names.
+        imported: String,
         path: PathBuf,
         span: SourceSpan,
     },
@@ -158,11 +160,9 @@ impl Display for ModuleError {
                 "module `{module}` facade `{}` references unknown sibling `{sibling}.act`",
                 facade.display()
             ),
-            Self::ConfigurationImport { module, path, .. } => write!(
-                formatter,
-                "configuration module `{module}` cannot import `{}`",
-                path.display()
-            ),
+            Self::ConfigurationImport { module, imported, .. } => {
+                write!(formatter, "configuration module `{module}` cannot import `{imported}`")
+            }
             Self::ConfigurationRuntimeDeclaration { module, path, kind, .. } => write!(
                 formatter,
                 "configuration module `{module}` cannot contain runtime declaration `{kind}` in `{}`",
@@ -182,7 +182,7 @@ impl Display for ModuleError {
             Self::TestVerbInProduction { .. } => write_test_verb_in_production(formatter, self),
             Self::SymbolCollision { symbol, first_module, second_module } => write!(
                 formatter,
-                "native symbol `{symbol}` would collide between modules `{first_module}` and `{second_module}`"
+                "{symbol} would collide between modules `{first_module}` and `{second_module}`"
             ),
             Self::ImportBindingCollision { binding, .. } => {
                 write_import_binding_error(formatter, binding)

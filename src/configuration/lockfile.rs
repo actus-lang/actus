@@ -114,7 +114,8 @@ impl ActusLock {
             || self.packages != expected.packages
         {
             return Err(LockfileError(
-                "LockfileOutOfDate: Actus.lock does not match Actus.toml dependencies".to_owned(),
+                "Actus.lock is out of date: it does not match the dependencies in Actus.toml; run `actus lock` to update it"
+                    .to_owned(),
             ));
         }
         Ok(())

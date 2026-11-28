@@ -348,9 +348,9 @@ fn type_role_declaration_message(kind: &SemanticErrorKind) -> Option<String> {
         }
         SemanticErrorKind::RoleMethodEffectMismatch { role, method, expected, found } => {
             format!(
-                "method `{method}` effects do not match role `{role}`: expected [{}], found [{}]",
-                expected.iter().map(|effect| effect.name()).collect::<Vec<_>>().join(", "),
-                found.iter().map(|effect| effect.name()).collect::<Vec<_>>().join(", "),
+                "method `{method}` effects do not match role `{role}`: the role allows {}, the implementation declares {}",
+                effect_list(expected),
+                effect_list(found),
             )
         }
         SemanticErrorKind::InvalidRoleReceiver { role, method } => {
@@ -429,4 +429,12 @@ fn type_contract_message(kind: &SemanticErrorKind) -> Option<String> {
         _ => return None,
     };
     Some(message)
+}
+
+/// Effect names as quoted words (`filesystem`, `network`), or `none`.
+fn effect_list(effects: &[crate::ast::Effect]) -> String {
+    if effects.is_empty() {
+        return "none".to_owned();
+    }
+    effects.iter().map(|effect| format!("`{}`", effect.name())).collect::<Vec<_>>().join(", ")
 }
