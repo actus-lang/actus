@@ -5,7 +5,6 @@
 //! reports the state each binding has at the place asked about, which is the
 //! state after the last event that starts at or before the place, with that
 //! event.
-#![cfg_attr(not(test), expect(dead_code, reason = "the agent server is the first caller"))]
 
 use std::path::Path;
 

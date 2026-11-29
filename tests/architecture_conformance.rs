@@ -473,6 +473,29 @@ fn project_check_never_prints_and_does_not_depend_on_front_ends() {
 }
 
 #[test]
+fn mcp_server_writes_only_through_its_transport_and_depends_on_no_front_end() {
+    // ADR-0127: the agent server is passed the writer it answers on, so it
+    // can be driven in process, and it shares the analysis with the other
+    // front ends instead of using theirs.
+    assert_layer_excludes(
+        "src/mcp",
+        &[
+            "crate::cli",
+            "crate::lsp",
+            "println!",
+            "eprintln!",
+            "print!(",
+            "eprint!(",
+            "outln!",
+            "errln!",
+            "io::stdout",
+            "io::stderr",
+            "io::stdin",
+        ],
+    );
+}
+
+#[test]
 fn shared_codegen_excludes_backend_specific_crates() {
     assert_shared_codegen_excludes_backend_crates();
 }

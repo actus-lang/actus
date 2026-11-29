@@ -1,5 +1,4 @@
 //! The semantic facts of a whole package, one entry per source file.
-#![cfg_attr(not(test), expect(dead_code, reason = "the agent server is the first caller"))]
 
 use std::path::PathBuf;
 
@@ -12,7 +11,7 @@ use super::conformance_mode::ConformanceMode;
 use super::finding::Finding;
 use super::program_check::analyze_input;
 use super::request::{CheckOutcome, SourceOverlay};
-use super::run::load_project;
+use super::run::{LoadedProject, load_project};
 
 /// What to read the facts of. Like a check, it reads the project from disk
 /// except for the files named by `overlays`, and writes nothing.
@@ -47,37 +46,48 @@ pub(crate) struct FileFacts {
     pub(crate) facts: SemanticFacts,
 }
 
-/// Loads the project of `request` exactly as a check does (the configuration
+/// A project that loaded and analyzed without error: the loaded project and
+/// the analysis of its module plan.
+pub(super) struct AnalyzedProject {
+    pub(super) project: LoadedProject,
+    pub(super) plan: AnalyzedPlan,
+}
+
+/// Loads the project of `input` exactly as a check does (the configuration
 /// under the `Require` lockfile policy, the entry file, the session with the
-/// overlays, the module plan and its validation) and collects the facts of
-/// the validated plan, file by file. A project that cannot be loaded or
-/// analyzed gives the outcome a check would report, with its findings, and no
-/// facts.
-pub(crate) fn run_project_facts(request: &FactsRequest) -> Result<ProjectFacts, CheckOutcome> {
+/// overlays, the module plan and its validation). A project that cannot be
+/// loaded or analyzed gives the outcome a check would report, with its
+/// findings.
+pub(super) fn analyze_project(
+    input: Option<&str>,
+    overlays: &[SourceOverlay],
+) -> Result<AnalyzedProject, CheckOutcome> {
     let mut findings = Vec::new();
-    let explicit_input = request.input.as_deref();
-    let project = match load_project(
-        explicit_input,
-        ConformanceMode::Standard,
-        &request.overlays,
-        &mut findings,
-    ) {
+    let project = match load_project(input, ConformanceMode::Standard, overlays, &mut findings) {
         Ok(project) => project,
         Err(input) => return Err(failed(input, findings)),
     };
     let analyzed = analyze_input(
         &project.configuration,
         &project.input_path,
-        explicit_input.is_some(),
+        input.is_some(),
         &project.session,
         &mut findings,
     );
     match analyzed {
-        Some(analyzed) => {
-            Ok(collect_files(&analyzed, &project.session, project.configuration.target()))
-        }
+        Some(plan) => Ok(AnalyzedProject { project, plan }),
         None => Err(failed(project.input_path.display().to_string(), findings)),
     }
+}
+
+/// Loads the project of `request` as [`analyze_project`] does and collects the
+/// facts of the validated plan, file by file. A project that cannot be loaded
+/// or analyzed gives the outcome a check would report, with its findings, and
+/// no facts.
+pub(crate) fn run_project_facts(request: &FactsRequest) -> Result<ProjectFacts, CheckOutcome> {
+    let analyzed = analyze_project(request.input.as_deref(), &request.overlays)?;
+    let target = analyzed.project.configuration.target();
+    Ok(collect_files(&analyzed.plan, &analyzed.project.session, target))
 }
 
 fn failed(input: String, findings: Vec<Finding>) -> CheckOutcome {

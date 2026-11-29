@@ -8,6 +8,7 @@ mod fmt;
 mod input;
 mod lock;
 mod lsp;
+mod mcp;
 mod module_report;
 mod output_format;
 mod project;

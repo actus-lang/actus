@@ -10,6 +10,7 @@ pub mod ffi;
 pub mod formatter;
 pub mod lexer;
 pub mod lsp;
+mod mcp;
 pub mod modules;
 pub mod packaging;
 pub mod parser;

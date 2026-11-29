@@ -286,3 +286,45 @@ fn request_for(entry: &Path) -> CheckRequest {
         overlays: Vec::new(),
     }
 }
+
+fn verb_in(package: &str, module: &str, name: &str) -> super::VerbSignature {
+    super::VerbSignature {
+        name: name.to_owned(),
+        package: package.to_owned(),
+        module: module.to_owned(),
+        open: true,
+        external: false,
+        generic_parameters: Vec::new(),
+        parameters: Vec::new(),
+        returns: None,
+        documentation: None,
+        contract: Vec::new(),
+        path: PathBuf::from("area.act"),
+        line: 1,
+        column: 1,
+    }
+}
+
+#[test]
+fn a_verb_name_matches_by_whole_trailing_segments() {
+    use super::signature_lookup::name_matches;
+    let nested = verb_in("shapes", "geometry::planar", "area");
+    for query in
+        ["area", "planar::area", "geometry::planar::area", "shapes::geometry::planar::area"]
+    {
+        assert!(name_matches(query, &nested), "{query}");
+    }
+    for query in ["rea", "anar::area", "geometry::area", "planar", "geometry::planar::areas"] {
+        assert!(!name_matches(query, &nested), "{query}");
+    }
+}
+
+#[test]
+fn a_verb_of_the_root_module_matches_its_name_and_its_package() {
+    use super::signature_lookup::name_matches;
+    let root_verb = verb_in("app", "", "main");
+    assert!(name_matches("main", &root_verb));
+    assert!(name_matches("app::main", &root_verb));
+    assert!(!name_matches("pp::main", &root_verb));
+    assert!(!name_matches("::main", &root_verb));
+}

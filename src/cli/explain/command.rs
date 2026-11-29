@@ -1,6 +1,6 @@
 use crate::cli::output_format::{OutputFormat, parse_format_option};
 use crate::cli::terminal_output::{errln, outln};
-use crate::diagnostics::{CatalogEntry, DiagnosticCode, catalog_entry};
+use crate::diagnostics::{CatalogEntry, find_catalog_entry};
 use serde::Serialize;
 
 use super::plain_text::plain_text;
@@ -18,10 +18,10 @@ pub(in crate::cli) fn explain_command(arguments: impl Iterator<Item = String>) -
             return 2;
         }
     };
-    let entry = match find_entry(&options.code) {
+    let entry = match find_catalog_entry(&options.code) {
         Ok(entry) => entry,
-        Err(message) => {
-            errln!("error: {message}");
+        Err(error) => {
+            errln!("error: {error}");
             return 2;
         }
     };
@@ -46,25 +46,6 @@ fn parse_arguments(mut arguments: impl Iterator<Item = String>) -> Result<Explai
     }
     let code = code.ok_or_else(|| "missing diagnostic code".to_owned())?;
     Ok(ExplainOptions { code, format: format.unwrap_or_default() })
-}
-
-/// The entry for `code`, or the error message that names the argument.
-fn find_entry(code: &str) -> Result<CatalogEntry, String> {
-    let digits = code.strip_prefix('E').unwrap_or("");
-    if digits.len() != 4 || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
-        return Err(format!(
-            "`{code}` is not a diagnostic code; expected `E` followed by four digits, as in `E1140`"
-        ));
-    }
-    if let Some(entry) = catalog_entry(code) {
-        return Ok(entry);
-    }
-    if DiagnosticCode::RETIRED.iter().any(|retired| retired.as_str() == code) {
-        return Err(format!(
-            "`{code}` is a retired code: the compiler no longer reports it, and it has no entry"
-        ));
-    }
-    Err(format!("no entry for `{code}`"))
 }
 
 #[derive(Serialize)]
