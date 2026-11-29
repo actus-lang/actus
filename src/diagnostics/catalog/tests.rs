@@ -45,8 +45,15 @@ fn a_lookup_names_why_a_code_has_no_entry() {
     let malformed = find_catalog_entry("e1005").expect_err("lower case is not a code");
     assert_eq!(malformed, CatalogLookupError::Malformed { code: "e1005".to_owned() });
     assert!(malformed.to_string().starts_with("`e1005` is not a diagnostic code; expected `E`"));
-    let missing = find_catalog_entry("E9999").expect_err("no such code");
-    assert_eq!(missing.to_string(), "no entry for `E9999`");
+    let unknown = (1..=9999)
+        .map(|number| format!("E{number:04}"))
+        .find(|code| {
+            catalog_entry(code).is_none()
+                && !DiagnosticCode::RETIRED.iter().any(|retired| retired.as_str() == code)
+        })
+        .expect("some code has no entry");
+    let missing = find_catalog_entry(&unknown).expect_err("no such code");
+    assert_eq!(missing.to_string(), format!("no entry for `{unknown}`"));
     if let Some(retired) = DiagnosticCode::RETIRED.first() {
         let error = find_catalog_entry(retired.as_str()).expect_err("retired");
         assert!(error.to_string().contains("is a retired code"), "{error}");

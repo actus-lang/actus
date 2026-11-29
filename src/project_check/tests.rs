@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::diagnostics::{Diagnostic, STRICT_DOCUMENTATION_MISSING};
+use crate::diagnostics::{Diagnostic, DiagnosticCode, STRICT_DOCUMENTATION_MISSING};
 use crate::lexer::SourceSpan;
 
 use super::{
@@ -86,7 +86,7 @@ fn an_overlay_that_could_not_be_read_is_a_module_read_failure() {
     };
     let outcome = run_project_check(&request(&entry, failed));
     assert_eq!(outcome.status, 1);
-    assert_eq!(failure_codes(&outcome), ["E1105"]);
+    assert_eq!(failure_codes(&outcome), [DiagnosticCode::MODULE_READ_FAILURE.as_str()]);
     fs::remove_dir_all(&root).expect("remove the project");
 }
 
