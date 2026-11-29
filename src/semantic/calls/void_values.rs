@@ -3,7 +3,9 @@ use crate::lexer::SourceSpan;
 
 use super::VerbSignature;
 use super::analyzer::{Analyzer, expression_span};
+use super::dispatch::print_uses_label;
 use super::errors::{SemanticError, SemanticErrorKind};
+use super::signatures;
 
 fn returns_nothing(signature: &VerbSignature) -> bool {
     signature
@@ -30,6 +32,42 @@ impl Analyzer {
         Ok(())
     }
 
+    /// Rejects a `print` or `eprint` call whose value is used. Both write text
+    /// and return nothing, exactly like a user verb without a result type, so
+    /// the call is only valid as a statement of its own (E1141).
+    pub(in crate::semantic) fn reject_output_call_value(
+        &self,
+        callee: &str,
+        span: SourceSpan,
+    ) -> Result<(), SemanticError> {
+        if self.call_value_dropped {
+            return Ok(());
+        }
+        Err(SemanticError {
+            kind: SemanticErrorKind::VoidValue { callee: callee.to_owned() },
+            span,
+        })
+    }
+
+    /// Whether a call of `print` or `eprint` resolves to the built-in output
+    /// intrinsic, which returns nothing, rather than to a user verb of that
+    /// name.
+    fn is_output_intrinsic_call(&self, callee: &str, arguments: &[crate::ast::Argument]) -> bool {
+        if !matches!(callee, "print" | "eprint") {
+            return false;
+        }
+        match self.signatures.get(callee) {
+            None => true,
+            Some(_) => {
+                print_uses_label(arguments)
+                    && !signatures::has_matching_named_signature(
+                        self.signatures.get(callee),
+                        arguments,
+                    )
+            }
+        }
+    }
+
     /// The span and verb name of an expression that is a direct call to a verb
     /// returning nothing, once the call has been resolved by its name.
     fn void_call(&self, expression: &Expr) -> Option<(SourceSpan, String)> {
@@ -37,6 +75,11 @@ impl Analyzer {
         else {
             return None;
         };
+        if let Expr::Call { arguments, .. } = expression
+            && self.is_output_intrinsic_call(name, arguments)
+        {
+            return Some((expression_span(expression), name.clone()));
+        }
         let signature = self
             .call_signature_name(name)
             .and_then(|lookup| self.signatures.get(&lookup))
