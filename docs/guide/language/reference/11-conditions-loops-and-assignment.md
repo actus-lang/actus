@@ -30,13 +30,11 @@ branch may be used where the other branch determines the expression type.
 Nested and `else if` forms must be tested through parser, semantic, and native
 execution layers.
 
-Only the taken branch takes part. Code generation does not lower every place
-where an `if` or `case` value stands yet: a `case` as an argument, an `if`
-argument whose branches have statements or more than a literal or a binding
-read, and an `if` whose branch writes a scalar declared outside it are
-rejected with `E1150`. Bind the value first, `erg value = if ...;`, or write an
-`if` statement that assigns a binding declared before it (see `actus explain
-E1150`).
+Only the taken branch takes part, in every place an `if` or `case` value
+stands. Two forms are not lowered yet and are rejected with `E1150`: an `if`
+whose branch writes a scalar declared outside it, and a conditional value
+inside a branch of another one. Write an `if` statement that assigns a binding
+declared before it (see `actus explain E1150`).
 
 ### 11.3 Loops
 

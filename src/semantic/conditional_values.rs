@@ -16,12 +16,12 @@
 use std::collections::HashSet;
 
 use crate::ast::{
-    Argument, BinaryOp, Block, CaseBody, Expr, IfBranch, Place, Program, Stmt, TopLevelDecl,
-    UnaryOp, VerbDecl,
+    Argument, BinaryOp, Block, Expr, IfBranch, Place, Program, Stmt, TopLevelDecl, VerbDecl,
 };
 use crate::lexer::SourceSpan;
 
-use super::branch_writes::{outer_scalar_write, path_ends};
+use super::branch_writes::outer_scalar_write;
+use super::conditional_branches::{Branch, case_branches, if_branches, needs_binding};
 use super::errors::{
     ConditionalConstruct, ConditionalLift, ConditionalValueCause, ConditionalValueError,
 };
@@ -38,16 +38,15 @@ enum ValuePlace {
     /// or an operand that the statement hoists: lowered with real branches.
     Hoisted,
     /// An argument, an operand of a unary operator, a field, an index or any
-    /// other nested expression: lowered as a select.
+    /// other nested expression: bound before its statement.
     Nested,
-    /// The value of `x = ..`: an `if` is lowered as a select there.
+    /// The value of `x = ..`.
     Assigned,
     /// A condition or an operand of `&&` or `||` in one.
     Condition,
     /// The value of a branch of another conditional; `returned` holds when
-    /// that conditional is the value of a `return`, and `in_if` when the
-    /// parent is an `if`.
-    Tail { returned: bool, in_if: bool },
+    /// that conditional is the value of a `return`.
+    Tail { returned: bool },
 }
 
 /// The first conditional value of `program` that code generation does not
@@ -111,13 +110,19 @@ fn verb_conditional(
         .filter(|param| is_scalar_type(&param.ty.name))
         .map(|param| param.name.clone())
         .collect();
-    Checker { scalars, scalar_results }.block(&verb.body)
+    Checker { scalars, in_branch: 0, arm_case: false, scalar_results }.block(&verb.body)
 }
 
 /// Walks the statements of one verb in order; `scalars` holds the scalar
 /// bindings declared so far.
 struct Checker<'a> {
     scalars: HashSet<String>,
+    /// How many branches of a conditional value that is lowered statement by
+    /// statement the walk is inside.
+    in_branch: usize,
+    /// The next conditional is the value of a `case` arm that is itself a
+    /// `case`, which the arm lowers.
+    arm_case: bool,
     scalar_results: &'a HashSet<String>,
 }
 
@@ -276,78 +281,6 @@ fn operand_place(place: ValuePlace, operator: BinaryOp) -> ValuePlace {
     }
 }
 
-/// One branch of a conditional value: the statements before its value, its
-/// value and whether it ends the verb or the loop instead of producing one.
-struct Branch<'a> {
-    statements: &'a [Stmt],
-    tail: Option<&'a Expr>,
-    diverges: bool,
-}
-
-fn split_block(block: &Block) -> Branch<'_> {
-    match block.statements.split_last() {
-        Some((last, _)) if path_ends(last) => {
-            Branch { statements: &block.statements, tail: None, diverges: true }
-        }
-        Some((Stmt::Expression { expression, .. }, before)) => {
-            Branch { statements: before, tail: Some(expression), diverges: false }
-        }
-        _ => Branch { statements: &block.statements, tail: None, diverges: false },
-    }
-}
-
-/// The branches of an `if` value, following its `else if` chain, and the
-/// conditions of the `else if`s.
-fn if_branches<'a>(expression: &'a Expr) -> (Vec<Branch<'a>>, Vec<&'a Expr>) {
-    let mut branches = Vec::new();
-    let mut conditions = Vec::new();
-    let mut current = Some(expression);
-    while let Some(Expr::If { condition, then_branch, else_branch, .. }) = current {
-        if !conditions.is_empty() || !branches.is_empty() {
-            conditions.push(condition.as_ref());
-        }
-        branches.push(split_block(then_branch));
-        current = match else_branch {
-            Some(IfBranch::Block(block)) => {
-                branches.push(split_block(block));
-                None
-            }
-            Some(IfBranch::ElseIf(nested)) => Some(nested.as_ref()),
-            None => None,
-        };
-    }
-    (branches, conditions)
-}
-
-fn case_branches(branches: &[crate::ast::CaseBranch]) -> Vec<Branch<'_>> {
-    branches
-        .iter()
-        .map(|branch| match &branch.body {
-            CaseBody::Expression(value) => {
-                Branch { statements: &[], tail: Some(value.as_ref()), diverges: false }
-            }
-            CaseBody::Block(block) => split_block(block),
-        })
-        .collect()
-}
-
-/// A literal or the read of a binding: evaluating it eagerly is harmless.
-fn is_harmless(expression: &Expr) -> bool {
-    match expression {
-        Expr::Identifier { .. }
-        | Expr::Integer { .. }
-        | Expr::BoolLiteral { .. }
-        | Expr::FloatLiteral { .. }
-        | Expr::StringLiteral { .. } => true,
-        Expr::Grouping { expression, .. } => is_harmless(expression),
-        Expr::Unary { operator: UnaryOp::Negate, expression, .. } => {
-            matches!(expression.as_ref(), Expr::Integer { .. } | Expr::FloatLiteral { .. })
-        }
-        Expr::Unary { operator: UnaryOp::LogicalNot, expression, .. } => is_harmless(expression),
-        _ => false,
-    }
-}
-
 impl Checker<'_> {
     /// The conditional `expression` standing in `place`: its own restriction
     /// first, then the values inside it.
@@ -363,6 +296,10 @@ impl Checker<'_> {
             _ => return None,
         };
         let span = expression_span(expression);
+        let arm_case = std::mem::take(&mut self.arm_case);
+        if self.in_branch > 0 && !arm_case && needs_binding(expression) {
+            return Some((span, nested_in_branch(construct)));
+        }
         if let Some(error) = self.restriction(construct, &branches, place) {
             return Some((span, error));
         }
@@ -373,49 +310,56 @@ impl Checker<'_> {
             }
             _ => None,
         };
-        let tail_place = tail_place(place, construct);
-        head.or_else(|| conditions.iter().find_map(|c| self.value(c, ValuePlace::Condition)))
-            .or_else(|| {
-                branches.iter().find_map(|branch| {
-                    branch
-                        .statements
-                        .iter()
-                        .find_map(|statement| self.statement(statement))
-                        .or_else(|| branch.tail.and_then(|tail| self.value(tail, tail_place)))
-                })
-            })
+        // A branch of a returned conditional is a block; any other is lowered
+        // statement by statement.
+        let linear = !matches!(
+            place,
+            ValuePlace::Return | ValuePlace::Statement | ValuePlace::Tail { returned: true }
+        );
+        self.in_branch += usize::from(linear);
+        let found = head
+            .or_else(|| conditions.iter().find_map(|c| self.value(c, ValuePlace::Condition)))
+            .or_else(|| self.branches(construct, &branches, tail_place(place)));
+        self.in_branch -= usize::from(linear);
+        found
     }
 
-    /// REQ-DIAG-0008, REQ-DIAG-0009, REQ-DIAG-0010: the restriction that
-    /// applies to a conditional with `branches` standing in `place`, if any.
+    /// The conditional values inside the statements and the values of
+    /// `branches`.
+    fn branches(
+        &mut self,
+        construct: ConditionalConstruct,
+        branches: &[Branch<'_>],
+        tail_place: ValuePlace,
+    ) -> Found {
+        branches.iter().find_map(|branch| {
+            branch.statements.iter().find_map(|statement| self.statement(statement)).or_else(|| {
+                branch.tail.and_then(|tail| {
+                    self.arm_case = construct == ConditionalConstruct::Case
+                        && branch.arm_value
+                        && matches!(tail, Expr::Case { .. });
+                    let found = self.value(tail, tail_place);
+                    self.arm_case = false;
+                    found
+                })
+            })
+        })
+    }
+
+    /// REQ-DIAG-0010: the restriction that applies to a conditional with
+    /// `branches` standing in `place`, if any. Code generation binds every
+    /// conditional value before its statement (ADR-0133), so the only form it
+    /// cannot lower yet is an `if` whose branch writes an outer scalar.
     fn restriction(
         &self,
         construct: ConditionalConstruct,
         branches: &[Branch<'_>],
         place: ValuePlace,
     ) -> Option<ConditionalValueError> {
-        if place == ValuePlace::Statement {
+        if place == ValuePlace::Statement || construct != ConditionalConstruct::If {
             return None;
         }
-        let position = |text, lifted_by| ConditionalValueError {
-            construct,
-            cause: ConditionalValueCause::Position(text),
-            lifted_by: Some(lifted_by),
-        };
-        let lowered_as_select = position_text(place);
-        match (construct, lowered_as_select) {
-            (ConditionalConstruct::Case, Some(text)) if case_is_unsupported(place) => {
-                return Some(position(text, ConditionalLift::BranchingLowering));
-            }
-            (ConditionalConstruct::If, Some(text)) if needs_branching(branches) => {
-                return Some(position(text, ConditionalLift::BranchingLowering));
-            }
-            _ => {}
-        }
-        if construct == ConditionalConstruct::If {
-            return self.branch_write(branches, place);
-        }
-        None
+        self.branch_write(branches, place)
     }
 
     /// REQ-DIAG-0010: a branch of an `if` value that writes a scalar binding
@@ -425,8 +369,7 @@ impl Checker<'_> {
         branches: &[Branch<'_>],
         place: ValuePlace,
     ) -> Option<ConditionalValueError> {
-        let returned =
-            matches!(place, ValuePlace::Return | ValuePlace::Tail { returned: true, .. });
+        let returned = matches!(place, ValuePlace::Return | ValuePlace::Tail { returned: true });
         let binding = branches
             .iter()
             .filter(|branch| !branch.diverges)
@@ -439,40 +382,13 @@ impl Checker<'_> {
     }
 }
 
-/// Whether code generation lowers no `case` value in `place`: a nested
-/// expression, or the value of a branch of an `if`.
-fn case_is_unsupported(place: ValuePlace) -> bool {
-    matches!(place, ValuePlace::Nested | ValuePlace::Tail { returned: false, in_if: true })
-}
-
-/// The description of a place whose conditional is lowered as a select or not
-/// at all, or `None` for a place that branches.
-fn position_text(place: ValuePlace) -> Option<&'static str> {
-    match place {
-        ValuePlace::Nested => Some("an argument or another nested expression"),
-        ValuePlace::Assigned => Some("the value of an assignment"),
-        ValuePlace::Condition => Some("a condition"),
-        ValuePlace::Tail { returned: false, .. } => Some("the value of another conditional"),
-        _ => None,
-    }
-}
-
-/// Whether the branches of an `if` need real branching: a statement before a
-/// value, or a value that is more than a literal or a binding read.
-fn needs_branching(branches: &[Branch<'_>]) -> bool {
-    branches.iter().any(|branch| {
-        (!branch.diverges && !branch.statements.is_empty())
-            || branch.tail.is_some_and(|tail| !is_harmless(tail))
-    })
-}
-
-fn tail_place(place: ValuePlace, construct: ConditionalConstruct) -> ValuePlace {
+fn tail_place(place: ValuePlace) -> ValuePlace {
     match place {
         ValuePlace::Statement => ValuePlace::Statement,
-        ValuePlace::Return | ValuePlace::Tail { returned: true, .. } => {
-            ValuePlace::Tail { returned: true, in_if: construct == ConditionalConstruct::If }
+        ValuePlace::Return | ValuePlace::Tail { returned: true } => {
+            ValuePlace::Tail { returned: true }
         }
-        _ => ValuePlace::Tail { returned: false, in_if: construct == ConditionalConstruct::If },
+        _ => ValuePlace::Tail { returned: false },
     }
 }
 
@@ -480,5 +396,14 @@ fn expression_span(expression: &Expr) -> SourceSpan {
     match expression {
         Expr::If { span, .. } | Expr::Case { span, .. } => *span,
         _ => SourceSpan::new(0, 0),
+    }
+}
+
+/// REQ-DIAG-0012: a conditional value inside a branch of another one.
+fn nested_in_branch(construct: ConditionalConstruct) -> ConditionalValueError {
+    ConditionalValueError {
+        construct,
+        cause: ConditionalValueCause::NestedInBranch,
+        lifted_by: Some(ConditionalLift::BlockBranches),
     }
 }

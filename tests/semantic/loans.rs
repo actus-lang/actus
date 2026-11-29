@@ -311,6 +311,15 @@ fn accepts_a_write_to_a_disjoint_field_of_the_lent_root() {
     .expect("a field that the loan does not cover stays writable");
 }
 
+/// REQ-VIEW-0046, BUG-0144, BUG-0145
+#[test]
+fn accepts_a_write_in_an_if_value_argument_to_a_field_the_loan_does_not_cover() {
+    analyze_lending(
+        "erg s: Pair = Pair { a: Buffer[1], b: Buffer[1] }; touch(slot: ins s.a, n: if true { s.b = Buffer[2]; 1 } else { 2 });",
+    )
+    .expect("the write is to a field that the loan does not cover");
+}
+
 /// REQ-VIEW-0046, BUG-0144
 #[test]
 fn rejects_a_write_to_the_lent_field_path_in_another_argument() {

@@ -4,6 +4,7 @@ use super::{
     BackendInstruction, BackendValueId, BodyLowering,
 };
 use crate::ast::{Block, Expr, IfBranch, Stmt};
+use crate::codegen::BackendValueType;
 use crate::lexer::SourceSpan;
 
 struct IfOwnerInput<'a> {
@@ -142,6 +143,45 @@ impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
         Ok(BackendBlock { parameters: Vec::new(), id, instructions })
     }
 
+    /// Integer branch values of different types: an unsuffixed literal takes
+    /// the type of a branch value that is not one (ADR-0119), so every arm
+    /// hands the merge block a value of that type.
+    fn unify_integer_arms(
+        &mut self,
+        arms: &mut [(BackendBlock, BackendValueId)],
+        span: SourceSpan,
+    ) -> Result<bool, BackendContractError> {
+        let typed = arms.iter().find_map(|(arm, value)| {
+            let defined_by_literal = arm.instructions.iter().any(|instruction| {
+                matches!(instruction, BackendInstruction::Constant { result, .. } if result == value)
+            });
+            self.provider.value_type(*value).filter(|ty| {
+                !defined_by_literal && matches!(ty, BackendValueType::Integer { .. })
+            })
+        });
+        let Some(target) = typed else {
+            let literal = |(arm, value): &(BackendBlock, BackendValueId)| {
+                arm.instructions.iter().any(|instruction| {
+                    matches!(instruction, BackendInstruction::Constant { result, .. } if result == value)
+                })
+            };
+            return Ok(arms.iter().all(literal));
+        };
+        for (arm, value) in arms.iter_mut() {
+            let is_integer =
+                matches!(self.provider.value_type(*value), Some(BackendValueType::Integer { .. }));
+            if is_integer && self.provider.value_type(*value) != Some(target) {
+                *value = self.provider.coerce_value_to_type(
+                    *value,
+                    Some(target),
+                    span,
+                    &mut arm.instructions,
+                )?;
+            }
+        }
+        Ok(false)
+    }
+
     fn finish_if_owner(
         &mut self,
         input: IfOwnerInput<'_>,
@@ -156,9 +196,10 @@ impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
             fallthrough,
             merge_id,
             instructions,
-            arms,
+            mut arms,
             tests,
         } = input;
+        let literal_typed = self.unify_integer_arms(&mut arms, span)?;
         let first_value = arms[0].1;
         let result_type = self
             .provider
@@ -169,6 +210,9 @@ impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
         }
         let result = self.provider.allocate_value(result_type);
         self.provider.copy_value_metadata(first_value, result);
+        if literal_typed && matches!(result_type, BackendValueType::Integer { .. }) {
+            self.provider.mark_literal_typed(result);
+        }
         let mut merge_instructions = Vec::new();
         self.provider.bind_owner(name, result, declared_type, span, &mut merge_instructions)?;
         let continuation =

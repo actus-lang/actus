@@ -37,6 +37,10 @@ pub(crate) struct SharedExpressionProvider<'a> {
     pub(super) temporaries: Vec<(crate::lexer::SourceSpan, BackendValueId)>,
     value_types: BTreeMap<BackendValueId, BackendValueType>,
     nominal_types: BTreeMap<BackendValueId, crate::ast::TypeName>,
+    /// Integer values that only unsuffixed literals gave their type, such as
+    /// the merge of a conditional whose branch values are all literals; they
+    /// take the type of the other operand of an operation.
+    pub(super) literal_typed: std::collections::BTreeSet<BackendValueId>,
     array_big_endian: BTreeMap<BackendValueId, bool>,
     aggregate_places: std::collections::BTreeSet<BackendValueId>,
     heap_owned_aggregate_values: std::collections::BTreeSet<BackendValueId>,
@@ -91,6 +95,7 @@ impl<'a> SharedExpressionProvider<'a> {
             exits,
             value_types: parameter_state.value_types,
             nominal_types: parameter_state.nominal_types,
+            literal_typed: std::collections::BTreeSet::new(),
             array_big_endian: BTreeMap::new(),
             aggregate_places: std::collections::BTreeSet::new(),
             heap_owned_aggregate_values: std::collections::BTreeSet::new(),

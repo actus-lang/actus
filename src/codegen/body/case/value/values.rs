@@ -52,7 +52,7 @@ struct CaseOwnerContinuationInput<'a> {
     fallthrough: Option<BackendBlockId>,
     merge_id: BackendBlockId,
     result_type: BackendValueType,
-    metadata_source: Option<BackendValueId>,
+    branch_values: &'a [CaseBranchValue],
     carried: &'a [CarriedBinding],
     span: SourceSpan,
 }
@@ -132,7 +132,7 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
                 fallthrough,
                 merge_id,
                 result_type,
-                metadata_source: branch_values.first().map(|branch| branch.value),
+                branch_values: &branch_values,
                 carried: &carried,
                 span,
             })?;
@@ -143,6 +143,18 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
             instructions = entry_instructions;
         }
         Ok(BackendBlock { parameters: Vec::new(), id, instructions })
+    }
+
+    /// Whether every branch value is a literal constant of its branch block.
+    fn are_literal_values(&self, branch_values: &[CaseBranchValue]) -> bool {
+        branch_values.iter().all(|branch| {
+            self.blocks.iter().any(|block| {
+                block.id == branch.block
+                    && block.instructions.iter().any(|instruction| {
+                        matches!(instruction, BackendInstruction::Constant { result, .. } if *result == branch.value)
+                    })
+            })
+        })
     }
 
     fn lower_case_owner_continuation(
@@ -157,13 +169,19 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
             fallthrough,
             merge_id,
             result_type,
-            metadata_source,
+            branch_values,
             carried,
             span,
         } = input;
         let result = self.provider.allocate_value(result_type);
-        if let Some(source) = metadata_source {
+        if let Some(source) = branch_values.first().map(|branch| branch.value) {
             self.provider.copy_value_metadata(source, result);
+        }
+        // Only unsuffixed literals gave the branch values their integer type.
+        if self.are_literal_values(branch_values)
+            && matches!(result_type, BackendValueType::Integer { .. })
+        {
+            self.provider.mark_literal_typed(result);
         }
         let carried_values = carried
             .iter()

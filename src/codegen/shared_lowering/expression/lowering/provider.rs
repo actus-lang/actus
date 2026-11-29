@@ -64,6 +64,10 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
         state::copy_value_metadata(self, source, target);
     }
 
+    fn mark_literal_typed(&mut self, value: BackendValueId) {
+        self.literal_typed.insert(value);
+    }
+
     fn allocate_value(&mut self, ty: BackendValueType) -> BackendValueId {
         let value = self.allocate();
         self.remember_value(value, ty);

@@ -57,6 +57,9 @@ pub trait BackendExpressionProvider {
 
     fn copy_value_metadata(&mut self, _source: BackendValueId, _target: BackendValueId) {}
 
+    /// Records that only unsuffixed literals gave `value` its integer type.
+    fn mark_literal_typed(&mut self, _value: BackendValueId) {}
+
     fn allocate_value(&mut self, _ty: BackendValueType) -> BackendValueId {
         BackendValueId(u32::MAX)
     }

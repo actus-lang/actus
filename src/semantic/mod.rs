@@ -4,6 +4,7 @@ mod borrowing;
 mod branch_writes;
 mod calls;
 mod cleanup;
+mod conditional_branches;
 mod conditional_tries;
 mod conditional_values;
 mod copy_types;

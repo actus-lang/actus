@@ -11,6 +11,7 @@ mod linker;
 pub mod llvm;
 mod model;
 mod result_constructors;
+mod select_safe;
 mod serialization;
 mod shared_lowering;
 mod signature;

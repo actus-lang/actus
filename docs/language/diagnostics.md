@@ -55,7 +55,7 @@ fails the run is an `error`; strict mode makes every finding an error
 | `E1147` | `abs` struct field of a scalar type (`Int`, `Bool`, `Usize`, a fixed-width integer or a float); a scalar has no view, declare a plain field (ADR-0046) |
 | `E1148` | Struct field of an arena type that is not `erg`; a struct that holds an arena owns it (ADR-0130) |
 | `E1149` | Field of an arena holder that holds a value placed in the holder's own arena, or a view of one (ADR-0130) |
-| `E1150` | `if` or `case` value in a place code generation does not lower with real branches yet; bind it first (ADR-0133) |
+| `E1150` | `if` value whose branch writes a scalar declared outside it, or conditional value inside a branch of another one; code generation does not lower them yet (ADR-0133) |
 | `E1090` | Cast between types that are not both integer types |
 | `E1091` | Integer literal in a cast is outside the range of the target type |
 | `E1116`–`E1118` | Dynamic role dispatch and constant declaration validation |

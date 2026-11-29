@@ -30,11 +30,11 @@ erg selected: u32 = if ready {
 The value branches must have compatible types, unless one branch diverges with
 `return`, `break`, or `continue`.
 
-Only the taken branch takes part. Where code generation does not branch for a
-conditional value yet, such as an argument whose branches call a verb or have
-statements, or a branch that writes a scalar declared outside it, `check`
-reports `E1150`: bind the value first, `erg value = if ...;` (see
-`actus explain E1150`).
+Only the taken branch takes part, in every place a conditional value stands.
+Two forms are not lowered yet and `check` reports `E1150`: a branch that
+writes a scalar declared outside it, and a conditional value inside a branch of
+another one; write an `if` statement that assigns a binding declared before it
+(see `actus explain E1150`).
 
 ## Loops
 
