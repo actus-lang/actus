@@ -34,6 +34,9 @@ upper case), a code without an entry, a retired code, a missing or second code
 and an unknown option exit with 2 and plain text on standard error. The entries
 are the files of `docs/language/diagnostics/`.
 
+An agent that speaks the Model Context Protocol can ask the same question
+through `actus mcp`; see [Using Actus with an agent (MCP)](agent-protocol.md).
+
 ## Machine-readable check output
 
 `actus check --format json` writes the result as one JSON document on standard

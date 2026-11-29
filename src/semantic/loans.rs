@@ -4,6 +4,7 @@ use super::analyzer::Analyzer;
 use super::calls::VerbSignature;
 use super::calls::shapes::argument_span;
 use super::errors::{SemanticError, SemanticErrorKind};
+use super::history::{OwnershipCause, OwnershipEventKind, Transition, end_of};
 use super::model::ExclusiveLoan;
 use super::state::AccessState;
 use crate::ast::{Argument, Role};
@@ -47,6 +48,7 @@ impl Analyzer {
         arguments: &[Argument],
         parameter_indices: &[usize],
         signature: &VerbSignature,
+        call_span: crate::lexer::SourceSpan,
     ) -> Result<(), SemanticError> {
         let mut loans: Vec<PendingExclusiveLoan> = Vec::new();
         for (argument, parameter_index) in arguments.iter().zip(parameter_indices) {
@@ -59,7 +61,15 @@ impl Analyzer {
         for (root, loan_id, owner, parameter_index, span) in loans {
             let resumed = self.model.bindings[root].access == AccessState::Suspended { loan_id };
             if resumed {
-                self.model.bindings[root].access = AccessState::Mutable;
+                self.model.record_access(
+                    root,
+                    AccessState::Mutable,
+                    Transition::new(
+                        OwnershipEventKind::Returned,
+                        OwnershipCause::LoanEnded { loan_id },
+                        end_of(call_span),
+                    ),
+                );
             }
             self.model.exclusive_loans.push(ExclusiveLoan {
                 id: loan_id,
@@ -107,7 +117,16 @@ impl Analyzer {
         self.next_loan_id += 1;
         let owner = self.model.bindings[root].name.clone();
         if matches!(self.model.bindings[root].access, AccessState::Mutable) {
-            self.model.bindings[root].access = AccessState::Suspended { loan_id };
+            let cause = OwnershipCause::Loan {
+                callee: callee.to_owned(),
+                parameter: signature.params[parameter_index].0.clone(),
+                loan_id,
+            };
+            self.model.record_access(
+                root,
+                AccessState::Suspended { loan_id },
+                Transition::new(OwnershipEventKind::Loaned, cause, argument_span(argument)),
+            );
         }
         if let Some(field_path) = field_path.filter(|path| !path.is_empty()) {
             self.active_field_loans.push((root, field_path, self.scopes.len()));

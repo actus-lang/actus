@@ -1,18 +1,14 @@
-//! What a command reports and where it goes.
+//! How the command line shows what a command found.
 //!
-//! A command that fails reports [`Finding`]s into a [`FindingSink`] instead of
-//! writing to the terminal itself. The terminal sink prints each finding as the
-//! single line the command line has always printed; a machine-readable sink
-//! collects them instead (ADR-0127). This is a command-line concern: the
-//! diagnostics themselves stay in `crate::diagnostics`.
+//! A [`crate::project_check::Finding`] carries no terminal concern. This module
+//! prints it as the single line the command line has always printed, colored
+//! only when the stream is a terminal and the finding came from source text.
 
-mod finding;
-mod json_sink;
+mod rendering;
 mod sink;
 
 #[cfg(test)]
 mod tests;
 
-pub(in crate::cli) use finding::{ColorPolicy, Finding};
-pub(in crate::cli) use json_sink::JsonSink;
-pub(in crate::cli) use sink::{FindingSink, TerminalSink};
+pub(in crate::cli) use rendering::render_finding;
+pub(in crate::cli) use sink::TerminalSink;

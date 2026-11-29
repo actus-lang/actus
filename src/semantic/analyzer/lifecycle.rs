@@ -102,7 +102,10 @@ impl Analyzer {
         self.validate_stack_limit_native_claims(program)?;
         self.validate_stack_limit_dynamic_dispatch(program)?;
         self.analyze_verbs(program)?;
-        Ok(self.finalize_model())
+        let model = self.finalize_model();
+        #[cfg(debug_assertions)]
+        model.assert_history_agrees();
+        Ok(model)
     }
 
     fn register_import_namespaces(&mut self, program: &Program) {

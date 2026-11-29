@@ -3,6 +3,7 @@ use crate::lexer::SourceSpan;
 
 use super::super::analyzer::Analyzer;
 use super::super::errors::{SemanticError, SemanticErrorKind};
+use super::super::history::{OwnershipCause, Transition};
 use super::super::state::OwnershipState;
 
 impl Analyzer {
@@ -10,6 +11,7 @@ impl Analyzer {
         &mut self,
         expression: &Expr,
         span: SourceSpan,
+        cause: OwnershipCause,
     ) -> Result<(), SemanticError> {
         // A literal, an operator expression, a call result, a field or an
         // element of scalar type is a value with nothing to move (ADR-0126).
@@ -27,7 +29,7 @@ impl Analyzer {
             self.reject_move_out_of_view(expression, span)?;
         }
         if let Expr::FieldAccess { object, field, .. } = expression {
-            return self.move_struct_field(object, field, span);
+            return self.move_struct_field(object, field, span, cause);
         }
         if matches!(expression, Expr::Call { callee, .. } if matches!(callee.as_str(), "Ok" | "Err"))
         {
@@ -46,7 +48,7 @@ impl Analyzer {
                 span,
             });
         };
-        self.move_dat_binding(name, *identifier_span, span)
+        self.move_dat_binding(name, *identifier_span, span, cause)
     }
 
     fn move_dat_binding(
@@ -54,6 +56,7 @@ impl Analyzer {
         name: &str,
         identifier_span: SourceSpan,
         span: SourceSpan,
+        cause: OwnershipCause,
     ) -> Result<(), SemanticError> {
         let index = self.binding(name, identifier_span)?;
         self.reject_ins_dat_transfer(index, name, span)?;
@@ -77,7 +80,7 @@ impl Analyzer {
         if self.binding_is_scalar(index) {
             return Ok(());
         }
-        self.update_dat_ownership(index, name, span)
+        self.update_dat_ownership(index, name, span, cause)
     }
 
     fn update_dat_ownership(
@@ -85,10 +88,15 @@ impl Analyzer {
         index: usize,
         name: &str,
         span: SourceSpan,
+        cause: OwnershipCause,
     ) -> Result<(), SemanticError> {
         match self.model.bindings[index].ownership.clone() {
             OwnershipState::Active => {
-                self.model.bindings[index].ownership = OwnershipState::Moved;
+                self.model.record_ownership(
+                    index,
+                    OwnershipState::Moved,
+                    Transition::moved(cause, span),
+                );
                 self.ownership_change_spans.insert(index, span);
             }
             OwnershipState::PartiallyMoved { .. }
@@ -108,6 +116,7 @@ impl Analyzer {
         object: &Expr,
         field: &str,
         span: SourceSpan,
+        cause: OwnershipCause,
     ) -> Result<(), SemanticError> {
         let Some((name, object_span)) = root_binding(object) else {
             return Err(SemanticError {
@@ -119,7 +128,7 @@ impl Analyzer {
         self.reject_ins_dat_transfer(index, name, span)?;
         self.validate_struct_field_move(object, field, span)?;
         let field_path = format_field_path(object, field);
-        self.apply_struct_field_move(index, name, field_path, span)
+        self.apply_struct_field_move(index, name, field_path, span, cause)
     }
 
     fn apply_struct_field_move(
@@ -128,6 +137,7 @@ impl Analyzer {
         name: &str,
         field_path: String,
         span: SourceSpan,
+        cause: OwnershipCause,
     ) -> Result<(), SemanticError> {
         if self.model.bindings[index].access.is_frozen() {
             return Err(SemanticError {
@@ -139,7 +149,7 @@ impl Analyzer {
                 span,
             });
         }
-        self.update_struct_field_ownership(index, name, field_path, span)
+        self.update_struct_field_ownership(index, name, field_path, span, cause)
     }
 
     fn update_struct_field_ownership(
@@ -148,16 +158,20 @@ impl Analyzer {
         name: &str,
         field_path: String,
         span: SourceSpan,
+        cause: OwnershipCause,
     ) -> Result<(), SemanticError> {
         match self.model.bindings[index].ownership.clone() {
             OwnershipState::Active => {
-                self.model.bindings[index].ownership =
-                    OwnershipState::PartiallyMoved { fields: vec![field_path] };
+                self.model.record_ownership(
+                    index,
+                    OwnershipState::PartiallyMoved { fields: vec![field_path] },
+                    Transition::moved(cause, span),
+                );
                 self.ownership_change_spans.insert(index, span);
                 Ok(())
             }
             OwnershipState::PartiallyMoved { fields } => {
-                self.append_struct_field_move(index, name, fields, field_path, span)
+                self.append_struct_field_move(index, name, fields, field_path, span, cause)
             }
             OwnershipState::Moved => Err(SemanticError {
                 kind: SemanticErrorKind::UseAfterMove { name: name.to_owned() },
@@ -177,6 +191,7 @@ impl Analyzer {
         fields: Vec<String>,
         field_path: String,
         span: SourceSpan,
+        cause: OwnershipCause,
     ) -> Result<(), SemanticError> {
         if fields.iter().any(|moved| paths_overlap(moved, &field_path)) {
             return Err(SemanticError {
@@ -186,7 +201,11 @@ impl Analyzer {
         }
         let mut updated = fields;
         updated.push(field_path);
-        self.model.bindings[index].ownership = OwnershipState::PartiallyMoved { fields: updated };
+        self.model.record_ownership(
+            index,
+            OwnershipState::PartiallyMoved { fields: updated },
+            Transition::moved(cause, span),
+        );
         self.ownership_change_spans.insert(index, span);
         Ok(())
     }

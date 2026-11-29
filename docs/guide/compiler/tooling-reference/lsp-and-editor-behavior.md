@@ -24,6 +24,15 @@ Unsaved source must be analyzed consistently with the current in-memory
 workspace. A new syntax is not complete if the LSP treats it as invalid,
 reorders its docstrings, or reports stale module interfaces.
 
+### Semantic model
+
+The facts behind `actus/semanticModel` (bindings with ownership and access
+state, borrows, loans, cleanup, literals, packs, serializations, declarations
+and target capabilities) are compiler-owned: `SemanticFacts::collect` in
+`src/semantic/facts/` builds them as typed values with byte spans, and carries
+no protocol type. The language server only renders them, adding LSP ranges and
+JSON, so another front end reads the same facts without touching `src/lsp/`.
+
 ### Quick fixes
 
 The server offers the fixes of `actus check --format json` as `quickfix` code

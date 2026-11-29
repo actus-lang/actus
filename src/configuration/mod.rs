@@ -30,3 +30,5 @@ pub use version::{Version, VersionConstraint, VersionError};
 mod tests;
 
 pub(crate) use loading::manifest_path_in_directory;
+pub(crate) use manifest::DEFAULT_EDITION;
+pub(crate) use manifest::find_manifest;

@@ -5,7 +5,9 @@ mod model;
 mod renderer;
 mod strict_codes;
 
-pub use catalog::{CatalogEntry, catalog_entries, catalog_entry};
+pub use catalog::{
+    CatalogEntry, CatalogLookupError, catalog_entries, catalog_entry, find_catalog_entry,
+};
 pub use code::DiagnosticCode;
 pub use fix::{DiagnosticFix, FixApplicability, FixEdit, FixError};
 pub use model::{
@@ -18,7 +20,7 @@ pub use renderer::{
     render_parse_error, render_semantic_error, render_unlocated_diagnostic,
     render_unlocated_semantic_error, semantic_diagnostic,
 };
-pub(crate) use renderer::{parse_error_fixes, semantic_error_fixes};
+pub(crate) use renderer::{line_column, parse_error_fixes, semantic_error_fixes};
 pub use strict_codes::{
     STRICT_ACTUS_FIXTURE_RUST_SOURCE, STRICT_BUNDLED_COMPONENT_MISSING, STRICT_CODE_RANGE_END,
     STRICT_CODE_RANGE_START, STRICT_CONFIGURATION_FAILURE, STRICT_DOCUMENTATION_CONTRADICTION,

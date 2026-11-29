@@ -1,3 +1,4 @@
+use crate::semantic::OwnershipCause;
 use std::collections::HashSet;
 
 use crate::ast::{Expr, StructDef, StructField, StructFieldInit, TypeName, lookup_builtin_type};
@@ -91,7 +92,11 @@ impl Analyzer {
             || (field.role == crate::ast::StructFieldRole::Value
                 && self.is_move_only_aggregate(&initializer.value));
         if owning {
-            self.consume_owned_source(&initializer.value, initializer.span)?;
+            let cause = OwnershipCause::FieldInitializer {
+                struct_name: name.to_owned(),
+                field: initializer.name.clone(),
+            };
+            self.consume_owned_source(&initializer.value, initializer.span, cause)?;
         } else if field.role == crate::ast::StructFieldRole::Abs {
             self.register_view_borrow(&initializer.value, initializer.span)?;
         }
