@@ -8,7 +8,8 @@ use crate::configuration::CompilerConfiguration;
 use crate::diagnostics::{Diagnostic, DiagnosticCode, DiagnosticPhase};
 use crate::lexer::SourceSpan;
 use crate::modules::{
-    ModuleError, ModuleResolver, build_compilation_plan, parse_module, validate_compilation_plan,
+    AnalyzedPlan, ModuleError, ModuleResolver, analyze_compilation_plan, build_compilation_plan,
+    parse_module,
 };
 use crate::session::CompilationSession;
 
@@ -28,6 +29,21 @@ pub(super) fn check_input(
     session: &CompilationSession,
     findings: &mut Vec<Finding>,
 ) -> i32 {
+    // The analysis is only validated here: its models are dropped at once.
+    let valid = analyze_input(configuration, input_path, explicit, session, findings).is_some();
+    if valid { finish_check(session, input_path, configuration, mode, findings) } else { 1 }
+}
+
+/// Loads and analyzes the input the way a check does, up to the strict package
+/// checks. The analysis is `None` when the input is invalid; `findings` then
+/// holds the failure.
+pub(super) fn analyze_input(
+    configuration: &CompilerConfiguration,
+    input_path: &Path,
+    explicit: bool,
+    session: &CompilationSession,
+    findings: &mut Vec<Finding>,
+) -> Option<AnalyzedPlan> {
     if explicit
         && let Some(module_path) = super::configuration_input::module_path_for_file(
             session,
@@ -35,27 +51,22 @@ pub(super) fn check_input(
             input_path,
         )
     {
-        return check_module(configuration, input_path, &module_path, mode, session, findings);
+        return analyze_module(configuration, input_path, &module_path, session, findings);
     }
-    check_source(configuration, input_path, mode, session, findings)
+    analyze_source(configuration, input_path, session, findings)
 }
 
-fn check_source(
+fn analyze_source(
     configuration: &CompilerConfiguration,
     input_path: &Path,
-    mode: ConformanceMode,
     session: &CompilationSession,
     findings: &mut Vec<Finding>,
-) -> i32 {
+) -> Option<AnalyzedPlan> {
     let input = input_path.to_path_buf();
-    let Some(source) = read_check_source(session, &input, findings) else { return 1 };
-    let Some(program) = parse_check_source(&input, session, &source, findings) else { return 1 };
-    let Some(plan) =
-        resolve_check_program(configuration, &input, &source, program, session, findings)
-    else {
-        return 1;
-    };
-    analyze_check_program(&input, &source, session, configuration, mode, plan, findings)
+    let source = read_check_source(session, &input, findings)?;
+    let program = parse_check_source(&input, session, &source, findings)?;
+    let plan = resolve_check_program(configuration, &input, &source, program, session, findings)?;
+    analyze_check_program(&input, &source, session, configuration, plan, findings)
 }
 
 fn read_check_source(
@@ -137,26 +148,27 @@ fn analyze_check_program(
     source: &str,
     session: &CompilationSession,
     configuration: &CompilerConfiguration,
-    mode: ConformanceMode,
     plan: crate::modules::ModuleCompilationPlan,
     findings: &mut Vec<Finding>,
-) -> i32 {
-    if let Err(error) = validate_compilation_plan(
+) -> Option<AnalyzedPlan> {
+    match analyze_compilation_plan(
         &plan,
         configuration.target(),
         configuration.native_backend().backend().name(),
     ) {
-        let programs = plan_programs(&plan);
-        findings.push(module_failure_finding(
-            session.source_map(),
-            input,
-            Some(source),
-            &error,
-            &programs,
-        ));
-        return 1;
+        Ok(analyzed) => Some(analyzed),
+        Err(error) => {
+            let programs = plan_programs(&plan);
+            findings.push(module_failure_finding(
+                session.source_map(),
+                input,
+                Some(source),
+                &error,
+                &programs,
+            ));
+            None
+        }
     }
-    finish_check(session, input, configuration, mode, findings)
 }
 
 /// The strict package checks, once the program is valid.
@@ -175,14 +187,13 @@ fn finish_check(
     0
 }
 
-fn check_module(
+fn analyze_module(
     configuration: &CompilerConfiguration,
     input_path: &Path,
     module_path: &str,
-    mode: ConformanceMode,
     session: &CompilationSession,
     findings: &mut Vec<Finding>,
-) -> i32 {
+) -> Option<AnalyzedPlan> {
     let source_map = session.source_map();
     let resolver = ModuleResolver::with_dependencies_and_runtime(
         configuration.source_root(),
@@ -194,21 +205,30 @@ fn check_module(
     .with_session(session.clone());
     let program = match parse_module(&resolver, module_path) {
         Ok(program) => program,
-        Err(error) => return report_module_error(input_path, error, source_map, &[], findings),
+        Err(error) => {
+            report_module_error(input_path, error, source_map, &[], findings);
+            return None;
+        }
     };
     let plan = match build_compilation_plan(&program, &resolver) {
         Ok(plan) => plan,
-        Err(error) => return report_module_error(input_path, error, source_map, &[], findings),
+        Err(error) => {
+            report_module_error(input_path, error, source_map, &[], findings);
+            return None;
+        }
     };
-    if let Err(error) = validate_compilation_plan(
+    match analyze_compilation_plan(
         &plan,
         configuration.target(),
         configuration.native_backend().backend().name(),
     ) {
-        let programs = plan_programs(&plan);
-        return report_module_error(input_path, error, source_map, &programs, findings);
+        Ok(analyzed) => Some(analyzed),
+        Err(error) => {
+            let programs = plan_programs(&plan);
+            report_module_error(input_path, error, source_map, &programs, findings);
+            None
+        }
     }
-    finish_check(session, input_path, configuration, mode, findings)
 }
 
 fn report_module_error(
@@ -217,7 +237,7 @@ fn report_module_error(
     source_map: &SharedSourceMap,
     programs: &[&crate::ast::Program],
     findings: &mut Vec<Finding>,
-) -> i32 {
+) {
     // The entry file is in the map once it has been read; without its text a
     // failure cannot be placed in it.
     let source = source_map.lock().source_of(input_path).map(str::to_owned);
@@ -228,7 +248,6 @@ fn report_module_error(
         &error,
         programs,
     ));
-    1
 }
 
 /// The programs of a compilation plan, which hold the declarations that a

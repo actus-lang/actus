@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use crate::ast::{Program, TopLevelDecl};
+use crate::semantic::SemanticModel;
 use crate::target::TargetSpec;
 
 use super::super::collision::{ExternalContract, external_contract};
@@ -11,6 +12,24 @@ use super::super::validation::{
     declarations_are_identical_without_spans, export_identity, target_scopes_are_disjoint,
     target_selector,
 };
+
+/// One program of a compilation plan that the semantic analysis accepted,
+/// with what the analysis recorded about it.
+#[derive(Debug)]
+pub(crate) struct AnalyzedProgram {
+    /// The program as the plan holds it, before target filtering.
+    pub(crate) written: Program,
+    /// The program after target filtering and before normalization.
+    pub(crate) targeted: Program,
+    pub(crate) model: SemanticModel,
+}
+
+/// The programs of a compilation plan that validated: the caller, then each
+/// imported unit, each with its semantic model.
+#[derive(Debug)]
+pub(crate) struct AnalyzedPlan {
+    pub(crate) programs: Vec<AnalyzedProgram>,
+}
 
 /// Validates source programs after target filtering and normalization, including
 /// generated serialization verbs, but before generic specialization. The
@@ -26,8 +45,23 @@ pub(crate) fn validate_compilation_plan(
     target: &TargetSpec,
     backend: &str,
 ) -> Result<(), ModuleError> {
+    analyze_compilation_plan(plan, target, backend).map(|_| ())
+}
+
+/// Validates `plan` exactly as [`validate_compilation_plan`] does and keeps the
+/// semantic models of what it analyzed: the caller (which is also the root
+/// unit of the object plan) and every imported unit, each on its own. The
+/// analyses of an imported unit with the root performance context only
+/// validate and are not kept: they repeat the unit with extra declarations.
+pub(crate) fn analyze_compilation_plan(
+    plan: &super::compilation::ModuleCompilationPlan,
+    target: &TargetSpec,
+    backend: &str,
+) -> Result<AnalyzedPlan, ModuleError> {
     let caller = filter_program(plan.caller(), target)?;
-    validate_program(&caller)?;
+    let model = validate_program(&caller)?;
+    let mut programs =
+        vec![AnalyzedProgram { written: plan.caller().clone(), targeted: caller, model }];
     let object_plan = plan.object_plan()?;
     let root_context = object_plan
         .units()
@@ -36,7 +70,7 @@ pub(crate) fn validate_compilation_plan(
         .transpose()?;
     for (index, unit) in object_plan.units().iter().enumerate() {
         let targeted = filter_program(unit.program(), target)?;
-        validate_program(&targeted)?;
+        let model = validate_program(&targeted)?;
         crate::semantic::validate_stack_limit_backend_target(&targeted, target, backend)
             .map_err(|error| ModuleError::Semantic(Box::new(error)))?;
         if index != 0 {
@@ -45,9 +79,10 @@ pub(crate) fn validate_compilation_plan(
                 root_context.as_ref().expect("object plan has a root unit"),
             );
             validate_program(&contextual)?;
+            programs.push(AnalyzedProgram { written: unit.program().clone(), targeted, model });
         }
     }
-    Ok(())
+    Ok(AnalyzedPlan { programs })
 }
 
 fn filter_program(program: &Program, target: &TargetSpec) -> Result<Program, ModuleError> {
@@ -57,10 +92,9 @@ fn filter_program(program: &Program, target: &TargetSpec) -> Result<Program, Mod
 
 /// The plan already annotated `program` (ADR-0108); normalization preserves
 /// the annotation, so validation analyzes it without resolving again.
-fn validate_program(program: &Program) -> Result<(), ModuleError> {
+fn validate_program(program: &Program) -> Result<SemanticModel, ModuleError> {
     let normalized = crate::codegen::normalize_program(program);
     crate::semantic::analyze_resolved(&normalized)
-        .map(|_| ())
         .map_err(|error| ModuleError::Semantic(Box::new(error)))
 }
 

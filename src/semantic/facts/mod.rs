@@ -10,6 +10,7 @@ mod bindings;
 mod collect;
 mod declarations;
 mod layouts;
+mod localize;
 mod target_facts;
 mod type_label;
 

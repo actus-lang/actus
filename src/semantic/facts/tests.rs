@@ -143,3 +143,23 @@ fn a_program_the_analyzer_rejects_has_no_facts() {
         Err(FactsUnavailable::Analysis(_))
     ));
 }
+
+#[test]
+fn facts_split_by_file_keep_spans_relative_to_their_file() {
+    let first = "verb one() -> Int { erg left: u32 = 1u32; return 0; }\n";
+    let second = "verb two() -> Int { erg right: u32 = 2u32; return 0; }\n";
+    let facts = collect(&format!("{first}{second}"));
+    let boundary = first.len();
+    let locate = |span: crate::lexer::SourceSpan| {
+        Some(if span.start < boundary { (1u8, 0) } else { (2u8, boundary) })
+    };
+    let files = facts.split_by_file(locate);
+    assert_eq!(files.iter().map(|(key, _)| *key).collect::<Vec<_>>(), [1, 2]);
+    for ((_, part), (source, name)) in files.iter().zip([(first, "left"), (second, "right")]) {
+        let binding = part.bindings.iter().find(|fact| fact.name == name).expect("binding");
+        assert_eq!(part.bindings.len(), 1);
+        assert!(source[binding.span.start..binding.span.end].starts_with(&format!("erg {name}")));
+        assert_eq!(part.declarations.len(), 1);
+        assert_eq!(part.target, facts.target);
+    }
+}

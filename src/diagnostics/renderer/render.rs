@@ -218,7 +218,7 @@ fn invalid_stack_limit_message(reason: &str) -> String {
     format!("invalid stack limit: {reason}")
 }
 
-pub(super) fn line_column(source: &str, byte_offset: usize) -> (usize, usize) {
+pub(crate) fn line_column(source: &str, byte_offset: usize) -> (usize, usize) {
     let offset = byte_offset.min(source.len());
     let prefix = &source[..offset];
     let line = prefix.bytes().filter(|byte| *byte == b'\n').count() + 1;

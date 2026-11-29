@@ -24,3 +24,18 @@ package sources. It returns the findings in report order and can build the JSON
 `check` document. `actus check` renders that outcome for the terminal and
 `actus mcp` will return the document; neither has its own check logic, and
 `src/project_check/` depends on neither `src/cli/` nor `src/mcp/`.
+
+The same module reads the semantic facts of a whole package. A facts request
+(the input and the source overlays) loads the project exactly as a check does
+and keeps the semantic models of the validated plan instead of discarding them;
+`validate_compilation_plan` and the facts share one analysis path. The result is
+one `FileFacts` per source file, with every span local to its file's text, or the
+findings a check would report when the project does not load or analyze. A
+`ProjectFacts` also answers which bindings are in view at a 1-based line (and
+optionally a 1-based column) of one file, given by path. A binding is in view
+when its declaration starts at or before that place inside its scope, which is
+the smallest block scope the analyzer recorded around it (a verb parameter's is
+the verb). Each one reports its name, role, type, ownership state, access state
+and declaration with line and column. The analyzer records one state per
+binding, as it stands when the binding's scope has been analyzed, not a state
+per statement: a value moved on line 5 is reported as moved on line 4 too.

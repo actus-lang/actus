@@ -12,6 +12,7 @@
 //! plan and the strict package checks. It never prints, never reads standard
 //! input, and depends on neither `cli`, `lsp` nor `mcp`.
 
+mod binding_lookup;
 mod configuration_input;
 mod conformance_mode;
 mod document;
@@ -19,6 +20,7 @@ mod finding;
 mod module_failure;
 mod package_sources;
 mod program_check;
+mod project_facts;
 mod request;
 mod run;
 mod source_findings;
@@ -26,6 +28,8 @@ mod source_findings;
 #[cfg(test)]
 mod tests;
 
+#[cfg_attr(not(test), expect(unused_imports, reason = "the agent server is the first caller"))]
+pub(crate) use binding_lookup::{BindingLookupError, BindingReport};
 pub(crate) use configuration_input::{
     configuration_finding_for_input, entry_path, reject_production_tests,
 };
@@ -33,6 +37,8 @@ pub(crate) use conformance_mode::ConformanceMode;
 pub(crate) use finding::{Finding, FindingOrigin};
 pub(crate) use module_failure::{file_failure_finding, module_failure_finding};
 pub(crate) use package_sources::{package_source_findings, source_limit_findings};
+#[cfg_attr(not(test), expect(unused_imports, reason = "the agent server is the first caller"))]
+pub(crate) use project_facts::{FactsRequest, ProjectFacts, run_project_facts};
 pub(crate) use request::{CheckOutcome, CheckRequest, SourceOverlay};
 pub(crate) use run::run_project_check;
 pub(crate) use source_findings::{file_findings, frontend_findings, unlocated_finding};
