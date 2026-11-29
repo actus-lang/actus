@@ -2,7 +2,7 @@ use actus::lexer::scan;
 use actus::parser::parse;
 use actus::semantic::{CleanupAction, ScopeCleanup, SemanticModel, analyze};
 
-const PRELUDE: &str = "struct Node { value: Int, } struct PlainArena { held: Arena[64], } \
+const PRELUDE: &str = "struct Node { value: Int, } struct PlainArena { erg held: Arena[64], } \
 struct OwnedArena { erg held: Arena[64], } \
 verb take(dat held: Arena[64]) {} verb lend(ins held: Arena[64]) {} verb view(abs held: Arena[64]) {} \
 verb pass(dat held: Arena[64]) -> Arena[64] { return held; } ";

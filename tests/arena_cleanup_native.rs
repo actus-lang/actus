@@ -45,7 +45,7 @@ fn run_on_every_backend(label: &str, source: &str) -> usize {
     ran
 }
 
-const PRELUDE: &str = "struct Node { value: Int, } struct Holder { held: Arena[64], } \
+const PRELUDE: &str = "struct Node { value: Int, } struct Holder { erg held: Arena[64], } \
 verb take(dat held: Arena[64]) {} verb lend(ins held: Arena[64]) {} \
 verb pass(dat held: Arena[64]) -> Arena[64] { return held; } ";
 

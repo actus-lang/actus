@@ -8,6 +8,14 @@
 
 use std::fs;
 use std::process::{Command, Output};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// A number no other call in this test process has used, so tests that run in
+/// parallel never share a temporary file.
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 #[cfg(feature = "llvm")]
 const LLVM: Option<&str> = Some("llvm");
@@ -20,7 +28,7 @@ const CRANELIFT: Option<&str> = None;
 
 fn actus(label: &str, command: &str, source: &str) -> Output {
     let input = std::env::temp_dir()
-        .join(format!("actus-partial-move-{label}-{}", std::process::id()))
+        .join(format!("actus-partial-move-{label}-{}", unique_suffix()))
         .with_extension("act");
     fs::write(&input, source).expect("write fixture");
     let output = Command::new(env!("CARGO_BIN_EXE_actus"))
@@ -37,7 +45,7 @@ fn run_on_every_backend(label: &str, source: &str, valgrind: bool) -> Vec<(Strin
     let mut runs = Vec::new();
     for backend in [LLVM, CRANELIFT].into_iter().flatten() {
         let root = std::env::temp_dir()
-            .join(format!("actus-partial-move-{label}-{backend}-{}", std::process::id()));
+            .join(format!("actus-partial-move-{label}-{backend}-{}", unique_suffix()));
         let input = root.with_extension("act");
         let binary = root.with_extension("bin");
         fs::write(&input, source).expect("write fixture");

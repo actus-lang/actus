@@ -11,6 +11,7 @@ impl Analyzer {
         arguments: &[Argument],
         span: SourceSpan,
     ) -> Result<bool, SemanticError> {
+        self.reject_output_call_value(callee, span)?;
         if arguments.len() == 2 {
             return self.validate_print_format(callee, arguments, span);
         }

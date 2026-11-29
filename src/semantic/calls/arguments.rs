@@ -227,10 +227,15 @@ impl Analyzer {
         {
             return true;
         }
-        // Any other expression of scalar type is a value (ADR-0126); a
-        // binding keeps the checks of its ownership state below.
-        if self.is_scalar_value_expression(expression) {
+        // Any other expression of scalar type is a value (ADR-0126), and a
+        // fresh owned value belongs to nobody else (ADR-0129); a binding
+        // keeps the checks of its ownership state below.
+        if self.is_scalar_value_expression(expression) || self.is_fresh_owned_value(expression) {
             return true;
+        }
+        // A view is not an owner, so an `erg` parameter cannot take it over.
+        if matches!(expression, Expr::Borrow { .. }) {
+            return false;
         }
         let Some(index) = self.root_binding_index(expression) else { return false };
         let role_allowed = matches!(self.model.bindings[index].role, Role::Erg | Role::Dat)

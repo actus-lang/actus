@@ -171,9 +171,10 @@ impl Analyzer {
         self.visit_expression(value)?;
         self.move_aggregate_assignment_source(name, value, span)?;
         self.validate_arena_provenance_target(index, name, value, span)?;
+        self.check_local_arena_assignment(index, name, value, span)?;
         let previous_arena = self.binding_arena_provenance.get(&index).copied();
         self.record_binding_provenance(index, value)?;
-        if self.binding_is_arena(index) {
+        if self.binding_holds_arena(index) {
             self.restore_arena_assignment(index, previous_arena);
         }
         self.plan_try_unwind(value);
@@ -327,16 +328,12 @@ impl Analyzer {
     /// declared or inferred from the initializer. An arena moved from another
     /// owner keeps the provenance of that arena.
     pub(in crate::semantic) fn record_arena_binding(&mut self, index: usize) {
-        if self.binding_is_arena(index) && !self.binding_arena_provenance.contains_key(&index) {
+        if self.binding_holds_arena(index) && !self.binding_arena_provenance.contains_key(&index) {
             let provenance = self.next_arena_id;
             self.next_arena_id += 1;
             self.binding_arena_provenance.insert(index, provenance);
             self.arena_scope_depth.insert(provenance, self.scopes.len());
         }
-    }
-
-    fn binding_is_arena(&self, index: usize) -> bool {
-        self.binding_type_names.get(&index).is_some_and(|type_name| type_name.name == "Arena")
     }
 
     /// Restores the provenance an arena binding had before an assignment

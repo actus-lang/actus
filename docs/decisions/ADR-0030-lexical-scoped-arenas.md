@@ -46,11 +46,34 @@ the callee: it carries provenance, so the callee can `place` into it (bug #81).
 An `ins` arena stays the caller's; a value placed in it cannot be returned and
 cannot be stored into another `ins` parameter, because both would outlive the
 call while the callee cannot see how long the caller keeps the arena (`E1077`).
-An `erg` or `dat` arena parameter is owned by the callee and may be returned as
-the arena itself, which hands it back whole; a value placed in it follows the
-same rules as a value placed in a local arena. Assigning a new arena to an
+[REQ-OWN-0002] An `erg` or `dat` arena parameter is owned by the callee and
+may be returned as the arena itself, which hands the caller's storage back
+whole; a value placed in it follows the same rules as a value placed in a
+local arena. Assigning a new arena to an
 arena binding keeps the binding's provenance and releases the arena it replaces
 (bug #80, ADR-0125).
+
+## Local arenas stay in their verb
+
+The storage of an arena that a verb creates, `Arena[N]()` in its body, is a
+fixed slot of that verb's frame on both back ends (ADR-0125). It ends when the
+verb returns, so the arena cannot outlive the verb.
+
+[REQ-OWN-0001] An arena created by a verb is local to that verb: returning it,
+alone or inside a value that holds it (a struct that owns it, ADR-0130, an
+enum payload or an array), or storing it into a place the caller owns, such as
+a field of a holder parameter, a whole `ins` holder parameter or an element of
+a parameter array, is `E1077`. Only an arena the verb received as an `erg` or
+`dat` parameter can be handed back (REQ-OWN-0002); once such a parameter is
+given a new arena, it holds a local arena and can no longer be returned.
+
+Assigning a new arena to an `ins` arena parameter itself stays accepted: the
+caller's arena is emptied in place and keeps its storage (bug #80), so nothing
+refers into the callee's frame.
+
+Until bug #143 this was not checked: `verb make() -> Arena[64] { return
+Arena[64](); }` compiled, and the returned arena referred to the released
+frame of `make`.
 
 ## Constraints and verification
 

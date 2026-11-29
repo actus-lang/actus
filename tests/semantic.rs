@@ -2,6 +2,8 @@
 mod abs_field_views;
 #[path = "semantic/arena_cleanup.rs"]
 mod arena_cleanup;
+#[path = "semantic/arena_holders.rs"]
+mod arena_holders;
 #[path = "semantic/arenas.rs"]
 mod arenas;
 #[path = "semantic/array_copy.rs"]
@@ -64,6 +66,8 @@ mod literal_contexts;
 mod literal_range;
 #[path = "semantic/loans.rs"]
 mod loans;
+#[path = "semantic/local_arenas.rs"]
+mod local_arenas;
 #[path = "semantic/loop_breaks.rs"]
 mod loop_breaks;
 #[path = "semantic/loop_moves.rs"]
@@ -78,6 +82,8 @@ mod move_only_fields;
 mod move_out_of_view;
 #[path = "semantic/origins.rs"]
 mod origins;
+#[path = "semantic/owned_temporaries.rs"]
+mod owned_temporaries;
 #[path = "semantic/packs.rs"]
 mod packs;
 #[path = "semantic/partial_field_moves.rs"]

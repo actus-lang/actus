@@ -29,6 +29,7 @@ impl Analyzer {
             "internal compiler error: struct literal reached semantic validation without a resolved type",
         );
         self.validate_type_reference(declared_type)?;
+        self.reject_holder_literal_self_reference(name, fields)?;
         let substitution =
             TypeSubstitution::for_type(name, &definition.generic_parameters, type_arguments, span)?;
         self.validate_struct_initializers(name, &definition, &substitution, fields, span)

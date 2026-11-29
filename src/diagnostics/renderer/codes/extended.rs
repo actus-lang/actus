@@ -1,4 +1,4 @@
-use crate::semantic::{ScalarViewTypeError, SemanticErrorKind};
+use crate::semantic::{ArenaHolderError, LocalArenaEscape, ScalarViewTypeError, SemanticErrorKind};
 
 use super::packing;
 
@@ -90,6 +90,22 @@ fn operator_semantic_message(kind: &SemanticErrorKind) -> Option<String> {
     Some(message)
 }
 
+/// The E1077 message for an arena a verb created that leaves the verb: it
+/// names the arena, the holder that holds it and the place it is stored into.
+fn local_arena_escape_message(escape: &LocalArenaEscape) -> String {
+    let arena = &escape.arena;
+    let subject = match &escape.holder {
+        Some(holder) => format!("`{holder}` holds arena `{arena}`, which is local to this verb"),
+        None => format!("arena `{arena}` is local to this verb"),
+    };
+    match &escape.destination {
+        Some(destination) => {
+            format!("{subject}, and cannot be stored into `{destination}`, which the caller owns")
+        }
+        None => format!("{subject}, and cannot be returned"),
+    }
+}
+
 fn arena_semantic_message(kind: &SemanticErrorKind) -> Option<String> {
     let message = match kind {
         SemanticErrorKind::InvalidArenaCapacity { capacity } => {
@@ -97,6 +113,9 @@ fn arena_semantic_message(kind: &SemanticErrorKind) -> Option<String> {
         }
         SemanticErrorKind::ArenaReferenceEscape { name } => {
             format!("arena-derived reference `{name}` cannot escape its arena scope")
+        }
+        SemanticErrorKind::ArenaHolder(ArenaHolderError::LocalArena(escape)) => {
+            local_arena_escape_message(escape)
         }
         SemanticErrorKind::CrossArenaReference { name } => {
             format!("value `{name}` belongs to a different arena provenance")
@@ -106,6 +125,16 @@ fn arena_semantic_message(kind: &SemanticErrorKind) -> Option<String> {
         }
         SemanticErrorKind::ArenaReferenceReleased { arena, reference } => {
             format!("`{reference}` is used after arena `{arena}` was moved or dropped")
+        }
+        SemanticErrorKind::ArenaHolder(ArenaHolderError::FieldRole { struct_name, field }) => {
+            format!(
+                "field `{field}` of `{struct_name}` holds an arena, so it must be declared `erg`"
+            )
+        }
+        SemanticErrorKind::ArenaHolder(ArenaHolderError::SelfReference { holder, field }) => {
+            format!(
+                "field `{field}` of `{holder}` cannot hold a value placed in the arena of `{holder}` or a view of one"
+            )
         }
         _ => return None,
     };

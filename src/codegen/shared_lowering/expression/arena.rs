@@ -27,7 +27,6 @@ pub(super) fn is_place_call(provider: &SharedExpressionProvider<'_>, expression:
         return false;
     };
     method == "place"
-        && matches!(receiver.as_ref(), Expr::Identifier { .. })
         && receiver_type(provider, receiver).is_some_and(|type_name| type_name.name == "Arena")
 }
 
@@ -40,7 +39,6 @@ pub(super) fn lower_place(
         return Err(unsupported(expression_span(expression), "arena placement expected"));
     };
     let arena_type = receiver_type(provider, receiver)
-        .cloned()
         .ok_or_else(|| unsupported(*span, "arena receiver has no nominal type"))?;
     let capacity = arena_capacity(&arena_type, *span)?;
     let pointer_width = pointer_width(provider, &arena_type, *span)?;
@@ -86,12 +84,19 @@ pub(super) fn lower_place(
     Ok(result)
 }
 
-fn receiver_type<'a>(
-    provider: &'a SharedExpressionProvider<'_>,
-    receiver: &Expr,
-) -> Option<&'a TypeName> {
-    let Expr::Identifier { name, .. } = receiver else { return None };
-    provider.binding_value(name).and_then(|value| provider.nominal_type(value))
+/// The type of the arena that `place` is called on: a binding, or a field
+/// path through an arena holder (ADR-0130).
+fn receiver_type(provider: &SharedExpressionProvider<'_>, receiver: &Expr) -> Option<TypeName> {
+    match receiver {
+        Expr::Identifier { name, .. } => {
+            provider.binding_value(name).and_then(|value| provider.nominal_type(value)).cloned()
+        }
+        Expr::FieldAccess { object, field, .. } => {
+            let holder = receiver_type(provider, object)?;
+            provider.layouts.field_for(&holder, field).map(|metadata| metadata.ty.clone())
+        }
+        _ => None,
+    }
 }
 
 fn arena_capacity(type_name: &TypeName, span: SourceSpan) -> Result<u32, BackendContractError> {

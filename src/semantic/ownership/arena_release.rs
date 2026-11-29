@@ -85,9 +85,13 @@ impl Analyzer {
     }
 
     /// Whether `index` is an `erg` or `dat` arena parameter, which the callee
-    /// owns and may hand on, as opposed to an `ins` loan of the caller's arena.
+    /// owns and may hand on (REQ-OWN-0002), as opposed to an `ins` loan of the
+    /// caller's arena. A parameter assigned an arena that this verb created no
+    /// longer names the caller's storage (REQ-OWN-0001).
     pub(in crate::semantic) fn is_arena_owner_parameter(&self, index: usize) -> bool {
-        self.parameter_bindings.contains(&index) && self.is_arena_owner(index)
+        self.parameter_bindings.contains(&index)
+            && self.is_arena_owner(index)
+            && !self.reassigned_arena_parameters.contains(&index)
     }
 
     /// Whether `index` is an `ins` parameter, which outlives the verb call.
@@ -95,12 +99,11 @@ impl Analyzer {
         self.parameter_bindings.contains(&index) && self.model.bindings[index].role == Role::Ins
     }
 
+    /// Whether `index` is an `erg` or `dat` binding of an arena or of a holder
+    /// of one (ADR-0130): the binding that releases the arena.
     fn is_arena_owner(&self, index: usize) -> bool {
         matches!(self.model.bindings[index].role, Role::Erg | Role::Dat)
-            && self
-                .binding_type_names
-                .get(&index)
-                .is_some_and(|type_name| type_name.name == "Arena")
+            && self.binding_holds_arena(index)
     }
 
     fn open_binding_indices(&self) -> HashSet<usize> {

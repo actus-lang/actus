@@ -75,10 +75,11 @@ impl Analyzer {
                 | IntrinsicKind::BufferLength
                 | IntrinsicKind::Crc32
                 | IntrinsicKind::Crc32Matches
-                | IntrinsicKind::ValidateFixedFrame
-                | IntrinsicKind::Print
-                | IntrinsicKind::Eprint,
+                | IntrinsicKind::ValidateFixedFrame,
             ) => Some(BuiltinType::Int),
+            // `print` and `eprint` return nothing, like a verb without a
+            // result type, so their call has no value type (bug #138).
+            Some(IntrinsicKind::Print | IntrinsicKind::Eprint) => None,
             Some(IntrinsicKind::SizeOf | IntrinsicKind::AlignOf) => Some(BuiltinType::Int),
             Some(IntrinsicKind::Copy) => self
                 .inferred_expression_types

@@ -20,7 +20,7 @@ fn check(label: &str, source: &str) -> Output {
     output
 }
 
-const PRELUDE: &str = "struct Node { value: Int, } struct PlainArena { held: Arena[64], } \
+const PRELUDE: &str = "struct Node { value: Int, } struct PlainArena { erg held: Arena[64], } \
 struct PlainBuffer { held: Buffer, } struct Inner { number: Int, } struct PlainStruct { held: Inner, } ";
 
 #[test]

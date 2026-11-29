@@ -21,6 +21,31 @@ state (ADR-0126): it is read and stays usable, and `copy(value: abs x)` of a
 scalar is accepted as the argument too. Inside a generic verb a value of a type
 parameter moves like a resource.
 
+An expression that produces a fresh owned value is accepted as the argument
+without a binding (ADR-0129): a struct or pack literal, an enum constructor, an
+array constructor, a call whose declared result is owned (not `abs`),
+`copy(value: abs x)`. Nobody else holds the value, so the callee owns it and releases it at its
+own exits; the caller releases nothing. A view (`ref x`, an `abs` binding, a call
+that returns `abs`) is not an owned value and is rejected.
+
+```actus
+struct Point {
+    x: Int,
+}
+
+verb make() -> Point {
+    return Point { x: 2, };
+}
+
+verb read(erg point: Point) -> Int {
+    return point.x;
+}
+
+verb main() -> Int {
+    return read(point: erg Point { x: 1, }) + read(point: erg make());
+}
+```
+
 An owner can create a read-only `abs` view for a nested call. It cannot be
 mutated while a conflicting view or loan remains active.
 

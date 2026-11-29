@@ -15,9 +15,13 @@ impl Analyzer {
         arguments: &[crate::ast::Argument],
         span: SourceSpan,
     ) -> Option<Result<(), SemanticError>> {
-        (method == "place")
-            .then(|| self.arena_provenance(receiver))
-            .flatten()
+        if method != "place" {
+            return None;
+        }
+        if let Err(error) = self.reject_place_through_view(receiver, span) {
+            return Some(Err(error));
+        }
+        self.arena_provenance(receiver)
             .map(|arena_id| self.visit_arena_place(receiver, arena_id, arguments, span))
     }
 
@@ -83,9 +87,8 @@ impl Analyzer {
             Expr::MethodCall { span, .. } | Expr::Call { span, .. } => self
                 .expression_arena_provenance
                 .get(&self.expression_cache_key(*span))
-                .copied()
-                .into_iter()
-                .collect(),
+                .map(|arena| HashSet::from([*arena]))
+                .unwrap_or_else(|| self.payload_arena_provenances(expression)),
             Expr::Grouping { expression, .. }
             | Expr::Borrow { expression, .. }
             | Expr::Unary { expression, .. }
@@ -97,6 +100,7 @@ impl Analyzer {
             Expr::FieldAccess { object, field, .. } => self
                 .root_binding_index(object)
                 .and_then(|index| self.field_arena_provenance.get(&(index, field.clone())).copied())
+                .or_else(|| self.holder_field_provenance(object, field))
                 .into_iter()
                 .collect(),
             Expr::Index { target, .. }

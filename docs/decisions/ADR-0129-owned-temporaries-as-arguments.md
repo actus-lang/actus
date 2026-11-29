@@ -1,0 +1,90 @@
+# ADR-0129: Owned Temporaries as `erg` and `dat` Arguments
+
+## Status
+
+Accepted.
+
+## Context
+
+ADR-0124 makes a struct, an enum and a pack move on an `erg` or `dat`
+argument, and ADR-0126 accepts any scalar expression, such as `a + 1`, as an
+`erg` or `dat` argument because the value it produces belongs to nobody else.
+An aggregate value that is produced right at the call is in the same position,
+but the analyzer rejects it unless it is first bound to a name (bug #133):
+
+| Call | Today |
+| --- | --- |
+| `take(p: erg P { x: 1, })` | E1016 |
+| `take(p: erg make())`, where `make` returns a `P` | E1016 |
+| `te(e: erg E.A(1))` | E1016 |
+| `give(p: dat P { x: 1, })` | E1010, ``invalid dat argument `expression` `` |
+| `erg q = P { x: 1, }; take(p: erg q);` | accepted |
+
+The binding adds nothing: no other name holds the value, so there is nothing to
+move out of and nothing to freeze. The message of the `dat` case does not even
+name the construct.
+
+## Decision
+
+### A fresh owned value is accepted
+
+An expression that produces a fresh owned value is accepted as an `erg` or
+`dat` argument, exactly where a binding of that value would be accepted. A
+fresh owned value is produced by:
+
+- a struct or pack literal;
+- an enum constructor, with or without a payload, including `Ok(...)` and
+  `Err(...)`;
+- an array literal;
+- a call whose result is owned, that is, a declared result without `abs`;
+- `copy(value: abs x)`;
+- any of these in parentheses.
+
+The value moves into the callee, as a bound value moves on that argument
+(ADR-0124). The caller keeps nothing of it and releases nothing; the callee
+owns it and releases it at its own exits (ADR-0125). The role stays written at
+the call, as every role is.
+
+### An `if` or `case` argument is a follow-up
+
+An `if` or `case` whose every branch value is a fresh owned value is a fresh
+owned value too, but neither back end lowers an aggregate `if` or `case` in
+argument position yet. Until code generation supports it, such an argument
+stays rejected as before, so no program that passes `check` fails in code
+generation. Binding the value first (`erg h = if ...;`) is accepted.
+
+### What stays rejected
+
+A value that somebody else holds is still not a fresh owned value:
+
+- a view, such as `ref x`, an `abs` binding, or a call whose result is `abs`;
+- a field, a payload or an array element read out of an owner, which keeps
+  E1010 and its `copy(value: abs ...)` rule (ADR-0124);
+- a name, which keeps the existing move rules;
+- `ref x` given to an `erg` parameter, which was accepted by mistake because
+  the check looked at the root binding of the view.
+
+### Messages
+
+The E1010 message of a `dat` argument names the construct it rejects, as other
+messages already do, instead of the word `expression`.
+
+## Consequences
+
+- Programs that bound an aggregate only to pass it on can pass it directly.
+  No program that compiles today changes meaning.
+- A temporary passed to `erg` or `dat` has no binding, so it has no ownership
+  history (ADR-0128) in the caller.
+- The catalog entries of E1016 and E1010 describe the accepted forms.
+
+## Alternatives Considered
+
+### Keep the binding and improve the message
+
+Rejected. The binding makes no ownership visible that the role at the call
+does not already show, and scalars are already accepted the other way.
+
+### Accept every expression
+
+Rejected. A view or an element read out of an owner is not owned by the
+argument, so moving it would break ADR-0021 and ADR-0124.

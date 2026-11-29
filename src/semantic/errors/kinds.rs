@@ -1,5 +1,4 @@
-use super::{PackLayoutError, ScalarViewTypeError};
-
+use super::{ArenaHolderError, PackLayoutError, ScalarViewTypeError};
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum SemanticErrorKind {
     DuplicateBinding {
@@ -493,6 +492,7 @@ pub enum SemanticErrorKind {
     PackLayout(PackLayoutError),
     /// An `abs` role written on a scalar type argument or enum payload.
     ScalarViewType(ScalarViewTypeError),
+    ArenaHolder(ArenaHolderError),
     InvalidSerializationContract {
         contract: String,
         reason: String,
