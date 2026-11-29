@@ -1,5 +1,6 @@
 #[cfg(unix)]
 use std::fs;
+#[cfg(unix)]
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[cfg(unix)]
@@ -7,6 +8,7 @@ use actus::cli::run_with_args;
 
 /// A number no other call in this test process has used, so tests that run in
 /// parallel never share a temporary file.
+#[cfg(unix)]
 fn unique_suffix() -> String {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
