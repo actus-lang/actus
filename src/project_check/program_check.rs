@@ -1,0 +1,240 @@
+//! The checks of one entry file or module, once the configuration and the
+//! session are known.
+
+use std::path::Path;
+
+use crate::SharedSourceMap;
+use crate::configuration::CompilerConfiguration;
+use crate::diagnostics::{Diagnostic, DiagnosticCode, DiagnosticPhase};
+use crate::lexer::SourceSpan;
+use crate::modules::{
+    ModuleError, ModuleResolver, build_compilation_plan, parse_module, validate_compilation_plan,
+};
+use crate::session::CompilationSession;
+
+use super::conformance_mode::ConformanceMode;
+use super::finding::Finding;
+use super::module_failure::module_failure_finding;
+use super::package_sources::package_source_findings;
+use super::source_findings::frontend_findings;
+
+/// Checks the input and appends what it finds to `findings`. Returns the exit
+/// status: `0` when the input and, in strict mode, the package are valid.
+pub(super) fn check_input(
+    configuration: &CompilerConfiguration,
+    input_path: &Path,
+    explicit: bool,
+    mode: ConformanceMode,
+    session: &CompilationSession,
+    findings: &mut Vec<Finding>,
+) -> i32 {
+    if explicit
+        && let Some(module_path) = super::configuration_input::module_path_for_file(
+            session,
+            configuration.source_root(),
+            input_path,
+        )
+    {
+        return check_module(configuration, input_path, &module_path, mode, session, findings);
+    }
+    check_source(configuration, input_path, mode, session, findings)
+}
+
+fn check_source(
+    configuration: &CompilerConfiguration,
+    input_path: &Path,
+    mode: ConformanceMode,
+    session: &CompilationSession,
+    findings: &mut Vec<Finding>,
+) -> i32 {
+    let input = input_path.to_path_buf();
+    let Some(source) = read_check_source(session, &input, findings) else { return 1 };
+    let Some(program) = parse_check_source(&input, session, &source, findings) else { return 1 };
+    let Some(plan) =
+        resolve_check_program(configuration, &input, &source, program, session, findings)
+    else {
+        return 1;
+    };
+    analyze_check_program(&input, &source, session, configuration, mode, plan, findings)
+}
+
+fn read_check_source(
+    session: &CompilationSession,
+    input: &Path,
+    findings: &mut Vec<Finding>,
+) -> Option<String> {
+    match session.read_source(input) {
+        Ok(source) => Some(source),
+        Err(error) => {
+            findings.push(read_failure_finding(input, &error));
+            None
+        }
+    }
+}
+
+/// The finding of an input file that cannot be read: `E1105`, about the whole
+/// file, like a module source file that cannot be read.
+pub(super) fn read_failure_finding(input: &Path, error: &std::io::Error) -> Finding {
+    let diagnostic = Diagnostic::error(
+        DiagnosticCode::MODULE_READ_FAILURE.as_str(),
+        SourceSpan::new(0, 0),
+        format!("cannot read `{}`: {error}", input.display()),
+    )
+    .with_phase(DiagnosticPhase::Module);
+    Finding::unlocated(Some(&input.display().to_string()), diagnostic)
+}
+
+fn parse_check_source(
+    input: &Path,
+    session: &CompilationSession,
+    source: &str,
+    findings: &mut Vec<Finding>,
+) -> Option<crate::ast::Program> {
+    match session.parse(input, source).program() {
+        Ok(program) => Some(program),
+        Err(error) => {
+            findings.extend(frontend_findings(session.source_map(), input, source, &error));
+            None
+        }
+    }
+}
+
+fn resolve_check_program(
+    configuration: &CompilerConfiguration,
+    input: &Path,
+    source: &str,
+    program: crate::ast::Program,
+    session: &CompilationSession,
+    findings: &mut Vec<Finding>,
+) -> Option<crate::modules::ModuleCompilationPlan> {
+    let resolver = ModuleResolver::with_dependencies_and_runtime(
+        configuration.source_root(),
+        configuration.dependency_roots(),
+        configuration.runtime_source_root(),
+        configuration.runtime_module_roots(),
+    )
+    .with_package_identity(configuration.package_identity(), configuration.source_root())
+    .with_session(session.clone());
+    let plan = super::configuration_input::reject_production_tests(configuration, input, &program)
+        .and_then(|()| build_compilation_plan(&program, &resolver));
+    match plan {
+        Ok(plan) => Some(plan),
+        Err(error) => {
+            findings.push(module_failure_finding(
+                session.source_map(),
+                input,
+                Some(source),
+                &error,
+                &[],
+            ));
+            None
+        }
+    }
+}
+
+fn analyze_check_program(
+    input: &Path,
+    source: &str,
+    session: &CompilationSession,
+    configuration: &CompilerConfiguration,
+    mode: ConformanceMode,
+    plan: crate::modules::ModuleCompilationPlan,
+    findings: &mut Vec<Finding>,
+) -> i32 {
+    if let Err(error) = validate_compilation_plan(
+        &plan,
+        configuration.target(),
+        configuration.native_backend().backend().name(),
+    ) {
+        let programs = plan_programs(&plan);
+        findings.push(module_failure_finding(
+            session.source_map(),
+            input,
+            Some(source),
+            &error,
+            &programs,
+        ));
+        return 1;
+    }
+    finish_check(session, input, configuration, mode, findings)
+}
+
+/// The strict package checks, once the program is valid.
+fn finish_check(
+    session: &CompilationSession,
+    input: &Path,
+    configuration: &CompilerConfiguration,
+    mode: ConformanceMode,
+    findings: &mut Vec<Finding>,
+) -> i32 {
+    let package_findings = package_source_findings(Some(session), Some(input), configuration, mode);
+    if !package_findings.is_empty() {
+        findings.extend(package_findings);
+        return 1;
+    }
+    0
+}
+
+fn check_module(
+    configuration: &CompilerConfiguration,
+    input_path: &Path,
+    module_path: &str,
+    mode: ConformanceMode,
+    session: &CompilationSession,
+    findings: &mut Vec<Finding>,
+) -> i32 {
+    let source_map = session.source_map();
+    let resolver = ModuleResolver::with_dependencies_and_runtime(
+        configuration.source_root(),
+        configuration.dependency_roots(),
+        configuration.runtime_source_root(),
+        configuration.runtime_module_roots(),
+    )
+    .with_package_identity(configuration.package_identity(), configuration.source_root())
+    .with_session(session.clone());
+    let program = match parse_module(&resolver, module_path) {
+        Ok(program) => program,
+        Err(error) => return report_module_error(input_path, error, source_map, &[], findings),
+    };
+    let plan = match build_compilation_plan(&program, &resolver) {
+        Ok(plan) => plan,
+        Err(error) => return report_module_error(input_path, error, source_map, &[], findings),
+    };
+    if let Err(error) = validate_compilation_plan(
+        &plan,
+        configuration.target(),
+        configuration.native_backend().backend().name(),
+    ) {
+        let programs = plan_programs(&plan);
+        return report_module_error(input_path, error, source_map, &programs, findings);
+    }
+    finish_check(session, input_path, configuration, mode, findings)
+}
+
+fn report_module_error(
+    input_path: &Path,
+    error: ModuleError,
+    source_map: &SharedSourceMap,
+    programs: &[&crate::ast::Program],
+    findings: &mut Vec<Finding>,
+) -> i32 {
+    // The entry file is in the map once it has been read; without its text a
+    // failure cannot be placed in it.
+    let source = source_map.lock().source_of(input_path).map(str::to_owned);
+    findings.push(module_failure_finding(
+        source_map,
+        input_path,
+        source.as_deref(),
+        &error,
+        programs,
+    ));
+    1
+}
+
+/// The programs of a compilation plan, which hold the declarations that a
+/// semantic failure of the plan names.
+fn plan_programs(plan: &crate::modules::ModuleCompilationPlan) -> Vec<&crate::ast::Program> {
+    let mut programs = vec![plan.caller(), plan.local()];
+    programs.extend(plan.units().iter().map(|unit| unit.implementation()));
+    programs
+}

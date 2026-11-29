@@ -13,6 +13,7 @@ pub mod lsp;
 pub mod modules;
 pub mod packaging;
 pub mod parser;
+mod project_check;
 pub mod registry;
 pub mod runtime;
 pub mod semantic;

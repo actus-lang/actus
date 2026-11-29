@@ -404,8 +404,14 @@ fn plan_frontend_parses_only_through_the_compilation_session() {
     let forbidden = ["crate::parser::parse", "crate::lexer::scan", "scan_at("];
     let mut sources = rust_sources(&repository_path("src/modules"));
     sources.extend(
-        ["src/cli/check.rs", "src/cli/build/loading.rs", "src/cli/test_runner/collection.rs"]
-            .map(repository_path),
+        [
+            "src/cli/check.rs",
+            "src/project_check/program_check.rs",
+            "src/project_check/run.rs",
+            "src/cli/build/loading.rs",
+            "src/cli/test_runner/collection.rs",
+        ]
+        .map(repository_path),
     );
     for path in sources {
         if path.file_name().is_some_and(|name| name == "tests.rs") {
@@ -441,6 +447,28 @@ fn compiler_layers_do_not_import_reverse_pipeline_or_backend_logic() {
     assert_layer_excludes(
         "src/codegen",
         &["SemanticErrorKind", "SemanticError", "Analyzer", "render_diagnostic"],
+    );
+}
+
+#[test]
+fn project_check_never_prints_and_does_not_depend_on_front_ends() {
+    // ADR-0127: the project check returns its findings; only a front end
+    // (the command line, the language server, the agent server) writes them.
+    assert_layer_excludes(
+        "src/project_check",
+        &[
+            "crate::cli",
+            "crate::lsp",
+            "crate::mcp",
+            "println!",
+            "eprintln!",
+            "print!(",
+            "eprint!(",
+            "outln!",
+            "errln!",
+            "io::stdout",
+            "io::stderr",
+        ],
     );
 }
 
