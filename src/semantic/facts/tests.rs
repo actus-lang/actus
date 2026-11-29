@@ -163,3 +163,25 @@ fn facts_split_by_file_keep_spans_relative_to_their_file() {
         assert_eq!(part.target, facts.target);
     }
 }
+
+#[test]
+fn a_binding_fact_carries_its_history_and_the_split_rebases_it() {
+    let first = "verb one() -> Int { return 0; }\n";
+    let second = "verb take(dat bytes: Buffer) { }\nverb two() -> Int { erg data = Buffer[2]; take(bytes: data); return 0; }\n";
+    let facts = collect(&format!("{first}{second}"));
+    let boundary = first.len();
+    let locate = |span: crate::lexer::SourceSpan| {
+        Some(if span.start < boundary { (1u8, 0) } else { (2u8, boundary) })
+    };
+    let (_, part) =
+        facts.split_by_file(locate).into_iter().find(|(key, _)| *key == 2).expect("file");
+    let data = part.bindings.iter().find(|fact| fact.name == "data").expect("binding fact");
+    let [moved] = data.history.as_slice() else { panic!("one event: {:?}", data.history) };
+    assert_eq!(moved.ownership_after, OwnershipState::Moved);
+    assert!(second[moved.span.start..moved.span.end].starts_with("data"));
+    assert_eq!(
+        data.state_at(second.find("take(bytes").expect("call")).ownership,
+        OwnershipState::Active
+    );
+    assert_eq!(data.state_at(second.len()).ownership, OwnershipState::Moved);
+}

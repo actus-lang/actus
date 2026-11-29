@@ -1,5 +1,6 @@
 use crate::ast::{Block, Expr, Place, Role, Stmt, TypeName};
 use crate::lexer::SourceSpan;
+use crate::semantic::OwnershipCause;
 
 use super::super::errors::{SemanticError, SemanticErrorKind};
 use super::is_origin_return_expression;
@@ -203,7 +204,7 @@ impl Analyzer {
             self.reject_move_out_of_view(value, span)?;
         }
         if matches!(value, Expr::Identifier { .. } | Expr::FieldAccess { .. }) {
-            self.move_dat_argument(value, span)?;
+            self.move_dat_argument(value, span, OwnershipCause::Assignment)?;
         }
         Ok(())
     }
@@ -283,7 +284,7 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         if *role == Role::Erg {
             // A struct or enum read from a field moves by its field path.
-            self.consume_owned_source(initializer, span)?;
+            self.consume_owned_source(initializer, span, OwnershipCause::Binding)?;
         }
         if *role == Role::Abs {
             self.register_borrow(initializer, span)?;

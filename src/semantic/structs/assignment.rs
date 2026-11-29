@@ -1,5 +1,6 @@
 use crate::ast::{Expr, Role};
 use crate::lexer::SourceSpan;
+use crate::semantic::OwnershipCause;
 
 use super::super::analyzer::Analyzer;
 use super::super::errors::{SemanticError, SemanticErrorKind};
@@ -139,7 +140,11 @@ impl Analyzer {
         let owning = struct_field.role != crate::ast::StructFieldRole::Abs
             && self.argument_moves_source(value, &expected);
         if owning {
-            self.consume_owned_source(value, span)?;
+            self.consume_owned_source(
+                value,
+                span,
+                OwnershipCause::FieldAssignment { field: field.to_owned() },
+            )?;
         }
         if !matches!(
             struct_field.role,

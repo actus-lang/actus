@@ -1,16 +1,19 @@
 //! The bindings in view at a place of a source file.
 //!
-//! The analyzer records one entry per binding: its declaration and the state
-//! the binding has when the analysis of its scope has finished. It does not
-//! record the state before or after each statement, so a lookup reports the
-//! scope-end state of every binding it returns, never a state "at" the line.
+//! The analyzer records, for each binding, its declaration and the ordered
+//! events that change its ownership or access state (ADR-0128). A lookup
+//! reports the state each binding has at the place asked about, which is the
+//! state after the last event that starts at or before the place, with that
+//! event.
 #![cfg_attr(not(test), expect(dead_code, reason = "the agent server is the first caller"))]
 
 use std::path::Path;
 
 use crate::ast::Role;
 use crate::lexer::SourceSpan;
-use crate::semantic::{AccessState, BindingFact, OwnershipState, SemanticFacts};
+use crate::semantic::{
+    AccessState, BindingFact, OwnershipCause, OwnershipEventKind, OwnershipState, SemanticFacts,
+};
 use crate::source_map::canonical_path;
 
 use super::project_facts::{FileFacts, ProjectFacts};
@@ -21,16 +24,28 @@ pub(crate) struct BindingReport {
     pub(crate) name: String,
     pub(crate) role: Role,
     pub(crate) type_name: String,
-    /// The ownership state at the end of the binding's scope (a moved owner
-    /// stays `Moved`), not at the queried line.
+    /// The ownership state at the queried place.
     pub(crate) ownership: OwnershipState,
-    /// The access state at the end of the binding's scope: a borrow or a
-    /// loan that froze the binding has ended by then.
+    /// The access state at the queried place.
     pub(crate) access: AccessState,
+    /// The event that put the binding in that state; `None` when the binding
+    /// still has the state of its declaration.
+    pub(crate) changed_by: Option<StateChange>,
     /// The declaration, as a byte range of the file's text.
     pub(crate) span: SourceSpan,
     /// The 1-based line and 1-based character column where the declaration
     /// starts.
+    pub(crate) line: usize,
+    pub(crate) column: usize,
+}
+
+/// The event that last changed a binding before the queried place.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct StateChange {
+    pub(crate) kind: OwnershipEventKind,
+    pub(crate) cause: OwnershipCause,
+    /// The 1-based line and 1-based character column where the event's
+    /// construct starts.
     pub(crate) line: usize,
     pub(crate) column: usize,
 }
@@ -62,8 +77,8 @@ impl ProjectFacts {
     /// header is attributed to the scope that encloses the header. Without a
     /// column the place is the end of the line.
     ///
-    /// The state of each binding is the one the analyzer recorded at the end
-    /// of its scope; see [`BindingReport`].
+    /// The state of each binding is its state at the place, with the event
+    /// that caused it; see [`BindingReport`].
     pub(crate) fn bindings_at(
         &self,
         path: &Path,
@@ -81,7 +96,7 @@ impl ProjectFacts {
             })
             .collect::<Vec<_>>();
         visible.sort_by_key(|binding| (binding.span.start, binding.index));
-        Ok(visible.into_iter().map(|binding| report(&file.source, binding)).collect())
+        Ok(visible.into_iter().map(|binding| report(&file.source, binding, place)).collect())
     }
 }
 
@@ -126,14 +141,20 @@ fn scope_contains(facts: &SemanticFacts, binding: &BindingFact, place: usize) ->
     innermost.is_some_and(|span| place <= span.end)
 }
 
-fn report(source: &str, binding: &BindingFact) -> BindingReport {
+fn report(source: &str, binding: &BindingFact, place: usize) -> BindingReport {
     let (line, column) = crate::diagnostics::line_column(source, binding.span.start);
+    let at_place = binding.state_at(place);
+    let changed_by = at_place.event.map(|event| {
+        let (line, column) = crate::diagnostics::line_column(source, event.span.start);
+        StateChange { kind: event.kind, cause: event.cause.clone(), line, column }
+    });
     BindingReport {
         name: binding.name.clone(),
         role: binding.role.clone(),
         type_name: binding.type_name.clone(),
-        ownership: binding.ownership.clone(),
-        access: binding.access.clone(),
+        ownership: at_place.ownership,
+        access: at_place.access,
+        changed_by,
         span: binding.span,
         line,
         column,

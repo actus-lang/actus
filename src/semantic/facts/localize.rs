@@ -33,6 +33,9 @@ impl FileLocal for BindingFact {
     }
     fn rebase(&mut self, base: usize) {
         rebased(&mut self.span, base);
+        for event in &mut self.history {
+            rebased(&mut event.span, base);
+        }
     }
 }
 

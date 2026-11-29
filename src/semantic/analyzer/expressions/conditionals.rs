@@ -1,7 +1,10 @@
 use crate::ast::{Expr, IfBranch, PrimitiveType, Stmt, primitive_type};
+use crate::semantic::OwnershipCause;
+use crate::semantic::history::{OwnershipEventKind, Transition, end_of, start_of};
 
 use super::super::errors::{BranchConstruct, SemanticError, SemanticErrorKind, describe_ownership};
 use super::Analyzer;
+use crate::lexer::SourceSpan;
 use crate::semantic::analyzer::canonical_type_name;
 use crate::semantic::analyzer::validation::expression_span;
 use crate::semantic::calls::shapes::integer_literal_takes_type;
@@ -66,11 +69,12 @@ impl Analyzer {
         let watermark = self.next_borrow_id;
         let then_returns = self.visit_branch_block(then_branch, returning)?;
         if then_returns || branch_diverges(then_branch) {
-            self.end_leaving_holder_borrows(watermark);
+            self.end_leaving_holder_borrows(watermark, then_branch.span);
         }
         let mut arm_views = self.block_tail_view_origins(then_branch);
         let then_state = self.snapshot_binding_prefix(binding_count);
-        self.restore_binding_states(&initial_state);
+        let else_span = else_span(then_branch, else_branch);
+        self.restore_for_else(&initial_state, else_span);
         let watermark = self.next_borrow_id;
         let else_returns = match else_branch {
             Some(IfBranch::Block(block)) => {
@@ -89,7 +93,7 @@ impl Analyzer {
             None => false,
         };
         if else_returns || else_branch.is_some_and(|branch| else_branch_diverges(self, branch)) {
-            self.end_leaving_holder_borrows(watermark);
+            self.end_leaving_holder_borrows(watermark, else_span);
         }
         self.record_conditional_views(expression_span(expression), arm_views);
         let else_state = self.snapshot_binding_prefix(binding_count);
@@ -172,7 +176,7 @@ impl Analyzer {
         if let Some(Stmt::Expression { expression, span }) = tail
             && (returning || span.end == expression_span(expression).end)
         {
-            self.consume_value_tail(expression, *span)?;
+            self.consume_value_tail(expression, *span, OwnershipCause::BlockValue)?;
         }
         let leaves = returning && (nested || !branch_diverges(block));
         if leaves && !nested {
@@ -180,6 +184,17 @@ impl Analyzer {
         }
         self.leave_branch_scope();
         Ok(leaves)
+    }
+
+    /// Starts the path of the `else` part of an `if` from the state before
+    /// the `if`; the path that skips the `then` block starts there too.
+    fn restore_for_else(&mut self, initial_state: &[BranchState], else_span: SourceSpan) {
+        let else_start = Transition::new(
+            OwnershipEventKind::Restored,
+            OwnershipCause::BranchStart(BranchConstruct::If),
+            start_of(else_span),
+        );
+        self.restore_binding_states(initial_state, &else_start);
     }
 
     fn join_if_states(
@@ -197,20 +212,25 @@ impl Analyzer {
         let then_diverges = then_returns || branch_diverges(then_branch);
         let else_diverges =
             else_returns || else_branch.is_some_and(|branch| else_branch_diverges(self, branch));
+        let joined = Transition::new(
+            OwnershipEventKind::Joined,
+            OwnershipCause::BranchJoin(BranchConstruct::If),
+            end_of(expression_span(expression)),
+        );
         match (then_diverges, else_diverges) {
-            (true, false) => self.restore_binding_states(else_state),
-            (false, true) => self.restore_binding_states(then_state),
-            (true, true) => self.restore_binding_states(initial_state),
+            (true, false) => self.restore_binding_states(else_state, &joined),
+            (false, true) => self.restore_binding_states(then_state, &joined),
+            (true, true) => self.restore_binding_states(initial_state, &joined),
             (false, false) => {
                 self.validate_branch_join(
                     &[then_state.to_vec(), else_state.to_vec()],
                     BranchConstruct::If,
                     expression_span(expression),
                 )?;
-                self.restore_binding_states(then_state);
+                self.restore_binding_states(then_state, &joined);
             }
         }
-        self.refreeze_holder_borrows();
+        self.refreeze_holder_borrows(expression_span(expression));
         Ok(())
     }
 
@@ -347,5 +367,16 @@ fn else_branch_diverges(analyzer: &Analyzer, branch: &IfBranch) -> bool {
     match branch {
         IfBranch::Block(block) => branch_diverges(block),
         IfBranch::ElseIf(expression) => analyzer.expression_type_name(expression).is_none(),
+    }
+}
+
+/// The span of the `else` part of an `if`: its block or its nested `if`. An
+/// `if` without one has the empty span at the end of its `then` block, where
+/// the path that skips the block begins.
+fn else_span(then_branch: &crate::ast::Block, else_branch: Option<&IfBranch>) -> SourceSpan {
+    match else_branch {
+        Some(IfBranch::Block(block)) => block.span,
+        Some(IfBranch::ElseIf(nested)) => expression_span(nested),
+        None => end_of(then_branch.span),
     }
 }

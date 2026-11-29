@@ -6,10 +6,10 @@ use crate::lexer::SourceSpan;
 
 use super::{
     BindingLookupError, CheckOutcome, CheckRequest, ConformanceMode, FactsRequest, Finding,
-    FindingOrigin, ProjectFacts, SourceOverlay, run_project_check, run_project_facts,
+    FindingOrigin, ProjectFacts, SourceOverlay, StateChange, run_project_check, run_project_facts,
 };
 use crate::ast::Role;
-use crate::semantic::OwnershipState;
+use crate::semantic::{OwnershipCause, OwnershipEventKind, OwnershipState};
 
 const MANIFEST: &str =
     "[package]\nname = \"overlaid\"\nversion = \"0.1.0\"\nedition = \"alpha\"\nentry = \"main\"\n";
@@ -185,7 +185,7 @@ fn names(bindings: &[super::BindingReport]) -> Vec<&str> {
 }
 
 #[test]
-fn a_line_lookup_reports_the_bindings_declared_by_then_with_their_scope_end_state() {
+fn a_line_lookup_reports_the_bindings_declared_by_then_with_their_state_at_the_place() {
     let root = project("lookup-line", MOVE_MAIN);
     let entry = root.join("src/main.act");
     let facts = facts_of(&entry, Vec::new());
@@ -194,14 +194,49 @@ fn a_line_lookup_reports_the_bindings_declared_by_then_with_their_scope_end_stat
     let data = &at_declaration[0];
     assert_eq!((data.role.clone(), data.type_name.as_str()), (Role::Erg, "Buffer"));
     assert_eq!((data.line, data.column), (4, 5));
-    // The analyzer records no state per statement: `data` is moved by the
-    // call on line 5 and is reported as moved on line 4 as well.
-    assert_eq!(data.ownership, OwnershipState::Moved);
+    // `data` is moved by the call on line 5, so it is still owned at the end
+    // of line 4 and nothing has changed it yet.
+    assert_eq!(data.ownership, OwnershipState::Active);
+    assert_eq!(data.changed_by, None);
     let at_return = facts.bindings_at(&entry, 7, None).expect("line 7");
     assert_eq!(names(&at_return), ["data", "later"]);
+    assert_eq!(at_return[0].ownership, OwnershipState::Moved);
+    let moved_by = at_return[0].changed_by.as_ref().expect("the move is reported");
+    assert_eq!(moved_by.kind, OwnershipEventKind::Moved);
+    assert_eq!(
+        moved_by.cause,
+        OwnershipCause::DatArgument { callee: "take".to_owned(), parameter: "bytes".to_owned() }
+    );
+    assert_eq!((moved_by.line, moved_by.column), (5, 17));
     let in_take = facts.bindings_at(&entry, 1, None).expect("line 1");
     assert_eq!(names(&in_take), ["bytes"]);
     assert_eq!(in_take[0].role, Role::Dat);
+    fs::remove_dir_all(&root).expect("remove the project");
+}
+
+#[test]
+fn the_state_changes_inside_the_line_of_the_call_that_moves_the_buffer() {
+    let root = project("lookup-move-line", MOVE_MAIN);
+    let entry = root.join("src/main.act");
+    let facts = facts_of(&entry, Vec::new());
+    // Line 5 is `    take(bytes: data);`: the move starts at the argument, column 17.
+    let before_call = facts.bindings_at(&entry, 5, Some(5)).expect("column 5");
+    assert_eq!(before_call[0].ownership, OwnershipState::Active);
+    assert_eq!(before_call[0].changed_by, None);
+    let end_of_line = facts.bindings_at(&entry, 5, None).expect("end of line 5");
+    assert_eq!(end_of_line[0].ownership, OwnershipState::Moved);
+    assert_eq!(
+        end_of_line[0].changed_by,
+        Some(StateChange {
+            kind: OwnershipEventKind::Moved,
+            cause: OwnershipCause::DatArgument {
+                callee: "take".to_owned(),
+                parameter: "bytes".to_owned()
+            },
+            line: 5,
+            column: 17,
+        })
+    );
     fs::remove_dir_all(&root).expect("remove the project");
 }
 

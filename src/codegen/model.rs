@@ -341,6 +341,7 @@ mod tests {
     fn model_with(action: CleanupAction) -> SemanticModel {
         SemanticModel {
             bindings: Vec::new(),
+            history: Default::default(),
             borrows: Vec::new(),
             exclusive_loans: Vec::new(),
             expression_origins: Vec::new(),
@@ -390,6 +391,7 @@ mod tests {
                 ownership: crate::semantic::OwnershipState::Active,
                 access: crate::semantic::AccessState::Mutable,
             }],
+            history: Default::default(),
             borrows: Vec::new(),
             exclusive_loans: Vec::new(),
             expression_origins: Vec::new(),

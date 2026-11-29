@@ -1,3 +1,4 @@
+use crate::semantic::OwnershipCause;
 use std::collections::HashSet;
 
 use crate::ast::{Argument, EnumPayload, Expr, PrimitiveType, Role, TypeName, primitive_type};
@@ -215,7 +216,7 @@ impl Analyzer {
         self.reject_move_out_of_view(expression, span)?;
         let owns = payload_type.reference_role.is_none() && self.type_moves_on_store(payload_type);
         if owns {
-            return self.consume_owned_source(expression, span);
+            return self.consume_owned_source(expression, span, OwnershipCause::Payload);
         }
         Ok(())
     }

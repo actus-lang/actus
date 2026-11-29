@@ -3,6 +3,7 @@ use crate::lexer::SourceSpan;
 
 use crate::semantic::analyzer::Analyzer;
 use crate::semantic::errors::{SemanticError, SemanticErrorKind};
+use crate::semantic::history::{OwnershipCause, Transition};
 use crate::semantic::state::OwnershipState;
 
 impl Analyzer {
@@ -37,7 +38,11 @@ impl Analyzer {
             // A returned field path (`return batch.index;`) leaves with the
             // value, so its owner releases only the fields it still holds.
             if matches!(returned_expression, Expr::FieldAccess { .. }) {
-                self.consume_value_tail(returned_expression, statement_span)?;
+                self.consume_value_tail(
+                    returned_expression,
+                    statement_span,
+                    OwnershipCause::Return,
+                )?;
             }
             if contains_returned_borrow(expression) {
                 return Err(SemanticError {
@@ -77,7 +82,11 @@ impl Analyzer {
         if matches!(self.model.bindings[index].ownership, OwnershipState::Active)
             && !self.binding_is_scalar(index)
         {
-            self.model.bindings[index].ownership = OwnershipState::Moved;
+            self.model.record_ownership(
+                index,
+                OwnershipState::Moved,
+                Transition::moved(OwnershipCause::Return, span),
+            );
         }
         Ok(())
     }

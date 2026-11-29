@@ -1,6 +1,6 @@
 use crate::ast::Role;
 use crate::lexer::SourceSpan;
-use crate::semantic::{AccessState, OwnershipState, SemanticModel};
+use crate::semantic::{AccessState, OwnershipEvent, OwnershipState, PlaceState, SemanticModel};
 
 use super::type_label::type_label;
 
@@ -21,9 +21,21 @@ pub struct BindingFact {
     pub type_name: String,
     pub ownership: OwnershipState,
     pub access: AccessState,
+    /// The events that changed the state of the binding, in the order the
+    /// analysis recorded them (ADR-0128). `ownership` and `access` are the
+    /// state after the last of them.
+    pub history: Vec<OwnershipEvent>,
     pub span: SourceSpan,
     /// Present when the type supports checked indexing.
     pub indexed: Option<IndexedTypeFact>,
+}
+
+impl BindingFact {
+    /// The state of the binding at the byte `position` of the file the
+    /// facts belong to, and the event that put it there (ADR-0128).
+    pub fn state_at(&self, position: usize) -> PlaceState<'_> {
+        crate::semantic::state_at(&self.history, position)
+    }
 }
 
 /// Checked-indexing contract of a `Buffer` or `Array[T, N]` binding.
@@ -59,6 +71,7 @@ pub(super) fn binding_facts(model: &SemanticModel) -> Vec<BindingFact> {
                 type_name,
                 ownership: binding.ownership.clone(),
                 access: binding.access.clone(),
+                history: model.history.events(index).to_vec(),
                 span: binding.span,
             }
         })

@@ -35,7 +35,14 @@ findings a check would report when the project does not load or analyze. A
 optionally a 1-based column) of one file, given by path. A binding is in view
 when its declaration starts at or before that place inside its scope, which is
 the smallest block scope the analyzer recorded around it (a verb parameter's is
-the verb). Each one reports its name, role, type, ownership state, access state
-and declaration with line and column. The analyzer records one state per
-binding, as it stands when the binding's scope has been analyzed, not a state
-per statement: a value moved on line 5 is reported as moved on line 4 too.
+the verb). Each one reports its name, role, type, declaration with line and
+column, and its ownership and access state at that place with the event that
+caused it (ADR-0128): the analyzer records, for each binding, the ordered events
+that change its state (a move with the construct that caused it, a drop, a
+freeze or release by a view, a loan and its return, a restore at the start of a
+branch, a join after a construct), and the state at a place is the state after
+the last event that starts at or before it. A value moved on line 5 is owned on
+line 4 and moved on line 6, and the else branch of an `if` whose then branch
+moved the value sees it owned. The history is only recorded: the analyzer never
+reads it, and in a debug build every analysis checks that replaying it ends in
+the state the model records.

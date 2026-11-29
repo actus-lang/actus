@@ -29,7 +29,7 @@ mod source_findings;
 mod tests;
 
 #[cfg_attr(not(test), expect(unused_imports, reason = "the agent server is the first caller"))]
-pub(crate) use binding_lookup::{BindingLookupError, BindingReport};
+pub(crate) use binding_lookup::{BindingLookupError, BindingReport, StateChange};
 pub(crate) use configuration_input::{
     configuration_finding_for_input, entry_path, reject_production_tests,
 };

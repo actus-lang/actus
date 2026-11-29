@@ -6,6 +6,7 @@ use crate::lexer::SourceSpan;
 use super::super::analyzer::Analyzer;
 use super::super::analyzer::cast_literal_fits;
 use super::super::errors::{SemanticError, SemanticErrorKind};
+use super::super::history::{OwnershipCause, OwnershipEventKind, Transition, end_of};
 use super::diagnostics::{
     declared_payload_shape, duplicate_pattern, is_wildcard, non_exhaustive, pattern_name,
     pattern_span, pattern_type_mismatch, unreachable_pattern, variant_key, written_payload_shape,
@@ -68,17 +69,22 @@ impl Analyzer {
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
         let state = self.snapshot_binding_states();
+        let guard_end = Transition::new(
+            OwnershipEventKind::Restored,
+            OwnershipCause::Guard,
+            end_of(crate::semantic::analyzer::expression_span(guard)),
+        );
         self.validate_guard_access(guard)?;
         self.visit_consumed_expression(guard)?;
         let found = self.expression_type_name(guard).unwrap_or_else(|| "unknown".to_owned());
         if found != "Bool" {
-            self.restore_binding_states(&state);
+            self.restore_binding_states(&state, &guard_end);
             return Err(SemanticError {
                 kind: SemanticErrorKind::GuardTypeMismatch { found },
                 span,
             });
         }
-        self.restore_binding_states(&state);
+        self.restore_binding_states(&state, &guard_end);
         Ok(())
     }
 

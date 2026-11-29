@@ -2,6 +2,7 @@ use crate::ast::{Block, CaseBody, Expr, IfBranch, Stmt};
 use crate::lexer::SourceSpan;
 
 use super::super::errors::{BranchConstruct, SemanticError, SemanticErrorKind, describe_ownership};
+use super::super::history::{OwnershipCause, OwnershipEventKind, Transition, end_of};
 use super::Analyzer;
 
 impl Analyzer {
@@ -64,8 +65,15 @@ impl Analyzer {
                 }
             }
         }
-        for (binding, ownership) in self.model.bindings.iter_mut().zip(first) {
-            binding.ownership = ownership.clone();
+        for (index, ownership) in first.iter().enumerate() {
+            if self.model.bindings[index].ownership != *ownership {
+                let joined = Transition::new(
+                    OwnershipEventKind::Joined,
+                    OwnershipCause::BranchJoin(BranchConstruct::Loop),
+                    end_of(span),
+                );
+                self.model.record_ownership(index, ownership.clone(), joined);
+            }
         }
         Ok(())
     }

@@ -12,6 +12,7 @@ mod facts;
 mod fix_suggestions;
 mod generated_locals;
 mod generics;
+mod history;
 mod intrinsics;
 mod loans;
 mod methods;
@@ -58,6 +59,10 @@ pub use facts::{
 pub(crate) use fix_suggestions::{SuggestedFix, SuggestionApplicability, suggest_semantic_fixes};
 pub(crate) use generated_locals::normalize_program as normalize_generated_locals;
 pub(crate) use generics::substitution::TypeSubstitution;
+pub use history::{
+    HistoryDisagreement, OwnershipCause, OwnershipEvent, OwnershipEventKind, OwnershipHistory,
+    PlaceState, state_at,
+};
 pub use model::{
     ArgumentRoleFact, ArgumentRoleSource, Binding, BorrowRecord, ConditionalFact, DynamicRoleType,
     ExclusiveLoan, ExplicitDrop, FatPointerLayout, GenericInstance, LiteralFact, Origin,

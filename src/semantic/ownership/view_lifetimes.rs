@@ -9,6 +9,7 @@ use crate::lexer::SourceSpan;
 
 use crate::semantic::analyzer::{Analyzer, expression_span};
 use crate::semantic::errors::{SemanticError, SemanticErrorKind};
+use crate::semantic::history::{OwnershipCause, OwnershipEventKind, Transition, end_of};
 use crate::semantic::model::{Origin, OriginRoot};
 use crate::semantic::origins::{combine, derive_from};
 use crate::semantic::state::AccessState;
@@ -43,7 +44,13 @@ impl Analyzer {
                 continue;
             }
             self.ensure_readable(owner, &name, span)?;
-            let borrow_id = self.add_borrow_at(destination_depth, &name, None, owner, span);
+            let borrow_id = self.add_borrow_at(
+                destination_depth,
+                &name,
+                None,
+                (owner, Some(destination)),
+                span,
+            );
             self.holder_borrow_ids.insert(borrow_id);
         }
         Ok(())
@@ -167,7 +174,11 @@ impl Analyzer {
     /// leaves the verb or the loop. The path that continues after the
     /// conditional never stored the view, so its sources are released unless
     /// another active borrow still holds them.
-    pub(in crate::semantic) fn end_leaving_holder_borrows(&mut self, watermark: usize) {
+    pub(in crate::semantic) fn end_leaving_holder_borrows(
+        &mut self,
+        watermark: usize,
+        branch_span: SourceSpan,
+    ) {
         let ended = self
             .holder_borrow_ids
             .iter()
@@ -185,7 +196,15 @@ impl Analyzer {
                 .iter()
                 .any(|other| self.borrow_owner_indices.get(other) == Some(&owner));
             if !still_borrowed {
-                self.model.bindings[owner].access = AccessState::Mutable;
+                self.model.record_access(
+                    owner,
+                    AccessState::Mutable,
+                    Transition::new(
+                        OwnershipEventKind::Released,
+                        OwnershipCause::ViewEnded { borrow_id },
+                        end_of(branch_span),
+                    ),
+                );
             }
         }
     }
@@ -194,7 +213,7 @@ impl Analyzer {
     /// an enclosing scope inside a branch. The branch states were restored
     /// before the join, and the freeze belongs to the binding, not to the
     /// branch that stored the view.
-    pub(in crate::semantic) fn refreeze_holder_borrows(&mut self) {
+    pub(in crate::semantic) fn refreeze_holder_borrows(&mut self, construct_span: SourceSpan) {
         let mut active = self
             .holder_borrow_ids
             .iter()
@@ -206,13 +225,20 @@ impl Analyzer {
             let Some(owner) = self.borrow_owner_indices.get(&borrow_id).copied() else {
                 continue;
             };
-            match &mut self.model.bindings[owner].access {
-                AccessState::Mutable => {
-                    self.model.bindings[owner].access =
-                        AccessState::Frozen { borrow_ids: vec![borrow_id] };
-                }
-                AccessState::Frozen { borrow_ids } if !borrow_ids.contains(&borrow_id) => {
+            let refrozen = Transition::new(
+                OwnershipEventKind::Frozen,
+                OwnershipCause::ViewRefrozen { borrow_id },
+                end_of(construct_span),
+            );
+            match self.model.bindings[owner].access.clone() {
+                AccessState::Mutable => self.model.record_access(
+                    owner,
+                    AccessState::Frozen { borrow_ids: vec![borrow_id] },
+                    refrozen,
+                ),
+                AccessState::Frozen { mut borrow_ids } if !borrow_ids.contains(&borrow_id) => {
                     borrow_ids.push(borrow_id);
+                    self.model.record_access(owner, AccessState::Frozen { borrow_ids }, refrozen);
                 }
                 _ => {}
             }

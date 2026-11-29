@@ -3,6 +3,7 @@ use crate::lexer::SourceSpan;
 
 use super::analyzer::Analyzer;
 use super::errors::{SemanticError, SemanticErrorKind};
+use super::history::{OwnershipCause, OwnershipEventKind, Transition};
 use super::model::{BorrowRecord, Origin};
 use super::state::AccessState;
 
@@ -178,7 +179,7 @@ impl Analyzer {
         span: SourceSpan,
     ) {
         let depth = self.scopes.len();
-        self.add_borrow_at(depth, owner, field, owner_index, span);
+        self.add_borrow_at(depth, owner, field, (owner_index, None), span);
     }
 
     /// Registers a borrow that ends with the scope at `depth` (1 is the
@@ -189,7 +190,7 @@ impl Analyzer {
         depth: usize,
         owner: &str,
         field: Option<String>,
-        owner_index: usize,
+        (owner_index, holder): (usize, Option<usize>),
         span: SourceSpan,
     ) -> usize {
         let borrow_id = self.next_borrow_id;
@@ -204,16 +205,33 @@ impl Analyzer {
         self.active_borrow_ids.insert(borrow_id);
         self.borrow_owner_indices.insert(borrow_id, owner_index);
         self.scopes[depth - 1].borrow_ids.push(borrow_id);
-        match &mut self.model.bindings[owner_index].access {
-            AccessState::Mutable => {
-                self.model.bindings[owner_index].access =
-                    AccessState::Frozen { borrow_ids: vec![borrow_id] }
+        let frozen = Transition::new(
+            OwnershipEventKind::Frozen,
+            OwnershipCause::View { borrow_id, holder },
+            span,
+        );
+        match self.model.bindings[owner_index].access.clone() {
+            AccessState::Mutable => self.model.record_access(
+                owner_index,
+                AccessState::Frozen { borrow_ids: vec![borrow_id] },
+                frozen,
+            ),
+            AccessState::Frozen { mut borrow_ids } => {
+                borrow_ids.push(borrow_id);
+                self.model.record_access(owner_index, AccessState::Frozen { borrow_ids }, frozen);
             }
-            AccessState::Frozen { borrow_ids } => borrow_ids.push(borrow_id),
             AccessState::Suspended { .. } => return borrow_id,
         }
         if !self.model.bindings[owner_index].ownership.is_live() {
-            self.model.bindings[owner_index].access = AccessState::Mutable;
+            self.model.record_access(
+                owner_index,
+                AccessState::Mutable,
+                Transition::new(
+                    OwnershipEventKind::Released,
+                    OwnershipCause::ViewEnded { borrow_id },
+                    span,
+                ),
+            );
         }
         borrow_id
     }
