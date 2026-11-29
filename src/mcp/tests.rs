@@ -104,6 +104,18 @@ fn confined(name: &str) -> (PathBuf, Confinement) {
 }
 
 #[test]
+fn a_directory_inside_the_root_may_end_with_a_separator() {
+    let (root, confinement) = confined("directory-separator");
+    let expected = fs::canonicalize(root.join("inside/src")).expect("canonical");
+    for given in ["src", "src/", "./src/"] {
+        assert_eq!(confinement.existing(given).as_deref(), Ok(expected.as_path()), "{given}");
+    }
+    let refusal = confinement.existing("src/main.act/").expect_err("a file is not a directory");
+    assert!(refusal.0.contains("ends with a separator, but it is a file"), "{}", refusal.0);
+    fs::remove_dir_all(&root).expect("remove the directory");
+}
+
+#[test]
 fn an_existing_path_inside_the_root_resolves_to_its_canonical_path() {
     let (root, confinement) = confined("existing");
     let expected = fs::canonicalize(root.join("inside/src/main.act")).expect("canonical");

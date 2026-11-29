@@ -30,9 +30,20 @@ impl Confinement {
     /// The canonical path of `given`, which must exist and lie inside the
     /// root. A relative path is relative to the root.
     pub(in crate::mcp) fn existing(&self, given: &str) -> Result<PathBuf, Refusal> {
-        let joined = self.root.join(given);
+        // A trailing separator names a directory. Platforms disagree on how
+        // they resolve `file/`, so the rule is checked here, the same way on
+        // every platform.
+        let names_directory = given.ends_with(std::path::is_separator);
+        let without_separator: PathBuf = Path::new(given).components().collect();
+        let joined = self.root.join(without_separator);
         match std::fs::canonicalize(&joined) {
-            Ok(canonical) if canonical.starts_with(&self.root) => Ok(canonical),
+            Ok(canonical) if canonical.starts_with(&self.root) => {
+                if names_directory && !canonical.is_dir() {
+                    Err(Refusal(format!("`{given}` ends with a separator, but it is a file")))
+                } else {
+                    Ok(canonical)
+                }
+            }
             Ok(_) => Err(self.outside(given)),
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
                 if self.lexically_inside(&joined) {
