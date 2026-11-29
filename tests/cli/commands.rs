@@ -1,8 +1,17 @@
 use super::*;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 #[test]
 fn build_command_writes_a_native_object() {
-    let root = std::env::temp_dir().join(format!("actus-cli-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-cli-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("o");
     fs::write(
@@ -31,7 +40,7 @@ fn build_command_writes_a_native_object() {
 #[cfg(unix)]
 #[test]
 fn run_command_builds_and_executes_source() {
-    let input = std::env::temp_dir().join(format!("actus-cli-run-{}.act", std::process::id()));
+    let input = std::env::temp_dir().join(format!("actus-cli-run-{}.act", unique_suffix()));
     fs::write(&input, "verb main() -> Int { return 42; }\n").expect("write source");
 
     let result = run_with_args(vec!["run".to_owned(), input.display().to_string()].into_iter());
@@ -43,7 +52,7 @@ fn run_command_builds_and_executes_source() {
 #[cfg(unix)]
 #[test]
 fn build_command_returns_zero_for_a_void_hosted_entry() {
-    let root = std::env::temp_dir().join(format!("actus-cli-void-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-cli-void-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");
     fs::write(&input, "verb main() -> Void { return; }\n").expect("write source");
@@ -70,7 +79,7 @@ fn build_command_returns_zero_for_a_void_hosted_entry() {
 #[cfg(unix)]
 #[test]
 fn built_in_print_of_a_string_prints_a_line() {
-    let root = std::env::temp_dir().join(format!("actus-cli-print-string-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-cli-print-string-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");
     fs::write(
@@ -102,7 +111,7 @@ fn built_in_print_of_a_string_prints_a_line() {
 #[cfg(unix)]
 #[test]
 fn build_command_rejects_a_hosted_entry_without_an_integer_exit_status() {
-    let root = std::env::temp_dir().join(format!("actus-cli-entry-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-cli-entry-{}", unique_suffix()));
     fs::create_dir_all(&root).expect("create test directory");
     for (return_type, body) in [("Result[Int, Int]", "return Ok(0);"), ("Bool", "return true;")] {
         let input = root.join("main.act");
@@ -131,7 +140,7 @@ fn build_command_rejects_a_hosted_entry_without_an_integer_exit_status() {
 #[cfg(unix)]
 #[test]
 fn check_command_names_the_fix_for_a_verb_value_without_return() {
-    let root = std::env::temp_dir().join(format!("actus-cli-no-return-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-cli-no-return-{}", unique_suffix()));
     fs::create_dir_all(&root).expect("create test directory");
     let input = root.join("main.act");
     fs::write(
@@ -160,7 +169,7 @@ fn check_command_names_the_fix_for_a_verb_value_without_return() {
 #[cfg(unix)]
 #[test]
 fn build_command_links_an_executable() {
-    let root = std::env::temp_dir().join(format!("actus-cli-exe-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-cli-exe-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");
     fs::write(
@@ -193,7 +202,7 @@ fn build_command_links_an_executable() {
 #[cfg(unix)]
 #[test]
 fn build_command_executes_unary_and_grouped_expression() {
-    let root = std::env::temp_dir().join(format!("actus-cli-expression-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-cli-expression-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");
     fs::write(&input, "verb main() -> Int { return -(2 + 3) * -4; }\n").expect("write source");
@@ -220,7 +229,7 @@ fn build_command_executes_unary_and_grouped_expression() {
 #[cfg(unix)]
 #[test]
 fn build_command_executes_nested_scalar_scope_and_drop() {
-    let root = std::env::temp_dir().join(format!("actus-cli-scope-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-cli-scope-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");
     fs::write(
@@ -251,7 +260,7 @@ fn build_command_executes_nested_scalar_scope_and_drop() {
 #[cfg(unix)]
 #[test]
 fn build_command_unwinds_borrow_scope_on_early_return() {
-    let root = std::env::temp_dir().join(format!("actus-cli-borrow-return-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-cli-borrow-return-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");
     fs::write(
@@ -282,7 +291,7 @@ fn build_command_unwinds_borrow_scope_on_early_return() {
 #[cfg(unix)]
 #[test]
 fn build_command_executes_scalar_dat_transfer_without_duplicate_cleanup() {
-    let root = std::env::temp_dir().join(format!("actus-cli-dat-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-cli-dat-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");
     fs::write(
@@ -313,7 +322,7 @@ fn build_command_executes_scalar_dat_transfer_without_duplicate_cleanup() {
 #[cfg(unix)]
 #[test]
 fn build_command_executes_loop_break_control_flow() {
-    let root = std::env::temp_dir().join(format!("actus-cli-loop-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-cli-loop-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");
     fs::write(&input, "verb main() -> Int { loop { break; } return 42; }\n").expect("write source");
@@ -340,7 +349,7 @@ fn build_command_executes_loop_break_control_flow() {
 #[cfg(unix)]
 #[test]
 fn build_command_resolves_break_inside_case_to_the_enclosing_loop() {
-    let root = std::env::temp_dir().join(format!("actus-cli-case-loop-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-cli-case-loop-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");
     fs::write(
@@ -369,7 +378,7 @@ fn build_command_resolves_break_inside_case_to_the_enclosing_loop() {
 #[cfg(unix)]
 #[test]
 fn build_command_resolves_return_inside_case_to_the_enclosing_verb() {
-    let root = std::env::temp_dir().join(format!("actus-cli-case-return-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-cli-case-return-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");
     fs::write(
@@ -398,7 +407,7 @@ fn build_command_resolves_return_inside_case_to_the_enclosing_verb() {
 #[cfg(unix)]
 #[test]
 fn build_command_resolves_continue_inside_case_to_the_enclosing_loop() {
-    let root = std::env::temp_dir().join(format!("actus-cli-case-continue-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-cli-case-continue-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");
     fs::write(
@@ -427,7 +436,7 @@ fn build_command_resolves_continue_inside_case_to_the_enclosing_loop() {
 #[cfg(unix)]
 #[test]
 fn build_command_executes_unsigned_relational_comparison() {
-    let root = std::env::temp_dir().join(format!("actus-cli-relational-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-cli-relational-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");
     fs::write(
@@ -456,7 +465,7 @@ fn build_command_executes_unsigned_relational_comparison() {
 #[cfg(unix)]
 #[test]
 fn build_command_executes_if_else_control_flow() {
-    let root = std::env::temp_dir().join(format!("actus-cli-if-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-cli-if-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");
     fs::write(
@@ -486,7 +495,7 @@ fn build_command_executes_if_else_control_flow() {
 #[cfg(unix)]
 #[test]
 fn build_command_executes_statement_if_break_inside_a_loop() {
-    let root = std::env::temp_dir().join(format!("actus-cli-if-break-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-cli-if-break-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");
     fs::write(&input, "verb main() -> Int { loop { if 1 == 1 { break; } } return 42; }\n")
@@ -514,7 +523,7 @@ fn build_command_executes_statement_if_break_inside_a_loop() {
 #[test]
 fn build_command_executes_signed_relational_comparison() {
     let root =
-        std::env::temp_dir().join(format!("actus-cli-signed-relational-{}", std::process::id()));
+        std::env::temp_dir().join(format!("actus-cli-signed-relational-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");
     fs::write(
@@ -543,8 +552,7 @@ fn build_command_executes_signed_relational_comparison() {
 #[cfg(unix)]
 #[test]
 fn build_command_executes_float_relational_comparison() {
-    let root =
-        std::env::temp_dir().join(format!("actus-cli-float-relational-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-cli-float-relational-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");
     fs::write(
@@ -573,7 +581,7 @@ fn build_command_executes_float_relational_comparison() {
 #[cfg(unix)]
 #[test]
 fn build_command_executes_return_from_loop_body() {
-    let root = std::env::temp_dir().join(format!("actus-cli-loop-return-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-cli-loop-return-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");
     fs::write(&input, "verb main() -> Int { loop { return 42; } }\n").expect("write source");
@@ -600,7 +608,7 @@ fn build_command_executes_return_from_loop_body() {
 #[cfg(unix)]
 #[test]
 fn build_command_preserves_loop_carried_binding_values() {
-    let root = std::env::temp_dir().join(format!("actus-cli-loop-ssa-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-cli-loop-ssa-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");
     fs::write(
@@ -631,7 +639,7 @@ fn build_command_preserves_loop_carried_binding_values() {
 #[cfg(unix)]
 #[test]
 fn build_command_links_external_c_symbols() {
-    let root = std::env::temp_dir().join(format!("actus-cli-external-c-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-cli-external-c-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");
     fs::write(
@@ -661,7 +669,7 @@ fn build_command_links_external_c_symbols() {
 
 #[test]
 fn check_command_rejects_semantically_invalid_source() {
-    let input = std::env::temp_dir().join(format!("actus-cli-check-{}.act", std::process::id()));
+    let input = std::env::temp_dir().join(format!("actus-cli-check-{}.act", unique_suffix()));
     fs::write(&input, "verb main() { inspect(missing); }\n").expect("write source");
 
     let result = run_with_args(vec!["check".to_owned(), input.display().to_string()].into_iter());

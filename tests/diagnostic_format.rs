@@ -5,6 +5,15 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 struct Project {
     root: PathBuf,
@@ -12,7 +21,7 @@ struct Project {
 
 impl Project {
     fn new(name: &str, manifest: &str) -> Self {
-        let root = std::env::temp_dir().join(format!("actus-format-{name}-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("actus-format-{name}-{}", unique_suffix()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("src")).expect("create project");
         fs::write(root.join("Actus.toml"), manifest).expect("write manifest");

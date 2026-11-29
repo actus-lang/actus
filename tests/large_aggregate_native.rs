@@ -1,8 +1,19 @@
 #[cfg(all(unix, feature = "cranelift", feature = "llvm"))]
 use std::fs;
+#[cfg(all(unix, feature = "cranelift", feature = "llvm"))]
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[cfg(all(unix, feature = "cranelift", feature = "llvm"))]
 use actus::cli::run_with_args;
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+#[cfg(all(unix, feature = "cranelift", feature = "llvm"))]
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 #[cfg(all(unix, feature = "cranelift", feature = "llvm"))]
 fn large_fixed_array_uses_runtime_storage(backend: &str) {
@@ -11,8 +22,8 @@ fn large_fixed_array_uses_runtime_storage(backend: &str) {
         "struct Cell {{ erg value: u8, }}\n\"\"\"Entry point that creates an array of Cell structs of the largest supported capacity, stores 41 in its last cell and returns that value plus 1.\"\"\"\nverb main() -> Int {{ erg cells: Array[Cell, {LARGE_ARRAY_CAPACITY}] = Array[Cell, {LARGE_ARRAY_CAPACITY}](); cells[{last_index}].value = 41u8; return cells[{last_index}].value as Int + 1; }}\n",
         last_index = LARGE_ARRAY_CAPACITY - 1,
     );
-    let root = std::env::temp_dir()
-        .join(format!("actus-large-aggregate-{backend}-{}", std::process::id()));
+    let root =
+        std::env::temp_dir().join(format!("actus-large-aggregate-{backend}-{}", unique_suffix()));
     let input = root.join("main.act");
     let output = root.join("main.bin");
     fs::create_dir_all(&root).expect("create large aggregate fixture directory");
@@ -60,7 +71,7 @@ fn freestanding_target_rejects_implicit_large_aggregate_allocation() {
     let source = "struct Cell { erg value: u8, }\n\"\"\"Entry point that creates an array of 131072 Cell structs and returns the value of the first cell as Int.\"\"\"\nverb main() -> Int { erg cells: Array[Cell, 131072] = Array[Cell, 131072](); return cells[0].value as Int; }\n";
     for backend in ["cranelift", "llvm"] {
         let root = std::env::temp_dir()
-            .join(format!("actus-large-aggregate-freestanding-{backend}-{}", std::process::id()));
+            .join(format!("actus-large-aggregate-freestanding-{backend}-{}", unique_suffix()));
         let input = root.join("main.act");
         let output = root.join("main.o");
         fs::create_dir_all(&root).expect("create freestanding fixture directory");

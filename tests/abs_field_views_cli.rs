@@ -7,10 +7,19 @@
 
 use std::fs;
 use std::process::{Command, Output};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 fn actus(label: &str, command: &str, source: &str) -> Output {
     let input = std::env::temp_dir()
-        .join(format!("actus-abs-field-{label}-{}", std::process::id()))
+        .join(format!("actus-abs-field-{label}-{}", unique_suffix()))
         .with_extension("act");
     fs::write(&input, source).expect("write fixture");
     let output = Command::new(env!("CARGO_BIN_EXE_actus"))
@@ -93,7 +102,7 @@ fn check_accepts_a_source_once_the_holder_block_has_ended() {
 fn executes_a_read_through_an_abs_field() {
     let source = "struct Plain { number: Int, } struct View { abs plain: Plain, } \
 verb main() -> Int { erg plain = Plain { number: 42, }; erg holder = View { plain: plain, }; return holder.plain.number; }";
-    let root = std::env::temp_dir().join(format!("actus-abs-field-run-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-abs-field-run-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");
     fs::write(&input, source).expect("write fixture");

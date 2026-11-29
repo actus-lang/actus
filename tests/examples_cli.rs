@@ -1,5 +1,7 @@
 #[cfg(any(unix, feature = "llvm"))]
 use std::fs;
+#[cfg(any(unix, feature = "llvm"))]
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[cfg(any(unix, feature = "llvm"))]
 use actus::cli::run_with_args;
@@ -8,13 +10,22 @@ use object::Object;
 #[cfg(unix)]
 use object::ObjectSymbol;
 
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+#[cfg(any(unix, feature = "llvm"))]
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
 #[cfg(feature = "llvm")]
 #[test]
 fn hello_example_builds_and_executes_with_llvm_on_hosted_targets() {
     let source = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/hello.act");
     let output = std::env::temp_dir().join(format!(
         "actus-hello-llvm-{}{}",
-        std::process::id(),
+        unique_suffix(),
         std::env::consts::EXE_SUFFIX
     ));
     let result = run_with_args(
@@ -49,7 +60,7 @@ fn has_main_symbol(object_file: &object::File<'_>) -> bool {
 #[cfg(unix)]
 #[test]
 fn sensor_telemetry_example_builds_and_executes() {
-    let root = std::env::temp_dir().join(format!("actus-sensor-example-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-sensor-example-{}", unique_suffix()));
     let output = root.with_extension("bin");
     let source = format!("{}/examples/sensor_telemetry.act", env!("CARGO_MANIFEST_DIR"));
     let result = run_with_args(
@@ -73,7 +84,7 @@ fn sensor_telemetry_example_builds_and_executes() {
 #[cfg(all(unix, feature = "llvm"))]
 #[test]
 fn file_utility_example_builds_with_llvm() {
-    let root = std::env::temp_dir().join(format!("actus-file-utility-llvm-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-file-utility-llvm-{}", unique_suffix()));
     fs::create_dir_all(&root).expect("create file utility working directory");
     let output = root.join("file-utility-llvm");
     let source =
@@ -94,7 +105,7 @@ fn file_utility_example_builds_with_llvm() {
 #[test]
 fn file_utility_example_builds_with_cranelift() {
     let root =
-        std::env::temp_dir().join(format!("actus-file-utility-cranelift-{}", std::process::id()));
+        std::env::temp_dir().join(format!("actus-file-utility-cranelift-{}", unique_suffix()));
     fs::create_dir_all(&root).expect("create file utility working directory");
     let output = root.join("file-utility-cranelift");
     let source =
@@ -116,7 +127,7 @@ fn file_utility_example_builds_with_cranelift() {
 fn sensor_telemetry_example_builds_and_executes_with_llvm() {
     let source = format!("{}/examples/sensor_telemetry.act", env!("CARGO_MANIFEST_DIR"));
     let output_path =
-        std::env::temp_dir().join(format!("actus-sensor-llvm-{}.bin", std::process::id()));
+        std::env::temp_dir().join(format!("actus-sensor-llvm-{}.bin", unique_suffix()));
     let result = std::process::Command::new(env!("CARGO_BIN_EXE_actus"))
         .args([
             "build",
@@ -145,7 +156,7 @@ fn sensor_telemetry_example_builds_and_executes_with_llvm() {
 #[cfg(unix)]
 #[test]
 fn hardware_register_example_builds_and_executes() {
-    let root = std::env::temp_dir().join(format!("actus-register-example-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-register-example-{}", unique_suffix()));
     let output = root.with_extension("bin");
     let source = format!("{}/examples/hardware_register.act", env!("CARGO_MANIFEST_DIR"));
     let result = run_with_args(
@@ -169,8 +180,7 @@ fn hardware_register_example_builds_and_executes() {
 #[cfg(unix)]
 #[test]
 fn arena_tree_example_builds_and_executes() {
-    let root =
-        std::env::temp_dir().join(format!("actus-arena-tree-example-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-arena-tree-example-{}", unique_suffix()));
     let output = root.with_extension("bin");
     let source = format!("{}/examples/arena_tree.act", env!("CARGO_MANIFEST_DIR"));
     let result = run_with_args(
@@ -194,7 +204,7 @@ fn arena_tree_example_builds_and_executes() {
 #[test]
 fn arena_tree_example_builds_and_executes_with_llvm() {
     let root =
-        std::env::temp_dir().join(format!("actus-arena-tree-llvm-example-{}", std::process::id()));
+        std::env::temp_dir().join(format!("actus-arena-tree-llvm-example-{}", unique_suffix()));
     let output = root.with_extension("bin");
     let source = format!("{}/examples/arena_tree.act", env!("CARGO_MANIFEST_DIR"));
     let result = std::process::Command::new(env!("CARGO_BIN_EXE_actus"))
@@ -219,7 +229,7 @@ fn arena_tree_example_builds_and_executes_with_llvm() {
 #[cfg(all(unix, feature = "cranelift"))]
 #[test]
 fn generics_showcase_builds_and_executes_with_cranelift() {
-    let root = std::env::temp_dir().join(format!("actus-generics-example-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-generics-example-{}", unique_suffix()));
     let output = root.with_extension("bin");
     let source = format!("{}/examples/generics_showcase.act", env!("CARGO_MANIFEST_DIR"));
     let result = run_with_args(
@@ -246,7 +256,7 @@ fn generics_showcase_builds_and_executes_with_cranelift() {
 #[test]
 fn generics_showcase_builds_and_executes_with_llvm() {
     let root =
-        std::env::temp_dir().join(format!("actus-generics-llvm-example-{}", std::process::id()));
+        std::env::temp_dir().join(format!("actus-generics-llvm-example-{}", unique_suffix()));
     let output = root.with_extension("bin");
     let source = format!("{}/examples/generics_showcase.act", env!("CARGO_MANIFEST_DIR"));
     let result = run_with_args(
@@ -271,7 +281,7 @@ fn generics_showcase_builds_and_executes_with_llvm() {
 #[cfg(unix)]
 #[test]
 fn phase18_arrays_and_packs_example_builds_and_executes() {
-    let root = std::env::temp_dir().join(format!("actus-phase18-example-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-phase18-example-{}", unique_suffix()));
     let output = root.with_extension("bin");
     let source = format!("{}/examples/phase18_arrays_and_packs.act", env!("CARGO_MANIFEST_DIR"));
     let result = run_with_args(
@@ -296,7 +306,7 @@ fn phase18_arrays_and_packs_example_builds_and_executes() {
 #[cfg(unix)]
 #[test]
 fn runtime_profile_example_builds_and_executes_with_builtin_std() {
-    let root = std::env::temp_dir().join(format!("actus-runtime-profile-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-runtime-profile-{}", unique_suffix()));
     let output = root.with_extension("bin");
     let source = format!("{}/examples/runtime_profiles/src/main.act", env!("CARGO_MANIFEST_DIR"));
     let result = run_with_args(
@@ -323,8 +333,7 @@ fn runtime_profile_example_builds_and_executes_with_builtin_std() {
 #[test]
 fn wire_example_builds_and_runs_the_protocol_path() {
     let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/wire");
-    let output =
-        std::env::temp_dir().join(format!("actus-wire-example-{}.bin", std::process::id()));
+    let output = std::env::temp_dir().join(format!("actus-wire-example-{}.bin", unique_suffix()));
     let build = std::process::Command::new(env!("CARGO_BIN_EXE_actus"))
         .args(["build", "--strict", "--emit", "exe", "-o"])
         .arg(&output)
@@ -346,7 +355,7 @@ fn wire_example_builds_and_runs_the_protocol_path() {
 fn wire_endpoint_example_builds_and_runs_optional_address_path() {
     let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/wire_endpoint");
     let output =
-        std::env::temp_dir().join(format!("actus-wire-endpoint-example-{}", std::process::id()));
+        std::env::temp_dir().join(format!("actus-wire-endpoint-example-{}", unique_suffix()));
     let build = std::process::Command::new(env!("CARGO_BIN_EXE_actus"))
         .current_dir(&root)
         .args(["build", "--strict", "--emit", "exe", "-o"])
@@ -368,8 +377,7 @@ fn wire_endpoint_example_builds_and_runs_optional_address_path() {
 #[test]
 fn region_example_builds_and_runs_the_checked_lifecycle_path() {
     let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/region");
-    let output =
-        std::env::temp_dir().join(format!("actus-region-example-{}.bin", std::process::id()));
+    let output = std::env::temp_dir().join(format!("actus-region-example-{}.bin", unique_suffix()));
     let build = std::process::Command::new(env!("CARGO_BIN_EXE_actus"))
         .current_dir(&root)
         .args(["build", "--strict", "--emit", "exe", "-o"])
@@ -387,7 +395,7 @@ fn region_example_builds_and_runs_the_checked_lifecycle_path() {
 #[cfg(unix)]
 #[test]
 fn monotonic_time_example_builds_runs_and_emits_no_float_ir() {
-    let root = std::env::temp_dir().join(format!("actus-monotonic-example-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-monotonic-example-{}", unique_suffix()));
     let output = root.join("monotonic-time-example");
     let source =
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/monotonic_time");
@@ -410,8 +418,7 @@ fn monotonic_time_example_builds_runs_and_emits_no_float_ir() {
 fn native_strings_example_builds_and_emits_readable_control_flow_events() {
     let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/native_strings");
     let source = root.join("src/main.act");
-    let output =
-        std::env::temp_dir().join(format!("actus-native-strings-{}.bin", std::process::id()));
+    let output = std::env::temp_dir().join(format!("actus-native-strings-{}.bin", unique_suffix()));
     let result = run_with_args(
         vec![
             "build".to_owned(),
@@ -443,8 +450,8 @@ fn native_strings_example_builds_and_emits_readable_control_flow_events() {
 fn phase23_capability_package_passes_strict_test_native_and_object_acceptance() {
     let root =
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/phase23_capability");
-    let binary = std::env::temp_dir().join(format!("actus-phase23-{}.bin", std::process::id()));
-    let object = std::env::temp_dir().join(format!("actus-phase23-{}.o", std::process::id()));
+    let binary = std::env::temp_dir().join(format!("actus-phase23-{}.bin", unique_suffix()));
+    let object = std::env::temp_dir().join(format!("actus-phase23-{}.o", unique_suffix()));
     let rejected = root.join("tests/fixtures/rejected_runtime_const.act");
 
     for arguments in [vec!["check", "--strict"], vec!["test", "--strict"]] {
@@ -502,8 +509,7 @@ fn phase23_capability_package_passes_strict_test_native_and_object_acceptance() 
 fn phase23_capability_package_runs_through_llvm() {
     let root =
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/phase23_capability");
-    let binary =
-        std::env::temp_dir().join(format!("actus-phase23-llvm-{}.bin", std::process::id()));
+    let binary = std::env::temp_dir().join(format!("actus-phase23-llvm-{}.bin", unique_suffix()));
     let build = std::process::Command::new(env!("CARGO_BIN_EXE_actus"))
         .args(["build", "--strict", "--backend", "llvm", "--emit", "exe", "-o"])
         .arg(&binary)
@@ -523,9 +529,9 @@ fn phase23_readiness_package_passes_strict_and_native_acceptance() {
     let root =
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/phase23_readiness");
     let binary =
-        std::env::temp_dir().join(format!("actus-phase23-readiness-{}.bin", std::process::id()));
+        std::env::temp_dir().join(format!("actus-phase23-readiness-{}.bin", unique_suffix()));
     let object =
-        std::env::temp_dir().join(format!("actus-phase23-readiness-{}.o", std::process::id()));
+        std::env::temp_dir().join(format!("actus-phase23-readiness-{}.o", unique_suffix()));
     let rejected = [
         "rejected_buffer_owner.act",
         "rejected_pack_overlap.act",
@@ -587,12 +593,11 @@ fn phase23_readiness_package_passes_strict_and_native_acceptance() {
 fn hierarchical_module_example_uses_one_public_parent_facade() {
     let root =
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/hierarchical_modules");
-    let binary =
-        std::env::temp_dir().join(format!("actus-hierarchical-{}.bin", std::process::id()));
+    let binary = std::env::temp_dir().join(format!("actus-hierarchical-{}.bin", unique_suffix()));
     let first_object =
-        std::env::temp_dir().join(format!("actus-hierarchical-{}-first.o", std::process::id()));
+        std::env::temp_dir().join(format!("actus-hierarchical-{}-first.o", unique_suffix()));
     let second_object =
-        std::env::temp_dir().join(format!("actus-hierarchical-{}-second.o", std::process::id()));
+        std::env::temp_dir().join(format!("actus-hierarchical-{}-second.o", unique_suffix()));
     for arguments in [vec!["check", "--strict"], vec!["test", "--strict"], vec!["fmt", "--check"]] {
         let result = std::process::Command::new(env!("CARGO_BIN_EXE_actus"))
             .args(arguments)

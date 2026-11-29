@@ -1,13 +1,24 @@
 #[cfg(all(unix, feature = "cranelift"))]
 use std::fs;
+#[cfg(all(unix, feature = "cranelift"))]
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[cfg(all(unix, feature = "cranelift"))]
 use actus::cli::run_with_args;
 
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+#[cfg(all(unix, feature = "cranelift"))]
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
 #[cfg(all(unix, feature = "cranelift"))]
 #[test]
 fn executes_width_qualified_integer_float_and_void_abi_paths() {
-    let root = std::env::temp_dir().join(format!("actus-primitive-types-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-primitive-types-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");
     fs::write(

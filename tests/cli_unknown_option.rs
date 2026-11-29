@@ -1,6 +1,15 @@
 use std::fs;
 use std::path::PathBuf;
 use std::process::{Command, Output};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 fn actus(arguments: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_actus")).args(arguments).output().expect("run actus")
@@ -8,7 +17,7 @@ fn actus(arguments: &[&str]) -> Output {
 
 fn scratch(name: &str) -> PathBuf {
     let path =
-        std::env::temp_dir().join(format!("actus-unknown-option-{name}-{}", std::process::id()));
+        std::env::temp_dir().join(format!("actus-unknown-option-{name}-{}", unique_suffix()));
     fs::create_dir_all(&path).expect("create scratch directory");
     path
 }

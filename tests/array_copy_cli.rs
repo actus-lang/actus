@@ -5,6 +5,7 @@
 
 use std::fs;
 use std::process::{Command, Output};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[cfg(feature = "llvm")]
 const LLVM: Option<&str> = Some("llvm");
@@ -15,9 +16,17 @@ const CRANELIFT: Option<&str> = Some("cranelift");
 #[cfg(not(feature = "cranelift"))]
 const CRANELIFT: Option<&str> = None;
 
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
 fn actus(label: &str, command: &str, source: &str) -> Output {
     let input = std::env::temp_dir()
-        .join(format!("actus-array-copy-{label}-{}", std::process::id()))
+        .join(format!("actus-array-copy-{label}-{}", unique_suffix()))
         .with_extension("act");
     fs::write(&input, source).expect("write fixture");
     let output = Command::new(env!("CARGO_BIN_EXE_actus"))
@@ -32,7 +41,7 @@ fn run_on_every_backend(label: &str, source: &str) -> usize {
     let mut ran = 0;
     for backend in [LLVM, CRANELIFT].into_iter().flatten() {
         let root = std::env::temp_dir()
-            .join(format!("actus-array-copy-{label}-{backend}-{}", std::process::id()));
+            .join(format!("actus-array-copy-{label}-{backend}-{}", unique_suffix()));
         let input = root.with_extension("act");
         let binary = root.with_extension("bin");
         fs::write(&input, source).expect("write fixture");

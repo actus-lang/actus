@@ -1,11 +1,22 @@
 #[cfg(unix)]
 use std::fs;
+#[cfg(unix)]
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[cfg(unix)]
 use actus::cli::run_with_args;
 use actus::lexer::scan;
 use actus::parser::parse;
 use actus::semantic::{SemanticErrorKind, analyze};
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+#[cfg(unix)]
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 fn analyze_source(source: &str) -> Result<actus::semantic::SemanticModel, SemanticErrorKind> {
     let (tokens, errors) = scan(source);
@@ -37,7 +48,7 @@ fn rejects_arena_drop_while_an_option_reference_is_live() {
 #[cfg(unix)]
 #[test]
 fn executes_recursive_option_list_with_pointer_niche() {
-    let root = std::env::temp_dir().join(format!("actus-arena-option-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-arena-option-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");
     fs::write(&input, recursive_option_source()).expect("write recursive option fixture");
@@ -63,8 +74,8 @@ fn executes_recursive_option_list_with_pointer_niche() {
 #[test]
 fn recursive_option_list_with_pointer_niche_has_backend_parity() {
     for backend in ["cranelift", "llvm"] {
-        let root = std::env::temp_dir()
-            .join(format!("actus-arena-option-{backend}-{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("actus-arena-option-{backend}-{}", unique_suffix()));
         let input = root.join("main.act");
         let output = root.join("main.bin");
         fs::create_dir_all(&root).expect("create recursive option parity directory");

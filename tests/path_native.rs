@@ -1,7 +1,16 @@
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use actus::cli::run_with_args;
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 fn library_file(relative: &str) -> String {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("library/std/src").join(relative);
@@ -31,7 +40,7 @@ fn copy_path_library(root: &Path) {
 
 #[test]
 fn std_path_file_name_executes_through_the_runtime_bridge() {
-    let root = std::env::temp_dir().join(format!("actus-path-native-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-path-native-{}", unique_suffix()));
     fs::create_dir_all(root.join("src")).expect("create fixture root");
     fs::write(
         root.join("Actus.toml"),

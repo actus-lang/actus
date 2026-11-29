@@ -4,11 +4,22 @@ use std::fs;
 use std::path::Path;
 #[cfg(unix)]
 use std::process::Command;
+#[cfg(unix)]
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+#[cfg(unix)]
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 #[cfg(unix)]
 #[test]
 fn project_workflow_runs_console_application_through_std_io() {
-    let root = std::env::temp_dir().join(format!("actus-console-project-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-console-project-{}", unique_suffix()));
     let output = root.join("console");
     write_console_project(&root);
 
@@ -87,7 +98,7 @@ fn build_and_run_on_each_backend(
         .into_iter()
         .map(|backend| {
             let root = std::env::temp_dir()
-                .join(format!("actus-console-{name}-{backend}-{}", std::process::id()));
+                .join(format!("actus-console-{name}-{backend}-{}", unique_suffix()));
             let input = root.with_extension("act");
             let output = root.with_extension("bin");
             fs::write(&input, source).expect("write console source");
@@ -250,7 +261,7 @@ fn built_in_print_of_an_integer_wider_than_64_bits_is_a_compile_error() {
         ("eprint", "verb main() { eprint(int: 5i128); }\n"),
     ] {
         let input = std::env::temp_dir()
-            .join(format!("actus-console-wide-{verb_name}-{}.act", std::process::id()));
+            .join(format!("actus-console-wide-{verb_name}-{}.act", unique_suffix()));
         fs::write(&input, source).expect("write wide integer source");
         let check = Command::new(env!("CARGO_BIN_EXE_actus"))
             .arg("check")
@@ -315,7 +326,7 @@ fn built_in_eprint_format_of_an_integer_writes_the_exact_value_of_every_type() {
 #[test]
 fn built_in_print_format_of_an_integer_wider_than_64_bits_is_a_compile_error() {
     let input =
-        std::env::temp_dir().join(format!("actus-console-wide-format-{}.act", std::process::id()));
+        std::env::temp_dir().join(format!("actus-console-wide-format-{}.act", unique_suffix()));
     fs::write(&input, "verb main() { erg a: i72 = 5i72; print(format: \"{}\", int: a); }\n")
         .expect("write wide format source");
     let check = Command::new(env!("CARGO_BIN_EXE_actus"))

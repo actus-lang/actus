@@ -1,6 +1,15 @@
 use object::{Object, ObjectSymbol};
 use std::fs;
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 fn write_fixture(root: &std::path::Path, source: &str) {
     let source_root = root.join("src");
@@ -84,7 +93,7 @@ fn build_and_run_with_backend(
 #[cfg(all(unix, feature = "llvm"))]
 #[test]
 fn aggregate_region_lifecycle_builds_and_runs_through_llvm_cli() {
-    let root = std::env::temp_dir().join(format!("actus-llvm-region-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-llvm-region-{}", unique_suffix()));
     let source = r#"import { open std::region };
 """
 contract:
@@ -158,10 +167,10 @@ verb main() -> Int {
     };
 }
 "#;
-    let cranelift_root = std::env::temp_dir()
-        .join(format!("actus-region-cross-backend-clif-{}", std::process::id()));
-    let llvm_root = std::env::temp_dir()
-        .join(format!("actus-region-cross-backend-llvm-{}", std::process::id()));
+    let cranelift_root =
+        std::env::temp_dir().join(format!("actus-region-cross-backend-clif-{}", unique_suffix()));
+    let llvm_root =
+        std::env::temp_dir().join(format!("actus-region-cross-backend-llvm-{}", unique_suffix()));
     let cranelift = build_and_run_with_backend(&cranelift_root, source, "cranelift");
     let llvm = build_and_run_with_backend(&llvm_root, source, "llvm");
     assert_eq!(cranelift.status.code(), Some(0));
@@ -185,7 +194,7 @@ fn aggregate_region_fixture_passes_semantic_analysis_separately() {
 
 #[test]
 fn aggregate_region_lifecycle_is_native() {
-    let root = std::env::temp_dir().join(format!("actus-region-aggregate-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-region-aggregate-{}", unique_suffix()));
     write_fixture(
         &root,
         r#"import { open std::region };
@@ -281,7 +290,7 @@ verb main() -> Int {
 
 #[test]
 fn aggregate_region_object_emission_exposes_runtime_bridges() {
-    let root = std::env::temp_dir().join(format!("actus-region-object-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-region-object-{}", unique_suffix()));
     write_fixture(
         &root,
         r#"import { open std::region };
@@ -321,8 +330,8 @@ verb main() -> Int {
 
 #[test]
 fn region_layout_registry_stays_consistent_across_semantic_intrinsics_and_runtime_stride() {
-    let root = std::env::temp_dir()
-        .join(format!("actus-region-layout-consistency-{}", std::process::id()));
+    let root =
+        std::env::temp_dir().join(format!("actus-region-layout-consistency-{}", unique_suffix()));
     let source = r#"
 import { open std::region };
 
@@ -400,7 +409,7 @@ verb main() -> Int {
 
 #[test]
 fn hosted_bulk_range_accepts_the_configured_limit() {
-    let root = std::env::temp_dir().join(format!("actus-region-range-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-region-range-{}", unique_suffix()));
     write_fixture(
         &root,
         r#"import { open std::region };
@@ -481,7 +490,7 @@ verb main() -> Int {
 #[test]
 fn aggregate_region_rejects_wrong_buffer_without_dirtying_state() {
     let root =
-        std::env::temp_dir().join(format!("actus-region-invalid-buffer-{}", std::process::id()));
+        std::env::temp_dir().join(format!("actus-region-invalid-buffer-{}", unique_suffix()));
     write_fixture(
         &root,
         r#"import { open std::region };
@@ -557,8 +566,8 @@ verb main() -> Int {
 
 #[test]
 fn aggregate_region_rejects_wrong_destination_size() {
-    let root = std::env::temp_dir()
-        .join(format!("actus-region-invalid-destination-{}", std::process::id()));
+    let root =
+        std::env::temp_dir().join(format!("actus-region-invalid-destination-{}", unique_suffix()));
     write_fixture(
         &root,
         r#"import { open std::region };
@@ -627,8 +636,7 @@ verb main() -> Int {
 
 #[test]
 fn hosted_bulk_range_rejects_payload_above_the_limit() {
-    let root =
-        std::env::temp_dir().join(format!("actus-region-range-limit-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-region-range-limit-{}", unique_suffix()));
     write_fixture(
         &root,
         r#"import { open std::region };

@@ -1,12 +1,23 @@
 #[cfg(unix)]
 use std::fs;
+#[cfg(unix)]
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[cfg(unix)]
 use actus::cli::run_with_args;
 
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+#[cfg(unix)]
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
 #[cfg(unix)]
 fn build_and_run(source: &str, name: &str, expected: i32) {
-    let root = std::env::temp_dir().join(format!("actus-cli-{name}-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-cli-{name}-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");
     fs::write(&input, source).expect("write source");
@@ -280,7 +291,7 @@ fn avoids_double_drop_after_moving_owned_field() {
 #[cfg(unix)]
 #[test]
 fn replaces_a_struct_assignment_after_cleaning_the_previous_owner() {
-    let root = std::env::temp_dir().join(format!("actus-struct-replace-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-struct-replace-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");
     let source = "struct Counter { value: Int, } perform Drop for Counter { verb drop(ins self: Counter) { print(self.value); } } verb main() -> Int { erg destination = Counter { value: 1, }; erg source = Counter { value: 2, }; destination = source; return 0; }";

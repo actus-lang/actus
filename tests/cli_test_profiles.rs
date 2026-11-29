@@ -7,15 +7,24 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 const MANIFEST: &str = "[package]\nname = \"profiles\"\nversion = \"0.1.0\"\nedition = \"alpha\"\n";
 const PASSES: &str = "meta test\nverb sums() -> Int {\n    erg total: Int = 0;\n    for erg step in 0..1000 { total = total + step; }\n    if total == 499500 { return 0; }\n    return 1;\n}\n";
 const OVERFLOW: &str = "meta test\nverb before() -> Int { return 0; }\nmeta test\nverb overflows() -> Int {\n    erg x: u8 = 250u8;\n    erg y: u8 = x + 10u8;\n    return y as Int;\n}\nmeta test\nverb after() -> Int { return 0; }\n";
 
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
 /// A project whose manifest is `MANIFEST` followed by `extra`, with one test
 /// file `tests/a.act`.
 fn project(name: &str, extra: &str, source: &str) -> PathBuf {
-    let root = std::env::temp_dir().join(format!("actus-profiles-{name}-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-profiles-{name}-{}", unique_suffix()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(root.join("tests")).expect("create tests directory");
     fs::write(root.join("Actus.toml"), format!("{MANIFEST}{extra}")).expect("write manifest");

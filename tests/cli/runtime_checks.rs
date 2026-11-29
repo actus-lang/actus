@@ -2,6 +2,15 @@
 //! source location and exits with status 101 (ADR-0117).
 
 use super::*;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 /// The native backends this test build can emit with.
 fn backends() -> Vec<&'static str> {
@@ -15,7 +24,7 @@ fn backends() -> Vec<&'static str> {
 /// fresh directory so reported paths are relative to it.
 fn build(name: &str, source: &str, backend: &str, emit: &str) -> std::path::PathBuf {
     let root = std::env::temp_dir()
-        .join(format!("actus-runtime-check-{name}-{backend}-{}", std::process::id()));
+        .join(format!("actus-runtime-check-{name}-{backend}-{}", unique_suffix()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(&root).expect("create test directory");
     fs::write(root.join("main.act"), source).expect("write source");

@@ -1,6 +1,15 @@
 use std::fs;
 use std::path::Path;
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 fn write_fixture(root: &Path) {
     fs::create_dir_all(root.join("src/alpha")).unwrap();
@@ -41,7 +50,7 @@ fn build_objects(root: &Path, input: &Path, output: &Path) {
 
 #[test]
 fn repeated_builds_have_identical_objects_and_symbol_manifests() {
-    let root = std::env::temp_dir().join(format!("actus-reproducibility-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-reproducibility-{}", unique_suffix()));
     fs::create_dir_all(&root).unwrap();
     write_fixture(&root);
     let input = root.join("src/main.act");

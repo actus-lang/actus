@@ -5,6 +5,15 @@
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 fn backends() -> Vec<&'static str> {
     let mut backends = Vec::new();
@@ -18,7 +27,7 @@ fn backends() -> Vec<&'static str> {
 }
 
 fn work_directory(name: &str) -> PathBuf {
-    let root = std::env::temp_dir().join(format!("actus-{name}-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-{name}-{}", unique_suffix()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(&root).expect("create work directory");
     root

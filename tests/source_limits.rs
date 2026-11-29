@@ -1,5 +1,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use actus::conformance::{
     LimitlessApprovalOrigin, SourceLimitPolicy, fixture_tree_diagnostics, inspect_source_report,
@@ -10,6 +11,14 @@ use actus::diagnostics::{DiagnosticPhase, DiagnosticSeverity};
 use actus::lexer::scan;
 use actus::parser::parse;
 use actus::semantic::{SemanticErrorKind, analyze};
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 fn lines(count: usize) -> String {
     (0..count).map(|index| format!("line_{index}\n")).collect()
@@ -275,7 +284,7 @@ fn actus_hash_comment_limit_suppression_is_rejected() {
 
 #[test]
 fn rust_logic_in_library_fixture_tree_is_rejected() {
-    let root = std::env::temp_dir().join(format!("actus-fixture-policy-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-fixture-policy-{}", unique_suffix()));
     let fixture = root.join("library/std/tests/embedded.rs");
     fs::create_dir_all(fixture.parent().expect("fixture parent should exist"))
         .expect("fixture directory should be created");

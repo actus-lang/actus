@@ -7,10 +7,19 @@
 
 use std::fs;
 use std::process::{Command, Output};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 fn actus(label: &str, command: &str, source: &str) -> Output {
     let input = std::env::temp_dir()
-        .join(format!("actus-erg-argument-{label}-{}", std::process::id()))
+        .join(format!("actus-erg-argument-{label}-{}", unique_suffix()))
         .with_extension("act");
     fs::write(&input, source).expect("write fixture");
     let output = Command::new(env!("CARGO_BIN_EXE_actus"))
@@ -83,7 +92,7 @@ fn check_accepts_scalars_and_owners_nobody_reads_again() {
 fn executes_a_buffer_given_to_an_erg_parameter_without_a_double_free() {
     let source = "verb hold(erg held: Buffer) -> Int { return held[4u32] as Int; } \
 verb main() -> Int { erg buf: Buffer = Buffer[4]; append(buf, 42u8); return hold(held: buf); }";
-    let root = std::env::temp_dir().join(format!("actus-erg-argument-run-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-erg-argument-run-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");
     fs::write(&input, source).expect("write fixture");

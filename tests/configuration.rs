@@ -1,6 +1,7 @@
 use std::ffi::OsStr;
 use std::fs;
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use actus::codegen::LinkerPlan;
@@ -14,6 +15,14 @@ use actus::diagnostics::{
 };
 use actus::target::TargetSpec;
 
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
 #[test]
 fn linker_plan_is_deterministic_across_supported_host_profiles() {
     let _lock = configuration_test_lock();
@@ -23,7 +32,7 @@ fn linker_plan_is_deterministic_across_supported_host_profiles() {
         ("windows", "x86_64-pc-windows-msvc", "/tmp/actus-plan-windows"),
     ] {
         let manifest = std::env::temp_dir()
-            .join(format!("actus-linker-plan-{label}-{}.toml", std::process::id()));
+            .join(format!("actus-linker-plan-{label}-{}.toml", unique_suffix()));
         fs::write(
             &manifest,
             format!(
@@ -64,7 +73,7 @@ fn linker_plan_is_deterministic_across_supported_host_profiles() {
 #[test]
 fn arm_manifest_resolves_a_linker_script_into_the_gnu_link_plan() {
     let _lock = configuration_test_lock();
-    let root = std::env::temp_dir().join(format!("actus-arm-linker-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-arm-linker-{}", unique_suffix()));
     fs::create_dir_all(&root).expect("create ARM linker project directory");
     let manifest = root.join("Actus.toml");
     fs::write(
@@ -114,8 +123,7 @@ fn arm_manifest_resolves_a_linker_script_into_the_gnu_link_plan() {
 #[test]
 fn strict_rejects_an_explicit_freestanding_linker() {
     let _lock = configuration_test_lock();
-    let path =
-        std::env::temp_dir().join(format!("actus-strict-linker-{}.toml", std::process::id()));
+    let path = std::env::temp_dir().join(format!("actus-strict-linker-{}.toml", unique_suffix()));
     fs::write(
         &path,
         "[package]\nname = \"strict_linker\"\nversion = \"0.1.0\"\n\n[build]\ntarget = \"thumbv7em-none-eabi\"\nlinker = \"custom-ld\"\n",
@@ -133,7 +141,7 @@ fn strict_rejects_an_explicit_freestanding_linker() {
 fn environment_linker_precedes_manifest_and_strict_rejects_it() {
     let _lock = configuration_test_lock();
     let _environment = LinkerEnvironmentGuard;
-    let path = std::env::temp_dir().join(format!("actus-env-linker-{}.toml", std::process::id()));
+    let path = std::env::temp_dir().join(format!("actus-env-linker-{}.toml", unique_suffix()));
     fs::write(
         &path,
         "[package]\nname = \"env_linker\"\nversion = \"0.1.0\"\n\n[build]\ntarget = \"thumbv7em-none-eabi\"\nlinker = \"manifest-ld\"\n",
@@ -173,7 +181,7 @@ fn configuration_test_lock() -> std::sync::MutexGuard<'static, ()> {
 #[test]
 fn normalizes_hyphenated_package_identity_name() {
     let _lock = configuration_test_lock();
-    let root = std::env::temp_dir().join(format!("actus-identity-hyphen-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-identity-hyphen-{}", unique_suffix()));
     fs::create_dir_all(&root).expect("create identity fixture");
     let path = root.join("Actus.toml");
     fs::write(&path, "[package]\nname = \"repro-r1\"\nversion = \"1.0.0\"\n")
@@ -187,7 +195,7 @@ fn normalizes_hyphenated_package_identity_name() {
 #[test]
 fn rejects_invalid_package_identity_name() {
     let _lock = configuration_test_lock();
-    let root = std::env::temp_dir().join(format!("actus-identity-invalid-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-identity-invalid-{}", unique_suffix()));
     fs::create_dir_all(&root).expect("create identity fixture");
     let path = root.join("Actus.toml");
     fs::write(&path, "[package]\nname = \"1app\"\nversion = \"1.0.0\"\n")
@@ -203,8 +211,7 @@ fn rejects_invalid_package_identity_name() {
 fn rejects_reserved_package_identity_names() {
     let _lock = configuration_test_lock();
     for name in ["std", "builtin"] {
-        let root =
-            std::env::temp_dir().join(format!("actus-identity-{name}-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("actus-identity-{name}-{}", unique_suffix()));
         fs::create_dir_all(&root).expect("create identity fixture");
         let path = root.join("Actus.toml");
         fs::write(&path, format!("[package]\nname = \"{name}\"\nversion = \"1.0.0\"\n"))
@@ -220,8 +227,7 @@ fn rejects_reserved_package_identity_names() {
 #[test]
 fn rejects_colliding_normalized_dependency_identity_names() {
     let _lock = configuration_test_lock();
-    let root =
-        std::env::temp_dir().join(format!("actus-identity-collision-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-identity-collision-{}", unique_suffix()));
     let first = root.join("one-a");
     let second = root.join("one_a");
     fs::create_dir_all(first.join("src")).expect("create first dependency");
@@ -255,8 +261,8 @@ fn accepts_compiler_owned_standard_library_identity() {
 #[test]
 fn accepts_multiple_aliases_for_the_compiler_owned_standard_library() {
     let _lock = configuration_test_lock();
-    let root = std::env::temp_dir()
-        .join(format!("actus-identity-standard-aliases-{}", std::process::id()));
+    let root =
+        std::env::temp_dir().join(format!("actus-identity-standard-aliases-{}", unique_suffix()));
     fs::create_dir_all(root.join("src")).expect("create alias fixture");
     // A TOML string, so a Windows path keeps its backslashes.
     let standard_library = toml::Value::String(
@@ -279,8 +285,7 @@ fn accepts_multiple_aliases_for_the_compiler_owned_standard_library() {
 #[test]
 fn rejects_dependency_named_std() {
     let _lock = configuration_test_lock();
-    let root =
-        std::env::temp_dir().join(format!("actus-identity-dependency-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-identity-dependency-{}", unique_suffix()));
     let dependency = root.join("dependency");
     fs::create_dir_all(dependency.join("src")).expect("create dependency fixture");
     fs::write(
@@ -301,7 +306,7 @@ fn rejects_dependency_named_std() {
 fn accepts_compiler_owned_standard_library_copy_as_runtime() {
     let _lock = configuration_test_lock();
     let root =
-        std::env::temp_dir().join(format!("actus-identity-runtime-copy-{}", std::process::id()));
+        std::env::temp_dir().join(format!("actus-identity-runtime-copy-{}", unique_suffix()));
     let sysroot = root.join("sysroot");
     copy_directory(
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("library/std"),
@@ -357,7 +362,7 @@ impl Drop for SysrootEnvironmentGuard {
 #[test]
 fn loads_build_settings_from_an_actus_manifest() {
     let _lock = configuration_test_lock();
-    let path = std::env::temp_dir().join(format!("actus-config-{}.toml", std::process::id()));
+    let path = std::env::temp_dir().join(format!("actus-config-{}.toml", unique_suffix()));
     fs::write(
         &path,
         "[package]\nname = \"sample\"\nversion = \"1.2.3\"\nedition = \"alpha\"\nentry = \"main\"\n\n[build]\nlinker = \"clang\"\nnative_module = \"sample_native\"\nposition_independent = false\n\n[[build.libraries]]\nname = \"m\"\nkind = \"shared\"\n",
@@ -386,8 +391,7 @@ fn loads_build_settings_from_an_actus_manifest() {
 #[test]
 fn loads_the_explicit_llvm_backend_from_an_actus_manifest() {
     let _lock = configuration_test_lock();
-    let path =
-        std::env::temp_dir().join(format!("actus-config-backend-{}.toml", std::process::id()));
+    let path = std::env::temp_dir().join(format!("actus-config-backend-{}.toml", unique_suffix()));
     fs::write(
         &path,
         "[package]\nname = \"backend\"\nversion = \"1.0.0\"\n\n[build]\nbackend = \"llvm\"\n",
@@ -403,8 +407,8 @@ fn loads_the_explicit_llvm_backend_from_an_actus_manifest() {
 #[test]
 fn rejects_unknown_backend_names() {
     let _lock = configuration_test_lock();
-    let path = std::env::temp_dir()
-        .join(format!("actus-config-unknown-backend-{}.toml", std::process::id()));
+    let path =
+        std::env::temp_dir().join(format!("actus-config-unknown-backend-{}.toml", unique_suffix()));
     fs::write(
         &path,
         "[package]\nname = \"backend\"\nversion = \"1.0.0\"\n\n[build]\nbackend = \"unknown\"\n",
@@ -421,8 +425,8 @@ fn rejects_unknown_backend_names() {
 #[test]
 fn rejects_llvm_backend_when_the_feature_is_disabled() {
     let _lock = configuration_test_lock();
-    let path = std::env::temp_dir()
-        .join(format!("actus-config-llvm-disabled-{}.toml", std::process::id()));
+    let path =
+        std::env::temp_dir().join(format!("actus-config-llvm-disabled-{}.toml", unique_suffix()));
     fs::write(
         &path,
         "[package]\nname = \"backend\"\nversion = \"1.0.0\"\n\n[build]\nbackend = \"llvm\"\n",
@@ -454,8 +458,7 @@ fn defaults_to_cranelift_when_llvm_is_not_compiled() {
 #[test]
 fn loads_package_zero_float_native_policy() {
     let _lock = configuration_test_lock();
-    let path =
-        std::env::temp_dir().join(format!("actus-config-no-float-{}.toml", std::process::id()));
+    let path = std::env::temp_dir().join(format!("actus-config-no-float-{}.toml", unique_suffix()));
     fs::write(
         &path,
         "[package]\nname = \"systems\"\nversion = \"1.0.0\"\n\n[build]\nverify_no_float_ir = true\n",
@@ -471,8 +474,7 @@ fn loads_package_zero_float_native_policy() {
 #[test]
 fn loads_and_hashes_an_explicit_manifest_time_provider() {
     let _lock = configuration_test_lock();
-    let path =
-        std::env::temp_dir().join(format!("actus-time-provider-{}.toml", std::process::id()));
+    let path = std::env::temp_dir().join(format!("actus-time-provider-{}.toml", unique_suffix()));
     fs::write(
         &path,
         "[package]\nname = \"sample\"\nversion = \"1.0.0\"\n\n[build.time_provider]\nname = \"fake-counter\"\nread_symbol = \"fake_read\"\nclock_unit = \"ticks\"\ncounter_width = 32\nwrap_behavior = \"extendmodulo\"\nfrequency_hz = 1000000\nread_atomicity = \"singleword\"\ninterrupt_safety = \"safe\"\ninitialization = \"readyatentry\"\ncalibration = \"fixed\"\nsleep = \"continues\"\nreset = \"resets\"\ndiscontinuity = \"reject\"\n",
@@ -491,8 +493,8 @@ fn loads_and_hashes_an_explicit_manifest_time_provider() {
 #[test]
 fn rejects_ambiguous_time_provider_contracts() {
     let _lock = configuration_test_lock();
-    let path = std::env::temp_dir()
-        .join(format!("actus-time-provider-invalid-{}.toml", std::process::id()));
+    let path =
+        std::env::temp_dir().join(format!("actus-time-provider-invalid-{}.toml", unique_suffix()));
     fs::write(
         &path,
         "[package]\nname = \"sample\"\nversion = \"1.0.0\"\n\n[build.time_provider]\nname = \"fake-counter\"\nread_symbol = \"fake_read\"\nclock_unit = \"ticks\"\ncounter_width = 32\nwrap_behavior = \"extendmodulo\"\nfrequency_hz = 0\nread_atomicity = \"singleword\"\ninterrupt_safety = \"safe\"\ninitialization = \"readyatentry\"\ncalibration = \"fixed\"\nsleep = \"continues\"\nreset = \"resets\"\ndiscontinuity = \"reject\"\n",
@@ -508,7 +510,7 @@ fn rejects_ambiguous_time_provider_contracts() {
 #[test]
 fn loads_explicit_standard_runtime_profile() {
     let _lock = configuration_test_lock();
-    let root = std::env::temp_dir().join(format!("actus-runtime-std-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-runtime-std-{}", unique_suffix()));
     fs::create_dir_all(root.join("src")).expect("create source root");
     let path = root.join("Actus.toml");
     fs::write(
@@ -526,7 +528,7 @@ fn loads_explicit_standard_runtime_profile() {
 #[test]
 fn allows_standard_runtime_profile_for_freestanding_target() {
     let _lock = configuration_test_lock();
-    let root = std::env::temp_dir().join(format!("actus-runtime-mismatch-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-runtime-mismatch-{}", unique_suffix()));
     fs::create_dir_all(root.join("src")).expect("create source root");
     let path = root.join("Actus.toml");
     fs::write(
@@ -548,7 +550,7 @@ fn allows_standard_runtime_profile_for_freestanding_target() {
 #[test]
 fn allows_standard_runtime_profile_for_embedded_target_fixture() {
     let _lock = configuration_test_lock();
-    let root = std::env::temp_dir().join(format!("actus-runtime-embedded-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-runtime-embedded-{}", unique_suffix()));
     fs::create_dir_all(root.join("src")).expect("create source root");
     let path = root.join("Actus.toml");
     fs::write(
@@ -572,7 +574,7 @@ fn allows_standard_runtime_profile_for_embedded_target_fixture() {
 fn rejects_freestanding_runtime_profile_for_hosted_target() {
     let _lock = configuration_test_lock();
     let root =
-        std::env::temp_dir().join(format!("actus-runtime-hosted-mismatch-{}", std::process::id()));
+        std::env::temp_dir().join(format!("actus-runtime-hosted-mismatch-{}", unique_suffix()));
     fs::create_dir_all(root.join("src")).expect("create source root");
     let path = root.join("Actus.toml");
     fs::write(
@@ -591,7 +593,7 @@ fn rejects_freestanding_runtime_profile_for_hosted_target() {
 #[test]
 fn rejects_unknown_runtime_profile_with_a_stable_diagnostic() {
     let _lock = configuration_test_lock();
-    let root = std::env::temp_dir().join(format!("actus-runtime-unknown-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-runtime-unknown-{}", unique_suffix()));
     fs::create_dir_all(root.join("src")).expect("create source root");
     let path = root.join("Actus.toml");
     fs::write(
@@ -611,7 +613,7 @@ fn rejects_unknown_runtime_profile_with_a_stable_diagnostic() {
 fn rejects_dependency_alias_that_shadows_builtin_standard_library() {
     let _lock = configuration_test_lock();
     let root =
-        std::env::temp_dir().join(format!("actus-runtime-alias-conflict-{}", std::process::id()));
+        std::env::temp_dir().join(format!("actus-runtime-alias-conflict-{}", unique_suffix()));
     let dependency = root.join("local_std");
     fs::create_dir_all(dependency.join("src")).expect("create dependency source root");
     fs::write(
@@ -634,8 +636,7 @@ fn rejects_dependency_alias_that_shadows_builtin_standard_library() {
 #[test]
 fn source_limits_are_enabled_when_package_policy_is_absent() {
     let _lock = configuration_test_lock();
-    let root =
-        std::env::temp_dir().join(format!("actus-config-source-limits-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-config-source-limits-{}", unique_suffix()));
     fs::create_dir_all(root.join("src")).expect("create source root");
     let path = root.join("Actus.toml");
     fs::write(&path, "[package]\nname = \"sample\"\nversion = \"1.0.0\"\n")
@@ -650,7 +651,7 @@ fn source_limits_are_enabled_when_package_policy_is_absent() {
 #[test]
 fn accepts_package_wide_limitless_source_policy() {
     let _lock = configuration_test_lock();
-    let root = std::env::temp_dir().join(format!("actus-config-limitless-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-config-limitless-{}", unique_suffix()));
     fs::create_dir_all(root.join("src")).expect("create source root");
     let path = root.join("Actus.toml");
     fs::write(
@@ -669,7 +670,7 @@ fn accepts_package_wide_limitless_source_policy() {
 fn rejects_unknown_source_limit_policy() {
     let _lock = configuration_test_lock();
     let root =
-        std::env::temp_dir().join(format!("actus-config-invalid-limits-{}", std::process::id()));
+        std::env::temp_dir().join(format!("actus-config-invalid-limits-{}", unique_suffix()));
     fs::create_dir_all(root.join("src")).expect("create source root");
     let path = root.join("Actus.toml");
     fs::write(
@@ -687,7 +688,7 @@ fn rejects_unknown_source_limit_policy() {
 #[test]
 fn loads_target_profile_and_hash_for_capsula_artifacts() {
     let _lock = configuration_test_lock();
-    let root = std::env::temp_dir().join(format!("actus-target-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-target-{}", unique_suffix()));
     fs::create_dir_all(&root).expect("create project directory");
     let path = root.join("Actus.toml");
     fs::write(
@@ -713,7 +714,7 @@ fn loads_target_profile_and_hash_for_capsula_artifacts() {
 #[test]
 fn excludes_host_runtime_for_freestanding_targets() {
     let _lock = configuration_test_lock();
-    let root = std::env::temp_dir().join(format!("actus-freestanding-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-freestanding-{}", unique_suffix()));
     fs::create_dir_all(&root).expect("create project directory");
     let path = root.join("Actus.toml");
     fs::write(
@@ -732,7 +733,7 @@ fn excludes_host_runtime_for_freestanding_targets() {
 #[test]
 fn loads_profile_tables_and_maps_release_to_speed_optimization() {
     let _lock = configuration_test_lock();
-    let path = std::env::temp_dir().join(format!("actus-profiles-{}.toml", std::process::id()));
+    let path = std::env::temp_dir().join(format!("actus-profiles-{}.toml", unique_suffix()));
     fs::write(
         &path,
         "[package]\nname = \"sample\"\nversion = \"1.0.0\"\n\n[profile.debug]\nopt_level = \"none\"\n\n[profile.release]\nopt_level = \"speed\"\n",
@@ -753,7 +754,7 @@ fn loads_profile_tables_and_maps_release_to_speed_optimization() {
 #[test]
 fn loads_the_size_profile_and_its_optimization_level() {
     let _lock = configuration_test_lock();
-    let path = std::env::temp_dir().join(format!("actus-size-profile-{}.toml", std::process::id()));
+    let path = std::env::temp_dir().join(format!("actus-size-profile-{}.toml", unique_suffix()));
     fs::write(&path, "[package]\nname = \"sample\"\nversion = \"1.0.0\"\n")
         .expect("write manifest");
     let configuration = CompilerConfiguration::from_manifest(&path).expect("manifest should load");
@@ -777,7 +778,7 @@ fn loads_the_size_profile_and_its_optimization_level() {
 #[test]
 fn derives_target_linker_unless_actus_overrides_it() {
     let _lock = configuration_test_lock();
-    let root = std::env::temp_dir().join(format!("actus-linker-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-linker-{}", unique_suffix()));
     fs::create_dir_all(&root).expect("create project directory");
     let path = root.join("Actus.toml");
     fs::write(
@@ -795,8 +796,7 @@ fn derives_target_linker_unless_actus_overrides_it() {
 #[test]
 fn rejects_unknown_manifest_fields() {
     let _lock = configuration_test_lock();
-    let path =
-        std::env::temp_dir().join(format!("actus-config-invalid-{}.toml", std::process::id()));
+    let path = std::env::temp_dir().join(format!("actus-config-invalid-{}.toml", unique_suffix()));
     fs::write(&path, "[package]\nname = \"sample\"\nversion = \"1.2.3\"\nunknown = true\n")
         .expect("write manifest");
 
@@ -808,7 +808,7 @@ fn rejects_unknown_manifest_fields() {
 #[test]
 fn rejects_empty_native_module_names() {
     let _lock = configuration_test_lock();
-    let path = std::env::temp_dir().join(format!("actus-config-empty-{}.toml", std::process::id()));
+    let path = std::env::temp_dir().join(format!("actus-config-empty-{}.toml", unique_suffix()));
     fs::write(
         &path,
         "[package]\nname = \"sample\"\nversion = \"1.2.3\"\n\n[build]\nnative_module = \"  \"\n",
@@ -823,8 +823,8 @@ fn rejects_empty_native_module_names() {
 #[test]
 fn rejects_unsafe_library_names() {
     let _lock = configuration_test_lock();
-    let path = std::env::temp_dir()
-        .join(format!("actus-config-library-{}-invalid.toml", std::process::id()));
+    let path =
+        std::env::temp_dir().join(format!("actus-config-library-{}-invalid.toml", unique_suffix()));
     fs::write(
         &path,
         "[package]\nname = \"sample\"\nversion = \"1.2.3\"\n\n[[build.libraries]]\nname = \"-lmalicious\"\nkind = \"static\"\n",
@@ -839,8 +839,7 @@ fn rejects_unsafe_library_names() {
 #[test]
 fn rejects_unknown_language_editions() {
     let _lock = configuration_test_lock();
-    let path =
-        std::env::temp_dir().join(format!("actus-config-edition-{}.toml", std::process::id()));
+    let path = std::env::temp_dir().join(format!("actus-config-edition-{}.toml", unique_suffix()));
     fs::write(&path, "[package]\nname = \"sample\"\nversion = \"1.2.3\"\nedition = \"future\"\n")
         .expect("write manifest");
 

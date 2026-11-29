@@ -2,6 +2,7 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use actus::cli::run_with_args;
 #[cfg(feature = "cranelift")]
@@ -9,8 +10,16 @@ use object::{Object, ObjectSymbol};
 
 use super::fixtures::library_source;
 
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
 fn project(name: &str, facade: &str, files: &[&str], source: &str) -> (PathBuf, PathBuf, PathBuf) {
-    let root = std::env::temp_dir().join(format!("actus-std-{name}-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-std-{name}-{}", unique_suffix()));
     let source_root = root.join("src");
     let io_root = source_root.join("io");
     fs::create_dir_all(&io_root).expect("create std io fixture");

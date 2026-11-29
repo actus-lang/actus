@@ -4,15 +4,23 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use object::{Architecture, BinaryFormat, Object, ObjectSection, ObjectSymbol, RelocationTarget};
 
 const BACKENDS: [&str; 2] = ["cranelift", "llvm"];
 const SOURCE: &str = "import { open std::region };\n\"\"\"Entry point that stores 41 in the first element of a u8 array and returns that element as Int plus 1.\"\"\"\nverb main() -> Int { erg values: Array[u8, 4] = Array[u8, 4](); values[0] = 41u8; return values[0] as Int + 1; }\n\"\"\"\ncontract:\npurpose:\n    Open a one-element u8 region over the given backing buffer and drop it.\ninputs:\n    backing: owned Buffer moved into the region.\noutputs:\n    0 when the region opened, 1 when it did not.\nownership:\n    The backing buffer is moved into the region and the region is dropped.\nerrors:\n    A RegionError from region_open is mapped to the exit code 1.\nside_effects:\n    Allocates region storage.\n\"\"\"\nmeta effect(\"allocation\") verb boot(erg backing: Buffer) -> Int { erg length: u64 = 1u64; erg start: u64 = 0u64; erg count: u64 = 1u64; erg opened = region_open[u8](backing: dat backing, logical_length: erg length, window_start: erg start, window_count: erg count); return case dat opened { Result.Err(_) => 1, Result.Ok(region) => { drop(region); return 0; }, }; }\n";
 
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
 fn fixture_root(name: &str, backend: &str) -> PathBuf {
-    std::env::temp_dir()
-        .join(format!("actus-backend-parity-{name}-{backend}-{}", std::process::id()))
+    std::env::temp_dir().join(format!("actus-backend-parity-{name}-{backend}-{}", unique_suffix()))
 }
 
 fn write_fixture(

@@ -1,11 +1,22 @@
 #[cfg(unix)]
 use super::*;
+#[cfg(all(unix, any(feature = "cranelift", feature = "llvm")))]
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+#[cfg(all(unix, any(feature = "cranelift", feature = "llvm")))]
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 #[cfg(all(unix, feature = "cranelift"))]
 #[test]
 fn cranelift_backend_builds_and_runs_a_shared_scalar_struct_parameter_read() {
-    let root = std::env::temp_dir()
-        .join(format!("actus-cli-cranelift-struct-param-{}", std::process::id()));
+    let root =
+        std::env::temp_dir().join(format!("actus-cli-cranelift-struct-param-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");
     fs::write(
@@ -37,7 +48,7 @@ fn cranelift_backend_builds_and_runs_a_shared_scalar_struct_parameter_read() {
 #[test]
 fn llvm_backend_builds_and_runs_a_shared_scalar_struct_parameter_read() {
     let root =
-        std::env::temp_dir().join(format!("actus-cli-llvm-struct-param-{}", std::process::id()));
+        std::env::temp_dir().join(format!("actus-cli-llvm-struct-param-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");
     fs::write(
@@ -68,8 +79,8 @@ fn llvm_backend_builds_and_runs_a_shared_scalar_struct_parameter_read() {
 #[cfg(all(unix, feature = "cranelift"))]
 #[test]
 fn cranelift_backend_builds_and_runs_a_shared_fixed_array_element_store() {
-    let root = std::env::temp_dir()
-        .join(format!("actus-cli-cranelift-array-store-{}", std::process::id()));
+    let root =
+        std::env::temp_dir().join(format!("actus-cli-cranelift-array-store-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");
     fs::write(
@@ -100,8 +111,7 @@ fn cranelift_backend_builds_and_runs_a_shared_fixed_array_element_store() {
 #[cfg(all(unix, feature = "llvm"))]
 #[test]
 fn llvm_backend_builds_and_runs_a_shared_fixed_array_element_store() {
-    let root =
-        std::env::temp_dir().join(format!("actus-cli-llvm-array-store-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-cli-llvm-array-store-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");
     fs::write(
@@ -132,7 +142,7 @@ fn llvm_backend_builds_and_runs_a_shared_fixed_array_element_store() {
 #[test]
 fn cranelift_backend_builds_and_runs_a_shared_fixed_array_element_compound_store() {
     let root = std::env::temp_dir()
-        .join(format!("actus-cli-cranelift-array-compound-store-{}", std::process::id()));
+        .join(format!("actus-cli-cranelift-array-compound-store-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");
     fs::write(
@@ -165,8 +175,8 @@ fn cranelift_backend_builds_and_runs_a_shared_fixed_array_element_compound_store
 #[cfg(all(unix, feature = "cranelift"))]
 #[test]
 fn cranelift_backend_lowers_case_branch_with_trailing_if_value() {
-    let root = std::env::temp_dir()
-        .join(format!("actus-cli-cranelift-case-if-tail-{}", std::process::id()));
+    let root =
+        std::env::temp_dir().join(format!("actus-cli-cranelift-case-if-tail-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");
     fs::write(
@@ -199,7 +209,7 @@ fn cranelift_backend_lowers_case_branch_with_trailing_if_value() {
 #[test]
 fn llvm_backend_lowers_case_branch_with_trailing_if_value() {
     let root =
-        std::env::temp_dir().join(format!("actus-cli-llvm-case-if-tail-{}", std::process::id()));
+        std::env::temp_dir().join(format!("actus-cli-llvm-case-if-tail-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");
     fs::write(
@@ -232,7 +242,7 @@ fn llvm_backend_lowers_case_branch_with_trailing_if_value() {
 #[test]
 fn cranelift_backend_merges_case_branch_assignment_before_call() {
     let root = std::env::temp_dir()
-        .join(format!("actus-cli-cranelift-case-assignment-call-{}", std::process::id()));
+        .join(format!("actus-cli-cranelift-case-assignment-call-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");
     fs::write(
@@ -266,7 +276,7 @@ fn cranelift_backend_merges_case_branch_assignment_before_call() {
 #[test]
 fn llvm_backend_merges_case_branch_assignment_before_call() {
     let root = std::env::temp_dir()
-        .join(format!("actus-cli-llvm-case-assignment-call-{}", std::process::id()));
+        .join(format!("actus-cli-llvm-case-assignment-call-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");
     fs::write(
@@ -299,7 +309,7 @@ fn llvm_backend_merges_case_branch_assignment_before_call() {
 #[test]
 fn cranelift_backend_copies_aggregate_case_payload_into_existing_owner() {
     let root = std::env::temp_dir()
-        .join(format!("actus-cli-cranelift-aggregate-case-assignment-{}", std::process::id()));
+        .join(format!("actus-cli-cranelift-aggregate-case-assignment-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");
     fs::write(
@@ -333,7 +343,7 @@ fn cranelift_backend_copies_aggregate_case_payload_into_existing_owner() {
 #[test]
 fn llvm_backend_copies_aggregate_case_payload_into_existing_owner() {
     let root = std::env::temp_dir()
-        .join(format!("actus-cli-llvm-aggregate-case-assignment-{}", std::process::id()));
+        .join(format!("actus-cli-llvm-aggregate-case-assignment-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");
     fs::write(
@@ -366,8 +376,7 @@ fn llvm_backend_copies_aggregate_case_payload_into_existing_owner() {
 #[cfg(all(unix, feature = "cranelift"))]
 #[test]
 fn cranelift_backend_coerces_case_branch_values_to_the_merge_type() {
-    let root =
-        std::env::temp_dir().join(format!("actus-cli-cranelift-case-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-cli-cranelift-case-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");
     fs::write(
@@ -402,7 +411,7 @@ fn both_native_backends_share_logical_case_predicates() {
     let source = "\"\"\"Entry point that compares two u8 values with typed literals through a short-circuit or and returns 1 when either comparison holds, otherwise 0.\"\"\"\nverb main() -> Int { erg left: u8 = 13u8; erg right: u8 = 5u8; erg value = case (left < right) || (left <= right) { true => 1, _ => 0, }; return value; }\n";
     for backend in ["cranelift", "llvm"] {
         let root = std::env::temp_dir()
-            .join(format!("actus-cli-{backend}-logical-case-{}", std::process::id()));
+            .join(format!("actus-cli-{backend}-logical-case-{}", unique_suffix()));
         let input = root.join("main.act");
         let output = root.join("main.bin");
         fs::create_dir_all(&root).expect("create logical case directory");
@@ -440,7 +449,7 @@ fn both_native_backends_share_scalar_if_and_empty_case_continuation() {
     let source = "enum Failure { Bad, }\n\"\"\"\ncontract:\npurpose:\n    Return an Ok result holding 7.\noutputs:\n    Result.Ok with 7.\n\"\"\"\nverb produce() -> Result[Int, Failure] { return Result[Int, Failure].Ok(7); }\n\"\"\"Entry point that returns 1 from inside a case arm when produce fails and falls through the Ok arm to return 0 when the check 7 equals 7 holds.\"\"\"\nverb main() -> Int { erg result = produce(); case dat result { Result.Err(_) => { return 1; }, Result.Ok(_) => {}, }; return if 7 == 7 { 0 } else { 1 }; }\n";
     for backend in ["cranelift", "llvm"] {
         let root = std::env::temp_dir()
-            .join(format!("actus-cli-{backend}-scalar-if-case-{}", std::process::id()));
+            .join(format!("actus-cli-{backend}-scalar-if-case-{}", unique_suffix()));
         let input = root.join("main.act");
         let output = root.join("main.bin");
         fs::create_dir_all(&root).expect("create scalar if case directory");
@@ -476,7 +485,7 @@ fn both_native_backends_share_scalar_if_and_empty_case_continuation() {
 #[test]
 fn llvm_backend_builds_and_runs_a_shared_fixed_array_element_compound_store() {
     let root = std::env::temp_dir()
-        .join(format!("actus-cli-llvm-array-compound-store-{}", std::process::id()));
+        .join(format!("actus-cli-llvm-array-compound-store-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");
     fs::write(
@@ -509,8 +518,8 @@ fn llvm_backend_builds_and_runs_a_shared_fixed_array_element_compound_store() {
 #[cfg(all(unix, feature = "cranelift"))]
 #[test]
 fn cranelift_backend_builds_and_runs_a_shared_dynamic_fixed_array_index() {
-    let root = std::env::temp_dir()
-        .join(format!("actus-cli-cranelift-array-dynamic-{}", std::process::id()));
+    let root =
+        std::env::temp_dir().join(format!("actus-cli-cranelift-array-dynamic-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");
     fs::write(
@@ -543,7 +552,7 @@ fn cranelift_backend_builds_and_runs_a_shared_dynamic_fixed_array_index() {
 #[test]
 fn llvm_backend_builds_and_runs_a_shared_dynamic_fixed_array_index() {
     let root =
-        std::env::temp_dir().join(format!("actus-cli-llvm-array-dynamic-{}", std::process::id()));
+        std::env::temp_dir().join(format!("actus-cli-llvm-array-dynamic-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");
     fs::write(
@@ -576,7 +585,7 @@ fn llvm_backend_builds_and_runs_a_shared_dynamic_fixed_array_index() {
 #[test]
 fn cranelift_backend_reports_a_shared_dynamic_fixed_array_index_out_of_bounds() {
     let root =
-        std::env::temp_dir().join(format!("actus-cli-cranelift-array-oob-{}", std::process::id()));
+        std::env::temp_dir().join(format!("actus-cli-cranelift-array-oob-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");
     fs::write(
@@ -610,8 +619,7 @@ fn cranelift_backend_reports_a_shared_dynamic_fixed_array_index_out_of_bounds() 
 #[cfg(all(unix, feature = "llvm"))]
 #[test]
 fn llvm_backend_reports_a_shared_dynamic_fixed_array_index_out_of_bounds() {
-    let root =
-        std::env::temp_dir().join(format!("actus-cli-llvm-array-oob-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-cli-llvm-array-oob-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");
     fs::write(
@@ -646,7 +654,7 @@ fn llvm_backend_reports_a_shared_dynamic_fixed_array_index_out_of_bounds() {
 #[test]
 fn cranelift_backend_builds_and_runs_a_shared_scalar_struct_parameter_mutation() {
     let root = std::env::temp_dir()
-        .join(format!("actus-cli-cranelift-struct-mutation-{}", std::process::id()));
+        .join(format!("actus-cli-cranelift-struct-mutation-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");
     fs::write(
@@ -678,7 +686,7 @@ fn cranelift_backend_builds_and_runs_a_shared_scalar_struct_parameter_mutation()
 #[test]
 fn llvm_backend_builds_and_runs_a_shared_scalar_struct_parameter_mutation() {
     let root =
-        std::env::temp_dir().join(format!("actus-cli-llvm-struct-mutation-{}", std::process::id()));
+        std::env::temp_dir().join(format!("actus-cli-llvm-struct-mutation-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");
     fs::write(
@@ -712,7 +720,7 @@ fn both_native_backends_share_structured_ins_caller_owned_storage() {
     let source = "struct Counter { value: Int, }\n\"\"\"Adds 1 to the value of an exclusively borrowed Counter and returns early.\"\"\"\nverb increment(ins counter: Counter) { counter.value += 1; return; }\n\"\"\"Entry point that increments a Counter holding 41 through increment and returns its value.\"\"\"\nverb main() -> Int { erg counter: Counter = Counter { value: 41, }; increment(counter: ins counter); return counter.value; }\n";
     for backend in ["cranelift", "llvm"] {
         let root = std::env::temp_dir()
-            .join(format!("actus-cli-{backend}-structured-ins-{}", std::process::id()));
+            .join(format!("actus-cli-{backend}-structured-ins-{}", unique_suffix()));
         let input = root.join("main.act");
         let output = root.join("main.bin");
         fs::create_dir_all(&root).expect("create structured ins directory");
@@ -747,7 +755,7 @@ fn both_native_backends_share_structured_ins_caller_owned_storage() {
 #[cfg(all(unix, feature = "llvm"))]
 #[test]
 fn llvm_backend_builds_and_runs_scalar_aggregate_field_access() {
-    let root = std::env::temp_dir().join(format!("actus-cli-llvm-field-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-cli-llvm-field-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");
     fs::write(
@@ -779,8 +787,7 @@ fn llvm_backend_builds_and_runs_scalar_aggregate_field_access() {
 #[cfg(all(unix, feature = "llvm"))]
 #[test]
 fn llvm_backend_builds_and_runs_scalar_aggregate_field_assignment() {
-    let root =
-        std::env::temp_dir().join(format!("actus-cli-llvm-field-store-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-cli-llvm-field-store-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");
     fs::write(
@@ -812,7 +819,7 @@ fn llvm_backend_builds_and_runs_scalar_aggregate_field_assignment() {
 #[test]
 fn llvm_backend_builds_and_runs_scalar_aggregate_field_compound_assignment() {
     let root =
-        std::env::temp_dir().join(format!("actus-cli-llvm-field-compound-{}", std::process::id()));
+        std::env::temp_dir().join(format!("actus-cli-llvm-field-compound-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");
     fs::write(
@@ -843,7 +850,7 @@ fn llvm_backend_builds_and_runs_scalar_aggregate_field_compound_assignment() {
 #[cfg(all(unix, feature = "llvm"))]
 #[test]
 fn llvm_backend_builds_and_runs_shared_scalar_bitwise_operations() {
-    let root = std::env::temp_dir().join(format!("actus-cli-llvm-bitwise-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-cli-llvm-bitwise-{}", unique_suffix()));
     let input = root.join("src/main.act");
     let output = root.join("main.bin");
     fs::create_dir_all(root.join("src")).expect("create LLVM bitwise fixture directory");
@@ -876,7 +883,7 @@ fn llvm_backend_builds_and_runs_shared_scalar_bitwise_operations() {
 #[cfg(all(unix, feature = "llvm"))]
 #[test]
 fn llvm_backend_builds_and_runs_checked_scalar_division_and_remainder() {
-    let root = std::env::temp_dir().join(format!("actus-cli-llvm-division-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-cli-llvm-division-{}", unique_suffix()));
     let input = root.join("src/main.act");
     let output = root.join("main.bin");
     fs::create_dir_all(root.join("src")).expect("create LLVM division fixture directory");
@@ -909,7 +916,7 @@ fn llvm_backend_builds_and_runs_checked_scalar_division_and_remainder() {
 #[cfg(all(unix, feature = "llvm"))]
 #[test]
 fn llvm_backend_builds_and_runs_checked_scalar_shifts() {
-    let root = std::env::temp_dir().join(format!("actus-cli-llvm-shift-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-cli-llvm-shift-{}", unique_suffix()));
     let input = root.join("src/main.act");
     let output = root.join("main.bin");
     fs::create_dir_all(root.join("src")).expect("create LLVM shift fixture directory");

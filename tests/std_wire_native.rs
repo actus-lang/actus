@@ -1,8 +1,17 @@
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use object::{Object, ObjectSymbol};
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 fn compiler() -> PathBuf {
     PathBuf::from(env!("CARGO_BIN_EXE_actus"))
@@ -10,7 +19,7 @@ fn compiler() -> PathBuf {
 
 #[test]
 fn unused_wire_modules_are_absent_from_native_object_set() {
-    let root = std::env::temp_dir().join(format!("actus-wire-reachability-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-wire-reachability-{}", unique_suffix()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(root.join("src")).expect("create fixture");
     fs::write(
@@ -59,7 +68,7 @@ fn unused_wire_modules_are_absent_from_native_object_set() {
 #[cfg(all(not(target_os = "macos"), feature = "cranelift"))]
 #[test]
 fn freestanding_wire_types_emit_without_host_runtime_imports() {
-    let root = std::env::temp_dir().join(format!("actus-wire-freestanding-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-wire-freestanding-{}", unique_suffix()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(root.join("src")).expect("create fixture");
     fs::write(
@@ -113,7 +122,7 @@ fn copy_standard_library(source: &std::path::Path, destination: &std::path::Path
 
 #[test]
 fn hosted_wire_crc16_executes_with_deterministic_reference_value() {
-    let root = std::env::temp_dir().join(format!("actus-wire-native-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-wire-native-{}", unique_suffix()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(root.join("src")).expect("create fixture");
     fs::write(
@@ -611,7 +620,7 @@ verb main() -> Int {
 
 #[test]
 fn hosted_wire_endpoint_parser_is_optional_and_bounded() {
-    let root = std::env::temp_dir().join(format!("actus-wire-endpoint-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-wire-endpoint-{}", unique_suffix()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(root.join("src")).expect("create fixture");
     fs::write(
@@ -701,7 +710,7 @@ verb main() -> Int {
 
 #[test]
 fn hosted_wire_parser_accepts_split_frame_chunks() {
-    let root = std::env::temp_dir().join(format!("actus-wire-parser-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-wire-parser-{}", unique_suffix()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(root.join("src")).expect("create fixture");
     fs::write(
@@ -932,7 +941,7 @@ verb main() -> Int {
 
 #[test]
 fn hosted_wire_sequence_window_rejects_replays_and_stale_contexts() {
-    let root = std::env::temp_dir().join(format!("actus-wire-sequence-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-wire-sequence-{}", unique_suffix()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(root.join("src")).expect("create fixture");
     fs::write(
@@ -1109,7 +1118,7 @@ verb main() -> Int {
 
 #[test]
 fn hosted_wire_fragment_reassembly_executes_bounded_lifecycle() {
-    let root = std::env::temp_dir().join(format!("actus-wire-fragment-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-wire-fragment-{}", unique_suffix()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(root.join("src")).expect("create fixture");
     fs::write(

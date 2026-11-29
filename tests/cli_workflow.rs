@@ -1,6 +1,7 @@
 use std::fs;
 use std::path::Path;
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
 #[cfg(unix)]
 use std::thread;
 #[cfg(unix)]
@@ -8,9 +9,17 @@ use std::time::Duration;
 
 use actus::cli::run_with_args;
 
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
 #[test]
 fn new_creates_an_actus_project_without_git_when_requested() {
-    let root = std::env::temp_dir().join(format!("actus-new-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-new-{}", unique_suffix()));
     let result = run_with_args(
         vec!["new".to_owned(), root.display().to_string(), "--no-git".to_owned()].into_iter(),
     );
@@ -29,7 +38,7 @@ fn new_creates_an_actus_project_without_git_when_requested() {
 #[cfg(unix)]
 #[test]
 fn new_creates_a_formatted_hello_world_with_the_standard_library() {
-    let root = std::env::temp_dir().join(format!("actus-new-hello-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-new-hello-{}", unique_suffix()));
     let output = Command::new(env!("CARGO_BIN_EXE_actus"))
         .args(["new", root.to_str().unwrap(), "--no-git"])
         .output()
@@ -61,7 +70,7 @@ fn new_creates_a_formatted_hello_world_with_the_standard_library() {
 
 #[test]
 fn a_core_project_importing_the_standard_library_names_the_runtime_setting() {
-    let root = std::env::temp_dir().join(format!("actus-new-core-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-new-core-{}", unique_suffix()));
     let output = Command::new(env!("CARGO_BIN_EXE_actus"))
         .args(["new", root.to_str().unwrap(), "--runtime", "core", "--no-git"])
         .output()
@@ -91,7 +100,7 @@ fn a_core_project_importing_the_standard_library_names_the_runtime_setting() {
 
 #[test]
 fn new_initializes_main_and_prints_next_steps() {
-    let root = std::env::temp_dir().join(format!("actus-new-main-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-new-main-{}", unique_suffix()));
     let output = Command::new(env!("CARGO_BIN_EXE_actus"))
         .args(["new", root.to_str().unwrap()])
         .output()
@@ -109,7 +118,7 @@ fn new_initializes_main_and_prints_next_steps() {
 
 #[test]
 fn new_can_select_the_builtin_standard_runtime_profile() {
-    let root = std::env::temp_dir().join(format!("actus-new-std-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-new-std-{}", unique_suffix()));
     let output = Command::new(env!("CARGO_BIN_EXE_actus"))
         .args(["new", root.to_str().unwrap(), "--runtime", "std", "--no-git"])
         .output()
@@ -135,7 +144,7 @@ fn new_can_select_the_builtin_standard_runtime_profile() {
 
 #[test]
 fn package_zero_float_policy_accepts_integer_builds() {
-    let root = std::env::temp_dir().join(format!("actus-no-float-integer-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-no-float-integer-{}", unique_suffix()));
     fs::create_dir_all(root.join("src")).expect("create source root");
     fs::write(
         root.join("Actus.toml"),
@@ -187,7 +196,7 @@ fn package_zero_float_policy_accepts_integer_builds() {
 
 #[test]
 fn package_zero_float_policy_rejects_float_builds_with_function_context() {
-    let root = std::env::temp_dir().join(format!("actus-no-float-float-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-no-float-float-{}", unique_suffix()));
     fs::create_dir_all(root.join("src")).expect("create source root");
     fs::write(
         root.join("Actus.toml"),
@@ -215,7 +224,7 @@ fn package_zero_float_policy_rejects_float_builds_with_function_context() {
 
 #[test]
 fn project_templates_reject_freestanding_without_a_target() {
-    let root = std::env::temp_dir().join(format!("actus-new-bare-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-new-bare-{}", unique_suffix()));
     let output = Command::new(env!("CARGO_BIN_EXE_actus"))
         .args(["new", root.to_str().unwrap(), "--runtime", "freestanding", "--no-git"])
         .output()
@@ -228,7 +237,7 @@ fn project_templates_reject_freestanding_without_a_target() {
 
 #[test]
 fn init_prints_next_steps_and_initializes_main() {
-    let root = std::env::temp_dir().join(format!("actus-init-main-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-init-main-{}", unique_suffix()));
     fs::create_dir_all(&root).expect("create init directory");
     let output = Command::new(env!("CARGO_BIN_EXE_actus"))
         .args(["init"])
@@ -259,7 +268,7 @@ fn assert_main_branch_or_parent_repository(root: &Path) {
 
 #[test]
 fn init_creates_an_existing_directory_project_without_git() {
-    let root = std::env::temp_dir().join(format!("actus-init-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-init-{}", unique_suffix()));
     fs::create_dir_all(&root).expect("create init directory");
     let status = Command::new(env!("CARGO_BIN_EXE_actus"))
         .args(["init", "--no-git"])
@@ -276,7 +285,7 @@ fn init_creates_an_existing_directory_project_without_git() {
 
 #[test]
 fn check_validates_source_without_emitting_code() {
-    let input = std::env::temp_dir().join(format!("actus-check-{}.act", std::process::id()));
+    let input = std::env::temp_dir().join(format!("actus-check-{}.act", unique_suffix()));
     fs::write(&input, "\"\"\"Entry point that returns the constant 42.\"\"\"\nverb main() -> Int { return 42; }\n").expect("write source");
 
     let result = run_with_args(vec!["check".to_owned(), input.display().to_string()].into_iter());
@@ -288,7 +297,7 @@ fn check_validates_source_without_emitting_code() {
 
 #[test]
 fn check_validates_a_module_sibling_through_its_facade() {
-    let root = std::env::temp_dir().join(format!("actus-check-module-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-check-module-{}", unique_suffix()));
     let module = root.join("src/path");
     fs::create_dir_all(&module).expect("create module directory");
     fs::write(
@@ -317,7 +326,7 @@ fn check_validates_a_module_sibling_through_its_facade() {
 #[test]
 fn native_build_propagates_nested_generic_instances_through_an_imported_module() {
     let root =
-        std::env::temp_dir().join(format!("actus-nested-generic-module-{}", std::process::id()));
+        std::env::temp_dir().join(format!("actus-nested-generic-module-{}", unique_suffix()));
     let module = root.join("src/aie");
     fs::create_dir_all(&module).expect("create module directory");
     fs::write(
@@ -348,8 +357,7 @@ fn native_build_propagates_nested_generic_instances_through_an_imported_module()
 #[cfg(unix)]
 #[test]
 fn native_build_propagates_nested_generics_through_a_child_facade() {
-    let root =
-        std::env::temp_dir().join(format!("actus-nested-generic-child-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-nested-generic-child-{}", unique_suffix()));
     let child = root.join("src/aie/runtime");
     fs::create_dir_all(&child).expect("create child module directory");
     fs::write(
@@ -385,8 +393,7 @@ fn native_build_propagates_nested_generics_through_a_child_facade() {
 #[cfg(unix)]
 #[test]
 fn native_build_specializes_root_generic_calls_through_nested_facades() {
-    let root =
-        std::env::temp_dir().join(format!("actus-cross-module-generic-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-cross-module-generic-{}", unique_suffix()));
     let implementation = root.join("src/device/runtime");
     fs::create_dir_all(&implementation).expect("create nested module tree");
     fs::write(
@@ -441,7 +448,7 @@ fn phase29_nested_generic_facade_baseline_passes_all_native_stages() {
     assert!(check.status.success(), "stderr: {}", String::from_utf8_lossy(&check.stderr));
 
     let first_object =
-        std::env::temp_dir().join(format!("actus-phase29-first-{}.obj", std::process::id()));
+        std::env::temp_dir().join(format!("actus-phase29-first-{}.obj", unique_suffix()));
     let object = Command::new(compiler)
         .args(["build", "--strict", "--emit", "obj"])
         .args(["-o"])
@@ -453,7 +460,7 @@ fn phase29_nested_generic_facade_baseline_passes_all_native_stages() {
     assert!(String::from_utf8_lossy(&object.stdout).contains("no floating-point instructions"));
 
     let second_object =
-        std::env::temp_dir().join(format!("actus-phase29-second-{}.obj", std::process::id()));
+        std::env::temp_dir().join(format!("actus-phase29-second-{}.obj", unique_suffix()));
     let repeated_object = Command::new(compiler)
         .args(["build", "--strict", "--emit", "obj", "-o"])
         .arg(&second_object)
@@ -470,7 +477,7 @@ fn phase29_nested_generic_facade_baseline_passes_all_native_stages() {
         fs::read(&second_object).expect("read second phase 29 object")
     );
 
-    let executable = std::env::temp_dir().join(format!("actus-phase29-{}", std::process::id()));
+    let executable = std::env::temp_dir().join(format!("actus-phase29-{}", unique_suffix()));
     let build = Command::new(compiler)
         .args(["build", "--strict", "--emit", "exe", "-o"])
         .arg(&executable)
@@ -503,7 +510,7 @@ fn phase29_nested_generic_facade_baseline_passes_all_native_stages() {
 #[cfg(unix)]
 #[test]
 fn native_build_links_multiple_child_facades_once() {
-    let root = std::env::temp_dir().join(format!("actus-multiple-children-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-multiple-children-{}", unique_suffix()));
     let runtime = root.join("src/device/runtime");
     let layout = root.join("src/device/layout");
     fs::create_dir_all(&runtime).expect("create runtime directory");
@@ -542,7 +549,7 @@ fn native_build_links_multiple_child_facades_once() {
 #[cfg(unix)]
 #[test]
 fn watch_once_checks_the_project_entry() {
-    let root = std::env::temp_dir().join(format!("actus-watch-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-watch-{}", unique_suffix()));
     fs::create_dir_all(root.join("src")).expect("create source directory");
     fs::write(
         root.join("Actus.toml"),
@@ -568,7 +575,7 @@ fn watch_once_checks_the_project_entry() {
 #[cfg(unix)]
 #[test]
 fn check_and_run_follow_manifest_source_root_and_entry() {
-    let root = std::env::temp_dir().join(format!("actus-custom-entry-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-custom-entry-{}", unique_suffix()));
     fs::create_dir_all(root.join("app")).expect("create source directory");
     fs::write(
         root.join("Actus.toml"),
@@ -604,7 +611,7 @@ fn check_and_run_follow_manifest_source_root_and_entry() {
 #[cfg(unix)]
 #[test]
 fn watch_rechecks_after_a_source_change_and_surfaces_failure() {
-    let root = std::env::temp_dir().join(format!("actus-watch-change-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-watch-change-{}", unique_suffix()));
     fs::create_dir_all(root.join("src")).expect("create source directory");
     fs::write(
         root.join("Actus.toml"),
@@ -637,7 +644,7 @@ fn watch_rechecks_after_a_source_change_and_surfaces_failure() {
 #[cfg(unix)]
 #[test]
 fn build_discovers_the_manifest_entry_without_an_input_path() {
-    let root = std::env::temp_dir().join(format!("actus-build-entry-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-build-entry-{}", unique_suffix()));
     let output = root.join("hello");
     fs::create_dir_all(root.join("src")).expect("create source directory");
     fs::write(
@@ -668,7 +675,7 @@ fn build_discovers_the_manifest_entry_without_an_input_path() {
 #[cfg(unix)]
 #[test]
 fn build_discovers_a_parent_manifest_from_a_nested_directory() {
-    let root = std::env::temp_dir().join(format!("actus-build-nested-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-build-nested-{}", unique_suffix()));
     let nested = root.join("src").join("nested");
     let output = nested.join("hello");
     fs::create_dir_all(&nested).expect("create nested source directory");
@@ -700,7 +707,7 @@ fn build_discovers_a_parent_manifest_from_a_nested_directory() {
 #[cfg(unix)]
 #[test]
 fn run_accepts_release_profile_and_forwards_arguments() {
-    let input = std::env::temp_dir().join(format!("actus-run-options-{}.act", std::process::id()));
+    let input = std::env::temp_dir().join(format!("actus-run-options-{}.act", unique_suffix()));
     fs::write(&input, "\"\"\"Entry point that returns the constant 42.\"\"\"\nverb main() -> Int { return 42; }\n").expect("write source");
 
     let result = run_with_args(
@@ -721,7 +728,7 @@ fn run_accepts_release_profile_and_forwards_arguments() {
 #[cfg(unix)]
 #[test]
 fn run_preserves_program_output_and_reports_status_without_temp_path() {
-    let input = std::env::temp_dir().join(format!("actus-run-output-{}.act", std::process::id()));
+    let input = std::env::temp_dir().join(format!("actus-run-output-{}.act", unique_suffix()));
     fs::write(&input, "\"\"\"\ncontract:\npurpose:\n    Print the number 42 and return 7 as the exit status.\noutputs:\n    7.\nside_effects:\n    Writes the number 42 to standard output.\n\"\"\"\nverb main() -> Int { print(42); return 7; }\n").expect("write source");
 
     let output = Command::new(env!("CARGO_BIN_EXE_actus"))
@@ -741,8 +748,7 @@ fn run_preserves_program_output_and_reports_status_without_temp_path() {
 #[cfg(unix)]
 #[test]
 fn run_reports_build_failures_without_exposing_temp_paths() {
-    let input =
-        std::env::temp_dir().join(format!("actus-invalid-source-{}.act", std::process::id()));
+    let input = std::env::temp_dir().join(format!("actus-invalid-source-{}.act", unique_suffix()));
     fs::write(&input, "\"\"\"Entry point whose return statement has no expression, so the parser must reject it.\"\"\"\nverb main() -> Int { return ; }\n").expect("write invalid source");
 
     let output = Command::new(env!("CARGO_BIN_EXE_actus"))

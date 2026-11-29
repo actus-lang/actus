@@ -2,6 +2,7 @@ use std::fs;
 #[cfg(windows)]
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 #[cfg(unix)]
 use std::thread;
 #[cfg(unix)]
@@ -16,6 +17,14 @@ use actus::runtime::{
 use actus::runtime::{
     actus_file_close, actus_file_flush, actus_file_open, actus_file_read, actus_file_write,
 };
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 #[cfg(unix)]
 struct NativePath {
@@ -303,7 +312,7 @@ fn build_and_run(input: &Path, output: &Path) {
 
 #[test]
 fn std_fs_api_builds_with_reader_writer_and_drop_contracts() {
-    let root = std::env::temp_dir().join(format!("actus-fs-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-fs-{}", unique_suffix()));
     let source_root = root.join("src");
     fs::create_dir_all(&source_root).expect("create fixture root");
     fs::write(
@@ -341,7 +350,7 @@ fn std_fs_api_builds_with_reader_writer_and_drop_contracts() {
 
 #[test]
 fn std_fs_seek_reads_from_start_after_writing() {
-    let root = std::env::temp_dir().join(format!("actus-fs-seek-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-fs-seek-{}", unique_suffix()));
     let data_path = root.join("seek.bin");
     let path = path_literal(&data_path);
     let source = format!(
@@ -355,7 +364,7 @@ fn std_fs_seek_reads_from_start_after_writing() {
 
 #[test]
 fn std_fs_open_options_append_preserves_existing_bytes() {
-    let root = std::env::temp_dir().join(format!("actus-fs-append-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-fs-append-{}", unique_suffix()));
     let data_path = root.join("append.bin");
     let path = path_literal(&data_path);
     let source = format!(
@@ -369,7 +378,7 @@ fn std_fs_open_options_append_preserves_existing_bytes() {
 
 #[test]
 fn std_fs_metadata_reports_file_size_and_kind() {
-    let root = std::env::temp_dir().join(format!("actus-fs-metadata-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-fs-metadata-{}", unique_suffix()));
     let data_path = root.join("metadata.bin");
     fs::create_dir_all(&root).expect("create metadata fixture");
     fs::write(&data_path, b"AB").expect("write metadata fixture");
@@ -387,7 +396,7 @@ fn std_fs_metadata_reports_file_size_and_kind() {
 
 #[test]
 fn std_fs_rename_and_remove_file_execute_natively() {
-    let root = std::env::temp_dir().join(format!("actus-fs-rename-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-fs-rename-{}", unique_suffix()));
     let source_path = root.join("before.bin");
     let renamed_path = root.join("after.bin");
     let source_literal = path_literal_for(&source_path, "source");
@@ -413,7 +422,7 @@ fn std_fs_rename_and_remove_file_execute_natively() {
 
 #[test]
 fn std_fs_one_shot_write_and_read_to_string_execute_natively() {
-    let root = std::env::temp_dir().join(format!("actus-fs-one-shot-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-fs-one-shot-{}", unique_suffix()));
     let data_path = root.join("one-shot.bin");
     let path = path_literal(&data_path);
     let source = format!(
@@ -427,7 +436,7 @@ fn std_fs_one_shot_write_and_read_to_string_execute_natively() {
 
 #[test]
 fn std_fs_atomic_write_publishes_after_staging_flush() {
-    let root = std::env::temp_dir().join(format!("actus-fs-atomic-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-fs-atomic-{}", unique_suffix()));
     let data_path = root.join("atomic.bin");
     let staging_path = root.join("atomic.bin.tmp");
     let data_literal = path_literal_for(&data_path, "data");
@@ -444,7 +453,7 @@ fn std_fs_atomic_write_publishes_after_staging_flush() {
 
 #[test]
 fn std_fs_atomic_write_removes_staging_after_failed_publication() {
-    let root = std::env::temp_dir().join(format!("actus-fs-atomic-failure-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-fs-atomic-failure-{}", unique_suffix()));
     let data_path = root.join("atomic-target");
     let staging_path = root.join("atomic-target.tmp");
     fs::create_dir_all(&data_path).expect("create non-file publication target");
@@ -462,7 +471,7 @@ fn std_fs_atomic_write_removes_staging_after_failed_publication() {
 
 #[test]
 fn std_fs_round_trips_a_large_position_independent_payload() {
-    let root = std::env::temp_dir().join(format!("actus-fs-large-payload-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-fs-large-payload-{}", unique_suffix()));
     let data_path = root.join("large.brain");
     let path = path_literal(&data_path);
     let source = format!(
@@ -476,7 +485,7 @@ fn std_fs_round_trips_a_large_position_independent_payload() {
 
 #[test]
 fn std_fs_read_to_bytes_and_rejects_invalid_utf8() {
-    let root = std::env::temp_dir().join(format!("actus-fs-bytes-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-fs-bytes-{}", unique_suffix()));
     let data_path = root.join("bytes.bin");
     let path = path_literal(&data_path);
     let source = format!(
@@ -490,7 +499,7 @@ fn std_fs_read_to_bytes_and_rejects_invalid_utf8() {
 
 #[test]
 fn runtime_file_bridge_round_trips_and_closes_handles() {
-    let path = std::env::temp_dir().join(format!("actus-runtime-fs-{}.bin", std::process::id()));
+    let path = std::env::temp_dir().join(format!("actus-runtime-fs-{}.bin", unique_suffix()));
     let path_bytes = path.to_string_lossy().into_owned().into_bytes();
     let handle = unsafe { actus_file_open(path_bytes.as_ptr(), path_bytes.len(), 1) };
     assert!(handle >= 0);

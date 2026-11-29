@@ -3,6 +3,7 @@
 
 use std::fs;
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[cfg(feature = "llvm")]
 const LLVM: Option<&str> = Some("llvm");
@@ -15,6 +16,14 @@ const CRANELIFT: Option<&str> = None;
 
 pub(crate) const BACKENDS_BUILT: usize =
     cfg!(feature = "llvm") as usize + cfg!(feature = "cranelift") as usize;
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 /// Builds `source` on every back end and runs it plain and under valgrind.
 /// Returns how many back ends ran and one message per back end whose output,
@@ -32,7 +41,7 @@ pub(crate) fn run_on_every_backend(label: &str, source: &str, expected: &str, co
     let mut failures = Vec::new();
     for backend in [LLVM, CRANELIFT].into_iter().flatten() {
         let root = std::env::temp_dir()
-            .join(format!("actus-struct-cleanup-{label}-{backend}-{}", std::process::id()));
+            .join(format!("actus-struct-cleanup-{label}-{backend}-{}", unique_suffix()));
         let input = root.with_extension("act");
         let binary = root.with_extension("bin");
         fs::write(&input, source).expect("write fixture");

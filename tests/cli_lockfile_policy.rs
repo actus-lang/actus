@@ -8,15 +8,23 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde_json::Value;
 
 const MAIN: &str = "\"\"\"Entry point of the lockfile policy fixture.\"\"\"\nverb main() {}\n";
 const MISSING_MESSAGE: &str = "Actus.lock is missing; run `actus lock` to create it";
 
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
 fn project(name: &str, manifest_tail: &str) -> PathBuf {
-    let root =
-        std::env::temp_dir().join(format!("actus-lock-policy-{name}-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-lock-policy-{name}-{}", unique_suffix()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(root.join("src")).expect("create source directory");
     let manifest = format!(
@@ -141,7 +149,7 @@ fn limitless_source_limits_need_a_lockfile() {
 #[test]
 fn a_dependency_needs_a_lockfile() {
     let root = project("core-dependency", "\n[dependencies]\nhelper = { path = \"../helper\" }\n");
-    let helper = root.with_file_name(format!("helper-{}", std::process::id()));
+    let helper = root.with_file_name(format!("helper-{}", unique_suffix()));
     let _ = fs::remove_dir_all(&helper);
     fs::create_dir_all(helper.join("src")).expect("create helper sources");
     fs::write(
@@ -269,7 +277,7 @@ fn conformance_without_a_lockfile_neither_writes_nor_fails() {
 
 #[test]
 fn new_writes_the_lockfile_and_check_passes_at_once() {
-    let root = std::env::temp_dir().join(format!("actus-lock-policy-new-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-lock-policy-new-{}", unique_suffix()));
     let _ = fs::remove_dir_all(&root);
     let created = actus(Path::new("."), &["new", root.to_str().unwrap(), "--no-git"]);
     assert!(created.status.success(), "{}", stderr(&created));
@@ -282,7 +290,7 @@ fn new_writes_the_lockfile_and_check_passes_at_once() {
 
 #[test]
 fn init_writes_the_lockfile_and_check_passes_at_once() {
-    let root = std::env::temp_dir().join(format!("actus-lock-policy-init-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-lock-policy-init-{}", unique_suffix()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(&root).expect("create directory");
     let created = actus(&root, &["init", "--no-git"]);
@@ -294,7 +302,7 @@ fn init_writes_the_lockfile_and_check_passes_at_once() {
 
 #[test]
 fn new_with_the_core_runtime_writes_no_lockfile() {
-    let root = std::env::temp_dir().join(format!("actus-lock-policy-core-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-lock-policy-core-{}", unique_suffix()));
     let _ = fs::remove_dir_all(&root);
     let created =
         actus(Path::new("."), &["new", root.to_str().unwrap(), "--no-git", "--runtime", "core"]);

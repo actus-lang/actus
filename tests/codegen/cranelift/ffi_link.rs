@@ -3,12 +3,21 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use actus::codegen::cranelift::emit_program_object;
 use actus::codegen::link_object;
 use actus::configuration::{CompilerConfiguration, LibraryKind};
 use actus::lexer::scan;
 use actus::parser::parse;
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 #[test]
 fn links_static_and_shared_c_libraries_from_an_actus_manifest() {
@@ -50,7 +59,7 @@ fn fixture_root(kind: LibraryKind) -> PathBuf {
         LibraryKind::Static => "static",
         LibraryKind::Shared => "shared",
     };
-    std::env::temp_dir().join(format!("actus-ffi-{suffix}-{}", std::process::id()))
+    std::env::temp_dir().join(format!("actus-ffi-{suffix}-{}", unique_suffix()))
 }
 
 fn build_c_library(root: &Path, source: &Path, kind: LibraryKind) {

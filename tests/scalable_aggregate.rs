@@ -3,11 +3,20 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use object::{Object, ObjectSection, ObjectSymbol};
 
 const CASES: &[(&str, &str)] =
     &[("64", "aggregate_64.act"), ("1024", "aggregate_1024.act"), ("65536", "aggregate_65536.act")];
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -40,7 +49,7 @@ fn status_label(status: std::process::ExitStatus) -> String {
 
 fn run_case(size: &str, file: &str) {
     let input = fixture(file);
-    let root = std::env::temp_dir().join(format!("actus-scale-{size}-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-scale-{size}-{}", unique_suffix()));
     let output = root.with_extension("bin");
     let check = run_cli(&["check".to_owned(), input.display().to_string(), "--strict".to_owned()]);
     println!("SCALE_CASE size={size} stage=check {}", status_label(check.status));
@@ -76,7 +85,7 @@ fn compiles_and_runs_small_scalable_aggregate_fixtures() {
 #[test]
 fn large_zero_initialized_aggregate_has_bounded_zeroing_storage() {
     let input = fixture("aggregate_65536.act");
-    let root = std::env::temp_dir().join(format!("actus-scale-object-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-scale-object-{}", unique_suffix()));
     let output = root.with_extension("o");
     let build = run_cli(&[
         "build".to_owned(),
@@ -112,7 +121,7 @@ fn large_zero_initialized_aggregate_has_bounded_zeroing_storage() {
 
 #[test]
 fn rejects_inline_array_size_overflow_during_native_layout() {
-    let root = std::env::temp_dir().join(format!("actus-scale-overflow-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-scale-overflow-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("o");
     fs::write(

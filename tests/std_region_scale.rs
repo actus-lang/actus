@@ -1,9 +1,18 @@
 use std::fs;
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
 const CASES: &[(u64, &str)] =
     &[(1_048_576u64, "1MiB"), (1_073_741_824u64, "1GiB"), (1_099_511_627_776u64, "1TiB")];
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 fn run_case(
     logical_length: u64,
@@ -13,7 +22,7 @@ fn run_case(
     declaration: &str,
 ) {
     let root = std::env::temp_dir()
-        .join(format!("actus-region-scale-{element_type}-{label}-{}", std::process::id()));
+        .join(format!("actus-region-scale-{element_type}-{label}-{}", unique_suffix()));
     let source_root = root.join("src");
     let output = root.join("region-scale-example");
     fs::create_dir_all(&source_root).expect("scale fixture source directory should be created");

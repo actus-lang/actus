@@ -7,10 +7,19 @@
 
 use std::fs;
 use std::process::{Command, Output};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 fn actus(label: &str, args: &[&str], source: &str) -> Output {
     let input = std::env::temp_dir()
-        .join(format!("actus-loop-moves-{label}-{}", std::process::id()))
+        .join(format!("actus-loop-moves-{label}-{}", unique_suffix()))
         .with_extension("act");
     fs::write(&input, source).expect("write fixture");
     let mut command = Command::new(env!("CARGO_BIN_EXE_actus"));
@@ -97,7 +106,7 @@ fn executes_a_loop_that_moves_a_value_and_leaves() {
         "{PRELUDE}verb main() -> Int {{ erg x: Buffer = Buffer[4]; erg n: Int = 0; \
 loop {{ n += 1; if n > 2 {{ eat(packet: x); break; }} }} return n; }}"
     );
-    let output = std::env::temp_dir().join(format!("actus-loop-moves-run-{}", std::process::id()));
+    let output = std::env::temp_dir().join(format!("actus-loop-moves-run-{}", unique_suffix()));
     let build = actus("run", &["build", "--emit", "exe", "-o", output.to_str().unwrap()], &source);
     assert!(build.status.success(), "{}", String::from_utf8_lossy(&build.stderr));
     let status = Command::new(&output).status().expect("run fixture");

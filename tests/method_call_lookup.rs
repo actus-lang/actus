@@ -4,6 +4,7 @@
 
 use std::fs;
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 const MAIN: &str = "import { open cursor, open file };
 verb main() -> Int {
@@ -24,9 +25,16 @@ open role Seeker { verb seek(ins self: File, dat from: Int) -> Int; }
 open perform Seeker for File { verb seek(ins self: File, dat from: Int) -> Int { return self.descriptor * 10 + from; } }
 ";
 
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
 fn run(name: &str, main: &str, cursor: &str, file: &str) -> (Option<i32>, String) {
-    let root =
-        std::env::temp_dir().join(format!("actus-method-lookup-{name}-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-method-lookup-{name}-{}", unique_suffix()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(root.join("src/cursor")).expect("create fixture");
     fs::create_dir_all(root.join("src/file")).expect("create fixture");

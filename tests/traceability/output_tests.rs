@@ -2,10 +2,19 @@
 
 use std::fs;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::fixtures::{ADR_PATH, COVERING_TEST, RUST_PATH, analysis, clean_analysis};
 use crate::report::{human, json, wants_json};
 use crate::repository::{is_checker_file, read_inputs};
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 fn arguments(list: &[&str]) -> Vec<String> {
     list.iter().map(|argument| (*argument).to_owned()).collect()
@@ -134,7 +143,7 @@ fn checker_files_are_recognised() {
 #[test]
 fn repository_reader_is_sorted_relative_and_skips_checker_files() {
     let root: PathBuf =
-        std::env::temp_dir().join(format!("actus-traceability-{}", std::process::id()));
+        std::env::temp_dir().join(format!("actus-traceability-{}", unique_suffix()));
     let _ = fs::remove_dir_all(&root);
     for (path, text) in [
         ("docs/decisions/extension/ADR-0002-b.md", "# b\n"),

@@ -1,6 +1,15 @@
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 fn compiler() -> PathBuf {
     PathBuf::from(env!("CARGO_BIN_EXE_actus"))
@@ -8,7 +17,7 @@ fn compiler() -> PathBuf {
 
 #[test]
 fn hosted_string_byte_access_handles_ascii_multibyte_empty_and_bounds() {
-    let root = std::env::temp_dir().join(format!("actus-string-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-string-{}", unique_suffix()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(root.join("src")).expect("create fixture");
     fs::write(
@@ -174,7 +183,7 @@ verb main() -> Int {
 
 #[test]
 fn hosted_io_and_string_facades_share_compatible_buffer_bridge() {
-    let root = std::env::temp_dir().join(format!("actus-io-string-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-io-string-{}", unique_suffix()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(root.join("src")).expect("create fixture");
     fs::write(
@@ -240,7 +249,7 @@ verb main() -> Int {
 
 #[test]
 fn hosted_nested_facade_preserves_borrowed_string_arguments() {
-    let root = std::env::temp_dir().join(format!("actus-nested-string-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-nested-string-{}", unique_suffix()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(root.join("src/text/tokenizer")).expect("create fixture");
     fs::write(

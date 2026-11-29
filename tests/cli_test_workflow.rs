@@ -2,6 +2,17 @@
 use std::fs;
 #[cfg(unix)]
 use std::process::Command;
+#[cfg(unix)]
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+#[cfg(unix)]
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 #[cfg(unix)]
 #[test]
@@ -576,7 +587,7 @@ fn test_propagates_non_zero_meta_test_exit_status() {
 #[cfg(unix)]
 #[test]
 fn fmt_check_reports_drift_then_accepts_canonical_output() {
-    let root = std::env::temp_dir().join(format!("actus-fmt-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-fmt-{}", unique_suffix()));
     fs::create_dir_all(root.join("src")).expect("create source directory");
     fs::write(
         root.join("Actus.toml"),
@@ -594,7 +605,7 @@ fn fmt_check_reports_drift_then_accepts_canonical_output() {
 #[cfg(unix)]
 #[test]
 fn fmt_is_idempotent_across_nested_facade_sources() {
-    let root = std::env::temp_dir().join(format!("actus-fmt-nested-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-fmt-nested-{}", unique_suffix()));
     let child = root.join("src/device/runtime");
     fs::create_dir_all(&child).expect("create nested source directory");
     fs::write(
@@ -615,7 +626,7 @@ fn fmt_is_idempotent_across_nested_facade_sources() {
 
 #[cfg(unix)]
 fn create_test_project(name: &str, file: &str, source: &str) -> std::path::PathBuf {
-    let root = std::env::temp_dir().join(format!("actus-{name}-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-{name}-{}", unique_suffix()));
     fs::create_dir_all(root.join("tests")).expect("create test directory");
     fs::write(
         root.join("Actus.toml"),

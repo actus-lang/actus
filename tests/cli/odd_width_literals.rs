@@ -2,6 +2,15 @@
 //! (`i33`, `u40`, `i48`, `u63`, ...) keep every bit on every backend.
 
 use super::*;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 /// The native backends this test build can emit with.
 fn backends() -> Vec<&'static str> {
@@ -14,8 +23,8 @@ fn backends() -> Vec<&'static str> {
 /// Builds `source` with `backend` in a fresh directory and returns the
 /// build output together with that directory.
 fn build(name: &str, source: &str, backend: &str) -> (std::process::Output, std::path::PathBuf) {
-    let root = std::env::temp_dir()
-        .join(format!("actus-odd-width-{name}-{backend}-{}", std::process::id()));
+    let root =
+        std::env::temp_dir().join(format!("actus-odd-width-{name}-{backend}-{}", unique_suffix()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(&root).expect("create test directory");
     fs::write(root.join("main.act"), source).expect("write source");

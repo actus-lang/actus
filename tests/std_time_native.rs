@@ -1,11 +1,20 @@
 use std::fs;
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use object::{Object, ObjectSymbol};
 
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
 #[test]
 fn hosted_std_time_bridge_builds_and_runs() {
-    let root = std::env::temp_dir().join(format!("actus-std-time-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-std-time-{}", unique_suffix()));
     let source_root = root.join("src");
     let output = root.join("time-example");
     let object_output = root.join("time-example.o");
@@ -69,7 +78,7 @@ fn hosted_std_time_bridge_builds_and_runs() {
 
 #[test]
 fn typed_instant_and_duration_api_builds_and_runs() {
-    let root = std::env::temp_dir().join(format!("actus-std-time-types-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-std-time-types-{}", unique_suffix()));
     let source_root = root.join("src");
     let output = root.join("time-types-example");
     fs::create_dir_all(&source_root).expect("fixture source directory should be created");
@@ -108,7 +117,7 @@ fn typed_instant_and_duration_api_builds_and_runs() {
 
 #[test]
 fn monotonic_deadline_api_builds_and_runs() {
-    let root = std::env::temp_dir().join(format!("actus-std-time-deadline-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-std-time-deadline-{}", unique_suffix()));
     let source_root = root.join("src");
     let output = root.join("deadline-example");
     fs::create_dir_all(&source_root).expect("fixture source directory should be created");
@@ -147,7 +156,7 @@ fn monotonic_deadline_api_builds_and_runs() {
 
 #[test]
 fn checked_duration_units_and_arithmetic_run_natively() {
-    let root = std::env::temp_dir().join(format!("actus-std-time-duration-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-std-time-duration-{}", unique_suffix()));
     let source_root = root.join("src");
     let output = root.join("duration-example");
     fs::create_dir_all(&source_root).expect("fixture source directory should be created");
@@ -187,7 +196,7 @@ fn checked_duration_units_and_arithmetic_run_natively() {
 #[test]
 fn freestanding_std_time_is_rejected_before_native_emission() {
     let root =
-        std::env::temp_dir().join(format!("actus-std-time-freestanding-{}", std::process::id()));
+        std::env::temp_dir().join(format!("actus-std-time-freestanding-{}", unique_suffix()));
     let source_root = root.join("src");
     fs::create_dir_all(&source_root).expect("fixture source directory should be created");
     fs::write(
@@ -217,8 +226,7 @@ fn freestanding_std_time_is_rejected_before_native_emission() {
 
 #[test]
 fn unsigned_elapsed_underflow_is_rejected_before_native_execution() {
-    let root =
-        std::env::temp_dir().join(format!("actus-std-time-underflow-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-std-time-underflow-{}", unique_suffix()));
     let source_root = root.join("src");
     let output = root.join("underflow-example");
     fs::create_dir_all(&source_root).expect("fixture source directory should be created");
@@ -255,8 +263,7 @@ fn unsigned_elapsed_underflow_is_rejected_before_native_execution() {
 
 #[test]
 fn duration_boundaries_and_typed_failures_run_natively() {
-    let root =
-        std::env::temp_dir().join(format!("actus-std-time-boundaries-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-std-time-boundaries-{}", unique_suffix()));
     let source_root = root.join("src");
     let output = root.join("duration-boundaries-example");
     fs::create_dir_all(&source_root).expect("fixture source directory should be created");
@@ -296,8 +303,8 @@ fn duration_boundaries_and_typed_failures_run_natively() {
 
 #[test]
 fn deadline_overflow_is_rejected_natively() {
-    let root = std::env::temp_dir()
-        .join(format!("actus-std-time-deadline-overflow-{}", std::process::id()));
+    let root =
+        std::env::temp_dir().join(format!("actus-std-time-deadline-overflow-{}", unique_suffix()));
     let source_root = root.join("src");
     let output = root.join("deadline-overflow-example");
     fs::create_dir_all(&source_root).expect("fixture source directory should be created");
@@ -337,7 +344,7 @@ fn deadline_overflow_is_rejected_natively() {
 
 #[test]
 fn zero_duration_busy_wait_delay_runs_natively() {
-    let root = std::env::temp_dir().join(format!("actus-std-time-delay-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-std-time-delay-{}", unique_suffix()));
     let source_root = root.join("src");
     let output = root.join("delay-example");
     fs::create_dir_all(&source_root).expect("fixture source directory should be created");
@@ -376,7 +383,7 @@ fn zero_duration_busy_wait_delay_runs_natively() {
 
 #[test]
 fn timer_state_machine_and_missed_tick_policies_run_natively() {
-    let root = std::env::temp_dir().join(format!("actus-std-time-timer-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-std-time-timer-{}", unique_suffix()));
     let source_root = root.join("src");
     let output = root.join("timer-example");
     let _ = fs::remove_dir_all(&root);

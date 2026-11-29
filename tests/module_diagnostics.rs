@@ -1,9 +1,18 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 fn missing_module_project() -> PathBuf {
-    let root = std::env::temp_dir().join(format!("actus-module-diagnostic-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-module-diagnostic-{}", unique_suffix()));
     fs::create_dir_all(root.join("src")).expect("create module fixture");
     fs::write(
         root.join("Actus.toml"),
@@ -24,7 +33,7 @@ fn check_missing_module(root: &Path) -> Output {
 }
 
 fn provenance_project(name: &str, module_source: &str, extra: &[(&str, &str)]) -> PathBuf {
-    let root = std::env::temp_dir().join(format!("actus-provenance-{name}-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-provenance-{name}-{}", unique_suffix()));
     fs::create_dir_all(root.join("src")).expect("create provenance fixture");
     fs::create_dir_all(root.join("target")).expect("create provenance output");
     fs::write(
@@ -51,7 +60,7 @@ fn run_provenance(root: &Path, command: &str) -> Output {
 }
 
 fn neutral_reexport_project() -> PathBuf {
-    let root = std::env::temp_dir().join(format!("actus-neutral-reexport-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-neutral-reexport-{}", unique_suffix()));
     for directory in ["src/interface/config", "src/app"] {
         fs::create_dir_all(root.join(directory)).expect("create neutral re-export fixture");
     }
@@ -112,8 +121,7 @@ fn check_build_and_run_accept_one_type_through_two_reexports() {
 }
 
 fn conflicting_reexport_project() -> PathBuf {
-    let root =
-        std::env::temp_dir().join(format!("actus-conflicting-reexport-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-conflicting-reexport-{}", unique_suffix()));
     for directory in ["src/interface/config", "src/app"] {
         fs::create_dir_all(root.join(directory)).expect("create conflicting re-export fixture");
     }
@@ -196,7 +204,7 @@ fn check_and_build_have_matching_exit_codes_for_example_projects() {
             .expect("run example check");
         let output = std::env::temp_dir().join(format!(
             "actus-example-validation-{}-{}.o",
-            std::process::id(),
+            unique_suffix(),
             input.file_stem().and_then(|name| name.to_str()).unwrap_or("project")
         ));
         let build = Command::new(env!("CARGO_BIN_EXE_actus"))
@@ -228,8 +236,7 @@ fn assert_module_provenance(root: &Path, command: &str, expected_code: &str) {
 }
 
 fn duplicate_project() -> PathBuf {
-    let root =
-        std::env::temp_dir().join(format!("actus-provenance-duplicate-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-provenance-duplicate-{}", unique_suffix()));
     fs::create_dir_all(root.join("src/demo")).expect("create duplicate fixture");
     fs::create_dir_all(root.join("target")).expect("create duplicate output");
     fs::write(
@@ -248,7 +255,7 @@ fn duplicate_project() -> PathBuf {
 
 fn duplicate_facade_project() -> PathBuf {
     let root = std::env::temp_dir()
-        .join(format!("actus-provenance-identical-facades-{}", std::process::id()));
+        .join(format!("actus-provenance-identical-facades-{}", unique_suffix()));
     fs::create_dir_all(root.join("src/left")).expect("create left facade");
     fs::create_dir_all(root.join("src/right")).expect("create right facade");
     fs::create_dir_all(root.join("target")).expect("create duplicate output");

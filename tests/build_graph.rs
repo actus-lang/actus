@@ -1,4 +1,16 @@
 #[cfg(all(feature = "llvm", feature = "cranelift"))]
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+#[cfg(all(feature = "llvm", feature = "cranelift"))]
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
+#[cfg(all(feature = "llvm", feature = "cranelift"))]
 #[test]
 fn backend_change_invalidates_generated_artifacts() {
     use std::fs;
@@ -6,8 +18,7 @@ fn backend_change_invalidates_generated_artifacts() {
     use actus::build_graph::{invalidate_stale_artifact, metadata_path, write_metadata};
     use actus::configuration::CompilerConfiguration;
 
-    let root =
-        std::env::temp_dir().join(format!("actus-build-graph-backend-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-build-graph-backend-{}", unique_suffix()));
     let cranelift_manifest = root.join("cranelift.toml");
     let llvm_manifest = root.join("llvm.toml");
     fs::create_dir_all(&root).expect("create metadata fixture root");

@@ -1,13 +1,24 @@
 #[cfg(unix)]
 use std::fs;
+#[cfg(unix)]
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[cfg(unix)]
 use actus::cli::run_with_args;
 
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+#[cfg(unix)]
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
 #[cfg(unix)]
 #[test]
 fn executes_arena_tree_through_indirect_reference_fields() {
-    let root = std::env::temp_dir().join(format!("actus-arena-graph-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-arena-graph-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");
     let source = r#"

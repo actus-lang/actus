@@ -7,6 +7,7 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde_json::{Value, json};
 
@@ -20,8 +21,16 @@ const WRONG_PARAMETER: &str = "verb scale(abs value: Int, abs factor: Int) -> In
 const MOVED_BUFFER_ERROR: &str = "verb finish(dat data: Buffer) {\n    drop(data);\n}\n\nverb main() {\n    erg data: Buffer = Buffer[4];\n    finish(data: dat data);\n    print(buffer_length(buffer: abs data));\n}\n";
 const SENTINEL_MARKER: &str = "SENTINEL_CONTENT_THAT_MUST_NEVER_BE_READ";
 
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
 fn temp_directory(name: &str) -> PathBuf {
-    let directory = std::env::temp_dir().join(format!("actus-mcp-{name}-{}", std::process::id()));
+    let directory = std::env::temp_dir().join(format!("actus-mcp-{name}-{}", unique_suffix()));
     let _ = fs::remove_dir_all(&directory);
     fs::create_dir_all(&directory).expect("create the test directory");
     directory
