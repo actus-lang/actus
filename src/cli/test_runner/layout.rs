@@ -41,7 +41,7 @@ pub(super) fn discover_test_directories(
     options: &TestOptions,
     session: &CompilationSession,
 ) -> Result<Vec<TestDirectory>, String> {
-    if !validate_package_sources(None, configuration, options.mode) {
+    if !validate_package_sources(session, None, configuration, options.mode) {
         return Err("strict source validation failed".to_owned());
     }
     let source_root = configuration.source_root();

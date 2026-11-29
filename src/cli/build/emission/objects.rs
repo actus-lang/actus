@@ -46,16 +46,17 @@ fn build_file_with_report(
     report_output: bool,
     mode: ConformanceMode,
 ) -> i32 {
-    let Some((source, plan, source_map)) = load_build_program(input, configuration) else {
+    let Some((source, plan, session)) = load_build_program(input, configuration) else {
         return 1;
     };
+    let source_map = session.source_map().clone();
     if mode.is_strict()
         && configuration.native_backend().backend() == crate::codegen::BackendKind::Llvm
         && !validate_llvm_identity()
     {
         return 1;
     }
-    if !validate_plan(input, &source, &plan, configuration, &source_map) {
+    if !validate_plan(input, &source, &plan, configuration, &session) {
         return 1;
     }
     // `validate_plan` already reported a target error with its location.
@@ -69,7 +70,7 @@ fn build_file_with_report(
             return 1;
         }
     };
-    if !validate_package_sources(Some(Path::new(input)), configuration, mode) {
+    if !validate_package_sources(&session, Some(Path::new(input)), configuration, mode) {
         return 1;
     }
     let Some(fallback_symbol) = first_defined_verb(&caller) else {

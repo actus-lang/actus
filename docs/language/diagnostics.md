@@ -155,7 +155,8 @@ comments are ignored after the code on their line has been counted. Actus
 triple-quoted `""" ... """` documentation blocks, single-line or multi-line, are
 documentation and do not count either; code on the line of a closing `"""`
 still counts. The strict commands measure the same files: every production
-`.act` file of the package. `E1850` is reported when a file exceeds the preferred
+`.act` file of the package; a production file that does not lex or parse is
+reported with its lexical or parse error in strict mode, not skipped. `E1850` is reported when a file exceeds the preferred
 500 code-line size or `E1853` when a function exceeds the preferred 50
 code-line size. These two are warnings in the report of `actus conformance`,
 which does not fail the run, and errors under `--strict`.

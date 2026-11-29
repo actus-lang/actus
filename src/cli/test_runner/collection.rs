@@ -182,7 +182,7 @@ fn collect_directory_tests(
         let filtered = files.iter().map(|file| test_count(&file.program)).sum();
         return Ok(CollectedDirectory { group: None, filtered });
     }
-    let (program, plan) = compile_directory(directory, &files, resolver, &source_map)?;
+    let (program, plan) = compile_directory(directory, &files, resolver, session)?;
     let declared = test_count(&program);
     let program =
         filter_program_for_target_checked(&program, configuration.target()).map_err(|error| {
@@ -217,10 +217,10 @@ fn compile_directory(
     directory: &TestDirectory,
     files: &[TestFile],
     resolver: &ModuleResolver,
-    source_map: &SharedSourceMap,
+    session: &CompilationSession,
 ) -> Result<(Program, ModuleCompilationPlan), String> {
     let first = &files[0].path;
-    let fail = |error: ModuleError| module_source_error(first, "", source_map, error);
+    let fail = |error: ModuleError| module_source_error(first, "", session, error);
     let program = match &directory.scope {
         TestScope::Module(module_path) => {
             let paths = files.iter().map(|file| file.path.clone()).collect();
@@ -330,12 +330,13 @@ fn parse_source_error(
 fn module_source_error(
     path: &Path,
     source: &str,
-    source_map: &SharedSourceMap,
+    session: &CompilationSession,
     error: ModuleError,
 ) -> String {
-    if let Some(line) = super::super::module_report::file_failure_line(source_map, path, &error) {
+    if let Some(line) = super::super::module_report::file_failure_line(session, path, &error) {
         return line;
     }
+    let source_map = session.source_map();
     let diagnostic = module_diagnostic(&error);
     source_map.lock().localize(&diagnostic).map_or_else(
         || format!("{}: {}", path.display(), render_diagnostic(source, &diagnostic)),

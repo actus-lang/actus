@@ -31,11 +31,12 @@ fn report_on_terminal(findings: Vec<Finding>) -> bool {
 /// Reports the findings of [`package_source_findings`] on the terminal; true
 /// when there are none.
 pub(super) fn validate_package_sources(
+    session: &crate::session::CompilationSession,
     entry: Option<&Path>,
     configuration: &crate::configuration::CompilerConfiguration,
     mode: ConformanceMode,
 ) -> bool {
-    report_on_terminal(package_source_findings(None, entry, configuration, mode))
+    report_on_terminal(package_source_findings(session, entry, configuration, mode))
 }
 
 pub(super) fn conformance_command(arguments: impl Iterator<Item = String>) -> i32 {

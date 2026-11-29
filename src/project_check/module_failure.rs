@@ -8,11 +8,11 @@
 
 use std::path::Path;
 
-use crate::SharedSourceMap;
 use crate::ast::{Program, TopLevelDecl};
 use crate::diagnostics::{Diagnostic, module_diagnostic};
-use crate::lexer::{SourceSpan, scan};
+use crate::lexer::SourceSpan;
 use crate::modules::{ModuleError, ModuleResolutionError};
+use crate::session::CompilationSession;
 
 use super::finding::{Finding, FindingOrigin};
 use super::source_findings::{
@@ -23,14 +23,14 @@ use super::source_findings::{
 /// failure has a source location of its own. `fallback_path` names the file
 /// when the failure itself names none.
 pub(crate) fn file_failure_finding(
-    source_map: &SharedSourceMap,
+    session: &CompilationSession,
     fallback_path: &Path,
     error: &ModuleError,
 ) -> Option<Finding> {
     let diagnostic = module_diagnostic(error);
     match error {
         ModuleError::UnknownSiblingModule { sibling, facade, .. } => {
-            Some(unknown_sibling_finding(source_map, facade, sibling, diagnostic))
+            Some(unknown_sibling_finding(session, facade, sibling, diagnostic))
         }
         // The module is not there to be read, so the file at fault is the one
         // that imports it; the message names the path that is missing.
@@ -55,13 +55,14 @@ pub(crate) fn file_failure_finding(
 /// `programs` are the programs a semantic failure was found in; they let the
 /// finding carry the fixes that need a declaration (a struct, an enum, a verb).
 pub(crate) fn module_failure_finding(
-    source_map: &SharedSourceMap,
+    session: &CompilationSession,
     fallback_path: &Path,
     fallback_source: Option<&str>,
     error: &ModuleError,
     programs: &[&Program],
 ) -> Finding {
-    file_failure_finding(source_map, fallback_path, error).unwrap_or_else(|| {
+    let source_map = session.source_map();
+    file_failure_finding(session, fallback_path, error).unwrap_or_else(|| {
         let diagnostic = match error {
             ModuleError::Parse { error: parse_error, path } => {
                 parse_diagnostic_with_fixes(source_map, parse_error)
@@ -82,15 +83,16 @@ fn unlocated_finding(path: Option<&str>, fallback_path: &Path, diagnostic: Diagn
 }
 
 fn unknown_sibling_finding(
-    source_map: &SharedSourceMap,
+    session: &CompilationSession,
     facade: &Path,
     sibling: &str,
     diagnostic: Diagnostic,
 ) -> Finding {
-    let located = source_map.lock().source_of(facade).and_then(|source| {
-        let offset = open_sibling_offset(source, sibling)?;
+    let facade_source = session.source_map().lock().source_of(facade).map(str::to_owned);
+    let located = facade_source.and_then(|source| {
+        let offset = open_sibling_offset(session, facade, &source, sibling)?;
         let span = SourceSpan::new(offset, offset);
-        Some((source.to_owned(), diagnostic.clone().with_span(span)))
+        Some((source, diagnostic.clone().with_span(span)))
     });
     match located {
         Some((source, located)) => {
@@ -101,14 +103,20 @@ fn unknown_sibling_finding(
 }
 
 /// The byte offset of the `open <sibling>;` declaration of a facade.
-fn open_sibling_offset(source: &str, sibling: &str) -> Option<usize> {
-    let (tokens, errors) = scan(source);
-    if !errors.is_empty() {
-        return None;
-    }
-    let program = crate::parser::parse(tokens).ok()?;
-    program.declarations.iter().find_map(|declaration| match declaration {
-        TopLevelDecl::OpenSibling(open) if open.name == sibling => Some(open.span.start),
+/// The facade is read through the session, which parsed it when the module
+/// was loaded; the offset is relative to the facade, not to the source map.
+fn open_sibling_offset(
+    session: &CompilationSession,
+    facade: &Path,
+    source: &str,
+    sibling: &str,
+) -> Option<usize> {
+    let program = session.parse(facade, source).program().ok()?;
+    let mapped = program.declarations.iter().find_map(|declaration| match declaration {
+        TopLevelDecl::OpenSibling(open) if open.name == sibling => Some(open.span),
         _ => None,
-    })
+    })?;
+    let location =
+        session.source_map().lock().location(SourceSpan::new(mapped.start, mapped.start));
+    location.map(|location| location.span.start)
 }
