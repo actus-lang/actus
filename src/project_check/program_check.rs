@@ -3,7 +3,6 @@
 
 use std::path::Path;
 
-use crate::SharedSourceMap;
 use crate::configuration::CompilerConfiguration;
 use crate::diagnostics::{Diagnostic, DiagnosticCode, DiagnosticPhase};
 use crate::lexer::SourceSpan;
@@ -130,13 +129,7 @@ fn resolve_check_program(
     match plan {
         Ok(plan) => Some(plan),
         Err(error) => {
-            findings.push(module_failure_finding(
-                session.source_map(),
-                input,
-                Some(source),
-                &error,
-                &[],
-            ));
+            findings.push(module_failure_finding(session, input, Some(source), &error, &[]));
             None
         }
     }
@@ -158,13 +151,7 @@ fn analyze_check_program(
         Ok(analyzed) => Some(analyzed),
         Err(error) => {
             let programs = plan_programs(&plan);
-            findings.push(module_failure_finding(
-                session.source_map(),
-                input,
-                Some(source),
-                &error,
-                &programs,
-            ));
+            findings.push(module_failure_finding(session, input, Some(source), &error, &programs));
             None
         }
     }
@@ -178,7 +165,7 @@ fn finish_check(
     mode: ConformanceMode,
     findings: &mut Vec<Finding>,
 ) -> i32 {
-    let package_findings = package_source_findings(Some(session), Some(input), configuration, mode);
+    let package_findings = package_source_findings(session, Some(input), configuration, mode);
     if !package_findings.is_empty() {
         findings.extend(package_findings);
         return 1;
@@ -193,7 +180,6 @@ fn analyze_module(
     session: &CompilationSession,
     findings: &mut Vec<Finding>,
 ) -> Option<AnalyzedPlan> {
-    let source_map = session.source_map();
     let resolver = ModuleResolver::with_dependencies_and_runtime(
         configuration.source_root(),
         configuration.dependency_roots(),
@@ -206,7 +192,7 @@ fn analyze_module(
     let plan = match build_compilation_plan(&program, &resolver) {
         Ok(plan) => plan,
         Err(error) => {
-            report_module_error(input_path, error, source_map, &[], findings);
+            report_module_error(input_path, error, session, &[], findings);
             return None;
         }
     };
@@ -218,7 +204,7 @@ fn analyze_module(
         Ok(analyzed) => Some(analyzed),
         Err(error) => {
             let programs = plan_programs(&plan);
-            report_module_error(input_path, error, source_map, &programs, findings);
+            report_module_error(input_path, error, session, &programs, findings);
             None
         }
     }
@@ -247,20 +233,14 @@ fn module_import_program(module_path: &str) -> crate::ast::Program {
 fn report_module_error(
     input_path: &Path,
     error: ModuleError,
-    source_map: &SharedSourceMap,
+    session: &CompilationSession,
     programs: &[&crate::ast::Program],
     findings: &mut Vec<Finding>,
 ) {
     // The entry file is in the map once it has been read; without its text a
     // failure cannot be placed in it.
-    let source = source_map.lock().source_of(input_path).map(str::to_owned);
-    findings.push(module_failure_finding(
-        source_map,
-        input_path,
-        source.as_deref(),
-        &error,
-        programs,
-    ));
+    let source = session.source_map().lock().source_of(input_path).map(str::to_owned);
+    findings.push(module_failure_finding(session, input_path, source.as_deref(), &error, programs));
 }
 
 /// The programs of a compilation plan, which hold the declarations that a

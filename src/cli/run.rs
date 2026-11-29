@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 use super::build::{EmitKind, build_file_quiet};
+use super::reporting::ExplainHint;
 use crate::configuration::{BackendKind, BuildProfile, CompilerConfiguration, MissingLockfile};
 
 struct RunOptions {
@@ -21,13 +22,16 @@ pub(super) fn run_command(mut arguments: impl Iterator<Item = String>) -> i32 {
             return 2;
         }
     };
+    let hint = ExplainHint::default();
     let configuration = match super::input::configuration_for_input(
+        &hint,
         options.input.as_deref(),
         MissingLockfile::Require,
     ) {
         Ok(configuration) => configuration,
         Err(error) => {
             errln!("{error}");
+            hint.print_if_failed(1);
             return 1;
         }
     };
@@ -48,7 +52,9 @@ pub(super) fn run_command(mut arguments: impl Iterator<Item = String>) -> i32 {
     let input = super::input::entry_path(&configuration, options.input.as_deref());
     let input = super::input::source_path(&input);
     let output = temporary_output(&configuration);
-    if build_file_quiet(&input, Some(&output), EmitKind::Executable, &configuration) != 0 {
+    // The hint follows a failed build only: the program's own failure has no code.
+    if build_file_quiet(&input, Some(&output), EmitKind::Executable, &configuration, &hint) != 0 {
+        hint.print_if_failed(1);
         return 1;
     }
     let result = Command::new(&output).args(options.program_arguments).status();

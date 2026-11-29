@@ -6,7 +6,9 @@ use crate::cli::terminal_output::{OutputStopped, try_outln};
 use crate::configuration::BuildProfile;
 
 use super::super::conformance::ConformanceMode;
+use super::super::reporting::ExplainHint;
 use super::collection::DiscoveredTest;
+use super::failure::TestFailure;
 use super::output::TestOutputStyle;
 use super::process::{TestProcessResult, append_stderr_for_report};
 
@@ -28,8 +30,9 @@ pub(super) fn print_test_header(
 }
 
 pub(super) fn report_test_result(
+    hint: &ExplainHint,
     test: &DiscoveredTest,
-    result: Result<TestProcessResult, String>,
+    result: Result<TestProcessResult, TestFailure>,
     elapsed: std::time::Duration,
     output_style: &TestOutputStyle,
 ) -> Result<bool, OutputStopped> {
@@ -58,7 +61,13 @@ pub(super) fn report_test_result(
             append_stderr_for_report(&mut detail, &stderr);
             (output_style.failure(&detail), false)
         }
-        Err(error) => (output_style.failure(&format!("FAILED ({elapsed} ms, {error})")), false),
+        Err(error) => {
+            // A test that did not compile reports its diagnostic here.
+            if let Some(code) = error.code() {
+                hint.note_code(code);
+            }
+            (output_style.failure(&format!("FAILED ({elapsed} ms, {error})")), false)
+        }
     };
     try_outln!("{label} ... {status}")?;
     Ok(passed)

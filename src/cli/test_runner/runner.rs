@@ -3,8 +3,10 @@ use crate::configuration::{BuildProfile, CompilerConfiguration};
 
 use super::super::conformance::{ConformanceMode, parse_strict_option};
 use super::super::input::parse_profile_option;
+use super::super::reporting::ExplainHint;
 use crate::session::CompilationSession;
 
+use super::failure::TestFailure;
 use super::{collection, execution, layout};
 
 #[derive(Clone)]
@@ -29,7 +31,15 @@ pub(in crate::cli) fn test_command(arguments: impl Iterator<Item = String>) -> i
             return 2;
         }
     };
-    let configuration = match load_test_configuration(options.mode) {
+    let hint = ExplainHint::default();
+    let status = run_test_command(&options, &hint);
+    // After the summary line of a run, or alone when the run never started.
+    hint.print_if_failed(status);
+    status
+}
+
+fn run_test_command(options: &TestOptions, hint: &ExplainHint) -> i32 {
+    let configuration = match load_test_configuration(options.mode, hint) {
         Ok(configuration) => match options.profile {
             Some(profile) => configuration.with_profile(profile),
             None => configuration,
@@ -42,21 +52,23 @@ pub(in crate::cli) fn test_command(arguments: impl Iterator<Item = String>) -> i
     // One session for the complete test run (ADR-0109): layout discovery and
     // every collection worker share source provenance and parse results.
     let session = CompilationSession::new();
-    let directories = match layout::discover_test_directories(&configuration, &options, &session) {
-        Ok(directories) => directories,
-        Err(error) => {
-            errln!("error: {error}");
-            return 1;
-        }
-    };
-    let tests = match collection::collect_tests(directories, &configuration, &options, &session) {
-        Ok(tests) => tests,
-        Err(error) => {
-            errln!("error: {error}");
-            return 1;
-        }
-    };
-    execution::run_tests(tests, &configuration, &options)
+    let directories =
+        match layout::discover_test_directories(hint, &configuration, options, &session) {
+            Ok(directories) => directories,
+            Err(error) => {
+                report_failure(&error, hint);
+                return 1;
+            }
+        };
+    let tests =
+        match collection::collect_tests(hint, directories, &configuration, options, &session) {
+            Ok(tests) => tests,
+            Err(error) => {
+                report_failure(&error, hint);
+                return 1;
+            }
+        };
+    execution::run_tests(hint, tests, &configuration, options)
 }
 
 fn parse_test_options(mut arguments: impl Iterator<Item = String>) -> Result<TestOptions, String> {
@@ -130,11 +142,28 @@ fn non_empty_test_value(value: &str, option: &str) -> Result<String, String> {
     if value.is_empty() { Err(format!("empty value for `{option}`")) } else { Ok(value.to_owned()) }
 }
 
-/// The error is the complete line to print.
-fn load_test_configuration(mode: ConformanceMode) -> Result<CompilerConfiguration, String> {
+/// The error is the complete line to print; its code is recorded in `hint`.
+fn load_test_configuration(
+    mode: ConformanceMode,
+    hint: &ExplainHint,
+) -> Result<CompilerConfiguration, String> {
     if mode.is_strict() {
-        CompilerConfiguration::from_current_manifest_strict().map_err(|error| error.to_string())
+        CompilerConfiguration::from_current_manifest_strict().map_err(|error| {
+            hint.note_code(error.diagnostic().code());
+            error.to_string()
+        })
     } else {
-        CompilerConfiguration::from_current_manifest().map_err(|error| error.report())
+        CompilerConfiguration::from_current_manifest().map_err(|error| {
+            hint.note_code(error.finding().diagnostic().code());
+            error.report()
+        })
     }
+}
+
+/// Prints a failure of the test run before its summary, and records its code.
+fn report_failure(error: &TestFailure, hint: &ExplainHint) {
+    if let Some(code) = error.code() {
+        hint.note_code(code);
+    }
+    errln!("error: {error}");
 }

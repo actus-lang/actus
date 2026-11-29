@@ -408,6 +408,8 @@ fn plan_frontend_parses_only_through_the_compilation_session() {
             "src/cli/check.rs",
             "src/project_check/program_check.rs",
             "src/project_check/run.rs",
+            "src/project_check/package_sources.rs",
+            "src/project_check/module_failure.rs",
             "src/cli/build/loading.rs",
             "src/cli/test_runner/collection.rs",
         ]

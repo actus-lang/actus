@@ -57,7 +57,12 @@ fn assert_help(name: &str, files: &[(&str, &str)], help: &str) {
             ),
             "{name}: {stderr}"
         );
-        assert!(stderr.trim_end().ends_with(&format!("help: {help}")), "{name}: {stderr}");
+        assert!(
+            stderr.trim_end().ends_with(&format!(
+                "help: {help}\nFor more information about an error, run `actus explain E1109`."
+            )),
+            "{name}: {stderr}"
+        );
     }
     fs::remove_dir_all(root).expect("remove fixture");
 }

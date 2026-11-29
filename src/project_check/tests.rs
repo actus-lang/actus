@@ -328,3 +328,58 @@ fn a_verb_of_the_root_module_matches_its_name_and_its_package() {
     assert!(!name_matches("pp::main", &root_verb));
     assert!(!name_matches("::main", &root_verb));
 }
+
+/// The configuration of the project that holds `entry`, with the strict mode
+/// the package checks need.
+fn strict_configuration(entry: &Path) -> crate::configuration::CompilerConfiguration {
+    super::configuration_input::configuration_finding_for_input(
+        Some(&entry.display().to_string()),
+        ConformanceMode::Strict,
+        crate::configuration::MissingLockfile::Ignore,
+    )
+    .expect("the fixture project has a configuration")
+}
+
+#[test]
+fn the_strict_scan_reuses_the_parse_the_session_already_holds() {
+    let root =
+        project("strict-reuse", "\"\"\"Entry point of the fixture.\"\"\"\nverb main() {\n}\n");
+    let entry = root.join("src/main.act");
+    let extra = root.join("src/extra.act");
+    let extra_text = "\"\"\"Helper of the fixture.\"\"\"\nverb helper() {\n}\n";
+    fs::write(&extra, extra_text).expect("write the extra file");
+    let session = crate::session::CompilationSession::new();
+    let parsed_by_the_plan = session.parse(&extra, extra_text);
+    let findings = super::package_source_findings(
+        &session,
+        Some(&entry),
+        &strict_configuration(&entry),
+        ConformanceMode::Strict,
+    );
+    assert!(findings.is_empty(), "{findings:?}");
+    // The entry and the extra file are the only parses: the scan found the
+    // extra file in the cache instead of parsing it again.
+    assert_eq!(session.parsed_entries(), 2);
+    assert!(std::sync::Arc::ptr_eq(&parsed_by_the_plan, &session.parse(&extra, extra_text)));
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn the_strict_scan_reports_a_file_that_does_not_parse() {
+    let root =
+        project("strict-unparsed", "\"\"\"Entry point of the fixture.\"\"\"\nverb main() {\n}\n");
+    let entry = root.join("src/main.act");
+    fs::write(root.join("src/extra.act"), "verb helper(x) {\n}\n").expect("write the extra file");
+    let findings = super::package_source_findings(
+        &crate::session::CompilationSession::new(),
+        Some(&entry),
+        &strict_configuration(&entry),
+        ConformanceMode::Strict,
+    );
+    let [Finding::Located { path, diagnostic, .. }] = findings.as_slice() else {
+        panic!("one located finding expected: {findings:?}");
+    };
+    assert!(path.ends_with("src/extra.act"), "{path:?}");
+    assert_eq!(diagnostic.code(), DiagnosticCode::PARSE_UNEXPECTED_TOKEN.as_str());
+    let _ = fs::remove_dir_all(root);
+}

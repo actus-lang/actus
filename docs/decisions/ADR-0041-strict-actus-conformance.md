@@ -223,6 +223,11 @@ check does not stop at the public interface.
 
 Documentation is checked on the same set of files as the source limits (see
 "Source limits"): every production `.act` file under the package source root.
+A production file that does not lex or parse is not skipped: strict mode
+reports its lexical or parse diagnostics, the ones `check` reports for that
+file named as the entry, whether or not another file imports it. Every file is
+read through the compilation session (ADR-0109), so a file the module plan
+already parsed is not parsed again and not reported twice.
 
 ### Source limits
 

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use crate::diagnostics::{Diagnostic, DiagnosticSeverity};
 
 use super::diagnostics::{report_diagnostics, report_unlocated_diagnostic};
-use super::reporting::TerminalSink;
+use super::reporting::{ExplainHint, TerminalSink};
 use crate::project_check::{Finding, package_source_findings, source_limit_findings};
 
 pub(super) use crate::project_check::ConformanceMode;
@@ -14,28 +14,31 @@ pub(super) use crate::project_check::ConformanceMode;
 /// Reports the source-limit findings of one file on the terminal; true when
 /// there are none.
 pub(super) fn validate_source_limits(
+    hint: &ExplainHint,
     path: &Path,
     source: &str,
     mode: ConformanceMode,
     configuration: &crate::configuration::CompilerConfiguration,
 ) -> bool {
-    report_on_terminal(source_limit_findings(path, source, mode, configuration))
+    report_on_terminal(hint, source_limit_findings(path, source, mode, configuration))
 }
 
-fn report_on_terminal(findings: Vec<Finding>) -> bool {
+fn report_on_terminal(hint: &ExplainHint, findings: Vec<Finding>) -> bool {
     let valid = findings.is_empty();
-    TerminalSink.report_all(&findings);
+    TerminalSink::new(hint).report_all(&findings);
     valid
 }
 
 /// Reports the findings of [`package_source_findings`] on the terminal; true
 /// when there are none.
 pub(super) fn validate_package_sources(
+    hint: &ExplainHint,
+    session: &crate::session::CompilationSession,
     entry: Option<&Path>,
     configuration: &crate::configuration::CompilerConfiguration,
     mode: ConformanceMode,
 ) -> bool {
-    report_on_terminal(package_source_findings(None, entry, configuration, mode))
+    report_on_terminal(hint, package_source_findings(session, entry, configuration, mode))
 }
 
 pub(super) fn conformance_command(arguments: impl Iterator<Item = String>) -> i32 {
@@ -77,7 +80,7 @@ pub(super) fn conformance_command(arguments: impl Iterator<Item = String>) -> i3
     };
     let enforce_limits =
         configuration.source_limit_mode() == crate::configuration::SourceLimitMode::Enabled;
-    let scan = scan_conformance_paths(&paths, enforce_limits, mode);
+    let scan = scan_conformance_paths(&ExplainHint::default(), &paths, enforce_limits, mode);
     let (diagnostics_count, approvals_count, error_count) = match scan {
         Ok(counts) => counts,
         Err(error) => {
@@ -110,6 +113,7 @@ fn conformance_paths() -> Result<Vec<PathBuf>, String> {
 /// fail the run but an error does; in strict mode every finding is an error
 /// (ADR-0041).
 fn scan_conformance_paths(
+    hint: &ExplainHint,
     paths: &[PathBuf],
     enforce_limits: bool,
     mode: ConformanceMode,
@@ -137,7 +141,7 @@ fn scan_conformance_paths(
                 .iter()
                 .filter(|diagnostic| diagnostic.severity() == DiagnosticSeverity::Error)
                 .count();
-            report_diagnostics(path, &source, diagnostics);
+            report_diagnostics(hint, path, &source, diagnostics);
         }
     }
     let root =
@@ -147,7 +151,7 @@ fn scan_conformance_paths(
     {
         diagnostics_count += 1;
         error_count += usize::from(diagnostic.severity() == DiagnosticSeverity::Error);
-        report_unlocated_diagnostic(&diagnostic);
+        report_unlocated_diagnostic(hint, &diagnostic);
     }
     Ok((diagnostics_count, approvals_count, error_count))
 }

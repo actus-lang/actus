@@ -6,9 +6,23 @@ use crate::project_check::{CheckOutcome, CheckRequest, SourceOverlay, run_projec
 
 use super::conformance::{ConformanceMode, parse_strict_option};
 use super::output_format::{OutputFormat, parse_format_option};
-use super::reporting::TerminalSink;
+use super::reporting::{ExplainHint, TerminalSink};
 
-pub(super) fn check_command(mut arguments: impl Iterator<Item = String>) -> i32 {
+/// `actus check`: a failed human report ends with the `actus explain` hint.
+/// The JSON document records no code, so it never gets one.
+pub(super) fn check_command(arguments: impl Iterator<Item = String>) -> i32 {
+    let hint = ExplainHint::default();
+    let status = run_check(arguments, &hint);
+    hint.print_if_failed(status);
+    status
+}
+
+/// The check of `actus watch`, which prints no hint (it is not in ADR-0123).
+pub(super) fn check_without_hint(arguments: impl Iterator<Item = String>) -> i32 {
+    run_check(arguments, &ExplainHint::default())
+}
+
+fn run_check(mut arguments: impl Iterator<Item = String>, hint: &ExplainHint) -> i32 {
     let options = match parse_check_options(&mut arguments) {
         Ok(options) => options,
         Err(error) => {
@@ -18,7 +32,7 @@ pub(super) fn check_command(mut arguments: impl Iterator<Item = String>) -> i32 
     };
     let outcome = run_project_check(&check_request(&options));
     match options.format {
-        OutputFormat::Human => print_outcome(&outcome),
+        OutputFormat::Human => print_outcome(&outcome, hint),
         OutputFormat::Json if !print_document(&outcome) => return 1,
         OutputFormat::Json => {}
     }
@@ -53,8 +67,8 @@ fn stdin_overlay(path: &str) -> SourceOverlay {
 
 /// Prints each finding on stderr and, when the check succeeded, the success
 /// line on stdout.
-fn print_outcome(outcome: &CheckOutcome) {
-    let mut sink = TerminalSink;
+fn print_outcome(outcome: &CheckOutcome, hint: &ExplainHint) {
+    let mut sink = TerminalSink::new(hint);
     for finding in &outcome.findings {
         sink.report(finding);
     }

@@ -11,11 +11,14 @@ use crate::modules::{
     ModuleCompilationPlan, ModuleError, ModuleResolver, build_compilation_plan,
     check_unique_declarations, load_module_unit, validate_plan_scopes,
 };
+use crate::project_check::file_failure_finding;
 use crate::semantic::filter_program_for_target_checked;
 use crate::session::{CompilationSession, FrontendError};
 
 use super::super::conformance::{ConformanceMode, validate_source_limits};
+use super::super::reporting::{ExplainHint, render_finding};
 use super::TestOptions;
+use super::failure::TestFailure;
 use super::layout::{TestDirectory, TestScope};
 
 /// One selected test. What it is compiled with is shared by its group.
@@ -61,11 +64,12 @@ struct CollectedDirectory {
 }
 
 pub(super) fn collect_tests(
+    hint: &ExplainHint,
     directories: Vec<TestDirectory>,
     configuration: &CompilerConfiguration,
     options: &TestOptions,
     session: &CompilationSession,
-) -> Result<TestCollection, String> {
+) -> Result<TestCollection, TestFailure> {
     if directories.is_empty() {
         return Ok(TestCollection { groups: Vec::new(), order: Vec::new(), filtered: 0 });
     }
@@ -79,7 +83,7 @@ pub(super) fn collect_tests(
             .chunks(chunk_size)
             .map(|chunk| {
                 let session = session.clone();
-                scope.spawn(move || collect_chunk(chunk, configuration, options, &session))
+                scope.spawn(move || collect_chunk(hint, chunk, configuration, options, &session))
             })
             .collect::<Vec<_>>()
             .into_iter()
@@ -104,11 +108,12 @@ pub(super) fn collect_tests(
 
 /// One collection worker: the directories of one chunk, in order.
 fn collect_chunk(
+    hint: &ExplainHint,
     chunk: &[TestDirectory],
     configuration: &CompilerConfiguration,
     options: &TestOptions,
     session: &CompilationSession,
-) -> Result<Vec<CollectedDirectory>, String> {
+) -> Result<Vec<CollectedDirectory>, TestFailure> {
     let resolver = ModuleResolver::with_dependencies_and_runtime(
         configuration.source_root(),
         configuration.dependency_roots(),
@@ -119,7 +124,7 @@ fn collect_chunk(
     chunk
         .iter()
         .map(|directory| {
-            collect_directory_tests(directory, configuration, options, &resolver, session)
+            collect_directory_tests(hint, directory, configuration, options, &resolver, session)
         })
         .collect()
 }
@@ -133,18 +138,19 @@ struct TestFile {
 
 /// Reads, validates and parses the files of one test directory.
 fn parse_directory_files(
+    hint: &ExplainHint,
     directory: &TestDirectory,
     configuration: &CompilerConfiguration,
     options: &TestOptions,
     session: &CompilationSession,
-) -> Result<Vec<TestFile>, String> {
+) -> Result<Vec<TestFile>, TestFailure> {
     let mut files = Vec::new();
     for path in &directory.files {
         let source = fs::read_to_string(path)
             .map_err(|error| format!("cannot read `{}`: {error}", path.display()))?;
-        validate_source(path, &source, options.mode, configuration)?;
+        validate_source(hint, path, &source, options.mode, configuration)?;
         let program = session.parse(path, &source).program().map_err(|error| match error {
-            FrontendError::Lex(_) => format!("cannot lex `{}`", path.display()),
+            FrontendError::Lex(_) => format!("cannot lex `{}`", path.display()).into(),
             FrontendError::Parse(error) => parse_source_error(path, session.source_map(), error),
         })?;
         let relative_path =
@@ -157,14 +163,15 @@ fn parse_directory_files(
 /// Compiles every file of one test directory together as one namespace and
 /// returns the selected tests of its files.
 fn collect_directory_tests(
+    hint: &ExplainHint,
     directory: &TestDirectory,
     configuration: &CompilerConfiguration,
     options: &TestOptions,
     resolver: &ModuleResolver,
     session: &CompilationSession,
-) -> Result<CollectedDirectory, String> {
+) -> Result<CollectedDirectory, TestFailure> {
     let source_map = session.source_map().clone();
-    let files = parse_directory_files(directory, configuration, options, session)?;
+    let files = parse_directory_files(hint, directory, configuration, options, session)?;
     let label = match &directory.scope {
         TestScope::Module(module) => module.as_str(),
         TestScope::Project => "tests",
@@ -182,7 +189,7 @@ fn collect_directory_tests(
         let filtered = files.iter().map(|file| test_count(&file.program)).sum();
         return Ok(CollectedDirectory { group: None, filtered });
     }
-    let (program, plan) = compile_directory(directory, &files, resolver, &source_map)?;
+    let (program, plan) = compile_directory(directory, &files, resolver, session)?;
     let declared = test_count(&program);
     let program =
         filter_program_for_target_checked(&program, configuration.target()).map_err(|error| {
@@ -217,16 +224,17 @@ fn compile_directory(
     directory: &TestDirectory,
     files: &[TestFile],
     resolver: &ModuleResolver,
-    source_map: &SharedSourceMap,
-) -> Result<(Program, ModuleCompilationPlan), String> {
+    session: &CompilationSession,
+) -> Result<(Program, ModuleCompilationPlan), TestFailure> {
     let first = &files[0].path;
-    let fail = |error: ModuleError| module_source_error(first, "", source_map, error);
+    let fail = |error: ModuleError| module_source_error(first, "", session, error);
     let program = match &directory.scope {
         TestScope::Module(module_path) => {
             let paths = files.iter().map(|file| file.path.clone()).collect();
             let resolver = resolver.clone().with_module_tests(module_path, paths);
-            let unit = load_module_unit(&resolver, module_path)
-                .map_err(|error| format!("cannot load module `{module_path}`: {}", fail(error)))?;
+            let unit = load_module_unit(&resolver, module_path).map_err(|error| {
+                fail(error).prefixed(&format!("cannot load module `{module_path}`: "))
+            })?;
             validate_plan_scopes(std::slice::from_ref(&unit)).map_err(fail)?;
             let mut program = unit.implementation().clone();
             remove_internal_module_imports(&mut program, module_path);
@@ -284,8 +292,8 @@ pub(super) fn localized_test_diagnostic(
     fallback_source: &str,
     source_map: &SharedSourceMap,
     diagnostic: crate::diagnostics::Diagnostic,
-) -> String {
-    source_map
+) -> TestFailure {
+    let line = source_map
         .lock()
         .localize(&diagnostic)
         .map(|(path, source, diagnostic)| {
@@ -297,19 +305,21 @@ pub(super) fn localized_test_diagnostic(
                 fallback_path.display(),
                 render_diagnostic(fallback_source, &diagnostic)
             )
-        })
+        });
+    TestFailure::coded(line, diagnostic.code())
 }
 
 fn validate_source(
+    hint: &ExplainHint,
     path: &Path,
     source: &str,
     mode: ConformanceMode,
     configuration: &CompilerConfiguration,
-) -> Result<(), String> {
-    if validate_source_limits(path, source, mode, configuration) {
+) -> Result<(), TestFailure> {
+    if validate_source_limits(hint, path, source, mode, configuration) {
         Ok(())
     } else {
-        Err(format!("strict source-limit validation failed for `{}`", path.display()))
+        Err(format!("strict source-limit validation failed for `{}`", path.display()).into())
     }
 }
 
@@ -317,32 +327,35 @@ fn parse_source_error(
     path: &Path,
     source_map: &SharedSourceMap,
     error: crate::parser::ParseError,
-) -> String {
+) -> TestFailure {
     let diagnostic = crate::diagnostics::parse_diagnostic(&error);
-    source_map.lock().localize(&diagnostic).map_or_else(
+    let line = source_map.lock().localize(&diagnostic).map_or_else(
         || format!("{}: {}", path.display(), render_unlocated_diagnostic(&diagnostic)),
         |(localized_path, source, diagnostic)| {
             format!("{}: {}", localized_path.display(), render_diagnostic(&source, &diagnostic))
         },
-    )
+    );
+    TestFailure::coded(line, diagnostic.code())
 }
 
 fn module_source_error(
     path: &Path,
     source: &str,
-    source_map: &SharedSourceMap,
+    session: &CompilationSession,
     error: ModuleError,
-) -> String {
-    if let Some(line) = super::super::module_report::file_failure_line(source_map, path, &error) {
-        return line;
+) -> TestFailure {
+    if let Some(finding) = file_failure_finding(session, path, &error) {
+        return TestFailure::coded(render_finding(&finding, false), finding.code());
     }
+    let source_map = session.source_map();
     let diagnostic = module_diagnostic(&error);
-    source_map.lock().localize(&diagnostic).map_or_else(
+    let line = source_map.lock().localize(&diagnostic).map_or_else(
         || format!("{}: {}", path.display(), render_diagnostic(source, &diagnostic)),
         |(path, source, diagnostic)| {
             format!("{}: {}", path.display(), render_diagnostic(&source, &diagnostic))
         },
-    )
+    );
+    TestFailure::coded(line, diagnostic.code())
 }
 
 fn remove_internal_module_imports(program: &mut Program, module_path: &str) {
