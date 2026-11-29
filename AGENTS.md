@@ -252,6 +252,41 @@ docs/decisions/
 
 The README, manifesto, roadmap, and implementation must not contradict one another. When behavior changes, all affected documentation must be updated in the same logical change.
 
+### The ergative model is the reference for language decisions
+
+Actus is not Rust with other keywords. It is built on the ergative model of
+Georgian grammar: a `verb` is an action, every value that takes part in it is a
+participant with a role, the verb's signature declares each role, and the call
+site writes the role again (`f(x: dat b)`), the way a case ending marks a noun
+in a sentence. The four roles are `erg` (the owner that acts), `abs` (what is
+only observed and stays unchanged), `ins` (the instrument, lent for the call
+and returned) and `dat` (what is handed over). The model is described in
+[docs/manuscript/en/01-foundations-and-mental-model.md](docs/manuscript/en/01-foundations-and-mental-model.md).
+
+- **A language decision is argued from the model first.** An ADR, a new rule,
+  a rejection, a relaxation or a diagnostic answers: who takes part in the
+  action, in which role, what the verb does to each participant, and in which
+  state (active, moved, frozen, suspended) each one is before and after. The
+  ADR writes this argument down.
+- **Other languages are a comparison, never the reason.** "Rust does this" or
+  "Rust rejects this" alone does not justify accepting or rejecting anything.
+  When Rust, C or Zig and the role model disagree, the model decides and the
+  ADR names the difference.
+- **Roles belong to the participant, not to the type.** Ownership and access
+  are written as roles at the place a value takes part in an action. Do not add
+  reference types, lifetime parameters, `&`/`&mut`-like type constructors or
+  borrow annotations on types. A new way of taking part in an action is a role
+  decision with its own ADR, never a type-level workaround.
+- **New features speak the role vocabulary.** Copies (`copy(value: abs x)`),
+  C contracts, diagnostics, `actus explain`, MCP output and documentation
+  describe participants by role and state, and do not explain Actus through
+  Rust syntax or Rust terms.
+- **Scalars are values (ADR-0126) and carry no role.** This is part of the
+  model, not an exception to it: a number is a value, not a participant.
+- **Report drift before building it.** A change that would make Actus code
+  read less like an action with role-marked participants and more like another
+  language is reported to the maintainer before it is implemented.
+
 ### Requirement identifiers and traceability
 
 Actus is built to be qualified as a tool for safety-critical software
