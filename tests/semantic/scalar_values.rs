@@ -186,7 +186,7 @@ fn accepts_a_comparison_as_an_erg_or_dat_bool_argument() {
 }
 
 #[test]
-fn keeps_rejecting_a_struct_literal_as_an_erg_argument() {
-    let error = analyze_value("return erg_p(p: P { x: 1, });").expect_err("an aggregate literal");
-    assert!(matches!(error, SemanticErrorKind::InvalidArgumentRole { .. }), "{error:?}");
+fn accepts_a_struct_literal_as_an_erg_argument() {
+    analyze_value("return erg_p(p: P { x: 1, });")
+        .unwrap_or_else(|error| panic!("an owned temporary (ADR-0129): {error:?}"));
 }

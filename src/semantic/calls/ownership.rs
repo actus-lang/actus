@@ -20,6 +20,11 @@ impl Analyzer {
         if self.is_scalar_value_expression(expression) && !self.is_zero_on_drop_field(expression) {
             return Ok(());
         }
+        // A fresh owned value belongs to nobody else, so it moves into the
+        // callee with nothing to mark in the caller (ADR-0129).
+        if self.is_fresh_owned_value(expression) {
+            return Ok(());
+        }
         // A field of an `ins` loan keeps its established message, which names
         // the loan (`E1082`); the view check adds the path for every other read.
         let through_loan = self
@@ -44,7 +49,9 @@ impl Analyzer {
         }
         let Expr::Identifier { name, span: identifier_span } = expression else {
             return Err(SemanticError {
-                kind: SemanticErrorKind::InvalidDatArgument { name: "expression".to_owned() },
+                kind: SemanticErrorKind::InvalidDatArgument {
+                    name: self.describe_rejected_dat_argument(expression),
+                },
                 span,
             });
         };
