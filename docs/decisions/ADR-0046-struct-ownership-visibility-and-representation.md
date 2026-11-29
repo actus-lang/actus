@@ -94,7 +94,9 @@ An `erg` field is an explicitly owned mutable subresource.
 An `abs` field is a non-owning read-only view stored with explicit provenance.
 
 - [REQ-CLEAN-0020] It never has destructor responsibility.
-- It may be read only through an active view of the containing struct.
+- [REQ-VIEW-0045] It is read through the containing struct, as the struct's
+  access state allows: through a live owner of the struct or through a view
+  of it.
 - [REQ-VIEW-0011] Its source origin must remain live and cannot be moved,
   mutated, or dropped while the field view is live.
 - [REQ-VIEW-0012] Construction must establish a valid single-origin borrow

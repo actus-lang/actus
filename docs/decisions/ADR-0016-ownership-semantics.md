@@ -108,7 +108,8 @@ guard rolls back its temporary access and continues with the next pattern
 without consuming a resource.
 
 Pattern guards do not silently create ambiguous ownership. They cannot move or
-mutate resources while deciding whether a branch is applicable.
+mutate resources while deciding whether a branch is applicable. REQ-VIEW-0008
+covers this, with REQ-OWN-0011 for moves.
 
 ### Exit and failure behavior
 

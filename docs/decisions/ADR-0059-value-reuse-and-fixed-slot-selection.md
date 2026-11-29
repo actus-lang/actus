@@ -189,6 +189,11 @@ scalar form remains available in sources without a local `copy` declaration.
 
 ## Follow-up: imported generic `copy` and intrinsic dispatch
 
+Historical note: the imported generic `copy[R, W]` that this section describes
+is now `copy_stream[R, W]` in `library/std/src/io/copy.act`, and Gate 32.9 is
+the record of a fixed bug. Items 1 and 3 below remain in force; the rest of
+the section records how the dispatch rule came about.
+
 Gate 32.5 established that a module-scoped verb named `copy` may coexist with
 the scalar reuse intrinsic. Native module aggregation exposed a second case:
 an imported standard-library generic `copy[R, W]` can be visible in the same

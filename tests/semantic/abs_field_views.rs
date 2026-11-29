@@ -110,6 +110,7 @@ fn an_abs_field_view_ends_with_the_block_of_its_holder() {
     }
 }
 
+/// REQ-VIEW-0045
 #[test]
 fn an_abs_field_still_allows_reading_and_sharing_the_source() {
     for (label, body) in [
