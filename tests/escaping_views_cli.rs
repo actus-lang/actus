@@ -7,10 +7,18 @@
 
 use std::fs;
 use std::process::{Command, Output};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// A number no other call in this test process has used, so tests that run in
+/// parallel never share a temporary file.
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 fn actus(label: &str, args: &[&str], source: &str) -> Output {
     let input = std::env::temp_dir()
-        .join(format!("actus-escaping-views-{label}-{}", std::process::id()))
+        .join(format!("actus-escaping-views-{label}-{}", unique_suffix()))
         .with_extension("act");
     fs::write(&input, source).expect("write fixture");
     let mut command = Command::new(env!("CARGO_BIN_EXE_actus"));
@@ -98,8 +106,7 @@ fn executes_a_returned_aggregate_that_views_an_abs_parameter() {
         "{PRELUDE}verb main() -> Int {{ erg data: Buffer = Buffer[4]; erg h = make(src: abs data); \
 return buffer_length(buffer: abs h.b); }}"
     );
-    let output =
-        std::env::temp_dir().join(format!("actus-escaping-views-run-{}", std::process::id()));
+    let output = std::env::temp_dir().join(format!("actus-escaping-views-run-{}", unique_suffix()));
     let build = actus("run", &["build", "--emit", "exe", "-o", output.to_str().unwrap()], &source);
     assert!(build.status.success(), "{}", String::from_utf8_lossy(&build.stderr));
     let status = Command::new(&output).status().expect("run fixture");

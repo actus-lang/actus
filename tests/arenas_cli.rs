@@ -1,12 +1,20 @@
 #[cfg(unix)]
 use std::fs;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[cfg(unix)]
 use actus::cli::run_with_args;
 
+/// A number no other call in this test process has used, so tests that run in
+/// parallel never share a temporary file.
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
 #[cfg(unix)]
 fn build_and_run(source: &str, label: &str) -> std::process::ExitStatus {
-    let root = std::env::temp_dir().join(format!("actus-arena-{label}-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-arena-{label}-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");
     fs::write(&input, source).expect("write arena fixture");
@@ -51,7 +59,7 @@ fn traps_deterministically_when_arena_capacity_is_exhausted() {
 #[cfg(unix)]
 fn check_arena_program(body: &str, label: &str) -> i32 {
     let input = std::env::temp_dir()
-        .join(format!("actus-arena-check-{label}-{}", std::process::id()))
+        .join(format!("actus-arena-check-{label}-{}", unique_suffix()))
         .with_extension("act");
     let prelude = "struct Node { value: Int, } verb take(dat arena: Arena[64]) {} ";
     fs::write(&input, format!("{prelude}verb main() {{ {body} }}")).expect("write arena fixture");
