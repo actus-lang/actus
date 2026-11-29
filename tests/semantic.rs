@@ -2,6 +2,8 @@
 mod abs_field_views;
 #[path = "semantic/arena_cleanup.rs"]
 mod arena_cleanup;
+#[path = "semantic/arena_holders.rs"]
+mod arena_holders;
 #[path = "semantic/arenas.rs"]
 mod arenas;
 #[path = "semantic/array_copy.rs"]

@@ -95,12 +95,11 @@ impl Analyzer {
         self.parameter_bindings.contains(&index) && self.model.bindings[index].role == Role::Ins
     }
 
+    /// Whether `index` is an `erg` or `dat` binding of an arena or of a holder
+    /// of one (ADR-0130): the binding that releases the arena.
     fn is_arena_owner(&self, index: usize) -> bool {
         matches!(self.model.bindings[index].role, Role::Erg | Role::Dat)
-            && self
-                .binding_type_names
-                .get(&index)
-                .is_some_and(|type_name| type_name.name == "Arena")
+            && self.binding_holds_arena(index)
     }
 
     fn open_binding_indices(&self) -> HashSet<usize> {

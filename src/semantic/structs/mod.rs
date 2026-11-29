@@ -1,4 +1,5 @@
 mod access;
+mod arena_holders;
 mod assignment;
 mod literals;
 mod registry;

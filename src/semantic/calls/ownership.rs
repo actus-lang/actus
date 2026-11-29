@@ -134,6 +134,7 @@ impl Analyzer {
         let index = self.binding(name, object_span)?;
         self.reject_ins_dat_transfer(index, name, span)?;
         self.validate_struct_field_move(object, field, span)?;
+        self.ensure_holder_field_movable(object, field, span)?;
         let field_path = format_field_path(object, field);
         self.apply_struct_field_move(index, name, field_path, span, cause)
     }

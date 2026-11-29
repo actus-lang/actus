@@ -170,11 +170,12 @@ verb valid_lifetime() -> Int {
 }
 ```
 
-An arena is a resource with exactly one owner, so every field that receives it
-moves it, whether the field is declared `erg` or has no role. After
-`erg holder = Holder { held: arena, };` the name `arena` is moved, cannot place
-or be dropped, and is not reset again at the end of its scope: only the owner
-that is still live at the end of a scope releases the arena, exactly once.
+An arena is a resource with exactly one owner, so a field that receives it
+moves it, and a field of an arena type is declared `erg` (`E1148` otherwise).
+After `erg holder = Holder { held: arena, };` the name `arena` is moved, cannot
+place or be dropped, and is not reset again at the end of its scope: only the
+owner that is still live at the end of a scope releases the arena, exactly
+once. The next section shows what the struct that took it can do.
 
 A value placed in the arena, such as `node`, must not be read after the arena
 was moved away or dropped. Do not copy a reference into a separate owner to
@@ -184,6 +185,62 @@ Arena cleanup is deterministic and follows Actus scope cleanup. It does not
 scan the program for unreachable objects and does not reclaim individual nodes
 through a tracing collector. If an application needs independent lifetimes,
 use separate owners or an API whose contract provides that lifetime model.
+
+## Structs that hold an arena
+
+A struct with an `erg` field of an arena type is an arena holder. It owns the
+arena as a struct that holds a `Buffer` owns the buffer, so it can be built,
+placed into, passed and released like any other owner:
+
+```actus
+struct Node {
+    value: Int,
+}
+
+struct Scene {
+    erg nodes: Arena[256],
+}
+
+verb fill(dat scene: Scene) -> Int {
+    erg first = scene.nodes.place(value: Node { value: 20, });
+    erg second = scene.nodes.place(value: Node { value: 22, });
+    return first.value + second.value;
+}
+
+verb main() -> Int {
+    erg scene = Scene { nodes: Arena[256](), };
+    return fill(scene: scene);
+}
+```
+
+A value placed through the holder, `scene.nodes.place(...)`, belongs to the
+holder, exactly as a value placed in a local arena belongs to that arena. The
+rules of the arena apply to the holder:
+
+- While a view of a placed value is live, the holder cannot be dropped, moved,
+  assigned to, given to a `dat` parameter, or have its arena field moved out
+  (`E1079`). A view in a block that has ended does not block the release.
+- A placed value cannot be read once the holder is gone (`E1079` at the read).
+- An arena that moves into a holder, as in `Scene { nodes: arena, }`, takes the
+  values already placed in it along: they belong to the holder, which becomes
+  the owner that keeps them readable.
+- `dat scene`, `erg other = scene`, and a field or a payload that takes the
+  holder move the holder with its provenance. The old name is moved and cannot
+  place. An `ins` holder lends its arena for the call: the callee may place
+  into `scene.nodes`, but a value placed there cannot be returned or stored
+  into another `ins` parameter (`E1077`). An `abs` holder only reads, so placing
+  into its arena is rejected as a mutation through a view (`E1051`).
+- A field of the holder cannot hold a value placed in the holder's own arena,
+  or a view of one: the holder would contain a reference into storage that it
+  releases itself (`E1149`). Place the value outside the holder, or keep a
+  result computed from it.
+
+Placement works through a field path, so a holder inside a holder places with
+`outer.inner.nodes.place(...)`. The release follows the usual order: the
+holder's own drop contract (`perform Drop`) first, then its fields in reverse
+order of declaration, with the arena field released in one bulk step. A struct
+with an arena field cannot be `meta copy`, because an arena cannot be copied
+(`E1146`).
 
 ## Capacity and failure
 

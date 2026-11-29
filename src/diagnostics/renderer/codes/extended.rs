@@ -1,4 +1,4 @@
-use crate::semantic::{ScalarViewTypeError, SemanticErrorKind};
+use crate::semantic::{ArenaHolderError, ScalarViewTypeError, SemanticErrorKind};
 
 use super::packing;
 
@@ -106,6 +106,16 @@ fn arena_semantic_message(kind: &SemanticErrorKind) -> Option<String> {
         }
         SemanticErrorKind::ArenaReferenceReleased { arena, reference } => {
             format!("`{reference}` is used after arena `{arena}` was moved or dropped")
+        }
+        SemanticErrorKind::ArenaHolder(ArenaHolderError::FieldRole { struct_name, field }) => {
+            format!(
+                "field `{field}` of `{struct_name}` holds an arena, so it must be declared `erg`"
+            )
+        }
+        SemanticErrorKind::ArenaHolder(ArenaHolderError::SelfReference { holder, field }) => {
+            format!(
+                "field `{field}` of `{holder}` cannot hold a value placed in the arena of `{holder}` or a view of one"
+            )
         }
         _ => return None,
     };

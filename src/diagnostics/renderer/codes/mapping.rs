@@ -1,7 +1,7 @@
 use crate::diagnostics::DiagnosticCode;
 use crate::lexer::{LexError, LexErrorKind};
 use crate::parser::ParseErrorCode;
-use crate::semantic::SemanticErrorKind;
+use crate::semantic::{ArenaHolderError, SemanticErrorKind};
 
 use super::packing;
 
@@ -137,6 +137,12 @@ fn expression_value_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
         SemanticErrorKind::CrossArenaReference { .. } => DiagnosticCode::CROSS_ARENA_REFERENCE,
         SemanticErrorKind::ArenaReferenceLive { .. }
         | SemanticErrorKind::ArenaReferenceReleased { .. } => DiagnosticCode::ARENA_REFERENCE_LIVE,
+        SemanticErrorKind::ArenaHolder(ArenaHolderError::FieldRole { .. }) => {
+            DiagnosticCode::ARENA_FIELD_ROLE
+        }
+        SemanticErrorKind::ArenaHolder(ArenaHolderError::SelfReference { .. }) => {
+            DiagnosticCode::ARENA_HOLDER_SELF_REFERENCE
+        }
         SemanticErrorKind::ReturnTypeMismatch { .. } => DiagnosticCode::RETURN_TYPE_MISMATCH,
         SemanticErrorKind::BindingTypeMismatch { .. } => DiagnosticCode::BINDING_TYPE_MISMATCH,
         SemanticErrorKind::MissingReturnValue => DiagnosticCode::MISSING_RETURN_VALUE,

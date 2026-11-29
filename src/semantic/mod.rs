@@ -49,7 +49,8 @@ pub use cleanup::{
     TemporaryRelease, UnwindPlan, VerbCleanup,
 };
 pub use errors::{
-    BranchConstruct, PackLayoutError, ScalarViewTypeError, SemanticError, SemanticErrorKind,
+    ArenaHolderError, BranchConstruct, PackLayoutError, ScalarViewTypeError, SemanticError,
+    SemanticErrorKind,
 };
 pub use facts::{
     BindingFact, DeclarationFact, FactsUnavailable, IndexedTypeFact, PackFact, PackFieldFact,

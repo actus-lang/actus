@@ -3,7 +3,7 @@ use actus::parser::parse;
 use actus::semantic::{SemanticErrorKind, analyze};
 
 const PRELUDE: &str = "struct Node { value: Int, } struct Inner { number: Int, } \
-struct PlainArena { held: Arena[64], } struct OwnedArena { erg held: Arena[64], } \
+struct PlainArena { erg held: Arena[64], } struct OwnedArena { erg held: Arena[64], } \
 struct PlainBuffer { held: Buffer, } struct OwnedBuffer { erg held: Buffer, } \
 struct PlainStruct { held: Inner, } struct OwnedStruct { erg held: Inner, } \
 struct PlainCount { held: Int, } \
@@ -90,12 +90,10 @@ fn a_plain_field_that_takes_an_arena_follows_the_arena_release_rules() {
     .expect_err("an arena cannot move into a field while a view is live");
     assert!(matches!(live, SemanticErrorKind::ArenaReferenceLive { arena, reference }
         if arena == "source" && reference == "view"));
-    let released = analyze_main(&format!(
+    analyze_main(&format!(
         "{placed}erg holder = PlainArena {{ held: source, }}; print(node.value);"
     ))
-    .expect_err("a placed value cannot be read once its arena moved into a field");
-    assert!(matches!(released, SemanticErrorKind::ArenaReferenceReleased { arena, reference }
-        if arena == "source" && reference == "node"));
+    .expect("a placed value moves with its arena into the holder (ADR-0130)");
 }
 
 #[test]
