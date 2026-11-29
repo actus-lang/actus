@@ -1,32 +1,24 @@
 //! The branches of a conditional value, as the analyzer of `E1150` reads
 //! them (ADR-0133): the statements before the value of each branch, the value
-//! and whether the branch ends the path instead of producing one.
+//! and whether the branch produces one.
 
 use crate::ast::{Block, CaseBody, CaseBranch, Expr, IfBranch, Stmt, UnaryOp};
 
-use super::branch_writes::path_ends;
-
 /// One branch of a conditional value: the statements before its value, its
-/// value and whether it ends the verb or the loop instead of producing one.
+/// value, if it has one.
 pub(super) struct Branch<'a> {
     pub(super) statements: &'a [Stmt],
     pub(super) tail: Option<&'a Expr>,
-    pub(super) diverges: bool,
     /// The branch is the expression of a `case` arm, not a block.
     pub(super) arm_value: bool,
 }
 
 pub(super) fn split_block(block: &Block) -> Branch<'_> {
     match block.statements.split_last() {
-        Some((last, _)) if path_ends(last) => {
-            Branch { statements: &block.statements, tail: None, diverges: true, arm_value: false }
-        }
         Some((Stmt::Expression { expression, .. }, before)) => {
-            Branch { statements: before, tail: Some(expression), diverges: false, arm_value: false }
+            Branch { statements: before, tail: Some(expression), arm_value: false }
         }
-        _ => {
-            Branch { statements: &block.statements, tail: None, diverges: false, arm_value: false }
-        }
+        _ => Branch { statements: &block.statements, tail: None, arm_value: false },
     }
 }
 
@@ -57,12 +49,9 @@ pub(super) fn case_branches(branches: &[CaseBranch]) -> Vec<Branch<'_>> {
     branches
         .iter()
         .map(|branch| match &branch.body {
-            CaseBody::Expression(value) => Branch {
-                statements: &[],
-                tail: Some(value.as_ref()),
-                diverges: false,
-                arm_value: true,
-            },
+            CaseBody::Expression(value) => {
+                Branch { statements: &[], tail: Some(value.as_ref()), arm_value: true }
+            }
             CaseBody::Block(block) => split_block(block),
         })
         .collect()

@@ -30,9 +30,10 @@ erg selected: u32 = if ready {
 The value branches must have compatible types, unless one branch diverges with
 `return`, `break`, or `continue`.
 
-Only the taken branch takes part, in every place a conditional value stands.
-Two forms are not lowered yet and `check` reports `E1150`: a branch that
-writes a scalar declared outside it, and a conditional value inside a branch of
+Only the taken branch takes part, in every place a conditional value stands,
+and a scalar declared outside that the taken branch assigns, adds to or lends
+with `ins` is in the state that branch left it in afterwards. One form is not
+lowered yet and `check` reports `E1150`: a conditional value inside a branch of
 another one; write an `if` statement that assigns a binding declared before it
 (see `actus explain E1150`).
 

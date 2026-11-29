@@ -31,10 +31,11 @@ Nested and `else if` forms must be tested through parser, semantic, and native
 execution layers.
 
 Only the taken branch takes part, in every place an `if` or `case` value
-stands. Two forms are not lowered yet and are rejected with `E1150`: an `if`
-whose branch writes a scalar declared outside it, and a conditional value
-inside a branch of another one. Write an `if` statement that assigns a binding
-declared before it (see `actus explain E1150`).
+stands, and a scalar declared outside that the taken branch assigns, adds to or
+lends with `ins` is in the state that branch left it in afterwards. One form is
+not lowered yet and is rejected with `E1150`: a conditional value inside a
+branch of another one. Write an `if` statement that assigns a binding declared
+before it (see `actus explain E1150`).
 
 ### 11.3 Loops
 

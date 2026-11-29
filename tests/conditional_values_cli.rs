@@ -1,13 +1,13 @@
-//! Conditional values (ADR-0133, bugs #145 and #146). These tests drive the
+//! Conditional values (ADR-0133, bugs #145, #146 and #147). These tests drive the
 //! CLI. A conditional value is lowered with branches in every position: the
 //! branch that is not taken takes no part (nothing it reads, divides, indexes
 //! or prints happens), the statements of the taken branch run once with their
 //! writes visible afterwards, and the operands of a statement are evaluated in
 //! source order. Each program runs on every back end that is built in and
 //! gives the output of the same program with the value bound first, which is
-//! lowered with branches. The two forms that code generation does not lower
-//! yet are rejected by `check` with `E1150` and the text that says how to
-//! write them.
+//! lowered with branches. The one form that code generation does not lower
+//! yet, a conditional value inside a branch of another one, is rejected by
+//! `check` with `E1150` and the text that says how to write it.
 #![cfg(unix)]
 
 use std::fs;
@@ -117,20 +117,6 @@ fn assert_output(label: &str, source: &str, expected: &[&str]) {
         assert_eq!(lines, expected, "{label} on {backend}");
         assert_eq!(status, 0, "{label} on {backend}");
     }
-}
-
-/// REQ-DIAG-0007, REQ-DIAG-0010, BUG-0146
-#[test]
-fn check_rejects_a_branch_that_writes_an_outer_scalar_and_names_the_binding() {
-    let source = format!(
-        "{PRELUDE}verb main() -> Int {{ erg c: Int = 0; \
-erg x: Int = if c == 0 {{ c = 5; 1 }} else {{ c = 7; 2 }}; show(n: x); return 0; }}"
-    );
-    let output = check("rejected-write", &source);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("error[E1150]"), "{stderr}");
-    assert!(stderr.contains("writes `c`"), "{stderr}");
-    assert!(stderr.contains("`if` statement"), "{stderr}");
 }
 
 /// REQ-CG-0009, BUG-0145
@@ -243,7 +229,7 @@ fn run_main(label: &str, body: &str) -> Vec<(String, Vec<String>, i32)> {
     )
 }
 
-/// REQ-CG-0009, REQ-CG-0010, REQ-CG-0011, BUG-0145
+/// REQ-CG-0009, REQ-CG-0010, BUG-0145
 #[test]
 fn a_conditional_value_in_every_position_does_what_binding_it_first_does() {
     for (conditional_label, conditional) in CONDITIONALS {
@@ -373,7 +359,7 @@ show_t(n: give(c: 0)); return 0; }}"
     )
 }
 
-/// REQ-CG-0011, BUG-0145
+/// BUG-0145
 #[test]
 fn a_conditional_value_takes_the_integer_type_of_its_position() {
     for (integer, suffix) in [
@@ -412,7 +398,7 @@ fn a_conditional_value_takes_the_integer_type_of_its_position() {
     }
 }
 
-/// REQ-CG-0011, BUG-0145
+/// BUG-0145
 #[test]
 fn a_conditional_value_with_literals_is_an_index_of_the_index_type() {
     for (integer, suffix) in [("u32", "u32"), ("Usize", "")] {
@@ -426,7 +412,7 @@ fn a_conditional_value_with_literals_is_an_index_of_the_index_type() {
     }
 }
 
-/// REQ-CG-0011, BUG-0145
+/// BUG-0145
 #[test]
 fn a_case_value_of_literals_takes_the_integer_type_of_its_position() {
     for (integer, suffix) in [
@@ -439,5 +425,249 @@ fn a_case_value_of_literals_takes_the_integer_type_of_its_position() {
     ] {
         let source = typed_program(integer, suffix, "case c { 0 => 3, _ => 4, }", false);
         assert_output(&format!("typed-{integer}-case"), &source, &["3", "8", "3", "3"]);
+    }
+}
+
+/// The verb that the `ins` writes of the programs below call.
+const BUMP: &str = "verb bump(ins slot: Int, erg n: Int) { slot += n; } ";
+
+/// The ways a branch writes the scalar `c`: the statement of the first branch,
+/// the statement of the second branch, the value `c` starts with and the value
+/// it has afterwards when the first and when the second branch is taken.
+const WRITES: [(&str, &str, &str, i32, [i32; 2]); 3] = [
+    ("assignment", "c = 5;", "c = 7;", 0, [5, 7]),
+    ("compound assignment", "c += 5;", "c += 7;", 10, [15, 17]),
+    ("loan", "bump(slot: ins c, n: 5);", "bump(slot: ins c, n: 7);", 0, [5, 7]),
+];
+
+/// Runs `main` with `body` after the locals `k` (1 takes the first branch of
+/// every conditional below, 2 the second) and `c`, and `extra` verbs before it.
+fn assert_writes(label: &str, extra: &str, body: &str, expected: &[&str]) {
+    assert_output(
+        label,
+        &format!("{BUMP}{extra}verb main() -> Int {{ {body} return 0; }}"),
+        expected,
+    );
+}
+
+fn number(value: i32) -> String {
+    value.to_string()
+}
+
+/// REQ-CG-0010, BUG-0146
+#[test]
+fn the_program_that_stage_one_rejected_for_an_outer_write_runs_correctly() {
+    let program = "erg c: Int = 0; \
+erg x: Int = if c == 0 { c = 5; 1 } else { c = 7; 2 }; show(n: x);";
+    assert_output(
+        "former-rejected-write",
+        &format!("verb main() -> Int {{ {program} return 0; }}"),
+        &["1"],
+    );
+    assert_output(
+        "former-rejected-write-state",
+        &format!("verb main() -> Int {{ {program} show(n: c); return 0; }}"),
+        &["1", "5"],
+    );
+}
+
+/// REQ-CG-0010, BUG-0146
+#[test]
+fn a_bound_if_value_leaves_the_scalar_its_taken_branch_wrote() {
+    for (write, first, second, start, after) in WRITES {
+        for (k, value) in [(1, 1), (2, 2)] {
+            let body = format!(
+                "erg k: Int = {k}; erg c: Int = {start}; \
+erg x: Int = if k == 1 {{ {first} 1 }} else {{ {second} 2 }}; show(n: c); show(n: x);"
+            );
+            let expected = [number(after[k - 1]), number(value)];
+            let expected = expected.each_ref().map(String::as_str);
+            assert_writes(&format!("bound-{write}-{k}"), "", &body, &expected);
+        }
+    }
+}
+
+/// REQ-CG-0010, BUG-0146
+#[test]
+fn an_if_value_argument_leaves_the_scalar_its_taken_branch_wrote() {
+    for (write, first, second, start, after) in WRITES {
+        for (k, value) in [(1, 1), (2, 2)] {
+            let body = format!(
+                "erg k: Int = {k}; erg c: Int = {start}; \
+show(n: if k == 1 {{ {first} 1 }} else {{ {second} 2 }}); show(n: c);"
+            );
+            let expected = [number(value), number(after[k - 1])];
+            let expected = expected.each_ref().map(String::as_str);
+            assert_writes(&format!("argument-{write}-{k}"), "", &body, &expected);
+        }
+    }
+}
+
+/// REQ-CG-0010, BUG-0146
+#[test]
+fn an_if_value_operand_and_assigned_value_leave_the_scalar_the_taken_branch_wrote() {
+    for (write, first, second, start, after) in WRITES {
+        for (k, value) in [(1, 1), (2, 2)] {
+            let body = format!(
+                "erg k: Int = {k}; erg c: Int = {start}; \
+erg x: Int = 10 + if k == 1 {{ {first} 1 }} else {{ {second} 2 }}; show(n: c); show(n: x); \
+erg y: Int = 0; c = {start}; y = if k == 1 {{ {first} 1 }} else {{ {second} 2 }}; \
+show(n: c); show(n: y);"
+            );
+            let expected =
+                [number(after[k - 1]), number(10 + value), number(after[k - 1]), number(value)];
+            let expected = expected.each_ref().map(String::as_str);
+            assert_writes(&format!("operand-{write}-{k}"), "", &body, &expected);
+        }
+    }
+}
+
+/// REQ-CG-0010, BUG-0146
+#[test]
+fn a_returned_if_value_leaves_the_scalar_it_lends_as_the_taken_branch_wrote_it() {
+    for (write, first, second, start, after) in WRITES {
+        for (k, value) in [(1, 1), (2, 2)] {
+            let pick = format!(
+                "verb pick(ins c: Int, erg k: Int) -> Int {{ \
+return if k == 1 {{ {first} 1 }} else {{ {second} 2 }}; }} "
+            );
+            let body = format!(
+                "erg c: Int = {start}; erg r: Int = pick(c: ins c, k: {k}); show(n: c); show(n: r);"
+            );
+            let expected = [number(after[k - 1]), number(value)];
+            let expected = expected.each_ref().map(String::as_str);
+            assert_writes(&format!("returned-{write}-{k}"), &pick, &body, &expected);
+        }
+    }
+}
+
+/// REQ-CG-0010, BUG-0146
+#[test]
+fn an_else_if_chain_value_leaves_the_state_of_the_arm_that_was_taken() {
+    for (k, c, x) in [(1, 1, 1), (2, 12, 2), (3, 13, 3), (4, 0, 4)] {
+        let body = format!(
+            "erg k: Int = {k}; erg c: Int = 0; erg d: Int = 0; \
+erg x: Int = if k == 1 {{ c = 1; 1 }} else if k == 2 {{ c += 12; 2 }} \
+else if k == 3 {{ bump(slot: ins c, n: 13); 3 }} else {{ d = 4; 4 }}; \
+show(n: c); show(n: d); show(n: x);"
+        );
+        let d = if k == 4 { 4 } else { 0 };
+        let expected = [number(c), number(d), number(x)];
+        let expected = expected.each_ref().map(String::as_str);
+        assert_writes(&format!("else-if-{k}"), "", &body, &expected);
+    }
+}
+
+/// REQ-CG-0010, BUG-0146
+#[test]
+fn an_if_value_that_writes_two_scalars_and_a_bool_merges_each_of_them() {
+    for (k, a, b, flag) in [(1, 10, 7, 1), (2, 20, 2, 0)] {
+        let body = format!(
+            "erg k: Int = {k}; erg a: Int = 1; erg b: Int = 2; erg f: Bool = false; \
+erg x: Int = if k == 1 {{ a = 10; b += 5; f = true; 1 }} else {{ a = 20; 2 }}; \
+show(n: a); show(n: b); show(n: if f {{ 1 }} else {{ 0 }}); show(n: x);"
+        );
+        let expected = [number(a), number(b), number(flag), number(k)];
+        let expected = expected.each_ref().map(String::as_str);
+        assert_writes(&format!("two-scalars-{k}"), "", &body, &expected);
+    }
+}
+
+/// REQ-CG-0010, BUG-0146
+#[test]
+fn an_if_value_in_a_condition_or_a_loop_body_leaves_the_state_of_the_taken_branch() {
+    assert_writes(
+        "condition",
+        "",
+        "erg c: Int = 0; erg k: Int = 1; \
+if (if k == 1 { c = 5; true } else { c = 7; false }) { show(n: c); } show(n: c);",
+        &["5", "5"],
+    );
+    assert_writes(
+        "and-runs",
+        "",
+        "erg c: Int = 0; erg k: Int = 1; \
+if k == 1 && (if k == 1 { c = 5; true } else { c = 7; false }) { show(n: 1); } show(n: c);",
+        &["1", "5"],
+    );
+    assert_writes(
+        "and-skipped",
+        "",
+        "erg c: Int = 0; erg k: Int = 2; \
+if k == 1 && (if k == 1 { c = 5; true } else { c = 7; false }) { show(n: 1); } show(n: c);",
+        &["0"],
+    );
+    assert_writes(
+        "loop-body",
+        "",
+        "erg c: Int = 0; erg n: Int = 0; loop { n += 1; \
+erg x: Int = if n == 2 { c += 10; 1 } else { bump(slot: ins c, n: 1); 2 }; \
+if n == 4 { break; } } show(n: c); show(n: n);",
+        &["13", "4"],
+    );
+}
+
+/// REQ-CG-0010, BUG-0147
+#[test]
+fn an_ins_loan_of_a_scalar_in_a_branch_of_an_if_statement_is_seen_after_it() {
+    for (k, c, v) in [(0, 5, 1), (1, 6, 2)] {
+        let body = format!(
+            "erg c: Int = {k}; erg v: Int = 0; \
+if c == 0 {{ bump(slot: ins c, n: 5); v = 1; }} else {{ bump(slot: ins c, n: 5); v = 2; }} \
+show(n: c); show(n: v);"
+        );
+        let expected = [number(c), number(v)];
+        let expected = expected.each_ref().map(String::as_str);
+        assert_writes(&format!("statement-loan-{k}"), "", &body, &expected);
+    }
+    assert_writes(
+        "statement-loan-first",
+        "",
+        "erg c: Int = 0; erg v: Int = 0; \
+if c == 0 { bump(slot: ins c, n: 5); v = 1; } else { v = 2; } show(n: c); show(n: v);",
+        &["5", "1"],
+    );
+    assert_writes(
+        "statement-loan-second",
+        "",
+        "erg c: Int = 1; erg v: Int = 0; \
+if c == 0 { v = 1; } else { bump(slot: ins c, n: 5); v = 2; } show(n: c); show(n: v);",
+        &["6", "2"],
+    );
+    assert_writes(
+        "statement-loan-without-else",
+        "",
+        "erg c: Int = 0; if c == 0 { bump(slot: ins c, n: 5); } show(n: c);",
+        &["5"],
+    );
+}
+
+/// REQ-CG-0010, BUG-0147
+#[test]
+fn an_ins_loan_in_an_else_if_arm_a_loop_or_a_case_arm_is_seen_after_it() {
+    for (k, c) in [(1, 1), (2, 4), (3, 6)] {
+        let body = format!(
+            "erg k: Int = {k}; erg c: Int = 0; \
+if k == 1 {{ c = 1; }} else if k == 2 {{ bump(slot: ins c, n: 4); }} else {{ c += 6; }} \
+show(n: c);"
+        );
+        assert_writes(&format!("else-if-statement-{k}"), "", &body, &[&number(c)]);
+    }
+    assert_writes(
+        "loan-in-loop-if",
+        "",
+        "erg c: Int = 0; erg n: Int = 0; loop { n += 1; \
+if n == 2 { bump(slot: ins c, n: 5); } if n == 3 { break; } } show(n: c); show(n: n);",
+        &["5", "3"],
+    );
+    for (k, c, v) in [(1, 5, 1), (2, 6, 2)] {
+        let body = format!(
+            "erg c: Int = 0; erg k: Int = {k}; erg v: Int = 0; \
+erg r: Int = case k {{ 1 => {{ bump(slot: ins c, n: 5); v = 1; 0; }}, \
+_ => {{ bump(slot: ins c, n: 6); v = 2; 0; }}, }}; show(n: c); show(n: v);"
+        );
+        let expected = [number(c), number(v)];
+        let expected = expected.each_ref().map(String::as_str);
+        assert_writes(&format!("case-loan-{k}"), "", &body, &expected);
     }
 }

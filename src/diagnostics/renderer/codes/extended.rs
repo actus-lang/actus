@@ -159,9 +159,6 @@ fn conditional_value_message(kind: &SemanticErrorKind) -> Option<String> {
         ConditionalValueCause::NestedInBranch => format!(
             "this `{keyword}` cannot be used as a value inside a branch of another conditional value{yet}; write the outer conditional as {article} `{keyword}` statement that assigns a binding declared before it"
         ),
-        ConditionalValueCause::BranchWrite { binding } => format!(
-            "a branch of this `{keyword}` writes `{binding}`, a binding declared outside it, which {article} `{keyword}` value cannot do{yet}; use {article} `{keyword}` statement that assigns a binding declared before it"
-        ),
     })
 }
 

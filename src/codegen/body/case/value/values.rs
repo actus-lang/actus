@@ -11,7 +11,7 @@ use crate::codegen::BackendValueType;
 use crate::lexer::SourceSpan;
 
 use super::super::super::loops::CarriedBinding;
-use super::super::super::loops::carried::collect_assignment_names;
+use super::super::super::loops::carried::collect_case_branch_names;
 
 pub(super) struct CaseBranchValue {
     block: BackendBlockId,
@@ -439,11 +439,9 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
         branches: &[crate::ast::CaseBranch],
     ) -> Vec<CarriedBinding> {
         let mut names = Vec::new();
-        for branch in branches {
-            if let CaseBody::Block(block) = &branch.body {
-                collect_assignment_names(block, &mut names);
-            }
-        }
+        let mut lent = Vec::new();
+        collect_case_branch_names(branches, &mut names, &mut lent);
+        names.extend(self.scalar_names(lent));
         names.sort();
         names.dedup();
         names

@@ -257,7 +257,10 @@ impl Hoister {
             Stmt::Assignment { target: Place::Binding { name, span }, value: right.clone(), span };
         self.owners.push(Stmt::If {
             condition,
-            then_branch: Block { statements: vec![assignment], span },
+            then_branch: super::nested::normalize_block(&Block {
+                statements: vec![assignment],
+                span,
+            }),
             else_branch: None,
             span,
         });

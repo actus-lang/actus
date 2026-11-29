@@ -1,7 +1,6 @@
 mod analyzer;
 mod array_capacity;
 mod borrowing;
-mod branch_writes;
 mod calls;
 mod cleanup;
 mod conditional_branches;

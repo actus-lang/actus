@@ -1,5 +1,5 @@
 //! The conditional values that code generation does not lower correctly yet
-//! (bugs #145 and #146, ADR-0133).
+//! (bug #145, ADR-0133).
 //!
 //! An `if` or a `case` used as an expression is lowered with real branches
 //! only where the expression is the whole value of a statement (`return`,
@@ -13,14 +13,11 @@
 //! Every restriction here is temporary: each names the change that lifts it
 //! (`ConditionalLift`), and the message says "yet" while it does.
 
-use std::collections::HashSet;
-
 use crate::ast::{
     Argument, BinaryOp, Block, Expr, IfBranch, Place, Program, Stmt, TopLevelDecl, VerbDecl,
 };
 use crate::lexer::SourceSpan;
 
-use super::branch_writes::outer_scalar_write;
 use super::conditional_branches::{Branch, case_branches, if_branches, needs_binding};
 use super::errors::{
     ConditionalConstruct, ConditionalLift, ConditionalValueCause, ConditionalValueError,
@@ -55,16 +52,13 @@ enum ValuePlace {
 pub(super) fn misplaced_conditional_value(
     program: &Program,
 ) -> Option<(SourceSpan, ConditionalValueError)> {
-    let scalar_results = scalar_result_verbs(program);
     let mut found = None;
     for declaration in &program.declarations {
         match declaration {
-            TopLevelDecl::Verb(verb) => {
-                found = found.or_else(|| verb_conditional(verb, &scalar_results))
-            }
+            TopLevelDecl::Verb(verb) => found = found.or_else(|| verb_conditional(verb)),
             TopLevelDecl::Perform(perform) => {
                 for method in &perform.methods {
-                    found = found.or_else(|| verb_conditional(method, &scalar_results));
+                    found = found.or_else(|| verb_conditional(method));
                 }
             }
             _ => {}
@@ -76,72 +70,30 @@ pub(super) fn misplaced_conditional_value(
     found
 }
 
-/// The names of the verbs that return a scalar, to type `erg x = verb(..)`.
-fn scalar_result_verbs(program: &Program) -> HashSet<String> {
-    program
-        .declarations
-        .iter()
-        .filter_map(|declaration| match declaration {
-            TopLevelDecl::Verb(verb) => Some(verb),
-            _ => None,
-        })
-        .filter(|verb| verb.return_type.as_ref().is_some_and(|ty| is_scalar_type(&ty.ty.name)))
-        .map(|verb| verb.name.clone())
-        .collect()
+fn verb_conditional(verb: &VerbDecl) -> Option<(SourceSpan, ConditionalValueError)> {
+    Checker { in_branch: 0, arm_case: false }.block(&verb.body)
 }
 
-fn is_scalar_type(name: &str) -> bool {
-    matches!(name, "Int" | "Bool")
-        || matches!(
-            crate::ast::primitive_type(name),
-            Some(
-                crate::ast::PrimitiveType::Integer { .. } | crate::ast::PrimitiveType::Float { .. }
-            )
-        )
-}
-
-fn verb_conditional(
-    verb: &VerbDecl,
-    scalar_results: &HashSet<String>,
-) -> Option<(SourceSpan, ConditionalValueError)> {
-    let scalars = verb
-        .params
-        .iter()
-        .filter(|param| is_scalar_type(&param.ty.name))
-        .map(|param| param.name.clone())
-        .collect();
-    Checker { scalars, in_branch: 0, arm_case: false, scalar_results }.block(&verb.body)
-}
-
-/// Walks the statements of one verb in order; `scalars` holds the scalar
-/// bindings declared so far.
-struct Checker<'a> {
-    scalars: HashSet<String>,
+/// Walks the statements of one verb in order.
+struct Checker {
     /// How many branches of a conditional value that is lowered statement by
     /// statement the walk is inside.
     in_branch: usize,
     /// The next conditional is the value of a `case` arm that is itself a
     /// `case`, which the arm lowers.
     arm_case: bool,
-    scalar_results: &'a HashSet<String>,
 }
 
 type Found = Option<(SourceSpan, ConditionalValueError)>;
 
-impl Checker<'_> {
+impl Checker {
     fn block(&mut self, block: &Block) -> Found {
         block.statements.iter().find_map(|statement| self.statement(statement))
     }
 
     fn statement(&mut self, statement: &Stmt) -> Found {
         match statement {
-            Stmt::OwnerDecl { name, ty, initializer, .. } => {
-                let found = self.value(initializer, ValuePlace::Hoisted);
-                if self.is_scalar_initializer(ty.as_deref(), initializer) {
-                    self.scalars.insert(name.clone());
-                }
-                found
-            }
+            Stmt::OwnerDecl { initializer, .. } => self.value(initializer, ValuePlace::Hoisted),
             Stmt::Assignment { target, value, .. } => {
                 self.place(target).or_else(|| self.value(value, ValuePlace::Assigned))
             }
@@ -191,26 +143,6 @@ impl Checker<'_> {
             Place::Index { target, index, .. } => {
                 self.place(target).or_else(|| self.value(index, ValuePlace::Nested))
             }
-        }
-    }
-
-    /// Whether a binding declared with `ty` and `initializer` holds a scalar.
-    fn is_scalar_initializer(&self, ty: Option<&str>, initializer: &Expr) -> bool {
-        match (ty, initializer) {
-            (Some(name), _) => is_scalar_type(name),
-            (None, Expr::Integer { .. } | Expr::BoolLiteral { .. } | Expr::FloatLiteral { .. }) => {
-                true
-            }
-            (None, Expr::Identifier { name, .. }) => self.scalars.contains(name),
-            (None, Expr::Call { callee, .. }) => self.scalar_results.contains(callee),
-            (None, Expr::Cast { target, .. }) => is_scalar_type(&target.name),
-            (None, Expr::Grouping { expression, .. } | Expr::Unary { expression, .. }) => {
-                self.is_scalar_initializer(None, expression)
-            }
-            (None, Expr::Binary { left, right, .. }) => {
-                self.is_scalar_initializer(None, left) || self.is_scalar_initializer(None, right)
-            }
-            _ => false,
         }
     }
 
@@ -281,7 +213,7 @@ fn operand_place(place: ValuePlace, operator: BinaryOp) -> ValuePlace {
     }
 }
 
-impl Checker<'_> {
+impl Checker {
     /// The conditional `expression` standing in `place`: its own restriction
     /// first, then the values inside it.
     fn conditional(&mut self, expression: &Expr, place: ValuePlace) -> Found {
@@ -299,9 +231,6 @@ impl Checker<'_> {
         let arm_case = std::mem::take(&mut self.arm_case);
         if self.in_branch > 0 && !arm_case && needs_binding(expression) {
             return Some((span, nested_in_branch(construct)));
-        }
-        if let Some(error) = self.restriction(construct, &branches, place) {
-            return Some((span, error));
         }
         let head = match expression {
             Expr::If { condition, .. } => self.value(condition, ValuePlace::Condition),
@@ -343,41 +272,6 @@ impl Checker<'_> {
                     found
                 })
             })
-        })
-    }
-
-    /// REQ-DIAG-0010: the restriction that applies to a conditional with
-    /// `branches` standing in `place`, if any. Code generation binds every
-    /// conditional value before its statement (ADR-0133), so the only form it
-    /// cannot lower yet is an `if` whose branch writes an outer scalar.
-    fn restriction(
-        &self,
-        construct: ConditionalConstruct,
-        branches: &[Branch<'_>],
-        place: ValuePlace,
-    ) -> Option<ConditionalValueError> {
-        if place == ValuePlace::Statement || construct != ConditionalConstruct::If {
-            return None;
-        }
-        self.branch_write(branches, place)
-    }
-
-    /// REQ-DIAG-0010: a branch of an `if` value that writes a scalar binding
-    /// declared outside it. A plain assignment is accepted in a `return`.
-    fn branch_write(
-        &self,
-        branches: &[Branch<'_>],
-        place: ValuePlace,
-    ) -> Option<ConditionalValueError> {
-        let returned = matches!(place, ValuePlace::Return | ValuePlace::Tail { returned: true });
-        let binding = branches
-            .iter()
-            .filter(|branch| !branch.diverges)
-            .find_map(|branch| outer_scalar_write(branch.statements, &self.scalars, returned))?;
-        Some(ConditionalValueError {
-            construct: ConditionalConstruct::If,
-            cause: ConditionalValueCause::BranchWrite { binding },
-            lifted_by: Some(ConditionalLift::BranchMerging),
         })
     }
 }

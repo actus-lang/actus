@@ -1,9 +1,9 @@
 // Structured control-flow lowering for the body backend.
 
 use super::case::value::CaseOwnerInput;
-use super::loops::carried::collect_assignment_names;
+use super::loops::carried::collect_case_branch_names;
 use super::{BackendBlock, BackendBlockId, BackendContractError, BackendInstruction, BodyLowering};
-use crate::ast::{Block, CaseBody, Expr, Stmt};
+use crate::ast::{Block, Expr, Stmt};
 
 struct CaseExpressionStatementInput<'a> {
     id: BackendBlockId,
@@ -298,11 +298,9 @@ impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
     fn case_carried_bindings(&self, expression: &Expr) -> Vec<super::loops::CarriedBinding> {
         let Expr::Case { branches, .. } = expression else { return Vec::new() };
         let mut names = Vec::new();
-        for branch in branches {
-            if let CaseBody::Block(block) = &branch.body {
-                collect_assignment_names(block, &mut names);
-            }
-        }
+        let mut lent = Vec::new();
+        collect_case_branch_names(branches, &mut names, &mut lent);
+        names.extend(self.scalar_names(lent));
         names.sort();
         names.dedup();
         names

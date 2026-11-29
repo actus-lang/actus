@@ -32,7 +32,8 @@ fails in a binding, in an operand and, for the compound assignment and the
 loan, in a `return` (bug #146). A nested `if` inside a conditional's value
 stays a select. A separate defect with no conditional value in it, an `ins`
 loan of an outer scalar inside an `if` statement, fails to build as well (bug
-#147); it is not part of this ADR.
+#147); stage 3 fixes it with the merge of the state that a branch leaves, which
+it shares with bug #146.
 
 Aggregate conditionals are decided already: ADR-0129 keeps an aggregate `if` or
 `case` argument rejected until code generation lowers it, and accepts the value
@@ -65,6 +66,17 @@ a scalar value: a `return`, a binding, an assignment, an argument of a verb, a
 method or an intrinsic, an operand, a field, a payload, an index, a condition
 and the value of a branch of another conditional.
 
+Code generation keeps REQ-CG-0010 the way an `if` statement does. The
+participants that a branch writes, the scalars it assigns, adds to or lends as
+`ins`, are named before the branches are lowered; every branch starts from the
+state the participants had before the conditional, and hands the state it left
+them in to the point where the branches meet, which takes one parameter for
+each participant. The statements after the conditional see the participants in
+the state of the branch that was taken. The same naming covers the `ins` loan
+of a scalar in a branch of an `if` statement, of a `case` arm and of a loop
+body (bug #147), and the right operand of `&&` and `||` that holds a
+conditional value.
+
 Rust and C evaluate the operands of a conditional expression eagerly only when
 the language says so; here the model decides, and the model says that the
 untaken alternative is not a participant.
@@ -74,8 +86,8 @@ untaken alternative is not a participant.
 Code generation does not meet the rules above everywhere yet. Until it does,
 the analyzer rejects each form that it would miscompile or fail to build, so
 that no program that passes `check` fails in code generation. Stage 1 of bug
-#145 rejected three families, S1, S2 and S3; stage 2 lowered S1 and S2, and S3
-and a new family, S4, remain.
+#145 rejected three families, S1, S2 and S3; stage 2 lowered S1 and S2, stage 3
+lowered S3 and a new family, S4, remains: the last temporary rejection.
 
 [REQ-DIAG-0007] A conditional value in a place or with a shape that code
 generation does not lower as the final rule says is rejected with `E1150`, at
@@ -106,14 +118,15 @@ does not cover inside an `if` value in an argument, was replaced by the form
 the old form to tests/semantic/loans.rs as an accepted test next to the
 current one, and both tests are kept.
 
-[REQ-DIAG-0010] S3. An `if` value is rejected when a branch that does not end
-the verb or the loop assigns, adds to or lends as `ins` a scalar binding
-declared outside the branch, wherever the `if` value stands: in a binding, an
-operand, an argument, `x = if ...`, a condition. In a `return` the compound
-assignment and the loan are rejected and the plain assignment is accepted.
-Lifted by the merge of the state that the branches leave (bug #146, stage 3).
-The write of a field, an array element or a buffer, a local declared inside the
-branch, `print` and a call statement are not rejected.
+[REQ-DIAG-0010, retired by ADR-0133] S3. An `if` value is rejected when a
+branch that does not end the verb or the loop assigns, adds to or lends as
+`ins` a scalar binding declared outside the branch, wherever the `if` value
+stands: in a binding, an operand, an argument, `x = if ...`, a condition. In a
+`return` the compound assignment and the loan are rejected and the plain
+assignment is accepted. Lifted by the merge of the state that the branches
+leave (bug #146, stage 3); lifted by stage 3 (bugs #146, #147). The write of a
+field, an array element or a buffer, a local declared inside the branch,
+`print` and a call statement are not rejected.
 
 [REQ-DIAG-0012] S4. A conditional value is rejected inside a branch of another
 conditional value that is not returned: as the value of the branch, as an
@@ -129,10 +142,11 @@ blocks (bug #145, a later stage).
 [REQ-DIAG-0011] The analyzer accepts every other conditional value: in a
 `return`, a binding, an assignment, an argument of a verb, a method or an
 intrinsic, an operand, a field, a payload, an index and a condition, with
-calls, indexes, divisions, overflowing arithmetic and branch statements that
-do not write an outer scalar. A `case` with statements in its arms is accepted
-in all those places, including the write of an outer scalar. Binding the value
-first is accepted, as in ADR-0129.
+calls, indexes, divisions, overflowing arithmetic and branch statements,
+including the write of a scalar declared outside the conditional by
+assignment, compound assignment or an `ins` loan. A `case` with statements in
+its arms is accepted in all those places. Binding the value first is accepted,
+as in ADR-0129.
 
 When the last temporary rejection is lifted, this ADR and the `E1150` catalog
 entry are rewritten to describe exactly the forms that remain rejected for
@@ -145,9 +159,9 @@ good, or `E1150` is retired if none remains.
   message that shows the fix.
 - Every use of a conditional value in library/std, examples/, benchmarks/ and
   the tests keeps compiling: none of them is in a rejected form.
-- REQ-CG-0009, REQ-CG-0010 and REQ-CG-0011 are tested natively on every back
-  end in the positions of tests/conditional_values_cli.rs; S3 and S4 keep the
-  rest of REQ-CG-0010 and REQ-CG-0011 out of reach until stages 3 and later.
+- REQ-CG-0009 and REQ-CG-0010 are tested natively on every back end in the
+  positions of tests/conditional_values_cli.rs. REQ-CG-0011 is on the list of
+  requirements without a test until stage 4 lifts S4 and its tests cite it.
 - The constants that held the S1 and S2 programs in
   tests/semantic/conditional_values.rs became the native tests of
   tests/conditional_values_cli.rs, which run the same programs and compare

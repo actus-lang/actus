@@ -1,9 +1,10 @@
 //! Bugs #145 and #146: a conditional value, an `if` or a `case` used as an
 //! expression, is lowered so that only the taken branch runs and every
 //! statement of that branch runs once (ADR-0133). The analyzer accepts a
-//! conditional value in every position; the only forms it rejects with `E1150`
-//! until code generation lowers them are an `if` whose branch writes a scalar
-//! declared outside it and a conditional value inside a branch of another one.
+//! conditional value in every position, including an `if` whose branch writes
+//! a scalar declared outside it; the only form it rejects with `E1150` until
+//! code generation lowers it is a conditional value inside a branch of another
+//! one.
 //! The programs that stage 1 rejected are named constants that
 //! tests/conditional_values_cli.rs builds and runs on every back end.
 use actus::lexer::scan;
@@ -116,33 +117,24 @@ fn assert_accepted(label: &str, outcome: Result<(), Rejection>) {
     }
 }
 
-/// REQ-DIAG-0010, BUG-0146
+/// REQ-DIAG-0011, BUG-0146
 #[test]
-fn an_if_value_whose_branch_writes_an_outer_scalar_is_rejected_in_a_binding() {
-    for (label, conditional) in [
+fn an_if_value_whose_branch_writes_an_outer_scalar_is_accepted_in_every_position() {
+    for (write_label, conditional) in [
         ("assignment", IF_WRITES_BY_ASSIGNMENT),
         ("compound assignment", IF_WRITES_BY_COMPOUND),
         ("loan", IF_WRITES_BY_LOAN),
     ] {
-        let body = format!("erg x: Int = {conditional}; show(n: x);");
-        assert_rejected(label, analyze_main(&body), "if");
-    }
-}
-
-/// REQ-DIAG-0010, BUG-0146
-#[test]
-fn an_if_value_whose_branch_writes_an_outer_scalar_is_rejected_as_an_operand() {
-    let body = format!("erg x: Int = 1 + {IF_WRITES_BY_ASSIGNMENT}; show(n: x);");
-    assert_rejected("operand", analyze_main(&body), "if");
-}
-
-/// REQ-DIAG-0010, BUG-0146
-#[test]
-fn a_returned_if_value_whose_branch_adds_to_or_lends_an_outer_scalar_is_rejected() {
-    for (label, conditional) in
-        [("compound assignment", IF_WRITES_BY_COMPOUND), ("loan", IF_WRITES_BY_LOAN)]
-    {
-        assert_rejected(label, analyze_returning(&format!("return {conditional};")), "if");
+        for (label, position) in ARGUMENT_LIKE_POSITIONS {
+            assert_accepted(
+                &format!("{write_label} as {label}"),
+                analyze_main(&at(position, conditional)),
+            );
+        }
+        assert_accepted(write_label, analyze_main(&format!("erg x: Int = {conditional};")));
+        assert_accepted(write_label, analyze_main(&format!("erg x: Int = 1 + {conditional};")));
+        assert_accepted(write_label, analyze_main(&at(ASSIGNED_VALUE_POSITION, conditional)));
+        assert_accepted(write_label, analyze_returning(&format!("return {conditional};")));
     }
 }
 
@@ -220,14 +212,6 @@ fn a_case_value_in_a_condition_or_inside_a_case_value_is_accepted() {
     );
 }
 
-/// REQ-DIAG-0010, BUG-0146
-#[test]
-fn an_if_value_whose_branch_writes_an_outer_scalar_is_rejected_in_an_argument_like_position() {
-    for (label, position) in ARGUMENT_LIKE_POSITIONS {
-        assert_rejected(label, analyze_main(&at(position, IF_WRITES_BY_ASSIGNMENT)), "if");
-    }
-}
-
 /// REQ-DIAG-0012, BUG-0145
 #[test]
 fn a_conditional_value_inside_a_branch_of_another_conditional_value_is_rejected() {
@@ -256,12 +240,9 @@ fn a_conditional_value_inside_a_branch_of_another_conditional_value_is_rejected(
     }
 }
 
-/// REQ-DIAG-0007, REQ-DIAG-0010, REQ-DIAG-0012, BUG-0145
+/// REQ-DIAG-0007, REQ-DIAG-0012, BUG-0145
 #[test]
 fn the_message_names_the_construct_and_the_fix() {
-    let (_, message, _) = analyze_main(&format!("erg x: Int = {IF_WRITES_BY_ASSIGNMENT};"))
-        .expect_err("a branch that writes an outer scalar is rejected");
-    assert!(message.contains("`c`") && message.contains("`if` statement"), "{message}");
     let (_, message, _) = analyze_main(&at(TAIL_POSITION, IF_CALLS))
         .expect_err("a conditional inside a branch is rejected");
     assert!(message.contains("inside a branch of another conditional value yet"), "{message}");
