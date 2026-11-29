@@ -69,7 +69,9 @@ architecture, documentation, target, lockfile, and execution contracts.
 `check`, `build` and `test` validate the same files: every production `.act`
 file under the package source root, each once, whether or not another file
 imports it (`tests` directories and the `fixtures` and `snapshots` data
-directories are not production source). On each file strict mode checks the
+directories are not production source). A production file that does not lex
+or parse is reported in strict mode with its lexical or parse error, even when
+nothing imports it. On each file strict mode checks the
 source limits and the documentation. The source limits count code lines only:
 blank lines, `#` comments and `"""` documentation blocks do not count, so a
 complete docstring never costs a line of the 500-line file budget or the

@@ -18,21 +18,24 @@ use std::time::{Duration, Instant};
 use crate::ast::{MetaAttribute, TopLevelDecl};
 use crate::configuration::{CompilerConfiguration, EntryContract};
 
+use super::super::reporting::ExplainHint;
 use super::TestOptions;
 use super::collection::{DiscoveredTest, TestCollection};
 use super::executable::{TestExecutable, build_executable, remove_artifacts};
+use super::failure::TestFailure;
 use super::output::TestOutputStyle;
 use super::process::{TestProcessResult, run_test_process};
 use super::report::{print_test_header, print_test_summary, report_test_result};
 
-type TestResult = Result<TestProcessResult, String>;
+type TestResult = Result<TestProcessResult, TestFailure>;
 
 pub(super) fn run_tests(
+    hint: &ExplainHint,
     collection: TestCollection,
     configuration: &CompilerConfiguration,
     options: &TestOptions,
 ) -> i32 {
-    match report_tests(collection, configuration, options) {
+    match report_tests(hint, collection, configuration, options) {
         Ok(status) => status,
         // The reader of the report went away: the run has been stopped and its
         // artifacts removed, so all that is left is the status.
@@ -41,6 +44,7 @@ pub(super) fn run_tests(
 }
 
 fn report_tests(
+    hint: &ExplainHint,
     collection: TestCollection,
     configuration: &CompilerConfiguration,
     options: &TestOptions,
@@ -59,7 +63,8 @@ fn report_tests(
     if total == 0 {
         return print_test_summary(0, 0, run_started.elapsed(), &output_style);
     }
-    let passed = execute_tests(&collection, configuration, options.test_threads, &output_style)?;
+    let passed =
+        execute_tests(hint, &collection, configuration, options.test_threads, &output_style)?;
     print_test_summary(total, passed, run_started.elapsed(), &output_style)
 }
 
@@ -68,6 +73,7 @@ fn report_tests(
 /// written any more, the workers stop taking jobs, the jobs in progress finish
 /// and every executable that was built is removed before the error returns.
 fn execute_tests(
+    hint: &ExplainHint,
     collection: &TestCollection,
     configuration: &CompilerConfiguration,
     test_threads: usize,
@@ -77,7 +83,7 @@ fn execute_tests(
     let schedule = Schedule::new(collection, configuration);
     let (sender, receiver) = mpsc::channel();
     for (flat, defect) in &schedule.defects {
-        let _ = sender.send((*flat, Err(defect.clone()), Duration::ZERO));
+        let _ = sender.send((*flat, Err(defect.clone().into()), Duration::ZERO));
     }
     let context = Context::new(collection, configuration, schedule);
     let reported = std::thread::scope(|scope| {
@@ -89,7 +95,7 @@ fn execute_tests(
             })
             .collect::<Vec<_>>();
         drop(sender);
-        let reported = report_in_order(&receiver, collection, output_style);
+        let reported = report_in_order(hint, &receiver, collection, output_style);
         if reported.is_err() {
             context.cancel();
         }
@@ -111,6 +117,7 @@ fn execute_tests(
 /// until every test before it has been reported. Returns the passed count, or
 /// stops at the first result that cannot be written.
 fn report_in_order(
+    hint: &ExplainHint,
     receiver: &Receiver<(usize, TestResult, Duration)>,
     collection: &TestCollection,
     output_style: &TestOutputStyle,
@@ -122,7 +129,7 @@ fn report_in_order(
         pending[flat] = Some((result, elapsed));
         while let Some(Some((result, elapsed))) = pending.get_mut(next).map(Option::take) {
             let test = collection.test(collection.order[next]);
-            passed += usize::from(report_test_result(test, result, elapsed, output_style)?);
+            passed += usize::from(report_test_result(hint, test, result, elapsed, output_style)?);
             next += 1;
         }
     }
@@ -320,7 +327,7 @@ impl<'a> Context<'a> {
             build_executable(group, &tests, build_unit.dispatch, unit, self.configuration)
         }))
         .unwrap_or_else(|_| {
-            Err("internal error: building the test executable panicked".to_owned())
+            Err("internal error: building the test executable panicked".to_owned().into())
         });
         let mut queue = self.queue.lock().expect("test queue poisoned");
         queue.building -= 1;
@@ -344,6 +351,7 @@ impl<'a> Context<'a> {
                             "test group `{}` failed to build; the diagnostic is reported with `{}::{}`",
                             group.label, first.display_module, first.name
                         )
+                        .into()
                     };
                     let flat = self.schedule.flat[build_unit.group][*position];
                     let _ = sender.send((flat, Err(message), started.elapsed()));
@@ -360,10 +368,13 @@ impl<'a> Context<'a> {
         let executable =
             self.executables[unit].get().expect("executable built before its tests run");
         let selection = self.schedule.units[unit].dispatch.then_some(position);
-        let process = executable.working_directory(position).and_then(|directory| {
-            let result = run_test_process(&executable.executable, &directory, selection);
-            combine(result, remove_artifacts(&directory))
-        });
+        let process = executable.working_directory(position).map_err(TestFailure::from).and_then(
+            |directory| {
+                let result = run_test_process(&executable.executable, &directory, selection)
+                    .map_err(TestFailure::from);
+                combine(result, remove_artifacts(&directory))
+            },
+        );
         let finished = self.remaining[unit].fetch_sub(1, Ordering::SeqCst) == 1;
         combine(process, if finished { remove_artifacts(&executable.directory) } else { Ok(()) })
     }
@@ -373,7 +384,10 @@ impl<'a> Context<'a> {
 fn combine(result: TestResult, cleanup: Result<(), String>) -> TestResult {
     match (result, cleanup) {
         (Ok(process), Ok(())) => Ok(process),
-        (Err(error), Ok(())) | (Ok(_), Err(error)) => Err(error),
-        (Err(run_error), Err(cleanup_error)) => Err(format!("{run_error}; {cleanup_error}")),
+        (Err(error), Ok(())) => Err(error),
+        (Ok(_), Err(error)) => Err(error.into()),
+        (Err(run_error), Err(cleanup_error)) => {
+            Err(run_error.suffixed(&format!("; {cleanup_error}")))
+        }
     }
 }

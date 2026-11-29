@@ -6,7 +6,7 @@ use crate::session::{CompilationSession, list_source_directory, overlay_key, rea
 
 use super::conformance_mode::ConformanceMode;
 use super::finding::Finding;
-use super::source_findings::file_findings;
+use super::source_findings::{file_findings, frontend_findings, mapped_findings};
 
 /// The source-limit findings of one file: none outside strict mode. Strict mode
 /// fails the run on every finding, so every finding is an error (ADR-0041:
@@ -64,10 +64,12 @@ pub(crate) fn production_source_files(
 /// on every production file of the package (ADR-0041), plus the explicit entry
 /// file when it lies outside that set. Each file is read and checked once and
 /// every finding is returned, not only the first. Outside strict mode nothing
-/// is checked. A file that does not lex or parse is reported by the frontend,
-/// so its documentation is skipped here.
+/// is checked. Every file is parsed through `session`, so a file the plan
+/// already parsed is not parsed again; a file that does not lex or parse is
+/// reported with the frontend findings `check` gives for the entry, never
+/// skipped.
 pub(crate) fn package_source_findings(
-    session: Option<&CompilationSession>,
+    session: &CompilationSession,
     entry: Option<&Path>,
     configuration: &CompilerConfiguration,
     mode: ConformanceMode,
@@ -76,7 +78,7 @@ pub(crate) fn package_source_findings(
         return Vec::new();
     }
     let mut files = std::collections::BTreeMap::new();
-    for path in production_source_files(session, configuration.source_root())
+    for path in production_source_files(Some(session), configuration.source_root())
         .into_iter()
         .chain(entry.map(Path::to_path_buf))
     {
@@ -85,24 +87,29 @@ pub(crate) fn package_source_findings(
     }
     let mut findings = Vec::new();
     for path in files.into_values() {
-        if let Ok(source) = read_source_file(session, &path) {
+        if let Ok(source) = read_source_file(Some(session), &path) {
             findings.extend(source_limit_findings(&path, &source, mode, configuration));
-            findings.extend(documentation_findings(&path, &source, mode));
+            findings.extend(documentation_findings(session, &path, &source, mode));
         }
     }
     findings
 }
 
-/// The documentation findings of one source file, as errors.
-fn documentation_findings(path: &Path, source: &str, mode: ConformanceMode) -> Vec<Finding> {
+/// The documentation findings of one source file, as errors, or the frontend
+/// findings of the file when it does not lex or parse.
+fn documentation_findings(
+    session: &CompilationSession,
+    path: &Path,
+    source: &str,
+    mode: ConformanceMode,
+) -> Vec<Finding> {
     if !mode.is_strict() {
         return Vec::new();
     }
-    let (tokens, errors) = crate::lexer::scan(source);
-    let Ok(program) = crate::parser::parse(tokens) else { return Vec::new() };
-    if !errors.is_empty() {
-        return Vec::new();
-    }
+    let program = match session.parse(path, source).program() {
+        Ok(program) => program,
+        Err(error) => return frontend_findings(session.source_map(), path, source, &error),
+    };
     let diagnostics = crate::documentation::validate_public_documentation(&program)
         .into_iter()
         // Phase 56 goal 5 redesigns the content contract: the keyword checks
@@ -122,5 +129,7 @@ fn documentation_findings(path: &Path, source: &str, mode: ConformanceMode) -> V
             .with_phase(crate::diagnostics::DiagnosticPhase::Conformance)
         })
         .collect::<Vec<_>>();
-    file_findings(path, source, diagnostics)
+    // The program's spans are offsets of the session's source map, so the
+    // findings are localized to the file through it.
+    mapped_findings(session.source_map(), path, source, diagnostics)
 }
