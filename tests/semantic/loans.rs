@@ -306,7 +306,7 @@ fn accepts_an_abs_read_with_a_scalar_result_in_another_argument() {
 #[test]
 fn accepts_a_write_to_a_disjoint_field_of_the_lent_root() {
     analyze_lending(
-        "erg s: Pair = Pair { a: Buffer[1], b: Buffer[1] }; touch(slot: ins s.a, n: if true { s.b = Buffer[2]; 1 } else { 2 });",
+        "erg s: Pair = Pair { a: Buffer[1], b: Buffer[1] }; touch(slot: ins s.a, n: bump(b: ins s.b));",
     )
     .expect("a field that the loan does not cover stays writable");
 }

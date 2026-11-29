@@ -47,5 +47,13 @@ pub(crate) fn analyze_resolved(program: &Program) -> Result<SemanticModel, Seman
             span,
         });
     }
+    // An `if` or `case` value that code generation would miscompile or reject
+    // (bugs #145 and #146).
+    if let Some((span, error)) = crate::semantic::misplaced_conditional_value(program) {
+        return Err(SemanticError {
+            kind: super::errors::SemanticErrorKind::ConditionalValuePosition(error),
+            span,
+        });
+    }
     Ok(model)
 }

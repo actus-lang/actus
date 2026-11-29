@@ -1,6 +1,6 @@
 use crate::semantic::{
-    ArenaHolderError, ConstantError, LocalArenaEscape, RoleMethodError, ScalarViewTypeError,
-    SemanticErrorKind,
+    ArenaHolderError, ConditionalValueCause, ConstantError, LocalArenaEscape, RoleMethodError,
+    ScalarViewTypeError, SemanticErrorKind,
 };
 
 use super::packing;
@@ -14,6 +14,7 @@ pub(super) fn extended_semantic_message(kind: &SemanticErrorKind) -> Option<Stri
         .or_else(|| packing::message(kind))
         .or_else(|| serialization_message(kind))
         .or_else(|| arena_semantic_message(kind))
+        .or_else(|| conditional_value_message(kind))
         .or_else(|| array_semantic_message(kind))
         .or_else(|| operator_semantic_message(kind))
         .or_else(|| type_semantic_message(kind))
@@ -144,6 +145,24 @@ fn arena_semantic_message(kind: &SemanticErrorKind) -> Option<String> {
         _ => return None,
     };
     Some(message)
+}
+
+/// The message of `E1150` (ADR-0133, REQ-DIAG-0007). It says "yet" only for a
+/// restriction that a later change lifts, so that a permanent one can be
+/// phrased without it.
+fn conditional_value_message(kind: &SemanticErrorKind) -> Option<String> {
+    let SemanticErrorKind::ConditionalValuePosition(error) = kind else { return None };
+    let keyword = error.construct.keyword();
+    let yet = if error.lifted_by.is_some() { " yet" } else { "" };
+    let article = if keyword == "if" { "an" } else { "a" };
+    Some(match &error.cause {
+        ConditionalValueCause::Position(place) => format!(
+            "this `{keyword}` cannot be used as a value in {place}{yet}; assign it to a binding first: `erg value = {keyword} ...;`"
+        ),
+        ConditionalValueCause::BranchWrite { binding } => format!(
+            "a branch of this `{keyword}` writes `{binding}`, a binding declared outside it, which {article} `{keyword}` value cannot do{yet}; use {article} `{keyword}` statement that assigns a binding declared before it"
+        ),
+    })
 }
 
 fn array_semantic_message(kind: &SemanticErrorKind) -> Option<String> {

@@ -1,6 +1,6 @@
 use super::{
-    ArenaHolderError, ConstantError, PackLayoutError, RealtimeError, RoleMethodError,
-    ScalarViewTypeError,
+    ArenaHolderError, ConditionalValueError, ConstantError, PackLayoutError, RealtimeError,
+    RoleMethodError, ScalarViewTypeError,
 };
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum SemanticErrorKind {
@@ -442,6 +442,8 @@ pub enum SemanticErrorKind {
     /// An `abs` role written on a scalar type argument or enum payload.
     ScalarViewType(ScalarViewTypeError),
     ArenaHolder(ArenaHolderError),
+    /// An `if` or `case` value code generation does not lower yet (ADR-0133).
+    ConditionalValuePosition(ConditionalValueError),
     /// A verb that violates a `realtime` guarantee.
     Realtime(RealtimeError),
     /// A role method whose contract differs from the role's declaration.

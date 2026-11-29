@@ -30,6 +30,12 @@ erg selected: u32 = if ready {
 The value branches must have compatible types, unless one branch diverges with
 `return`, `break`, or `continue`.
 
+Only the taken branch takes part. Where code generation does not branch for a
+conditional value yet, such as an argument whose branches call a verb or have
+statements, or a branch that writes a scalar declared outside it, `check`
+reports `E1150`: bind the value first, `erg value = if ...;` (see
+`actus explain E1150`).
+
 ## Loops
 
 Use a bounded `for` when the iteration range is known and a `loop` when early

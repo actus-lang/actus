@@ -22,3 +22,4 @@ rule on the list has a test. The list must be empty before Actus 1.0.
 - REQ-CLEAN-0052 — no test rejects a drop contract that takes ownership of its value again.
 - REQ-CLEAN-0053 — no test shows that a scalar is never released and that a scalar moved in the right operand of `&&` or `||` needs no join.
 - REQ-CLEAN-0033 — no native test gives the elements of an array distinct drop output, so the release order (last element first) is not checked.
+- REQ-CG-0011 — no test accepts and runs a conditional value in every expression position; enforced in stages 2 and 3 of bugs #145 and #146, and until then E1150 rejects the other forms (REQ-DIAG-0008, REQ-DIAG-0009, REQ-DIAG-0010).

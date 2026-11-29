@@ -56,7 +56,8 @@ argument position yet.
 rejected as before, so no program that passes `check` fails in code
 generation.
 
-Binding the value first (`erg h = if ...;`) is accepted.
+Binding the value first (`erg h = if ...;`) is accepted. ADR-0133 decides
+the scalar conditional values.
 
 ### What stays rejected
 

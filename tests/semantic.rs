@@ -26,6 +26,8 @@ mod case_arm_values;
 mod case_view_scope;
 #[path = "semantic/casts.rs"]
 mod casts;
+#[path = "semantic/conditional_values.rs"]
+mod conditional_values;
 #[path = "semantic/contract_messages.rs"]
 mod contract_messages;
 #[path = "semantic/drop.rs"]
