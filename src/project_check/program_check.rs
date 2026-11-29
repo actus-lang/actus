@@ -9,7 +9,6 @@ use crate::diagnostics::{Diagnostic, DiagnosticCode, DiagnosticPhase};
 use crate::lexer::SourceSpan;
 use crate::modules::{
     AnalyzedPlan, ModuleError, ModuleResolver, analyze_compilation_plan, build_compilation_plan,
-    parse_module,
 };
 use crate::session::CompilationSession;
 
@@ -203,13 +202,7 @@ fn analyze_module(
     )
     .with_package_identity(configuration.package_identity(), configuration.source_root())
     .with_session(session.clone());
-    let program = match parse_module(&resolver, module_path) {
-        Ok(program) => program,
-        Err(error) => {
-            report_module_error(input_path, error, source_map, &[], findings);
-            return None;
-        }
-    };
+    let program = module_import_program(module_path);
     let plan = match build_compilation_plan(&program, &resolver) {
         Ok(plan) => plan,
         Err(error) => {
@@ -228,6 +221,26 @@ fn analyze_module(
             report_module_error(input_path, error, source_map, &programs, findings);
             None
         }
+    }
+}
+
+/// The program that stands for checking the module `module_path` on its own:
+/// it imports the module and nothing else. The module is then loaded once, as
+/// the unit it is when a project imports it, so a sibling that imports a child
+/// module (which requires this module's parent facade) reaches the same unit
+/// instead of a second copy of it (ADR-0108, ADR-0110).
+fn module_import_program(module_path: &str) -> crate::ast::Program {
+    let import = crate::ast::ImportDecl {
+        path: module_path.to_owned(),
+        alias: None,
+        is_open: false,
+        selected: Vec::new(),
+        grouped: false,
+        span: SourceSpan::new(0, 0),
+    };
+    crate::ast::Program {
+        file_metadata: Vec::new(),
+        declarations: vec![crate::ast::TopLevelDecl::Import(import)],
     }
 }
 
