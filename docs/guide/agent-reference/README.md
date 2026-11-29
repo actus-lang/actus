@@ -8,6 +8,7 @@ links to the human handbook instead of repeating language explanations.
 - [Evidence and scope](evidence-and-scope.md)
 - [Repository boundaries](repository-boundaries.md)
 - [Diagnostic decision tree](diagnostic-decision-tree.md)
+- [Using Actus with an agent (MCP)](../workflow/agent-protocol.md)
 
 ## Complete reference details
 

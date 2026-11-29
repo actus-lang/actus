@@ -7,8 +7,8 @@ use crate::lexer::scan;
 use crate::parser::parse;
 
 use super::{
-    build, check, conformance, explain, fmt, lock, lsp, project, publish, test_runner, version,
-    watch,
+    build, check, conformance, explain, fmt, lock, lsp, mcp, project, publish, test_runner,
+    version, watch,
 };
 
 mod run {
@@ -53,6 +53,7 @@ fn dispatch_command(command: &str, arguments: Vec<String>) -> i32 {
         "conformance" => conformance::conformance_command(arguments),
         "fmt" => fmt::fmt_command(arguments),
         "lsp" => lsp::lsp_command(arguments),
+        "mcp" => mcp::mcp_command(arguments),
         "lock" => lock::lock_command(arguments),
         "publish" => publish::publish_command(arguments),
         "watch" => watch::watch_command(arguments),
@@ -148,7 +149,7 @@ fn is_help_flag(argument: &str) -> bool {
 }
 
 fn usage_text() -> &'static str {
-    "usage: actus <command> [options]\n\nCommands:\n  new      Create a new Actus project.\n  init     Initialize an existing directory as an Actus project.\n  check    Parse, resolve, and validate without code generation.\n  parse    Parse one source file and print its AST.\n  explain  Explain a diagnostic code, such as E1140.\n  build    Compile an object or executable from a file or project.\n  run      Build and execute a program once.\n  watch    Re-check or rebuild after source changes.\n  test     Discover and run `meta test` verbs.\n  conformance  Report source structure and size conformance.\n  fmt      Format Actus sources, or check formatting.\n  lsp      Serve the Language Server Protocol over stdio.\n  lock     Synchronize or validate Actus.lock.\n  publish  Validate and publish a local package archive.\n\nRun `actus <command> --help` for command-specific options."
+    "usage: actus <command> [options]\n\nCommands:\n  new      Create a new Actus project.\n  init     Initialize an existing directory as an Actus project.\n  check    Parse, resolve, and validate without code generation.\n  parse    Parse one source file and print its AST.\n  explain  Explain a diagnostic code, such as E1140.\n  build    Compile an object or executable from a file or project.\n  run      Build and execute a program once.\n  watch    Re-check or rebuild after source changes.\n  test     Discover and run `meta test` verbs.\n  conformance  Report source structure and size conformance.\n  fmt      Format Actus sources, or check formatting.\n  lsp      Serve the Language Server Protocol over stdio.\n  mcp      Serve the Model Context Protocol over stdio.\n  lock     Synchronize or validate Actus.lock.\n  publish  Validate and publish a local package archive.\n\nRun `actus <command> --help` for command-specific options."
 }
 
 fn command_help_text(command: &str) -> Option<&'static str> {
@@ -182,6 +183,9 @@ fn command_help_text(command: &str) -> Option<&'static str> {
             "usage: actus fmt [path] [--check]\n\nFormat Actus source files with canonical rules.",
         ),
         "lsp" => Some("usage: actus lsp\n\nServe the Language Server Protocol over stdio."),
+        "mcp" => Some(
+            "usage: actus mcp\n\nServe the Model Context Protocol over stdio, so an agent can ask the compiler about a project. The server is started in the project directory and reads only below it. It offers four read-only tools: `check`, `explain`, `binding_state` and `signature`. It never writes a file and runs no program.\n\nMessages are one JSON-RPC message per line on standard input and standard output; nothing else is written to standard output.",
+        ),
         "lock" => Some(
             "usage: actus lock [--check]\n\nSynchronize or validate the deterministic Actus.lock dependency file.",
         ),
@@ -222,6 +226,7 @@ mod tests {
             "conformance",
             "fmt",
             "lsp",
+            "mcp",
             "lock",
             "publish",
             "version",

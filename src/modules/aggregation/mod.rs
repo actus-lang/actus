@@ -22,11 +22,14 @@ pub use exports::{exports_module, exports_module_with_overlays};
 pub use identity::ModuleNamespace;
 pub use objects::{ModuleObjectOwner, ModuleObjectPlan, ModuleObjectUnit};
 pub use parsing::parse_module;
+pub(crate) use plan::{
+    AnalyzedPlan, AnalyzedProgram, analyze_compilation_plan, program_with_performance_context,
+    validate_compilation_plan,
+};
 pub use plan::{
     ModuleCompilationPlan, build_compilation_plan, build_compilation_plan_with_overlays,
     build_test_compilation_plan,
 };
-pub(crate) use plan::{program_with_performance_context, validate_compilation_plan};
 pub(crate) use registry::DeclarationRegistry;
 pub(crate) use scope::validate_plan_scopes;
 pub use types::{

@@ -1,5 +1,6 @@
 use crate::ast::Expr;
 use crate::lexer::SourceSpan;
+use crate::semantic::OwnershipCause;
 
 use super::super::errors::SemanticError;
 use super::Analyzer;
@@ -28,7 +29,11 @@ impl Analyzer {
         self.record_element_view_provenance(target, value)?;
         // A struct, enum or resource stored in an element moves (ADR-0124).
         if self.argument_moves_source(value, &element) {
-            self.consume_owned_source(value, super::super::validation::expression_span(value))?;
+            self.consume_owned_source(
+                value,
+                super::super::validation::expression_span(value),
+                OwnershipCause::ElementAssignment,
+            )?;
         }
         self.plan_try_unwind(value);
         self.replace_owned_element(target, &element, span);

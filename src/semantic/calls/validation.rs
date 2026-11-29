@@ -1,5 +1,6 @@
 use crate::ast::{Argument, Expr, Role};
 use crate::lexer::SourceSpan;
+use crate::semantic::OwnershipCause;
 
 use super::analyzer::Analyzer;
 use super::errors::{SemanticError, SemanticErrorKind};
@@ -150,6 +151,7 @@ impl Analyzer {
     /// Moves every argument that a `dat` or `erg` parameter takes over.
     fn move_transferred_arguments(
         &mut self,
+        callee: &str,
         arguments: &[Argument],
         parameter_indices: &[usize],
         signature: &VerbSignature,
@@ -157,7 +159,11 @@ impl Analyzer {
         for (argument, parameter_index) in arguments.iter().zip(parameter_indices) {
             match signature.params[*parameter_index].1 {
                 Role::Dat => {
-                    self.move_dat_argument(&argument.expression, argument_span(argument))?;
+                    let cause = OwnershipCause::DatArgument {
+                        callee: callee.to_owned(),
+                        parameter: signature.params[*parameter_index].0.clone(),
+                    };
+                    self.move_dat_argument(&argument.expression, argument_span(argument), cause)?;
                 }
                 // An `erg` parameter is a new owner inside the callee, which
                 // cleans it up at its scope end (ADR-0016, ADR-0059). A struct,
@@ -170,7 +176,15 @@ impl Analyzer {
                         &signature.params[*parameter_index].2,
                     ) =>
                 {
-                    self.consume_owned_source(&argument.expression, argument_span(argument))?;
+                    let cause = OwnershipCause::ErgArgument {
+                        callee: callee.to_owned(),
+                        parameter: signature.params[*parameter_index].0.clone(),
+                    };
+                    self.consume_owned_source(
+                        &argument.expression,
+                        argument_span(argument),
+                        cause,
+                    )?;
                 }
                 _ => {}
             }
@@ -201,9 +215,20 @@ impl Analyzer {
             self.validate_call_argument(callee, argument, *parameter_index, signature)?;
         }
         self.validate_exclusive_aliases(&resolved_arguments, &parameter_indices, signature)?;
-        self.move_transferred_arguments(&resolved_arguments, &parameter_indices, signature)?;
+        self.move_transferred_arguments(
+            callee,
+            &resolved_arguments,
+            &parameter_indices,
+            signature,
+        )?;
         self.register_call_result_views(&resolved_arguments, &parameter_indices, signature)?;
-        self.execute_exclusive_loans(callee, &resolved_arguments, &parameter_indices, signature)?;
+        self.execute_exclusive_loans(
+            callee,
+            &resolved_arguments,
+            &parameter_indices,
+            signature,
+            span,
+        )?;
         if let Some(return_type) = &signature.return_type_name {
             let return_type = self.normalize_imported_type_name(return_type);
             self.inferred_expression_types.insert(self.expression_cache_key(span), return_type);

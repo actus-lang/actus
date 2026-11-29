@@ -1,3 +1,4 @@
+use crate::semantic::OwnershipCause;
 use std::collections::HashSet;
 
 use crate::ast::{Block, CaseBody, CaseBranch, Expr, IfBranch, Stmt, primitive_type};
@@ -9,6 +10,7 @@ use super::diagnostics::{
 };
 use super::errors::{BranchConstruct, SemanticError, SemanticErrorKind, describe_branch_state};
 use super::state::{AccessState, OwnershipState};
+use crate::semantic::history::{OwnershipEventKind, Transition, end_of, start_of};
 
 impl Analyzer {
     pub(in crate::semantic) fn validate_case_patterns(
@@ -46,10 +48,15 @@ impl Analyzer {
         )?;
         self.validate_branch_join(&branch_results, BranchConstruct::Case, span)?;
         if let Some(joined_state) = branch_results.first() {
-            self.restore_binding_states(joined_state);
+            let joined = Transition::new(
+                OwnershipEventKind::Joined,
+                OwnershipCause::BranchJoin(BranchConstruct::Case),
+                end_of(span),
+            );
+            self.restore_binding_states(joined_state, &joined);
         }
         self.leave_scope();
-        self.refreeze_holder_borrows();
+        self.refreeze_holder_borrows(span);
         Ok(())
     }
 
@@ -75,7 +82,12 @@ impl Analyzer {
         let value_used = !self.discarded_expression && !returned_nothing;
         let mut valueless_arm = false;
         for branch in branches {
-            self.restore_binding_states(branch_state);
+            let arm_start = Transition::new(
+                OwnershipEventKind::Restored,
+                OwnershipCause::BranchStart(BranchConstruct::Case),
+                start_of(branch.span),
+            );
+            self.restore_binding_states(branch_state, &arm_start);
             self.validate_branch_order(&mut seen, &mut wildcard_seen, branch)?;
             self.validate_pattern(&branch.pattern, subject_type, subject)?;
             let watermark = self.next_borrow_id;
@@ -83,7 +95,7 @@ impl Analyzer {
             let leaves = self.visit_case_arm(branch, returning)?;
             arm_views.extend(self.case_body_view_origins(&branch.body));
             if leaves || case_branch_diverges(&branch.body) {
-                self.end_leaving_holder_borrows(watermark);
+                self.end_leaving_holder_borrows(watermark, branch.span);
             }
             self.merge_arm_type(&mut result_type, branch)?;
             valueless_arm |=
@@ -208,10 +220,10 @@ impl Analyzer {
     pub(in crate::semantic) fn restore_binding_states(
         &mut self,
         snapshot: &[(OwnershipState, AccessState)],
+        transition: &Transition,
     ) {
-        for (binding, (ownership, access)) in self.model.bindings.iter_mut().zip(snapshot.iter()) {
-            binding.ownership = ownership.clone();
-            binding.access = access.clone();
+        for (index, (ownership, access)) in snapshot.iter().enumerate() {
+            self.model.record_states(index, (ownership, access), transition);
         }
     }
 
@@ -286,7 +298,7 @@ impl Analyzer {
         if (value_used || returning)
             && let Some((expression, span)) = tail
         {
-            self.consume_value_tail(expression, span)?;
+            self.consume_value_tail(expression, span, OwnershipCause::BlockValue)?;
         }
         let leaves = returning && (nested || !case_branch_diverges(&branch.body));
         if leaves && !nested {

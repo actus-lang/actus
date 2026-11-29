@@ -10,4 +10,6 @@ pub use compilation::{
     build_test_compilation_plan,
 };
 pub(crate) use performance_context::program_with_performance_context;
-pub(crate) use validation::validate_compilation_plan;
+pub(crate) use validation::{
+    AnalyzedPlan, AnalyzedProgram, analyze_compilation_plan, validate_compilation_plan,
+};

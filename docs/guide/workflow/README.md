@@ -5,6 +5,7 @@ testing, examples, benchmarks, debugging, and contributions.
 
 - [Project setup](project-setup.md)
 - [Check, test, and build](check-test-and-build.md)
+- [Using Actus with an agent (MCP)](agent-protocol.md)
 - [Formatting](formatting.md)
 - [Examples](examples.md)
 - [Benchmarks](benchmarks.md)

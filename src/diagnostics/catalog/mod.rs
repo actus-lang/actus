@@ -4,8 +4,10 @@
 //! with.
 
 mod explanations;
+mod lookup;
 
 #[cfg(test)]
 mod tests;
 
 pub use explanations::{CatalogEntry, catalog_entries, catalog_entry};
+pub use lookup::{CatalogLookupError, find_catalog_entry};

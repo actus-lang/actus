@@ -138,6 +138,19 @@ impl SourceMap {
         })
     }
 
+    /// The file whose bytes contain `offset` (a global offset): its path, the
+    /// global offset at which it starts and its text. A span of that file is
+    /// file-local once this start is subtracted.
+    pub(crate) fn file_containing(&self, offset: usize) -> Option<(&std::path::Path, usize, &str)> {
+        self.files
+            .iter()
+            .rev()
+            .find(|file| {
+                offset.checked_sub(file.base).is_some_and(|local| local <= file.source.len())
+            })
+            .map(|file| (file.path.as_path(), file.base, file.source.as_str()))
+    }
+
     /// The file, 1-based line and 1-based character column where `span`
     /// starts, without copying the file's source.
     pub(crate) fn line_column(&self, span: SourceSpan) -> Option<(PathBuf, usize, usize)> {

@@ -4,6 +4,10 @@ mod resolution_error;
 mod resolver;
 
 pub(crate) use aggregation::DeclarationRegistry;
+pub(crate) use aggregation::{
+    AnalyzedPlan, AnalyzedProgram, analyze_compilation_plan, program_with_performance_context,
+    validate_compilation_plan, validate_plan_scopes,
+};
 pub use aggregation::{
     DuplicateDeclaration, ExportedSymbol, ModuleCompilationPlan, ModuleError, ModuleExports,
     ModuleIdentity, ModuleLocation, ModuleNamespace, ModuleObjectOwner, ModuleObjectPlan,
@@ -14,9 +18,6 @@ pub use aggregation::{
     build_compilation_plan, build_compilation_plan_with_overlays, build_test_compilation_plan,
     check_unique_declarations, exports_module, exports_module_with_overlays, load_module_unit,
     load_module_unit_with_overlays, parse_module, reject_test_verbs, resolve_imports,
-};
-pub(crate) use aggregation::{
-    program_with_performance_context, validate_compilation_plan, validate_plan_scopes,
 };
 pub use package_sources::{PackageRole, PackageSourceIdentity};
 pub use resolver::{ModuleResolutionError, ModuleResolver, ResolvedChildModule, ResolvedModule};

@@ -2,35 +2,23 @@ use serde_json::{Value, json};
 
 use crate::diagnostics::{DiagnosticPlace, diagnostic_json};
 
-use super::{Finding, FindingSink};
+use super::finding::Finding;
+use super::request::CheckOutcome;
 
 /// The version of the `check` document. A field may be added without a new
 /// version; one is never removed or renamed without it (ADR-0127).
 const SCHEMA_VERSION: u32 = 1;
 
-/// Collects the findings of one command and writes nothing, so the command
-/// can print them as one JSON document when it is done (ADR-0127).
-#[derive(Debug, Default)]
-pub(in crate::cli) struct JsonSink {
-    findings: Vec<Finding>,
-}
-
-impl FindingSink for JsonSink {
-    fn report(&mut self, finding: Finding) {
-        self.findings.push(finding);
-    }
-}
-
-impl JsonSink {
+impl CheckOutcome {
     /// The `check` document: the findings in the order they were reported,
     /// which is the order the terminal prints them.
-    pub(in crate::cli) fn check_document(&self, input: &str, strict: bool, success: bool) -> Value {
+    pub(crate) fn document(&self) -> Value {
         json!({
             "schema_version": SCHEMA_VERSION,
             "command": "check",
-            "input": input,
-            "strict": strict,
-            "success": success,
+            "input": self.input,
+            "strict": self.strict,
+            "success": self.success(),
             "diagnostics": self.findings.iter().map(finding_json).collect::<Vec<_>>(),
         })
     }

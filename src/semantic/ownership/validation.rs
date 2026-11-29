@@ -3,6 +3,7 @@ use crate::lexer::SourceSpan;
 
 use crate::semantic::analyzer::Analyzer;
 use crate::semantic::errors::{SemanticError, SemanticErrorKind};
+use crate::semantic::history::{OwnershipCause, OwnershipEventKind, Transition};
 use crate::semantic::state::{AccessState, OwnershipState};
 
 impl Analyzer {
@@ -17,7 +18,11 @@ impl Analyzer {
         }
         match self.model.bindings[index].ownership {
             OwnershipState::Active => {
-                self.model.bindings[index].ownership = OwnershipState::Moved;
+                self.model.record_ownership(
+                    index,
+                    OwnershipState::Moved,
+                    Transition::moved(OwnershipCause::CaseSubject, span),
+                );
                 self.ownership_change_spans.insert(index, span);
             }
             OwnershipState::PartiallyMoved { .. }
@@ -73,6 +78,7 @@ impl Analyzer {
         &mut self,
         expression: &Expr,
         span: SourceSpan,
+        cause: OwnershipCause,
     ) -> Result<(), SemanticError> {
         let Some((index, name)) = self.validate_owner_source(expression, span)? else {
             return Ok(());
@@ -83,7 +89,11 @@ impl Analyzer {
         }
         match self.model.bindings[index].ownership {
             OwnershipState::Active => {
-                self.model.bindings[index].ownership = OwnershipState::Moved;
+                self.model.record_ownership(
+                    index,
+                    OwnershipState::Moved,
+                    Transition::moved(cause, span),
+                );
                 self.ownership_change_spans.insert(index, span);
             }
             OwnershipState::PartiallyMoved { .. }
@@ -106,15 +116,16 @@ impl Analyzer {
         &mut self,
         expression: &Expr,
         span: SourceSpan,
+        cause: OwnershipCause,
     ) -> Result<(), SemanticError> {
         self.reject_move_out_of_view(expression, span)?;
         if matches!(expression, Expr::FieldAccess { .. })
             && self.root_binding_index(expression).is_some()
             && self.is_move_only_aggregate(expression)
         {
-            return self.move_dat_argument(expression, span);
+            return self.move_dat_argument(expression, span, cause);
         }
-        self.initialize_owner(expression, span)
+        self.initialize_owner(expression, span, cause)
     }
 
     /// Moves an owner out through the tail value of a block, the value of an
@@ -126,13 +137,16 @@ impl Analyzer {
         &mut self,
         expression: &Expr,
         span: SourceSpan,
+        cause: OwnershipCause,
     ) -> Result<(), SemanticError> {
         // The tail is the block's value, even when it is written with `;`,
         // so a call there is received, not discarded (bug #128).
         self.keep_tail_value(expression);
         let index = match expression {
             // A field moves by its path only when its type is move-only.
-            Expr::FieldAccess { .. } => return self.consume_owned_source(expression, span),
+            Expr::FieldAccess { .. } => {
+                return self.consume_owned_source(expression, span, cause);
+            }
             // An element cannot leave its array by value (bug #126).
             Expr::Index { .. } => return self.reject_move_out_of_view(expression, span),
             Expr::Identifier { name, span } => match self.binding(name, *span) {
@@ -153,7 +167,7 @@ impl Analyzer {
         if !moves {
             return Ok(());
         }
-        self.consume_owned_source(expression, span)
+        self.consume_owned_source(expression, span, cause)
     }
 
     /// Records that the assignment at `span` releases the value the owner
@@ -177,14 +191,30 @@ impl Analyzer {
             OwnershipState::PartiallyMoved { fields } => Some(fields.clone()),
             OwnershipState::Moved | OwnershipState::Dropped => None,
         };
-        if let Some(moved_fields) = moved_fields.filter(|_| holds_resource) {
+        let released = moved_fields.filter(|_| holds_resource);
+        let was_owned = matches!(binding.ownership, OwnershipState::Active);
+        if let Some(moved_fields) = released {
             self.model.replacement_drops.push(crate::semantic::model::ExplicitDrop {
                 binding_index: index,
                 span,
                 moved_fields,
             });
+            self.model.record_ownership(
+                index,
+                OwnershipState::Active,
+                Transition::new(OwnershipEventKind::Dropped, OwnershipCause::Replacement, span),
+            );
+        } else if !was_owned {
+            self.model.record_ownership(
+                index,
+                OwnershipState::Active,
+                Transition::new(
+                    OwnershipEventKind::Reinitialized,
+                    OwnershipCause::Assignment,
+                    span,
+                ),
+            );
         }
-        self.model.bindings[index].ownership = OwnershipState::Active;
     }
 
     fn validate_owner_source(
@@ -331,14 +361,24 @@ impl Analyzer {
                 });
             }
         };
-        self.model.bindings[index].ownership = OwnershipState::Dropped;
+        self.apply_explicit_drop(index, span, moved_fields);
+        Ok(())
+    }
+
+    /// Marks the owner `index` dropped by the `drop` at `span` and records
+    /// the drop, with the field paths that were already moved out.
+    fn apply_explicit_drop(&mut self, index: usize, span: SourceSpan, moved_fields: Vec<String>) {
+        self.model.record_ownership(
+            index,
+            OwnershipState::Dropped,
+            Transition::new(OwnershipEventKind::Dropped, OwnershipCause::ExplicitDrop, span),
+        );
         self.ownership_change_spans.insert(index, span);
         self.model.explicit_drops.push(crate::semantic::model::ExplicitDrop {
             binding_index: index,
             span,
             moved_fields,
         });
-        Ok(())
     }
 }
 

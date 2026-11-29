@@ -3,6 +3,7 @@ use crate::lexer::SourceSpan;
 
 use super::analyzer::{Analyzer, ScopeFrame};
 use super::errors::{SemanticError, SemanticErrorKind};
+use super::history::{OwnershipCause, OwnershipEventKind, Transition, end_of};
 use super::model::Binding;
 use super::state::{AccessState, OwnershipState};
 
@@ -108,7 +109,15 @@ impl Analyzer {
         self.active_field_loans.retain(|(_, _, depth)| *depth != scope_depth);
         for index in released {
             if !self.active_field_loans.iter().any(|(owner, _, _)| *owner == index) {
-                self.model.bindings[index].access = super::state::AccessState::Mutable;
+                self.model.record_access(
+                    index,
+                    AccessState::Mutable,
+                    Transition::new(
+                        OwnershipEventKind::Returned,
+                        OwnershipCause::FieldLoansEnded,
+                        end_of(frame.span),
+                    ),
+                );
             }
         }
         // A view ends with its block: the owner it froze is released by its own
@@ -123,7 +132,15 @@ impl Analyzer {
                 self.borrow_owner_indices.get(other).is_some_and(|index| *index == owner_index)
             });
             if !still_borrowed {
-                self.model.bindings[owner_index].access = AccessState::Mutable;
+                self.model.record_access(
+                    owner_index,
+                    AccessState::Mutable,
+                    Transition::new(
+                        OwnershipEventKind::Released,
+                        OwnershipCause::ViewEnded { borrow_id: *borrow_id },
+                        end_of(frame.span),
+                    ),
+                );
             }
         }
         self.model.cleanup_plans.push(super::cleanup::plan_scope_cleanup(

@@ -1,6 +1,7 @@
 use crate::ast::{BuiltinType, Role, TypeIdentity, TypeName};
 use crate::lexer::SourceSpan;
 
+use super::history::OwnershipHistory;
 use super::state::{AccessState, OwnershipState};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -185,6 +186,9 @@ pub struct DynamicRoleType {
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct SemanticModel {
     pub bindings: Vec<Binding>,
+    /// The events that changed the state of each binding (ADR-0128). It is
+    /// recorded, never read by the analysis.
+    pub history: OwnershipHistory,
     pub borrows: Vec<BorrowRecord>,
     pub exclusive_loans: Vec<ExclusiveLoan>,
     pub expression_origins: Vec<OriginRecord>,

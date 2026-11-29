@@ -9,6 +9,7 @@ use crate::lexer::SourceSpan;
 
 use crate::semantic::analyzer::Analyzer;
 use crate::semantic::cleanup::{PlaceReplacement, ReplacedPlace};
+use crate::semantic::history::{OwnershipCause, OwnershipEventKind, Transition};
 use crate::semantic::state::OwnershipState;
 
 impl Analyzer {
@@ -47,7 +48,7 @@ impl Analyzer {
     ) {
         let Some(index) = self.root_binding_index(object) else { return };
         let moved_fields = match field_path(object, field) {
-            Some(path) => match self.restore_moved_path(index, &path) {
+            Some(path) => match self.restore_moved_path(index, &path, span) {
                 Some(inside) => inside,
                 None => return,
             },
@@ -90,7 +91,12 @@ impl Analyzer {
     /// Makes the field path `path` of the owner `index` owned again. Returns
     /// `None` when the path itself had been moved, so the field holds nothing
     /// to release, and otherwise the moved paths inside it, relative to it.
-    fn restore_moved_path(&mut self, index: usize, path: &str) -> Option<Vec<String>> {
+    fn restore_moved_path(
+        &mut self,
+        index: usize,
+        path: &str,
+        span: SourceSpan,
+    ) -> Option<Vec<String>> {
         let OwnershipState::PartiallyMoved { fields } = &self.model.bindings[index].ownership
         else {
             return Some(Vec::new());
@@ -107,11 +113,22 @@ impl Analyzer {
             .filter(|moved| moved.as_str() != path && !moved.starts_with(&inner))
             .cloned()
             .collect::<Vec<_>>();
-        self.model.bindings[index].ownership = if remaining.is_empty() {
+        let restored = if remaining.is_empty() {
             OwnershipState::Active
         } else {
             OwnershipState::PartiallyMoved { fields: remaining }
         };
+        if restored != self.model.bindings[index].ownership {
+            self.model.record_ownership(
+                index,
+                restored,
+                Transition::new(
+                    OwnershipEventKind::Reinitialized,
+                    OwnershipCause::FieldAssignment { field: path.to_owned() },
+                    span,
+                ),
+            );
+        }
         (!whole).then_some(inside)
     }
 }

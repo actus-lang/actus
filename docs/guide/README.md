@@ -92,6 +92,7 @@ test, format, and build a project.
 3. [Evidence and scope](agent-reference/evidence-and-scope.md)
 4. [Repository boundaries](agent-reference/repository-boundaries.md)
 5. [Diagnostic decision tree](agent-reference/diagnostic-decision-tree.md)
+6. [Using Actus with an agent (MCP)](workflow/agent-protocol.md)
 
 ## Shared terminology
 
