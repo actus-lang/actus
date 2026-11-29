@@ -172,7 +172,8 @@ The checker is the Rust test `tests/traceability.rs`. It is registered with
 `harness = false` and has its own `main`, so it runs with every `cargo test`
 on every platform CI uses and can also print a report. It reads:
 
-- the ADRs, `docs/decisions/ADR-*.md`, for definitions and references;
+- the ADRs, every `ADR-*.md` under `docs/decisions/`, for definitions and
+  references;
 - the Rust sources in `src/` and `tests/`, for test and code citations;
 - the Actus sources in `library/std/`, for `meta test` and code citations;
 - the list of rules without a test, `docs/roadmap/untested-requirements.md`
@@ -184,12 +185,15 @@ The checker fails, with the file and line of each problem, when:
    unknown area;
 2. an identifier is defined twice, or a number of an area is missing;
 3. a test or code cites an identifier that is not defined, or one that is
-   retired;
+   retired, or an ADR refers to an identifier that is not defined;
 4. a defined, not retired identifier has no test citing it and is not on the
    list of rules without a test;
-5. an identifier on that list has a test citing it, or is not defined;
+5. an entry of that list is malformed or has no reason, or names an
+   identifier that is not defined, is retired or has a test citing it;
 6. an identifier appears in a plain comment, `//` in a Rust file or `#` in an
-   Actus file, or a test citation has the form of the other language.
+   Actus file, or a test citation has the form of the other language;
+7. the list of rules without a test has an entry, and the version of the
+   `actus` package is 1.0.0 or later (section 7).
 
 It does not judge whether a test verifies the rule it cites, or whether every
 rule has code citing it; review does that. Identifiers without a code citation
@@ -239,7 +243,8 @@ can still find rules that no test verifies; the pass names them, and writing
 their tests is separate work that the owner approves.
 
 Such rules are listed in `docs/roadmap/untested-requirements.md`, one list
-item per rule, starting with the identifier:
+item per rule: the identifier, a dash, and on the same line the reason the
+rule has no test yet, such as what the test needs that does not exist:
 
 ```text
 - REQ-OWN-0044 — no test rejects a view stored into a field of an `ins` holder.
@@ -249,6 +254,10 @@ The list only shrinks: a rule on it whose test arrives must leave it in the
 same change (check 5), and a new rule cannot be added to it to avoid writing
 its test, because a change that adds a rule must add its test (AGENTS.md).
 
+The list must be empty before Actus 1.0. The checker enforces it: when the
+version of the `actus` package in `Cargo.toml` is 1.0.0 or later, an entry on
+the list is a problem like a rule without a test (check 7).
+
 ## Consequences
 
 - Each requirement has a stable name that a test, a function, a review and a
@@ -256,7 +265,7 @@ its test, because a change that adds a rule must add its test (AGENTS.md).
 - CI fails when a citation names a rule that does not exist or no longer
   applies, and when a rule loses its last test.
 - The list of rules without a test and the report give the open
-  traceability work in numbers.
+  traceability work in numbers, and the list is empty before Actus 1.0.
 - Identifiers grow with the ADRs that change and with dedicated passes; the
   first pass covers the ownership core.
 
