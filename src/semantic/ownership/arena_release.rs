@@ -85,9 +85,13 @@ impl Analyzer {
     }
 
     /// Whether `index` is an `erg` or `dat` arena parameter, which the callee
-    /// owns and may hand on, as opposed to an `ins` loan of the caller's arena.
+    /// owns and may hand on (REQ-OWN-0002), as opposed to an `ins` loan of the
+    /// caller's arena. A parameter assigned an arena that this verb created no
+    /// longer names the caller's storage (REQ-OWN-0001).
     pub(in crate::semantic) fn is_arena_owner_parameter(&self, index: usize) -> bool {
-        self.parameter_bindings.contains(&index) && self.is_arena_owner(index)
+        self.parameter_bindings.contains(&index)
+            && self.is_arena_owner(index)
+            && !self.reassigned_arena_parameters.contains(&index)
     }
 
     /// Whether `index` is an `ins` parameter, which outlives the verb call.

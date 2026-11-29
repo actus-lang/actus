@@ -134,6 +134,55 @@ rules of a local arena.
 Assigning a new arena to an arena binding (`arena = Arena[64]();`) releases the
 arena it replaces and keeps the binding a placing owner.
 
+## Arenas stay in their verb
+
+The storage of an arena that a verb creates, `Arena[N]()` in its body, is part
+of that verb's frame. It ends when the verb returns, so the arena cannot
+outlive the verb: returning it, alone or inside a value that holds it (a struct
+that owns it, an enum payload or an array), or storing it into a place the
+caller owns, such as an `ins` parameter or a field of one, is rejected with
+`E1077`. The message names the arena, or the value that holds it, and says that
+it is local to the verb.
+
+```actus fails=E1077
+struct Hv {
+    erg arena: Arena[64],
+}
+
+verb make() -> Hv {
+    return Hv { arena: Arena[64](), };
+}
+
+verb main() {
+}
+```
+
+Only an arena the verb received as an `erg` or `dat` parameter, or a holder
+received that way, can be handed back: it is the caller's storage, so the
+caller gets it whole.
+
+```actus
+struct Node {
+    value: Int,
+}
+
+verb give(erg arena: Arena[64]) -> Arena[64] {
+    return arena;
+}
+
+verb main() -> Int {
+    erg arena: Arena[64] = Arena[64]();
+    erg back: Arena[64] = give(arena: arena);
+    erg node = back.place(value: Node { value: 42, });
+    return node.value;
+}
+```
+
+Assigning a new arena to an `erg` or `dat` arena parameter replaces the
+caller's storage with an arena of this verb, so the parameter can no longer be
+returned. Assigning to an `ins` arena parameter only releases the arena the
+caller lent.
+
 ## Lifetime and cleanup
 
 The arena owner controls the lifetime of every value placed into it. When the

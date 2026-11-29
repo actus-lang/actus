@@ -66,6 +66,8 @@ mod literal_contexts;
 mod literal_range;
 #[path = "semantic/loans.rs"]
 mod loans;
+#[path = "semantic/local_arenas.rs"]
+mod local_arenas;
 #[path = "semantic/loop_breaks.rs"]
 mod loop_breaks;
 #[path = "semantic/loop_moves.rs"]

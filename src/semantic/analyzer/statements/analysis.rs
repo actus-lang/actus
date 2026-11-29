@@ -171,6 +171,7 @@ impl Analyzer {
         self.visit_expression(value)?;
         self.move_aggregate_assignment_source(name, value, span)?;
         self.validate_arena_provenance_target(index, name, value, span)?;
+        self.check_local_arena_assignment(index, name, value, span)?;
         let previous_arena = self.binding_arena_provenance.get(&index).copied();
         self.record_binding_provenance(index, value)?;
         if self.binding_holds_arena(index) {

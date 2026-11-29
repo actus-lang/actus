@@ -133,7 +133,10 @@ fn expression_value_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
             DiagnosticCode::CONSTANT_RUNTIME_DEPENDENCY
         }
         SemanticErrorKind::InvalidArenaCapacity { .. } => DiagnosticCode::INVALID_ARENA_CAPACITY,
-        SemanticErrorKind::ArenaReferenceEscape { .. } => DiagnosticCode::ARENA_REFERENCE_ESCAPE,
+        SemanticErrorKind::ArenaReferenceEscape { .. }
+        | SemanticErrorKind::ArenaHolder(ArenaHolderError::LocalArena(_)) => {
+            DiagnosticCode::ARENA_REFERENCE_ESCAPE
+        }
         SemanticErrorKind::CrossArenaReference { .. } => DiagnosticCode::CROSS_ARENA_REFERENCE,
         SemanticErrorKind::ArenaReferenceLive { .. }
         | SemanticErrorKind::ArenaReferenceReleased { .. } => DiagnosticCode::ARENA_REFERENCE_LIVE,

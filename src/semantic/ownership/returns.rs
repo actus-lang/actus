@@ -117,7 +117,12 @@ impl Analyzer {
         Ok(())
     }
 
+    /// Rejects a returned value that refers into an arena of this verb:
+    /// derived values (E1077) and arenas the verb created (REQ-OWN-0001). The
+    /// arena an `erg` or `dat` parameter owns is handed back whole
+    /// (REQ-OWN-0002).
     fn reject_arena_escape(&self, expression: &Expr) -> Result<(), SemanticError> {
+        self.reject_local_arena_return(expression, expression_span(expression))?;
         if self.arena_provenances(expression).is_empty() {
             return Ok(());
         }

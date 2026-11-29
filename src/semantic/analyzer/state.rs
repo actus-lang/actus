@@ -84,6 +84,8 @@ pub(crate) struct Analyzer {
     pub(crate) binding_arena_provenance: HashMap<usize, usize>,
     pub(crate) binding_scope_depth: HashMap<usize, usize>,
     pub(crate) arena_scope_depth: HashMap<usize, usize>,
+    /// `erg` and `dat` arena parameters assigned an arena that the verb created.
+    pub(crate) reassigned_arena_parameters: HashSet<usize>,
     pub(crate) field_arena_provenance: HashMap<(usize, String), usize>,
     pub(crate) expression_arena_provenance: HashMap<ExpressionCacheKey, usize>,
     pub(crate) next_arena_id: usize,

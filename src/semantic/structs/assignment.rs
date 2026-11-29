@@ -190,6 +190,7 @@ impl Analyzer {
         let Some((name, object_span)) = super::access::root_binding(object) else { return Ok(()) };
         let binding_index = self.binding(name, object_span)?;
         self.validate_holder_field_assignment(object, field, value, span)?;
+        self.reject_local_arena_in_parameter_place(object, &format!(".{field}"), value, span)?;
         self.validate_arena_provenance_target(binding_index, name, value, span)?;
         self.field_arena_provenance.remove(&(binding_index, field.to_owned()));
         let arenas = self.arena_provenances(value);
