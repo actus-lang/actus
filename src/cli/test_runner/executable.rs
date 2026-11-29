@@ -11,6 +11,7 @@ use crate::diagnostics::{render_diagnostic, render_unlocated_diagnostic, semanti
 
 use super::collection::{DiscoveredTest, TestGroup};
 use super::dispatcher::append_entry;
+use super::failure::TestFailure;
 
 const KEEP_ARTIFACTS_ENV: &str = "ACTUS_TEST_KEEP_ARTIFACTS";
 
@@ -33,9 +34,9 @@ fn emit_unit_object(
     tests: &[(usize, &DiscoveredTest)],
     dispatch: bool,
     configuration: &CompilerConfiguration,
-) -> Result<Vec<u8>, String> {
+) -> Result<Vec<u8>, TestFailure> {
     let diagnostic = |diagnostic: crate::diagnostics::Diagnostic| {
-        group
+        let line = group
             .source_map
             .lock()
             .localize(&diagnostic)
@@ -48,7 +49,8 @@ fn emit_unit_object(
                     tests[0].1.path.display(),
                     render_unlocated_diagnostic(&diagnostic)
                 )
-            })
+            });
+        TestFailure::coded(line, diagnostic.code())
     };
     let mut program = group.program.clone();
     append_entry(&mut program, tests, dispatch)?;
@@ -70,7 +72,7 @@ fn emit_unit_object(
         .then_some(&group.source_map);
     crate::cli::build::emit_object(&plan, "main", configuration, check_locations)
         .map(|object| object.bytes)
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string().into())
 }
 
 /// Builds the executable that runs `tests` of `group`; each test is paired with
@@ -83,7 +85,7 @@ pub(super) fn build_executable(
     dispatch: bool,
     unit: usize,
     configuration: &CompilerConfiguration,
-) -> Result<TestExecutable, String> {
+) -> Result<TestExecutable, TestFailure> {
     let object = emit_unit_object(group, tests, dispatch, configuration)?;
     let directory = std::env::temp_dir().join(format!("actus-test-{}-{unit}", std::process::id()));
     fs::create_dir_all(&directory)
@@ -95,7 +97,8 @@ pub(super) fn build_executable(
         .and_then(|()| {
             link_objects(&[object_path.as_path()], &built.executable, configuration)
                 .map_err(|error| error.report().unwrap_or_else(|| error.to_string()))
-        });
+        })
+        .map_err(TestFailure::from);
     if keep_artifacts() {
         return linked.map(|()| built);
     }

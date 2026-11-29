@@ -4,6 +4,7 @@ use std::path::Path;
 use crate::configuration::{BackendKind, BuildProfile, CompilerConfiguration, MissingLockfile};
 
 use super::super::conformance::{ConformanceMode, parse_strict_option};
+use super::super::reporting::ExplainHint;
 use super::emission::build_file_with_mode;
 
 #[derive(Clone, Copy)]
@@ -29,25 +30,36 @@ pub(crate) fn build_command(arguments: impl Iterator<Item = String>) -> i32 {
             return 2;
         }
     };
-    let input_configuration = match configured_build(&options) {
+    let hint = ExplainHint::default();
+    let status = build_with_options(&options, &hint);
+    hint.print_if_failed(status);
+    status
+}
+
+fn build_with_options(options: &BuildOptions, hint: &ExplainHint) -> i32 {
+    let input_configuration = match configured_build(options, hint) {
         Ok(configuration) => configuration,
         Err(error) => {
             errln!("{error}");
             return 1;
         }
     };
-    let input = build_input(&options, &input_configuration);
+    let input = build_input(options, &input_configuration);
     build_file_with_mode(
         &input,
         options.output.as_deref().map(Path::new),
         options.emit,
         &input_configuration,
         options.mode,
+        hint,
     )
 }
 
-fn configured_build(options: &BuildOptions) -> Result<CompilerConfiguration, String> {
-    let configuration = configuration_for_build(options.input.as_deref(), options.mode)?;
+fn configured_build(
+    options: &BuildOptions,
+    hint: &ExplainHint,
+) -> Result<CompilerConfiguration, String> {
+    let configuration = configuration_for_build(hint, options.input.as_deref(), options.mode)?;
     let configuration = options.profile.map_or_else(
         || configuration.clone(),
         |profile| configuration.clone().with_profile(profile),
@@ -69,10 +81,12 @@ fn build_input(options: &BuildOptions, configuration: &CompilerConfiguration) ->
 
 /// The error is the complete line to print.
 fn configuration_for_build(
+    hint: &ExplainHint,
     input: Option<&str>,
     mode: ConformanceMode,
 ) -> Result<CompilerConfiguration, String> {
     let configuration = super::super::input::configuration_for_input_with_mode(
+        hint,
         input,
         mode,
         MissingLockfile::Require,

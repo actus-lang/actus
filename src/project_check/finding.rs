@@ -48,6 +48,15 @@ impl Finding {
         Self::Unlocated { path: path.map(str::to_owned), diagnostic: Box::new(diagnostic) }
     }
 
+    /// The code of the finding's diagnostic.
+    pub(crate) fn code(&self) -> &str {
+        match self {
+            Self::Located { diagnostic, .. } | Self::Unlocated { diagnostic, .. } => {
+                diagnostic.code()
+            }
+        }
+    }
+
     /// The finding of a configuration failure.
     pub(crate) fn from_configuration(finding: &ConfigurationFinding) -> Self {
         let diagnostic = finding.diagnostic().clone();

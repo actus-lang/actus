@@ -6,6 +6,7 @@ use crate::codegen::BackendEmitError;
 use crate::configuration::{CompilerConfiguration, EntryContract};
 
 use super::super::super::conformance::{ConformanceMode, validate_package_sources};
+use super::super::super::reporting::ExplainHint;
 use super::super::artifacts::{default_output, write_artifact};
 use super::super::loading::{load_build_program, validate_plan};
 use super::super::options::EmitKind;
@@ -16,7 +17,9 @@ pub(crate) fn build_file(
     emit: EmitKind,
     configuration: &CompilerConfiguration,
 ) -> i32 {
-    build_file_with_mode(input, output, emit, configuration, ConformanceMode::Standard)
+    // `actus watch` builds without the `actus explain` hint.
+    let hint = ExplainHint::default();
+    build_file_with_mode(input, output, emit, configuration, ConformanceMode::Standard, &hint)
 }
 
 pub(crate) fn build_file_with_mode(
@@ -25,8 +28,9 @@ pub(crate) fn build_file_with_mode(
     emit: EmitKind,
     configuration: &CompilerConfiguration,
     mode: ConformanceMode,
+    hint: &ExplainHint,
 ) -> i32 {
-    build_file_with_report(input, output, emit, configuration, true, mode)
+    build_file_with_report(input, output, emit, configuration, true, mode, hint)
 }
 
 pub(crate) fn build_file_quiet(
@@ -34,8 +38,17 @@ pub(crate) fn build_file_quiet(
     output: Option<&Path>,
     emit: EmitKind,
     configuration: &CompilerConfiguration,
+    hint: &ExplainHint,
 ) -> i32 {
-    build_file_with_report(input, output, emit, configuration, false, ConformanceMode::Standard)
+    build_file_with_report(
+        input,
+        output,
+        emit,
+        configuration,
+        false,
+        ConformanceMode::Standard,
+        hint,
+    )
 }
 
 fn build_file_with_report(
@@ -45,8 +58,9 @@ fn build_file_with_report(
     configuration: &CompilerConfiguration,
     report_output: bool,
     mode: ConformanceMode,
+    hint: &ExplainHint,
 ) -> i32 {
-    let Some((source, plan, session)) = load_build_program(input, configuration) else {
+    let Some((source, plan, session)) = load_build_program(hint, input, configuration) else {
         return 1;
     };
     let source_map = session.source_map().clone();
@@ -56,7 +70,7 @@ fn build_file_with_report(
     {
         return 1;
     }
-    if !validate_plan(input, &source, &plan, configuration, &session) {
+    if !validate_plan(hint, input, &source, &plan, configuration, &session) {
         return 1;
     }
     // `validate_plan` already reported a target error with its location.
@@ -66,11 +80,13 @@ fn build_file_with_report(
     ) {
         Ok(caller) => caller,
         Err(error) => {
-            errln!("{}", crate::diagnostics::render_unlocated_semantic_error(&error));
+            let diagnostic = crate::diagnostics::semantic_diagnostic(&error);
+            hint.note_code(diagnostic.code());
+            errln!("{}", crate::diagnostics::render_unlocated_diagnostic(&diagnostic));
             return 1;
         }
     };
-    if !validate_package_sources(&session, Some(Path::new(input)), configuration, mode) {
+    if !validate_package_sources(hint, &session, Some(Path::new(input)), configuration, mode) {
         return 1;
     }
     let Some(fallback_symbol) = first_defined_verb(&caller) else {

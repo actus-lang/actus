@@ -14,8 +14,10 @@ use crate::modules::{ModuleError, ModuleResolutionError, reject_test_verbs};
 use crate::session::CompilationSession;
 
 use super::super::conformance::validate_package_sources;
+use super::super::reporting::ExplainHint;
 use super::TestOptions;
 use super::collection::localized_test_diagnostic;
+use super::failure::TestFailure;
 
 /// What a test directory tests.
 pub(super) enum TestScope {
@@ -37,12 +39,13 @@ pub(super) struct TestDirectory {
 /// source set (limits and documentation), the same set `check` and `build`
 /// validate; then a `meta test` verb in a production file is an error.
 pub(super) fn discover_test_directories(
+    hint: &ExplainHint,
     configuration: &CompilerConfiguration,
     options: &TestOptions,
     session: &CompilationSession,
-) -> Result<Vec<TestDirectory>, String> {
-    if !validate_package_sources(session, None, configuration, options.mode) {
-        return Err("strict source validation failed".to_owned());
+) -> Result<Vec<TestDirectory>, TestFailure> {
+    if !validate_package_sources(hint, session, None, configuration, options.mode) {
+        return Err("strict source validation failed".to_owned().into());
     }
     let source_root = configuration.source_root();
     let project_tests = configuration.project_root().join("tests");
@@ -72,7 +75,7 @@ pub(super) fn discover_test_directories(
 fn module_test_directory(
     directory: &Path,
     source_root: &Path,
-) -> Result<Option<TestDirectory>, String> {
+) -> Result<Option<TestDirectory>, TestFailure> {
     let parent = directory.parent().unwrap_or(source_root);
     if parent == source_root {
         return Err(layout_error(
@@ -105,7 +108,7 @@ fn module_test_directory(
 fn project_test_directory(
     directory: &Path,
     source_root: &Path,
-) -> Result<Option<TestDirectory>, String> {
+) -> Result<Option<TestDirectory>, TestFailure> {
     let files = flat_act_files_with(directory, |nested| {
         // The old mirror layout: name the module tests directory the file
         // belongs in, computed the way the mirror target was.
@@ -129,7 +132,7 @@ fn project_test_directory(
 
 /// The `.act` files directly in a module tests directory; a file in a
 /// subdirectory is an error because one directory is one namespace.
-fn flat_act_files(directory: &Path) -> Result<Vec<PathBuf>, String> {
+fn flat_act_files(directory: &Path) -> Result<Vec<PathBuf>, TestFailure> {
     flat_act_files_with(directory, |nested| {
         layout_error(
             nested,
@@ -144,8 +147,8 @@ fn flat_act_files(directory: &Path) -> Result<Vec<PathBuf>, String> {
 
 fn flat_act_files_with(
     directory: &Path,
-    nested_error: impl Fn(&Path) -> String,
-) -> Result<Vec<PathBuf>, String> {
+    nested_error: impl Fn(&Path) -> TestFailure,
+) -> Result<Vec<PathBuf>, TestFailure> {
     let mut files = Vec::new();
     for path in sorted_entries(directory) {
         if path.is_dir() {
@@ -216,7 +219,7 @@ fn validate_production_source(
     path: &Path,
     configuration: &CompilerConfiguration,
     session: &CompilationSession,
-) -> Result<(), String> {
+) -> Result<(), TestFailure> {
     let source = fs::read_to_string(path)
         .map_err(|error| format!("cannot read `{}`: {error}", path.display()))?;
     let parsed = session.parse(path, &source);
@@ -246,12 +249,16 @@ fn owning_module_directory(path: &Path, source_root: &Path) -> Option<PathBuf> {
     None
 }
 
-fn layout_error(path: &Path, message: &str) -> String {
+fn layout_error(path: &Path, message: &str) -> TestFailure {
     let error = ModuleError::Resolution(ModuleResolutionError::TestLayout {
         path: path.to_owned(),
         message: message.to_owned(),
     });
-    format!("{}: {}", path.display(), render_unlocated_diagnostic(&module_diagnostic(&error)))
+    let diagnostic = module_diagnostic(&error);
+    TestFailure::coded(
+        format!("{}: {}", path.display(), render_unlocated_diagnostic(&diagnostic)),
+        diagnostic.code(),
+    )
 }
 
 fn sorted_entries(directory: &Path) -> Vec<PathBuf> {

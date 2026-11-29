@@ -10,7 +10,7 @@ use std::thread;
 use std::time::{Duration, SystemTime};
 
 use super::build::{EmitKind, build_file};
-use super::check::check_command;
+use super::check::check_without_hint;
 use crate::configuration::{BuildProfile, CompilerConfiguration, MissingLockfile};
 
 struct WatchOptions {
@@ -56,8 +56,11 @@ fn resolve_watch_options(
     options: WatchOptions,
 ) -> Result<(WatchOptions, CompilerConfiguration), String> {
     let WatchOptions { input: explicit_input, build, once, interval, profile } = options;
-    let configuration =
-        super::input::configuration_for_input(explicit_input.as_deref(), MissingLockfile::Require)?;
+    let configuration = super::input::configuration_for_input(
+        &super::reporting::ExplainHint::default(),
+        explicit_input.as_deref(),
+        MissingLockfile::Require,
+    )?;
     let configuration =
         profile.map_or(configuration.clone(), |profile| configuration.with_profile(profile));
     let input = super::input::entry_path(&configuration, explicit_input.as_deref());
@@ -159,7 +162,7 @@ fn execute_once(options: &WatchOptions, configuration: &CompilerConfiguration) -
     if options.build {
         return build_file(input, None, EmitKind::Executable, configuration);
     }
-    check_command(std::iter::once(input.to_owned()))
+    check_without_hint(std::iter::once(input.to_owned()))
 }
 
 fn watched_paths(configuration: &CompilerConfiguration, input: &str) -> Vec<PathBuf> {

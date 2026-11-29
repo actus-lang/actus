@@ -5,24 +5,28 @@ use crate::configuration::{CompilerConfiguration, MissingLockfile};
 use crate::project_check::configuration_finding_for_input;
 
 use super::conformance::ConformanceMode;
-use super::reporting::render_finding;
+use super::reporting::{ExplainHint, render_finding};
 
 pub(super) fn configuration_for_input(
+    hint: &ExplainHint,
     input: Option<&str>,
     missing_lockfile: MissingLockfile,
 ) -> Result<CompilerConfiguration, String> {
-    configuration_for_input_with_mode(input, ConformanceMode::Standard, missing_lockfile)
+    configuration_for_input_with_mode(hint, input, ConformanceMode::Standard, missing_lockfile)
 }
 
 /// Loads the configuration for the project of `input`, or of the current
 /// directory. The error is the complete line to print.
 pub(super) fn configuration_for_input_with_mode(
+    hint: &ExplainHint,
     input: Option<&str>,
     mode: ConformanceMode,
     missing_lockfile: MissingLockfile,
 ) -> Result<CompilerConfiguration, String> {
-    configuration_finding_for_input(input, mode, missing_lockfile)
-        .map_err(|finding| render_finding(&finding, false))
+    configuration_finding_for_input(input, mode, missing_lockfile).map_err(|finding| {
+        hint.note_code(finding.code());
+        render_finding(&finding, false)
+    })
 }
 
 pub(super) use crate::project_check::entry_path;

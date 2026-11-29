@@ -10,15 +10,17 @@ use crate::session::CompilationSession;
 
 use super::super::diagnostics::report_frontend_error;
 use super::super::module_report::report_module_failure;
+use super::super::reporting::ExplainHint;
 
 pub(super) fn load_build_program(
+    hint: &ExplainHint,
     input: &str,
     configuration: &CompilerConfiguration,
 ) -> Option<(String, ModuleCompilationPlan, CompilationSession)> {
     let session = CompilationSession::new();
     let source = read_build_source(input)?;
-    let program = parse_build_source(input, &session, &source)?;
-    let program = resolve_build_program(input, &source, program, configuration, &session)?;
+    let program = parse_build_source(hint, input, &session, &source)?;
+    let program = resolve_build_program(hint, input, &source, program, configuration, &session)?;
     Some((source, program, session))
 }
 
@@ -33,6 +35,7 @@ fn read_build_source(input: &str) -> Option<String> {
 }
 
 fn parse_build_source(
+    hint: &ExplainHint,
     input: &str,
     session: &CompilationSession,
     source: &str,
@@ -40,13 +43,14 @@ fn parse_build_source(
     match session.parse(input, source).program() {
         Ok(program) => Some(program),
         Err(error) => {
-            report_frontend_error(session.source_map(), Path::new(input), source, &error);
+            report_frontend_error(hint, session.source_map(), Path::new(input), source, &error);
             None
         }
     }
 }
 
 fn resolve_build_program(
+    hint: &ExplainHint,
     input: &str,
     source: &str,
     program: crate::ast::Program,
@@ -67,13 +71,14 @@ fn resolve_build_program(
     match plan {
         Ok(plan) => Some(plan),
         Err(error) => {
-            report_module_failure(session, Path::new(input), source, &error);
+            report_module_failure(hint, session, Path::new(input), source, &error);
             None
         }
     }
 }
 
 pub(super) fn validate_plan(
+    hint: &ExplainHint,
     input: &str,
     source: &str,
     plan: &ModuleCompilationPlan,
@@ -82,7 +87,7 @@ pub(super) fn validate_plan(
 ) -> bool {
     let backend = configuration.native_backend().backend().name();
     if let Err(error) = validate_compilation_plan(plan, configuration.target(), backend) {
-        report_module_failure(session, Path::new(input), source, &error);
+        report_module_failure(hint, session, Path::new(input), source, &error);
         return false;
     }
     true
