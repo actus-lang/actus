@@ -4,7 +4,7 @@ use actus::ast::{
 };
 use actus::lexer::scan;
 use actus::parser::parse;
-use actus::semantic::{SemanticErrorKind, SemanticType, TypeRegistry, analyze};
+use actus::semantic::{ConstantError, SemanticErrorKind, SemanticType, TypeRegistry, analyze};
 
 fn analyze_source(
     source: &str,
@@ -372,7 +372,7 @@ fn validates_named_pack_offsets_and_rejects_runtime_offsets() {
     )
     .expect_err("runtime offset names must be rejected");
     assert!(
-        matches!(error.kind, SemanticErrorKind::ConstantRuntimeDependency { name } if name == "runtime_offset")
+        matches!(error.kind, SemanticErrorKind::Constant(ConstantError::RuntimeDependency { name }) if name == "runtime_offset")
     );
 }
 
@@ -403,7 +403,7 @@ fn rejects_duplicate_and_overflowing_constants() {
         "const FIRST: u8 = SECOND; const SECOND: u8 = FIRST; verb main() { return; }",
     )
     .expect_err("constant cycles must be rejected");
-    assert!(matches!(cycle.kind, SemanticErrorKind::ConstantCycle { .. }));
+    assert!(matches!(cycle.kind, SemanticErrorKind::Constant(ConstantError::Cycle { .. })));
 }
 
 #[test]
@@ -421,7 +421,7 @@ fn rejects_runtime_dependencies_in_constant_initializers() {
     )
     .expect_err("constants must not depend on runtime calls");
     assert!(
-        matches!(error.kind, SemanticErrorKind::ConstantRuntimeDependency { name } if name == "ANSWER")
+        matches!(error.kind, SemanticErrorKind::Constant(ConstantError::RuntimeDependency { name }) if name == "ANSWER")
     );
 }
 
@@ -514,7 +514,7 @@ fn rejects_constant_arithmetic_overflow() {
         assert!(
             matches!(
                 &error.kind,
-                SemanticErrorKind::ConstantArithmeticOverflow { operator: found, ty: found_type }
+                SemanticErrorKind::Constant(ConstantError::ArithmeticOverflow { operator: found, ty: found_type })
                     if found == operator && found_type == ty
             ),
             "{source}: {:?}",
@@ -546,7 +546,7 @@ fn rejects_constant_minimum_division_by_minus_one() {
         assert!(
             matches!(
                 &error.kind,
-                SemanticErrorKind::ConstantArithmeticOverflow { operator, ty: found }
+                SemanticErrorKind::Constant(ConstantError::ArithmeticOverflow { operator, ty: found })
                     if operator == "/" && found == ty
             ),
             "{source}: {:?}",
@@ -583,14 +583,14 @@ fn rejects_wrapping_and_saturating_operators_on_non_integers() {
 fn rejects_statically_provable_invalid_integer_operations() {
     let remainder = analyze_source("verb main() -> Int { return 7 % 0; }")
         .expect_err("constant zero remainder must be rejected");
-    assert!(matches!(remainder.kind, SemanticErrorKind::ConstantRemainderByZero));
+    assert!(matches!(remainder.kind, SemanticErrorKind::Constant(ConstantError::RemainderByZero)));
 
     let shift =
         analyze_source("verb main() -> u8 { erg input: u8 = 1; return input << (8 as u8); }")
             .expect_err("constant shift count equal to width must be rejected");
     assert!(matches!(
         shift.kind,
-        SemanticErrorKind::ConstantShiftCountOutOfRange { count, width }
+        SemanticErrorKind::Constant(ConstantError::ShiftCountOutOfRange { count, width })
             if count == "8" && width == 8
     ));
 }

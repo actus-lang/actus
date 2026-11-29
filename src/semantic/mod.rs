@@ -50,8 +50,8 @@ pub use cleanup::{
     TemporaryRelease, UnwindPlan, VerbCleanup,
 };
 pub use errors::{
-    ArenaHolderError, BranchConstruct, LocalArenaEscape, PackLayoutError, ScalarViewTypeError,
-    SemanticError, SemanticErrorKind,
+    ArenaHolderError, BranchConstruct, ConstantError, LocalArenaEscape, PackLayoutError,
+    RealtimeError, RoleMethodError, ScalarViewTypeError, SemanticError, SemanticErrorKind,
 };
 pub use facts::{
     BindingFact, DeclarationFact, FactsUnavailable, IndexedTypeFact, PackFact, PackFieldFact,

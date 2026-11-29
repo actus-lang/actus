@@ -1,7 +1,9 @@
 use actus::diagnostics::semantic_diagnostic;
 use actus::lexer::scan;
 use actus::parser::parse;
-use actus::semantic::{ArgumentRoleSource, SemanticErrorKind, SemanticModel, analyze};
+use actus::semantic::{
+    ArgumentRoleSource, RoleMethodError, SemanticErrorKind, SemanticModel, analyze,
+};
 
 fn analyze_source(source: &str) -> Result<SemanticModel, actus::semantic::SemanticError> {
     let (tokens, errors) = scan(source);
@@ -33,7 +35,7 @@ fn requires_role_and_performance_effect_contracts_to_match() {
     let error = analyze_source(extra).expect_err("implementation-only effects must fail");
     assert!(matches!(
         error.kind,
-        SemanticErrorKind::RoleMethodEffectMismatch { role, method, .. }
+        SemanticErrorKind::RoleMethod(RoleMethodError::EffectMismatch { role, method, .. })
             if role == "Writer" && method == "write"
     ));
 }
@@ -47,7 +49,7 @@ fn requires_role_and_performance_capability_contracts_to_match() {
     let error = analyze_source(extra).expect_err("implementation-only capabilities must fail");
     assert!(matches!(
         error.kind,
-        SemanticErrorKind::RoleMethodCapabilityMismatch { ref role, ref method, .. }
+        SemanticErrorKind::RoleMethod(RoleMethodError::CapabilityMismatch { ref role, ref method, .. })
             if role == "Writer" && method == "write"
     ));
     assert_eq!(semantic_diagnostic(&error).code(), "E1133");
@@ -63,7 +65,7 @@ fn requires_role_and_performance_deterministic_contracts_to_match() {
         .expect_err("an implementation must preserve a deterministic role contract");
     assert!(matches!(
         error.kind,
-        SemanticErrorKind::RoleMethodDeterministicMismatch { ref role, ref method }
+        SemanticErrorKind::RoleMethod(RoleMethodError::DeterministicMismatch { ref role, ref method })
             if role == "Writer" && method == "write"
     ));
     assert_eq!(semantic_diagnostic(&error).code(), "E1136");
@@ -79,7 +81,7 @@ fn requires_role_and_performance_must_use_contracts_to_match() {
         analyze_source(missing).expect_err("missing implementation must-use contract must fail");
     assert!(matches!(
         error.kind,
-        SemanticErrorKind::RoleMethodMustUseMismatch { ref role, ref method, .. }
+        SemanticErrorKind::RoleMethod(RoleMethodError::MustUseMismatch { ref role, ref method, .. })
             if role == "Writer" && method == "write"
     ));
     assert_eq!(semantic_diagnostic(&error).code(), "E1123");
@@ -88,7 +90,7 @@ fn requires_role_and_performance_must_use_contracts_to_match() {
     let error = analyze_source(extra).expect_err("implementation-only must-use contract must fail");
     assert!(matches!(
         error.kind,
-        SemanticErrorKind::RoleMethodMustUseMismatch { ref role, ref method, .. }
+        SemanticErrorKind::RoleMethod(RoleMethodError::MustUseMismatch { ref role, ref method, .. })
             if role == "Writer" && method == "write"
     ));
 }
@@ -139,7 +141,7 @@ fn rejects_mismatched_and_implicit_performance_receivers() {
     let mismatch = analyze_source("struct File { value: Int, } role Writer { verb write(abs self: File) -> Int; } perform Writer for File { verb write(erg self: File) -> Int { return 0; } }")
         .expect_err("receiver role mismatches must fail");
     assert!(
-        matches!(mismatch.kind, SemanticErrorKind::RoleMethodMismatch { role, method } if role == "Writer" && method == "write")
+        matches!(mismatch.kind, SemanticErrorKind::RoleMethod(RoleMethodError::Mismatch { role, method }) if role == "Writer" && method == "write")
     );
 
     let invalid_receiver = analyze_source("role Writer { verb write(abs stream: Int); }")

@@ -1,4 +1,4 @@
-use crate::semantic::SemanticErrorKind;
+use crate::semantic::{RealtimeError, RoleMethodError, SemanticErrorKind};
 
 use super::extended;
 
@@ -92,7 +92,9 @@ fn capability_message(kind: &SemanticErrorKind) -> Option<String> {
         SemanticErrorKind::UnsupportedCapability { capability, target } => {
             format!("capability `{capability}` is not available for target `{target}`")
         }
-        SemanticErrorKind::RoleMethodCapabilityMismatch { role, method, .. } => {
+        SemanticErrorKind::RoleMethod(RoleMethodError::CapabilityMismatch {
+            role, method, ..
+        }) => {
             format!("role method `{role}::{method}` must preserve its capability contract")
         }
         _ => return None,
@@ -144,16 +146,16 @@ fn ownership_contract_message(kind: &SemanticErrorKind) -> Option<String> {
         SemanticErrorKind::DeterministicFloatingPoint => {
             "deterministic code cannot use floating-point types, literals, or operations".to_owned()
         }
-        SemanticErrorKind::RealtimeEffect { callee, effect } => {
+        SemanticErrorKind::Realtime(RealtimeError::Effect { callee, effect }) => {
             format!("realtime code cannot call `{callee}` with effect `{}`", effect.name())
         }
-        SemanticErrorKind::RealtimeUnboundedLoop => {
+        SemanticErrorKind::Realtime(RealtimeError::UnboundedLoop) => {
             "realtime code cannot contain an unbounded `loop`; use a statically bounded range or array loop".to_owned()
         }
-        SemanticErrorKind::RealtimeFloatingPoint => {
+        SemanticErrorKind::Realtime(RealtimeError::FloatingPoint) => {
             "realtime code cannot use floating-point literals or operations".to_owned()
         }
-        SemanticErrorKind::RealtimeUnboundedRecursion => {
+        SemanticErrorKind::Realtime(RealtimeError::UnboundedRecursion) => {
             "realtime code cannot recursively call itself without a static bound".to_owned()
         }
         SemanticErrorKind::StackLimitRecursion => {
@@ -174,13 +176,13 @@ fn ownership_contract_message(kind: &SemanticErrorKind) -> Option<String> {
         SemanticErrorKind::BoundedBudgetExceeded { dimension, limit, required } => {
             bounded_budget_message(dimension, *limit, required)
         }
-        SemanticErrorKind::RoleMethodMustUseMismatch { role, method, .. } => {
+        SemanticErrorKind::RoleMethod(RoleMethodError::MustUseMismatch { role, method, .. }) => {
             format!("role method `{role}::{method}` must preserve its must-use contract")
         }
-        SemanticErrorKind::RoleMethodRealtimeMismatch { role, method } => {
+        SemanticErrorKind::RoleMethod(RoleMethodError::RealtimeMismatch { role, method }) => {
             format!("role method `{role}::{method}` must preserve its realtime contract")
         }
-        SemanticErrorKind::RoleMethodDeterministicMismatch { role, method } => {
+        SemanticErrorKind::RoleMethod(RoleMethodError::DeterministicMismatch { role, method }) => {
             format!("role method `{role}::{method}` must preserve its deterministic contract")
         }
         _ => return None,

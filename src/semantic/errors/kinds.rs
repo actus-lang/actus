@@ -1,4 +1,7 @@
-use super::{ArenaHolderError, PackLayoutError, ScalarViewTypeError};
+use super::{
+    ArenaHolderError, ConstantError, PackLayoutError, RealtimeError, RoleMethodError,
+    ScalarViewTypeError,
+};
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum SemanticErrorKind {
     DuplicateBinding {
@@ -116,13 +119,6 @@ pub enum SemanticErrorKind {
         effect: crate::ast::Effect,
     },
     DeterministicFloatingPoint,
-    RealtimeEffect {
-        callee: String,
-        effect: crate::ast::Effect,
-    },
-    RealtimeUnboundedLoop,
-    RealtimeFloatingPoint,
-    RealtimeUnboundedRecursion,
     StackLimitRecursion,
     MissingStackLimitClaim {
         callee: String,
@@ -190,36 +186,6 @@ pub enum SemanticErrorKind {
         role: String,
         method: String,
     },
-    RoleMethodMismatch {
-        role: String,
-        method: String,
-    },
-    RoleMethodEffectMismatch {
-        role: String,
-        method: String,
-        expected: Vec<crate::ast::Effect>,
-        found: Vec<crate::ast::Effect>,
-    },
-    RoleMethodCapabilityMismatch {
-        role: String,
-        method: String,
-        expected: Vec<crate::ast::Capability>,
-        found: Vec<crate::ast::Capability>,
-    },
-    RoleMethodRealtimeMismatch {
-        role: String,
-        method: String,
-    },
-    RoleMethodDeterministicMismatch {
-        role: String,
-        method: String,
-    },
-    RoleMethodMustUseMismatch {
-        role: String,
-        method: String,
-        expected: Option<String>,
-        found: Option<String>,
-    },
     InvalidRoleReceiver {
         role: String,
         method: String,
@@ -238,12 +204,6 @@ pub enum SemanticErrorKind {
         name: String,
     },
     DuplicateConstantName {
-        name: String,
-    },
-    ConstantCycle {
-        name: String,
-    },
-    ConstantRuntimeDependency {
         name: String,
     },
     DuplicateStructName {
@@ -335,17 +295,6 @@ pub enum SemanticErrorKind {
     PrimitiveCastOutOfRange {
         target: String,
         literal: String,
-    },
-    ConstantRemainderByZero,
-    /// A trapping arithmetic operation on integer literals overflows its type
-    /// (ADR-0115).
-    ConstantArithmeticOverflow {
-        operator: String,
-        ty: String,
-    },
-    ConstantShiftCountOutOfRange {
-        count: String,
-        width: u16,
     },
     /// The two operands of an arithmetic or bitwise operator have different
     /// integer types and neither is an unsuffixed literal (ADR-0119).
@@ -493,6 +442,13 @@ pub enum SemanticErrorKind {
     /// An `abs` role written on a scalar type argument or enum payload.
     ScalarViewType(ScalarViewTypeError),
     ArenaHolder(ArenaHolderError),
+    /// A verb that violates a `realtime` guarantee.
+    Realtime(RealtimeError),
+    /// A role method whose contract differs from the role's declaration.
+    RoleMethod(RoleMethodError),
+    /// A constant declaration or a constant-evaluated expression that is
+    /// rejected.
+    Constant(ConstantError),
     InvalidSerializationContract {
         contract: String,
         reason: String,

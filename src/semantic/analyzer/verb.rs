@@ -1,7 +1,7 @@
 use crate::ast::{VerbDecl, lookup_builtin_type};
 
 use super::super::analyzer::Analyzer;
-use super::super::errors::{SemanticError, SemanticErrorKind};
+use super::super::errors::{RealtimeError, SemanticError, SemanticErrorKind};
 use super::type_contains_float;
 use super::validation::block_guarantees_return;
 
@@ -104,7 +104,7 @@ impl Analyzer {
         if self.current_deterministic {
             SemanticErrorKind::DeterministicFloatingPoint
         } else {
-            SemanticErrorKind::RealtimeFloatingPoint
+            SemanticErrorKind::Realtime(RealtimeError::FloatingPoint)
         }
     }
 

@@ -1,7 +1,7 @@
 use actus::ast::Role;
 use actus::lexer::scan;
 use actus::parser::parse;
-use actus::semantic::{CleanupAction, SemanticErrorKind, analyze};
+use actus::semantic::{CleanupAction, RoleMethodError, SemanticErrorKind, analyze};
 
 fn analyze_source(
     source: &str,
@@ -28,7 +28,7 @@ fn rejects_invalid_drop_contract() {
     let source = "struct Counter { value: Int, } perform Drop for Counter { verb drop(abs self: Counter) { } }";
     let error = analyze_source(source).expect_err("Drop must require an exclusive receiver");
     assert!(
-        matches!(error.kind, SemanticErrorKind::RoleMethodMismatch { role, method } if role == "Drop" && method == "drop")
+        matches!(error.kind, SemanticErrorKind::RoleMethod(RoleMethodError::Mismatch { role, method }) if role == "Drop" && method == "drop")
     );
 }
 

@@ -2,7 +2,7 @@ use crate::ast::{BinaryOp, Expr, PrimitiveType, TypeName, UnaryOp, primitive_typ
 
 use crate::lexer::SourceSpan;
 
-use super::super::errors::{SemanticError, SemanticErrorKind};
+use super::super::errors::{ConstantError, SemanticError, SemanticErrorKind};
 use super::expressions::rules::{binary_operator_name, is_integer_type_name};
 use super::{Analyzer, expression_span};
 
@@ -118,7 +118,7 @@ impl Analyzer {
         }
         if matches!(operator, BinaryOp::Remainder) && is_zero_integer(right) {
             return Err(SemanticError {
-                kind: SemanticErrorKind::ConstantRemainderByZero,
+                kind: SemanticErrorKind::Constant(ConstantError::RemainderByZero),
                 span: expression_span(right),
             });
         }
@@ -166,10 +166,10 @@ fn constant_overflow_error(
     let value = literal_arithmetic_value(&expression)?;
     let (minimum, maximum) = integer_range(left_type)?;
     (value < minimum || value > maximum).then(|| SemanticError {
-        kind: SemanticErrorKind::ConstantArithmeticOverflow {
+        kind: SemanticErrorKind::Constant(ConstantError::ArithmeticOverflow {
             operator: operator.symbol().to_owned(),
             ty: left_type.to_owned(),
-        },
+        }),
         span: SourceSpan::new(expression_span(left).start, expression_span(right).end),
     })
 }
@@ -227,7 +227,10 @@ fn constant_shift_error(
     let count = parse_integer_magnitude(&literal)?;
     let width = integer_width(left_type)?;
     (count >= u128::from(width)).then(|| SemanticError {
-        kind: SemanticErrorKind::ConstantShiftCountOutOfRange { count: literal, width },
+        kind: SemanticErrorKind::Constant(ConstantError::ShiftCountOutOfRange {
+            count: literal,
+            width,
+        }),
         span: expression_span(right),
     })
 }

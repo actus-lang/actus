@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use super::analyzer::Analyzer;
-use super::errors::{PackLayoutError, SemanticError, SemanticErrorKind};
+use super::errors::{ConstantError, PackLayoutError, SemanticError, SemanticErrorKind};
 use super::model::{PackFieldContract, PackLayoutContract};
 use crate::ast::{
     BinaryOp, Expr, PackDecl, PackField, PackStorage, PrimitiveType, Program, Role, TopLevelDecl,
@@ -104,7 +104,9 @@ fn resolve_pack_offsets(
             .and_then(|value| u16::try_from(value).ok())
         else {
             return Err(SemanticError {
-                kind: SemanticErrorKind::ConstantRuntimeDependency { name: name.to_owned() },
+                kind: SemanticErrorKind::Constant(ConstantError::RuntimeDependency {
+                    name: name.to_owned(),
+                }),
                 span: field.span,
             });
         };

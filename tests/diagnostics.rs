@@ -10,7 +10,7 @@ use actus::diagnostics::{
 use actus::lexer::{SourceSpan, scan};
 use actus::modules::{ModuleError, ModuleResolutionError};
 use actus::parser::parse;
-use actus::semantic::{SemanticErrorKind, analyze};
+use actus::semantic::{ConstantError, SemanticErrorKind, analyze};
 
 #[test]
 fn renders_stable_semantic_error_codes_and_locations() {
@@ -151,7 +151,7 @@ fn renders_dynamic_and_constant_diagnostics_without_renderer_panics() {
             "duplicate constant declaration `LIMIT`",
         ),
         (
-            SemanticErrorKind::ConstantCycle { name: "LIMIT".to_owned() },
+            SemanticErrorKind::Constant(ConstantError::Cycle { name: "LIMIT".to_owned() }),
             "E1118",
             "constant `LIMIT` participates in a cyclic initializer",
         ),

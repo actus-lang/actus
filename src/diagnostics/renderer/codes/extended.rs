@@ -1,4 +1,7 @@
-use crate::semantic::{ArenaHolderError, LocalArenaEscape, ScalarViewTypeError, SemanticErrorKind};
+use crate::semantic::{
+    ArenaHolderError, ConstantError, LocalArenaEscape, RoleMethodError, ScalarViewTypeError,
+    SemanticErrorKind,
+};
 
 use super::packing;
 
@@ -35,7 +38,7 @@ fn constant_message(kind: &SemanticErrorKind) -> Option<String> {
         SemanticErrorKind::DuplicateConstantName { name } => {
             format!("duplicate constant declaration `{name}`")
         }
-        SemanticErrorKind::ConstantCycle { name } => {
+        SemanticErrorKind::Constant(ConstantError::Cycle { name }) => {
             format!("constant `{name}` participates in a cyclic initializer")
         }
         SemanticErrorKind::AssignToConstant { name } => format!(
@@ -64,13 +67,15 @@ fn operator_semantic_message(kind: &SemanticErrorKind) -> Option<String> {
         SemanticErrorKind::PrimitiveCastOutOfRange { target, literal } => {
             format!("literal `{literal}` is outside the range of `{target}` in a cast")
         }
-        SemanticErrorKind::ConstantRemainderByZero => {
+        SemanticErrorKind::Constant(ConstantError::RemainderByZero) => {
             "constant remainder divisor is zero".to_owned()
         }
-        SemanticErrorKind::ConstantArithmeticOverflow { operator, ty } if operator == "/" => {
+        SemanticErrorKind::Constant(ConstantError::ArithmeticOverflow { operator, ty })
+            if operator == "/" =>
+        {
             format!("constant `/` overflows `{ty}`; the minimum value divided by `-1` does not fit")
         }
-        SemanticErrorKind::ConstantArithmeticOverflow { operator, ty } => format!(
+        SemanticErrorKind::Constant(ConstantError::ArithmeticOverflow { operator, ty }) => format!(
             "constant `{operator}` overflows `{ty}`; use `{operator}%` to wrap or `{operator}|` to saturate"
         ),
         SemanticErrorKind::MixedIntegerOperands { operator, left, right } => format!(
@@ -79,10 +84,10 @@ fn operator_semantic_message(kind: &SemanticErrorKind) -> Option<String> {
         SemanticErrorKind::VoidValue { callee } => format!(
             "`{callee}` returns nothing, so its call has no value to bind or use; call it as a statement on its own"
         ),
-        SemanticErrorKind::ConstantShiftCountOutOfRange { count, width } => {
+        SemanticErrorKind::Constant(ConstantError::ShiftCountOutOfRange { count, width }) => {
             format!("constant shift count `{count}` is outside the valid range `0..{width}`")
         }
-        SemanticErrorKind::ConstantRuntimeDependency { name } => {
+        SemanticErrorKind::Constant(ConstantError::RuntimeDependency { name }) => {
             format!("constant `{name}` must use a compile-time expression")
         }
         _ => return None,
@@ -372,10 +377,15 @@ fn type_role_declaration_message(kind: &SemanticErrorKind) -> Option<String> {
         SemanticErrorKind::MissingRoleMethod { role, method } => {
             format!("performance for role `{role}` is missing method `{method}`")
         }
-        SemanticErrorKind::RoleMethodMismatch { role, method } => {
+        SemanticErrorKind::RoleMethod(RoleMethodError::Mismatch { role, method }) => {
             format!("method `{method}` does not satisfy role `{role}`")
         }
-        SemanticErrorKind::RoleMethodEffectMismatch { role, method, expected, found } => {
+        SemanticErrorKind::RoleMethod(RoleMethodError::EffectMismatch {
+            role,
+            method,
+            expected,
+            found,
+        }) => {
             format!(
                 "method `{method}` effects do not match role `{role}`: the role allows {}, the implementation declares {}",
                 effect_list(expected),

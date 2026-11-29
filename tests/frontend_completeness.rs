@@ -7,7 +7,7 @@ use actus::diagnostics::{parse_diagnostic, semantic_diagnostic};
 use actus::lexer::scan;
 use actus::modules::{ModuleError, ModuleResolutionError, ModuleResolver, analyze_with_imports};
 use actus::parser::{ParseError, ParseErrorCode, ParseErrorKind, parse};
-use actus::semantic::{SemanticError, SemanticErrorKind, analyze};
+use actus::semantic::{RealtimeError, RoleMethodError, SemanticError, SemanticErrorKind, analyze};
 
 fn parse_source(source: &str) -> Result<Program, ParseError> {
     let (tokens, errors) = scan(source);
@@ -206,7 +206,7 @@ fn realtime_verbs_reject_effects_unbounded_loops_and_floating_point() {
         let error = expect_semantic_error(&source);
         assert!(matches!(
             error.kind,
-            SemanticErrorKind::RealtimeEffect { ref callee, effect: found }
+            SemanticErrorKind::Realtime(RealtimeError::Effect { ref callee, effect: found })
                 if callee == "source" && found.name() == effect
         ));
         assert_eq!(semantic_diagnostic(&error).code(), "E1125");
@@ -214,11 +214,11 @@ fn realtime_verbs_reject_effects_unbounded_loops_and_floating_point() {
 
     let loop_error =
         expect_semantic_error("meta realtime verb tick() -> Int { loop { break; } return 0; }");
-    assert!(matches!(loop_error.kind, SemanticErrorKind::RealtimeUnboundedLoop));
+    assert!(matches!(loop_error.kind, SemanticErrorKind::Realtime(RealtimeError::UnboundedLoop)));
     assert_eq!(semantic_diagnostic(&loop_error).code(), "E1126");
 
     let float_error = expect_semantic_error("meta realtime verb tick() -> f32 { return 1.0f32; }");
-    assert!(matches!(float_error.kind, SemanticErrorKind::RealtimeFloatingPoint));
+    assert!(matches!(float_error.kind, SemanticErrorKind::Realtime(RealtimeError::FloatingPoint)));
     assert_eq!(semantic_diagnostic(&float_error).code(), "E1127");
 
     analyze_source(
@@ -234,7 +234,7 @@ fn realtime_role_contract_is_preserved_by_implementations() {
     );
     assert!(matches!(
         error.kind,
-        SemanticErrorKind::RoleMethodRealtimeMismatch { ref method, .. } if method == "tick"
+        SemanticErrorKind::RoleMethod(RoleMethodError::RealtimeMismatch { ref method, .. }) if method == "tick"
     ));
     assert_eq!(semantic_diagnostic(&error).code(), "E1128");
 }

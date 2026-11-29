@@ -3,7 +3,7 @@ use crate::lexer::SourceSpan;
 use super::super::analyzer::{
     Analyzer, canonical_type_name, type_contains_float, type_name_text_contains_float,
 };
-use super::super::errors::{SemanticError, SemanticErrorKind};
+use super::super::errors::{RealtimeError, SemanticError, SemanticErrorKind};
 use super::VerbSignature;
 
 impl Analyzer {
@@ -16,10 +16,10 @@ impl Analyzer {
         for effect in &signature.effects {
             if self.current_realtime {
                 return Err(SemanticError {
-                    kind: SemanticErrorKind::RealtimeEffect {
+                    kind: SemanticErrorKind::Realtime(RealtimeError::Effect {
                         callee: callee.to_owned(),
                         effect: *effect,
-                    },
+                    }),
                     span,
                 });
             }
@@ -51,11 +51,14 @@ impl Analyzer {
             });
         }
         if self.current_realtime && signature_contains_float(signature) {
-            return Err(SemanticError { kind: SemanticErrorKind::RealtimeFloatingPoint, span });
+            return Err(SemanticError {
+                kind: SemanticErrorKind::Realtime(RealtimeError::FloatingPoint),
+                span,
+            });
         }
         if self.current_realtime && self.current_verb_name.as_deref() == Some(callee) {
             return Err(SemanticError {
-                kind: SemanticErrorKind::RealtimeUnboundedRecursion,
+                kind: SemanticErrorKind::Realtime(RealtimeError::UnboundedRecursion),
                 span,
             });
         }

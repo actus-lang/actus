@@ -1,7 +1,7 @@
 use crate::ast::{Block, BuiltinType, Expr, Stmt, TypeName};
 use crate::lexer::SourceSpan;
 
-use super::super::errors::{SemanticError, SemanticErrorKind};
+use super::super::errors::{RealtimeError, SemanticError, SemanticErrorKind};
 use super::Analyzer;
 
 impl Analyzer {
@@ -13,7 +13,10 @@ impl Analyzer {
             });
         }
         if self.current_realtime {
-            return Err(SemanticError { kind: SemanticErrorKind::RealtimeFloatingPoint, span });
+            return Err(SemanticError {
+                kind: SemanticErrorKind::Realtime(RealtimeError::FloatingPoint),
+                span,
+            });
         }
         Ok(())
     }

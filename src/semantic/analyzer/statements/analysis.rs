@@ -2,7 +2,7 @@ use crate::ast::{Block, Expr, Place, Role, Stmt, TypeName};
 use crate::lexer::SourceSpan;
 use crate::semantic::OwnershipCause;
 
-use super::super::errors::{SemanticError, SemanticErrorKind};
+use super::super::errors::{RealtimeError, SemanticError, SemanticErrorKind};
 use super::is_origin_return_expression;
 use super::{Analyzer, type_name_text_contains_float};
 
@@ -24,7 +24,7 @@ impl Analyzer {
                         kind: if self.current_deterministic {
                             SemanticErrorKind::DeterministicFloatingPoint
                         } else {
-                            SemanticErrorKind::RealtimeFloatingPoint
+                            SemanticErrorKind::Realtime(RealtimeError::FloatingPoint)
                         },
                         span: *span,
                     });

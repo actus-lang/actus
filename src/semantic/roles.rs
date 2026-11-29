@@ -5,7 +5,7 @@ use crate::lexer::SourceSpan;
 
 use super::analyzer::{Analyzer, type_contains_float};
 use super::dynamic::role_method_signature;
-use super::errors::{SemanticError, SemanticErrorKind};
+use super::errors::{RoleMethodError, SemanticError, SemanticErrorKind};
 
 impl Analyzer {
     pub(super) fn register_roles(
@@ -159,10 +159,10 @@ impl Analyzer {
             };
             if !self.method_matches(required, implementation, &perform.target) {
                 return Err(role_error(
-                    SemanticErrorKind::RoleMethodMismatch {
+                    SemanticErrorKind::RoleMethod(RoleMethodError::Mismatch {
                         role: perform.role_name.clone(),
                         method: required.name.clone(),
-                    },
+                    }),
                     implementation.span,
                 ));
             }
@@ -170,12 +170,12 @@ impl Analyzer {
             let found = implementation.signature().effects;
             if !effects_within_role_contract(&expected, &found) {
                 return Err(role_error(
-                    SemanticErrorKind::RoleMethodEffectMismatch {
+                    SemanticErrorKind::RoleMethod(RoleMethodError::EffectMismatch {
                         role: perform.role_name.clone(),
                         method: required.name.clone(),
                         expected,
                         found,
-                    },
+                    }),
                     implementation.span,
                 ));
             }
@@ -199,12 +199,12 @@ impl Analyzer {
             return Ok(());
         }
         Err(role_error(
-            SemanticErrorKind::RoleMethodCapabilityMismatch {
+            SemanticErrorKind::RoleMethod(RoleMethodError::CapabilityMismatch {
                 role: role.to_owned(),
                 method: required.name.clone(),
                 expected,
                 found,
-            },
+            }),
             implementation.span,
         ))
     }
@@ -217,10 +217,10 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         if role_method_signature(required).realtime && !implementation.signature().realtime {
             return Err(role_error(
-                SemanticErrorKind::RoleMethodRealtimeMismatch {
+                SemanticErrorKind::RoleMethod(RoleMethodError::RealtimeMismatch {
                     role: role.to_owned(),
                     method: required.name.clone(),
-                },
+                }),
                 implementation.span,
             ));
         }
@@ -237,10 +237,10 @@ impl Analyzer {
             && !implementation.signature().deterministic
         {
             return Err(role_error(
-                SemanticErrorKind::RoleMethodDeterministicMismatch {
+                SemanticErrorKind::RoleMethod(RoleMethodError::DeterministicMismatch {
                     role: role.to_owned(),
                     method: required.name.clone(),
-                },
+                }),
                 implementation.span,
             ));
         }
@@ -259,12 +259,12 @@ impl Analyzer {
             return Ok(());
         }
         Err(role_error(
-            SemanticErrorKind::RoleMethodMustUseMismatch {
+            SemanticErrorKind::RoleMethod(RoleMethodError::MustUseMismatch {
                 role: role.to_owned(),
                 method: required.name.clone(),
                 expected,
                 found,
-            },
+            }),
             implementation.span,
         ))
     }
@@ -318,10 +318,10 @@ impl Analyzer {
             && method.return_type.is_none();
         if !valid {
             return Err(role_error(
-                SemanticErrorKind::RoleMethodMismatch {
+                SemanticErrorKind::RoleMethod(RoleMethodError::Mismatch {
                     role: "Drop".to_owned(),
                     method: "drop".to_owned(),
-                },
+                }),
                 method.span,
             ));
         }
