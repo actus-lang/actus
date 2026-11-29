@@ -178,7 +178,10 @@ impl Analyzer {
     /// owner live again: it owns the value it was just given. Nothing is
     /// released when the assigned expression itself consumed the old value
     /// (`b = grow(b: dat b)`), and a partially moved owner releases only the
-    /// fields it still owned.
+    /// fields it still owned. An owner whose value was moved or dropped holds
+    /// nothing: the assignment records no release and only revives it.
+    /// REQ-OWN-0049: the assignment makes a moved or dropped binding active again.
+    /// REQ-CLEAN-0055: such an assignment releases nothing.
     pub(in crate::semantic) fn replace_owned_value(&mut self, index: usize, span: SourceSpan) {
         let binding = &self.model.bindings[index];
         if !matches!(binding.role, Role::Erg | Role::Dat) {
@@ -301,6 +304,39 @@ impl Analyzer {
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
         self.ensure_readable(index, name, span)?;
+        self.ensure_writable_role_and_access(index, name, span)
+    }
+
+    /// Checks that a whole assignment to the binding `index` is allowed. A
+    /// binding whose value was moved or dropped passes the ownership check,
+    /// because the assignment reads nothing and gives the binding a new
+    /// value; every other check is the one of a live binding: not `abs`, not
+    /// frozen. A partially moved binding is still rejected (ADR-0132 leaves
+    /// that rule unchanged). Only `visit_assignment` calls it, so every other
+    /// write to a moved binding stays rejected by `ensure_mutable`.
+    /// REQ-OWN-0049: a moved or dropped binding can be assigned like a live one.
+    /// REQ-VIEW-0047: a frozen binding is still rejected.
+    pub(in crate::semantic) fn ensure_assignable(
+        &self,
+        index: usize,
+        name: &str,
+        span: SourceSpan,
+    ) -> Result<(), SemanticError> {
+        if !matches!(
+            self.model.bindings[index].ownership,
+            OwnershipState::Moved | OwnershipState::Dropped
+        ) {
+            self.ensure_readable(index, name, span)?;
+        }
+        self.ensure_writable_role_and_access(index, name, span)
+    }
+
+    fn ensure_writable_role_and_access(
+        &self,
+        index: usize,
+        name: &str,
+        span: SourceSpan,
+    ) -> Result<(), SemanticError> {
         if self.model.bindings[index].role == Role::Abs {
             return Err(SemanticError {
                 kind: SemanticErrorKind::InvalidMutation { name: name.to_owned() },

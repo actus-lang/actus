@@ -96,6 +96,8 @@ mod pattern_messages;
 mod pattern_ownership;
 #[path = "semantic/place_replacements.rs"]
 mod place_replacements;
+#[path = "semantic/reassignment.rs"]
+mod reassignment;
 #[path = "semantic/repr.rs"]
 mod repr;
 #[path = "semantic/roles.rs"]

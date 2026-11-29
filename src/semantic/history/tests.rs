@@ -94,6 +94,29 @@ fn a_field_moved_out_and_assigned_again_is_a_partial_move_then_a_reinitializatio
     assert_eq!(events[1].cause, OwnershipCause::FieldAssignment { field: "b".to_owned() });
 }
 
+/// REQ-OWN-0049, REQ-CLEAN-0055
+#[test]
+fn an_assignment_to_a_moved_binding_is_a_reinitialization_without_a_drop() {
+    let source = format!(
+        "{PRELUDE}verb main() -> Int {{\n    erg data = Buffer[2];\n    take(bytes: data);\n    data = Buffer[4];\n    return 0;\n}}\n"
+    );
+    let model = analyzed(&source);
+    let data = binding_index(&model, "data");
+    assert_eq!(
+        kinds(&model, "data"),
+        [OwnershipEventKind::Moved, OwnershipEventKind::Reinitialized]
+    );
+    let events = model.history.events(data);
+    assert_eq!(events[1].ownership_after, OwnershipState::Active);
+    assert_eq!(events[1].cause, OwnershipCause::Assignment);
+    let before = model.history.state_at(data, offset(&source, "data = Buffer[4]") - 1);
+    assert_eq!(before.ownership, OwnershipState::Moved);
+    let after = model.history.state_at(data, offset(&source, "return 0;"));
+    assert_eq!(after.ownership, OwnershipState::Active);
+    assert!(model.replacement_drops.is_empty(), "the old value was released by its new owner");
+    assert!(model.history_disagreements().is_empty());
+}
+
 #[test]
 fn replacing_a_held_resource_is_a_drop_that_leaves_the_owner_active() {
     let source = format!(

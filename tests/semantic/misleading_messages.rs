@@ -150,6 +150,7 @@ fn identical_operand_types_never_read_expected_equals_found() {
     }
 }
 
+/// REQ-VIEW-0047
 #[test]
 fn changing_a_frozen_binding_says_it_is_frozen() {
     let source = "verb broken(erg buffer: Buffer) { abs view = ref buffer; buffer = make(); }";

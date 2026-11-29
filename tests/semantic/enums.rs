@@ -253,7 +253,7 @@ fn keeps_abs_case_subjects_read_only_and_restores_the_owner() {
 #[test]
 fn consumes_dat_case_subjects_and_rejects_abs_subjects() {
     let moved = analyze_source(
-        "enum Color { Red, } verb broken(erg color: Color) { case dat color { Color.Red => 0, }; color = Color.Red; }",
+        "enum Color { Red, } verb broken(erg color: Color) { case dat color { Color.Red => 0, }; case abs color { Color.Red => 0, }; }",
     )
     .expect_err("dat case subjects must be moved after matching");
     assert!(matches!(

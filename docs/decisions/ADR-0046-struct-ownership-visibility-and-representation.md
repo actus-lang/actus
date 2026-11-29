@@ -202,12 +202,13 @@ transferred by an explicit ownership operation or borrowed through `abs`.
   loan and restores the caller afterward.
 - [REQ-COPY-0002] A struct literal constructs a new aggregate; it does not
   copy another aggregate implicitly.
-- [REQ-OWN-0026] Whole-struct assignment is allowed only for a live mutable
-  destination and a type-compatible source.
+- [REQ-OWN-0026] Whole-struct assignment is allowed only for a mutable
+  destination and a type-compatible source; a destination whose value was
+  moved or dropped becomes live again (ADR-0132).
 - [REQ-CLEAN-0021] The destination's previous owned fields are cleaned up
   before replacement.
-- Assignment must not convert a frozen, suspended, moved, or dropped value
-  into an active owner.
+- An assignment to a moved, dropped, frozen or suspended value follows
+  ADR-0132.
 - [REQ-OWN-0027] Partial field moves are tracked by field path and are joined
   only when all control-flow branches agree on the resulting ownership state.
 

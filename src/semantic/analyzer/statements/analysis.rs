@@ -155,6 +155,11 @@ impl Analyzer {
         }
     }
 
+    /// Analyses `name = value`. A binding whose value was moved or dropped is
+    /// accepted like a live one and is active again afterwards, without a
+    /// release of the old value (`replace_owned_value`).
+    /// REQ-OWN-0049, REQ-CLEAN-0055: assignment revives a moved or dropped binding.
+    /// REQ-OWN-0050: the join of branches is still checked by the branch analysis, not here.
     fn visit_assignment(
         &mut self,
         name: &str,
@@ -162,7 +167,7 @@ impl Analyzer {
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
         let index = self.binding(name, span)?;
-        self.ensure_mutable(index, name, span)?;
+        self.ensure_assignable(index, name, span)?;
         self.reject_write_to_pending_loan(index, "", span)?;
         self.ensure_arena_references_inactive(index, name, span)?;
         self.reject_void_value(value)?;

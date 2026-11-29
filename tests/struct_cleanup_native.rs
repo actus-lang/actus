@@ -26,6 +26,8 @@ mod harness;
 mod large_aggregates;
 #[path = "struct_cleanup_native/place_assignments.rs"]
 mod place_assignments;
+#[path = "struct_cleanup_native/reassignment.rs"]
+mod reassignment;
 #[path = "struct_cleanup_native/structs.rs"]
 mod structs;
 #[path = "struct_cleanup_native/temporaries.rs"]

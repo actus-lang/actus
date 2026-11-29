@@ -235,7 +235,7 @@ fn assert_loan_alias(
     );
 }
 
-/// REQ-VIEW-0046, BUG-0144
+/// REQ-VIEW-0046, REQ-VIEW-0047, BUG-0144
 #[test]
 fn rejects_assignment_to_the_lent_owner_in_a_later_argument() {
     assert_loan_alias(
@@ -246,7 +246,7 @@ fn rejects_assignment_to_the_lent_owner_in_a_later_argument() {
     );
 }
 
-/// REQ-VIEW-0046, BUG-0144
+/// REQ-VIEW-0046, REQ-VIEW-0047, BUG-0144
 #[test]
 fn rejects_assignment_to_the_lent_owner_in_an_earlier_argument() {
     assert_loan_alias(
