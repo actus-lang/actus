@@ -27,6 +27,7 @@ fn check_temporaries(label: &str, verbs: &str, body: &str, expected: &str) {
     assert_eq!(run_on_every_backend(label, &source, expected, 5), BACKENDS_BUILT);
 }
 
+/// REQ-CLEAN-0040, REQ-CLEAN-0041
 #[test]
 fn a_discarded_call_result_is_released_at_the_end_of_its_statement() {
     check_temporaries("discarded-buffer", "", "filled(); print(9);", "9\n");
@@ -52,6 +53,7 @@ erg p: Pair = choose(r: dat r); print(9);",
     );
 }
 
+/// REQ-CLEAN-0040, REQ-CLEAN-0041
 #[test]
 fn a_call_read_through_a_field_or_an_element_is_released_after_the_read() {
     check_temporaries("field-of-call", "", "erg n: Int = pair().a.id; print(n);", "2\n1\n1\n");
@@ -63,6 +65,7 @@ fn a_call_read_through_a_field_or_an_element_is_released_after_the_read() {
     );
 }
 
+/// REQ-CLEAN-0042, REQ-CLEAN-0043
 #[test]
 fn a_failing_nested_try_releases_the_values_its_statement_evaluated() {
     let verbs = "verb run(erg ok: Bool) -> Result[Int, Fail] { erg one: Int = 1; \
@@ -77,6 +80,7 @@ erg no: Bool = false; erg second: Result[Int, Fail] = run(ok: no); report(r: dat
     );
 }
 
+/// REQ-CLEAN-0043, REQ-CLEAN-0044
 #[test]
 fn a_failing_try_in_a_struct_literal_releases_the_fields_built_before_it() {
     let verbs = "verb build(erg ok: Bool) -> Result[Int, Fail] { erg three: Int = 3; \

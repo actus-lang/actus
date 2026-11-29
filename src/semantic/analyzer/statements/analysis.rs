@@ -277,6 +277,7 @@ impl Analyzer {
         self.validate_arena_provenance_for_binding(name, initializer, span)
     }
 
+    /// REQ-OWN-0024: binding an owned aggregate to an `erg` binding moves its source.
     fn initialize_owner_binding(
         &mut self,
         role: &Role,
@@ -390,6 +391,8 @@ impl Analyzer {
         }
     }
 
+    /// REQ-VIEW-0034: values of two arenas cannot be mixed. REQ-VIEW-0032: an arena-derived value
+    /// cannot outlive its arena.
     fn validate_arena_provenance_for_binding(
         &self,
         name: &str,
@@ -418,6 +421,7 @@ impl Analyzer {
         Ok(())
     }
 
+    /// REQ-VIEW-0034, REQ-VIEW-0032: as `validate_arena_provenance_for_binding`, for an assignment.
     pub(crate) fn validate_arena_provenance_target(
         &self,
         binding_index: usize,

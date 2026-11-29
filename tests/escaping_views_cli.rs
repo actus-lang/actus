@@ -31,6 +31,7 @@ fn actus(label: &str, args: &[&str], source: &str) -> Output {
 const PRELUDE: &str = "struct Hv { abs b: Buffer, } struct Holder { erg kept: Hv, } \
 verb make(abs src: Buffer) -> Hv { return Hv { b: src, }; } ";
 
+/// REQ-VIEW-0013
 #[test]
 fn check_rejects_returning_a_view_of_a_local_inside_an_aggregate() {
     for (label, declarations) in [
@@ -100,6 +101,7 @@ fn check_accepts_views_of_abs_parameters_and_views_that_stay_in_the_verb() {
     }
 }
 
+/// REQ-VIEW-0017
 #[test]
 fn executes_a_returned_aggregate_that_views_an_abs_parameter() {
     let source = format!(

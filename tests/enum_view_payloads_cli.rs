@@ -62,6 +62,7 @@ fn check(label: &str, source: &str) -> Output {
     output
 }
 
+/// REQ-VIEW-0018
 #[test]
 fn a_view_payload_is_built_and_read_through_a_case() {
     assert_exit_code(
@@ -138,6 +139,7 @@ verb main() {
     assert!(String::from_utf8_lossy(&output.stderr).contains("E1009"));
 }
 
+/// REQ-VIEW-0019
 #[test]
 fn check_rejects_a_scalar_view_payload() {
     let output = check("scalar", "enum Slot { Held(abs Int), Empty, }\nverb main() {}\n");

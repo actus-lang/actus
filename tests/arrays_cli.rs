@@ -24,6 +24,7 @@ fn executes_indexed_pack_field_reads_and_writes_natively() {
     assert_eq!(status.code(), Some(42));
 }
 
+/// REQ-CG-0004
 #[cfg(unix)]
 #[test]
 fn executes_nested_indexed_pack_field_access_natively() {
@@ -226,6 +227,7 @@ fn emits_object_and_executable_for_the_same_serialization_contract() {
     let _ = fs::remove_file(executable);
 }
 
+/// REQ-COPY-0019
 #[cfg(unix)]
 #[test]
 fn executes_inferred_abs_and_ins_roles_natively() {
@@ -236,6 +238,7 @@ fn executes_inferred_abs_and_ins_roles_natively() {
     assert_eq!(status.code(), Some(42));
 }
 
+/// REQ-VIEW-0035
 #[cfg(unix)]
 #[test]
 fn executes_generated_scalar_abs_argument_natively() {
@@ -246,6 +249,7 @@ fn executes_generated_scalar_abs_argument_natively() {
     assert_eq!(status.code(), Some(42));
 }
 
+/// REQ-VIEW-0035
 #[cfg(unix)]
 #[test]
 fn executes_generated_indexed_scalar_abs_argument_natively() {
@@ -313,6 +317,7 @@ fn emits_object_and_executable_for_generated_scalar_abs_argument() {
     let _ = fs::remove_file(executable);
 }
 
+/// REQ-CG-0004
 #[cfg(unix)]
 #[test]
 fn executes_indexed_array_backed_pack_storage_natively() {
@@ -441,6 +446,7 @@ fn executes_pack_backed_array_iteration_natively() {
     assert_eq!(status.code(), Some(42));
 }
 
+/// REQ-COPY-0003, REQ-CG-0005
 #[cfg(unix)]
 #[test]
 fn executes_explicit_scalar_copy_natively() {
@@ -451,6 +457,7 @@ fn executes_explicit_scalar_copy_natively() {
     assert_eq!(status.code(), Some(42));
 }
 
+/// REQ-TYPE-0004, REQ-CG-0003, REQ-CG-0006
 #[cfg(unix)]
 #[test]
 fn executes_direct_and_computed_fixed_slot_selection_natively() {
@@ -1018,6 +1025,7 @@ fn reports_a_dynamic_value_that_exceeds_u8_range() {
     );
 }
 
+/// REQ-CG-0003, REQ-TYPE-0006
 #[cfg(unix)]
 #[test]
 fn reports_a_dynamic_array_index_out_of_bounds() {
@@ -1079,6 +1087,7 @@ fn places_contiguous_arrays_in_an_arena_without_reallocation() {
     assert_eq!(status.code(), Some(42));
 }
 
+/// REQ-CG-0004
 #[cfg(unix)]
 #[test]
 fn mutates_indexed_pack_fields_in_place() {

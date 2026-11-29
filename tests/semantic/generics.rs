@@ -284,6 +284,7 @@ fn rejects_different_generic_arguments_as_distinct_types() {
     );
 }
 
+/// REQ-OWN-0028, REQ-TYPE-0003
 #[test]
 fn rejects_direct_recursive_generic_layouts() {
     let error = analyze_source("struct Node[T] { next: Node[T], }")

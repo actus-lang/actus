@@ -110,7 +110,7 @@ impl Analyzer {
     }
 
     /// Whether the payload slot that a constructor argument fills is declared
-    /// `abs` in the user enum, by position or by field name.
+    /// `abs` in the user enum, by position or by field name (REQ-VIEW-0018).
     fn variant_slot_is_view(
         &self,
         enum_name: &str,
@@ -186,6 +186,8 @@ impl Analyzer {
     /// end of the block that receives the result, with the same diagnostics
     /// for a later drop, move or mutation. A result that cannot hold a view,
     /// or a `-> abs` result (tracked by its origin), borrows nothing.
+    /// REQ-VIEW-0020, REQ-VIEW-0021: a result that can hold a view freezes every non-scalar `abs`
+    /// argument. REQ-VIEW-0022: a chained call freezes the holder it reads from.
     pub(in crate::semantic) fn register_call_result_views(
         &mut self,
         arguments: &[Argument],
@@ -251,6 +253,8 @@ impl Analyzer {
     /// only views of the verb's own `abs` parameters (ADR-0021, ADR-0046 2.3).
     /// A view of a local or of a value the verb owns would dangle after the
     /// verb returns, so the compiler rejects it at the expression.
+    /// REQ-VIEW-0013, REQ-VIEW-0033: a view of a local cannot be returned or stored in a
+    /// longer-lived owner.
     pub(in crate::semantic) fn reject_escaping_views(
         &self,
         expression: &Expr,

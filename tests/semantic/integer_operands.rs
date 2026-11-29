@@ -86,6 +86,7 @@ fn compound_assignments_reject_mixed_integer_types() {
     }
 }
 
+/// REQ-TYPE-0002
 #[test]
 fn compound_assignments_to_fields_and_elements_reject_mixed_integer_types() {
     let field = "struct Counter { value: u8, } verb main() { erg c = Counter { value: 1u8, }; erg big: u32 = 2u32; c.value += big; }";

@@ -79,6 +79,7 @@ fn renders_unknown_verb_diagnostics_with_a_stable_code() {
     assert_eq!(semantic_diagnostic(&error).code(), "E1069");
 }
 
+/// REQ-CLEAN-0009
 #[test]
 fn reserved_drop_message_names_the_perform_drop_form() {
     let source = "struct Counter { n: Int, }\nverb drop(ins self: Counter) {}\nverb main() {}\n";
@@ -526,6 +527,7 @@ fn invalid_float_type_has_its_own_lexical_code() {
     assert_eq!(lexical_code("1.5f16"), "E0027");
 }
 
+/// REQ-COPY-0023
 #[test]
 fn moving_a_field_out_of_a_zero_on_drop_owner_has_its_own_code() {
     let source = "meta repr(C) meta zero_on_drop struct Secret { key_a: u64, } verb take(dat value: u64) { } verb main() { erg secret = Secret { key_a: 1u64 }; take(value: dat secret.key_a); }";

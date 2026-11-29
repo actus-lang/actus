@@ -28,6 +28,7 @@ fn rejects_zero_and_non_numeric_arena_capacity() {
     }
 }
 
+/// REQ-VIEW-0032
 #[test]
 fn rejects_arena_derived_reference_escaping_through_return() {
     let error = analyze_source(
@@ -37,6 +38,7 @@ fn rejects_arena_derived_reference_escaping_through_return() {
     assert!(matches!(error, SemanticErrorKind::ArenaReferenceEscape { name } if name == "node"));
 }
 
+/// REQ-VIEW-0033
 #[test]
 fn rejects_arena_reference_assignment_to_an_outer_scope() {
     let error = analyze_source(
@@ -46,6 +48,7 @@ fn rejects_arena_reference_assignment_to_an_outer_scope() {
     assert!(matches!(error, SemanticErrorKind::ArenaReferenceEscape { name } if name == "outer"));
 }
 
+/// REQ-VIEW-0032
 #[test]
 fn rejects_arena_reference_hidden_in_a_returned_struct() {
     let error = analyze_source(
@@ -55,6 +58,7 @@ fn rejects_arena_reference_hidden_in_a_returned_struct() {
     assert!(matches!(error, SemanticErrorKind::ArenaReferenceEscape { .. }));
 }
 
+/// REQ-VIEW-0034
 #[test]
 fn rejects_linking_values_from_two_distinct_arenas() {
     let error = analyze_source(
@@ -119,6 +123,7 @@ fn rejects_an_arena_move_while_an_ins_view_is_live() {
     );
 }
 
+/// REQ-OWN-0044
 #[test]
 fn rejects_a_placed_value_read_after_its_arena_is_released() {
     for (label, consume) in [

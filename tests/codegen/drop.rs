@@ -6,6 +6,7 @@ use std::process::Command;
 #[cfg(unix)]
 use actus::cli::run_with_args;
 
+/// REQ-CLEAN-0005, REQ-CLEAN-0006
 #[cfg(unix)]
 #[test]
 fn invokes_user_drop_contract_in_lifo_order() {
@@ -33,6 +34,7 @@ fn invokes_user_drop_contract_in_lifo_order() {
     let _ = fs::remove_file(output);
 }
 
+/// REQ-CLEAN-0015
 #[cfg(unix)]
 #[test]
 fn try_error_path_runs_drop_before_returning_err() {

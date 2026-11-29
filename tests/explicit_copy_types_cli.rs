@@ -64,6 +64,7 @@ const PRELUDE: &str = "struct Inner { number: Int, } struct Holder { held: Inner
 enum Mode { Idle, Busy, } struct Slot { mode: Mode, } \
 verb take(erg held: Inner) {} verb take_mode(erg mode: Mode) {} ";
 
+/// REQ-COPY-0001
 #[test]
 fn check_rejects_use_of_a_struct_or_an_enum_after_it_moved() {
     for (label, body) in [
@@ -99,6 +100,7 @@ fn check_rejects_use_of_a_struct_or_an_enum_after_it_moved() {
     }
 }
 
+/// REQ-OWN-0030
 #[test]
 fn check_accepts_reads_of_a_struct_and_an_enum() {
     let body = "erg a = Inner { number: 1, }; erg m = Mode.Idle; print(a.number); print(a.number); \
@@ -108,6 +110,7 @@ fn check_accepts_reads_of_a_struct_and_an_enum() {
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
 }
 
+/// REQ-COPY-0012
 #[test]
 fn check_accepts_a_written_copy_of_a_meta_copy_type() {
     let source = "meta copy struct Stamp { tick: u32, } meta copy enum Level { Low, High, } \
@@ -118,6 +121,7 @@ fn check_accepts_a_written_copy_of_a_meta_copy_type() {
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
 }
 
+/// REQ-DIAG-0002, REQ-COPY-0005
 #[test]
 fn check_rejects_a_copy_of_a_type_that_is_not_a_copy_type() {
     for (label, body) in [
@@ -132,6 +136,7 @@ fn check_rejects_a_copy_of_a_type_that_is_not_a_copy_type() {
     }
 }
 
+/// REQ-COPY-0011
 #[test]
 fn check_rejects_meta_copy_over_a_field_that_is_not_a_copy_type() {
     let support = "struct Plain { tick: u32, } enum PlainMode { Idle, } \
@@ -154,6 +159,7 @@ fn check_rejects_meta_copy_over_a_field_that_is_not_a_copy_type() {
     }
 }
 
+/// REQ-COPY-0009, REQ-COPY-0010
 #[test]
 fn check_accepts_meta_copy_over_copy_types() {
     let source = "meta copy struct Stamp { tick: u32, } meta copy enum Level { Low, High(u8), } \
@@ -181,6 +187,7 @@ meta copy struct Frame { stamp: Stamp, values: Array[u8, 4], } struct Holder { s
 meta copy enum Level { Low, High(u8), } \
 verb bump(erg stamp: Stamp) -> u32 { stamp.length += 2u32; return stamp.length; } ";
 
+/// REQ-COPY-0003
 #[test]
 fn executes_a_copy_that_changes_without_changing_the_original() {
     let source = format!(
@@ -239,6 +246,7 @@ fn executes_a_copy_of_an_enum_with_a_payload() {
 const CELL: &str = "pack Cell { erg storage: u16; layout little; fields { erg kind: u8 at 0; erg size: u8 at 8; } } \
 struct Holder { held: Cell, } verb take(erg held: Cell) {} ";
 
+/// REQ-COPY-0008, REQ-OWN-0033
 #[test]
 fn check_rejects_use_of_a_pack_after_it_moved() {
     for (label, body) in [
@@ -269,6 +277,7 @@ fn check_accepts_reads_and_a_written_copy_of_a_meta_copy_pack() {
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
 }
 
+/// REQ-COPY-0015
 #[test]
 fn check_rejects_a_copy_of_a_pack_that_is_not_meta_copy() {
     let output = actus(
@@ -299,6 +308,7 @@ meta copy pack Header { erg storage: Array[u8, 4]; layout little; fields { \
 erg kind: u8 at 0; erg length: u16 at 8; erg flag: u8 at 24; } } \
 struct Slot { register: Register, } verb bump(erg register: Register) -> u8 { register.channel = 31; return register.channel as u8; } ";
 
+/// REQ-COPY-0016
 #[test]
 fn executes_a_pack_copy_that_changes_without_changing_the_original() {
     let source = format!(
@@ -310,6 +320,7 @@ fn executes_a_pack_copy_that_changes_without_changing_the_original() {
     assert_eq!(run_on_every_backend("pack-independent", &source), BACKENDS_BUILT);
 }
 
+/// REQ-COPY-0016
 #[test]
 fn executes_a_copy_of_an_array_backed_pack_that_changes_without_changing_the_original() {
     let source = format!(

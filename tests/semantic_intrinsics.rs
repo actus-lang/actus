@@ -113,6 +113,7 @@ fn accepts_compiler_provided_buffer_length() {
     .expect("buffer_length should accept a read-only buffer");
 }
 
+/// REQ-COPY-0003, REQ-COPY-0020
 #[test]
 fn accepts_explicit_copy_of_integer_and_boolean_scalars() {
     analyze_source(
@@ -143,6 +144,7 @@ fn accepts_bounded_for_ranges_and_rejects_non_integer_bindings() {
         .expect_err("range bounds must use the declared integer type");
 }
 
+/// REQ-COPY-0006
 #[test]
 fn rejects_copy_without_an_explicit_read_only_role() {
     let error = analyze_source(
@@ -156,6 +158,7 @@ fn rejects_copy_without_an_explicit_read_only_role() {
     ));
 }
 
+/// REQ-COPY-0004, REQ-COPY-0007
 #[test]
 fn rejects_copy_of_owned_aggregate_values() {
     let error = analyze_source(

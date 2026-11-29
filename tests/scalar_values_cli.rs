@@ -37,6 +37,7 @@ fn run(label: &str, backend: &str, source: &str) -> Option<i32> {
     status.code()
 }
 
+/// REQ-COPY-0018
 #[test]
 fn a_bound_scalar_and_its_source_hold_the_same_value() {
     let source = "verb main() -> Int {
@@ -52,6 +53,7 @@ fn a_bound_scalar_and_its_source_hold_the_same_value() {
     assert!(ran > 0 || cfg!(not(any(feature = "llvm", feature = "cranelift"))), "no back end ran");
 }
 
+/// REQ-COPY-0018, REQ-COPY-0019
 #[test]
 fn a_scalar_parameter_is_usable_after_binding_it() {
     let source = "verb twice(erg n: Int) -> Int { erg m = n; return n + m; }
@@ -61,6 +63,7 @@ verb main() -> Int { erg a: Int = 3; return twice(n: a); }";
     }
 }
 
+/// REQ-COPY-0022
 #[test]
 fn a_scalar_expression_is_accepted_by_an_erg_parameter() {
     let source = "verb take(erg n: Int) -> Int { return n; }

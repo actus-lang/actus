@@ -27,6 +27,7 @@ fn escaped_name(label: &str, result: Result<(), SemanticErrorKind>) -> String {
     }
 }
 
+/// REQ-VIEW-0025
 #[test]
 fn an_if_value_freezes_the_sources_of_every_arm() {
     let error = analyze_main(
@@ -37,6 +38,7 @@ fn an_if_value_freezes_the_sources_of_every_arm() {
     assert!(matches!(error, SemanticErrorKind::DropFrozen { name, .. } if name == "local"));
 }
 
+/// REQ-VIEW-0025
 #[test]
 fn an_if_or_case_value_returned_holds_the_views_of_its_arms() {
     let result = analyze_program(
@@ -51,6 +53,7 @@ fn an_if_or_case_value_returned_holds_the_views_of_its_arms() {
     assert_eq!(escaped_name("case", result), "local");
 }
 
+/// REQ-VIEW-0026
 #[test]
 fn a_case_pattern_variable_holds_the_views_of_its_subject() {
     let result = analyze_program(
@@ -69,6 +72,7 @@ fn a_case_pattern_variable_holds_the_views_of_its_subject() {
     assert_eq!(escaped_name("dat payload", result), "local");
 }
 
+/// REQ-VIEW-0026
 #[test]
 fn a_case_pattern_variable_of_an_abs_parameter_derives_from_it() {
     analyze_program(
@@ -79,6 +83,7 @@ fn a_case_pattern_variable_of_an_abs_parameter_derives_from_it() {
     .expect("a view of an abs parameter may be returned");
 }
 
+/// REQ-VIEW-0009, REQ-VIEW-0033
 #[test]
 fn a_view_of_an_inner_local_cannot_be_stored_in_an_outer_place() {
     for (label, body) in [
@@ -121,6 +126,7 @@ fn a_view_stored_through_an_ins_element_must_come_from_an_abs_parameter() {
     .expect("a view of an abs parameter may be stored through an ins element");
 }
 
+/// REQ-VIEW-0023
 #[test]
 fn a_view_stored_in_an_element_freezes_its_source() {
     let error = analyze_main(
@@ -170,6 +176,7 @@ fn a_source_that_lives_as_long_as_its_holder_is_accepted() {
     }
 }
 
+/// REQ-VIEW-0023
 #[test]
 fn a_branch_that_stored_a_view_keeps_the_source_frozen_after_it() {
     let error = analyze_main(

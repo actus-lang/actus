@@ -33,6 +33,7 @@ verb touch(ins held: Buffer) {} ";
 
 const LOCAL: &str = "erg local: Buffer = Buffer[4]; ";
 
+/// REQ-VIEW-0020
 #[test]
 fn check_rejects_changing_a_source_while_a_call_result_views_it() {
     for (label, body, code) in [
@@ -59,6 +60,7 @@ fn check_rejects_changing_a_source_while_a_call_result_views_it() {
     }
 }
 
+/// REQ-VIEW-0020
 #[test]
 fn check_gives_the_call_the_same_error_as_the_direct_construction() {
     let call = actus(
@@ -80,6 +82,7 @@ fn check_gives_the_call_the_same_error_as_the_direct_construction() {
     assert_eq!(code(&call), code(&direct));
 }
 
+/// REQ-VIEW-0021
 #[test]
 fn check_accepts_a_source_once_the_result_block_has_ended_or_holds_no_view() {
     for (label, body) in [

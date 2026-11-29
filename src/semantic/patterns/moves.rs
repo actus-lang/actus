@@ -4,6 +4,8 @@ use crate::semantic::analyzer::Analyzer;
 use crate::semantic::errors::{SemanticError, SemanticErrorKind};
 
 impl Analyzer {
+    /// REQ-CLEAN-0001: the owned payloads that a `case dat` arm did not move are cleaned up in
+    /// reverse declaration order, skipping the transferred paths.
     pub(in crate::semantic) fn register_unbound_payload_cleanup(
         &mut self,
         subject: &Expr,

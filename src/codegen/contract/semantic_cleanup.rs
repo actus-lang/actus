@@ -3,6 +3,7 @@ use super::{
     BackendCleanupOrigin, BackendCleanupPlan, BackendCleanupProvider, BackendContractError,
 };
 
+/// REQ-CG-0001: lowers the plans of the analyzer as they are, in the same order.
 pub fn lower_semantic_cleanup_with_provider(
     model: &crate::semantic::SemanticModel,
     provider: &impl BackendCleanupProvider,

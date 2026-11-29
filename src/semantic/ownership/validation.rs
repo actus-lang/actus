@@ -7,6 +7,7 @@ use crate::semantic::history::{OwnershipCause, OwnershipEventKind, Transition};
 use crate::semantic::state::{AccessState, OwnershipState};
 
 impl Analyzer {
+    /// REQ-OWN-0008: `case dat` marks the whole subject `Moved` before the arms are evaluated.
     pub(in crate::semantic) fn consume_case_subject(
         &mut self,
         subject: &Expr,
@@ -112,6 +113,8 @@ impl Analyzer {
     /// `erg` or move-only struct field, an enum payload, or an `erg` argument.
     /// A field of an owner moves by its field path (ADR-0046 2.2); any other
     /// source is consumed as for an `erg` binding.
+    /// REQ-OWN-0029: the source of a value stored into an owning slot moves, whether the type holds
+    /// a resource or only plain data.
     pub(in crate::semantic) fn consume_owned_source(
         &mut self,
         expression: &Expr,
@@ -316,6 +319,10 @@ impl Analyzer {
         Ok(())
     }
 
+    /// REQ-CLEAN-0014: an owner frozen by a live view cannot be dropped. REQ-CLEAN-0011: an `abs`
+    /// view or an `ins` loan is never dropped.
+    /// REQ-CLEAN-0034: `drop(x)` ends the ownership of `x` and plans its cleanup where it is
+    /// written.
     pub(in crate::semantic) fn drop_binding(
         &mut self,
         name: &str,

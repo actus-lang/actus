@@ -21,6 +21,7 @@ const ARENA: &str = "erg source: Arena[64] = Arena[64](); ";
 const BUFFER: &str = "erg source: Buffer = Buffer[4]; ";
 const STRUCT: &str = "erg source = Inner { number: 1, }; ";
 
+/// REQ-COPY-0002
 #[test]
 fn a_plain_field_moves_every_move_only_source_like_an_erg_field() {
     for (label, declare, plain, owned, reuse) in [
@@ -141,6 +142,7 @@ fn a_plain_field_moves_the_erg_field_it_is_built_from() {
     }
 }
 
+/// REQ-OWN-0020
 #[test]
 fn a_plain_field_cannot_move_a_resource_out_of_another_plain_field() {
     let error = analyze_main(&format!(

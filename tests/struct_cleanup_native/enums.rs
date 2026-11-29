@@ -4,6 +4,7 @@
 
 use super::harness::check;
 
+/// REQ-CLEAN-0032
 #[test]
 fn a_payload_of_an_option_is_released_at_scope_end() {
     check(
@@ -22,6 +23,7 @@ fn a_payload_with_a_drop_role_is_cleaned_up_at_scope_end() {
     );
 }
 
+/// REQ-CLEAN-0032
 #[test]
 fn a_user_enum_is_cleaned_up_by_its_active_variant() {
     check(
@@ -31,6 +33,7 @@ fn a_user_enum_is_cleaned_up_by_its_active_variant() {
     );
 }
 
+/// REQ-CLEAN-0032
 #[test]
 fn an_option_releases_the_payload_of_some_and_nothing_for_none() {
     check(
@@ -50,6 +53,7 @@ fn a_user_enum_runs_the_drop_of_its_active_payload() {
     );
 }
 
+/// REQ-CLEAN-0034
 #[test]
 fn an_enum_dropped_explicitly_releases_its_payload_there() {
     check("slot-dropped", "erg held: Slot = Slot.Held(Mark.On); drop(held); print(9);", "4\n9\n");

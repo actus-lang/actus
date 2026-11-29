@@ -14,6 +14,7 @@ fn semantic_error(source: &str) -> (String, String) {
     (diagnostic.code().to_owned(), diagnostic.message().to_owned())
 }
 
+/// REQ-OWN-0013
 #[test]
 fn an_if_that_drops_on_one_path_says_if() {
     let (code, message) = semantic_error(
@@ -38,6 +39,7 @@ fn a_case_that_drops_in_one_arm_says_case() {
     );
 }
 
+/// REQ-OWN-0016
 #[test]
 fn a_loop_that_moves_before_break_names_the_loop_exits() {
     let (code, message) = semantic_error(
@@ -50,6 +52,7 @@ fn a_loop_that_moves_before_break_names_the_loop_exits() {
     );
 }
 
+/// REQ-OWN-0018
 #[test]
 fn a_short_circuit_operand_that_moves_names_the_operator() {
     let (code, message) = semantic_error(

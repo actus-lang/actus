@@ -24,6 +24,7 @@ fn actus(label: &str, command: &str, source: &str) -> Output {
 const PRELUDE: &str = "struct Plain { number: Int, } struct ViewBuffer { abs held: Buffer, } \
 struct ViewPlain { abs held: Plain, } ";
 
+/// REQ-VIEW-0011
 #[test]
 fn check_rejects_changing_a_source_while_an_abs_field_views_it() {
     for (label, body, code) in [
@@ -60,6 +61,7 @@ fn check_rejects_changing_a_source_while_an_abs_field_views_it() {
     }
 }
 
+/// REQ-VIEW-0030
 #[test]
 fn check_rejects_storing_a_call_scope_loan_in_an_abs_field() {
     let source = format!(
@@ -106,6 +108,7 @@ verb main() -> Int { erg plain = Plain { number: 42, }; erg holder = View { plai
     let _ = fs::remove_file(output);
 }
 
+/// REQ-VIEW-0015
 #[test]
 fn check_rejects_an_abs_field_of_a_scalar_type_and_accepts_viewable_types() {
     for (label, field) in

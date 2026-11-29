@@ -42,6 +42,7 @@ impl Parser {
         })
     }
 
+    /// REQ-PARSE-0001: a guard is written `Pattern if condition => body`.
     fn parse_case_branch(&mut self) -> Result<CaseBranch, ParseError> {
         let pattern = self.parse_pattern()?;
         let start = pattern_span(&pattern).start;

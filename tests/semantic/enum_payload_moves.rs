@@ -25,6 +25,7 @@ const STRUCT: &str = "erg source = Inner { number: 1, }; ";
 const ARRAY: &str = "erg source: Array[Buffer, 2] = Array[Buffer, 2](); ";
 const WRAPPED: &str = "erg source: Option[Buffer] = Option[Buffer].None; ";
 
+/// REQ-OWN-0029
 #[test]
 fn a_payload_moves_every_move_only_source_into_the_enum_value() {
     for (label, declare, construct, reuse) in [

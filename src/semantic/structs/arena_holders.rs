@@ -15,6 +15,8 @@ const HOLDER_SEARCH_DEPTH: usize = 8;
 /// Rejects a struct field of an arena type whose role is not `erg` (E1148).
 /// An `ins` field keeps its own error, and a `meta copy` struct keeps E1146,
 /// which is reported for the same field later.
+/// REQ-TYPE-0011: an arena field is declared `erg`, otherwise `E1148`. REQ-COPY-0026: a `meta copy`
+/// struct keeps `E1146`.
 pub(super) fn validate_arena_field_role(
     definition: &StructDef,
     field: &StructField,
@@ -35,6 +37,7 @@ pub(super) fn validate_arena_field_role(
 impl Analyzer {
     /// Whether a struct owns an arena: an `erg` field of an arena type, or a
     /// field that owns a struct that does.
+    /// REQ-OWN-0042: a struct that holds an arena is the arena's owner.
     pub(in crate::semantic) fn struct_holds_arena(&self, struct_name: &str) -> bool {
         self.struct_holds_arena_within(struct_name, 0)
     }
@@ -119,6 +122,7 @@ impl Analyzer {
 
     /// The provenance of the arena that the field `object.field` holds: the
     /// provenance of the holder it is read from (ADR-0130).
+    /// REQ-OWN-0043: a value placed through a holder has the holder as its provenance root.
     pub(in crate::semantic) fn holder_field_provenance(
         &self,
         object: &Expr,
@@ -131,6 +135,7 @@ impl Analyzer {
 
     /// Rejects `place` through the arena field of a view: an `abs` holder only
     /// reads, so placing is a mutation through a view (E1051).
+    /// REQ-VIEW-0044: placing through an `abs` holder is a mutation through a view.
     pub(in crate::semantic) fn reject_place_through_view(
         &self,
         receiver: &Expr,
@@ -153,6 +158,8 @@ impl Analyzer {
 
     /// Rejects a holder literal whose fields hold a value of the arena that
     /// the literal itself takes, or a value of another arena (ADR-0130 5).
+    /// REQ-OWN-0048: a holder field cannot hold a value of the holder's own arena. REQ-DIAG-0006:
+    /// `E1149` at the field initializer.
     pub(in crate::semantic) fn reject_holder_literal_self_reference(
         &self,
         struct_name: &str,
@@ -195,6 +202,8 @@ impl Analyzer {
     /// arena replaces the arena, which a live view forbids (E1079) and which
     /// cannot take a value of another arena; any other field cannot take a
     /// value of the holder's own arena (E1149).
+    /// REQ-OWN-0048: a holder field cannot be assigned a value of the holder's own arena.
+    /// REQ-DIAG-0006: `E1149` at the assignment.
     pub(in crate::semantic) fn validate_holder_field_assignment(
         &self,
         object: &Expr,
@@ -235,6 +244,8 @@ impl Analyzer {
 
     /// Rejects moving the arena that a field holds out of its holder while a
     /// view of one of its values is live (E1079).
+    /// REQ-VIEW-0041: the arena field of a holder cannot be moved out while a view of its values is
+    /// live.
     pub(in crate::semantic) fn ensure_holder_field_movable(
         &self,
         object: &Expr,

@@ -34,10 +34,13 @@ to meet that standard: nothing that duplicates a value may be invisible.
 
 ### No implicit copy of a struct, an enum or a pack
 
-No struct, enum or pack value is ever duplicated implicitly. A binding, an
-assignment, a struct field initializer, an enum payload, an `erg` or `dat`
-argument and a return move their source, whether the type holds a resource or
-only plain data. Reading a value does not move it: an operand, a comparison, a
+[REQ-COPY-0008] No struct, enum or pack value is ever duplicated implicitly.
+
+[REQ-OWN-0029] A binding, an assignment, a struct field initializer, an enum
+payload, an `erg` or `dat` argument and a return move their source, whether
+the type holds a resource or only plain data.
+
+[REQ-OWN-0030] Reading a value does not move it: an operand, a comparison, a
 field read (`header.payload_len`), an `abs` argument and a `case` on an `abs`
 subject leave the source usable.
 
@@ -49,14 +52,20 @@ element whose path starts at an `abs` view or an `ins` loan (`return
 parser.header;` with `abs parser`, `erg x = parser.header;`, an argument, a
 struct field initializer, an enum payload, an assignment) would neither give up
 ownership, since a view owns nothing, nor write a copy, so two names would share
-one value silently. The compiler rejects it with `E1010` for an `abs` view and
-`E1082` for an `ins` loan (bug #108; the same rule replaces the use of a moved
-view, `E1005`, that moving a field out of an `abs` binding used to report,
-bug #113). The message names the path. When the type is a copy type the fix is
-the written copy, `copy(value: abs parser.header)`; otherwise the value cannot
-leave the view, which can only be borrowed with `abs` while the owner keeps it.
-Scalars read through a view are unchanged, and so is taking a view of the
-field (`abs h = ref parser.header`, an `abs` argument, `-> abs`).
+one value silently.
+
+[REQ-VIEW-0037] The compiler rejects such a read with `E1010` for an `abs`
+view and `E1082` for an `ins` loan (bug #108; the same rule replaces the use of
+a moved view, `E1005`, that moving a field out of an `abs` binding used to
+report, bug #113).
+
+[REQ-DIAG-0003] The message names the path. When the type is a copy type the
+fix is the written copy, `copy(value: abs parser.header)`; otherwise the value
+cannot leave the view, which can only be borrowed with `abs` while the owner
+keeps it.
+
+[REQ-VIEW-0038] Scalars read through a view are unchanged, and so is taking a
+view of the field (`abs h = ref parser.header`, an `abs` argument, `-> abs`).
 
 ### Reading an array element is not a copy
 
@@ -64,24 +73,31 @@ An array element is owned by its array, and the language does not track moves
 of single elements: the array releases every element at its own cleanup
 (ADR-0125). Reading an element of a struct, enum, pack or array type BY VALUE
 (`erg p = points[i];`) is therefore a move out of an indexed element, which
-cannot be honoured, and nothing writes a copy, so it is not a copy either. The
-compiler rejects it with `E1010` for every such type, whether it holds a
-resource or only plain data (bug #123; bug #126 first closed it for the types
-that hold a resource, which a move would release twice). The rule applies at a
-constant or a run-time index, through a field of an element
-(`lines[i].start`), and in every position that stores or hands over a value: a
-binding, an assignment, an element assignment, a struct field initializer, an
-enum payload, an `erg` or `dat` argument, a return and the value of an `if`
-branch or a `case` arm. The message names the path. When the element type is a
-copy type the fix is the written copy, `copy(value: abs points[i])`; otherwise
-the element can be borrowed with `abs`, or replaced in place by an assignment,
-which releases the value it held. A scalar element (`counts[i]`, `points[i].x`)
-is a value and is unchanged, and so is a read by view (an `abs` argument, `ref
-points[i]`).
+cannot be honoured, and nothing writes a copy, so it is not a copy either.
+
+[REQ-OWN-0031] The compiler rejects such a read with `E1010` for every such
+type, whether it holds a resource or only plain data (bug #123; bug #126 first
+closed it for the types that hold a resource, which a move would release
+twice).
+
+[REQ-OWN-0032] The rule applies at a constant or a run-time index, through a
+field of an element (`lines[i].start`), and in every position that stores or
+hands over a value: a binding, an assignment, an element assignment, a struct
+field initializer, an enum payload, an `erg` or `dat` argument, a return and
+the value of an `if` branch or a `case` arm.
+
+[REQ-DIAG-0004] The message names the path. When the element type is a copy
+type the fix is the written copy, `copy(value: abs points[i])`; otherwise the
+element can be borrowed with `abs`, or replaced in place by an assignment,
+which releases the value it held.
+
+[REQ-VIEW-0039] A scalar element (`counts[i]`, `points[i].x`) is a value and is
+unchanged, and so is a read by view (an `abs` argument, `ref points[i]`).
 
 ### Declared copy types
 
-A struct, an enum or a pack can declare that it may be duplicated:
+[REQ-COPY-0009] A struct, an enum or a pack can declare that it may be
+duplicated:
 
 ```actus
 meta copy
@@ -91,17 +107,20 @@ struct Header {
 }
 ```
 
-`meta copy` is accepted only when every field and every payload is itself a
-copy type: `Int`, `Usize`, `Bool`, fixed-width integers, floats, another
-`meta copy` type, or an `Array` of copy types. A type that holds a `Buffer`, an
-`Arena`, a type with a drop contract, an `abs` or `ins` view, or a non-copy
-struct, enum or pack cannot be `meta copy`; the declaration is rejected with a new
-code, `E1146`, that names the field which prevents it.
+[REQ-COPY-0010] `meta copy` is accepted only when every field and every
+payload is itself a copy type: `Int`, `Usize`, `Bool`, fixed-width integers,
+floats, another `meta copy` type, or an `Array` of copy types.
+
+[REQ-COPY-0011] A type that holds a `Buffer`, an `Arena`, a type with a drop
+contract, an `abs` or `ins` view, or a non-copy struct, enum or pack cannot be
+`meta copy`; the declaration is rejected with a new code, `E1146`, that names
+the field which prevents it.
 
 ### The copy is written
 
-A copy type is still moved by every operation listed above. It is duplicated
-only by the existing intrinsic, which now accepts every copy type:
+[REQ-COPY-0012] A copy type is still moved by every operation listed above. It
+is duplicated only by the existing intrinsic, which now accepts every copy
+type:
 
 ```actus
 record.header = copy(value: abs header);
@@ -116,13 +135,13 @@ print(header.payload_len);
 A `pack` follows the same two rules as a struct, whatever its storage (a
 fixed-width integer or `Array[u8, N]`):
 
-- A pack value moves in every place a struct moves: a binding, an assignment,
-  a field initializer, an enum payload (`Option` and `Result`), an
-  `erg` or `dat` argument, an element assignment and a return. Reads leave the
-  source usable: a field read (`header.payload_len`), an operand, an `abs`
+- [REQ-OWN-0033] A pack value moves in every place a struct moves: a binding,
+  an assignment, a field initializer, an enum payload (`Option` and `Result`),
+  an `erg` or `dat` argument, an element assignment and a return. Reads leave
+  the source usable: a field read (`header.payload_len`), an operand, an `abs`
   argument.
-- A pack can declare `meta copy`, written before the declaration, and is then
-  duplicated only by `copy(value: abs x)`:
+- [REQ-COPY-0013] A pack can declare `meta copy`, written before the
+  declaration, and is then duplicated only by `copy(value: abs x)`:
 
 ```actus
 meta copy
@@ -136,16 +155,20 @@ pack Control {
 }
 ```
 
-`meta copy` is the only attribute a pack accepts. The fields of a pack are
-fixed-width integers and bounded arrays of them (ADR-0026), and its storage is
-a fixed-width integer or `Array[u8, N]`, so every pack satisfies the field rule
-of the previous section and the declaration is always valid, apart from a drop
-contract, which `E1146` rejects as for any other type. A pack that is not
-declared `meta copy` keeps the rejection of `copy` (`E1021`).
+[REQ-COPY-0014] `meta copy` is the only attribute a pack accepts.
 
-The copy has storage of its own on every back end, for a pack backed by an
-integer as for a pack backed by a byte array: changing the copy does not change
-the original.
+The fields of a pack are fixed-width integers and bounded arrays of them
+(ADR-0026), and its storage is a fixed-width integer or `Array[u8, N]`, so
+every pack satisfies the field rule of the previous section and the
+declaration is always valid, apart from a drop contract, which `E1146` rejects
+as for any other type.
+
+[REQ-COPY-0015] A pack that is not declared `meta copy` keeps the rejection of
+`copy` (`E1021`).
+
+[REQ-COPY-0016] The copy has storage of its own on every back end, for a pack
+backed by an integer as for a pack backed by a byte array: changing the copy
+does not change the original.
 
 ### Scalars
 

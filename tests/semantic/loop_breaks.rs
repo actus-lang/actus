@@ -19,6 +19,7 @@ fn analyze_main(body: &str) -> Result<actus::semantic::SemanticModel, SemanticEr
     analyze(&parse(tokens).expect("source should parse"))
 }
 
+/// REQ-OWN-0014
 #[test]
 fn a_move_before_the_only_break_is_a_move_after_the_loop() {
     for (label, body) in [
@@ -78,6 +79,7 @@ fn a_move_on_a_break_path_that_is_not_used_afterwards_is_accepted() {
     }
 }
 
+/// REQ-OWN-0015
 #[test]
 fn a_move_before_a_return_does_not_reach_the_state_after_the_loop() {
     for (label, body) in [
@@ -96,6 +98,7 @@ fn a_move_before_a_return_does_not_reach_the_state_after_the_loop() {
     }
 }
 
+/// REQ-OWN-0015
 #[test]
 fn a_break_belongs_to_its_innermost_loop_only() {
     // The inner break moves x, so the inner loop ends with x moved, and the
@@ -128,6 +131,7 @@ fn a_break_belongs_to_its_innermost_loop_only() {
     assert!(matches!(&error.kind, SemanticErrorKind::UseAfterMove { name } if name == "x"));
 }
 
+/// REQ-OWN-0013, REQ-OWN-0016
 #[test]
 fn break_paths_that_disagree_are_rejected_like_the_branches_of_an_if() {
     let error =
@@ -153,6 +157,7 @@ fn a_loop_without_a_move_before_its_breaks_keeps_the_value() {
     }
 }
 
+/// REQ-OWN-0014
 #[test]
 fn the_normal_exit_of_a_for_loop_joins_the_break_paths() {
     for (label, body) in [
@@ -177,6 +182,7 @@ fn the_normal_exit_of_a_for_loop_joins_the_break_paths() {
     }
 }
 
+/// REQ-OWN-0014
 #[test]
 fn a_for_loop_whose_exits_all_keep_the_value_is_accepted() {
     for (label, body) in [

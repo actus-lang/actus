@@ -157,6 +157,7 @@ impl Analyzer {
         });
     }
 
+    /// REQ-TYPE-0004, REQ-TYPE-0005: an indexed place keeps the element type and capacity.
     pub(crate) fn validate_index_access(
         &self,
         target: &Expr,
@@ -223,6 +224,7 @@ impl Analyzer {
         })
     }
 
+    /// REQ-TYPE-0006: a constant index outside the declared capacity is rejected.
     fn validate_constant_index(
         &self,
         index: &Expr,

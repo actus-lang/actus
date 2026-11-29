@@ -19,6 +19,7 @@ use crate::lexer::SourceSpan;
 
 /// The first `?` of the normalized `program` that is not the whole value of a
 /// statement, with a description of the place it stands in.
+/// REQ-TYPE-0010: a `?` that cannot return early from where it stands is rejected with `E1016`.
 pub(super) fn misplaced_try(program: &Program) -> Option<(SourceSpan, String)> {
     program.declarations.iter().find_map(|declaration| match declaration {
         TopLevelDecl::Verb(verb) => block_try(&verb.body, false),

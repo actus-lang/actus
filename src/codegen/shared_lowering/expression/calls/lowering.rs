@@ -131,6 +131,8 @@ fn is_scalar_copy_intrinsic(provider: &SharedExpressionProvider<'_>, callee: &st
         && !provider.return_types.contains_key(callee)
 }
 
+/// REQ-COPY-0016: the copy is a value of its own on every back end.
+/// REQ-CG-0005: the validated operand is lowered directly as a value, without identity arithmetic.
 fn lower_copy_call(
     provider: &mut SharedExpressionProvider<'_>,
     arguments: &[crate::ast::Argument],

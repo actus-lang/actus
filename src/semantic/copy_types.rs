@@ -24,6 +24,7 @@ impl Analyzer {
     /// Whether a value of this type may be duplicated by the written
     /// `copy(value: abs x)` (ADR-0124): a scalar, a struct, enum or pack
     /// declared `meta copy`, or an array of copy types. A view never is.
+    /// REQ-COPY-0010, REQ-COPY-0012: the types that the written `copy(value: abs x)` may duplicate.
     pub(in crate::semantic) fn type_is_copy(&self, type_name: &TypeName) -> bool {
         self.type_is_copy_within(type_name, 0)
     }
@@ -65,6 +66,8 @@ impl Analyzer {
     /// with a field or payload that is not a copy type (E1146). Declarations
     /// are checked in source order so the first offender reported is
     /// deterministic.
+    /// REQ-COPY-0009, REQ-COPY-0010: `meta copy` is accepted only when every field and payload is a
+    /// copy type. REQ-COPY-0011: otherwise the declaration is rejected with `E1146`.
     pub(in crate::semantic) fn validate_copy_declarations(&self) -> Result<(), SemanticError> {
         for (name, span, fields) in self.copy_declarations() {
             if self.drop_types.contains(name) {

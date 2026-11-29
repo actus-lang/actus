@@ -48,6 +48,7 @@ fn counts_only_non_scalar_abs_parameters_as_origins() {
     assert!(matches!(error.kind, SemanticErrorKind::InvalidAbsReturnOrigin { .. }));
 }
 
+/// REQ-VIEW-0027
 #[test]
 fn rejects_local_temporary_and_unknown_view_calls() {
     let temporary = analyze_source(

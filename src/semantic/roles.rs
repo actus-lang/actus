@@ -299,6 +299,8 @@ impl Analyzer {
         }
     }
 
+    /// REQ-CLEAN-0007: registers the cleanup contract of a type. REQ-CLEAN-0008: the contract is
+    /// `verb drop(ins self: T)` and nothing else.
     fn validate_drop_performance(&mut self, perform: &PerformDecl) -> Result<(), SemanticError> {
         let Some(method) = perform.methods.iter().find(|method| method.name == "drop") else {
             return Err(role_error(

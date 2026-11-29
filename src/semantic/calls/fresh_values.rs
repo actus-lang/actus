@@ -1,6 +1,7 @@
 //! Expressions that produce a fresh owned value (ADR-0129). Nobody else holds
 //! such a value, so an `erg` or `dat` argument takes it without a binding: the
 //! callee becomes its owner and the caller keeps nothing to release.
+//! REQ-OWN-0039: the value moves into the callee, which releases it at its own exits.
 
 use crate::ast::{Expr, ReturnAccess};
 
@@ -12,6 +13,9 @@ impl Analyzer {
     /// declared result is owned, or a written `copy`. An `if` or `case` is not one,
     /// because code generation does not lower it in argument position. A view, a name and a field
     /// or element read out of an owner are not.
+    /// REQ-OWN-0038: a fresh owned value is accepted as an `erg` or `dat` argument. REQ-OWN-0040:
+    /// an `if` or `case` is not accepted yet. REQ-OWN-0041: a view, a name and a field or element
+    /// read out of an owner are not fresh.
     pub(in crate::semantic) fn is_fresh_owned_value(&self, expression: &Expr) -> bool {
         match expression {
             Expr::Grouping { expression, .. } => self.is_fresh_owned_value(expression),
@@ -40,6 +44,7 @@ impl Analyzer {
 
     /// Names the construct that a `dat` argument rejects, so the message says
     /// what the argument is instead of calling it an expression (ADR-0129).
+    /// REQ-DIAG-0005: the `E1010` message names the construct.
     pub(in crate::semantic) fn describe_rejected_dat_argument(&self, expression: &Expr) -> String {
         match expression {
             Expr::Grouping { expression, .. } => self.describe_rejected_dat_argument(expression),

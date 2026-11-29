@@ -63,6 +63,8 @@ fn validate_bool_coverage(branches: &[CaseBranch], span: SourceSpan) -> Result<(
 }
 
 impl Analyzer {
+    /// REQ-TYPE-0001: the guard must have type `Bool`. REQ-OWN-0012: the binding states are
+    /// restored after the guard, whatever its result.
     pub(super) fn validate_case_guard(
         &mut self,
         guard: &Expr,
@@ -88,6 +90,7 @@ impl Analyzer {
         Ok(())
     }
 
+    /// REQ-OWN-0011, REQ-VIEW-0008: a guard reads bindings only and cannot move or change one.
     fn validate_guard_access(&self, expression: &Expr) -> Result<(), SemanticError> {
         match expression {
             Expr::Identifier { name, span } => {
@@ -132,6 +135,7 @@ impl Analyzer {
 
     /// Accepts a guard call only when the callee takes nothing but `abs`
     /// parameters, so the call reads values and cannot move or change one.
+    /// REQ-OWN-0011 (a guard call cannot transfer ownership), REQ-VIEW-0008.
     fn validate_guard_call(
         &self,
         callee: &str,

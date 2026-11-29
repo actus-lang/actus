@@ -78,6 +78,7 @@ fn a_non_bool_else_if_condition_is_an_if_condition_error() {
     assert_eq!(tail, "n + 0");
 }
 
+/// REQ-TYPE-0001
 #[test]
 fn a_non_bool_case_guard_stays_a_case_guard_error() {
     let source = "enum Color { Red, Green, } verb inspect(erg count: Int, erg color: Color) { case abs color { Color.Red if count => 1, _ => 0, }; }";

@@ -7,6 +7,9 @@
 //! the exit list the analyzer planned for the `?` (ADR-0125), and the `Ok`
 //! path continues the arm in a new block that receives the payload, so the
 //! arm's value reaches the merge from the last block of the arm.
+//!
+//! REQ-CLEAN-0050, REQ-CLEAN-0051: the arm is split at each `?` statement and the arm that is
+//! not taken runs nothing.
 
 use super::try_value::{append_try_condition_branch, exit_return};
 use super::{

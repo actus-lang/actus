@@ -78,6 +78,7 @@ fn rejects_invalid_enum_variants_and_payload_arguments() {
     ));
 }
 
+/// REQ-OWN-0028, REQ-TYPE-0003
 #[test]
 fn rejects_unknown_and_recursive_enum_payload_types() {
     let unknown_type = analyze_source("enum Message { Invalid(Missing), }")
@@ -229,6 +230,7 @@ fn rejects_duplicate_and_unreachable_patterns() {
     ));
 }
 
+/// REQ-VIEW-0005, REQ-VIEW-0006, REQ-VIEW-0007
 #[test]
 fn keeps_abs_case_subjects_read_only_and_restores_the_owner() {
     let mutation = analyze_source(
@@ -247,6 +249,7 @@ fn keeps_abs_case_subjects_read_only_and_restores_the_owner() {
     assert_eq!(model.bindings[0].ownership, actus::semantic::OwnershipState::Active);
 }
 
+/// REQ-OWN-0008
 #[test]
 fn consumes_dat_case_subjects_and_rejects_abs_subjects() {
     let moved = analyze_source(
@@ -284,6 +287,7 @@ fn gives_dat_payload_bindings_owned_cleanup() {
     }));
 }
 
+/// REQ-OWN-0008, REQ-CLEAN-0001
 #[test]
 fn tracks_partial_dat_payload_moves_without_double_drops() {
     let model = analyze_source(

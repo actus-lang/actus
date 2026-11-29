@@ -30,6 +30,7 @@ impl Analyzer {
 
     /// Whether the binding at `index` holds a scalar, which is copied by every
     /// read and never moves (ADR-0126).
+    /// REQ-COPY-0017, REQ-COPY-0018: a scalar has no ownership state, so no read of it moves it.
     pub(in crate::semantic) fn binding_is_scalar(&self, index: usize) -> bool {
         matches!(self.model.bindings[index].ty, Some(BuiltinType::Int | BuiltinType::Bool))
             || self
@@ -42,6 +43,8 @@ impl Analyzer {
     /// or passed to an owner (ADR-0124): every struct, enum and pack, a
     /// resource, and an array that holds one. A scalar is not moved here, and
     /// a type parameter is judged for the worst case, a resource (ADR-0126).
+    /// REQ-OWN-0035, REQ-OWN-0037: an aggregate, a resource and a type parameter move out of their
+    /// source when stored or passed.
     pub(in crate::semantic) fn type_moves_on_store(&self, type_name: &TypeName) -> bool {
         if self.type_holds_resource(type_name) {
             return true;
@@ -58,6 +61,8 @@ impl Analyzer {
 
     /// Whether an argument or stored value moves out of its source, judged by
     /// the declared type it is received as or, for a binding, by its own type.
+    /// REQ-OWN-0029, REQ-COPY-0008: a struct, enum or pack that is stored or passed moves its
+    /// source and is never duplicated implicitly.
     pub(in crate::semantic) fn argument_moves_source(
         &self,
         expression: &Expr,

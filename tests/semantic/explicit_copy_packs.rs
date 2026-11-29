@@ -23,6 +23,7 @@ fn analyze_main(body: &str) -> Result<actus::semantic::SemanticModel, SemanticEr
 
 const SOURCE: &str = "erg source = Cell { storage: 1u16, }; ";
 
+/// REQ-COPY-0008, REQ-OWN-0033
 #[test]
 fn a_pack_moves_through_every_operation() {
     for (label, operation) in [
@@ -65,6 +66,7 @@ fn a_returned_pack_moves_its_source() {
     assert!(matches!(&error, SemanticErrorKind::UseAfterMove { name } if name == "held"));
 }
 
+/// REQ-OWN-0030, REQ-OWN-0033
 #[test]
 fn reads_do_not_move_a_pack() {
     let body = "erg source = Cell { storage: 1u16, }; \
@@ -77,6 +79,7 @@ fn reads_do_not_move_a_pack() {
     analyze_source(&format!("{PRELUDE}{view}")).expect("an abs argument must not move");
 }
 
+/// REQ-COPY-0013
 #[test]
 fn a_meta_copy_pack_is_still_moved_and_copied_only_by_the_written_copy() {
     let declarations = "meta copy pack Cell { erg storage: u16; layout little; fields { erg kind: u8 at 0; erg size: u8 at 8; } } ";
@@ -105,6 +108,7 @@ fn a_written_copy_of_a_pack_is_accepted_wherever_a_value_is_stored() {
         .expect("a written copy leaves the source usable in every position");
 }
 
+/// REQ-COPY-0013
 #[test]
 fn meta_copy_is_accepted_on_every_kind_of_pack() {
     for (label, source) in [
@@ -158,6 +162,7 @@ fn meta_copy_rejects_a_pack_with_a_drop_contract() {
     assert!(reason.contains("drop contract"), "{reason}");
 }
 
+/// REQ-COPY-0015
 #[test]
 fn copy_rejects_a_pack_that_is_not_a_copy_type() {
     for (label, body) in [

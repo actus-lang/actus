@@ -12,6 +12,7 @@ fn analyze_source(
     analyze(&parse(tokens).expect("source should parse"))
 }
 
+/// REQ-VIEW-0003, REQ-CLEAN-0011, REQ-VIEW-0029
 #[test]
 fn accepts_explicit_ins_call_and_restores_the_owner() {
     let model = analyze_source(
@@ -29,6 +30,7 @@ fn accepts_explicit_ins_call_and_restores_the_owner() {
     }));
 }
 
+/// REQ-VIEW-0029
 #[test]
 fn accepts_abs_and_ins_indexed_slot_views() {
     analyze_source(
@@ -47,6 +49,7 @@ fn restores_array_access_after_an_indexed_ins_loan() {
     assert_eq!(values.ownership, OwnershipState::Active);
 }
 
+/// REQ-VIEW-0036
 #[test]
 fn rejects_aliasing_indexed_slot_loans_from_one_array() {
     let error = analyze_source(
@@ -57,6 +60,7 @@ fn rejects_aliasing_indexed_slot_loans_from_one_array() {
     );
 }
 
+/// REQ-VIEW-0036
 #[test]
 fn rejects_ins_indexed_slot_from_abs_array() {
     let error = analyze_source(
@@ -112,6 +116,7 @@ fn rejects_ins_from_an_abs_binding() {
     assert!(matches!(error.kind, SemanticErrorKind::InvalidArgumentRole { .. }));
 }
 
+/// REQ-VIEW-0031
 #[test]
 fn rejects_duplicate_ins_and_ins_abs_aliases() {
     let duplicate = analyze_source(
@@ -142,6 +147,7 @@ fn rejects_shared_alias_during_writable_volatile_loan() {
     );
 }
 
+/// REQ-VIEW-0030
 #[test]
 fn rejects_ins_loan_escape_through_owner_initialization_and_return() {
     let initialized = analyze_source("verb broken(ins input: Buffer) { erg stored = input; }")
@@ -190,6 +196,7 @@ fn rejects_ins_loan_as_owner_or_dat_transfer_argument() {
     ));
 }
 
+/// REQ-VIEW-0003
 #[test]
 fn assigns_deterministic_loan_ids_and_resumes_each_call_once() {
     let model = analyze_source(

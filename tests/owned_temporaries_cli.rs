@@ -104,6 +104,7 @@ const PROGRAMS: [(&str, &str, i32); 3] = [
     ),
 ];
 
+/// REQ-OWN-0041
 #[test]
 fn check_rejects_a_value_somebody_else_holds() {
     let views = "struct Plain { x: Int, } verb read(abs p: Plain) -> abs Plain { return p; } \
@@ -121,6 +122,7 @@ verb take(erg p: Plain) -> Int { return p.x; } verb give(dat p: Plain) -> Int { 
     }
 }
 
+/// REQ-DIAG-0005
 #[test]
 fn check_names_the_construct_a_dat_argument_rejects() {
     let source = "struct Plain { x: Int, } verb give(dat p: Plain) -> Int { return p.x; } \
@@ -132,6 +134,7 @@ verb main() -> Int { erg q = Plain { x: 1, }; return give(p: dat ref q); }";
     assert!(!stderr.contains("`expression`"), "{stderr}");
 }
 
+/// REQ-OWN-0039
 #[test]
 fn native_run_of_an_owned_temporary_returns_the_callee_result() {
     for (label, body, expected) in PROGRAMS {
@@ -142,6 +145,7 @@ fn native_run_of_an_owned_temporary_returns_the_callee_result() {
     }
 }
 
+/// REQ-OWN-0039
 #[test]
 fn native_run_of_an_owned_temporary_releases_it_once_in_the_callee() {
     let tracked = "struct Tracker { id: Int, } \
@@ -157,6 +161,7 @@ verb make() -> Tracker { return Tracker { id: 3, }; } ";
     }
 }
 
+/// REQ-OWN-0039
 #[test]
 fn native_run_of_an_owned_temporary_has_no_double_free_and_no_leak() {
     if !valgrind_installed() {
@@ -174,6 +179,7 @@ fn native_run_of_an_owned_temporary_has_no_double_free_and_no_leak() {
     }
 }
 
+/// REQ-OWN-0040
 #[test]
 fn an_aggregate_if_as_an_erg_argument_is_rejected_by_check_on_every_back_end() {
     let source = "struct Plain { x: Int, } verb take(erg p: Plain) -> Int { return p.x; } \

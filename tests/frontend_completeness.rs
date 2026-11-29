@@ -488,6 +488,7 @@ fn name_resolution_rules_have_positive_and_negative_fixtures() {
     assert_eq!(semantic_diagnostic(&unknown_verb).code(), "E1069");
 }
 
+/// REQ-TYPE-0007, REQ-TYPE-0008
 #[test]
 fn duplicate_and_call_resolution_rules_have_positive_and_negative_fixtures() {
     analyze_source("struct Left { value: Int, } struct Right { value: Int, }")

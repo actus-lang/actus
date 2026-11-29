@@ -10,6 +10,7 @@ fn analyze_source(
     analyze(&parse(tokens).expect("source should parse"))
 }
 
+/// REQ-OWN-0005, REQ-OWN-0021
 #[test]
 fn validates_mutable_struct_field_assignment() {
     analyze_source(
@@ -27,6 +28,7 @@ fn validates_mutable_struct_field_assignment() {
     ));
 }
 
+/// REQ-VIEW-0002, REQ-VIEW-0010
 #[test]
 fn rejects_mutation_through_abs_struct_fields() {
     let direct = analyze_source(
@@ -50,6 +52,7 @@ fn rejects_mutation_through_abs_struct_fields() {
     ));
 }
 
+/// REQ-OWN-0026
 #[test]
 fn rejects_assignment_between_inferred_struct_types() {
     let error = analyze_source(
@@ -63,6 +66,7 @@ fn rejects_assignment_between_inferred_struct_types() {
     ));
 }
 
+/// REQ-OWN-0026
 #[test]
 fn transfers_ownership_for_compatible_whole_struct_assignment() {
     let model = analyze_source(
@@ -121,6 +125,7 @@ fn accepts_identical_reexported_struct_definitions() {
         .expect("identical re-exported struct definitions should be accepted");
 }
 
+/// REQ-VIEW-0028
 #[test]
 fn rejects_persistent_instrumental_struct_fields() {
     let error = analyze_source("struct Session { ins scratch: Buffer, }")
@@ -193,6 +198,7 @@ fn rejects_missing_unknown_and_invalid_field_access() {
     ));
 }
 
+/// REQ-OWN-0006, REQ-OWN-0019, REQ-OWN-0025
 #[test]
 fn rejects_whole_struct_use_after_dat_transfer() {
     let error = analyze_source(
@@ -217,6 +223,7 @@ fn rejects_partial_struct_use_after_field_move() {
     ));
 }
 
+/// REQ-OWN-0008
 #[test]
 fn tracks_nested_partial_moves_as_paths_for_lifo_cleanup() {
     let model = analyze_source(
@@ -249,6 +256,7 @@ fn tracks_nested_partial_moves_as_paths_for_lifo_cleanup() {
     assert_eq!(partial_drop, &["inner.first", "inner.second"]);
 }
 
+/// REQ-OWN-0009
 #[test]
 fn rejects_nested_move_that_overlaps_an_existing_partial_move() {
     let error = analyze_source(
@@ -262,6 +270,7 @@ fn rejects_nested_move_that_overlaps_an_existing_partial_move() {
     ));
 }
 
+/// REQ-VIEW-0001, REQ-VIEW-0004, REQ-VIEW-0010, REQ-OWN-0021
 #[test]
 fn freezes_struct_owner_for_field_borrow_and_restores_it() {
     let model = analyze_source(
@@ -281,6 +290,7 @@ fn freezes_struct_owner_for_field_borrow_and_restores_it() {
     ));
 }
 
+/// REQ-VIEW-0010, REQ-OWN-0023
 #[test]
 fn rejects_dat_move_of_a_frozen_struct_field() {
     let error = analyze_source(

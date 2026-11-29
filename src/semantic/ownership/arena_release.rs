@@ -14,6 +14,8 @@ impl Analyzer {
     /// E1011. Placed `erg` values do not block the release; they are rejected
     /// when they are read afterwards (`ensure_arena_alive`). Bindings that are
     /// not arena owners are ignored.
+    /// REQ-VIEW-0041, REQ-VIEW-0042: an arena or a holder cannot be moved or dropped while a view
+    /// of its values is live.
     pub(in crate::semantic) fn ensure_arena_references_inactive(
         &self,
         arena_index: usize,
@@ -51,6 +53,8 @@ impl Analyzer {
 
     /// Rejects a use of a value placed in an arena once no live owner of that
     /// arena is left in scope, because the arena was moved away or dropped.
+    /// REQ-OWN-0044, REQ-OWN-0047: a value placed in an arena cannot be read once no live owner of
+    /// the arena is left.
     pub(in crate::semantic) fn ensure_arena_alive(
         &self,
         index: usize,

@@ -12,6 +12,7 @@ fn analyze_source(
     analyze(&program)
 }
 
+/// REQ-VIEW-0001, REQ-VIEW-0004
 #[test]
 fn dat_owner_can_create_a_temporary_abs_view() {
     let model = analyze_source(
@@ -25,6 +26,7 @@ fn dat_owner_can_create_a_temporary_abs_view() {
     assert_eq!(buffer.access, AccessState::Mutable);
 }
 
+/// REQ-VIEW-0002
 #[test]
 fn dat_owner_cannot_move_while_temporarily_frozen() {
     let error = analyze_source(

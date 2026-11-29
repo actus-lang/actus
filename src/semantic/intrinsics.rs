@@ -9,6 +9,7 @@ use crate::lexer::SourceSpan;
 use super::analyzer::Analyzer;
 use super::errors::{SemanticError, SemanticErrorKind};
 
+/// REQ-TYPE-0007: `copy` is not a reserved name, so a module-scoped verb may use it.
 pub(super) fn is_reserved_name(name: &str) -> bool {
     // `copy` is also a public standard-library verb name. Intrinsic dispatch
     // already yields to a locally registered signature, so the name must remain
@@ -288,6 +289,13 @@ impl Analyzer {
         })
     }
 
+    /// REQ-COPY-0003: the written copy duplicates a value of a copy type. REQ-COPY-0006: its
+    /// argument must be an `abs` view. REQ-COPY-0004, REQ-COPY-0005, REQ-COPY-0007: a type that is
+    /// not a copy type, such as a buffer or any type with a cleanup obligation, is rejected
+    /// (REQ-DIAG-0002).
+    /// REQ-COPY-0015, REQ-COPY-0024, REQ-COPY-0025: a pack that is not `meta copy` is rejected and
+    /// an array is a copy type when its elements are. REQ-COPY-0020, REQ-COPY-0021, REQ-COPY-0022:
+    /// the copy of a scalar is an owned value.
     fn validate_copy(
         &mut self,
         arguments: &[Argument],

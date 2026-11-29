@@ -45,6 +45,7 @@ fn rejects_duplicate_copy_metadata() {
     assert_eq!(error.code, ParseErrorCode::DuplicateMetadata);
 }
 
+/// REQ-COPY-0013
 #[test]
 fn parses_copy_on_packs() {
     let program = parse_source(
@@ -66,6 +67,7 @@ fn parses_copy_on_packs() {
     assert!(!packs[2].is_copy());
 }
 
+/// REQ-COPY-0014
 #[test]
 fn rejects_every_other_attribute_on_a_pack() {
     for attribute in ["repr(C)", "volatile", "zero_on_drop", "test", "deterministic"] {

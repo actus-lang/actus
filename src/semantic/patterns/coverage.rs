@@ -13,6 +13,9 @@ use super::state::{AccessState, OwnershipState};
 use crate::semantic::history::{OwnershipEventKind, Transition, end_of, start_of};
 
 impl Analyzer {
+    /// `case abs` freezes its subject for the case scope (REQ-VIEW-0005, REQ-VIEW-0007), `case dat`
+    /// consumes it first (REQ-OWN-0008), every arm starts from the same snapshot (REQ-OWN-0007,
+    /// REQ-OWN-0010) and the arms are joined by `validate_branch_join`.
     pub(in crate::semantic) fn validate_case_patterns(
         &mut self,
         mode: crate::ast::CaseMode,
@@ -234,6 +237,8 @@ impl Analyzer {
         self.snapshot_binding_states().into_iter().take(count).collect()
     }
 
+    /// REQ-OWN-0010, REQ-OWN-0013: the branches of an `if` or a `case` must leave every binding in
+    /// the same state (E1061).
     pub(in crate::semantic) fn validate_branch_join(
         &self,
         branch_results: &[Vec<(OwnershipState, AccessState)>],
@@ -271,6 +276,7 @@ impl Analyzer {
     /// value is itself a returned `case` or `if`, whose arms get theirs
     /// (ADR-0125). Returns whether the arm left the verb that way, so that it
     /// takes no part in the join.
+    /// REQ-OWN-0017: the value of the arm is moved out before the arm releases its owners.
     fn visit_case_arm(
         &mut self,
         branch: &CaseBranch,

@@ -58,6 +58,7 @@ fn run_on_every_backend(label: &str, source: &str) -> usize {
 const PRELUDE: &str = "meta copy struct Stamp { tick: u32, } meta copy enum Level { Low, High, } \
 struct Plain { value: Int, } ";
 
+/// REQ-COPY-0024
 #[test]
 fn check_accepts_a_copy_of_an_array_of_copy_types() {
     for element in ["Int", "u8", "Bool", "Stamp", "Level", "Array[u8, 2]"] {
@@ -74,6 +75,7 @@ fn check_accepts_a_copy_of_an_array_of_copy_types() {
     }
 }
 
+/// REQ-COPY-0025
 #[test]
 fn check_rejects_a_copy_of_an_array_of_non_copy_types() {
     for element in ["Buffer", "Plain"] {

@@ -28,6 +28,7 @@ const ARRAY: &str = "erg source: Array[Buffer, 2] = Array[Buffer, 2](); ";
 const OPTION: &str = "erg source: Option[Buffer] = Option[Buffer].None; ";
 const OWNER: &str = "erg source = HoldBuffer { held: Buffer[4], }; ";
 
+/// REQ-OWN-0029
 #[test]
 fn an_erg_parameter_moves_every_move_only_argument() {
     for (label, declare, call, reuse) in [

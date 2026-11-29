@@ -14,6 +14,7 @@ fn analyze_source(source: &str) -> Result<actus::semantic::SemanticModel, Semant
     analyze(&program).map_err(|error| error.kind)
 }
 
+/// REQ-TYPE-0003
 #[test]
 fn accepts_option_reference_payloads_for_recursive_nodes() {
     analyze_source(

@@ -90,6 +90,7 @@ impl Analyzer {
         self.update_dat_ownership(index, name, span, cause)
     }
 
+    /// REQ-OWN-0006, REQ-OWN-0025: a `dat` argument moves its source to exactly one destination.
     fn update_dat_ownership(
         &mut self,
         index: usize,
@@ -118,6 +119,8 @@ impl Analyzer {
         Ok(())
     }
 
+    /// REQ-OWN-0022: moving a field marks its path as moved and leaves the other fields live.
+    /// REQ-OWN-0009: a path that overlaps a moved one is rejected.
     pub(super) fn move_struct_field(
         &mut self,
         object: &Expr,
@@ -225,6 +228,8 @@ impl Analyzer {
         })
     }
 
+    /// REQ-COPY-0023: a field of a `meta zero_on_drop` owner is not passed to a `dat` parameter
+    /// (`E1145`).
     fn validate_struct_field_move(
         &self,
         object: &Expr,

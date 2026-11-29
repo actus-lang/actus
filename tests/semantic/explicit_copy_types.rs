@@ -25,6 +25,7 @@ fn analyze_main(body: &str) -> Result<actus::semantic::SemanticModel, SemanticEr
 const STRUCT: &str = "erg source = Inner { number: 1, }; ";
 const ENUM: &str = "erg source = Mode.Idle; ";
 
+/// REQ-COPY-0001, REQ-COPY-0002, REQ-OWN-0024, REQ-COPY-0008, REQ-OWN-0029
 #[test]
 fn a_plain_struct_moves_through_every_operation() {
     for (label, operation) in [
@@ -54,6 +55,7 @@ fn a_plain_struct_moves_through_every_operation() {
     }
 }
 
+/// REQ-COPY-0008, REQ-OWN-0029
 #[test]
 fn a_plain_enum_moves_through_every_operation() {
     for (label, operation) in [
@@ -84,6 +86,7 @@ fn a_user_enum_payload_moves_a_plain_enum() {
     assert!(matches!(&error, SemanticErrorKind::UseAfterMove { name } if name == "source"));
 }
 
+/// REQ-OWN-0029
 #[test]
 fn a_returned_struct_moves_its_source() {
     let source = format!(
@@ -100,6 +103,7 @@ fn a_struct_read_from_a_plain_field_cannot_be_moved_out() {
     assert!(matches!(&error, SemanticErrorKind::InvalidDatArgument { .. }), "{error:?}");
 }
 
+/// REQ-OWN-0030
 #[test]
 fn reads_do_not_move_a_struct_or_an_enum() {
     let body = "erg source = Inner { number: 1, }; erg mode = Mode.Idle; \
@@ -126,6 +130,7 @@ fn scalars_keep_their_rules() {
     analyze_source(arguments).expect("a scalar passed to an erg parameter stays usable");
 }
 
+/// REQ-COPY-0012
 #[test]
 fn a_copy_type_is_still_moved_and_copied_only_by_the_written_copy() {
     let declarations = "meta copy struct Stamp { tick: u32, } meta copy enum Level { Low, High, } ";
@@ -145,6 +150,7 @@ fn a_copy_type_is_still_moved_and_copied_only_by_the_written_copy() {
     .expect("the written copy leaves the source usable");
 }
 
+/// REQ-COPY-0003
 #[test]
 fn a_written_copy_is_accepted_wherever_a_value_is_stored() {
     let declarations = "meta copy struct Stamp { tick: u32, } struct Holder { stamp: Stamp, } \
@@ -162,6 +168,7 @@ fn a_written_copy_is_accepted_wherever_a_value_is_stored() {
         .expect("a written copy leaves the source usable in every position");
 }
 
+/// REQ-DIAG-0002, REQ-COPY-0005
 #[test]
 fn copy_accepts_every_copy_type_and_rejects_the_rest() {
     let declarations = "meta copy struct Stamp { tick: u32, } struct Plain { tick: u32, } \
@@ -184,6 +191,7 @@ fn copy_accepts_every_copy_type_and_rejects_the_rest() {
         .expect("scalars and a meta copy struct are copy types");
 }
 
+/// REQ-COPY-0006
 #[test]
 fn copy_requires_the_abs_role() {
     let source = "meta copy struct Stamp { tick: u32, } verb main() { erg v = Stamp { tick: 1u32, }; erg c = copy(value: v); }";
@@ -191,6 +199,7 @@ fn copy_requires_the_abs_role() {
     assert!(matches!(&error, SemanticErrorKind::InvalidArgumentRole { .. }), "{error:?}");
 }
 
+/// REQ-COPY-0009, REQ-COPY-0010
 #[test]
 fn meta_copy_accepts_types_made_of_copy_types() {
     for (label, source) in [
@@ -226,6 +235,7 @@ fn meta_copy_accepts_types_made_of_copy_types() {
     }
 }
 
+/// REQ-COPY-0011
 #[test]
 fn meta_copy_rejects_every_field_that_is_not_a_copy_type() {
     let support = "struct Plain { tick: u32, } enum PlainMode { Idle, } \
@@ -257,6 +267,7 @@ fn meta_copy_rejects_every_field_that_is_not_a_copy_type() {
     }
 }
 
+/// REQ-COPY-0004, REQ-COPY-0011
 #[test]
 fn meta_copy_rejects_a_declaration_with_a_drop_contract() {
     let source = "meta copy struct Counter { value: Int, } perform Drop for Counter { verb drop(ins self: Counter) { } } verb main() {}";
@@ -268,6 +279,7 @@ fn meta_copy_rejects_a_declaration_with_a_drop_contract() {
     assert!(reason.contains("drop contract"), "{reason}");
 }
 
+/// REQ-COPY-0011
 #[test]
 fn the_copy_error_points_at_the_field_that_prevents_it() {
     let source = "meta copy struct Frame { n: Int, held: Buffer, } verb main() {}";

@@ -112,6 +112,7 @@ impl Analyzer {
     /// that skips it does, as the branches of an `if` must (E1061, ADR-0125);
     /// otherwise no exit could know whether to release it. A binding that
     /// owns no resource is released by no exit, so its state may differ.
+    /// REQ-OWN-0018.
     pub(in crate::semantic::analyzer) fn visit_conditional_operand(
         &mut self,
         right: &Expr,
@@ -152,6 +153,8 @@ impl Analyzer {
     /// branch's value is itself a returned `case` or `if`, whose arms get
     /// theirs. Returns whether the branch left the verb that way, so that it
     /// takes no part in the join after the `if`.
+    /// REQ-CLEAN-0003: the branch is a scope of its own. REQ-OWN-0017: the value of the branch
+    /// moves out before the branch releases its owners.
     fn visit_branch_block(
         &mut self,
         block: &crate::ast::Block,
@@ -197,6 +200,7 @@ impl Analyzer {
         self.restore_binding_states(initial_state, &else_start);
     }
 
+    /// REQ-OWN-0013: the paths of an `if` agree on the state of every binding before the join.
     fn join_if_states(
         &mut self,
         initial_state: &[(

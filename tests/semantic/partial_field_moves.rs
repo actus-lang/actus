@@ -22,6 +22,7 @@ const CFG: &str = "erg c: Cfg = Cfg { a: Buffer[1], b: Buffer[1], }; ";
 const OUTER: &str =
     "erg c: Outer = Outer { inner: Inner { a: Buffer[1], b: Buffer[1], }, z: Buffer[1], }; ";
 
+/// REQ-OWN-0022
 #[test]
 fn accepts_moving_disjoint_fields_of_one_owner() {
     for (label, body) in [
@@ -46,6 +47,7 @@ fn accepts_moving_disjoint_fields_of_one_owner() {
     }
 }
 
+/// REQ-OWN-0022
 #[test]
 fn keeps_the_owner_partially_moved_with_the_exact_paths() {
     let model = analyze_body(&format!(
@@ -82,6 +84,7 @@ fn rejects_whole_use_and_repeated_moves_after_a_partial_move() {
     }
 }
 
+/// REQ-OWN-0009
 #[test]
 fn rejects_overlapping_nested_paths() {
     for (label, first, second) in [
@@ -95,6 +98,7 @@ fn rejects_overlapping_nested_paths() {
     }
 }
 
+/// REQ-CLEAN-0001, REQ-CLEAN-0019
 #[test]
 fn drops_a_partially_moved_owner_with_its_remaining_fields_only() {
     let model = analyze_body(&format!("verb main() {{ {CFG} sink(x: dat c.a); drop(c); }}"))

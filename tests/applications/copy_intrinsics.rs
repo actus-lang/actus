@@ -1,6 +1,7 @@
 use super::support::{build, project, run};
 use std::fs;
 
+/// REQ-TYPE-0009
 #[test]
 fn imported_io_copy_does_not_capture_scalar_copy_intrinsic() {
     let source = r#"import { open io };
@@ -24,6 +25,7 @@ verb main() -> Int {
     fs::remove_dir_all(root).expect("remove imported io copy project");
 }
 
+/// REQ-TYPE-0009
 #[test]
 fn nested_facade_keeps_scalar_copy_intrinsic_separate_from_imported_io_copy() {
     let source = "import { open feature };\n\"\"\"Entry point that returns the result of scalar_copy as the process exit status.\"\"\"\nverb main() -> Int { return scalar_copy(); }\n";

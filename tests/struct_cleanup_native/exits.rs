@@ -6,6 +6,7 @@ use super::harness::{
     BACKENDS_BUILT, CFG, GUARDED, HOLDER, PAIR, PRELUDE, check, run_on_every_backend,
 };
 
+/// REQ-CLEAN-0002, REQ-CLEAN-0022
 #[test]
 fn an_early_return_cleans_up_every_owned_aggregate_once() {
     let source = format!(
@@ -16,11 +17,13 @@ verb main() -> Int {{ erg r: Int = pick(); print(9); return r; }}"
     assert_eq!(run_on_every_backend("early-return", &source, "7\n2\n1\n9\n", 5), BACKENDS_BUILT);
 }
 
+/// REQ-CLEAN-0002
 #[test]
 fn a_break_cleans_up_the_aggregates_of_the_loop_body_once() {
     check("break", &format!("loop {{ {CFG} {PAIR} print(8); break; }} print(9);"), "8\n2\n1\n9\n");
 }
 
+/// REQ-CLEAN-0025
 #[test]
 fn a_dat_parameter_consumed_on_one_return_path_is_cleaned_up_once_on_each_path() {
     for (label, condition, expected) in
@@ -35,6 +38,7 @@ verb main() -> Int {{ {PAIR} route(p: dat p); print(9); return 5; }}"
     }
 }
 
+/// REQ-CLEAN-0025
 #[test]
 fn a_local_consumed_on_one_return_path_is_cleaned_up_once_on_each_path() {
     for (label, condition, expected) in
@@ -49,6 +53,7 @@ verb main() -> Int {{ route(); print(9); return 5; }}"
     }
 }
 
+/// REQ-CLEAN-0022
 #[test]
 fn a_loop_that_returns_cleans_up_the_owners_of_every_scope_it_leaves() {
     let source = format!(
@@ -62,6 +67,7 @@ verb main() -> Int {{ erg r: Int = search(); print(9); return 5; }}"
     );
 }
 
+/// REQ-CLEAN-0023
 #[test]
 fn a_return_whose_operand_moves_the_owner_does_not_release_it_again() {
     let source = format!(
@@ -71,6 +77,7 @@ verb main() -> Int {{ erg r: Int = relay(); print(r); return 5; }}"
     assert_eq!(run_on_every_backend("return-moves", &source, "2\n1\n5\n", 5), BACKENDS_BUILT);
 }
 
+/// REQ-CLEAN-0025
 #[test]
 fn a_returned_case_releases_an_owner_only_where_no_arm_moved_it() {
     for (label, flag, expected) in
@@ -85,6 +92,7 @@ verb main() -> Int {{ erg f: Bool = {flag}; erg r: Int = route(flag: erg f); pri
     }
 }
 
+/// REQ-CLEAN-0022
 #[test]
 fn a_continue_releases_the_owners_of_the_iteration_it_ends() {
     check(
@@ -97,6 +105,7 @@ erg t: Tracker = Tracker {{ id: i, }}; if i == 1 {{ continue; }} print(8); }} pr
     );
 }
 
+/// REQ-CLEAN-0003
 #[test]
 fn an_owner_declared_in_an_if_branch_is_released_where_the_branch_ends() {
     check(
@@ -107,6 +116,7 @@ print(8); } else { erg t: Tracker = Tracker { id: 4, }; } print(9);",
     );
 }
 
+/// REQ-OWN-0017
 #[test]
 fn the_value_of_an_if_branch_moves_out_of_the_branch() {
     check(
@@ -118,6 +128,7 @@ c }; print(9);",
     );
 }
 
+/// REQ-CLEAN-0035
 #[test]
 fn an_assignment_releases_the_value_it_replaces() {
     check(
@@ -128,6 +139,7 @@ b = Buffer[2]; print(9);",
     );
 }
 
+/// REQ-CLEAN-0004
 #[test]
 fn an_owner_given_back_its_own_moved_value_is_live_again() {
     check(
@@ -147,6 +159,7 @@ i += 1; } print(9);",
     );
 }
 
+/// REQ-CLEAN-0023
 #[test]
 fn a_returned_field_leaves_its_owner_and_the_rest_is_released_once() {
     let source = format!(

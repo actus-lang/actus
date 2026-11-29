@@ -22,6 +22,8 @@ impl Analyzer {
     /// view of it is rejected as an escaping borrow (`E1018`) at `span`.
     /// Views of `abs` parameters and views with no tracked source freeze
     /// nothing here.
+    /// REQ-VIEW-0023: the sources of the views a value holds stay frozen for the scope of its
+    /// binding. REQ-VIEW-0024: a source of a deeper scope is rejected.
     pub(in crate::semantic) fn hold_views_in_binding(
         &mut self,
         destination: usize,
@@ -120,6 +122,7 @@ impl Analyzer {
 
     /// Stores the views that the value of the `if` or `case` at `span` holds:
     /// the union of the views of every arm, read while the arm was live.
+    /// REQ-VIEW-0025: an `if` or `case` value holds the views of every arm.
     pub(in crate::semantic) fn record_conditional_views(
         &mut self,
         span: SourceSpan,
@@ -142,6 +145,7 @@ impl Analyzer {
     /// itself when it holds none, so a variable bound from an `abs` parameter
     /// derives from that parameter (ADR-0046 2.3). A `dat` variable is an
     /// owner, so it holds the views but is not a view of the subject.
+    /// REQ-VIEW-0026: a pattern variable holds the views of its subject's payload.
     pub(in crate::semantic) fn record_pattern_view_provenance(
         &mut self,
         index: usize,

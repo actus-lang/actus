@@ -26,6 +26,8 @@ use crate::lexer::SourceSpan;
 /// value or of a `case` statement are lowered as blocks of their own; their
 /// statements are only normalized, and a conditional written as an arm is
 /// prepared in the same way.
+/// REQ-CLEAN-0047, REQ-CLEAN-0048: a conditional with a `?` in an arm is bound as a whole and each
+/// arm becomes a block of its own.
 pub(super) fn value_arms<'a>(
     statement: &'a mut Stmt,
     fresh_name: &mut dyn FnMut() -> String,
@@ -126,6 +128,7 @@ fn bind_tail<'a>(block: &'a mut Block, fresh_name: &mut dyn FnMut() -> String) -
 /// Turns `else if c { .. }` into `else { if c { .. } }` when the inner `if`
 /// holds a `?` anywhere, so the inner `if` is a statement of a block that is
 /// normalized like any other.
+/// REQ-CLEAN-0049: an `else if` that holds a `?` becomes an `else` block holding the inner `if`.
 pub(super) fn split_else_if(else_branch: &mut Option<IfBranch>) {
     let Some(IfBranch::ElseIf(nested)) = else_branch else { return };
     if !expression_has_try(nested) {

@@ -16,6 +16,7 @@ fn analyze_verbs(verbs: &str) -> Result<actus::semantic::SemanticModel, Semantic
     analyze(&parse(tokens).expect("source should parse")).map_err(|error| error.kind)
 }
 
+/// REQ-VIEW-0007
 #[test]
 fn releases_the_owner_when_the_case_ends_although_an_arm_viewed_another_field() {
     for (label, mode, arm) in [
@@ -32,6 +33,7 @@ fn releases_the_owner_when_the_case_ends_although_an_arm_viewed_another_field() 
     }
 }
 
+/// REQ-CG-0007
 #[test]
 fn releases_the_owner_of_the_current_verb_not_one_of_the_same_name_elsewhere() {
     let verbs = "verb f1(dat c: Cfg) { drop(c); } \
@@ -43,6 +45,7 @@ fn releases_the_owner_of_the_current_verb_not_one_of_the_same_name_elsewhere() {
     analyze_verbs(verbs).expect("every verb releases its own owner when its case ends");
 }
 
+/// REQ-VIEW-0005
 #[test]
 fn keeps_the_owner_frozen_inside_the_case() {
     for (label, arm) in [("drop", "drop(c);"), ("move", "touch(c: dat c);")] {

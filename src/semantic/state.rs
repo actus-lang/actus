@@ -1,3 +1,5 @@
+/// The ownership dimension of a tracked resource, independent of its access state (REQ-OWN-0003,
+/// REQ-OWN-0004).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum OwnershipState {
     Active,
@@ -6,6 +8,8 @@ pub enum OwnershipState {
     Dropped,
 }
 
+/// The access dimension of a tracked resource: frozen by a live `abs` view or suspended by an `ins`
+/// loan, never a replacement for an ownership state (REQ-OWN-0003, REQ-VIEW-0001, REQ-VIEW-0003).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum AccessState {
     Mutable,
@@ -37,6 +41,9 @@ impl AccessState {
     }
 }
 
+/// Transitions of one resource: `move_owner` gives it to exactly one destination (REQ-OWN-0006), no
+/// transition makes a moved or dropped owner mutable (REQ-OWN-0004), `freeze` and `thaw` model a
+/// temporary `abs` view (REQ-VIEW-0001) and `suspend` and `resume` an `ins` loan (REQ-VIEW-0003).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ResourceState {
     pub ownership: OwnershipState,

@@ -11,6 +11,7 @@ fn analyze_source(
     analyze(&parse(tokens).expect("source should parse"))
 }
 
+/// REQ-CLEAN-0005, REQ-CLEAN-0007
 #[test]
 fn registers_drop_contract_and_plans_owned_cleanup() {
     let source = "struct Counter { value: Int, } perform Drop for Counter { verb drop(ins self: Counter) { print(self.value); } } verb main() -> Int { erg counter = Counter { value: 7, }; return 0; }";
@@ -21,6 +22,7 @@ fn registers_drop_contract_and_plans_owned_cleanup() {
     }));
 }
 
+/// REQ-CLEAN-0008
 #[test]
 fn rejects_invalid_drop_contract() {
     let source = "struct Counter { value: Int, } perform Drop for Counter { verb drop(abs self: Counter) { } }";
@@ -30,6 +32,7 @@ fn rejects_invalid_drop_contract() {
     );
 }
 
+/// REQ-CLEAN-0034
 #[test]
 fn records_explicit_drop_for_backend_lowering() {
     let source = "verb main() { erg buffer: Buffer = Buffer[4]; drop(buffer); }";
@@ -48,6 +51,7 @@ fn records_explicit_drop_for_backend_lowering() {
     }));
 }
 
+/// REQ-CLEAN-0014, REQ-OWN-0023
 #[test]
 fn rejects_drop_while_owner_is_frozen_or_exclusively_loaned() {
     let frozen = "struct Counter { value: Int, } perform Drop for Counter { verb drop(ins self: Counter) { } } verb main() -> Int { erg counter = Counter { value: 7, }; { abs view = ref counter; drop(counter); } return 0; }";
@@ -59,6 +63,7 @@ fn rejects_drop_while_owner_is_frozen_or_exclusively_loaned() {
     assert!(matches!(error.kind, SemanticErrorKind::DropBorrow { name } if name == "counter"));
 }
 
+/// REQ-OWN-0006, REQ-CLEAN-0012
 #[test]
 fn moved_owner_is_removed_from_drop_plan() {
     let source = "struct Counter { value: Int, } perform Drop for Counter { verb drop(ins self: Counter) { } } verb consume(dat value: Counter) { } verb main() -> Int { erg counter = Counter { value: 7, }; consume(value: counter); return 0; }";
@@ -70,6 +75,7 @@ fn moved_owner_is_removed_from_drop_plan() {
     }));
 }
 
+/// REQ-CLEAN-0008
 #[test]
 fn drop_receiver_uses_the_instrumental_role() {
     let source = "struct Counter { value: Int, } perform Drop for Counter { verb drop(ins self: Counter) { } } verb main() -> Int { erg counter = Counter { value: 7, }; return 0; }";
@@ -83,6 +89,7 @@ fn drop_receiver_uses_the_instrumental_role() {
     assert_eq!(method.params[0].role, Role::Ins);
 }
 
+/// REQ-CLEAN-0015
 #[test]
 fn try_error_path_plans_drop_cleanup() {
     let source = "struct Counter { value: Int, } perform Drop for Counter { verb drop(ins self: Counter) { } } verb fail() -> Result[Int, Int] { return Err(1); } verb worker() -> Result[Int, Int] { erg counter = Counter { value: 9, }; fail()?; return Ok(0); }";
@@ -112,6 +119,7 @@ fn keeps_the_double_drop_message_for_a_second_drop() {
     assert!(message.contains("dropped twice"), "unexpected message: {message}");
 }
 
+/// REQ-CLEAN-0013, REQ-CLEAN-0019
 #[test]
 fn drops_the_remaining_fields_of_a_partly_moved_owner_once() {
     let source = "struct Holder { erg held: Buffer, } verb take(dat buffer: Buffer) { drop(buffer); } verb main() { erg holder = Holder { held: Buffer[4], }; take(buffer: dat holder.held); drop(holder); }";

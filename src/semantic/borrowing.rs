@@ -38,6 +38,7 @@ impl Analyzer {
     /// binding, until the end of the block that builds the holder. A bare
     /// source is a view like `ref source`; an `abs` binding is already a view,
     /// so it is passed on, and an `ins` loan cannot be stored (2.4).
+    /// REQ-VIEW-0011, REQ-VIEW-0012: the source of an `abs` field is frozen while the holder lives.
     pub(in crate::semantic) fn register_view_borrow(
         &mut self,
         source: &Expr,
@@ -185,6 +186,8 @@ impl Analyzer {
     /// Registers a borrow that ends with the scope at `depth` (1 is the
     /// outermost scope of the verb) instead of the current one, so the owner
     /// stays frozen for as long as the binding that holds the view lives.
+    /// REQ-VIEW-0002, REQ-VIEW-0004: a temporary read-only view freezes its owner until the end of
+    /// the lexical scope.
     pub(super) fn add_borrow_at(
         &mut self,
         depth: usize,

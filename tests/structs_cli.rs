@@ -98,6 +98,7 @@ fn executes_pack_field_compound_assignment() {
     );
 }
 
+/// REQ-OWN-0019
 #[cfg(unix)]
 #[test]
 fn executes_nested_struct_access_and_owned_drop() {
@@ -264,6 +265,7 @@ fn executes_result_constructors_inside_nested_case_blocks() {
     );
 }
 
+/// REQ-CLEAN-0018, REQ-CLEAN-0019
 #[cfg(unix)]
 #[test]
 fn avoids_double_drop_after_moving_owned_field() {
@@ -274,6 +276,7 @@ fn avoids_double_drop_after_moving_owned_field() {
     );
 }
 
+/// REQ-CLEAN-0017, REQ-CLEAN-0021
 #[cfg(unix)]
 #[test]
 fn replaces_a_struct_assignment_after_cleaning_the_previous_owner() {

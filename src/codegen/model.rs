@@ -105,6 +105,8 @@ impl LoweredCleanupSchedule {
     }
 }
 
+/// REQ-CG-0001: lowers each cleanup plan of the analyzer without changing its order.
+/// REQ-CG-0007: a lowered list names its bindings by index, never by name.
 pub fn lower_cleanup_plans(model: &SemanticModel) -> Vec<LoweredCleanupPlan> {
     model.cleanup_plans.iter().map(|scope| lower_scope(scope, model)).collect()
 }

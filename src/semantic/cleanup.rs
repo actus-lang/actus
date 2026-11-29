@@ -131,6 +131,12 @@ pub struct LoopUnwindPlan {
     pub scopes: Vec<ScopeCleanup>,
 }
 
+/// REQ-CLEAN-0002: one release for each live owner of the exit.
+/// REQ-CLEAN-0005: the owners of the scope are dropped where it ends. REQ-CLEAN-0006: last declared
+/// first. REQ-CLEAN-0011, REQ-CLEAN-0012: views, loans and moved owners are left out.
+/// REQ-CLEAN-0013: a partly moved owner drops its remaining fields.
+/// REQ-CLEAN-0026: the owners are the `erg` bindings and the `erg` and `dat` parameters.
+/// REQ-CLEAN-0019: a partly moved owner drops only the fields it still owns.
 pub(super) fn plan_scope_cleanup(
     depth: usize,
     span: SourceSpan,
@@ -190,7 +196,7 @@ pub(super) fn plan_scope_cleanup(
 }
 
 impl Analyzer {
-    /// Opens the record of the exit lists of the verb body `name` at `span`.
+    /// Opens the record of the exit lists of the verb body `name` at `span` (REQ-CLEAN-0015).
     pub(super) fn begin_verb_cleanup(&mut self, name: &str, span: SourceSpan) {
         let model = &self.model;
         let record = VerbCleanup {
@@ -230,6 +236,8 @@ impl Analyzer {
         }
     }
 
+    /// REQ-CLEAN-0022, REQ-CLEAN-0023: the exit list of a `return` or a `?` releases the live
+    /// owners of every scope being left, innermost first.
     pub(super) fn plan_return_unwind(&mut self, span: SourceSpan) {
         let plans = self
             .scopes
@@ -251,6 +259,8 @@ impl Analyzer {
         self.model.return_unwind_plans.push(UnwindPlan { span, scopes: plans });
     }
 
+    /// REQ-CLEAN-0022: the exit list of a `break` or a `continue` releases the live owners of the
+    /// scopes it leaves.
     pub(super) fn plan_loop_unwind(
         &mut self,
         kind: LoopExitKind,

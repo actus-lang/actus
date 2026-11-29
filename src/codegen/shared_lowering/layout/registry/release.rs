@@ -144,6 +144,7 @@ impl ProgramLayouts<'_> {
     }
 
     /// Releases the elements of a fixed array, the last element first.
+    /// REQ-CLEAN-0033: an array releases its elements, last element first.
     fn collect_array_release(
         &self,
         walk: &mut ReleaseWalk,
@@ -164,6 +165,7 @@ impl ProgramLayouts<'_> {
     /// Releases an enum: its own drop contract, then the payload of every
     /// variant, each guarded by that variant's tag, so only the active
     /// variant's payload is released.
+    /// REQ-CLEAN-0032: an enum releases the payload of its active variant.
     fn collect_enum_release(
         &self,
         walk: &mut ReleaseWalk,
@@ -230,6 +232,11 @@ impl ProgramLayouts<'_> {
     /// Releases a struct: its own drop contract unless a part of it was moved
     /// out, then every field it still owns in reverse declaration order. A
     /// view field (`abs` or `ins`) owns nothing.
+    /// REQ-CLEAN-0027: a struct runs its own drop contract, then releases its owned fields in
+    /// reverse declaration order.
+    /// REQ-CLEAN-0018, REQ-CLEAN-0054: the struct releases the fields it owns, after its own drop
+    /// contract. REQ-CLEAN-0019: a moved field is skipped. REQ-CLEAN-0020: a view field owns
+    /// nothing.
     fn collect_struct_release(
         &self,
         walk: &mut ReleaseWalk,

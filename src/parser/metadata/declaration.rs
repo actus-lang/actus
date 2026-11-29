@@ -14,6 +14,7 @@ impl Parser {
         }
     }
 
+    /// REQ-COPY-0014: `meta copy` is the only attribute a pack accepts.
     pub(in crate::parser) fn parse_metadata_declaration(
         &mut self,
         metadata: Vec<MetaAttribute>,

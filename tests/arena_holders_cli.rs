@@ -176,6 +176,7 @@ verb main() -> Int {{ {body} }}"
     )
 }
 
+/// REQ-OWN-0042, REQ-CLEAN-0054
 #[test]
 fn a_holder_places_and_releases_once_at_every_exit_on_every_backend() {
     let mut ran = 0;
@@ -189,6 +190,7 @@ fn a_holder_places_and_releases_once_at_every_exit_on_every_backend() {
     assert_eq!(ran, native_programs().len() * BACKENDS_BUILT);
 }
 
+/// REQ-CLEAN-0054
 #[test]
 fn a_holder_has_no_leak_and_no_double_free_under_valgrind() {
     if !valgrind_installed() {
@@ -216,6 +218,7 @@ fn a_holder_has_no_leak_and_no_double_free_under_valgrind() {
 const REJECT_PRELUDE: &str = "struct Node { value: Int, } struct Hv { erg a: Arena[128], } \
 struct Hv2 { erg a: Arena[128], erg n: Node, } verb take(dat h: Hv) {} ";
 
+/// REQ-OWN-0042
 #[test]
 fn check_accepts_the_programs_of_bug_88() {
     for (label, body) in [
@@ -236,6 +239,7 @@ fn check_accepts_the_programs_of_bug_88() {
     }
 }
 
+/// REQ-VIEW-0041, REQ-VIEW-0042, REQ-OWN-0044, REQ-DIAG-0006
 #[test]
 fn check_rejects_the_misuse_of_a_holder_with_its_code_and_no_internal_error() {
     let placed = "erg h = Hv { a: Arena[128](), }; erg n = h.a.place(value: Node { value: 1, }); ";
@@ -269,6 +273,7 @@ fn check_rejects_the_misuse_of_a_holder_with_its_code_and_no_internal_error() {
     }
 }
 
+/// REQ-TYPE-0011, REQ-COPY-0026
 #[test]
 fn check_rejects_an_arena_field_that_is_not_erg_and_keeps_e1146_for_meta_copy() {
     for (label, source, code) in [

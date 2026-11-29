@@ -35,6 +35,7 @@ fn return_resets(model: &SemanticModel, name: &str) -> usize {
     model.return_unwind_plans.iter().map(|unwind| resets(&unwind.scopes, index)).sum()
 }
 
+/// REQ-CLEAN-0028
 #[test]
 fn resets_a_live_arena_owner_exactly_once() {
     let model = analyze_main(
@@ -99,6 +100,7 @@ fn does_not_reset_an_arena_that_was_moved_on_the_return_path() {
     assert_eq!(scope_resets(&model, "arena"), 0);
 }
 
+/// REQ-CLEAN-0026
 #[test]
 fn resets_the_arena_of_a_dat_parameter_but_not_of_a_loan_or_a_view() {
     // The parameters of `take`, `lend`, `view` and `pass` are all named `held`.

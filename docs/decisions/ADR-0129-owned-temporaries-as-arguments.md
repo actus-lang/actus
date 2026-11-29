@@ -28,9 +28,9 @@ name the construct.
 
 ### A fresh owned value is accepted
 
-An expression that produces a fresh owned value is accepted as an `erg` or
-`dat` argument, exactly where a binding of that value would be accepted. A
-fresh owned value is produced by:
+[REQ-OWN-0038] An expression that produces a fresh owned value is accepted as
+an `erg` or `dat` argument, exactly where a binding of that value would be
+accepted. A fresh owned value is produced by:
 
 - a struct or pack literal;
 - an enum constructor, with or without a payload, including `Ok(...)` and
@@ -40,22 +40,28 @@ fresh owned value is produced by:
 - `copy(value: abs x)`;
 - any of these in parentheses.
 
-The value moves into the callee, as a bound value moves on that argument
-(ADR-0124). The caller keeps nothing of it and releases nothing; the callee
-owns it and releases it at its own exits (ADR-0125). The role stays written at
-the call, as every role is.
+[REQ-OWN-0039] The value moves into the callee, as a bound value moves on that
+argument (ADR-0124). The caller keeps nothing of it and releases nothing; the
+callee owns it and releases it at its own exits (ADR-0125).
+
+The role stays written at the call, as every role is.
 
 ### An `if` or `case` argument is a follow-up
 
 An `if` or `case` whose every branch value is a fresh owned value is a fresh
 owned value too, but neither back end lowers an aggregate `if` or `case` in
-argument position yet. Until code generation supports it, such an argument
-stays rejected as before, so no program that passes `check` fails in code
-generation. Binding the value first (`erg h = if ...;`) is accepted.
+argument position yet.
+
+[REQ-OWN-0040] Until code generation supports it, such an argument stays
+rejected as before, so no program that passes `check` fails in code
+generation.
+
+Binding the value first (`erg h = if ...;`) is accepted.
 
 ### What stays rejected
 
-A value that somebody else holds is still not a fresh owned value:
+[REQ-OWN-0041] A value that somebody else holds is still not a fresh owned
+value:
 
 - a view, such as `ref x`, an `abs` binding, or a call whose result is `abs`;
 - a field, a payload or an array element read out of an owner, which keeps
@@ -66,8 +72,8 @@ A value that somebody else holds is still not a fresh owned value:
 
 ### Messages
 
-The E1010 message of a `dat` argument names the construct it rejects, as other
-messages already do, instead of the word `expression`.
+[REQ-DIAG-0005] The E1010 message of a `dat` argument names the construct it
+rejects, as other messages already do, instead of the word `expression`.
 
 ## Consequences
 

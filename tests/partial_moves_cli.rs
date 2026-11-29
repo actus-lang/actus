@@ -193,6 +193,7 @@ fn native_cleanup_of_a_partially_moved_owner_releases_the_rest_once() {
     }
 }
 
+/// REQ-CLEAN-0002, REQ-CLEAN-0019
 #[test]
 fn native_cleanup_of_a_partially_moved_owner_has_no_double_free_and_no_leak() {
     if !valgrind_installed() {

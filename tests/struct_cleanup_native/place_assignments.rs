@@ -25,11 +25,13 @@ fn check_places(label: &str, body: &str, expected: &str) {
     assert_eq!(run_on_every_backend(label, &source, expected, 5), BACKENDS_BUILT);
 }
 
+/// REQ-CLEAN-0017
 #[test]
 fn assigning_a_buffer_field_releases_the_buffer_it_replaces() {
     check_places("field-buffer", &format!("{CFG} c.b = Buffer[4]; print(9);"), "9\n");
 }
 
+/// REQ-CLEAN-0035
 #[test]
 fn assigning_a_field_runs_the_drop_of_the_value_it_replaces_first() {
     check_places(
@@ -68,12 +70,14 @@ m.m = Msg.Data(Buffer[3]); print(9);",
     );
 }
 
+/// REQ-CLEAN-0035
 #[test]
 fn assigning_a_field_of_an_ins_loan_releases_the_value_the_caller_owned() {
     check_places("ins-buffer", &format!("{CFG} refill(c: ins c); print(9);"), "9\n");
     check_places("ins-drop", &format!("{PAIR} retrack(p: ins p); print(9);"), "1\n9\n2\n7\n");
 }
 
+/// REQ-CLEAN-0035
 #[test]
 fn assigning_an_element_at_a_run_time_index_releases_the_element_it_replaces() {
     check_places(
@@ -115,6 +119,7 @@ hs[i] = Holder { buf: Buffer[2], }; hs[i].buf = Buffer[3]; print(9);",
     );
 }
 
+/// REQ-CLEAN-0038
 #[test]
 fn assigning_a_field_that_was_moved_out_releases_nothing_and_owns_it_again() {
     check_places(
@@ -130,6 +135,7 @@ fn assigning_a_field_that_was_moved_out_releases_nothing_and_owns_it_again() {
     check_places("moved-in-place", &format!("{CFG} c.b = grow(b: dat c.b); print(9);"), "9\n");
 }
 
+/// REQ-CLEAN-0039
 #[test]
 fn assigning_a_field_with_a_moved_part_releases_the_rest_without_its_drop() {
     check_places(
@@ -140,6 +146,7 @@ sink_buffer(b: dat x.g.buf); x.g = Guarded { buf: Buffer[2], id: 2, }; print(9);
     );
 }
 
+/// REQ-CLEAN-0036
 #[test]
 fn the_assigned_value_is_evaluated_before_the_old_value_is_released() {
     check_places(

@@ -28,21 +28,22 @@ small scalar types and a first-class bounded fixed-slot access pattern.
 
 The implementation must provide:
 
-1. an explicit copy or clone operation for values whose type is declared safe
-   to duplicate;
-2. read-only scalar parameters that can be declared with `abs` without
-   requiring an artificial ownership transfer at the call site;
-3. a bounded accessor or equivalent compiler-supported lowering for selecting
-   one field from a fixed slot set by an integer index;
-4. native lowering that preserves the declared aggregate layout and emits
-   bounds checks according to the selected safety profile;
-5. diagnostics when a value or aggregate is not eligible for the requested
-   reuse operation.
+1. [REQ-COPY-0003] an explicit copy or clone operation for values whose type
+   is declared safe to duplicate;
+2. [REQ-VIEW-0035] read-only scalar parameters that can be declared with `abs`
+   without requiring an artificial ownership transfer at the call site;
+3. [REQ-TYPE-0004] a bounded accessor or equivalent compiler-supported
+   lowering for selecting one field from a fixed slot set by an integer index;
+4. [REQ-CG-0003] native lowering that preserves the declared aggregate layout
+   and emits bounds checks according to the selected safety profile;
+5. [REQ-DIAG-0002] diagnostics when a value or aggregate is not eligible for
+   the requested reuse operation.
 
-The compiler must not infer a deep copy for an owning aggregate, a resource
-handle, a buffer, or any type with a cleanup obligation. A value reuse
-operation is valid only when the type contract proves that duplication is
-safe and deterministic.
+[REQ-COPY-0004] The compiler must not infer a deep copy for an owning
+aggregate, a resource handle, a buffer, or any type with a cleanup obligation.
+
+[REQ-COPY-0005] A value reuse operation is valid only when the type contract
+proves that duplication is safe and deterministic.
 
 ## Ownership contract
 
@@ -56,8 +57,8 @@ safe and deterministic.
 
 ## Fixed-slot access contract
 
-The compiler may lower a fixed-slot accessor to direct field address
-selection, but it must retain:
+[REQ-CG-0004] The compiler may lower a fixed-slot accessor to direct field
+address selection, but it must retain:
 
 - the declared slot count;
 - the element type and ownership role;
@@ -65,8 +66,8 @@ selection, but it must retain:
 - an explicit out-of-range behavior;
 - deterministic native code generation.
 
-The accessor must not expose raw operating-system pointers or allow a caller
-to bypass the ownership role of the selected field.
+[REQ-VIEW-0036] The accessor must not expose raw operating-system pointers or
+allow a caller to bypass the ownership role of the selected field.
 
 ## Alternatives considered
 
@@ -118,8 +119,12 @@ The first accepted form is:
 erg repeated: u32 = copy(value: abs value);
 ```
 
-The compiler accepts `Int`, `Bool`, and fixed-width integer values. It rejects
-calls without an explicit `abs` role and rejects cleanup-bearing aggregates.
+The compiler accepts `Int`, `Bool`, and fixed-width integer values.
+
+[REQ-COPY-0006] The compiler rejects calls without an explicit `abs` role.
+
+[REQ-COPY-0007] The compiler rejects cleanup-bearing aggregates.
+
 Semantic coverage is in `tests/semantic_intrinsics.rs`; native executable
 coverage is in `tests/arrays_cli.rs`.
 
@@ -130,12 +135,15 @@ binding such as `erg b = a` copies a scalar and leaves `a` usable, so
 
 ## Gate 32.3 implementation evidence
 
-The existing indexed place form, `values[index]`, is the bounded fixed-slot
-access form. It preserves the array element type and declared capacity during
-semantic analysis, retains packed layout metadata for pack-backed storage, and
-enforces ownership roles for indexed views and mutations. Constant invalid
-indexes are rejected during semantic analysis; computed indexes use the
-existing deterministic native bounds checks.
+[REQ-TYPE-0005] The existing indexed place form, `values[index]`, is the
+bounded fixed-slot access form. It preserves the array element type and
+declared capacity during semantic analysis, retains packed layout metadata for
+pack-backed storage, and enforces ownership roles for indexed views and
+mutations.
+
+[REQ-TYPE-0006] Constant invalid indexes are rejected during semantic
+analysis; computed indexes use the existing deterministic native bounds
+checks.
 
 Semantic evidence is in `tests/semantic/arrays.rs`,
 `tests/semantic/packs.rs`, and `tests/semantic/loans.rs`. Native indexed access
@@ -143,10 +151,14 @@ evidence is in `tests/arrays_cli.rs`.
 
 ## Gate 32.4 implementation evidence
 
-Native lowering keeps explicit scalar reuse as a value operation: the
-validated operand is lowered directly without identity arithmetic. Indexed
-selection uses the declared element size for address calculation and retains
-the native bounds check. Existing packed-field and aggregate tests verify that
+[REQ-CG-0005] Native lowering keeps explicit scalar reuse as a value
+operation: the validated operand is lowered directly without identity
+arithmetic.
+
+[REQ-CG-0006] Indexed selection uses the declared element size for address
+calculation and retains the native bounds check.
+
+Existing packed-field and aggregate tests verify that
 stride and field offsets remain stable, while deterministic object tests and
 architecture checks cover reproducibility and the absence of raw pointer
 escape paths.
@@ -168,10 +180,12 @@ The accepted conformance fixture is
 native executable emission and execution, semantic analysis, native indexed
 tests, LSP tests, architecture checks, and ownership tests all pass.
 
-Compatibility impact: the declaration namespace permits a module-scoped verb
-named `copy` so existing standard-library APIs remain valid. Intrinsic
-dispatch is a fallback when no local signature exists; the explicit scalar
-form remains available in sources without a local `copy` declaration.
+[REQ-TYPE-0007] Compatibility impact: the declaration namespace permits a
+module-scoped verb named `copy` so existing standard-library APIs remain
+valid.
+
+Intrinsic dispatch is a fallback when no local signature exists; the explicit
+scalar form remains available in sources without a local `copy` declaration.
 
 ## Follow-up: imported generic `copy` and intrinsic dispatch
 
@@ -183,10 +197,11 @@ semantic environment as a scalar call written as
 reader/writer generic invocation. The compiler must resolve the call by shape
 and provenance:
 
-1. a local module-scoped `copy` declaration keeps source-level precedence;
+1. [REQ-TYPE-0008] a local module-scoped `copy` declaration keeps
+   source-level precedence;
 2. a two-argument `reader`/`writer` call resolves to the imported generic verb;
-3. a one-argument scalar `value` call resolves to the compiler-checked copy
-   intrinsic when no local declaration shadows it;
+3. [REQ-TYPE-0009] a one-argument scalar `value` call resolves to the
+   compiler-checked copy intrinsic when no local declaration shadows it;
 4. unsupported intrinsic values remain rejected by the existing copy contract.
 
 This rule applies before generic specialization so an unresolved parameter such

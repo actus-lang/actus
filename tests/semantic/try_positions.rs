@@ -33,6 +33,7 @@ fn analyze_run(body: &str) -> Result<(), (String, String, String)> {
     ))
 }
 
+/// REQ-CLEAN-0044, REQ-CLEAN-0046
 #[test]
 fn a_try_on_one_path_or_in_a_condition_is_accepted() {
     let ok = "return Result[Int, Fail].Ok(1);";
@@ -63,6 +64,7 @@ fn a_try_on_one_path_or_in_a_condition_is_accepted() {
     }
 }
 
+/// REQ-TYPE-0010
 #[test]
 fn a_try_that_cannot_return_early_from_its_place_is_rejected_with_e1016() {
     for (label, body, place) in [

@@ -71,6 +71,7 @@ fn check(label: &str, body: &str) -> (bool, String) {
     (output.status.success(), String::from_utf8_lossy(&output.stderr).into_owned())
 }
 
+/// REQ-VIEW-0037
 #[test]
 fn check_rejects_a_field_read_by_value_through_an_abs_view() {
     for (label, body, path, fix) in [
@@ -105,6 +106,7 @@ fn check_rejects_a_field_read_by_value_through_an_abs_view() {
     }
 }
 
+/// REQ-VIEW-0037
 #[test]
 fn check_rejects_a_field_read_by_value_through_an_ins_loan() {
     let (accepted, stderr) = check("ins", "verb get(ins p: Parser) -> Stamp { return p.stamp; }");
@@ -113,6 +115,7 @@ fn check_rejects_a_field_read_by_value_through_an_ins_loan() {
     assert!(stderr.contains("`p.stamp`"), "{stderr}");
 }
 
+/// REQ-VIEW-0038
 #[test]
 fn check_accepts_the_written_copy_a_scalar_read_and_a_view_of_a_field() {
     for (label, body) in [

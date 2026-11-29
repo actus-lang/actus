@@ -41,6 +41,7 @@ fn assert_guard_call_rejected(output: &Output, name: &str) {
     );
 }
 
+/// REQ-VIEW-0008
 #[test]
 fn guard_may_call_a_verb_whose_parameters_are_all_abs() {
     let source =
@@ -49,6 +50,7 @@ fn guard_may_call_a_verb_whose_parameters_are_all_abs() {
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
 }
 
+/// REQ-VIEW-0008
 #[test]
 fn guard_may_pass_an_abs_view_of_the_subject_payload() {
     let source = "verb big(abs b: Buffer) -> Bool { return true; }\n\
@@ -60,6 +62,7 @@ fn guard_may_pass_an_abs_view_of_the_subject_payload() {
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
 }
 
+/// REQ-OWN-0011
 #[test]
 fn guard_rejects_a_verb_with_an_erg_parameter() {
     let source =
@@ -67,6 +70,7 @@ fn guard_rejects_a_verb_with_an_erg_parameter() {
     assert_guard_call_rejected(&check("erg", &source), "positive");
 }
 
+/// REQ-OWN-0011
 #[test]
 fn guard_rejects_a_verb_with_a_dat_parameter() {
     let source =
@@ -74,6 +78,7 @@ fn guard_rejects_a_verb_with_a_dat_parameter() {
     assert_guard_call_rejected(&check("dat", &source), "positive");
 }
 
+/// REQ-OWN-0011
 #[test]
 fn guard_rejects_a_method_call_that_takes_ins() {
     let callee = "struct Counter { count: Int, }\n\

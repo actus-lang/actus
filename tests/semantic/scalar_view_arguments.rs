@@ -20,6 +20,7 @@ fn rejected_argument(source: &str) -> String {
     }
 }
 
+/// REQ-VIEW-0016
 #[test]
 fn option_of_an_abs_scalar_is_rejected() {
     let name = rejected_argument(
@@ -29,6 +30,7 @@ fn option_of_an_abs_scalar_is_rejected() {
     assert_eq!(name, "Int");
 }
 
+/// REQ-VIEW-0016
 #[test]
 fn result_of_an_abs_fixed_width_integer_is_rejected() {
     let name = rejected_argument(
@@ -47,12 +49,14 @@ fn a_user_generic_given_an_abs_scalar_is_rejected() {
     assert_eq!(name, "Int");
 }
 
+/// REQ-VIEW-0016
 #[test]
 fn an_array_of_abs_scalars_is_rejected() {
     let name = rejected_argument("verb take(abs held: Array[abs Int, 2]) {} verb main() {}");
     assert_eq!(name, "Int");
 }
 
+/// REQ-VIEW-0016
 #[test]
 fn instantiating_a_declaration_with_abs_t_by_a_scalar_is_rejected() {
     let error = analyze_source(
@@ -70,6 +74,7 @@ fn instantiating_a_declaration_with_abs_t_by_a_scalar_is_rejected() {
     );
 }
 
+/// REQ-VIEW-0016
 #[test]
 fn an_abs_buffer_argument_stays_accepted() {
     analyze_source(

@@ -26,6 +26,7 @@ fn analyze_main(body: &str) -> Result<(), SemanticErrorKind> {
 
 const LOCAL: &str = "erg local: Buffer = Buffer[4]; ";
 
+/// REQ-VIEW-0020, REQ-VIEW-0021, REQ-VIEW-0031
 #[test]
 fn a_call_result_that_holds_a_view_freezes_the_abs_argument() {
     for (label, call, action, expected) in [
@@ -42,6 +43,7 @@ fn a_call_result_that_holds_a_view_freezes_the_abs_argument() {
     }
 }
 
+/// REQ-VIEW-0020, REQ-VIEW-0021
 #[test]
 fn a_method_result_that_holds_a_view_freezes_its_abs_arguments() {
     let error = analyze_main(&format!(
@@ -51,6 +53,7 @@ fn a_method_result_that_holds_a_view_freezes_its_abs_arguments() {
     assert!(format!("{error:?}").starts_with("MoveFrozen"), "{error:?}");
 }
 
+/// REQ-VIEW-0022
 #[test]
 fn a_chained_call_freezes_the_holder_that_the_view_is_read_from() {
     let error = analyze_main(&format!(
@@ -60,6 +63,7 @@ fn a_chained_call_freezes_the_holder_that_the_view_is_read_from() {
     assert!(format!("{error:?}").starts_with("MoveFrozen"), "{error:?}");
 }
 
+/// REQ-VIEW-0020
 #[test]
 fn a_call_result_view_ends_with_the_block_that_receives_it() {
     for (label, body) in [
@@ -79,6 +83,7 @@ fn a_call_result_view_ends_with_the_block_that_receives_it() {
     }
 }
 
+/// REQ-VIEW-0021
 #[test]
 fn a_call_result_that_holds_no_view_leaves_the_argument_alone() {
     analyze_main(&format!("{LOCAL}erg size = measure(src: abs local); drop(local);"))

@@ -18,6 +18,8 @@ pub(in crate::semantic) fn is_scalar_view_type(name: &str) -> bool {
 
 /// Validates the ownership role of one struct field declaration. An `ins` field
 /// is rejected with `E1094`, and an `abs` field of a scalar type with `E1147`.
+/// REQ-VIEW-0015: the `abs` field of a scalar type is rejected. REQ-VIEW-0028: an `ins` field is
+/// rejected.
 pub(super) fn validate_field_role(
     struct_name: &str,
     field: &StructField,

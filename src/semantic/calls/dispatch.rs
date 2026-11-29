@@ -103,6 +103,8 @@ impl Analyzer {
         Ok(intrinsic)
     }
 
+    /// REQ-TYPE-0008: a local `copy` declaration keeps precedence. REQ-TYPE-0009: a one-argument
+    /// `value` call resolves to the intrinsic when no local declaration shadows it.
     pub(in crate::semantic) fn should_use_scalar_copy_intrinsic(
         &self,
         callee: &str,

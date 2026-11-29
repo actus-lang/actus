@@ -27,17 +27,20 @@ const PLACED: &str =
     "erg h = Hv { a: Arena[128](), }; erg n = h.a.place(value: Node { value: 1, }); ";
 const VIEWED: &str = "erg h = Hv { a: Arena[128](), }; erg n = h.a.place(value: Node { value: 1, }); abs v = ref n; ";
 
+/// REQ-OWN-0042, REQ-OWN-0043
 #[test]
 fn places_through_a_holder_built_from_a_fresh_arena() {
     analyze_main(&format!("{PLACED}return n.value;")).expect("a holder owns its arena");
 }
 
+/// REQ-OWN-0042, REQ-OWN-0045
 #[test]
 fn drops_a_holder_built_from_a_moved_arena() {
     analyze_main("erg arena: Arena[128] = Arena[128](); erg h = Hv { a: arena, }; drop(h);")
         .expect("the holder owns the arena it took, so giving it up is not a use after release");
 }
 
+/// REQ-OWN-0045
 #[test]
 fn reads_a_value_placed_before_the_arena_moved_into_a_holder() {
     analyze_main(
@@ -46,6 +49,7 @@ fn reads_a_value_placed_before_the_arena_moved_into_a_holder() {
     .expect("the provenance of the placed value moved to the holder, which is live");
 }
 
+/// REQ-OWN-0043
 #[test]
 fn places_through_a_field_path_of_a_nested_holder() {
     analyze_main(
@@ -54,6 +58,7 @@ fn places_through_a_field_path_of_a_nested_holder() {
     .expect("a holder inside a holder places through its field path");
 }
 
+/// REQ-OWN-0043
 #[test]
 fn keeps_the_values_of_two_holders_apart() {
     analyze_main(&format!(
@@ -62,6 +67,7 @@ fn keeps_the_values_of_two_holders_apart() {
     .expect("each holder has its own provenance");
 }
 
+/// REQ-OWN-0046
 #[test]
 fn moves_the_provenance_with_the_holder() {
     for (label, give) in [
@@ -74,6 +80,7 @@ fn moves_the_provenance_with_the_holder() {
     }
 }
 
+/// REQ-OWN-0046
 #[test]
 fn places_through_the_new_owner_of_a_holder() {
     analyze_main(&format!(
@@ -82,6 +89,7 @@ fn places_through_the_new_owner_of_a_holder() {
     .expect("values placed through the new owner belong to it");
 }
 
+/// REQ-OWN-0046
 #[test]
 fn rejects_the_old_name_of_a_holder_that_moved() {
     let error = analyze_main(&format!(
@@ -91,6 +99,7 @@ fn rejects_the_old_name_of_a_holder_that_moved() {
     assert!(matches!(error, SemanticErrorKind::UseAfterMove { name } if name == "h"));
 }
 
+/// REQ-OWN-0047
 #[test]
 fn rejects_a_value_read_after_its_holder_was_given_away() {
     for (label, give) in [("drop", "drop(h);"), ("dat argument", "take(h: h);")] {
@@ -103,6 +112,7 @@ fn rejects_a_value_read_after_its_holder_was_given_away() {
     }
 }
 
+/// REQ-VIEW-0041
 #[test]
 fn rejects_giving_up_a_holder_while_a_view_of_its_values_is_live() {
     for (label, give) in [
@@ -122,6 +132,7 @@ fn rejects_giving_up_a_holder_while_a_view_of_its_values_is_live() {
     }
 }
 
+/// REQ-VIEW-0041
 #[test]
 fn rejects_moving_a_nested_holder_while_a_view_is_live() {
     let place = "erg l = Wrap { inner: Hv { a: Arena[128](), }, extra: 1, }; erg n = l.inner.a.place(value: Node { value: 1, }); abs v = ref n; ";
@@ -134,6 +145,7 @@ fn rejects_moving_a_nested_holder_while_a_view_is_live() {
     }
 }
 
+/// REQ-VIEW-0042
 #[test]
 fn rejects_moving_an_arena_into_a_holder_while_a_view_is_live() {
     let error = analyze_main(
@@ -144,6 +156,7 @@ fn rejects_moving_an_arena_into_a_holder_while_a_view_is_live() {
         if arena == "arena" && reference == "v"));
 }
 
+/// REQ-VIEW-0041
 #[test]
 fn releases_a_holder_after_the_block_of_its_view_ended() {
     analyze_main(&format!(
@@ -152,6 +165,7 @@ fn releases_a_holder_after_the_block_of_its_view_ended() {
     .expect("a view in a closed block does not block the release");
 }
 
+/// REQ-VIEW-0043
 #[test]
 fn lends_the_arena_of_an_ins_holder_for_placement() {
     analyze_source(&format!(
@@ -160,6 +174,7 @@ fn lends_the_arena_of_an_ins_holder_for_placement() {
     .expect("an ins holder lends its arena");
 }
 
+/// REQ-VIEW-0043
 #[test]
 fn keeps_a_value_placed_in_an_ins_holder_inside_the_call() {
     for (label, source) in [
@@ -177,6 +192,7 @@ fn keeps_a_value_placed_in_an_ins_holder_inside_the_call() {
     }
 }
 
+/// REQ-VIEW-0044
 #[test]
 fn rejects_placing_through_an_abs_holder_as_a_mutation_through_a_view() {
     for (label, source) in [
@@ -194,6 +210,7 @@ fn rejects_placing_through_an_abs_holder_as_a_mutation_through_a_view() {
     }
 }
 
+/// REQ-TYPE-0011
 #[test]
 fn rejects_an_arena_field_that_is_not_erg() {
     for (label, field) in [("no role", "a: Arena[64],"), ("abs", "abs a: Arena[64],")] {
@@ -207,6 +224,7 @@ fn rejects_an_arena_field_that_is_not_erg() {
     }
 }
 
+/// REQ-COPY-0026
 #[test]
 fn keeps_the_existing_errors_for_an_ins_arena_field_and_a_copy_struct() {
     let ins = analyze_source("struct Bad { ins a: Arena[64], } verb main() {}")
@@ -219,6 +237,7 @@ fn keeps_the_existing_errors_for_an_ins_arena_field_and_a_copy_struct() {
     );
 }
 
+/// REQ-OWN-0048
 #[test]
 fn rejects_a_holder_field_that_holds_a_value_of_the_holders_arena() {
     for (label, body) in [
@@ -243,6 +262,7 @@ fn rejects_a_holder_field_that_holds_a_value_of_the_holders_arena() {
     }
 }
 
+/// REQ-OWN-0048
 #[test]
 fn rejects_the_self_reference_of_an_ins_holder() {
     let error = analyze_source(&format!(
@@ -255,6 +275,7 @@ fn rejects_the_self_reference_of_an_ins_holder() {
     ));
 }
 
+/// REQ-OWN-0048
 #[test]
 fn accepts_a_holder_field_that_holds_a_plain_value() {
     analyze_main(

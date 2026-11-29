@@ -22,6 +22,7 @@ fn analyze_main(body: &str) -> Result<actus::semantic::SemanticModel, SemanticEr
 const BUFFER: &str = "erg source: Buffer = Buffer[4]; ";
 const PLAIN: &str = "erg plain = Plain { number: 1, }; ";
 
+/// REQ-VIEW-0011
 #[test]
 fn an_abs_field_freezes_its_source_while_the_holder_lives() {
     for (label, declare, build, action, expected) in [
@@ -82,6 +83,7 @@ fn an_abs_field_freezes_its_source_while_the_holder_lives() {
     }
 }
 
+/// REQ-VIEW-0012
 #[test]
 fn an_abs_field_freezes_the_owner_of_the_field_it_is_built_from() {
     let error = analyze_main(
@@ -91,6 +93,7 @@ fn an_abs_field_freezes_the_owner_of_the_field_it_is_built_from() {
     assert!(matches!(error, SemanticErrorKind::DropFrozen { name, .. } if name == "owner"));
 }
 
+/// REQ-VIEW-0012
 #[test]
 fn an_abs_field_view_ends_with_the_block_of_its_holder() {
     for (label, body) in [
@@ -128,6 +131,7 @@ fn an_abs_field_still_allows_reading_and_sharing_the_source() {
     }
 }
 
+/// REQ-VIEW-0030
 #[test]
 fn an_abs_field_passes_on_a_view_and_rejects_a_stored_loan() {
     let source = format!(
@@ -167,6 +171,7 @@ fn an_abs_enum_payload_freezes_its_source_like_an_abs_field() {
     .expect("the view ends with the holder's block");
 }
 
+/// REQ-VIEW-0015
 #[test]
 fn an_abs_field_of_a_scalar_type_is_rejected_at_the_declaration() {
     let source = "struct ViewCount { abs held: Int, } verb main() { erg count: Int = 1; \

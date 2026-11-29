@@ -54,6 +54,7 @@ verb main() -> Int { return f(); }",
     );
 }
 
+/// REQ-VIEW-0027
 #[test]
 fn check_rejects_returning_an_if_or_case_value_that_views_a_local() {
     assert_rejected(
@@ -113,6 +114,7 @@ verb main() -> Int { return 0; }",
     );
 }
 
+/// REQ-VIEW-0024
 #[test]
 fn check_rejects_storing_a_view_of_an_inner_local_in_an_outer_binding() {
     assert_rejected(
@@ -148,6 +150,7 @@ verb main() -> Int { return f(); }",
     );
 }
 
+/// REQ-VIEW-0024
 #[test]
 fn check_rejects_storing_a_view_of_an_inner_local_in_an_outer_field_or_element() {
     assert_rejected(
@@ -196,6 +199,7 @@ verb main() -> Int { return 0; }",
     );
 }
 
+/// REQ-VIEW-0023
 #[test]
 fn check_freezes_the_source_of_a_view_stored_in_an_element() {
     assert_rejected(

@@ -21,6 +21,7 @@ fn analyze_main(body: &str) -> (String, Result<actus::semantic::SemanticModel, S
 
 const SOURCE: &str = "erg x: Buffer = Buffer[4]; erg n: Int = 0; ";
 
+/// REQ-OWN-0015
 #[test]
 fn a_move_that_reaches_the_next_iteration_is_rejected_at_the_move() {
     for (label, body, moved_text) in [
@@ -130,6 +131,7 @@ fn a_loop_may_read_and_borrow_an_outer_value_without_moving_it() {
     }
 }
 
+/// REQ-OWN-0016
 #[test]
 fn a_move_before_a_break_of_a_for_loop_is_rejected_at_the_loop() {
     // The normal exit of a `for` keeps the value, so its paths disagree.

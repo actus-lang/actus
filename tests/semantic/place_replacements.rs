@@ -32,6 +32,7 @@ fn ownership_of(model: &SemanticModel, name: &str) -> OwnershipState {
     model.bindings.iter().rev().find(|binding| binding.name == name).unwrap().ownership.clone()
 }
 
+/// REQ-CLEAN-0017, REQ-CLEAN-0037
 #[test]
 fn an_assignment_to_an_owned_field_records_the_field_it_releases() {
     let model = analyze_main(&format!("{CFG} c.b = Buffer[4];")).expect("accepted");
@@ -46,6 +47,7 @@ fn an_assignment_to_an_owned_field_records_the_field_it_releases() {
         ReplacedPlace::Field { owner_type, field, .. } if owner_type.name == "Inner" && field == "b"));
 }
 
+/// REQ-CLEAN-0037
 #[test]
 fn an_assignment_to_a_plain_field_or_a_scalar_element_records_nothing() {
     let model = analyze_main(
@@ -56,6 +58,7 @@ erg ns: Array[Int, 2] = Array[Int, 2](); ns[0u32] = 3;",
     assert!(model.place_replacements.is_empty(), "{:?}", model.place_replacements);
 }
 
+/// REQ-CLEAN-0037
 #[test]
 fn an_assignment_to_an_element_that_holds_a_resource_records_the_element() {
     let model = analyze_main(BUFFERS).expect("accepted");
@@ -64,6 +67,7 @@ fn an_assignment_to_an_element_that_holds_a_resource_records_the_element() {
             ReplacedPlace::Element { element_type } if element_type.name == "Buffer")));
 }
 
+/// REQ-CLEAN-0038
 #[test]
 fn an_assignment_to_a_moved_field_releases_nothing_and_owns_it_again() {
     for body in [
@@ -87,6 +91,7 @@ fn an_assignment_keeps_the_other_moved_fields_of_a_partially_moved_owner() {
     );
 }
 
+/// REQ-CLEAN-0039
 #[test]
 fn an_assignment_over_a_moved_part_releases_the_rest_of_the_field() {
     let model = analyze_main(&format!(
@@ -99,6 +104,7 @@ fn an_assignment_over_a_moved_part_releases_the_rest_of_the_field() {
     assert_eq!(ownership_of(&model, "c"), OwnershipState::Active);
 }
 
+/// REQ-OWN-0034
 #[test]
 fn an_assignment_into_a_moved_value_is_rejected() {
     let error =
@@ -107,6 +113,7 @@ fn an_assignment_into_a_moved_value_is_rejected() {
     assert!(matches!(&error, SemanticErrorKind::UseAfterMove { name } if name == "c"), "{error:?}");
 }
 
+/// REQ-OWN-0031
 #[test]
 fn moving_a_resource_out_of_an_array_element_is_rejected() {
     for (label, tail, path) in [

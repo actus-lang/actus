@@ -28,21 +28,28 @@ Ownership: Active | Moved | PartiallyMoved | Dropped
 Access:    Mutable | Frozen
 ```
 
-`Frozen` never replaces an ownership state. An active owner may temporarily
-become frozen while an `abs` view is live, then return to mutable access when
-the lexical borrow scope ends. A moved, partially moved, or dropped value
-cannot be made mutable by changing its access state.
+[REQ-OWN-0003] `Frozen` never replaces an ownership state.
+
+[REQ-VIEW-0001] An active owner may temporarily become frozen while an `abs`
+view is live, then return to mutable access when the lexical borrow scope ends.
+
+[REQ-OWN-0004] A moved, partially moved, or dropped value cannot be made
+mutable by changing its access state.
 
 ### Role behavior
 
-- `erg` establishes or retains the active owner and may mutate it.
-- `abs` creates a temporary read-only view without transferring ownership.
-- `dat` transfers ownership to exactly one destination; the source becomes
-  `Moved` and receives no cleanup for the transferred resource.
-- `ins` creates an exclusive call-scope loan. The owner becomes `Suspended`
-  during the call and returns to `Active + Mutable` afterward.
+- [REQ-OWN-0005] `erg` establishes or retains the active owner and may
+  mutate it.
+- [REQ-VIEW-0002] `abs` creates a temporary read-only view without
+  transferring ownership.
+- [REQ-OWN-0006] `dat` transfers ownership to exactly one destination; the
+  source becomes `Moved` and receives no cleanup for the transferred resource.
+- [REQ-VIEW-0003] `ins` creates an exclusive call-scope loan. The owner
+  becomes `Suspended` during the call and returns to `Active + Mutable`
+  afterward.
 
-An `erg` owner or a received `dat` value may create a temporary `abs` view:
+[REQ-VIEW-0004] An `erg` owner or a received `dat` value may create a
+temporary `abs` view:
 
 ```text
 Active + Mutable -> Active + Frozen -> Active + Mutable
@@ -54,43 +61,63 @@ polymorphism remain deferred.
 
 ### `case abs` lifecycle
 
-`case abs subject` performs a lexical inspection without consuming `subject`.
-The subject must be readable and is temporarily frozen for the case scope.
-Variant payload bindings are read-only `abs` bindings. Every branch starts
-from the same subject snapshot, so a branch-local ownership or access change
-cannot leak into another alternative. At the case boundary, temporary access
-is released and an active owner returns to mutable access.
+[REQ-VIEW-0005] `case abs subject` performs a lexical inspection without
+consuming `subject`. The subject must be readable and is temporarily frozen
+for the case scope.
+
+[REQ-VIEW-0006] Variant payload bindings are read-only `abs` bindings.
+
+[REQ-OWN-0007] Every branch starts from the same subject snapshot, so a
+branch-local ownership or access change cannot leak into another alternative.
+
+[REQ-VIEW-0007] At the case boundary, temporary access is released and an
+active owner returns to mutable access.
 
 ### `case dat` lifecycle
 
-`case dat subject` consumes the subject before branch evaluation. Moving the
-complete value marks it `Moved`; moving nested payload fields records precise
-paths such as `inner.first` and marks the root `PartiallyMoved`. Overlapping
-paths are rejected. Every branch starts from the same consumed snapshot and a
-join is valid only when all reachable paths have compatible ownership and
-access states.
+[REQ-OWN-0008] `case dat subject` consumes the subject before branch
+evaluation. Moving the complete value marks it `Moved`; moving nested payload
+fields records precise paths such as `inner.first` and marks the root
+`PartiallyMoved`.
 
-Unmoved owned payloads are cleaned up in deterministic reverse declaration
-order. Nested struct cleanup preserves the hierarchy and skips exactly the
-paths already transferred, preventing leaks and double drops.
+[REQ-OWN-0009] Overlapping paths are rejected.
+
+[REQ-OWN-0010] Every branch starts from the same consumed snapshot and a join
+is valid only when all reachable paths have compatible ownership and access
+states.
+
+[REQ-CLEAN-0001] Unmoved owned payloads are cleaned up in deterministic
+reverse declaration order. Nested struct cleanup preserves the hierarchy and
+skips exactly the paths already transferred, preventing leaks and double
+drops.
 
 ### Pattern guards
 
-A guard has the form `Pattern if condition => body`. The condition must have
-type `Bool` and may inspect bindings only through temporary read-only access.
-Calls or expressions that could transfer ownership are rejected. Guard
-evaluation is isolated from branch body state; a failed guard rolls back its
-temporary access and continues with the next pattern without consuming a
-resource.
+[REQ-PARSE-0001] A guard has the form `Pattern if condition => body`.
+
+[REQ-TYPE-0001] The condition of a guard must have type `Bool`.
+
+[REQ-VIEW-0008] The condition may inspect bindings only through temporary
+read-only access.
+
+[REQ-OWN-0011] Calls or expressions that could transfer ownership are
+rejected.
+
+[REQ-OWN-0012] Guard evaluation is isolated from branch body state; a failed
+guard rolls back its temporary access and continues with the next pattern
+without consuming a resource.
 
 Pattern guards do not silently create ambiguous ownership. They cannot move or
 mutate resources while deciding whether a branch is applicable.
 
 ### Exit and failure behavior
 
-Every return, break, continue, branch join, and error-propagation path must
-resolve its ownership state before leaving a scope. Cleanup is emitted exactly
-once for each remaining owned resource.
+[REQ-OWN-0013] Every return, break, continue, branch join, and
+error-propagation path must resolve its ownership state before leaving a
+scope.
+
+[REQ-CLEAN-0002] Cleanup is emitted exactly once for each remaining owned
+resource.
 
 For future structured tasks, `act(process, dat payload)` follows this rule:
 
@@ -109,7 +136,7 @@ After the ownership gate is complete, the compiler must prove:
 2. Every move invalidates the source binding appropriately.
 3. Partial moves produce a deterministic cleanup state.
 4. Every control-flow exit resolves ownership.
-5. An `abs` view cannot outlive its owner.
+5. [REQ-VIEW-0009] An `abs` view cannot outlive its owner.
 6. Frozen access does not permanently consume an active owner.
 7. A `dat` transfer has exactly one destination owner.
 8. Cleanup occurs exactly once.
@@ -134,26 +161,35 @@ chains, advanced lifetime polymorphism, and shared mutable ownership.
 
 ### Loop exits
 
-The ownership state after a loop is the join of the states of every path that
-leaves it: each `break` that targets it, and for a `for` loop (range or array)
-also its normal exit, which holds the state at the loop entry. A `loop` has no
-normal exit, only `break` and `return`. A `break` belongs to its innermost
-loop, a `return` never reaches the state after the loop, and a `continue` goes
-to the back edge. Paths that leave a binding in different states are rejected
+[REQ-OWN-0014] The ownership state after a loop is the join of the states of
+every path that leaves it: each `break` that targets it, and for a `for` loop
+(range or array) also its normal exit, which holds the state at the loop
+entry. A `loop` has no normal exit, only `break` and `return`.
+
+[REQ-OWN-0015] A `break` belongs to its innermost loop, a `return` never
+reaches the state after the loop, and a `continue` goes to the back edge.
+
+[REQ-OWN-0016] Paths that leave a binding in different states are rejected
 like the branches of an `if` (`E1061`), so a value moved before a `break` of a
 `for` loop is rejected at the loop, because the normal exit keeps it.
 
 ### Branch scopes and conditional operands
 
-Each branch block of an `if` is a scope of its own: an owner declared in a
-branch is released where the branch ends, so a path that does not run the
-branch never releases it. The value of a branch or a `case` arm leaves it, so
-an owner named as that value is moved out before the branch's own release.
-The right operand of `&&` and `||` runs on one path only and is checked like a
-branch: if it moves or drops an owner of a resource, the path that skips it
-disagrees and the program is rejected (`E1061`). Assigning a new value to an owner releases
-the value it held, unless the assigned expression consumed it, and makes the
-owner live again. The exits that release owners follow ADR-0125.
+[REQ-CLEAN-0003] Each branch block of an `if` is a scope of its own: an owner
+declared in a branch is released where the branch ends, so a path that does
+not run the branch never releases it.
+
+[REQ-OWN-0017] The value of a branch or a `case` arm leaves it, so an owner
+named as that value is moved out before the branch's own release.
+
+[REQ-OWN-0018] The right operand of `&&` and `||` runs on one path only and is
+checked like a branch: if it moves or drops an owner of a resource, the path
+that skips it disagrees and the program is rejected (`E1061`).
+
+[REQ-CLEAN-0004] Assigning a new value to an owner releases the value it held,
+unless the assigned expression consumed it, and makes the owner live again.
+
+The exits that release owners follow ADR-0125.
 
 ## Consequences
 

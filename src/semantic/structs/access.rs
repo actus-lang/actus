@@ -14,6 +14,7 @@ pub(super) fn root_binding(expression: &Expr) -> Option<(&str, SourceSpan)> {
 }
 
 impl Analyzer {
+    /// REQ-VIEW-0010: a field access follows the access state of the containing expression.
     pub(crate) fn validate_field_access(
         &self,
         object: &Expr,

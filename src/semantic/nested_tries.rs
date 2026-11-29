@@ -39,6 +39,8 @@ use crate::lexer::SourceSpan;
 /// into an `else` block first), the bounds of a `for`, its collection and the
 /// value of a compound assignment are evaluated before anything else of the
 /// statement, so every `?` in them is bound.
+/// REQ-CLEAN-0042, REQ-CLEAN-0044: binds the operands evaluated before a nested `?` to generated
+/// owners, in evaluation order.
 pub(super) fn hoist_statement(
     statement: &mut Stmt,
     fresh_name: &mut dyn FnMut() -> String,
@@ -164,6 +166,7 @@ pub(super) fn bind(
 /// Rewrites `l && r` and `l || r` whose right operand holds a `?` into the
 /// `if` that evaluates `r` only on its own path, here and in every operand
 /// that is always evaluated.
+/// REQ-CLEAN-0046: `l && r` and `l || r` with a `?` in `r` are written as an `if`.
 fn rewrite_logical_tries(expression: &mut Expr) {
     if let Expr::Binary { left, operator, right, span } = expression
         && matches!(operator, BinaryOp::LogicalAnd | BinaryOp::LogicalOr)

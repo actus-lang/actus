@@ -114,6 +114,7 @@ fn parses_case_payload_patterns() {
     ));
 }
 
+/// REQ-PARSE-0001
 #[test]
 fn parses_pattern_guards_without_general_if_statements() {
     let program = parse_source(
@@ -204,6 +205,7 @@ fn parses_indirect_struct_reference_fields() {
     assert_eq!(definition.fields[1].role, StructFieldRole::Ins);
 }
 
+/// REQ-PARSE-0003
 #[test]
 fn rejects_dat_struct_fields() {
     let (tokens, errors) = scan("struct Moved { dat payload: Buffer, }");
