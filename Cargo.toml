@@ -68,3 +68,12 @@ required-features = ["cranelift"]
 name = "applications"
 path = "tests/applications.rs"
 required-features = ["cranelift"]
+
+[[test]]
+name = "traceability"
+path = "tests/traceability.rs"
+harness = false
+
+[[test]]
+name = "traceability_rules"
+path = "tests/traceability_rules.rs"

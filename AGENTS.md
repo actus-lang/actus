@@ -288,10 +288,12 @@ The rules below build that trace while the compiler is still small.
 - **Existing ADRs gain identifiers when they change.** Do not invent
   identifiers for rules a change does not touch; a dedicated traceability
   pass will cover the rest.
-- **Reporting.** Until the traceability checker exists (it will report rules
-  without tests, tests and code citing unknown identifiers, and retired
-  identifiers still cited), the report of every change lists the identifiers
-  it added, changed or retired and the tests that cite each one.
+- **Reporting.** The traceability checker `tests/traceability.rs` (ADR-0131)
+  runs with `cargo test` and reports rules without tests, tests and code
+  citing unknown identifiers, and retired identifiers still cited.
+  `cargo test --offline --test traceability -- --format json` prints the JSON
+  report. The report of every change still lists the identifiers it added,
+  changed or retired and the tests that cite each one.
 
 ## 12. Review Standard
 

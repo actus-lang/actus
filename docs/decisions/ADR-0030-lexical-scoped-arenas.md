@@ -46,12 +46,14 @@ the callee: it carries provenance, so the callee can `place` into it (bug #81).
 An `ins` arena stays the caller's; a value placed in it cannot be returned and
 cannot be stored into another `ins` parameter, because both would outlive the
 call while the callee cannot see how long the caller keeps the arena (`E1077`).
+
 [REQ-OWN-0002] An `erg` or `dat` arena parameter is owned by the callee and
 may be returned as the arena itself, which hands the caller's storage back
 whole; a value placed in it follows the same rules as a value placed in a
-local arena. Assigning a new arena to an
-arena binding keeps the binding's provenance and releases the arena it replaces
-(bug #80, ADR-0125).
+local arena.
+
+Assigning a new arena to an arena binding keeps the binding's provenance and
+releases the arena it replaces (bug #80, ADR-0125).
 
 ## Local arenas stay in their verb
 
