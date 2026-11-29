@@ -252,6 +252,47 @@ docs/decisions/
 
 The README, manifesto, roadmap, and implementation must not contradict one another. When behavior changes, all affected documentation must be updated in the same logical change.
 
+### Requirement identifiers and traceability
+
+Actus is built to be qualified as a tool for safety-critical software
+(DO-330). Qualification needs traceability in both directions: from every
+requirement to the tests that verify it and the code that implements it, and
+from every test and every piece of rule-enforcing code back to a requirement.
+The rules below build that trace while the compiler is still small.
+
+- **Every normative rule has an identifier.** When an ADR is written or its
+  decision changes, each rule it adds or changes gets a stable identifier of
+  the form `REQ-<AREA>-<NNNN>`, written in brackets at the start of the
+  sentence or list item that states the rule, for example
+  `[REQ-OWN-0042] A view ends with the scope of the binding that holds it.`
+  Areas: `LEX`, `PARSE`, `TYPE`, `OWN` (moves and roles), `VIEW`, `COPY`,
+  `CLEAN` (cleanup), `EFF` (effects and budgets), `MOD` (modules), `DIAG`,
+  `CLI`, `FMT`, `STD`, `FFI`, `CG` (code generation). Numbers are assigned in
+  order within an area and are never reused or renumbered.
+- **A removed rule is retired, not deleted.** Its identifier stays in the ADR,
+  marked retired with the ADR or commit that retired it, like retired
+  diagnostic codes.
+- **Tests cite the rules they verify.** A Rust test that verifies a rule names
+  its identifier in a doc comment directly above the test (`/// REQ-OWN-0042`;
+  several identifiers on one line, separated by commas). An Actus `meta test`
+  verb names it in its docstring on a line `requirement: REQ-OWN-0042`. A
+  regression test of a bug also names the bug (`BUG-0143`) and, when the bug
+  broke a rule, that rule's identifier.
+- **Code cites the rules it enforces.** The function that checks or implements
+  a rule names the identifier in its doc comment. A rule enforced in several
+  places is cited in each.
+- **A rule without a test is not done.** A change that adds or changes a rule
+  is complete only when at least one test cites the rule and was seen failing
+  once. Removing the last test that cites an identifier is a change to an
+  existing test and needs the owner's approval.
+- **Existing ADRs gain identifiers when they change.** Do not invent
+  identifiers for rules a change does not touch; a dedicated traceability
+  pass will cover the rest.
+- **Reporting.** Until the traceability checker exists (it will report rules
+  without tests, tests and code citing unknown identifiers, and retired
+  identifiers still cited), the report of every change lists the identifiers
+  it added, changed or retired and the tests that cite each one.
+
 ## 12. Review Standard
 
 A change is ready for review only when:
