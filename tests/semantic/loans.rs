@@ -208,3 +208,116 @@ fn assigns_deterministic_loan_ids_and_resumes_each_call_once() {
         binding.ownership == OwnershipState::Active && binding.access == AccessState::Mutable
     }));
 }
+
+const LENDING_PRELUDE: &str = "verb update(ins slot: Buffer, erg n: Int) { append(slot, 7u8); } \
+     verb update_late(erg n: Int, ins slot: Buffer) { append(slot, 7u8); } \
+     verb bump(ins b: Buffer) -> Int { append(b, 1u8); return 1; } \
+     verb peek(abs b: Buffer) -> Int { return 1; } \
+     verb take(dat b: Buffer) -> Int { return 1; } \
+     struct Pair { erg a: Buffer, erg b: Buffer, } \
+     verb touch(ins slot: Buffer, erg n: Int) { append(slot, 7u8); } ";
+
+fn analyze_lending(
+    main_body: &str,
+) -> Result<actus::semantic::SemanticModel, actus::semantic::SemanticError> {
+    analyze_source(&format!("{LENDING_PRELUDE} verb main() -> Int {{ {main_body} return 0; }}"))
+}
+
+fn assert_loan_alias(
+    result: Result<actus::semantic::SemanticModel, actus::semantic::SemanticError>,
+    owner: &str,
+) {
+    let error = result.expect_err("the lent owner must not be written inside the call");
+    assert!(
+        matches!(&error.kind, SemanticErrorKind::ExclusiveLoanAlias { name } if name == owner),
+        "unexpected error: {:?}",
+        error.kind
+    );
+}
+
+/// REQ-VIEW-0046, BUG-0144
+#[test]
+fn rejects_assignment_to_the_lent_owner_in_a_later_argument() {
+    assert_loan_alias(
+        analyze_lending(
+            "erg value: Buffer = Buffer[1]; update(slot: ins value, n: if true { value = Buffer[2]; 1 } else { 2 });",
+        ),
+        "value",
+    );
+}
+
+/// REQ-VIEW-0046, BUG-0144
+#[test]
+fn rejects_assignment_to_the_lent_owner_in_an_earlier_argument() {
+    assert_loan_alias(
+        analyze_lending(
+            "erg value: Buffer = Buffer[1]; update_late(n: if true { value = Buffer[2]; 1 } else { 2 }, slot: ins value);",
+        ),
+        "value",
+    );
+}
+
+/// REQ-VIEW-0046, BUG-0144
+#[test]
+fn rejects_mutation_of_the_lent_owner_in_another_argument() {
+    assert_loan_alias(
+        analyze_lending(
+            "erg value: Buffer = Buffer[1]; update(slot: ins value, n: if true { append(value, 1u8); 1 } else { 2 });",
+        ),
+        "value",
+    );
+}
+
+/// REQ-VIEW-0046, BUG-0144
+#[test]
+fn rejects_a_second_ins_loan_of_the_lent_owner_in_another_argument() {
+    assert_loan_alias(
+        analyze_lending(
+            "erg value: Buffer = Buffer[1]; update(slot: ins value, n: bump(b: ins value));",
+        ),
+        "value",
+    );
+}
+
+/// REQ-VIEW-0046, BUG-0144
+#[test]
+fn keeps_rejecting_a_dat_move_of_the_lent_owner_in_another_argument() {
+    let error = analyze_lending(
+        "erg value: Buffer = Buffer[1]; update(slot: ins value, n: take(b: value));",
+    )
+    .expect_err("a lent owner cannot be moved inside the call");
+    assert!(
+        matches!(&error.kind, SemanticErrorKind::InvalidArgumentRole { parameter, .. } if parameter == "slot"),
+        "unexpected error: {:?}",
+        error.kind
+    );
+}
+
+/// REQ-VIEW-0046, BUG-0144
+#[test]
+fn accepts_an_abs_read_with_a_scalar_result_in_another_argument() {
+    analyze_lending(
+        "erg value: Buffer = Buffer[1]; update(slot: ins value, n: peek(b: abs value));",
+    )
+    .expect("a read that holds no view does not write the lent owner");
+}
+
+/// REQ-VIEW-0046, BUG-0144
+#[test]
+fn accepts_a_write_to_a_disjoint_field_of_the_lent_root() {
+    analyze_lending(
+        "erg s: Pair = Pair { a: Buffer[1], b: Buffer[1] }; touch(slot: ins s.a, n: if true { s.b = Buffer[2]; 1 } else { 2 });",
+    )
+    .expect("a field that the loan does not cover stays writable");
+}
+
+/// REQ-VIEW-0046, BUG-0144
+#[test]
+fn rejects_a_write_to_the_lent_field_path_in_another_argument() {
+    assert_loan_alias(
+        analyze_lending(
+            "erg s: Pair = Pair { a: Buffer[1], b: Buffer[1] }; touch(slot: ins s.a, n: if true { s.a = Buffer[2]; 1 } else { 2 });",
+        ),
+        "s",
+    );
+}

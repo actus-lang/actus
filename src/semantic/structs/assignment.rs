@@ -39,6 +39,7 @@ impl Analyzer {
         self.reject_constant_assignment(name, object_span)?;
         let binding_index = self.binding(name, object_span)?;
         self.validate_assignment_owner(binding_index, name, field, span)?;
+        self.reject_write_to_pending_place(object, field, span)?;
         // A field that was moved out may be given a value again (ADR-0125).
         if !self.assignment_restores_field(binding_index, object, field) {
             self.ensure_mutable(binding_index, name, object_span)?;

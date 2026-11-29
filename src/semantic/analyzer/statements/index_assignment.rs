@@ -18,6 +18,7 @@ impl Analyzer {
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
         self.validate_index_assignment_owner(target)?;
+        self.reject_write_to_pending_place(target, "", span)?;
         self.visit_expression(target)?;
         self.visit_expression(index)?;
         self.reject_void_value(value)?;

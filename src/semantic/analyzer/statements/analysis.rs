@@ -85,6 +85,7 @@ impl Analyzer {
                 self.reject_constant_assignment(name, *target_span)?;
                 let binding = self.binding(name, span)?;
                 self.ensure_mutable(binding, name, span)?;
+                self.reject_write_to_pending_loan(binding, "", span)?;
                 let left = Expr::Identifier { name: name.clone(), span };
                 self.visit_expression(value)?;
                 self.validate_binary_operator(binary_operator, &left, value)
@@ -162,6 +163,7 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         let index = self.binding(name, span)?;
         self.ensure_mutable(index, name, span)?;
+        self.reject_write_to_pending_loan(index, "", span)?;
         self.ensure_arena_references_inactive(index, name, span)?;
         self.reject_void_value(value)?;
         self.validate_binding_assignment(index, name, value, span)?;

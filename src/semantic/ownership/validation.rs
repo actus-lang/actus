@@ -329,6 +329,7 @@ impl Analyzer {
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
         let index = self.binding(name, span)?;
+        self.reject_write_to_pending_loan(index, "", span)?;
         let binding = &self.model.bindings[index];
         if matches!(binding.role, Role::Abs | Role::Ins) {
             return Err(SemanticError {

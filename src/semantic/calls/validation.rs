@@ -192,6 +192,21 @@ impl Analyzer {
         Ok(())
     }
 
+    /// Analyses every argument expression against its parameter type.
+    fn visit_call_arguments(
+        &mut self,
+        arguments: &[Argument],
+        parameter_indices: &[usize],
+        signature: &VerbSignature,
+    ) -> Result<(), SemanticError> {
+        for (argument, parameter_index) in arguments.iter().zip(parameter_indices) {
+            let expected =
+                Some(self.normalize_imported_type_name(&signature.params[*parameter_index].2));
+            self.visit_expression_with_expected(&argument.expression, expected.as_ref())?;
+        }
+        Ok(())
+    }
+
     pub(in crate::semantic) fn visit_call_with_signature(
         &mut self,
         callee: &str,
@@ -206,11 +221,11 @@ impl Analyzer {
         let parameter_indices = self.bind_arguments(callee, signature, arguments, span)?;
         let resolved_arguments =
             self.resolve_argument_roles(callee, arguments, &parameter_indices, signature, span);
-        for (argument, parameter_index) in resolved_arguments.iter().zip(&parameter_indices) {
-            let expected =
-                Some(self.normalize_imported_type_name(&signature.params[*parameter_index].2));
-            self.visit_expression_with_expected(&argument.expression, expected.as_ref())?;
-        }
+        let enclosing =
+            self.begin_pending_call_loans(&resolved_arguments, &parameter_indices, signature)?;
+        let visited = self.visit_call_arguments(&resolved_arguments, &parameter_indices, signature);
+        self.end_pending_call_loans(enclosing);
+        visited?;
         for (argument, parameter_index) in resolved_arguments.iter().zip(&parameter_indices) {
             self.validate_call_argument(callee, argument, *parameter_index, signature)?;
         }

@@ -135,7 +135,7 @@ impl Analyzer {
     }
 }
 
-fn field_loan_path(expression: &crate::ast::Expr) -> Option<String> {
+pub(super) fn field_loan_path(expression: &crate::ast::Expr) -> Option<String> {
     match expression {
         crate::ast::Expr::Identifier { .. } => Some(String::new()),
         crate::ast::Expr::FieldAccess { object, field, .. } => {
@@ -146,7 +146,7 @@ fn field_loan_path(expression: &crate::ast::Expr) -> Option<String> {
     }
 }
 
-fn paths_overlap(left: &str, right: &str) -> bool {
+pub(super) fn paths_overlap(left: &str, right: &str) -> bool {
     left == right
         || left.strip_prefix(right).is_some_and(|suffix| suffix.starts_with('.'))
         || right.strip_prefix(left).is_some_and(|suffix| suffix.starts_with('.'))

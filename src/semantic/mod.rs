@@ -23,6 +23,7 @@ mod origins;
 mod ownership;
 mod packs;
 mod patterns;
+mod pending_loans;
 mod print_validation;
 mod repr;
 mod roles;

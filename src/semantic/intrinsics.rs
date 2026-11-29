@@ -90,6 +90,7 @@ impl Analyzer {
                 span: expression_span(handle),
             });
         }
+        self.reject_write_to_pending_place(handle, "", expression_span(handle))?;
         self.require_append_byte_type(callee, parameters[1], &arguments[1].expression)?;
         Ok(true)
     }

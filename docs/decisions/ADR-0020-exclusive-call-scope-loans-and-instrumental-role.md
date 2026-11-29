@@ -169,6 +169,20 @@ caller-scope borrow propagation. Those rules are specified separately in
 ADR-0021. It also does not define shared ownership, reentrant mutation, or
 escaping mutable views.
 
+## Writes in the arguments of the lending call
+
+[REQ-VIEW-0046] While the arguments of a call that lends a binding or a
+field path with `ins` are evaluated, no argument of that call may assign to
+it, mutate it, move it, drop it or lend it again with `ins`, whatever the
+argument order. An assignment, a mutation, a drop or a second loan is E1065
+(`ExclusiveLoanAlias`); a move leaves nothing to lend, so the loan itself is
+E1016.
+
+A read that ends before the call, such as a scalar read or a view that ends
+inside the argument, stays accepted, and so does a write to a field path
+that the loan does not cover. Bug #144 accepted a write in another argument
+because the loan started only after every argument had been analysed.
+
 ## Consequences
 
 Actus can express composable mutating helpers without ownership transfer or
