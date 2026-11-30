@@ -5,10 +5,13 @@
 //! writes visible afterwards, and the operands of a statement are evaluated in
 //! source order. Each program runs on every back end that is built in and
 //! gives the output of the same program with the value bound first, which is
-//! lowered with branches. The one form that code generation does not lower
-//! yet, a conditional value inside a branch of another one, is rejected by
-//! `check` with `E1150` and the text that says how to write it.
+//! lowered with branches. A conditional value inside a branch of another one is
+//! lowered in that branch (tests/conditional_values_cli/nested.rs); `E1150` is
+//! retired.
 #![cfg(unix)]
+
+#[path = "conditional_values_cli/nested.rs"]
+mod nested;
 
 use std::fs;
 use std::process::{Command, Output};
@@ -229,7 +232,7 @@ fn run_main(label: &str, body: &str) -> Vec<(String, Vec<String>, i32)> {
     )
 }
 
-/// REQ-CG-0009, REQ-CG-0010, BUG-0145
+/// REQ-CG-0009, REQ-CG-0010, REQ-CG-0011, BUG-0145
 #[test]
 fn a_conditional_value_in_every_position_does_what_binding_it_first_does() {
     for (conditional_label, conditional) in CONDITIONALS {
@@ -320,19 +323,35 @@ if a || b { show(n: 2); } if e { show(n: 3); } return 0; }",
     );
 }
 
-/// REQ-DIAG-0012, BUG-0145
+/// REQ-CG-0009, REQ-CG-0011, BUG-0145
 #[test]
-fn check_rejects_a_conditional_inside_a_branch_and_says_how_to_write_it() {
-    let source = format!(
-        "{PRELUDE}verb main() -> Int {{ erg c: Int = 0; erg x: Int = if c == 0 {{ \
-if c == 0 {{ side(n: 1) }} else {{ side(n: 2) }} }} else {{ 3 }}; show(n: x); return 0; }}"
+fn the_program_that_check_rejected_for_a_conditional_inside_a_branch_runs_correctly() {
+    assert_output(
+        "former-rejected-nested",
+        "verb main() -> Int { erg c: Int = 0; erg x: Int = if c == 0 { \
+if c == 0 { side(n: 1) } else { side(n: 2) } } else { 3 }; show(n: x); return 0; }",
+        &["1", "1"],
     );
-    let output = check("rejected-nested", &source);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(!output.status.success(), "must be rejected");
-    assert!(stderr.contains("error[E1150]"), "{stderr}");
-    assert!(stderr.contains("inside a branch of another conditional value yet"), "{stderr}");
-    assert!(stderr.contains("actus explain E1150"), "{stderr}");
+    let output = check(
+        "accepted-nested",
+        &format!(
+            "{PRELUDE}verb main() -> Int {{ erg c: Int = 0; erg x: Int = if c == 0 {{ \
+if c == 0 {{ side(n: 1) }} else {{ side(n: 2) }} }} else {{ 3 }}; show(n: x); return 0; }}"
+        ),
+    );
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+}
+
+/// REQ-CG-0011, BUG-0145
+#[test]
+fn explain_reports_the_code_of_the_retired_rejection_as_retired() {
+    let output = Command::new(env!("CARGO_BIN_EXE_actus"))
+        .args(["explain", "E1150"])
+        .output()
+        .expect("start actus");
+    let text = String::from_utf8_lossy(&output.stdout).into_owned()
+        + &String::from_utf8_lossy(&output.stderr);
+    assert!(text.contains("`E1150` is a retired code"), "{text}");
 }
 
 /// The program of one integer type and one form of conditional value: the
@@ -359,7 +378,7 @@ show_t(n: give(c: 0)); return 0; }}"
     )
 }
 
-/// BUG-0145
+/// REQ-CG-0011, BUG-0145
 #[test]
 fn a_conditional_value_takes_the_integer_type_of_its_position() {
     for (integer, suffix) in [
@@ -398,7 +417,7 @@ fn a_conditional_value_takes_the_integer_type_of_its_position() {
     }
 }
 
-/// BUG-0145
+/// REQ-CG-0011, BUG-0145
 #[test]
 fn a_conditional_value_with_literals_is_an_index_of_the_index_type() {
     for (integer, suffix) in [("u32", "u32"), ("Usize", "")] {
@@ -412,7 +431,7 @@ fn a_conditional_value_with_literals_is_an_index_of_the_index_type() {
     }
 }
 
-/// BUG-0145
+/// REQ-CG-0011, BUG-0145
 #[test]
 fn a_case_value_of_literals_takes_the_integer_type_of_its_position() {
     for (integer, suffix) in [

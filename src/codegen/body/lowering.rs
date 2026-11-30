@@ -418,7 +418,7 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
     }
 }
 
-fn is_structured_statement(statement: &Stmt) -> bool {
+pub(super) fn is_structured_statement(statement: &Stmt) -> bool {
     matches!(
         statement,
         Stmt::Loop(_)
@@ -435,7 +435,7 @@ fn is_structured_statement(statement: &Stmt) -> bool {
     )
 }
 
-fn is_case_condition(statement: &Stmt) -> bool {
+pub(super) fn is_case_condition(statement: &Stmt) -> bool {
     matches!(statement, Stmt::If { condition: Expr::Case { .. }, .. })
 }
 

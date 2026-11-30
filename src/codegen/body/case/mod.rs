@@ -2,6 +2,7 @@ mod branches;
 mod carried;
 mod context;
 mod hoist;
+mod hoist_shapes;
 pub(super) mod nested;
 mod returns;
 pub(super) mod value;

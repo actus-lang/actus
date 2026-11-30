@@ -2,9 +2,8 @@
 //! expression, is lowered so that only the taken branch runs and every
 //! statement of that branch runs once (ADR-0133). The analyzer accepts a
 //! conditional value in every position, including an `if` whose branch writes
-//! a scalar declared outside it; the only form it rejects with `E1150` until
-//! code generation lowers it is a conditional value inside a branch of another
-//! one.
+//! a scalar declared outside it and a conditional value inside a branch of
+//! another one; `E1150` is retired.
 //! The programs that stage 1 rejected are named constants that
 //! tests/conditional_values_cli.rs builds and runs on every back end.
 use actus::lexer::scan;
@@ -101,23 +100,13 @@ fn at(position: &str, conditional: &str) -> String {
     position.replace("{E}", conditional)
 }
 
-fn assert_rejected(label: &str, outcome: Result<(), Rejection>, construct: &str) {
-    let Err((code, message, snippet)) = outcome else {
-        panic!("{label}: expected E1150, the program was accepted");
-    };
-    assert_eq!(code, "E1150", "{label}: {message}");
-    assert!(message.contains("yet"), "{label}: {message}");
-    assert!(message.contains(&format!("`{construct}`")), "{label}: {message}");
-    assert!(snippet.starts_with(construct), "{label}: the error points at `{snippet}`");
-}
-
 fn assert_accepted(label: &str, outcome: Result<(), Rejection>) {
     if let Err((code, message, _)) = outcome {
         panic!("{label}: expected acceptance, found {code}: {message}");
     }
 }
 
-/// REQ-DIAG-0011, BUG-0146
+/// REQ-CG-0011, BUG-0146
 #[test]
 fn an_if_value_whose_branch_writes_an_outer_scalar_is_accepted_in_every_position() {
     for (write_label, conditional) in [
@@ -138,7 +127,7 @@ fn an_if_value_whose_branch_writes_an_outer_scalar_is_accepted_in_every_position
     }
 }
 
-/// REQ-DIAG-0011, BUG-0145
+/// REQ-CG-0011, BUG-0145
 #[test]
 fn a_returned_conditional_is_accepted_whatever_its_branches_do() {
     for (label, body) in [
@@ -156,7 +145,7 @@ fn a_returned_conditional_is_accepted_whatever_its_branches_do() {
     }
 }
 
-/// REQ-DIAG-0011, BUG-0145
+/// REQ-CG-0011, BUG-0145
 #[test]
 fn an_if_value_with_effects_or_traps_in_a_binding_or_an_operand_is_accepted() {
     for (label, conditional) in [
@@ -176,7 +165,7 @@ fn an_if_value_with_effects_or_traps_in_a_binding_or_an_operand_is_accepted() {
     }
 }
 
-/// REQ-DIAG-0011, BUG-0145
+/// REQ-CG-0011, BUG-0145
 #[test]
 fn a_case_value_with_block_statements_is_accepted_in_a_binding_an_operand_and_an_assignment() {
     let conditional = "case c { 0 => { c = 5; 1; }, _ => { c += 7; 2; }, }";
@@ -189,7 +178,7 @@ fn a_case_value_with_block_statements_is_accepted_in_a_binding_an_operand_and_an
     }
 }
 
-/// REQ-DIAG-0011, BUG-0145
+/// REQ-CG-0011, BUG-0145
 #[test]
 fn an_if_value_of_literals_and_binding_reads_is_accepted_in_every_position() {
     for (label, position) in ARGUMENT_LIKE_POSITIONS {
@@ -199,7 +188,7 @@ fn an_if_value_of_literals_and_binding_reads_is_accepted_in_every_position() {
     assert_accepted("tail", analyze_main(&at(TAIL_POSITION, IF_TRIVIAL)));
 }
 
-/// REQ-DIAG-0011, BUG-0145
+/// REQ-CG-0011, BUG-0145
 #[test]
 fn a_case_value_in_a_condition_or_inside_a_case_value_is_accepted() {
     assert_accepted(
@@ -212,9 +201,9 @@ fn a_case_value_in_a_condition_or_inside_a_case_value_is_accepted() {
     );
 }
 
-/// REQ-DIAG-0012, BUG-0145
+/// REQ-CG-0011, BUG-0145
 #[test]
-fn a_conditional_value_inside_a_branch_of_another_conditional_value_is_rejected() {
+fn a_conditional_value_inside_a_branch_of_another_conditional_value_is_accepted() {
     for (label, body) in [
         ("if tail", at(TAIL_POSITION, IF_CALLS)),
         ("case tail", at(TAIL_POSITION, CASE_VALUE)),
@@ -231,25 +220,16 @@ fn a_conditional_value_inside_a_branch_of_another_conditional_value_is_rejected(
                 "erg x: Int = if d != 0 {{ 1 }} else if {IF_CALLS} == 1 {{ 2 }} else {{ 3 }}; show(n: x);"
             ),
         ),
+        (
+            "case arm value",
+            format!("erg x: Int = case c {{ 0 => {IF_CALLS}, _ => {CASE_VALUE}, }}; show(n: x);"),
+        ),
     ] {
-        let (construct, outcome) = match label {
-            "case tail" => ("case", analyze_main(&body)),
-            _ => ("if", analyze_main(&body)),
-        };
-        assert_rejected(label, outcome, construct);
+        assert_accepted(label, analyze_main(&body));
     }
 }
 
-/// REQ-DIAG-0007, REQ-DIAG-0012, BUG-0145
-#[test]
-fn the_message_names_the_construct_and_the_fix() {
-    let (_, message, _) = analyze_main(&at(TAIL_POSITION, IF_CALLS))
-        .expect_err("a conditional inside a branch is rejected");
-    assert!(message.contains("inside a branch of another conditional value yet"), "{message}");
-    assert!(message.contains("`if` statement that assigns a binding"), "{message}");
-}
-
-/// REQ-DIAG-0011, BUG-0145
+/// REQ-CG-0011, BUG-0145
 #[test]
 fn a_conditional_value_is_accepted_as_an_argument_a_field_an_index_or_an_operand() {
     for (conditional_label, conditional) in [
@@ -269,7 +249,7 @@ fn a_conditional_value_is_accepted_as_an_argument_a_field_an_index_or_an_operand
     }
 }
 
-/// REQ-DIAG-0011, BUG-0145
+/// REQ-CG-0011, BUG-0145
 #[test]
 fn an_if_value_with_calls_is_accepted_as_an_assignment_a_condition_and_an_operand_of_or() {
     assert_accepted("assignment", analyze_main(&at(ASSIGNED_VALUE_POSITION, IF_CALLS)));

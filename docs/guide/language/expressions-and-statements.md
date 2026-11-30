@@ -32,10 +32,11 @@ The value branches must have compatible types, unless one branch diverges with
 
 Only the taken branch takes part, in every place a conditional value stands,
 and a scalar declared outside that the taken branch assigns, adds to or lends
-with `ins` is in the state that branch left it in afterwards. One form is not
-lowered yet and `check` reports `E1150`: a conditional value inside a branch of
-another one; write an `if` statement that assigns a binding declared before it
-(see `actus explain E1150`).
+with `ins` is in the state that branch left it in afterwards. A conditional
+value may stand inside a branch of another one: as the value of the branch, in
+a statement of the branch or in the condition of an `else if`. The inner
+conditional is a participant of the outer branch, so it acts only when that
+branch is taken.
 
 ## Loops
 

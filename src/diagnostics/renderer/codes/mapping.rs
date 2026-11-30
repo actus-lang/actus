@@ -150,9 +150,6 @@ fn expression_value_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
         SemanticErrorKind::ArenaHolder(ArenaHolderError::SelfReference { .. }) => {
             DiagnosticCode::ARENA_HOLDER_SELF_REFERENCE
         }
-        SemanticErrorKind::ConditionalValuePosition(_) => {
-            DiagnosticCode::CONDITIONAL_VALUE_POSITION
-        }
         SemanticErrorKind::ReturnTypeMismatch { .. } => DiagnosticCode::RETURN_TYPE_MISMATCH,
         SemanticErrorKind::BindingTypeMismatch { .. } => DiagnosticCode::BINDING_TYPE_MISMATCH,
         SemanticErrorKind::MissingReturnValue => DiagnosticCode::MISSING_RETURN_VALUE,

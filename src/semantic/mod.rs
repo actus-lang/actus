@@ -3,9 +3,7 @@ mod array_capacity;
 mod borrowing;
 mod calls;
 mod cleanup;
-mod conditional_branches;
 mod conditional_tries;
-mod conditional_values;
 mod copy_types;
 mod dynamic;
 mod enums;
@@ -51,10 +49,8 @@ pub use cleanup::{
     CleanupAction, LoopExitKind, LoopUnwindPlan, PlaceReplacement, ReplacedPlace, ScopeCleanup,
     TemporaryRelease, UnwindPlan, VerbCleanup,
 };
-use conditional_values::misplaced_conditional_value;
 pub use errors::{
-    ArenaHolderError, BranchConstruct, ConditionalConstruct, ConditionalLift,
-    ConditionalValueCause, ConditionalValueError, ConstantError, LocalArenaEscape, PackLayoutError,
+    ArenaHolderError, BranchConstruct, ConstantError, LocalArenaEscape, PackLayoutError,
     RealtimeError, RoleMethodError, ScalarViewTypeError, SemanticError, SemanticErrorKind,
 };
 pub use facts::{

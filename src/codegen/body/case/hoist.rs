@@ -18,13 +18,17 @@
 //!   hoisted in turn.
 //! - A conditional that a select may compute (`select_safe`) stays in place.
 //!
-//! The branches of a bound conditional are lowered statement by statement, so
-//! the analyzer rejects a conditional value inside one (`E1150`); this pass
-//! never hoists inside a branch.
+//! The branches of a conditional that a binding or an assignment receives are
+//! blocks of their own (REQ-CG-0009): this pass hoists inside them in turn, so
+//! that a conditional value inside a branch is bound in that branch and runs
+//! only when the branch is taken.
 
-use crate::ast::{
-    Argument, BinaryOp, Block, Expr, IfBranch, Place, Role, Stmt, StructFieldInit, UnaryOp,
+use super::hoist_shapes::{
+    argument_is_bindable, collect_indices, expression_span, is_effectful, logical_as_if,
+    needs_hoist, replace_indices, two,
 };
+use super::nested::{normalize_case_branches, normalize_value_block, normalize_value_if_branch};
+use crate::ast::{Argument, BinaryOp, Block, Expr, Place, Role, Stmt, StructFieldInit, UnaryOp};
 use crate::codegen::select_safe::selects_safely;
 use crate::lexer::SourceSpan;
 
@@ -32,11 +36,22 @@ use crate::lexer::SourceSpan;
 pub(super) struct Hoister {
     /// The bindings to declare before the statement, in evaluation order.
     pub(super) owners: Vec<Stmt>,
+    /// The conditional that is the whole value of the statement is received
+    /// by a binding or an assignment, so its branches are value branches that
+    /// this pass hoists inside. A returned conditional lowers its branches as
+    /// statements of their own, which hoist by themselves.
+    value_root: bool,
 }
 
 impl Hoister {
     pub(super) fn new() -> Self {
-        Self { owners: Vec::new() }
+        Self { owners: Vec::new(), value_root: false }
+    }
+
+    /// A hoister for a statement that binds or assigns the value of a
+    /// conditional.
+    pub(super) fn for_value() -> Self {
+        Self { owners: Vec::new(), value_root: true }
     }
 
     /// `expression` with every conditional value inside it bound first. A
@@ -273,10 +288,22 @@ impl Hoister {
         if !root && selects_safely(expression) {
             return self.select_parts(expression);
         }
-        let parts = self.conditional_parts(expression);
+        let parts = self.conditional_parts(expression, !root || self.value_root);
         if root {
             return parts;
         }
+        let prefix =
+            if matches!(expression, Expr::Case { .. }) { "__nested_case" } else { "__nested_if" };
+        self.bind(parts, prefix)
+    }
+
+    /// The tail of a value branch: a conditional that is the whole tail is
+    /// bound even when a select may compute it, so that its merge is typed.
+    pub(super) fn tail(&mut self, expression: &Expr) -> Expr {
+        if !matches!(expression, Expr::If { .. } | Expr::Case { .. }) {
+            return self.expression(expression, false, false);
+        }
+        let parts = self.conditional_parts(expression, true);
         let prefix =
             if matches!(expression, Expr::Case { .. }) { "__nested_case" } else { "__nested_if" };
         self.bind(parts, prefix)
@@ -296,19 +323,32 @@ impl Hoister {
     }
 
     /// The conditional with its condition (or subject) hoisted. Its branches
-    /// stay as they are: a conditional value inside one is rejected.
-    fn conditional_parts(&mut self, expression: &Expr) -> Expr {
+    /// are hoisted inside when `value_branches` holds, as the value branches
+    /// of a conditional that is bound.
+    fn conditional_parts(&mut self, expression: &Expr, value_branches: bool) -> Expr {
         match expression {
             Expr::If { condition, then_branch, else_branch, span } => Expr::If {
                 condition: Box::new(self.expression(condition, false, true)),
-                then_branch: then_branch.clone(),
-                else_branch: else_branch.clone(),
+                then_branch: if value_branches {
+                    normalize_value_block(then_branch)
+                } else {
+                    then_branch.clone()
+                },
+                else_branch: if value_branches {
+                    else_branch.as_ref().map(normalize_value_if_branch)
+                } else {
+                    else_branch.clone()
+                },
                 span: *span,
             },
             Expr::Case { mode, subject, branches, span } => Expr::Case {
                 mode: *mode,
                 subject: Box::new(self.expression(subject, false, true)),
-                branches: branches.clone(),
+                branches: if value_branches {
+                    normalize_case_branches(branches)
+                } else {
+                    branches.clone()
+                },
                 span: *span,
             },
             other => other.clone(),
@@ -325,138 +365,5 @@ impl Hoister {
         let mut values = self.in_order_rooted(&items, true, root);
         let value = values.pop().expect("the assigned value");
         (replace_indices(target, &mut values.into_iter()), value)
-    }
-}
-
-fn two(parts: Vec<Expr>) -> [Expr; 2] {
-    let mut parts = parts.into_iter();
-    [parts.next().expect("two operands"), parts.next().expect("two operands")]
-}
-
-fn collect_indices<'a>(target: &'a Place, indices: &mut Vec<&'a Expr>) {
-    match target {
-        Place::Binding { .. } => {}
-        Place::Field { object, .. } => collect_indices(object, indices),
-        Place::Index { target, index, .. } => {
-            collect_indices(target, indices);
-            indices.push(index);
-        }
-    }
-}
-
-/// `target` with its index expressions replaced by `values`, in the order
-/// `collect_indices` found them.
-fn replace_indices(target: &Place, values: &mut impl Iterator<Item = Expr>) -> Place {
-    match target {
-        Place::Binding { .. } => target.clone(),
-        Place::Field { object, field, span } => Place::Field {
-            object: Box::new(replace_indices(object, values)),
-            field: field.clone(),
-            span: *span,
-        },
-        Place::Index { target, span, .. } => {
-            let inner = replace_indices(target, values);
-            let index = values.next().expect("one value per index");
-            Place::Index { target: Box::new(inner), index: Box::new(index), span: *span }
-        }
-    }
-}
-
-/// Whether a conditional value that a select may not compute, or any `case`,
-/// is evaluated as part of `expression`; a conditional inside a branch is
-/// handled where the branch is.
-pub(super) fn needs_hoist(expression: &Expr) -> bool {
-    match expression {
-        Expr::Case { .. } => true,
-        Expr::If { condition, .. } => !selects_safely(expression) || needs_hoist(condition),
-        Expr::Binary { left, right, .. } | Expr::Index { target: left, index: right, .. } => {
-            needs_hoist(left) || needs_hoist(right)
-        }
-        Expr::Grouping { expression, .. }
-        | Expr::Unary { expression, .. }
-        | Expr::Cast { expression, .. }
-        | Expr::Borrow { expression, .. }
-        | Expr::BufferLiteral { length: expression, .. }
-        | Expr::FieldAccess { object: expression, .. } => needs_hoist(expression),
-        Expr::Call { arguments, .. } => {
-            arguments.iter().any(|argument| needs_hoist(&argument.expression))
-        }
-        Expr::MethodCall { receiver, arguments, .. } => {
-            needs_hoist(receiver)
-                || arguments.iter().any(|argument| needs_hoist(&argument.expression))
-        }
-        Expr::StructLit { fields, .. } => fields.iter().any(|field| needs_hoist(&field.value)),
-        _ => false,
-    }
-}
-
-/// Whether evaluating `expression` can have an effect, read a binding that a
-/// branch writes or trap: everything but a literal, a binding read, a struct
-/// literal or a borrow.
-fn is_effectful(expression: &Expr) -> bool {
-    matches!(
-        expression,
-        Expr::Call { .. }
-            | Expr::MethodCall { .. }
-            | Expr::Binary { .. }
-            | Expr::Unary { .. }
-            | Expr::Cast { .. }
-            | Expr::Index { .. }
-            | Expr::FieldAccess { .. }
-            | Expr::If { .. }
-            | Expr::Case { .. }
-    )
-}
-
-/// An argument that may be bound to a temporary: a value, not a place that
-/// the call borrows, lends or moves out of a binding.
-fn argument_is_bindable(argument: &Argument) -> bool {
-    match &argument.role {
-        None => true,
-        Some(Role::Erg | Role::Dat) => {
-            matches!(argument.expression, Expr::Call { .. } | Expr::MethodCall { .. })
-        }
-        Some(Role::Abs | Role::Ins) => false,
-    }
-}
-
-/// `left && right` as `if left { right } else { false }`, and `left || right`
-/// as `if left { true } else { right }`.
-fn logical_as_if(left: &Expr, operator: BinaryOp, right: &Expr, span: SourceSpan) -> Expr {
-    let (then_value, else_value) = match operator {
-        BinaryOp::LogicalAnd => (right.clone(), Expr::BoolLiteral { value: false, span }),
-        _ => (Expr::BoolLiteral { value: true, span }, right.clone()),
-    };
-    let branch =
-        |expression| Block { statements: vec![Stmt::Expression { expression, span }], span };
-    Expr::If {
-        condition: Box::new(left.clone()),
-        then_branch: branch(then_value),
-        else_branch: Some(IfBranch::Block(branch(else_value))),
-        span,
-    }
-}
-
-fn expression_span(expression: &Expr) -> SourceSpan {
-    match expression {
-        Expr::Identifier { span, .. }
-        | Expr::Integer { span, .. }
-        | Expr::BoolLiteral { span, .. }
-        | Expr::BufferLiteral { span, .. }
-        | Expr::FloatLiteral { span, .. }
-        | Expr::StringLiteral { span, .. }
-        | Expr::Grouping { span, .. }
-        | Expr::Unary { span, .. }
-        | Expr::Cast { span, .. }
-        | Expr::Binary { span, .. }
-        | Expr::Borrow { span, .. }
-        | Expr::Try { span, .. }
-        | Expr::Call { span, .. }
-        | Expr::MethodCall { span, .. }
-        | Expr::StructLit { span, .. }
-        | Expr::FieldAccess { span, .. }
-        | Expr::Index { span, .. }
-        | Expr::Case { span, .. }
-        | Expr::If { span, .. } => *span,
     }
 }

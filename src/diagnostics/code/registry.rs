@@ -30,6 +30,7 @@ impl DiagnosticCode {
         DiagnosticCode("E1080"),
         DiagnosticCode("E1107"),
         DiagnosticCode("E1111"),
+        DiagnosticCode("E1150"),
     ];
 }
 
@@ -217,7 +218,6 @@ diagnostic_codes! {
     SCALAR_VIEW_FIELD = "E1147",
     ARENA_FIELD_ROLE = "E1148",
     ARENA_HOLDER_SELF_REFERENCE = "E1149",
-    CONDITIONAL_VALUE_POSITION = "E1150",
     STRICT_CONFIGURATION_FAILURE = "E1800",
     STRICT_PACKAGE_IDENTITY_INVALID = "E1801",
     STRICT_RUNTIME_METADATA_MISSING = "E1803",

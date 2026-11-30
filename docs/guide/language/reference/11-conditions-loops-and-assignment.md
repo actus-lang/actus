@@ -32,10 +32,10 @@ execution layers.
 
 Only the taken branch takes part, in every place an `if` or `case` value
 stands, and a scalar declared outside that the taken branch assigns, adds to or
-lends with `ins` is in the state that branch left it in afterwards. One form is
-not lowered yet and is rejected with `E1150`: a conditional value inside a
-branch of another one. Write an `if` statement that assigns a binding declared
-before it (see `actus explain E1150`).
+lends with `ins` is in the state that branch left it in afterwards. A conditional
+value may stand inside a branch of another one: as the value of the branch, in
+a statement of the branch or in the condition of an `else if`. It acts only
+when that branch is taken.
 
 ### 11.3 Loops
 

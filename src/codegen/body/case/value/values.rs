@@ -148,7 +148,8 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
     /// Whether every branch value is a literal constant of its branch block.
     fn are_literal_values(&self, branch_values: &[CaseBranchValue]) -> bool {
         branch_values.iter().all(|branch| {
-            self.blocks.iter().any(|block| {
+            self.provider.is_literal_typed(branch.value)
+                || self.blocks.iter().any(|block| {
                 block.id == branch.block
                     && block.instructions.iter().any(|instruction| {
                         matches!(instruction, BackendInstruction::Constant { result, .. } if *result == branch.value)
@@ -366,14 +367,6 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
             )?;
         }
         let value = match &branch.body {
-            CaseBody::Expression(expression)
-                if matches!(expression.as_ref(), Expr::Case { .. }) =>
-            {
-                let (entry, merge_id, value) =
-                    self.lower_nested_case_value(id, expression, span, instructions, branch.span)?;
-                self.provider.exit_scope(branch.span, &mut Vec::new())?;
-                return Ok((entry, Some((merge_id, value))));
-            }
             CaseBody::Expression(expression) => {
                 self.provider.lower_expression(expression, &mut instructions)?
             }
@@ -409,12 +402,13 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
             return Err(unsupported(span, "case value block is empty"));
         };
         if matches!(last, Stmt::Return { .. }) {
-            let mut tail = self.lower_arm_statements(id, &block.statements, instructions)?;
+            let mut tail =
+                self.lower_arm_statements(id, &block.statements, branch.span, instructions)?;
             self.provider.exit_scope(branch.span, &mut tail.instructions)?;
             return Ok((CaseBlockValue::Diverged, tail));
         }
         let prefix = &block.statements[..block.statements.len() - 1];
-        let mut tail = self.lower_arm_statements(id, prefix, instructions)?;
+        let mut tail = self.lower_arm_statements(id, prefix, branch.span, instructions)?;
         if tail.diverged {
             return Err(unsupported(span, "case value block returns before its value"));
         }

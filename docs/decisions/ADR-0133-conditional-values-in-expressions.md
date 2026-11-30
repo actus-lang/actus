@@ -81,21 +81,21 @@ Rust and C evaluate the operands of a conditional expression eagerly only when
 the language says so; here the model decides, and the model says that the
 untaken alternative is not a participant.
 
-### Temporary rejections (E1150)
+### Rejections (E1150, retired)
 
-Code generation does not meet the rules above everywhere yet. Until it does,
-the analyzer rejects each form that it would miscompile or fail to build, so
-that no program that passes `check` fails in code generation. Stage 1 of bug
-#145 rejected three families, S1, S2 and S3; stage 2 lowered S1 and S2, stage 3
-lowered S3 and a new family, S4, remains: the last temporary rejection.
+Code generation did not meet the rules above everywhere at first. Until it
+did, the analyzer rejected each form that it would miscompile or fail to
+build, so that no program that passes `check` fails in code generation. Stage
+1 of bug #145 rejected three families, S1, S2 and S3; stage 2 lowered S1 and
+S2, stage 3 lowered S3, and stage 4 lowered S4, the last one. Nothing is
+rejected any more, so `E1150` is retired: its number stays in the `RETIRED`
+list of the registry (ADR-0123), `actus explain E1150` says that it is retired,
+and no later diagnostic takes it.
 
-[REQ-DIAG-0007] A conditional value in a place or with a shape that code
-generation does not lower as the final rule says is rejected with `E1150`, at
-the `if` or `case`. The message names the construct and what to do: write the
-branches as an `if` statement that assigns a binding declared before it. The
-message says "yet" while a later change lifts the restriction and does not say
-it for a restriction that stays; every restriction below is temporary. The
-forms below are the only ones rejected.
+[REQ-DIAG-0007, retired by ADR-0133] A conditional value in a place or with a
+shape that code generation does not lower as the final rule says is rejected
+with `E1150`, at the `if` or `case`, and the message says "yet" while a later
+change lifts the restriction. Lifted by stage 4: no form is rejected.
 
 [REQ-DIAG-0008, retired by ADR-0133] S1. A `case` value is rejected as an
 argument or another nested expression (a field, a payload, an index, a unary
@@ -128,44 +128,49 @@ leave (bug #146, stage 3); lifted by stage 3 (bugs #146, #147). The write of a
 field, an array element or a buffer, a local declared inside the branch,
 `print` and a call statement are not rejected.
 
-[REQ-DIAG-0012] S4. A conditional value is rejected inside a branch of another
-conditional value that is not returned: as the value of the branch, as an
-expression of a statement of the branch, or in the condition of an `else if`
-of it. An `if` of literals and binding reads and a `case` that is the value of
-a `case` arm are not rejected. A conditional that is bound before its
-statement is lowered with branches, but the branches of a bound conditional
-are lowered statement by statement, so a conditional value inside one would
-need a block of its own. The branches of a `return` are blocks and take them.
-Lifted when code generation lowers the branches of a conditional value as
-blocks (bug #145, a later stage).
+[REQ-DIAG-0012, retired by ADR-0133] S4. A conditional value is rejected inside
+a branch of another conditional value that is not returned: as the value of the
+branch, as an expression of a statement of the branch, or in the condition of
+an `else if` of it. An `if` of literals and binding reads and a `case` that is
+the value of a `case` arm were not rejected. Lifted by stage 4 (bug #145): the
+branches of a conditional value are lowered as blocks. A conditional value in a
+branch is bound inside that branch, before the value or the statement that
+holds it, and lowered with branches of its own there, so it acts only when the
+branch is taken. The `case` that is the value of a `case` arm is bound in the
+arm in the same way. The condition of an `else if` that holds a conditional
+value becomes an `else` block that binds it, so that it is evaluated only when
+the earlier conditions fail. The state that each level writes is merged at its
+own meeting point (REQ-CG-0010), so the statements after the outer conditional
+see the state of the path that was taken.
 
-[REQ-DIAG-0011] The analyzer accepts every other conditional value: in a
-`return`, a binding, an assignment, an argument of a verb, a method or an
-intrinsic, an operand, a field, a payload, an index and a condition, with
-calls, indexes, divisions, overflowing arithmetic and branch statements,
-including the write of a scalar declared outside the conditional by
-assignment, compound assignment or an `ins` loan. A `case` with statements in
-its arms is accepted in all those places. Binding the value first is accepted,
-as in ADR-0129.
-
-When the last temporary rejection is lifted, this ADR and the `E1150` catalog
-entry are rewritten to describe exactly the forms that remain rejected for
-good, or `E1150` is retired if none remains.
+[REQ-DIAG-0011, retired by ADR-0133] The analyzer accepts every other
+conditional value. With nothing rejected, the acceptance is REQ-CG-0011, which
+the tests of tests/semantic/conditional_values.rs and
+tests/conditional_values_cli.rs cite.
 
 ## Consequences
 
 - No program that passes `check` is miscompiled or fails in code generation
-  because of a conditional value; the programs that did are rejected with a
-  message that shows the fix.
+  because of a conditional value. The programs that did were rejected with
+  `E1150` while stages 1 to 3 lowered them; stage 4 lowers the last of them and
+  `E1150` is retired, so every conditional value is accepted.
 - Every use of a conditional value in library/std, examples/, benchmarks/ and
-  the tests keeps compiling: none of them is in a rejected form.
-- REQ-CG-0009 and REQ-CG-0010 are tested natively on every back end in the
-  positions of tests/conditional_values_cli.rs. REQ-CG-0011 is on the list of
-  requirements without a test until stage 4 lifts S4 and its tests cite it.
+  the tests keeps compiling.
+- REQ-CG-0009, REQ-CG-0010 and REQ-CG-0011 are tested natively on every back
+  end in the positions of tests/conditional_values_cli.rs, with a conditional
+  value inside a branch of another one in tests/conditional_values_cli/nested.rs.
+- The S4 tests, the semantic test that rejected a conditional inside a branch
+  and the CLI test that checked the `E1150` text, became tests that run the
+  same programs on both back ends, and a test that `actus explain E1150`
+  reports the code as retired.
 - The constants that held the S1 and S2 programs in
   tests/semantic/conditional_values.rs became the native tests of
   tests/conditional_values_cli.rs, which run the same programs and compare
   their output with the output of the value bound first.
+- The branches of a conditional value are blocks: a branch that holds a
+  conditional value or another statement with branches of its own is lowered
+  by the general block lowering and falls through to a block that receives its
+  value, so the nested conditional runs only when the branch is taken.
 - Code generation binds every conditional value before its statement, in
   source order of the evaluation, and the right operand of `&&` and `||` that
   holds one is evaluated by an `if` statement, so that it runs only when the

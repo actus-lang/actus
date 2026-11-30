@@ -177,18 +177,20 @@ impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
         span: SourceSpan,
     ) -> Result<bool, BackendContractError> {
         let typed = arms.iter().find_map(|(arm, value, _)| {
-            let defined_by_literal = arm.instructions.iter().any(|instruction| {
-                matches!(instruction, BackendInstruction::Constant { result, .. } if result == value)
-            });
+            let defined_by_literal = self.provider.is_literal_typed(*value)
+                || arm.instructions.iter().any(|instruction| {
+                    matches!(instruction, BackendInstruction::Constant { result, .. } if result == value)
+                });
             self.provider.value_type(*value).filter(|ty| {
                 !defined_by_literal && matches!(ty, BackendValueType::Integer { .. })
             })
         });
         let Some(target) = typed else {
             let literal = |(arm, value, _): &IfArm| {
-                arm.instructions.iter().any(|instruction| {
-                    matches!(instruction, BackendInstruction::Constant { result, .. } if result == value)
-                })
+                self.provider.is_literal_typed(*value)
+                    || arm.instructions.iter().any(|instruction| {
+                        matches!(instruction, BackendInstruction::Constant { result, .. } if result == value)
+                    })
             };
             return Ok(arms.iter().all(literal));
         };
@@ -331,7 +333,7 @@ impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
         // A `?` statement of the arm splits it, so its value is lowered in the
         // block where the arm continues (bug #130).
         let prefix = &branch.statements[..branch.statements.len() - 1];
-        let mut tail = self.lower_arm_statements(id, prefix, Vec::new())?;
+        let mut tail = self.lower_arm_statements(id, prefix, branch.span, Vec::new())?;
         if tail.diverged {
             return Err(unsupported(span, "if value branch returns before its value"));
         }

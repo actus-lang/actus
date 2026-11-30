@@ -68,6 +68,10 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
         self.literal_typed.insert(value);
     }
 
+    fn is_literal_typed(&self, value: BackendValueId) -> bool {
+        self.literal_typed.contains(&value)
+    }
+
     fn allocate_value(&mut self, ty: BackendValueType) -> BackendValueId {
         let value = self.allocate();
         self.remember_value(value, ty);
