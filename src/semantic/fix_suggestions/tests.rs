@@ -103,3 +103,27 @@ fn an_offset_base_moves_the_edits_but_not_the_choice() {
     assert_eq!(shifted[0].edits[0].span.start, plain[0].edits[0].span.start + 100);
     assert_eq!(shifted[0].edits[0].span.end, plain[0].edits[0].span.end + 100);
 }
+
+const BUMP: &str = "verb bump(ins value: Int) {\n    value += 1;\n}\n\nverb peek(abs value: Int) -> Int {\n    return 1;\n}\n\n";
+
+/// REQ-CLI-0009
+#[test]
+fn an_ins_local_declared_with_erg_also_gets_ins_at_the_calls_that_relied_on_inference() {
+    let source = format!(
+        "{BUMP}verb main() -> Int {{\n    ins n: Int = 0;\n    bump(value: n);\n    bump(value: n);\n    return n;\n}}\n"
+    );
+    let expected = format!(
+        "{BUMP}verb main() -> Int {{\n    erg n: Int = 0;\n    bump(value: ins n);\n    bump(value: ins n);\n    return n;\n}}\n"
+    );
+    assert_eq!(applied(&source), expected);
+}
+
+/// REQ-CLI-0009
+#[test]
+fn a_call_that_did_not_rely_on_the_inference_is_left_alone() {
+    let source = format!(
+        "{BUMP}verb other(abs n: Int) -> Int {{\n    return peek(value: n);\n}}\n\nverb main() -> Int {{\n    ins n: Int = 0;\n    bump(value: ins n);\n    return peek(value: n) + n;\n}}\n"
+    );
+    let expected = source.replacen("ins n: Int = 0", "erg n: Int = 0", 1);
+    assert_eq!(applied(&source), expected);
+}

@@ -61,8 +61,8 @@ pub(crate) fn suggest_semantic_fixes(
         SemanticErrorKind::InvalidArgumentRole { callee, parameter } => {
             argument_role::use_declared_role(error.span, callee, parameter, programs, &tokens)
         }
-        SemanticErrorKind::InvalidBindingRole { .. } => {
-            argument_role::declare_as_owner(error.span, &tokens)
+        SemanticErrorKind::InvalidBindingRole { name, .. } => {
+            argument_role::declare_as_owner(error.span, name, programs, &tokens)
         }
         SemanticErrorKind::UnknownParameter { callee, name } => {
             renames::rename_parameter(error.span, callee, name, programs, &tokens)

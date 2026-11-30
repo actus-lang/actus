@@ -157,13 +157,80 @@ Applying a fix changes the file, so every other span in the document is stale
 afterwards: run `check` again before using another fix. Today `check` offers
 fixes for `E0003` (insert the one missing `;`, `)`, `]`, `}` or `,`), `E1012`,
 `E1031` and `E1040` (rename to the one close name), `E1016` (write the role the
-parameter declares) and `E1046` and `E1047` (remove the arm that can never
-run).
+parameter declares), `E1151` (declare the local with `erg` and write `ins` at
+the calls that relied on the old inference) and `E1046` and `E1047` (remove the
+arm that can never run).
 
 A failure that is not about a place in a file still has a code: an input file
 that cannot be read is `E1105`, a current directory that cannot be read is
 `E1800`, and a module that does not exist is `E1101`. The order of the keys in
 an object carries no meaning; read them by name. See ADR-0127.
+
+## Applying the safe fixes
+
+`actus fix` applies the `safe` fixes of a whole program, in rounds, until none
+is left (ADR-0135). It takes the arguments of `actus check` (`[file.act]`,
+`--strict`, `--format`) and `--dry-run`.
+
+```sh
+actus fix --dry-run
+actus fix
+actus fix --format json
+```
+
+The semantic phase reports one error per check, so each round checks the
+program, takes the safe fixes of its diagnostics in the order of their first
+edit (source path, then span start), applies every fix that overlaps none taken
+before it, and checks again. A fix with edits in several places, or in several
+files, is applied whole or not at all. The rounds end when no safe fix is left,
+when a round changes nothing, or after 1000 rounds, which is an error and
+writes nothing.
+
+The rounds work on copies in memory. When they end, each changed `.act` source
+of the project is written once, through a temporary file in its directory that
+replaces it. `actus fix` never applies a `review` fix: it lists each one with
+its diagnostic, so a person or an agent decides. It never writes `Actus.toml`,
+`Actus.lock`, a file outside the project directory, or a source of the
+standard library or of a dependency recorded in `Actus.lock`; a safe fix in such
+a source is listed with its file and the file stays as it is. It does not
+reformat; run `actus fmt` afterwards.
+
+With `--dry-run` nothing is written. The command prints a unified diff of every
+file that would change, in path order, and the diagnostics that would remain.
+
+The human output lists the fixes round by round, then the `review` fixes left
+and the fixes not written, then a summary. The diagnostics that remain follow on
+standard error as `actus check` prints them, and the output ends with the files
+that changed (or would change) with the number of fixes applied to each:
+
+```text
+round 1: E1151 src/main.act:2:5: declare it with `erg`
+applied 1 fix in 1 round
+changed files:
+  src/main.act: 1 fix
+```
+
+The exit status is 0 when no diagnostic remains after the fixes (or would,
+with `--dry-run`), 1 when one remains, and 2 for a usage error.
+
+With `--format json` the result is one JSON document on standard output and
+nothing on standard error. The keys are snake_case and `schema_version` is 1:
+
+- `command`: `"fix"`; `input`, `strict` and `dry_run` as given; `success`:
+  `true` exactly when the exit status is 0; `error`: the failure that stopped
+  the command (the round bound, a round that could not be applied, a file that
+  could not be written), or `null`.
+- `rounds`: the rounds that applied fixes, each with its `round` number and
+  its `fixes`. A fix has `code`, `title`, `source_path`, `line` and `column`
+  (of its diagnostic) and `edits`, each with `source_path`, `span` and
+  `replacement`; the spans are those of the text the round checked.
+- `review_fixes`: the `review` fixes left, in the same shape.
+- `unwritten_fixes`: the safe fixes of sources the command does not write, in
+  the same shape with a `reason`.
+- `files_changed`: the files that changed or would change, each with
+  `source_path` and the number of `fixes` applied to it.
+- `diff`: with `--dry-run`, the unified diff as one string; otherwise `null`.
+- `diagnostics`: the diagnostics that remain, as in the `check` document.
 
 ## Checking source that is not saved
 

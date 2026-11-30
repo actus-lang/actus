@@ -38,6 +38,9 @@ To learn what a diagnostic code means and how to fix it, run
 `actus explain E####` (or `actus explain E#### --format json`); the entry is
 embedded in the binary, so it needs no network and matches the compiler. See
 [Check, test, and build](../../workflow/check-test-and-build.md).
+To apply the `safe` fixes of a whole program, run `actus fix --dry-run` to read
+the diff and `actus fix` to write it; a `review` fix is only listed. See
+[Check, test, and build](../../workflow/check-test-and-build.md).
 To check code before it is saved, pass its text on standard input with
 `actus check --stdin-path <path>`; no source file is written.
 To let an agent ask the compiler directly (diagnostics, a code's explanation, the

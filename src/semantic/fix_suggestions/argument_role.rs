@@ -2,6 +2,7 @@ use crate::ast::{Program, Role};
 use crate::lexer::{SourceSpan, TokenKind};
 
 use super::declarations::{binding_role, find_verb};
+use super::ins_local_calls;
 use super::source_tokens::FileTokens;
 use super::suggestion::{SuggestedEdit, SuggestedFix, SuggestionApplicability};
 
@@ -78,24 +79,33 @@ fn argument_path(tokens: &FileTokens, first: usize) -> Option<(&str, usize)> {
 }
 
 /// The fix that declares a local binding `erg` in place of `ins`
-/// (REQ-VIEW-0090).
+/// (REQ-VIEW-0090), and writes `ins` at the calls that relied on the old
+/// inference of an `ins` local (REQ-CLI-0009).
 ///
 /// The error points at the declaration, which starts with the role keyword.
 /// An `ins` binding was a mutable local that the compiler already treated as
-/// its owner; `erg` is that owner, so nothing but the keyword changes and the
-/// fix is `Safe`.
+/// its owner; `erg` is that owner, so only the keyword changes in the
+/// declaration. A call in the binding's scope that passed the binding with no
+/// role to an `ins` parameter was inferred; it now needs `ins` written, which
+/// is the one meaning it had, so the fix stays `Safe` and the fixed program
+/// checks in one round.
 pub(super) fn declare_as_owner(
     error_span: SourceSpan,
+    name: &str,
+    programs: &[&Program],
     tokens: &FileTokens,
 ) -> Option<SuggestedFix> {
     let keyword = tokens.starting_at(error_span.start)?;
     if tokens.kind(keyword)? != &TokenKind::Ins {
         return None;
     }
+    let mut edits =
+        vec![SuggestedEdit { span: tokens.span(keyword)?, replacement: "erg".to_owned() }];
+    edits.extend(ins_local_calls::role_insertions(keyword, name, programs, tokens));
     Some(SuggestedFix {
         title: "declare it with `erg`".to_owned(),
         applicability: SuggestionApplicability::Safe,
-        edits: vec![SuggestedEdit { span: tokens.span(keyword)?, replacement: "erg".to_owned() }],
+        edits,
     })
 }
 

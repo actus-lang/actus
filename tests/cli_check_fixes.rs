@@ -307,6 +307,23 @@ fn e1151_replaces_the_ins_keyword_by_erg() {
     check_passes(&root);
 }
 
+const INS_LOCAL_CALLED: &str = "verb bump(ins value: Int) {\n    value += 1;\n}\n\nverb main() -> Int {\n    ins n: Int = 0;\n    bump(value: n);\n    return n;\n}\n";
+
+/// REQ-CLI-0009, REQ-VIEW-0090
+#[test]
+fn e1151_also_writes_ins_at_the_calls_that_relied_on_the_old_inference() {
+    let root = project("e1151-calls", INS_LOCAL_CALLED);
+    let diagnostic = first_diagnostic(&root);
+    assert_eq!(diagnostic["code"], "E1151", "{diagnostic}");
+    assert_eq!(diagnostic["fixes"][0]["edits"].as_array().expect("edits").len(), 2, "{diagnostic}");
+    let fixed = apply_only_fix(&root, INS_LOCAL_CALLED, "E1151", "declare it with `erg`", "safe");
+    assert_eq!(
+        fixed,
+        INS_LOCAL_CALLED.replace("ins n", "erg n").replace("value: n", "value: ins n")
+    );
+    check_passes(&root);
+}
+
 const OMITTED_DAT: &str = "verb consume(dat packet: Buffer) {\n    drop(packet);\n}\n\nverb main() {\n    erg buffer: Buffer = Buffer[4];\n    consume(packet: buffer);\n}\n";
 const OMITTED_DAT_FIELD: &str = "struct Holder {\n    erg payload: Buffer,\n}\n\nverb consume(dat packet: Buffer) {\n    drop(packet);\n}\n\nverb main() {\n    erg holder = Holder { payload: Buffer[4], };\n    consume(packet: holder.payload);\n}\n";
 const OMITTED_ERG: &str = "verb hold(erg held: Buffer) {\n    drop(held);\n}\n\nverb main() {\n    erg buffer: Buffer = Buffer[4];\n    hold(held: buffer);\n}\n";
