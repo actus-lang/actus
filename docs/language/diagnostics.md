@@ -56,6 +56,7 @@ fails the run is an `error`; strict mode makes every finding an error
 | `E1148` | Struct field of an arena type that is not `erg`; a struct that holds an arena owns it (ADR-0130) |
 | `E1149` | Field of an arena holder that holds a value placed in the holder's own arena, or a view of one (ADR-0130) |
 | `E1151` | Local binding declared with the `ins` role; `ins` is a loan for one call and is valid only on a parameter and at a call site, declare the binding `erg` (REQ-VIEW-0090) |
+| `E1153` | Call `name(self: ROLE x, ...)` that more than one verb or role method takes: a verb and a role method, two roles that one type performs, or two roles that bound a generic receiver, each with that name; the message lists every candidate (REQ-TYPE-0012) |
 | `E1090` | Cast between types that are not both integer types |
 | `E1091` | Integer literal in a cast is outside the range of the target type |
 | `E1116`–`E1118` | Dynamic role dispatch and constant declaration validation |

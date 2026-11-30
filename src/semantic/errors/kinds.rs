@@ -238,6 +238,12 @@ pub enum SemanticErrorKind {
         field: String,
         role: String,
     },
+    /// An explicit receiver call that more than one verb or role method takes
+    /// (REQ-TYPE-0012); `candidates` describes each of them.
+    AmbiguousReceiverCall {
+        callee: String,
+        candidates: Vec<String>,
+    },
     /// A local binding declared with a role that is not a local role (REQ-VIEW-0090).
     InvalidBindingRole {
         name: String,

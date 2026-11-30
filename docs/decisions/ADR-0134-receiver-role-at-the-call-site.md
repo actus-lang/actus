@@ -1,0 +1,143 @@
+# ADR-0134: The Receiver's Role at the Call Site
+
+## Status
+
+Accepted.
+
+## Context
+
+Actus is built on the ergative model (AGENTS.md, "The ergative model is the
+reference for language decisions"): a `verb` is an action, every value that
+takes part in it is a participant with a role, the signature declares each
+role, and the call site writes the role again, as `f(x: dat b)`. The reader
+of a call sees what the action does to each participant.
+
+ADR-0029 added a second spelling, `receiver.verb(arguments)`, for a verb whose
+first parameter is `self`. It said that the role is kept and that the form is
+desugared before ownership checking. Neither holds:
+
+- The receiver has no place for a role. With `ins self`, `c.bump()` lends `c`
+  with nothing written; with `dat self`, `c.eat()` hands `c` over with nothing
+  written (REQ-OWN-0078 exempts the form until this decision); with `abs self`,
+  `c.peek()` on an owner is rejected (E1016), because the owner cannot write
+  the view it gives.
+- There is no desugaring: `Expr::MethodCall` reaches code generation, and the
+  analyzer and both back ends carry a second call path.
+- Role methods (`role` and `perform`, ADR-0014, ADR-0017) can be called only
+  in the method form. `bump(self: ins c)` on a type that performs a role with
+  `bump`, or on a generic receiver bounded by that role, is E1069 today.
+
+The explicit form `verb(self: ROLE x)` already works for every plain verb and
+is the more common spelling: the standard library writes it 35 times and the
+method form 7 times; the private project of 176 files uses only the explicit
+form. In this repository the method form appears at 26 sites in Actus sources,
+45 in Actus programs embedded in Rust tests and 19 in documentation, besides
+`arena.place(value: ...)` (4 in sources, 67 in tests, 35 in documentation) and
+`buffer.raw_slice(...)` (7).
+
+The method form reads as "the receiver does something", the grammar of
+another kind of language. In Actus the verb acts and the receiver is one of its
+participants.
+
+## Decision
+
+### One form for a call
+
+[REQ-OWN-0079] A verb, a role method or an intrinsic is called in one form,
+`verb(name: ROLE value, ...)`; the receiver is the participant of the `self`
+parameter and is written `self: ROLE receiver`. The method spelling
+`receiver.verb(...)` does not call a verb.
+
+[REQ-OWN-0080] The receiver follows the role rules of every other argument:
+its role is written at the call (ADR-0020), an omitted `dat` or `erg` for a
+binding or a field path is rejected (REQ-OWN-0078), and only the inference
+that ADR-0060 allows for `abs` and `ins` applies. No rule is special to the
+receiver.
+
+[REQ-TYPE-0012] A call `name(self: ROLE x, ...)` resolves to the verb or role
+method named `name` whose `self` parameter takes the type of `x`: a verb with
+that first parameter, the method of a `perform` for the type of `x`, the
+method of the role that bounds a generic `x`, or the method of the role of a
+`dynamic` `x`. When more than one candidate takes that type, the call is
+rejected as ambiguous; when none does, it is an unknown verb (E1069).
+
+### What the dot still means
+
+`.` keeps reading a field (`s.f`), an element path through fields, and an
+enum constructor (`Mode.Idle`, `Option[Int].Some(1)`); a module path keeps
+`::`. None of these is a call of a verb.
+
+### Intrinsics
+
+[REQ-OWN-0081] The arena intrinsic is written `place(arena: ins a, value:
+v)`: placing a value changes the arena, so the arena is lent for the call. The
+buffer view is written `raw_slice(buffer: abs b, start: s, length: n)`: the
+buffer is only read, and the result is a view of it.
+
+### The old form
+
+[REQ-DIAG-0013] A method spelling `receiver.verb(...)` is rejected with E1152
+at the call. Its fix rewrites it to the one form, writing the declared role of
+`self` before the receiver and keeping the other arguments; it is `safe` when
+the call resolves to one verb or method and the role it writes is the role the
+compiler executes today, and `review` otherwise (an ambiguous name, or an
+`abs` receiver that is an owner, which did not compile before).
+
+ADR-0029 is superseded by this decision. REQ-OWN-0078's exemption of the
+method form ends with it: the three tests that exercised a `dat` receiver in
+the method form (tests/semantic/roles.rs
+`resolves_dat_receivers_and_moves_the_receiver_owner`,
+tests/semantic/structs.rs
+`resolves_owned_dat_method_receivers_and_moves_the_receiver`,
+tests/structs_cli.rs `executes_direct_dat_method_dispatch`) call the verb in
+the one form.
+
+### Editors
+
+The language server keeps offering, after `x.`, the verbs and role methods
+whose `self` parameter takes the type of `x`; accepting one writes the call in
+the one form, `verb(self: ROLE x, )`, with the role the signature declares.
+
+## Migration
+
+- Actus sources: `actus fix` (ADR-0135) applies the safe fix of E1152 over a
+  whole program; `actus fix --dry-run` shows the diff first.
+- The standard library, examples and benchmarks move in the change that makes
+  the method form an error, with that fix.
+- Actus programs in Rust tests and Markdown are moved by a script, because
+  `actus fix` does not read them; the script writes the same form the fix
+  writes.
+- The private project uses no method form and needs no change.
+
+## Consequences
+
+- Every participant of every call is written with its role, the receiver
+  included; a reader learns what a call does to each value from the call.
+- Role methods become callable in the one form, so generic and dynamic code
+  writes the same call as concrete code.
+- `Expr::MethodCall` stops being a call path: the analyzer and both back ends
+  lose the second path, and the parser keeps the spelling only to report it.
+- A chain `a.b().c()` is written `c(self: ROLE b(self: ROLE a))`, with the
+  roles that the rules above require; a call result is a fresh value.
+
+## Alternatives Considered
+
+### The role after the dot, `c.ins bump()`
+
+Rejected. The grammar allows it, but it keeps two forms for one action and
+still reads the receiver as the subject.
+
+### The role before the receiver, `ins c.bump()`
+
+Rejected. `f(a: ins c.m())` already lends the result of a call, and the
+prefix collides with a local declaration at statement start and with
+`case abs`.
+
+### A role-less named argument, `c.bump(self: ins)`
+
+Rejected. It gives the receiver two places and needs an argument without a
+value.
+
+### Keep the method form for `abs` receivers only
+
+Rejected. A read is a role like any other; the model writes it.

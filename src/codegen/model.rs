@@ -370,6 +370,7 @@ mod tests {
             arena_provenance: std::collections::HashMap::new(),
             literal_facts: Vec::new(),
             conditional_facts: Vec::new(),
+            receiver_calls: Vec::new(),
         }
     }
 
@@ -423,6 +424,7 @@ mod tests {
             arena_provenance: std::collections::HashMap::new(),
             literal_facts: Vec::new(),
             conditional_facts: Vec::new(),
+            receiver_calls: Vec::new(),
         };
 
         assert!(validate_cleanup_plans(&model).is_err());

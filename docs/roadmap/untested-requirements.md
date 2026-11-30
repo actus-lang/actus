@@ -41,5 +41,9 @@ rule on the list has a test. The list must be empty before Actus 1.0.
 - REQ-OWN-0074 — no test shows that a loop body is analyzed once and records a `joined` event after the loop and none at the start of an iteration.
 - REQ-OWN-0075 — no test shows that the analysis never reads the history to decide anything, for example by comparing its result with a run that has no history.
 - REQ-CLEAN-0079 — the native test covers the scope exit of a `zero_on_drop` owner only, not explicit drop, early return, loop exits or transfer paths.
+- REQ-OWN-0079 — lands with E1152 (ADR-0134 commit 2).
+- REQ-OWN-0080 — lands with E1152 (ADR-0134 commit 2).
+- REQ-OWN-0081 — lands with the place/raw_slice intrinsic form (ADR-0134 commit 2).
+- REQ-DIAG-0013 — lands with E1152 (ADR-0134 commit 2).
 
 Rules without an identifier yet: ADR-0029 requires the role of an `ins` receiver to be visible at the call, which the compiler does not do today; the rule awaits ADR-0134 (the receiver's role at the call site).

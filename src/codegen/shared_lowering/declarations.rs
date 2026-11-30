@@ -68,7 +68,17 @@ impl<'program> SharedDeclarations<'program> {
             performance_return_nominal_types,
             performance_externals,
         ) = build_performance_metadata(&inputs)?;
-        let (parameter_modes, parameter_types) = build_parameter_metadata(&inputs);
+        let (mut parameter_modes, mut parameter_types) = build_parameter_metadata(&inputs);
+        let (mut return_types, mut return_nominal_types, mut return_payload_types) =
+            (return_types, return_nominal_types, return_payload_types);
+        register_performance_callees(
+            &inputs,
+            &mut return_types,
+            &mut return_nominal_types,
+            &mut return_payload_types,
+            &mut parameter_modes,
+            &mut parameter_types,
+        );
         Ok(Self {
             verbs: inputs.verbs,
             externals: inputs.externals,
@@ -86,6 +96,34 @@ impl<'program> SharedDeclarations<'program> {
             performance_externals,
         })
     }
+}
+
+/// REQ-TYPE-0012: a performed method is also a callee of its own, as every verb is.
+fn register_performance_callees(
+    inputs: &DeclarationInputs<'_>,
+    return_types: &mut BTreeMap<String, Option<BackendValueType>>,
+    return_nominal_types: &mut BTreeMap<String, Option<TypeName>>,
+    return_payload_types: &mut BTreeMap<String, [Option<BackendValueType>; 2]>,
+    parameter_modes: &mut BTreeMap<String, Vec<BackendPassingMode>>,
+    parameter_types: &mut BTreeMap<String, Vec<BackendValueType>>,
+) {
+    let performances = inputs
+        .performances
+        .iter()
+        .zip(&inputs.performance_signatures)
+        .chain(inputs.context_performances.iter().zip(&inputs.context_performance_signatures))
+        .map(|((perform, method), signature)| (*perform, *method, signature))
+        .collect::<Vec<_>>();
+    super::receiver_calls::register_performance_callees(
+        &performances,
+        &mut super::receiver_calls::CalleeMaps {
+            return_types,
+            return_nominal_types,
+            return_payload_types,
+            parameter_modes,
+            parameter_types,
+        },
+    );
 }
 
 fn collect_declaration_inputs<'program>(

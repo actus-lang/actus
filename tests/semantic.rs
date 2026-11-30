@@ -104,6 +104,8 @@ mod pattern_ownership;
 mod place_replacements;
 #[path = "semantic/reassignment.rs"]
 mod reassignment;
+#[path = "semantic/receiver_calls.rs"]
+mod receiver_calls;
 #[path = "semantic/repr.rs"]
 mod repr;
 #[path = "semantic/roles.rs"]

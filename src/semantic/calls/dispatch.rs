@@ -23,6 +23,12 @@ impl Analyzer {
         {
             return self.visit_intrinsic_call(callee, arguments, span).map(|_| ());
         }
+        if resolved_type.is_none()
+            && generic_arguments.is_empty()
+            && let Some(result) = self.visit_receiver_call(callee, arguments, span)
+        {
+            return result;
+        }
         if let Some(result) =
             self.visit_special_call(callee, arguments, resolved_type, generic_arguments, span)?
         {

@@ -29,6 +29,12 @@ fn dynamic_role_message(kind: &SemanticErrorKind) -> Option<String> {
                 "`{name}` cannot be declared with the `{role}` role: `{role}` is an instrument lent for one call, so it is valid only on a parameter and at a call site; declare a local binding with `erg`"
             )
         }
+        SemanticErrorKind::AmbiguousReceiverCall { callee, candidates } => {
+            format!(
+                "call of `{callee}` is ambiguous: more than one verb or role method takes the type of its `self` argument: {}",
+                candidates.join("; ")
+            )
+        }
         SemanticErrorKind::UnknownDynamicRole { name } => format!("unknown dynamic role `{name}`"),
         SemanticErrorKind::DynamicRoleMismatch { role, found } => {
             format!("type `{found}` has no performance implementation for dynamic role `{role}`")

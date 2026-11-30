@@ -255,9 +255,12 @@ pub(crate) fn lower_program_to_backend_module_with_layouts_and_context(
 ) -> Result<BackendModule, BackendContractError> {
     let declaration_layouts =
         ProgramLayouts::new(analysis_program, namespace, package, module_path);
+    let semantic = analyze_after_validation(analysis_program)?;
+    // A call that resolved to a role method is lowered as the method of its
+    // receiver.
+    let program = &super::name_performed_callees(program, &semantic.receiver_calls);
     let declarations =
         SharedDeclarations::new(namespace, program, &declaration_layouts, performance_context)?;
-    let semantic = analyze_after_validation(analysis_program)?;
     let cleanup_provider = ProgramLayouts::new(analysis_program, namespace, package, module_path);
     let cleanup_plans = super::lower_semantic_cleanup_with_provider(&semantic, &cleanup_provider)?;
     let schedule = super::exits::CleanupSchedule::build(&semantic, &cleanup_provider)?;

@@ -12,6 +12,7 @@ mod functions;
 mod layout;
 mod orchestration;
 mod performance;
+mod receiver_calls;
 mod returns;
 mod runtime;
 mod runtime_externals;
@@ -40,6 +41,7 @@ pub(crate) use orchestration::lower_program_to_backend_module_for_target_with_co
 #[cfg(test)]
 pub(super) use orchestration::lower_program_to_backend_module_with_layouts;
 pub use orchestration::lower_scalar_program;
+pub(crate) use receiver_calls::name_performed_callees;
 
 #[cfg(test)]
 mod tests;
