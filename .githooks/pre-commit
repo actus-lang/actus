@@ -14,6 +14,9 @@ echo "Checking source limits..."
 echo "Checking architecture boundaries..."
 ./scripts/check_architecture.sh
 
+echo "Checking requirement traceability..."
+cargo test --test traceability
+
 echo "Checking public Actus documentation..."
 ./scripts/check_documentation.sh
 

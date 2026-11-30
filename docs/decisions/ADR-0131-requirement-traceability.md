@@ -170,7 +170,9 @@ citation written in the wrong form.
 
 The checker is the Rust test `tests/traceability.rs`. It is registered with
 `harness = false` and has its own `main`, so it runs with every `cargo test`
-on every platform CI uses and can also print a report. It reads:
+on every platform CI uses and can also print a report. The pre-commit hook
+(`.githooks/pre-commit`) runs it too, so a commit that breaks the trace is
+stopped before it reaches CI. It reads:
 
 - the ADRs, every `ADR-*.md` under `docs/decisions/`, for definitions and
   references;
