@@ -28,10 +28,11 @@ fn releases(actions: &[CleanupAction], index: usize) -> bool {
     })
 }
 
+/// REQ-OWN-0018
 #[test]
 fn a_conditional_operand_that_moves_an_owner_is_rejected() {
     for (label, body) in [
-        ("and", "erg b: Buffer = Buffer[1]; if n > 0 && eat(packet: dat b) { print(1); }"),
+        ("and", "erg b: Buffer = Buffer[1]; if n > 0 && eat(packet: dat b) { println(int: 1); }"),
         ("or", "erg b: Buffer = Buffer[1]; erg ok = n > 0 || eat(packet: dat b);"),
     ] {
         let error = analyze_main(body).expect_err(label);
@@ -44,6 +45,7 @@ fn a_conditional_operand_that_moves_an_owner_is_rejected() {
         .expect("a conditional operand that moves nothing is valid");
 }
 
+/// REQ-CLEAN-0003, REQ-CG-0007
 #[test]
 fn an_owner_declared_in_an_if_branch_is_released_by_the_branch() {
     let model =
@@ -59,6 +61,7 @@ fn an_owner_declared_in_an_if_branch_is_released_by_the_branch() {
     assert_eq!(scopes.iter().filter(|scope| releases(&scope.actions, else_owner)).count(), 1);
 }
 
+/// REQ-OWN-0017
 #[test]
 fn the_value_of_a_branch_moves_out_before_the_branch_releases_its_owners() {
     let model = analyze_main(
@@ -69,6 +72,7 @@ fn the_value_of_a_branch_moves_out_before_the_branch_releases_its_owners() {
     assert!(model.cleanup_plans.iter().all(|scope| !releases(&scope.actions, moved)));
 }
 
+/// REQ-CLEAN-0004, REQ-CLEAN-0037
 #[test]
 fn an_assignment_releases_the_replaced_value_unless_the_value_consumed_it() {
     let model = analyze_main(
@@ -82,10 +86,11 @@ fn an_assignment_releases_the_replaced_value_unless_the_value_consumed_it() {
     assert!(releases(&model.cleanup_plans[verb.scopes.end - 1].actions, owner));
 }
 
+/// REQ-CLEAN-0068
 #[test]
 fn an_assignment_releases_the_arena_it_replaces_and_the_binding_still_places() {
     let model = analyze_main(
-        "erg arena: Arena[64] = Arena[64](); arena = Arena[64](); erg slot = arena.place(value: 1);",
+        "erg arena: Arena[64] = Arena[64](); arena = Arena[64](); erg slot = place(arena: ins arena, value: 1);",
     )
     .expect("a reassigned arena stays a placing owner");
     let owner = binding(&model, "arena");
@@ -111,6 +116,7 @@ erg k: Int = case dat held { Slot.Free => 1, _ => 2, };",
     }));
 }
 
+/// REQ-CLEAN-0015, REQ-CLEAN-0023, REQ-CG-0007, REQ-CLEAN-0065
 #[test]
 fn every_exit_list_belongs_to_the_body_that_planned_it() {
     let model = analyze_main("erg b: Buffer = Buffer[1]; if n > 0 { return; } drop(b);")

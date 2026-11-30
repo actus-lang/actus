@@ -4,7 +4,7 @@ use super::super::super::{
 };
 use super::super::SharedExpressionProvider;
 use super::super::errors::{expression_span, unsupported};
-use crate::ast::{Expr, TypeName};
+use crate::ast::{Argument, Expr, TypeName};
 use crate::lexer::SourceSpan;
 
 pub(super) fn lower_constructor(
@@ -22,45 +22,95 @@ pub(super) fn lower_constructor(
     Ok(result)
 }
 
-pub(super) fn is_place_call(provider: &SharedExpressionProvider<'_>, expression: &Expr) -> bool {
-    let Expr::MethodCall { receiver, method, .. } = expression else {
-        return false;
-    };
-    method == "place"
-        && receiver_type(provider, receiver).is_some_and(|type_name| type_name.name == "Arena")
+/// REQ-OWN-0081: a call, which is the explicit placement `place(arena: ins a,
+/// value: v)` when it is one, and an ordinary call otherwise.
+pub(super) fn lower_call(
+    provider: &mut SharedExpressionProvider<'_>,
+    expression: &Expr,
+    instructions: &mut Vec<BackendInstruction>,
+) -> Result<BackendValueId, BackendContractError> {
+    if is_explicit_place_call(provider, expression) {
+        return lower_place(provider, expression, instructions);
+    }
+    super::calls::lower_call(provider, expression, instructions)
 }
 
+/// REQ-OWN-0081: the explicit form `place(arena: ins a, value: v)`, unless a
+/// verb of that name is declared; it is lowered as `a.place(value: v)` is.
+pub(super) fn is_explicit_place_call(
+    provider: &SharedExpressionProvider<'_>,
+    expression: &Expr,
+) -> bool {
+    let Expr::Call { callee, arguments, .. } = expression else {
+        return false;
+    };
+    callee == "place"
+        && provider.return_type_for("place").is_none()
+        && explicit_place_operands(arguments).is_some_and(|(arena, _)| {
+            receiver_type(provider, arena).is_some_and(|type_name| type_name.name == "Arena")
+        })
+}
+
+/// The arena and the value of an explicit `place`, by label or by position.
+fn explicit_place_operands(arguments: &[Argument]) -> Option<(&Expr, &Expr)> {
+    let by_label = |label: &str| {
+        arguments
+            .iter()
+            .find(|argument| argument.name.as_deref() == Some(label))
+            .map(|argument| &argument.expression)
+    };
+    match arguments {
+        [first, second] if first.name.is_none() && second.name.is_none() => {
+            Some((&first.expression, &second.expression))
+        }
+        _ => Some((by_label("arena")?, by_label("value")?)),
+    }
+}
+
+/// REQ-OWN-0081: lowers both spellings of the placement, `a.place(value: v)`
+/// and `place(arena: ins a, value: v)`, through one path.
 pub(super) fn lower_place(
     provider: &mut SharedExpressionProvider<'_>,
     expression: &Expr,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<BackendValueId, BackendContractError> {
-    let Expr::MethodCall { receiver, arguments, span, .. } = expression else {
-        return Err(unsupported(expression_span(expression), "arena placement expected"));
-    };
+    match expression {
+        Expr::Call { arguments, span, .. } => {
+            let (arena, value) = explicit_place_operands(arguments)
+                .ok_or_else(|| unsupported(*span, "place requires an arena and a value"))?;
+            lower_placement(provider, arena, value, *span, instructions)
+        }
+        _ => Err(unsupported(expression_span(expression), "arena placement expected")),
+    }
+}
+
+fn lower_placement(
+    provider: &mut SharedExpressionProvider<'_>,
+    receiver: &Expr,
+    placed: &Expr,
+    span: SourceSpan,
+    instructions: &mut Vec<BackendInstruction>,
+) -> Result<BackendValueId, BackendContractError> {
     let arena_type = receiver_type(provider, receiver)
-        .ok_or_else(|| unsupported(*span, "arena receiver has no nominal type"))?;
-    let capacity = arena_capacity(&arena_type, *span)?;
-    let pointer_width = pointer_width(provider, &arena_type, *span)?;
+        .ok_or_else(|| unsupported(span, "arena receiver has no nominal type"))?;
+    let capacity = arena_capacity(&arena_type, span)?;
+    let pointer_width = pointer_width(provider, &arena_type, span)?;
     let arena = provider.lower_expression(receiver, instructions)?;
-    let [argument] = arguments.as_slice() else {
-        return Err(unsupported(*span, "arena.place requires exactly one value"));
-    };
-    let value = provider.lower_expression(&argument.expression, instructions)?;
+    let value = provider.lower_expression(placed, instructions)?;
     let value_type = provider
         .value_type(value)
-        .ok_or_else(|| unsupported(*span, "arena placement value has no backend type"))?;
+        .ok_or_else(|| unsupported(span, "arena placement value has no backend type"))?;
     let value_name = provider
         .nominal_type(value)
         .cloned()
-        .ok_or_else(|| unsupported(*span, "arena placement value has no nominal type"))?;
+        .ok_or_else(|| unsupported(span, "arena placement value has no nominal type"))?;
     let value_layout = provider
         .layouts
         .layout_for(&value_name)
-        .ok_or_else(|| unsupported(*span, "arena placement value has no neutral layout"))?;
+        .ok_or_else(|| unsupported(span, "arena placement value has no neutral layout"))?;
     if !matches!(value_type, BackendValueType::Aggregate { .. }) {
         return Err(unsupported(
-            *span,
+            span,
             "arena.place currently requires a fixed-size aggregate value",
         ));
     }
@@ -79,7 +129,7 @@ pub(super) fn lower_place(
         value_layout,
         alignment: value_layout.alignment,
         pointer_width,
-        span: *span,
+        span,
     });
     Ok(result)
 }

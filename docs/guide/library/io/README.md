@@ -1,12 +1,13 @@
 # `std::io`
 
-`std::io` is Actus's typed interface for console input and output and for
-stream-shaped components. It contains six related parts:
+`std::io` is Actus's typed interface for console input and for
+stream-shaped components; console output is written with the compiler's console
+calls (ADR-0084). It contains six related parts:
 
 | Part | Use it for |
 | --- | --- |
 | Console input | Reading a line or one byte from standard input. |
-| Console output | Writing strings, bytes, integers, and flushing stdout. |
+| Console output | The compiler's console calls `print`, `println`, `eprint`, `eprintln` and `flush()`; `std::io` itself declares `write`. |
 | `Reader` and `Writer` | Giving different stream types one common contract. |
 | `Cursor` | Reading and writing an in-memory `Buffer` as a stream. |
 | Buffered adapters | Reusing a caller-owned buffer around a reader or writer. |
@@ -19,8 +20,8 @@ verb main() -> Int {
     erg message = Buffer[0];
     append(message, 72u8);
     append(message, 105u8);
-    printb(text: abs message)?;
-    flush()?;
+    print(buffer: abs message);
+    flush();
     return 0;
 }
 ```
@@ -36,8 +37,6 @@ The public facade is `library/std/src/io/io.act`. It re-exports declarations
 from these implementation units:
 
 - `stdin.act`: `read_line`, `read_byte`, and the `read` reader operation;
-- `stdout.act`: string, byte, integer, and flush operations;
-- `stderr.act`: error-stream output operations;
 - `reader.act` and `writer.act`: the static `Reader` and `Writer` contracts;
 - `cursor.act`: the in-memory `Cursor` type and its operations;
 - `buffered.act`: buffered adapters and buffer helpers;

@@ -7,10 +7,18 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 fn project(name: &str) -> PathBuf {
-    let root =
-        std::env::temp_dir().join(format!("actus-lock-report-{name}-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-lock-report-{name}-{}", unique_suffix()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(root.join("src")).expect("create source directory");
     fs::write(
@@ -97,7 +105,7 @@ fn lock_reports_a_broken_manifest_on_the_manifest_with_its_code() {
 
 #[test]
 fn lock_without_a_manifest_reports_its_code_and_no_file() {
-    let root = std::env::temp_dir().join(format!("actus-lock-report-empty-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-lock-report-empty-{}", unique_suffix()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(&root).expect("create empty directory");
     let (success, stderr) = run(&root, &["lock"]);

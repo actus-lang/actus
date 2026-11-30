@@ -98,7 +98,8 @@ fn expression_span(expression: &Expr) -> SourceSpan {
         | Expr::FieldAccess { span, .. }
         | Expr::Index { span, .. }
         | Expr::Call { span, .. }
-        | Expr::MethodCall { span, .. } => *span,
+        | Expr::DottedCall { span, .. }
+        | Expr::Constructor { span, .. } => *span,
         _ => SourceSpan::new(0, 0),
     }
 }

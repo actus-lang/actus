@@ -1,6 +1,6 @@
-use super::super::native::BackendEmitError;
 use super::super::object::create_module;
 use super::{declarations, functions};
+use crate::codegen::BackendEmitError;
 use crate::codegen::BackendModule;
 use crate::configuration::NativeBackendConfiguration;
 use crate::target::TargetSpec;

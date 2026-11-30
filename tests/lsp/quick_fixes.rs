@@ -108,12 +108,12 @@ fn quick_fix_for_a_review_fix_is_not_preferred() {
 
 #[test]
 fn quick_fix_range_counts_utf16_units_after_non_ascii_text() {
-    let source = "struct Size {\n    width: Int,\n    height: Int,\n}\n\nverb main() {\n    erg size: Size = Size { width: 1, height: 2, };\n    print(\"é😀\"); print(size.heigth);\n}\n";
+    let source = "struct Size {\n    width: Int,\n    height: Int,\n}\n\nverb main() {\n    erg size: Size = Size { width: 1, height: 2, };\n    erg q =\"é😀\"; erg z=size.heigth;\n}\n";
     let messages = session(vec![open(1, source), code_action(2, json!({"diagnostics":[]}))]);
     let fixes = quick_fixes(&messages, 2);
     assert_eq!(fixes.len(), 1, "{fixes:?}");
-    // 4 spaces + `print("é😀");` (13 units, the emoji takes two) + 1 space +
-    // `print(size.` (11) = 29 UTF-16 units, but 33 bytes before the field name.
+    // 4 spaces + `erg q ="é😀";` (13 units, the emoji takes two) + 1 space +
+    // `erg z=size.` (11) = 29 UTF-16 units, but 33 bytes before the field name.
     let range = &fixes[0]["edit"]["changes"][URI][0]["range"];
     assert_eq!(range["start"], json!({"line":7,"character":29}), "{range}");
     assert_eq!(range["end"], json!({"line":7,"character":35}), "{range}");
@@ -217,4 +217,40 @@ fn quick_fix_is_offered_inside_a_package_project() {
     assert_eq!(fixes.len(), 1, "{fixes:?}");
     assert_eq!(fixes[0]["edit"]["changes"][uri.as_str()][0]["newText"], "height");
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// REQ-VIEW-0090
+#[test]
+fn quick_fix_declares_an_ins_local_with_erg() {
+    let source = "verb main() -> Int {\n    ins value: Int = 0;\n    return value;\n}\n";
+    let messages = session(vec![open(1, source), code_action(2, json!({"diagnostics":[]}))]);
+    let fixes = quick_fixes(&messages, 2);
+    assert_eq!(fixes.len(), 1, "{fixes:?}");
+    assert_eq!(fixes[0]["title"], "declare it with `erg`");
+    assert_eq!(fixes[0]["isPreferred"], true);
+    assert_eq!(fixes[0]["diagnostics"][0]["code"], "E1151");
+    let edits = &fixes[0]["edit"]["changes"][URI];
+    assert_eq!(
+        edits,
+        &json!([{"range":{"start":{"line":1,"character":4},"end":{"line":1,"character":7}},"newText":"erg"}])
+    );
+    assert_eq!(apply(source, edits), source.replace("ins value", "erg value"));
+}
+
+/// REQ-OWN-0078, BUG-0152
+#[test]
+fn quick_fix_writes_the_role_an_argument_left_out_and_is_preferred() {
+    let source = "verb consume(dat packet: Buffer) {\n    drop(packet);\n}\n\nverb main() {\n    erg buffer: Buffer = Buffer[4];\n    consume(packet: buffer);\n}\n";
+    let messages = session(vec![open(1, source), code_action(2, json!({"diagnostics":[]}))]);
+    let fixes = quick_fixes(&messages, 2);
+    assert_eq!(fixes.len(), 1, "{fixes:?}");
+    assert_eq!(fixes[0]["title"], "use `dat`");
+    assert_eq!(fixes[0]["isPreferred"], true);
+    assert_eq!(fixes[0]["diagnostics"][0]["code"], "E1016");
+    let edits = &fixes[0]["edit"]["changes"][URI];
+    assert_eq!(
+        edits,
+        &json!([{"range":{"start":{"line":6,"character":20},"end":{"line":6,"character":20}},"newText":"dat "}])
+    );
+    assert_eq!(apply(source, edits), source.replace("packet: buffer", "packet: dat buffer"));
 }

@@ -45,31 +45,43 @@ has no reason to ask for it.
 
 ### A scalar is a value
 
-The scalar types are `Int`, `Bool`, `Usize`, the fixed-width integers
-`u1..u128` and `i1..i128`, and the floats `f32` and `f64`. A scalar has no
-ownership state. Every read of a scalar binding is a copy of its machine word
+[REQ-COPY-0017] The scalar types are `Int`, `Bool`, `Usize`, the fixed-width
+integers `u1..u128` and `i1..i128`, and the floats `f32` and `f64`. A scalar
+has no ownership state.
+
+[REQ-COPY-0018] Every read of a scalar binding is a copy of its machine word
 and leaves the binding usable: a binding (`erg b = a`), an assignment, a struct
 field initializer, an enum payload, an `erg`, `dat` or `abs` argument, a
-`return`, a `case` subject and an element store. The branch-join rule
-(`E1061`) has nothing to track for a scalar, and a scalar is never released.
+`return`, a `case` subject and an element store.
 
-Parameter roles keep their meaning for the caller: `abs n: Int` is a read-only
-value in the callee (it is passed by value, which is why an `abs` field of
-scalar type is rejected with `E1147`), `ins n: Int` updates the caller's
-binding in place, and `erg n: Int` or `dat n: Int` gives the callee a value of
-its own. For a scalar the caller's binding stays usable after every one of
-them.
+[REQ-CLEAN-0053] The branch-join rule (`E1061`) has nothing to track for a
+scalar, and a scalar is never released.
 
-`copy(value: abs a)` stays valid for a scalar and means the same as `a`. It is
-never required; the guide presents it as the explicit form for a reader who
-wants the duplication spelled out, not as a rule. Its result is an owned value
-and is accepted wherever an owned value is: an `erg` or `dat` argument, a
-return, a payload, a field initializer (bug #112). The same holds for every
-expression of scalar type: a literal, an operator expression such as `a + 1`
-and a call that returns a scalar are values and are accepted as `erg` and
-`dat` arguments. One guard stays: a scalar field of a `meta zero_on_drop`
-owner is not passed to a `dat` parameter (`E1145`), because the copy would
-leave part of the secret where nothing zeroes it.
+[REQ-COPY-0019] Parameter roles keep their meaning for the caller: `abs n: Int`
+is a read-only value in the callee (it is passed by value, which is why an
+`abs` field of scalar type is rejected with `E1147`), `ins n: Int` updates the
+caller's binding in place, and `erg n: Int` or `dat n: Int` gives the callee a
+value of its own.
+
+For a scalar the caller's binding stays usable after every one of them.
+
+[REQ-COPY-0020] `copy(value: abs a)` stays valid for a scalar and means the
+same as `a`. It is never required; the guide presents it as the explicit form
+for a reader who wants the duplication spelled out, not as a rule.
+
+[REQ-COPY-0021] Its result is an owned value and is accepted wherever an owned
+value is: an `erg` or `dat` argument, a return, a payload, a field initializer
+(bug #112).
+
+[REQ-COPY-0022] The same holds for every expression of scalar type: a literal,
+an operator expression such as `a + 1` and a call that returns a scalar are
+values and are accepted as `erg` and `dat` arguments.
+
+This replaces the place-based rule of ADR-0066 for scalars.
+
+[REQ-COPY-0023] One guard stays: a scalar field of a `meta zero_on_drop` owner
+is not passed to a `dat` parameter (`E1145`), because the copy would leave
+part of the secret where nothing zeroes it.
 
 ### A resource is never a bare scalar
 
@@ -86,26 +98,36 @@ standing rule for every API review.
 
 ### An array of copy types is a copy type, and the copy is written
 
-An array is a copy type when its element type is a copy type: a scalar, a
-`meta copy` struct, enum or pack, or another such array. Like every aggregate
-(ADR-0124), an array moves on a binding, an assignment, a field initializer, an
-enum payload, an `erg` or `dat` argument and a `return`, whatever its element
-type. It is duplicated only by `copy(value: abs xs)`, which the compiler
-already accepts for an array of copy types and rejects for an array of
-resources (`E1021`). Reading a field of an element checks that the array is
-still owned, so a use of `xs[0].x` after `erg ys = xs` is `E1005`, and the
-written copy is the fix. An array that holds a resource (`Array[Buffer, N]`)
-moves and cannot be copied, as before.
+[REQ-COPY-0024] An array is a copy type when its element type is a copy type: a
+scalar, a `meta copy` struct, enum or pack, or another such array.
+
+[REQ-OWN-0035] Like every aggregate (ADR-0124), an array moves on a binding, an
+assignment, a field initializer, an enum payload, an `erg` or `dat` argument
+and a `return`, whatever its element type.
+
+[REQ-COPY-0025] It is duplicated only by `copy(value: abs xs)`, which the
+compiler already accepts for an array of copy types and rejects for an array of
+resources (`E1021`).
+
+[REQ-OWN-0036] Reading a field of an element checks that the array is still
+owned, so a use of `xs[0].x` after `erg ys = xs` is `E1005`, and the written
+copy is the fix.
+
+An array that holds a resource (`Array[Buffer, N]`) moves and cannot be
+copied, as before.
 
 ### A type parameter is treated as a resource
 
 Inside a generic verb the type `T` of a parameter or a binding is not known.
-Every operation that moves an aggregate moves a value of type `T`: a binding,
-an assignment, a field initializer, an enum payload (`Option[T].Some(item)`),
-an `erg` or `dat` argument and a `return`. The generic body is checked once, so
-it is checked for the worst case, a resource. When `T` is a scalar at the
-specialization the move costs nothing and releases nothing. `erg first = item`
-already moved `item: T`; the enum payload now does too (bug #100).
+
+[REQ-OWN-0037] Every operation that moves an aggregate moves a value of type
+`T`: a binding, an assignment, a field initializer, an enum payload
+(`Option[T].Some(item)`), an `erg` or `dat` argument and a `return`.
+
+The generic body is checked once, so it is checked for the worst case, a
+resource. When `T` is a scalar at the specialization the move costs nothing
+and releases nothing. `erg first = item` already moved `item: T`; the enum
+payload now does too (bug #100).
 
 ### `&&` and `||`
 

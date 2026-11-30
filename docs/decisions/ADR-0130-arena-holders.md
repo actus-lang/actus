@@ -22,56 +22,74 @@ So a struct that holds an arena is unusable, although a struct that holds a
 
 ## Decision
 
-A struct that holds an arena is the arena's full owner, as a struct that holds
-a `Buffer` is the owner of the buffer.
+[REQ-OWN-0042] A struct that holds an arena is the arena's full owner, as a
+struct that holds a `Buffer` is the owner of the buffer.
 
 ### 1. An arena field is `erg`
 
-A field whose type is an arena is declared `erg`. A field of arena type with
-another role, or with none, is E1148. A struct with an arena field cannot be
-`meta copy`; that is the existing E1146, because an arena cannot be copied.
+[REQ-TYPE-0011] A field whose type is an arena is declared `erg`. A field of
+arena type with another role, or with none, is E1148.
+
+[REQ-COPY-0026] A struct with an arena field cannot be `meta copy`; that is
+the existing E1146, because an arena cannot be copied.
 
 ### 2. The holder carries the arena's provenance
 
-A value placed through the holder, `holder.a.place(value: ...)`, has the
-holder as its provenance root, exactly as a value placed in a local arena has
-that arena. While a view of such a value is live, moving the holder, dropping
-it, assigning to it, moving its arena field out or giving the holder to a
-`dat` parameter is E1079, the rule of bug #48 applied to the holder. A placed
-value that is not a view does not block the release, but it may not be read
-once the holder is gone (E1079 at the read).
+[REQ-OWN-0043] A value placed through the holder, `holder.a.place(value: ...)`,
+has the holder as its provenance root, exactly as a value placed in a local
+arena has that arena.
 
-When an arena binding moves into a holder, as in `Hv { a: arena, }`, the
-values already placed in that arena move their provenance to the holder. A
-live view of such a value makes the move E1079, as it does today.
+[REQ-VIEW-0041] While a view of such a value is live, moving the holder,
+dropping it, assigning to it, moving its arena field out or giving the holder
+to a `dat` parameter is E1079, the rule of bug #48 applied to the holder.
+
+[REQ-OWN-0044] A placed value that is not a view does not block the release,
+but it may not be read once the holder is gone (E1079 at the read).
+
+[REQ-OWN-0045] When an arena binding moves into a holder, as in
+`Hv { a: arena, }`, the values already placed in that arena move their
+provenance to the holder.
+
+[REQ-VIEW-0042] A live view of such a value makes the move E1079, as it does
+today.
 
 ### 3. Giving the holder away moves the provenance
 
-`dat holder`, `erg other = holder` and a field or payload that takes the
-holder move its provenance to the new owner. Values placed through the new
-owner belong to it. A value placed before the move cannot be read through
-the old name afterwards, because the old name no longer holds the arena.
+[REQ-OWN-0046] `dat holder`, `erg other = holder` and a field or payload that
+takes the holder move its provenance to the new owner. Values placed through
+the new owner belong to it.
 
-An `ins` holder lends its arena for the call: the callee may place into
-`holder.a`, and a value placed there follows the rule of an `ins` arena
-parameter (E1077: it cannot be returned or stored into another `ins`
-parameter). An `abs` holder only reads; placing into its arena is rejected as
-a mutation through a view.
+[REQ-OWN-0047] A value placed before the move cannot be read through the old
+name afterwards, because the old name no longer holds the arena.
+
+[REQ-VIEW-0043] An `ins` holder lends its arena for the call: the callee may
+place into `holder.a`, and a value placed there follows the rule of an `ins`
+arena parameter (E1077: it cannot be returned or stored into another `ins`
+parameter).
+
+[REQ-VIEW-0044] An `abs` holder only reads; placing into its arena is rejected
+as a mutation through a view.
 
 ### 4. Release order
 
-A holder is released as every owner is (ADR-0125): its own drop contract
-(`perform Drop`) first, if its type has one, then its fields in reverse
-declaration order. The arena field is released in one bulk step (ADR-0030).
+[REQ-CLEAN-0054] A holder is released as every owner is (ADR-0125): its own
+drop contract (`perform Drop`) first, if its type has one, then its fields in
+reverse declaration order.
+
+The arena field is released in one bulk step (ADR-0030).
 
 ### 5. No self-reference
 
-A field of a holder cannot hold a value placed in the same holder's arena, or
-a view of such a value: the holder would contain a reference into storage it
-releases itself, and the release order of rule 4 could not keep both valid.
-This is E1149 and points at the field initializer or the assignment that
-stores it. A value placed in another arena, or a view of one, follows the
-existing provenance rules.
+[REQ-OWN-0048] A field of a holder cannot hold a value placed in the same
+holder's arena, or a view of such a value: the holder would contain a
+reference into storage it releases itself, and the release order of rule 4
+could not keep both valid.
+
+[REQ-DIAG-0006] This is E1149 and points at the field initializer or the
+assignment that stores it.
+
+A value placed in another arena, or a view of one, follows the existing
+provenance rules.
 
 ## Consequences
 

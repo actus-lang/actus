@@ -116,7 +116,7 @@ and systems examples:
 
 ```act
 erg arena: Arena[64] = Arena[64]();
-erg slot = arena.place(value: Array[Int, 2]());
+erg slot = place(arena: ins arena, value: Array[Int, 2]());
 ```
 
 Arena capacity and cleanup are explicit. Treat this as a bounded storage

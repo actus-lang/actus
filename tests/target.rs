@@ -7,6 +7,17 @@ use actus::target::TargetSpec;
 use actus::cli::run_with_args;
 #[cfg(unix)]
 use std::fs;
+#[cfg(unix)]
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+#[cfg(unix)]
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 #[test]
 fn filters_non_matching_target_declarations_before_semantic_analysis() {
@@ -284,7 +295,7 @@ fn hosted_provider_contract_is_explicit_and_cache_stable() {
 #[cfg(unix)]
 #[test]
 fn native_build_ignores_non_matching_target_symbols() {
-    let root = std::env::temp_dir().join(format!("actus-meta-target-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-meta-target-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");
     let source = "meta target(\"unix\") verb platform_value() -> Int { return 41; } meta target(\"windows\") verb platform_value() -> Int { return 99; } verb main() -> Int { return platform_value(); }";

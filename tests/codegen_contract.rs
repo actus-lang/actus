@@ -901,6 +901,7 @@ fn preserves_typed_failures_without_a_machine_backend() {
     assert_eq!(invalid.validate(), Err(BackendContractError::InvalidFailureType));
 }
 
+/// REQ-CG-0001
 #[test]
 fn adapts_validated_semantic_cleanup_to_the_neutral_contract() {
     let mut model = SemanticModel::default();

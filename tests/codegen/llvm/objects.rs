@@ -1,4 +1,13 @@
 use super::*;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 #[test]
 fn emits_a_freestanding_llvm_object_without_host_runtime_imports() {
@@ -47,9 +56,9 @@ fn emits_a_host_object_with_a_stable_public_symbol() {
         }],
         ..Default::default()
     };
-    let output = std::env::temp_dir().join(format!("actus-llvm-object-{}.o", std::process::id()));
+    let output = std::env::temp_dir().join(format!("actus-llvm-object-{}.o", unique_suffix()));
     let second_output =
-        std::env::temp_dir().join(format!("actus-llvm-object-{}-second.o", std::process::id()));
+        std::env::temp_dir().join(format!("actus-llvm-object-{}-second.o", unique_suffix()));
     let target = actus::target::TargetSpec::host().expect("host target should parse");
     emit_object(&module, &target, &output).expect("host object should be emitted");
     emit_object(&module, &target, &second_output).expect("second host object should be emitted");
@@ -59,7 +68,7 @@ fn emits_a_host_object_with_a_stable_public_symbol() {
     let object = object::File::parse(bytes.as_slice()).expect("object should parse");
     assert!(has_symbol(&object, "test__verb_main"));
     let configured_output =
-        std::env::temp_dir().join(format!("actus-llvm-object-{}-configured.o", std::process::id()));
+        std::env::temp_dir().join(format!("actus-llvm-object-{}-configured.o", unique_suffix()));
     emit_object_with_configuration_and_options(
         &module,
         &target,
@@ -101,7 +110,7 @@ fn emits_a_host_object_with_a_stable_public_symbol() {
         );
     }
     let disabled_output =
-        std::env::temp_dir().join(format!("actus-llvm-object-{}-disabled.o", std::process::id()));
+        std::env::temp_dir().join(format!("actus-llvm-object-{}-disabled.o", unique_suffix()));
     emit_object_with_configuration_and_options(
         &module,
         &target,
@@ -174,8 +183,7 @@ fn emits_an_arm32_thumb_object_for_the_cortex_m_profile() {
         }],
         ..Default::default()
     };
-    let output =
-        std::env::temp_dir().join(format!("actus-llvm-arm-object-{}.o", std::process::id()));
+    let output = std::env::temp_dir().join(format!("actus-llvm-arm-object-{}.o", unique_suffix()));
     let target = actus::target::TargetSpec::parse("thumbv7em-none-eabihf")
         .expect("Cortex-M target should parse");
     emit_object(&module, &target, &output).expect("ARM object should be emitted");
@@ -329,7 +337,7 @@ fn emits_arm32_thumb_scalar_and_aggregate_call_fixtures() {
         ..Default::default()
     };
     let output =
-        std::env::temp_dir().join(format!("actus-llvm-arm-call-fixtures-{}.o", std::process::id()));
+        std::env::temp_dir().join(format!("actus-llvm-arm-call-fixtures-{}.o", unique_suffix()));
     let target = actus::target::TargetSpec::parse("thumbv7em-none-eabihf")
         .expect("Cortex-M target should parse");
     emit_object_with_configuration_and_options(
@@ -423,7 +431,7 @@ fn emits_arm32_thumb_scalar_and_aggregate_call_fixtures() {
 fn links_a_minimal_arm32_thumb_image_with_explicit_startup_and_provider() {
     use std::process::Command;
 
-    let root = std::env::temp_dir().join(format!("actus-llvm-arm-image-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-llvm-arm-image-{}", unique_suffix()));
     fs::create_dir_all(&root).expect("ARM image fixture directory should be created");
     let manifest = root.join("Actus.toml");
     fs::write(
@@ -544,8 +552,7 @@ module asm ".syntax unified\0A.cpu cortex-m7\0A.thumb\0A.section .isr_vector,\22
 fn links_an_explicit_external_c_provider_through_the_llvm_arm_path() {
     use std::process::Command;
 
-    let root =
-        std::env::temp_dir().join(format!("actus-llvm-arm-c-provider-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-llvm-arm-c-provider-{}", unique_suffix()));
     fs::create_dir_all(&root).expect("external provider fixture directory should be created");
     let manifest = root.join("Actus.toml");
     fs::write(
@@ -694,7 +701,7 @@ fn executes_a_bundled_thumb_image_under_qemu() {
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("qemu-system-arm"));
 
-    let root = std::env::temp_dir().join(format!("actus-llvm-qemu-arm-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-llvm-qemu-arm-{}", unique_suffix()));
     fs::create_dir_all(&root).expect("QEMU fixture directory should be created");
     let manifest = root.join("Actus.toml");
     fs::write(
@@ -857,7 +864,7 @@ module asm ".syntax unified\0A.cpu cortex-m7\0A.thumb\0A.section .isr_vector,\22
 fn links_and_runs_a_host_object_through_the_shared_linker() {
     use std::process::Command;
 
-    let root = std::env::temp_dir().join(format!("actus-llvm-link-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-llvm-link-{}", unique_suffix()));
     fs::create_dir_all(&root).expect("link fixture directory should be created");
     let manifest = root.join("Actus.toml");
     fs::write(&manifest, "[package]\nname = \"llvm_link_fixture\"\nversion = \"0.1.0\"\n")
@@ -913,8 +920,7 @@ fn links_and_runs_a_host_object_through_the_shared_linker() {
 fn links_and_runs_a_repr_c_aggregate_external_provider_through_llvm() {
     use std::process::Command;
 
-    let root =
-        std::env::temp_dir().join(format!("actus-llvm-aggregate-ffi-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-llvm-aggregate-ffi-{}", unique_suffix()));
     fs::create_dir_all(&root).expect("aggregate FFI fixture directory should be created");
     let manifest = root.join("Actus.toml");
     fs::write(&manifest, "[package]\nname = \"llvm_aggregate_ffi_fixture\"\nversion = \"0.1.0\"\n")
@@ -957,7 +963,7 @@ fn links_and_runs_a_repr_c_aggregate_external_provider_through_llvm() {
 fn compares_llvm_and_cranelift_on_niche_option_none_fixture() {
     use std::process::Command;
 
-    let root = std::env::temp_dir().join(format!("actus-niche-parity-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-niche-parity-{}", unique_suffix()));
     fs::create_dir_all(&root).expect("niche parity fixture directory should be created");
     let manifest = root.join("Actus.toml");
     fs::write(&manifest, "[package]\nname = \"niche_parity_fixture\"\nversion = \"0.1.0\"\n")
@@ -1050,7 +1056,7 @@ fn compares_llvm_and_cranelift_on_niche_option_none_fixture() {
 fn compares_llvm_and_cranelift_on_niche_option_some_fixture() {
     use std::process::Command;
 
-    let root = std::env::temp_dir().join(format!("actus-niche-some-parity-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-niche-some-parity-{}", unique_suffix()));
     fs::create_dir_all(&root).expect("niche Some parity fixture directory should be created");
     let manifest = root.join("Actus.toml");
     fs::write(&manifest, "[package]\nname = \"niche_some_parity_fixture\"\nversion = \"0.1.0\"\n")
@@ -1149,7 +1155,7 @@ fn compares_llvm_and_cranelift_on_niche_option_some_fixture() {
 fn compares_llvm_and_cranelift_on_the_same_scalar_contract_fixture() {
     use std::process::Command;
 
-    let root = std::env::temp_dir().join(format!("actus-backend-parity-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-backend-parity-{}", unique_suffix()));
     fs::create_dir_all(&root).expect("parity fixture directory should be created");
     let manifest = root.join("Actus.toml");
     fs::write(&manifest, "[package]\nname = \"backend_parity_fixture\"\nversion = \"0.1.0\"\n")
@@ -1332,7 +1338,7 @@ fn compares_llvm_and_cranelift_on_the_same_scalar_contract_fixture() {
 fn compares_llvm_and_cranelift_on_runtime_cleanup_order_fixture() {
     use std::process::Command;
 
-    let root = std::env::temp_dir().join(format!("actus-cleanup-parity-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-cleanup-parity-{}", unique_suffix()));
     fs::create_dir_all(&root).expect("cleanup parity fixture directory should be created");
     let manifest = root.join("Actus.toml");
     fs::write(&manifest, "[package]\nname = \"cleanup_parity_fixture\"\nversion = \"0.1.0\"\n")
@@ -1481,7 +1487,7 @@ fn compares_llvm_and_cranelift_on_runtime_cleanup_order_fixture() {
 fn compares_llvm_and_cranelift_on_direct_register_aggregate_fixture() {
     use std::process::Command;
 
-    let root = std::env::temp_dir().join(format!("actus-direct-aggregate-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-direct-aggregate-{}", unique_suffix()));
     fs::create_dir_all(&root).expect("direct aggregate fixture directory should be created");
     let manifest = root.join("Actus.toml");
     fs::write(&manifest, "[package]\nname = \"direct_aggregate_fixture\"\nversion = \"0.1.0\"\n")
@@ -1609,7 +1615,7 @@ fn compares_llvm_and_cranelift_on_direct_register_aggregate_fixture() {
 fn compares_llvm_and_cranelift_on_result_return_slot_call_fixture() {
     use std::process::Command;
 
-    let root = std::env::temp_dir().join(format!("actus-result-call-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-result-call-{}", unique_suffix()));
     fs::create_dir_all(&root).expect("Result call fixture directory should be created");
     let manifest = root.join("Actus.toml");
     fs::write(&manifest, "[package]\nname = \"result_call_fixture\"\nversion = \"0.1.0\"\n")
@@ -1797,7 +1803,7 @@ fn arm_aggregate_register_fragments() -> Vec<actus::codegen::BackendAggregateFra
 fn compares_llvm_and_cranelift_on_the_same_indirect_aggregate_copy_fixture() {
     use std::process::Command;
 
-    let root = std::env::temp_dir().join(format!("actus-aggregate-parity-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-aggregate-parity-{}", unique_suffix()));
     fs::create_dir_all(&root).expect("aggregate parity fixture directory should be created");
     let manifest = root.join("Actus.toml");
     fs::write(&manifest, "[package]\nname = \"aggregate_parity_fixture\"\nversion = \"0.1.0\"\n")
@@ -1907,7 +1913,7 @@ fn compares_llvm_and_cranelift_on_the_same_indirect_aggregate_copy_fixture() {
 fn compares_llvm_and_cranelift_on_the_same_return_slot_failure_fixture() {
     use std::process::Command;
 
-    let root = std::env::temp_dir().join(format!("actus-failure-parity-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-failure-parity-{}", unique_suffix()));
     fs::create_dir_all(&root).expect("failure parity fixture directory should be created");
     let manifest = root.join("Actus.toml");
     fs::write(&manifest, "[package]\nname = \"failure_parity_fixture\"\nversion = \"0.1.0\"\n")

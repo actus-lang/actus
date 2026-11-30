@@ -1,6 +1,15 @@
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 fn compiler() -> PathBuf {
     PathBuf::from(env!("CARGO_BIN_EXE_actus"))
@@ -13,7 +22,7 @@ fn fixture_root() -> PathBuf {
 fn writable_fixture_root() -> PathBuf {
     let source = fixture_root();
     let root =
-        std::env::temp_dir().join(format!("actus-external-text-consumer-{}", std::process::id()));
+        std::env::temp_dir().join(format!("actus-external-text-consumer-{}", unique_suffix()));
     fs::create_dir_all(root.join("src")).expect("create writable fixture source directory");
     fs::create_dir_all(root.join("tests")).expect("create writable fixture test directory");
     for relative_path in ["Actus.toml", "src/main.act", "tests/text_boundary.act"] {

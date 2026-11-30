@@ -42,6 +42,7 @@ fn a_value_payload_has_no_role() {
     assert_eq!(types[0].reference_role, None);
 }
 
+/// REQ-PARSE-0002, REQ-VIEW-0030
 #[test]
 fn ins_erg_and_dat_payloads_are_rejected() {
     for (role, token) in [("ins", TokenKind::Ins), ("erg", TokenKind::Erg), ("dat", TokenKind::Dat)]

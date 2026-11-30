@@ -30,6 +30,14 @@ erg selected: u32 = if ready {
 The value branches must have compatible types, unless one branch diverges with
 `return`, `break`, or `continue`.
 
+Only the taken branch takes part, in every place a conditional value stands,
+and a scalar declared outside that the taken branch assigns, adds to or lends
+with `ins` is in the state that branch left it in afterwards. A conditional
+value may stand inside a branch of another one: as the value of the branch, in
+a statement of the branch or in the condition of an `else if`. The inner
+conditional is a participant of the outer branch, so it acts only when that
+branch is taken.
+
 ## Loops
 
 Use a bounded `for` when the iteration range is known and a `loop` when early
@@ -37,7 +45,7 @@ termination or carried state is the clearer representation:
 
 ```actus
 for erg index in 0..5 {
-    print(int: index);
+    println(int: index);
 }
 
 for erg index: u32 in 0..count {

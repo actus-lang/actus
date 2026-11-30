@@ -149,7 +149,7 @@ struct Adapter[Source: Reader] {
 }
 
 verb refill[Source: Reader](ins adapter: Adapter[Source]) -> Int {
-    return adapter.source.read(buffer: ins adapter.buffer);
+    return read(self: abs adapter.source, buffer: ins adapter.buffer);
 }
 ```
 

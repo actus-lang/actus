@@ -24,6 +24,7 @@ pub enum BackendContractError {
     InvalidCleanupOperand,
     ReturnSlotTypeMismatch,
     InvalidCallSymbol,
+    InvalidDynamicInstruction,
     RolePassingMismatch,
     DuplicateModuleSymbol,
     Unsupported(BackendUnsupportedOperation),
@@ -138,6 +139,9 @@ fn simple_message(error: &BackendContractError) -> Option<&'static str> {
             "backend cleanup plan actions and bridge descriptors must have equal length"
         }
         BackendContractError::InvalidCallSymbol => "backend call has an empty symbol",
+        BackendContractError::InvalidDynamicInstruction => {
+            "backend dynamic object or call has an invalid vtable or function symbol"
+        }
         BackendContractError::RolePassingMismatch => {
             "backend parameter role and passing mode disagree"
         }

@@ -15,6 +15,9 @@ pub(super) struct ProviderParameterState {
     pub(super) value_types: BTreeMap<BackendValueId, BackendValueType>,
     pub(super) nominal_types: BTreeMap<BackendValueId, crate::ast::TypeName>,
     pub(super) enum_payload_types: BTreeMap<(BackendValueId, u32), BackendValueType>,
+    /// The parameters that are `abs dynamic` role objects, with their role
+    /// (REQ-CG-0012).
+    pub(super) dynamic_objects: BTreeMap<BackendValueId, String>,
     pub(super) next_value: u32,
 }
 
@@ -57,7 +60,9 @@ pub(super) fn initialize(
             &mut scalar_loan_parameters,
         );
     }
+    let dynamic_objects = dynamic_parameters(verb);
     ProviderParameterState {
+        dynamic_objects,
         parameters,
         scalar_loan_parameters,
         aggregate_loan_parameters,
@@ -66,6 +71,21 @@ pub(super) fn initialize(
         enum_payload_types,
         next_value,
     }
+}
+
+/// REQ-CG-0012: the parameters of `verb` that are `abs dynamic` role objects.
+fn dynamic_parameters(verb: &VerbDecl) -> BTreeMap<BackendValueId, String> {
+    verb.params
+        .iter()
+        .enumerate()
+        .filter(|(_, parameter)| parameter.dispatch == crate::ast::DispatchMode::Dynamic)
+        .map(|(index, parameter)| {
+            (
+                BackendValueId(index as u32),
+                super::super::dynamic_dispatch::plain_role(&parameter.ty.name).to_owned(),
+            )
+        })
+        .collect()
 }
 
 fn register_aggregate_loan(

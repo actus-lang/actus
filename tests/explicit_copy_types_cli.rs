@@ -7,6 +7,7 @@
 
 use std::fs;
 use std::process::{Command, Output};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[cfg(feature = "llvm")]
 const LLVM: Option<&str> = Some("llvm");
@@ -20,9 +21,17 @@ const CRANELIFT: Option<&str> = None;
 const BACKENDS_BUILT: usize =
     cfg!(feature = "llvm") as usize + cfg!(feature = "cranelift") as usize;
 
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #148).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
 fn actus(label: &str, command: &str, source: &str) -> Output {
     let input = std::env::temp_dir()
-        .join(format!("actus-copy-types-{label}-{}", std::process::id()))
+        .join(format!("actus-copy-types-{label}-{}", unique_suffix()))
         .with_extension("act");
     fs::write(&input, source).expect("write fixture");
     let output = Command::new(env!("CARGO_BIN_EXE_actus"))
@@ -37,7 +46,7 @@ fn run_on_every_backend(label: &str, source: &str) -> usize {
     let mut ran = 0;
     for backend in [LLVM, CRANELIFT].into_iter().flatten() {
         let root = std::env::temp_dir()
-            .join(format!("actus-copy-types-{label}-{backend}-{}", std::process::id()));
+            .join(format!("actus-copy-types-{label}-{backend}-{}", unique_suffix()));
         let input = root.with_extension("act");
         let output = root.with_extension("bin");
         fs::write(&input, source).expect("write fixture");
@@ -64,33 +73,40 @@ const PRELUDE: &str = "struct Inner { number: Int, } struct Holder { held: Inner
 enum Mode { Idle, Busy, } struct Slot { mode: Mode, } \
 verb take(erg held: Inner) {} verb take_mode(erg mode: Mode) {} ";
 
+/// REQ-COPY-0001
 #[test]
 fn check_rejects_use_of_a_struct_or_an_enum_after_it_moved() {
     for (label, body) in [
-        ("struct-binding", "erg a = Inner { number: 1, }; erg b = a; print(a.number);"),
+        ("struct-binding", "erg a = Inner { number: 1, }; erg b = a; println(int: a.number);"),
         (
             "struct-field",
-            "erg a = Inner { number: 1, }; erg h = Holder { held: a, }; print(a.number);",
+            "erg a = Inner { number: 1, }; erg h = Holder { held: a, }; println(int: a.number);",
         ),
         (
             "struct-field-assignment",
-            "erg a = Inner { number: 1, }; erg h = Holder { held: Inner { number: 2, }, }; h.held = a; print(a.number);",
+            "erg a = Inner { number: 1, }; erg h = Holder { held: Inner { number: 2, }, }; h.held = a; println(int: a.number);",
         ),
         (
             "struct-payload",
-            "erg a = Inner { number: 1, }; erg o = Option[Inner].Some(a); print(a.number);",
+            "erg a = Inner { number: 1, }; erg o = Option[Inner].Some(a); println(int: a.number);",
         ),
-        ("struct-argument", "erg a = Inner { number: 1, }; take(held: a); print(a.number);"),
-        ("enum-binding", "erg a = Mode.Idle; erg b = a; if a == Mode.Idle { print(1); }"),
+        (
+            "struct-argument",
+            "erg a = Inner { number: 1, }; take(held: erg a); println(int: a.number);",
+        ),
+        ("enum-binding", "erg a = Mode.Idle; erg b = a; if a == Mode.Idle { println(int: 1); }"),
         (
             "enum-field",
-            "erg a = Mode.Idle; erg s = Slot { mode: a, }; if a == Mode.Idle { print(1); }",
+            "erg a = Mode.Idle; erg s = Slot { mode: a, }; if a == Mode.Idle { println(int: 1); }",
         ),
         (
             "enum-payload",
-            "erg a = Mode.Idle; erg o = Option[Mode].Some(a); if a == Mode.Idle { print(1); }",
+            "erg a = Mode.Idle; erg o = Option[Mode].Some(a); if a == Mode.Idle { println(int: 1); }",
         ),
-        ("enum-argument", "erg a = Mode.Idle; take_mode(mode: a); if a == Mode.Idle { print(1); }"),
+        (
+            "enum-argument",
+            "erg a = Mode.Idle; take_mode(mode: erg a); if a == Mode.Idle { println(int: 1); }",
+        ),
     ] {
         let output = actus(label, "check", &format!("{PRELUDE}verb main() {{ {body} }}"));
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -99,25 +115,28 @@ fn check_rejects_use_of_a_struct_or_an_enum_after_it_moved() {
     }
 }
 
+/// REQ-OWN-0030
 #[test]
 fn check_accepts_reads_of_a_struct_and_an_enum() {
-    let body = "erg a = Inner { number: 1, }; erg m = Mode.Idle; print(a.number); print(a.number); \
-        if m == Mode.Idle { print(1); } if m != Mode.Busy { print(2); } \
-        erg v: Int = case abs m { Mode.Idle => 1, Mode.Busy => 2, }; print(v);";
+    let body = "erg a = Inner { number: 1, }; erg m = Mode.Idle; println(int: a.number); println(int: a.number); \
+        if m == Mode.Idle { println(int: 1); } if m != Mode.Busy { println(int: 2); } \
+        erg v: Int = case abs m { Mode.Idle => 1, Mode.Busy => 2, }; println(int: v);";
     let output = actus("reads", "check", &format!("{PRELUDE}verb main() {{ {body} }}"));
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
 }
 
+/// REQ-COPY-0012
 #[test]
 fn check_accepts_a_written_copy_of_a_meta_copy_type() {
     let source = "meta copy struct Stamp { tick: u32, } meta copy enum Level { Low, High, } \
         verb main() { erg s = Stamp { tick: 1u32, }; erg c = copy(value: abs s); \
         erg l = Level.Low; erg d = copy(value: abs l); \
-        print(int: s.tick); print(int: c.tick); if l == Level.Low { print(1); } }";
+        println(int: s.tick); println(int: c.tick); if l == Level.Low { println(int: 1); } }";
     let output = actus("written-copy", "check", source);
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
 }
 
+/// REQ-DIAG-0002, REQ-COPY-0005
 #[test]
 fn check_rejects_a_copy_of_a_type_that_is_not_a_copy_type() {
     for (label, body) in [
@@ -132,6 +151,7 @@ fn check_rejects_a_copy_of_a_type_that_is_not_a_copy_type() {
     }
 }
 
+/// REQ-COPY-0011
 #[test]
 fn check_rejects_meta_copy_over_a_field_that_is_not_a_copy_type() {
     let support = "struct Plain { tick: u32, } enum PlainMode { Idle, } \
@@ -154,6 +174,7 @@ fn check_rejects_meta_copy_over_a_field_that_is_not_a_copy_type() {
     }
 }
 
+/// REQ-COPY-0009, REQ-COPY-0010
 #[test]
 fn check_accepts_meta_copy_over_copy_types() {
     let source = "meta copy struct Stamp { tick: u32, } meta copy enum Level { Low, High(u8), } \
@@ -181,6 +202,7 @@ meta copy struct Frame { stamp: Stamp, values: Array[u8, 4], } struct Holder { s
 meta copy enum Level { Low, High(u8), } \
 verb bump(erg stamp: Stamp) -> u32 { stamp.length += 2u32; return stamp.length; } ";
 
+/// REQ-COPY-0003
 #[test]
 fn executes_a_copy_that_changes_without_changing_the_original() {
     let source = format!(
@@ -207,7 +229,7 @@ fn executes_a_copy_written_into_a_struct_field() {
 fn executes_a_copy_given_to_an_erg_parameter() {
     let source = format!(
         "{STAMP}verb main() -> Int {{ erg original = Stamp {{ kind: 1u8, length: 40u32, }}; \
-        erg lent = copy(value: abs original); erg bumped = bump(stamp: lent); \
+        erg lent = copy(value: abs original); erg bumped = bump(stamp: erg lent); \
         if original.length != 40u32 {{ return 1; }} \
         return (bumped as Int) + (original.length as Int) - 40; }}"
     );
@@ -239,6 +261,7 @@ fn executes_a_copy_of_an_enum_with_a_payload() {
 const CELL: &str = "pack Cell { erg storage: u16; layout little; fields { erg kind: u8 at 0; erg size: u8 at 8; } } \
 struct Holder { held: Cell, } verb take(erg held: Cell) {} ";
 
+/// REQ-COPY-0008, REQ-OWN-0033
 #[test]
 fn check_rejects_use_of_a_pack_after_it_moved() {
     for (label, body) in [
@@ -251,7 +274,7 @@ fn check_rejects_use_of_a_pack_after_it_moved() {
             "payload",
             "erg a = Cell { storage: 1u16, }; erg o = Option[Cell].Some(a); print(int: a.kind);",
         ),
-        ("argument", "erg a = Cell { storage: 1u16, }; take(held: a); print(int: a.kind);"),
+        ("argument", "erg a = Cell { storage: 1u16, }; take(held: erg a); print(int: a.kind);"),
     ] {
         let output = actus(label, "check", &format!("{CELL}verb main() {{ {body} }}"));
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -263,12 +286,13 @@ fn check_rejects_use_of_a_pack_after_it_moved() {
 #[test]
 fn check_accepts_reads_and_a_written_copy_of_a_meta_copy_pack() {
     let source = "meta copy pack Cell { erg storage: u16; layout little; fields { erg kind: u8 at 0; erg size: u8 at 8; } } \
-        verb main() { erg a = Cell { storage: 1u16, }; print(int: a.kind); print(int: a.kind + a.size); \
-        erg b = copy(value: abs a); print(int: a.kind); print(int: b.kind); }";
+        verb main() { erg a = Cell { storage: 1u16, }; println(int: a.kind); println(int: a.kind + a.size); \
+        erg b = copy(value: abs a); println(int: a.kind); println(int: b.kind); }";
     let output = actus("pack-copy", "check", source);
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
 }
 
+/// REQ-COPY-0015
 #[test]
 fn check_rejects_a_copy_of_a_pack_that_is_not_meta_copy() {
     let output = actus(
@@ -299,6 +323,7 @@ meta copy pack Header { erg storage: Array[u8, 4]; layout little; fields { \
 erg kind: u8 at 0; erg length: u16 at 8; erg flag: u8 at 24; } } \
 struct Slot { register: Register, } verb bump(erg register: Register) -> u8 { register.channel = 31; return register.channel as u8; } ";
 
+/// REQ-COPY-0016
 #[test]
 fn executes_a_pack_copy_that_changes_without_changing_the_original() {
     let source = format!(
@@ -310,6 +335,7 @@ fn executes_a_pack_copy_that_changes_without_changing_the_original() {
     assert_eq!(run_on_every_backend("pack-independent", &source), BACKENDS_BUILT);
 }
 
+/// REQ-COPY-0016
 #[test]
 fn executes_a_copy_of_an_array_backed_pack_that_changes_without_changing_the_original() {
     let source = format!(
@@ -328,7 +354,7 @@ fn executes_a_pack_copy_written_into_a_struct_field_and_an_erg_parameter() {
     let source = format!(
         "{PACKS}verb main() -> Int {{ erg original = Register {{ storage: 0u32, }}; original.channel = 3; \
         erg slot = Slot {{ register: copy(value: abs original), }}; slot.register.channel = 4; \
-        erg lent = copy(value: abs original); erg bumped = bump(register: lent); \
+        erg lent = copy(value: abs original); erg bumped = bump(register: erg lent); \
         if original.channel != 3 {{ return 1; }} \
         return (slot.register.channel as Int) + (bumped as Int) + (original.channel as Int) + 4; }}"
     );

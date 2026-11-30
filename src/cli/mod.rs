@@ -4,6 +4,8 @@ mod conformance;
 mod diagnostics;
 mod dispatch;
 mod explain;
+mod fix;
+mod fix_report;
 mod fmt;
 mod input;
 mod lock;

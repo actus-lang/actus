@@ -4,11 +4,22 @@ use std::fs;
 use std::path::Path;
 #[cfg(unix)]
 use std::process::Command;
+#[cfg(unix)]
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+#[cfg(unix)]
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 #[cfg(unix)]
 #[test]
 fn project_workflow_runs_console_application_through_std_io() {
-    let root = std::env::temp_dir().join(format!("actus-console-project-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-console-project-{}", unique_suffix()));
     let output = root.join("console");
     write_console_project(&root);
 
@@ -57,7 +68,7 @@ fn write_console_project(root: &Path) {
     let _ = actus::configuration::ActusLock::sync(&root.join("Actus.toml"));
     fs::write(
         root.join("src/main.act"),
-        "import { open io }; verb main() -> Int { erg text = Buffer[0]; append(text, 79); append(text, 75); printlnb(text: abs text); eprintln(buffer: abs text); return 9; }\n",
+        "import { open io }; verb main() -> Int { erg text = Buffer[0]; append(text, 79); append(text, 75); println(buffer: abs text); eprintln(buffer: abs text); return 9; }\n",
     )
     .expect("write console application");
 }
@@ -87,7 +98,7 @@ fn build_and_run_on_each_backend(
         .into_iter()
         .map(|backend| {
             let root = std::env::temp_dir()
-                .join(format!("actus-console-{name}-{backend}-{}", std::process::id()));
+                .join(format!("actus-console-{name}-{backend}-{}", unique_suffix()));
             let input = root.with_extension("act");
             let output = root.with_extension("bin");
             fs::write(&input, source).expect("write console source");
@@ -113,7 +124,8 @@ fn build_and_run_on_each_backend(
 #[cfg(unix)]
 #[test]
 fn built_in_eprint_writes_labelled_values_to_stderr() {
-    let source = "verb main() { eprint(string: \"e\"); eprint(int: 5); eprint(bool: true); }\n";
+    let source =
+        "verb main() { eprintln(string: \"e\"); eprintln(int: 5); eprintln(bool: true); }\n";
     for (backend, run) in build_and_run_on_each_backend("eprint", source) {
         assert_eq!(run.stderr, b"e\n5\ntrue\n", "{backend} stderr");
         assert!(run.stdout.is_empty(), "{backend} stdout");
@@ -123,7 +135,7 @@ fn built_in_eprint_writes_labelled_values_to_stderr() {
 #[cfg(unix)]
 #[test]
 fn built_in_eprint_writes_a_borrowed_string_to_stderr() {
-    let source = "verb main() { erg text: String = \"e\"; eprint(string: abs text); }\n";
+    let source = "verb main() { erg text: String = \"e\"; eprintln(string: abs text); }\n";
     for (backend, run) in build_and_run_on_each_backend("eprint-abs", source) {
         assert_eq!(run.stderr, b"e\n", "{backend} stderr");
         assert!(run.stdout.is_empty(), "{backend} stdout");
@@ -133,7 +145,7 @@ fn built_in_eprint_writes_a_borrowed_string_to_stderr() {
 #[cfg(unix)]
 #[test]
 fn built_in_print_of_a_byte_writes_its_decimal_value() {
-    let source = "verb main() { erg b: u8 = 200u8; print(byte: 7u8); print(byte: b); }\n";
+    let source = "verb main() { erg b: u8 = 200u8; println(byte: 7u8); println(byte: b); }\n";
     for (backend, run) in build_and_run_on_each_backend("print-byte", source) {
         assert_eq!(run.stdout, b"7\n200\n", "{backend} stdout");
         assert!(run.stderr.is_empty(), "{backend} stderr");
@@ -143,7 +155,7 @@ fn built_in_print_of_a_byte_writes_its_decimal_value() {
 #[cfg(unix)]
 #[test]
 fn built_in_eprint_of_a_byte_writes_its_decimal_value_to_stderr() {
-    let source = "verb main() { erg b: u8 = 200u8; eprint(byte: b); }\n";
+    let source = "verb main() { erg b: u8 = 200u8; eprintln(byte: b); }\n";
     for (backend, run) in build_and_run_on_each_backend("eprint-byte", source) {
         assert_eq!(run.stderr, b"200\n", "{backend} stderr");
         assert!(run.stdout.is_empty(), "{backend} stdout");
@@ -153,7 +165,7 @@ fn built_in_eprint_of_a_byte_writes_its_decimal_value_to_stderr() {
 #[cfg(unix)]
 #[test]
 fn negated_literals_at_the_type_minimum_run_as_single_constants() {
-    let source = "verb main() { erg a: i8 = -128i8; print(int: a as Int); erg m: i32 = -2147483648i32; print(int: m as Int); erg n = -2147483648; print(int: n); erg w: i64 = -9223372036854775808i64; print(int: (w + 1i64) as Int); erg big: i64 = -3000000000; print(int: (big / 1000000i64) as Int); }\n";
+    let source = "verb main() { erg a: i8 = -128i8; println(int: a as Int); erg m: i32 = -2147483648i32; println(int: m as Int); erg n = -2147483648; println(int: n); erg w: i64 = -9223372036854775808i64; println(int: (w + 1i64) as Int); erg big: i64 = -3000000000; println(int: (big / 1000000i64) as Int); }\n";
     for (backend, run) in build_and_run_on_each_backend("negated-minimums", source) {
         assert_eq!(run.stdout, b"-128\n-2147483648\n-2147483648\n1\n-3000\n", "{backend} stdout");
         assert!(run.stderr.is_empty(), "{backend} stderr");
@@ -211,7 +223,7 @@ fn integer_print_program(verb_name: &str) -> (String, String) {
 #[cfg(unix)]
 #[test]
 fn built_in_print_of_an_integer_writes_the_exact_value_of_every_type() {
-    let (source, expected) = integer_print_program("print");
+    let (source, expected) = integer_print_program("println");
     for (backend, run) in build_and_run_on_each_backend("print-integers", &source) {
         assert_eq!(String::from_utf8_lossy(&run.stdout), expected, "{backend} stdout");
         assert!(run.stderr.is_empty(), "{backend} stderr");
@@ -221,7 +233,7 @@ fn built_in_print_of_an_integer_writes_the_exact_value_of_every_type() {
 #[cfg(unix)]
 #[test]
 fn built_in_eprint_of_an_integer_writes_the_exact_value_of_every_type() {
-    let (source, expected) = integer_print_program("eprint");
+    let (source, expected) = integer_print_program("eprintln");
     for (backend, run) in build_and_run_on_each_backend("eprint-integers", &source) {
         assert_eq!(String::from_utf8_lossy(&run.stderr), expected, "{backend} stderr");
         assert!(run.stdout.is_empty(), "{backend} stdout");
@@ -231,7 +243,7 @@ fn built_in_eprint_of_an_integer_writes_the_exact_value_of_every_type() {
 #[cfg(unix)]
 #[test]
 fn built_in_print_of_an_integer_expression_uses_the_type_of_the_expression() {
-    let source = "verb main() { erg a: u64 = 18446744073709551615u64; print(int: a - 1u64); erg w: i64 = -9223372036854775807i64; print(int: w - 1i64); print(int: 4000000000u32 / 2u32); erg b: u8 = 200u8; print(int: b as u64 * 100000000000u64); }\n";
+    let source = "verb main() { erg a: u64 = 18446744073709551615u64; println(int: a - 1u64); erg w: i64 = -9223372036854775807i64; println(int: w - 1i64); println(int: 4000000000u32 / 2u32); erg b: u8 = 200u8; println(int: b as u64 * 100000000000u64); }\n";
     for (backend, run) in build_and_run_on_each_backend("print-integer-expressions", source) {
         assert_eq!(
             String::from_utf8_lossy(&run.stdout),
@@ -250,7 +262,7 @@ fn built_in_print_of_an_integer_wider_than_64_bits_is_a_compile_error() {
         ("eprint", "verb main() { eprint(int: 5i128); }\n"),
     ] {
         let input = std::env::temp_dir()
-            .join(format!("actus-console-wide-{verb_name}-{}.act", std::process::id()));
+            .join(format!("actus-console-wide-{verb_name}-{}.act", unique_suffix()));
         fs::write(&input, source).expect("write wide integer source");
         let check = Command::new(env!("CARGO_BIN_EXE_actus"))
             .arg("check")
@@ -294,7 +306,7 @@ fn formatted_integer_print_program(verb_name: &str) -> (String, String) {
 #[cfg(unix)]
 #[test]
 fn built_in_print_format_of_an_integer_writes_the_exact_value_of_every_type() {
-    let (source, expected) = formatted_integer_print_program("print");
+    let (source, expected) = formatted_integer_print_program("println");
     for (backend, run) in build_and_run_on_each_backend("print-format-integers", &source) {
         assert_eq!(String::from_utf8_lossy(&run.stdout), expected, "{backend} stdout");
         assert!(run.stderr.is_empty(), "{backend} stderr");
@@ -304,7 +316,7 @@ fn built_in_print_format_of_an_integer_writes_the_exact_value_of_every_type() {
 #[cfg(unix)]
 #[test]
 fn built_in_eprint_format_of_an_integer_writes_the_exact_value_of_every_type() {
-    let (source, expected) = formatted_integer_print_program("eprint");
+    let (source, expected) = formatted_integer_print_program("eprintln");
     for (backend, run) in build_and_run_on_each_backend("eprint-format-integers", &source) {
         assert_eq!(String::from_utf8_lossy(&run.stderr), expected, "{backend} stderr");
         assert!(run.stdout.is_empty(), "{backend} stdout");
@@ -315,7 +327,7 @@ fn built_in_eprint_format_of_an_integer_writes_the_exact_value_of_every_type() {
 #[test]
 fn built_in_print_format_of_an_integer_wider_than_64_bits_is_a_compile_error() {
     let input =
-        std::env::temp_dir().join(format!("actus-console-wide-format-{}.act", std::process::id()));
+        std::env::temp_dir().join(format!("actus-console-wide-format-{}.act", unique_suffix()));
     fs::write(&input, "verb main() { erg a: i72 = 5i72; print(format: \"{}\", int: a); }\n")
         .expect("write wide format source");
     let check = Command::new(env!("CARGO_BIN_EXE_actus"))

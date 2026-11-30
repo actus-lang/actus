@@ -6,9 +6,18 @@ use std::fs;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// `128 + SIGPIPE`; the same on every platform.
 const CLOSED_STREAM_STATUS: i32 = 141;
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 /// A private directory that is the temporary directory of the command under
 /// test, so that the artifacts it leaves can be found.
@@ -18,7 +27,7 @@ struct Sandbox {
 
 impl Sandbox {
     fn new(name: &str) -> Self {
-        let root = std::env::temp_dir().join(format!("actus-closed-{name}-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("actus-closed-{name}-{}", unique_suffix()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("tmp")).expect("create sandbox");
         Self { root }

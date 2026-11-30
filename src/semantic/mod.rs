@@ -4,7 +4,9 @@ mod borrowing;
 mod calls;
 mod cleanup;
 mod conditional_tries;
+mod console_form;
 mod copy_types;
+mod dotted_calls;
 mod dynamic;
 mod enums;
 mod errors;
@@ -23,6 +25,7 @@ mod origins;
 mod ownership;
 mod packs;
 mod patterns;
+mod pending_loans;
 mod print_validation;
 mod repr;
 mod roles;
@@ -48,8 +51,10 @@ pub use cleanup::{
     CleanupAction, LoopExitKind, LoopUnwindPlan, PlaceReplacement, ReplacedPlace, ScopeCleanup,
     TemporaryRelease, UnwindPlan, VerbCleanup,
 };
+pub(crate) use dotted_calls::{dotted_call_reached_analysis, report_dotted_calls};
 pub use errors::{
-    ArenaHolderError, BranchConstruct, LocalArenaEscape, PackLayoutError, ScalarViewTypeError,
+    ArenaHolderError, BranchConstruct, ConsoleFormRewrite, ConstantError, DottedCallRewrite,
+    LocalArenaEscape, PackLayoutError, RealtimeError, RoleMethodError, ScalarViewTypeError,
     SemanticError, SemanticErrorKind,
 };
 pub use facts::{
@@ -68,7 +73,7 @@ pub use model::{
     ArgumentRoleFact, ArgumentRoleSource, Binding, BorrowRecord, ConditionalFact, DynamicRoleType,
     ExclusiveLoan, ExplicitDrop, FatPointerLayout, GenericInstance, LiteralFact, Origin,
     OriginRecord, OriginRoot, PackFieldContract, PackLayoutContract, ReachablePerformance,
-    SemanticModel, SerializationContract,
+    ReceiverCallFact, ReceiverCallTarget, SemanticModel, SerializationContract,
 };
 pub use stack_limit::validate_stack_limit_backend_target;
 pub use state::{AccessState, OwnershipState, ResourceState};

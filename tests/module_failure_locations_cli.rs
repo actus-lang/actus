@@ -8,10 +8,18 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 fn project(name: &str, files: &[(&str, &[u8])]) -> PathBuf {
-    let root =
-        std::env::temp_dir().join(format!("actus-file-failure-{name}-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-file-failure-{name}-{}", unique_suffix()));
     let _ = fs::remove_dir_all(&root);
     let base: [(&str, &[u8]); 2] = [
         (

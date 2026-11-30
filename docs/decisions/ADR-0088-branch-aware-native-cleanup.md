@@ -21,10 +21,12 @@ value for each block.
 
 ## Decision
 
-The neutral native body lowerer records the active binding-to-SSA mapping when
-each block is entered. Distributed scope cleanup uses the snapshot belonging to
-the block receiving the cleanup. Case-scope exit cleanup uses the mapping
-captured immediately after payload binding. A structured transfer into a nested
+[REQ-CLEAN-0076] The neutral native body lowerer records the active
+binding-to-SSA mapping when each block is entered. Distributed scope cleanup
+uses the snapshot belonging to the block receiving the cleanup. Case-scope exit
+cleanup uses the mapping captured immediately after payload binding.
+
+[REQ-CLEAN-0077] A structured transfer into a nested
 control-flow region does not run the enclosing scope cleanup before the nested
 region; cleanup is emitted on the appropriate return, failure, or continuation
 path instead.

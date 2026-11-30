@@ -1,15 +1,11 @@
 """
-The `std::io` facade is the public gateway for console and stream I/O.
+The `std::io` facade is the public gateway for stream and standard input I/O.
+Console output is not declared here: `print`, `println`, `eprint`, `eprintln` and
+`flush` are the compiler's console calls (ADR-0084).
 
 Each `open` declaration re-exports the public declarations from one
 sibling file. Implementation details remain private to this module.
 """
-open stdout;
-
-"""Re-export stderr output operations."""
-open stderr;
-
-"""Re-export stdin input operations."""
 open stdin;
 
 """Re-export the typed I/O error domain."""

@@ -1,8 +1,14 @@
 # ADR-0029: Uniform Method Call Syntax (UFCS)
 
-- Status: Accepted
+- Status: Superseded by ADR-0134
 - Date: 2026-09-26
 - Scope: receiver syntax and role-qualified method calls
+
+> **Superseded by ADR-0134.** The method spelling `receiver.verb(arguments)` is
+> not a call: the receiver is written as the participant of the `self`
+> parameter, `verb(self: ROLE receiver, arguments)`, with its role like every
+> other argument, and the old spelling is rejected with `E1152`. This record is
+> kept as history; its text below is unchanged.
 
 ## Context
 

@@ -91,8 +91,8 @@ verb use_one_field() -> Int {
         first: Buffer[1],
         second: Buffer[2],
     };
-    consume(value: outer.first);
-    consume(value: outer.second);
+    consume(value: dat outer.first);
+    consume(value: dat outer.second);
     return 0;
 }
 ```
@@ -139,7 +139,7 @@ struct Header {
 verb main() {
     erg first = Header { length: 4u16, };
     erg second = copy(value: abs first);
-    print(int: first.length);
+    println(int: first.length);
 }
 ```
 

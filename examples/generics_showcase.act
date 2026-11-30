@@ -51,6 +51,6 @@ verb main() -> Int {
         },
     };
     erg buffer = Buffer[4];
-    erg cleanup = consume_buffer(buffer: buffer);
+    erg cleanup = consume_buffer(buffer: dat buffer);
     return consumed + cleanup + handled + inspected + nested.label;
 }

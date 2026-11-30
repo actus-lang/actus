@@ -1,6 +1,15 @@
 use super::*;
 use std::fs;
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 fn emit_runtime_status_bridge(
     external_name: &str,
@@ -76,8 +85,7 @@ fn emit_source_runtime_bridge(source: &str) -> String {
 }
 
 fn run_llvm_executable_fixture(name: &str, source: &str) -> i32 {
-    let root =
-        std::env::temp_dir().join(format!("actus-llvm-region-{name}-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-llvm-region-{name}-{}", unique_suffix()));
     let source_root = root.join("src");
     let input = source_root.join("main.act");
     let output = root.join("region-fixture");

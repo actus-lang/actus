@@ -1,6 +1,8 @@
 use super::*;
 
 impl BackendCleanupProvider for ProgramLayouts<'_> {
+    /// REQ-CLEAN-0079: a `zero_on_drop` owner is zeroed by every cleanup of its binding. REQ-CLEAN-0073:
+    /// a `Region` owner is released by its cleanup bridge.
     fn resolve_binding(
         &self,
         type_name: Option<&TypeName>,

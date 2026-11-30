@@ -8,9 +8,10 @@ mod compilation_unit;
 mod facade;
 #[path = "modules/identity.rs"]
 mod identity;
-#[cfg(feature = "cranelift")]
 #[path = "modules/imports.rs"]
 mod imports;
+#[path = "modules/imports_build.rs"]
+mod imports_build;
 #[path = "modules/message_wording.rs"]
 mod message_wording;
 #[path = "modules/plan.rs"]

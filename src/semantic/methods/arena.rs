@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use crate::ast::Expr;
+use crate::ast::{Argument, Expr, Role};
 use crate::lexer::SourceSpan;
 
 use super::super::analyzer::Analyzer;
@@ -8,23 +8,31 @@ use super::super::errors::{SemanticError, SemanticErrorKind};
 use super::dispatch::expression_span;
 
 impl Analyzer {
-    pub(super) fn try_visit_arena_place(
+    /// REQ-OWN-0081: `place(arena: ins a, value: v)` places `v` in the arena `a` exactly as
+    /// `a.place(value: v)` does. The arena is lent with `ins` because placing changes it, and the
+    /// role is written like that of every argument (`E1016` for another role or none).
+    pub(in crate::semantic) fn visit_explicit_arena_place(
         &mut self,
-        receiver: &Expr,
-        method: &str,
-        arguments: &[crate::ast::Argument],
+        arguments: &[Argument],
         span: SourceSpan,
-    ) -> Option<Result<(), SemanticError>> {
-        if method != "place" {
-            return None;
-        }
-        if let Err(error) = self.reject_place_through_view(receiver, span) {
-            return Some(Err(error));
-        }
-        self.arena_provenance(receiver)
-            .map(|arena_id| self.visit_arena_place(receiver, arena_id, arguments, span))
+    ) -> Result<(), SemanticError> {
+        let bound = self.bind_explicit_arguments("place", &["arena", "value"], arguments, span)?;
+        let (arena, value) = (bound[0], bound[1]);
+        self.require_written_role("place", "arena", arena, Role::Ins)?;
+        self.reject_place_through_view(&arena.expression, span)?;
+        let Some(arena_id) = self.arena_provenance(&arena.expression) else {
+            return Err(SemanticError {
+                kind: SemanticErrorKind::InvalidIntrinsicArgument {
+                    callee: "place".to_owned(),
+                    parameter: "arena".to_owned(),
+                },
+                span: expression_span(&arena.expression),
+            });
+        };
+        self.visit_arena_place(&arena.expression, arena_id, std::slice::from_ref(value), span)
     }
 
+    /// REQ-VIEW-0074: a value placed in an arena carries its provenance; mixing arenas is rejected.
     fn visit_arena_place(
         &mut self,
         receiver: &Expr,
@@ -64,6 +72,7 @@ impl Analyzer {
         self.arena_provenances(expression).into_iter().next()
     }
 
+    /// REQ-VIEW-0076: an arena parameter or binding carries the provenance of its arena.
     pub(in crate::semantic) fn record_binding_arena_provenance(
         &mut self,
         binding_index: usize,
@@ -84,7 +93,7 @@ impl Analyzer {
                 .into_iter()
                 .flat_map(|index| self.binding_arena_provenance.get(&index).copied())
                 .collect(),
-            Expr::MethodCall { span, .. } | Expr::Call { span, .. } => self
+            Expr::Call { span, .. } | Expr::Constructor { span, .. } => self
                 .expression_arena_provenance
                 .get(&self.expression_cache_key(*span))
                 .map(|arena| HashSet::from([*arena]))
@@ -163,8 +172,13 @@ fn placed_value_label(expression: &Expr) -> String {
         Expr::FieldAccess { object, field, .. } => {
             format!("{}.{field}", placed_value_label(object))
         }
-        Expr::MethodCall { receiver, method, .. } => {
-            format!("{}.{method}(..)", placed_value_label(receiver))
+        Expr::Constructor { enum_type, variant, arguments, .. } => {
+            let enum_type = crate::semantic::analyzer::canonical_type_name(enum_type);
+            if arguments.is_empty() {
+                format!("{enum_type}.{variant}")
+            } else {
+                format!("{enum_type}.{variant}(..)")
+            }
         }
         Expr::Call { callee, .. } => format!("{callee}(..)"),
         Expr::StructLit { name, .. } => format!("{name} {{ .. }}"),

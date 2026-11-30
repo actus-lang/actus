@@ -1,8 +1,17 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use actus::cli::run_with_args;
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 fn library_source(file: &str) -> String {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("library/std/src/process").join(file);
@@ -10,8 +19,7 @@ fn library_source(file: &str) -> String {
 }
 
 fn project(name: &str) -> (PathBuf, PathBuf, PathBuf) {
-    let root =
-        std::env::temp_dir().join(format!("actus-std-process-{name}-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-std-process-{name}-{}", unique_suffix()));
     let process_root = root.join("src/process");
     fs::create_dir_all(&process_root).expect("create process fixture");
     for file in ["process.act", "arguments.act", "error.act"] {
@@ -109,7 +117,7 @@ fn std_process_native_arguments_work_on_llvm() {
 #[test]
 fn std_process_is_rejected_on_freestanding_targets() {
     let root =
-        std::env::temp_dir().join(format!("actus-std-process-freestanding-{}", std::process::id()));
+        std::env::temp_dir().join(format!("actus-std-process-freestanding-{}", unique_suffix()));
     let source_root = root.join("src");
     fs::create_dir_all(&source_root).expect("create freestanding process fixture");
     fs::write(

@@ -38,7 +38,7 @@ family: signed integers, unsigned integers (including `Usize`), or the same
 floating-point width. Signed and unsigned values, or integers and floats, are
 not implicitly converted for comparison.
 
-`print(abs text: Buffer)` is length-aware: it writes exactly the Buffer's live
+`print(buffer: abs text)` is length-aware: it writes exactly the Buffer's live
 length, including embedded zero bytes, and does not require a trailing null
 terminator. String output retains its separate text ABI.
 

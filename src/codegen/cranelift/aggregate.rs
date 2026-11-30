@@ -6,7 +6,7 @@ use cranelift_frontend::FunctionBuilder;
 use cranelift_module::Module;
 use cranelift_object::ObjectModule;
 
-use super::native::BackendEmitError;
+use crate::codegen::BackendEmitError;
 use crate::codegen::{
     BackendFunction, BackendInstruction, BackendPassingMode, BackendValueId, BackendValueType,
 };
@@ -144,7 +144,7 @@ pub(super) fn lower_call(
     let native_arguments = collect_call_arguments(
         builder,
         callee.as_str(),
-        arguments,
+        (arguments, 0),
         declaration,
         values,
         aggregate_values,
@@ -166,7 +166,7 @@ pub(super) fn lower_call(
     Ok(())
 }
 
-fn prepare_call_arguments(
+pub(super) fn prepare_call_arguments(
     module: &ObjectModule,
     builder: &mut FunctionBuilder<'_>,
     native_arguments: Vec<cranelift_codegen::ir::Value>,
@@ -269,24 +269,29 @@ fn create_return_slot(
     )))
 }
 
-fn collect_call_arguments(
+/// The native values of `arguments`, which are the arguments of `callee`
+/// after its first `skipped` parameters (a dynamic call passes the receiver
+/// itself).
+pub(super) fn collect_call_arguments(
     builder: &mut FunctionBuilder<'_>,
     callee: &str,
-    arguments: &[BackendValueId],
+    (arguments, skipped): (&[BackendValueId], usize),
     declaration: &Declaration,
     values: &BTreeMap<BackendValueId, cranelift_codegen::ir::Value>,
     aggregate_values: &BTreeMap<BackendValueId, Vec<cranelift_codegen::ir::Value>>,
 ) -> Result<Vec<cranelift_codegen::ir::Value>, BackendEmitError> {
-    if declaration.parameter_fragments.len() != arguments.len() {
+    if declaration.parameter_fragments.len() != arguments.len() + skipped {
         return Err(BackendEmitError(format!(
             "Cranelift call `{callee}` expects {} arguments, got {}",
             declaration.parameter_fragments.len(),
-            arguments.len()
+            arguments.len() + skipped
         )));
     }
     let mut native_arguments = Vec::new();
-    for ((value, fragment_count), expected_types) in
-        arguments.iter().zip(&declaration.parameter_fragments).zip(&declaration.parameter_types)
+    for ((value, fragment_count), expected_types) in arguments
+        .iter()
+        .zip(declaration.parameter_fragments.iter().skip(skipped))
+        .zip(declaration.parameter_types.iter().skip(skipped))
     {
         if *fragment_count > 1 {
             let fragments = aggregate_values.get(value).ok_or_else(|| {
@@ -336,7 +341,7 @@ fn coerce_call_value(
     value
 }
 
-fn record_call_results(
+pub(super) fn record_call_results(
     builder: &mut FunctionBuilder<'_>,
     call: cranelift_codegen::ir::Inst,
     result: &Option<BackendValueId>,

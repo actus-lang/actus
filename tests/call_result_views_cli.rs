@@ -8,10 +8,19 @@
 
 use std::fs;
 use std::process::{Command, Output};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 fn actus(label: &str, source: &str) -> Output {
     let input = std::env::temp_dir()
-        .join(format!("actus-call-result-views-{label}-{}", std::process::id()))
+        .join(format!("actus-call-result-views-{label}-{}", unique_suffix()))
         .with_extension("act");
     fs::write(&input, source).expect("write fixture");
     let output = Command::new(env!("CARGO_BIN_EXE_actus"))
@@ -33,6 +42,7 @@ verb touch(ins held: Buffer) {} ";
 
 const LOCAL: &str = "erg local: Buffer = Buffer[4]; ";
 
+/// REQ-VIEW-0020
 #[test]
 fn check_rejects_changing_a_source_while_a_call_result_views_it() {
     for (label, body, code) in [
@@ -43,7 +53,7 @@ fn check_rejects_changing_a_source_while_a_call_result_views_it() {
         ("option", "erg h = maybe(src: abs local); drop(local);", "E1009"),
         (
             "method",
-            "erg source = Src { data: Buffer[4], }; abs view = ref source; erg h = view.view_with(extra: abs local); drop(local);",
+            "erg source = Src { data: Buffer[4], }; abs view = ref source; erg h = view_with(self: abs view, extra: abs local); drop(local);",
             "E1009",
         ),
         (
@@ -59,6 +69,7 @@ fn check_rejects_changing_a_source_while_a_call_result_views_it() {
     }
 }
 
+/// REQ-VIEW-0020
 #[test]
 fn check_gives_the_call_the_same_error_as_the_direct_construction() {
     let call = actus(
@@ -80,13 +91,17 @@ fn check_gives_the_call_the_same_error_as_the_direct_construction() {
     assert_eq!(code(&call), code(&direct));
 }
 
+/// REQ-VIEW-0021
 #[test]
 fn check_accepts_a_source_once_the_result_block_has_ended_or_holds_no_view() {
     for (label, body) in [
         ("inner-block", "{ erg h = make(src: abs local); } drop(local);"),
         ("inner-block-move", "{ erg h = wrap(src: abs local); } erg other = local; drop(other);"),
         ("no-view-result", "erg size = measure(src: abs local); drop(local);"),
-        ("read-while-viewed", "erg h = make(src: abs local); print(measure(src: abs local));"),
+        (
+            "read-while-viewed",
+            "erg h = make(src: abs local); println(int: measure(src: abs local));",
+        ),
     ] {
         let output = actus(label, &format!("{PRELUDE}verb main() {{ {LOCAL}{body} }}"));
         assert!(output.status.success(), "{label}: {}", String::from_utf8_lossy(&output.stderr));

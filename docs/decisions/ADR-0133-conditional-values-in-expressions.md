@@ -1,0 +1,191 @@
+# ADR-0133: Conditional Values in Expressions
+
+## Status
+
+Accepted.
+
+## Context
+
+An `if` or a `case` is an expression (ADR-0049): `erg x = if c { 1 } else
+{ 2 };`. Code generation lowers it in two ways today. Where the conditional is
+the whole value of a `return`, of a binding or of an assignment, or an operand
+of an arithmetic or comparison operator in one of them, a statement hoists it
+into a binding and lowers it with real branches. Everywhere else, in an
+argument, a field, an index, a unary operand, `x = if ...` or a condition, an
+`if` is lowered as a select that computes both branch values, and a `case` is
+not lowered at all (bug #145). The matrix of every form in every position, run
+on both back ends against a statement-level `if` as the oracle, shows:
+
+| Form, in an argument-like position | Today |
+| --- | --- |
+| `if` of calls, `if true { side(n: 1) } else { side(n: 2) }` | correct only because the untaken branch is folded away |
+| `if` of calls with a dynamic condition | both calls run: `1 2` instead of `1` |
+| `if` whose untaken branch indexes out of bounds, divides by zero or overflows | the untaken branch traps, exit status 101 |
+| `if true { c = 5; 1 } else { 2 }` | the statement `c = 5` is silently dropped |
+| the same `if` with a dynamic condition | build error, scalar branches must be pure tail expressions |
+| any `case` | build error, the backend does not support `case-expression` |
+| any `if` with statements inside `erg x = ...` when a branch writes an outer scalar | llvm keeps the write of the last branch lowered; Cranelift fails to build (bug #146) |
+
+The same forms are correct where a statement hoists them, with one exception:
+a branch that assigns, adds to or lends a scalar declared outside it, which
+fails in a binding, in an operand and, for the compound assignment and the
+loan, in a `return` (bug #146). A nested `if` inside a conditional's value
+stays a select. A separate defect with no conditional value in it, an `ins`
+loan of an outer scalar inside an `if` statement, fails to build as well (bug
+#147); stage 3 fixes it with the merge of the state that a branch leaves, which
+it shares with bug #146.
+
+Aggregate conditionals are decided already: ADR-0129 keeps an aggregate `if` or
+`case` argument rejected until code generation lowers it, and accepts the value
+bound first.
+
+## Decision
+
+The argument comes from the role model. An `if` or a `case` is an action with
+alternatives: of the participants of its branches, the taken branch is the only
+one that acts.
+
+### The final rule
+
+[REQ-CG-0009] The branch that is not taken takes no part in the action:
+nothing it would read, index, divide, add, call or print happens, and nothing
+in it can trap. A conditional value evaluates every branch eagerly, as a
+select, only when every branch value is a literal or the read of a binding and
+no branch has a statement. Every other conditional value is lowered with
+branches, so that only the taken branch runs.
+
+[REQ-CG-0010] A statement of the taken branch runs exactly once, and a
+participant that a branch writes, by assignment, compound assignment or an
+`ins` loan, is in the state that branch left it in after the conditional. A
+scalar declared outside the conditional carries that state out of the branch
+like any other participant; a statement is never dropped and the state of the
+last branch lowered never replaces the state of the branch taken.
+
+[REQ-CG-0011] A conditional value is accepted in every expression position of
+a scalar value: a `return`, a binding, an assignment, an argument of a verb, a
+method or an intrinsic, an operand, a field, a payload, an index, a condition
+and the value of a branch of another conditional.
+
+Code generation keeps REQ-CG-0010 the way an `if` statement does. The
+participants that a branch writes, the scalars it assigns, adds to or lends as
+`ins`, are named before the branches are lowered; every branch starts from the
+state the participants had before the conditional, and hands the state it left
+them in to the point where the branches meet, which takes one parameter for
+each participant. The statements after the conditional see the participants in
+the state of the branch that was taken. The same naming covers the `ins` loan
+of a scalar in a branch of an `if` statement, of a `case` arm and of a loop
+body (bug #147), and the right operand of `&&` and `||` that holds a
+conditional value.
+
+Rust and C evaluate the operands of a conditional expression eagerly only when
+the language says so; here the model decides, and the model says that the
+untaken alternative is not a participant.
+
+### Rejections (E1150, retired)
+
+Code generation did not meet the rules above everywhere at first. Until it
+did, the analyzer rejected each form that it would miscompile or fail to
+build, so that no program that passes `check` fails in code generation. Stage
+1 of bug #145 rejected three families, S1, S2 and S3; stage 2 lowered S1 and
+S2, stage 3 lowered S3, and stage 4 lowered S4, the last one. Nothing is
+rejected any more, so `E1150` is retired: its number stays in the `RETIRED`
+list of the registry (ADR-0123), `actus explain E1150` says that it is retired,
+and no later diagnostic takes it.
+
+[REQ-DIAG-0007, retired by ADR-0133] A conditional value in a place or with a
+shape that code generation does not lower as the final rule says is rejected
+with `E1150`, at the `if` or `case`, and the message says "yet" while a later
+change lifts the restriction. Lifted by stage 4: no form is rejected.
+
+[REQ-DIAG-0008, retired by ADR-0133] S1. A `case` value is rejected as an
+argument or another nested expression (a field, a payload, an index, a unary
+operand, a parenthesized argument, the argument of an argument) and as the
+value of a branch of an `if` value that is not returned. Lifted by stage 2,
+the lowering of expression positions with branches (bug #145): every
+conditional value outside a branch is now bound before its statement.
+
+[REQ-DIAG-0009, retired by ADR-0133] S2. An `if` value is rejected in a
+nested expression as above, as the value of `x = if ...`, in a condition or an
+operand of `&&` or `||` in one, and as the value of a branch of another
+conditional that is not returned, when a branch has a statement before its
+value or a branch value is more than a literal or the read of a binding: a
+call, an index, an arithmetic expression, a field read. Lifted by stage 2, the
+lowering of expression positions with branches. The test
+`touch(slot: ins s.a, n: if true { s.b = Buffer[2]; 1 } else { 2 });` in
+tests/semantic/loans.rs, a write to a field that the `ins` loan of the call
+does not cover inside an `if` value in an argument, was replaced by the form
+`touch(slot: ins s.a, n: bump(b: ins s.b));` while S2 held; stage 2 returned
+the old form to tests/semantic/loans.rs as an accepted test next to the
+current one, and both tests are kept.
+
+[REQ-DIAG-0010, retired by ADR-0133] S3. An `if` value is rejected when a
+branch that does not end the verb or the loop assigns, adds to or lends as
+`ins` a scalar binding declared outside the branch, wherever the `if` value
+stands: in a binding, an operand, an argument, `x = if ...`, a condition. In a
+`return` the compound assignment and the loan are rejected and the plain
+assignment is accepted. Lifted by the merge of the state that the branches
+leave (bug #146, stage 3); lifted by stage 3 (bugs #146, #147). The write of a
+field, an array element or a buffer, a local declared inside the branch,
+`print` and a call statement are not rejected.
+
+[REQ-DIAG-0012, retired by ADR-0133] S4. A conditional value is rejected inside
+a branch of another conditional value that is not returned: as the value of the
+branch, as an expression of a statement of the branch, or in the condition of
+an `else if` of it. An `if` of literals and binding reads and a `case` that is
+the value of a `case` arm were not rejected. Lifted by stage 4 (bug #145): the
+branches of a conditional value are lowered as blocks. A conditional value in a
+branch is bound inside that branch, before the value or the statement that
+holds it, and lowered with branches of its own there, so it acts only when the
+branch is taken. The `case` that is the value of a `case` arm is bound in the
+arm in the same way. The condition of an `else if` that holds a conditional
+value becomes an `else` block that binds it, so that it is evaluated only when
+the earlier conditions fail. The state that each level writes is merged at its
+own meeting point (REQ-CG-0010), so the statements after the outer conditional
+see the state of the path that was taken.
+
+[REQ-DIAG-0011, retired by ADR-0133] The analyzer accepts every other
+conditional value. With nothing rejected, the acceptance is REQ-CG-0011, which
+the tests of tests/semantic/conditional_values.rs and
+tests/conditional_values_cli.rs cite.
+
+## Consequences
+
+- No program that passes `check` is miscompiled or fails in code generation
+  because of a conditional value. The programs that did were rejected with
+  `E1150` while stages 1 to 3 lowered them; stage 4 lowers the last of them and
+  `E1150` is retired, so every conditional value is accepted.
+- Every use of a conditional value in library/std, examples/, benchmarks/ and
+  the tests keeps compiling.
+- REQ-CG-0009, REQ-CG-0010 and REQ-CG-0011 are tested natively on every back
+  end in the positions of tests/conditional_values_cli.rs, with a conditional
+  value inside a branch of another one in tests/conditional_values_cli/nested.rs.
+- The S4 tests, the semantic test that rejected a conditional inside a branch
+  and the CLI test that checked the `E1150` text, became tests that run the
+  same programs on both back ends, and a test that `actus explain E1150`
+  reports the code as retired.
+- The constants that held the S1 and S2 programs in
+  tests/semantic/conditional_values.rs became the native tests of
+  tests/conditional_values_cli.rs, which run the same programs and compare
+  their output with the output of the value bound first.
+- The branches of a conditional value are blocks: a branch that holds a
+  conditional value or another statement with branches of its own is lowered
+  by the general block lowering and falls through to a block that receives its
+  value, so the nested conditional runs only when the branch is taken.
+- Code generation binds every conditional value before its statement, in
+  source order of the evaluation, and the right operand of `&&` and `||` that
+  holds one is evaluated by an `if` statement, so that it runs only when the
+  left operand does not decide.
+
+## Alternatives Considered
+
+- **Lower them in code generation now.** Hoist every conditional value into a
+  binding evaluated with real branches in every position, merge the scalars
+  that the branches write, and reject nothing. It is the final rule. It is
+  left for later because it changes the lowering of both back ends, and
+  evaluation order against other arguments has to be kept, which does not fit
+  one change.
+- **Reject only what miscompiles silently.** It would leave the build errors
+  of the other forms, which breaks "no program that passes `check` fails in
+  code generation".
+- **Reject every conditional value outside a binding.** It would reject forms
+  that are correct today, such as `1 + if ...` with calls.

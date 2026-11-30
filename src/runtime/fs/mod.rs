@@ -1,6 +1,8 @@
 mod buffers;
 mod copy;
 mod directory;
+#[cfg(all(test, unix))]
+mod directory_concurrency_tests;
 mod file;
 mod identity;
 mod locking;

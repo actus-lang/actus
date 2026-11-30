@@ -46,6 +46,7 @@ impl Analyzer {
         }
     }
 
+    /// REQ-CLEAN-0009: a free verb named `drop` is reserved and rejected with `E1022`.
     fn register_signature(
         &mut self,
         registration: SignatureRegistration<'_>,

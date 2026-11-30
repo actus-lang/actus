@@ -72,7 +72,7 @@ verb main() -> Int {
         Result.Err(_) => true,
     };
     erg summary = "monotonic time example passed";
-    println(abs summary);
+    println(string: abs summary);
     if duration_nanos == 1000000u64 && !expired_now && overflowed {
         return 0;
     }

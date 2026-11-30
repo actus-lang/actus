@@ -1,10 +1,19 @@
 use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 #[test]
 fn strict_commands_report_mode_in_success_metadata() {
-    let root = std::env::temp_dir().join(format!("actus-strict-metadata-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-strict-metadata-{}", unique_suffix()));
     write_strict_metadata_project(&root);
     for (command, arguments) in [
         ("check", vec!["check", "--strict"]),

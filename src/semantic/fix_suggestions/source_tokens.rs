@@ -75,6 +75,30 @@ impl FileTokens {
         None
     }
 
+    /// The index of the delimiter that closes the group opened at `open`, or
+    /// `None` when the group is not closed.
+    pub(super) fn closing_of(&self, open: usize) -> Option<usize> {
+        let mut depth = 0usize;
+        for index in open + 1..self.tokens.len() {
+            match self.kind(index)? {
+                TokenKind::LeftParen | TokenKind::LeftBracket | TokenKind::LeftBrace => depth += 1,
+                TokenKind::RightParen | TokenKind::RightBracket | TokenKind::RightBrace => {
+                    if depth == 0 {
+                        return Some(index);
+                    }
+                    depth -= 1;
+                }
+                _ => {}
+            }
+        }
+        None
+    }
+
+    /// The number of tokens of the file.
+    pub(super) const fn len(&self) -> usize {
+        self.tokens.len()
+    }
+
     /// The names written as `name:` directly inside the group opened at
     /// `open`: the argument names of a call or the fields of a struct literal.
     pub(super) fn named_entries(&self, open: usize) -> Vec<&str> {

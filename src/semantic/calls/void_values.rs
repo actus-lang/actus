@@ -3,7 +3,7 @@ use crate::lexer::SourceSpan;
 
 use super::VerbSignature;
 use super::analyzer::{Analyzer, expression_span};
-use super::dispatch::print_uses_label;
+use super::dispatch::{is_console_name, print_uses_label};
 use super::errors::{SemanticError, SemanticErrorKind};
 use super::signatures;
 
@@ -32,7 +32,7 @@ impl Analyzer {
         Ok(())
     }
 
-    /// Rejects a `print` or `eprint` call whose value is used. Both write text
+    /// Rejects a console call (`print`, `eprint`, `println` or `eprintln`) whose value is used. Both write text
     /// and return nothing, exactly like a user verb without a result type, so
     /// the call is only valid as a statement of its own (E1141).
     pub(in crate::semantic) fn reject_output_call_value(
@@ -53,7 +53,10 @@ impl Analyzer {
     /// intrinsic, which returns nothing, rather than to a user verb of that
     /// name.
     fn is_output_intrinsic_call(&self, callee: &str, arguments: &[crate::ast::Argument]) -> bool {
-        if !matches!(callee, "print" | "eprint") {
+        if crate::ast::is_flush_call(callee, arguments) {
+            return true;
+        }
+        if !is_console_name(callee) {
             return false;
         }
         match self.signatures.get(callee) {
@@ -71,13 +74,10 @@ impl Analyzer {
     /// The span and verb name of an expression that is a direct call to a verb
     /// returning nothing, once the call has been resolved by its name.
     fn void_call(&self, expression: &Expr) -> Option<(SourceSpan, String)> {
-        let (Expr::Call { callee: name, .. } | Expr::MethodCall { method: name, .. }) = expression
-        else {
+        let Expr::Call { callee: name, arguments, .. } = expression else {
             return None;
         };
-        if let Expr::Call { arguments, .. } = expression
-            && self.is_output_intrinsic_call(name, arguments)
-        {
+        if self.is_output_intrinsic_call(name, arguments) {
             return Some((expression_span(expression), name.clone()));
         }
         let signature = self

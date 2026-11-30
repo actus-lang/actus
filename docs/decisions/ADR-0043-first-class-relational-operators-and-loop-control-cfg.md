@@ -37,10 +37,11 @@ fallback.
 
 ### Loop-control CFG
 
-The active loop target is propagated through nested lexical blocks and `case`
-branches. A `break` or `continue` inside a case branch therefore targets the
-nearest enclosing loop's exit or header block, including its carried values and
-cleanup plan. A case branch never becomes an accidental loop boundary.
+[REQ-CLEAN-0070] The active loop target is propagated through nested lexical
+blocks and `case` branches. A `break` or `continue` inside a case branch
+therefore targets the nearest enclosing loop's exit or header block, including
+its carried values and cleanup plan. A case branch never becomes an accidental
+loop boundary.
 
 ### Length-aware Buffer output
 

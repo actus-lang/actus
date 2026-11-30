@@ -26,6 +26,7 @@ mod request;
 mod run;
 mod signature_lookup;
 mod source_findings;
+mod source_roots;
 
 #[cfg(test)]
 mod tests;
@@ -46,3 +47,4 @@ pub(crate) use request::{CheckOutcome, CheckRequest, SourceOverlay};
 pub(crate) use run::run_project_check;
 pub(crate) use signature_lookup::{SignatureRequest, VerbSignature, run_project_signatures};
 pub(crate) use source_findings::{file_findings, frontend_findings, unlocated_finding};
+pub(crate) use source_roots::ProjectSourceRoots;

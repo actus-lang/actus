@@ -46,12 +46,8 @@ impl Analyzer {
                 self.binding(name, *span).ok().and_then(|index| self.model.bindings[index].ty)
             }
             Expr::Call { callee, span, .. } => self.call_expression_type(callee, *span),
-            Expr::MethodCall { receiver, method, .. } if method == "raw_slice" => {
-                (self.expression_type(receiver) == Some(BuiltinType::Buffer))
-                    .then_some(BuiltinType::Buffer)
-            }
-            Expr::MethodCall { method, span, .. } => self.method_expression_type(method, *span),
-            Expr::StructLit { .. } => None,
+            Expr::StructLit { .. } | Expr::Constructor { .. } => None,
+            Expr::DottedCall { .. } => crate::semantic::dotted_call_reached_analysis(),
             Expr::FieldAccess { object, field, .. } => self.field_expression_type(object, field),
             Expr::Index { target, index, .. } => self
                 .validate_index_access(target, index)
@@ -79,34 +75,42 @@ impl Analyzer {
             ) => Some(BuiltinType::Int),
             // `print` and `eprint` return nothing, like a verb without a
             // result type, so their call has no value type (bug #138).
-            Some(IntrinsicKind::Print | IntrinsicKind::Eprint) => None,
+            // The standard library names `println` and `eprintln` too, so a verb of
+            // that name in scope keeps its own result type.
+            Some(IntrinsicKind::Println | IntrinsicKind::Eprintln)
+                if self.signatures.contains_key(callee) =>
+            {
+                self.verb_call_expression_type(callee, span)
+            }
+            Some(
+                IntrinsicKind::Print
+                | IntrinsicKind::Eprint
+                | IntrinsicKind::Println
+                | IntrinsicKind::Eprintln,
+            ) => None,
             Some(IntrinsicKind::SizeOf | IntrinsicKind::AlignOf) => Some(BuiltinType::Int),
             Some(IntrinsicKind::Copy) => self
                 .inferred_expression_types
                 .get(&self.expression_cache_key(span))
                 .and_then(|type_name| lookup_builtin_type(&type_name.name)),
-            Some(IntrinsicKind::Drop) => None,
-            None => self
-                .inferred_expression_types
-                .get(&self.expression_cache_key(span))
-                .and_then(|type_name| lookup_builtin_type(&type_name.name))
-                .or_else(|| {
-                    self.call_signature_name(callee)
-                        .and_then(|name| self.signatures.get(&name))
-                        .and_then(|signature| signature.return_type)
-                }),
+            Some(IntrinsicKind::Drop | IntrinsicKind::Flush) => None,
+            None => self.verb_call_expression_type(callee, span),
         }
     }
 
-    fn method_expression_type(
+    fn verb_call_expression_type(
         &self,
-        method: &str,
+        callee: &str,
         span: crate::lexer::SourceSpan,
     ) -> Option<BuiltinType> {
         self.inferred_expression_types
             .get(&self.expression_cache_key(span))
             .and_then(|type_name| lookup_builtin_type(&type_name.name))
-            .or_else(|| self.signatures.get(method).and_then(|signature| signature.return_type))
+            .or_else(|| {
+                self.call_signature_name(callee)
+                    .and_then(|name| self.signatures.get(&name))
+                    .and_then(|signature| signature.return_type)
+            })
     }
 
     fn field_expression_type(&self, object: &Expr, field: &str) -> Option<BuiltinType> {
@@ -194,7 +198,6 @@ impl Analyzer {
                 return Some(super::super::analyzer::canonical_type_name(&type_name));
             }
             Expr::Call { callee, span, .. } => (callee, span),
-            Expr::MethodCall { method, span, .. } => (method, span),
             _ => return None,
         };
         if let Some(type_name) =
@@ -202,10 +205,7 @@ impl Analyzer {
         {
             return Some(super::super::analyzer::canonical_type_name(type_name));
         }
-        let name = match expression {
-            Expr::Call { .. } => self.call_signature_name(name)?,
-            _ => name.clone(),
-        };
+        let name = self.call_signature_name(name)?;
         self.signatures
             .get(&name)
             .and_then(|signature| signature.return_type_name.as_ref())

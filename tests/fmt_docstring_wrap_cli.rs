@@ -1,9 +1,18 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 const LONG: &str = "\"\"\"Close the owned Directory resource through an ins loan during best-effort early return, branch exit, and implicit scope cleanup.\"\"\"\nverb main() {}\n";
 const WRAPPED: &str = "\"\"\"\nClose the owned Directory resource through an ins loan during best-effort early return, branch exit,\nand implicit scope cleanup.\n\"\"\"\nverb main() {}\n";
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 fn actus(directory: &Path, arguments: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_actus"))
@@ -14,8 +23,7 @@ fn actus(directory: &Path, arguments: &[&str]) -> Output {
 }
 
 fn scratch(name: &str) -> PathBuf {
-    let path =
-        std::env::temp_dir().join(format!("actus-fmt-docwrap-{name}-{}", std::process::id()));
+    let path = std::env::temp_dir().join(format!("actus-fmt-docwrap-{name}-{}", unique_suffix()));
     let _ = fs::remove_dir_all(&path);
     fs::create_dir_all(path.join("src")).expect("create scratch directory");
     fs::write(path.join("Actus.toml"), "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n")

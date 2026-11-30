@@ -25,6 +25,7 @@ fn is_use_after_move(error: &SemanticErrorKind) -> bool {
     matches!(error, SemanticErrorKind::UseAfterMove { .. })
 }
 
+/// REQ-COPY-0017, REQ-COPY-0018
 #[test]
 fn accepts_binding_a_scalar_and_reading_the_source() {
     for (ty, value) in
@@ -35,6 +36,7 @@ fn accepts_binding_a_scalar_and_reading_the_source() {
     }
 }
 
+/// REQ-COPY-0018
 #[test]
 fn accepts_reusing_an_erg_scalar_parameter_after_binding_it() {
     analyze_source(
@@ -44,6 +46,7 @@ fn accepts_reusing_an_erg_scalar_parameter_after_binding_it() {
     .expect("the parameter stays usable");
 }
 
+/// REQ-COPY-0018, REQ-COPY-0019
 #[test]
 fn accepts_reading_a_scalar_after_passing_it_to_a_dat_parameter() {
     analyze_main("erg a: Int = 1; erg r = take_dat(n: a); return a + r;")
@@ -54,12 +57,14 @@ fn accepts_reading_a_scalar_after_passing_it_to_a_dat_parameter() {
     .expect("a bool given to dat is copied");
 }
 
+/// REQ-COPY-0018, REQ-COPY-0019
 #[test]
 fn accepts_reading_a_scalar_after_passing_it_to_an_erg_parameter() {
     analyze_main("erg a: Int = 1; erg r = take(n: a); return a + r;")
         .expect("a scalar given to erg is copied");
 }
 
+/// REQ-COPY-0018
 #[test]
 fn accepts_reading_a_scalar_after_storing_it_in_a_payload_or_a_field() {
     analyze_main("erg a: Int = 1; erg o = Option[Int].Some(a); return a;")
@@ -68,6 +73,7 @@ fn accepts_reading_a_scalar_after_storing_it_in_a_payload_or_a_field() {
         .expect("a field initializer copies a scalar");
 }
 
+/// REQ-COPY-0020, REQ-COPY-0021
 #[test]
 fn accepts_a_written_copy_as_an_erg_or_dat_argument() {
     analyze_main("erg a: Int = 1; erg r = take(n: copy(value: abs a)); return a + r;")
@@ -76,6 +82,7 @@ fn accepts_a_written_copy_as_an_erg_or_dat_argument() {
         .expect("a copy is an owned value for a dat parameter");
 }
 
+/// REQ-COPY-0021
 #[test]
 fn accepts_a_written_copy_as_a_return_a_payload_and_a_field() {
     analyze_main("erg a: Int = 1; erg o = Option[Int].Some(copy(value: abs a)); return a;")
@@ -85,6 +92,7 @@ fn accepts_a_written_copy_as_a_return_a_payload_and_a_field() {
     analyze_main("erg a: Int = 1; return copy(value: abs a);").expect("a copy as a return");
 }
 
+/// REQ-OWN-0035, REQ-OWN-0036
 #[test]
 fn rejects_reading_an_array_of_copy_elements_after_binding_it() {
     let error = analyze_main("erg xs = Array[Pt, 2](); erg ys = xs; return xs[0].x;")
@@ -92,6 +100,7 @@ fn rejects_reading_an_array_of_copy_elements_after_binding_it() {
     assert!(is_use_after_move(&error), "{error:?}");
 }
 
+/// REQ-OWN-0035, REQ-OWN-0036
 #[test]
 fn rejects_reading_an_array_of_copy_elements_after_a_field_initializer() {
     let error =
@@ -100,6 +109,7 @@ fn rejects_reading_an_array_of_copy_elements_after_a_field_initializer() {
     assert!(is_use_after_move(&error), "{error:?}");
 }
 
+/// REQ-COPY-0024, REQ-COPY-0025
 #[test]
 fn accepts_a_written_copy_of_an_array_of_copy_elements() {
     analyze_main(
@@ -108,6 +118,7 @@ fn accepts_a_written_copy_of_an_array_of_copy_elements() {
     .expect("the written copy leaves the source usable");
 }
 
+/// REQ-COPY-0004
 #[test]
 fn keeps_rejecting_a_copy_of_an_array_of_resources() {
     let error =
@@ -116,6 +127,7 @@ fn keeps_rejecting_a_copy_of_an_array_of_resources() {
     assert!(matches!(error, SemanticErrorKind::InvalidIntrinsicArgument { .. }), "{error:?}");
 }
 
+/// REQ-OWN-0037
 #[test]
 fn rejects_two_payloads_of_one_value_of_a_type_parameter() {
     let source = "verb wrap[T](dat item: T) -> Option[T] { \
@@ -125,6 +137,7 @@ fn rejects_two_payloads_of_one_value_of_a_type_parameter() {
     assert!(is_use_after_move(&error), "{error:?}");
 }
 
+/// REQ-OWN-0037
 #[test]
 fn rejects_a_value_of_a_type_parameter_stored_twice() {
     let source = "struct Holder[T] { erg held: T, } \
@@ -161,6 +174,7 @@ fn analyze_value(body: &str) -> Result<actus::semantic::SemanticModel, SemanticE
     ))
 }
 
+/// REQ-COPY-0022
 #[test]
 fn accepts_a_scalar_expression_as_an_erg_or_dat_argument() {
     for (label, argument) in [
@@ -177,6 +191,7 @@ fn accepts_a_scalar_expression_as_an_erg_or_dat_argument() {
     }
 }
 
+/// REQ-COPY-0022
 #[test]
 fn accepts_a_comparison_as_an_erg_or_dat_bool_argument() {
     for verb in ["erg_flag", "dat_flag"] {
@@ -185,6 +200,7 @@ fn accepts_a_comparison_as_an_erg_or_dat_bool_argument() {
     }
 }
 
+/// REQ-OWN-0038
 #[test]
 fn accepts_a_struct_literal_as_an_erg_argument() {
     analyze_value("return erg_p(p: P { x: 1, });")

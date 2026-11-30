@@ -48,6 +48,7 @@ fn rejected(label: &str, body: &str, expected_code: &str) -> String {
     message
 }
 
+/// REQ-OWN-0038
 #[test]
 fn an_erg_parameter_accepts_a_fresh_owned_value() {
     for (label, body) in [
@@ -74,6 +75,7 @@ fn an_erg_parameter_accepts_a_fresh_owned_value() {
     }
 }
 
+/// REQ-OWN-0038
 #[test]
 fn a_dat_parameter_accepts_a_fresh_owned_value() {
     for (label, body) in [
@@ -96,6 +98,7 @@ fn a_dat_parameter_accepts_a_fresh_owned_value() {
     }
 }
 
+/// REQ-OWN-0041
 #[test]
 fn an_erg_parameter_rejects_a_value_somebody_else_holds() {
     for (label, body) in [
@@ -119,6 +122,7 @@ fn an_erg_parameter_rejects_a_value_somebody_else_holds() {
     }
 }
 
+/// REQ-OWN-0041
 #[test]
 fn a_dat_parameter_rejects_a_value_somebody_else_holds() {
     for (label, body) in [
@@ -142,6 +146,7 @@ fn a_dat_parameter_rejects_a_value_somebody_else_holds() {
     }
 }
 
+/// REQ-OWN-0041
 #[test]
 fn an_element_read_out_of_an_owner_keeps_the_copy_rule() {
     let array = "erg xs: Array[Plain, 2] = Array[Plain, 2](); ";
@@ -154,6 +159,7 @@ fn an_element_read_out_of_an_owner_keeps_the_copy_rule() {
     }
 }
 
+/// REQ-OWN-0041
 #[test]
 fn a_field_read_out_of_a_view_keeps_the_copy_rule() {
     let source = format!(
@@ -169,6 +175,7 @@ verb read(abs w: Wide) -> Int {{ return dat_plain(p: dat w.inner); }} verb main(
     assert!(rendered.message().contains("copy(value: abs w.inner)"), "{}", rendered.message());
 }
 
+/// REQ-OWN-0041
 #[test]
 fn a_name_keeps_its_move_rules() {
     let message = rejected(
@@ -183,6 +190,7 @@ fn a_name_keeps_its_move_rules() {
     );
 }
 
+/// REQ-DIAG-0005
 #[test]
 fn the_dat_message_names_the_construct_it_rejects() {
     let cases = [
@@ -199,6 +207,7 @@ fn the_dat_message_names_the_construct_it_rejects() {
     }
 }
 
+/// REQ-OWN-0040
 #[test]
 fn an_if_or_case_binding_is_accepted_and_passed_by_name() {
     accepted(
@@ -207,6 +216,7 @@ fn an_if_or_case_binding_is_accepted_and_passed_by_name() {
     );
 }
 
+/// REQ-OWN-0040
 #[test]
 fn the_dat_message_names_an_if_or_a_case() {
     for (body, construct) in [

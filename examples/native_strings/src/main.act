@@ -20,18 +20,18 @@ verb main() -> Void {
     case ready {
         true => {
             erg message = "ACTUS_EVENT branch=case status=ready";
-            io::println(abs message);
+            println(string: abs message);
         },
         _ => {
             erg not_ready_message = "ACTUS_EVENT branch=case status=not-ready";
-            io::println(abs not_ready_message);
+            println(string: abs not_ready_message);
         },
     };
     if false {
         erg skipped_message = "ACTUS_EVENT branch=if status=skipped";
-        io::println(abs skipped_message);
+        println(string: abs skipped_message);
     } else if true {
         erg complete_message = "ACTUS_EVENT branch=else-if status=complete";
-        io::println(abs complete_message);
+        println(string: abs complete_message);
     }
 }

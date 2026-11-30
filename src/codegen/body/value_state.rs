@@ -1,0 +1,149 @@
+//! The scalar state that the branches of an `if` value leave behind
+//! (ADR-0133, REQ-CG-0010, bug #146).
+//!
+//! The scalars of a body are values of the backend contract that a name is
+//! bound to, so a branch that assigns, adds to or lends a scalar declared
+//! outside it binds the name to a new value inside that branch only. The
+//! merge block of the `if` value takes one parameter for each such name and
+//! every arm hands it the value it left, which makes the state after the
+//! conditional the state of the branch that was taken, as it is after an `if`
+//! statement.
+
+use super::loops::CarriedBinding;
+use super::loops::carried::{
+    collect_assignment_names, collect_else_assignment_names, collect_else_ins_argument_names,
+    collect_ins_argument_names,
+};
+use super::{
+    BackendBlockParameter, BackendEdgeArgument, BackendExpressionProvider, BackendValueId,
+    BodyLowering,
+};
+use crate::ast::{Block, IfBranch};
+use crate::codegen::BackendValueType;
+use crate::lexer::SourceSpan;
+
+/// The values of the carried names at the end of an arm, in the order of the
+/// carried bindings.
+pub(super) type ArmState = Vec<BackendValueId>;
+
+impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
+    /// The scalars declared outside the `if` value that one of its branches
+    /// assigns, adds to or lends as `ins`, in name order. The branches of an
+    /// `else if` chain are all searched.
+    /// REQ-CG-0010: these are the names the merge block carries.
+    pub(super) fn if_value_carried(
+        &self,
+        then_branch: &Block,
+        else_branch: Option<&IfBranch>,
+    ) -> Vec<CarriedBinding> {
+        let mut names = Vec::new();
+        collect_assignment_names(then_branch, &mut names);
+        collect_ins_argument_names(then_branch, &mut names);
+        collect_else_assignment_names(else_branch, &mut names);
+        collect_else_ins_argument_names(else_branch, &mut names);
+        names.sort();
+        names.dedup();
+        names
+            .into_iter()
+            .filter_map(|name| {
+                let value = self.provider.binding_value(&name)?;
+                let ty = self.provider.value_type(value)?;
+                is_scalar_type(ty).then(|| CarriedBinding {
+                    name,
+                    value,
+                    ty,
+                    nominal_type: self.provider.nominal_type(value),
+                })
+            })
+            .collect()
+    }
+
+    /// The names of `names` that are bound to a scalar. A scalar that a verb
+    /// borrows with `ins` is bound to a new value after the call, which the
+    /// statement that merges its branches has to carry; any other participant
+    /// keeps the value it has.
+    /// REQ-CG-0010
+    pub(super) fn scalar_names(&self, names: Vec<String>) -> Vec<String> {
+        names
+            .into_iter()
+            .filter(|name| {
+                self.provider
+                    .binding_value(name)
+                    .and_then(|value| self.provider.value_type(value))
+                    .is_some_and(is_scalar_type)
+            })
+            .collect()
+    }
+
+    /// The current values of the `carried` names.
+    fn carried_values(&self, carried: &[CarriedBinding]) -> ArmState {
+        carried
+            .iter()
+            .map(|binding| self.provider.binding_value(&binding.name).unwrap_or(binding.value))
+            .collect()
+    }
+
+    /// Binds every carried name to `values`.
+    fn rebind_carried_scalars(&mut self, carried: &[CarriedBinding], values: &[BackendValueId]) {
+        for (binding, value) in carried.iter().zip(values) {
+            self.provider.set_binding_value(&binding.name, *value);
+        }
+    }
+
+    /// Runs `lower` for one arm of an `if` value and returns what it lowered
+    /// with the state it left the carried names in. The names are bound to
+    /// their values at the start of the arm again afterwards, so that the next
+    /// arm starts from the state before the conditional.
+    /// REQ-CG-0010
+    pub(super) fn lower_arm_with_state<T>(
+        &mut self,
+        carried: &[CarriedBinding],
+        lower: impl FnOnce(&mut Self) -> Result<T, super::BackendContractError>,
+    ) -> Result<(T, ArmState), super::BackendContractError> {
+        let entry = self.carried_values(carried);
+        let lowered = lower(self);
+        let state = self.carried_values(carried);
+        self.rebind_carried_scalars(carried, &entry);
+        Ok((lowered?, state))
+    }
+
+    /// Gives the merge block one parameter for each carried name and binds the
+    /// name to it, so that the statements after the `if` value see the state
+    /// the taken arm left.
+    /// REQ-CG-0010
+    pub(super) fn merge_state_parameters(
+        &mut self,
+        carried: &[CarriedBinding],
+        span: SourceSpan,
+    ) -> Vec<BackendBlockParameter> {
+        carried
+            .iter()
+            .map(|binding| {
+                let value = self.provider.allocate_value(binding.ty);
+                self.provider.set_binding_value(&binding.name, value);
+                BackendBlockParameter { value, ty: binding.ty, span }
+            })
+            .collect()
+    }
+}
+
+/// The edge arguments that hand the state of an arm to the merge block.
+/// REQ-CG-0010
+pub(super) fn state_arguments(
+    carried: &[CarriedBinding],
+    state: &[BackendValueId],
+    span: SourceSpan,
+) -> Vec<BackendEdgeArgument> {
+    carried
+        .iter()
+        .zip(state)
+        .map(|(binding, value)| BackendEdgeArgument { value: *value, ty: binding.ty, span })
+        .collect()
+}
+
+fn is_scalar_type(ty: BackendValueType) -> bool {
+    matches!(
+        ty,
+        BackendValueType::Bool | BackendValueType::Integer { .. } | BackendValueType::Float { .. }
+    )
+}

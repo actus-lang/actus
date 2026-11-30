@@ -5,6 +5,9 @@ use super::analyzer::{Analyzer, expression_span};
 use super::errors::{SemanticError, SemanticErrorKind};
 
 impl Analyzer {
+    /// REQ-STD-0004: `print`, `eprint`, `println` and `eprintln` check the label against the
+    /// type of the value alike; REQ-STD-0003: the call has no value; REQ-STD-0009: `byte:`
+    /// takes a `u8` value and the call writes its decimal number.
     pub(crate) fn validate_print(
         &mut self,
         callee: &str,
@@ -55,10 +58,26 @@ impl Analyzer {
         if label == Some("int") {
             return self.validate_print_integer(callee, &argument.expression);
         }
-        let value_type = self.expression_type(&argument.expression).ok_or_else(|| {
-            invalid_print_argument(callee, label.unwrap_or("value"), &argument.expression)
-        })?;
-        validate_print_type(callee, label, value_type, &argument.expression)
+        self.validate_print_value_type(callee, label, &argument.expression, span)
+    }
+
+    /// REQ-STD-0004: checks the type of the value against its label; REQ-STD-0016: an
+    /// unlabelled `print` or `eprint` is reported with `E1154`.
+    fn validate_print_value_type(
+        &self,
+        callee: &str,
+        label: Option<&str>,
+        expression: &Expr,
+        span: SourceSpan,
+    ) -> Result<bool, SemanticError> {
+        let value_type = self
+            .expression_type(expression)
+            .ok_or_else(|| invalid_print_argument(callee, label.unwrap_or("value"), expression))?;
+        validate_print_type(callee, label, value_type, expression)?;
+        if label.is_none() {
+            self.reject_unlabelled_print(callee, expression, span)?;
+        }
+        Ok(true)
     }
 
     /// `int:` takes a value of any integer type up to 64 bits wide.

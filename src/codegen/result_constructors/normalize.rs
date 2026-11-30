@@ -264,8 +264,13 @@ fn normalize_expression(
 ) {
     match expression {
         Expr::Call { .. } => normalize_call(expression, expected, signatures, locals),
-        Expr::MethodCall { receiver, arguments, .. } => {
-            normalize_method_call(receiver, arguments, signatures, locals)
+        Expr::DottedCall { target, arguments, .. } => {
+            normalize_dotted_call(target, arguments, signatures, locals)
+        }
+        Expr::Constructor { arguments, .. } => {
+            for argument in arguments {
+                normalize_expression(&mut argument.expression, None, signatures, locals);
+            }
         }
         Expr::Grouping { expression, .. }
         | Expr::Cast { expression, .. }
@@ -296,13 +301,16 @@ fn normalize_expression(
     }
 }
 
-fn normalize_method_call(
-    receiver: &mut Expr,
+/// The module plan validation normalizes a program before the analysis has
+/// rejected its dotted calls, so the target and the arguments of one are
+/// normalized as sub-expressions; the lowering never receives one (REQ-CG-0015).
+fn normalize_dotted_call(
+    target: &mut Expr,
     arguments: &mut [Argument],
     signatures: &HashMap<String, Vec<(String, TypeName)>>,
     locals: &mut HashMap<String, TypeName>,
 ) {
-    normalize_expression(receiver, None, signatures, locals);
+    normalize_expression(target, None, signatures, locals);
     for argument in arguments {
         normalize_expression(&mut argument.expression, None, signatures, locals);
     }
@@ -362,14 +370,12 @@ fn rewrite_result_call(
         signatures,
         locals,
     );
-    let receiver = Expr::Identifier { name: canonical_type_name(result_type), span: *span };
-    let method = callee.clone();
+    let variant = callee.clone();
     let rewritten_arguments = std::mem::take(arguments);
-    *expression = Expr::MethodCall {
-        receiver: Box::new(receiver),
-        method,
+    *expression = Expr::Constructor {
+        enum_type: result_type.clone(),
+        variant,
         arguments: rewritten_arguments,
-        resolved_type: Some(result_type.clone()),
         span: *span,
     };
 }
@@ -420,15 +426,4 @@ fn normalize_arguments(
             locals,
         );
     }
-}
-
-fn canonical_type_name(type_name: &TypeName) -> String {
-    if type_name.arguments.is_empty() {
-        return type_name.name.clone();
-    }
-    format!(
-        "{}[{}]",
-        type_name.name,
-        type_name.arguments.iter().map(canonical_type_name).collect::<Vec<_>>().join(",")
-    )
 }

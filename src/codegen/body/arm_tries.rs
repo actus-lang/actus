@@ -7,13 +7,17 @@
 //! the exit list the analyzer planned for the `?` (ADR-0125), and the `Ok`
 //! path continues the arm in a new block that receives the payload, so the
 //! arm's value reaches the merge from the last block of the arm.
+//!
+//! REQ-CLEAN-0050, REQ-CLEAN-0051: the arm is split at each `?` statement and the arm that is
+//! not taken runs nothing.
 
+use super::lowering::{is_case_condition, is_structured_statement};
 use super::try_value::{append_try_condition_branch, exit_return};
 use super::{
     BackendBlock, BackendBlockId, BackendBlockParameter, BackendContractError, BackendEdgeArgument,
     BackendExpressionProvider, BackendInstruction, BodyLowering,
 };
-use crate::ast::{Expr, Stmt};
+use crate::ast::{Block, Expr, Stmt};
 use crate::lexer::SourceSpan;
 
 /// The block in which the lowering of a value arm continues: the arm's first
@@ -44,8 +48,15 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
         &mut self,
         id: BackendBlockId,
         statements: &[Stmt],
+        span: SourceSpan,
         instructions: Vec<BackendInstruction>,
     ) -> Result<ArmTail, BackendContractError> {
+        if statements
+            .iter()
+            .any(|statement| is_structured_statement(statement) || is_case_condition(statement))
+        {
+            return self.lower_arm_block(id, statements, span, instructions);
+        }
         let mut tail = ArmTail { id, parameters: Vec::new(), instructions, diverged: false };
         for statement in statements {
             match statement {
@@ -57,15 +68,8 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
                 Stmt::Expression { expression: Expr::Try { expression, span }, .. } => {
                     self.split_arm_try(&mut tail, expression, *span, None)?;
                 }
-                Stmt::Assignment { target, value: Expr::Try { expression, span }, span: at } => {
-                    // The payload is bound to a synthetic owner first, as for
-                    // a `?` assignment of any other block.
-                    let name = format!("__try_assignment_{}_{}", span.start, span.end);
-                    self.split_arm_try(&mut tail, expression, *span, Some((&name, None)))?;
-                    let read = Expr::Identifier { name, span: *at };
-                    let assignment =
-                        Stmt::Assignment { target: target.clone(), value: read, span: *at };
-                    self.lower_statement(&assignment, &mut tail.instructions)?;
+                Stmt::Assignment { value: Expr::Try { .. }, .. } => {
+                    self.split_arm_try_assignment(&mut tail, statement)?;
                 }
                 Stmt::Return { value: Some(Expr::Try { expression, span }), span: exit } => {
                     let instructions = std::mem::take(&mut tail.instructions);
@@ -84,6 +88,60 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
             }
         }
         Ok(tail)
+    }
+
+    /// A `?` assignment of an arm: the payload is bound to a synthetic owner
+    /// first, as for a `?` assignment of any other block.
+    fn split_arm_try_assignment(
+        &mut self,
+        tail: &mut ArmTail,
+        statement: &Stmt,
+    ) -> Result<(), BackendContractError> {
+        let Stmt::Assignment { target, value: Expr::Try { expression, span }, span: at } =
+            statement
+        else {
+            return Ok(());
+        };
+        let name = format!("__try_assignment_{}_{}", span.start, span.end);
+        self.split_arm_try(tail, expression, *span, Some((&name, None)))?;
+        let read = Expr::Identifier { name, span: *at };
+        let assignment = Stmt::Assignment { target: target.clone(), value: read, span: *at };
+        self.lower_statement(&assignment, &mut tail.instructions)
+    }
+
+    /// Lowers the statements of a value arm as a block of their own, for an
+    /// arm that holds a conditional value or any other statement that has
+    /// branches of its own (REQ-CG-0009): the statements run in the blocks
+    /// that the general lowering makes, and fall through to a new block, where
+    /// the arm continues with its value. `span` is the span of the arm;
+    /// `instructions` are those that precede the statements in block `id`.
+    /// When no path reaches the end of the statements, the arm leaves the verb
+    /// and `diverged` holds.
+    fn lower_arm_block(
+        &mut self,
+        id: BackendBlockId,
+        statements: &[Stmt],
+        span: SourceSpan,
+        instructions: Vec<BackendInstruction>,
+    ) -> Result<ArmTail, BackendContractError> {
+        let value_id = self.allocate_block();
+        let block = Block { statements: statements.to_vec(), span };
+        let mut entry = self.lower_block_in_scope(id, &block, Some(value_id))?;
+        entry.instructions.splice(0..0, instructions);
+        let reached = std::iter::once(&entry)
+            .chain(self.blocks.iter())
+            .any(|candidate| leads_to(&candidate.instructions, value_id));
+        if !reached {
+            let BackendBlock { parameters, instructions, .. } = entry;
+            return Ok(ArmTail { id, parameters, instructions, diverged: true });
+        }
+        self.blocks.push(entry);
+        Ok(ArmTail {
+            id: value_id,
+            parameters: Vec::new(),
+            instructions: Vec::new(),
+            diverged: false,
+        })
     }
 
     /// Ends the current block of `tail` with the test of the `Result` that
@@ -140,5 +198,16 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
         );
         self.blocks.push(finished.into_block());
         Ok(())
+    }
+}
+
+/// Whether the terminator of a block jumps or branches to `target`.
+fn leads_to(instructions: &[BackendInstruction], target: BackendBlockId) -> bool {
+    match instructions.last() {
+        Some(BackendInstruction::Jump { target: jump, .. }) => *jump == target,
+        Some(BackendInstruction::Branch { then_block, else_block, .. }) => {
+            *then_block == target || *else_block == target
+        }
+        _ => false,
     }
 }

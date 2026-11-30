@@ -70,7 +70,7 @@ struct Parser {
 verb main() {
     erg header = Header { kind: 1u8, payload_len: 12u16, };
     erg parser = Parser { header: copy(value: abs header), };
-    print(int: header.payload_len);
+    println(int: header.payload_len);
 }
 ```
 
@@ -163,9 +163,22 @@ verb main() {
 ```
 
 A move before a `continue` reaches the next iteration, so it is rejected like a
-move at the end of the body. A moved value cannot be assigned a new value, so
-re-initialising it inside the loop is not a way out; create the value in the
-loop instead.
+move at the end of the body. Assigning the binding a new value after the move
+is a way out (ADR-0132): the binding is live again at the end of the iteration.
+
+```actus
+verb finish(dat data: Buffer) {
+    drop(data);
+}
+
+verb main() {
+    erg data: Buffer = Buffer[4];
+    for erg index in 0..3 {
+        finish(data: dat data);
+        data = Buffer[4];
+    }
+}
+```
 
 The state after a loop is the join of the states of every path that leaves it:
 each `break`, and for a `for` loop also its normal exit. So a value moved or

@@ -44,7 +44,7 @@ fn an_undeclared_type_parameter_keeps_its_own_message() {
 #[test]
 fn a_cross_arena_value_names_its_binding() {
     let (code, message) = semantic_error(
-        "struct Node { value: Int, } verb main() { erg first: Arena[64] = Arena[64](); erg second: Arena[64] = Arena[64](); erg a = first.place(value: Node { value: 1, }); erg b = second.place(value: a); }",
+        "struct Node { value: Int, } verb main() { erg first: Arena[64] = Arena[64](); erg second: Arena[64] = Arena[64](); erg a = place(arena: ins first, value: Node { value: 1, }); erg b = place(arena: ins second, value: a); }",
     );
     assert_eq!(code, "E1078");
     assert_eq!(message, "value `a` belongs to a different arena provenance");

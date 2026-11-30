@@ -2,7 +2,7 @@ use crate::ast::{Block, Expr, Place, Role, Stmt, TypeName};
 use crate::lexer::SourceSpan;
 use crate::semantic::OwnershipCause;
 
-use super::super::errors::{SemanticError, SemanticErrorKind};
+use super::super::errors::{RealtimeError, SemanticError, SemanticErrorKind};
 use super::is_origin_return_expression;
 use super::{Analyzer, type_name_text_contains_float};
 
@@ -24,7 +24,7 @@ impl Analyzer {
                         kind: if self.current_deterministic {
                             SemanticErrorKind::DeterministicFloatingPoint
                         } else {
-                            SemanticErrorKind::RealtimeFloatingPoint
+                            SemanticErrorKind::Realtime(RealtimeError::FloatingPoint)
                         },
                         span: *span,
                     });
@@ -72,66 +72,6 @@ impl Analyzer {
         }
     }
 
-    fn visit_compound_assignment(
-        &mut self,
-        target: &Place,
-        operator: crate::ast::CompoundAssignmentOp,
-        value: &Expr,
-        span: SourceSpan,
-    ) -> Result<(), SemanticError> {
-        let binary_operator = operator.binary_operator();
-        match target {
-            Place::Binding { name, span: target_span } => {
-                self.reject_constant_assignment(name, *target_span)?;
-                let binding = self.binding(name, span)?;
-                self.ensure_mutable(binding, name, span)?;
-                let left = Expr::Identifier { name: name.clone(), span };
-                self.visit_expression(value)?;
-                self.validate_binary_operator(binary_operator, &left, value)
-            }
-            Place::Field { object, field, .. } => {
-                let object_expression = object.to_expr();
-                let left = Expr::FieldAccess {
-                    object: Box::new(object_expression.clone()),
-                    field: field.clone(),
-                    resolved_type: None,
-                    span,
-                };
-                self.precheck_compound_operands(binary_operator, &left, value)?;
-                self.validate_field_assignment(&object_expression, field, value, span)?;
-                self.validate_binary_operator(binary_operator, &left, value)
-            }
-            Place::Index { target, index, .. } => {
-                let target_expression = target.to_expr();
-                let left = Expr::Index {
-                    target: Box::new(target_expression.clone()),
-                    index: index.clone(),
-                    span,
-                };
-                self.precheck_compound_operands(binary_operator, &left, value)?;
-                self.visit_index_assignment(&target_expression, index, value, span)?;
-                self.validate_binary_operator(binary_operator, &left, value)
-            }
-        }
-    }
-
-    /// Reports a mixed-type compound assignment to a field or element as the
-    /// operator error (`E1140`) before the place's own type check reports the
-    /// same difference as a plain assignment mismatch. Silent when either
-    /// type is unknown, so the place's own diagnostics stay in charge.
-    fn precheck_compound_operands(
-        &self,
-        operator: crate::ast::BinaryOp,
-        place: &Expr,
-        value: &Expr,
-    ) -> Result<(), SemanticError> {
-        if self.expression_type_name(place).is_some() && self.expression_type_name(value).is_some()
-        {
-            return self.validate_binary_operator(operator, place, value);
-        }
-        Ok(())
-    }
-
     fn visit_place_assignment(
         &mut self,
         target: &Place,
@@ -154,6 +94,11 @@ impl Analyzer {
         }
     }
 
+    /// Analyses `name = value`. A binding whose value was moved or dropped is
+    /// accepted like a live one and is active again afterwards, without a
+    /// release of the old value (`replace_owned_value`).
+    /// REQ-OWN-0049, REQ-CLEAN-0055: assignment revives a moved or dropped binding.
+    /// REQ-OWN-0050: the join of branches is still checked by the branch analysis, not here.
     fn visit_assignment(
         &mut self,
         name: &str,
@@ -161,14 +106,15 @@ impl Analyzer {
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
         let index = self.binding(name, span)?;
-        self.ensure_mutable(index, name, span)?;
+        self.ensure_assignable(index, name, span)?;
+        self.reject_write_to_pending_loan(index, "", span)?;
         self.ensure_arena_references_inactive(index, name, span)?;
         self.reject_void_value(value)?;
+        // The binding's type is the expected type of the value, so a
+        // conditional of unsuffixed literals takes it (ADR-0119).
+        let expected = self.binding_type_names.get(&index).cloned();
+        self.visit_expression_with_expected(value, expected.as_ref())?;
         self.validate_binding_assignment(index, name, value, span)?;
-        if let Some(expected) = self.binding_type_names.get(&index) {
-            self.validate_expected_literal(value, expected)?;
-        }
-        self.visit_expression(value)?;
         self.move_aggregate_assignment_source(name, value, span)?;
         self.validate_arena_provenance_target(index, name, value, span)?;
         self.check_local_arena_assignment(index, name, value, span)?;
@@ -211,9 +157,7 @@ impl Analyzer {
     }
 
     pub(in crate::semantic) fn is_move_only_aggregate(&self, expression: &Expr) -> bool {
-        if let Expr::FieldAccess { object, .. } = expression
-            && self.enum_receiver_name(object).is_some()
-        {
+        if matches!(expression, Expr::Constructor { arguments, .. } if arguments.is_empty()) {
             return false;
         }
         let Some(type_name) = self.expression_type_name(expression) else { return false };
@@ -226,6 +170,26 @@ impl Analyzer {
             || self.pack_types.contains_key(head)
     }
 
+    /// A local binding cannot have the `ins` role: `ins` is an exclusive loan
+    /// that lasts for one call, so only a parameter and a call-site argument
+    /// can hold it. REQ-VIEW-0090.
+    fn reject_instrument_binding(
+        role: &Role,
+        name: &str,
+        span: SourceSpan,
+    ) -> Result<(), SemanticError> {
+        if *role != Role::Ins {
+            return Ok(());
+        }
+        Err(SemanticError {
+            kind: SemanticErrorKind::InvalidBindingRole {
+                name: name.to_owned(),
+                role: "ins".to_owned(),
+            },
+            span,
+        })
+    }
+
     fn visit_owner_decl(
         &mut self,
         role: &Role,
@@ -234,6 +198,7 @@ impl Analyzer {
         initializer: &Expr,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
+        Self::reject_instrument_binding(role, name, span)?;
         let mut declared_type_name = declared_type.cloned();
         if let Some(type_name) = &mut declared_type_name {
             self.normalize_array_capacities(type_name)?;
@@ -277,6 +242,7 @@ impl Analyzer {
         self.validate_arena_provenance_for_binding(name, initializer, span)
     }
 
+    /// REQ-OWN-0024: binding an owned aggregate to an `erg` binding moves its source.
     fn initialize_owner_binding(
         &mut self,
         role: &Role,
@@ -390,6 +356,9 @@ impl Analyzer {
         }
     }
 
+    /// REQ-VIEW-0034: values of two arenas cannot be mixed. REQ-VIEW-0032: an arena-derived value
+    /// cannot outlive its arena.
+    /// REQ-VIEW-0073: an arena reference cannot be stored in a binding that outlives its arena.
     fn validate_arena_provenance_for_binding(
         &self,
         name: &str,
@@ -418,6 +387,8 @@ impl Analyzer {
         Ok(())
     }
 
+    /// REQ-VIEW-0034, REQ-VIEW-0032: as `validate_arena_provenance_for_binding`, for an assignment.
+    /// REQ-VIEW-0073: an arena reference cannot be assigned to a place that outlives its arena.
     pub(crate) fn validate_arena_provenance_target(
         &self,
         binding_index: usize,

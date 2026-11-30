@@ -142,10 +142,10 @@ the hosted-runtime boundary, and deterministic status reporting.
 ### Gate 2.1: Text & Buffer Console Output
 
 - [x] Define the `std::io` directory facade and public output declarations.
-- [x] Define scalar output with `print_int` and `eprint_int`.
-- [x] Define borrowed buffer output with `print(abs text: Buffer)`.
-- [x] Define newline variants `println` and `eprintln`.
-- [x] Define explicit `flush()` for stdout with a typed result contract.
+- [x] Define scalar output with `print(int: v)` and `eprint(int: v)`; the `std::io` verbs `print_int` and `eprint_int` are removed (ADR-0084).
+- [x] Define borrowed buffer output with `print(buffer: abs text)`.
+- [x] Define the newline calls `println` and `eprintln`; `print` and `eprint` write no newline.
+- [x] Define explicit `flush()` for stdout; it is a console call with no value (ADR-0084).
 - [x] Add length-aware stdout and stderr buffer bridges.
 - [x] Add the stdout flush runtime bridge.
 - [x] Return `Result[Int, IoError]` with byte counts or typed failure from

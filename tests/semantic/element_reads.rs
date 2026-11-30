@@ -69,6 +69,7 @@ fn accepted(label: &str, body: &str) {
     }
 }
 
+/// REQ-OWN-0031, REQ-DIAG-0004, REQ-OWN-0056
 #[test]
 fn a_by_value_element_read_of_every_aggregate_type_is_rejected_in_a_binding() {
     for (name, element, copyable) in ARRAYS {
@@ -77,6 +78,7 @@ fn a_by_value_element_read_of_every_aggregate_type_is_rejected_in_a_binding() {
     }
 }
 
+/// REQ-OWN-0032, REQ-DIAG-0004
 #[test]
 fn a_by_value_element_read_is_rejected_in_every_position() {
     for (label, body, path) in [
@@ -101,6 +103,7 @@ fn a_by_value_element_read_is_rejected_in_every_position() {
     }
 }
 
+/// REQ-OWN-0032
 #[test]
 fn a_by_value_element_read_is_rejected_in_a_return() {
     let source = format!(
@@ -115,6 +118,7 @@ verb own() -> Plain {{ erg qs: Array[Plain, 2] = Array[Plain, 2](); return qs[0u
     assert!(rendered.message().contains("`qs[0u32]`"), "{}", rendered.message());
 }
 
+/// REQ-VIEW-0039
 #[test]
 fn an_explicit_copy_a_view_and_a_scalar_element_stay_accepted() {
     accepted("explicit copy", "erg p: Point = copy(value: abs ps[i]);");

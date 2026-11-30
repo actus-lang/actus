@@ -6,6 +6,7 @@ use super::super::analyzer::Analyzer;
 use super::super::errors::{SemanticError, SemanticErrorKind};
 
 impl Analyzer {
+    /// REQ-OWN-0021: a field assignment needs a mutable owner access path.
     pub(crate) fn validate_field_assignment(
         &mut self,
         object: &Expr,
@@ -38,6 +39,7 @@ impl Analyzer {
         self.reject_constant_assignment(name, object_span)?;
         let binding_index = self.binding(name, object_span)?;
         self.validate_assignment_owner(binding_index, name, field, span)?;
+        self.reject_write_to_pending_place(object, field, span)?;
         // A field that was moved out may be given a value again (ADR-0125).
         if !self.assignment_restores_field(binding_index, object, field) {
             self.ensure_mutable(binding_index, name, object_span)?;
@@ -80,6 +82,7 @@ impl Analyzer {
         super::roles::ensure_field_mutable(struct_name, definition, span)
     }
 
+    /// REQ-OWN-0023: a frozen owner cannot be mutated through a field path.
     fn validate_assignment_owner(
         &self,
         binding_index: usize,
@@ -108,6 +111,8 @@ impl Analyzer {
         Ok(())
     }
 
+    /// REQ-TYPE-0002: the value must have the declared field type. REQ-CLEAN-0017: the owned
+    /// payload the field held is replaced by `replace_owned_field`.
     fn validate_struct_field_assignment(
         &mut self,
         object: &Expr,

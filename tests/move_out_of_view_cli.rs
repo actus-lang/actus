@@ -7,6 +7,7 @@
 
 use std::fs;
 use std::process::{Command, Output};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[cfg(feature = "llvm")]
 const LLVM: Option<&str> = Some("llvm");
@@ -20,9 +21,17 @@ const CRANELIFT: Option<&str> = None;
 const BACKENDS_BUILT: usize =
     cfg!(feature = "llvm") as usize + cfg!(feature = "cranelift") as usize;
 
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
 fn actus(label: &str, command: &str, source: &str) -> Output {
     let input = std::env::temp_dir()
-        .join(format!("actus-view-reads-{label}-{}", std::process::id()))
+        .join(format!("actus-view-reads-{label}-{}", unique_suffix()))
         .with_extension("act");
     fs::write(&input, source).expect("write fixture");
     let output = Command::new(env!("CARGO_BIN_EXE_actus"))
@@ -37,7 +46,7 @@ fn run_on_every_backend(label: &str, source: &str) -> usize {
     let mut ran = 0;
     for backend in [LLVM, CRANELIFT].into_iter().flatten() {
         let root = std::env::temp_dir()
-            .join(format!("actus-view-reads-{label}-{backend}-{}", std::process::id()));
+            .join(format!("actus-view-reads-{label}-{backend}-{}", unique_suffix()));
         let input = root.with_extension("act");
         let output = root.with_extension("bin");
         fs::write(&input, source).expect("write fixture");
@@ -71,6 +80,7 @@ fn check(label: &str, body: &str) -> (bool, String) {
     (output.status.success(), String::from_utf8_lossy(&output.stderr).into_owned())
 }
 
+/// REQ-VIEW-0037
 #[test]
 fn check_rejects_a_field_read_by_value_through_an_abs_view() {
     for (label, body, path, fix) in [
@@ -105,6 +115,7 @@ fn check_rejects_a_field_read_by_value_through_an_abs_view() {
     }
 }
 
+/// REQ-VIEW-0037
 #[test]
 fn check_rejects_a_field_read_by_value_through_an_ins_loan() {
     let (accepted, stderr) = check("ins", "verb get(ins p: Parser) -> Stamp { return p.stamp; }");
@@ -113,6 +124,7 @@ fn check_rejects_a_field_read_by_value_through_an_ins_loan() {
     assert!(stderr.contains("`p.stamp`"), "{stderr}");
 }
 
+/// REQ-VIEW-0038
 #[test]
 fn check_accepts_the_written_copy_a_scalar_read_and_a_view_of_a_field() {
     for (label, body) in [

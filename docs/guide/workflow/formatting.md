@@ -7,6 +7,8 @@ actus fmt path/to/file.act
 actus fmt --check path/to/file.act
 ```
 
+`actus fmt` and `actus fix` are the only commands that write Actus sources. `actus fix` writes the edits of safe fixes and nothing else, so format afterwards.
+
 For compiler and repository Rust code:
 
 ```sh

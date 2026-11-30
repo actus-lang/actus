@@ -52,12 +52,16 @@ must remain contiguous in all supported storage locations.
 
 ## Ownership and slot access
 
-The array itself remains the owner of its elements. An element read produces a
-value according to the element type's normal ownership contract; it does not
-silently create a longer-lived borrow.
+[REQ-OWN-0056] The array itself remains the owner of its elements.
 
-An exclusive slot operation may use an `ins` contract. The slot loan is tied to
-the source array and call scope:
+An element read produces a value according to the element type's normal
+ownership contract; it does not silently create a longer-lived borrow.
+
+Superseded by ADR-0124: a by-value read of an aggregate element is rejected
+(REQ-OWN-0031, REQ-OWN-0032).
+
+[REQ-VIEW-0080] An exclusive slot operation may use an `ins` contract. The slot
+loan is tied to the source array and call scope:
 
 - the array owner is suspended for the duration of the loan;
 - the callee receives exclusive access to one validated slot;
@@ -67,11 +71,14 @@ the source array and call scope:
   array;
 - a live slot loan prevents moving, dropping, or relocating the source array.
 
-An `abs` indexed view is read-only and non-owning. It preserves single-origin
-provenance and cannot be stored in a longer-lived owner. A `dat` operation on
-an array transfers the complete array ownership and invalidates the caller's
-binding. `erg` remains the only role that can directly mutate an owned array
-outside an exclusive `ins` call.
+[REQ-VIEW-0081] An `abs` indexed view is read-only and non-owning. It preserves
+single-origin provenance and cannot be stored in a longer-lived owner.
+
+[REQ-OWN-0057] A `dat` operation on an array transfers the complete array
+ownership and invalidates the caller's binding.
+
+[REQ-OWN-0058] `erg` remains the only role that can directly mutate an owned
+array outside an exclusive `ins` call.
 
 ## Layout and placement contract
 
@@ -93,7 +100,9 @@ element offsets. Stack, struct, and arena placement use the same layout
 record.
 
 Arena placement preserves the same element order, alignment, capacity, and
-provenance rules. Arena reset or destruction is rejected while an `abs` view or
+provenance rules.
+
+[REQ-VIEW-0082] Arena reset or destruction is rejected while an `abs` view or
 `ins` slot loan remains live.
 
 ## Bounds-check contract

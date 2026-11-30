@@ -2,7 +2,10 @@
 
 use super::contract::{ensure_jump, terminates_without_continuation, unsupported};
 use super::loops;
-use super::loops::carried::collect_assignment_names;
+use super::loops::carried::{
+    collect_assignment_names, collect_else_assignment_names, collect_else_ins_argument_names,
+    collect_ins_argument_names,
+};
 use super::{
     BackendBlock, BackendBlockId, BackendBlockParameter, BackendContractError, BackendEdgeArgument,
     BackendInstruction, BackendValueId, BodyLowering,
@@ -159,6 +162,9 @@ impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
             .map(|binding| {
                 let value = self.provider.allocate_value(binding.ty);
                 self.provider.set_binding_value(&binding.name, value);
+                if let Some(type_name) = &binding.nominal_type {
+                    self.provider.remember_nominal_type(value, type_name.clone());
+                }
                 BackendBlockParameter { value, ty: binding.ty, span }
             })
             .collect()
@@ -303,6 +309,9 @@ impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
         }
     }
 
+    /// The scalars and other participants that a branch of an `if` statement
+    /// assigns or lends as `ins`, which its continuation block carries.
+    /// REQ-CG-0010, BUG-0147
     fn collect_if_carried_bindings(
         &mut self,
         then_branch: &Block,
@@ -310,9 +319,11 @@ impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
     ) -> Result<Vec<loops::CarriedBinding>, BackendContractError> {
         let mut names = Vec::new();
         collect_assignment_names(then_branch, &mut names);
-        if let Some(IfBranch::Block(block)) = else_branch {
-            collect_assignment_names(block, &mut names);
-        }
+        collect_else_assignment_names(else_branch, &mut names);
+        let mut lent = Vec::new();
+        collect_ins_argument_names(then_branch, &mut lent);
+        collect_else_ins_argument_names(else_branch, &mut lent);
+        names.extend(self.scalar_names(lent));
         for scope in &self.carried_scopes {
             names.extend(scope.iter().cloned());
         }

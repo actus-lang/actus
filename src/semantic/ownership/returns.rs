@@ -91,6 +91,7 @@ impl Analyzer {
         Ok(())
     }
 
+    /// REQ-VIEW-0056: an `ins` loan cannot be returned.
     fn reject_ins_return(
         &self,
         index: usize,
@@ -121,6 +122,7 @@ impl Analyzer {
     /// derived values (E1077) and arenas the verb created (REQ-OWN-0001). The
     /// arena an `erg` or `dat` parameter owns is handed back whole
     /// (REQ-OWN-0002).
+    /// REQ-VIEW-0073, REQ-VIEW-0077: a value placed in an arena of this verb or in an `ins` arena cannot be returned.
     fn reject_arena_escape(&self, expression: &Expr) -> Result<(), SemanticError> {
         self.reject_local_arena_return(expression, expression_span(expression))?;
         if self.arena_provenances(expression).is_empty() {
@@ -288,7 +290,8 @@ fn contains_returned_borrow(expression: &Expr) -> bool {
             contains_returned_borrow(left) || contains_returned_borrow(right)
         }
         Expr::Call { .. }
-        | Expr::MethodCall { .. }
+        | Expr::DottedCall { .. }
+        | Expr::Constructor { .. }
         | Expr::Identifier { .. }
         | Expr::Integer { .. }
         | Expr::BoolLiteral { .. }
@@ -322,7 +325,8 @@ fn expression_span(expression: &Expr) -> SourceSpan {
         | Expr::Borrow { span, .. }
         | Expr::Try { span, .. }
         | Expr::Call { span, .. }
-        | Expr::MethodCall { span, .. }
+        | Expr::DottedCall { span, .. }
+        | Expr::Constructor { span, .. }
         | Expr::StructLit { span, .. }
         | Expr::FieldAccess { span, .. }
         | Expr::Index { span, .. }

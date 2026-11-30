@@ -262,7 +262,7 @@ pub(super) fn unify_literal_operands(
     provider: &mut SharedExpressionProvider<'_>,
     left: BackendValueId,
     right: BackendValueId,
-    instructions: &mut [BackendInstruction],
+    instructions: &mut Vec<BackendInstruction>,
 ) -> (BackendValueId, BackendValueId) {
     let (Some(left_type), Some(right_type)) =
         (provider.value_type(left), provider.value_type(right))
@@ -279,7 +279,38 @@ pub(super) fn unify_literal_operands(
     if provider.value_type(right) == Some(left_type) {
         return (left, right);
     }
-    (retype_integer_literal(provider, left, right_type, instructions), right)
+    let left = retype_integer_literal(provider, left, right_type, instructions);
+    if provider.value_type(left) == Some(right_type) {
+        return (left, right);
+    }
+    // A value that only literals typed, such as the merge of a conditional
+    // value, takes the type of the other operand.
+    for (value, target) in [(right, left_type), (left, right_type)] {
+        if provider.literal_typed.contains(&value) {
+            let converted = cast_literal_typed(provider, value, target, instructions);
+            return if value == right { (left, converted) } else { (converted, right) };
+        }
+    }
+    (left, right)
+}
+
+fn cast_literal_typed(
+    provider: &mut SharedExpressionProvider<'_>,
+    value: BackendValueId,
+    target_type: BackendValueType,
+    instructions: &mut Vec<BackendInstruction>,
+) -> BackendValueId {
+    let Some(source_type) = provider.value_type(value) else { return value };
+    let result = provider.allocate();
+    provider.remember_value(result, target_type);
+    instructions.push(BackendInstruction::IntegerCast {
+        result,
+        source: value,
+        source_type,
+        target_type,
+        span: crate::lexer::SourceSpan::new(0, 0),
+    });
+    result
 }
 
 /// An unsuffixed literal assigned to an integer binding takes the binding's

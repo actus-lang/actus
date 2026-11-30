@@ -78,6 +78,7 @@ fn rejects_invalid_enum_variants_and_payload_arguments() {
     ));
 }
 
+/// REQ-OWN-0028, REQ-TYPE-0003
 #[test]
 fn rejects_unknown_and_recursive_enum_payload_types() {
     let unknown_type = analyze_source("enum Message { Invalid(Missing), }")
@@ -108,7 +109,7 @@ fn rejects_empty_enums_before_codegen() {
 #[test]
 fn validates_exhaustive_enum_patterns_and_payload_bindings() {
     analyze_source(
-        "enum Color { Red, Green, } enum Message { Move(Int, Int), Write { text: String, }, } verb choose(erg color: Color) -> Int { return case color { Color.Red => 1, Color.Green => 2, }; } verb read(erg message: Message) -> Int { return case message { Message.Move(x, y) => x + y, Message.Write(text: text) => { print(text); 0; }, }; }",
+        "enum Color { Red, Green, } enum Message { Move(Int, Int), Write { text: String, }, } verb choose(erg color: Color) -> Int { return case color { Color.Red => 1, Color.Green => 2, }; } verb read(erg message: Message) -> Int { return case message { Message.Move(x, y) => x + y, Message.Write(text: text) => { println(string: text); 0; }, }; }",
     )
     .expect("complete enum patterns and typed bindings should pass");
 }
@@ -129,7 +130,7 @@ fn applies_generic_enum_ownership_to_payload_cleanup() {
 #[test]
 fn rejects_use_after_move_for_generic_enum_owners() {
     let error = analyze_source(
-        "enum Box[T] { Some(T), None, } verb consume(dat item: Box[Int]) { } verb main(erg item: Box[Int]) { consume(item: item); return item; }",
+        "enum Box[T] { Some(T), None, } verb consume(dat item: Box[Int]) { } verb main(erg item: Box[Int]) { consume(item: dat item); return item; }",
     )
     .expect_err("moved generic enum owners must not be reused");
     assert!(matches!(error.kind, SemanticErrorKind::UseAfterMove { name } if name == "item"));
@@ -229,6 +230,7 @@ fn rejects_duplicate_and_unreachable_patterns() {
     ));
 }
 
+/// REQ-VIEW-0005, REQ-VIEW-0006, REQ-VIEW-0007
 #[test]
 fn keeps_abs_case_subjects_read_only_and_restores_the_owner() {
     let mutation = analyze_source(
@@ -247,10 +249,11 @@ fn keeps_abs_case_subjects_read_only_and_restores_the_owner() {
     assert_eq!(model.bindings[0].ownership, actus::semantic::OwnershipState::Active);
 }
 
+/// REQ-OWN-0008
 #[test]
 fn consumes_dat_case_subjects_and_rejects_abs_subjects() {
     let moved = analyze_source(
-        "enum Color { Red, } verb broken(erg color: Color) { case dat color { Color.Red => 0, }; color = Color.Red; }",
+        "enum Color { Red, } verb broken(erg color: Color) { case dat color { Color.Red => 0, }; case abs color { Color.Red => 0, }; }",
     )
     .expect_err("dat case subjects must be moved after matching");
     assert!(matches!(
@@ -284,6 +287,7 @@ fn gives_dat_payload_bindings_owned_cleanup() {
     }));
 }
 
+/// REQ-OWN-0008, REQ-CLEAN-0001
 #[test]
 fn tracks_partial_dat_payload_moves_without_double_drops() {
     let model = analyze_source(

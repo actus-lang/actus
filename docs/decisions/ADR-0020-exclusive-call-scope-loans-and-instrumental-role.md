@@ -44,9 +44,15 @@ The call-site form is explicit and uses the existing named-argument shape:
 append_timestamp(buf: ins my_buf);
 ```
 
-The role before the argument expression is mandatory. The compiler verifies
-that the call-site role and the declared parameter role agree. The role is not
-an ordinary expression and cannot be stored as a value.
+The role before the argument expression is mandatory.
+
+Superseded in part by ADR-0060: the compiler infers an omitted `abs` or `ins`
+role where ADR-0060 allows it; `erg` and `dat` are always written. ADR-0060 REQ-OWN-0078 states which `erg` and `dat` arguments must carry the role.
+
+[REQ-VIEW-0048] The compiler verifies that the call-site role and the declared
+parameter role agree.
+
+The role is not an ordinary expression and cannot be stored as a value.
 
 ## Access-state model
 
@@ -71,18 +77,19 @@ Active + Suspended { loan_id }
 Active + Mutable
 ```
 
-`Suspended` means that the original binding cannot be read, written, moved,
-dropped, or borrowed while the exclusive loan is active. The resource remains
-owned by the caller throughout the transition.
+[REQ-VIEW-0049] `Suspended` means that the original binding cannot be read,
+written, moved, dropped, or borrowed while the exclusive loan is active. The
+resource remains owned by the caller throughout the transition.
 
-Each loan receives a deterministic identifier. Diagnostics use that
-identifier, the source span, and the callee parameter when reporting a
-conflict.
+[REQ-VIEW-0050] Each loan receives a deterministic identifier.
+
+Diagnostics use that identifier, the source span, and the callee parameter when
+reporting a conflict.
 
 ## Loan forwarding and nested helper calls
 
-An active `ins` loan may be forwarded to a helper call. This is sequential
-reborrowing, not a second simultaneous access:
+[REQ-VIEW-0051] An active `ins` loan may be forwarded to a helper call. This is
+sequential reborrowing, not a second simultaneous access:
 
 ```actus
 verb write_header(ins buf: Buffer) {
@@ -95,13 +102,15 @@ verb parse_and_mutate(ins buf: Buffer) {
 }
 ```
 
-During the nested call, the outer binding is suspended for the inner call.
-When the inner call returns, the outer function regains exclusive access. The
-compiler must not treat forwarding as ownership transfer or create two
-parallel owners.
+[REQ-VIEW-0052] During the nested call, the outer binding is suspended for the
+inner call. When the inner call returns, the outer function regains exclusive
+access.
 
-The following forms remain invalid because one call creates overlapping loans
-from the same root resource:
+[REQ-OWN-0053] The compiler must not treat forwarding as ownership transfer or
+create two parallel owners.
+
+[REQ-VIEW-0053] The following forms remain invalid because one call creates
+overlapping loans from the same root resource:
 
 ```actus
 bad_verb(target: ins buffer, second: ins buffer);
@@ -113,9 +122,9 @@ composition.
 
 ## Valid loan sources and restrictions
 
-An `ins` argument must resolve to an active `erg` or `dat` owner, or to a field
-whose ownership rules explicitly permit an exclusive field loan. The following
-sources are rejected:
+[REQ-VIEW-0054] An `ins` argument must resolve to an active `erg` or `dat`
+owner, or to a field whose ownership rules explicitly permit an exclusive field
+loan. The following sources are rejected:
 
 - an `abs` binding;
 - a frozen owner with a live immutable view;
@@ -123,12 +132,12 @@ sources are rejected:
 - a moved or dropped binding;
 - an expression with more than one possible root owner.
 
-`ins` is valid for verb parameters and call-site argument annotations. It is
-not a local declaration role, struct-field role, `case` mode, or dynamic role.
+[REQ-VIEW-0090] `ins` is valid for verb parameters and call-site argument
+annotations. It is not a local declaration role, struct-field role, `case` mode, or dynamic role.
 
 ## Compiler obligations
 
-The semantic analyzer must:
+[REQ-VIEW-0055] The semantic analyzer must:
 
 1. validate the declared and call-site roles;
 2. resolve the argument's root binding;
@@ -153,8 +162,8 @@ callee, parameter, and source span when available.
 
 ## Invariants
 
-- An `ins` loan never transfers ownership.
-- An `ins` loan cannot escape its call boundary.
+- [REQ-OWN-0054] An `ins` loan never transfers ownership.
+- [REQ-VIEW-0056] An `ins` loan cannot escape its call boundary.
 - A suspended owner has no readable, writable, movable, droppable, or borrowable access.
 - Sequential loan forwarding is valid and restores the outer loan after the helper returns.
 - One root resource cannot receive overlapping loans in one call.
@@ -168,6 +177,20 @@ This decision does not define returned `abs` views, source provenance, or
 caller-scope borrow propagation. Those rules are specified separately in
 ADR-0021. It also does not define shared ownership, reentrant mutation, or
 escaping mutable views.
+
+## Writes in the arguments of the lending call
+
+[REQ-VIEW-0046] While the arguments of a call that lends a binding or a
+field path with `ins` are evaluated, no argument of that call may assign to
+it, mutate it, move it, drop it or lend it again with `ins`, whatever the
+argument order. An assignment, a mutation, a drop or a second loan is E1065
+(`ExclusiveLoanAlias`); a move leaves nothing to lend, so the loan itself is
+E1016.
+
+A read that ends before the call, such as a scalar read or a view that ends
+inside the argument, stays accepted, and so does a write to a field path
+that the loan does not cover. Bug #144 accepted a write in another argument
+because the loan started only after every argument had been analysed.
 
 ## Consequences
 

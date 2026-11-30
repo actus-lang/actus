@@ -93,7 +93,8 @@ fn lowers_unit_return_case_calls_without_a_value_result() {
 
 #[test]
 fn lowers_string_literal_to_a_pointer_instruction() {
-    let source = "verb main() -> Int { erg text = \"Actus print works\"; print(text); return 0; }";
+    let source =
+        "verb main() -> Int { erg text = \"Actus print works\"; println(string: text); return 0; }";
     let (tokens, errors) = actus::lexer::scan(source);
     assert!(errors.is_empty(), "string literal fixture should lex: {errors:?}");
     let program = actus::parser::parse(tokens).expect("string literal fixture should parse");
@@ -271,7 +272,7 @@ fn lowers_aggregate_owner_construction_into_scoped_drop_cleanup() {
 
 #[test]
 fn lowers_arena_constructor_and_placement_into_neutral_instructions() {
-    let source = "struct Point { x: Int, y: Int, } verb main() -> Int { erg arena: Arena[64] = Arena[64](); erg point = arena.place(value: Point { x: 20, y: 22, }); return point.x + point.y; }";
+    let source = "struct Point { x: Int, y: Int, } verb main() -> Int { erg arena: Arena[64] = Arena[64](); erg point = place(arena: ins arena, value: Point { x: 20, y: 22, }); return point.x + point.y; }";
     let (tokens, errors) = actus::lexer::scan(source);
     assert!(errors.is_empty(), "arena fixture should lex: {errors:?}");
     let program = actus::parser::parse(tokens).expect("arena fixture should parse");
@@ -864,6 +865,7 @@ fn lowers_local_region_cleanup_at_nested_scope_boundary() {
     assert!(return_index.is_none() || cleanup_index < return_index.unwrap());
 }
 
+/// REQ-CLEAN-0077
 #[test]
 fn lowers_loop_break_with_region_unwind_cleanup() {
     let source = "verb forward(dat region: Region[u32]) -> Region[u32] { return region; } verb inspect(dat region: Region[u32]) -> Int { loop { erg local: Region[u32] = forward(region: dat region); break; } return 0; }";

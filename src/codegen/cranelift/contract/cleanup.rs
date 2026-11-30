@@ -5,102 +5,13 @@ use cranelift_frontend::FunctionBuilder;
 use cranelift_module::{Linkage, Module};
 use cranelift_object::ObjectModule;
 
-use crate::ast::{BuiltinType, TypeName};
 use crate::codegen::{
-    BackendCleanupArgument, BackendCleanupBridge, BackendCleanupBridgeDescriptor,
-    BackendCleanupField, BackendCleanupOperand, BackendCleanupProvider,
-    BackendCleanupResolvedDescriptor, BackendContractError, BackendInstruction, BackendLayout,
+    BackendCleanupArgument, BackendCleanupBridge, BackendCleanupOperand, BackendInstruction,
     BackendModule, BackendValueId, LoweredCleanupInstruction,
 };
 
 use super::super::aggregate::Declaration;
-use super::super::layout::LayoutRegistry;
-use super::super::native::BackendEmitError;
-use super::super::types::NativeType;
-
-pub(crate) struct LayoutCleanupProvider<'a> {
-    pub(crate) layouts: &'a LayoutRegistry,
-}
-
-impl BackendCleanupProvider for LayoutCleanupProvider<'_> {
-    fn resolve_binding(
-        &self,
-        type_name: Option<&TypeName>,
-        builtin: Option<BuiltinType>,
-    ) -> Result<Option<BackendCleanupResolvedDescriptor>, BackendContractError> {
-        let native_type = if builtin == Some(BuiltinType::Buffer) {
-            NativeType::Buffer
-        } else if type_name.is_some_and(|name| name.name == "Region") {
-            NativeType::Region
-        } else {
-            return Ok(None);
-        };
-        let (size, alignment) = self
-            .layouts
-            .type_layout(native_type)
-            .map_err(|_| BackendContractError::InvalidCleanupOperand)?;
-        let descriptor = match native_type {
-            NativeType::Buffer => BackendCleanupBridgeDescriptor {
-                bridge: BackendCleanupBridge::BufferDrop,
-                argument: BackendCleanupArgument::Value,
-                result: crate::codegen::BackendCleanupResult::Ignored,
-            },
-            NativeType::Region => BackendCleanupBridgeDescriptor {
-                bridge: BackendCleanupBridge::RegionDrop,
-                argument: BackendCleanupArgument::Address,
-                result: crate::codegen::BackendCleanupResult::Status,
-            },
-            _ => return Ok(None),
-        };
-        Ok(Some(BackendCleanupResolvedDescriptor {
-            descriptor,
-            layout: BackendLayout { size, alignment },
-            field: None,
-            performance_symbol: None,
-        }))
-    }
-
-    fn resolve_field(
-        &self,
-        root_type: &TypeName,
-        path: &str,
-    ) -> Result<Option<BackendCleanupResolvedDescriptor>, BackendContractError> {
-        let native_type = self
-            .layouts
-            .native_type_for_type_name(root_type, &mut Vec::new())
-            .map_err(|_| BackendContractError::InvalidCleanupOperand)?;
-        let NativeType::Struct(root_id) = native_type else {
-            return Ok(None);
-        };
-        let (size, alignment) = self
-            .layouts
-            .type_layout(native_type)
-            .map_err(|_| BackendContractError::InvalidCleanupOperand)?;
-        let (field_type, field) = self
-            .layouts
-            .cleanup_field_layout_by_id(root_id, &root_type.name, path)
-            .map_err(|_| BackendContractError::InvalidCleanupOperand)?;
-        let descriptor = match field_type {
-            NativeType::Buffer => BackendCleanupBridgeDescriptor {
-                bridge: BackendCleanupBridge::BufferDrop,
-                argument: BackendCleanupArgument::FieldAddress,
-                result: crate::codegen::BackendCleanupResult::Ignored,
-            },
-            NativeType::Region => BackendCleanupBridgeDescriptor {
-                bridge: BackendCleanupBridge::RegionDrop,
-                argument: BackendCleanupArgument::FieldAddress,
-                result: crate::codegen::BackendCleanupResult::Status,
-            },
-            _ => return Ok(None),
-        };
-        Ok(Some(BackendCleanupResolvedDescriptor {
-            descriptor,
-            layout: BackendLayout { size, alignment },
-            field: Some(BackendCleanupField { ..field }),
-            performance_symbol: None,
-        }))
-    }
-}
+use crate::codegen::BackendEmitError;
 
 pub(super) fn declare_cleanup_bridges(
     module: &mut ObjectModule,
@@ -131,9 +42,10 @@ fn collect_cleanup_bridges(backend_module: &BackendModule) -> Vec<BackendCleanup
             }
         }
     }
-    if backend_module.externals.iter().any(|external| external.runtime_pointer_return)
-        || bridges.iter().any(|bridge| matches!(bridge, BackendCleanupBridge::RegionDrop))
-    {
+    // The enum release bridge is referenced only by the call of an
+    // external that returns a runtime pointer; a `Region` release alone does
+    // not use it.
+    if backend_module.externals.iter().any(|external| external.runtime_pointer_return) {
         let enum_drop = BackendCleanupBridge::EnumDrop { size: 0 };
         if !bridges.contains(&enum_drop) {
             bridges.push(enum_drop);
@@ -353,39 +265,4 @@ pub(super) fn lower_conditional_cleanup(
     builder.seal_block(next);
     builder.switch_to_block(next);
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::LayoutCleanupProvider;
-    use crate::codegen::BackendCleanupProvider;
-    use crate::codegen::cranelift::layout::LayoutRegistry;
-    use crate::lexer::scan;
-    use crate::parser::parse;
-
-    #[test]
-    fn resolves_nested_runtime_field_through_native_layout_registry() {
-        let (tokens, errors) = scan(
-            "struct Inner { erg first: Buffer, erg second: Region, } struct Outer { erg inner: Inner, } verb main() { }",
-        );
-        assert!(errors.is_empty());
-        let program = parse(tokens).expect("cleanup provider source should parse");
-        let layouts = LayoutRegistry::from_program(&program, cranelift_codegen::ir::types::I64)
-            .expect("cleanup provider layout should pass");
-        let provider = LayoutCleanupProvider { layouts: &layouts };
-        let root = crate::ast::TypeName {
-            name: "Outer".to_owned(),
-            arguments: Vec::new(),
-            reference_role: None,
-            span: crate::lexer::SourceSpan::new(0, 5),
-            resolved: None,
-        };
-        let first =
-            provider.resolve_field(&root, "inner.first").expect("buffer field should resolve");
-        assert_eq!(first.expect("runtime field").field.expect("field metadata").offset, 0);
-        let second =
-            provider.resolve_field(&root, "inner.second").expect("region field should resolve");
-        assert_eq!(second.expect("runtime field").field.expect("field metadata").offset, 8);
-        assert!(provider.resolve_field(&root, "inner.missing").is_err());
-    }
 }

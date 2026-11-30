@@ -25,11 +25,13 @@ pub(crate) struct SharedExpressionProvider<'a> {
     pub(super) parameter_modes: &'a BTreeMap<String, Vec<BackendPassingMode>>,
     pub(super) parameter_types: &'a BTreeMap<String, Vec<BackendValueType>>,
     pub(super) performance_symbols: &'a BTreeMap<(String, String), SymbolIdentity>,
-    pub(super) performance_return_types: &'a BTreeMap<(String, String), Option<BackendValueType>>,
-    pub(super) performance_return_nominal_types:
-        &'a BTreeMap<(String, String), Option<crate::ast::TypeName>>,
     pub(super) external_symbols: &'a BTreeMap<String, SymbolIdentity>,
     pub(super) bindings: Option<&'a BackendSymbolBindings>,
+    /// The vtables and dynamic parameters of the program (REQ-CG-0012).
+    pub(super) dispatch: &'a super::super::dynamic_dispatch::DynamicDispatch,
+    /// The values that are `abs dynamic` role objects, with their role: the
+    /// parameters that take one and the records built for one (REQ-CG-0012).
+    dynamic_objects: BTreeMap<BackendValueId, String>,
     /// The analyzer's exit lists of this verb body (ADR-0125).
     pub(super) exits: Option<&'a super::super::exits::VerbExits>,
     /// The values of the temporaries the exit lists release, by the span of
@@ -37,6 +39,10 @@ pub(crate) struct SharedExpressionProvider<'a> {
     pub(super) temporaries: Vec<(crate::lexer::SourceSpan, BackendValueId)>,
     value_types: BTreeMap<BackendValueId, BackendValueType>,
     nominal_types: BTreeMap<BackendValueId, crate::ast::TypeName>,
+    /// Integer values that only unsuffixed literals gave their type, such as
+    /// the merge of a conditional whose branch values are all literals; they
+    /// take the type of the other operand of an operation.
+    pub(super) literal_typed: std::collections::BTreeSet<BackendValueId>,
     array_big_endian: BTreeMap<BackendValueId, bool>,
     aggregate_places: std::collections::BTreeSet<BackendValueId>,
     heap_owned_aggregate_values: std::collections::BTreeSet<BackendValueId>,
@@ -57,13 +63,9 @@ impl<'a> SharedExpressionProvider<'a> {
         parameter_modes: &'a BTreeMap<String, Vec<BackendPassingMode>>,
         call_parameter_types: &'a BTreeMap<String, Vec<BackendValueType>>,
         performance_symbols: &'a BTreeMap<(String, String), SymbolIdentity>,
-        performance_return_types: &'a BTreeMap<(String, String), Option<BackendValueType>>,
-        performance_return_nominal_types: &'a BTreeMap<
-            (String, String),
-            Option<crate::ast::TypeName>,
-        >,
         external_symbols: &'a BTreeMap<String, SymbolIdentity>,
         bindings: Option<&'a BackendSymbolBindings>,
+        dispatch: &'a super::super::dynamic_dispatch::DynamicDispatch,
         exits: Option<&'a super::super::exits::VerbExits>,
     ) -> Self {
         let parameter_state = parameter_state::initialize(verb, layouts);
@@ -84,13 +86,14 @@ impl<'a> SharedExpressionProvider<'a> {
             parameter_modes,
             parameter_types: call_parameter_types,
             performance_symbols,
-            performance_return_types,
-            performance_return_nominal_types,
             external_symbols,
             bindings,
+            dispatch,
+            dynamic_objects: parameter_state.dynamic_objects,
             exits,
             value_types: parameter_state.value_types,
             nominal_types: parameter_state.nominal_types,
+            literal_typed: std::collections::BTreeSet::new(),
             array_big_endian: BTreeMap::new(),
             aggregate_places: std::collections::BTreeSet::new(),
             heap_owned_aggregate_values: std::collections::BTreeSet::new(),
@@ -98,6 +101,20 @@ impl<'a> SharedExpressionProvider<'a> {
             next_value: parameter_state.next_value,
             loop_depth: 0,
         }
+    }
+    /// The role of the `abs dynamic` object `value` is, if it is one.
+    pub(in crate::codegen::shared_lowering) fn dynamic_object_role(
+        &self,
+        value: BackendValueId,
+    ) -> Option<&str> {
+        self.dynamic_objects.get(&value).map(String::as_str)
+    }
+    pub(in crate::codegen::shared_lowering) fn remember_dynamic_object(
+        &mut self,
+        value: BackendValueId,
+        role: &str,
+    ) {
+        self.dynamic_objects.insert(value, role.to_owned());
     }
     pub(in crate::codegen::shared_lowering) fn allocate(&mut self) -> BackendValueId {
         let result = BackendValueId(self.next_value);

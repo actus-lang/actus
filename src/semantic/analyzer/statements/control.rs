@@ -11,7 +11,9 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         if self.current_realtime {
             return Err(SemanticError {
-                kind: super::super::errors::SemanticErrorKind::RealtimeUnboundedLoop,
+                kind: super::super::errors::SemanticErrorKind::Realtime(
+                    super::super::errors::RealtimeError::UnboundedLoop,
+                ),
                 span: block.span,
             });
         }

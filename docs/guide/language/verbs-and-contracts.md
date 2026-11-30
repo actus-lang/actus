@@ -94,7 +94,7 @@ perform Writer for File {
 verb main() -> Int {
     erg source = File { value: 41, };
     abs view = ref source;
-    return view.write();
+    return write(self: abs view);
 }
 ```
 
@@ -103,7 +103,7 @@ role, parameter names/types/roles, return type, and failure contract. Every
 required method must be implemented. A missing method, unknown role, duplicate
 performance, or receiver mismatch is a semantic error.
 
-The call `view.write()` is resolved from the concrete type and its `Writer`
+The call `write(self: abs view)` is resolved from the concrete type and its `Writer`
 performance. Static role dispatch is the normal path: the compiler records the
 reachable implementation and lowers a direct, deterministic native call.
 
@@ -124,7 +124,7 @@ perform Consumer for File {
 
 verb use_file() {
     erg file = File { value: 1, };
-    file.consume();
+    consume(self: dat file);
     # `file` is moved and cannot be used here.
 }
 ```
@@ -159,7 +159,7 @@ struct Adapter[Source: Writer] {
 }
 
 verb flush[Source: Writer](ins adapter: Adapter[Source]) -> Int {
-    return adapter.source.write();
+    return write(self: abs adapter.source);
 }
 ```
 
@@ -176,7 +176,7 @@ runtime:
 
 ```actus
 verb send(dynamic writer: Writer) -> Int {
-    return writer.write();
+    return write(self: abs writer);
 }
 ```
 

@@ -1,11 +1,20 @@
 use std::fs;
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use actus::cli::run_with_args;
 
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
 #[test]
 fn strict_check_accepts_a_semantically_valid_source() {
-    let input = std::env::temp_dir().join(format!("actus-strict-check-{}.act", std::process::id()));
+    let input = std::env::temp_dir().join(format!("actus-strict-check-{}.act", unique_suffix()));
     fs::write(
         &input,
         "\"\"\"Entry point that returns the exit status 42 for the strict acceptance test.\"\"\"\nverb main() -> Int { return 42; }\n",
@@ -22,8 +31,7 @@ fn strict_check_accepts_a_semantically_valid_source() {
 
 #[test]
 fn strict_check_rejects_a_source_that_reaches_the_split_threshold() {
-    let input =
-        std::env::temp_dir().join(format!("actus-strict-limits-{}.act", std::process::id()));
+    let input = std::env::temp_dir().join(format!("actus-strict-limits-{}.act", unique_suffix()));
     let mut source = (0..599)
         .map(|index| format!("open const FILLER_{index}: Int = {index};\n"))
         .collect::<String>();
@@ -42,7 +50,7 @@ fn strict_check_rejects_a_source_that_reaches_the_split_threshold() {
 
 #[test]
 fn strict_build_rejects_semantic_errors_before_emitting_output() {
-    let root = std::env::temp_dir().join(format!("actus-strict-build-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-strict-build-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("o");
     fs::write(&input, "verb main() -> Int { return missing; }\n").expect("write source");
@@ -66,7 +74,7 @@ fn strict_build_rejects_semantic_errors_before_emitting_output() {
 
 #[test]
 fn strict_build_fails_closed_before_codegen_and_cleans_failed_outputs() {
-    let root = std::env::temp_dir().join(format!("actus-strict-frontend-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-strict-frontend-{}", unique_suffix()));
     let cases = [
         ("lexical", "verb main() -> Int { return @; }\n"),
         ("parser", "verb main() -> Int { return 0 }\n"),
@@ -98,8 +106,7 @@ fn strict_build_fails_closed_before_codegen_and_cleans_failed_outputs() {
 
 #[test]
 fn strict_build_rejects_declaration_contract_violations_without_artifact() {
-    let root =
-        std::env::temp_dir().join(format!("actus-strict-declarations-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-strict-declarations-{}", unique_suffix()));
     let cases = [
         ("duplicate", "verb main() -> Int { return 0; } verb main() -> Int { return 0; }\n"),
         ("empty_enum", "enum Nothing { } verb main() -> Int { return 0; }\n"),
@@ -225,7 +232,7 @@ fn strict_commands_reject_misplaced_and_conflicting_forms() {
 
 #[test]
 fn strict_check_rejects_malformed_configuration_before_source_compilation() {
-    let root = std::env::temp_dir().join(format!("actus-strict-malformed-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-strict-malformed-{}", unique_suffix()));
     fs::create_dir_all(root.join("src")).expect("create source directory");
     fs::write(root.join("Actus.toml"), "[package\ninvalid").expect("write malformed manifest");
     let input = root.join("src/main.act");

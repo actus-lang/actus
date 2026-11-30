@@ -7,10 +7,19 @@
 
 use std::fs;
 use std::process::{Command, Output};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 fn actus(label: &str, command: &str, source: &str) -> Output {
     let input = std::env::temp_dir()
-        .join(format!("actus-abs-field-{label}-{}", std::process::id()))
+        .join(format!("actus-abs-field-{label}-{}", unique_suffix()))
         .with_extension("act");
     fs::write(&input, source).expect("write fixture");
     let output = Command::new(env!("CARGO_BIN_EXE_actus"))
@@ -24,6 +33,7 @@ fn actus(label: &str, command: &str, source: &str) -> Output {
 const PRELUDE: &str = "struct Plain { number: Int, } struct ViewBuffer { abs held: Buffer, } \
 struct ViewPlain { abs held: Plain, } ";
 
+/// REQ-VIEW-0011
 #[test]
 fn check_rejects_changing_a_source_while_an_abs_field_views_it() {
     for (label, body, code) in [
@@ -60,6 +70,7 @@ fn check_rejects_changing_a_source_while_an_abs_field_views_it() {
     }
 }
 
+/// REQ-VIEW-0030
 #[test]
 fn check_rejects_storing_a_call_scope_loan_in_an_abs_field() {
     let source = format!(
@@ -79,7 +90,7 @@ fn check_accepts_a_source_once_the_holder_block_has_ended() {
         ),
         (
             "read-while-viewed",
-            "erg plain = Plain { number: 1, }; erg holder = ViewPlain { held: plain, }; print(plain.number);",
+            "erg plain = Plain { number: 1, }; erg holder = ViewPlain { held: plain, }; println(int: plain.number);",
         ),
     ] {
         let output = actus(label, "check", &format!("{PRELUDE}verb main() {{ {body} }}"));
@@ -91,7 +102,7 @@ fn check_accepts_a_source_once_the_holder_block_has_ended() {
 fn executes_a_read_through_an_abs_field() {
     let source = "struct Plain { number: Int, } struct View { abs plain: Plain, } \
 verb main() -> Int { erg plain = Plain { number: 42, }; erg holder = View { plain: plain, }; return holder.plain.number; }";
-    let root = std::env::temp_dir().join(format!("actus-abs-field-run-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-abs-field-run-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");
     fs::write(&input, source).expect("write fixture");
@@ -106,6 +117,7 @@ verb main() -> Int { erg plain = Plain { number: 42, }; erg holder = View { plai
     let _ = fs::remove_file(output);
 }
 
+/// REQ-VIEW-0015
 #[test]
 fn check_rejects_an_abs_field_of_a_scalar_type_and_accepts_viewable_types() {
     for (label, field) in

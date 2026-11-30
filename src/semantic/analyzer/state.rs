@@ -27,6 +27,9 @@ pub(crate) struct Analyzer {
     pub(crate) next_borrow_id: usize,
     pub(crate) next_loan_id: usize,
     pub(crate) active_field_loans: Vec<(usize, String, usize)>,
+    /// The binding and field path that each call being analysed lends with
+    /// `ins`, while its arguments are analysed (REQ-VIEW-0046).
+    pub(crate) pending_call_loans: Vec<(usize, String)>,
     pub(crate) active_borrow_ids: HashSet<usize>,
     /// The binding index of the owner each borrow froze.
     pub(crate) borrow_owner_indices: HashMap<usize, usize>,

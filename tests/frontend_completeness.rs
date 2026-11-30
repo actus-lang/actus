@@ -7,7 +7,7 @@ use actus::diagnostics::{parse_diagnostic, semantic_diagnostic};
 use actus::lexer::scan;
 use actus::modules::{ModuleError, ModuleResolutionError, ModuleResolver, analyze_with_imports};
 use actus::parser::{ParseError, ParseErrorCode, ParseErrorKind, parse};
-use actus::semantic::{SemanticError, SemanticErrorKind, analyze};
+use actus::semantic::{RealtimeError, RoleMethodError, SemanticError, SemanticErrorKind, analyze};
 
 fn parse_source(source: &str) -> Result<Program, ParseError> {
     let (tokens, errors) = scan(source);
@@ -206,7 +206,7 @@ fn realtime_verbs_reject_effects_unbounded_loops_and_floating_point() {
         let error = expect_semantic_error(&source);
         assert!(matches!(
             error.kind,
-            SemanticErrorKind::RealtimeEffect { ref callee, effect: found }
+            SemanticErrorKind::Realtime(RealtimeError::Effect { ref callee, effect: found })
                 if callee == "source" && found.name() == effect
         ));
         assert_eq!(semantic_diagnostic(&error).code(), "E1125");
@@ -214,11 +214,11 @@ fn realtime_verbs_reject_effects_unbounded_loops_and_floating_point() {
 
     let loop_error =
         expect_semantic_error("meta realtime verb tick() -> Int { loop { break; } return 0; }");
-    assert!(matches!(loop_error.kind, SemanticErrorKind::RealtimeUnboundedLoop));
+    assert!(matches!(loop_error.kind, SemanticErrorKind::Realtime(RealtimeError::UnboundedLoop)));
     assert_eq!(semantic_diagnostic(&loop_error).code(), "E1126");
 
     let float_error = expect_semantic_error("meta realtime verb tick() -> f32 { return 1.0f32; }");
-    assert!(matches!(float_error.kind, SemanticErrorKind::RealtimeFloatingPoint));
+    assert!(matches!(float_error.kind, SemanticErrorKind::Realtime(RealtimeError::FloatingPoint)));
     assert_eq!(semantic_diagnostic(&float_error).code(), "E1127");
 
     analyze_source(
@@ -234,7 +234,7 @@ fn realtime_role_contract_is_preserved_by_implementations() {
     );
     assert!(matches!(
         error.kind,
-        SemanticErrorKind::RoleMethodRealtimeMismatch { ref method, .. } if method == "tick"
+        SemanticErrorKind::RoleMethod(RoleMethodError::RealtimeMismatch { ref method, .. }) if method == "tick"
     ));
     assert_eq!(semantic_diagnostic(&error).code(), "E1128");
 }
@@ -339,12 +339,12 @@ fn bounded_contract_proves_ranges_and_call_budgets() {
     .expect("generic specializations must preserve bounded contracts");
 
     analyze_source(
-        "struct File { value: Int, } role Writer { meta bounded(max_iterations: 0u32) verb write(abs self: File) -> Int; } perform Writer for File { meta bounded(max_iterations: 0u32) verb write(abs self: File) -> Int { return self.value; } } meta bounded(max_calls: 1u32, max_call_depth: 1u32) verb send(abs writer: dynamic Writer) -> Int { return writer.write(); }",
+        "struct File { value: Int, } role Writer { meta bounded(max_iterations: 0u32) verb write(abs self: File) -> Int; } perform Writer for File { meta bounded(max_iterations: 0u32) verb write(abs self: File) -> Int { return self.value; } } meta bounded(max_calls: 1u32, max_call_depth: 1u32) verb send(abs writer: dynamic Writer) -> Int { return write(self: abs writer); }",
     )
     .expect("dynamic method boundaries must preserve bounded role contracts");
 
     let dynamic_recursive_error = expect_semantic_error(
-        "struct File { value: Int, } role Writer { meta bounded(max_iterations: 0u32) verb first(abs self: File) -> Int; meta bounded(max_iterations: 0u32) verb second(abs self: File) -> Int; } perform Writer for File { meta bounded(max_iterations: 0u32) verb first(abs self: File) -> Int { return self.second(); } meta bounded(max_iterations: 0u32) verb second(abs self: File) -> Int { return self.first(); } }",
+        "struct File { value: Int, } role Writer { meta bounded(max_iterations: 0u32) verb first(abs self: File) -> Int; meta bounded(max_iterations: 0u32) verb second(abs self: File) -> Int; } perform Writer for File { meta bounded(max_iterations: 0u32) verb first(abs self: File) -> Int { return second(self: abs self); } meta bounded(max_iterations: 0u32) verb second(abs self: File) -> Int { return first(self: abs self); } }",
     );
     assert!(matches!(
         dynamic_recursive_error.kind,
@@ -462,7 +462,7 @@ fn imported_facades_preserve_effectful_public_signatures() {
 #[test]
 fn name_resolution_rules_have_positive_and_negative_fixtures() {
     analyze_source(
-        "meta copy struct Point { x: Int, } verb known(erg point: Point) { } verb main() -> Int { erg point = Point { x: 1, }; erg duplicate = copy(value: abs point); known(point: duplicate); return point.x; }",
+        "meta copy struct Point { x: Int, } verb known(erg point: Point) { } verb main() -> Int { erg point = Point { x: 1, }; erg duplicate = copy(value: abs point); known(point: erg duplicate); return point.x; }",
     )
     .expect("known types, fields, and verbs should pass");
 
@@ -488,6 +488,7 @@ fn name_resolution_rules_have_positive_and_negative_fixtures() {
     assert_eq!(semantic_diagnostic(&unknown_verb).code(), "E1069");
 }
 
+/// REQ-TYPE-0008
 #[test]
 fn duplicate_and_call_resolution_rules_have_positive_and_negative_fixtures() {
     analyze_source("struct Left { value: Int, } struct Right { value: Int, }")
@@ -499,15 +500,15 @@ fn duplicate_and_call_resolution_rules_have_positive_and_negative_fixtures() {
     );
 
     analyze_source(
-        "verb copy(erg destination: Buffer, erg source: Buffer) { } verb caller() { erg first = Buffer[1]; erg second = Buffer[1]; copy(destination: first, source: second); }",
+        "verb transfer(erg destination: Buffer, erg source: Buffer) { } verb caller() { erg first = Buffer[1]; erg second = Buffer[1]; transfer(destination: erg first, source: erg second); }",
     )
     .expect("named same-role arguments should disambiguate a call");
     let ambiguous = expect_semantic_error(
-        "verb copy(erg destination: Buffer, erg source: Buffer) { } verb caller() { erg first = Buffer[1]; erg second = Buffer[1]; copy(first, second); }",
+        "verb transfer(erg destination: Buffer, erg source: Buffer) { } verb caller() { erg first = Buffer[1]; erg second = Buffer[1]; transfer(first, second); }",
     );
     assert!(matches!(
         ambiguous.kind,
-        SemanticErrorKind::AmbiguousPositionalCall { callee } if callee == "copy"
+        SemanticErrorKind::AmbiguousPositionalCall { callee } if callee == "transfer"
     ));
 }
 
@@ -533,8 +534,10 @@ fn return_and_generic_rules_have_positive_and_negative_fixtures() {
 
 #[test]
 fn conditional_guards_require_bool_values() {
-    analyze_source("verb choose(erg ready: Bool) { if ready { print(1); } else { print(0); }; }")
-        .expect("Bool conditional guard should pass");
+    analyze_source(
+        "verb choose(erg ready: Bool) { if ready { println(int: 1); } else { println(int: 0); }; }",
+    )
+    .expect("Bool conditional guard should pass");
 
     let invalid =
         expect_semantic_error("verb main() -> Int { if 1 { return 1; } else { return 0; } }");

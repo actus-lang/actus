@@ -23,6 +23,6 @@ verb main() -> Int {
     enrich(target: ins buffer);
     """The caller still owns the same buffer after both loans complete."""
     append(buffer, 0);
-    print(int: 42);
+    println(int: 42);
     return 42;
 }

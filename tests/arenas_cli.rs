@@ -42,7 +42,7 @@ fn build_and_run(source: &str, label: &str) -> std::process::ExitStatus {
 #[test]
 fn places_multiple_nodes_with_aligned_bump_pointer_storage() {
     let status = build_and_run(
-        "struct Node { value: Int, } verb main() -> Int { erg arena: Arena[64] = Arena[64](); erg first: Node = arena.place(value: Node { value: 20, }); erg second: Node = arena.place(value: Node { value: 22, }); return first.value + second.value; }",
+        "struct Node { value: Int, } verb main() -> Int { erg arena: Arena[64] = Arena[64](); erg first: Node = place(arena: ins arena, value: Node { value: 20, }); erg second: Node = place(arena: ins arena, value: Node { value: 22, }); return first.value + second.value; }",
         "tree",
     );
     assert_eq!(status.code(), Some(42));
@@ -52,7 +52,7 @@ fn places_multiple_nodes_with_aligned_bump_pointer_storage() {
 #[test]
 fn traps_deterministically_when_arena_capacity_is_exhausted() {
     let status = build_and_run(
-        "struct Node { value: Int, } verb main() -> Int { erg arena: Arena[4] = Arena[4](); erg first: Node = arena.place(value: Node { value: 1, }); erg second: Node = arena.place(value: Node { value: 2, }); return first.value + second.value; }",
+        "struct Node { value: Int, } verb main() -> Int { erg arena: Arena[4] = Arena[4](); erg first: Node = place(arena: ins arena, value: Node { value: 1, }); erg second: Node = place(arena: ins arena, value: Node { value: 2, }); return first.value + second.value; }",
         "overflow",
     );
     assert!(!status.success(), "arena overflow must terminate through a native trap");
@@ -73,13 +73,13 @@ fn check_arena_program(body: &str, label: &str) -> i32 {
 #[cfg(unix)]
 #[test]
 fn check_rejects_an_arena_moved_while_a_view_is_live() {
-    let place = "erg arena: Arena[64] = Arena[64](); erg node = arena.place(value: Node { value: 1, }); abs view = ref node; ";
+    let place = "erg arena: Arena[64] = Arena[64](); erg node = place(arena: ins arena, value: Node { value: 1, }); abs view = ref node; ";
     for (label, consume) in
         [("take", "take(arena: arena);"), ("bind", "erg other = arena;"), ("drop", "drop(arena);")]
     {
         for body in [
-            format!("{place}{consume} print(view.value);"),
-            format!("{place}print(view.value); {consume}"),
+            format!("{place}{consume} println(int: view.value);"),
+            format!("{place}println(int: view.value); {consume}"),
         ] {
             let result = check_arena_program(&body, label);
             assert_ne!(result, 0, "{label}: a moved arena with a live view must fail `check`");
@@ -90,11 +90,10 @@ fn check_rejects_an_arena_moved_while_a_view_is_live() {
 #[cfg(unix)]
 #[test]
 fn check_accepts_an_arena_released_after_its_view_block_ends() {
-    let place =
-        "erg arena: Arena[64] = Arena[64](); erg node = arena.place(value: Node { value: 1, }); ";
-    for (label, consume) in [("take", "take(arena: arena);"), ("drop", "drop(arena);")] {
+    let place = "erg arena: Arena[64] = Arena[64](); erg node = place(arena: ins arena, value: Node { value: 1, }); ";
+    for (label, consume) in [("take", "take(arena: dat arena);"), ("drop", "drop(arena);")] {
         let result = check_arena_program(
-            &format!("{place}{{ abs view = ref node; print(view.value); }} {consume}"),
+            &format!("{place}{{ abs view = ref node; println(int: view.value); }} {consume}"),
             label,
         );
         assert_eq!(result, 0, "{label}: a view in a closed block must not block the release");
@@ -105,7 +104,7 @@ fn check_accepts_an_arena_released_after_its_view_block_ends() {
 #[test]
 fn runs_a_program_that_drops_its_arena_after_the_view_block() {
     let status = build_and_run(
-        "struct Node { value: Int, } verb main() -> Int { erg arena: Arena[64] = Arena[64](); erg node = arena.place(value: Node { value: 42, }); erg seen: Int = 0; { abs view = ref node; seen = view.value; } drop(arena); return seen; }",
+        "struct Node { value: Int, } verb main() -> Int { erg arena: Arena[64] = Arena[64](); erg node = place(arena: ins arena, value: Node { value: 42, }); erg seen: Int = 0; { abs view = ref node; seen = view.value; } drop(arena); return seen; }",
         "closed-view",
     );
     assert_eq!(status.code(), Some(42));

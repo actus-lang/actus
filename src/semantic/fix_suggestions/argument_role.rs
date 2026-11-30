@@ -2,19 +2,22 @@ use crate::ast::{Program, Role};
 use crate::lexer::{SourceSpan, TokenKind};
 
 use super::declarations::{binding_role, find_verb};
+use super::ins_local_calls;
 use super::source_tokens::FileTokens;
 use super::suggestion::{SuggestedEdit, SuggestedFix, SuggestionApplicability};
 
 /// The fix that writes the role the parameter declares at the call, in place
-/// of the role the call wrote or, for an `ins` parameter, where the call wrote
-/// none.
+/// of the role the call wrote or where the call wrote none.
 ///
 /// The error points at the argument's value. The role keyword is the token
 /// before it (after the `name:` of a named argument). A fix is offered only
-/// for a plain binding that can play the declared role, judged from how the
-/// binding was declared; whether it is still active is left to the next check.
-/// A view is never offered as an owner. Changing who owns a value changes the
-/// program, so the fix is `Review`.
+/// for a plain binding, or a field path of one for an omitted `erg` or `dat`,
+/// that can play the declared role, judged from how the binding was declared;
+/// whether it is still active is left to the next check. A view is never
+/// offered as an owner. Changing who owns a value changes the program, so the
+/// fix is `Review`, except for an omitted `erg` or `dat`: the compiler already
+/// executes that role, so writing it changes nothing but the source and the
+/// fix is `Safe` (REQ-OWN-0078).
 pub(super) fn use_declared_role(
     error_span: SourceSpan,
     callee: &str,
@@ -29,29 +32,80 @@ pub(super) fn use_declared_role(
         .role
         .clone();
     let value = tokens.starting_at(error_span.start)?;
-    let argument = tokens.identifier(value)?;
-    if !matches!(tokens.kind(value + 1)?, TokenKind::Comma | TokenKind::RightParen) {
+    let (root, last) = argument_path(tokens, value)?;
+    if !matches!(tokens.kind(last + 1)?, TokenKind::Comma | TokenKind::RightParen) {
         return None;
     }
-    let held = binding_role(programs, error_span, argument)?;
+    let held = binding_role(programs, error_span, root)?;
     if !can_play(&held, &declared) {
         return None;
     }
     let keyword = keyword(&declared);
     let before = value.checked_sub(1)?;
-    let edit = match written_role(tokens, before) {
+    let plain = last == value;
+    let (edit, applicability) = match written_role(tokens, before) {
         Some(written) if written == declared => return None,
-        Some(_) => SuggestedEdit { span: tokens.span(before)?, replacement: keyword.to_owned() },
-        None if declared == Role::Ins => {
-            let at = tokens.span(value)?.start;
-            SuggestedEdit { span: SourceSpan::new(at, at), replacement: format!("{keyword} ") }
+        Some(_) if plain => (
+            SuggestedEdit { span: tokens.span(before)?, replacement: keyword.to_owned() },
+            SuggestionApplicability::Review,
+        ),
+        None if matches!(declared, Role::Dat | Role::Erg) => {
+            (insertion(tokens, value, keyword)?, SuggestionApplicability::Safe)
         }
-        None => return None,
+        None if plain && declared == Role::Ins => {
+            (insertion(tokens, value, keyword)?, SuggestionApplicability::Review)
+        }
+        _ => return None,
     };
+    Some(SuggestedFix { title: format!("use `{keyword}`"), applicability, edits: vec![edit] })
+}
+
+/// The edit that writes `keyword` and a space in front of token `value`.
+fn insertion(tokens: &FileTokens, value: usize, keyword: &str) -> Option<SuggestedEdit> {
+    let at = tokens.span(value)?.start;
+    Some(SuggestedEdit { span: SourceSpan::new(at, at), replacement: format!("{keyword} ") })
+}
+
+/// The root binding of the argument that starts at token `first` and the index
+/// of its last token: a name, or a name followed by `.field` steps.
+fn argument_path(tokens: &FileTokens, first: usize) -> Option<(&str, usize)> {
+    let root = tokens.identifier(first)?;
+    let mut last = first;
+    while tokens.kind(last + 1) == Some(&TokenKind::Dot) {
+        tokens.identifier(last + 2)?;
+        last += 2;
+    }
+    Some((root, last))
+}
+
+/// The fix that declares a local binding `erg` in place of `ins`
+/// (REQ-VIEW-0090), and writes `ins` at the calls that relied on the old
+/// inference of an `ins` local (REQ-CLI-0009).
+///
+/// The error points at the declaration, which starts with the role keyword.
+/// An `ins` binding was a mutable local that the compiler already treated as
+/// its owner; `erg` is that owner, so only the keyword changes in the
+/// declaration. A call in the binding's scope that passed the binding with no
+/// role to an `ins` parameter was inferred; it now needs `ins` written, which
+/// is the one meaning it had, so the fix stays `Safe` and the fixed program
+/// checks in one round.
+pub(super) fn declare_as_owner(
+    error_span: SourceSpan,
+    name: &str,
+    programs: &[&Program],
+    tokens: &FileTokens,
+) -> Option<SuggestedFix> {
+    let keyword = tokens.starting_at(error_span.start)?;
+    if tokens.kind(keyword)? != &TokenKind::Ins {
+        return None;
+    }
+    let mut edits =
+        vec![SuggestedEdit { span: tokens.span(keyword)?, replacement: "erg".to_owned() }];
+    edits.extend(ins_local_calls::role_insertions(keyword, name, programs, tokens));
     Some(SuggestedFix {
-        title: format!("use `{keyword}`"),
-        applicability: SuggestionApplicability::Review,
-        edits: vec![edit],
+        title: "declare it with `erg`".to_owned(),
+        applicability: SuggestionApplicability::Safe,
+        edits,
     })
 }
 
@@ -73,7 +127,7 @@ fn can_play(held: &Role, declared: &Role) -> bool {
     *declared == Role::Abs || *held != Role::Abs
 }
 
-fn keyword(role: &Role) -> &'static str {
+pub(super) fn keyword(role: &Role) -> &'static str {
     match role {
         Role::Erg => "erg",
         Role::Abs => "abs",

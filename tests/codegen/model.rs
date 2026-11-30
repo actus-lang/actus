@@ -6,6 +6,7 @@ use actus::lexer::scan;
 use actus::parser::parse;
 use actus::semantic::analyze;
 
+/// REQ-CG-0001
 #[test]
 fn lowers_semantic_cleanup_plans_without_changing_order() {
     let source = "unsafe extern \"C\" verb make() -> Buffer; verb cleanup() { erg first = make(); erg second = make(); }";
@@ -25,6 +26,7 @@ fn lowers_semantic_cleanup_plans_without_changing_order() {
     );
 }
 
+/// REQ-CG-0001
 #[test]
 fn lowers_return_and_loop_unwinds_without_changing_scope_order() {
     let source = "unsafe extern \"C\" verb make() -> Buffer; verb control() { erg outer = make(); loop { erg inner = make(); break; } return; }";

@@ -3,10 +3,18 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 fn project(name: &str, source: &str) -> PathBuf {
-    let root =
-        std::env::temp_dir().join(format!("actus-control-flow-{name}-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-control-flow-{name}-{}", unique_suffix()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(root.join("src")).expect("create control flow fixture");
     fs::write(
@@ -97,6 +105,6 @@ fn large_unsigned_literals_keep_their_value() {
 /// iteration and overflow it long before the loop ends.
 #[test]
 fn temporaries_built_in_a_loop_reuse_one_stack_slot() {
-    let source = "struct Point {\n    x: Int,\n    y: Int,\n}\n\n\"\"\"Returns the sum of the x and y fields of a borrowed Point.\"\"\"\nverb sum(abs self: Point) -> Int {\n    return self.x + self.y;\n}\n\n\"\"\"Entry point that builds a Point and calls the sum method on a borrowed view of it fifty million times in a loop, and returns the accumulated total modulo 100.\"\"\"\nverb main() -> Int {\n    erg total = 0;\n    erg i = 0;\n    loop {\n        if i == 50000000 {\n            break;\n        }\n        erg p = Point { x: i % 7, y: 1 };\n        abs view = ref p;\n        total = total + view.sum();\n        i = i + 1;\n    }\n    return total % 100;\n}\n";
+    let source = "struct Point {\n    x: Int,\n    y: Int,\n}\n\n\"\"\"Returns the sum of the x and y fields of a borrowed Point.\"\"\"\nverb sum(abs self: Point) -> Int {\n    return self.x + self.y;\n}\n\n\"\"\"Entry point that builds a Point and calls the sum method on a borrowed view of it fifty million times in a loop, and returns the accumulated total modulo 100.\"\"\"\nverb main() -> Int {\n    erg total = 0;\n    erg i = 0;\n    loop {\n        if i == 50000000 {\n            break;\n        }\n        erg p = Point { x: i % 7, y: 1 };\n        abs view = ref p;\n        total = total + sum(self: abs view);\n        i = i + 1;\n    }\n    return total % 100;\n}\n";
     assert_eq!(run("loop-temporaries", source), Some(97));
 }

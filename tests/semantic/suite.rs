@@ -77,10 +77,11 @@ fn rejects_borrowing_non_owner_bindings() {
     );
 }
 
+/// REQ-OWN-0052, REQ-OWN-0071
 #[test]
 fn moves_dat_arguments_and_rejects_use_after_move() {
     let error = analyze_source(
-        "verb consume(dat packet: Buffer) { drop(packet); } verb caller() { erg buffer = make(); consume(packet: buffer); inspect(buffer); }",
+        "verb consume(dat packet: Buffer) { drop(packet); } verb caller() { erg buffer = make(); consume(packet: dat buffer); inspect(buffer); }",
     )
     .expect_err("a moved binding must not be reusable");
     assert!(matches!(error.kind, SemanticErrorKind::UseAfterMove { name } if name == "buffer"));
@@ -267,6 +268,7 @@ fn rejects_borrows_hidden_by_expression_grouping() {
     assert!(matches!(error.kind, SemanticErrorKind::BorrowedReturn { .. }));
 }
 
+/// REQ-OWN-0024
 #[test]
 fn transfers_ownership_when_initializing_an_erg_binding() {
     let error = analyze_source(
@@ -310,6 +312,7 @@ fn rejects_borrow_storage_in_a_longer_lived_owner() {
     );
 }
 
+/// REQ-CLEAN-0006, REQ-CLEAN-0012
 #[test]
 fn plans_lifo_cleanup_and_skips_moved_bindings() {
     let model = analyze_source(
@@ -326,6 +329,7 @@ fn plans_lifo_cleanup_and_skips_moved_bindings() {
     );
 }
 
+/// REQ-CLEAN-0011, REQ-CLEAN-0058, REQ-CLEAN-0063, REQ-CLEAN-0061
 #[test]
 fn plans_borrow_end_before_outer_owner_drop() {
     let model = analyze_source(
@@ -339,6 +343,7 @@ fn plans_borrow_end_before_outer_owner_drop() {
     );
 }
 
+/// REQ-CLEAN-0015
 #[test]
 fn plans_return_unwinding_without_dropping_the_returned_owner() {
     let model =
@@ -370,6 +375,7 @@ fn plans_return_unwinding_for_call_returns() {
     assert_eq!(semantic.return_unwind_plans.len(), 2);
 }
 
+/// REQ-CLEAN-0022
 #[test]
 fn unwinds_nested_scopes_on_return() {
     let model =
@@ -380,6 +386,7 @@ fn unwinds_nested_scopes_on_return() {
     assert!(scopes[1].actions.is_empty());
 }
 
+/// REQ-CLEAN-0015
 #[test]
 fn plans_break_and_continue_unwinding() {
     let model = analyze_source(

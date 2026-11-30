@@ -105,6 +105,32 @@ pub const PRINT_U64_SYMBOL: &str = "actus_print_u64";
 pub const PRINT_BOOL_SYMBOL: &str = "actus_print_bool";
 pub const PRINT_STRING_SYMBOL: &str = "actus_print_string";
 pub const WRITE_STRING_STDOUT_SYMBOL: &str = "actus_write_string_stdout";
+/// Stable runtime symbol writing a string to stderr with no newline (`eprint(string:)`).
+pub const WRITE_STRING_STDERR_SYMBOL: &str = "actus_write_string_stderr";
+/// Stable runtime symbols writing a signed 64-bit integer with no newline (`print(int:)`).
+pub const WRITE_I64_SYMBOL: &str = "actus_write_i64";
+/// Standard-error form of [`WRITE_I64_SYMBOL`].
+pub const WRITE_I64_STDERR_SYMBOL: &str = "actus_write_i64_stderr";
+/// Stable runtime symbol writing an unsigned 64-bit integer with no newline.
+pub const WRITE_U64_SYMBOL: &str = "actus_write_u64";
+/// Standard-error form of [`WRITE_U64_SYMBOL`].
+pub const WRITE_U64_STDERR_SYMBOL: &str = "actus_write_u64_stderr";
+/// Stable runtime symbol writing a boolean with no newline (`print(bool:)`).
+pub const WRITE_BOOL_SYMBOL: &str = "actus_write_bool";
+/// Standard-error form of [`WRITE_BOOL_SYMBOL`].
+pub const WRITE_BOOL_STDERR_SYMBOL: &str = "actus_write_bool_stderr";
+/// Formatted write of a signed 64-bit integer with no newline (`print(format:, int:)`).
+pub const WRITE_FORMAT_I64_SYMBOL: &str = "actus_write_format_i64";
+/// Standard-error form of [`WRITE_FORMAT_I64_SYMBOL`].
+pub const WRITE_FORMAT_I64_STDERR_SYMBOL: &str = "actus_write_format_i64_stderr";
+/// Formatted write of an unsigned 64-bit integer with no newline.
+pub const WRITE_FORMAT_U64_SYMBOL: &str = "actus_write_format_u64";
+/// Standard-error form of [`WRITE_FORMAT_U64_SYMBOL`].
+pub const WRITE_FORMAT_U64_STDERR_SYMBOL: &str = "actus_write_format_u64_stderr";
+/// Formatted write of a boolean with no newline (`print(format:, bool:)`).
+pub const WRITE_FORMAT_BOOL_SYMBOL: &str = "actus_write_format_bool";
+/// Standard-error form of [`WRITE_FORMAT_BOOL_SYMBOL`].
+pub const WRITE_FORMAT_BOOL_STDERR_SYMBOL: &str = "actus_write_format_bool_stderr";
 /// Stable runtime symbol for checked UTF-8 byte-length inspection.
 pub const STRING_LENGTH_SYMBOL: &str = "actus_string_length";
 /// Stable runtime symbol for checked UTF-8 byte inspection.

@@ -7,6 +7,7 @@ use crate::semantic::history::{OwnershipCause, OwnershipEventKind, Transition};
 use crate::semantic::state::{AccessState, OwnershipState};
 
 impl Analyzer {
+    /// REQ-OWN-0008: `case dat` marks the whole subject `Moved` before the arms are evaluated.
     pub(in crate::semantic) fn consume_case_subject(
         &mut self,
         subject: &Expr,
@@ -112,6 +113,8 @@ impl Analyzer {
     /// `erg` or move-only struct field, an enum payload, or an `erg` argument.
     /// A field of an owner moves by its field path (ADR-0046 2.2); any other
     /// source is consumed as for an `erg` binding.
+    /// REQ-OWN-0029: the source of a value stored into an owning slot moves, whether the type holds
+    /// a resource or only plain data.
     pub(in crate::semantic) fn consume_owned_source(
         &mut self,
         expression: &Expr,
@@ -175,7 +178,11 @@ impl Analyzer {
     /// owner live again: it owns the value it was just given. Nothing is
     /// released when the assigned expression itself consumed the old value
     /// (`b = grow(b: dat b)`), and a partially moved owner releases only the
-    /// fields it still owned.
+    /// fields it still owned. An owner whose value was moved or dropped holds
+    /// nothing: the assignment records no release and only revives it.
+    /// REQ-OWN-0049: the assignment makes a moved or dropped binding active again.
+    /// REQ-CLEAN-0055: such an assignment releases nothing.
+    /// REQ-CLEAN-0068: an arena binding keeps its provenance and the arena it replaces is released.
     pub(in crate::semantic) fn replace_owned_value(&mut self, index: usize, span: SourceSpan) {
         let binding = &self.model.bindings[index];
         if !matches!(binding.role, Role::Erg | Role::Dat) {
@@ -217,6 +224,7 @@ impl Analyzer {
         }
     }
 
+    /// REQ-VIEW-0056: an `ins` loan cannot initialize an owner.
     fn validate_owner_source(
         &self,
         expression: &Expr,
@@ -298,6 +306,40 @@ impl Analyzer {
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
         self.ensure_readable(index, name, span)?;
+        self.ensure_writable_role_and_access(index, name, span)
+    }
+
+    /// Checks that a whole assignment to the binding `index` is allowed. A
+    /// binding whose value was moved or dropped passes the ownership check,
+    /// because the assignment reads nothing and gives the binding a new
+    /// value; every other check is the one of a live binding: not `abs`, not
+    /// frozen. A partially moved binding is still rejected (ADR-0132 leaves
+    /// that rule unchanged). Only `visit_assignment` calls it, so every other
+    /// write to a moved binding stays rejected by `ensure_mutable`.
+    /// REQ-OWN-0049: a moved or dropped binding can be assigned like a live one.
+    /// REQ-VIEW-0047: a frozen binding is still rejected.
+    pub(in crate::semantic) fn ensure_assignable(
+        &self,
+        index: usize,
+        name: &str,
+        span: SourceSpan,
+    ) -> Result<(), SemanticError> {
+        if !matches!(
+            self.model.bindings[index].ownership,
+            OwnershipState::Moved | OwnershipState::Dropped
+        ) {
+            self.ensure_readable(index, name, span)?;
+        }
+        self.ensure_writable_role_and_access(index, name, span)
+    }
+
+    /// REQ-OWN-0058, REQ-VIEW-0081: an `abs` binding or element place is read-only; only `erg` mutates.
+    fn ensure_writable_role_and_access(
+        &self,
+        index: usize,
+        name: &str,
+        span: SourceSpan,
+    ) -> Result<(), SemanticError> {
         if self.model.bindings[index].role == Role::Abs {
             return Err(SemanticError {
                 kind: SemanticErrorKind::InvalidMutation { name: name.to_owned() },
@@ -316,12 +358,18 @@ impl Analyzer {
         Ok(())
     }
 
+    /// REQ-CLEAN-0014: an owner frozen by a live view cannot be dropped. REQ-CLEAN-0011: an `abs`
+    /// view or an `ins` loan is never dropped.
+    /// REQ-CLEAN-0034: `drop(x)` ends the ownership of `x` and plans its cleanup where it is
+    /// written.
+    /// REQ-VIEW-0069: a source owner cannot be dropped while a view of it is live.
     pub(in crate::semantic) fn drop_binding(
         &mut self,
         name: &str,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
         let index = self.binding(name, span)?;
+        self.reject_write_to_pending_loan(index, "", span)?;
         let binding = &self.model.bindings[index];
         if matches!(binding.role, Role::Abs | Role::Ins) {
             return Err(SemanticError {

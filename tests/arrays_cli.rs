@@ -1,8 +1,19 @@
 #[cfg(unix)]
 use std::fs;
+#[cfg(unix)]
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[cfg(unix)]
 use actus::cli::run_with_args;
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+#[cfg(unix)]
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 #[cfg(unix)]
 #[test]
@@ -24,6 +35,7 @@ fn executes_indexed_pack_field_reads_and_writes_natively() {
     assert_eq!(status.code(), Some(42));
 }
 
+/// REQ-CG-0004
 #[cfg(unix)]
 #[test]
 fn executes_nested_indexed_pack_field_access_natively() {
@@ -108,7 +120,7 @@ fn executes_generated_serialization_encoder_natively() {
 #[test]
 fn checks_generated_serialization_verbs_before_emission() {
     let root = std::env::temp_dir()
-        .join(format!("actus-generated-serialization-check-{}", std::process::id()));
+        .join(format!("actus-generated-serialization-check-{}", unique_suffix()));
     let input = root.with_extension("act");
     let source = "pack FramePack { erg storage: Array[u8, 8]; layout little; fields { erg byte_0: u8 at 0; erg byte_1: u8 at 8; erg byte_2: u8 at 16; erg byte_3: u8 at 24; erg byte_4: u8 at 32; erg byte_5: u8 at 40; erg byte_6: u8 at 48; erg byte_7: u8 at 56; } } serialize Frame from FramePack { layout little; version u16 at 0; payload bytes at 2 length 1; checksum crc32 over 0 .. 3 at 3; } verb main() -> Int { erg source = FramePack { storage: Array[u8, 8](), }; erg encoded_output = Buffer[0]; erg migrated_output = Buffer[0]; erg version: u16 = 1u16; erg encoded = frame_encode(value: abs source, output: ins encoded_output); erg decoded = frame_decode(input: abs encoded_output, expected_version: abs version); erg valid = frame_validate(frame: abs encoded_output, expected_version: abs version); erg migrated = frame_migrate(input: abs encoded_output, from_version: abs version, to_version: abs version, output: ins migrated_output); return 0; }";
     fs::write(&input, source).expect("write serialization check fixture");
@@ -182,8 +194,7 @@ fn matches_reference_bytes_after_generated_serialization_migration() {
 #[cfg(unix)]
 #[test]
 fn emits_object_and_executable_for_the_same_serialization_contract() {
-    let root =
-        std::env::temp_dir().join(format!("actus-serialization-parity-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-serialization-parity-{}", unique_suffix()));
     let input = root.with_extension("act");
     let object = root.with_extension("o");
     let executable = root.with_extension("bin");
@@ -226,16 +237,18 @@ fn emits_object_and_executable_for_the_same_serialization_contract() {
     let _ = fs::remove_file(executable);
 }
 
+/// REQ-COPY-0019
 #[cfg(unix)]
 #[test]
 fn executes_inferred_abs_and_ins_roles_natively() {
     let status = run_array_fixture(
         "inferred-ownership-roles",
-        "verb read(abs value: Int) -> Int { return 41; } verb update(ins value: Int) -> Int { value += 1; return 1; } verb main() -> Int { erg source = 1; abs view = ref source; erg first = read(value: view); ins mutable = 0; erg updated = update(value: mutable); return first + updated; }",
+        "verb read(abs value: Int) -> Int { return 41; } verb update(ins value: Int) -> Int { value += 1; return 1; } verb forward(ins value: Int) -> Int { return update(value: value); } verb main() -> Int { erg source = 1; abs view = ref source; erg first = read(value: view); erg mutable: Int = 0; erg updated = forward(value: ins mutable); return first + updated; }",
     );
     assert_eq!(status.code(), Some(42));
 }
 
+/// REQ-VIEW-0035
 #[cfg(unix)]
 #[test]
 fn executes_generated_scalar_abs_argument_natively() {
@@ -246,6 +259,7 @@ fn executes_generated_scalar_abs_argument_natively() {
     assert_eq!(status.code(), Some(42));
 }
 
+/// REQ-VIEW-0035
 #[cfg(unix)]
 #[test]
 fn executes_generated_indexed_scalar_abs_argument_natively() {
@@ -269,8 +283,8 @@ fn executes_generated_named_offset_scalar_abs_argument_natively() {
 #[cfg(unix)]
 #[test]
 fn emits_object_and_executable_for_generated_scalar_abs_argument() {
-    let root = std::env::temp_dir()
-        .join(format!("actus-generated-scalar-abs-parity-{}", std::process::id()));
+    let root =
+        std::env::temp_dir().join(format!("actus-generated-scalar-abs-parity-{}", unique_suffix()));
     let input = root.with_extension("act");
     let object = root.with_extension("o");
     let executable = root.with_extension("bin");
@@ -313,6 +327,7 @@ fn emits_object_and_executable_for_generated_scalar_abs_argument() {
     let _ = fs::remove_file(executable);
 }
 
+/// REQ-CG-0004
 #[cfg(unix)]
 #[test]
 fn executes_indexed_array_backed_pack_storage_natively() {
@@ -441,6 +456,7 @@ fn executes_pack_backed_array_iteration_natively() {
     assert_eq!(status.code(), Some(42));
 }
 
+/// REQ-COPY-0003, REQ-CG-0005
 #[cfg(unix)]
 #[test]
 fn executes_explicit_scalar_copy_natively() {
@@ -451,6 +467,7 @@ fn executes_explicit_scalar_copy_natively() {
     assert_eq!(status.code(), Some(42));
 }
 
+/// REQ-TYPE-0004, REQ-CG-0003, REQ-CG-0006
 #[cfg(unix)]
 #[test]
 fn executes_direct_and_computed_fixed_slot_selection_natively() {
@@ -893,6 +910,7 @@ fn restores_an_ins_buffer_when_short_circuit_evaluates_the_rhs() {
     assert_eq!(status.code(), Some(7));
 }
 
+/// REQ-CLEAN-0070
 #[cfg(unix)]
 #[test]
 fn preserves_nested_case_loop_control_after_short_circuit_evaluation() {
@@ -1018,6 +1036,7 @@ fn reports_a_dynamic_value_that_exceeds_u8_range() {
     );
 }
 
+/// REQ-CG-0003, REQ-TYPE-0006
 #[cfg(unix)]
 #[test]
 fn reports_a_dynamic_array_index_out_of_bounds() {
@@ -1074,11 +1093,12 @@ fn executes_nested_place_in_a_generic_array_aggregate() {
 fn places_contiguous_arrays_in_an_arena_without_reallocation() {
     let status = run_array_fixture(
         "array-arena",
-        "verb main() -> Int { erg arena: Arena[128] = Arena[128](); erg values: Array[Int, 4] = arena.place(value: Array[Int, 4]()); values[2] = 41; return values[2] + 1; }",
+        "verb main() -> Int { erg arena: Arena[128] = Arena[128](); erg values: Array[Int, 4] = place(arena: ins arena, value: Array[Int, 4]()); values[2] = 41; return values[2] + 1; }",
     );
     assert_eq!(status.code(), Some(42));
 }
 
+/// REQ-CG-0004
 #[cfg(unix)]
 #[test]
 fn mutates_indexed_pack_fields_in_place() {
@@ -1132,7 +1152,7 @@ fn mutates_an_indexed_ins_slot_and_reuses_the_array_owner() {
 #[cfg(unix)]
 #[test]
 fn emits_identical_objects_for_repeated_array_builds() {
-    let root = std::env::temp_dir().join(format!("actus-array-repeat-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-array-repeat-{}", unique_suffix()));
     let input = root.with_extension("act");
     let first = root.with_extension("first.o");
     let second = root.with_extension("second.o");
@@ -1168,7 +1188,8 @@ fn emits_identical_objects_for_repeated_array_builds() {
 /// (ADR-0117).
 #[cfg(unix)]
 fn assert_check_failure(name: &str, source: &str, message: &str, column: usize) {
-    let root = std::env::temp_dir().join(format!("actus-{name}-{}", std::process::id()));
+    let suffix = unique_suffix();
+    let root = std::env::temp_dir().join(format!("actus-{name}-{suffix}"));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");
     fs::write(&input, source).expect("write array fixture");
@@ -1191,14 +1212,14 @@ fn assert_check_failure(name: &str, source: &str, message: &str, column: usize) 
     assert_eq!(execution.status.code(), Some(101), "{name}: {:?}", execution.status);
     assert!(
         stderr.starts_with(&format!("error: {message} at "))
-            && stderr.ends_with(&format!("{name}-{}.act:1:{column}\n", std::process::id())),
+            && stderr.ends_with(&format!("{name}-{suffix}.act:1:{column}\n")),
         "{name} reported {stderr:?}"
     );
 }
 
 #[cfg(unix)]
 fn run_array_fixture(name: &str, source: &str) -> std::process::ExitStatus {
-    let root = std::env::temp_dir().join(format!("actus-{name}-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-{name}-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");
     fs::write(&input, source).expect("write array fixture");

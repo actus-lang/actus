@@ -1,5 +1,6 @@
 use std::fs;
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use object::{Object, ObjectSection, ObjectSymbol};
 
@@ -7,6 +8,14 @@ use object::{Object, ObjectSection, ObjectSymbol};
 const HOST_OBJECT_BACKEND: &str = "llvm";
 #[cfg(all(not(feature = "llvm"), feature = "cranelift"))]
 const HOST_OBJECT_BACKEND: &str = "cranelift";
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 fn write_region_object_fixture(root: &std::path::Path, logical_length: &str) {
     let source_root = root.join("src");
@@ -125,7 +134,7 @@ fn build_object(root: &std::path::Path) -> Vec<u8> {
 
 #[test]
 fn hosted_std_region_operations_build_and_run() {
-    let root = std::env::temp_dir().join(format!("actus-std-region-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-std-region-{}", unique_suffix()));
     let source_root = root.join("src");
     let output = root.join("region-example");
     fs::create_dir_all(&source_root).expect("fixture source directory should be created");
@@ -166,9 +175,9 @@ fn hosted_std_region_operations_build_and_run() {
 #[test]
 fn freestanding_region_objects_have_compatible_backend_runtime_symbols() {
     let cranelift_root =
-        std::env::temp_dir().join(format!("actus-freestanding-region-clif-{}", std::process::id()));
+        std::env::temp_dir().join(format!("actus-freestanding-region-clif-{}", unique_suffix()));
     let llvm_root =
-        std::env::temp_dir().join(format!("actus-freestanding-region-llvm-{}", std::process::id()));
+        std::env::temp_dir().join(format!("actus-freestanding-region-llvm-{}", unique_suffix()));
     write_freestanding_region_fixture(&cranelift_root, "cranelift");
     write_freestanding_region_fixture(&llvm_root, "llvm");
     let cranelift_symbols = freestanding_undefined_symbols(&build_region_object(&cranelift_root));
@@ -200,7 +209,7 @@ fn freestanding_region_objects_have_compatible_backend_runtime_symbols() {
 
 #[test]
 fn hosted_std_region_inspection_and_clean_remap_run_natively() {
-    let root = std::env::temp_dir().join(format!("actus-std-region-remap-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-std-region-remap-{}", unique_suffix()));
     let source_root = root.join("src");
     let output = root.join("region-remap-example");
     fs::create_dir_all(&source_root).expect("fixture source directory should be created");
@@ -317,7 +326,7 @@ verb main() -> Int {
 
 #[test]
 fn hosted_std_region_bounded_ranges_run_natively() {
-    let root = std::env::temp_dir().join(format!("actus-std-region-range-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-std-region-range-{}", unique_suffix()));
     let source_root = root.join("src");
     let output = root.join("region-range-example");
     fs::create_dir_all(&source_root).expect("fixture source directory should be created");
@@ -443,8 +452,7 @@ verb main() -> Int {
 
 #[test]
 fn hosted_std_region_volatile_ranges_run_with_explicit_effects() {
-    let root =
-        std::env::temp_dir().join(format!("actus-std-region-volatile-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-std-region-volatile-{}", unique_suffix()));
     let source_root = root.join("src");
     let output = root.join("region-volatile-example");
     fs::create_dir_all(&source_root).expect("fixture source directory should be created");
@@ -527,7 +535,7 @@ verb main() -> Int {
 
 #[test]
 fn hosted_std_region_accepts_exact_128_kib_bulk_transfer() {
-    let root = std::env::temp_dir().join(format!("actus-std-region-128k-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-std-region-128k-{}", unique_suffix()));
     let source_root = root.join("src");
     let output = root.join("region-128k-example");
     fs::create_dir_all(&source_root).expect("fixture source directory should be created");
@@ -566,7 +574,7 @@ fn hosted_std_region_accepts_exact_128_kib_bulk_transfer() {
 
 #[test]
 fn hosted_std_region_write_publish_and_read_are_visible() {
-    let root = std::env::temp_dir().join(format!("actus-std-region-write-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-std-region-write-{}", unique_suffix()));
     let source_root = root.join("src");
     let output = root.join("region-write-example");
     fs::create_dir_all(&source_root).expect("fixture source directory should be created");
@@ -603,7 +611,7 @@ fn hosted_std_region_write_publish_and_read_are_visible() {
 
 #[test]
 fn hosted_std_region_rejects_out_of_window_read_without_trap() {
-    let root = std::env::temp_dir().join(format!("actus-std-region-bounds-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-std-region-bounds-{}", unique_suffix()));
     let source_root = root.join("src");
     let output = root.join("region-bounds-example");
     fs::create_dir_all(&source_root).expect("fixture source directory should be created");
@@ -640,10 +648,10 @@ fn hosted_std_region_rejects_out_of_window_read_without_trap() {
     let _ = fs::remove_dir_all(root);
 }
 
+/// REQ-OWN-0072
 #[test]
 fn hosted_std_region_pinning_blocks_remap_until_unpinned() {
-    let root =
-        std::env::temp_dir().join(format!("actus-std-region-pinning-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-std-region-pinning-{}", unique_suffix()));
     let source_root = root.join("src");
     let output = root.join("region-pinning-example");
     fs::create_dir_all(&source_root).expect("fixture source directory should be created");
@@ -680,9 +688,10 @@ fn hosted_std_region_pinning_blocks_remap_until_unpinned() {
     let _ = fs::remove_dir_all(root);
 }
 
+/// REQ-CLEAN-0074
 #[test]
 fn hosted_std_region_rejects_access_after_close_without_trap() {
-    let root = std::env::temp_dir().join(format!("actus-std-region-closed-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-std-region-closed-{}", unique_suffix()));
     let source_root = root.join("src");
     let output = root.join("region-closed-example");
     fs::create_dir_all(&source_root).expect("fixture source directory should be created");
@@ -719,10 +728,10 @@ fn hosted_std_region_rejects_access_after_close_without_trap() {
     let _ = fs::remove_dir_all(root);
 }
 
+/// REQ-OWN-0069, REQ-OWN-0070, REQ-CLEAN-0073, REQ-CLEAN-0075
 #[test]
 fn hosted_std_region_cleanup_handles_early_return_and_nested_transfer() {
-    let root =
-        std::env::temp_dir().join(format!("actus-std-region-cleanup-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-std-region-cleanup-{}", unique_suffix()));
     let source_root = root.join("src");
     let output = root.join("region-cleanup-example");
     fs::create_dir_all(&source_root).expect("fixture source directory should be created");
@@ -874,9 +883,9 @@ verb main() -> Int {
 #[test]
 fn hosted_region_object_has_bounded_abi_sections_and_relocations() {
     let small_root =
-        std::env::temp_dir().join(format!("actus-region-object-small-{}", std::process::id()));
+        std::env::temp_dir().join(format!("actus-region-object-small-{}", unique_suffix()));
     let large_root =
-        std::env::temp_dir().join(format!("actus-region-object-large-{}", std::process::id()));
+        std::env::temp_dir().join(format!("actus-region-object-large-{}", unique_suffix()));
     write_region_object_fixture(&small_root, "1u64");
     write_region_object_fixture(&large_root, "4294967296u64");
 
@@ -910,8 +919,7 @@ fn hosted_region_object_has_bounded_abi_sections_and_relocations() {
 
     assert!(large_bytes.len() <= small_bytes.len() * 2, "logical extent inflated object size");
 
-    let inline_root =
-        std::env::temp_dir().join(format!("actus-inline-object-{}", std::process::id()));
+    let inline_root = std::env::temp_dir().join(format!("actus-inline-object-{}", unique_suffix()));
     write_inline_object_fixture(&inline_root);
     let inline_bytes = build_object(&inline_root);
     let inline = object::File::parse(inline_bytes.as_slice()).expect("parse inline object");
@@ -932,8 +940,7 @@ fn hosted_region_object_has_bounded_abi_sections_and_relocations() {
 #[cfg(all(not(target_os = "macos"), feature = "cranelift", feature = "llvm"))]
 #[test]
 fn freestanding_region_object_imports_only_target_provider_bridges() {
-    let root =
-        std::env::temp_dir().join(format!("actus-freestanding-region-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-freestanding-region-{}", unique_suffix()));
     let source_root = root.join("src");
     fs::create_dir_all(&source_root)
         .expect("freestanding fixture source directory should be created");
@@ -1111,7 +1118,7 @@ fn freestanding_region_object_scales_logical_capacity_with_bounded_output() {
 
     for (case_index, logical_length) in logical_lengths.iter().enumerate() {
         let root = std::env::temp_dir()
-            .join(format!("actus-freestanding-region-scale-{}-{case_index}", std::process::id()));
+            .join(format!("actus-freestanding-region-scale-{}-{case_index}", unique_suffix()));
         let source_root = root.join("src");
         fs::create_dir_all(&source_root)
             .expect("freestanding scale fixture source directory should be created");

@@ -44,19 +44,16 @@ fn validate_instruction_kind(instruction: &BackendInstruction) -> Result<(), Bac
         BackendInstruction::Call { callee, .. } if callee.as_str().is_empty() => {
             Err(BackendContractError::InvalidCallSymbol)
         }
+        BackendInstruction::DynamicObjectConstruct { .. }
+        | BackendInstruction::DynamicCall { .. } => validate_dynamic_instruction(instruction),
         BackendInstruction::TrapIfArrayIndexOutOfBounds { capacity, .. } if *capacity == 0 => {
             Err(BackendContractError::InvalidLayout("array index guard requires non-zero capacity"))
         }
         BackendInstruction::Fail { failure, .. } => super::super::abi::validate_failure(failure),
-        BackendInstruction::EnumDiscriminant { layout, .. } => layout.validate(),
-        BackendInstruction::EnumPayload { layout, payload_type, .. }
-        | BackendInstruction::EnumPayloadBinding { layout, payload_type, .. } => {
-            layout.validate()?;
-            validate_value_type(*payload_type)
-        }
-        BackendInstruction::EnumConstruct { discriminant, layout, payload_type, .. } => {
-            validate_enum_construct(*discriminant, *layout, *payload_type)
-        }
+        BackendInstruction::EnumDiscriminant { .. }
+        | BackendInstruction::EnumPayload { .. }
+        | BackendInstruction::EnumPayloadBinding { .. }
+        | BackendInstruction::EnumConstruct { .. } => validate_enum_instruction(instruction),
         BackendInstruction::Cleanup { action, operand, .. } => {
             validate_cleanup_operand(action, operand.clone())
         }
@@ -86,6 +83,39 @@ fn validate_instruction_kind(instruction: &BackendInstruction) -> Result<(), Bac
         }
         _ => Ok(()),
     }
+}
+
+fn validate_enum_instruction(instruction: &BackendInstruction) -> Result<(), BackendContractError> {
+    match instruction {
+        BackendInstruction::EnumDiscriminant { layout, .. } => layout.validate(),
+        BackendInstruction::EnumPayload { layout, payload_type, .. }
+        | BackendInstruction::EnumPayloadBinding { layout, payload_type, .. } => {
+            layout.validate()?;
+            validate_value_type(*payload_type)
+        }
+        BackendInstruction::EnumConstruct { discriminant, layout, payload_type, .. } => {
+            validate_enum_construct(*discriminant, *layout, *payload_type)
+        }
+        _ => Ok(()),
+    }
+}
+
+/// REQ-CG-0012: a dynamic object names a vtable and gives it one or more
+/// slots that are performances, and a dynamic call is typed by a performance.
+fn validate_dynamic_instruction(
+    instruction: &BackendInstruction,
+) -> Result<(), BackendContractError> {
+    let performance = crate::codegen::SymbolKind::Performance;
+    let valid = match instruction {
+        BackendInstruction::DynamicObjectConstruct { vtable, slots, .. } => {
+            vtable.kind() == crate::codegen::SymbolKind::Vtable
+                && !slots.is_empty()
+                && slots.iter().all(|slot| slot.kind() == performance)
+        }
+        BackendInstruction::DynamicCall { callee, .. } => callee.kind() == performance,
+        _ => true,
+    };
+    valid.then_some(()).ok_or(BackendContractError::InvalidDynamicInstruction)
 }
 
 fn validate_scalar_loan_type(ty: super::BackendValueType) -> Result<(), BackendContractError> {

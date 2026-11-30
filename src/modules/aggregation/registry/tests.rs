@@ -399,3 +399,91 @@ fn spelling_resolves_in_the_scope_of_the_resolving_module() {
         Some(declaration("app", super::ROOT_MODULE_PATH, "IoError"))
     );
 }
+
+/// How the resolution leaves the last `erg` of the body of `main`.
+fn resolved_shape(declarations: &str, body: &str) -> String {
+    let program = standalone_program(&format!("{declarations} verb main() {{ {body} }}"));
+    let crate::ast::TopLevelDecl::Verb(verb) = program.declarations.last().expect("main") else {
+        panic!("expected a verb")
+    };
+    let Some(crate::ast::Stmt::OwnerDecl { initializer, .. }) = verb.body.statements.last() else {
+        panic!("expected an owner declaration")
+    };
+    match initializer {
+        crate::ast::Expr::Constructor { enum_type, variant, arguments, .. } => {
+            format!("constructor {enum_type}.{variant}/{}", arguments.len())
+        }
+        crate::ast::Expr::FieldAccess { field, .. } => format!("field {field}"),
+        crate::ast::Expr::DottedCall { name, .. } => format!("method {name}"),
+        other => format!("{other:?}"),
+    }
+}
+
+const ENUMS: &str = "enum Shape { Circle(Int), Dot, } enum Outcome[T] { Done(T), Fail, } \
+                     struct Point { x: Int, }";
+
+/// REQ-TYPE-0015
+#[test]
+fn a_dotted_call_on_a_declared_enum_is_a_constructor() {
+    assert_eq!(resolved_shape(ENUMS, "erg v = Shape.Circle(2);"), "constructor Shape.Circle/1");
+}
+
+/// REQ-TYPE-0015
+#[test]
+fn a_field_access_on_a_declared_enum_is_a_constructor_without_arguments() {
+    assert_eq!(resolved_shape(ENUMS, "erg v = Shape.Dot;"), "constructor Shape.Dot/0");
+}
+
+/// REQ-TYPE-0015
+#[test]
+fn a_generic_enum_keeps_its_type_arguments() {
+    assert_eq!(
+        resolved_shape(ENUMS, "erg v = Outcome[Int].Done(1);"),
+        "constructor Outcome[Int].Done/1"
+    );
+    assert_eq!(
+        resolved_shape(ENUMS, "erg v = Outcome[Int].Fail;"),
+        "constructor Outcome[Int].Fail/0"
+    );
+}
+
+/// REQ-TYPE-0015
+#[test]
+fn the_enums_of_the_compiler_are_resolved_without_a_declaration() {
+    for (initializer, expected) in [
+        ("Option[Int].Some(1)", "constructor Option[Int].Some/1"),
+        ("Option[Int].None", "constructor Option[Int].None/0"),
+        ("Result[Int, Int].Ok(1)", "constructor Result[Int, Int].Ok/1"),
+        ("Result[Int, Int].Err(1)", "constructor Result[Int, Int].Err/1"),
+    ] {
+        assert_eq!(resolved_shape("", &format!("erg v = {initializer};")), expected);
+    }
+}
+
+/// REQ-TYPE-0015
+#[test]
+fn a_field_access_and_a_dotted_call_on_a_value_are_not_constructors() {
+    let point = "erg point = Point { x: 1, }; ";
+    assert_eq!(resolved_shape(ENUMS, &format!("{point}erg v = point.x;")), "field x");
+    assert_eq!(resolved_shape(ENUMS, &format!("{point}erg v = point.flip();")), "method flip");
+}
+
+/// REQ-TYPE-0015
+#[test]
+fn an_enum_that_a_namespace_qualifies_is_a_constructor() {
+    let registry = reexport_registry();
+    let (tokens, errors) = crate::lexer::scan("verb main() { erg v = config::ParseError.Bad(1); }");
+    assert!(errors.is_empty());
+    let mut program = crate::parser::parse(tokens).expect("the source parses");
+    registry.annotate_program_headers("app", &mut program);
+    let crate::ast::TopLevelDecl::Verb(verb) = &program.declarations[0] else {
+        panic!("expected a verb")
+    };
+    let crate::ast::Stmt::OwnerDecl { initializer, .. } = &verb.body.statements[0] else {
+        panic!("expected an owner declaration")
+    };
+    let crate::ast::Expr::Constructor { enum_type, variant, .. } = initializer else {
+        panic!("a qualified enum is a constructor, got {initializer:?}")
+    };
+    assert_eq!((enum_type.name.as_str(), variant.as_str()), ("config::ParseError", "Bad"));
+}

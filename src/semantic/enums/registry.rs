@@ -74,6 +74,7 @@ impl Analyzer {
         result
     }
 
+    /// REQ-TYPE-0003, REQ-OWN-0028: a recursive definition without indirection is rejected.
     pub(in crate::semantic) fn validate_recursive_types(&self) -> Result<(), SemanticError> {
         let graph = self.type_dependency_graph();
         let mut visited = HashSet::new();

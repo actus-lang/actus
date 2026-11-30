@@ -1,7 +1,7 @@
 use crate::ast::{Block, BuiltinType, Expr, Stmt, TypeName};
 use crate::lexer::SourceSpan;
 
-use super::super::errors::{SemanticError, SemanticErrorKind};
+use super::super::errors::{RealtimeError, SemanticError, SemanticErrorKind};
 use super::Analyzer;
 
 impl Analyzer {
@@ -13,7 +13,10 @@ impl Analyzer {
             });
         }
         if self.current_realtime {
-            return Err(SemanticError { kind: SemanticErrorKind::RealtimeFloatingPoint, span });
+            return Err(SemanticError {
+                kind: SemanticErrorKind::Realtime(RealtimeError::FloatingPoint),
+                span,
+            });
         }
         Ok(())
     }
@@ -87,7 +90,8 @@ pub(crate) fn is_origin_return_expression(expression: &Expr) -> bool {
         Expr::Borrow { expression, .. } | Expr::Grouping { expression, .. } => {
             is_origin_return_expression(expression)
         }
-        Expr::Call { .. } | Expr::MethodCall { .. } => true,
+        Expr::Call { .. } => true,
+        Expr::Constructor { arguments, .. } => !arguments.is_empty(),
         _ => false,
     }
 }
@@ -145,7 +149,8 @@ pub(crate) fn expression_span(expression: &Expr) -> SourceSpan {
         | Expr::Borrow { span, .. }
         | Expr::Try { span, .. }
         | Expr::Call { span, .. }
-        | Expr::MethodCall { span, .. }
+        | Expr::DottedCall { span, .. }
+        | Expr::Constructor { span, .. }
         | Expr::StructLit { span, .. }
         | Expr::FieldAccess { span, .. }
         | Expr::Index { span, .. }

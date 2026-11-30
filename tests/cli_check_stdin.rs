@@ -6,8 +6,17 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde_json::Value;
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 /// The path in a JSON string field, compared by component so that `/` and the
 /// Windows `\` separator are the same.
@@ -29,8 +38,7 @@ const DOCUMENTED_MAIN: &str =
 const DOCUMENTED_CIRCLE: &str = "\"\"\"Return the area of the unit circle used by the test.\"\"\"\nopen verb area() -> Int {\n    return 1;\n}\n";
 
 fn project(name: &str, files: &[(&str, &str)]) -> PathBuf {
-    let root =
-        std::env::temp_dir().join(format!("actus-check-stdin-{name}-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-check-stdin-{name}-{}", unique_suffix()));
     let _ = fs::remove_dir_all(&root);
     let defaults = [
         ("Actus.toml", MANIFEST),

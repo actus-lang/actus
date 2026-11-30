@@ -43,9 +43,11 @@ the current cursor and exclusive payload limit. `next_component(ins iter)`
 mutates only that iterator state and writes the next descriptor into its
 caller-owned result slot.
 
-The compiler marks the returned descriptor as an `abs` view whose single origin
-is the `abs Path` argument. The origin is live only for the returned binding's
-scope. The runtime never allocates, retains the source pointer, or converts
+[REQ-VIEW-0078] The compiler marks the returned descriptor as an `abs` view
+whose single origin is the `abs Path` argument. The origin is live only for the
+returned binding's scope.
+
+The runtime never allocates, retains the source pointer, or converts
 POSIX bytes or Windows UTF-16 units to `String`.
 
 ## Consequences

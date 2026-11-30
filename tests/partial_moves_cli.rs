@@ -160,7 +160,7 @@ fn check_rejects_whole_use_and_repeated_moves_after_a_partial_move() {
 }
 
 const TRACKED: &str = "struct Tracker { id: Int, } \
-perform Drop for Tracker { verb drop(ins self: Tracker) { print(self.id); } } \
+perform Drop for Tracker { verb drop(ins self: Tracker) { println(int: self.id); } } \
 struct Pair { erg a: Tracker, erg b: Tracker, } verb consume(dat x: Tracker) { drop(x); } ";
 
 #[test]
@@ -169,19 +169,19 @@ fn native_cleanup_of_a_partially_moved_owner_releases_the_rest_once() {
         // `a` is released by the callee, the explicit drop releases only `b`.
         (
             "explicit-drop",
-            "erg c = Pair { a: Tracker { id: 1, }, b: Tracker { id: 2, }, }; consume(x: dat c.a); print(7); drop(c); print(8);",
+            "erg c = Pair { a: Tracker { id: 1, }, b: Tracker { id: 2, }, }; consume(x: dat c.a); println(int: 7); drop(c); println(int: 8);",
             "1\n7\n2\n8\n",
         ),
         // The scope end releases only the field that stayed.
         (
             "scope-end",
-            "erg c = Pair { a: Tracker { id: 1, }, b: Tracker { id: 2, }, }; consume(x: dat c.b); print(7);",
+            "erg c = Pair { a: Tracker { id: 1, }, b: Tracker { id: 2, }, }; consume(x: dat c.b); println(int: 7);",
             "2\n7\n1\n",
         ),
         // Every field moved: nothing is left for the owner to release.
         (
             "all-moved",
-            "erg c = Pair { a: Tracker { id: 1, }, b: Tracker { id: 2, }, }; consume(x: dat c.a); consume(x: dat c.b); print(7);",
+            "erg c = Pair { a: Tracker { id: 1, }, b: Tracker { id: 2, }, }; consume(x: dat c.a); consume(x: dat c.b); println(int: 7);",
             "1\n2\n7\n",
         ),
     ] {
@@ -193,6 +193,7 @@ fn native_cleanup_of_a_partially_moved_owner_releases_the_rest_once() {
     }
 }
 
+/// REQ-CLEAN-0002, REQ-CLEAN-0019
 #[test]
 fn native_cleanup_of_a_partially_moved_owner_has_no_double_free_and_no_leak() {
     if !valgrind_installed() {

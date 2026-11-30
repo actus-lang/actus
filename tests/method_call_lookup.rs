@@ -1,18 +1,19 @@
-//! A method call resolves to the verb of its receiver's own type. A performance
+//! A call `seek(self: ROLE x, ...)` resolves to the verb or role method whose `self` takes the type of `x`. A performance
 //! of the same method name for another type (`File` performing `seek`) must not
 //! capture the call while that receiver has no performance of its own.
 
 use std::fs;
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 const MAIN: &str = "import { open cursor, open file };
 verb main() -> Int {
     erg c: Cursor = Cursor { position: 1 };
     erg f: File = File { descriptor: 0 };
     erg offset = 2;
-    erg moved = c.seek(offset: offset);
+    erg moved = seek(self: ins c, offset: offset);
     erg origin = 4;
-    erg other = f.seek(from: dat origin);
+    erg other = seek(self: ins f, from: dat origin);
     return moved + other;
 }
 ";
@@ -24,9 +25,16 @@ open role Seeker { verb seek(ins self: File, dat from: Int) -> Int; }
 open perform Seeker for File { verb seek(ins self: File, dat from: Int) -> Int { return self.descriptor * 10 + from; } }
 ";
 
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
 fn run(name: &str, main: &str, cursor: &str, file: &str) -> (Option<i32>, String) {
-    let root =
-        std::env::temp_dir().join(format!("actus-method-lookup-{name}-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-method-lookup-{name}-{}", unique_suffix()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(root.join("src/cursor")).expect("create fixture");
     fs::create_dir_all(root.join("src/file")).expect("create fixture");
@@ -63,7 +71,7 @@ fn dynamic_role_call_still_reaches_its_performance_beside_a_same_named_verb() {
     let main = "import { open cursor, open file };
 verb send(abs writer: dynamic Seeker) -> Int {
     erg origin = 4;
-    return writer.seek(from: dat origin);
+    return seek(self: abs writer, from: dat origin);
 }
 verb main() -> Int {
     erg f: File = File { descriptor: 1 };

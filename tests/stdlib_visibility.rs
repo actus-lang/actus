@@ -42,12 +42,11 @@ fn std_io_qualified_import_preserves_public_performance_scope() {
 
 #[test]
 fn std_io_raw_bridge_is_not_importable_through_the_public_facade() {
-    let source =
-        parse_source("import io; verb main() -> Int { return actus_print_int(value: 1); }");
+    let source = parse_source("import io; verb main() -> Int { return actus_read_byte(); }");
     let error = analyze_with_imports(&source, &std_resolver())
         .expect_err("raw std::io bridges must remain private to the module");
     assert!(
-        matches!(error, ModuleError::PrivateDeclarationAccess { ref symbol, .. } if symbol == "actus_print_int")
+        matches!(error, ModuleError::PrivateDeclarationAccess { ref symbol, .. } if symbol == "actus_read_byte")
     );
     assert_eq!(module_diagnostic(&error).code(), "E1109");
 }

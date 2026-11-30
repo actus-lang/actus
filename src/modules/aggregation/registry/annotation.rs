@@ -263,9 +263,13 @@ impl DeclarationRegistry {
                 self.annotate_expr(scope, right);
             }
             Expr::Call { .. } => self.annotate_call(scope, expression),
-            Expr::MethodCall { .. } => self.annotate_method_call(scope, expression),
+            Expr::DottedCall { .. } => self.annotate_dotted_call(scope, expression),
+            Expr::Constructor { .. } => self.annotate_constructor(scope, expression),
             Expr::StructLit { .. } => self.annotate_struct_literal(scope, expression),
-            Expr::FieldAccess { .. } => self.annotate_field_access(scope, expression),
+            Expr::FieldAccess { .. } => {
+                self.annotate_field_access(scope, expression);
+                self.resolve_constructor(expression);
+            }
             Expr::Index { target, index, .. } => {
                 self.annotate_expr(scope, target);
                 self.annotate_expr(scope, index);
@@ -303,21 +307,27 @@ impl DeclarationRegistry {
         }
     }
 
-    fn annotate_method_call(&self, scope: Scope<'_>, expression: &mut crate::ast::Expr) {
-        let crate::ast::Expr::MethodCall { receiver, arguments, resolved_type, span, .. } =
-            expression
-        else {
+    /// REQ-TYPE-0015: annotates the target and the arguments of a dotted call,
+    /// resolves the type its target spells, and turns the call into a
+    /// constructor when that target names an enum type.
+    fn annotate_dotted_call(&self, scope: Scope<'_>, expression: &mut crate::ast::Expr) {
+        let crate::ast::Expr::DottedCall { target, arguments, span, .. } = expression else {
             unreachable!()
         };
-        if resolved_type.is_none()
-            && let Some(mut type_name) = receiver_type_name(receiver, *span)
-        {
+        let enum_type = receiver_type_name(target, *span).and_then(|mut type_name| {
             self.resolve_scoped_type_name(scope, &mut type_name);
-            if type_name.resolved.is_some() {
-                *resolved_type = Some(type_name);
-            }
+            type_name.resolved.is_some().then_some(type_name)
+        });
+        self.annotate_expr(scope, target);
+        for argument in arguments {
+            self.annotate_expr(scope, &mut argument.expression);
         }
-        self.annotate_expr(scope, receiver);
+        self.resolve_dotted_constructor(expression, enum_type);
+    }
+
+    fn annotate_constructor(&self, scope: Scope<'_>, expression: &mut crate::ast::Expr) {
+        let Expr::Constructor { enum_type, arguments, .. } = expression else { unreachable!() };
+        self.resolve_scoped_type_name(scope, enum_type);
         for argument in arguments {
             self.annotate_expr(scope, &mut argument.expression);
         }

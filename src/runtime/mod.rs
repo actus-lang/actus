@@ -2,6 +2,7 @@ mod allocation;
 mod archive;
 mod capabilities;
 mod console;
+mod console_write;
 mod contract;
 mod fs;
 mod input;
@@ -35,6 +36,12 @@ pub use console::{
     actus_string_byte_at, actus_string_copy_to_buffer, actus_string_length,
     actus_write_string_stdout,
 };
+pub use console_write::{
+    actus_write_bool, actus_write_bool_stderr, actus_write_format_bool,
+    actus_write_format_bool_stderr, actus_write_format_i64, actus_write_format_i64_stderr,
+    actus_write_format_u64, actus_write_format_u64_stderr, actus_write_i64, actus_write_i64_stderr,
+    actus_write_string_stderr, actus_write_u64, actus_write_u64_stderr,
+};
 pub use contract::{
     ABI_HANDLE_FAILURE, ABI_STATUS_END_OF_STREAM, ABI_STATUS_FAILURE, ABI_STATUS_SUCCESS,
     AGGREGATE_ALLOCATE_SYMBOL, AGGREGATE_DROP_SYMBOL, BUFFER_ALLOCATE_SYMBOL, BUFFER_APPEND_SYMBOL,
@@ -65,7 +72,11 @@ pub use contract::{
     SLEEP_CONTEXT_EXIT_SYMBOL, SLEEP_CONTEXT_INTERRUPT, SLEEP_NANOS_SYMBOL, STRING_BYTE_AT_SYMBOL,
     STRING_COPY_STATUS_CAPACITY, STRING_COPY_STATUS_INVALID_UTF8, STRING_LENGTH_SYMBOL,
     STRING_STATUS_INVALID_UTF8, STRING_STATUS_NULL, STRING_STATUS_OUT_OF_BOUNDS,
-    WRITE_BUFFER_STDOUT_SYMBOL, WRITE_STRING_STDOUT_SYMBOL, is_successful_count,
+    WRITE_BOOL_STDERR_SYMBOL, WRITE_BOOL_SYMBOL, WRITE_BUFFER_STDOUT_SYMBOL,
+    WRITE_FORMAT_BOOL_STDERR_SYMBOL, WRITE_FORMAT_BOOL_SYMBOL, WRITE_FORMAT_I64_STDERR_SYMBOL,
+    WRITE_FORMAT_I64_SYMBOL, WRITE_FORMAT_U64_STDERR_SYMBOL, WRITE_FORMAT_U64_SYMBOL,
+    WRITE_I64_STDERR_SYMBOL, WRITE_I64_SYMBOL, WRITE_STRING_STDERR_SYMBOL,
+    WRITE_STRING_STDOUT_SYMBOL, WRITE_U64_STDERR_SYMBOL, WRITE_U64_SYMBOL, is_successful_count,
 };
 pub use fs::{
     actus_directory_close, actus_directory_create_temporary_path, actus_directory_next,

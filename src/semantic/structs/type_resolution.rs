@@ -23,9 +23,6 @@ impl Analyzer {
             Expr::StructLit { resolved_type, .. } => Some(resolved_type.clone().expect(
                 "internal compiler error: struct literal reached semantic analysis without a resolved type",
             )),
-            Expr::MethodCall { method, resolved_type, .. } => resolved_type.clone()
-                .or_else(|| self.signatures.get(method).and_then(|s| s.return_type_name.clone()))
-                .or_else(|| panic!("internal compiler error: method call reached semantic analysis without a resolved type")),
             Expr::Identifier { name, span } => self.identifier_type_name(name, *span),
             Expr::Grouping { expression, .. } | Expr::Borrow { expression, .. } => self.resolved_type_name(expression),
             Expr::Cast { target, .. } => Some(target.clone()),
@@ -49,8 +46,7 @@ impl Analyzer {
                     _ => None,
                 },
             }),
-            Expr::FieldAccess { object, resolved_type: Some(type_name), .. }
-                if is_enum_qualifier(self, object) => Some(type_name.clone()),
+            Expr::Constructor { enum_type, .. } => Some(enum_type.clone()),
             Expr::FieldAccess { object, field, .. } => self.resolved_type_name(object)
                 .and_then(|type_name| self.specialized_field_type(&type_name, field)),
             Expr::Index { target, index, .. } => self.validate_index_access(target, index).ok(),
@@ -80,19 +76,6 @@ impl Analyzer {
             }
             _ => None,
         }
-    }
-}
-
-fn is_enum_qualifier(analyzer: &Analyzer, object: &Expr) -> bool {
-    match object {
-        // `Option[T].None` spells the enum with its type application.
-        Expr::Identifier { name, .. } => analyzer
-            .enum_types
-            .contains_key(name.split_once('[').map_or(name.as_str(), |(base, _)| base)),
-        Expr::Index { target, .. } => {
-            matches!(target.as_ref(), Expr::Identifier { name, .. } if analyzer.enum_types.contains_key(name))
-        }
-        _ => false,
     }
 }
 

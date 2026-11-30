@@ -75,7 +75,8 @@ pub(super) fn argument_span(argument: &Argument) -> SourceSpan {
         | Expr::Borrow { span, .. }
         | Expr::Try { span, .. }
         | Expr::Call { span, .. }
-        | Expr::MethodCall { span, .. }
+        | Expr::DottedCall { span, .. }
+        | Expr::Constructor { span, .. }
         | Expr::StructLit { span, .. }
         | Expr::FieldAccess { span, .. }
         | Expr::Index { span, .. }

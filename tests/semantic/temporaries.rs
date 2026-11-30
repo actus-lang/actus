@@ -7,7 +7,7 @@ use actus::parser::parse;
 use actus::semantic::{CleanupAction, SemanticModel, analyze};
 
 const PRELUDE: &str = "struct Tracker { id: Int, } \
-perform Drop for Tracker { verb drop(ins self: Tracker) { print(self.id); } } \
+perform Drop for Tracker { verb drop(ins self: Tracker) { println(int: self.id); } } \
 struct Pair { erg a: Tracker, erg b: Tracker, } enum Fail { Bad, } \
 verb pair() -> Pair { return Pair { a: Tracker { id: 1, }, b: Tracker { id: 2, }, }; } \
 verb make() -> Buffer { return Buffer[3]; } verb number() -> Int { return 1; } \
@@ -21,6 +21,7 @@ fn analyzed(body: &str) -> SemanticModel {
     analyze(&parse(tokens).expect("source should parse")).expect("source must be accepted")
 }
 
+/// REQ-CLEAN-0040, REQ-CLEAN-0041
 #[test]
 fn a_discarded_call_that_holds_a_resource_is_a_temporary() {
     let model = analyzed("verb main() { make(); pair(); number(); }");
@@ -32,6 +33,7 @@ fn a_discarded_call_that_holds_a_resource_is_a_temporary() {
     );
 }
 
+/// REQ-CLEAN-0040, REQ-CLEAN-0041
 #[test]
 fn a_call_read_through_a_field_is_released_after_the_outermost_read() {
     let model = analyzed("verb main() { erg n: Int = pair().a.id; }");
@@ -42,6 +44,7 @@ fn a_call_read_through_a_field_is_released_after_the_outermost_read() {
     assert!(temporary.release_after.end > temporary.span.end);
 }
 
+/// REQ-CLEAN-0040
 #[test]
 fn a_value_received_by_a_binding_or_a_block_is_not_a_temporary() {
     let model = analyzed(
@@ -52,6 +55,7 @@ verb pick(erg n: Int) -> Buffer { return case n { 0 => { make(); }, _ => { make(
     assert!(model.temporary_releases.is_empty(), "{:?}", model.temporary_releases);
 }
 
+/// REQ-CLEAN-0042, REQ-CLEAN-0043
 #[test]
 fn a_nested_try_releases_the_operand_evaluated_before_it_when_it_fails() {
     let model = analyzed(

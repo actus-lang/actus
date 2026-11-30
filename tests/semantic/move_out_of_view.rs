@@ -72,11 +72,13 @@ fn for_every_field(site: &str, template: &str, view: &str, code: &str) {
     }
 }
 
+/// REQ-VIEW-0037
 #[test]
 fn returning_a_field_through_an_abs_view_is_rejected() {
     for_every_field("return", "verb get(abs p: Parser) -> {t} { return p.{f}; }", "p", "E1010");
 }
 
+/// REQ-VIEW-0037
 #[test]
 fn initializing_an_owner_from_a_field_through_an_abs_view_is_rejected() {
     for_every_field("erg init", "verb get(abs p: Parser) { erg x = p.{f}; }", "p", "E1010");
@@ -164,6 +166,7 @@ fn storing_an_array_field_through_an_abs_view_in_a_slot_is_rejected() {
     );
 }
 
+/// REQ-DIAG-0003
 #[test]
 fn a_nested_path_names_the_whole_path() {
     rejected(
@@ -225,6 +228,7 @@ fn an_aggregate_element_of_a_view_is_rejected() {
     );
 }
 
+/// REQ-VIEW-0037
 #[test]
 fn a_field_through_an_ins_loan_is_rejected_as_an_escaping_loan() {
     for_every_field("ins return", "verb get(ins p: Parser) -> {t} { return p.{f}; }", "p", "E1082");
@@ -238,6 +242,7 @@ fn a_field_through_an_ins_loan_is_rejected_as_an_escaping_loan() {
     );
 }
 
+/// REQ-VIEW-0037
 #[test]
 fn moving_a_field_out_of_an_abs_view_reports_the_view_not_a_moved_binding() {
     // Bug #113: the field was recorded as moved out of the view and the next
@@ -250,6 +255,7 @@ fn moving_a_field_out_of_an_abs_view_reports_the_view_not_a_moved_binding() {
     rejected("literal field and later use", body, "E1010", "action.kind", true);
 }
 
+/// REQ-DIAG-0003
 #[test]
 fn the_error_kind_records_the_path_and_the_fix() {
     let source = format!("{PRELUDE}verb get(abs p: Parser) -> Header {{ return p.header; }}");
@@ -276,6 +282,7 @@ fn a_written_copy_of_a_copy_type_field_through_a_view_is_accepted() {
     accepted("verb get(ins p: Parser) -> Header { return copy(value: abs p.header); }");
 }
 
+/// REQ-VIEW-0038
 #[test]
 fn scalar_fields_through_a_view_are_unchanged() {
     accepted("verb get(abs p: Parser) -> Int { return p.n; }");
@@ -284,6 +291,7 @@ fn scalar_fields_through_a_view_are_unchanged() {
     accepted("verb get(ins p: Parser) -> Int { return p.n; }");
 }
 
+/// REQ-VIEW-0038
 #[test]
 fn taking_a_view_of_a_field_is_unchanged() {
     accepted("verb get(abs p: Parser) { abs h = ref p.header; }");

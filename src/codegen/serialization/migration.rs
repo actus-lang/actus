@@ -307,36 +307,34 @@ fn return_block_block(variant: &str, offset: usize, span: SourceSpan) -> Block {
 }
 
 fn result_err(variant: &str, offset: usize, span: SourceSpan) -> Expr {
-    Expr::MethodCall {
-        receiver: Box::new(identifier("Result[u32,SerializationError]", span)),
-        method: "Err".to_owned(),
+    Expr::Constructor {
+        enum_type: result_type(span),
+        variant: "Err".to_owned(),
         arguments: vec![argument(
             None,
             Role::Erg,
-            Expr::FieldAccess {
-                object: Box::new(identifier("SerializationError", span)),
-                field: variant.to_owned(),
-                resolved_type: Some(crate::ast::TypeName::builtin(
+            Expr::Constructor {
+                enum_type: crate::ast::TypeName::builtin(
                     "SerializationError",
                     Vec::new(),
                     None,
                     span,
-                )),
+                ),
+                variant: variant.to_owned(),
+                arguments: Vec::new(),
                 span: synthetic_span(span, offset),
             },
         )],
-        resolved_type: Some(result_type(span)),
         span: synthetic_span(span, offset),
     }
 }
 
 fn result_ok(value: u64, span: SourceSpan) -> Expr {
     let result_span = synthetic_span(span, 6);
-    Expr::MethodCall {
-        receiver: Box::new(identifier("Result[u32,SerializationError]", result_span)),
-        method: "Ok".to_owned(),
+    Expr::Constructor {
+        enum_type: result_type(result_span),
+        variant: "Ok".to_owned(),
         arguments: vec![argument(None, Role::Erg, integer(value, Some("u32"), result_span))],
-        resolved_type: Some(result_type(result_span)),
         span: result_span,
     }
 }
@@ -434,6 +432,7 @@ fn expression_span(expression: &Expr) -> SourceSpan {
         | Expr::Integer { span, .. }
         | Expr::Call { span, .. }
         | Expr::FieldAccess { span, .. }
+        | Expr::Constructor { span, .. }
         | Expr::Index { span, .. }
         | Expr::Cast { span, .. }
         | Expr::Binary { span, .. } => *span,

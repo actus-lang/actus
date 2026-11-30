@@ -4,7 +4,7 @@ use actus::ast::{
 };
 use actus::lexer::scan;
 use actus::parser::parse;
-use actus::semantic::{SemanticErrorKind, SemanticType, TypeRegistry, analyze};
+use actus::semantic::{ConstantError, SemanticErrorKind, SemanticType, TypeRegistry, analyze};
 
 fn analyze_source(
     source: &str,
@@ -113,6 +113,7 @@ fn accepts_compiler_provided_buffer_length() {
     .expect("buffer_length should accept a read-only buffer");
 }
 
+/// REQ-COPY-0003, REQ-COPY-0020
 #[test]
 fn accepts_explicit_copy_of_integer_and_boolean_scalars() {
     analyze_source(
@@ -121,6 +122,7 @@ fn accepts_explicit_copy_of_integer_and_boolean_scalars() {
     .expect("explicit copy should preserve eligible scalar values");
 }
 
+/// REQ-OWN-0065
 #[test]
 fn accepts_bounded_for_ranges_and_rejects_non_integer_bindings() {
     analyze_source(
@@ -143,6 +145,7 @@ fn accepts_bounded_for_ranges_and_rejects_non_integer_bindings() {
         .expect_err("range bounds must use the declared integer type");
 }
 
+/// REQ-COPY-0006
 #[test]
 fn rejects_copy_without_an_explicit_read_only_role() {
     let error = analyze_source(
@@ -156,6 +159,7 @@ fn rejects_copy_without_an_explicit_read_only_role() {
     ));
 }
 
+/// REQ-COPY-0004, REQ-COPY-0007
 #[test]
 fn rejects_copy_of_owned_aggregate_values() {
     let error = analyze_source(
@@ -197,17 +201,17 @@ fn scalar_copy_preserves_the_owner_across_branch_joins() {
 
 #[test]
 fn validates_print_arguments() {
-    analyze_source("verb main() { print(42); }").expect("integer output should be valid");
-    analyze_source("verb main() { print(\"text\"); }")
+    analyze_source("verb main() { println(int: 42); }").expect("integer output should be valid");
+    analyze_source("verb main() { println(string: \"text\"); }")
         .expect("string output should use the same print intrinsic");
-    analyze_source("verb main() { erg text = \"text\"; print(text); }")
+    analyze_source("verb main() { erg text = \"text\"; println(string: text); }")
         .expect("string bindings should use the same print intrinsic");
 }
 
 #[test]
 fn accepts_labelled_print_intrinsic_for_strings_and_integers() {
     analyze_source(
-        "verb main() { erg bytes = Buffer[1]; print(string: \"text\"); print(int: 42); print(byte: 7u8); print(bool: true); print(buffer: abs bytes); }",
+        "verb main() { erg bytes = Buffer[1]; println(string: \"text\"); println(int: 42); println(byte: 7u8); println(bool: true); print(buffer: abs bytes); }",
     )
         .expect("labelled output should be valid");
 }
@@ -215,7 +219,7 @@ fn accepts_labelled_print_intrinsic_for_strings_and_integers() {
 #[test]
 fn accepts_typed_stderr_and_bounded_format_output() {
     analyze_source(
-        "verb main() { erg text = \"value={}\"; erg number = 42; eprint(string: abs text); eprint(int: number); eprint(bool: true); print(format: abs text, int: number); print(format: \"ready={}\", bool: true); }",
+        "verb main() { erg text = \"value={}\"; erg number = 42; eprintln(string: abs text); eprintln(int: number); eprintln(bool: true); println(format: abs text, int: number); println(format: \"ready={}\", bool: true); }",
     )
     .expect("typed stderr and bounded format output should be valid");
 }
@@ -236,7 +240,7 @@ fn accepts_every_integer_type_for_the_int_label() {
         "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "Usize", "Int", "u1", "i7", "u24",
         "i40", "u63",
     ] {
-        for verb in ["print", "eprint"] {
+        for verb in ["println", "eprintln"] {
             let source =
                 format!("verb main() {{ erg n: {type_name} = 1 as {type_name}; {verb}(int: n); }}");
             analyze_source(&source).unwrap_or_else(|error| {
@@ -245,7 +249,7 @@ fn accepts_every_integer_type_for_the_int_label() {
         }
     }
     analyze_source(
-        "verb main() { print(int: 5i64); print(int: 5u64); eprint(int: 5u8); print(int: 5i16); print(int: 3 as u64 + 4u64); }",
+        "verb main() { println(int: 5i64); println(int: 5u64); eprintln(int: 5u8); println(int: 5i16); println(int: 3 as u64 + 4u64); }",
     )
     .expect("integer literals and expressions of any integer type should be valid");
 }
@@ -292,7 +296,7 @@ fn rejects_integers_wider_than_64_bits_for_the_int_label() {
 #[test]
 fn accepts_any_integer_up_to_64_bits_in_the_format_form() {
     analyze_source(
-        "verb main() { erg a: u33 = 5u33; print(format: \"{}\", int: a); eprint(format: \"{}\", int: 5u64); print(format: \"{}\", int: 3 as i40); }",
+        "verb main() { erg a: u33 = 5u33; println(format: \"{}\", int: a); eprintln(format: \"{}\", int: 5u64); println(format: \"{}\", int: 3 as i40); }",
     )
     .expect("format int must accept every integer up to 64 bits");
 }
@@ -329,7 +333,7 @@ fn rejects_non_integers_in_the_format_form_int_label() {
 
 #[test]
 fn accepts_a_u8_binding_for_the_byte_label() {
-    analyze_source("verb main() { erg b: u8 = 200u8; print(byte: b); eprint(byte: b); }")
+    analyze_source("verb main() { erg b: u8 = 200u8; println(byte: b); eprintln(byte: b); }")
         .expect("a u8 binding should be valid for the byte label");
 }
 
@@ -369,7 +373,7 @@ fn validates_named_pack_offsets_and_rejects_runtime_offsets() {
     )
     .expect_err("runtime offset names must be rejected");
     assert!(
-        matches!(error.kind, SemanticErrorKind::ConstantRuntimeDependency { name } if name == "runtime_offset")
+        matches!(error.kind, SemanticErrorKind::Constant(ConstantError::RuntimeDependency { name }) if name == "runtime_offset")
     );
 }
 
@@ -400,7 +404,7 @@ fn rejects_duplicate_and_overflowing_constants() {
         "const FIRST: u8 = SECOND; const SECOND: u8 = FIRST; verb main() { return; }",
     )
     .expect_err("constant cycles must be rejected");
-    assert!(matches!(cycle.kind, SemanticErrorKind::ConstantCycle { .. }));
+    assert!(matches!(cycle.kind, SemanticErrorKind::Constant(ConstantError::Cycle { .. })));
 }
 
 #[test]
@@ -418,7 +422,7 @@ fn rejects_runtime_dependencies_in_constant_initializers() {
     )
     .expect_err("constants must not depend on runtime calls");
     assert!(
-        matches!(error.kind, SemanticErrorKind::ConstantRuntimeDependency { name } if name == "ANSWER")
+        matches!(error.kind, SemanticErrorKind::Constant(ConstantError::RuntimeDependency { name }) if name == "ANSWER")
     );
 }
 
@@ -511,7 +515,7 @@ fn rejects_constant_arithmetic_overflow() {
         assert!(
             matches!(
                 &error.kind,
-                SemanticErrorKind::ConstantArithmeticOverflow { operator: found, ty: found_type }
+                SemanticErrorKind::Constant(ConstantError::ArithmeticOverflow { operator: found, ty: found_type })
                     if found == operator && found_type == ty
             ),
             "{source}: {:?}",
@@ -543,7 +547,7 @@ fn rejects_constant_minimum_division_by_minus_one() {
         assert!(
             matches!(
                 &error.kind,
-                SemanticErrorKind::ConstantArithmeticOverflow { operator, ty: found }
+                SemanticErrorKind::Constant(ConstantError::ArithmeticOverflow { operator, ty: found })
                     if operator == "/" && found == ty
             ),
             "{source}: {:?}",
@@ -580,14 +584,14 @@ fn rejects_wrapping_and_saturating_operators_on_non_integers() {
 fn rejects_statically_provable_invalid_integer_operations() {
     let remainder = analyze_source("verb main() -> Int { return 7 % 0; }")
         .expect_err("constant zero remainder must be rejected");
-    assert!(matches!(remainder.kind, SemanticErrorKind::ConstantRemainderByZero));
+    assert!(matches!(remainder.kind, SemanticErrorKind::Constant(ConstantError::RemainderByZero)));
 
     let shift =
         analyze_source("verb main() -> u8 { erg input: u8 = 1; return input << (8 as u8); }")
             .expect_err("constant shift count equal to width must be rejected");
     assert!(matches!(
         shift.kind,
-        SemanticErrorKind::ConstantShiftCountOutOfRange { count, width }
+        SemanticErrorKind::Constant(ConstantError::ShiftCountOutOfRange { count, width })
             if count == "8" && width == 8
     ));
 }
@@ -694,14 +698,14 @@ fn rejects_an_unsuffixed_literal_outside_int_when_no_type_is_expected() {
 
 #[test]
 fn checks_a_bare_literal_for_the_byte_label_against_u8() {
-    for source in ["verb main() { print(byte: 300); }", "verb main() { eprint(byte: 256); }"] {
+    for source in ["verb main() { println(byte: 300); }", "verb main() { eprintln(byte: 256); }"] {
         let error = analyze_source(source).expect_err("byte literal above 255 must fail");
         assert!(matches!(
             &error.kind,
             SemanticErrorKind::NumericLiteralOutOfRange { ty, .. } if ty == "u8"
         ));
     }
-    analyze_source("verb main() { print(byte: 255); eprint(byte: 0); }")
+    analyze_source("verb main() { println(byte: 255); eprintln(byte: 0); }")
         .expect("literals within 0..=255 should pass");
 }
 

@@ -9,6 +9,7 @@ fn analyze_source(source: &str) -> Result<SemanticModel, actus::semantic::Semant
     analyze(&program)
 }
 
+/// REQ-OWN-0008
 #[test]
 fn nested_dat_cases_keep_payload_cleanup_branch_local() {
     let model = analyze_source(
@@ -27,6 +28,7 @@ fn nested_dat_cases_keep_payload_cleanup_branch_local() {
     }));
 }
 
+/// REQ-VIEW-0007
 #[test]
 fn nested_abs_cases_restore_the_outer_owner_after_branch_join() {
     let model = analyze_source(
@@ -38,6 +40,7 @@ fn nested_abs_cases_restore_the_outer_owner_after_branch_join() {
     assert_eq!(outer.ownership, OwnershipState::Active);
 }
 
+/// REQ-CLEAN-0001
 #[test]
 fn dat_case_return_unwinds_remaining_payload_once() {
     let model = analyze_source(
@@ -74,6 +77,7 @@ fn still_rejects_use_after_dat_move_before_case_return() {
     assert!(matches!(error.kind, SemanticErrorKind::UseAfterMove { name } if name == "payload"));
 }
 
+/// REQ-OWN-0007
 #[test]
 fn isolates_ownership_transfers_between_abs_case_branches() {
     analyze_source(
@@ -82,6 +86,7 @@ fn isolates_ownership_transfers_between_abs_case_branches() {
     .expect("each alternative branch should start with the same payload owner");
 }
 
+/// REQ-OWN-0007
 #[test]
 fn joins_drops_from_each_abs_case_branch() {
     let model = analyze_source(
@@ -96,6 +101,7 @@ fn joins_drops_from_each_abs_case_branch() {
     assert_eq!(payload.ownership, OwnershipState::Dropped);
 }
 
+/// REQ-OWN-0010
 #[test]
 fn joins_identical_ownership_transitions_after_abs_case() {
     let model = analyze_source(
@@ -111,6 +117,7 @@ fn joins_identical_ownership_transitions_after_abs_case() {
     assert_eq!(payload.ownership, OwnershipState::Moved);
 }
 
+/// REQ-OWN-0010, REQ-OWN-0013
 #[test]
 fn rejects_incompatible_ownership_states_at_case_join() {
     let error = analyze_source(
@@ -124,6 +131,7 @@ fn rejects_incompatible_ownership_states_at_case_join() {
     ));
 }
 
+/// REQ-VIEW-0008
 #[test]
 fn accepts_bool_pattern_guards_with_read_only_bindings() {
     analyze_source(
@@ -132,6 +140,7 @@ fn accepts_bool_pattern_guards_with_read_only_bindings() {
     .expect("bool guards over read-only bindings should be valid");
 }
 
+/// REQ-TYPE-0001
 #[test]
 fn rejects_non_bool_pattern_guards() {
     let error = analyze_source(
@@ -144,6 +153,7 @@ fn rejects_non_bool_pattern_guards() {
     ));
 }
 
+/// REQ-OWN-0011
 #[test]
 fn rejects_move_calls_inside_pattern_guards() {
     let error = analyze_source(

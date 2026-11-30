@@ -11,7 +11,7 @@ impl Formatter<'_> {
                 self.expression(length);
                 self.output.push(']');
             }
-            Expr::Integer { value, suffix, .. } => {
+            Expr::Integer { value, suffix, .. } | Expr::FloatLiteral { value, suffix, .. } => {
                 self.output.push_str(value);
                 if let Some(suffix) = suffix {
                     self.output.push_str(suffix);
@@ -19,12 +19,6 @@ impl Formatter<'_> {
             }
             Expr::BoolLiteral { value, .. } => {
                 self.output.push_str(if *value { "true" } else { "false" });
-            }
-            Expr::FloatLiteral { value, suffix, .. } => {
-                self.output.push_str(value);
-                if let Some(suffix) = suffix {
-                    self.output.push_str(suffix);
-                }
             }
             Expr::StringLiteral { value, .. } => self.string_literal(value),
             Expr::Grouping { expression, .. } => self.grouping(expression),
@@ -41,9 +35,10 @@ impl Formatter<'_> {
                 self.output.push('?');
             }
             Expr::Call { callee, arguments, .. } => self.call(callee, arguments),
-            Expr::MethodCall { receiver, method, arguments, .. } => {
-                self.method_call(receiver, method, arguments)
+            Expr::DottedCall { target, name, arguments, .. } => {
+                self.dotted_call(target, name, arguments)
             }
+            Expr::Constructor { .. } => unreachable!("the parser records the dotted spelling"),
             Expr::StructLit { name, type_arguments, fields, .. } => {
                 self.struct_literal(name, type_arguments, fields)
             }
@@ -175,10 +170,10 @@ impl Formatter<'_> {
         self.output.push_str(field);
     }
 
-    fn method_call(&mut self, receiver: &Expr, method: &str, arguments: &[Argument]) {
-        self.expression(receiver);
+    fn dotted_call(&mut self, target: &Expr, name: &str, arguments: &[Argument]) {
+        self.expression(target);
         self.output.push('.');
-        self.call(method, arguments);
+        self.call(name, arguments);
     }
 
     fn case_expression(

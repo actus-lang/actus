@@ -35,7 +35,7 @@ fails the run is an `error`; strict mode makes every finding an error
 | `E1029`–`E1033` | Struct declarations and initialization |
 | `E1034`–`E1035` | Struct mutation and field borrow conflicts |
 | `E1094`–`E1096` | Struct field-role, frozen-field, and self-assignment rules |
-| `E1036`–`E1038` | Method lookup and receiver validation |
+| `E1037` | Invalid receiver: a `self` parameter whose type is not a declared struct |
 | `E1040`–`E1079` | Enum patterns, roles, generics, packs, and arenas |
 | `E1081`–`E1082` | Duplicate packed layouts and escaping loans |
 | `E1083`–`E1099` | Bounded arrays, arenas, dynamic roles, and compile-time expressions |
@@ -55,6 +55,10 @@ fails the run is an `error`; strict mode makes every finding an error
 | `E1147` | `abs` struct field of a scalar type (`Int`, `Bool`, `Usize`, a fixed-width integer or a float); a scalar has no view, declare a plain field (ADR-0046) |
 | `E1148` | Struct field of an arena type that is not `erg`; a struct that holds an arena owns it (ADR-0130) |
 | `E1149` | Field of an arena holder that holds a value placed in the holder's own arena, or a view of one (ADR-0130) |
+| `E1151` | Local binding declared with the `ins` role; `ins` is a loan for one call and is valid only on a parameter and at a call site, declare the binding `erg` (REQ-VIEW-0090) |
+| `E1152` | Call written `receiver.verb(...)`, which does not call a verb; write `verb(self: ROLE receiver, ...)` with the role the signature declares (REQ-DIAG-0013) |
+| `E1153` | Call `name(self: ROLE x, ...)` that more than one verb or role method takes: a verb and a role method, two roles that one type performs, or two roles that bound a generic receiver, each with that name; the message lists every candidate (REQ-TYPE-0012) |
+| `E1154` | Call of a console verb that `std::io` no longer declares (`print(text:)`, `println`, `print_int`, `printb`, `printlnb`, `eprint`, `eprintln`, `eprint_int` or `flush`); write `print`, `println`, `eprint`, `eprintln` or `flush()`. Temporary: retired in 0.4.0 (REQ-STD-0011, REQ-STD-0012) |
 | `E1090` | Cast between types that are not both integer types |
 | `E1091` | Integer literal in a cast is outside the range of the target type |
 | `E1116`–`E1118` | Dynamic role dispatch and constant declaration validation |
@@ -174,6 +178,8 @@ has no catalog entry. The table names the code that reports the case now.
 
 | Code | Former meaning | Reported now by |
 | --- | --- | --- |
+| `E1036` | Unknown method of a call written `receiver.name(...)` | `E1152` for the spelling itself; `E1069`, unknown verb, for `name(self: ROLE x, ...)` |
+| `E1038` | Receiver of a method call whose type is not the type of `self` | `E1152` for the spelling itself; `E1025`, type mismatch for `self`, for `name(self: ROLE x, ...)` |
 | `E1039` | Duplicate enum declaration found by semantic analysis | `E0005` for one file, `E1106` for two files of one module, `E1110` for two modules |
 | `E1049` | Type of a pattern binding differs from the expected type | `E1048`; a binding takes the type of its payload, so only the pattern as a whole can differ from the subject |
 | `E1064` | Binding used while an exclusive loan suspends it | `E1065` for a second use of the owner in the call that borrows it |
@@ -181,3 +187,4 @@ has no catalog entry. The table names the code that reports the case now.
 | `E1080` | Malformed internal type name of a `for` range binding | `E1025`, the binding is not an integer type |
 | `E1107` | Lexical failure with no error at a module boundary | The lexical error itself (`E0001`, `E0002`, `E0024`–`E0027`), with the path of the module file |
 | `E1111` | One module owning two object units | None; a module that is imported more than once is loaded once |
+| `E1150` | `if` or `case` value in a place or with a shape that code generation did not lower yet (ADR-0133) | None; every conditional value is accepted, in every expression position, including inside a branch of another conditional value |

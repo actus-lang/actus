@@ -1,6 +1,6 @@
 # ADR-0030: Lexical Scoped Arenas for Zero-Cost Cyclic Allocations
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-09-26
 - Scope: bounded arena allocation and lexical bulk release
 
@@ -15,25 +15,39 @@ garbage collector.
 ## Decision
 
 Actus will provide `Arena[N]` as an owned `erg` resource with a compile-time
-capacity or target-defined bounded storage contract. Objects allocated from
-the arena are addressed by arena-derived references. `ins` permits exclusive
+capacity or target-defined bounded storage contract. Objects allocated from the
+arena are addressed by arena-derived references. `ins` permits exclusive
 construction or mutation during a call, while `abs` permits read-only graph
-traversal. References cannot outlive the arena's lexical scope and cannot be
-stored in an owner with a longer lifetime.
+traversal.
 
-At scope exit, the arena releases its backing storage in one deterministic
-bulk operation. Individual objects do not receive independent drop actions
-unless their type explicitly declares a required external cleanup contract.
-The common case therefore has constant-time arena teardown and no per-object
-deallocation walk.
+A value placed in an arena is bound with `erg`, as in
+`erg node = arena.place(value: Node { value: 1, });`. The binding owns the
+placed value (ADR-0125) and carries the provenance of the arena; a call lends
+it with `ins` or views it with `abs` like any other owner. A local binding is
+never declared `ins`, because `ins` is an instrument lent for one call
+(REQ-VIEW-0090, E1151); before E1151 an arena reference could be written
+`ins node = arena.place(...)`, and that form is now rejected with a fix that
+writes `erg`.
+
+[REQ-VIEW-0073] References cannot outlive the arena's lexical scope and cannot
+be stored in an owner with a longer lifetime.
+
+[REQ-CLEAN-0067] At scope exit, the arena releases its backing storage in one
+deterministic bulk operation. Individual objects do not receive independent drop
+actions unless their type explicitly declares a required external cleanup
+contract. The common case therefore has constant-time arena teardown and no
+per-object deallocation walk.
 
 ## Allocation and safety contract
 
 Arena capacity exhaustion is a checked operation and returns a typed failure
 or is rejected when the capacity is statically known to be insufficient.
-Arena references carry provenance tied to one arena root. Combining references
-from different arenas into one view is rejected. Moving or dropping the arena
-while a derived view is live is rejected by the ownership state machine.
+
+[REQ-VIEW-0074] Arena references carry provenance tied to one arena root.
+Combining references from different arenas into one view is rejected.
+
+[REQ-VIEW-0075] Moving or dropping the arena while a derived view is live is
+rejected by the ownership state machine.
 
 The representation and alignment of arena objects are target contracts. The
 arena API does not define a general-purpose global allocator and does not
@@ -41,17 +55,22 @@ permit hidden process-wide storage.
 
 ## Arena parameters
 
-An arena received as an `ins`, `erg` or `dat` parameter is a lexical arena of
-the callee: it carries provenance, so the callee can `place` into it (bug #81).
-An `ins` arena stays the caller's; a value placed in it cannot be returned and
-cannot be stored into another `ins` parameter, because both would outlive the
-call while the callee cannot see how long the caller keeps the arena (`E1077`).
+[REQ-VIEW-0076] An arena received as an `ins`, `erg` or `dat` parameter is a
+lexical arena of the callee: it carries provenance, so the callee can `place`
+into it (bug #81).
+
+[REQ-VIEW-0077] An `ins` arena stays the caller's; a value placed in it cannot
+be returned and cannot be stored into another `ins` parameter, because both
+would outlive the call while the callee cannot see how long the caller keeps the
+arena (`E1077`).
+
 [REQ-OWN-0002] An `erg` or `dat` arena parameter is owned by the callee and
 may be returned as the arena itself, which hands the caller's storage back
 whole; a value placed in it follows the same rules as a value placed in a
-local arena. Assigning a new arena to an
-arena binding keeps the binding's provenance and releases the arena it replaces
-(bug #80, ADR-0125).
+local arena.
+
+[REQ-CLEAN-0068] Assigning a new arena to an arena binding keeps the binding's
+provenance and releases the arena it replaces (bug #80, ADR-0125).
 
 ## Local arenas stay in their verb
 
@@ -67,9 +86,9 @@ a parameter array, is `E1077`. Only an arena the verb received as an `erg` or
 `dat` parameter can be handed back (REQ-OWN-0002); once such a parameter is
 given a new arena, it holds a local arena and can no longer be returned.
 
-Assigning a new arena to an `ins` arena parameter itself stays accepted: the
-caller's arena is emptied in place and keeps its storage (bug #80), so nothing
-refers into the callee's frame.
+[REQ-CLEAN-0069] Assigning a new arena to an `ins` arena parameter itself stays
+accepted: the caller's arena is emptied in place and keeps its storage (bug
+#80), so nothing refers into the callee's frame.
 
 Until bug #143 this was not checked: `verb make() -> Arena[64] { return
 Arena[64](); }` compiled, and the returned arena referred to the released

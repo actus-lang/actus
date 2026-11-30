@@ -39,6 +39,8 @@ use crate::lexer::SourceSpan;
 /// into an `else` block first), the bounds of a `for`, its collection and the
 /// value of a compound assignment are evaluated before anything else of the
 /// statement, so every `?` in them is bound.
+/// REQ-CLEAN-0042, REQ-CLEAN-0044: binds the operands evaluated before a nested `?` to generated
+/// owners, in evaluation order.
 pub(super) fn hoist_statement(
     statement: &mut Stmt,
     fresh_name: &mut dyn FnMut() -> String,
@@ -164,6 +166,7 @@ pub(super) fn bind(
 /// Rewrites `l && r` and `l || r` whose right operand holds a `?` into the
 /// `if` that evaluates `r` only on its own path, here and in every operand
 /// that is always evaluated.
+/// REQ-CLEAN-0046: `l && r` and `l || r` with a `?` in `r` are written as an `if`.
 fn rewrite_logical_tries(expression: &mut Expr) {
     if let Expr::Binary { left, operator, right, span } = expression
         && matches!(operator, BinaryOp::LogicalAnd | BinaryOp::LogicalOr)
@@ -208,9 +211,9 @@ fn operands_mut(expression: &mut Expr) -> Vec<&mut Expr> {
         {
             arguments.iter_mut().map(|argument| &mut argument.expression).collect()
         }
-        // A constructor of a type application (`Result[T, E].Ok(...)`) is
-        // parsed as a method of the type's name.
-        Expr::MethodCall { receiver, arguments, .. } if names_a_type(receiver) => {
+        // A constructor of an enum type (`Result[T, E].Ok(...)`) takes its
+        // payload by value as well.
+        Expr::Constructor { arguments, .. } => {
             arguments.iter_mut().map(|argument| &mut argument.expression).collect()
         }
         Expr::StructLit { fields, .. } => fields.iter_mut().map(|field| &mut field.value).collect(),
@@ -231,13 +234,6 @@ fn operands_mut(expression: &mut Expr) -> Vec<&mut Expr> {
         | Expr::FieldAccess { object: expression, .. } => vec![expression.as_mut()],
         _ => Vec::new(),
     }
-}
-
-/// Whether `receiver` is a type name, such as `Result[Int, Fail]`, so that
-/// a method called on it is an enum constructor.
-pub(super) fn names_a_type(receiver: &Expr) -> bool {
-    matches!(receiver, Expr::Identifier { name, .. }
-        if name.starts_with(|first: char| first.is_ascii_uppercase()))
 }
 
 /// Whether `expression` holds a `?` that this rewrite binds: in an operand

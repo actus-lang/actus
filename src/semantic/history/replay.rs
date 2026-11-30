@@ -28,6 +28,7 @@ impl PlaceState<'_> {
 /// `position` (ADR-0128). A restore starts each branch of an `if`, each arm
 /// of a `case`, so the last such event before a place inside a branch belongs
 /// to the path of that branch.
+/// REQ-OWN-0077: a binding has the state of its declaration before its first event.
 pub fn state_at(events: &[OwnershipEvent], position: usize) -> PlaceState<'_> {
     match events.iter().rev().find(|event| event.span.start <= position) {
         Some(event) => PlaceState {
@@ -93,6 +94,7 @@ impl SemanticModel {
     /// compares the final replayed state with the state the model records.
     /// An event holds the state after it, so the replay ends in the state of
     /// the last event.
+    /// REQ-OWN-0076: the replayed history ends in the state the model records.
     pub fn history_disagreements(&self) -> Vec<HistoryDisagreement> {
         let mut disagreements = Vec::new();
         for (index, binding) in self.bindings.iter().enumerate() {

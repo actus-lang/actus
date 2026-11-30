@@ -8,6 +8,12 @@ pub enum IntrinsicKind {
     Copy,
     Print,
     Eprint,
+    /// REQ-STD-0001: `println(LABEL: value)` writes the value and a newline to stdout.
+    Println,
+    /// REQ-STD-0002: `eprintln(LABEL: value)` writes the value and a newline to stderr.
+    Eprintln,
+    /// REQ-STD-0014: `flush()` writes the pending standard output; it takes no argument and has no value.
+    Flush,
     Drop,
     SizeOf,
     AlignOf,
@@ -65,13 +71,16 @@ impl IntrinsicKind {
             },
             Self::Print => output_spec("print"),
             Self::Eprint => output_spec("eprint"),
+            Self::Println => output_spec("println"),
+            Self::Eprintln => output_spec("eprintln"),
+            Self::Flush => no_argument_spec("flush"),
             Self::Drop => IntrinsicSpec {
                 name: "drop",
                 parameters: &["binding"],
                 status: RegistryStatus::Active,
             },
-            Self::SizeOf => layout_spec("size_of"),
-            Self::AlignOf => layout_spec("align_of"),
+            Self::SizeOf => no_argument_spec("size_of"),
+            Self::AlignOf => no_argument_spec("align_of"),
         }
     }
 }
@@ -80,7 +89,7 @@ const fn output_spec(name: &'static str) -> IntrinsicSpec {
     IntrinsicSpec { name, parameters: &["value"], status: RegistryStatus::Active }
 }
 
-const fn layout_spec(name: &'static str) -> IntrinsicSpec {
+const fn no_argument_spec(name: &'static str) -> IntrinsicSpec {
     IntrinsicSpec { name, parameters: &[], status: RegistryStatus::Active }
 }
 
@@ -94,6 +103,9 @@ pub fn lookup_intrinsic(name: &str) -> Option<IntrinsicKind> {
         "copy" => Some(IntrinsicKind::Copy),
         "print" => Some(IntrinsicKind::Print),
         "eprint" => Some(IntrinsicKind::Eprint),
+        "println" => Some(IntrinsicKind::Println),
+        "eprintln" => Some(IntrinsicKind::Eprintln),
+        "flush" => Some(IntrinsicKind::Flush),
         "drop" => Some(IntrinsicKind::Drop),
         "size_of" => Some(IntrinsicKind::SizeOf),
         "align_of" => Some(IntrinsicKind::AlignOf),
@@ -113,10 +125,21 @@ pub fn lookup_call_intrinsic(name: &str) -> Option<IntrinsicKind> {
             | IntrinsicKind::Copy
             | IntrinsicKind::Print
             | IntrinsicKind::Eprint
+            | IntrinsicKind::Println
+            | IntrinsicKind::Eprintln
             | IntrinsicKind::SizeOf
             | IntrinsicKind::AlignOf,
         ) => lookup_intrinsic(base_name),
-        Some(IntrinsicKind::Drop) | None => None,
+        // `flush` is an intrinsic only as the call `flush()` without an argument, because a
+        // method of a role may carry the name and is called with `self:`; `is_flush_call`
+        // tells the two apart.
+        Some(IntrinsicKind::Flush | IntrinsicKind::Drop) | None => None,
     }
+}
+
+/// REQ-STD-0014, REQ-TYPE-0017: whether a call is the intrinsic `flush()`: the name `flush` and
+/// no argument.
+pub fn is_flush_call(callee: &str, arguments: &[crate::ast::Argument]) -> bool {
+    callee == "flush" && arguments.is_empty()
 }
 use super::RegistryStatus;

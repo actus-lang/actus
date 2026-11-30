@@ -7,9 +7,9 @@ use cranelift_module::{DataDescription, Linkage};
 use cranelift_object::ObjectModule;
 
 use super::super::aggregate::{Declaration, lower_call};
-use super::super::native::BackendEmitError;
 use super::super::numeric;
-use super::{aggregate, arena, cleanup, enums, returns};
+use super::{aggregate, arena, cleanup, dynamic, enums, returns};
+use crate::codegen::BackendEmitError;
 use crate::codegen::{BackendFunction, BackendInstruction, BackendValueId};
 
 type ValueMap = BTreeMap<BackendValueId, cranelift_codegen::ir::Value>;
@@ -92,6 +92,10 @@ fn lower_non_scalar(
             state.values,
             state.aggregate_values,
         ),
+        BackendInstruction::DynamicObjectConstruct { .. }
+        | BackendInstruction::DynamicCall { .. } => {
+            lower_dynamic(module, builder, instruction, state)
+        }
         BackendInstruction::Branch { .. } | BackendInstruction::Jump { .. } => {
             cf(builder, instruction, state.blocks, state.values)
         }
@@ -110,6 +114,32 @@ fn lower_non_scalar(
             state.values,
         ),
         _ => unreachable!("Cranelift instruction dispatch is exhaustive"),
+    }
+}
+
+/// REQ-CG-0012: the record of a dynamic object, and a call through its vtable.
+fn lower_dynamic(
+    module: &mut ObjectModule,
+    builder: &mut FunctionBuilder<'_>,
+    instruction: &BackendInstruction,
+    state: &mut LoweringState<'_>,
+) -> Result<(), BackendEmitError> {
+    match instruction {
+        BackendInstruction::DynamicObjectConstruct { .. } => dynamic::lower_object_construct(
+            module,
+            builder,
+            instruction,
+            state.declarations,
+            state.values,
+        ),
+        _ => dynamic::lower_dynamic_call(
+            module,
+            builder,
+            instruction,
+            state.declarations,
+            state.return_slot,
+            (state.values, state.aggregate_values),
+        ),
     }
 }
 

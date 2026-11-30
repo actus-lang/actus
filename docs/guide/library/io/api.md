@@ -32,44 +32,51 @@ storage with sufficient capacity and retain ownership after the call.
 
 ## Console output
 
-| Verb | Contract |
+The console has four calls and one flush, and `std::io` declares none of them:
+`print`, `println`, `eprint`, `eprintln` and `flush` are calls the compiler
+defines (ADR-0084). Each console call takes one labelled value; the label names
+the kind of the value, and the role of the value is written at the call.
+
+| Call | Contract |
 | --- | --- |
-| `print(string: abs value)` | Writes a borrowed `String` and a newline. |
-| `print(int: erg value) -> Int` | Writes one integer of any type up to 64 bits (`i8` to `i64`, `u8` to `u64`, `Usize`, `Int`) as its exact decimal value and a newline. No `as Int` cast is needed. |
-| `print(byte: erg value)` | Writes one `u8` value as a decimal number and a newline. |
-| `print(bool: erg value)` | Writes `true` or `false` and a newline. |
-| `print(buffer: abs bytes)` | Writes borrowed bytes as they are, without a newline. |
-| `eprint(string: abs value)` | Writes a borrowed `String` and a newline to stderr. |
-| `eprint(int: erg value)` | Writes one integer of any type up to 64 bits as its exact decimal value and a newline to stderr. |
-| `eprint(byte: erg value)` | Writes one `u8` value as a decimal number and a newline to stderr. |
-| `eprint(bool: erg value)` | Writes `true` or `false` and a newline to stderr. |
-| `eprint(buffer: abs bytes)` | Writes borrowed bytes to stderr. |
-| `print(format: abs template, int: erg value)` | Replaces `{}` with one integer of any type up to 64 bits (same types as `print(int:)`, exact decimal value) and writes the result and a newline. `eprint(format:, int:)` does the same on stderr. |
-| `print(format: abs template, bool: erg value)` | Replaces `{}` with `true` or `false` and writes the result and a newline. |
-| `print(abs text: String) -> Result[Int, IoError]` | Writes a borrowed `String` without a newline. |
-| `println(abs text: String) -> Result[Int, IoError]` | Writes a borrowed `String` and a newline. |
-| `print_int(erg value: Int) -> Result[Int, IoError]` | Compatibility alias for integer output. |
-| `printb(abs text: Buffer) -> Result[Int, IoError]` | Writes borrowed bytes without a newline. |
-| `printlnb(abs text: Buffer) -> Result[Int, IoError]` | Writes borrowed bytes, newline, and flushes. |
-| `flush() -> Result[Int, IoError]` | Flushes stdout and returns `Ok(0)` on success. |
-| `write(abs buffer: Buffer) -> Result[Int, IoError]` | Writes borrowed bytes and returns the exact byte count. |
+| `print(string: abs value)` | Writes the bytes of a borrowed `String`, with no newline. |
+| `print(int: erg value)` | Writes one integer of any type up to 64 bits (`i8` to `i64`, `u8` to `u64`, `Usize`, `Int`) as its exact decimal value, with no newline. No `as Int` cast is needed. |
+| `print(byte: erg value)` | Writes one `u8` value as a decimal number (the byte is not a character), with no newline. |
+| `print(bool: erg value)` | Writes `true` or `false`, with no newline. |
+| `print(buffer: abs bytes)` | Writes the live bytes of a borrowed buffer as they are, with no newline. |
+| `print(format: abs template, int: erg value)` and `print(format: abs template, bool: erg value)` | Replaces the one `{}` of the template with the integer (same types as `print(int:)`) or with `true` or `false`, and writes the result with no newline. |
+| `println(...)` | The same six forms, followed by a newline. `println(buffer:)` has delivered the line to the stream when the call returns. |
+| `eprint(...)` and `eprintln(...)` | The same six forms of `print` and `println` on standard error. |
+| `flush()` | Writes the pending standard output. It takes no argument. |
 
-`print(int:)`, `eprint(int:)` and the `format:` forms with `int:` reject integers wider than 64 bits (`u128`,
-`i128`, `u65` to `i127`) with `E1139`; cast them to a 64-bit type first.
+`print` and `eprint` write exactly the bytes of the value for every label, and
+nothing else. The calls are best-effort and have no value: a call is a
+statement, a failed write is not reported, and a call whose value is used is
+rejected with `E1141`. `print(int:)`, `eprint(int:)` and the `format:` forms
+with `int:` reject integers wider than 64 bits (`u128`, `i128`, `u65` to
+`i127`) with `E1139`; cast them to a 64-bit type first.
 
-Use `print` for the language's `String` value and `printb` for raw bytes. A
+Use `string` for the language's `String` value and `buffer` for raw bytes. A
 `Buffer` is not silently interpreted as text.
 
 Stdout output that does not end in a newline is written out when the program
-exits; `flush()` writes it out earlier.
+exits; `flush()` writes it out earlier. To write a prompt before reading a
+line, write `print(string: "name: ")`, then `flush()`, then call `read_line`.
 
-## Stderr
+The `std::io` verbs that wrote to the console before are removed: `print(text:)`,
+`println(text:)`, `print_int`, `printb`, `printlnb`, `eprint`, `eprintln`,
+`eprint_int` and the console `flush()`. `E1154` (temporary, retired in 0.4.0)
+reports a call that still names one of them and offers the console call that
+replaces it, which `actus fix` applies: `io::println(text: s)` becomes
+`println(string: s)`, `io::print_int(value: v)` becomes `println(int: v)`,
+`io::printlnb(text: b)` becomes `println(buffer: b)`, `io::printb(text: b)`
+becomes `print(buffer: b)`, and `io::flush()` becomes `flush()`.
+
+## Stream output
 
 | Verb | Contract |
 | --- | --- |
-| `eprint_int(erg value: Int) -> Result[Int, IoError]` | Writes an integer to stderr. |
-| `eprint(abs buffer: Buffer) -> Result[Int, IoError]` | Compatibility wrapper for borrowed stderr bytes. |
-| `eprintln(abs buffer: Buffer) -> Result[Int, IoError]` | Writes bytes, newline, and flushes stderr. |
+| `write(abs buffer: Buffer) -> Result[Int, IoError]` | Writes borrowed bytes to standard output and returns the exact byte count. |
 
 ## Static stream contracts
 

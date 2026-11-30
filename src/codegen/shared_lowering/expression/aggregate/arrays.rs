@@ -160,6 +160,9 @@ pub(super) struct ArrayElementLocation {
     pub(super) big_endian: bool,
 }
 
+/// REQ-CG-0003, REQ-CG-0006: the index is checked against the declared capacity and the address
+/// uses the declared element layout.
+/// REQ-CG-0004: the declared capacity, element type and layout are kept.
 fn lower_array_element_location_from_values(
     provider: &mut SharedExpressionProvider<'_>,
     base: BackendValueId,

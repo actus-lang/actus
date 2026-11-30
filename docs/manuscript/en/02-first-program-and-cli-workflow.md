@@ -141,7 +141,7 @@ The `src/main.act` file is the initial source module:
 
 ```actus
 verb main() {
-    print(string: "Hello, world!");
+    println(string: "Hello, world!");
 }
 ```
 

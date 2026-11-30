@@ -23,6 +23,8 @@ impl DiagnosticCode {
     /// [`DiagnosticCode::ALL`], has no catalog entry and is never reused;
     /// `docs/language/diagnostics.md` names the code that covers its case.
     pub const RETIRED: &'static [DiagnosticCode] = &[
+        DiagnosticCode("E1036"),
+        DiagnosticCode("E1038"),
         DiagnosticCode("E1039"),
         DiagnosticCode("E1049"),
         DiagnosticCode("E1064"),
@@ -30,6 +32,7 @@ impl DiagnosticCode {
         DiagnosticCode("E1080"),
         DiagnosticCode("E1107"),
         DiagnosticCode("E1111"),
+        DiagnosticCode("E1150"),
     ];
 }
 
@@ -110,9 +113,7 @@ diagnostic_codes! {
     STRUCT_FIELD_TYPE_MISMATCH = "E1033",
     INVALID_FIELD_ASSIGNMENT_TARGET = "E1034",
     FIELD_BORROW_CONFLICT = "E1035",
-    UNKNOWN_METHOD = "E1036",
     INVALID_RECEIVER = "E1037",
-    RECEIVER_TYPE_MISMATCH = "E1038",
     UNKNOWN_ENUM_VARIANT = "E1040",
     ENUM_VARIANT_ARGUMENT_COUNT = "E1041",
     ENUM_VARIANT_ARGUMENT_NAME = "E1042",
@@ -217,6 +218,10 @@ diagnostic_codes! {
     SCALAR_VIEW_FIELD = "E1147",
     ARENA_FIELD_ROLE = "E1148",
     ARENA_HOLDER_SELF_REFERENCE = "E1149",
+    INVALID_BINDING_ROLE = "E1151",
+    METHOD_CALL_FORM = "E1152",
+    AMBIGUOUS_RECEIVER_CALL = "E1153",
+    CONSOLE_FORM_CHANGED = "E1154",
     STRICT_CONFIGURATION_FAILURE = "E1800",
     STRICT_PACKAGE_IDENTITY_INVALID = "E1801",
     STRICT_RUNTIME_METADATA_MISSING = "E1803",

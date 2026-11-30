@@ -9,13 +9,11 @@ use crate::lexer::SourceSpan;
 use super::analyzer::Analyzer;
 use super::errors::{SemanticError, SemanticErrorKind};
 
+/// REQ-TYPE-0014, REQ-TYPE-0017: the intrinsic names `place`, `raw_slice` and `copy` and the
+/// console names `print`, `eprint`, `println`, `eprintln` and `flush` are reserved for every
+/// top-level verb, like the other intrinsic names.
 pub(super) fn is_reserved_name(name: &str) -> bool {
-    // `copy` is also a public standard-library verb name. Intrinsic dispatch
-    // already yields to a locally registered signature, so the name must remain
-    // available to module-scoped declarations without weakening the intrinsic
-    // fallback for scalar reuse.
-    name == "allocate"
-        || (lookup_intrinsic(name).is_some() && !matches!(name, "print" | "eprint" | "copy"))
+    matches!(name, "allocate" | "place" | "raw_slice") || lookup_intrinsic(name).is_some()
 }
 
 impl Analyzer {
@@ -54,9 +52,13 @@ impl Analyzer {
             IntrinsicKind::Crc32Matches => self.validate_crc32_matches(arguments, callee, span),
             IntrinsicKind::ValidateFixedFrame => self.validate_fixed_frame(arguments, callee, span),
             IntrinsicKind::Copy => self.validate_copy(arguments, callee, span),
-            IntrinsicKind::Print => self.validate_print(callee, arguments, span),
-            IntrinsicKind::Eprint => self.validate_print(callee, arguments, span),
-            IntrinsicKind::Drop => unreachable!("call lookup excludes statement intrinsics"),
+            IntrinsicKind::Print
+            | IntrinsicKind::Eprint
+            | IntrinsicKind::Println
+            | IntrinsicKind::Eprintln => self.validate_print(callee, arguments, span),
+            IntrinsicKind::Drop | IntrinsicKind::Flush => {
+                unreachable!("call lookup excludes statement intrinsics and `flush`")
+            }
             IntrinsicKind::SizeOf => {
                 self.validate_size_of(callee, arguments, generic_arguments, span)
             }
@@ -89,6 +91,7 @@ impl Analyzer {
                 span: expression_span(handle),
             });
         }
+        self.reject_write_to_pending_place(handle, "", expression_span(handle))?;
         self.require_append_byte_type(callee, parameters[1], &arguments[1].expression)?;
         Ok(true)
     }
@@ -288,6 +291,13 @@ impl Analyzer {
         })
     }
 
+    /// REQ-COPY-0003: the written copy duplicates a value of a copy type. REQ-COPY-0006: its
+    /// argument must be an `abs` view. REQ-COPY-0004, REQ-COPY-0005, REQ-COPY-0007: a type that is
+    /// not a copy type, such as a buffer or any type with a cleanup obligation, is rejected
+    /// (REQ-DIAG-0002).
+    /// REQ-COPY-0015, REQ-COPY-0024, REQ-COPY-0025: a pack that is not `meta copy` is rejected and
+    /// an array is a copy type when its elements are. REQ-COPY-0020, REQ-COPY-0021, REQ-COPY-0022:
+    /// the copy of a scalar is an owned value.
     fn validate_copy(
         &mut self,
         arguments: &[Argument],
@@ -382,7 +392,7 @@ impl Analyzer {
         self.bind_named_intrinsic_arguments(callee, arguments, parameter_names, span)
     }
 
-    fn validate_intrinsic_shape(
+    pub(in crate::semantic) fn validate_intrinsic_shape(
         &self,
         callee: &str,
         arguments: &[Argument],
@@ -406,7 +416,7 @@ impl Analyzer {
         Ok(())
     }
 
-    fn bind_named_intrinsic_arguments<'a>(
+    pub(in crate::semantic) fn bind_named_intrinsic_arguments<'a>(
         &self,
         callee: &str,
         arguments: &'a [Argument],
@@ -479,7 +489,8 @@ fn expression_span(expression: &Expr) -> SourceSpan {
         | Expr::Borrow { span, .. }
         | Expr::Try { span, .. }
         | Expr::Call { span, .. }
-        | Expr::MethodCall { span, .. }
+        | Expr::DottedCall { span, .. }
+        | Expr::Constructor { span, .. }
         | Expr::StructLit { span, .. }
         | Expr::FieldAccess { span, .. }
         | Expr::Index { span, .. }

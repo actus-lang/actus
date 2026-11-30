@@ -3,6 +3,7 @@
 
 use std::fs;
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[cfg(feature = "llvm")]
 const LLVM: Option<&str> = Some("llvm");
@@ -15,6 +16,14 @@ const CRANELIFT: Option<&str> = None;
 
 pub(crate) const BACKENDS_BUILT: usize =
     cfg!(feature = "llvm") as usize + cfg!(feature = "cranelift") as usize;
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 /// Builds `source` on every back end and runs it plain and under valgrind.
 /// Returns how many back ends ran and one message per back end whose output,
@@ -32,7 +41,7 @@ pub(crate) fn run_on_every_backend(label: &str, source: &str, expected: &str, co
     let mut failures = Vec::new();
     for backend in [LLVM, CRANELIFT].into_iter().flatten() {
         let root = std::env::temp_dir()
-            .join(format!("actus-struct-cleanup-{label}-{backend}-{}", std::process::id()));
+            .join(format!("actus-struct-cleanup-{label}-{backend}-{}", unique_suffix()));
         let input = root.with_extension("act");
         let binary = root.with_extension("bin");
         fs::write(&input, source).expect("write fixture");
@@ -94,12 +103,12 @@ pub(crate) fn run_on_every_backend(label: &str, source: &str, expected: &str, co
 /// prints `4`. The helper verbs take their argument
 /// as `dat` and either ignore it, drop it, or count it, so the callee owns it.
 pub(crate) const PRELUDE: &str = "struct Tracker { id: Int, } \
-perform Drop for Tracker { verb drop(ins self: Tracker) { print(self.id); } } \
+perform Drop for Tracker { verb drop(ins self: Tracker) { println(int: self.id); } } \
 struct Pair { erg a: Tracker, erg b: Tracker, } \
 struct Cfg { erg a: Buffer, erg b: Buffer, } \
 struct Holder { erg buf: Buffer, } \
 struct Guarded { erg buf: Buffer, id: Int, } \
-perform Drop for Guarded { verb drop(ins self: Guarded) { print(self.id); } } \
+perform Drop for Guarded { verb drop(ins self: Guarded) { println(int: self.id); } } \
 struct Inner { erg buf: Buffer, } struct Nest { erg inner: Inner, erg z: Buffer, } \
 struct Deep { erg p: Pair, erg t: Tracker, } \
 enum Msg { Data(Buffer), Empty, } \
@@ -108,8 +117,8 @@ verb ignore_pair(dat p: Pair) {} verb ignore_nest(dat n: Nest) {} \
 verb drop_holder(dat o: Holder) { drop(o); } verb drop_pair(dat p: Pair) { drop(p); } \
 verb drop_guarded(dat g: Guarded) { drop(g); } \
 struct Duo { erg a: Tracker, erg b: Tracker, } struct Shelf { erg slots: Array[Buffer, 2], } \
-perform Drop for Duo { verb drop(ins self: Duo) { print(0); } } \
-enum Mark { On, Off, } perform Drop for Mark { verb drop(ins self: Mark) { print(4); } } \
+perform Drop for Duo { verb drop(ins self: Duo) { println(int: 0); } } \
+enum Mark { On, Off, } perform Drop for Mark { verb drop(ins self: Mark) { println(int: 4); } } \
 enum Slot { Held(Mark), Free, } \
 verb count_pair(dat p: Pair) -> Int { return 5; } verb sink_tracker(dat t: Tracker) {} \
 verb keep_slot(dat s: Slot) {} verb grow(dat b: Buffer) -> Buffer { return b; } ";

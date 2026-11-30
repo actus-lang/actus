@@ -17,6 +17,7 @@ impl Analyzer {
     /// Records the ownership of the bindings declared before the innermost
     /// loop at one of its `break` statements. A `break` belongs to its
     /// innermost loop only, and the state at a `return` is never recorded.
+    /// REQ-OWN-0015: a `break` belongs to its innermost loop and a `return` is never recorded.
     pub(in crate::semantic::analyzer) fn record_loop_break(&mut self) {
         let Some(entry) = self.loop_entry_ownership.last() else { return };
         let state = self.model.bindings[..entry.len()]
@@ -36,6 +37,8 @@ impl Analyzer {
     /// Paths that leave a binding in different states are rejected as the
     /// branches of an `if` are. A loop without a `break` is only left by
     /// `return` (or, for `for`, its normal exit) and keeps its end state.
+    /// REQ-OWN-0014: joins the states of every path that leaves the loop. REQ-OWN-0016: paths that
+    /// disagree are rejected.
     fn join_loop_exits(
         &mut self,
         entry: Vec<crate::semantic::state::OwnershipState>,
@@ -106,6 +109,8 @@ impl Analyzer {
     /// be repeated by the next iteration and free the value twice. Values
     /// declared inside the body are new in every iteration and are not
     /// compared; a path that leaves the loop never reaches this check.
+    /// REQ-OWN-0015: a `continue` goes to the back edge, so the state there is compared with the
+    /// state at the loop entry.
     pub(in crate::semantic::analyzer) fn reject_moves_into_next_iteration(
         &self,
     ) -> Result<(), SemanticError> {

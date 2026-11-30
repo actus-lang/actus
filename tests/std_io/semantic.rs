@@ -11,13 +11,6 @@ fn std_io_declarations_pass_semantic_validation() {
     let resolver = ModuleResolver::new(source_root);
     let exports = exports_module(&resolver, "io").expect("std io facade should resolve");
     for (kind, name) in [
-        ("verb", "print_int"),
-        ("verb", "eprint_int"),
-        ("verb", "print"),
-        ("verb", "println"),
-        ("verb", "eprint"),
-        ("verb", "eprintln"),
-        ("verb", "flush"),
         ("verb", "read_line"),
         ("verb", "read_byte"),
         ("verb", "read"),
@@ -42,6 +35,27 @@ fn std_io_declarations_pass_semantic_validation() {
         assert!(exports.contains(kind, name), "missing {kind} {name}");
     }
     analyze_module(&resolver, "io").expect("std io declarations should be semantically valid");
+}
+
+/// REQ-STD-0015
+#[test]
+fn std_io_declares_no_console_output_verb() {
+    let source_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("library/std/src");
+    let resolver = ModuleResolver::new(source_root);
+    let exports = exports_module(&resolver, "io").expect("std io facade should resolve");
+    for name in [
+        "print",
+        "println",
+        "print_int",
+        "printb",
+        "printlnb",
+        "eprint",
+        "eprintln",
+        "eprint_int",
+        "flush",
+    ] {
+        assert!(!exports.contains("verb", name), "std::io still exports the console verb {name}");
+    }
 }
 
 #[test]

@@ -1,0 +1,233 @@
+use crate::ast::{Argument, DispatchMode, Expr, RoleMethod, TypeName};
+use crate::lexer::SourceSpan;
+
+use super::super::analyzer::{Analyzer, canonical_type_name};
+use super::super::calls::VerbSignature;
+use super::super::errors::{SemanticError, SemanticErrorKind};
+use super::super::model::{ReceiverCallFact, ReceiverCallTarget};
+
+/// The kind of role method a call `name(self: ROLE x, ...)` resolved to.
+enum ReceiverMethodKind {
+    /// The method of a `perform` for the type of the receiver.
+    Performed { target: String, role: String, type_name: TypeName },
+    /// The method of the role that bounds a generic receiver.
+    Bound,
+    /// The method of the role of a `dynamic` receiver.
+    Dynamic { role: String },
+}
+
+struct ReceiverMethod {
+    kind: ReceiverMethodKind,
+    signature: VerbSignature,
+    /// What the message of E1153 names: the verb, or the role and its perform.
+    description: String,
+}
+
+impl Analyzer {
+    /// REQ-TYPE-0012: analyses a call `name(self: ROLE x, ...)` that resolves to
+    /// a role method. The call keeps the argument and role rules of every other
+    /// call; only the signature comes from the role method. `None` means the
+    /// call is an ordinary call of a verb (or an unknown verb).
+    pub(in crate::semantic) fn visit_receiver_call(
+        &mut self,
+        callee: &str,
+        arguments: &[Argument],
+        span: SourceSpan,
+    ) -> Option<Result<(), SemanticError>> {
+        let method = match self.resolve_receiver_method(callee, arguments, span) {
+            Ok(method) => method?,
+            Err(error) => return Some(Err(error)),
+        };
+        self.record_receiver_call(callee, span, &method);
+        match &method.kind {
+            ReceiverMethodKind::Performed { target, role, .. } => {
+                self.mark_reachable_performance(target, callee, role);
+            }
+            ReceiverMethodKind::Dynamic { role } => {
+                self.mark_dynamic_role_performances(role, callee);
+            }
+            ReceiverMethodKind::Bound => {}
+        }
+        Some(self.visit_call_with_signature(callee, arguments, span, &method.signature))
+    }
+
+    /// REQ-TYPE-0012, REQ-VIEW-0008, REQ-OWN-0011: the signature of the role
+    /// method a call `name(self: ROLE x, ...)` resolves to, for a check that
+    /// only reads the parameter roles (the `case` guard). `None` when the
+    /// call is not a receiver call or its resolution fails; the ambiguity
+    /// error belongs to the ordinary visit of the call, not to this query.
+    pub(in crate::semantic) fn receiver_method_signature(
+        &self,
+        callee: &str,
+        arguments: &[Argument],
+        span: SourceSpan,
+    ) -> Option<VerbSignature> {
+        self.resolve_receiver_method(callee, arguments, span).ok()?.map(|method| method.signature)
+    }
+
+    /// REQ-TYPE-0012: the role method named `callee` whose `self` parameter
+    /// takes the type of the `self` argument. `Ok(None)` is an ordinary call:
+    /// a plain verb takes the type, or nothing does. When a plain verb and a
+    /// role method, or more than one role method, take the type, the call is
+    /// ambiguous and rejected with every candidate named.
+    fn resolve_receiver_method(
+        &self,
+        callee: &str,
+        arguments: &[Argument],
+        span: SourceSpan,
+    ) -> Result<Option<ReceiverMethod>, SemanticError> {
+        if callee.contains("::") || callee.contains('[') {
+            return Ok(None);
+        }
+        let Some(receiver_argument) =
+            arguments.first().filter(|argument| argument.name.as_deref() == Some("self"))
+        else {
+            return Ok(None);
+        };
+        let receiver = &receiver_argument.expression;
+        let Some(type_name) = self.resolved_type_name(receiver) else { return Ok(None) };
+        let actual = canonical_type_name(&type_name);
+        let mut candidates = self.role_method_candidates(callee, receiver, &type_name, &actual);
+        let plain = self.plain_verb_takes_type(callee, &actual);
+        if candidates.is_empty() || (candidates.len() == 1 && !plain) {
+            return Ok(candidates.pop());
+        }
+        let mut described = Vec::new();
+        if plain {
+            described.push(format!("verb `{callee}`"));
+        }
+        described.extend(candidates.into_iter().map(|candidate| candidate.description));
+        Err(SemanticError {
+            kind: SemanticErrorKind::AmbiguousReceiverCall {
+                callee: callee.to_owned(),
+                candidates: described,
+            },
+            span,
+        })
+    }
+
+    fn role_method_candidates(
+        &self,
+        callee: &str,
+        receiver: &Expr,
+        type_name: &TypeName,
+        actual: &str,
+    ) -> Vec<ReceiverMethod> {
+        if let Some(role) = self.dynamic_role_for_expression(receiver) {
+            return self
+                .role_method(&role, callee)
+                .map(|method| ReceiverMethod {
+                    description: format!("role `{role}` of the `dynamic` receiver"),
+                    kind: ReceiverMethodKind::Dynamic { role },
+                    signature: receiver_signature(&method, type_name),
+                })
+                .into_iter()
+                .collect();
+        }
+        if let Some(bounds) = self.generic_bounds.get(actual) {
+            return bounds
+                .iter()
+                .filter_map(|role| Some((role, self.role_method(role, callee)?)))
+                .map(|(role, method)| ReceiverMethod {
+                    description: format!("role `{role}` that bounds `{actual}`"),
+                    kind: ReceiverMethodKind::Bound,
+                    signature: receiver_signature(&method, type_name),
+                })
+                .collect();
+        }
+        self.performed_method_candidates(callee, actual, type_name)
+    }
+
+    /// One candidate per role that the type performs and that declares the
+    /// method, or the performed method alone when no role declares it.
+    fn performed_method_candidates(
+        &self,
+        callee: &str,
+        actual: &str,
+        type_name: &TypeName,
+    ) -> Vec<ReceiverMethod> {
+        let Some(signature) = self.performance_signature(actual, callee) else {
+            return Vec::new();
+        };
+        let mut roles = self
+            .performances
+            .iter()
+            .filter(|(role, target)| target == actual && self.role_method(role, callee).is_some())
+            .map(|(role, _)| role.clone())
+            .collect::<Vec<_>>();
+        roles.sort();
+        if roles.is_empty() {
+            roles.extend(self.performance_role(actual, callee).map(str::to_owned));
+        }
+        roles
+            .into_iter()
+            .filter(|role| role != "Drop")
+            .map(|role| ReceiverMethod {
+                description: format!("role `{role}` performed for `{actual}`"),
+                kind: ReceiverMethodKind::Performed {
+                    target: actual.to_owned(),
+                    role,
+                    type_name: type_name.clone(),
+                },
+                signature: signature.clone(),
+            })
+            .collect()
+    }
+
+    fn role_method(&self, role: &str, method: &str) -> Option<RoleMethod> {
+        self.role_types
+            .get(role)?
+            .methods
+            .iter()
+            .find(|candidate| candidate.name == method)
+            .cloned()
+    }
+
+    fn plain_verb_takes_type(&self, callee: &str, actual: &str) -> bool {
+        self.signatures.get(callee).is_some_and(|signature| {
+            signature.params.first().is_some_and(|(name, _, type_name)| {
+                name == "self" && canonical_type_name(type_name) == actual
+            })
+        })
+    }
+
+    fn record_receiver_call(&mut self, callee: &str, span: SourceSpan, method: &ReceiverMethod) {
+        let known =
+            self.model.receiver_calls.iter().any(|fact| fact.span == span && fact.callee == callee);
+        if known {
+            return;
+        }
+        self.model.receiver_calls.push(ReceiverCallFact {
+            span,
+            callee: callee.to_owned(),
+            target: match &method.kind {
+                ReceiverMethodKind::Performed { type_name, .. } => {
+                    ReceiverCallTarget::Performed(type_name.clone())
+                }
+                ReceiverMethodKind::Bound => ReceiverCallTarget::Bound,
+                ReceiverMethodKind::Dynamic { .. } => ReceiverCallTarget::Dynamic,
+            },
+            parameters: method
+                .signature
+                .params
+                .iter()
+                .skip(1)
+                .map(|(name, _, _)| name.clone())
+                .collect(),
+        });
+    }
+}
+
+/// The signature of a role method called through a receiver whose type is
+/// `receiver_type`: the `self` parameter takes that type, because the role
+/// writes it as `Self`.
+fn receiver_signature(method: &RoleMethod, receiver_type: &TypeName) -> VerbSignature {
+    let mut signature = super::super::dynamic::role_method_signature(method);
+    if let Some(receiver) = signature.params.first_mut() {
+        receiver.2 = receiver_type.clone();
+    }
+    if let Some(dispatch) = signature.dynamic_params.first_mut() {
+        *dispatch = DispatchMode::Static;
+    }
+    signature
+}

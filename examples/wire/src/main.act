@@ -121,7 +121,7 @@ verb prepare_frame(ins encoded: Buffer) -> Int {
         return 3;
     }
     erg frame_message = "WIRE_DEMO frame=encoded-decoded sequence=42 payload=ABC";
-    println(abs frame_message);
+    println(string: abs frame_message);
     return 0;
 }
 
@@ -208,7 +208,7 @@ verb parse_chunks(abs encoded: Buffer) -> Int {
         return 5;
     }
     erg parser_message = "WIRE_DEMO parser=split-chunks status=ready";
-    println(abs parser_message);
+    println(string: abs parser_message);
     return 0;
 }
 

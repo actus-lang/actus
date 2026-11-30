@@ -23,7 +23,7 @@ verb write_file_payload(ins file: File) -> Int {
     erg payload = Buffer[0];
     append(payload, 65);
     append(payload, 66);
-    erg written = file.write(buffer: abs payload);
+    erg written = write(self: ins file, buffer: abs payload);
     case dat written {
         Result.Ok(count) => case count {
             2 => {},
@@ -35,7 +35,7 @@ verb write_file_payload(ins file: File) -> Int {
             return 1;
         },
     };
-    erg flushed = file.flush();
+    erg flushed = flush(self: ins file);
     case dat flushed {
         Result.Ok(_) => {},
         Result.Err(_) => {
@@ -48,7 +48,7 @@ verb write_file_payload(ins file: File) -> Int {
 meta effect("filesystem", "blocking")
 verb rewind_and_read(ins file: File) -> Int {
     erg origin = SeekFrom.Start(0);
-    erg moved = file.seek(from: dat origin);
+    erg moved = seek(self: ins file, from: dat origin);
     case dat moved {
         Result.Ok(position) => case position {
             0 => {},
@@ -69,7 +69,7 @@ verb rewind_and_read(ins file: File) -> Int {
             return 1;
         },
     };
-    erg read_result = file.read(buffer: ins destination);
+    erg read_result = read(self: ins file, buffer: ins destination);
     case dat read_result {
         Result.Ok(count) => case count {
             2 => {},
@@ -107,7 +107,7 @@ verb verify_file_positions(ins file: File) -> Int {
             return 1;
         },
     };
-    erg information = file.metadata();
+    erg information = metadata(self: ins file);
     case dat information {
         Result.Ok(metadata) => case metadata.size {
             2 => {},

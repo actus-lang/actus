@@ -121,7 +121,8 @@ fn semantic_model_and_hover_expose_inferred_argument_roles() {
         "verb read(abs value: Int) -> Int { return 0; }\n",
         "verb update(ins value: Int) { value += 1; }\n",
         "verb main() -> Int { erg source = 1; abs view = ref source; ",
-        "read(value: view); ins mutable = 0; update(value: mutable); return 0; }\n",
+        "read(value: view); erg mutable: Int = 0; forward(value: ins mutable); return 0; }\n",
+        "verb forward(ins value: Int) { update(value: value); }\n",
     );
     let messages = [
         json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}),

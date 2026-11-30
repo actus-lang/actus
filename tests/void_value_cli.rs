@@ -6,12 +6,21 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 const SOURCE: &str =
-    "verb greet() {\n    print(string: \"hi\");\n}\n\nverb main() {\n    erg x = greet();\n}\n";
+    "verb greet() {\n    println(string: \"hi\");\n}\n\nverb main() {\n    erg x = greet();\n}\n";
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 fn project(name: &str) -> PathBuf {
-    let root = std::env::temp_dir().join(format!("actus-void-value-{name}-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-void-value-{name}-{}", unique_suffix()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(root.join("src")).expect("create fixture");
     fs::write(

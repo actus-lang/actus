@@ -10,6 +10,7 @@ fn analyze_source(
     analyze(&parse(tokens).expect("source should parse"))
 }
 
+/// REQ-VIEW-0057, REQ-VIEW-0058, REQ-VIEW-0062, REQ-VIEW-0072
 #[test]
 fn accepts_direct_and_derived_single_origin_returns() {
     let direct = analyze_source("verb view(abs input: Buffer) -> abs Buffer { return input; }")
@@ -31,10 +32,11 @@ fn accepts_direct_and_derived_single_origin_returns() {
     )
     .expect("nested view calls should preserve their root origin");
 
-    analyze_source("verb view(abs input: Buffer) -> abs Buffer { return input.raw_slice(0, 1); }")
+    analyze_source("verb view(abs input: Buffer) -> abs Buffer { return raw_slice(buffer: abs input, start: 0, length: 1); }")
         .expect("raw_slice should preserve its receiver origin");
 }
 
+/// REQ-VIEW-0057, REQ-VIEW-0059, REQ-VIEW-0060, REQ-VIEW-0061
 #[test]
 fn counts_only_non_scalar_abs_parameters_as_origins() {
     let error = analyze_source("verb bad(abs number: Int) -> abs Int { return number; }")
@@ -48,6 +50,7 @@ fn counts_only_non_scalar_abs_parameters_as_origins() {
     assert!(matches!(error.kind, SemanticErrorKind::InvalidAbsReturnOrigin { .. }));
 }
 
+/// REQ-VIEW-0027, REQ-VIEW-0059, REQ-VIEW-0063, REQ-VIEW-0064
 #[test]
 fn rejects_local_temporary_and_unknown_view_calls() {
     let temporary = analyze_source(
@@ -66,6 +69,7 @@ fn rejects_local_temporary_and_unknown_view_calls() {
     );
 }
 
+/// REQ-VIEW-0057, REQ-VIEW-0059, REQ-VIEW-0061, REQ-VIEW-0064
 #[test]
 fn rejects_multiple_origins_from_an_abs_return_call() {
     let error = analyze_source(
@@ -75,6 +79,7 @@ fn rejects_multiple_origins_from_an_abs_return_call() {
     assert!(matches!(error.kind, SemanticErrorKind::InvalidAbsReturnOrigin { .. }));
 }
 
+/// REQ-VIEW-0066, REQ-VIEW-0070, REQ-OWN-0055, REQ-CLEAN-0063
 #[test]
 fn propagates_a_returned_view_into_the_caller_scope() {
     let model = analyze_source(
@@ -91,6 +96,7 @@ fn propagates_a_returned_view_into_the_caller_scope() {
     assert_eq!(buffer.access, actus::semantic::AccessState::Mutable);
 }
 
+/// REQ-VIEW-0071
 #[test]
 fn thaws_the_source_after_a_nested_view_scope() {
     let model = analyze_source(
@@ -102,6 +108,7 @@ fn thaws_the_source_after_a_nested_view_scope() {
     assert_eq!(buffer.access, actus::semantic::AccessState::Mutable);
 }
 
+/// REQ-VIEW-0069
 #[test]
 fn rejects_owner_move_and_drop_while_a_returned_view_is_live() {
     let moved = analyze_source(

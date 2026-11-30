@@ -2,6 +2,15 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 pub(crate) fn copy_standard_library(root: &Path) {
     let source = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("library/std/src");
@@ -11,8 +20,6 @@ pub(crate) fn copy_standard_library(root: &Path) {
         "io/error.act",
         "io/reader.act",
         "io/writer.act",
-        "io/stdout.act",
-        "io/stderr.act",
         "io/stdin.act",
         "io/read.act",
         "io/write.act",
@@ -55,7 +62,7 @@ pub(crate) fn copy_standard_library(root: &Path) {
 }
 
 pub(crate) fn project(name: &str, source: &str) -> (PathBuf, PathBuf, PathBuf) {
-    let root = std::env::temp_dir().join(format!("actus-{name}-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-{name}-{}", unique_suffix()));
     fs::create_dir_all(root.join("src")).expect("create application project");
     fs::write(
         root.join("Actus.toml"),

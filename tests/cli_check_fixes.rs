@@ -4,15 +4,23 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde_json::Value;
 
 const MANIFEST: &str =
     "[package]\nname = \"fixed\"\nversion = \"0.1.0\"\nedition = \"alpha\"\nentry = \"main\"\n";
 
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
 fn project(name: &str, main: &str) -> PathBuf {
-    let root =
-        std::env::temp_dir().join(format!("actus-check-fixes-{name}-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-check-fixes-{name}-{}", unique_suffix()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(root.join("src")).expect("create directory");
     fs::write(root.join("Actus.toml"), MANIFEST).expect("write manifest");
@@ -143,7 +151,7 @@ fn e1016_writes_the_role_the_call_left_out() {
     check_passes(&root);
 }
 
-const WRONG_PARAMETER: &str = "verb scale(abs value: Int, abs factor: Int) -> Int {\n    return value * factor;\n}\n\nverb main() {\n    erg a: Int = 2;\n    erg b: Int = 3;\n    print(scale(value: abs a, factr: abs b));\n}\n";
+const WRONG_PARAMETER: &str = "verb scale(abs value: Int, abs factor: Int) -> Int {\n    return value * factor;\n}\n\nverb main() {\n    erg a: Int = 2;\n    erg b: Int = 3;\n    println(int: scale(value: abs a, factr: abs b));\n}\n";
 
 #[test]
 fn e1012_renames_the_unknown_parameter() {
@@ -155,7 +163,7 @@ fn e1012_renames_the_unknown_parameter() {
 
 #[test]
 fn e1012_offers_nothing_for_two_equally_close_parameters() {
-    let source = "verb pair(abs lefta: Int, abs leftb: Int, abs other: Int) -> Int {\n    return lefta + leftb + other;\n}\n\nverb main() {\n    erg a: Int = 2;\n    print(pair(leftc: abs a, other: abs a, third: abs a));\n}\n";
+    let source = "verb pair(abs lefta: Int, abs leftb: Int, abs other: Int) -> Int {\n    return lefta + leftb + other;\n}\n\nverb main() {\n    erg a: Int = 2;\n    println(int: pair(leftc: abs a, other: abs a, third: abs a));\n}\n";
     assert_no_fix(source, "e1012-tie", "E1012");
 }
 
@@ -167,7 +175,7 @@ fn e1012_offers_nothing_when_no_parameter_is_close() {
 
 #[test]
 fn e1012_prefers_a_parameter_the_call_has_not_named() {
-    let source = "verb pair(abs lefta: Int, abs leftb: Int) -> Int {\n    return lefta + leftb;\n}\n\nverb main() {\n    erg a: Int = 2;\n    print(pair(lefta: abs a, leftc: abs a));\n}\n";
+    let source = "verb pair(abs lefta: Int, abs leftb: Int) -> Int {\n    return lefta + leftb;\n}\n\nverb main() {\n    erg a: Int = 2;\n    println(int: pair(lefta: abs a, leftc: abs a));\n}\n";
     let root = project("e1012-unnamed", source);
     let fixed = apply_only_fix(&root, source, "E1012", "rename to `leftb`", "safe");
     assert!(fixed.contains("leftb: abs a"), "{fixed}");
@@ -175,7 +183,7 @@ fn e1012_prefers_a_parameter_the_call_has_not_named() {
 }
 
 const WRONG_FIELD_LITERAL: &str = "struct Size {\n    width: Int,\n    height: Int,\n}\n\nverb main() {\n    erg size: Size = Size { width: 1, heigth: 2, };\n}\n";
-const WRONG_FIELD_ACCESS: &str = "struct Size {\n    width: Int,\n    height: Int,\n}\n\nverb main() {\n    erg size: Size = Size { width: 1, height: 2, };\n    print(size.heigth);\n}\n";
+const WRONG_FIELD_ACCESS: &str = "struct Size {\n    width: Int,\n    height: Int,\n}\n\nverb main() {\n    erg size: Size = Size { width: 1, height: 2, };\n    println(int: size.heigth);\n}\n";
 
 #[test]
 fn e1031_renames_the_field_of_a_struct_literal() {
@@ -265,7 +273,7 @@ fn e0003_offers_nothing_when_several_tokens_could_follow() {
 
 #[test]
 fn a_diagnostic_without_a_fix_has_an_empty_fixes_list() {
-    let source = "verb finish(dat data: Buffer) {\n    drop(data);\n}\n\nverb main() {\n    erg data: Buffer = Buffer[4];\n    finish(data: dat data);\n    print(buffer_length(buffer: abs data));\n}\n";
+    let source = "verb finish(dat data: Buffer) {\n    drop(data);\n}\n\nverb main() {\n    erg data: Buffer = Buffer[4];\n    finish(data: dat data);\n    println(int: buffer_length(buffer: abs data));\n}\n";
     assert_no_fix(source, "no-fix", "E1005");
 }
 
@@ -281,4 +289,82 @@ fn an_edit_names_its_file_and_the_terminal_position() {
     // 24th column of line 2.
     assert_eq!(edit["start"], serde_json::json!({ "line": 2, "column": 24 }));
     assert_eq!(edit["end"], edit["start"]);
+}
+
+const INS_LOCAL: &str = "verb main() -> Int {\n    ins value: Int = 0;\n    return value;\n}\n";
+
+/// REQ-VIEW-0090
+#[test]
+fn e1151_replaces_the_ins_keyword_by_erg() {
+    let root = project("e1151", INS_LOCAL);
+    let diagnostic = first_diagnostic(&root);
+    let edit = &diagnostic["fixes"][0]["edits"][0];
+    let (start, end) = (edit["span"]["start"].as_u64().unwrap(), edit["span"]["end"].as_u64());
+    assert_eq!(&INS_LOCAL[start as usize..end.unwrap() as usize], "ins");
+    assert_eq!(edit["replacement"], "erg");
+    let fixed = apply_only_fix(&root, INS_LOCAL, "E1151", "declare it with `erg`", "safe");
+    assert_eq!(fixed, INS_LOCAL.replace("ins value", "erg value"));
+    check_passes(&root);
+}
+
+const INS_LOCAL_CALLED: &str = "verb bump(ins value: Int) {\n    value += 1;\n}\n\nverb main() -> Int {\n    ins n: Int = 0;\n    bump(value: n);\n    return n;\n}\n";
+
+/// REQ-CLI-0009, REQ-VIEW-0090
+#[test]
+fn e1151_also_writes_ins_at_the_calls_that_relied_on_the_old_inference() {
+    let root = project("e1151-calls", INS_LOCAL_CALLED);
+    let diagnostic = first_diagnostic(&root);
+    assert_eq!(diagnostic["code"], "E1151", "{diagnostic}");
+    assert_eq!(diagnostic["fixes"][0]["edits"].as_array().expect("edits").len(), 2, "{diagnostic}");
+    let fixed = apply_only_fix(&root, INS_LOCAL_CALLED, "E1151", "declare it with `erg`", "safe");
+    assert_eq!(
+        fixed,
+        INS_LOCAL_CALLED.replace("ins n", "erg n").replace("value: n", "value: ins n")
+    );
+    check_passes(&root);
+}
+
+const OMITTED_DAT: &str = "verb consume(dat packet: Buffer) {\n    drop(packet);\n}\n\nverb main() {\n    erg buffer: Buffer = Buffer[4];\n    consume(packet: buffer);\n}\n";
+const OMITTED_DAT_FIELD: &str = "struct Holder {\n    erg payload: Buffer,\n}\n\nverb consume(dat packet: Buffer) {\n    drop(packet);\n}\n\nverb main() {\n    erg holder = Holder { payload: Buffer[4], };\n    consume(packet: holder.payload);\n}\n";
+const OMITTED_ERG: &str = "verb hold(erg held: Buffer) {\n    drop(held);\n}\n\nverb main() {\n    erg buffer: Buffer = Buffer[4];\n    hold(held: buffer);\n}\n";
+
+/// The one edit of the first diagnostic: a pure insertion of `role` at the
+/// start of `argument` in `source`.
+fn assert_role_insertion(root: &Path, source: &str, argument: &str, role: &str) {
+    let diagnostic = first_diagnostic(root);
+    assert_eq!(diagnostic["code"], "E1016", "{diagnostic}");
+    let edit = &diagnostic["fixes"][0]["edits"][0];
+    let at = source.find(argument).expect("the argument") as u64;
+    assert_eq!(edit["span"], serde_json::json!({ "start": at, "end": at }), "{diagnostic}");
+    assert_eq!(edit["replacement"], role);
+}
+
+/// REQ-OWN-0078, BUG-0152
+#[test]
+fn e1016_writes_dat_before_an_omitted_binding_as_a_safe_fix() {
+    let root = project("e1016-omitted-dat", OMITTED_DAT);
+    assert_role_insertion(&root, OMITTED_DAT, "buffer);", "dat ");
+    let fixed = apply_only_fix(&root, OMITTED_DAT, "E1016", "use `dat`", "safe");
+    assert!(fixed.contains("consume(packet: dat buffer)"), "{fixed}");
+    check_passes(&root);
+}
+
+/// REQ-OWN-0078, BUG-0152
+#[test]
+fn e1016_writes_dat_before_an_omitted_field_path_as_a_safe_fix() {
+    let root = project("e1016-omitted-field", OMITTED_DAT_FIELD);
+    assert_role_insertion(&root, OMITTED_DAT_FIELD, "holder.payload);", "dat ");
+    let fixed = apply_only_fix(&root, OMITTED_DAT_FIELD, "E1016", "use `dat`", "safe");
+    assert!(fixed.contains("consume(packet: dat holder.payload)"), "{fixed}");
+    check_passes(&root);
+}
+
+/// REQ-OWN-0078, BUG-0152
+#[test]
+fn e1016_writes_erg_before_an_omitted_binding_as_a_safe_fix() {
+    let root = project("e1016-omitted-erg", OMITTED_ERG);
+    assert_role_insertion(&root, OMITTED_ERG, "buffer);", "erg ");
+    let fixed = apply_only_fix(&root, OMITTED_ERG, "E1016", "use `erg`", "safe");
+    assert!(fixed.contains("hold(held: erg buffer)"), "{fixed}");
+    check_passes(&root);
 }

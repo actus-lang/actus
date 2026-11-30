@@ -7,6 +7,7 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde_json::{Value, json};
 
@@ -14,14 +15,22 @@ const MANIFEST: &str =
     "[package]\nname = \"served\"\nversion = \"0.1.0\"\nedition = \"alpha\"\nentry = \"main\"\n";
 const EMPTY_MAIN: &str = "verb main() {\n}\n";
 /// `data` is moved by the call on line 5; `later` is declared on line 6.
-const MOVE_MAIN: &str = "verb take(dat bytes: Buffer) {\n}\nverb main() -> Int {\n    erg data = Buffer[2];\n    take(bytes: data);\n    erg later: u32 = 1u32;\n    return 0;\n}\n";
+const MOVE_MAIN: &str = "verb take(dat bytes: Buffer) {\n}\nverb main() -> Int {\n    erg data = Buffer[2];\n    take(bytes: dat data);\n    erg later: u32 = 1u32;\n    return 0;\n}\n";
 const MISSING_ROLE: &str = "verb bump(ins value: Int) {\n    value += 1;\n}\n\nverb main() {\n    erg a: Int = 2;\n    bump(value: a);\n}\n";
 const WRONG_PARAMETER: &str = "verb scale(abs value: Int, abs factor: Int) -> Int {\n    return value * factor;\n}\n\nverb main() {\n    erg a: Int = 2;\n    erg b: Int = 3;\n    print(scale(value: abs a, factr: abs b));\n}\n";
 const MOVED_BUFFER_ERROR: &str = "verb finish(dat data: Buffer) {\n    drop(data);\n}\n\nverb main() {\n    erg data: Buffer = Buffer[4];\n    finish(data: dat data);\n    print(buffer_length(buffer: abs data));\n}\n";
 const SENTINEL_MARKER: &str = "SENTINEL_CONTENT_THAT_MUST_NEVER_BE_READ";
 
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
 fn temp_directory(name: &str) -> PathBuf {
-    let directory = std::env::temp_dir().join(format!("actus-mcp-{name}-{}", std::process::id()));
+    let directory = std::env::temp_dir().join(format!("actus-mcp-{name}-{}", unique_suffix()));
     let _ = fs::remove_dir_all(&directory);
     fs::create_dir_all(&directory).expect("create the test directory");
     directory
@@ -515,7 +524,7 @@ fn binding_state_is_the_state_at_the_line_asked_about() {
             "kind": "moved",
             "cause": { "kind": "dat_argument", "callee": "take", "parameter": "bytes" },
             "line": 5,
-            "column": 17,
+            "column": 21,
         })
     );
     fs::remove_dir_all(&root).expect("remove the project");

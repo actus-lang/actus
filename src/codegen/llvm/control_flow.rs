@@ -110,7 +110,7 @@ fn ordered_blocks(function: &BackendFunction) -> Vec<&super::super::BackendBlock
         let mut required = block
             .instructions
             .iter()
-            .flat_map(instruction_inputs)
+            .flat_map(BackendInstruction::input_values)
             .filter_map(|value| definitions.get(&value).copied())
             .filter(|definition| *definition != block.id)
             .collect::<Vec<_>>();
@@ -161,69 +161,11 @@ fn instruction_result(instruction: &BackendInstruction) -> Option<BackendValueId
         | BackendInstruction::PackedFieldLoad { result, .. }
         | BackendInstruction::ArrayElementLoad { result, .. }
         | BackendInstruction::ScalarLoanLoad { result, .. }
+        | BackendInstruction::DynamicObjectConstruct { result, .. }
         | BackendInstruction::ScalarLoanMaterialize { result, .. } => Some(*result),
-        BackendInstruction::Call { result, .. } => *result,
+        BackendInstruction::Call { result, .. }
+        | BackendInstruction::DynamicCall { result, .. } => *result,
         _ => None,
-    }
-}
-
-fn instruction_inputs(instruction: &BackendInstruction) -> Vec<BackendValueId> {
-    match instruction {
-        BackendInstruction::IntegerBinary { left, right, .. }
-        | BackendInstruction::IntegerCompare { left, right, .. }
-        | BackendInstruction::FloatCompare { left, right, .. } => vec![*left, *right],
-        BackendInstruction::ScalarSelect { condition, then_value, else_value, .. } => {
-            vec![*condition, *then_value, *else_value]
-        }
-        BackendInstruction::IntegerCast { source, .. }
-        | BackendInstruction::FloatCast { source, .. }
-        | BackendInstruction::IntegerUnary { operand: source, .. }
-        | BackendInstruction::FloatNegate { operand: source, .. }
-        | BackendInstruction::TrapIfZero { value: source, .. }
-        | BackendInstruction::TrapIfShiftCountOutOfRange { count: source, .. }
-        | BackendInstruction::TrapIfArrayIndexOutOfBounds { index: source, .. }
-        | BackendInstruction::TrapIfBufferIndexOutOfBounds { status: source, .. }
-        | BackendInstruction::EnumDiscriminant { subject: source, .. }
-        | BackendInstruction::EnumPayload { subject: source, .. }
-        | BackendInstruction::EnumPayloadBinding { subject: source, .. } => vec![*source],
-        BackendInstruction::TrapIfSignedDivisionOverflow { left, right, .. } => vec![*left, *right],
-        BackendInstruction::EnumConstruct { payload, .. } => payload.iter().copied().collect(),
-        BackendInstruction::Call { arguments, .. } => arguments.clone(),
-        BackendInstruction::Branch { condition, then_arguments, else_arguments, .. } => {
-            std::iter::once(*condition)
-                .chain(then_arguments.iter().map(|argument| argument.value))
-                .chain(else_arguments.iter().map(|argument| argument.value))
-                .collect()
-        }
-        BackendInstruction::Jump { arguments, .. } => {
-            arguments.iter().map(|argument| argument.value).collect()
-        }
-        BackendInstruction::Return { value, .. } => value.iter().copied().collect(),
-        BackendInstruction::MemoryCopy { destination, source, .. } => vec![*destination, *source],
-        BackendInstruction::ScalarLoanLoad { address, .. } => vec![*address],
-        BackendInstruction::ScalarLoanStore { address, value, .. } => vec![*address, *value],
-        BackendInstruction::ScalarLoanMaterialize { value, .. } => vec![*value],
-        BackendInstruction::ArenaPlace { arena, value, .. } => vec![*arena, *value],
-        BackendInstruction::AggregateConstruct { fields, .. } => {
-            fields.iter().map(|field| field.value).collect()
-        }
-        BackendInstruction::AggregateCopy { source, .. } => vec![*source],
-        BackendInstruction::AggregateFieldLoad { base, .. }
-        | BackendInstruction::PackedFieldLoad { base, .. }
-        | BackendInstruction::ArrayElementLoad { base, .. } => vec![*base],
-        BackendInstruction::AggregateFieldStore { base, value, .. }
-        | BackendInstruction::PackedFieldStore { base, value, .. } => vec![*base, *value],
-        BackendInstruction::ArrayElementStore { base, index, value, .. } => {
-            vec![*base, *index, *value]
-        }
-        BackendInstruction::Cleanup { operand, .. } => operand.iter().map(|c| c.value).collect(),
-        BackendInstruction::CleanupWhen { condition, operand: o, .. } => vec![*condition, o.value],
-        BackendInstruction::Constant { .. }
-        | BackendInstruction::FloatConstant { .. }
-        | BackendInstruction::StringLiteral { .. }
-        | BackendInstruction::ArenaConstruct { .. }
-        | BackendInstruction::Fail { .. }
-        | BackendInstruction::Trap { .. } => Vec::new(),
     }
 }
 

@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use crate::ast::{ExternalVerbDecl, Program, TopLevelDecl, TypeIdentity, TypeName, VerbDecl};
 use crate::semantic::{GenericInstance, TypeSubstitution};
 
-use super::definitions::canonical_type_name;
+use super::type_names::canonical_type_name;
 use super::verb_body::{specialize_block, specialize_param, specialize_return_type};
 use crate::codegen::BackendEmitError;
 
@@ -416,7 +416,6 @@ fn encode_specialization_arguments(arguments: &[TypeName]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::codegen::generic::definitions::specialized_enums;
 
     fn fixture_type(name: &str, role: Option<crate::ast::Role>, end: usize) -> TypeName {
         TypeName::unresolved(name, Vec::new(), role, crate::lexer::SourceSpan::new(0, end))
@@ -466,11 +465,6 @@ mod tests {
 
     #[test]
     fn specialization_trace_separates_structural_and_abi_identity() {
-        let source =
-            "enum Result[T] { Ok(T), Err(Int), } verb main(erg value: Result[abs Item]) { }";
-        let (tokens, errors) = crate::lexer::scan(source);
-        assert!(errors.is_empty(), "unexpected lexer errors: {errors:?}");
-        let program = crate::parser::parse(tokens).expect("generic result should parse");
         let instance = GenericInstance {
             name: "Result".to_owned(),
             arguments: vec![fixture_type("Item", Some(crate::ast::Role::Abs), 4)],
@@ -487,9 +481,5 @@ mod tests {
 
         assert_eq!(instance.identity().verb_key(), "Result[Item]");
         assert_eq!(instance.canonical_key, "Result[abs Item]");
-
-        let specialized = specialized_enums(&program, &[instance]).expect("specialization");
-        let definition = specialized.first().expect("specialized enum");
-        assert_eq!(definition.name, "Result[abs Item]");
     }
 }

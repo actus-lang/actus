@@ -5,13 +5,22 @@
 #![cfg(unix)]
 
 use std::fs;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use actus::cli::run_with_args;
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 /// Builds `source` with `backend`, runs it, and returns its exit code, or
 /// `None` when the build is rejected.
 fn build_and_run(name: &str, source: &str, backend: &str) -> Option<i32> {
-    let stem = std::env::temp_dir().join(format!("{name}-{backend}-{}", std::process::id()));
+    let stem = std::env::temp_dir().join(format!("{name}-{backend}-{}", unique_suffix()));
     let input = stem.with_extension("act");
     let output = stem.with_extension("bin");
     fs::write(&input, source).expect("write fixture");

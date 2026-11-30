@@ -190,14 +190,14 @@ fn accepts_generic_role_bound_for_a_performed_type() {
 #[test]
 fn resolves_static_reader_method_calls_through_a_generic_bound() {
     analyze_source(
-        "enum IoError { Failed, } struct Input { state: Int, } role Reader { verb read(abs self: Input, ins buffer: Buffer) -> Result[Int, IoError]; } perform Reader for Input { verb read(abs self: Input, ins buffer: Buffer) -> Result[Int, IoError] { return Result[Int, IoError].Ok(0); } } struct Adapter[Source: Reader] { erg source: Source, erg buffer: Buffer, } verb refill[Source: Reader](ins adapter: Adapter[Source]) -> Result[Int, IoError] { return adapter.source.read(buffer: ins adapter.buffer); }",
+        "enum IoError { Failed, } struct Input { state: Int, } role Reader { verb read(abs self: Input, ins buffer: Buffer) -> Result[Int, IoError]; } perform Reader for Input { verb read(abs self: Input, ins buffer: Buffer) -> Result[Int, IoError] { return Result[Int, IoError].Ok(0); } } struct Adapter[Source: Reader] { erg source: Source, erg buffer: Buffer, } verb refill[Source: Reader](ins adapter: Adapter[Source]) -> Result[Int, IoError] { return read(self: abs adapter.source, buffer: ins adapter.buffer); }",
     )
     .expect("generic Reader calls should resolve to a static role contract");
 }
 
 #[test]
 fn generic_role_bound_calls_preserve_effects() {
-    let source = "struct Input { state: Int, } role Reader { meta effect(\"filesystem\") verb read(abs self: Input); } perform Reader for Input { meta effect(\"filesystem\") verb read(abs self: Input) { } } struct Adapter[Source: Reader] { erg source: Source, } verb refill[Source: Reader](ins adapter: Adapter[Source]) { adapter.source.read(); }";
+    let source = "struct Input { state: Int, } role Reader { meta effect(\"filesystem\") verb read(abs self: Input); } perform Reader for Input { meta effect(\"filesystem\") verb read(abs self: Input) { } } struct Adapter[Source: Reader] { erg source: Source, } verb refill[Source: Reader](ins adapter: Adapter[Source]) { read(self: abs adapter.source); }";
     let error = analyze_source(source).expect_err("generic callers must declare role effects");
     assert!(matches!(
         error.kind,
@@ -284,6 +284,7 @@ fn rejects_different_generic_arguments_as_distinct_types() {
     );
 }
 
+/// REQ-OWN-0028, REQ-TYPE-0003
 #[test]
 fn rejects_direct_recursive_generic_layouts() {
     let error = analyze_source("struct Node[T] { next: Node[T], }")

@@ -11,6 +11,7 @@ mod linker;
 pub mod llvm;
 mod model;
 mod result_constructors;
+mod select_safe;
 mod serialization;
 mod shared_lowering;
 mod signature;
@@ -58,6 +59,7 @@ pub use signature::{
 };
 pub(crate) use signature::{lower_parameter, lower_return};
 pub use symbols::{BackendSymbolBindings, SymbolError, SymbolIdentity, SymbolKind, SymbolRegistry};
+pub(crate) use symbols::{canonical_slot_order, vtable_symbol};
 
 pub(crate) use generic::expand_generic_instances;
 pub(crate) use generic::instances_of_verb as generic_instances_of_verb;

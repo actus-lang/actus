@@ -16,6 +16,7 @@ fn check_large(label: &str, body: &str) {
     assert_eq!(run_on_every_backend(label, &source, "", 42), super::harness::BACKENDS_BUILT);
 }
 
+/// REQ-CLEAN-0031
 #[test]
 fn copying_an_element_out_and_back_frees_every_block() {
     check_large(
@@ -25,11 +26,13 @@ erg local_fabric: Fabric = copy(value: abs brain.fabrics[0u32]); brain.fabrics[0
     );
 }
 
+/// REQ-CLEAN-0031
 #[test]
 fn a_large_value_moved_into_a_literal_field_frees_its_block() {
     check_large("large-literal", "erg brain: Brain = Brain { fabrics: Array[Fabric, 2](), };");
 }
 
+/// REQ-CLEAN-0031
 #[test]
 fn a_large_value_stored_into_a_field_or_an_element_frees_its_block() {
     check_large(

@@ -15,7 +15,7 @@ const DIRECTORY_STATUS_UNSUPPORTED: i32 = -4;
 const DIRECTORY_MAX_ORDERED_ENTRIES: usize = 4096;
 const DIRECTORY_MAX_ENTRY_NAME_BYTES: usize = 4095;
 
-enum DirectoryState {
+pub(super) enum DirectoryState {
     Native(Box<ReadDir>),
     Lexicographic { entries: Vec<PathBuf>, next: usize },
 }
@@ -38,7 +38,7 @@ impl DirectoryState {
 static DIRECTORIES: OnceLock<Mutex<HashMap<i32, DirectoryState>>> = OnceLock::new();
 static NEXT_DIRECTORY: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(1);
 
-fn directories() -> &'static Mutex<HashMap<i32, DirectoryState>> {
+pub(super) fn directories() -> &'static Mutex<HashMap<i32, DirectoryState>> {
     DIRECTORIES.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
@@ -406,7 +406,6 @@ mod tests {
 
     #[test]
     fn directory_close_releases_native_token_exactly_once() {
-        let before = directories().lock().expect("directory table should lock").len();
         let mut bytes = b".\0".to_vec();
         let mut buffer = ActusBuffer {
             data: bytes.as_mut_ptr(),
@@ -417,9 +416,13 @@ mod tests {
             ActusPath { storage: &mut buffer, platform: 0, length: 1, capacity: 1, terminated: 1 };
         let handle = unsafe { actus_directory_open(&path) };
         assert!(handle > 0);
-        assert_eq!(directories().lock().expect("directory table should lock").len(), before + 1);
+        let present =
+            directories().lock().expect("directory table should lock").contains_key(&handle);
+        assert!(present);
         assert_eq!(unsafe { actus_directory_close(handle) }, 0);
-        assert_eq!(directories().lock().expect("directory table should lock").len(), before);
+        let present =
+            directories().lock().expect("directory table should lock").contains_key(&handle);
+        assert!(!present);
         assert_eq!(unsafe { actus_directory_close(handle) }, ABI_STATUS_FAILURE);
         let mut output = ActusBuffer { data: std::ptr::null_mut(), length: 0, capacity: 0 };
         assert_eq!(unsafe { actus_directory_next(handle, &mut output) }, ABI_STATUS_FAILURE);
@@ -433,7 +436,6 @@ mod windows_tests {
 
     #[test]
     fn directory_close_releases_native_token_exactly_once() {
-        let before = directories().lock().expect("directory table should lock").len();
         let mut units = vec![46u16, 0u16];
         let mut buffer = ActusBuffer {
             data: units.as_mut_ptr().cast(),
@@ -444,9 +446,13 @@ mod windows_tests {
             ActusPath { storage: &mut buffer, platform: 1, length: 1, capacity: 1, terminated: 1 };
         let handle = unsafe { actus_directory_open(&path) };
         assert!(handle > 0);
-        assert_eq!(directories().lock().expect("directory table should lock").len(), before + 1);
+        let present =
+            directories().lock().expect("directory table should lock").contains_key(&handle);
+        assert!(present);
         assert_eq!(unsafe { actus_directory_close(handle) }, 0);
-        assert_eq!(directories().lock().expect("directory table should lock").len(), before);
+        let present =
+            directories().lock().expect("directory table should lock").contains_key(&handle);
+        assert!(!present);
         assert_eq!(unsafe { actus_directory_close(handle) }, ABI_STATUS_FAILURE);
         let mut output = ActusBuffer { data: std::ptr::null_mut(), length: 0, capacity: 0 };
         assert_eq!(unsafe { actus_directory_next(handle, &mut output) }, ABI_STATUS_FAILURE);

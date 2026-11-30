@@ -35,10 +35,11 @@ fn return_resets(model: &SemanticModel, name: &str) -> usize {
     model.return_unwind_plans.iter().map(|unwind| resets(&unwind.scopes, index)).sum()
 }
 
+/// REQ-CLEAN-0028, REQ-CLEAN-0067
 #[test]
 fn resets_a_live_arena_owner_exactly_once() {
     let model = analyze_main(
-        "erg arena: Arena[64] = Arena[64](); erg node = arena.place(value: Node { value: 1, }); print(node.value);",
+        "erg arena: Arena[64] = Arena[64](); erg node = place(arena: ins arena, value: Node { value: 1, }); println(int: node.value);",
     );
     assert_eq!(scope_resets(&model, "arena"), 1);
 }
@@ -46,7 +47,7 @@ fn resets_a_live_arena_owner_exactly_once() {
 #[test]
 fn resets_the_arena_on_the_return_path_while_it_is_still_owned() {
     let model = analyze_main(
-        "erg arena: Arena[64] = Arena[64](); erg node = arena.place(value: Node { value: 1, }); return;",
+        "erg arena: Arena[64] = Arena[64](); erg node = place(arena: ins arena, value: Node { value: 1, }); return;",
     );
     assert_eq!(return_resets(&model, "arena"), 1);
     assert_eq!(scope_resets(&model, "arena"), 1);
@@ -54,14 +55,14 @@ fn resets_the_arena_on_the_return_path_while_it_is_still_owned() {
 
 #[test]
 fn does_not_reset_an_arena_that_moved_into_a_call() {
-    let model = analyze_main("erg arena: Arena[64] = Arena[64](); take(held: arena);");
+    let model = analyze_main("erg arena: Arena[64] = Arena[64](); take(held: dat arena);");
     assert_eq!(scope_resets(&model, "arena"), 0);
 }
 
 #[test]
 fn does_not_reset_an_arena_that_moved_into_another_binding() {
     let model = analyze_main(
-        "erg arena: Arena[64] = Arena[64](); erg other = arena; erg node = other.place(value: Node { value: 1, });",
+        "erg arena: Arena[64] = Arena[64](); erg other = arena; erg node = place(arena: ins other, value: Node { value: 1, });",
     );
     assert_eq!(scope_resets(&model, "arena"), 0);
     assert_eq!(scope_resets(&model, "other"), 1);
@@ -84,7 +85,7 @@ fn does_not_reset_an_arena_that_was_dropped_or_returned_again() {
     let dropped = analyze_main("erg arena: Arena[64] = Arena[64](); drop(arena);");
     assert_eq!(scope_resets(&dropped, "arena"), 0);
     let passed = analyze_main(
-        "erg arena: Arena[64] = Arena[64](); erg back: Arena[64] = pass(held: arena);",
+        "erg arena: Arena[64] = Arena[64](); erg back: Arena[64] = pass(held: dat arena);",
     );
     assert_eq!(scope_resets(&passed, "arena"), 0);
     assert_eq!(scope_resets(&passed, "back"), 1);
@@ -93,16 +94,17 @@ fn does_not_reset_an_arena_that_was_dropped_or_returned_again() {
 #[test]
 fn does_not_reset_an_arena_that_was_moved_on_the_return_path() {
     let model = analyze_main(
-        "erg arena: Arena[64] = Arena[64](); erg node = arena.place(value: Node { value: 1, }); take(held: arena); return;",
+        "erg arena: Arena[64] = Arena[64](); erg node = place(arena: ins arena, value: Node { value: 1, }); take(held: dat arena); return;",
     );
     assert_eq!(return_resets(&model, "arena"), 0);
     assert_eq!(scope_resets(&model, "arena"), 0);
 }
 
+/// REQ-CLEAN-0026
 #[test]
 fn resets_the_arena_of_a_dat_parameter_but_not_of_a_loan_or_a_view() {
     // The parameters of `take`, `lend`, `view` and `pass` are all named `held`.
-    let model = analyze_main("print(1);");
+    let model = analyze_main("println(int: 1);");
     let counts = model
         .bindings
         .iter()

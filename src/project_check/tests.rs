@@ -178,7 +178,7 @@ fn an_overlay_changes_the_facts_and_the_disk_is_untouched() {
     fs::remove_dir_all(&root).expect("remove the project");
 }
 
-const MOVE_MAIN: &str = "verb take(dat bytes: Buffer) {\n}\nverb main() -> Int {\n    erg data = Buffer[2];\n    take(bytes: data);\n    erg later: u32 = 1u32;\n    return 0;\n}\n";
+const MOVE_MAIN: &str = "verb take(dat bytes: Buffer) {\n}\nverb main() -> Int {\n    erg data = Buffer[2];\n    take(bytes: dat data);\n    erg later: u32 = 1u32;\n    return 0;\n}\n";
 
 fn names(bindings: &[super::BindingReport]) -> Vec<&str> {
     bindings.iter().map(|binding| binding.name.as_str()).collect()
@@ -207,7 +207,7 @@ fn a_line_lookup_reports_the_bindings_declared_by_then_with_their_state_at_the_p
         moved_by.cause,
         OwnershipCause::DatArgument { callee: "take".to_owned(), parameter: "bytes".to_owned() }
     );
-    assert_eq!((moved_by.line, moved_by.column), (5, 17));
+    assert_eq!((moved_by.line, moved_by.column), (5, 21));
     let in_take = facts.bindings_at(&entry, 1, None).expect("line 1");
     assert_eq!(names(&in_take), ["bytes"]);
     assert_eq!(in_take[0].role, Role::Dat);
@@ -219,7 +219,7 @@ fn the_state_changes_inside_the_line_of_the_call_that_moves_the_buffer() {
     let root = project("lookup-move-line", MOVE_MAIN);
     let entry = root.join("src/main.act");
     let facts = facts_of(&entry, Vec::new());
-    // Line 5 is `    take(bytes: data);`: the move starts at the argument, column 17.
+    // Line 5 is `    take(bytes: dat data);`: the move starts at the argument, column 21.
     let before_call = facts.bindings_at(&entry, 5, Some(5)).expect("column 5");
     assert_eq!(before_call[0].ownership, OwnershipState::Active);
     assert_eq!(before_call[0].changed_by, None);
@@ -234,7 +234,7 @@ fn the_state_changes_inside_the_line_of_the_call_that_moves_the_buffer() {
                 parameter: "bytes".to_owned()
             },
             line: 5,
-            column: 17,
+            column: 21,
         })
     );
     fs::remove_dir_all(&root).expect("remove the project");

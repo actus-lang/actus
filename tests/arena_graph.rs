@@ -1,13 +1,24 @@
 #[cfg(unix)]
 use std::fs;
+#[cfg(unix)]
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[cfg(unix)]
 use actus::cli::run_with_args;
 
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+#[cfg(unix)]
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
 #[cfg(unix)]
 #[test]
 fn executes_arena_tree_through_indirect_reference_fields() {
-    let root = std::env::temp_dir().join(format!("actus-arena-graph-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-arena-graph-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");
     let source = r#"
@@ -16,9 +27,9 @@ struct Node { value: Int, abs left: Leaf, abs right: Leaf, }
 
 verb main() -> Int {
     erg arena: Arena[128] = Arena[128]();
-    erg left = arena.place(Leaf { value: 10, });
-    erg right = arena.place(Leaf { value: 20, });
-    erg root = arena.place(Node { value: 12, left: left, right: right, });
+    erg left = place(arena: ins arena, value: Leaf { value: 10, });
+    erg right = place(arena: ins arena, value: Leaf { value: 20, });
+    erg root = place(arena: ins arena, value: Node { value: 12, left: left, right: right, });
     return root.value + root.left.value + root.right.value;
 }
 "#;

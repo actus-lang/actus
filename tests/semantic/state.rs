@@ -26,6 +26,7 @@ fn dropped_owner_cannot_be_cleaned_twice() {
     assert!(!OwnershipState::Dropped.can_be_cleaned());
 }
 
+/// REQ-OWN-0003
 #[test]
 fn frozen_access_is_separate_from_ownership() {
     let access = AccessState::Frozen { borrow_ids: vec![0] };
@@ -40,6 +41,7 @@ fn mutable_access_is_restorable_without_consuming_owner() {
     assert!(OwnershipState::Active.can_be_read());
 }
 
+/// REQ-OWN-0004
 #[test]
 fn moved_owner_cannot_become_mutable_by_access_change() {
     let access = AccessState::Mutable;
@@ -55,6 +57,7 @@ fn cleanup_requires_a_live_ownership_state() {
     assert!(!OwnershipState::Dropped.can_be_cleaned());
 }
 
+/// REQ-OWN-0003, REQ-VIEW-0001
 #[test]
 fn transition_matrix_preserves_owner_during_temporary_abs_access() {
     let mut state = ResourceState::active();
@@ -65,6 +68,7 @@ fn transition_matrix_preserves_owner_during_temporary_abs_access() {
     assert_eq!(state.access, AccessState::Mutable);
 }
 
+/// REQ-OWN-0004, REQ-OWN-0006
 #[test]
 fn transition_matrix_allows_exactly_one_dat_destination() {
     let mut state = ResourceState::active();
@@ -85,6 +89,7 @@ fn transition_matrix_tracks_partial_move_and_remaining_cleanup() {
     assert!(!state.drop_owner());
 }
 
+/// REQ-OWN-0004
 #[test]
 fn transition_matrix_rejects_failed_cleanup_and_ambiguous_access() {
     let mut state = ResourceState::active();
@@ -96,6 +101,7 @@ fn transition_matrix_rejects_failed_cleanup_and_ambiguous_access() {
     assert!(!state.thaw());
 }
 
+/// REQ-VIEW-0003, REQ-VIEW-0049
 #[test]
 fn exclusive_loan_suspends_and_resumes_the_same_owner() {
     let mut state = ResourceState::active();

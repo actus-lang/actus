@@ -6,8 +6,8 @@ use super::errors::unsupported;
 use super::layout::ProgramLayouts;
 use super::performance::lower_shared_functions;
 use super::runtime::{
-    append_buffer_allocate_external, append_buffer_drop_external, append_format_externals,
-    append_performance_externals, append_print_externals, referenced_runtime_symbols,
+    append_buffer_allocate_external, append_buffer_drop_external, append_console_externals,
+    append_performance_externals, referenced_runtime_symbols,
 };
 use super::runtime_externals;
 use super::{
@@ -255,9 +255,12 @@ pub(crate) fn lower_program_to_backend_module_with_layouts_and_context(
 ) -> Result<BackendModule, BackendContractError> {
     let declaration_layouts =
         ProgramLayouts::new(analysis_program, namespace, package, module_path);
+    let semantic = analyze_after_validation(analysis_program)?;
+    // A call that resolved to a role method is lowered as the method of its
+    // receiver.
+    let program = &super::name_performed_callees(program, &semantic.receiver_calls);
     let declarations =
         SharedDeclarations::new(namespace, program, &declaration_layouts, performance_context)?;
-    let semantic = analyze_after_validation(analysis_program)?;
     let cleanup_provider = ProgramLayouts::new(analysis_program, namespace, package, module_path);
     let cleanup_plans = super::lower_semantic_cleanup_with_provider(&semantic, &cleanup_provider)?;
     let schedule = super::exits::CleanupSchedule::build(&semantic, &cleanup_provider)?;
@@ -292,8 +295,7 @@ pub(crate) fn lower_program_to_backend_module_with_layouts_and_context(
     append_buffer_drop_external(&mut module.externals, &runtime_symbols)?;
     append_buffer_allocate_external(&mut module.externals, &runtime_symbols)?;
     runtime_externals::append_buffer_runtime_externals(&mut module.externals, &runtime_symbols)?;
-    append_print_externals(&mut module.externals, &runtime_symbols)?;
-    append_format_externals(&mut module.externals, &runtime_symbols)?;
+    append_console_externals(&mut module.externals, &runtime_symbols)?;
     remove_defined_function_externals(&mut module);
     module.validate()?;
     Ok(module)

@@ -8,7 +8,7 @@ verb strict_positive_ownership_contract() -> Int {
     append(source, 65);
     erg writer_storage = Buffer[0];
     erg writer = cursor(dat writer_storage);
-    erg written = writer.write(buffer: abs source);
+    erg written = write(self: ins writer, buffer: abs source);
     return case dat written {
         Result.Ok(count) => case count {
             1 => 0,
@@ -23,7 +23,7 @@ verb strict_negative_result_contract() -> Int {
     erg empty = Buffer[0];
     erg reader = cursor(dat empty);
     erg destination = Buffer[1];
-    erg read_result = reader.read(buffer: ins destination);
+    erg read_result = read(self: ins reader, buffer: ins destination);
     return case dat read_result {
         Result.Ok(_) => 1,
         Result.Err(error) => case dat error {

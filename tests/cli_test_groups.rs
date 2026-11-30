@@ -6,13 +6,22 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 const OVERFLOW: &str = "meta test\nverb overflows() -> Int {\n    erg x: u8 = 250u8;\n    erg y: u8 = x + 10u8;\n    return y as Int;\n}\n";
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 /// A project with the modules `math` and `shapes`; `files` are written
 /// relative to the project root.
 fn project(name: &str, files: &[(&str, &str)]) -> PathBuf {
-    let root = std::env::temp_dir().join(format!("actus-groups-{name}-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-groups-{name}-{}", unique_suffix()));
     let _ = fs::remove_dir_all(&root);
     let base = [
         ("Actus.toml", "[package]\nname = \"groups\"\nversion = \"0.1.0\"\nedition = \"alpha\"\n"),

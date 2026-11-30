@@ -77,10 +77,8 @@ impl Analyzer {
                     }
                 })
                 .collect(),
-            Expr::MethodCall { receiver, method, arguments, .. }
-                if self.enum_receiver_name(receiver).is_some() =>
-            {
-                let enum_name = self.enum_receiver_name(receiver).unwrap_or_default();
+            Expr::Constructor { enum_type, variant, arguments, .. } => {
+                let enum_name = self.normalize_imported_type_name(enum_type).name;
                 let stores_views = self.resolved_type_name(expression).is_some_and(|ty| {
                     ty.arguments.iter().any(|a| a.reference_role == Some(Role::Abs))
                 });
@@ -89,7 +87,7 @@ impl Analyzer {
                     .enumerate()
                     .flat_map(|(position, argument)| {
                         if stores_views
-                            || self.variant_slot_is_view(enum_name, method, position, argument)
+                            || self.variant_slot_is_view(&enum_name, variant, position, argument)
                         {
                             self.view_source_origins(&argument.expression)
                         } else {
@@ -100,17 +98,14 @@ impl Analyzer {
             }
             Expr::If { span, .. } | Expr::Case { span, .. } => self.conditional_views(*span),
             Expr::Call { callee, arguments, .. } => {
-                self.call_view_origins(expression, callee, None, arguments)
-            }
-            Expr::MethodCall { receiver, method, arguments, .. } => {
-                self.call_view_origins(expression, method, Some(receiver), arguments)
+                self.call_view_origins(expression, callee, arguments)
             }
             _ => Vec::new(),
         }
     }
 
     /// Whether the payload slot that a constructor argument fills is declared
-    /// `abs` in the user enum, by position or by field name.
+    /// `abs` in the user enum, by position or by field name (REQ-VIEW-0018).
     fn variant_slot_is_view(
         &self,
         enum_name: &str,
@@ -143,30 +138,16 @@ impl Analyzer {
     /// The views a call puts into its result when the result can hold one: a
     /// view of every argument given as `abs`, and the views of every
     /// aggregate moved in.
-    fn call_view_origins(
-        &self,
-        call: &Expr,
-        callee: &str,
-        receiver: Option<&Expr>,
-        arguments: &[Argument],
-    ) -> Vec<Origin> {
+    fn call_view_origins(&self, call: &Expr, callee: &str, arguments: &[Argument]) -> Vec<Origin> {
         let Some(signature) = self.signatures.get(callee) else { return Vec::new() };
         if signature.return_access == Some(crate::ast::ReturnAccess::Abs)
             || !self.resolved_type_name(call).is_some_and(|ty| self.type_holds_view(&ty))
         {
             return Vec::new();
         }
-        let offset = usize::from(receiver.is_some());
-        let receiver_origins = receiver.into_iter().flat_map(|receiver| {
-            if signature.params.first().is_some_and(|(_, role, _)| *role == Role::Abs) {
-                self.view_source_origins(receiver)
-            } else {
-                self.value_view_origins(receiver)
-            }
-        });
         let argument_origins = arguments.iter().enumerate().flat_map(|(position, argument)| {
             let declared = signature.params.iter().enumerate().find(|(slot, (name, _, _))| {
-                argument.name.as_ref().map_or(*slot == position + offset, |given| given == name)
+                argument.name.as_ref().map_or(*slot == position, |given| given == name)
             });
             let role = argument.role.clone().or(declared.map(|(_, (_, role, _))| role.clone()));
             if role == Some(Role::Abs) {
@@ -175,7 +156,7 @@ impl Analyzer {
                 self.value_view_origins(&argument.expression)
             }
         });
-        receiver_origins.chain(argument_origins).collect()
+        argument_origins.collect()
     }
 
     /// Freezes the sources of a call whose result can hold a view of them
@@ -186,6 +167,8 @@ impl Analyzer {
     /// end of the block that receives the result, with the same diagnostics
     /// for a later drop, move or mutation. A result that cannot hold a view,
     /// or a `-> abs` result (tracked by its origin), borrows nothing.
+    /// REQ-VIEW-0020, REQ-VIEW-0021: a result that can hold a view freezes every non-scalar `abs`
+    /// argument. REQ-VIEW-0022: a chained call freezes the holder it reads from.
     pub(in crate::semantic) fn register_call_result_views(
         &mut self,
         arguments: &[Argument],
@@ -225,9 +208,7 @@ impl Analyzer {
         };
         match source {
             Expr::StructLit { .. } => self.value_view_origins(source),
-            Expr::MethodCall { receiver, .. } if self.enum_receiver_name(receiver).is_some() => {
-                self.value_view_origins(source)
-            }
+            Expr::Constructor { .. } => self.value_view_origins(source),
             Expr::Identifier { name, .. } if self.is_constant_name(name) => Vec::new(),
             Expr::Integer { .. }
             | Expr::BoolLiteral { .. }
@@ -251,6 +232,8 @@ impl Analyzer {
     /// only views of the verb's own `abs` parameters (ADR-0021, ADR-0046 2.3).
     /// A view of a local or of a value the verb owns would dangle after the
     /// verb returns, so the compiler rejects it at the expression.
+    /// REQ-VIEW-0013, REQ-VIEW-0033: a view of a local cannot be returned or stored in a
+    /// longer-lived owner.
     pub(in crate::semantic) fn reject_escaping_views(
         &self,
         expression: &Expr,

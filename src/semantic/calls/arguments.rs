@@ -8,6 +8,7 @@ use crate::semantic::errors::{SemanticError, SemanticErrorKind};
 use crate::semantic::state::{AccessState, OwnershipState};
 
 impl Analyzer {
+    /// REQ-VIEW-0068: an `abs` binding cannot be lent as `ins`; it is read-only.
     pub(in crate::semantic) fn validate_explicit_owner_view(
         &self,
         callee: &str,
@@ -45,11 +46,16 @@ impl Analyzer {
         self.validate_static_argument(callee, parameter, expected, expression)
     }
 
+    /// REQ-TYPE-0013: a dynamic object of the role `expected` is passed on as
+    /// it is; any other argument must be of a type that performs the role.
     fn validate_dynamic_argument(
         &self,
         expected: &str,
         expression: &Expr,
     ) -> Result<(), SemanticError> {
+        if self.dynamic_role_for_expression(expression).is_some_and(|role| role == expected) {
+            return Ok(());
+        }
         let found = self.expression_type_name(expression).unwrap_or_else(|| "unknown".to_owned());
         let Some(type_name) = self.resolved_type_name(expression) else {
             return Err(SemanticError {
@@ -193,6 +199,54 @@ impl Analyzer {
             },
             span: expression_span(expression),
         })
+    }
+
+    /// REQ-OWN-0078: an argument to an `erg` or `dat` parameter that is a
+    /// binding or a field path of a non-scalar value must be written with its
+    /// role. The role is not inferred (REQ-OWN-0060), and the move that the
+    /// call executes is named at the call, so an omitted role is rejected
+    /// with `E1016`. A scalar is a value (ADR-0126) and a fresh owned value
+    /// belongs to nobody else (ADR-0129); neither needs the role. The type
+    /// is the argument's own, so a generic parameter is judged by what the
+    /// call passes. The receiver of `x.verb()` is exempt for now: the form has
+    /// no place for a role, and the analyzer builds it as an `Explicit`
+    /// argument with no role, where a parsed omission is `Unspecified`. It runs
+    /// after the move so that the errors of the move itself keep their place.
+    pub(in crate::semantic) fn reject_unwritten_hand_over(
+        &self,
+        callee: &str,
+        parameter: &str,
+        argument: &Argument,
+    ) -> Result<(), SemanticError> {
+        if argument.role.is_some()
+            || argument.role_resolution != crate::ast::ArgumentRoleResolution::Unspecified
+            || !self.names_non_scalar_participant(&argument.expression)
+        {
+            return Ok(());
+        }
+        Err(SemanticError {
+            kind: SemanticErrorKind::InvalidArgumentRole {
+                callee: callee.to_owned(),
+                parameter: parameter.to_owned(),
+            },
+            span: argument_span(argument),
+        })
+    }
+
+    /// Whether the expression is a binding, or a field path of one, whose type
+    /// is not a scalar and which is not a fresh owned value.
+    fn names_non_scalar_participant(&self, expression: &Expr) -> bool {
+        match expression {
+            Expr::Grouping { expression, .. } => self.names_non_scalar_participant(expression),
+            Expr::Identifier { .. } | Expr::FieldAccess { .. } => {
+                self.root_binding_index(expression).is_some()
+                    && !self.is_fresh_owned_value(expression)
+                    && self
+                        .expression_type_name(expression)
+                        .is_some_and(|name| !self.type_name_is_scalar(&name))
+            }
+            _ => false,
+        }
     }
 
     pub(in crate::semantic) fn is_owner_argument(&self, expression: &Expr) -> bool {

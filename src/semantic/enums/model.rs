@@ -1,65 +1,10 @@
-use crate::ast::{EnumPayload, Expr, TypeName};
+use crate::ast::{Expr, TypeName};
 use crate::lexer::SourceSpan;
 
 use crate::semantic::analyzer::Analyzer;
-use crate::semantic::errors::{SemanticError, SemanticErrorKind};
-
-fn receiver_name<'a>(analyzer: &Analyzer, expression: &'a Expr) -> Option<&'a str> {
-    let name = match expression {
-        Expr::Identifier { name, .. } => name,
-        Expr::Index { target, .. } => {
-            let Expr::Identifier { name, .. } = target.as_ref() else { return None };
-            name
-        }
-        _ => return None,
-    };
-    let base_name = name.split('[').next().unwrap_or(name);
-    let base_name = analyzer.imported_member_name(base_name).unwrap_or(base_name);
-    analyzer.enum_types.contains_key(base_name).then_some(base_name)
-}
+use crate::semantic::errors::SemanticError;
 
 impl Analyzer {
-    pub(in crate::semantic) fn enum_receiver_name<'a>(
-        &self,
-        expression: &'a Expr,
-    ) -> Option<&'a str> {
-        receiver_name(self, expression)
-    }
-
-    pub(in crate::semantic) fn validate_enum_unit_variant(
-        &mut self,
-        receiver: &Expr,
-        variant: &str,
-        span: SourceSpan,
-    ) -> Result<(), SemanticError> {
-        let enum_name = self.enum_receiver_name(receiver).expect("enum receiver expected");
-        if let Some(receiver_type) = super::enum_constructors::generic_receiver_type(receiver) {
-            self.validate_type_reference(&receiver_type)?;
-        }
-        let definition = &self.enum_types[enum_name];
-        let Some(candidate) = definition.variants.iter().find(|item| item.name == variant) else {
-            return Err(SemanticError {
-                kind: SemanticErrorKind::UnknownEnumVariant {
-                    enum_name: enum_name.to_owned(),
-                    variant: variant.to_owned(),
-                },
-                span,
-            });
-        };
-        if !matches!(candidate.payload, EnumPayload::Unit) {
-            return Err(SemanticError {
-                kind: SemanticErrorKind::EnumVariantArgumentCount {
-                    enum_name: enum_name.to_owned(),
-                    variant: variant.to_owned(),
-                    expected: payload_count(&candidate.payload),
-                    found: 0,
-                },
-                span,
-            });
-        }
-        Ok(())
-    }
-
     pub(in crate::semantic) fn expression_enum_type(&self, expression: &Expr) -> Option<String> {
         if let Some(type_name) = self.resolved_type_name(expression)
             && self.enum_types.contains_key(&self.normalize_imported_type_name(&type_name).name)
@@ -72,8 +17,8 @@ impl Analyzer {
                 let return_type = self.normalize_imported_type_name(return_type);
                 self.enum_types.contains_key(&return_type.name).then_some(return_type.name)
             }),
-            Expr::FieldAccess { object, .. } | Expr::MethodCall { receiver: object, .. } => {
-                self.enum_receiver_name(object).map(str::to_owned)
+            Expr::Constructor { enum_type, .. } => {
+                Some(self.normalize_imported_type_name(enum_type).name)
             }
             Expr::Grouping { expression, .. } | Expr::Borrow { expression, .. } => {
                 self.expression_enum_type(expression)
@@ -135,8 +80,7 @@ impl Analyzer {
         &self,
         expression: &Expr,
     ) -> Option<crate::ast::TypeName> {
-        if let Expr::FieldAccess { resolved_type: Some(type_name), .. }
-        | Expr::MethodCall { resolved_type: Some(type_name), .. } = expression
+        if let Expr::Constructor { enum_type: type_name, .. } = expression
             && self.enum_types.contains_key(&self.normalize_imported_type_name(type_name).name)
         {
             return Some(self.normalize_imported_type_name(type_name));
@@ -146,38 +90,21 @@ impl Analyzer {
         {
             return Some(self.normalize_imported_type_name(&type_name));
         }
-        let receiver = match expression {
-            Expr::Call { callee, .. } => {
-                return self.signatures.get(callee).and_then(|signature| {
-                    let return_type = signature.return_type_name.as_ref()?;
-                    let return_type = self.normalize_imported_type_name(return_type);
-                    self.enum_types.contains_key(&return_type.name).then_some(return_type)
-                });
-            }
-            Expr::Case { branches, .. } => {
-                return branches.iter().find_map(|branch| match &branch.body {
-                    crate::ast::CaseBody::Expression(expression) => {
-                        self.enum_type_application(expression)
-                    }
-                    crate::ast::CaseBody::Block(_) => None,
-                });
-            }
-            Expr::Try { expression, .. } => return self.enum_type_application(expression),
-            Expr::FieldAccess { object, .. } | Expr::MethodCall { receiver: object, .. } => object,
-            Expr::Grouping { expression, .. } | Expr::Borrow { expression, .. } => expression,
-            _ => return None,
-        };
-        super::enum_constructors::generic_receiver_type(receiver)
-            .map(|type_name| self.normalize_imported_type_name(&type_name))
-            .filter(|type_name| self.enum_types.contains_key(&type_name.name))
-    }
-}
-
-fn payload_count(payload: &EnumPayload) -> usize {
-    match payload {
-        EnumPayload::Unit => 0,
-        EnumPayload::Tuple(types) => types.len(),
-        EnumPayload::Struct(fields) => fields.len(),
+        match expression {
+            Expr::Call { callee, .. } => self.signatures.get(callee).and_then(|signature| {
+                let return_type = signature.return_type_name.as_ref()?;
+                let return_type = self.normalize_imported_type_name(return_type);
+                self.enum_types.contains_key(&return_type.name).then_some(return_type)
+            }),
+            Expr::Case { branches, .. } => branches.iter().find_map(|branch| match &branch.body {
+                crate::ast::CaseBody::Expression(expression) => {
+                    self.enum_type_application(expression)
+                }
+                crate::ast::CaseBody::Block(_) => None,
+            }),
+            Expr::Try { expression, .. } => self.enum_type_application(expression),
+            _ => None,
+        }
     }
 }
 

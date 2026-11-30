@@ -2,6 +2,8 @@
 mod cast_precedence;
 #[path = "parser/contract_sections.rs"]
 mod contract_sections;
+#[path = "parser/dotted_calls.rs"]
+mod dotted_calls;
 #[path = "parser/enum_payload_roles.rs"]
 mod enum_payload_roles;
 #[path = "parser/expressions.rs"]

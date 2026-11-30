@@ -13,6 +13,7 @@ use super::super::structs::is_scalar_view_type;
 
 impl Analyzer {
     /// Rejects every direct type argument written `abs <scalar>`.
+    /// REQ-VIEW-0016: a direct `abs` scalar type argument is rejected (`E1147`).
     pub(super) fn reject_scalar_view_arguments(
         &self,
         type_name: &TypeName,
@@ -29,6 +30,7 @@ impl Analyzer {
     }
 
     /// Rejects an enum payload type written `abs <scalar>` (`V(abs Int)`).
+    /// REQ-VIEW-0019, REQ-VIEW-0016: an `abs` payload of a scalar type is rejected (`E1147`).
     pub(in crate::semantic) fn reject_scalar_view_payload(
         &self,
         payload: &TypeName,

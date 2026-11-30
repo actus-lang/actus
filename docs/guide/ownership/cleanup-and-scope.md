@@ -28,7 +28,12 @@ Assigning to an owner, to a field (`config.name = Buffer[8];`, also through an
 the place held before the new one is stored. The assigned expression is
 evaluated first, so it can still read the old value; then the old value is
 released; then the new one is stored. A field that was moved out holds nothing:
-the assignment releases nothing and makes the field owned again. An element is
+the assignment releases nothing and makes the field owned again, and so does
+an assignment to a binding whose whole value was moved or dropped
+(`finish(data: dat data); data = Buffer[4];`, ADR-0132); the new value is
+released once, later, like any other. A binding that is moved on some paths of
+an `if` and live on others is still rejected at the join (`E1061`), also when
+it is assigned after the join. An element is
 always owned, so a value that holds a resource cannot be moved out of an
 element (`E1010`); borrow it with `abs` or assign a new value in its place.
 

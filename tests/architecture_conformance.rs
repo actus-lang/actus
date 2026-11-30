@@ -381,7 +381,6 @@ fn standalone_resolution_stays_at_planless_entry_points() {
         "src/semantic/analyzer/analysis.rs",
         "src/lsp/editor/completion.rs",
         "src/codegen/shared_lowering/orchestration.rs",
-        "src/codegen/cranelift/emission/output.rs",
     ];
     for path in rust_sources(&repository_path("src")) {
         if path.file_name().is_some_and(|name| name == "tests.rs") {

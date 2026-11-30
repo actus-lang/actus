@@ -12,33 +12,29 @@ use crate::semantic::errors::{SemanticError, SemanticErrorKind};
 use super::{type_parsing, variants};
 
 impl Analyzer {
+    /// REQ-TYPE-0015: checks a constructor against the variant it names: the
+    /// variant exists, the payload has the declared shape and each argument
+    /// has the declared type.
     pub(in crate::semantic) fn validate_enum_constructor(
         &mut self,
-        receiver: &Expr,
-        resolved_type: Option<&TypeName>,
+        enum_type: &TypeName,
         variant: &str,
         arguments: &[Argument],
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        let enum_name =
-            self.enum_receiver_name(receiver).expect("enum receiver expected").to_owned();
+        let enum_name = self.normalize_imported_type_name(enum_type).name;
         let definition = self.enum_types[&enum_name].clone();
-        let receiver_type = resolved_type.cloned();
-        if !definition.generic_parameters.is_empty()
-            && let Some(receiver_type) = &receiver_type
-            && !receiver_type.arguments.is_empty()
-        {
-            self.validate_type_reference(receiver_type)?;
+        let generic = !definition.generic_parameters.is_empty();
+        if generic && !enum_type.arguments.is_empty() {
+            self.validate_type_reference(enum_type)?;
         }
-        let substitution = receiver_type
-            .as_ref()
-            .filter(|_| !definition.generic_parameters.is_empty())
-            .map(|type_name| {
+        let substitution = generic
+            .then(|| {
                 TypeSubstitution::for_type(
                     &definition.name,
                     &definition.generic_parameters,
-                    &type_name.arguments,
-                    type_name.span,
+                    &enum_type.arguments,
+                    enum_type.span,
                 )
             })
             .transpose()?;

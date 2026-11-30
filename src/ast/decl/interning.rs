@@ -61,6 +61,18 @@ impl DeclarationId {
     pub fn key(self) -> String {
         self.0.key.to_string()
     }
+
+    /// The package, module path and name of a declaration written in a source
+    /// file; `None` for a built-in type, a generic parameter, a constant value
+    /// and a spelling that did not resolve.
+    pub fn declaration_parts(self) -> Option<(&'static str, &'static str, &'static str)> {
+        match &self.0.identity {
+            DeclarationIdentity::Declaration(path) => {
+                Some((path.package(), path.module_path(), path.name()))
+            }
+            _ => None,
+        }
+    }
 }
 
 /// FNV-1a over the canonical key: deterministic across runs and threads, so

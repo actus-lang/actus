@@ -38,6 +38,8 @@ pub struct DeclarationRegistry {
         BTreeMap<String, Vec<crate::ast::ImportDecl>>,
     pub(in crate::modules::aggregation::registry) index:
         BTreeMap<(String, String), Vec<DeclarationIdentity>>,
+    /// The simple names of every registered enum, whichever module declares it.
+    pub(in crate::modules::aggregation::registry) enum_names: std::collections::BTreeSet<String>,
     pub(in crate::modules::aggregation::registry) resolution_cache: ResolutionCache,
     pub(in crate::modules::aggregation::registry) identity_comparison_cache:
         IdentityComparisonCache,
@@ -98,6 +100,7 @@ impl DeclarationRegistry {
         for (module, imports) in &other.imports {
             self.imports.entry(module.clone()).or_default().extend(imports.iter().cloned());
         }
+        self.enum_names.extend(other.enum_names.iter().cloned());
         for (key, identities) in &other.index {
             let target = self.index.entry(key.clone()).or_default();
             for identity in identities {
@@ -387,6 +390,9 @@ impl DeclarationRegistry {
             return;
         }
         let DeclarationIdentity::Declaration(path) = &identity else { return };
+        if kind == "enum" {
+            self.enum_names.insert(path.name().to_owned());
+        }
         self.index
             .entry((path.module_path().to_owned(), path.name().to_owned()))
             .or_default()

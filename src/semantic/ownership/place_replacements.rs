@@ -18,6 +18,7 @@ impl Analyzer {
     /// field lies inside, so the field itself, a path inside it or another
     /// field was moved. Such an assignment is accepted although the owner as
     /// a whole cannot be read; an assignment into a moved value is not.
+    /// REQ-CLEAN-0038: an assignment gives a value back to a field that was moved out.
     pub(in crate::semantic) fn assignment_restores_field(
         &self,
         index: usize,
@@ -39,6 +40,9 @@ impl Analyzer {
     /// nothing any more and is not released. The field is owned again
     /// afterwards; the paths inside it that were moved are skipped by its
     /// release, and so is its own drop contract.
+    /// REQ-CLEAN-0035, REQ-CLEAN-0037: records the release of the value a field held.
+    /// REQ-CLEAN-0038, REQ-CLEAN-0039: a moved field releases nothing, a partly moved one releases
+    /// the rest.
     pub(in crate::semantic) fn replace_owned_field(
         &mut self,
         object: &Expr,
@@ -71,6 +75,7 @@ impl Analyzer {
     /// array of `element_type`, releases the element it replaces. An element
     /// is always owned: moving a value out of an element is rejected, so no
     /// element is ever empty.
+    /// REQ-CLEAN-0035, REQ-CLEAN-0037: records the release of the element an assignment replaces.
     pub(in crate::semantic) fn replace_owned_element(
         &mut self,
         target: &Expr,

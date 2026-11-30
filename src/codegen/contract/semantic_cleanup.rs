@@ -3,6 +3,9 @@ use super::{
     BackendCleanupOrigin, BackendCleanupPlan, BackendCleanupProvider, BackendContractError,
 };
 
+/// REQ-CG-0001: lowers the plans of the analyzer as they are, in the same order.
+/// REQ-CLEAN-0057: a destructor call is emitted on each exit of the plan. REQ-CLEAN-0062: none for a
+/// binding that the plan leaves out as `Moved` or `Dropped`.
 pub fn lower_semantic_cleanup_with_provider(
     model: &crate::semantic::SemanticModel,
     provider: &impl BackendCleanupProvider,

@@ -12,7 +12,7 @@ fn analyze_source(source: &str) -> Result<actus::semantic::SemanticModel, Semant
 #[test]
 fn accepts_arena_capacity_and_place_with_local_provenance() {
     analyze_source(
-        "struct Node { value: Int, } verb main() -> Int { erg arena: Arena[4096] = Arena[4096](); erg node = arena.place(value: Node { value: 7, }); return node.value; }",
+        "struct Node { value: Int, } verb main() -> Int { erg arena: Arena[4096] = Arena[4096](); erg node = place(arena: ins arena, value: Node { value: 7, }); return node.value; }",
     )
     .expect("Arena capacity and place should be valid");
 }
@@ -28,46 +28,51 @@ fn rejects_zero_and_non_numeric_arena_capacity() {
     }
 }
 
+/// REQ-VIEW-0032, REQ-VIEW-0073
 #[test]
 fn rejects_arena_derived_reference_escaping_through_return() {
     let error = analyze_source(
-        "struct Node { value: Int, } verb leak() -> Node { erg arena: Arena[128] = Arena[128](); erg node = arena.place(value: Node { value: 1, }); return node; }",
+        "struct Node { value: Int, } verb leak() -> Node { erg arena: Arena[128] = Arena[128](); erg node = place(arena: ins arena, value: Node { value: 1, }); return node; }",
     )
     .expect_err("arena-derived values must not escape their scope");
     assert!(matches!(error, SemanticErrorKind::ArenaReferenceEscape { name } if name == "node"));
 }
 
+/// REQ-VIEW-0033, REQ-VIEW-0073
 #[test]
 fn rejects_arena_reference_assignment_to_an_outer_scope() {
     let error = analyze_source(
-        "struct Node { value: Int, } verb main() -> Int { erg outer = Node { value: 0, }; { erg arena: Arena[128] = Arena[128](); erg node = arena.place(value: Node { value: 1, }); outer = node; } return 0; }",
+        "struct Node { value: Int, } verb main() -> Int { erg outer = Node { value: 0, }; { erg arena: Arena[128] = Arena[128](); erg node = place(arena: ins arena, value: Node { value: 1, }); outer = node; } return 0; }",
     )
     .expect_err("an arena-derived value must not enter an outer binding");
     assert!(matches!(error, SemanticErrorKind::ArenaReferenceEscape { name } if name == "outer"));
 }
 
+/// REQ-VIEW-0032
 #[test]
 fn rejects_arena_reference_hidden_in_a_returned_struct() {
     let error = analyze_source(
-        "struct Node { value: Int, } struct Holder { inner: Node, } verb leak() -> Holder { erg arena: Arena[128] = Arena[128](); erg node = arena.place(value: Node { value: 1, }); return Holder { inner: node, }; }",
+        "struct Node { value: Int, } struct Holder { inner: Node, } verb leak() -> Holder { erg arena: Arena[128] = Arena[128](); erg node = place(arena: ins arena, value: Node { value: 1, }); return Holder { inner: node, }; }",
     )
     .expect_err("a struct must not hide an arena-derived value in a return");
     assert!(matches!(error, SemanticErrorKind::ArenaReferenceEscape { .. }));
 }
 
+/// REQ-VIEW-0034, REQ-VIEW-0074
 #[test]
 fn rejects_linking_values_from_two_distinct_arenas() {
     let error = analyze_source(
-        "struct Node { value: Int, } verb main() -> Int { erg left: Arena[128] = Arena[128](); erg right: Arena[128] = Arena[128](); erg first = left.place(value: Node { value: 1, }); erg second = right.place(value: first); return 0; }",
+        "struct Node { value: Int, } verb main() -> Int { erg left: Arena[128] = Arena[128](); erg right: Arena[128] = Arena[128](); erg first = place(arena: ins left, value: Node { value: 1, }); erg second = place(arena: ins right, value: first); return 0; }",
     )
     .expect_err("values cannot be placed across arena provenance boundaries");
     assert!(matches!(error, SemanticErrorKind::CrossArenaReference { .. }));
 }
 
+/// REQ-VIEW-0074
 #[test]
-fn preserves_arena_provenance_through_ins_and_abs_bindings() {
+fn preserves_arena_provenance_through_erg_and_abs_bindings() {
     let model = analyze_source(
-        "struct Node { value: Int, } verb main() -> Int { erg arena: Arena[128] = Arena[128](); ins node = arena.place(value: Node { value: 1, }); abs view = ref node; return view.value; }",
+        "struct Node { value: Int, } verb main() -> Int { erg arena: Arena[128] = Arena[128](); erg node = place(arena: ins arena, value: Node { value: 1, }); abs view = ref node; return view.value; }",
     )
     .expect("ins and abs references should preserve arena provenance");
     let node = model.bindings.iter().position(|binding| binding.name == "node").unwrap();
@@ -81,9 +86,9 @@ fn analyze_with_prelude(body: &str) -> Result<actus::semantic::SemanticModel, Se
     analyze_source(&format!("{MOVE_PRELUDE}verb main() {{ {body} }}"))
 }
 
-const PLACE_NODE: &str =
-    "erg arena: Arena[64] = Arena[64](); erg node = arena.place(value: Node { value: 1, }); ";
+const PLACE_NODE: &str = "erg arena: Arena[64] = Arena[64](); erg node = place(arena: ins arena, value: Node { value: 1, }); ";
 
+/// REQ-VIEW-0075, REQ-VIEW-0082
 #[test]
 fn rejects_every_arena_move_while_a_view_is_live() {
     for (label, consume) in [
@@ -97,7 +102,7 @@ fn rejects_every_arena_move_while_a_view_is_live() {
         ("nested block drop", "{ drop(arena); }"),
     ] {
         let error = analyze_with_prelude(&format!(
-            "{PLACE_NODE}abs view = ref node; print(view.value); {consume}"
+            "{PLACE_NODE}abs view = ref node; println(int: view.value); {consume}"
         ))
         .expect_err(label);
         assert!(
@@ -108,25 +113,27 @@ fn rejects_every_arena_move_while_a_view_is_live() {
     }
 }
 
+/// REQ-VIEW-0075, REQ-VIEW-0082
 #[test]
-fn rejects_an_arena_move_while_an_ins_view_is_live() {
+fn rejects_an_arena_move_while_a_view_of_a_placed_value_is_live() {
     let error = analyze_with_prelude(
-        "erg arena: Arena[64] = Arena[64](); ins node = arena.place(value: Node { value: 1, }); abs view = ref node; take(arena: arena); print(view.value);",
+        "erg arena: Arena[64] = Arena[64](); erg node = place(arena: ins arena, value: Node { value: 1, }); abs view = ref node; take(arena: arena); println(int: view.value);",
     )
-    .expect_err("an ins placement is a live view of the arena");
+    .expect_err("a view of a placed value is a live view of the arena");
     assert!(
-        matches!(error, SemanticErrorKind::ArenaReferenceLive { reference, .. } if reference == "node")
+        matches!(error, SemanticErrorKind::ArenaReferenceLive { reference, .. } if reference == "view")
     );
 }
 
+/// REQ-OWN-0044
 #[test]
 fn rejects_a_placed_value_read_after_its_arena_is_released() {
     for (label, consume) in [
-        ("move", "take(arena: arena);"),
+        ("move", "take(arena: dat arena);"),
         ("drop", "drop(arena);"),
         ("block move", "{ erg other = arena; }"),
     ] {
-        for read in ["print(node.value);", "abs again = ref node;", "erg copy = node;"] {
+        for read in ["println(int: node.value);", "abs again = ref node;", "erg copy = node;"] {
             let error =
                 analyze_with_prelude(&format!("{PLACE_NODE}{consume} {read}")).expect_err(label);
             assert!(
@@ -141,7 +148,7 @@ fn rejects_a_placed_value_read_after_its_arena_is_released() {
 #[test]
 fn rejects_the_reported_move_with_a_live_view_and_a_later_read() {
     let error = analyze_source(
-        "struct Node { value: Int, } verb take(dat arena: Arena[64]) {} verb main() { erg arena: Arena[64] = Arena[64](); erg node = arena.place(value: Node { value: 1, }); abs view = ref node; take(arena: arena); print(view.value); }",
+        "struct Node { value: Int, } verb take(dat arena: Arena[64]) {} verb main() { erg arena: Arena[64] = Arena[64](); erg node = place(arena: ins arena, value: Node { value: 1, }); abs view = ref node; take(arena: arena); println(int: view.value); }",
     )
     .expect_err("the reported program must be rejected");
     assert!(matches!(error, SemanticErrorKind::ArenaReferenceLive { arena, reference }
@@ -152,11 +159,11 @@ fn rejects_the_reported_move_with_a_live_view_and_a_later_read() {
 fn ends_a_view_with_the_block_that_holds_it() {
     for (label, consume) in [
         ("drop", "drop(arena);"),
-        ("dat argument", "take(arena: arena);"),
+        ("dat argument", "take(arena: dat arena);"),
         ("owner binding", "erg other = arena;"),
     ] {
         analyze_with_prelude(&format!(
-            "{PLACE_NODE}{{ abs view = ref node; print(view.value); }} {consume}"
+            "{PLACE_NODE}{{ abs view = ref node; println(int: view.value); }} {consume}"
         ))
         .unwrap_or_else(|error| panic!("{label}: a closed block must not block: {error:?}"));
     }
@@ -167,61 +174,69 @@ fn accepts_arena_uses_that_the_adr_allows() {
     for (label, body) in [
         (
             "loan and view while a view is live",
-            "abs view = ref node; peek(arena: ins arena); look(arena: abs arena); print(view.value);",
+            "abs view = ref node; peek(arena: ins arena); look(arena: abs arena); println(int: view.value);",
         ),
-        ("placed value read before the drop", "print(node.value); drop(arena);"),
-        ("placed value kept by the new owner", "erg other = arena; print(node.value);"),
-        ("unused placed value before a move", "take(arena: arena);"),
-        ("view in a nested block", "{ { abs view = ref node; print(view.value); } } drop(arena);"),
-        ("scope end release", "abs view = ref node; print(view.value);"),
+        ("placed value read before the drop", "println(int: node.value); drop(arena);"),
+        ("placed value kept by the new owner", "erg other = arena; println(int: node.value);"),
+        ("unused placed value before a move", "take(arena: dat arena);"),
+        (
+            "view in a nested block",
+            "{ { abs view = ref node; println(int: view.value); } } drop(arena);",
+        ),
+        ("scope end release", "abs view = ref node; println(int: view.value);"),
     ] {
         analyze_with_prelude(&format!("{PLACE_NODE}{body}"))
             .unwrap_or_else(|error| panic!("{label}: {error:?}"));
     }
 }
 
+/// REQ-CLEAN-0068
 #[test]
 fn keeps_arena_provenance_after_the_binding_is_reassigned() {
     analyze_source(
-        "verb main() -> Int { erg arena = Arena[64](); arena = Arena[64](); erg slot = arena.place(value: 1); return 0; }",
+        "verb main() -> Int { erg arena = Arena[64](); arena = Arena[64](); erg slot = place(arena: ins arena, value: 1); return 0; }",
     )
     .expect("an arena binding must still place after it is reassigned");
 }
 
+/// REQ-VIEW-0076
 #[test]
 fn places_into_an_arena_that_a_verb_receives_as_a_parameter() {
     for role in ["ins", "erg", "dat"] {
         let source = format!(
-            "verb fill({role} arena: Arena[64]) -> Int {{ erg slot = arena.place(value: 1); return 0; }}"
+            "verb fill({role} arena: Arena[64]) -> Int {{ erg slot = place(arena: ins arena, value: 1); return 0; }}"
         );
         analyze_source(&source)
             .unwrap_or_else(|error| panic!("{role} arena parameter must place: {error:?}"));
     }
 }
 
+/// REQ-VIEW-0077
 #[test]
 fn rejects_returning_a_value_placed_in_an_arena_parameter() {
     let error = analyze_source(
-        "struct Node { value: Int, } verb leak(ins arena: Arena[64]) -> Node { erg node = arena.place(value: Node { value: 1, }); return node; }",
+        "struct Node { value: Int, } verb leak(ins arena: Arena[64]) -> Node { erg node = place(arena: ins arena, value: Node { value: 1, }); return node; }",
     )
     .expect_err("a value placed in an arena parameter must not be returned");
     assert!(matches!(error, SemanticErrorKind::ArenaReferenceEscape { name } if name == "node"));
 }
 
+/// REQ-VIEW-0076
 #[test]
 fn rejects_linking_a_value_of_an_arena_parameter_with_a_local_arena() {
     let error = analyze_source(
-        "struct Node { value: Int, } struct Pair { left: Node, right: Node, } verb join(ins arena: Arena[64]) -> Int { erg local: Arena[64] = Arena[64](); erg first = arena.place(value: Node { value: 1, }); erg second = local.place(value: Node { value: 2, }); erg pair = Pair { left: first, right: second, }; return 0; }",
+        "struct Node { value: Int, } struct Pair { left: Node, right: Node, } verb join(ins arena: Arena[64]) -> Int { erg local: Arena[64] = Arena[64](); erg first = place(arena: ins arena, value: Node { value: 1, }); erg second = place(arena: ins local, value: Node { value: 2, }); erg pair = Pair { left: first, right: second, }; return 0; }",
     )
     .expect_err("values of two arenas must not be linked");
     assert!(matches!(error, SemanticErrorKind::CrossArenaReference { .. }));
 }
 
+/// REQ-VIEW-0077
 #[test]
 fn rejects_storing_a_placed_value_in_an_ins_parameter_that_outlives_the_call() {
     for (label, body) in [("whole binding", "target = node;"), ("field", "holder.inner = node;")] {
         let error = analyze_source(&format!(
-            "struct Node {{ value: Int, }} struct Holder {{ inner: Node, }} verb fill(ins arena: Arena[64], ins target: Node, ins holder: Holder) -> Int {{ erg node = arena.place(value: Node {{ value: 1, }}); {body} return 0; }}"
+            "struct Node {{ value: Int, }} struct Holder {{ inner: Node, }} verb fill(ins arena: Arena[64], ins target: Node, ins holder: Holder) -> Int {{ erg node = place(arena: ins arena, value: Node {{ value: 1, }}); {body} return 0; }}"
         ))
         .expect_err(label);
         assert!(

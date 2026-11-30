@@ -8,6 +8,7 @@ use super::errors::{SemanticError, SemanticErrorKind};
 use super::model::{Origin, OriginRecord, OriginRoot};
 
 impl Analyzer {
+    /// REQ-VIEW-0058: an `abs self` receiver is the source. REQ-VIEW-0060: a scalar is not an origin.
     pub(super) fn initialize_origin_parameter_map(&mut self, parameters: &[crate::ast::Param]) {
         self.current_abs_origins.clear();
         for (index, parameter) in parameters.iter().enumerate() {
@@ -17,6 +18,10 @@ impl Analyzer {
         }
     }
 
+    /// REQ-VIEW-0062: a parameter, a field of it or a view call on it keeps its origin. REQ-VIEW-0063: a
+    /// value derived from a local owner has none. REQ-VIEW-0065: only `raw_slice` and a verb declared
+    /// `-> abs` preserve the origin of their arguments. REQ-VIEW-0072: nested views keep the root origin.
+    /// REQ-OWN-0081: the explicit `raw_slice(buffer: abs b, ..)` keeps the origin of `b`.
     pub(super) fn origin_of(&self, expression: &Expr) -> Origin {
         match expression {
             Expr::Identifier { name, span } => self.binding_origin(name, *span),
@@ -26,17 +31,13 @@ impl Analyzer {
             Expr::Try { expression, .. } => self.origin_of(expression),
             Expr::FieldAccess { object, .. } => derive_from(self.origin_of(object)),
             Expr::Index { target, .. } => derive_from(self.origin_of(target)),
-            Expr::MethodCall { receiver, method, .. } => {
-                if method == "raw_slice" {
-                    return derive_from(self.origin_of(receiver));
-                }
-                let Some(signature) = self.signatures.get(method) else { return Origin::Unknown };
-                if signature.return_access != Some(ReturnAccess::Abs) {
-                    return Origin::None;
-                }
-                self.origin_from_abs_call(std::iter::once(receiver.as_ref()))
-            }
             Expr::Call { callee, arguments, .. } => {
+                if callee == "raw_slice"
+                    && !self.signatures.contains_key(callee)
+                    && let Some(buffer) = arguments.first()
+                {
+                    return derive_from(self.origin_of(&buffer.expression));
+                }
                 let Some(signature) = self.signatures.get(callee) else { return Origin::Unknown };
                 if signature.return_access != Some(ReturnAccess::Abs) {
                     return Origin::None;
@@ -49,7 +50,10 @@ impl Analyzer {
             Expr::Unary { expression, .. } | Expr::Cast { expression, .. } => {
                 self.origin_of(expression)
             }
-            Expr::Case { .. } | Expr::If { .. } => Origin::Unknown,
+            // A constructor builds a value of its own, so no origin of its payload
+            // is tracked.
+            Expr::Case { .. } | Expr::If { .. } | Expr::Constructor { .. } => Origin::Unknown,
+            Expr::DottedCall { .. } => crate::semantic::dotted_call_reached_analysis(),
             Expr::BufferLiteral { .. }
             | Expr::BoolLiteral { .. }
             | Expr::Integer { .. }
@@ -67,6 +71,8 @@ impl Analyzer {
         origin
     }
 
+    /// REQ-VIEW-0057, REQ-VIEW-0059: an `abs` return has exactly one non-scalar `abs` source parameter.
+    /// REQ-VIEW-0061: two or more are rejected. REQ-VIEW-0064: an unknown, local or mixed origin is rejected.
     pub(super) fn validate_abs_return(&self, expression: &Expr) -> Result<(), SemanticError> {
         if self.current_abs_origins.len() != 1 {
             return Err(abs_origin_error(
@@ -189,7 +195,8 @@ fn expression_span(expression: &Expr) -> SourceSpan {
         | Expr::Borrow { span, .. }
         | Expr::Try { span, .. }
         | Expr::Call { span, .. }
-        | Expr::MethodCall { span, .. }
+        | Expr::DottedCall { span, .. }
+        | Expr::Constructor { span, .. }
         | Expr::StructLit { span, .. }
         | Expr::FieldAccess { span, .. }
         | Expr::Index { span, .. }

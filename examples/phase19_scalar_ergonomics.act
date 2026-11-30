@@ -13,9 +13,9 @@ verb main() -> Int {
     erg bound: u32 = index + 1u32;
     erg signed_offset: i32 = -1i32;
     if bound > index {
-        print(int: (values[index] as Int) + (signed_offset as Int) + (branch as Int));
+        println(int: (values[index] as Int) + (signed_offset as Int) + (branch as Int));
     } else {
-        print(int: 0);
+        println(int: 0);
     }
     return 0;
 }

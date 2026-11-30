@@ -1,6 +1,7 @@
 use super::super::super::{
     BackendContractError, BackendInstruction, BackendValueId, BackendValueType,
 };
+use super::super::constructors::lower_constructor;
 use super::super::errors::{expression_kind, expression_span, unsupported, unsupported_operation};
 use super::super::scalar_types::parse_integer;
 use super::SharedExpressionProvider;
@@ -8,9 +9,22 @@ use crate::ast::Expr;
 use crate::codegen::body::BackendExpressionProvider;
 use crate::lexer::SourceSpan;
 
+/// The internal error for a conditional value that reached the expression
+/// lowering without being bound first (ADR-0133, REQ-CG-0009): a select would
+/// compute the branch that is not taken.
+const CONDITIONAL_NOT_HOISTED: &str = "internal error: a conditional value that a select cannot \
+compute reached the expression lowering; it must be bound before its statement";
+
 /// The internal error for a `?` that reached the expression lowering.
 const TRY_OUTSIDE_STATEMENT: &str =
     "internal error: a `?` outside a statement reached the expression lowering";
+
+/// The internal error for a dotted call that reached the expression lowering
+/// (REQ-CG-0015): `E1152` rejects the method spelling before the analysis and the
+/// registry turns a constructor spelling into `Expr::Constructor`, so neither
+/// is a dotted call by now.
+const DOTTED_CALL_IN_CODEGEN: &str =
+    "internal error: a dotted call reached the expression lowering";
 
 pub(super) fn lower_expression(
     provider: &mut SharedExpressionProvider<'_>,
@@ -66,12 +80,10 @@ fn lower_expression_kind(
         Expr::Try { span, .. } => Err(unsupported(*span, TRY_OUTSIDE_STATEMENT)),
         Expr::Unary { .. } => provider.lower_unary(expression, instructions),
         Expr::Binary { .. } => provider.lower_binary(expression, instructions),
-        Expr::If { condition, .. } if matches!(condition.as_ref(), Expr::BoolLiteral { .. }) => {
-            lower_constant_if(provider, expression, instructions)
-        }
-        Expr::If { .. } => lower_scalar_if(provider, expression, instructions),
-        Expr::Call { .. } => super::calls::lower_call(provider, expression, instructions),
-        Expr::MethodCall { .. } => provider.lower_method_call(expression, instructions),
+        Expr::If { .. } => lower_if_expression(provider, expression, instructions),
+        Expr::Call { .. } => super::arena::lower_call(provider, expression, instructions),
+        Expr::DottedCall { span, .. } => Err(unsupported(*span, DOTTED_CALL_IN_CODEGEN)),
+        Expr::Constructor { .. } => lower_constructor(provider, expression, instructions),
         Expr::StructLit { .. } | Expr::FieldAccess { .. } | Expr::Index { .. } => {
             super::aggregate::lower_aggregate_expression(provider, expression, instructions)
         }
@@ -80,6 +92,26 @@ fn lower_expression_kind(
             expression_kind(expression),
             "expression is outside the scalar shared lowering contract",
         )),
+    }
+}
+
+/// An `if` value that a select may compute. Only an `if` of literals and
+/// binding reads may be selected; any other was bound before its statement.
+fn lower_if_expression(
+    provider: &mut SharedExpressionProvider<'_>,
+    expression: &Expr,
+    instructions: &mut Vec<BackendInstruction>,
+) -> Result<BackendValueId, BackendContractError> {
+    let Expr::If { condition, span, .. } = expression else {
+        unreachable!("if lowering received a non-if expression")
+    };
+    if !crate::codegen::select_safe::selects_safely(expression) {
+        return Err(unsupported(*span, CONDITIONAL_NOT_HOISTED));
+    }
+    if matches!(condition.as_ref(), Expr::BoolLiteral { .. }) {
+        lower_constant_if(provider, expression, instructions)
+    } else {
+        lower_scalar_if(provider, expression, instructions)
     }
 }
 

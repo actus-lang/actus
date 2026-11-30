@@ -61,11 +61,14 @@ generic specialization, and native lowering.
 A field without an ownership marker is a `Value` field.
 
 - Scalar values are stored directly in the containing aggregate.
-- Aggregate values are part of the containing owner's move and cleanup plan.
-- A value field does not create an independent owner binding.
-- Field access follows the containing expression's access state.
-- Assignment must preserve the declared field type and must account for any
-  existing owned payload before replacement.
+- [REQ-OWN-0019] Aggregate values are part of the containing owner's move and
+  cleanup plan.
+- [REQ-OWN-0020] A value field does not create an independent owner binding.
+- [REQ-VIEW-0010] Field access follows the containing expression's access
+  state.
+- [REQ-TYPE-0002] Assignment must preserve the declared field type.
+- [REQ-CLEAN-0017] Assignment must account for any existing owned payload
+  before replacement.
 
 Value fields are the default representation for passive data. They do not
 silently become borrowed or reference-counted fields because their type is
@@ -75,80 +78,101 @@ large, pointer-shaped, or externally represented.
 
 An `erg` field is an explicitly owned mutable subresource.
 
-- The containing struct is responsible for the field's cleanup unless the
-  field is moved out through an explicit ownership operation.
-- `erg` field assignment requires a mutable owner access path.
-- Moving an `erg` field marks that field path as moved and leaves unrelated
-  fields live.
-- A struct with partially moved `erg` fields has a partial cleanup plan; it
-  must never drop the moved field twice.
-- A frozen or suspended containing owner cannot mutate, move, or drop an
-  `erg` field.
+- [REQ-CLEAN-0018] The containing struct is responsible for the field's
+  cleanup unless the field is moved out through an explicit ownership
+  operation.
+- [REQ-OWN-0021] `erg` field assignment requires a mutable owner access path.
+- [REQ-OWN-0022] Moving an `erg` field marks that field path as moved and
+  leaves unrelated fields live.
+- [REQ-CLEAN-0019] A struct with partially moved `erg` fields has a partial
+  cleanup plan; it must never drop the moved field twice.
+- [REQ-OWN-0023] A frozen or suspended containing owner cannot mutate, move,
+  or drop an `erg` field.
 
 #### 2.3 `abs` fields
 
 An `abs` field is a non-owning read-only view stored with explicit provenance.
 
-- It never has destructor responsibility.
-- It may be read only through an active view of the containing struct.
-- Its source origin must remain live and cannot be moved, mutated, or dropped
-  while the field view is live.
-- Construction must establish a valid single-origin borrow record.
-- The view cannot escape its source scope or be returned as an unrelated owner.
-- An `abs` field may not be used to create an `erg`, `dat`, or `ins` binding.
-- Its type must be one that can be viewed: a scalar (`Int`, `Bool`, `Usize`, a
-  fixed-width integer, a float) has no view, and the declaration is rejected
-  (`E1147`).
-- The same holds for `abs` type arguments: `Option[abs Int]`,
+- [REQ-CLEAN-0020] It never has destructor responsibility.
+- [REQ-VIEW-0045] It is read through the containing struct, as the struct's
+  access state allows: through a live owner of the struct or through a view
+  of it.
+- [REQ-VIEW-0011] Its source origin must remain live and cannot be moved,
+  mutated, or dropped while the field view is live.
+- [REQ-VIEW-0012] Construction must establish a valid single-origin borrow
+  record.
+- [REQ-VIEW-0013] The view cannot escape its source scope or be returned as an
+  unrelated owner.
+- [REQ-VIEW-0014] An `abs` field may not be used to create an `erg`, `dat`, or
+  `ins` binding.
+- [REQ-VIEW-0015] Its type must be one that can be viewed: a scalar (`Int`,
+  `Bool`, `Usize`, a fixed-width integer, a float) has no view, and the
+  declaration is rejected (`E1147`).
+- [REQ-VIEW-0016] The same holds for `abs` type arguments: `Option[abs Int]`,
   `Result[abs u8, E]` and `Array[abs Int, 2]` are rejected (`E1147`), and so
   is the instantiation `Box[Int]` of a declaration that holds `abs T`.
   Aggregates, `String` and `Buffer` can be viewed and stay accepted.
-- An `abs` field may be present in standard-library view aggregates only when
-  the existing single-origin and non-escaping borrow rules prove its safety.
+- [REQ-VIEW-0017] An `abs` field may be present in standard-library view
+  aggregates only when the existing single-origin and non-escaping borrow
+  rules prove its safety.
 
-An enum payload may hold an `abs` view under the same rules: `enum Slot {
-Held(abs Buffer), Empty, }` stores a pointer-sized view, building `Slot.Held(b)`
-freezes `b` while the holder lives, a view of an inner block binding cannot be
-stored in an outer holder, and a `case` pattern variable bound from the payload
-inherits the views of its subject. A scalar payload (`V(abs Int)`) is rejected
-(`E1147`). Only the `abs` role is allowed on a payload: `ins`, `erg` and `dat`
-payloads are parse errors, and an `ins` payload in particular is not allowed
-because an exclusive loan cannot outlive its call.
+[REQ-VIEW-0018] An enum payload may hold an `abs` view under the same rules:
+`enum Slot { Held(abs Buffer), Empty, }` stores a pointer-sized view, building
+`Slot.Held(b)` freezes `b` while the holder lives, a view of an inner block
+binding cannot be stored in an outer holder, and a `case` pattern variable
+bound from the payload inherits the views of its subject.
 
-A call whose result type can hold a view (a struct, enum, pack or generic
-instance with an `abs` field or payload at any depth, such as `Option[abs
-Buffer]`) borrows every non-scalar argument passed to one of its `abs`
-parameters exactly as `Holder { view: source }` would: the source is frozen
-until the end of the block that receives the result, with the same diagnostics
-for a later drop, move or mutation. The caller does not track which parameter
-the result views, so all of them are frozen; a result that cannot hold a view
-freezes nothing. A chained call such as `make(src: abs first.b)` freezes the
+[REQ-VIEW-0019] A scalar payload (`V(abs Int)`) is rejected (`E1147`).
+
+[REQ-PARSE-0002] Only the `abs` role is allowed on a payload: `ins`, `erg` and
+`dat` payloads are parse errors, and an `ins` payload in particular is not
+allowed because an exclusive loan cannot outlive its call.
+
+[REQ-VIEW-0020] A call whose result type can hold a view (a struct, enum, pack
+or generic instance with an `abs` field or payload at any depth, such as
+`Option[abs Buffer]`) borrows every non-scalar argument passed to one of its
+`abs` parameters exactly as `Holder { view: source }` would: the source is
+frozen until the end of the block that receives the result, with the same
+diagnostics for a later drop, move or mutation.
+
+[REQ-VIEW-0021] The caller does not track which parameter the result views, so
+all of them are frozen; a result that cannot hold a view freezes nothing.
+
+[REQ-VIEW-0022] A chained call such as `make(src: abs first.b)` freezes the
 holder `first` that its argument is read from, as a direct construction does.
 
-A view held by a value belongs to the place that holds the value. When a value
-that holds views is stored in a binding, whether declared with it, assigned to
-it, or stored in a field or an element of it, every source of those views is
-frozen until the end of the scope of that binding, with the same diagnostics as
-a direct construction. A source declared in a scope deeper than the binding's
-would be released before the binding, so storing a view of it there is rejected
-(`E1018`). The views an `if` or `case` value holds are the views of the value of
-every arm. A pattern variable bound by a `case` holds the views of its subject's
-payload: the views the subject holds, or a view of the subject itself when the
-subject holds none; a variable bound from an `abs` parameter therefore derives
-from that parameter.
+[REQ-VIEW-0023] A view held by a value belongs to the place that holds the
+value. When a value that holds views is stored in a binding, whether declared
+with it, assigned to it, or stored in a field or an element of it, every source
+of those views is frozen until the end of the scope of that binding, with the
+same diagnostics as a direct construction.
 
-The Alpha implementation does not infer a general lifetime relationship from
-an `abs` field. If the source and destination scopes cannot be proven by the
-existing origin model, construction is rejected.
+[REQ-VIEW-0024] A source declared in a scope deeper than the binding's would be
+released before the binding, so storing a view of it there is rejected
+(`E1018`).
+
+[REQ-VIEW-0025] The views an `if` or `case` value holds are the views of the
+value of every arm.
+
+[REQ-VIEW-0026] A pattern variable bound by a `case` holds the views of its
+subject's payload: the views the subject holds, or a view of the subject itself
+when the subject holds none; a variable bound from an `abs` parameter therefore
+derives from that parameter.
+
+[REQ-VIEW-0027] The Alpha implementation does not infer a general lifetime
+relationship from an `abs` field. If the source and destination scopes cannot
+be proven by the existing origin model, construction is rejected.
 
 #### 2.4 `ins` fields
 
-An `ins` role is a temporary exclusive call-scope loan, not persistent field
-ownership. Alpha therefore rejects `ins` fields in struct declarations.
+[REQ-VIEW-0028] An `ins` role is a temporary exclusive call-scope loan, not
+persistent field ownership. Alpha therefore rejects `ins` fields in struct
+declarations.
 
-- An `ins` value may be passed as a parameter or indexed slot loan.
-- It may not be stored in a struct, enum payload, array element, or returned
-  aggregate.
+- [REQ-VIEW-0029] An `ins` value may be passed as a parameter or indexed slot
+  loan.
+- [REQ-VIEW-0030] It may not be stored in a struct, enum payload, array
+  element, or returned aggregate.
 - The caller's owner must be restored when the loaned call ends.
 
 This restriction prevents a temporary access state from becoming an
@@ -156,31 +180,37 @@ undocumented long-lived layout property.
 
 #### 2.5 `dat` and fields
 
-`dat` is an operation-level ownership transfer, not a persistent struct-field
-category. Alpha does not add `dat` fields. A move from a value or `erg` field
-must be expressed by an operation whose semantic result is a transfer; the
-field declaration itself does not encode a destination ownership state.
+[REQ-PARSE-0003] `dat` is an operation-level ownership transfer, not a
+persistent struct-field category. Alpha does not add `dat` fields.
+
+A move from a value or `erg` field must be expressed by an operation whose
+semantic result is a transfer; the field declaration itself does not encode a
+destination ownership state.
 
 ### 3. Aggregate copy, move, and assignment
 
-Alpha structs are not implicitly `Copy`. A struct value is transferred by an
-explicit ownership operation or borrowed through `abs`.
+[REQ-COPY-0001] Alpha structs are not implicitly `Copy`. A struct value is
+transferred by an explicit ownership operation or borrowed through `abs`.
 
-- Binding an owned struct to another owned binding transfers ownership and
-  invalidates the source according to normal `dat` rules.
-- Passing an owned struct to a `dat` parameter transfers the aggregate.
-- Passing an owned struct to an `abs` parameter creates a lexical frozen view.
+- [REQ-OWN-0024] Binding an owned struct to another owned binding transfers
+  ownership and invalidates the source according to normal `dat` rules.
+- [REQ-OWN-0025] Passing an owned struct to a `dat` parameter transfers the
+  aggregate.
+- [REQ-VIEW-0031] Passing an owned struct to an `abs` parameter creates a
+  lexical frozen view.
 - Passing an owned struct to an `ins` parameter creates a temporary exclusive
   loan and restores the caller afterward.
-- A struct literal constructs a new aggregate; it does not copy another
-  aggregate implicitly.
-- Whole-struct assignment is allowed only for a live mutable destination and
-  a type-compatible source. The destination's previous owned fields are
-  cleaned up before replacement.
-- Assignment must not convert a frozen, suspended, moved, or dropped value
-  into an active owner.
-- Partial field moves are tracked by field path and are joined only when all
-  control-flow branches agree on the resulting ownership state.
+- [REQ-COPY-0002] A struct literal constructs a new aggregate; it does not
+  copy another aggregate implicitly.
+- [REQ-OWN-0026] Whole-struct assignment is allowed only for a mutable
+  destination and a type-compatible source; a destination whose value was
+  moved or dropped becomes live again (ADR-0132).
+- [REQ-CLEAN-0021] The destination's previous owned fields are cleaned up
+  before replacement.
+- An assignment to a moved, dropped, frozen or suspended value follows
+  ADR-0132.
+- [REQ-OWN-0027] Partial field moves are tracked by field path and are joined
+  only when all control-flow branches agree on the resulting ownership state.
 
 Future explicit clone or copy contracts may define opt-in behavior. They are
 outside this ADR and must not be inferred from bitwise layout or trivial native
@@ -193,17 +223,21 @@ bounded, provenance-aware reference representations. It does not permit an
 arbitrary reference field to escape lexical proof.
 
 - An `abs` reference field requires a live single-origin source.
-- A reference field may not outlive its source owner or arena.
-- A reference may not be stored in a longer-lived owner when its origin is a
-  local binding, temporary, or unresolved external source.
-- Self-referential ownership without an explicit arena/provenance contract is
-  rejected before code generation.
-- Cross-arena references and mixed-origin aggregate construction are rejected.
-- Recursive definitions must remain layout-finite or use the existing
-  pointer-niche representation with explicit `Option` ownership semantics.
+- [REQ-VIEW-0032] A reference field may not outlive its source owner or arena.
+- [REQ-VIEW-0033] A reference may not be stored in a longer-lived owner when
+  its origin is a local binding, temporary, or unresolved external source.
+- [REQ-OWN-0028] Self-referential ownership without an explicit
+  arena/provenance contract is rejected before code generation.
+- [REQ-VIEW-0034] Cross-arena references and mixed-origin aggregate
+  construction are rejected.
+- [REQ-TYPE-0003] Recursive definitions must remain layout-finite or use the
+  existing pointer-niche representation with explicit `Option` ownership
+  semantics.
 
-The compiler must report the field, source origin, and blocking scope in a
-stable diagnostic. A backend must never accept a representation that semantic
+[REQ-DIAG-0001] The compiler must report the field, source origin, and
+blocking scope in a stable diagnostic.
+
+[REQ-CG-0002] A backend must never accept a representation that semantic
 analysis rejected as escaping.
 
 ### 5. Layout and representation

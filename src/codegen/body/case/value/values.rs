@@ -11,7 +11,7 @@ use crate::codegen::BackendValueType;
 use crate::lexer::SourceSpan;
 
 use super::super::super::loops::CarriedBinding;
-use super::super::super::loops::carried::collect_assignment_names;
+use super::super::super::loops::carried::collect_case_branch_names;
 
 pub(super) struct CaseBranchValue {
     block: BackendBlockId,
@@ -52,7 +52,7 @@ struct CaseOwnerContinuationInput<'a> {
     fallthrough: Option<BackendBlockId>,
     merge_id: BackendBlockId,
     result_type: BackendValueType,
-    metadata_source: Option<BackendValueId>,
+    branch_values: &'a [CaseBranchValue],
     carried: &'a [CarriedBinding],
     span: SourceSpan,
 }
@@ -132,7 +132,7 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
                 fallthrough,
                 merge_id,
                 result_type,
-                metadata_source: branch_values.first().map(|branch| branch.value),
+                branch_values: &branch_values,
                 carried: &carried,
                 span,
             })?;
@@ -143,6 +143,19 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
             instructions = entry_instructions;
         }
         Ok(BackendBlock { parameters: Vec::new(), id, instructions })
+    }
+
+    /// Whether every branch value is a literal constant of its branch block.
+    fn are_literal_values(&self, branch_values: &[CaseBranchValue]) -> bool {
+        branch_values.iter().all(|branch| {
+            self.provider.is_literal_typed(branch.value)
+                || self.blocks.iter().any(|block| {
+                block.id == branch.block
+                    && block.instructions.iter().any(|instruction| {
+                        matches!(instruction, BackendInstruction::Constant { result, .. } if *result == branch.value)
+                    })
+            })
+        })
     }
 
     fn lower_case_owner_continuation(
@@ -157,13 +170,19 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
             fallthrough,
             merge_id,
             result_type,
-            metadata_source,
+            branch_values,
             carried,
             span,
         } = input;
         let result = self.provider.allocate_value(result_type);
-        if let Some(source) = metadata_source {
+        if let Some(source) = branch_values.first().map(|branch| branch.value) {
             self.provider.copy_value_metadata(source, result);
+        }
+        // Only unsuffixed literals gave the branch values their integer type.
+        if self.are_literal_values(branch_values)
+            && matches!(result_type, BackendValueType::Integer { .. })
+        {
+            self.provider.mark_literal_typed(result);
         }
         let carried_values = carried
             .iter()
@@ -348,14 +367,6 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
             )?;
         }
         let value = match &branch.body {
-            CaseBody::Expression(expression)
-                if matches!(expression.as_ref(), Expr::Case { .. }) =>
-            {
-                let (entry, merge_id, value) =
-                    self.lower_nested_case_value(id, expression, span, instructions, branch.span)?;
-                self.provider.exit_scope(branch.span, &mut Vec::new())?;
-                return Ok((entry, Some((merge_id, value))));
-            }
             CaseBody::Expression(expression) => {
                 self.provider.lower_expression(expression, &mut instructions)?
             }
@@ -391,12 +402,13 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
             return Err(unsupported(span, "case value block is empty"));
         };
         if matches!(last, Stmt::Return { .. }) {
-            let mut tail = self.lower_arm_statements(id, &block.statements, instructions)?;
+            let mut tail =
+                self.lower_arm_statements(id, &block.statements, branch.span, instructions)?;
             self.provider.exit_scope(branch.span, &mut tail.instructions)?;
             return Ok((CaseBlockValue::Diverged, tail));
         }
         let prefix = &block.statements[..block.statements.len() - 1];
-        let mut tail = self.lower_arm_statements(id, prefix, instructions)?;
+        let mut tail = self.lower_arm_statements(id, prefix, branch.span, instructions)?;
         if tail.diverged {
             return Err(unsupported(span, "case value block returns before its value"));
         }
@@ -421,11 +433,9 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
         branches: &[crate::ast::CaseBranch],
     ) -> Vec<CarriedBinding> {
         let mut names = Vec::new();
-        for branch in branches {
-            if let CaseBody::Block(block) = &branch.body {
-                collect_assignment_names(block, &mut names);
-            }
-        }
+        let mut lent = Vec::new();
+        collect_case_branch_names(branches, &mut names, &mut lent);
+        names.extend(self.scalar_names(lent));
         names.sort();
         names.dedup();
         names

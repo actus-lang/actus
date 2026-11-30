@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use crate::ast::{ConstantDecl, Expr, Program, TopLevelDecl};
 
-use super::super::errors::{SemanticError, SemanticErrorKind};
+use super::super::errors::{ConstantError, SemanticError, SemanticErrorKind};
 use super::Analyzer;
 
 impl Analyzer {
@@ -57,7 +57,7 @@ impl Analyzer {
         for name in self.constants.keys().cloned().collect::<Vec<_>>() {
             if self.constant_has_cycle(&name, &mut Vec::new()) {
                 return Err(SemanticError {
-                    kind: SemanticErrorKind::ConstantCycle { name: name.clone() },
+                    kind: SemanticErrorKind::Constant(ConstantError::Cycle { name: name.clone() }),
                     span: program
                         .declarations
                         .iter()
@@ -77,7 +77,9 @@ impl Analyzer {
     fn validate_constant(&mut self, constant: &ConstantDecl) -> Result<(), SemanticError> {
         if !is_compile_time_expression(&constant.initializer, &self.constants) {
             return Err(SemanticError {
-                kind: SemanticErrorKind::ConstantRuntimeDependency { name: constant.name.clone() },
+                kind: SemanticErrorKind::Constant(ConstantError::RuntimeDependency {
+                    name: constant.name.clone(),
+                }),
                 span: constant.span,
             });
         }
@@ -147,7 +149,8 @@ fn is_compile_time_expression(
         | Expr::Borrow { .. }
         | Expr::Try { .. }
         | Expr::Call { .. }
-        | Expr::MethodCall { .. }
+        | Expr::DottedCall { .. }
+        | Expr::Constructor { .. }
         | Expr::StructLit { .. }
         | Expr::FieldAccess { .. }
         | Expr::Index { .. }
@@ -185,7 +188,9 @@ fn collect_dependencies(
             collect_dependencies(left, constants, dependencies);
             collect_dependencies(right, constants, dependencies);
         }
-        Expr::Call { arguments, .. } | Expr::MethodCall { arguments, .. } => {
+        Expr::Call { arguments, .. }
+        | Expr::DottedCall { arguments, .. }
+        | Expr::Constructor { arguments, .. } => {
             for argument in arguments {
                 collect_dependencies(&argument.expression, constants, dependencies);
             }

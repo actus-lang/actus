@@ -1,3 +1,5 @@
+#[path = "codegen/cli_objects.rs"]
+mod cli_objects;
 #[path = "codegen/drop.rs"]
 mod drop;
 #[path = "codegen/enums.rs"]

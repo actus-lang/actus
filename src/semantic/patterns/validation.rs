@@ -63,6 +63,8 @@ fn validate_bool_coverage(branches: &[CaseBranch], span: SourceSpan) -> Result<(
 }
 
 impl Analyzer {
+    /// REQ-TYPE-0001: the guard must have type `Bool`. REQ-OWN-0012: the binding states are
+    /// restored after the guard, whatever its result.
     pub(super) fn validate_case_guard(
         &mut self,
         guard: &Expr,
@@ -88,6 +90,8 @@ impl Analyzer {
         Ok(())
     }
 
+    /// REQ-OWN-0011, REQ-VIEW-0008: a guard reads bindings only and cannot move or change one.
+    /// A dotted call in a guard was reported with `E1152` before the analysis (REQ-TYPE-0016).
     fn validate_guard_access(&self, expression: &Expr) -> Result<(), SemanticError> {
         match expression {
             Expr::Identifier { name, span } => {
@@ -117,7 +121,19 @@ impl Analyzer {
             Expr::Call { callee, arguments, span, .. } => {
                 self.validate_guard_call(callee, arguments, *span)
             }
-            Expr::MethodCall { method, span, .. } => Err(self.invalid_guard_access(method, *span)),
+            // A constructor with a payload was a call, which a guard rejects;
+            // a variant without a payload was a field access of the type.
+            Expr::Constructor { variant, arguments, span, .. } if !arguments.is_empty() => {
+                Err(self.invalid_guard_access(variant, *span))
+            }
+            Expr::Constructor { variant, span, .. } => Err(SemanticError {
+                kind: SemanticErrorKind::UnknownStructField {
+                    struct_name: "<non-struct>".to_owned(),
+                    field: variant.clone(),
+                },
+                span: *span,
+            }),
+            Expr::DottedCall { .. } => crate::semantic::dotted_call_reached_analysis(),
             Expr::Integer { .. }
             | Expr::BoolLiteral { .. }
             | Expr::BufferLiteral { .. }
@@ -132,6 +148,9 @@ impl Analyzer {
 
     /// Accepts a guard call only when the callee takes nothing but `abs`
     /// parameters, so the call reads values and cannot move or change one.
+    /// A call `name(self: ROLE x, ...)` that resolves to a role method is
+    /// checked against that method's parameters, as the plain verb is.
+    /// REQ-OWN-0011 (a guard call cannot transfer ownership), REQ-VIEW-0008.
     fn validate_guard_call(
         &self,
         callee: &str,
@@ -139,7 +158,8 @@ impl Analyzer {
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
         let lookup = self.qualified_call_lookup_name(callee, span)?;
-        let Some(signature) = self.signatures.get(&lookup) else {
+        let method = self.receiver_method_signature(callee, arguments, span);
+        let Some(signature) = method.as_ref().or_else(|| self.signatures.get(&lookup)) else {
             return Ok(());
         };
         if signature.params.iter().any(|(_, role, _)| *role != crate::ast::Role::Abs) {

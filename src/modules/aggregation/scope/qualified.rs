@@ -260,8 +260,8 @@ impl Qualifiers<'_> {
                 self.type_name(target);
                 self.expr(expression);
             }
-            Expr::MethodCall { receiver, arguments, .. } => {
-                self.expr(receiver);
+            Expr::DottedCall { target, arguments, .. } => {
+                self.expr(target);
                 arguments.iter_mut().for_each(|argument| self.expr(&mut argument.expression));
             }
             Expr::Case { subject, branches, .. } => self.case(subject, branches),

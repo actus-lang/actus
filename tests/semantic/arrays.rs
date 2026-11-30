@@ -11,6 +11,7 @@ fn analyze_source(
     analyze(&program)
 }
 
+/// REQ-TYPE-0004
 #[test]
 fn accepts_array_reads_and_in_place_writes() {
     analyze_source(
@@ -21,6 +22,7 @@ fn accepts_array_reads_and_in_place_writes() {
         .expect("in-place array writes should be semantically valid");
 }
 
+/// REQ-TYPE-0004, REQ-TYPE-0005
 #[test]
 fn accepts_direct_and_computed_fixed_slot_reads_with_the_same_element_contract() {
     analyze_source(
@@ -75,6 +77,7 @@ fn preserves_pattern_payload_types_through_case_results() {
     analyze_source(source).expect("case payload should retain its declared primitive type");
 }
 
+/// REQ-VIEW-0036, REQ-OWN-0058, REQ-VIEW-0081
 #[test]
 fn rejects_nested_mutation_through_an_abs_array_place() {
     let error = analyze_source(
@@ -95,9 +98,10 @@ fn accepts_dynamic_buffer_reads_as_u8() {
 
 #[test]
 fn rejects_non_integer_buffer_indices() {
-    let error =
-        analyze_source("verb main(abs bytes: Buffer, abs flag: Bool) { print(bytes[flag]); }")
-            .expect_err("boolean buffer indices must be rejected");
+    let error = analyze_source(
+        "verb main(abs bytes: Buffer, abs flag: Bool) { println(int: bytes[flag]); }",
+    )
+    .expect_err("boolean buffer indices must be rejected");
     assert!(matches!(error.kind, SemanticErrorKind::InvalidIndexType { found } if found == "Bool"));
 }
 
@@ -155,9 +159,10 @@ fn accepts_named_array_capacity_in_struct_literals() {
     .expect("struct fields should use the normalized named capacity");
 }
 
+/// REQ-TYPE-0006
 #[test]
 fn rejects_constant_array_index_out_of_bounds() {
-    let error = analyze_source("verb main(abs values: Array[Int, 4]) { print(values[4]); }")
+    let error = analyze_source("verb main(abs values: Array[Int, 4]) { println(int: values[4]); }")
         .expect_err("a constant index at capacity must be rejected");
     assert!(matches!(
         error.kind,
@@ -169,12 +174,12 @@ fn rejects_constant_array_index_out_of_bounds() {
 #[test]
 fn rejects_non_integer_and_non_array_indices() {
     let error = analyze_source(
-        "verb main(abs values: Array[Int, 4], abs flag: Bool) { print(values[flag]); }",
+        "verb main(abs values: Array[Int, 4], abs flag: Bool) { println(int: values[flag]); }",
     )
     .expect_err("boolean indices must be rejected");
     assert!(matches!(error.kind, SemanticErrorKind::InvalidIndexType { found } if found == "Bool"));
 
-    let error = analyze_source("verb main() { erg number = 1; print(number[0]); }")
+    let error = analyze_source("verb main() { erg number = 1; println(int: number[0]); }")
         .expect_err("scalar values must not be indexable");
     assert!(
         matches!(error.kind, SemanticErrorKind::NonIndexableTarget { found } if found == "Int")
@@ -195,7 +200,7 @@ fn rejects_indexed_element_type_mismatch() {
 #[test]
 fn rejects_returning_an_arena_derived_indexed_element() {
     let error = analyze_source(
-        "struct Point { x: Int, } verb leak() -> Point { erg arena: Arena[128] = Arena[128](); erg points: Array[Point, 2] = arena.place(value: Array[Point, 2]()); return points[0]; }",
+        "struct Point { x: Int, } verb leak() -> Point { erg arena: Arena[128] = Arena[128](); erg points: Array[Point, 2] = place(arena: ins arena, value: Array[Point, 2]()); return points[0]; }",
     )
     .expect_err("arena-derived indexed values must not escape their arena");
     assert!(matches!(error.kind, SemanticErrorKind::ArenaReferenceEscape { .. }));

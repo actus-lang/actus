@@ -189,7 +189,7 @@ fn builtin_enum_payload_fields(
         _ => return None,
     };
     let ty = type_name.arguments[index].clone();
-    let layout = layouts.type_layout(&ty, &mut Vec::new())?;
+    let layout = layouts.payload_storage_layout(&ty, &mut Vec::new())?;
     Some(Some(vec![super::super::super::super::BackendEnumPayloadField {
         name: "0".to_owned(),
         offset: 0,
@@ -233,7 +233,7 @@ fn named_enum_payload_fields(
         let ty = substitution
             .as_ref()
             .map_or_else(|| ty.clone(), |substitution| substitution.apply(&ty));
-        let layout = layouts.type_layout(&ty, &mut Vec::new())?;
+        let layout = layouts.payload_storage_layout(&ty, &mut Vec::new())?;
         offset = ProgramLayouts::align_up(offset, layout.alignment)?;
         result.push(super::super::super::super::BackendEnumPayloadField {
             name,
@@ -278,7 +278,7 @@ impl ProgramLayouts<'_> {
             .arguments
             .iter()
             .filter(|argument| argument.name != "Void")
-            .filter_map(|argument| self.type_layout(argument, &mut Vec::new()))
+            .filter_map(|argument| self.payload_storage_layout(argument, &mut Vec::new()))
             .max_by_key(|layout| (layout.size, layout.alignment));
         let payload_offset = match payload.as_ref() {
             Some(layout) => Self::align_up(4, layout.alignment)?,

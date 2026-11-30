@@ -30,20 +30,12 @@ fn retain_reachable_functions(
         let Some(function) = functions.get(&symbol) else { continue };
         for block in &function.blocks {
             for instruction in &block.instructions {
-                // A call, or a cleanup that runs a `Drop` performance.
-                let callee = match instruction {
-                    crate::codegen::BackendInstruction::Call { callee, .. } => callee,
-                    _ => match instruction
-                        .cleanup_operand()
-                        .and_then(|operand| operand.performance_symbol.as_ref())
-                    {
-                        Some(symbol) => symbol,
-                        None => continue,
-                    },
-                };
-                let callee = callee.as_str();
-                if functions.contains_key(callee) {
-                    pending.push_back(callee.to_owned());
+                // A call, a function in a vtable, or a cleanup that runs a
+                // `Drop` performance.
+                for callee in instruction.referenced_functions() {
+                    if functions.contains_key(callee.as_str()) {
+                        pending.push_back(callee.as_str().to_owned());
+                    }
                 }
             }
         }
@@ -231,14 +223,9 @@ fn required_performance_symbols(modules: &[BackendModule]) -> std::collections::
         .flat_map(|module| module.functions.iter())
         .flat_map(|function| function.blocks.iter())
         .flat_map(|block| block.instructions.iter())
-        .filter_map(|instruction| match instruction {
-            crate::codegen::BackendInstruction::Call { callee, .. }
-                if callee.kind() == crate::codegen::SymbolKind::Performance =>
-            {
-                Some(callee.as_str().to_owned())
-            }
-            _ => None,
-        })
+        .flat_map(|instruction| instruction.referenced_functions())
+        .filter(|callee| callee.kind() == crate::codegen::SymbolKind::Performance)
+        .map(|callee| callee.as_str().to_owned())
         .collect()
 }
 
@@ -286,16 +273,8 @@ fn called_symbols_in_function(
         .blocks
         .iter()
         .flat_map(|block| block.instructions.iter())
-        .filter_map(|instruction| match instruction {
-            crate::codegen::BackendInstruction::Call { callee, .. } => {
-                Some(callee.as_str().to_owned())
-            }
-            // A cleanup that runs a `Drop` performance calls it.
-            _ => instruction
-                .cleanup_operand()
-                .and_then(|operand| operand.performance_symbol.as_ref())
-                .map(|symbol| symbol.as_str().to_owned()),
-        })
+        .flat_map(|instruction| instruction.referenced_functions())
+        .map(|callee| callee.as_str().to_owned())
         .collect()
 }
 
@@ -305,16 +284,8 @@ fn retain_referenced_externals(module: &mut crate::codegen::BackendModule) {
         .iter()
         .flat_map(|function| function.blocks.iter())
         .flat_map(|block| block.instructions.iter())
-        .filter_map(|instruction| match instruction {
-            crate::codegen::BackendInstruction::Call { callee, .. } => {
-                Some(callee.as_str().to_owned())
-            }
-            // A cleanup that runs a `Drop` performance references it.
-            _ => instruction
-                .cleanup_operand()
-                .and_then(|operand| operand.performance_symbol.as_ref())
-                .map(|symbol| symbol.as_str().to_owned()),
-        })
+        .flat_map(|instruction| instruction.referenced_functions())
+        .map(|callee| callee.as_str().to_owned())
         .collect::<std::collections::BTreeSet<_>>();
     if referenced.contains(crate::runtime::REGION_OPEN_SYMBOL)
         || module.functions.iter().any(|function| {

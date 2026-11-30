@@ -9,8 +9,8 @@ verb main() -> Int {
     erg text = Buffer[0];
     append(text, 72u8);
     append(text, 105u8);
-    printb(text: abs text)?;
-    printlnb(text: abs text)?;
+    print(buffer: abs text);
+    println(buffer: abs text);
     return 0;
 }
 ```

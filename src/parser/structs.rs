@@ -56,6 +56,7 @@ impl Parser {
         Ok(fields)
     }
 
+    /// REQ-PARSE-0003: a `dat` field is a parse error.
     fn parse_struct_field(&mut self, doc: Option<String>) -> Result<StructField, ParseError> {
         let first = self.advance_required("struct field")?;
         let (role, start) = match first.kind {

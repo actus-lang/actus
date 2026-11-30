@@ -5,8 +5,17 @@
 
 use std::fs;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use actus::cli::run_with_args;
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -19,7 +28,7 @@ fn arguments(values: &[&str]) -> std::vec::IntoIter<String> {
 /// Builds `source` with `backend`, runs it, and returns its exit code, or
 /// `None` when the build is rejected.
 fn build_and_run(name: &str, source: &str, backend: &str) -> Option<i32> {
-    let stem = std::env::temp_dir().join(format!("{name}-{backend}-{}", std::process::id()));
+    let stem = std::env::temp_dir().join(format!("{name}-{backend}-{}", unique_suffix()));
     let input = stem.with_extension("act");
     let output = stem.with_extension("bin");
     fs::write(&input, source).expect("write fixture");
@@ -54,7 +63,7 @@ fn backends() -> Vec<&'static str> {
 
 #[test]
 fn the_driver_rejects_mixed_integer_operands() {
-    let dir = std::env::temp_dir().join(format!("actus-mixed-operands-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("actus-mixed-operands-{}", unique_suffix()));
     fs::create_dir_all(&dir).expect("create fixture directory");
     let cases = [
         "verb main() -> Int { erg a: u8 = 1u8; erg b: u32 = 2u32; erg c = a + b; return 0; }",

@@ -5,6 +5,7 @@
 
 use std::fs;
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[cfg(feature = "llvm")]
 const LLVM: Option<&str> = Some("llvm");
@@ -68,9 +69,17 @@ verb main() -> Int {
     return pick(inner: abs inner);
 }";
 
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
 fn build(label: &str, backend: &str, source: &str) -> (std::process::Output, std::path::PathBuf) {
     let root = std::env::temp_dir()
-        .join(format!("actus-case-arm-values-{label}-{backend}-{}", std::process::id()));
+        .join(format!("actus-case-arm-values-{label}-{backend}-{}", unique_suffix()));
     let input = root.with_extension("act");
     let binary = root.with_extension("bin");
     fs::write(&input, source).expect("write fixture");
@@ -132,7 +141,7 @@ fn a_used_value_without_any_branch_value_is_an_analyzer_error_on_every_back_end(
 
 const PRINT_ARM: &str = "verb main() {
     erg c = true;
-    erg x: Int = if c { print(int: 3); } else { 2 };
+    erg x: Int = if c { println(int: 3); } else { 2 };
     print(int: x);
 }";
 
@@ -143,7 +152,7 @@ fn print_used_as_a_conditional_value_is_an_analyzer_error_on_every_back_end() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(!output.status.success(), "{backend}: the build must fail");
         assert!(stderr.contains("error[E1141]"), "{backend}: {stderr}");
-        assert!(stderr.contains("`print` returns nothing"), "{backend}: {stderr}");
+        assert!(stderr.contains("`println` returns nothing"), "{backend}: {stderr}");
         assert!(!stderr.to_lowercase().contains("internal"), "{backend}: {stderr}");
         assert!(!binary.exists(), "{backend}: nothing may be built");
     }

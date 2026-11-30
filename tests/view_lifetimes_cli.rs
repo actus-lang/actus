@@ -7,10 +7,19 @@
 
 use std::fs;
 use std::process::{Command, Output};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 fn actus(label: &str, source: &str) -> Output {
     let input = std::env::temp_dir()
-        .join(format!("actus-view-lifetimes-{label}-{}", std::process::id()))
+        .join(format!("actus-view-lifetimes-{label}-{}", unique_suffix()))
         .with_extension("act");
     fs::write(&input, source).expect("write fixture");
     let output = Command::new(env!("CARGO_BIN_EXE_actus"))
@@ -54,6 +63,7 @@ verb main() -> Int { return f(); }",
     );
 }
 
+/// REQ-VIEW-0027
 #[test]
 fn check_rejects_returning_an_if_or_case_value_that_views_a_local() {
     assert_rejected(
@@ -113,6 +123,7 @@ verb main() -> Int { return 0; }",
     );
 }
 
+/// REQ-VIEW-0024
 #[test]
 fn check_rejects_storing_a_view_of_an_inner_local_in_an_outer_binding() {
     assert_rejected(
@@ -148,6 +159,7 @@ verb main() -> Int { return f(); }",
     );
 }
 
+/// REQ-VIEW-0024
 #[test]
 fn check_rejects_storing_a_view_of_an_inner_local_in_an_outer_field_or_element() {
     assert_rejected(
@@ -196,6 +208,7 @@ verb main() -> Int { return 0; }",
     );
 }
 
+/// REQ-VIEW-0023
 #[test]
 fn check_freezes_the_source_of_a_view_stored_in_an_element() {
     assert_rejected(
@@ -323,7 +336,7 @@ fn check_keeps_a_view_stored_in_a_branch_that_does_not_return_frozen() {
     erg h = Hv { b: keep, };
     if c {
         h = Hv { b: keep2, };
-        print(1);
+        println(int: 1);
     }
     drop(keep2);
     return buffer_length(buffer: abs h.b);

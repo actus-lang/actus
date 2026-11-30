@@ -23,7 +23,7 @@ verb main() -> Int {
             y: 1,
         };
         abs view = ref p;
-        total = total +% view.sum();
+        total = total +% sum(self: abs view);
         i = i +% 1;
     }
     return total % 100;

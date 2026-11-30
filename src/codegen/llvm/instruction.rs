@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use super::super::{BackendEmitError, BackendFunction, BackendInstruction, BackendValueId};
 use super::branches::{emit_branch, emit_jump};
-use super::calls::emit_call;
+use super::calls::{emit_call, emit_indirect_call};
 use super::cleanup::emit_cleanup;
 use super::control_flow::BlockParameters;
 use super::declarations::FunctionDeclaration;
@@ -78,6 +78,11 @@ fn emit_non_control_instruction(
             failure.as_deref(),
         );
     }
+    if let BackendInstruction::DynamicObjectConstruct { .. }
+    | BackendInstruction::DynamicCall { .. } = instruction
+    {
+        return emit_dynamic_instruction(context, instruction);
+    }
     if is_aggregate_instruction(instruction) {
         return super::aggregate::emit_aggregate_instruction(
             context.context,
@@ -100,6 +105,46 @@ fn emit_non_control_instruction(
         }
         _ => unreachable!("scalar instruction was not dispatched"),
     }
+}
+
+/// REQ-CG-0012: the record of a dynamic object, and a call through its vtable.
+fn emit_dynamic_instruction(
+    context: &mut InstructionContext<'_>,
+    instruction: &BackendInstruction,
+) -> Result<bool, BackendEmitError> {
+    let emission = super::dynamic::DynamicEmission {
+        context: context.context,
+        builder: context.builder,
+        function: context.declaration.value,
+        declarations: context.declarations,
+    };
+    match instruction {
+        BackendInstruction::DynamicObjectConstruct { result, data, vtable, slots, .. } => {
+            super::dynamic::emit_object_construct(
+                &emission,
+                (*result, *data),
+                (vtable, slots),
+                context.values,
+            )?;
+        }
+        BackendInstruction::DynamicCall { callee, receiver, slot, arguments, result, .. } => {
+            let record = context.values.get(receiver).copied().ok_or_else(|| {
+                BackendEmitError(format!("LLVM dynamic receiver {} is unavailable", receiver.0))
+            })?;
+            let (data, function) = super::dynamic::load_target(&emission, record, *slot)?;
+            emit_indirect_call(
+                context.context,
+                context.builder,
+                (callee.as_str(), function, data),
+                arguments,
+                *result,
+                context.declarations,
+                context.values,
+            )?;
+        }
+        _ => return Err(BackendEmitError("LLVM dynamic instruction expected".to_owned())),
+    }
+    Ok(false)
 }
 
 fn emit_terminal_instruction(

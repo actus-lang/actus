@@ -47,9 +47,13 @@ read(value: abs __actus_generated_0);
 
 The generated local is compiler metadata, not a user-visible declaration. Its
 initializer retains the original argument span for diagnostics and native IR
-metadata. Generated locals are scoped to the containing call statement or expression and
-cannot be returned, stored in an aggregate, borrowed beyond the call, or
-referenced by source code. Nested calls and branch-valued expressions remain
+metadata.
+
+[REQ-OWN-0066] Generated locals are scoped to the containing call statement or
+expression and cannot be returned, stored in an aggregate, borrowed beyond the
+call, or referenced by source code.
+
+Nested calls and branch-valued expressions remain
 explicit until a later normalization profile defines their evaluation order.
 
 ## Eligibility
@@ -78,16 +82,19 @@ owned resources, calls, method calls, `try`, conditionals, case expressions,
 assignment, mutation, and borrow expressions are rejected. The explicit
 named-binding form remains the escape hatch for every rejected case.
 
+Superseded for scalars by ADR-0126: a scalar expression is accepted as an `erg`
+or `dat` argument (REQ-COPY-0022).
+
 ## Evaluation and ownership contract
 
 - Generated locals are materialized in deterministic left-to-right order.
 - Generated names are checked against source bindings and remain deterministic.
 - Each initializer is evaluated exactly once.
-- The generated local receives `erg` ownership for the duration of the call
+- [REQ-OWN-0067] The generated local receives `erg` ownership for the duration of the call
   expression and is exposed to the callee only through `abs`.
-- The local is cleaned up at the end of its call scope using the same scalar
+- [REQ-CLEAN-0072] The local is cleaned up at the end of its call scope using the same scalar
   cleanup rules as an explicit owner.
-- A generated local never changes the ownership state of an input binding.
+- [REQ-OWN-0068] A generated local never changes the ownership state of an input binding.
 - Native lowering emits scalar computation and the existing call ABI; it must
   not allocate a buffer or introduce a runtime helper symbol.
 - Object and executable emission must produce equivalent normalized behavior.

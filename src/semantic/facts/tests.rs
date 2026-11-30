@@ -34,7 +34,7 @@ fn a_binding_reports_name_role_type_and_span() {
 #[test]
 fn a_moved_owner_reports_the_moved_state() {
     let facts = collect(
-        "verb take(dat bytes: Buffer) { } verb main() -> Int { erg data = Buffer[2]; take(bytes: data); return 0; }",
+        "verb take(dat bytes: Buffer) { } verb main() -> Int { erg data = Buffer[2]; take(bytes: dat data); return 0; }",
     );
     let binding = facts.bindings.iter().find(|fact| fact.name == "data").expect("binding fact");
     assert_eq!(binding.ownership, OwnershipState::Moved);
@@ -167,7 +167,7 @@ fn facts_split_by_file_keep_spans_relative_to_their_file() {
 #[test]
 fn a_binding_fact_carries_its_history_and_the_split_rebases_it() {
     let first = "verb one() -> Int { return 0; }\n";
-    let second = "verb take(dat bytes: Buffer) { }\nverb two() -> Int { erg data = Buffer[2]; take(bytes: data); return 0; }\n";
+    let second = "verb take(dat bytes: Buffer) { }\nverb two() -> Int { erg data = Buffer[2]; take(bytes: dat data); return 0; }\n";
     let facts = collect(&format!("{first}{second}"));
     let boundary = first.len();
     let locate = |span: crate::lexer::SourceSpan| {

@@ -1,8 +1,17 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use actus::cli::run_with_args;
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct ExternalContract {
@@ -134,7 +143,7 @@ fn assert_no_missing_runtime_bridges(
 #[test]
 fn all_hosted_standard_library_facades_and_runtime_bridge_contracts_pass_llvm() {
     let root =
-        std::env::temp_dir().join(format!("actus-llvm-stdlib-bridge-audit-{}", std::process::id()));
+        std::env::temp_dir().join(format!("actus-llvm-stdlib-bridge-audit-{}", unique_suffix()));
     fs::create_dir_all(root.join("src")).expect("LLVM bridge audit source directory should exist");
     let source = root.join("src/main.act");
     let output = root.join(format!("bridge-audit{}", std::env::consts::EXE_SUFFIX));

@@ -14,13 +14,17 @@ runtime convention.
 
 ## Decision
 
-When an `erg` binding owns a resource with a registered cleanup contract, the
-compiler schedules its drop at the end of the binding's lexical scope. Drops
-execute in strict last-in, first-out order. The same cleanup plan is used for
-normal scope exit, explicit return, loop control, and error propagation.
+[REQ-CLEAN-0005] When an `erg` binding owns a resource with a registered
+cleanup contract, the compiler schedules its drop at the end of the binding's
+lexical scope.
 
-A resource type declares its cleanup contract through an explicit performance
-of the standard `Drop` role:
+[REQ-CLEAN-0006] Drops execute in strict last-in, first-out order.
+
+[REQ-CLEAN-0065] The same cleanup plan is used for normal scope exit, explicit
+return, loop control, and error propagation.
+
+[REQ-CLEAN-0007] A resource type declares its cleanup contract through an
+explicit performance of the standard `Drop` role:
 
 ```actus
 perform Drop for File {
@@ -28,22 +32,33 @@ perform Drop for File {
 }
 ```
 
-The only cleanup form is `perform Drop for T { verb drop(ins self: T) { ... } }`.
-A free verb named `drop` is rejected with `E1022`, because `drop` is reserved
-for the cleanup intrinsic; the diagnostic shows the `perform Drop` form to
-write instead. The declaration is a language-level cleanup contract; the
+[REQ-CLEAN-0008] The only cleanup form is
+`perform Drop for T { verb drop(ins self: T) { ... } }`.
+
+[REQ-CLEAN-0009] A free verb named `drop` is rejected with `E1022`, because
+`drop` is reserved for the cleanup intrinsic; the diagnostic shows the
+`perform Drop` form to write instead.
+
+[REQ-CLEAN-0010] The declaration is a language-level cleanup contract; the
 compiler does not infer a destructor from a field name or a host-language
 implementation detail.
 
-The cleanup action is emitted exactly once for every live owned resource.
-`abs` views and `ins` loans are non-owning and never receive an owned drop.
-`dat` transfers move the cleanup responsibility to the destination; the
-source is removed from the caller's cleanup plan. Partially moved structures
-drop only the fields that remain owned.
+[REQ-CLEAN-0066] The cleanup action is emitted exactly once for every live owned
+resource.
 
-Scope cleanup respects access state. An owner cannot be dropped while it is
-`Frozen` by a live view or `Suspended` by an active `ins` loan. The compiler
-reports the conflict at the operation that would violate the state machine.
+[REQ-CLEAN-0011] `abs` views and `ins` loans are non-owning and never receive
+an owned drop.
+
+[REQ-CLEAN-0012] `dat` transfers move the cleanup responsibility to the
+destination; the source is removed from the caller's cleanup plan.
+
+[REQ-CLEAN-0013] Partially moved structures drop only the fields that remain
+owned.
+
+[REQ-CLEAN-0014] Scope cleanup respects access state. An owner cannot be
+dropped while it is `Frozen` by a live view or `Suspended` by an active `ins`
+loan. The compiler reports the conflict at the operation that would violate
+the state machine.
 
 ## Exit lists and value cleanup
 
@@ -56,11 +71,14 @@ an enum by its active variant and an array last element first.
 
 ## Lowering contract
 
-The semantic analyzer produces an ordered cleanup plan for every exit. Code
-generation emits the corresponding native release calls on that exit edge and
-derives nothing itself (ADR-0125). Cleanup is not a
-background task, does not require a collector thread, and does not allocate a
-drop record at runtime.
+[REQ-CLEAN-0015] The semantic analyzer produces an ordered cleanup plan for
+every exit.
+
+[REQ-CG-0001] Code generation emits the corresponding native release calls on
+that exit edge and derives nothing itself (ADR-0125).
+
+[REQ-CLEAN-0016] Cleanup is not a background task, does not require a
+collector thread, and does not allocate a drop record at runtime.
 
 ## Constraints and verification
 

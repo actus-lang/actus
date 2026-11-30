@@ -73,7 +73,7 @@ fn rejects_stack_limit_on_unverified_backend_target_pairs() {
 #[test]
 fn rejects_stack_limit_with_open_dynamic_dispatch() {
     let error = analyze_source(
-        "role Writer { verb write(abs self: Int) -> Int; } meta stack_limit(bytes: 256u32) verb send(abs writer: dynamic Writer) -> Int { return writer.write(); }",
+        "role Writer { verb write(abs self: Int) -> Int; } meta stack_limit(bytes: 256u32) verb send(abs writer: dynamic Writer) -> Int { return write(self: abs writer); }",
     )
     .expect_err("stack_limit must reject an open dynamic dispatch set");
     assert!(matches!(
@@ -85,7 +85,7 @@ fn rejects_stack_limit_with_open_dynamic_dispatch() {
 
 #[test]
 fn accepts_stack_limit_with_closed_dynamic_dispatch() {
-    let source = "struct File { value: Int, } role Writer { verb write(abs self: File) -> Int; } perform Writer for File { verb write(abs self: File) -> Int { return self.value; } } meta stack_limit(bytes: 256u32) verb send(abs writer: dynamic Writer) -> Int { return writer.write(); }";
+    let source = "struct File { value: Int, } role Writer { verb write(abs self: File) -> Int; } perform Writer for File { verb write(abs self: File) -> Int { return self.value; } } meta stack_limit(bytes: 256u32) verb send(abs writer: dynamic Writer) -> Int { return write(self: abs writer); }";
     analyze_source(source).expect("a closed dynamic dispatch set should be accepted");
 }
 
@@ -107,7 +107,7 @@ const TWO_ROLES: &str = "struct File { value: Int, } \
     role Logger { verb write(abs self: File) -> Int; } \
     perform Logger for File { verb write(abs self: File) -> Int { return self.value; } } ";
 const DYNAMIC_WRITER: &str = "meta stack_limit(bytes: 256u32) \
-    verb send(abs writer: dynamic Writer) -> Int { return writer.write(); }";
+    verb send(abs writer: dynamic Writer) -> Int { return write(self: abs writer); }";
 
 #[test]
 fn rejects_dynamic_dispatch_when_only_another_role_performs_the_method() {

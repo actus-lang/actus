@@ -157,7 +157,8 @@ impl Analyzer {
         signature: &VerbSignature,
     ) -> Result<(), SemanticError> {
         for (argument, parameter_index) in arguments.iter().zip(parameter_indices) {
-            match signature.params[*parameter_index].1 {
+            let parameter_role = signature.params[*parameter_index].1.clone();
+            match parameter_role {
                 Role::Dat => {
                     let cause = OwnershipCause::DatArgument {
                         callee: callee.to_owned(),
@@ -188,6 +189,28 @@ impl Analyzer {
                 }
                 _ => {}
             }
+            if matches!(parameter_role, Role::Dat | Role::Erg) {
+                self.reject_unwritten_hand_over(
+                    callee,
+                    &signature.params[*parameter_index].0,
+                    argument,
+                )?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Analyses every argument expression against its parameter type.
+    fn visit_call_arguments(
+        &mut self,
+        arguments: &[Argument],
+        parameter_indices: &[usize],
+        signature: &VerbSignature,
+    ) -> Result<(), SemanticError> {
+        for (argument, parameter_index) in arguments.iter().zip(parameter_indices) {
+            let expected =
+                Some(self.normalize_imported_type_name(&signature.params[*parameter_index].2));
+            self.visit_expression_with_expected(&argument.expression, expected.as_ref())?;
         }
         Ok(())
     }
@@ -206,11 +229,11 @@ impl Analyzer {
         let parameter_indices = self.bind_arguments(callee, signature, arguments, span)?;
         let resolved_arguments =
             self.resolve_argument_roles(callee, arguments, &parameter_indices, signature, span);
-        for (argument, parameter_index) in resolved_arguments.iter().zip(&parameter_indices) {
-            let expected =
-                Some(self.normalize_imported_type_name(&signature.params[*parameter_index].2));
-            self.visit_expression_with_expected(&argument.expression, expected.as_ref())?;
-        }
+        let enclosing =
+            self.begin_pending_call_loans(&resolved_arguments, &parameter_indices, signature)?;
+        let visited = self.visit_call_arguments(&resolved_arguments, &parameter_indices, signature);
+        self.end_pending_call_loans(enclosing);
+        visited?;
         for (argument, parameter_index) in resolved_arguments.iter().zip(&parameter_indices) {
             self.validate_call_argument(callee, argument, *parameter_index, signature)?;
         }
@@ -249,6 +272,8 @@ impl Analyzer {
         Ok(())
     }
 
+    /// REQ-OWN-0062: an explicit role is kept as written. REQ-OWN-0063: a role that cannot be proven is
+    /// left omitted, so the role validation rejects the call.
     fn resolve_argument_roles(
         &mut self,
         callee: &str,
@@ -297,6 +322,9 @@ impl Analyzer {
             .collect()
     }
 
+    /// REQ-OWN-0059: only a static call of a local verb with an `abs` or `ins` parameter is inferred.
+    /// REQ-OWN-0060: `erg` and `dat` are never inferred. REQ-OWN-0061: nor through dynamic dispatch or an
+    /// external call.
     fn infer_argument_role(
         &self,
         callee: &str,
@@ -321,11 +349,14 @@ impl Analyzer {
         }
     }
 
+    /// REQ-VIEW-0083: an omitted `abs` role is inferred for a readable `abs` binding only.
     fn infer_abs_argument(&self, argument: &Argument) -> bool {
         matches!(argument.expression, crate::ast::Expr::Identifier { .. })
             && self.is_borrow_argument(&argument.expression)
     }
 
+    /// REQ-VIEW-0084: an omitted `ins` role is inferred for an active, mutable `ins` binding only.
+    /// REQ-OWN-0061: never for an aggregate or a buffer.
     fn infer_ins_argument(&self, argument: &Argument) -> bool {
         let Some(root) = self.root_binding_index(&argument.expression) else { return false };
         self.model.bindings[root].role == Role::Ins
@@ -373,6 +404,7 @@ impl Analyzer {
         )
     }
 
+    /// REQ-VIEW-0048: the call-site role must agree with the declared parameter role.
     fn validate_call_role(
         &self,
         callee: &str,

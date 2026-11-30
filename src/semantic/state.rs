@@ -1,3 +1,5 @@
+/// The ownership dimension of a tracked resource, independent of its access state (REQ-OWN-0003,
+/// REQ-OWN-0004).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum OwnershipState {
     Active,
@@ -6,6 +8,8 @@ pub enum OwnershipState {
     Dropped,
 }
 
+/// The access dimension of a tracked resource: frozen by a live `abs` view or suspended by an `ins`
+/// loan, never a replacement for an ownership state (REQ-OWN-0003, REQ-VIEW-0001, REQ-VIEW-0003).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum AccessState {
     Mutable,
@@ -37,6 +41,9 @@ impl AccessState {
     }
 }
 
+/// Transitions of one resource: `move_owner` gives it to exactly one destination (REQ-OWN-0006), no
+/// transition makes a moved or dropped owner mutable (REQ-OWN-0004), `freeze` and `thaw` model a
+/// temporary `abs` view (REQ-VIEW-0001) and `suspend` and `resume` an `ins` loan (REQ-VIEW-0003).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ResourceState {
     pub ownership: OwnershipState,
@@ -68,6 +75,7 @@ impl ResourceState {
         true
     }
 
+    /// REQ-VIEW-0049: a suspended owner cannot be moved, dropped, partly moved or frozen.
     pub fn suspend(&mut self, loan_id: usize) -> bool {
         if !matches!(self.ownership, OwnershipState::Active)
             || !matches!(self.access, AccessState::Mutable)
@@ -86,6 +94,7 @@ impl ResourceState {
         true
     }
 
+    /// REQ-OWN-0051, REQ-OWN-0052: an active owner is moved to exactly one destination.
     pub fn move_owner(&mut self) -> bool {
         if !matches!(self.ownership, OwnershipState::Active)
             || !matches!(self.access, AccessState::Mutable)
@@ -106,6 +115,7 @@ impl ResourceState {
         true
     }
 
+    /// REQ-OWN-0051: an active owner can be dropped; a dropped owner is never dropped again.
     pub fn drop_owner(&mut self) -> bool {
         if !matches!(self.ownership, OwnershipState::Active | OwnershipState::PartiallyMoved { .. })
             || !matches!(self.access, AccessState::Mutable)

@@ -64,6 +64,14 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
         state::copy_value_metadata(self, source, target);
     }
 
+    fn mark_literal_typed(&mut self, value: BackendValueId) {
+        self.literal_typed.insert(value);
+    }
+
+    fn is_literal_typed(&self, value: BackendValueId) -> bool {
+        self.literal_typed.contains(&value)
+    }
+
     fn allocate_value(&mut self, ty: BackendValueType) -> BackendValueId {
         let value = self.allocate();
         self.remember_value(value, ty);
@@ -307,8 +315,8 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
         expression: &Expr,
         instructions: &mut Vec<BackendInstruction>,
     ) -> Result<(), BackendContractError> {
-        if let Expr::MethodCall { method, arguments, resolved_type, span, .. } = expression
-            && let Some(result_type) = resolved_type
+        if let Expr::Constructor { variant: method, arguments, enum_type: result_type, span } =
+            expression
             && result_type.name == "Result"
             && result_type.arguments.len() == 2
             && matches!(method.as_str(), "Ok" | "Err")

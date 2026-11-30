@@ -164,6 +164,7 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
         result
     }
 
+    /// REQ-CLEAN-0076: records the value of each binding when the block is entered, for its cleanup.
     pub(super) fn lower_block_in_scope(
         &mut self,
         id: BackendBlockId,
@@ -418,7 +419,7 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
     }
 }
 
-fn is_structured_statement(statement: &Stmt) -> bool {
+pub(super) fn is_structured_statement(statement: &Stmt) -> bool {
     matches!(
         statement,
         Stmt::Loop(_)
@@ -435,7 +436,7 @@ fn is_structured_statement(statement: &Stmt) -> bool {
     )
 }
 
-fn is_case_condition(statement: &Stmt) -> bool {
+pub(super) fn is_case_condition(statement: &Stmt) -> bool {
     matches!(statement, Stmt::If { condition: Expr::Case { .. }, .. })
 }
 

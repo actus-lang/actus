@@ -50,61 +50,8 @@ pub struct LoweredLoopUnwindPlan {
     pub scopes: Vec<LoweredCleanupPlan>,
 }
 
-#[cfg(feature = "cranelift")]
-pub(super) struct LoweredCleanupSchedule {
-    scopes: Vec<LoweredCleanupPlan>,
-    returns: Vec<LoweredUnwindPlan>,
-    loops: Vec<LoweredLoopUnwindPlan>,
-    resolved_plans: Vec<crate::codegen::BackendCleanupPlan>,
-}
-
-#[cfg(feature = "cranelift")]
-impl LoweredCleanupSchedule {
-    pub(super) fn from_model(model: &SemanticModel) -> Self {
-        Self {
-            scopes: lower_cleanup_plans(model),
-            returns: lower_return_unwind_plans(model),
-            loops: lower_loop_unwind_plans(model),
-            resolved_plans: Vec::new(),
-        }
-    }
-
-    pub(super) fn attach_resolved_plans(
-        &mut self,
-        resolved_plans: Vec<crate::codegen::BackendCleanupPlan>,
-    ) {
-        self.resolved_plans = resolved_plans;
-    }
-
-    pub(super) fn resolved_plan(
-        &self,
-        plan: &LoweredCleanupPlan,
-    ) -> Option<&crate::codegen::BackendCleanupPlan> {
-        self.resolved_plans
-            .iter()
-            .find(|resolved| resolved.span == plan.span && resolved.actions == plan.instructions)
-    }
-
-    pub(super) fn scope(&self, span: SourceSpan) -> Option<&LoweredCleanupPlan> {
-        self.scopes.iter().find(|plan| plan.span == span)
-    }
-
-    pub(super) fn return_plan(&self, span: SourceSpan) -> Option<&LoweredUnwindPlan> {
-        self.returns
-            .iter()
-            .find(|plan| plan.span == span)
-            .or_else(|| self.returns.iter().find(|plan| plan.span.start == span.start))
-    }
-
-    pub(super) fn loop_plan(
-        &self,
-        span: SourceSpan,
-        kind: &LoopExitKind,
-    ) -> Option<&LoweredLoopUnwindPlan> {
-        self.loops.iter().find(|plan| plan.span == span && &plan.kind == kind)
-    }
-}
-
+/// REQ-CG-0001: lowers each cleanup plan of the analyzer without changing its order.
+/// REQ-CG-0007: a lowered list names its bindings by index, never by name.
 pub fn lower_cleanup_plans(model: &SemanticModel) -> Vec<LoweredCleanupPlan> {
     model.cleanup_plans.iter().map(|scope| lower_scope(scope, model)).collect()
 }
@@ -368,6 +315,7 @@ mod tests {
             arena_provenance: std::collections::HashMap::new(),
             literal_facts: Vec::new(),
             conditional_facts: Vec::new(),
+            receiver_calls: Vec::new(),
         }
     }
 
@@ -421,6 +369,7 @@ mod tests {
             arena_provenance: std::collections::HashMap::new(),
             literal_facts: Vec::new(),
             conditional_facts: Vec::new(),
+            receiver_calls: Vec::new(),
         };
 
         assert!(validate_cleanup_plans(&model).is_err());

@@ -102,6 +102,29 @@ pub struct GenericInstance {
     pub caller_verb: Option<crate::ast::DeclarationId>,
 }
 
+/// What a call `name(self: ROLE x, ...)` resolved to (REQ-TYPE-0012).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ReceiverCallTarget {
+    /// The method of a `perform` for this type of the receiver.
+    Performed(TypeName),
+    /// The method of the role that bounds a generic receiver.
+    Bound,
+    /// The method of the role of a `dynamic` receiver.
+    Dynamic,
+}
+
+/// A call `name(self: ROLE x, ...)` that resolved to a role method rather than
+/// to a plain verb (REQ-TYPE-0012). Code generation lowers it as the method
+/// of its receiver.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReceiverCallFact {
+    pub span: SourceSpan,
+    pub callee: String,
+    pub target: ReceiverCallTarget,
+    /// The parameter names of the method after `self`, in declaration order.
+    pub parameters: Vec<String>,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ExplicitDrop {
     pub binding_index: usize,
@@ -218,4 +241,7 @@ pub struct SemanticModel {
     pub arena_provenance: std::collections::HashMap<usize, usize>,
     pub literal_facts: Vec<LiteralFact>,
     pub conditional_facts: Vec<ConditionalFact>,
+    /// The calls that resolved to a role method by the type of their `self`
+    /// argument (REQ-TYPE-0012).
+    pub receiver_calls: Vec<ReceiverCallFact>,
 }

@@ -21,6 +21,7 @@ fn analyze_source(
     (source, result)
 }
 
+/// REQ-VIEW-0009, REQ-VIEW-0013
 #[test]
 fn a_returned_aggregate_cannot_hold_a_view_of_a_local() {
     for (label, declarations, culprit, returned) in [
@@ -134,6 +135,7 @@ fn an_ins_parameter_cannot_receive_a_view_of_a_local() {
     }
 }
 
+/// REQ-VIEW-0017
 #[test]
 fn an_aggregate_of_abs_parameter_views_may_be_returned_or_stored() {
     for (label, declarations) in [

@@ -100,6 +100,7 @@ impl Coverage {
     }
 }
 
+/// REQ-OWN-0076
 #[test]
 fn the_history_agrees_with_the_model_in_every_program_that_analyzes() {
     let mut files = Vec::new();

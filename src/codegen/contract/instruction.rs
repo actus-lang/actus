@@ -161,6 +161,31 @@ pub enum BackendInstruction {
         result: Option<super::BackendValueId>,
         span: SourceSpan,
     },
+    /// REQ-CG-0012: builds the two-word record of an `abs dynamic` role
+    /// object: the address `data` of the concrete object and the address of
+    /// the vtable `vtable`, whose slots hold the functions `slots` in the
+    /// canonical slot order. The result is the address of the record, which
+    /// lives until the function returns; the object only borrows `data`.
+    DynamicObjectConstruct {
+        result: super::BackendValueId,
+        data: super::BackendValueId,
+        vtable: SymbolIdentity,
+        slots: Vec<SymbolIdentity>,
+        span: SourceSpan,
+    },
+    /// REQ-CG-0012: calls the function in slot `slot` of the vtable of the
+    /// dynamic object at `receiver` with the object's data address first and
+    /// `arguments` after it. `callee` is a performer of the role whose
+    /// signature (with the receiver passed by address) is the signature of
+    /// the indirect call; it is never the function that runs.
+    DynamicCall {
+        callee: SymbolIdentity,
+        receiver: super::BackendValueId,
+        slot: u32,
+        arguments: Vec<super::BackendValueId>,
+        result: Option<super::BackendValueId>,
+        span: SourceSpan,
+    },
     Branch {
         condition: super::BackendValueId,
         then_block: super::BackendBlockId,
@@ -318,6 +343,20 @@ pub enum BackendInstruction {
 }
 
 impl BackendInstruction {
+    /// The symbols of the functions this instruction calls or stores in a
+    /// vtable, which must stay in the module while the instruction does.
+    pub fn referenced_functions(&self) -> Vec<&SymbolIdentity> {
+        match self {
+            Self::Call { callee, .. } | Self::DynamicCall { callee, .. } => vec![callee],
+            Self::DynamicObjectConstruct { slots, .. } => slots.iter().collect(),
+            _ => self
+                .cleanup_operand()
+                .and_then(|operand| operand.performance_symbol.as_ref())
+                .into_iter()
+                .collect(),
+        }
+    }
+
     /// The cleanup bridge operand of a `Cleanup` or `CleanupWhen`
     /// instruction, which a back end declares and calls.
     pub fn cleanup_operand(&self) -> Option<&BackendCleanupOperand> {

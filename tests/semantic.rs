@@ -22,12 +22,26 @@ mod branch_value_types;
 mod call_result_views;
 #[path = "semantic/case_arm_values.rs"]
 mod case_arm_values;
+#[path = "semantic/case_literal_arms.rs"]
+mod case_literal_arms;
 #[path = "semantic/case_view_scope.rs"]
 mod case_view_scope;
 #[path = "semantic/casts.rs"]
 mod casts;
+#[path = "semantic/conditional_assignment_values.rs"]
+mod conditional_assignment_values;
+#[path = "semantic/conditional_values.rs"]
+mod conditional_values;
+#[path = "semantic/console_form.rs"]
+mod console_form;
+#[path = "semantic/constructor_call_graph.rs"]
+mod constructor_call_graph;
+#[path = "semantic/constructor_resolution.rs"]
+mod constructor_resolution;
 #[path = "semantic/contract_messages.rs"]
 mod contract_messages;
+#[path = "semantic/dotted_call_resolution.rs"]
+mod dotted_call_resolution;
 #[path = "semantic/drop.rs"]
 mod drop;
 #[path = "semantic/dynamic.rs"]
@@ -52,6 +66,18 @@ mod exit_lists;
 mod explicit_copy_packs;
 #[path = "semantic/explicit_copy_types.rs"]
 mod explicit_copy_types;
+#[path = "semantic/explicit_intrinsic_forms.rs"]
+mod explicit_intrinsic_forms;
+#[path = "semantic/explicit_receiver_call_graph.rs"]
+mod explicit_receiver_call_graph;
+#[path = "semantic/explicit_receiver_parity.rs"]
+mod explicit_receiver_parity;
+#[path = "semantic/explicit_receiver_parity_checks.rs"]
+mod explicit_receiver_parity_checks;
+#[path = "semantic/explicit_receiver_parity_guards.rs"]
+mod explicit_receiver_parity_guards;
+#[path = "semantic/explicit_receiver_parity_views.rs"]
+mod explicit_receiver_parity_views;
 #[path = "semantic/float_negation.rs"]
 mod float_negation;
 #[path = "semantic/generics.rs"]
@@ -74,6 +100,8 @@ mod loop_breaks;
 mod loop_moves;
 #[path = "semantic/message_names.rs"]
 mod message_names;
+#[path = "semantic/method_call_form.rs"]
+mod method_call_form;
 #[path = "semantic/misleading_messages.rs"]
 mod misleading_messages;
 #[path = "semantic/move_only_fields.rs"]
@@ -96,6 +124,10 @@ mod pattern_messages;
 mod pattern_ownership;
 #[path = "semantic/place_replacements.rs"]
 mod place_replacements;
+#[path = "semantic/reassignment.rs"]
+mod reassignment;
+#[path = "semantic/receiver_calls.rs"]
+mod receiver_calls;
 #[path = "semantic/repr.rs"]
 mod repr;
 #[path = "semantic/roles.rs"]
@@ -118,6 +150,8 @@ mod temporaries;
 mod try_positions;
 #[path = "semantic/type_error_locations.rs"]
 mod type_error_locations;
+#[path = "semantic/unwritten_hand_over.rs"]
+mod unwritten_hand_over;
 #[path = "semantic/view_lifetimes.rs"]
 mod view_lifetimes;
 #[path = "semantic/void_values.rs"]

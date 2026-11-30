@@ -5,10 +5,19 @@
 
 use std::fs;
 use std::process::{Command, Output};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 fn check(label: &str, source: &str) -> Output {
     let input = std::env::temp_dir()
-        .join(format!("actus-guard-call-{label}-{}", std::process::id()))
+        .join(format!("actus-guard-call-{label}-{}", unique_suffix()))
         .with_extension("act");
     fs::write(&input, source).expect("write fixture");
     let output = Command::new(env!("CARGO_BIN_EXE_actus"))
@@ -41,6 +50,7 @@ fn assert_guard_call_rejected(output: &Output, name: &str) {
     );
 }
 
+/// REQ-VIEW-0008
 #[test]
 fn guard_may_call_a_verb_whose_parameters_are_all_abs() {
     let source =
@@ -49,6 +59,7 @@ fn guard_may_call_a_verb_whose_parameters_are_all_abs() {
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
 }
 
+/// REQ-VIEW-0008
 #[test]
 fn guard_may_pass_an_abs_view_of_the_subject_payload() {
     let source = "verb big(abs b: Buffer) -> Bool { return true; }\n\
@@ -60,6 +71,7 @@ fn guard_may_pass_an_abs_view_of_the_subject_payload() {
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
 }
 
+/// REQ-OWN-0011
 #[test]
 fn guard_rejects_a_verb_with_an_erg_parameter() {
     let source =
@@ -67,6 +79,7 @@ fn guard_rejects_a_verb_with_an_erg_parameter() {
     assert_guard_call_rejected(&check("erg", &source), "positive");
 }
 
+/// REQ-OWN-0011
 #[test]
 fn guard_rejects_a_verb_with_a_dat_parameter() {
     let source =
@@ -74,6 +87,7 @@ fn guard_rejects_a_verb_with_a_dat_parameter() {
     assert_guard_call_rejected(&check("dat", &source), "positive");
 }
 
+/// REQ-OWN-0011
 #[test]
 fn guard_rejects_a_method_call_that_takes_ins() {
     let callee = "struct Counter { count: Int, }\n\
@@ -81,7 +95,7 @@ fn guard_rejects_a_method_call_that_takes_ins() {
     let source = format!(
         "{callee}\nenum Shape {{ Circle(Int), Dot, }}\n\
          verb area(abs s: Shape, ins c: Counter) -> Int {{ return case s {{ \
-         Shape.Circle(r) if c.bump() => 1, Shape.Circle(r) => 2, Shape.Dot => 3, }}; }}\n\
+         Shape.Circle(r) if bump(self: ins c) => 1, Shape.Circle(r) => 2, Shape.Dot => 3, }}; }}\n\
          verb main() {{}}"
     );
     assert_guard_call_rejected(&check("ins", &source), "bump");

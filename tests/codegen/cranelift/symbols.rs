@@ -1,9 +1,8 @@
+#[path = "../cli_objects.rs"]
+mod cli_objects;
+
 use actus::codegen::{SymbolError, SymbolIdentity, SymbolKind, SymbolRegistry};
-use actus::configuration::NativeBackendConfiguration;
-use actus::lexer::scan;
-use actus::parser::parse;
-use actus::target::TargetSpec;
-use object::{Object, ObjectSymbol};
+use cli_objects::{object_of_valid, on_every_backend, symbol_names};
 
 #[test]
 fn symbol_identity_is_stable_across_declaration_families() {
@@ -55,155 +54,64 @@ fn identity_rejects_missing_namespace_and_name() {
 }
 
 #[test]
-fn native_objects_follow_namespace_context_deterministically() {
-    let source = "verb helper() -> Int { return 1; } verb main() -> Int { return helper(); }";
-    let (tokens, errors) = scan(source);
-    assert!(errors.is_empty());
-    let program = parse(tokens).unwrap();
-    let target = TargetSpec::host().unwrap();
-    let configuration = NativeBackendConfiguration::default();
-    let first = actus::codegen::cranelift::emit_program_object_for_target_in_namespace(
-        &program,
-        "main",
-        "actus_mod_4_left",
-        &configuration,
-        &target,
-    )
-    .unwrap();
-    let repeat = actus::codegen::cranelift::emit_program_object_for_target_in_namespace(
-        &program,
-        "main",
-        "actus_mod_4_left",
-        &configuration,
-        &target,
-    )
-    .unwrap();
-    let other = actus::codegen::cranelift::emit_program_object_for_target_in_namespace(
-        &program,
-        "main",
-        "actus_mod_5_right",
-        &configuration,
-        &target,
-    )
-    .unwrap();
-    assert_eq!(first, repeat);
-    assert_ne!(first, other);
-}
-
-#[test]
-fn imported_module_objects_emit_without_an_entry_and_preserve_public_wrappers() {
-    let source = "verb hidden() -> Int { return 41; } verb unused() -> Int { return 99; } open verb add() -> Int { return hidden() + 1; }";
-    let (tokens, errors) = scan(source);
-    assert!(errors.is_empty());
-    let program = parse(tokens).unwrap();
-    let bytes = actus::codegen::cranelift::emit_module_object_for_target_in_namespace(
-        &program,
-        "actus_mod_4_math",
-        &NativeBackendConfiguration::default(),
-        &TargetSpec::host().unwrap(),
-    )
-    .unwrap();
-    let file = object::File::parse(bytes.as_slice()).unwrap();
-    let symbols = file.symbols().filter_map(|symbol| symbol.name().ok()).collect::<Vec<_>>();
-    assert!(symbols.iter().any(|symbol| { symbol_matches(symbol, "actus_mod_4_math__verb_add") }));
-    assert!(
-        symbols.iter().any(|symbol| { symbol_matches(symbol, "actus_mod_4_math__verb_hidden") })
-    );
-    assert!(
-        !symbols.iter().any(|symbol| { symbol_matches(symbol, "actus_mod_4_math__verb_unused") })
-    );
-}
-
-#[test]
 fn emits_each_reachable_generic_instance_once_in_its_namespace() {
     let source = "verb read[N: Usize]() -> u32 { return N as u32; } verb main() -> Int { return read[4]() as Int + read[8]() as Int; }";
-    let (tokens, errors) = scan(source);
-    assert!(errors.is_empty());
-    let program = parse(tokens).unwrap();
-    let bytes = actus::codegen::cranelift::emit_program_object_for_target_in_namespace(
-        &program,
-        "main",
-        "actus_mod_generic",
-        &NativeBackendConfiguration::default(),
-        &TargetSpec::host().unwrap(),
-    )
-    .unwrap();
-    let file = object::File::parse(bytes.as_slice()).unwrap();
-    let symbols = file.symbols().filter_map(|symbol| symbol.name().ok()).collect::<Vec<_>>();
-    assert_eq!(symbols.iter().filter(|symbol| symbol.contains("__verb_read_5f_5f4")).count(), 1);
-    assert_eq!(symbols.iter().filter(|symbol| symbol.contains("__verb_read_5f_5f8")).count(), 1);
+    on_every_backend(|backend| {
+        let symbols = symbol_names(&object_of_valid("generic-instances", backend, source));
+        assert_eq!(
+            symbols.iter().filter(|symbol| symbol.contains("__verb_read_5f_5f4")).count(),
+            1,
+            "on {backend}"
+        );
+        assert_eq!(
+            symbols.iter().filter(|symbol| symbol.contains("__verb_read_5f_5f8")).count(),
+            1,
+            "on {backend}"
+        );
+    });
 }
 
-#[test]
-fn generic_specializations_are_scoped_by_module_namespace() {
-    let source = "verb read[N: Usize]() -> u32 { return N as u32; } verb main() -> Int { return read[4]() as Int; }";
-    let (tokens, errors) = scan(source);
-    assert!(errors.is_empty());
-    let program = parse(tokens).unwrap();
-    let target = TargetSpec::host().unwrap();
-    let configuration = NativeBackendConfiguration::default();
-    let left = actus::codegen::cranelift::emit_program_object_for_target_in_namespace(
-        &program,
-        "main",
-        "actus_mod_4_left",
-        &configuration,
-        &target,
-    )
-    .unwrap();
-    let right = actus::codegen::cranelift::emit_program_object_for_target_in_namespace(
-        &program,
-        "main",
-        "actus_mod_5_right",
-        &configuration,
-        &target,
-    )
-    .unwrap();
-    let left_file = object::File::parse(left.as_slice()).unwrap();
-    let right_file = object::File::parse(right.as_slice()).unwrap();
-    let left_symbols =
-        left_file.symbols().filter_map(|symbol| symbol.name().ok()).collect::<Vec<_>>();
-    let right_symbols =
-        right_file.symbols().filter_map(|symbol| symbol.name().ok()).collect::<Vec<_>>();
-    assert!(left_symbols.iter().any(|symbol| symbol.contains("actus_mod_4_left")));
-    assert!(right_symbols.iter().any(|symbol| symbol.contains("actus_mod_5_right")));
-    assert!(!left_symbols.iter().any(|symbol| symbol.contains("actus_mod_5_right")));
-    assert!(!right_symbols.iter().any(|symbol| symbol.contains("actus_mod_4_left")));
+/// Builds `source` in this process, as `actus build` does, and gives the
+/// object, or `None` when the build failed.
+fn build_in_process(label: &str, backend: &str, source: &str) -> Option<Vec<u8>> {
+    let root =
+        std::env::temp_dir().join(format!("actus-retry-{label}-{backend}-{}", std::process::id()));
+    std::fs::create_dir_all(&root).expect("create fixture directory");
+    let input = root.join("main.act");
+    let output = root.join("out.o");
+    std::fs::write(&input, source).expect("write the source");
+    let status = actus::cli::run_with_args(
+        [
+            "build",
+            input.to_str().expect("UTF-8 path"),
+            "--backend",
+            backend,
+            "--emit",
+            "obj",
+            "-o",
+            output.to_str().expect("UTF-8 path"),
+        ]
+        .into_iter()
+        .map(str::to_owned),
+    );
+    let object = (status == 0).then(|| std::fs::read(&output).expect("read the object"));
+    let _ = std::fs::remove_dir_all(root);
+    object
 }
 
 #[test]
 fn failed_specialization_does_not_poison_a_later_emission() {
     let invalid = "verb read[N: Usize]() -> u32 { return N as u32; } verb main() -> Int { return missing(); }";
-    let (tokens, errors) = scan(invalid);
-    assert!(errors.is_empty());
-    let invalid_program = parse(tokens).unwrap();
-    assert!(
-        actus::codegen::cranelift::emit_program_object_for_target_in_namespace(
-            &invalid_program,
-            "main",
-            "actus_mod_retry",
-            &NativeBackendConfiguration::default(),
-            &TargetSpec::host().unwrap(),
-        )
-        .is_err()
-    );
-
     let valid = "verb read[N: Usize]() -> u32 { return N as u32; } verb main() -> Int { return read[4]() as Int; }";
-    let (tokens, errors) = scan(valid);
-    assert!(errors.is_empty());
-    let valid_program = parse(tokens).unwrap();
-    let bytes = actus::codegen::cranelift::emit_program_object_for_target_in_namespace(
-        &valid_program,
-        "main",
-        "actus_mod_retry",
-        &NativeBackendConfiguration::default(),
-        &TargetSpec::host().unwrap(),
-    )
-    .expect("a failed emission must not poison a later valid emission");
-    let file = object::File::parse(bytes.as_slice()).unwrap();
-    let symbols = file.symbols().filter_map(|symbol| symbol.name().ok()).collect::<Vec<_>>();
-    assert_eq!(symbols.iter().filter(|symbol| symbol.contains("__verb_read_5f_5f4")).count(), 1);
-}
-
-fn symbol_matches(actual: &str, expected: &str) -> bool {
-    actual == expected || actual.strip_prefix('_') == Some(expected)
+    on_every_backend(|backend| {
+        assert!(build_in_process("invalid", backend, invalid).is_none(), "on {backend}");
+        let bytes = build_in_process("valid", backend, valid)
+            .expect("a failed emission must not poison a later valid emission");
+        let symbols = symbol_names(&bytes);
+        assert_eq!(
+            symbols.iter().filter(|symbol| symbol.contains("__verb_read_5f_5f4")).count(),
+            1,
+            "on {backend}"
+        );
+    });
 }

@@ -21,6 +21,7 @@ const ARENA: &str = "erg source: Arena[64] = Arena[64](); ";
 const BUFFER: &str = "erg source: Buffer = Buffer[4]; ";
 const STRUCT: &str = "erg source = Inner { number: 1, }; ";
 
+/// REQ-COPY-0002
 #[test]
 fn a_plain_field_moves_every_move_only_source_like_an_erg_field() {
     for (label, declare, plain, owned, reuse) in [
@@ -29,7 +30,7 @@ fn a_plain_field_moves_every_move_only_source_like_an_erg_field() {
             ARENA,
             "PlainArena { held: source, }",
             "OwnedArena { held: source, }",
-            "erg again = source.place(value: Node { value: 1, });",
+            "erg again = place(arena: ins source, value: Node { value: 1, });",
         ),
         (
             "arena drop",
@@ -64,7 +65,7 @@ fn a_plain_field_moves_every_move_only_source_like_an_erg_field() {
             STRUCT,
             "PlainStruct { held: source, }",
             "OwnedStruct { held: source, }",
-            "print(source.number);",
+            "println(int: source.number);",
         ),
     ] {
         let plain_error = analyze_main(&format!("{declare}erg holder = {plain}; {reuse}"))
@@ -82,16 +83,15 @@ fn a_plain_field_moves_every_move_only_source_like_an_erg_field() {
 
 #[test]
 fn a_plain_field_that_takes_an_arena_follows_the_arena_release_rules() {
-    let placed =
-        "erg source: Arena[64] = Arena[64](); erg node = source.place(value: Node { value: 1, }); ";
+    let placed = "erg source: Arena[64] = Arena[64](); erg node = place(arena: ins source, value: Node { value: 1, }); ";
     let live = analyze_main(&format!(
-        "{placed}abs view = ref node; erg holder = PlainArena {{ held: source, }}; print(view.value);"
+        "{placed}abs view = ref node; erg holder = PlainArena {{ held: source, }}; println(int: view.value);"
     ))
     .expect_err("an arena cannot move into a field while a view is live");
     assert!(matches!(live, SemanticErrorKind::ArenaReferenceLive { arena, reference }
         if arena == "source" && reference == "view"));
     analyze_main(&format!(
-        "{placed}erg holder = PlainArena {{ held: source, }}; print(node.value);"
+        "{placed}erg holder = PlainArena {{ held: source, }}; println(int: node.value);"
     ))
     .expect("a placed value moves with its arena into the holder (ADR-0130)");
 }
@@ -125,7 +125,7 @@ fn a_plain_field_rejects_a_source_that_cannot_be_moved() {
 fn a_plain_field_moves_the_erg_field_it_is_built_from() {
     for (label, declare, plain, reuse) in [
         ("buffer", BUFFER, "PlainBuffer { held: owner.held, }", "append(owner.held, 1u8);"),
-        ("struct", STRUCT, "PlainStruct { held: owner.held, }", "print(owner.held.number);"),
+        ("struct", STRUCT, "PlainStruct { held: owner.held, }", "println(int: owner.held.number);"),
     ] {
         let owner = if label == "buffer" {
             "erg owner = OwnedBuffer { held: source, };"
@@ -141,6 +141,7 @@ fn a_plain_field_moves_the_erg_field_it_is_built_from() {
     }
 }
 
+/// REQ-OWN-0020
 #[test]
 fn a_plain_field_cannot_move_a_resource_out_of_another_plain_field() {
     let error = analyze_main(&format!(
@@ -153,15 +154,15 @@ fn a_plain_field_cannot_move_a_resource_out_of_another_plain_field() {
 #[test]
 fn a_plain_field_still_accepts_fresh_values_and_scalar_sources() {
     for (label, body) in [
-        ("fresh arena", "erg holder = PlainArena { held: Arena[64](), }; print(1);"),
-        ("fresh buffer", "erg holder = PlainBuffer { held: Buffer[4], }; print(1);"),
+        ("fresh arena", "erg holder = PlainArena { held: Arena[64](), }; println(int: 1);"),
+        ("fresh buffer", "erg holder = PlainBuffer { held: Buffer[4], }; println(int: 1);"),
         (
             "owner used through its holder",
-            "erg source: Arena[64] = Arena[64](); erg holder = PlainArena { held: source, }; print(1);",
+            "erg source: Arena[64] = Arena[64](); erg holder = PlainArena { held: source, }; println(int: 1);",
         ),
         (
             "scalar source stays readable",
-            "erg count: Int = 1; erg holder = PlainCount { held: count, }; print(count);",
+            "erg count: Int = 1; erg holder = PlainCount { held: count, }; println(int: count);",
         ),
     ] {
         analyze_main(body).unwrap_or_else(|error| panic!("{label}: {error:?}"));
@@ -193,7 +194,7 @@ fn assigning_a_resource_to_a_field_or_an_element_moves_its_source() {
 
 #[test]
 fn assigning_an_explicit_copy_to_a_field_or_an_element_keeps_the_source() {
-    let source = "meta copy struct Point { x: Int, } struct Holder { point: Point, } verb main() { erg point = Point { x: 1, }; erg holder = Holder { point: Point { x: 0, }, }; holder.point = copy(value: abs point); erg points: Array[Point, 2] = Array[Point, 2](); points[0u32] = copy(value: abs point); print(point.x); }";
+    let source = "meta copy struct Point { x: Int, } struct Holder { point: Point, } verb main() { erg point = Point { x: 1, }; erg holder = Holder { point: Point { x: 0, }, }; holder.point = copy(value: abs point); erg points: Array[Point, 2] = Array[Point, 2](); points[0u32] = copy(value: abs point); println(int: point.x); }";
     let (tokens, _) = scan(source);
     analyze(&parse(tokens).expect("source should parse"))
         .expect("an explicit copy keeps the source");

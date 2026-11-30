@@ -1,7 +1,9 @@
 use crate::diagnostics::DiagnosticCode;
 use crate::lexer::{LexError, LexErrorKind};
 use crate::parser::ParseErrorCode;
-use crate::semantic::{ArenaHolderError, SemanticErrorKind};
+use crate::semantic::{
+    ArenaHolderError, ConstantError, RealtimeError, RoleMethodError, SemanticErrorKind,
+};
 
 use super::packing;
 
@@ -57,6 +59,9 @@ pub(crate) fn parse_code(code: ParseErrorCode) -> DiagnosticCode {
 }
 
 pub(crate) fn semantic_code(kind: &SemanticErrorKind) -> &'static str {
+    if let SemanticErrorKind::CollidingReceiverCall { cause, .. } = kind {
+        return semantic_code(cause);
+    }
     packing::code(kind)
         .or_else(|| role_semantic_code(kind))
         .or_else(|| type_semantic_code(kind))
@@ -77,7 +82,7 @@ fn declaration_semantic_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode>
         }
         SemanticErrorKind::EmptyEnum { .. } => DiagnosticCode::EMPTY_ENUM,
         SemanticErrorKind::DuplicateConstantName { .. } => DiagnosticCode::DUPLICATE_CONSTANT_NAME,
-        SemanticErrorKind::ConstantCycle { .. } => DiagnosticCode::CONSTANT_CYCLE,
+        SemanticErrorKind::Constant(ConstantError::Cycle { .. }) => DiagnosticCode::CONSTANT_CYCLE,
         SemanticErrorKind::DuplicateStructField { .. } => DiagnosticCode::DUPLICATE_STRUCT_FIELD,
         SemanticErrorKind::UnknownStructField { .. } => DiagnosticCode::UNKNOWN_STRUCT_FIELD,
         SemanticErrorKind::MissingStructField { .. } => DiagnosticCode::MISSING_STRUCT_FIELD,
@@ -87,6 +92,10 @@ fn declaration_semantic_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode>
         SemanticErrorKind::InvalidStructFieldRole { .. } => {
             DiagnosticCode::INVALID_STRUCT_FIELD_ROLE
         }
+        SemanticErrorKind::InvalidBindingRole { .. } => DiagnosticCode::INVALID_BINDING_ROLE,
+        SemanticErrorKind::DottedCallForm { .. } => DiagnosticCode::METHOD_CALL_FORM,
+        SemanticErrorKind::AmbiguousReceiverCall { .. } => DiagnosticCode::AMBIGUOUS_RECEIVER_CALL,
+        SemanticErrorKind::ConsoleFormChanged { .. } => DiagnosticCode::CONSOLE_FORM_CHANGED,
         SemanticErrorKind::FrozenStructField { .. } => DiagnosticCode::FROZEN_STRUCT_FIELD,
         SemanticErrorKind::SelfAssignment { .. } => DiagnosticCode::SELF_ASSIGNMENT,
         SemanticErrorKind::InvalidReprC { .. } => DiagnosticCode::INVALID_REPR_C,
@@ -117,11 +126,13 @@ fn expression_value_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
         SemanticErrorKind::PrimitiveCastOutOfRange { .. } => {
             DiagnosticCode::PRIMITIVE_CAST_OUT_OF_RANGE
         }
-        SemanticErrorKind::ConstantRemainderByZero => DiagnosticCode::CONSTANT_REMAINDER_BY_ZERO,
-        SemanticErrorKind::ConstantArithmeticOverflow { .. } => {
+        SemanticErrorKind::Constant(ConstantError::RemainderByZero) => {
+            DiagnosticCode::CONSTANT_REMAINDER_BY_ZERO
+        }
+        SemanticErrorKind::Constant(ConstantError::ArithmeticOverflow { .. }) => {
             DiagnosticCode::CONSTANT_ARITHMETIC_OVERFLOW
         }
-        SemanticErrorKind::ConstantShiftCountOutOfRange { .. } => {
+        SemanticErrorKind::Constant(ConstantError::ShiftCountOutOfRange { .. }) => {
             DiagnosticCode::CONSTANT_SHIFT_COUNT_OUT_OF_RANGE
         }
         SemanticErrorKind::MixedIntegerOperands { .. } => {
@@ -129,7 +140,7 @@ fn expression_value_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
         }
         SemanticErrorKind::VoidValue { .. } => DiagnosticCode::VOID_VALUE,
         SemanticErrorKind::AssignToConstant { .. } => DiagnosticCode::ASSIGN_TO_CONSTANT,
-        SemanticErrorKind::ConstantRuntimeDependency { .. } => {
+        SemanticErrorKind::Constant(ConstantError::RuntimeDependency { .. }) => {
             DiagnosticCode::CONSTANT_RUNTIME_DEPENDENCY
         }
         SemanticErrorKind::InvalidArenaCapacity { .. } => DiagnosticCode::INVALID_ARENA_CAPACITY,
@@ -159,9 +170,9 @@ fn expression_value_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
 
 fn expression_pattern_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
     Some(match kind {
-        SemanticErrorKind::UnknownMethod { .. } => DiagnosticCode::UNKNOWN_METHOD,
+        SemanticErrorKind::UnknownMethod { .. } => DiagnosticCode::UNKNOWN_VERB,
         SemanticErrorKind::InvalidReceiver { .. } => DiagnosticCode::INVALID_RECEIVER,
-        SemanticErrorKind::ReceiverTypeMismatch { .. } => DiagnosticCode::RECEIVER_TYPE_MISMATCH,
+        SemanticErrorKind::ReceiverTypeMismatch { .. } => DiagnosticCode::TYPE_MISMATCH,
         SemanticErrorKind::UnknownEnumVariant { .. } => DiagnosticCode::UNKNOWN_ENUM_VARIANT,
         SemanticErrorKind::EnumVariantArgumentCount { .. } => {
             DiagnosticCode::ENUM_VARIANT_ARGUMENT_COUNT
@@ -218,12 +229,23 @@ fn ownership_binding_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
     })
 }
 
+/// Maps a realtime error to its stable diagnostic code.
+fn realtime_code(error: &RealtimeError) -> DiagnosticCode {
+    match error {
+        RealtimeError::Effect { .. } => DiagnosticCode::REALTIME_EFFECT,
+        RealtimeError::UnboundedLoop => DiagnosticCode::REALTIME_UNBOUNDED_LOOP,
+        RealtimeError::FloatingPoint => DiagnosticCode::REALTIME_FLOATING_POINT,
+        RealtimeError::UnboundedRecursion => DiagnosticCode::REALTIME_UNBOUNDED_RECURSION,
+    }
+}
+
 fn ownership_call_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
     Some(match kind {
         SemanticErrorKind::InvalidAbsReturnOrigin { .. } => {
             DiagnosticCode::INVALID_ABS_RETURN_ORIGIN
         }
-        SemanticErrorKind::InvalidIntrinsicArgument { .. } => {
+        SemanticErrorKind::InvalidIntrinsicArgument { .. }
+        | SemanticErrorKind::UnlabelledConsoleValue { .. } => {
             DiagnosticCode::INVALID_INTRINSIC_ARGUMENT
         }
         SemanticErrorKind::AmbiguousPositionalCall { .. } => {
@@ -248,12 +270,7 @@ fn ownership_call_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
         SemanticErrorKind::DeterministicFloatingPoint => {
             DiagnosticCode::DETERMINISTIC_FLOATING_POINT
         }
-        SemanticErrorKind::RealtimeEffect { .. } => DiagnosticCode::REALTIME_EFFECT,
-        SemanticErrorKind::RealtimeUnboundedLoop => DiagnosticCode::REALTIME_UNBOUNDED_LOOP,
-        SemanticErrorKind::RealtimeFloatingPoint => DiagnosticCode::REALTIME_FLOATING_POINT,
-        SemanticErrorKind::RealtimeUnboundedRecursion => {
-            DiagnosticCode::REALTIME_UNBOUNDED_RECURSION
-        }
+        SemanticErrorKind::Realtime(error) => realtime_code(error),
         SemanticErrorKind::StackLimitRecursion => DiagnosticCode::STACK_LIMIT_RECURSION,
         SemanticErrorKind::MissingStackLimitClaim { .. } => {
             DiagnosticCode::MISSING_STACK_LIMIT_CLAIM
@@ -268,7 +285,7 @@ fn ownership_call_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
             DiagnosticCode::OPEN_STACK_LIMIT_DISPATCH
         }
         SemanticErrorKind::BoundedBudgetExceeded { .. } => DiagnosticCode::BOUNDED_BUDGET_EXCEEDED,
-        SemanticErrorKind::RoleMethodMustUseMismatch { .. } => {
+        SemanticErrorKind::RoleMethod(RoleMethodError::MustUseMismatch { .. }) => {
             DiagnosticCode::ROLE_METHOD_MUST_USE_MISMATCH
         }
         _ => return None,
@@ -320,17 +337,19 @@ fn role_semantic_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
         SemanticErrorKind::UnknownRole { .. } => DiagnosticCode::UNKNOWN_ROLE,
         SemanticErrorKind::DuplicateRoleMethod { .. } => DiagnosticCode::DUPLICATE_ROLE_METHOD,
         SemanticErrorKind::MissingRoleMethod { .. } => DiagnosticCode::MISSING_ROLE_METHOD,
-        SemanticErrorKind::RoleMethodMismatch { .. } => DiagnosticCode::ROLE_METHOD_MISMATCH,
-        SemanticErrorKind::RoleMethodEffectMismatch { .. } => {
+        SemanticErrorKind::RoleMethod(RoleMethodError::Mismatch { .. }) => {
+            DiagnosticCode::ROLE_METHOD_MISMATCH
+        }
+        SemanticErrorKind::RoleMethod(RoleMethodError::EffectMismatch { .. }) => {
             DiagnosticCode::ROLE_METHOD_EFFECT_MISMATCH
         }
-        SemanticErrorKind::RoleMethodCapabilityMismatch { .. } => {
+        SemanticErrorKind::RoleMethod(RoleMethodError::CapabilityMismatch { .. }) => {
             DiagnosticCode::ROLE_METHOD_CAPABILITY_MISMATCH
         }
-        SemanticErrorKind::RoleMethodRealtimeMismatch { .. } => {
+        SemanticErrorKind::RoleMethod(RoleMethodError::RealtimeMismatch { .. }) => {
             DiagnosticCode::ROLE_METHOD_REALTIME_MISMATCH
         }
-        SemanticErrorKind::RoleMethodDeterministicMismatch { .. } => {
+        SemanticErrorKind::RoleMethod(RoleMethodError::DeterministicMismatch { .. }) => {
             DiagnosticCode::ROLE_METHOD_DETERMINISTIC_MISMATCH
         }
         SemanticErrorKind::InvalidRoleReceiver { .. } => DiagnosticCode::INVALID_ROLE_RECEIVER,

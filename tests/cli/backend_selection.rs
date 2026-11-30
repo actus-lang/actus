@@ -1,9 +1,18 @@
 use super::*;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 #[cfg(all(unix, feature = "llvm"))]
 #[test]
 fn llvm_backend_builds_and_runs_a_scalar_root_program() {
-    let root = std::env::temp_dir().join(format!("actus-cli-llvm-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-cli-llvm-{}", unique_suffix()));
     let input = root.join("main.act");
     let output = root.join("main.bin");
     fs::create_dir_all(&root).expect("create LLVM fixture directory");
@@ -39,7 +48,7 @@ fn both_native_backends_preserve_local_assignment_in_an_if_without_else() {
         let root = std::env::temp_dir().join(format!(
             "actus-cli-if-assignment-{}-{}",
             backend,
-            std::process::id()
+            unique_suffix()
         ));
         let input = root.join("main.act");
         let output = root.join("main.bin");
@@ -82,8 +91,8 @@ fn both_native_backends_preserve_local_assignment_in_an_if_without_else() {
 fn both_native_backends_preserve_local_assignment_in_an_else_if() {
     let source = "\"\"\"Entry point that takes the else-if branch of a constant false then true chain, which assigns 41 to a u32, and returns it plus 1.\"\"\"\nverb main() -> Int { erg value: u32 = 0u32; if false { value = 7u32; } else if true { value = 41u32; } return value as Int + 1; }\n";
     for backend in ["cranelift", "llvm"] {
-        let root = std::env::temp_dir()
-            .join(format!("actus-cli-else-if-{backend}-{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("actus-cli-else-if-{backend}-{}", unique_suffix()));
         let input = root.with_extension("act");
         let output = root.with_extension("bin");
         fs::write(&input, source).expect("write else-if fixture source");
@@ -113,7 +122,7 @@ fn both_native_backends_preserve_local_assignment_in_both_if_branches() {
     let source = "\"\"\"Entry point that takes the then branch of a constant true condition, which assigns 41 to a u32, and returns it plus 1.\"\"\"\nverb main() -> Int { erg value: u32 = 0u32; if true { value = 41u32; } else { value = 7u32; } return value as Int + 1; }\n";
     for backend in ["cranelift", "llvm"] {
         let root = std::env::temp_dir()
-            .join(format!("actus-cli-if-else-assignment-{backend}-{}", std::process::id()));
+            .join(format!("actus-cli-if-else-assignment-{backend}-{}", unique_suffix()));
         let input = root.with_extension("act");
         let output = root.with_extension("bin");
         fs::write(&input, source).expect("write if/else assignment fixture source");
@@ -144,7 +153,7 @@ fn both_native_backends_build_standalone_case_statement_through_shared_lowering(
     let source = "enum Failure { Bad, }\n\"\"\"\ncontract:\npurpose:\n    Return an Ok result holding 41.\noutputs:\n    Result.Ok with 41.\n\"\"\"\nverb produce() -> Result[Int, Failure] { return Result[Int, Failure].Ok(41); }\n\"\"\"Entry point that evaluates a case over the result of produce as a statement, discards its value, and returns 42.\"\"\"\nverb main() -> Int { erg result = produce(); case dat result { Result.Ok(value) => value, Result.Err(_) => 0, }; return 42; }\n";
     for backend in ["cranelift", "llvm"] {
         let root = std::env::temp_dir()
-            .join(format!("actus-cli-standalone-case-{backend}-{}", std::process::id()));
+            .join(format!("actus-cli-standalone-case-{backend}-{}", unique_suffix()));
         let input = root.with_extension("act");
         let output = root.with_extension("bin");
         fs::write(&input, source).expect("write standalone case fixture source");
@@ -175,7 +184,7 @@ fn both_native_backends_preserve_enum_metadata_through_value_case_merge() {
     let source = "enum Failure { Bad, }\n\"\"\"Entry point that rebuilds an Ok result holding 41 through a case that copies each variant and returns the Ok value, or 0 on error.\"\"\"\nverb main() -> Int { erg original = Result[Int, Failure].Ok(41); erg selected = case dat original { Result.Ok(value) => Result[Int, Failure].Ok(value), Result.Err(error) => Result[Int, Failure].Err(error), }; return case dat selected { Result.Ok(value) => value, Result.Err(_) => 0, }; }\n";
     for backend in ["cranelift", "llvm"] {
         let root = std::env::temp_dir()
-            .join(format!("actus-cli-case-merge-metadata-{backend}-{}", std::process::id()));
+            .join(format!("actus-cli-case-merge-metadata-{backend}-{}", unique_suffix()));
         let input = root.with_extension("act");
         let output = root.with_extension("bin");
         fs::write(&input, source).expect("write enum case merge fixture source");
@@ -206,7 +215,7 @@ fn both_native_backends_share_case_continue_loop_state() {
     let source = "\"\"\"Entry point that loops over a case on a flag: with flag 1 it increments the flag and continues, otherwise it breaks, and it returns the final flag value.\"\"\"\nverb main() -> Int { erg flag = 1; loop { case flag { 1 => { flag += 1; continue; }, _ => { break; }, }; } return flag; }\n";
     for backend in ["cranelift", "llvm"] {
         let root = std::env::temp_dir()
-            .join(format!("actus-cli-case-continue-{backend}-{}", std::process::id()));
+            .join(format!("actus-cli-case-continue-{backend}-{}", unique_suffix()));
         let input = root.with_extension("act");
         let output = root.with_extension("bin");
         fs::write(&input, source).expect("write case-continue fixture source");
@@ -237,7 +246,7 @@ fn both_native_backends_preserve_aggregate_loop_state() {
     let source = "\"\"\"Returns a new four-byte Buffer.\"\"\"\nverb replace() -> Buffer { return Buffer[4]; }\n\"\"\"Entry point that assigns a fresh buffer from replace to an existing buffer variable inside a loop that runs once, and returns 0.\"\"\"\nverb main() -> Int { erg value: Buffer = Buffer[4]; erg index: u32 = 0u32; loop { if index >= 1u32 { break; } value = replace(); index += 1u32; } return 0; }\n";
     for backend in ["cranelift", "llvm"] {
         let root = std::env::temp_dir()
-            .join(format!("actus-cli-aggregate-loop-{backend}-{}", std::process::id()));
+            .join(format!("actus-cli-aggregate-loop-{backend}-{}", unique_suffix()));
         let input = root.with_extension("act");
         let output = root.with_extension("bin");
         fs::write(&input, source).expect("write aggregate-loop fixture source");
@@ -268,7 +277,7 @@ fn both_native_backends_build_guarded_case_through_shared_lowering() {
     let source = "enum Failure { Bad, }\n\"\"\"\ncontract:\npurpose:\n    Return an Ok result holding 41.\noutputs:\n    Result.Ok with 41.\n\"\"\"\nverb produce() -> Result[Int, Failure] { return Result[Int, Failure].Ok(41); }\n\"\"\"Returns 42 when the Ok value of produce is 41 through a guarded case arm, 1 for another Ok value, and 0 on error.\"\"\"\nverb select_true() -> Int { erg result = produce(); return case result { Result.Ok(value) if value == 41 => 42, Result.Ok(_) => 1, Result.Err(_) => 0, }; }\n\"\"\"Returns 42 when the Ok value of produce is not 40, tested through a guarded case arm that fails, 1 when it is 40, and 0 on error.\"\"\"\nverb select_false() -> Int { erg result = produce(); return case result { Result.Ok(value) if value == 40 => 1, Result.Ok(_) => 42, Result.Err(_) => 0, }; }\n\"\"\"Entry point that returns the sum of select_true and select_false minus 42, which is 42 when both guards behave as expected.\"\"\"\nverb main() -> Int { return select_true() + select_false() - 42; }\n";
     for backend in ["cranelift", "llvm"] {
         let root = std::env::temp_dir()
-            .join(format!("actus-cli-guarded-case-{backend}-{}", std::process::id()));
+            .join(format!("actus-cli-guarded-case-{backend}-{}", unique_suffix()));
         let input = root.with_extension("act");
         let output = root.with_extension("bin");
         fs::write(&input, source).expect("write guarded case fixture source");
@@ -298,8 +307,8 @@ fn both_native_backends_build_guarded_case_through_shared_lowering() {
 fn both_native_backends_build_scalar_try_owner_through_shared_lowering() {
     let source = "enum Failure { Bad, }\n\"\"\"\ncontract:\npurpose:\n    Return an Ok result holding 41.\noutputs:\n    Result.Ok with 41.\n\"\"\"\nverb produce() -> Result[Int, Failure] { return Result[Int, Failure].Ok(41); }\n\"\"\"\ncontract:\npurpose:\n    Propagate the error of produce with the question operator and return its value plus 1.\noutputs:\n    Result.Ok with the produced value plus 1, or the produced error.\nerrors:\n    A Failure from produce is returned immediately by the question operator.\n\"\"\"\nverb worker() -> Result[Int, Failure] { erg value = produce()?; return Result[Int, Failure].Ok(value + 1); }\n\"\"\"Entry point that returns the Ok value of worker, or 0 when it fails.\"\"\"\nverb main() -> Int { erg result = worker(); return case dat result { Result.Ok(value) => value, Result.Err(_) => 0, }; }\n";
     for backend in ["cranelift", "llvm"] {
-        let root = std::env::temp_dir()
-            .join(format!("actus-cli-try-owner-{backend}-{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("actus-cli-try-owner-{backend}-{}", unique_suffix()));
         let input = root.with_extension("act");
         let output = root.with_extension("bin");
         fs::write(&input, source).expect("write try-owner fixture source");
@@ -329,7 +338,7 @@ fn both_native_backends_build_scalar_try_return_through_shared_lowering() {
     let source = "enum Failure { Bad, }\n\"\"\"\ncontract:\npurpose:\n    Return an Ok result holding 41.\noutputs:\n    Result.Ok with 41.\n\"\"\"\nverb produce() -> Result[Int, Failure] { return Result[Int, Failure].Ok(41); }\n\"\"\"\ncontract:\npurpose:\n    Return the result of produce unchanged by applying the question operator to it.\noutputs:\n    Result.Ok with the produced value, or the produced error.\nerrors:\n    A Failure from produce is returned immediately by the question operator.\n\"\"\"\nverb worker() -> Result[Int, Failure] { return produce()?; }\n\"\"\"Entry point that returns the Ok value of worker plus 1, or 0 when it fails.\"\"\"\nverb main() -> Int { erg result = worker(); return case dat result { Result.Ok(value) => value + 1, Result.Err(_) => 0, }; }\n";
     for backend in ["cranelift", "llvm"] {
         let root = std::env::temp_dir()
-            .join(format!("actus-cli-try-return-{backend}-{}", std::process::id()));
+            .join(format!("actus-cli-try-return-{backend}-{}", unique_suffix()));
         let input = root.with_extension("act");
         let output = root.with_extension("bin");
         fs::write(&input, source).expect("write try-return fixture source");
@@ -359,7 +368,7 @@ fn both_native_backends_build_scalar_try_expression_through_shared_lowering() {
     let source = "\"\"\"\ncontract:\npurpose:\n    Always fail with the integer error 9.\noutputs:\n    Result.Err holding 9; it never returns Ok.\nerrors:\n    Always returns the error code 9.\n\"\"\"\nverb produce() -> Result[Int, Int] { return Result[Int, Int].Err(9); }\n\"\"\"\ncontract:\npurpose:\n    Call produce with the question operator, discarding its Ok value, and return Ok 42 only when it succeeds.\noutputs:\n    Result.Ok with 42, or the error from produce.\nerrors:\n    The integer error from produce is returned immediately by the question operator.\n\"\"\"\nverb worker() -> Result[Int, Int] { produce()?; return Result[Int, Int].Ok(42); }\n\"\"\"Entry point that returns the integer error of worker, or 0 when it unexpectedly succeeds.\"\"\"\nverb main() -> Int { erg result = worker(); return case dat result { Result.Ok(_) => 0, Result.Err(error) => error, }; }\n";
     for backend in ["cranelift", "llvm"] {
         let root = std::env::temp_dir()
-            .join(format!("actus-cli-try-expression-{backend}-{}", std::process::id()));
+            .join(format!("actus-cli-try-expression-{backend}-{}", unique_suffix()));
         let input = root.with_extension("act");
         let output = root.with_extension("bin");
         fs::write(&input, source).expect("write try-expression fixture source");
@@ -390,7 +399,7 @@ fn both_native_backends_build_scalar_literal_case_through_shared_lowering() {
     let source = "\"\"\"Entry point that matches a u32 holding 41 against the literal 41 in a case and returns 42, or 0 for any other value.\"\"\"\nverb main() -> Int { erg value: u32 = 41u32; return case value { 41 => 42, _ => 0, }; }\n";
     for backend in ["cranelift", "llvm"] {
         let root = std::env::temp_dir()
-            .join(format!("actus-cli-literal-case-{backend}-{}", std::process::id()));
+            .join(format!("actus-cli-literal-case-{backend}-{}", unique_suffix()));
         let input = root.with_extension("act");
         let output = root.with_extension("bin");
         fs::write(&input, source).expect("write literal-case fixture source");
@@ -421,7 +430,7 @@ fn both_native_backends_build_call_with_indexed_scalar_argument_through_shared_l
     let source = "\"\"\"Borrows a u32 value, does nothing with it and returns.\"\"\"\nverb observe(abs value: u32) { return; }\n\"\"\"Entry point that borrows an indexed element of a u32 array through observe and returns 42.\"\"\"\nverb main() -> Int { erg values: Array[u32, 2] = Array[u32, 2](); values[1u32] = 41u32; erg index: u32 = 1u32; observe(value: abs values[index]); return 42; }\n";
     for backend in ["cranelift", "llvm"] {
         let root = std::env::temp_dir()
-            .join(format!("actus-cli-indexed-call-{backend}-{}", std::process::id()));
+            .join(format!("actus-cli-indexed-call-{backend}-{}", unique_suffix()));
         let input = root.with_extension("act");
         let output = root.with_extension("bin");
         fs::write(&input, source).expect("write indexed-call fixture source");
@@ -452,7 +461,7 @@ fn both_native_backends_build_standalone_result_constructor_through_shared_lower
     let source = "enum Failure { Bad, }\n\"\"\"Entry point that builds an Ok result as an expression statement, discards it, and returns 42.\"\"\"\nverb main() -> Int { Result[Int, Failure].Ok(41); return 42; }\n";
     for backend in ["cranelift", "llvm"] {
         let root = std::env::temp_dir()
-            .join(format!("actus-cli-standalone-result-{backend}-{}", std::process::id()));
+            .join(format!("actus-cli-standalone-result-{backend}-{}", unique_suffix()));
         let input = root.with_extension("act");
         let output = root.with_extension("bin");
         fs::write(&input, source).expect("write standalone Result fixture source");
@@ -483,7 +492,7 @@ fn both_native_backends_build_string_literal_through_shared_lowering() {
     let source = "\"\"\"Entry point that binds a string literal to a local and returns 42.\"\"\"\nverb main() -> Int { erg text = \"Actus shared string\"; return 42; }\n";
     for backend in ["cranelift", "llvm"] {
         let root = std::env::temp_dir()
-            .join(format!("actus-cli-string-literal-{backend}-{}", std::process::id()));
+            .join(format!("actus-cli-string-literal-{backend}-{}", unique_suffix()));
         let input = root.with_extension("act");
         let output = root.with_extension("bin");
         fs::write(&input, source).expect("write string literal fixture source");
@@ -514,7 +523,7 @@ fn both_native_backends_build_nested_option_case_arithmetic_through_shared_lower
     let source = "struct Node { value: Int, abs next: Option[abs Node], }\n\"\"\"Returns the value of a borrowed Node plus 1 when it has a next node, plus 0 when it does not.\"\"\"\nverb sum(abs node: Node) -> Int { abs next = ref node.next; return node.value + case next { Option.Some(_) => 1, Option.None => 0, }; }\n\"\"\"Entry point that builds a Node with value 41 and no next node and returns the result of sum.\"\"\"\nverb main() -> Int { erg node = Node { value: 41, next: Option[abs Node].None, }; return sum(node: abs node); }\n";
     for backend in ["cranelift", "llvm"] {
         let root = std::env::temp_dir()
-            .join(format!("actus-cli-nested-option-case-{backend}-{}", std::process::id()));
+            .join(format!("actus-cli-nested-option-case-{backend}-{}", unique_suffix()));
         let input = root.join("main.act");
         let output = root.join("main.bin");
         fs::create_dir_all(&root).expect("create nested Option case fixture directory");
@@ -552,7 +561,7 @@ fn both_native_backends_build_nested_array_and_range_loops_through_shared_loweri
     let source = "\"\"\"Entry point that sums, over a for loop on the index space of a two-element array and an inner counted loop of one step, the array elements plus the inner index, and returns the total as Int.\"\"\"\nverb main() -> Int { erg values: Array[u32, 2] = Array[u32, 2](); values[0u32] = 20u32; values[1u32] = 21u32; erg total: u32 = 0u32; for erg outer: u32 in values { for erg inner: u32 in 0u32 .. 1u32 { total += values[outer] + inner; } } return total as Int; }\n";
     for backend in ["cranelift", "llvm"] {
         let root = std::env::temp_dir()
-            .join(format!("actus-cli-nested-loops-{backend}-{}", std::process::id()));
+            .join(format!("actus-cli-nested-loops-{backend}-{}", unique_suffix()));
         let input = root.join("main.act");
         let output = root.join("main.bin");
         fs::create_dir_all(&root).expect("create nested loop fixture directory");
@@ -590,7 +599,7 @@ fn both_native_backends_build_nested_range_and_array_loops_through_shared_loweri
     let source = "\"\"\"Entry point that sums, over an outer counted loop of two steps and an inner loop on the index space of a two-element array, the array elements plus the outer index, and returns the total as Int.\"\"\"\nverb main() -> Int { erg values: Array[u32, 2] = Array[u32, 2](); values[0u32] = 20u32; values[1u32] = 21u32; erg total: u32 = 0u32; for erg outer: u32 in 0u32 .. 2u32 { for erg inner: u32 in values { total += values[inner] + outer; } } return total as Int; }\n";
     for backend in ["cranelift", "llvm"] {
         let root = std::env::temp_dir()
-            .join(format!("actus-cli-nested-range-array-{backend}-{}", std::process::id()));
+            .join(format!("actus-cli-nested-range-array-{backend}-{}", unique_suffix()));
         let input = root.join("main.act");
         let output = root.join("main.bin");
         fs::create_dir_all(&root).expect("create nested range-array fixture directory");
@@ -629,7 +638,7 @@ fn both_native_backends_build_range_loop_exits_through_shared_lowering() {
     let source = "\"\"\"Entry point that sums the loop indices 0 to 3 while skipping index 1 with continue and stopping at index 3 with break, and returns the total plus 40.\"\"\"\nverb main() -> Int { erg total: u32 = 0u32; for erg index: u32 in 0u32 .. 4u32 { if index == 1u32 { continue; } if index == 3u32 { break; } total += index; } return total as Int + 40; }\n";
     for backend in ["cranelift", "llvm"] {
         let root = std::env::temp_dir()
-            .join(format!("actus-cli-range-exits-{backend}-{}", std::process::id()));
+            .join(format!("actus-cli-range-exits-{backend}-{}", unique_suffix()));
         let input = root.join("main.act");
         let output = root.join("main.bin");
         fs::create_dir_all(&root).expect("create range exit fixture directory");
@@ -667,7 +676,7 @@ fn both_native_backends_share_scalar_ins_caller_storage_and_writeback() {
     let source = "\"\"\"Assigns 41 to an exclusively borrowed Int.\"\"\"\nverb mutate(ins value: Int) { value = 41; }\n\"\"\"Entry point that sets an Int to 41 through mutate and returns it plus 1.\"\"\"\nverb main() -> Int { erg value: Int = 0; mutate(value: ins value); return value + 1; }\n";
     for backend in ["cranelift", "llvm"] {
         let root = std::env::temp_dir()
-            .join(format!("actus-cli-scalar-ins-{backend}-{}", std::process::id()));
+            .join(format!("actus-cli-scalar-ins-{backend}-{}", unique_suffix()));
         let input = root.with_extension("act");
         let output = root.with_extension("bin");
         fs::write(&input, source).expect("write scalar-ins fixture source");
@@ -697,7 +706,7 @@ fn both_native_backends_share_structured_dat_parameter_and_return_layouts() {
     let source = "struct Counter { value: Int, }\n\"\"\"Returns the Counter it was given, moving ownership from the parameter to the result.\"\"\"\nverb forward(dat value: Counter) -> Counter { return value; }\n\"\"\"Entry point that moves a Counter holding 41 through forward and returns the resulting value plus 1.\"\"\"\nverb main() -> Int { erg value: Counter = Counter { value: 41, }; erg result: Counter = forward(value: dat value); return result.value + 1; }\n";
     for backend in ["cranelift", "llvm"] {
         let root = std::env::temp_dir()
-            .join(format!("actus-cli-aggregate-dat-{backend}-{}", std::process::id()));
+            .join(format!("actus-cli-aggregate-dat-{backend}-{}", unique_suffix()));
         let input = root.with_extension("act");
         let output = root.with_extension("bin");
         fs::write(&input, source).expect("write aggregate dat fixture source");
@@ -728,7 +737,7 @@ fn both_native_backends_share_void_entry_lowering() {
     let source = "\"\"\"Entry point with no result type that returns immediately.\"\"\"\nverb main() -> Void { return; }\n";
     for backend in ["cranelift", "llvm"] {
         let root = std::env::temp_dir()
-            .join(format!("actus-cli-{backend}-void-shared-{}", std::process::id()));
+            .join(format!("actus-cli-{backend}-void-shared-{}", unique_suffix()));
         let input = root.join("main.act");
         let output = root.join("main.bin");
         fs::create_dir_all(&root).expect("create shared void directory");
@@ -765,7 +774,7 @@ fn both_native_backends_share_aggregate_result_payload_failure_layouts() {
     let source = "enum Failure { Bad, } struct Counter { value: Int, }\n\"\"\"\ncontract:\npurpose:\n    Return an Ok result owning a Counter that holds 41.\noutputs:\n    Result.Ok with a new Counter, or Result.Err with Failure.\nownership:\n    The Counter is created here and owned by the caller.\n\"\"\"\nverb produce() -> Result[Counter, Failure] { return Result[Counter, Failure].Ok(Counter { value: 41, }); }\n\"\"\"Entry point that returns the Counter value from produce plus 1, or 0 on error.\"\"\"\nverb main() -> Int { erg result = produce(); return case dat result { Result.Ok(value) => value.value + 1, Result.Err(_) => 0, }; }\n";
     for backend in ["cranelift", "llvm"] {
         let root = std::env::temp_dir()
-            .join(format!("actus-cli-aggregate-result-{backend}-{}", std::process::id()));
+            .join(format!("actus-cli-aggregate-result-{backend}-{}", unique_suffix()));
         let input = root.with_extension("act");
         let output = root.with_extension("bin");
         fs::write(&input, source).expect("write aggregate result fixture source");
@@ -793,7 +802,7 @@ fn both_native_backends_share_aggregate_result_payload_failure_layouts() {
 #[cfg(all(unix, feature = "llvm"))]
 #[test]
 fn llvm_backend_builds_and_runs_array_pack_bit_fields() {
-    let root = std::env::temp_dir().join(format!("actus-cli-llvm-pack-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-cli-llvm-pack-{}", unique_suffix()));
     let input = root.join("main.act");
     let output = root.join("main.bin");
     fs::create_dir_all(&root).expect("create LLVM pack fixture directory");
@@ -827,7 +836,7 @@ fn llvm_backend_builds_and_runs_array_pack_bit_fields() {
 #[cfg(all(unix, feature = "llvm"))]
 #[test]
 fn llvm_backend_builds_and_runs_phase18_arrays_and_packs_example() {
-    let root = std::env::temp_dir().join(format!("actus-cli-llvm-phase18-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-cli-llvm-phase18-{}", unique_suffix()));
     let input = root.join("main.act");
     let output = root.join("main.bin");
     fs::create_dir_all(&root).expect("create LLVM Phase 18 fixture directory");
@@ -859,7 +868,7 @@ fn llvm_backend_builds_and_runs_phase18_arrays_and_packs_example() {
 #[cfg(all(unix, feature = "llvm"))]
 #[test]
 fn llvm_backend_builds_and_runs_a_user_defined_drop_performance() {
-    let root = std::env::temp_dir().join(format!("actus-cli-llvm-drop-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-cli-llvm-drop-{}", unique_suffix()));
     let input = root.join("main.act");
     let output = root.join("main.bin");
     fs::create_dir_all(&root).expect("create LLVM Drop fixture directory");
@@ -895,7 +904,7 @@ fn llvm_backend_builds_and_runs_a_user_defined_drop_performance() {
 #[cfg(all(unix, feature = "llvm"))]
 #[test]
 fn llvm_backend_builds_and_runs_a_scalar_result_program() {
-    let root = std::env::temp_dir().join(format!("actus-cli-llvm-result-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-cli-llvm-result-{}", unique_suffix()));
     let input = root.join("main.act");
     let output = root.join("main.bin");
     fs::create_dir_all(&root).expect("create LLVM Result fixture directory");
@@ -931,7 +940,7 @@ fn llvm_backend_builds_and_runs_a_scalar_result_program() {
 #[cfg(all(unix, feature = "llvm"))]
 #[test]
 fn build_backend_override_uses_the_same_validated_llvm_configuration() {
-    let root = std::env::temp_dir().join(format!("actus-cli-llvm-override-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-cli-llvm-override-{}", unique_suffix()));
     let input = root.join("main.act");
     let output = root.join("main.bin");
     fs::create_dir_all(&root).expect("create LLVM override fixture directory");
@@ -967,7 +976,7 @@ fn build_backend_override_uses_the_same_validated_llvm_configuration() {
 #[test]
 fn run_backend_override_uses_the_same_validated_llvm_configuration() {
     let root =
-        std::env::temp_dir().join(format!("actus-cli-run-llvm-override-{}", std::process::id()));
+        std::env::temp_dir().join(format!("actus-cli-run-llvm-override-{}", unique_suffix()));
     let input = root.join("main.act");
     fs::create_dir_all(&root).expect("create LLVM run override fixture directory");
     fs::write(
@@ -995,7 +1004,7 @@ fn run_backend_override_uses_the_same_validated_llvm_configuration() {
 #[cfg(all(unix, feature = "llvm"))]
 #[test]
 fn llvm_backend_builds_and_runs_scalar_imported_module() {
-    let root = std::env::temp_dir().join(format!("actus-cli-llvm-module-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-cli-llvm-module-{}", unique_suffix()));
     let input = root.join("src/main.act");
     let output = root.join("main.bin");
     fs::create_dir_all(root.join("src/math")).expect("create LLVM module fixture directory");
@@ -1032,7 +1041,7 @@ fn llvm_backend_builds_and_runs_scalar_imported_module() {
 #[cfg(all(unix, feature = "llvm", feature = "cranelift"))]
 #[test]
 fn llvm_backend_builds_and_runs_a_scalar_const_generic() {
-    let root = std::env::temp_dir().join(format!("actus-cli-llvm-generic-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-cli-llvm-generic-{}", unique_suffix()));
     let input = root.join("main.act");
     let output = root.join("main.bin");
     fs::create_dir_all(&root).expect("create LLVM generic fixture directory");
@@ -1069,7 +1078,7 @@ fn llvm_backend_builds_and_runs_a_scalar_const_generic() {
 #[test]
 fn llvm_backend_builds_and_runs_a_const_generic_from_an_imported_module() {
     let root =
-        std::env::temp_dir().join(format!("actus-cli-llvm-module-generic-{}", std::process::id()));
+        std::env::temp_dir().join(format!("actus-cli-llvm-module-generic-{}", unique_suffix()));
     let input = root.join("src/main.act");
     let output = root.join("main.bin");
     fs::create_dir_all(root.join("src/math"))
@@ -1111,7 +1120,7 @@ fn llvm_backend_builds_and_runs_a_const_generic_from_an_imported_module() {
 #[test]
 fn cranelift_backend_builds_and_runs_a_scalar_const_generic_through_shared_lowering() {
     let root =
-        std::env::temp_dir().join(format!("actus-cli-cranelift-generic-{}", std::process::id()));
+        std::env::temp_dir().join(format!("actus-cli-cranelift-generic-{}", unique_suffix()));
     let input = root.join("main.act");
     let output = root.join("main.bin");
     fs::create_dir_all(&root).expect("create Cranelift generic fixture directory");
@@ -1148,8 +1157,7 @@ fn cranelift_backend_builds_and_runs_a_scalar_const_generic_through_shared_lower
 #[cfg(all(unix, feature = "cranelift"))]
 #[test]
 fn cranelift_backend_builds_and_runs_scalar_imported_module_through_shared_lowering() {
-    let root =
-        std::env::temp_dir().join(format!("actus-cli-cranelift-module-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-cli-cranelift-module-{}", unique_suffix()));
     let input = root.join("src/main.act");
     let output = root.join("main.bin");
     fs::create_dir_all(root.join("src/math")).expect("create Cranelift module fixture directory");
@@ -1188,7 +1196,7 @@ fn cranelift_backend_builds_and_runs_scalar_imported_module_through_shared_lower
 #[cfg(all(unix, feature = "cranelift"))]
 #[test]
 fn cranelift_backend_builds_and_runs_scalar_if_through_shared_lowering() {
-    let root = std::env::temp_dir().join(format!("actus-cli-cranelift-if-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-cli-cranelift-if-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");
     fs::write(&input, "\"\"\"Entry point that returns 42 from the then branch of a constant true condition and 7 from the else branch.\"\"\"\nverb main() -> Int { if true { return 42; } else { return 7; } }\n")
@@ -1216,8 +1224,7 @@ fn cranelift_backend_builds_and_runs_scalar_if_through_shared_lowering() {
 
 #[test]
 fn cranelift_backend_builds_and_runs_a_scalar_result_through_shared_lowering() {
-    let root =
-        std::env::temp_dir().join(format!("actus-cli-cranelift-result-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-cli-cranelift-result-{}", unique_suffix()));
     let input = root.join("main.act");
     let output = root.join("main.bin");
     fs::create_dir_all(&root).expect("create Cranelift Result fixture directory");
@@ -1250,7 +1257,7 @@ fn cranelift_backend_builds_and_runs_a_scalar_result_through_shared_lowering() {
 #[test]
 fn cranelift_backend_builds_and_runs_scalar_assignment_through_shared_lowering() {
     let root =
-        std::env::temp_dir().join(format!("actus-cli-cranelift-assignment-{}", std::process::id()));
+        std::env::temp_dir().join(format!("actus-cli-cranelift-assignment-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");
     fs::write(&input, "\"\"\"Entry point that adds 2 to 40 with a compound assignment and returns the result.\"\"\"\nverb main() -> Int { erg value = 40; value += 2; return value; }\n")

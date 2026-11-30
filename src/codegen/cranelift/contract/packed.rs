@@ -4,7 +4,7 @@ use cranelift_codegen::ir::{InstBuilder, MemFlagsData};
 use cranelift_frontend::FunctionBuilder;
 use cranelift_object::ObjectModule;
 
-use super::super::native::BackendEmitError;
+use crate::codegen::BackendEmitError;
 use crate::codegen::{BackendInstruction, BackendValueId, BackendValueType};
 
 pub(super) fn lower_packed_field_load(

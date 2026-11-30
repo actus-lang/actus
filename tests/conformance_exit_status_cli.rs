@@ -6,6 +6,15 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 use std::process::Output;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 struct Repository {
     root: PathBuf,
@@ -14,7 +23,7 @@ struct Repository {
 impl Repository {
     fn new(name: &str) -> Self {
         let root =
-            std::env::temp_dir().join(format!("actus-conformance-{name}-{}", std::process::id()));
+            std::env::temp_dir().join(format!("actus-conformance-{name}-{}", unique_suffix()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("src")).expect("create project");
         fs::write(root.join("Actus.toml"), "[package]\nname = \"gate\"\nversion = \"1.0.0\"\n")

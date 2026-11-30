@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use crate::ast::{ExternalVerbDecl, PerformDecl, Program, TopLevelDecl, TypeName, VerbDecl};
 
+use super::dynamic_dispatch::DynamicDispatch;
 use super::errors::unsupported;
 use super::performance;
 use super::{
@@ -21,22 +22,22 @@ pub(crate) struct SharedDeclarations<'program> {
     pub(crate) return_nominal_types: BTreeMap<String, Option<TypeName>>,
     pub(crate) return_payload_types: BTreeMap<String, [Option<BackendValueType>; 2]>,
     pub(crate) performance_symbols: BTreeMap<(String, String), SymbolIdentity>,
-    pub(crate) performance_return_types: BTreeMap<(String, String), Option<BackendValueType>>,
-    pub(crate) performance_return_nominal_types: BTreeMap<(String, String), Option<TypeName>>,
     pub(crate) parameter_modes: BTreeMap<String, Vec<BackendPassingMode>>,
     pub(crate) parameter_types: BTreeMap<String, Vec<BackendValueType>>,
     pub(crate) performance_externals: Vec<BackendExternal>,
+    /// The vtables and the dynamic parameters of the program (REQ-CG-0012).
+    pub(crate) dynamic: DynamicDispatch,
 }
 
-struct DeclarationInputs<'program> {
-    verbs: Vec<&'program VerbDecl>,
-    externals: Vec<&'program ExternalVerbDecl>,
-    performances: Vec<(&'program PerformDecl, &'program VerbDecl)>,
+pub(super) struct DeclarationInputs<'program> {
+    pub(super) verbs: Vec<&'program VerbDecl>,
+    pub(super) externals: Vec<&'program ExternalVerbDecl>,
+    pub(super) performances: Vec<(&'program PerformDecl, &'program VerbDecl)>,
     signatures: Vec<BackendSignature>,
-    performance_signatures: Vec<BackendSignature>,
+    pub(super) performance_signatures: Vec<BackendSignature>,
     external_signatures: Vec<BackendSignature>,
-    context_performances: Vec<(&'program PerformDecl, &'program VerbDecl)>,
-    context_performance_signatures: Vec<BackendSignature>,
+    pub(super) context_performances: Vec<(&'program PerformDecl, &'program VerbDecl)>,
+    pub(super) context_performance_signatures: Vec<BackendSignature>,
 }
 
 type ReturnMetadata = (
@@ -45,12 +46,7 @@ type ReturnMetadata = (
     BTreeMap<String, [Option<BackendValueType>; 2]>,
 );
 
-type PerformanceMetadata = (
-    BTreeMap<(String, String), SymbolIdentity>,
-    BTreeMap<(String, String), Option<BackendValueType>>,
-    BTreeMap<(String, String), Option<TypeName>>,
-    Vec<BackendExternal>,
-);
+type PerformanceMetadata = (BTreeMap<(String, String), SymbolIdentity>, Vec<BackendExternal>);
 
 impl<'program> SharedDeclarations<'program> {
     pub(crate) fn new(
@@ -62,13 +58,21 @@ impl<'program> SharedDeclarations<'program> {
         let inputs = collect_declaration_inputs(namespace, program, layouts, performance_context)?;
         let (return_types, return_nominal_types, return_payload_types) =
             build_return_metadata(&inputs, layouts);
-        let (
-            performance_symbols,
-            performance_return_types,
-            performance_return_nominal_types,
-            performance_externals,
-        ) = build_performance_metadata(&inputs)?;
-        let (parameter_modes, parameter_types) = build_parameter_metadata(&inputs);
+        let (performance_symbols, performance_externals) = build_performance_metadata(&inputs)?;
+        let (mut parameter_modes, mut parameter_types) = build_parameter_metadata(&inputs);
+        let mut dynamic =
+            DynamicDispatch::from_declarations(namespace, program, performance_context, &inputs);
+        let (mut return_types, mut return_nominal_types, mut return_payload_types) =
+            (return_types, return_nominal_types, return_payload_types);
+        register_performance_callees(
+            &inputs,
+            &mut return_types,
+            &mut return_nominal_types,
+            &mut return_payload_types,
+            &mut parameter_modes,
+            &mut parameter_types,
+            &mut dynamic,
+        );
         Ok(Self {
             verbs: inputs.verbs,
             externals: inputs.externals,
@@ -79,13 +83,42 @@ impl<'program> SharedDeclarations<'program> {
             return_nominal_types,
             return_payload_types,
             performance_symbols,
-            performance_return_types,
-            performance_return_nominal_types,
             parameter_modes,
             parameter_types,
             performance_externals,
+            dynamic,
         })
     }
+}
+
+/// REQ-TYPE-0012: a performed method is also a callee of its own, as every verb is.
+fn register_performance_callees(
+    inputs: &DeclarationInputs<'_>,
+    return_types: &mut BTreeMap<String, Option<BackendValueType>>,
+    return_nominal_types: &mut BTreeMap<String, Option<TypeName>>,
+    return_payload_types: &mut BTreeMap<String, [Option<BackendValueType>; 2]>,
+    parameter_modes: &mut BTreeMap<String, Vec<BackendPassingMode>>,
+    parameter_types: &mut BTreeMap<String, Vec<BackendValueType>>,
+    dynamic: &mut DynamicDispatch,
+) {
+    let performances = inputs
+        .performances
+        .iter()
+        .zip(&inputs.performance_signatures)
+        .chain(inputs.context_performances.iter().zip(&inputs.context_performance_signatures))
+        .map(|((perform, method), signature)| (*perform, *method, signature))
+        .collect::<Vec<_>>();
+    super::receiver_calls::register_performance_callees(
+        &performances,
+        &mut super::receiver_calls::CalleeMaps {
+            return_types,
+            return_nominal_types,
+            return_payload_types,
+            parameter_modes,
+            parameter_types,
+            dynamic,
+        },
+    );
 }
 
 fn collect_declaration_inputs<'program>(
@@ -179,18 +212,14 @@ fn build_return_metadata(
 fn build_performance_metadata(
     inputs: &DeclarationInputs<'_>,
 ) -> Result<PerformanceMetadata, BackendContractError> {
-    let (mut symbols, mut return_types, mut nominal_types) = performance::performance_dispatch_maps(
+    let mut symbols = performance::performance_dispatch_maps(
         &inputs.performances,
         &inputs.performance_signatures,
     );
-    let (context_symbols, context_return_types, context_nominal_types) =
-        performance::performance_dispatch_maps(
-            &inputs.context_performances,
-            &inputs.context_performance_signatures,
-        );
-    symbols.extend(context_symbols);
-    return_types.extend(context_return_types);
-    nominal_types.extend(context_nominal_types);
+    symbols.extend(performance::performance_dispatch_maps(
+        &inputs.context_performances,
+        &inputs.context_performance_signatures,
+    ));
     let local_symbols = inputs
         .performances
         .iter()
@@ -215,7 +244,7 @@ fn build_performance_metadata(
         .chain(context_externals)
         .filter(|external| !local_symbols.contains(external.symbol.as_str()))
         .collect();
-    Ok((symbols, return_types, nominal_types, externals))
+    Ok((symbols, externals))
 }
 
 fn build_parameter_metadata(

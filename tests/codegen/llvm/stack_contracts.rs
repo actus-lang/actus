@@ -7,6 +7,17 @@ use actus::codegen::llvm::{StackSizeRecord, parse_stack_sizes};
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use std::process::Command;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn emit_stack_fixture(
@@ -28,7 +39,7 @@ fn emit_stack_fixture(
             },
         )
         .expect("LLVM stack fixture should emit");
-    let path = std::env::temp_dir().join(format!("actus-{name}-{}.o", std::process::id()));
+    let path = std::env::temp_dir().join(format!("actus-{name}-{}.o", unique_suffix()));
     std::fs::write(&path, bytes).expect("stack fixture object should be written");
     let data: &'static [u8] = Box::leak(
         std::fs::read(&path).expect("stack fixture object should be readable").into_boxed_slice(),
@@ -285,10 +296,10 @@ fn x86_64_non_leaf_call_with_eight_arguments_has_stack_evidence() {
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[test]
 fn separate_llvm_process_shows_call_frame_optimization_hides_pushes() {
-    let source_path = std::env::temp_dir()
-        .join(format!("actus-call-frame-without-shim-{}.ll", std::process::id()));
-    let path = std::env::temp_dir()
-        .join(format!("actus-call-frame-without-shim-{}.o", std::process::id()));
+    let source_path =
+        std::env::temp_dir().join(format!("actus-call-frame-without-shim-{}.ll", unique_suffix()));
+    let path =
+        std::env::temp_dir().join(format!("actus-call-frame-without-shim-{}.o", unique_suffix()));
     let source = r#"
 target triple = "x86_64-unknown-linux-gnu"
 

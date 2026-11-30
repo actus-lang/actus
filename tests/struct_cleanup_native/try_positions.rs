@@ -12,12 +12,12 @@ use super::harness::{BACKENDS_BUILT, PRELUDE, run_on_every_backend};
 /// `flag` prints 7 and gives `Ok(true)` or the error. `report` prints the
 /// value of an `Ok` and 0 for an `Err`.
 const VERBS: &str = "enum Fail { Bad, } \
-verb count(erg ok: Bool) -> Result[Int, Fail] { print(7); if ok { return Result[Int, Fail].Ok(10); } \
+verb count(erg ok: Bool) -> Result[Int, Fail] { println(int: 7); if ok { return Result[Int, Fail].Ok(10); } \
 return Result[Int, Fail].Err(Fail.Bad); } \
-verb flag(erg ok: Bool) -> Result[Bool, Fail] { print(7); if ok { return Result[Bool, Fail].Ok(true); } \
+verb flag(erg ok: Bool) -> Result[Bool, Fail] { println(int: 7); if ok { return Result[Bool, Fail].Ok(true); } \
 return Result[Bool, Fail].Err(Fail.Bad); } \
-verb report(dat r: Result[Int, Fail]) { case dat r { Result.Ok(n) => { print(n); }, \
-Result.Err(e) => { print(0); }, }; } ";
+verb report(dat r: Result[Int, Fail]) { case dat r { Result.Ok(n) => { println(int: n); }, \
+Result.Err(e) => { println(int: 0); }, }; } ";
 
 /// Runs `body` as the body of `run(ok)`, which owns the tracker 1, once with
 /// `ok` true and once with it false, reports both results and checks the
@@ -33,8 +33,9 @@ report(r: dat b); return 5; }}"
     assert_eq!(run_on_every_backend(label, &source, expected, 5), BACKENDS_BUILT);
 }
 
-const OK_X: &str = "print(x); return Result[Int, Fail].Ok(x);";
+const OK_X: &str = "println(int: x); return Result[Int, Fail].Ok(x);";
 
+/// REQ-CLEAN-0047, REQ-CLEAN-0050, REQ-CLEAN-0051
 #[test]
 fn a_try_in_the_value_of_an_if_arm_returns_early_from_the_verb() {
     let body = format!(
@@ -47,6 +48,7 @@ fn a_try_in_the_value_of_an_if_arm_returns_early_from_the_verb() {
     check_try("if-arm-not-taken", &skipped, "3\n1\n3\n3\n1\n3\n");
 }
 
+/// REQ-CLEAN-0048, REQ-CLEAN-0050
 #[test]
 fn a_try_statement_in_an_arm_releases_the_owners_of_the_arm() {
     let body = format!(
@@ -56,6 +58,7 @@ erg y: Int = count(ok: ok)?; y + 1 }} else {{ 3 }}; {OK_X}"
     check_try("arm-statement", &body, "7\n2\n11\n1\n11\n7\n2\n1\n0\n");
 }
 
+/// REQ-CLEAN-0047, REQ-CLEAN-0048
 #[test]
 fn a_try_in_the_value_of_a_case_arm_returns_early_from_the_verb() {
     let body =
@@ -69,6 +72,7 @@ _ => Result[Int, Fail].Ok(3), };",
     );
 }
 
+/// REQ-CLEAN-0046, REQ-CLEAN-0051
 #[test]
 fn a_try_on_the_right_of_and_or_or_runs_only_when_it_is_evaluated() {
     let tail = "if b { return Result[Int, Fail].Ok(1); } return Result[Int, Fail].Ok(2);";
@@ -84,23 +88,25 @@ fn a_try_on_the_right_of_and_or_or_runs_only_when_it_is_evaluated() {
     check_try("or-short-circuit", &or("true"), "1\n1\n1\n1\n");
 }
 
+/// REQ-CLEAN-0044, REQ-CLEAN-0049
 #[test]
 fn a_try_in_a_condition_returns_before_either_branch_runs() {
     let ok4 = "return Result[Int, Fail].Ok(4);";
     check_try(
         "if-condition",
-        &format!("if flag(ok: ok)? {{ print(3); }} {ok4}"),
+        &format!("if flag(ok: ok)? {{ println(int: 3); }} {ok4}"),
         "7\n3\n1\n4\n7\n1\n0\n",
     );
     let else_if = |first: &str| {
         format!(
-            "erg a: Bool = {first}; if a {{ print(1); }} else if flag(ok: ok)? {{ print(3); }} {ok4}"
+            "erg a: Bool = {first}; if a {{ println(int: 1); }} else if flag(ok: ok)? {{ println(int: 3); }} {ok4}"
         )
     };
     check_try("else-if-condition", &else_if("false"), "7\n3\n1\n4\n7\n1\n0\n");
     check_try("else-if-not-reached", &else_if("true"), "1\n1\n4\n1\n1\n4\n");
 }
 
+/// REQ-CLEAN-0044
 #[test]
 fn a_try_in_a_case_subject_or_a_compound_assignment_returns_early() {
     check_try(

@@ -6,6 +6,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 const FACADE: &str =
     "\"\"\"Re-export the api module declarations for the fixture project.\"\"\" open api;\n";
@@ -22,9 +23,16 @@ const OPEN_API: &str = "\"\"\"Fixture struct that holds one integer value.\"\"\"
 ";
 const MAIN_TAIL: &str = "\"\"\"Entry point of the private-declaration fixtures; it returns the exit status 0.\"\"\" verb main() -> Int { return 0; }\n";
 
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
 fn project(name: &str, api: &str, main: &str) -> PathBuf {
-    let root =
-        std::env::temp_dir().join(format!("actus-private-role-{name}-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-private-role-{name}-{}", unique_suffix()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(root.join("src/m")).expect("create fixture");
     fs::write(

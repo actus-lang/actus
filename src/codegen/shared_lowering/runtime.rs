@@ -5,37 +5,22 @@ use super::{
     SymbolKind,
 };
 
-pub(crate) fn append_print_externals(
+/// Declares every console runtime symbol that the functions call: the plain, the formatted and
+/// the flush symbols.
+pub(crate) fn append_console_externals(
     externals: &mut Vec<BackendExternal>,
     required_symbols: &std::collections::BTreeSet<String>,
 ) -> Result<(), BackendContractError> {
-    for (symbol, ty) in [
-        (crate::runtime::PRINT_INT_SYMBOL, BackendValueType::Integer { signed: true, width: 32 }),
-        (crate::runtime::PRINT_I64_SYMBOL, BackendValueType::Integer { signed: true, width: 64 }),
-        (crate::runtime::PRINT_U64_SYMBOL, BackendValueType::Integer { signed: false, width: 64 }),
-        (
-            crate::runtime::PRINT_I64_STDERR_SYMBOL,
-            BackendValueType::Integer { signed: true, width: 64 },
-        ),
-        (
-            crate::runtime::PRINT_U64_STDERR_SYMBOL,
-            BackendValueType::Integer { signed: false, width: 64 },
-        ),
-        (crate::runtime::PRINT_BOOL_SYMBOL, BackendValueType::Integer { signed: true, width: 32 }),
-        (
-            crate::runtime::PRINT_INT_STDERR_SYMBOL,
-            BackendValueType::Integer { signed: true, width: 32 },
-        ),
-        (
-            crate::runtime::PRINT_BOOL_STDERR_SYMBOL,
-            BackendValueType::Integer { signed: true, width: 32 },
-        ),
-        (crate::runtime::PRINT_STRING_SYMBOL, BackendValueType::Pointer),
-        (crate::runtime::PRINT_STRING_STDERR_SYMBOL, BackendValueType::Pointer),
-        (crate::runtime::WRITE_STRING_STDOUT_SYMBOL, BackendValueType::Pointer),
-        (crate::runtime::PRINT_BUFFER_STDOUT_SYMBOL, BackendValueType::Pointer),
-        (crate::runtime::PRINT_BUFFER_STDERR_SYMBOL, BackendValueType::Pointer),
-    ] {
+    append_print_externals(externals, required_symbols)?;
+    append_format_externals(externals, required_symbols)?;
+    append_flush_external(externals, required_symbols)
+}
+
+fn append_print_externals(
+    externals: &mut Vec<BackendExternal>,
+    required_symbols: &std::collections::BTreeSet<String>,
+) -> Result<(), BackendContractError> {
+    for (symbol, ty) in print_symbol_value_types() {
         if !required_symbols.contains(symbol) {
             continue;
         }
@@ -63,8 +48,57 @@ pub(crate) fn append_print_externals(
     Ok(())
 }
 
+/// Each plain-print runtime symbol with the type of its value parameter.
+fn print_symbol_value_types() -> [(&'static str, BackendValueType); 22] {
+    [
+        (crate::runtime::PRINT_INT_SYMBOL, BackendValueType::Integer { signed: true, width: 32 }),
+        (crate::runtime::PRINT_I64_SYMBOL, BackendValueType::Integer { signed: true, width: 64 }),
+        (crate::runtime::PRINT_U64_SYMBOL, BackendValueType::Integer { signed: false, width: 64 }),
+        (
+            crate::runtime::PRINT_I64_STDERR_SYMBOL,
+            BackendValueType::Integer { signed: true, width: 64 },
+        ),
+        (
+            crate::runtime::PRINT_U64_STDERR_SYMBOL,
+            BackendValueType::Integer { signed: false, width: 64 },
+        ),
+        (crate::runtime::PRINT_BOOL_SYMBOL, BackendValueType::Integer { signed: true, width: 32 }),
+        (
+            crate::runtime::PRINT_INT_STDERR_SYMBOL,
+            BackendValueType::Integer { signed: true, width: 32 },
+        ),
+        (
+            crate::runtime::PRINT_BOOL_STDERR_SYMBOL,
+            BackendValueType::Integer { signed: true, width: 32 },
+        ),
+        (crate::runtime::PRINT_STRING_SYMBOL, BackendValueType::Pointer),
+        (crate::runtime::PRINT_STRING_STDERR_SYMBOL, BackendValueType::Pointer),
+        (crate::runtime::WRITE_STRING_STDOUT_SYMBOL, BackendValueType::Pointer),
+        (crate::runtime::PRINT_BUFFER_STDOUT_SYMBOL, BackendValueType::Pointer),
+        (crate::runtime::PRINT_BUFFER_STDERR_SYMBOL, BackendValueType::Pointer),
+        (crate::runtime::PRINT_LINE_BUFFER_STDOUT_SYMBOL, BackendValueType::Pointer),
+        (crate::runtime::PRINT_LINE_BUFFER_STDERR_SYMBOL, BackendValueType::Pointer),
+        (crate::runtime::WRITE_STRING_STDERR_SYMBOL, BackendValueType::Pointer),
+        (crate::runtime::WRITE_I64_SYMBOL, BackendValueType::Integer { signed: true, width: 64 }),
+        (
+            crate::runtime::WRITE_I64_STDERR_SYMBOL,
+            BackendValueType::Integer { signed: true, width: 64 },
+        ),
+        (crate::runtime::WRITE_U64_SYMBOL, BackendValueType::Integer { signed: false, width: 64 }),
+        (
+            crate::runtime::WRITE_U64_STDERR_SYMBOL,
+            BackendValueType::Integer { signed: false, width: 64 },
+        ),
+        (crate::runtime::WRITE_BOOL_SYMBOL, BackendValueType::Integer { signed: true, width: 32 }),
+        (
+            crate::runtime::WRITE_BOOL_STDERR_SYMBOL,
+            BackendValueType::Integer { signed: true, width: 32 },
+        ),
+    ]
+}
+
 /// Each formatted-print runtime symbol with the type of its value parameter.
-fn format_symbol_value_types() -> [(&'static str, BackendValueType); 8] {
+fn format_symbol_value_types() -> [(&'static str, BackendValueType); 14] {
     let int32 = BackendValueType::Integer { signed: true, width: 32 };
     [
         (crate::runtime::PRINT_FORMAT_INT_SYMBOL, int32),
@@ -87,10 +121,54 @@ fn format_symbol_value_types() -> [(&'static str, BackendValueType); 8] {
             crate::runtime::PRINT_FORMAT_U64_STDERR_SYMBOL,
             BackendValueType::Integer { signed: false, width: 64 },
         ),
+        (crate::runtime::WRITE_FORMAT_BOOL_SYMBOL, int32),
+        (crate::runtime::WRITE_FORMAT_BOOL_STDERR_SYMBOL, int32),
+        (
+            crate::runtime::WRITE_FORMAT_I64_SYMBOL,
+            BackendValueType::Integer { signed: true, width: 64 },
+        ),
+        (
+            crate::runtime::WRITE_FORMAT_I64_STDERR_SYMBOL,
+            BackendValueType::Integer { signed: true, width: 64 },
+        ),
+        (
+            crate::runtime::WRITE_FORMAT_U64_SYMBOL,
+            BackendValueType::Integer { signed: false, width: 64 },
+        ),
+        (
+            crate::runtime::WRITE_FORMAT_U64_STDERR_SYMBOL,
+            BackendValueType::Integer { signed: false, width: 64 },
+        ),
     ]
 }
 
-pub(crate) fn append_format_externals(
+/// REQ-STD-0014: declares the runtime symbol of the intrinsic `flush()`, which takes no
+/// argument and returns an `i32` status.
+fn append_flush_external(
+    externals: &mut Vec<BackendExternal>,
+    required_symbols: &std::collections::BTreeSet<String>,
+) -> Result<(), BackendContractError> {
+    let symbol = crate::runtime::FLUSH_STDOUT_SYMBOL;
+    if !required_symbols.contains(symbol)
+        || externals.iter().any(|external| external.symbol.as_str() == symbol)
+    {
+        return Ok(());
+    }
+    externals.push(BackendExternal {
+        symbol: SymbolIdentity::external_raw(symbol)
+            .map_err(|error| unsupported(crate::lexer::SourceSpan::new(0, 0), error.to_string()))?,
+        parameters: Vec::new(),
+        return_value: BackendReturn {
+            role: None,
+            ty: BackendValueType::Integer { signed: true, width: 32 },
+            passing: BackendReturnMode::Direct,
+        },
+        runtime_pointer_return: false,
+    });
+    Ok(())
+}
+
+fn append_format_externals(
     externals: &mut Vec<BackendExternal>,
     required_symbols: &std::collections::BTreeSet<String>,
 ) -> Result<(), BackendContractError> {

@@ -6,10 +6,19 @@
 
 use std::fs;
 use std::process::{Command, Output};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 fn actus(label: &str, command: &str, source: &str) -> Output {
     let input = std::env::temp_dir()
-        .join(format!("actus-enum-payload-{label}-{}", std::process::id()))
+        .join(format!("actus-enum-payload-{label}-{}", unique_suffix()))
         .with_extension("act");
     fs::write(&input, source).expect("write fixture");
     let output = Command::new(env!("CARGO_BIN_EXE_actus"))
@@ -28,7 +37,7 @@ fn check_rejects_use_of_a_source_that_a_payload_took() {
     for (label, body, code) in [
         (
             "option-arena-place",
-            "erg arena: Arena[64] = Arena[64](); erg held: Option[Arena[64]] = Option[Arena[64]].Some(arena); erg node = arena.place(value: Node { value: 1, });",
+            "erg arena: Arena[64] = Arena[64](); erg held: Option[Arena[64]] = Option[Arena[64]].Some(arena); erg node = place(arena: ins arena, value: Node { value: 1, });",
             "E1005",
         ),
         (
@@ -66,7 +75,7 @@ fn check_rejects_use_of_a_source_that_a_payload_took() {
 
 #[test]
 fn check_rejects_an_arena_that_moves_into_a_payload_while_a_view_is_live() {
-    let body = "erg arena: Arena[64] = Arena[64](); erg node = arena.place(value: Node { value: 1, }); abs view = ref node; erg held = Option[Arena[64]].Some(arena); print(view.value);";
+    let body = "erg arena: Arena[64] = Arena[64](); erg node = place(arena: ins arena, value: Node { value: 1, }); abs view = ref node; erg held = Option[Arena[64]].Some(arena); println(int: view.value);";
     let output = actus("live-view", "check", &format!("{PRELUDE}verb main() {{ {body} }}"));
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("E1079"));
@@ -77,11 +86,14 @@ fn check_accepts_a_payload_that_takes_a_resource_nobody_reads_again() {
     for (label, body) in [
         (
             "arena",
-            "erg arena: Arena[64] = Arena[64](); erg held = Option[Arena[64]].Some(arena); print(1);",
+            "erg arena: Arena[64] = Arena[64](); erg held = Option[Arena[64]].Some(arena); println(int: 1);",
         ),
-        ("buffer", "erg buffer: Buffer = Buffer[4]; erg held = Mine.Buffer(buffer); print(1);"),
-        ("fresh", "erg held = Option[Arena[64]].Some(Arena[64]()); print(1);"),
-        ("scalar", "erg count: Int = 1; erg held = Option[Int].Some(count); print(count);"),
+        (
+            "buffer",
+            "erg buffer: Buffer = Buffer[4]; erg held = Mine.Buffer(buffer); println(int: 1);",
+        ),
+        ("fresh", "erg held = Option[Arena[64]].Some(Arena[64]()); println(int: 1);"),
+        ("scalar", "erg count: Int = 1; erg held = Option[Int].Some(count); println(int: count);"),
     ] {
         let output = actus(label, "check", &format!("{PRELUDE}verb main() {{ {body} }}"));
         assert!(output.status.success(), "{label}: {}", String::from_utf8_lossy(&output.stderr));
@@ -93,7 +105,7 @@ fn executes_an_arena_and_a_buffer_moved_into_payloads() {
     for (label, source, expected) in [
         (
             "arena",
-            "struct Node { value: Int, } verb main() -> Int { erg arena: Arena[64] = Arena[64](); erg node = arena.place(value: Node { value: 42, }); erg answer: Int = node.value; erg held: Option[Arena[64]] = Option[Arena[64]].Some(arena); return answer; }",
+            "struct Node { value: Int, } verb main() -> Int { erg arena: Arena[64] = Arena[64](); erg node = place(arena: ins arena, value: Node { value: 42, }); erg answer: Int = node.value; erg held: Option[Arena[64]] = Option[Arena[64]].Some(arena); return answer; }",
             42,
         ),
         (
@@ -103,7 +115,7 @@ fn executes_an_arena_and_a_buffer_moved_into_payloads() {
         ),
     ] {
         let root = std::env::temp_dir()
-            .join(format!("actus-enum-payload-run-{label}-{}", std::process::id()));
+            .join(format!("actus-enum-payload-run-{label}-{}", unique_suffix()));
         let input = root.with_extension("act");
         let output = root.with_extension("bin");
         fs::write(&input, source).expect("write fixture");

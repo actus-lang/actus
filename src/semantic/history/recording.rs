@@ -44,6 +44,7 @@ pub(in crate::semantic) fn end_of(span: SourceSpan) -> SourceSpan {
 
 impl SemanticModel {
     /// Sets the ownership state of the binding `index` and records the event.
+    /// REQ-OWN-0073: each ownership change is recorded as an event of the binding.
     pub(in crate::semantic) fn record_ownership(
         &mut self,
         index: usize,
@@ -55,6 +56,7 @@ impl SemanticModel {
     }
 
     /// Sets the access state of the binding `index` and records the event.
+    /// REQ-OWN-0073: each access change is recorded as an event of the binding.
     pub(in crate::semantic) fn record_access(
         &mut self,
         index: usize,
@@ -84,6 +86,7 @@ impl SemanticModel {
         self.push_event(index, transition.clone());
     }
 
+    /// REQ-OWN-0075: the history is only written; the analysis never reads it.
     fn push_event(&mut self, index: usize, transition: Transition) {
         let binding = &self.bindings[index];
         let event = OwnershipEvent {

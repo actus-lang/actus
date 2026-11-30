@@ -59,6 +59,8 @@ impl Analyzer {
         self.validate_missing_struct_fields(name, definition, &initialized, span)
     }
 
+    /// REQ-COPY-0001, REQ-COPY-0002: a struct literal moves its sources and copies nothing
+    /// implicitly.
     fn validate_struct_initializer(
         &mut self,
         name: &str,

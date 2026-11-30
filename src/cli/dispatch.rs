@@ -7,7 +7,7 @@ use crate::lexer::scan;
 use crate::parser::parse;
 
 use super::{
-    build, check, conformance, explain, fmt, lock, lsp, mcp, project, publish, test_runner,
+    build, check, conformance, explain, fix, fmt, lock, lsp, mcp, project, publish, test_runner,
     version, watch,
 };
 
@@ -51,6 +51,7 @@ fn dispatch_command(command: &str, arguments: Vec<String>) -> i32 {
         "init" => project::init_command(arguments),
         "test" => test_runner::test_command(arguments),
         "conformance" => conformance::conformance_command(arguments),
+        "fix" => fix::fix_command(arguments),
         "fmt" => fmt::fmt_command(arguments),
         "lsp" => lsp::lsp_command(arguments),
         "mcp" => mcp::mcp_command(arguments),
@@ -149,7 +150,7 @@ fn is_help_flag(argument: &str) -> bool {
 }
 
 fn usage_text() -> &'static str {
-    "usage: actus <command> [options]\n\nCommands:\n  new      Create a new Actus project.\n  init     Initialize an existing directory as an Actus project.\n  check    Parse, resolve, and validate without code generation.\n  parse    Parse one source file and print its AST.\n  explain  Explain a diagnostic code, such as E1140.\n  build    Compile an object or executable from a file or project.\n  run      Build and execute a program once.\n  watch    Re-check or rebuild after source changes.\n  test     Discover and run `meta test` verbs.\n  conformance  Report source structure and size conformance.\n  fmt      Format Actus sources, or check formatting.\n  lsp      Serve the Language Server Protocol over stdio.\n  mcp      Serve the Model Context Protocol over stdio.\n  lock     Synchronize or validate Actus.lock.\n  publish  Validate and publish a local package archive.\n\nRun `actus <command> --help` for command-specific options."
+    "usage: actus <command> [options]\n\nCommands:\n  new      Create a new Actus project.\n  init     Initialize an existing directory as an Actus project.\n  check    Parse, resolve, and validate without code generation.\n  parse    Parse one source file and print its AST.\n  explain  Explain a diagnostic code, such as E1140.\n  build    Compile an object or executable from a file or project.\n  run      Build and execute a program once.\n  watch    Re-check or rebuild after source changes.\n  test     Discover and run `meta test` verbs.\n  conformance  Report source structure and size conformance.\n  fix      Apply the safe fixes of diagnostics.\n  fmt      Format Actus sources, or check formatting.\n  lsp      Serve the Language Server Protocol over stdio.\n  mcp      Serve the Model Context Protocol over stdio.\n  lock     Synchronize or validate Actus.lock.\n  publish  Validate and publish a local package archive.\n\nRun `actus <command> --help` for command-specific options."
 }
 
 fn command_help_text(command: &str) -> Option<&'static str> {
@@ -162,6 +163,9 @@ fn command_help_text(command: &str) -> Option<&'static str> {
         ),
         "check" => Some(
             "usage: actus check [file.act] [--strict] [--format <human|json>] [--stdin-path <path>]\n\nParse, resolve, and validate an Actus project without code generation.\n\nWith `--stdin-path <path>` standard input is read as the text of the `.act` file `<path>` instead of the file on disk, for a file that is not saved yet; without a file argument `<path>` is the input. Nothing is written to disk, and `Actus.toml` and `Actus.lock` are still read from disk.\n\nWith `--format json` the result is one JSON document on standard output and nothing on standard error; the exit status is unchanged.",
+        ),
+        "fix" => Some(
+            "usage: actus fix [file.act] [--strict] [--dry-run] [--format <human|json>]\n\nCheck an Actus project the way `actus check` does and apply the `safe` fixes of its diagnostics, round after round, until none is left. A fix that changes behavior (`review`) is listed and never applied. A fix may edit several places of a program; its edits are applied together or not at all.\n\nThe rounds work on copies in memory. When they end, every changed `.act` source of the project is written once, through a temporary file in its directory that replaces it. `Actus.toml`, `Actus.lock`, files outside the project directory, and the sources of the standard library and of dependencies recorded in `Actus.lock` are never written; a safe fix in such a source is listed with its file.\n\nWith `--dry-run` nothing is written: the command prints a unified diff of every file that would change and the diagnostics that would remain.\n\nWith `--format json` the result is one JSON document on standard output and nothing on standard error.\n\nThe exit status is 0 when no diagnostic remains after the fixes (or would, with `--dry-run`), 1 when one remains, and 2 for a usage error.",
         ),
         "parse" => Some("usage: actus parse <file.act>\n\nParse a source file and print its AST."),
         "build" => Some(
@@ -224,6 +228,7 @@ mod tests {
             "watch",
             "test",
             "conformance",
+            "fix",
             "fmt",
             "lsp",
             "mcp",

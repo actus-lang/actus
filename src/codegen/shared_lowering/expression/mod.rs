@@ -19,3 +19,6 @@ mod state;
 
 pub(super) use lowering::lower_unit_call;
 pub(crate) use model::SharedExpressionProvider;
+
+#[cfg(test)]
+mod tests;

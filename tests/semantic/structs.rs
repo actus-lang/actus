@@ -10,6 +10,7 @@ fn analyze_source(
     analyze(&parse(tokens).expect("source should parse"))
 }
 
+/// REQ-OWN-0005, REQ-OWN-0021
 #[test]
 fn validates_mutable_struct_field_assignment() {
     analyze_source(
@@ -27,6 +28,7 @@ fn validates_mutable_struct_field_assignment() {
     ));
 }
 
+/// REQ-VIEW-0002, REQ-VIEW-0010
 #[test]
 fn rejects_mutation_through_abs_struct_fields() {
     let direct = analyze_source(
@@ -50,6 +52,7 @@ fn rejects_mutation_through_abs_struct_fields() {
     ));
 }
 
+/// REQ-OWN-0026
 #[test]
 fn rejects_assignment_between_inferred_struct_types() {
     let error = analyze_source(
@@ -63,6 +66,7 @@ fn rejects_assignment_between_inferred_struct_types() {
     ));
 }
 
+/// REQ-OWN-0026
 #[test]
 fn transfers_ownership_for_compatible_whole_struct_assignment() {
     let model = analyze_source(
@@ -121,6 +125,7 @@ fn accepts_identical_reexported_struct_definitions() {
         .expect("identical re-exported struct definitions should be accepted");
 }
 
+/// REQ-VIEW-0028
 #[test]
 fn rejects_persistent_instrumental_struct_fields() {
     let error = analyze_source("struct Session { ins scratch: Buffer, }")
@@ -193,10 +198,11 @@ fn rejects_missing_unknown_and_invalid_field_access() {
     ));
 }
 
+/// REQ-OWN-0006, REQ-OWN-0019, REQ-OWN-0025
 #[test]
 fn rejects_whole_struct_use_after_dat_transfer() {
     let error = analyze_source(
-        "struct Point { x: Int, } verb consume(dat point: Point) { } verb broken() { erg point = Point { x: 1, }; consume(point: point); inspect(point.x); }",
+        "struct Point { x: Int, } verb consume(dat point: Point) { } verb broken() { erg point = Point { x: 1, }; consume(point: dat point); inspect(point.x); }",
     )
     .expect_err("moved structs must not be reused");
     assert!(matches!(
@@ -208,7 +214,7 @@ fn rejects_whole_struct_use_after_dat_transfer() {
 #[test]
 fn rejects_partial_struct_use_after_field_move() {
     let error = analyze_source(
-        "struct Holder { erg payload: Buffer, value: Int, } verb consume(dat payload: Buffer) { drop(payload); } verb broken() { erg holder = Holder { payload: Buffer[4], value: 1, }; consume(payload: holder.payload); inspect(holder.payload); }",
+        "struct Holder { erg payload: Buffer, value: Int, } verb consume(dat payload: Buffer) { drop(payload); } verb broken() { erg holder = Holder { payload: Buffer[4], value: 1, }; consume(payload: dat holder.payload); inspect(holder.payload); }",
     )
     .expect_err("partially moved structs must not be reused");
     assert!(matches!(
@@ -217,10 +223,11 @@ fn rejects_partial_struct_use_after_field_move() {
     ));
 }
 
+/// REQ-OWN-0008
 #[test]
 fn tracks_nested_partial_moves_as_paths_for_lifo_cleanup() {
     let model = analyze_source(
-        "struct Inner { erg first: Buffer, erg second: Buffer, } struct Outer { erg inner: Inner, } verb consume(dat item: Buffer) { drop(item); } verb main() { erg outer = Outer { inner: Inner { first: Buffer[1], second: Buffer[2], }, }; consume(item: outer.inner.first); consume(item: outer.inner.second); }",
+        "struct Inner { erg first: Buffer, erg second: Buffer, } struct Outer { erg inner: Inner, } verb consume(dat item: Buffer) { drop(item); } verb main() { erg outer = Outer { inner: Inner { first: Buffer[1], second: Buffer[2], }, }; consume(item: dat outer.inner.first); consume(item: dat outer.inner.second); }",
     )
     .expect("nested field moves should remain valid and deterministic");
 
@@ -249,10 +256,11 @@ fn tracks_nested_partial_moves_as_paths_for_lifo_cleanup() {
     assert_eq!(partial_drop, &["inner.first", "inner.second"]);
 }
 
+/// REQ-OWN-0009
 #[test]
 fn rejects_nested_move_that_overlaps_an_existing_partial_move() {
     let error = analyze_source(
-        "struct Inner { erg first: Buffer, } struct Outer { erg inner: Inner, } verb consume(dat item: Inner) { } verb consume_buffer(dat item: Buffer) { drop(item); } verb main() { erg outer = Outer { inner: Inner { first: Buffer[1], }, }; consume(item: outer.inner); consume_buffer(item: outer.inner.first); }",
+        "struct Inner { erg first: Buffer, } struct Outer { erg inner: Inner, } verb consume(dat item: Inner) { } verb consume_buffer(dat item: Buffer) { drop(item); } verb main() { erg outer = Outer { inner: Inner { first: Buffer[1], }, }; consume(item: dat outer.inner); consume_buffer(item: outer.inner.first); }",
     )
     .expect_err("a nested field cannot be moved after its parent was moved");
 
@@ -262,6 +270,7 @@ fn rejects_nested_move_that_overlaps_an_existing_partial_move() {
     ));
 }
 
+/// REQ-VIEW-0001, REQ-VIEW-0004, REQ-VIEW-0010, REQ-OWN-0021
 #[test]
 fn freezes_struct_owner_for_field_borrow_and_restores_it() {
     let model = analyze_source(
@@ -281,6 +290,7 @@ fn freezes_struct_owner_for_field_borrow_and_restores_it() {
     ));
 }
 
+/// REQ-VIEW-0010, REQ-OWN-0023
 #[test]
 fn rejects_dat_move_of_a_frozen_struct_field() {
     let error = analyze_source(
@@ -297,12 +307,12 @@ fn rejects_dat_move_of_a_frozen_struct_field() {
 #[test]
 fn validates_method_receiver_roles_and_types() {
     analyze_source(
-        "struct Point { x: Int, } verb read(abs self: Point) -> Int { return self.x; } verb main() -> Int { erg source = Point { x: 7, }; abs point = ref source; return point.read(); }",
+        "struct Point { x: Int, } verb read(abs self: Point) -> Int { return self.x; } verb main() -> Int { erg source = Point { x: 7, }; abs point = ref source; return read(self: abs point); }",
     )
     .expect("an abs struct receiver should be valid");
 
     let error = analyze_source(
-        "struct Point { x: Int, } verb read(erg self: Point) -> Int { return self.x; } verb main() -> Int { abs point = ref Point { x: 7, }; return point.read(); }",
+        "struct Point { x: Int, } verb read(erg self: Point) -> Int { return self.x; } verb main() -> Int { abs point = ref Point { x: 7, }; return read(self: erg point); }",
     )
     .expect_err("an erg receiver must not be called through an abs binding");
     assert!(matches!(error.kind, SemanticErrorKind::InvalidArgumentRole { .. }));
@@ -311,7 +321,7 @@ fn validates_method_receiver_roles_and_types() {
 #[test]
 fn resolves_owned_dat_method_receivers_and_moves_the_receiver() {
     let model = analyze_source(
-        "struct File { value: Int, } verb consume(dat self: File) { } verb main() { erg file = File { value: 1, }; file.consume(); }",
+        "struct File { value: Int, } verb consume(dat self: File) { } verb main() { erg file = File { value: 1, }; consume(self: dat file); }",
     )
     .expect("dat method receivers should resolve");
     assert!(matches!(
@@ -324,10 +334,11 @@ fn resolves_owned_dat_method_receivers_and_moves_the_receiver() {
     ));
 }
 
+/// REQ-VIEW-0067
 #[test]
 fn rejects_abs_receiver_for_dat_method() {
     let error = analyze_source(
-        "struct File { value: Int, } verb consume(dat self: File) { } verb main() { erg source = File { value: 1, }; abs file = ref source; file.consume(); }",
+        "struct File { value: Int, } verb consume(dat self: File) { } verb main() { erg source = File { value: 1, }; abs file = ref source; consume(self: dat file); }",
     )
     .expect_err("a dat method must not consume an abs receiver");
     assert!(matches!(error.kind, SemanticErrorKind::InvalidDatArgument { .. }));

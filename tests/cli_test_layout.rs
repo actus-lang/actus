@@ -6,12 +6,21 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
 
 /// A project with a `math` module (private verb `private_value`, open verb
 /// `public_value`) and a `math::inner` submodule (open `inner_open`, private
 /// `inner_private`). `files` are written relative to the project root.
 fn project(name: &str, files: &[(&str, &str)]) -> PathBuf {
-    let root = std::env::temp_dir().join(format!("actus-layout-{name}-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("actus-layout-{name}-{}", unique_suffix()));
     let _ = fs::remove_dir_all(&root);
     let base = [
         ("Actus.toml", "[package]\nname = \"layout\"\nversion = \"0.1.0\"\nedition = \"alpha\"\n"),

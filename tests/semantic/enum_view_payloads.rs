@@ -24,21 +24,25 @@ fn analyze_main(body: &str) -> Result<(), SemanticErrorKind> {
     analyze_program(&format!("{PRELUDE}verb main() {{ {body} }}"))
 }
 
+/// REQ-VIEW-0018
 #[test]
 fn building_a_view_payload_and_reading_through_the_case_is_accepted() {
     analyze_main(
         "erg source: Buffer = Buffer[4]; erg slot = Slot.Held(source); \
-         erg total = length_of(slot: abs slot); print(total);",
+         erg total = length_of(slot: abs slot); println(int: total);",
     )
     .expect("the holder may be read while its source is frozen");
 }
 
 #[test]
 fn a_view_payload_of_a_unit_variant_is_accepted() {
-    analyze_main("erg slot = Slot.Empty; erg total = length_of(slot: abs slot); print(total);")
-        .expect("a variant without a payload holds no view");
+    analyze_main(
+        "erg slot = Slot.Empty; erg total = length_of(slot: abs slot); println(int: total);",
+    )
+    .expect("a variant without a payload holds no view");
 }
 
+/// REQ-VIEW-0018
 #[test]
 fn a_view_payload_freezes_its_source_while_the_holder_lives() {
     for (label, action, expected) in [
@@ -48,7 +52,7 @@ fn a_view_payload_freezes_its_source_while_the_holder_lives() {
     ] {
         let body = format!(
             "erg source: Buffer = Buffer[4]; erg slot = Slot.Held(source); {action} \
-             print(length_of(slot: abs slot));"
+             println(int: length_of(slot: abs slot));"
         );
         let error = analyze_main(&body).expect_err(label);
         assert!(format!("{error:?}").starts_with(expected), "{label}: {error:?}");
@@ -70,7 +74,7 @@ fn a_named_view_payload_field_freezes_its_source() {
 fn a_view_payload_source_is_free_again_once_the_holder_block_ends() {
     analyze_main(
         "erg source: Buffer = Buffer[4]; { erg slot = Slot.Held(source); \
-         print(length_of(slot: abs slot)); } drop(source);",
+         println(int: length_of(slot: abs slot)); } drop(source);",
     )
     .expect("the view ends with the block of its holder");
 }
@@ -95,6 +99,7 @@ fn a_generic_enum_with_an_abs_payload_rejects_a_scalar_instantiation() {
     .expect("a buffer can be viewed");
 }
 
+/// REQ-VIEW-0019
 #[test]
 fn a_scalar_view_payload_is_rejected() {
     for payload in ["abs Int", "abs u8", "abs Bool"] {
@@ -111,6 +116,7 @@ fn a_scalar_view_payload_is_rejected() {
     }
 }
 
+/// REQ-VIEW-0019
 #[test]
 fn a_named_field_scalar_view_payload_is_rejected() {
     let error = analyze_program("enum Slot { Held { count: abs Int, }, } verb main() {}")
@@ -118,6 +124,7 @@ fn a_named_field_scalar_view_payload_is_rejected() {
     assert!(matches!(error, SemanticErrorKind::ScalarViewType(_)), "{error:?}");
 }
 
+/// REQ-VIEW-0018
 #[test]
 fn a_view_of_an_inner_binding_cannot_be_stored_in_an_outer_holder() {
     let error = analyze_main(
@@ -128,6 +135,7 @@ fn a_view_of_an_inner_binding_cannot_be_stored_in_an_outer_holder() {
     assert!(matches!(error, SemanticErrorKind::BorrowedReturn { name } if name == "local"));
 }
 
+/// REQ-VIEW-0013
 #[test]
 fn returning_a_holder_of_a_local_view_is_rejected() {
     let error = analyze_program(&format!(
@@ -138,6 +146,7 @@ fn returning_a_holder_of_a_local_view_is_rejected() {
     assert!(matches!(error, SemanticErrorKind::BorrowedReturn { name } if name == "local"));
 }
 
+/// REQ-VIEW-0018, REQ-VIEW-0026
 #[test]
 fn a_case_variable_bound_from_a_view_payload_inherits_the_view() {
     let error = analyze_program(&format!(

@@ -293,6 +293,9 @@ impl Parser {
         Ok(expression)
     }
 
+    /// REQ-PARSE-0004: `target.name(arguments)` is a dotted call, the spelling as
+    /// written; `target.name` is a field access. Whether the target names an enum
+    /// type is not known here, so the registry resolves constructors afterwards.
     fn parse_member_access(
         &mut self,
         expression: Expr,
@@ -303,11 +306,10 @@ impl Parser {
             let start = expression_span(&expression).start;
             let arguments = self.parse_arguments()?;
             let end = self.expect_simple(TokenKind::RightParen, "`)`")?.span.end;
-            return Ok(Expr::MethodCall {
-                receiver: Box::new(expression),
-                method: field,
+            return Ok(Expr::DottedCall {
+                target: Box::new(expression),
+                name: field,
                 arguments,
-                resolved_type: None,
                 span: SourceSpan::new(start, end),
             });
         }

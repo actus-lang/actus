@@ -21,6 +21,9 @@ impl Analyzer {
     /// on an `abs` subject, a method with `abs self`) never reaches this check.
     /// The error says whether `copy(value: abs path)` is the fix, which holds
     /// when the type of the path is a copy type.
+    /// REQ-VIEW-0037: a struct, enum, pack, array or resource read by value through an `abs` view
+    /// (`E1010`) or an `ins` loan (`E1082`) is rejected. REQ-DIAG-0003: the message names the path
+    /// and the fix. REQ-VIEW-0038: a scalar is not judged.
     pub(in crate::semantic) fn reject_move_out_of_view(
         &self,
         expression: &Expr,
@@ -53,6 +56,10 @@ impl Analyzer {
     /// copy type, duplicated with `copy(value: abs xs[i])`; the error says
     /// whether that copy is the fix. A scalar element is a value and is
     /// never judged.
+    /// REQ-OWN-0031, REQ-OWN-0032: a by-value read of an array element is rejected in every
+    /// position that stores or hands over a value (`E1010`). REQ-DIAG-0004: the message names the
+    /// path and the fix. REQ-VIEW-0039: a scalar element is never judged. REQ-OWN-0056: the array
+    /// stays the owner of its elements, so none moves out of it.
     fn reject_move_out_of_element(
         &self,
         expression: &Expr,

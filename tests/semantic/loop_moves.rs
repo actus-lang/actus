@@ -21,14 +21,15 @@ fn analyze_main(body: &str) -> (String, Result<actus::semantic::SemanticModel, S
 
 const SOURCE: &str = "erg x: Buffer = Buffer[4]; erg n: Int = 0; ";
 
+/// REQ-OWN-0015
 #[test]
 fn a_move_that_reaches_the_next_iteration_is_rejected_at_the_move() {
     for (label, body, moved_text) in [
-        ("loop dat argument", "loop { if n > 2 { break; } eat(packet: x); n += 1; }", "x"),
+        ("loop dat argument", "loop { if n > 2 { break; } eat(packet: dat x); n += 1; }", "x"),
         ("loop drop", "loop { if n > 2 { break; } drop(x); n += 1; }", "drop(x);"),
-        ("for range", "for erg i in 0..3 { eat(packet: x); }", "x"),
-        ("nested loop", "loop { loop { eat(packet: x); break; } }", "x"),
-        ("nested for", "for erg i in 0..3 { for erg j in 0..3 { eat(packet: x); } }", "x"),
+        ("for range", "for erg i in 0..3 { eat(packet: dat x); }", "x"),
+        ("nested loop", "loop { loop { eat(packet: dat x); break; } }", "x"),
+        ("nested for", "for erg i in 0..3 { for erg j in 0..3 { eat(packet: dat x); } }", "x"),
         (
             "struct field",
             "loop { if n > 2 { break; } erg h = Holder { held: x, }; drop(h); n += 1; }",
@@ -46,12 +47,12 @@ fn a_move_that_reaches_the_next_iteration_is_rejected_at_the_move() {
         ),
         (
             "case arms",
-            "loop { case n { 1 => { eat(packet: x); }, _ => { eat(packet: x); }, }; }",
+            "loop { case n { 1 => { eat(packet: dat x); }, _ => { eat(packet: dat x); }, }; }",
             "x",
         ),
         (
             "continue after the move",
-            "loop { n += 1; if n > 3 { break; } if n > 1 { eat(packet: x); continue; } }",
+            "loop { n += 1; if n > 3 { break; } if n > 1 { eat(packet: dat x); continue; } }",
             "x",
         ),
     ] {
@@ -69,7 +70,7 @@ fn a_move_that_reaches_the_next_iteration_is_rejected_at_the_move() {
 #[test]
 fn a_field_moved_in_a_loop_is_rejected_for_the_owner() {
     let (_, result) = analyze_main(
-        "erg o = Owned { held: Buffer[4], }; for erg i in 0..3 { eat(packet: o.held); }",
+        "erg o = Owned { held: Buffer[4], }; for erg i in 0..3 { eat(packet: dat o.held); }",
     );
     let error = result.expect_err("the field is moved again by the next iteration");
     assert!(
@@ -80,17 +81,17 @@ fn a_field_moved_in_a_loop_is_rejected_for_the_owner() {
 #[test]
 fn a_move_followed_by_break_or_return_is_accepted() {
     for (label, body) in [
-        ("break", "loop { eat(packet: x); break; }"),
-        ("if break", "loop { n += 1; if n > 2 { eat(packet: x); break; } }"),
-        ("return", "loop { eat(packet: x); return; }"),
-        ("nested block", "loop { { eat(packet: x); break; } }"),
+        ("break", "loop { eat(packet: dat x); break; }"),
+        ("if break", "loop { n += 1; if n > 2 { eat(packet: dat x); break; } }"),
+        ("return", "loop { eat(packet: dat x); return; }"),
+        ("nested block", "loop { { eat(packet: dat x); break; } }"),
         (
             "every case arm leaves",
-            "loop { case n { 1 => { eat(packet: x); break; }, _ => { eat(packet: x); return; }, }; }",
+            "loop { case n { 1 => { eat(packet: dat x); break; }, _ => { eat(packet: dat x); return; }, }; }",
         ),
         (
             "both branches leave",
-            "loop { if n > 1 { eat(packet: x); break; } else { drop(x); return; } }",
+            "loop { if n > 1 { eat(packet: dat x); break; } else { drop(x); return; } }",
         ),
     ] {
         let (_, result) = analyze_main(&format!("{SOURCE}{body}"));
@@ -105,7 +106,7 @@ fn a_value_declared_inside_the_loop_is_new_in_every_iteration() {
     for (label, body) in [
         (
             "loop",
-            "erg n: Int = 0; loop { if n > 2 { break; } erg y: Buffer = Buffer[4]; eat(packet: y); n += 1; }",
+            "erg n: Int = 0; loop { if n > 2 { break; } erg y: Buffer = Buffer[4]; eat(packet: dat y); n += 1; }",
         ),
         ("for range", "for erg i in 0..3 { erg y: Buffer = Buffer[4]; drop(y); }"),
         (
@@ -130,11 +131,12 @@ fn a_loop_may_read_and_borrow_an_outer_value_without_moving_it() {
     }
 }
 
+/// REQ-OWN-0016
 #[test]
 fn a_move_before_a_break_of_a_for_loop_is_rejected_at_the_loop() {
     // The normal exit of a `for` keeps the value, so its paths disagree.
     let (_, result) =
-        analyze_main(&format!("{SOURCE}for erg i in 0..3 {{ eat(packet: x); break; }}"));
+        analyze_main(&format!("{SOURCE}for erg i in 0..3 {{ eat(packet: dat x); break; }}"));
     let error = result.expect_err("the break path moves x and the normal exit keeps it");
     assert!(
         matches!(&error.kind, SemanticErrorKind::BranchStateMismatch { name, .. } if name == "x"),

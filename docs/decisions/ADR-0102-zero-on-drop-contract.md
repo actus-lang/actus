@@ -25,19 +25,19 @@ The initial contract has these boundaries:
 - runtime-resource fields such as `Buffer`, `Region`, and `String` are
   rejected until their nested cleanup and zeroing order has a separate proof;
 - the compiler knows the exact concrete layout before accepting the attribute;
-- the value is zeroed only when the owner is being cleaned up; borrowing the
+- [REQ-CLEAN-0078] the value is zeroed only when the owner is being cleaned up; borrowing the
   value never clears the owner's storage;
-- cleanup includes normal scope exit, explicit `drop`, early return, loop
+- [REQ-CLEAN-0079] cleanup includes normal scope exit, explicit `drop`, early return, loop
   exits, and ownership-transfer paths that retain a live owner;
 - the zeroing operation is emitted through a dedicated native runtime bridge
   that uses volatile byte stores and cannot be replaced with an optimizable
   ordinary store or an allocation-heavy helper;
-- the compiler must emit the zeroing operation after any nested cleanup and
+- [REQ-CLEAN-0080] the compiler must emit the zeroing operation after any nested cleanup and
   before the storage becomes unreachable or is released.
 
-The contract is fail-closed. An unsupported representation, target, backend,
-or cleanup shape is a compilation error; the compiler must not silently omit
-the clearing operation.
+[REQ-CLEAN-0081] The contract is fail-closed. An unsupported representation,
+target, backend, or cleanup shape is a compilation error; the compiler must not
+silently omit the clearing operation.
 
 ## Alternatives rejected
 

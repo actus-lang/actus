@@ -24,44 +24,50 @@ fn analyze_main(body: &str) -> Result<actus::semantic::SemanticModel, SemanticEr
 
 const FRESH: &str = "erg h = Hv { a: Arena[128](), }; ";
 const PLACED: &str =
-    "erg h = Hv { a: Arena[128](), }; erg n = h.a.place(value: Node { value: 1, }); ";
-const VIEWED: &str = "erg h = Hv { a: Arena[128](), }; erg n = h.a.place(value: Node { value: 1, }); abs v = ref n; ";
+    "erg h = Hv { a: Arena[128](), }; erg n = place(arena: ins h.a, value: Node { value: 1, }); ";
+const VIEWED: &str = "erg h = Hv { a: Arena[128](), }; erg n = place(arena: ins h.a, value: Node { value: 1, }); abs v = ref n; ";
 
+/// REQ-OWN-0042, REQ-OWN-0043
 #[test]
 fn places_through_a_holder_built_from_a_fresh_arena() {
     analyze_main(&format!("{PLACED}return n.value;")).expect("a holder owns its arena");
 }
 
+/// REQ-OWN-0042, REQ-OWN-0045
 #[test]
 fn drops_a_holder_built_from_a_moved_arena() {
     analyze_main("erg arena: Arena[128] = Arena[128](); erg h = Hv { a: arena, }; drop(h);")
         .expect("the holder owns the arena it took, so giving it up is not a use after release");
 }
 
+/// REQ-OWN-0045
 #[test]
 fn reads_a_value_placed_before_the_arena_moved_into_a_holder() {
     analyze_main(
-        "erg arena: Arena[128] = Arena[128](); erg first = arena.place(value: Node { value: 1, }); erg h = Hv { a: arena, }; return first.value;",
+        "erg arena: Arena[128] = Arena[128](); erg first = place(arena: ins arena, value: Node { value: 1, }); erg h = Hv { a: arena, }; return first.value;",
     )
     .expect("the provenance of the placed value moved to the holder, which is live");
 }
 
+/// REQ-OWN-0043
 #[test]
 fn places_through_a_field_path_of_a_nested_holder() {
     analyze_main(
-        "erg l = Wrap { inner: Hv { a: Arena[128](), }, extra: 1, }; erg n = l.inner.a.place(value: Node { value: 1, }); return n.value;",
+        "erg l = Wrap { inner: Hv { a: Arena[128](), }, extra: 1, }; erg n = place(arena: ins l.inner.a, value: Node { value: 1, }); return n.value;",
     )
     .expect("a holder inside a holder places through its field path");
 }
 
+/// REQ-OWN-0043
 #[test]
 fn keeps_the_values_of_two_holders_apart() {
     analyze_main(&format!(
-        "{PLACED}erg g = Hv {{ a: Arena[128](), }}; erg m = g.a.place(value: Node {{ value: 2, }}); return n.value + m.value;"
+        "{PLACED}erg g = Hv {{ a: Arena[128](), }}; erg m = place(arena: ins g.a, value: Node {{ value: 2, }}); return n.value + m.value;"
     ))
     .expect("each holder has its own provenance");
 }
 
+/// REQ-OWN-0046
 #[test]
 fn moves_the_provenance_with_the_holder() {
     for (label, give) in [
@@ -74,26 +80,29 @@ fn moves_the_provenance_with_the_holder() {
     }
 }
 
+/// REQ-OWN-0046
 #[test]
 fn places_through_the_new_owner_of_a_holder() {
     analyze_main(&format!(
-        "{FRESH}erg o = h; erg n = o.a.place(value: Node {{ value: 3, }}); return n.value;"
+        "{FRESH}erg o = h; erg n = place(arena: ins o.a, value: Node {{ value: 3, }}); return n.value;"
     ))
     .expect("values placed through the new owner belong to it");
 }
 
+/// REQ-OWN-0046
 #[test]
 fn rejects_the_old_name_of_a_holder_that_moved() {
     let error = analyze_main(&format!(
-        "{FRESH}erg o = h; erg n = h.a.place(value: Node {{ value: 3, }}); return n.value;"
+        "{FRESH}erg o = h; erg n = place(arena: ins h.a, value: Node {{ value: 3, }}); return n.value;"
     ))
     .expect_err("the old name no longer holds the arena");
     assert!(matches!(error, SemanticErrorKind::UseAfterMove { name } if name == "h"));
 }
 
+/// REQ-OWN-0047
 #[test]
 fn rejects_a_value_read_after_its_holder_was_given_away() {
-    for (label, give) in [("drop", "drop(h);"), ("dat argument", "take(h: h);")] {
+    for (label, give) in [("drop", "drop(h);"), ("dat argument", "take(h: dat h);")] {
         let error = analyze_main(&format!("{PLACED}{give} return n.value;")).expect_err(label);
         assert!(
             matches!(error, SemanticErrorKind::ArenaReferenceReleased { arena, reference }
@@ -103,6 +112,7 @@ fn rejects_a_value_read_after_its_holder_was_given_away() {
     }
 }
 
+/// REQ-VIEW-0041
 #[test]
 fn rejects_giving_up_a_holder_while_a_view_of_its_values_is_live() {
     for (label, give) in [
@@ -122,9 +132,10 @@ fn rejects_giving_up_a_holder_while_a_view_of_its_values_is_live() {
     }
 }
 
+/// REQ-VIEW-0041
 #[test]
 fn rejects_moving_a_nested_holder_while_a_view_is_live() {
-    let place = "erg l = Wrap { inner: Hv { a: Arena[128](), }, extra: 1, }; erg n = l.inner.a.place(value: Node { value: 1, }); abs v = ref n; ";
+    let place = "erg l = Wrap { inner: Hv { a: Arena[128](), }, extra: 1, }; erg n = place(arena: ins l.inner.a, value: Node { value: 1, }); abs v = ref n; ";
     for (label, give) in [("drop", "drop(l);"), ("inner holder", "take(h: l.inner);")] {
         let error = analyze_main(&format!("{place}{give} return v.value;")).expect_err(label);
         assert!(
@@ -134,16 +145,18 @@ fn rejects_moving_a_nested_holder_while_a_view_is_live() {
     }
 }
 
+/// REQ-VIEW-0042
 #[test]
 fn rejects_moving_an_arena_into_a_holder_while_a_view_is_live() {
     let error = analyze_main(
-        "erg arena: Arena[128] = Arena[128](); erg first = arena.place(value: Node { value: 1, }); abs v = ref first; erg h = Hv { a: arena, }; return v.value;",
+        "erg arena: Arena[128] = Arena[128](); erg first = place(arena: ins arena, value: Node { value: 1, }); abs v = ref first; erg h = Hv { a: arena, }; return v.value;",
     )
     .expect_err("a live view blocks the move of its arena into a holder");
     assert!(matches!(error, SemanticErrorKind::ArenaReferenceLive { arena, reference }
         if arena == "arena" && reference == "v"));
 }
 
+/// REQ-VIEW-0041
 #[test]
 fn releases_a_holder_after_the_block_of_its_view_ended() {
     analyze_main(&format!(
@@ -152,24 +165,26 @@ fn releases_a_holder_after_the_block_of_its_view_ended() {
     .expect("a view in a closed block does not block the release");
 }
 
+/// REQ-VIEW-0043
 #[test]
 fn lends_the_arena_of_an_ins_holder_for_placement() {
     analyze_source(&format!(
-        "{PRELUDE}verb fill(ins h: Hv) -> Int {{ erg n = h.a.place(value: Node {{ value: 1, }}); return n.value; }} verb main() -> Int {{ {FRESH} return fill(h: ins h); }}"
+        "{PRELUDE}verb fill(ins h: Hv) -> Int {{ erg n = place(arena: ins h.a, value: Node {{ value: 1, }}); return n.value; }} verb main() -> Int {{ {FRESH} return fill(h: ins h); }}"
     ))
     .expect("an ins holder lends its arena");
 }
 
+/// REQ-VIEW-0043
 #[test]
 fn keeps_a_value_placed_in_an_ins_holder_inside_the_call() {
     for (label, source) in [
         (
             "return",
-            "verb leak(ins h: Hv) -> Node { erg n = h.a.place(value: Node { value: 1, }); return n; } verb main() {}",
+            "verb leak(ins h: Hv) -> Node { erg n = place(arena: ins h.a, value: Node { value: 1, }); return n; } verb main() {}",
         ),
         (
             "store into another ins parameter",
-            "verb leak(ins h: Hv, ins t: Node) { erg n = h.a.place(value: Node { value: 1, }); t = n; } verb main() {}",
+            "verb leak(ins h: Hv, ins t: Node) { erg n = place(arena: ins h.a, value: Node { value: 1, }); t = n; } verb main() {}",
         ),
     ] {
         let error = analyze_source(&format!("{PRELUDE}{source}")).expect_err(label);
@@ -177,23 +192,29 @@ fn keeps_a_value_placed_in_an_ins_holder_inside_the_call() {
     }
 }
 
+/// REQ-VIEW-0044
 #[test]
 fn rejects_placing_through_an_abs_holder_as_a_mutation_through_a_view() {
     for (label, source) in [
         (
             "parameter",
-            "verb f(abs h: Hv) -> Int { erg n = h.a.place(value: Node { value: 1, }); return n.value; } verb main() {}",
+            "verb f(abs h: Hv) -> Int { erg n = place(arena: ins h.a, value: Node { value: 1, }); return n.value; } verb main() {}",
         ),
         (
             "view binding",
-            "verb main() -> Int { erg h = Hv { a: Arena[128](), }; abs g = ref h; erg n = g.a.place(value: Node { value: 1, }); return n.value; }",
+            "verb main() -> Int { erg h = Hv { a: Arena[128](), }; abs g = ref h; erg n = place(arena: ins g.a, value: Node { value: 1, }); return n.value; }",
         ),
     ] {
         let error = analyze_source(&format!("{PRELUDE}{source}")).expect_err(label);
-        assert!(matches!(error, SemanticErrorKind::InvalidMutation { .. }), "{label}: {error:?}");
+        assert!(
+            matches!(&error, SemanticErrorKind::InvalidArgumentRole { callee, parameter }
+                if callee == "place" && parameter == "arena"),
+            "{label}: {error:?}"
+        );
     }
 }
 
+/// REQ-TYPE-0011
 #[test]
 fn rejects_an_arena_field_that_is_not_erg() {
     for (label, field) in [("no role", "a: Arena[64],"), ("abs", "abs a: Arena[64],")] {
@@ -207,6 +228,7 @@ fn rejects_an_arena_field_that_is_not_erg() {
     }
 }
 
+/// REQ-COPY-0026
 #[test]
 fn keeps_the_existing_errors_for_an_ins_arena_field_and_a_copy_struct() {
     let ins = analyze_source("struct Bad { ins a: Arena[64], } verb main() {}")
@@ -219,20 +241,21 @@ fn keeps_the_existing_errors_for_an_ins_arena_field_and_a_copy_struct() {
     );
 }
 
+/// REQ-OWN-0048
 #[test]
 fn rejects_a_holder_field_that_holds_a_value_of_the_holders_arena() {
     for (label, body) in [
         (
             "literal",
-            "erg arena: Arena[128] = Arena[128](); erg n = arena.place(value: Node { value: 1, }); erg h = Hv2 { a: arena, n: n, };",
+            "erg arena: Arena[128] = Arena[128](); erg n = place(arena: ins arena, value: Node { value: 1, }); erg h = Hv2 { a: arena, n: n, };",
         ),
         (
             "literal with a view",
-            "erg arena: Arena[128] = Arena[128](); erg n = arena.place(value: Node { value: 1, }); abs v = ref n; erg h = Hv2 { n: v, a: arena, };",
+            "erg arena: Arena[128] = Arena[128](); erg n = place(arena: ins arena, value: Node { value: 1, }); abs v = ref n; erg h = Hv2 { n: v, a: arena, };",
         ),
         (
             "assignment",
-            "erg h = Hv2 { a: Arena[128](), n: Node { value: 0, }, }; erg n = h.a.place(value: Node { value: 1, }); h.n = n;",
+            "erg h = Hv2 { a: Arena[128](), n: Node { value: 0, }, }; erg n = place(arena: ins h.a, value: Node { value: 1, }); h.n = n;",
         ),
     ] {
         let error = analyze_main(body).expect_err(label);
@@ -243,10 +266,11 @@ fn rejects_a_holder_field_that_holds_a_value_of_the_holders_arena() {
     }
 }
 
+/// REQ-OWN-0048
 #[test]
 fn rejects_the_self_reference_of_an_ins_holder() {
     let error = analyze_source(&format!(
-        "{PRELUDE}verb f(ins h: Hv2) {{ erg n = h.a.place(value: Node {{ value: 1, }}); h.n = n; }} verb main() {{}}"
+        "{PRELUDE}verb f(ins h: Hv2) {{ erg n = place(arena: ins h.a, value: Node {{ value: 1, }}); h.n = n; }} verb main() {{}}"
     ))
     .expect_err("an ins holder cannot keep a value of its own arena either");
     assert!(matches!(
@@ -255,6 +279,7 @@ fn rejects_the_self_reference_of_an_ins_holder() {
     ));
 }
 
+/// REQ-OWN-0048
 #[test]
 fn accepts_a_holder_field_that_holds_a_plain_value() {
     analyze_main(
@@ -266,7 +291,7 @@ fn accepts_a_holder_field_that_holds_a_plain_value() {
 #[test]
 fn rejects_a_holder_that_takes_a_value_of_another_arena() {
     let error = analyze_main(
-        "erg arena: Arena[128] = Arena[128](); erg n = arena.place(value: Node { value: 1, }); erg h = Hv2 { a: Arena[128](), n: n, };",
+        "erg arena: Arena[128] = Arena[128](); erg n = place(arena: ins arena, value: Node { value: 1, }); erg h = Hv2 { a: Arena[128](), n: n, };",
     )
     .expect_err("a holder has one provenance");
     assert!(matches!(error, SemanticErrorKind::CrossArenaReference { name } if name == "n"));

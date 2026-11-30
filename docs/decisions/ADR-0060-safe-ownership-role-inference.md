@@ -11,6 +11,8 @@ uniquely determined by the binding and the callee signature. Repeating
 `abs` and `ins` in every call makes ownership-safe code harder to read without
 adding information in those cases.
 
+This relaxes the mandatory call-site role of ADR-0020 for the cases below.
+
 Role inference must not become implicit ownership transfer. A wrong inference
 could change cleanup, borrowing, or caller binding state, so the compiler must
 only infer a role when the binding role and the call contract identify exactly
@@ -18,21 +20,27 @@ one safe result.
 
 ## Decision
 
-The first inference profile applies only to static calls whose resolved
-parameter role is `abs` or `ins`:
+[REQ-OWN-0059] The first inference profile applies only to static calls whose
+resolved parameter role is `abs` or `ins`:
 
-1. An omitted role for an `abs` parameter is inferred only when the expression
+1. [REQ-VIEW-0083] An omitted role for an `abs` parameter is inferred only when the expression
    is a readable `abs` binding and passes the existing read-only validation.
-2. An omitted role for an `ins` parameter is inferred only when the expression
+2. [REQ-VIEW-0084] An omitted role for an `ins` parameter is inferred only when the expression
    is an `ins` binding with an active mutable ownership state and passes the
    existing exclusive-loan validation.
-3. The compiler never infers `erg` or `dat`.
-4. The compiler never infers through dynamic dispatch, unresolved calls,
+3. [REQ-OWN-0060] The compiler never infers `erg` or `dat`.
+4. [REQ-OWN-0061] The compiler never infers through dynamic dispatch, unresolved calls,
    external ABI boundaries, generic ambiguity, aggregates, buffers, resources,
    field mutation, or expressions with more than one possible ownership root.
-5. An explicit role always wins and is preserved with its source span.
-6. If an omitted role cannot be proven by this profile, existing argument-role
+5. [REQ-OWN-0062] An explicit role always wins and is preserved with its source span.
+6. [REQ-OWN-0063] If an omitted role cannot be proven by this profile, existing argument-role
    validation rejects the call. The caller must write the explicit role.
+
+[REQ-OWN-0078] An argument to an `erg` or `dat` parameter that is a binding or a field path of a non-scalar value must be written with its role; an omitted role is rejected with `E1016`, and the fix writes the declared role. A scalar value and a fresh owned value need no role.
+
+The rule follows from the role model: a participant that is handed over must be named as handed over. An `erg` or `dat` argument that is a binding or a field path moves its source out of the caller (ADR-0124), so the call site is the only place where the reader sees that the caller gives the value up. A scalar is a value that is copied (ADR-0126) and a fresh owned value belongs to nobody else (ADR-0129), so nothing leaves the caller and the role adds no information. For a parameter of generic type the argument's own type decides. The fix inserts the role the parameter declares, which is the role the compiler already executed, so it is `safe` and the meaning of the program does not change. The explicit receiver form `verb(self: x)` is an ordinary argument and follows the rule.
+
+Until ADR-0134, a receiver written as `x.verb()` was exempt from REQ-OWN-0078, because the form has no place for a role. The exemption ended with ADR-0134: the method spelling is rejected with `E1152`, and the receiver is an ordinary argument, `verb(self: dat x)`, that follows this rule. ADR-0134 moved these three tests to the explicit form: tests/semantic/roles.rs `resolves_dat_receivers_and_moves_the_receiver_owner`, tests/semantic/structs.rs `resolves_owned_dat_method_receivers_and_moves_the_receiver` and tests/structs_cli.rs `executes_direct_dat_method_dispatch`.
 
 The AST keeps the parsed role and role span. Semantic analysis creates a
 resolved argument view for validation and records whether each call argument
@@ -48,7 +56,7 @@ resolved call contract and does not perform role inference itself.
 - Diagnostics retain the original argument span. An explicit role is reported
   at its role span when available; an inferred role is reported at the
   argument expression span.
-- Resolution is deterministic and depends only on the static signature,
+- [REQ-OWN-0064] Resolution is deterministic and depends only on the static signature,
   binding role, ownership state, access state, and expression shape.
 
 ## Rejected alternatives

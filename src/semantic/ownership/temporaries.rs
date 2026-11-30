@@ -16,6 +16,8 @@ impl Analyzer {
     /// `expression` at `statement_span` when the statement discards it: a
     /// call written with its `;`. The tail of a block without `;` is the
     /// block's value, which its receiver owns.
+    /// REQ-CLEAN-0040, REQ-CLEAN-0041: a discarded call result is a temporary released at the end
+    /// of its statement.
     pub(in crate::semantic) fn release_discarded_value(
         &mut self,
         expression: &Expr,
@@ -43,6 +45,8 @@ impl Analyzer {
     /// outermost read of a path releases it: the read of a value that would
     /// move (a struct, an enum, a resource) is an inner step of a longer
     /// path, or a move out of a temporary, which is rejected elsewhere.
+    /// REQ-CLEAN-0040, REQ-CLEAN-0041: a call read through a field or an element is released after
+    /// the outermost read.
     pub(in crate::semantic) fn release_read_temporary(&mut self, expression: &Expr) {
         let Some(call) = temporary_root(expression) else { return };
         if self.is_move_only_aggregate(expression) || self.resolved_type_name(expression).is_none()

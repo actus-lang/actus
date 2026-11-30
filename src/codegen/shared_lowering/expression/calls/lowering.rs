@@ -4,7 +4,7 @@ use super::super::super::super::{
 };
 use super::super::super::errors::{expression_span, unsupported};
 use super::super::SharedExpressionProvider;
-use super::{arguments, constructors, loan, print, resolution, runtime};
+use super::{arguments, constructors, dynamic, loan, print, resolution, runtime};
 use crate::ast::{Expr, IntrinsicKind, lookup_call_intrinsic};
 use crate::lexer::SourceSpan;
 
@@ -21,8 +21,7 @@ pub(in crate::codegen::shared_lowering::expression) fn lower_call(
     expression: &Expr,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<BackendValueId, BackendContractError> {
-    let Expr::Call { callee, resolved_type, generic_arguments, arguments, span, .. } = expression
-    else {
+    let Expr::Call { callee, generic_arguments, arguments, span, .. } = expression else {
         return Err(unsupported(expression_span(expression), "call expression expected"));
     };
     if let Some(value) = super::super::layout::lower_intrinsic(
@@ -37,17 +36,16 @@ pub(in crate::codegen::shared_lowering::expression) fn lower_call(
     if is_scalar_copy_intrinsic(provider, callee) {
         return lower_copy_call(provider, arguments, *span, instructions);
     }
-    if arguments.is_empty() && callee.starts_with("Array[") {
-        let type_name = resolved_type.as_ref().ok_or_else(|| {
-            unsupported(*span, "array constructor reached codegen without a resolved type")
-        })?;
-        return constructors::lower_array_constructor(provider, type_name, *span, instructions);
+    if crate::ast::is_flush_call(callee, arguments) {
+        return lower_flush_call(provider, callee, *span, instructions);
     }
-    if arguments.is_empty() && callee.starts_with("Arena[") {
-        let type_name = resolved_type.as_ref().ok_or_else(|| {
-            unsupported(*span, "arena constructor reached codegen without a resolved type")
-        })?;
-        return super::super::arena::lower_constructor(provider, type_name, *span, instructions);
+    if let Some(value) =
+        constructors::lower_collection_constructor(provider, expression, instructions)?
+    {
+        return Ok(value);
+    }
+    if let Some(method) = dynamic::explicit_method(callee) {
+        return dynamic::lower_explicit_value(provider, method, arguments, *span, instructions);
     }
     let lowered = arguments::lower_arguments(provider, callee, arguments, *span, instructions)?;
     let arguments = lowered.values;
@@ -75,13 +73,39 @@ pub(in crate::codegen::shared_lowering::expression) fn lower_call(
     lower_user_call(provider, callee, arguments, lowered.writebacks, *span, instructions)
 }
 
+/// REQ-STD-0014: lowers the intrinsic `flush()` to a call of the stdout flush symbol, which
+/// takes no argument.
+fn lower_flush_call(
+    provider: &mut SharedExpressionProvider<'_>,
+    callee: &str,
+    span: SourceSpan,
+    instructions: &mut Vec<BackendInstruction>,
+) -> Result<BackendValueId, BackendContractError> {
+    runtime::lower_runtime_call(
+        provider,
+        callee,
+        crate::runtime::FLUSH_STDOUT_SYMBOL,
+        BackendValueType::Integer { signed: true, width: 32 },
+        Vec::new(),
+        span,
+        instructions,
+    )
+}
+
 fn is_print_intrinsic_call(
     provider: &SharedExpressionProvider<'_>,
     callee: &str,
     arguments: &[crate::ast::Argument],
 ) -> bool {
-    if !matches!(lookup_call_intrinsic(callee), Some(IntrinsicKind::Print | IntrinsicKind::Eprint))
-    {
+    if !matches!(
+        lookup_call_intrinsic(callee),
+        Some(
+            IntrinsicKind::Print
+                | IntrinsicKind::Eprint
+                | IntrinsicKind::Println
+                | IntrinsicKind::Eprintln
+        )
+    ) {
         return false;
     }
     // With a `print` or `eprint` verb in scope, such as std::io's, a call
@@ -89,7 +113,7 @@ fn is_print_intrinsic_call(
     if provider.return_types.contains_key(callee) && !crate::semantic::print_uses_label(arguments) {
         return false;
     }
-    !(callee == "eprint"
+    !(matches!(callee, "eprint" | "eprintln")
         && arguments.len() == 1
         && arguments[0].name.as_deref() == Some("buffer")
         && provider.return_types.contains_key(callee))
@@ -131,6 +155,8 @@ fn is_scalar_copy_intrinsic(provider: &SharedExpressionProvider<'_>, callee: &st
         && !provider.return_types.contains_key(callee)
 }
 
+/// REQ-COPY-0016: the copy is a value of its own on every back end.
+/// REQ-CG-0005: the validated operand is lowered directly as a value, without identity arithmetic.
 fn lower_copy_call(
     provider: &mut SharedExpressionProvider<'_>,
     arguments: &[crate::ast::Argument],
@@ -156,7 +182,7 @@ fn lower_copy_call(
     Ok(copy)
 }
 
-fn remember_return_metadata(
+pub(super) fn remember_return_metadata(
     provider: &mut SharedExpressionProvider<'_>,
     result: BackendValueId,
     callee: &str,
@@ -187,6 +213,10 @@ pub(in crate::codegen::shared_lowering::expression) fn lower_unit_call(
     let Expr::Call { callee, arguments, span, .. } = expression else {
         return Err(unsupported(expression_span(expression), "unit call expected"));
     };
+    if let Some(method) = dynamic::explicit_method(callee) {
+        dynamic::lower_explicit_call(provider, method, arguments, *span, instructions)?;
+        return Ok(());
+    }
     let lowered = arguments::lower_arguments(provider, callee, arguments, *span, instructions)?;
     instructions.push(BackendInstruction::Call {
         callee: provider.callee_for(callee, *span)?,

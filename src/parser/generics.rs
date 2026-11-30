@@ -58,6 +58,7 @@ impl Parser {
 
     /// Parses the type of an enum payload: a value type or an `abs` view. The
     /// `ins`, `erg` and `dat` roles are not payload types and are rejected.
+    /// REQ-PARSE-0002: only a value or an `abs` view is a payload type.
     pub(super) fn parse_payload_type_name(&mut self) -> Result<TypeName, ParseError> {
         let rejected = self
             .peek()

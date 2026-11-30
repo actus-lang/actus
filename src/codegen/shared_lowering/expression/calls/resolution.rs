@@ -8,6 +8,11 @@ pub(super) fn callee_for(
     callee: &str,
     span: SourceSpan,
 ) -> Result<SymbolIdentity, BackendContractError> {
+    if let Some((method, type_key)) =
+        super::super::super::receiver_calls::split_performance_callee(callee)
+    {
+        return performed_callee(provider, method, type_key, span);
+    }
     if callee == provider.verb_name {
         return Ok(provider.current_symbol.clone());
     }
@@ -36,4 +41,18 @@ pub(super) fn callee_for(
         })
         .map_or_else(|| SymbolIdentity::new(provider.namespace, SymbolKind::Verb, callee), Ok)
         .map_err(|error| super::super::super::errors::unsupported(span, error.to_string()))
+}
+
+/// REQ-TYPE-0012: the symbol of the performed method that a call resolved to.
+/// A call on a `dynamic` receiver has no static symbol; it is dispatched
+/// through the vtable of the receiver (REQ-CG-0012).
+fn performed_callee(
+    provider: &SharedExpressionProvider<'_>,
+    method: &str,
+    type_key: &str,
+    span: SourceSpan,
+) -> Result<SymbolIdentity, BackendContractError> {
+    provider.performance_symbols.get(&(type_key.to_owned(), method.to_owned())).cloned().ok_or_else(
+        || super::super::super::errors::unsupported(span, "performed method has no static symbol"),
+    )
 }

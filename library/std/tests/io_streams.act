@@ -25,9 +25,9 @@ verb copy_transfers_cursor_streams() -> Int {
         },
     };
     erg offset = 0;
-    writer.seek(offset: offset);
+    seek(self: ins writer, offset: offset);
     erg copied = Buffer[0];
-    erg read_back = writer.read(buffer: ins copied);
+    erg read_back = read(self: ins writer, buffer: ins copied);
     return case dat read_back {
         Result.Ok(count) => case count {
             2 => 0,
@@ -184,64 +184,10 @@ verb stdin_eof_is_typed() -> Int {
 }
 
 meta effect("blocking")
-verb emit_standard_output(abs text: Buffer) -> Int {
-    erg value = 0;
-    erg integer = print_int(value: value);
-    erg printed = printb(text: abs text);
-    erg line = printlnb(text: abs text);
-    case dat integer {
-        Result.Ok(_) => {},
-        Result.Err(_) => {
-            return 1;
-        },
-    };
-    case dat printed {
-        Result.Ok(_) => {},
-        Result.Err(_) => {
-            return 1;
-        },
-    };
-    return case dat line {
-        Result.Ok(_) => 0,
-        Result.Err(_) => 1,
-    };
-}
-
-meta effect("blocking")
-verb emit_error_output(abs text: Buffer) -> Int {
-    erg value = 0;
-    erg integer = eprint_int(value: value);
-    erg printed = eprint(buffer: abs text);
-    erg line = eprintln(buffer: abs text);
-    case dat integer {
-        Result.Ok(_) => {},
-        Result.Err(_) => {
-            return 1;
-        },
-    };
-    case dat printed {
-        Result.Ok(_) => {},
-        Result.Err(_) => {
-            return 1;
-        },
-    };
-    return case dat line {
-        Result.Ok(_) => 0,
-        Result.Err(_) => 1,
-    };
-}
-
-meta effect("blocking")
 verb emit_buffer_output(abs text: Buffer) -> Int {
     erg written = write(buffer: abs text);
-    erg flushed = flush();
-    case dat written {
-        Result.Ok(_) => {},
-        Result.Err(_) => {
-            return 1;
-        },
-    };
-    return case dat flushed {
+    flush();
+    return case dat written {
         Result.Ok(_) => 0,
         Result.Err(_) => 1,
     };
@@ -251,19 +197,5 @@ meta test
 meta effect("blocking")
 verb output_wrappers_return_typed_status() -> Int {
     erg text = Buffer[0];
-    erg standard = emit_standard_output(text: abs text);
-    case standard {
-        0 => {},
-        _ => {
-            return 1;
-        },
-    };
-    erg error = emit_error_output(text: abs text);
-    case error {
-        0 => {},
-        _ => {
-            return 1;
-        },
-    };
     return emit_buffer_output(text: abs text);
 }

@@ -39,7 +39,7 @@ fn accepts_dynamic_abs_parameter_for_a_performed_type() {
 
 #[test]
 fn dynamic_role_calls_propagate_the_role_effect_contract() {
-    let source = "struct File { value: Int, } role Writer { meta effect(\"filesystem\") verb write(abs self: File) -> Int; } perform Writer for File { meta effect(\"filesystem\") verb write(abs self: File) -> Int { return self.value; } } verb send(abs writer: dynamic Writer) -> Int { return writer.write(); }";
+    let source = "struct File { value: Int, } role Writer { meta effect(\"filesystem\") verb write(abs self: File) -> Int; } perform Writer for File { meta effect(\"filesystem\") verb write(abs self: File) -> Int { return self.value; } } verb send(abs writer: dynamic Writer) -> Int { return write(self: abs writer); }";
     let error = analyze_source(source).expect_err("dynamic callers must declare role effects");
     assert!(matches!(
         error.kind,
@@ -87,6 +87,36 @@ fn rejects_dynamic_argument_without_matching_performance() {
         error.kind,
         SemanticErrorKind::DynamicRoleMismatch { role, found }
             if role == "Writer" && found == "Other"
+    ));
+}
+
+/// REQ-TYPE-0013
+#[test]
+fn accepts_passing_a_dynamic_object_on_to_a_parameter_of_the_same_role() {
+    let source = format!(
+        "{WRITER_SOURCE}
+         verb inner(abs writer: dynamic Writer) -> Int {{ return 0; }}
+         verb outer(abs writer: dynamic Writer) -> Int {{ return inner(writer: writer); }}"
+    );
+    analyze_source(&source).expect("a dynamic object of the role is a dynamic object of the role");
+}
+
+/// REQ-TYPE-0013
+#[test]
+fn rejects_passing_a_dynamic_object_to_a_parameter_of_another_role() {
+    let source = format!(
+        "{WRITER_SOURCE}
+         role Reader {{ verb read(abs self: File) -> Int; }}
+         perform Reader for File {{
+             verb read(abs self: File) -> Int {{ return self.value; }}
+         }}
+         verb inner(abs reader: dynamic Reader) -> Int {{ return 0; }}
+         verb outer(abs writer: dynamic Writer) -> Int {{ return inner(reader: writer); }}"
+    );
+    let error = analyze_source(&source).expect_err("a Writer object is not a Reader object");
+    assert!(matches!(
+        error.kind,
+        SemanticErrorKind::DynamicRoleMismatch { role, .. } if role == "Reader"
     ));
 }
 

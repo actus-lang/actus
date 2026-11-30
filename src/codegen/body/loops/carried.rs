@@ -54,9 +54,7 @@ fn collect_statement_ins_argument_names(statement: &Stmt, names: &mut Vec<String
         Stmt::If { condition, then_branch, else_branch, .. } => {
             collect_expression_ins_argument_names(condition, names);
             collect_ins_argument_names(then_branch, names);
-            if let Some(IfBranch::Block(block)) = else_branch {
-                collect_ins_argument_names(block, names);
-            }
+            collect_else_ins_argument_names(else_branch.as_ref(), names);
         }
         Stmt::Loop(block) | Stmt::Block(block) => collect_ins_argument_names(block, names),
         Stmt::ForRange { start, end, body, .. } => {
@@ -79,9 +77,14 @@ fn collect_statement_ins_argument_names(statement: &Stmt, names: &mut Vec<String
     }
 }
 
-fn collect_expression_ins_argument_names(expression: &Expr, names: &mut Vec<String>) {
+pub(in crate::codegen::body) fn collect_expression_ins_argument_names(
+    expression: &Expr,
+    names: &mut Vec<String>,
+) {
     match expression {
-        Expr::Call { arguments, .. } => collect_call_ins_argument_names(arguments, names),
+        Expr::Call { arguments, .. } | Expr::Constructor { arguments, .. } => {
+            collect_call_ins_argument_names(arguments, names)
+        }
         Expr::Grouping { expression, .. }
         | Expr::Unary { expression, .. }
         | Expr::Cast { expression, .. }
@@ -107,14 +110,9 @@ fn collect_expression_ins_argument_names(expression: &Expr, names: &mut Vec<Stri
         Expr::If { condition, then_branch, else_branch, .. } => {
             collect_expression_ins_argument_names(condition, names);
             collect_ins_argument_names(then_branch, names);
-            if let Some(IfBranch::Block(block)) = else_branch {
-                collect_ins_argument_names(block, names);
-            }
+            collect_else_ins_argument_names(else_branch.as_ref(), names);
         }
-        Expr::MethodCall { receiver, arguments, .. } => {
-            collect_expression_ins_argument_names(receiver, names);
-            collect_call_ins_argument_names(arguments, names);
-        }
+        Expr::DottedCall { .. } => unreachable!("a dotted call never reaches code generation"),
         Expr::Identifier { .. }
         | Expr::Integer { .. }
         | Expr::BoolLiteral { .. }
@@ -160,15 +158,14 @@ fn collect_ins_place_name(argument: &Argument, names: &mut Vec<String>) {
 
 fn collect_statement_assignment_names(statement: &Stmt, names: &mut Vec<String>) {
     match statement {
-        Stmt::Assignment { target: Place::Binding { name, .. }, .. }
-        | Stmt::CompoundAssignment { target: Place::Binding { name, .. }, .. } => {
+        Stmt::Assignment { target: Place::Binding { name, .. }, value, .. }
+        | Stmt::CompoundAssignment { target: Place::Binding { name, .. }, value, .. } => {
             names.push(name.clone());
+            collect_expression_assignment_names(value, names);
         }
         Stmt::If { then_branch, else_branch, .. } => {
             collect_assignment_names(then_branch, names);
-            if let Some(IfBranch::Block(block)) = else_branch {
-                collect_assignment_names(block, names);
-            }
+            collect_else_assignment_names(else_branch.as_ref(), names);
         }
         Stmt::Loop(block) | Stmt::Block(block) => collect_assignment_names(block, names),
         Stmt::ForRange { body, .. } | Stmt::ForArray { body, .. } => {
@@ -201,10 +198,57 @@ pub(in crate::codegen::body) fn collect_expression_assignment_names(
         }
         Expr::If { then_branch, else_branch, .. } => {
             collect_assignment_names(then_branch, names);
-            if let Some(IfBranch::Block(block)) = else_branch {
-                collect_assignment_names(block, names);
-            }
+            collect_else_assignment_names(else_branch.as_ref(), names);
         }
         _ => {}
+    }
+}
+
+/// The names that the `else` of an `if`, with its `else if` chain, assigns.
+/// REQ-CG-0010
+pub(in crate::codegen::body) fn collect_else_assignment_names(
+    branch: Option<&IfBranch>,
+    names: &mut Vec<String>,
+) {
+    match branch {
+        Some(IfBranch::Block(block)) => collect_assignment_names(block, names),
+        Some(IfBranch::ElseIf(nested)) => collect_expression_assignment_names(nested, names),
+        None => {}
+    }
+}
+
+/// The names that the `else` of an `if`, with its `else if` chain, lends as
+/// `ins` arguments.
+/// REQ-CG-0010
+pub(in crate::codegen::body) fn collect_else_ins_argument_names(
+    branch: Option<&IfBranch>,
+    names: &mut Vec<String>,
+) {
+    match branch {
+        Some(IfBranch::Block(block)) => collect_ins_argument_names(block, names),
+        Some(IfBranch::ElseIf(nested)) => collect_expression_ins_argument_names(nested, names),
+        None => {}
+    }
+}
+
+/// The names that the arms of a `case` assign, in `names`, and lend as `ins`
+/// arguments, in `lent`.
+/// REQ-CG-0010
+pub(in crate::codegen::body) fn collect_case_branch_names(
+    branches: &[crate::ast::CaseBranch],
+    names: &mut Vec<String>,
+    lent: &mut Vec<String>,
+) {
+    for branch in branches {
+        match &branch.body {
+            CaseBody::Block(block) => {
+                collect_assignment_names(block, names);
+                collect_ins_argument_names(block, lent);
+            }
+            CaseBody::Expression(expression) => {
+                collect_expression_assignment_names(expression, names);
+                collect_expression_ins_argument_names(expression, lent);
+            }
+        }
     }
 }

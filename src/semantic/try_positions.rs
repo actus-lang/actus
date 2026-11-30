@@ -19,6 +19,7 @@ use crate::lexer::SourceSpan;
 
 /// The first `?` of the normalized `program` that is not the whole value of a
 /// statement, with a description of the place it stands in.
+/// REQ-TYPE-0010: a `?` that cannot return early from where it stands is rejected with `E1016`.
 pub(super) fn misplaced_try(program: &Program) -> Option<(SourceSpan, String)> {
     program.declarations.iter().find_map(|declaration| match declaration {
         TopLevelDecl::Verb(verb) => block_try(&verb.body, false),
@@ -145,12 +146,14 @@ fn expression_try(expression: &Expr, place: &str) -> Option<(SourceSpan, String)
             let place = if constructor { place.to_owned() } else { arguments_of(callee) };
             arguments.iter().find_map(|argument| expression_try(&argument.expression, &place))
         }
-        Expr::MethodCall { receiver, method, arguments, .. } => {
-            let constructor = super::nested_tries::names_a_type(receiver);
-            let place = if constructor { place.to_owned() } else { arguments_of(method) };
-            expression_try(receiver, &place).or_else(|| {
+        Expr::DottedCall { target, name, arguments, .. } => {
+            let place = arguments_of(name);
+            expression_try(target, &place).or_else(|| {
                 arguments.iter().find_map(|argument| expression_try(&argument.expression, &place))
             })
+        }
+        Expr::Constructor { arguments, .. } => {
+            arguments.iter().find_map(|argument| expression_try(&argument.expression, place))
         }
         Expr::StructLit { fields, .. } => {
             fields.iter().find_map(|field| expression_try(&field.value, place))

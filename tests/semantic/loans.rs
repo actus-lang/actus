@@ -12,6 +12,7 @@ fn analyze_source(
     analyze(&parse(tokens).expect("source should parse"))
 }
 
+/// REQ-VIEW-0003, REQ-CLEAN-0011, REQ-VIEW-0029, REQ-OWN-0054, REQ-VIEW-0055
 #[test]
 fn accepts_explicit_ins_call_and_restores_the_owner() {
     let model = analyze_source(
@@ -29,6 +30,7 @@ fn accepts_explicit_ins_call_and_restores_the_owner() {
     }));
 }
 
+/// REQ-VIEW-0029, REQ-VIEW-0080, REQ-VIEW-0081
 #[test]
 fn accepts_abs_and_ins_indexed_slot_views() {
     analyze_source(
@@ -37,6 +39,7 @@ fn accepts_abs_and_ins_indexed_slot_views() {
     .expect("indexed abs and ins views should preserve the array owner");
 }
 
+/// REQ-VIEW-0080
 #[test]
 fn restores_array_access_after_an_indexed_ins_loan() {
     let model = analyze_source(
@@ -47,6 +50,7 @@ fn restores_array_access_after_an_indexed_ins_loan() {
     assert_eq!(values.ownership, OwnershipState::Active);
 }
 
+/// REQ-VIEW-0036, REQ-VIEW-0080
 #[test]
 fn rejects_aliasing_indexed_slot_loans_from_one_array() {
     let error = analyze_source(
@@ -57,6 +61,7 @@ fn rejects_aliasing_indexed_slot_loans_from_one_array() {
     );
 }
 
+/// REQ-VIEW-0036, REQ-VIEW-0054, REQ-VIEW-0080
 #[test]
 fn rejects_ins_indexed_slot_from_abs_array() {
     let error = analyze_source(
@@ -67,6 +72,7 @@ fn rejects_ins_indexed_slot_from_abs_array() {
     );
 }
 
+/// REQ-VIEW-0051, REQ-VIEW-0052
 #[test]
 fn allows_nested_ins_forwarding() {
     analyze_source(
@@ -75,6 +81,7 @@ fn allows_nested_ins_forwarding() {
     .expect("an instrumental parameter may be forwarded sequentially");
 }
 
+/// REQ-VIEW-0050, REQ-VIEW-0051, REQ-VIEW-0052
 #[test]
 fn forwards_ins_through_multiple_named_helpers() {
     let model = analyze_source(
@@ -84,6 +91,7 @@ fn forwards_ins_through_multiple_named_helpers() {
     assert_eq!(model.exclusive_loans.iter().map(|loan| loan.id).collect::<Vec<_>>(), vec![0, 1]);
 }
 
+/// REQ-VIEW-0055
 #[test]
 fn joins_case_branches_after_sequential_exclusive_loans() {
     analyze_source(
@@ -92,6 +100,7 @@ fn joins_case_branches_after_sequential_exclusive_loans() {
     .expect("case branch snapshots should restore the owner after each loan");
 }
 
+/// REQ-VIEW-0048
 #[test]
 fn requires_explicit_ins_at_the_call_site() {
     let error = analyze_source(
@@ -103,6 +112,7 @@ fn requires_explicit_ins_at_the_call_site() {
     );
 }
 
+/// REQ-VIEW-0048, REQ-VIEW-0054, REQ-VIEW-0068
 #[test]
 fn rejects_ins_from_an_abs_binding() {
     let error = analyze_source(
@@ -112,6 +122,7 @@ fn rejects_ins_from_an_abs_binding() {
     assert!(matches!(error.kind, SemanticErrorKind::InvalidArgumentRole { .. }));
 }
 
+/// REQ-VIEW-0031, REQ-VIEW-0053
 #[test]
 fn rejects_duplicate_ins_and_ins_abs_aliases() {
     let duplicate = analyze_source(
@@ -142,6 +153,7 @@ fn rejects_shared_alias_during_writable_volatile_loan() {
     );
 }
 
+/// REQ-VIEW-0030, REQ-VIEW-0056
 #[test]
 fn rejects_ins_loan_escape_through_owner_initialization_and_return() {
     let initialized = analyze_source("verb broken(ins input: Buffer) { erg stored = input; }")
@@ -160,6 +172,7 @@ fn rejects_ins_loan_escape_through_owner_initialization_and_return() {
     assert_eq!(actus::diagnostics::semantic_diagnostic(&returned).code(), "E1082");
 }
 
+/// REQ-VIEW-0048, REQ-OWN-0053, REQ-OWN-0054
 #[test]
 fn rejects_ins_loan_as_owner_or_dat_transfer_argument() {
     let owner = analyze_source(
@@ -190,6 +203,7 @@ fn rejects_ins_loan_as_owner_or_dat_transfer_argument() {
     ));
 }
 
+/// REQ-VIEW-0003, REQ-VIEW-0049, REQ-VIEW-0050, REQ-VIEW-0055
 #[test]
 fn assigns_deterministic_loan_ids_and_resumes_each_call_once() {
     let model = analyze_source(
@@ -200,4 +214,126 @@ fn assigns_deterministic_loan_ids_and_resumes_each_call_once() {
     assert!(model.bindings.iter().skip(1).all(|binding| {
         binding.ownership == OwnershipState::Active && binding.access == AccessState::Mutable
     }));
+}
+
+const LENDING_PRELUDE: &str = "verb update(ins slot: Buffer, erg n: Int) { append(slot, 7u8); } \
+     verb update_late(erg n: Int, ins slot: Buffer) { append(slot, 7u8); } \
+     verb bump(ins b: Buffer) -> Int { append(b, 1u8); return 1; } \
+     verb peek(abs b: Buffer) -> Int { return 1; } \
+     verb take(dat b: Buffer) -> Int { return 1; } \
+     struct Pair { erg a: Buffer, erg b: Buffer, } \
+     verb touch(ins slot: Buffer, erg n: Int) { append(slot, 7u8); } ";
+
+fn analyze_lending(
+    main_body: &str,
+) -> Result<actus::semantic::SemanticModel, actus::semantic::SemanticError> {
+    analyze_source(&format!("{LENDING_PRELUDE} verb main() -> Int {{ {main_body} return 0; }}"))
+}
+
+fn assert_loan_alias(
+    result: Result<actus::semantic::SemanticModel, actus::semantic::SemanticError>,
+    owner: &str,
+) {
+    let error = result.expect_err("the lent owner must not be written inside the call");
+    assert!(
+        matches!(&error.kind, SemanticErrorKind::ExclusiveLoanAlias { name } if name == owner),
+        "unexpected error: {:?}",
+        error.kind
+    );
+}
+
+/// REQ-VIEW-0046, REQ-VIEW-0047, BUG-0144
+#[test]
+fn rejects_assignment_to_the_lent_owner_in_a_later_argument() {
+    assert_loan_alias(
+        analyze_lending(
+            "erg value: Buffer = Buffer[1]; update(slot: ins value, n: if true { value = Buffer[2]; 1 } else { 2 });",
+        ),
+        "value",
+    );
+}
+
+/// REQ-VIEW-0046, REQ-VIEW-0047, BUG-0144
+#[test]
+fn rejects_assignment_to_the_lent_owner_in_an_earlier_argument() {
+    assert_loan_alias(
+        analyze_lending(
+            "erg value: Buffer = Buffer[1]; update_late(n: if true { value = Buffer[2]; 1 } else { 2 }, slot: ins value);",
+        ),
+        "value",
+    );
+}
+
+/// REQ-VIEW-0046, BUG-0144
+#[test]
+fn rejects_mutation_of_the_lent_owner_in_another_argument() {
+    assert_loan_alias(
+        analyze_lending(
+            "erg value: Buffer = Buffer[1]; update(slot: ins value, n: if true { append(value, 1u8); 1 } else { 2 });",
+        ),
+        "value",
+    );
+}
+
+/// REQ-VIEW-0046, BUG-0144
+#[test]
+fn rejects_a_second_ins_loan_of_the_lent_owner_in_another_argument() {
+    assert_loan_alias(
+        analyze_lending(
+            "erg value: Buffer = Buffer[1]; update(slot: ins value, n: bump(b: ins value));",
+        ),
+        "value",
+    );
+}
+
+/// REQ-VIEW-0046, BUG-0144
+#[test]
+fn keeps_rejecting_a_dat_move_of_the_lent_owner_in_another_argument() {
+    let error = analyze_lending(
+        "erg value: Buffer = Buffer[1]; update(slot: ins value, n: take(b: dat value));",
+    )
+    .expect_err("a lent owner cannot be moved inside the call");
+    assert!(
+        matches!(&error.kind, SemanticErrorKind::InvalidArgumentRole { parameter, .. } if parameter == "slot"),
+        "unexpected error: {:?}",
+        error.kind
+    );
+}
+
+/// REQ-VIEW-0046, BUG-0144
+#[test]
+fn accepts_an_abs_read_with_a_scalar_result_in_another_argument() {
+    analyze_lending(
+        "erg value: Buffer = Buffer[1]; update(slot: ins value, n: peek(b: abs value));",
+    )
+    .expect("a read that holds no view does not write the lent owner");
+}
+
+/// REQ-VIEW-0046, BUG-0144
+#[test]
+fn accepts_a_write_to_a_disjoint_field_of_the_lent_root() {
+    analyze_lending(
+        "erg s: Pair = Pair { a: Buffer[1], b: Buffer[1] }; touch(slot: ins s.a, n: bump(b: ins s.b));",
+    )
+    .expect("a field that the loan does not cover stays writable");
+}
+
+/// REQ-VIEW-0046, BUG-0144, BUG-0145
+#[test]
+fn accepts_a_write_in_an_if_value_argument_to_a_field_the_loan_does_not_cover() {
+    analyze_lending(
+        "erg s: Pair = Pair { a: Buffer[1], b: Buffer[1] }; touch(slot: ins s.a, n: if true { s.b = Buffer[2]; 1 } else { 2 });",
+    )
+    .expect("the write is to a field that the loan does not cover");
+}
+
+/// REQ-VIEW-0046, BUG-0144
+#[test]
+fn rejects_a_write_to_the_lent_field_path_in_another_argument() {
+    assert_loan_alias(
+        analyze_lending(
+            "erg s: Pair = Pair { a: Buffer[1], b: Buffer[1] }; touch(slot: ins s.a, n: if true { s.a = Buffer[2]; 1 } else { 2 });",
+        ),
+        "s",
+    );
 }

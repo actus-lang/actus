@@ -1,4 +1,7 @@
-use super::{ArenaHolderError, PackLayoutError, ScalarViewTypeError};
+use super::{
+    ArenaHolderError, ConsoleFormRewrite, ConstantError, DottedCallRewrite, PackLayoutError,
+    RealtimeError, RoleMethodError, ScalarViewTypeError,
+};
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum SemanticErrorKind {
     DuplicateBinding {
@@ -116,14 +119,15 @@ pub enum SemanticErrorKind {
         effect: crate::ast::Effect,
     },
     DeterministicFloatingPoint,
-    RealtimeEffect {
-        callee: String,
-        effect: crate::ast::Effect,
-    },
-    RealtimeUnboundedLoop,
-    RealtimeFloatingPoint,
-    RealtimeUnboundedRecursion,
     StackLimitRecursion,
+    /// A diagnostic of a call-graph check (E1130, E1858, E1861, E1862) reached
+    /// through a call `name(self: ROLE x, ...)` whose name is both a verb that
+    /// takes `self` and a role method (BUG-0162). It keeps the code of `cause`.
+    CollidingReceiverCall {
+        cause: Box<SemanticErrorKind>,
+        verb: String,
+        role_methods: Vec<String>,
+    },
     MissingStackLimitClaim {
         callee: String,
     },
@@ -190,36 +194,6 @@ pub enum SemanticErrorKind {
         role: String,
         method: String,
     },
-    RoleMethodMismatch {
-        role: String,
-        method: String,
-    },
-    RoleMethodEffectMismatch {
-        role: String,
-        method: String,
-        expected: Vec<crate::ast::Effect>,
-        found: Vec<crate::ast::Effect>,
-    },
-    RoleMethodCapabilityMismatch {
-        role: String,
-        method: String,
-        expected: Vec<crate::ast::Capability>,
-        found: Vec<crate::ast::Capability>,
-    },
-    RoleMethodRealtimeMismatch {
-        role: String,
-        method: String,
-    },
-    RoleMethodDeterministicMismatch {
-        role: String,
-        method: String,
-    },
-    RoleMethodMustUseMismatch {
-        role: String,
-        method: String,
-        expected: Option<String>,
-        found: Option<String>,
-    },
     InvalidRoleReceiver {
         role: String,
         method: String,
@@ -238,12 +212,6 @@ pub enum SemanticErrorKind {
         name: String,
     },
     DuplicateConstantName {
-        name: String,
-    },
-    ConstantCycle {
-        name: String,
-    },
-    ConstantRuntimeDependency {
         name: String,
     },
     DuplicateStructName {
@@ -276,6 +244,37 @@ pub enum SemanticErrorKind {
     InvalidStructFieldRole {
         struct_name: String,
         field: String,
+        role: String,
+    },
+    /// An explicit receiver call that more than one verb or role method takes
+    /// (REQ-TYPE-0012); `candidates` describes each of them.
+    AmbiguousReceiverCall {
+        callee: String,
+        candidates: Vec<String>,
+    },
+    /// A call written `receiver.verb(...)`, which does not call a verb
+    /// (REQ-OWN-0079, REQ-DIAG-0013). `rewrite` is how the one form is written
+    /// when the call resolves, and is what the fix of the error uses.
+    DottedCallForm {
+        method: String,
+        rewrite: Option<DottedCallRewrite>,
+    },
+    /// A call of a console verb that `std::io` no longer declares (REQ-STD-0011).
+    /// `written` is the spelling of the call and `rewrite` is the console call that
+    /// replaces it.
+    ConsoleFormChanged {
+        written: String,
+        rewrite: ConsoleFormRewrite,
+    },
+    /// A console call written without the label that names the kind of its value:
+    /// `println(x)` or `eprintln(x)` (REQ-STD-0017). `rewrite` is the labelled call.
+    UnlabelledConsoleValue {
+        callee: String,
+        rewrite: ConsoleFormRewrite,
+    },
+    /// A local binding declared with a role that is not a local role (REQ-VIEW-0090).
+    InvalidBindingRole {
+        name: String,
         role: String,
     },
     ScalarViewField {
@@ -335,17 +334,6 @@ pub enum SemanticErrorKind {
     PrimitiveCastOutOfRange {
         target: String,
         literal: String,
-    },
-    ConstantRemainderByZero,
-    /// A trapping arithmetic operation on integer literals overflows its type
-    /// (ADR-0115).
-    ConstantArithmeticOverflow {
-        operator: String,
-        ty: String,
-    },
-    ConstantShiftCountOutOfRange {
-        count: String,
-        width: u16,
     },
     /// The two operands of an arithmetic or bitwise operator have different
     /// integer types and neither is an unsuffixed literal (ADR-0119).
@@ -493,6 +481,13 @@ pub enum SemanticErrorKind {
     /// An `abs` role written on a scalar type argument or enum payload.
     ScalarViewType(ScalarViewTypeError),
     ArenaHolder(ArenaHolderError),
+    /// A verb that violates a `realtime` guarantee.
+    Realtime(RealtimeError),
+    /// A role method whose contract differs from the role's declaration.
+    RoleMethod(RoleMethodError),
+    /// A constant declaration or a constant-evaluated expression that is
+    /// rejected.
+    Constant(ConstantError),
     InvalidSerializationContract {
         contract: String,
         reason: String,

@@ -104,6 +104,7 @@ const PROGRAMS: [(&str, &str, i32); 3] = [
     ),
 ];
 
+/// REQ-OWN-0041
 #[test]
 fn check_rejects_a_value_somebody_else_holds() {
     let views = "struct Plain { x: Int, } verb read(abs p: Plain) -> abs Plain { return p; } \
@@ -121,6 +122,7 @@ verb take(erg p: Plain) -> Int { return p.x; } verb give(dat p: Plain) -> Int { 
     }
 }
 
+/// REQ-DIAG-0005
 #[test]
 fn check_names_the_construct_a_dat_argument_rejects() {
     let source = "struct Plain { x: Int, } verb give(dat p: Plain) -> Int { return p.x; } \
@@ -132,6 +134,7 @@ verb main() -> Int { erg q = Plain { x: 1, }; return give(p: dat ref q); }";
     assert!(!stderr.contains("`expression`"), "{stderr}");
 }
 
+/// REQ-OWN-0039
 #[test]
 fn native_run_of_an_owned_temporary_returns_the_callee_result() {
     for (label, body, expected) in PROGRAMS {
@@ -142,13 +145,14 @@ fn native_run_of_an_owned_temporary_returns_the_callee_result() {
     }
 }
 
+/// REQ-OWN-0039
 #[test]
 fn native_run_of_an_owned_temporary_releases_it_once_in_the_callee() {
     let tracked = "struct Tracker { id: Int, } \
-perform Drop for Tracker { verb drop(ins self: Tracker) { print(self.id); } } \
-verb sink(dat t: Tracker) { print(7); } verb keep(erg t: Tracker) { print(8); } \
+perform Drop for Tracker { verb drop(ins self: Tracker) { println(int: self.id); } } \
+verb sink(dat t: Tracker) { println(int: 7); } verb keep(erg t: Tracker) { println(int: 8); } \
 verb make() -> Tracker { return Tracker { id: 3, }; } ";
-    let body = "sink(t: dat Tracker { id: 1, }); keep(t: erg make()); print(9);";
+    let body = "sink(t: dat Tracker { id: 1, }); keep(t: erg make()); println(int: 9);";
     let source = format!("{tracked}verb main() -> Int {{ {body} return 42; }}");
     for (backend, stdout, code) in run_on_every_backend("drop-once", &source, false) {
         assert_eq!(code, 42, "{backend}");
@@ -157,6 +161,7 @@ verb make() -> Tracker { return Tracker { id: 3, }; } ";
     }
 }
 
+/// REQ-OWN-0039
 #[test]
 fn native_run_of_an_owned_temporary_has_no_double_free_and_no_leak() {
     if !valgrind_installed() {
@@ -174,6 +179,7 @@ fn native_run_of_an_owned_temporary_has_no_double_free_and_no_leak() {
     }
 }
 
+/// REQ-OWN-0040
 #[test]
 fn an_aggregate_if_as_an_erg_argument_is_rejected_by_check_on_every_back_end() {
     let source = "struct Plain { x: Int, } verb take(erg p: Plain) -> Int { return p.x; } \
