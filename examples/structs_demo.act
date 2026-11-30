@@ -31,6 +31,6 @@ verb main() -> Int {
     player.position.x = 8;
     abs player_view = ref player;
     erg result = total_score(self: abs player_view);
-    print(int: result);
+    println(int: result);
     return result;
 }

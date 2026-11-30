@@ -86,7 +86,7 @@ const ROLE: &str = "open role Speaker {\n    verb speak(abs self: Self) -> Int;\
 fn a_module_defines_the_verb_and_the_performers_and_the_root_calls_it() {
     let main = format!(
         "{IMPORT}verb main() -> Int {{ erg a = A {{ n: 1, }}; erg b = B {{ n: 2, }}; \
-         print(int: say(who: abs a)); print(int: say(who: abs b)); return 0; }}\n"
+         println(int: say(who: abs a)); println(int: say(who: abs b)); return 0; }}\n"
     );
     let shapes = format!(
         "{ROLE}open struct A {{ n: Int, }}\nopen struct B {{ n: Int, }}\n\
@@ -108,7 +108,7 @@ fn the_root_defines_the_performers_and_a_module_defines_only_the_verb() {
          perform Speaker for A {{ verb speak(abs self: A) -> Int {{ return self.n + 10; }} }}\n\
          perform Speaker for B {{ verb speak(abs self: B) -> Int {{ return self.n + 20; }} }}\n\
          verb main() -> Int {{ erg a = A {{ n: 1, }}; erg b = B {{ n: 2, }}; \
-         print(int: say(who: abs a)); print(int: say(who: abs b)); return 0; }}\n"
+         println(int: say(who: abs a)); println(int: say(who: abs b)); return 0; }}\n"
     );
     assert_prints(
         "root-performers",

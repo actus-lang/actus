@@ -100,14 +100,10 @@ verb main() -> Int {
     erg drop_finished: u64 = monotonic_nanos();
     erg close_elapsed: Int = (close_finished - close_started) as Int;
     erg drop_elapsed: Int = (drop_finished - drop_started) as Int;
-    erg close_reported = print_int(value: erg close_elapsed);
-    drop(close_reported);
     erg separator = "\n";
-    erg separator_reported = println(abs separator);
-    drop(separator_reported);
-    erg drop_reported = print_int(value: erg drop_elapsed);
-    drop(drop_reported);
-    erg final_separator_reported = println(abs separator);
-    drop(final_separator_reported);
+    println(int: erg close_elapsed);
+    println(string: abs separator);
+    println(int: erg drop_elapsed);
+    println(string: abs separator);
     return 0;
 }

@@ -20,6 +20,8 @@ pub(super) fn lower_expression_statement(
                     | IntrinsicKind::ValidateFixedFrame
                     | IntrinsicKind::Print
                     | IntrinsicKind::Eprint
+                    | IntrinsicKind::Println
+                    | IntrinsicKind::Eprintln
             )
         }) {
             provider.lower_expression(expression, instructions).map(|_| ())?;

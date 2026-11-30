@@ -75,23 +75,42 @@ impl Analyzer {
             ) => Some(BuiltinType::Int),
             // `print` and `eprint` return nothing, like a verb without a
             // result type, so their call has no value type (bug #138).
-            Some(IntrinsicKind::Print | IntrinsicKind::Eprint) => None,
+            // The standard library names `println` and `eprintln` too, so a verb of
+            // that name in scope keeps its own result type.
+            Some(IntrinsicKind::Println | IntrinsicKind::Eprintln)
+                if self.signatures.contains_key(callee) =>
+            {
+                self.verb_call_expression_type(callee, span)
+            }
+            Some(
+                IntrinsicKind::Print
+                | IntrinsicKind::Eprint
+                | IntrinsicKind::Println
+                | IntrinsicKind::Eprintln,
+            ) => None,
             Some(IntrinsicKind::SizeOf | IntrinsicKind::AlignOf) => Some(BuiltinType::Int),
             Some(IntrinsicKind::Copy) => self
                 .inferred_expression_types
                 .get(&self.expression_cache_key(span))
                 .and_then(|type_name| lookup_builtin_type(&type_name.name)),
             Some(IntrinsicKind::Drop) => None,
-            None => self
-                .inferred_expression_types
-                .get(&self.expression_cache_key(span))
-                .and_then(|type_name| lookup_builtin_type(&type_name.name))
-                .or_else(|| {
-                    self.call_signature_name(callee)
-                        .and_then(|name| self.signatures.get(&name))
-                        .and_then(|signature| signature.return_type)
-                }),
+            None => self.verb_call_expression_type(callee, span),
         }
+    }
+
+    fn verb_call_expression_type(
+        &self,
+        callee: &str,
+        span: crate::lexer::SourceSpan,
+    ) -> Option<BuiltinType> {
+        self.inferred_expression_types
+            .get(&self.expression_cache_key(span))
+            .and_then(|type_name| lookup_builtin_type(&type_name.name))
+            .or_else(|| {
+                self.call_signature_name(callee)
+                    .and_then(|name| self.signatures.get(&name))
+                    .and_then(|signature| signature.return_type)
+            })
     }
 
     fn field_expression_type(&self, object: &Expr, field: &str) -> Option<BuiltinType> {

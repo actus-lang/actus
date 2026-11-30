@@ -8,6 +8,10 @@ pub enum IntrinsicKind {
     Copy,
     Print,
     Eprint,
+    /// REQ-STD-0001: `println(LABEL: value)` writes the value and a newline to stdout.
+    Println,
+    /// REQ-STD-0002: `eprintln(LABEL: value)` writes the value and a newline to stderr.
+    Eprintln,
     Drop,
     SizeOf,
     AlignOf,
@@ -65,6 +69,8 @@ impl IntrinsicKind {
             },
             Self::Print => output_spec("print"),
             Self::Eprint => output_spec("eprint"),
+            Self::Println => output_spec("println"),
+            Self::Eprintln => output_spec("eprintln"),
             Self::Drop => IntrinsicSpec {
                 name: "drop",
                 parameters: &["binding"],
@@ -94,6 +100,8 @@ pub fn lookup_intrinsic(name: &str) -> Option<IntrinsicKind> {
         "copy" => Some(IntrinsicKind::Copy),
         "print" => Some(IntrinsicKind::Print),
         "eprint" => Some(IntrinsicKind::Eprint),
+        "println" => Some(IntrinsicKind::Println),
+        "eprintln" => Some(IntrinsicKind::Eprintln),
         "drop" => Some(IntrinsicKind::Drop),
         "size_of" => Some(IntrinsicKind::SizeOf),
         "align_of" => Some(IntrinsicKind::AlignOf),
@@ -113,6 +121,8 @@ pub fn lookup_call_intrinsic(name: &str) -> Option<IntrinsicKind> {
             | IntrinsicKind::Copy
             | IntrinsicKind::Print
             | IntrinsicKind::Eprint
+            | IntrinsicKind::Println
+            | IntrinsicKind::Eprintln
             | IntrinsicKind::SizeOf
             | IntrinsicKind::AlignOf,
         ) => lookup_intrinsic(base_name),

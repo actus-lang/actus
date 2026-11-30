@@ -63,11 +63,11 @@ fn an_if_of_literals_in_a_case_arm_gives_the_value_of_the_taken_branch() {
     return case c { 0 => if d == 1 { 8 } else { 9 }, _ => 1, };
 }
 verb main() -> Int {
-    print(int: pick(c: 0, d: 1) as Int);
-    print(int: pick(c: 0, d: 2) as Int);
-    print(int: pick(c: 5, d: 1) as Int);
+    println(int: pick(c: 0, d: 1) as Int);
+    println(int: pick(c: 0, d: 2) as Int);
+    println(int: pick(c: 5, d: 1) as Int);
     erg x: u8 = case 0 { 0 => if 1 == 1 { 8 } else { 9 }, _ => 1, };
-    print(int: x as Int);
+    println(int: x as Int);
     return 0;
 }",
         &["8", "9", "1", "8"],
@@ -86,10 +86,10 @@ fn a_case_or_an_if_in_an_if_in_a_case_arm_gives_the_value_of_the_taken_branch() 
     erg b: u8 = case c { 0 => case d { 2 => if d == 1 { 5 } else { 6 }, _ => 2, }, _ => 1, };
     erg e: u8 = case c { 1 => 3, _ => if d == 2 { 4 } else { 10 }, };
     erg f: u8 = if c == 0 { case d { 2 => 11, _ => 12, } } else { 13 };
-    print(int: a as Int);
-    print(int: b as Int);
-    print(int: e as Int);
-    print(int: f as Int);
+    println(int: a as Int);
+    println(int: b as Int);
+    println(int: e as Int);
+    println(int: f as Int);
     return 0;
 }",
         &["9", "6", "4", "11"],

@@ -9,7 +9,7 @@ use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 const SOURCE: &str =
-    "verb greet() {\n    print(string: \"hi\");\n}\n\nverb main() {\n    erg x = greet();\n}\n";
+    "verb greet() {\n    println(string: \"hi\");\n}\n\nverb main() {\n    erg x = greet();\n}\n";
 
 /// The process id and a counter unique in this test process, so that tests
 /// running in parallel never share a temporary file, even with the same label

@@ -133,7 +133,7 @@ else { c = 70; 8 }; show(n: x); show(n: c);",
 fn the_nested_conditionals_of_a_statement_are_evaluated_in_source_order() {
     assert_output(
         "nested-order-arguments",
-        "verb two(erg a: Int, erg n: Int) { print(int: a + n); } \
+        "verb two(erg a: Int, erg n: Int) { println(int: a + n); } \
 verb main() -> Int { erg c: Int = 0; erg d: Int = 0; \
 two(a: side(n: 1), n: if c == 0 { if d == 0 { side(n: 2) } else { side(n: 3) } } \
 else { side(n: 4) }); return 0; }",

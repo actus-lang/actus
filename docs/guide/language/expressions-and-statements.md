@@ -45,7 +45,7 @@ termination or carried state is the clearer representation:
 
 ```actus
 for erg index in 0..5 {
-    print(int: index);
+    println(int: index);
 }
 
 for erg index: u32 in 0..count {

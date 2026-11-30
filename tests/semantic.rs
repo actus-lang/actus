@@ -32,6 +32,8 @@ mod casts;
 mod conditional_assignment_values;
 #[path = "semantic/conditional_values.rs"]
 mod conditional_values;
+#[path = "semantic/console_form.rs"]
+mod console_form;
 #[path = "semantic/constructor_call_graph.rs"]
 mod constructor_call_graph;
 #[path = "semantic/constructor_resolution.rs"]

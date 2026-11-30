@@ -16,7 +16,7 @@ erg input = Buffer[0];
 erg output = Buffer[0];
 
 read_line(buffer: ins input)?;
-printb(text: abs input)?;
+print(buffer: abs input);
 
 erg source = Cursor { buffer: input, position: 0, };
 erg target = Cursor { buffer: output, position: 0, };

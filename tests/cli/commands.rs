@@ -84,7 +84,7 @@ fn built_in_print_of_a_string_prints_a_line() {
     let output = root.with_extension("bin");
     fs::write(
         &input,
-        "verb main() { erg greeting: String = \"Hello\"; print(string: abs greeting); print(string: \"World\"); }\n",
+        "verb main() { erg greeting: String = \"Hello\"; println(string: abs greeting); println(string: \"World\"); }\n",
     )
     .expect("write source");
 

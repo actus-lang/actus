@@ -4,7 +4,7 @@ use actus::lexer::scan;
 use actus::parser::parse;
 use actus::semantic::analyze;
 
-const PRELUDE: &str = "verb greet() { print(string: \"hi\"); } verb explicit() -> Void { } verb sink(erg v: Int) { } verb take(erg v: Int) -> Int { return v; } struct Pair { x: Int, } role Logger { verb note(abs self: Pair); } perform Logger for Pair { verb note(abs self: Pair) { } } ";
+const PRELUDE: &str = "verb greet() { println(string: \"hi\"); } verb explicit() -> Void { } verb sink(erg v: Int) { } verb take(erg v: Int) -> Int { return v; } struct Pair { x: Int, } role Logger { verb note(abs self: Pair); } perform Logger for Pair { verb note(abs self: Pair) { } } ";
 
 fn analyze_with_prelude(body: &str) -> (String, Result<(), actus::semantic::SemanticError>) {
     let source = format!("{PRELUDE}{body}");
@@ -206,9 +206,9 @@ fn rejects_returning_the_result_of_print() {
 #[test]
 fn rejects_print_as_a_conditional_value() {
     rejects(
-        "verb main() { erg c = true; erg x: Int = if c { print(int: 3); } else { 2 }; }",
-        "print",
-        "print(int: 3)",
+        "verb main() { erg c = true; erg x: Int = if c { println(int: 3); } else { 2 }; }",
+        "println",
+        "println(int: 3)",
     );
     rejects(
         "verb main() { erg x: Int = case 1 { 1 => print(int: 3), _ => 2, }; }",
@@ -231,14 +231,16 @@ fn rejects_the_result_of_print_as_an_operand_or_argument() {
 
 #[test]
 fn accepts_print_as_a_statement_and_as_a_statement_conditional_body() {
-    accepts("verb main() { print(int: 1); eprint(string: \"a\"); }");
-    accepts("verb main() { if true { print(int: 1); } else { eprint(string: \"a\"); } }");
-    accepts("verb main() { case 1 { 1 => print(int: 1), _ => eprint(int: 2), }; }");
-    accepts("verb main() { case 1 { 1 => { print(int: 1); }, _ => { print(int: 2); }, }; }");
-    accepts("verb main() { loop { print(int: 1); break; } }");
+    accepts("verb main() { println(int: 1); eprintln(string: \"a\"); }");
+    accepts("verb main() { if true { println(int: 1); } else { eprintln(string: \"a\"); } }");
+    accepts("verb main() { case 1 { 1 => println(int: 1), _ => eprintln(int: 2), }; }");
+    accepts("verb main() { case 1 { 1 => { println(int: 1); }, _ => { println(int: 2); }, }; }");
+    accepts("verb main() { loop { println(int: 1); break; } }");
 }
 
 #[test]
 fn accepts_an_arm_that_prints_and_then_yields_a_value() {
-    accepts("verb main() { erg x: Int = if true { print(int: 3); 4 } else { 2 }; print(int: x); }");
+    accepts(
+        "verb main() { erg x: Int = if true { println(int: 3); 4 } else { 2 }; println(int: x); }",
+    );
 }

@@ -5,6 +5,9 @@ use super::analyzer::{Analyzer, expression_span};
 use super::errors::{SemanticError, SemanticErrorKind};
 
 impl Analyzer {
+    /// REQ-STD-0004: `print`, `eprint`, `println` and `eprintln` check the label against the
+    /// type of the value alike; REQ-STD-0003: the call has no value; REQ-STD-0009: `byte:`
+    /// takes a `u8` value and the call writes its decimal number.
     pub(crate) fn validate_print(
         &mut self,
         callee: &str,

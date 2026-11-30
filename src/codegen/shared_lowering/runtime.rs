@@ -9,33 +9,7 @@ pub(crate) fn append_print_externals(
     externals: &mut Vec<BackendExternal>,
     required_symbols: &std::collections::BTreeSet<String>,
 ) -> Result<(), BackendContractError> {
-    for (symbol, ty) in [
-        (crate::runtime::PRINT_INT_SYMBOL, BackendValueType::Integer { signed: true, width: 32 }),
-        (crate::runtime::PRINT_I64_SYMBOL, BackendValueType::Integer { signed: true, width: 64 }),
-        (crate::runtime::PRINT_U64_SYMBOL, BackendValueType::Integer { signed: false, width: 64 }),
-        (
-            crate::runtime::PRINT_I64_STDERR_SYMBOL,
-            BackendValueType::Integer { signed: true, width: 64 },
-        ),
-        (
-            crate::runtime::PRINT_U64_STDERR_SYMBOL,
-            BackendValueType::Integer { signed: false, width: 64 },
-        ),
-        (crate::runtime::PRINT_BOOL_SYMBOL, BackendValueType::Integer { signed: true, width: 32 }),
-        (
-            crate::runtime::PRINT_INT_STDERR_SYMBOL,
-            BackendValueType::Integer { signed: true, width: 32 },
-        ),
-        (
-            crate::runtime::PRINT_BOOL_STDERR_SYMBOL,
-            BackendValueType::Integer { signed: true, width: 32 },
-        ),
-        (crate::runtime::PRINT_STRING_SYMBOL, BackendValueType::Pointer),
-        (crate::runtime::PRINT_STRING_STDERR_SYMBOL, BackendValueType::Pointer),
-        (crate::runtime::WRITE_STRING_STDOUT_SYMBOL, BackendValueType::Pointer),
-        (crate::runtime::PRINT_BUFFER_STDOUT_SYMBOL, BackendValueType::Pointer),
-        (crate::runtime::PRINT_BUFFER_STDERR_SYMBOL, BackendValueType::Pointer),
-    ] {
+    for (symbol, ty) in print_symbol_value_types() {
         if !required_symbols.contains(symbol) {
             continue;
         }
@@ -61,6 +35,39 @@ pub(crate) fn append_print_externals(
         });
     }
     Ok(())
+}
+
+/// Each plain-print runtime symbol with the type of its value parameter.
+fn print_symbol_value_types() -> [(&'static str, BackendValueType); 15] {
+    [
+        (crate::runtime::PRINT_INT_SYMBOL, BackendValueType::Integer { signed: true, width: 32 }),
+        (crate::runtime::PRINT_I64_SYMBOL, BackendValueType::Integer { signed: true, width: 64 }),
+        (crate::runtime::PRINT_U64_SYMBOL, BackendValueType::Integer { signed: false, width: 64 }),
+        (
+            crate::runtime::PRINT_I64_STDERR_SYMBOL,
+            BackendValueType::Integer { signed: true, width: 64 },
+        ),
+        (
+            crate::runtime::PRINT_U64_STDERR_SYMBOL,
+            BackendValueType::Integer { signed: false, width: 64 },
+        ),
+        (crate::runtime::PRINT_BOOL_SYMBOL, BackendValueType::Integer { signed: true, width: 32 }),
+        (
+            crate::runtime::PRINT_INT_STDERR_SYMBOL,
+            BackendValueType::Integer { signed: true, width: 32 },
+        ),
+        (
+            crate::runtime::PRINT_BOOL_STDERR_SYMBOL,
+            BackendValueType::Integer { signed: true, width: 32 },
+        ),
+        (crate::runtime::PRINT_STRING_SYMBOL, BackendValueType::Pointer),
+        (crate::runtime::PRINT_STRING_STDERR_SYMBOL, BackendValueType::Pointer),
+        (crate::runtime::WRITE_STRING_STDOUT_SYMBOL, BackendValueType::Pointer),
+        (crate::runtime::PRINT_BUFFER_STDOUT_SYMBOL, BackendValueType::Pointer),
+        (crate::runtime::PRINT_BUFFER_STDERR_SYMBOL, BackendValueType::Pointer),
+        (crate::runtime::PRINT_LINE_BUFFER_STDOUT_SYMBOL, BackendValueType::Pointer),
+        (crate::runtime::PRINT_LINE_BUFFER_STDERR_SYMBOL, BackendValueType::Pointer),
+    ]
 }
 
 /// Each formatted-print runtime symbol with the type of its value parameter.

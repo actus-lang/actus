@@ -3,7 +3,7 @@ use crate::lexer::SourceSpan;
 use crate::semantic::{SemanticError, SemanticErrorKind};
 
 use super::source_tokens::FileTokens;
-use super::{argument_role, arm_removal, dotted_calls, renames};
+use super::{argument_role, arm_removal, console_calls, dotted_calls, renames};
 
 /// Whether a suggested fix may be applied without a look.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -66,6 +66,9 @@ pub(crate) fn suggest_semantic_fixes(
         }
         SemanticErrorKind::DottedCallForm { method, rewrite: Some(rewrite) } => {
             dotted_calls::use_one_form(error.span, method, rewrite, &tokens)
+        }
+        SemanticErrorKind::ConsoleFormChanged { rewrite, .. } => {
+            console_calls::use_console_form(error.span, rewrite, &tokens)
         }
         SemanticErrorKind::UnknownParameter { callee, name } => {
             renames::rename_parameter(error.span, callee, name, programs, &tokens)

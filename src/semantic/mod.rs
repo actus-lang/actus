@@ -4,6 +4,7 @@ mod borrowing;
 mod calls;
 mod cleanup;
 mod conditional_tries;
+mod console_form;
 mod copy_types;
 mod dotted_calls;
 mod dynamic;
@@ -52,9 +53,9 @@ pub use cleanup::{
 };
 pub(crate) use dotted_calls::{dotted_call_reached_analysis, report_dotted_calls};
 pub use errors::{
-    ArenaHolderError, BranchConstruct, ConstantError, DottedCallRewrite, LocalArenaEscape,
-    PackLayoutError, RealtimeError, RoleMethodError, ScalarViewTypeError, SemanticError,
-    SemanticErrorKind,
+    ArenaHolderError, BranchConstruct, ConsoleFormRewrite, ConstantError, DottedCallRewrite,
+    LocalArenaEscape, PackLayoutError, RealtimeError, RoleMethodError, ScalarViewTypeError,
+    SemanticError, SemanticErrorKind,
 };
 pub use facts::{
     BindingFact, DeclarationFact, FactsUnavailable, IndexedTypeFact, PackFact, PackFieldFact,

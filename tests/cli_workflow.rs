@@ -51,7 +51,7 @@ fn new_creates_a_formatted_hello_world_with_the_standard_library() {
     );
     assert_eq!(
         fs::read_to_string(root.join("src/main.act")).unwrap(),
-        "\"\"\"Entry point of the new program: print a greeting to standard output.\"\"\"\nverb main() {\n    print(string: \"Hello, world!\");\n}\n"
+        "\"\"\"Entry point of the new program: print a greeting to standard output.\"\"\"\nverb main() {\n    println(string: \"Hello, world!\");\n}\n"
     );
     let actus = |arguments: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_actus"))

@@ -37,7 +37,7 @@ pub(super) fn lower_print_call(
         let bool_value =
             source_arguments.get(1).and_then(|argument| argument.name.as_deref()) == Some("bool");
         let integer = if bool_value { None } else { integer_class(provider, value, span)? };
-        let symbol = format_symbol(callee == "eprint", bool_value, integer);
+        let symbol = format_symbol(is_stderr_call(callee), bool_value, integer);
         if let Some(integer) = integer {
             extend_integer_argument(provider, &mut arguments, 1, integer, span, instructions);
         }
@@ -200,6 +200,18 @@ fn emit_print_call(
     Ok(result)
 }
 
+/// Whether a console call writes to standard error: `eprint` and `eprintln`.
+fn is_stderr_call(callee: &str) -> bool {
+    matches!(callee, "eprint" | "eprintln")
+}
+
+/// Whether a console call ends a buffer with a newline: `println` and `eprintln`.
+fn adds_newline_to_buffer(callee: &str) -> bool {
+    matches!(callee, "println" | "eprintln")
+}
+
+/// REQ-STD-0001, REQ-STD-0002: the runtime symbol of one console call; a buffer goes through
+/// the line symbol for `println` and `eprintln`.
 fn print_symbol(
     provider: &SharedExpressionProvider<'_>,
     callee: &str,
@@ -208,7 +220,7 @@ fn print_symbol(
     integer: Option<PrintInteger>,
     span: SourceSpan,
 ) -> Result<&'static str, BackendContractError> {
-    let stderr = callee == "eprint";
+    let stderr = is_stderr_call(callee);
     if label == Some("bool") {
         return Ok(if stderr {
             crate::runtime::PRINT_BOOL_STDERR_SYMBOL
@@ -228,10 +240,13 @@ fn print_symbol(
         Some(BackendValueType::Pointer)
             if provider.nominal_type(value).is_some_and(|ty| ty.name == "Buffer") =>
         {
-            Ok(if stderr {
-                crate::runtime::PRINT_BUFFER_STDERR_SYMBOL
-            } else {
-                crate::runtime::PRINT_BUFFER_STDOUT_SYMBOL
+            // `println` and `eprintln` end the bytes with a newline; `print` and `eprint`
+            // write the bytes as they are.
+            Ok(match (stderr, adds_newline_to_buffer(callee)) {
+                (true, true) => crate::runtime::PRINT_LINE_BUFFER_STDERR_SYMBOL,
+                (true, false) => crate::runtime::PRINT_BUFFER_STDERR_SYMBOL,
+                (false, true) => crate::runtime::PRINT_LINE_BUFFER_STDOUT_SYMBOL,
+                (false, false) => crate::runtime::PRINT_BUFFER_STDOUT_SYMBOL,
             })
         }
         Some(BackendValueType::Pointer) => Ok(if stderr {

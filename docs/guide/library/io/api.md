@@ -46,6 +46,13 @@ storage with sufficient capacity and retain ownership after the call.
 | `eprint(buffer: abs bytes)` | Writes borrowed bytes to stderr. |
 | `print(format: abs template, int: erg value)` | Replaces `{}` with one integer of any type up to 64 bits (same types as `print(int:)`, exact decimal value) and writes the result and a newline. `eprint(format:, int:)` does the same on stderr. |
 | `print(format: abs template, bool: erg value)` | Replaces `{}` with `true` or `false` and writes the result and a newline. |
+| `println(string: abs value)` | Writes a borrowed `String` and a newline. |
+| `println(int: erg value)` | Writes one integer of any type up to 64 bits as its exact decimal value and a newline. |
+| `println(byte: erg value)` | Writes one `u8` value as a decimal number and a newline. |
+| `println(bool: erg value)` | Writes `true` or `false` and a newline. |
+| `println(buffer: abs bytes)` | Writes borrowed bytes and a newline; the line has reached the stream when the call returns. |
+| `println(format: abs template, int: erg value)` and `println(format: abs template, bool: erg value)` | The `format:` forms of `print`, ending with a newline. |
+| `eprintln(...)` | The same six forms on stderr. |
 | `print(abs text: String) -> Result[Int, IoError]` | Writes a borrowed `String` without a newline. |
 | `println(abs text: String) -> Result[Int, IoError]` | Writes a borrowed `String` and a newline. |
 | `print_int(erg value: Int) -> Result[Int, IoError]` | Compatibility alias for integer output. |
@@ -56,6 +63,14 @@ storage with sufficient capacity and retain ownership after the call.
 
 `print(int:)`, `eprint(int:)` and the `format:` forms with `int:` reject integers wider than 64 bits (`u128`,
 `i128`, `u65` to `i127`) with `E1139`; cast them to a 64-bit type first.
+
+`println` and `eprintln` are the calls that end the line. `print` and `eprint`
+end it today for the labels `string`, `int`, `byte`, `bool` and `format`, and
+will write exactly the bytes they are given; `E1154` (temporary, retired in
+0.4.0) reports every call whose output changes and every `std::io` console verb
+that is replaced, with a fix that `actus fix` applies. `println`, `eprintln`
+and the other console intrinsics are best-effort and have no value: a call is a
+statement, and a failed write is not reported.
 
 Use `print` for the language's `String` value and `printb` for raw bytes. A
 `Buffer` is not silently interpreted as text.

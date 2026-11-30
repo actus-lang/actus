@@ -91,7 +91,7 @@ fn explicit_call_of_an_ins_method_of_a_perform_runs_on_every_backend() {
     assert_explicit_call(
         "ins",
         "",
-        "erg first = CALL; erg second = CALL; print(int: first); print(int: second);",
+        "erg first = CALL; erg second = CALL; println(int: first); println(int: second);",
         "bump(self: ins file)",
         "2\n3\n",
     );
@@ -103,7 +103,7 @@ fn explicit_call_of_an_abs_method_of_a_perform_runs_on_every_backend() {
     assert_explicit_call(
         "abs",
         "",
-        "abs view = ref file; print(int: CALL);",
+        "abs view = ref file; println(int: CALL);",
         "peek(self: abs view)",
         "101\n",
     );
@@ -112,7 +112,7 @@ fn explicit_call_of_an_abs_method_of_a_perform_runs_on_every_backend() {
 /// REQ-TYPE-0012
 #[test]
 fn explicit_call_of_a_dat_method_of_a_perform_runs_on_every_backend() {
-    assert_explicit_call("dat", "", "print(int: CALL);", "eat(self: dat file)", "201\n");
+    assert_explicit_call("dat", "", "println(int: CALL);", "eat(self: dat file)", "201\n");
 }
 
 /// REQ-TYPE-0012
@@ -123,7 +123,7 @@ fn explicit_call_through_a_generic_bound_runs_on_every_backend() {
     };
     let source = format!(
         "{DECLARATIONS}{}verb main() -> Int {{ erg file = File {{ value: 1, }}; \
-         print(int: generic_bump(item: ins file)); print(int: generic_bump(item: ins file)); return 0; }}\n",
+         println(int: generic_bump(item: ins file)); println(int: generic_bump(item: ins file)); return 0; }}\n",
         helpers("bump(self: ins item)")
     );
     for (backend, printed, status) in run_on_every_backend("generic", &source) {
@@ -139,7 +139,7 @@ fn explicit_call_through_a_dynamic_role_runs_on_every_backend() {
         |call: &str| format!("verb send(abs writer: dynamic Writer) -> Int {{ return {call}; }} ");
     let source = format!(
         "{DECLARATIONS}{}verb main() -> Int {{ erg file = File {{ value: 1, }}; \
-         print(int: send(writer: ref file)); return 0; }}\n",
+         println(int: send(writer: ref file)); return 0; }}\n",
         helpers("write(self: abs writer)")
     );
     for (backend, printed, status) in run_on_every_backend("dynamic", &source) {
@@ -164,8 +164,8 @@ verb dyn_sum(abs self: A, ins total: Int) -> Int { total += self.n; return self.
 fn assert_ins_argument_and_unit_statement(label: &str, helpers: &str, add: &str, sum: &str) {
     let source = format!(
         "{ADDER}{helpers}verb main() -> Int {{ erg a = A {{ n: 5, }}; abs view = ref a; \
-         erg first: Int = 1; {add}; print(int: first); \
-         erg second: Int = 1; erg result = {sum}; print(int: second); print(int: result); \
+         erg first: Int = 1; {add}; println(int: first); \
+         erg second: Int = 1; erg result = {sum}; println(int: second); println(int: result); \
          return 0; }}\n"
     );
     let results = run_on_every_backend(label, &source);
@@ -219,7 +219,7 @@ perform Pairer for C { verb two(ins self: C, erg a: Int, erg b: Int) -> Int { re
 #[test]
 fn named_arguments_of_a_performed_method_follow_the_signature_order_on_every_backend() {
     let source = format!(
-        "{TWO}verb main() -> Int {{ erg c = C {{ n: 1, }}; print(int: two(self: ins c, b: 2, a: 3)); return 0; }}\n"
+        "{TWO}verb main() -> Int {{ erg c = C {{ n: 1, }}; println(int: two(self: ins c, b: 2, a: 3)); return 0; }}\n"
     );
     let results = run_on_every_backend("named-order", &source);
     assert_eq!(results.len(), BACKENDS_BUILT);

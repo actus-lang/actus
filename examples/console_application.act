@@ -24,7 +24,7 @@ verb main() -> Int {
     erg result = read_line(buffer: ins input);
     return case dat result {
         Result.Ok(_) => {
-            printlnb(text: abs input);
+            println(buffer: abs input);
             eprintln(buffer: abs input);
             flush();
             return 0;

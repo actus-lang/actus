@@ -102,7 +102,7 @@ fn a_role_performed_by_two_types_is_called_through_each_vtable() {
         [SPEAK, SPEAK],
         (
             "erg a = A { n: 1, }; erg b = B { n: 2, }; \
-             print(int: say(who: abs a)); print(int: say(who: abs b));",
+             println(int: say(who: abs a)); println(int: say(who: abs b));",
             "11\n22\n",
         ),
     );
@@ -118,7 +118,7 @@ fn a_role_performed_by_three_types_is_called_through_each_vtable() {
         [SPEAK, SPEAK],
         (
             "erg a = A { n: 1, }; erg b = B { n: 2, }; erg c = C { n: 3, }; \
-             print(int: say(who: abs c)); print(int: say(who: abs a)); print(int: say(who: abs b));",
+             println(int: say(who: abs c)); println(int: say(who: abs a)); println(int: say(who: abs b));",
             "33\n11\n22\n",
         ),
     );
@@ -148,12 +148,12 @@ fn an_ins_scalar_argument_of_a_dynamic_method_is_passed_by_address() {
         ["add(self: abs item, total: ins total)", "sum(self: abs item, total: ins total)"],
         (
             "erg a = A { n: 5, }; erg b = B { n: 6, }; \
-             erg first: Int = 1; through_add(item: abs a, total: ins first); print(int: first); \
-             erg second: Int = 1; through_add(item: abs b, total: ins second); print(int: second); \
+             erg first: Int = 1; through_add(item: abs a, total: ins first); println(int: first); \
+             erg second: Int = 1; through_add(item: abs b, total: ins second); println(int: second); \
              erg third: Int = 1; erg from_a = through_sum(item: abs a, total: ins third); \
-             print(int: third); print(int: from_a); \
+             println(int: third); println(int: from_a); \
              erg fourth: Int = 1; erg from_b = through_sum(item: abs b, total: ins fourth); \
-             print(int: fourth); print(int: from_b);",
+             println(int: fourth); println(int: from_b);",
             "6\n13\n6\n6\n13\n8\n",
         ),
     );
@@ -161,8 +161,8 @@ fn an_ins_scalar_argument_of_a_dynamic_method_is_passed_by_address() {
 
 const TICKERS: &str = "role Ticker { verb tick(abs self: Self); } \
 struct A { n: Int, } struct B { n: Int, } \
-perform Ticker for A { verb tick(abs self: A) { print(int: self.n + 100); } } \
-perform Ticker for B { verb tick(abs self: B) { print(int: self.n + 200); } } ";
+perform Ticker for A { verb tick(abs self: A) { println(int: self.n + 100); } } \
+perform Ticker for B { verb tick(abs self: B) { println(int: self.n + 200); } } ";
 
 /// REQ-CG-0012, REQ-CG-0013, BUG-0156
 #[test]
@@ -196,9 +196,9 @@ fn a_dynamic_method_returns_a_struct_and_a_result() {
         MAKERS,
         |calls| {
             format!(
-                "verb show(abs who: dynamic Maker) {{ erg made = {}; print(int: made.first); \
-                 print(int: made.second); erg checked = {}; \
-                 print(int: case dat checked {{ Result.Ok(value) => value, Result.Err(_) => 0 - 1, }}); }} ",
+                "verb show(abs who: dynamic Maker) {{ erg made = {}; println(int: made.first); \
+                 println(int: made.second); erg checked = {}; \
+                 println(int: case dat checked {{ Result.Ok(value) => value, Result.Err(_) => 0 - 1, }}); }} ",
                 calls[0], calls[1]
             )
         },
@@ -220,7 +220,7 @@ fn a_dynamic_object_is_passed_on_to_another_verb_that_takes_one() {
         );
         let source = format!(
             "{SPEAKERS}{helpers}verb main() -> Int {{ erg a = A {{ n: 1, }}; erg b = B {{ n: 2, }}; \
-             print(int: outer(who: abs a)); print(int: outer(who: abs b)); return 0; }}\n"
+             println(int: outer(who: abs a)); println(int: outer(who: abs b)); return 0; }}\n"
         );
         let results = run_on_every_backend(&format!("passed-on-{form}"), &source);
         assert_eq!(results.len(), BACKENDS_BUILT);
@@ -241,7 +241,7 @@ fn a_dynamic_object_is_built_from_a_field_of_a_struct() {
         [SPEAK, SPEAK],
         (
             "erg holder = Holder { first: A { n: 3, }, second: B { n: 4, }, }; \
-             print(int: say(who: abs holder.second)); print(int: say(who: abs holder.first));",
+             println(int: say(who: abs holder.second)); println(int: say(who: abs holder.first));",
             "24\n13\n",
         ),
     );

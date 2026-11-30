@@ -96,7 +96,7 @@ verb process_file(abs path: Path, abs payload: Buffer) -> Int {
             return 12;
         },
         Result.Ok(value) => {
-            printb(text: abs value);
+            print(buffer: abs value);
             flush();
             drop(value);
             return inspect_and_remove(path: abs path);

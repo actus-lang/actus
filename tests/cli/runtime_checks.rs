@@ -63,7 +63,7 @@ fn assert_check_fails(name: &str, source: &str, stdout: &str, message: &str) {
 fn failed_overflow_check_reports_its_location() {
     assert_check_fails(
         "overflow",
-        "verb main() {\n    erg x: u8 = 250u8;\n    erg y: u8 = x + 10u8;\n    print(int: y as Int);\n}\n",
+        "verb main() {\n    erg x: u8 = 250u8;\n    erg y: u8 = x + 10u8;\n    println(int: y as Int);\n}\n",
         "",
         "integer overflow at main.act:3:17",
     );
@@ -73,7 +73,7 @@ fn failed_overflow_check_reports_its_location() {
 fn failed_division_check_reports_its_location() {
     assert_check_fails(
         "division",
-        "verb main() {\n    erg zero = 0;\n    erg quotient = 10 / zero;\n    print(int: quotient);\n}\n",
+        "verb main() {\n    erg zero = 0;\n    erg quotient = 10 / zero;\n    println(int: quotient);\n}\n",
         "",
         "division by zero at main.act:3:20",
     );
@@ -83,9 +83,9 @@ fn failed_division_check_reports_its_location() {
 fn failed_index_check_reports_its_location() {
     assert_check_fails(
         "index",
-        "verb main() {\n    erg values: Array[Int, 4] = Array[Int, 4]();\n    erg index: Usize = 7;\n    print(int: values[index]);\n}\n",
+        "verb main() {\n    erg values: Array[Int, 4] = Array[Int, 4]();\n    erg index: Usize = 7;\n    println(int: values[index]);\n}\n",
         "",
-        "index out of bounds at main.act:4:16",
+        "index out of bounds at main.act:4:18",
     );
 }
 
@@ -150,7 +150,7 @@ fn failed_arena_check_reports_its_location() {
 fn output_written_before_a_failed_check_is_kept() {
     assert_check_fails(
         "output",
-        "verb main() {\n    print(string: \"before\");\n    erg x: u8 = 255u8;\n    erg y: u8 = x + 1u8;\n    print(int: y as Int);\n}\n",
+        "verb main() {\n    println(string: \"before\");\n    erg x: u8 = 255u8;\n    erg y: u8 = x + 1u8;\n    println(int: y as Int);\n}\n",
         "before\n",
         "integer overflow at main.act:4:17",
     );

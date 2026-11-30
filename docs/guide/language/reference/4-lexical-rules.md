@@ -137,7 +137,7 @@ import { open std::io };
 
 verb main() -> Void {
     erg message = "ACTUS_EVENT status=ready";
-    println(abs message);
+    println(string: abs message);
 }
 ```
 

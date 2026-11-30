@@ -33,7 +33,7 @@ struct Parser {
 verb main() {
     erg header = Header { kind: 1u8, payload_len: 12u16, };
     erg parser = Parser { header: copy(value: abs header), };
-    print(int: header.payload_len);
+    println(int: header.payload_len);
 }
 ```
 

@@ -22,6 +22,6 @@ verb main() -> Int {
         inspect(input: view);
     }
     append(buffer, 41);
-    print(int: 42);
+    println(int: 42);
     return 42;
 }

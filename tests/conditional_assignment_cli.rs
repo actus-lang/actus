@@ -67,13 +67,13 @@ fn a_conditional_of_literals_assigned_to_a_binding_gives_the_taken_value() {
     erg d: Int = 2;
     erg x: {width} = 0;
     x = if c == 0 {{ 8 }} else {{ 1 }};
-    print(int: x as Int);
+    println(int: x as Int);
     x = if c == 1 {{ 8 }} else if d == 2 {{ 7 }} else {{ 1 }};
-    print(int: x as Int);
+    println(int: x as Int);
     x = case d {{ 0 => 5, _ => if c == 0 {{ 6 }} else {{ 4 }}, }};
-    print(int: x as Int);
+    println(int: x as Int);
     x = if c == 0 {{ case d {{ 2 => 9, _ => 3, }} }} else {{ 1 }};
-    print(int: x as Int);
+    println(int: x as Int);
     return 0;
 }}"
             ),
@@ -93,11 +93,11 @@ fn a_conditional_of_literals_in_a_compound_assignment_gives_the_taken_value() {
     erg c: Int = 0;
     erg x: {width} = 20;
     x += if c == 0 {{ 8 }} else {{ 1 }};
-    print(int: x as Int);
+    println(int: x as Int);
     x -= case c {{ 0 => 3, _ => 4, }};
-    print(int: x as Int);
+    println(int: x as Int);
     x *= if c == 1 {{ 2 }} else {{ 2 }};
-    print(int: x as Int);
+    println(int: x as Int);
     return 0;
 }}"
             ),
@@ -118,15 +118,15 @@ verb main() -> Int {{
     erg c: Int = 0;
     erg s = S {{ a: 0, }};
     s.a = if c == 0 {{ 8 }} else {{ 1 }};
-    print(int: s.a as Int);
+    println(int: s.a as Int);
     s.a += case c {{ 0 => 2, _ => 3, }};
-    print(int: s.a as Int);
+    println(int: s.a as Int);
     erg xs: Array[{width}, 2] = Array[{width}, 2]();
     xs[0] = if c == 0 {{ 8 }} else {{ 1 }};
     xs[1] = case c {{ 0 => if c == 1 {{ 5 }} else {{ 6 }}, _ => 1, }};
     xs[1] += if c == 0 {{ 4 }} else {{ 1 }};
-    print(int: xs[0] as Int);
-    print(int: xs[1] as Int);
+    println(int: xs[0] as Int);
+    println(int: xs[1] as Int);
     return 0;
 }}"
             ),

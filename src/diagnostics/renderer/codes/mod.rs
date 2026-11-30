@@ -1,3 +1,4 @@
+mod console_form;
 mod dotted_call;
 mod extended;
 mod mapping;

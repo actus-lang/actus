@@ -11,8 +11,8 @@ use actus::parser::parse;
 use actus::semantic::analyze;
 
 const PRELUDE: &str = "struct P { x: Int, } \
-verb side(erg n: Int) -> Int { print(int: n); return n; } \
-verb show(erg n: Int) { print(int: n); } \
+verb side(erg n: Int) -> Int { println(int: n); return n; } \
+verb show(erg n: Int) { println(int: n); } \
 verb bump(ins slot: Int, erg n: Int) { slot += n; } ";
 
 /// The locals every program body can use.
@@ -24,7 +24,7 @@ const CASE_VALUE: &str = "case c { 0 => 1, _ => 2, }";
 /// An `if` value whose branches call a verb with a visible effect.
 const IF_CALLS: &str = "if c == 0 { side(n: 1) } else { side(n: 2) }";
 /// An `if` value with a statement before the tail of its branches.
-const IF_STATEMENT: &str = "if c == 0 { print(int: 5); 1 } else { print(int: 6); 2 }";
+const IF_STATEMENT: &str = "if c == 0 { println(int: 5); 1 } else { println(int: 6); 2 }";
 /// An `if` value whose branches read an element that the other path guards.
 const IF_INDEX: &str = "if i < 2 { xs[i] } else { 0 }";
 /// An `if` value whose branch divides.
@@ -39,7 +39,7 @@ const IF_TRIVIAL: &str = "if c == 0 { 1 } else { i }";
 /// conditional stands where `{E}` is.
 const ARGUMENT_LIKE_POSITIONS: [(&str, &str); 8] = [
     ("argument", "show(n: {E});"),
-    ("print", "print(int: {E});"),
+    ("print", "println(int: {E});"),
     ("struct field", "erg t = P { x: {E}, }; show(n: t.x);"),
     ("enum payload", "erg o = Option[Int].Some({E}); drop(o);"),
     ("index", "erg v: Int = xs[{E}]; show(n: v);"),
@@ -51,7 +51,7 @@ const ARGUMENT_LIKE_POSITIONS: [(&str, &str); 8] = [
 /// A conditional that is the value of an assignment, `x = if ...`.
 const ASSIGNED_VALUE_POSITION: &str = "erg x: Int = 0; x = {E}; show(n: x);";
 /// A conditional that is an operand of `||` in the condition of an `if`.
-const CONDITION_POSITION: &str = "if d != 0 || {E} { print(int: 1); }";
+const CONDITION_POSITION: &str = "if d != 0 || {E} { println(int: 1); }";
 /// An `if` value of `Bool` whose branches call a verb with a visible effect.
 const IF_CALLS_BOOL: &str = "if c == 0 { side(n: 1) == 1 } else { side(n: 2) == 2 }";
 /// A conditional that is the tail of another conditional.
@@ -193,7 +193,7 @@ fn an_if_value_of_literals_and_binding_reads_is_accepted_in_every_position() {
 fn a_case_value_in_a_condition_or_inside_a_case_value_is_accepted() {
     assert_accepted(
         "condition",
-        analyze_main("if d != 0 || case c { 0 => false, _ => true, } { print(int: 1); }"),
+        analyze_main("if d != 0 || case c { 0 => false, _ => true, } { println(int: 1); }"),
     );
     assert_accepted(
         "case in case",

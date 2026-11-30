@@ -135,7 +135,7 @@ fn scalars_keep_their_rules() {
 fn a_copy_type_is_still_moved_and_copied_only_by_the_written_copy() {
     let declarations = "meta copy struct Stamp { tick: u32, } meta copy enum Level { Low, High, } ";
     let moved = analyze_source(&format!(
-        "{declarations}verb main() {{ erg stamp = Stamp {{ tick: 1u32, }}; erg other = stamp; print(int: stamp.tick); }}"
+        "{declarations}verb main() {{ erg stamp = Stamp {{ tick: 1u32, }}; erg other = stamp; println(int: stamp.tick); }}"
     ))
     .expect_err("meta copy does not make a copy implicit");
     assert!(matches!(&moved, SemanticErrorKind::UseAfterMove { name } if name == "stamp"));
@@ -145,7 +145,7 @@ fn a_copy_type_is_still_moved_and_copied_only_by_the_written_copy() {
     .expect_err("meta copy does not make an enum copy implicit");
     assert!(matches!(&level, SemanticErrorKind::UseAfterMove { name } if name == "level"));
     analyze_source(&format!(
-        "{declarations}verb main() {{ erg stamp = Stamp {{ tick: 1u32, }}; erg other = copy(value: abs stamp); erg level = Level.Low; erg again = copy(value: abs level); print(int: stamp.tick + other.tick); if level == Level.Low {{ print(1); }} }}"
+        "{declarations}verb main() {{ erg stamp = Stamp {{ tick: 1u32, }}; erg other = copy(value: abs stamp); erg level = Level.Low; erg again = copy(value: abs level); println(int: stamp.tick + other.tick); if level == Level.Low {{ print(1); }} }}"
     ))
     .expect("the written copy leaves the source usable");
 }
@@ -163,7 +163,7 @@ fn a_written_copy_is_accepted_wherever_a_value_is_stored() {
         erg option = Option[Stamp].Some(copy(value: abs source)); \
         erg wrapped = Wrap.Held(copy(value: abs level)); \
         erg lent = copy(value: abs source); take(stamp: erg lent); \
-        print(int: source.tick); if level == Level.Low { print(1); }";
+        println(int: source.tick); if level == Level.Low { print(1); }";
     analyze_source(&format!("{declarations}verb main() {{ {stored} }}"))
         .expect("a written copy leaves the source usable in every position");
 }
@@ -187,7 +187,7 @@ fn copy_accepts_every_copy_type_and_rejects_the_rest() {
     }
     let accepted = "erg v = Stamp { tick: 1u32, }; erg c = copy(value: abs v); \
         erg n: Int = 4; erg m = copy(value: abs n); erg b: u8 = 1u8; erg d = copy(value: abs b);";
-    analyze_source(&format!("{declarations}verb main() {{ {accepted} print(int: c.tick); }}"))
+    analyze_source(&format!("{declarations}verb main() {{ {accepted} println(int: c.tick); }}"))
         .expect("scalars and a meta copy struct are copy types");
 }
 

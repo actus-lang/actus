@@ -34,8 +34,8 @@ const CRANELIFT: Option<&str> = Some("cranelift");
 const CRANELIFT: Option<&str> = None;
 
 const PRELUDE: &str = "struct P { x: Int, } \
-verb side(erg n: Int) -> Int { print(int: n); return n; } \
-verb show(erg n: Int) { print(int: n); } ";
+verb side(erg n: Int) -> Int { println(int: n); return n; } \
+verb show(erg n: Int) { println(int: n); } ";
 
 /// The locals every program body uses.
 const LOCALS: &str = "erg c: Int = 0; erg i: Int = 1; erg d: Int = 0; \
@@ -46,7 +46,7 @@ erg xs: Array[Int, 2] = Array[Int, 2](); erg s = P { x: 0, }; ";
 const CONDITIONALS: [(&str, &str); 6] = [
     ("case", "case c { 0 => 1, _ => 2, }"),
     ("calls", "if c == 0 { side(n: 1) } else { side(n: 2) }"),
-    ("statements", "if c == 0 { print(int: 5); 1 } else { print(int: 6); 2 }"),
+    ("statements", "if c == 0 { println(int: 5); 1 } else { println(int: 6); 2 }"),
     ("index", "if i < 2 { xs[i] } else { 0 }"),
     ("division", "if d != 0 { 10 / d } else { 0 }"),
     ("arithmetic", "if c == 0 { c + 1 } else { 2 }"),
@@ -56,7 +56,7 @@ const CONDITIONALS: [(&str, &str); 6] = [
 /// stands where `{E}` is.
 const POSITIONS: [(&str, &str); 11] = [
     ("argument", "show(n: {E});"),
-    ("print", "print(int: {E});"),
+    ("print", "println(int: {E});"),
     ("struct field", "erg t = P { x: {E}, }; show(n: t.x);"),
     ("enum payload", "erg o = Option[Int].Some({E}); drop(o);"),
     ("index", "erg v: Int = xs[{E}]; show(n: v);"),
@@ -211,7 +211,7 @@ return 0; }",
     assert_output(
         "if-statements",
         "verb main() -> Int { erg c: Int = 0; erg t = P { x: 0, }; \
-erg x: Int = if c == 0 { print(int: 50); t.x = 3; 1 } else { print(int: 60); t.x = 4; 2 }; \
+erg x: Int = if c == 0 { println(int: 50); t.x = 3; 1 } else { println(int: 60); t.x = 4; 2 }; \
 show(n: x); show(n: t.x); return 0; }",
         &["50", "1", "3"],
     );
@@ -272,7 +272,7 @@ show(n: if d != 0 { 10 / d } else { 4 }); return 0; }",
     assert_output(
         "argument-index",
         "verb main() -> Int { erg xs: Array[Int, 2] = Array[Int, 2](); erg i: Int = 5; \
-print(int: if i < 2 { xs[i] } else { 6 }); return 0; }",
+println(int: if i < 2 { xs[i] } else { 6 }); return 0; }",
         &["6"],
     );
     assert_output(
@@ -294,7 +294,7 @@ show(n: case c { 0 => side(n: 7), _ => side(n: 8), }); return 0; }",
 fn the_arguments_of_a_call_are_evaluated_in_source_order() {
     assert_output(
         "order-arguments",
-        "verb two(erg a: Int, erg n: Int) { print(int: a + n); } \
+        "verb two(erg a: Int, erg n: Int) { println(int: a + n); } \
 verb main() -> Int { erg c: Int = 0; \
 two(a: side(n: 1), n: if c == 0 { side(n: 2) } else { side(n: 3) }); return 0; }",
         &["1", "2", "3"],
@@ -360,15 +360,15 @@ fn explain_reports_the_code_of_the_retired_rejection_as_retired() {
 fn typed_program(integer: &str, suffix: &str, conditional: &str, index: bool) -> String {
     let index = if index {
         format!(
-            "erg xs: Array[Int, 8] = Array[Int, 8](); erg v: Int = xs[{conditional}]; print(int: v); "
+            "erg xs: Array[Int, 8] = Array[Int, 8](); erg v: Int = xs[{conditional}]; println(int: v); "
         )
     } else {
         String::new()
     };
     format!(
         "struct W {{ x: {integer}, }} \
-verb side_t(erg n: {integer}) -> {integer} {{ print(int: 100); return n; }} \
-verb show_t(erg n: {integer}) {{ print(int: n); }} \
+verb side_t(erg n: {integer}) -> {integer} {{ println(int: 100); return n; }} \
+verb show_t(erg n: {integer}) {{ println(int: n); }} \
 verb give(erg c: Int) -> {integer} {{ return {conditional}; }} \
 verb main() -> Int {{ erg c: Int = 0; erg k: {integer} = 5{suffix}; \
 show_t(n: {conditional}); show_t(n: k + {conditional}); \
@@ -400,7 +400,7 @@ fn a_conditional_value_takes_the_integer_type_of_its_position() {
             ),
             (
                 "literals-and-print",
-                "{ print(int: 5); 3 }".to_owned(),
+                "{ println(int: 5); 3 }".to_owned(),
                 "4".to_owned(),
                 vec!["5", "3", "5", "8", "5", "3", "5", "5", "3"],
             ),
@@ -421,7 +421,7 @@ fn a_conditional_value_takes_the_integer_type_of_its_position() {
 #[test]
 fn a_conditional_value_with_literals_is_an_index_of_the_index_type() {
     for (integer, suffix) in [("u32", "u32"), ("Usize", "")] {
-        let conditional = "if c == 0 { print(int: 5); 3 } else { 4 }";
+        let conditional = "if c == 0 { println(int: 5); 3 } else { 4 }";
         let source = typed_program(integer, suffix, conditional, true);
         assert_output(
             &format!("typed-index-{integer}"),

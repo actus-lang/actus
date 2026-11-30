@@ -49,6 +49,6 @@ verb main() -> Int {
     }
     rand();
     erg consumed = consume(packet: dat buffer);
-    print(int: value + consumed);
+    println(int: value + consumed);
     return value + consumed;
 }

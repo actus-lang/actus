@@ -139,7 +139,7 @@ struct Header {
 verb main() {
     erg first = Header { length: 4u16, };
     erg second = copy(value: abs first);
-    print(int: first.length);
+    println(int: first.length);
 }
 ```
 

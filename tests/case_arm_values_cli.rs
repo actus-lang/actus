@@ -141,7 +141,7 @@ fn a_used_value_without_any_branch_value_is_an_analyzer_error_on_every_back_end(
 
 const PRINT_ARM: &str = "verb main() {
     erg c = true;
-    erg x: Int = if c { print(int: 3); } else { 2 };
+    erg x: Int = if c { println(int: 3); } else { 2 };
     print(int: x);
 }";
 
@@ -152,7 +152,7 @@ fn print_used_as_a_conditional_value_is_an_analyzer_error_on_every_back_end() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(!output.status.success(), "{backend}: the build must fail");
         assert!(stderr.contains("error[E1141]"), "{backend}: {stderr}");
-        assert!(stderr.contains("`print` returns nothing"), "{backend}: {stderr}");
+        assert!(stderr.contains("`println` returns nothing"), "{backend}: {stderr}");
         assert!(!stderr.to_lowercase().contains("internal"), "{backend}: {stderr}");
         assert!(!binary.exists(), "{backend}: nothing may be built");
     }

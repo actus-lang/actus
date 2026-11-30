@@ -118,7 +118,7 @@ enum Mode {
 verb main() {
     erg mode = Mode.Idle;
     erg other = copy(value: abs mode);
-    print(bool: mode == Mode.Idle);
+    println(bool: mode == Mode.Idle);
 }
 ```
 

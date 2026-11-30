@@ -1,6 +1,6 @@
 use super::{
-    ArenaHolderError, ConstantError, DottedCallRewrite, PackLayoutError, RealtimeError,
-    RoleMethodError, ScalarViewTypeError,
+    ArenaHolderError, ConsoleFormRewrite, ConstantError, DottedCallRewrite, PackLayoutError,
+    RealtimeError, RoleMethodError, ScalarViewTypeError,
 };
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum SemanticErrorKind {
@@ -258,6 +258,13 @@ pub enum SemanticErrorKind {
     DottedCallForm {
         method: String,
         rewrite: Option<DottedCallRewrite>,
+    },
+    /// A console call whose form the one console API replaces: the output of
+    /// `written` changes, or the call is removed, when `print` and `eprint`
+    /// stop writing a newline (REQ-STD-0005). `rewrite` is the new form.
+    ConsoleFormChanged {
+        written: String,
+        rewrite: ConsoleFormRewrite,
     },
     /// A local binding declared with a role that is not a local role (REQ-VIEW-0090).
     InvalidBindingRole {

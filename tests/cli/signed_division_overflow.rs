@@ -58,14 +58,14 @@ fn run(source: &str, backend: &str, profile: &str) -> (Option<i32>, String, Stri
 /// `minimum <operator> -1` with constant operands, on one line of `main`.
 fn constant_source(ty: &str, minimum: &str, operator: &str) -> String {
     format!(
-        "verb main() {{\n    erg m: {ty} = {minimum}{ty};\n    erg d = m {operator} -1{ty};\n    print(int: d as i64);\n}}\n"
+        "verb main() {{\n    erg m: {ty} = {minimum}{ty};\n    erg d = m {operator} -1{ty};\n    println(int: d as i64);\n}}\n"
     )
 }
 
 /// `minimum <operator> -1` through a verb whose parameters are not constants.
 fn dynamic_source(ty: &str, minimum: &str, operator: &str) -> String {
     format!(
-        "verb apply(erg m: {ty}, erg n: {ty}) -> {ty} {{\n    return m {operator} n;\n}}\nverb main() {{\n    erg a: {ty} = {minimum}{ty};\n    erg b: {ty} = -1{ty};\n    erg d = apply(m: a, n: b);\n    print(int: d as i64);\n}}\n"
+        "verb apply(erg m: {ty}, erg n: {ty}) -> {ty} {{\n    return m {operator} n;\n}}\nverb main() {{\n    erg a: {ty} = {minimum}{ty};\n    erg b: {ty} = -1{ty};\n    erg d = apply(m: a, n: b);\n    println(int: d as i64);\n}}\n"
     )
 }
 

@@ -89,7 +89,7 @@ fn std_io_native_bridge_separates_stdout_and_stderr() {
         "streams",
         "open stdout;\nopen stderr;\nopen stdin;\nopen error;\n",
         &["stdout.act", "stderr.act", "stdin.act", "error.act"],
-        "import { open io };\n\"\"\"\ncontract:\npurpose:\n    Print the number 42 to standard output and the number 42 and the boolean true to standard error.\noutputs:\n    0.\nside_effects:\n    Writes to standard output and standard error.\n\"\"\"\nverb main() -> Int { erg value = 42; erg flag = true; print(int: value); eprint(int: value); eprint(bool: flag); return 0; }\n",
+        "import { open io };\n\"\"\"\ncontract:\npurpose:\n    Print the number 42 to standard output and the number 42 and the boolean true to standard error.\noutputs:\n    0.\nside_effects:\n    Writes to standard output and standard error.\n\"\"\"\nverb main() -> Int { erg value = 42; erg flag = true; println(int: value); eprintln(int: value); eprintln(bool: flag); return 0; }\n",
     );
     build(&input, &output);
     let execution = Command::new(&output).output().expect("std io fixture should run");
@@ -150,7 +150,7 @@ fn assert_labelled_print_output(backend: &str) {
         &format!("labelled-{backend}"),
         "open stdout;\nopen error;\n",
         &["stdout.act", "error.act"],
-        "import { open io };\n\"\"\"\ncontract:\npurpose:\n    Print a string, a number and a boolean through the typed print forms, then two formatted lines with a number and a boolean.\noutputs:\n    0.\nownership:\n    The string is borrowed by the print call.\nside_effects:\n    Writes to standard output.\n\"\"\"\nverb main() -> Int { erg text = \"Hi\"; erg value = 42; erg flag = true; print(string: abs text); print(int: value); print(bool: flag); print(format: \"score={}\", int: value); print(format: \"ok={}\", bool: flag); return 0; }\n",
+        "import { open io };\n\"\"\"\ncontract:\npurpose:\n    Print a string, a number and a boolean through the typed print forms, then two formatted lines with a number and a boolean.\noutputs:\n    0.\nownership:\n    The string is borrowed by the print call.\nside_effects:\n    Writes to standard output.\n\"\"\"\nverb main() -> Int { erg text = \"Hi\"; erg value = 42; erg flag = true; println(string: abs text); println(int: value); println(bool: flag); println(format: \"score={}\", int: value); println(format: \"ok={}\", bool: flag); return 0; }\n",
     );
     build_with_backend(&input, &output, backend);
     let execution = Command::new(&output).output().expect("labelled print fixture should run");

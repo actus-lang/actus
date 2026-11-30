@@ -44,6 +44,9 @@ The public I/O facade includes:
 - `read_byte() -> Result[Int, IoError]`;
 - `print(string: abs value)`, `print(int: erg value)`, `print(byte: erg value)`,
   `print(bool: erg value)`, and `print(buffer: abs value)` for labelled output;
+- `println(string: ...)`, `println(int: ...)`, `println(byte: ...)`,
+  `println(bool: ...)`, `println(buffer: ...)` and `println(format: ..., ...)` for
+  output that ends the line, and the same forms of `eprintln` for stderr;
 - `println(abs text: String) -> Result[Int, IoError]`;
 - `print_int(erg value: Int)` as a compatibility alias;
 - `printb(abs text: Buffer) -> Result[Int, IoError]`;

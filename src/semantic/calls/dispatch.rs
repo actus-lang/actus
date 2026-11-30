@@ -14,13 +14,22 @@ impl Analyzer {
         generic_arguments: &[TypeName],
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
+        self.visit_call_form(callee, arguments, resolved_type, generic_arguments, span)?;
+        self.reject_changed_console_form(callee, arguments, span)
+    }
+
+    fn visit_call_form(
+        &mut self,
+        callee: &str,
+        arguments: &[Argument],
+        resolved_type: Option<&TypeName>,
+        generic_arguments: &[TypeName],
+        span: SourceSpan,
+    ) -> Result<(), SemanticError> {
         if self.visit_scalar_copy_call(callee, arguments, span)? {
             return Ok(());
         }
-        if matches!(callee, "print" | "eprint")
-            && print_uses_label(arguments)
-            && !signatures::has_matching_named_signature(self.signatures.get(callee), arguments)
-        {
+        if self.is_built_in_console_call(callee, arguments) {
             return self.visit_intrinsic_call(callee, arguments, span).map(|_| ());
         }
         if resolved_type.is_none()
@@ -38,6 +47,19 @@ impl Analyzer {
             return result;
         }
         self.visit_regular_call(callee, arguments, resolved_type, generic_arguments, span)
+    }
+
+    /// Whether a console call (`print`, `eprint`, `println` or `eprintln`) is the
+    /// built-in intrinsic: it uses a label of the built-in form, and no verb in
+    /// scope names all of its labels.
+    pub(in crate::semantic) fn is_built_in_console_call(
+        &self,
+        callee: &str,
+        arguments: &[Argument],
+    ) -> bool {
+        is_console_name(callee)
+            && print_uses_label(arguments)
+            && !signatures::has_matching_named_signature(self.signatures.get(callee), arguments)
     }
 
     fn visit_regular_call(
@@ -132,7 +154,13 @@ impl Analyzer {
     }
 }
 
-/// Whether a `print` or `eprint` call uses a label of the built-in form, such
+/// Whether `callee` is one of the four console names: `print`, `eprint`,
+/// `println` and `eprintln`.
+pub(crate) fn is_console_name(callee: &str) -> bool {
+    matches!(callee, "print" | "eprint" | "println" | "eprintln")
+}
+
+/// Whether a console call (`print`, `eprint`, `println` or `eprintln`) uses a label of the built-in form, such
 /// as `string:` or `format:`; such a call is built in unless a verb in scope
 /// names all of its labels.
 pub(crate) fn print_uses_label(arguments: &[Argument]) -> bool {

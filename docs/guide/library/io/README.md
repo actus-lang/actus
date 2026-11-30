@@ -19,7 +19,7 @@ verb main() -> Int {
     erg message = Buffer[0];
     append(message, 72u8);
     append(message, 105u8);
-    printb(text: abs message)?;
+    print(buffer: abs message);
     flush()?;
     return 0;
 }

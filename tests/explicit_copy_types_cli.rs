@@ -128,7 +128,7 @@ fn check_accepts_a_written_copy_of_a_meta_copy_type() {
     let source = "meta copy struct Stamp { tick: u32, } meta copy enum Level { Low, High, } \
         verb main() { erg s = Stamp { tick: 1u32, }; erg c = copy(value: abs s); \
         erg l = Level.Low; erg d = copy(value: abs l); \
-        print(int: s.tick); print(int: c.tick); if l == Level.Low { print(1); } }";
+        println(int: s.tick); println(int: c.tick); if l == Level.Low { print(1); } }";
     let output = actus("written-copy", "check", source);
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
 }
@@ -283,8 +283,8 @@ fn check_rejects_use_of_a_pack_after_it_moved() {
 #[test]
 fn check_accepts_reads_and_a_written_copy_of_a_meta_copy_pack() {
     let source = "meta copy pack Cell { erg storage: u16; layout little; fields { erg kind: u8 at 0; erg size: u8 at 8; } } \
-        verb main() { erg a = Cell { storage: 1u16, }; print(int: a.kind); print(int: a.kind + a.size); \
-        erg b = copy(value: abs a); print(int: a.kind); print(int: b.kind); }";
+        verb main() { erg a = Cell { storage: 1u16, }; println(int: a.kind); println(int: a.kind + a.size); \
+        erg b = copy(value: abs a); println(int: a.kind); println(int: b.kind); }";
     let output = actus("pack-copy", "check", source);
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
 }

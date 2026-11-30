@@ -58,6 +58,7 @@ fails the run is an `error`; strict mode makes every finding an error
 | `E1151` | Local binding declared with the `ins` role; `ins` is a loan for one call and is valid only on a parameter and at a call site, declare the binding `erg` (REQ-VIEW-0090) |
 | `E1152` | Call written `receiver.verb(...)`, which does not call a verb; write `verb(self: ROLE receiver, ...)` with the role the signature declares (REQ-DIAG-0013) |
 | `E1153` | Call `name(self: ROLE x, ...)` that more than one verb or role method takes: a verb and a role method, two roles that one type performs, or two roles that bound a generic receiver, each with that name; the message lists every candidate (REQ-TYPE-0012) |
+| `E1154` | Console call in a form the one console API replaces: `print` or `eprint` with a label that ends the line today, or a console verb of `std::io`; write `println`, `eprintln`, `print(buffer: ...)` or `eprint(buffer: ...)`. Temporary: retired in 0.4.0 (REQ-STD-0005, REQ-STD-0006) |
 | `E1090` | Cast between types that are not both integer types |
 | `E1091` | Integer literal in a cast is outside the range of the target type |
 | `E1116`–`E1118` | Dynamic role dispatch and constant declaration validation |

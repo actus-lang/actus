@@ -75,8 +75,15 @@ fn is_print_intrinsic_call(
     callee: &str,
     arguments: &[crate::ast::Argument],
 ) -> bool {
-    if !matches!(lookup_call_intrinsic(callee), Some(IntrinsicKind::Print | IntrinsicKind::Eprint))
-    {
+    if !matches!(
+        lookup_call_intrinsic(callee),
+        Some(
+            IntrinsicKind::Print
+                | IntrinsicKind::Eprint
+                | IntrinsicKind::Println
+                | IntrinsicKind::Eprintln
+        )
+    ) {
         return false;
     }
     // With a `print` or `eprint` verb in scope, such as std::io's, a call
@@ -84,7 +91,7 @@ fn is_print_intrinsic_call(
     if provider.return_types.contains_key(callee) && !crate::semantic::print_uses_label(arguments) {
         return false;
     }
-    !(callee == "eprint"
+    !(matches!(callee, "eprint" | "eprintln")
         && arguments.len() == 1
         && arguments[0].name.as_deref() == Some("buffer")
         && provider.return_types.contains_key(callee))

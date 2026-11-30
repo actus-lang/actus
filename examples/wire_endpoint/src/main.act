@@ -84,8 +84,8 @@ verb main() -> Int {
         return 1;
     }
     erg parsed_message = "WIRE_ENDPOINT_DEMO parsed authority=robot port=8080 path=/control";
-    println(abs parsed_message);
+    println(string: abs parsed_message);
     erg transport_message = "WIRE_ENDPOINT_DEMO transport=not-selected core=frame-independent";
-    println(abs transport_message);
+    println(string: abs transport_message);
     return 0;
 }

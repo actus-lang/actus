@@ -70,12 +70,12 @@ fn a_returned_pack_moves_its_source() {
 #[test]
 fn reads_do_not_move_a_pack() {
     let body = "erg source = Cell { storage: 1u16, }; \
-        print(int: source.kind); print(int: source.kind + source.size); \
-        erg same: Bool = source.kind == source.size; print(int: source.kind);";
+        println(int: source.kind); println(int: source.kind + source.size); \
+        erg same: Bool = source.kind == source.size; println(int: source.kind);";
     analyze_main(body).expect("field reads must leave the source usable");
     let view = "verb show(abs held: Cell) -> u8 { return held.kind; } \
         verb main() { erg source = Cell { storage: 1u16, }; erg first = show(held: abs source); \
-        erg second = show(held: abs source); print(int: source.kind + first + second); }";
+        erg second = show(held: abs source); println(int: source.kind + first + second); }";
     analyze_source(&format!("{PRELUDE}{view}")).expect("an abs argument must not move");
 }
 
@@ -84,12 +84,12 @@ fn reads_do_not_move_a_pack() {
 fn a_meta_copy_pack_is_still_moved_and_copied_only_by_the_written_copy() {
     let declarations = "meta copy pack Cell { erg storage: u16; layout little; fields { erg kind: u8 at 0; erg size: u8 at 8; } } ";
     let moved = analyze_source(&format!(
-        "{declarations}verb main() {{ erg cell = Cell {{ storage: 1u16, }}; erg other = cell; print(int: cell.kind); }}"
+        "{declarations}verb main() {{ erg cell = Cell {{ storage: 1u16, }}; erg other = cell; println(int: cell.kind); }}"
     ))
     .expect_err("meta copy does not make a copy implicit");
     assert!(matches!(&moved, SemanticErrorKind::UseAfterMove { name } if name == "cell"));
     analyze_source(&format!(
-        "{declarations}verb main() {{ erg cell = Cell {{ storage: 1u16, }}; erg other = copy(value: abs cell); print(int: cell.kind + other.kind); }}"
+        "{declarations}verb main() {{ erg cell = Cell {{ storage: 1u16, }}; erg other = copy(value: abs cell); println(int: cell.kind + other.kind); }}"
     ))
     .expect("the written copy leaves the source usable");
 }
@@ -103,7 +103,7 @@ fn a_written_copy_of_a_pack_is_accepted_wherever_a_value_is_stored() {
         holder.held = copy(value: abs source); \
         erg items: Array[Cell, 2] = Array[Cell, 2](); items[0] = copy(value: abs source); \
         erg option = Option[Cell].Some(copy(value: abs source)); \
-        erg lent = copy(value: abs source); take(held: erg lent); print(int: source.kind);";
+        erg lent = copy(value: abs source); take(held: erg lent); println(int: source.kind);";
     analyze_source(&format!("{declarations}verb main() {{ {stored} }}"))
         .expect("a written copy leaves the source usable in every position");
 }
