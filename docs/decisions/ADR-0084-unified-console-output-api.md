@@ -85,11 +85,11 @@ the `std::io` duplicates.
   value exactly as `print` does (`E1025`, `E1139`, `E1141` and the labels'
   other diagnostics); a call of a verb that names all of its labels still goes
   to that verb.
-- [REQ-STD-0005] `E1154` is reported on a call of the intrinsic `print` or
+- [REQ-STD-0005, retired by ADR-0084] (step B replaced it by REQ-STD-0010 and REQ-STD-0013) `E1154` is reported on a call of the intrinsic `print` or
   `eprint` with the label `string`, `int`, `byte`, `bool` or `format`, because
   step B changes its output. The fix writes `println` or `eprintln` with the
   same arguments; it is `safe`.
-- [REQ-STD-0006] `E1154` is reported on a call of a console verb of the `std::io`
+- [REQ-STD-0006, retired by ADR-0084] (step B replaced it by REQ-STD-0011 and REQ-STD-0012) `E1154` is reported on a call of a console verb of the `std::io`
   module, recognized by the verb it resolves to and not by its spelling or by
   how `io` is imported: `println(text:)`, `print_int(value:)`,
   `printlnb(text:)`, `eprint_int(value:)`, `printb(text:)`, and the qualified
@@ -103,7 +103,7 @@ the `std::io` duplicates.
   form and is not reported.
 - [REQ-STD-0007] `E1154` is temporary: it stays in the 0.3.x releases and is
   retired in 0.4.0, and its `actus explain` document says so.
-- [REQ-STD-0008] `print(buffer:)`, `eprint(buffer:)`, `std::io::print(text:)` and
+- [REQ-STD-0008, retired by ADR-0084] (step B replaced it by REQ-STD-0011 and REQ-STD-0013) `print(buffer:)`, `eprint(buffer:)`, `std::io::print(text:)` and
   `std::io::flush()` are not reported by step A: their output does not change
   in step B (`print(text:)` gets its byte-identical form there).
 - [REQ-STD-0009] `print(byte:)` and `println(byte:)` write the decimal number of
@@ -114,10 +114,104 @@ the `std::io` duplicates.
 fix is `safe` for every call that does not use a `Result`, and `actus fix`
 applies it.
 
-### Step B
+### Step B (2026-11-30)
 
-Step B makes `print` and `eprint` write exactly the bytes of the value, with no
-newline, for every label, removes the `std::io` verbs `println`, `print_int`,
-`printlnb`, `eprintln`, `eprint_int`, `printb` and `eprint`, and gives `print`
-the byte-identical form of `io::print(text:)`. `E1154` is retired with it in
-0.4.0.
+Status stays Accepted. Step B makes `print` and `eprint` write exactly the bytes
+of the value, with no newline, for every label, removes the console verbs of
+`std::io`, and adds the call `flush()`. The argument is the one of step A. A
+console call is an action with one participant, the value it writes. The label
+names the kind of that value, and the role of the value (`abs`, `erg`) is
+written at the call. The call does not change its participant: the value is in
+the same state, active, before and after. What differs between `print` and
+`println` is only what the action writes, so the two names say which action the
+program means. A program that writes a prompt, a binary frame or the digits of
+a number into a line it builds must not get a newline it did not write, and a
+program that writes a line must say so; the `std::io` verbs repeated the same
+actions under other names, with a `Result` that the console calls leave out.
+`flush()` is the action "write what is pending on standard output"; it has no
+participant, so it has no label and no role. Rust's `print!` and `println!` and
+C's `fputs` and `puts` are a comparison and not the reason.
+
+`print` and `eprint` for `string`, `int`, `byte`, `bool` and `format` ended the
+line in step A. Step B changes their meaning, so a program written for step A
+that was not migrated would still compile and write other bytes. This is why
+step A made `E1154` report every such call and moved the programs to `println`
+before the meaning changed; `print(buffer:)` and `eprint(buffer:)` did not end
+the line and do not change.
+
+#### Step B rules
+
+- [REQ-STD-0010] `print(LABEL: value)` writes exactly the bytes of the value to
+  standard output, and `eprint(LABEL: value)` writes them to standard error,
+  with no newline, for every label: `string`, `int`, `byte`, `bool`, `buffer`
+  and `format` (the one `{}` is replaced and nothing is added). The bytes are
+  those of `println` with the same label without its newline. `print(byte:)`
+  writes the decimal number of the `u8` (REQ-STD-0009). Both back ends write
+  the same bytes.
+- [REQ-STD-0011] `E1154` is reported on a call that names a console verb that
+  `std::io` declared and no longer declares: `print(text:)`, `println(text:)`,
+  `print_int(value:)`, `printb(text:)`, `printlnb(text:)`, `eprint(buffer:)`,
+  `eprintln(buffer:)`, `eprint_int(value:)` and `flush()`. The call is
+  recognized by the name it is written with and the module it is written
+  through (`io::println`, an alias of the module, or the bare name while a
+  module named `io` is imported), and not by a declaration, because the verb is
+  gone. The fix writes the console call with the same argument and role:
+  `print(string:)`, `println(string:)`, `println(int:)`, `print(buffer:)`,
+  `println(buffer:)`, `eprint(buffer:)`, `eprintln(buffer:)`, `eprintln(int:)`
+  and `flush()`. A verb of the program, in a module of its own, with the name of
+  a removed verb keeps its call and is not reported.
+- [REQ-STD-0012] The fix of REQ-STD-0011 is `safe` when the call is a statement
+  that drops its `Result`, and `review` when the `Result` is used (`?`, a
+  binding, an argument, a case subject, a return), because the console call has
+  no value and a person decides what replaces the value.
+- [REQ-STD-0013] `E1154` does not report a call of the intrinsic `print`,
+  `eprint`, `println` or `eprintln` with a label (REQ-STD-0016 reports the
+  unlabelled `print(x)` and `eprint(x)`), nor `flush()`: their
+  meaning in step B is the meaning of their text. A bare `eprint(buffer:)`,
+  `eprintln(buffer:)` or `flush()` is the console call and is not reported;
+  written with a module path (`io::eprint(buffer:)`) it names the removed verb
+  and is reported (REQ-STD-0011).
+- [REQ-STD-0014] `flush()` writes the pending standard output. It takes no
+  argument, is best-effort like the other console calls, and has no value: a
+  call whose value is used is rejected with `E1141`. `print` does not
+  flush: output that does not end in a newline is written when `flush()` runs
+  or when the program exits. The name `flush`
+  is an intrinsic only for the call `flush()` without an argument: a method
+  named `flush` in a `perform` or `role` block, called with `self:`, keeps
+  its meaning.
+- [REQ-STD-0015] The `std::io` module declares no console output verb: `print`,
+  `println`, `print_int`, `printb`, `printlnb`, `eprint`, `eprintln`,
+  `eprint_int` and the console `flush()` are removed, with the C ABI bridges
+  that only they used. Its `write` verb and the `Writer` role method `flush`
+  stay. The runtime symbols that the console calls use do not change.
+
+- [REQ-STD-0016] `E1154` is reported on the unlabelled calls `print(x)` and
+  `eprint(x)` (the earlier positional form), because in step A they ended the
+  line and in step B `print` and `eprint` do not. The fix writes `println(LABEL:
+  x)` or `eprintln(LABEL: x)` with the argument and role as written, and the
+  label named by the analysed type of `x`: `string`, `int`, `buffer` or `bool`;
+  for a buffer, which never ended the line, it writes `print(buffer: x)` or
+  `eprint(buffer: x)`. It is `safe` when the type names a label, and `review` when it does not. The
+  fixed program writes the bytes the unlabelled call wrote. `println(x)` and
+  `eprintln(x)` unlabelled are not reported: they did not change. The roadmap
+  of 0.4.0 records that the unlabelled form stays an error for good
+  (REQ-STD-0017).
+
+- [REQ-STD-0017] The unlabelled calls `println(x)` and `eprintln(x)` are rejected
+  with `E1021`, an invalid argument of an intrinsic (no new code). The message
+  names the labelled form: "`println` names the kind of its value: write
+  `println(string: x)`", with the label of the analysed type of `x` (`string`,
+  `int`, `bool` or `buffer`). The error spans the call. It carries a structured
+  fix to `println(LABEL: x)` or `eprintln(LABEL: x)` with the argument and role
+  as written; it is `safe` when the type names a label and `review` when it does
+  not. The unlabelled form accepts only a `String`, an `Int`, a `Bool` or a
+  `Buffer`, so the label `byte` cannot occur: a `u8` value without a label is an
+  ordinary type error. When `E1154` is retired in 0.4.0, the unlabelled `print`
+  and `eprint` move to this rule with the same fix, so console output has one
+  form.
+
+The console names `print`, `eprint`, `println`, `eprintln` and `flush` are
+reserved for top-level verbs (REQ-TYPE-0017, ADR-0134), so no verb of a program
+can receive a console call.
+
+`E1154` is retired in 0.4.0 with the forms it reports (REQ-STD-0007).

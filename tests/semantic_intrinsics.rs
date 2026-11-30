@@ -201,10 +201,10 @@ fn scalar_copy_preserves_the_owner_across_branch_joins() {
 
 #[test]
 fn validates_print_arguments() {
-    analyze_source("verb main() { print(42); }").expect("integer output should be valid");
-    analyze_source("verb main() { print(\"text\"); }")
+    analyze_source("verb main() { println(int: 42); }").expect("integer output should be valid");
+    analyze_source("verb main() { println(string: \"text\"); }")
         .expect("string output should use the same print intrinsic");
-    analyze_source("verb main() { erg text = \"text\"; print(text); }")
+    analyze_source("verb main() { erg text = \"text\"; println(string: text); }")
         .expect("string bindings should use the same print intrinsic");
 }
 

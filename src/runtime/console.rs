@@ -73,7 +73,15 @@ pub extern "C" fn actus_print_bool_stderr(value: i32) -> i32 {
     if writeln!(std::io::stderr(), "{text}").is_ok() { 0 } else { -1 }
 }
 
-unsafe fn print_format_value(format: *const u8, value: &str, stderr: bool) -> i32 {
+/// Renders `value` into the one `{}` of the null-terminated `format` and writes it to stdout or
+/// stderr, followed by a newline when `newline` is set (`println`) and without one when it is
+/// not (`print`, REQ-STD-0010).
+pub(super) unsafe fn write_format_value(
+    format: *const u8,
+    value: &str,
+    stderr: bool,
+    newline: bool,
+) -> i32 {
     if format.is_null() {
         return -1;
     }
@@ -81,13 +89,20 @@ unsafe fn print_format_value(format: *const u8, value: &str, stderr: bool) -> i3
     if template.len() > PRINT_FORMAT_MAX_BYTES || template.matches("{}").count() != 1 {
         return -1;
     }
-    let rendered = template.replace("{}", value);
+    let mut rendered = template.replace("{}", value);
+    if newline {
+        rendered.push('\n');
+    }
     let result = if stderr {
-        writeln!(std::io::stderr(), "{rendered}")
+        std::io::stderr().write_all(rendered.as_bytes())
     } else {
-        writeln!(stdout(), "{rendered}")
+        stdout().write_all(rendered.as_bytes())
     };
     if result.is_ok() { 0 } else { -1 }
+}
+
+unsafe fn print_format_value(format: *const u8, value: &str, stderr: bool) -> i32 {
+    unsafe { write_format_value(format, value, stderr, true) }
 }
 
 #[unsafe(no_mangle)]

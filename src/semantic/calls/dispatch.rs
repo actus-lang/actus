@@ -14,8 +14,8 @@ impl Analyzer {
         generic_arguments: &[TypeName],
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        self.visit_call_form(callee, arguments, resolved_type, generic_arguments, span)?;
-        self.reject_changed_console_form(callee, arguments, span)
+        self.reject_removed_console_verb(callee, arguments, span)?;
+        self.visit_call_form(callee, arguments, resolved_type, generic_arguments, span)
     }
 
     fn visit_call_form(
@@ -31,6 +31,9 @@ impl Analyzer {
         }
         if self.is_built_in_console_call(callee, arguments) {
             return self.visit_intrinsic_call(callee, arguments, span).map(|_| ());
+        }
+        if crate::ast::is_flush_call(callee, arguments) {
+            return self.reject_output_call_value(callee, span);
         }
         if resolved_type.is_none()
             && generic_arguments.is_empty()

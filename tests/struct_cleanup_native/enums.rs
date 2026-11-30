@@ -9,7 +9,7 @@ use super::harness::check;
 fn a_payload_of_an_option_is_released_at_scope_end() {
     check(
         "option-buffer",
-        "erg src: Buffer = Buffer[1]; erg held: Option[Buffer] = Option[Buffer].Some(src); print(9);",
+        "erg src: Buffer = Buffer[1]; erg held: Option[Buffer] = Option[Buffer].Some(src); println(int: 9);",
         "9\n",
     );
 }
@@ -18,7 +18,7 @@ fn a_payload_of_an_option_is_released_at_scope_end() {
 fn a_payload_with_a_drop_role_is_cleaned_up_at_scope_end() {
     check(
         "option-tracker",
-        "erg t = Tracker { id: 4, }; erg held: Option[Tracker] = Option[Tracker].Some(t); print(9);",
+        "erg t = Tracker { id: 4, }; erg held: Option[Tracker] = Option[Tracker].Some(t); println(int: 9);",
         "9\n4\n",
     );
 }
@@ -28,7 +28,7 @@ fn a_payload_with_a_drop_role_is_cleaned_up_at_scope_end() {
 fn a_user_enum_is_cleaned_up_by_its_active_variant() {
     check(
         "user-enum",
-        "erg src: Buffer = Buffer[1]; erg a: Msg = Msg.Data(src); erg b: Msg = Msg.Empty; print(9);",
+        "erg src: Buffer = Buffer[1]; erg a: Msg = Msg.Data(src); erg b: Msg = Msg.Empty; println(int: 9);",
         "9\n",
     );
 }
@@ -39,7 +39,7 @@ fn an_option_releases_the_payload_of_some_and_nothing_for_none() {
     check(
         "option-some-none",
         "erg src: Buffer = Buffer[1]; erg some: Option[Buffer] = Option[Buffer].Some(src); \
-erg none: Option[Buffer] = Option[Buffer].None; print(9);",
+erg none: Option[Buffer] = Option[Buffer].None; println(int: 9);",
         "9\n",
     );
 }
@@ -48,7 +48,7 @@ erg none: Option[Buffer] = Option[Buffer].None; print(9);",
 fn a_user_enum_runs_the_drop_of_its_active_payload() {
     check(
         "slot-held",
-        "erg free: Slot = Slot.Free; erg held: Slot = Slot.Held(Mark.On); print(9);",
+        "erg free: Slot = Slot.Free; erg held: Slot = Slot.Held(Mark.On); println(int: 9);",
         "9\n4\n",
     );
 }
@@ -56,14 +56,18 @@ fn a_user_enum_runs_the_drop_of_its_active_payload() {
 /// REQ-CLEAN-0034
 #[test]
 fn an_enum_dropped_explicitly_releases_its_payload_there() {
-    check("slot-dropped", "erg held: Slot = Slot.Held(Mark.On); drop(held); print(9);", "4\n9\n");
+    check(
+        "slot-dropped",
+        "erg held: Slot = Slot.Held(Mark.On); drop(held); println(int: 9);",
+        "4\n9\n",
+    );
 }
 
 #[test]
 fn an_enum_moved_to_a_callee_is_released_by_the_callee_only() {
     check(
         "slot-moved",
-        "erg held: Slot = Slot.Held(Mark.On); keep_slot(s: dat held); print(9);",
+        "erg held: Slot = Slot.Held(Mark.On); keep_slot(s: dat held); println(int: 9);",
         "4\n9\n",
     );
 }
@@ -73,7 +77,7 @@ fn a_wildcard_arm_of_case_dat_releases_the_subject_by_its_variant() {
     check(
         "slot-wildcard",
         "erg held: Slot = Slot.Held(Mark.On); \
-erg k: Int = case dat held { Slot.Free => 1, _ => 2, }; print(k);",
+erg k: Int = case dat held { Slot.Free => 1, _ => 2, }; println(int: k);",
         "4\n2\n",
     );
 }

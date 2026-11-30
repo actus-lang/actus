@@ -120,7 +120,7 @@ fn rejects_linking_values_of_two_arenas_through_the_explicit_place() {
 #[test]
 fn rejects_an_arena_move_while_a_view_of_an_explicitly_placed_value_is_live() {
     let error = analyze_source(&with_node(
-        "verb take(dat arena: Arena[64]) {} verb main() { erg arena: Arena[64] = Arena[64](); erg node = place(arena: ins arena, value: Node { value: 1, }); abs view = ref node; take(arena: arena); print(view.value); }",
+        "verb take(dat arena: Arena[64]) {} verb main() { erg arena: Arena[64] = Arena[64](); erg node = place(arena: ins arena, value: Node { value: 1, }); abs view = ref node; take(arena: arena); println(int: view.value); }",
     ))
     .expect_err("the arena has a live view");
     assert!(
@@ -188,6 +188,39 @@ fn accepts_a_method_named_place_inside_a_role_and_perform_pair() {
         "role Placer { verb place(ins self: Node); } perform Placer for Node { verb place(ins self: Node) { } } verb main() { }",
     ))
     .expect("a method inside a perform block may carry the name `place`");
+}
+
+/// REQ-TYPE-0017, BUG-0160
+#[test]
+fn rejects_a_free_verb_named_like_a_console_call() {
+    for name in ["print", "eprint", "println", "eprintln", "flush"] {
+        let error =
+            analyze_source(&format!("verb {name}(abs input: Buffer) -> Int {{ return 0; }}"))
+                .expect_err("a console call name is reserved");
+        assert!(
+            matches!(&error, SemanticErrorKind::ReservedIntrinsicName { name: found } if found == name),
+            "{name}: {error:?}"
+        );
+    }
+}
+
+/// REQ-TYPE-0017, BUG-0160
+#[test]
+fn rejects_a_top_level_verb_named_print_with_a_self_parameter() {
+    let error = analyze_source(&with_node("verb print(abs self: Node) -> Int { return 0; }"))
+        .expect_err("a top-level verb is reserved with or without `self`");
+    assert!(matches!(error, SemanticErrorKind::ReservedIntrinsicName { name } if name == "print"));
+}
+
+/// REQ-TYPE-0017, BUG-0160
+#[test]
+fn accepts_a_method_named_like_a_console_call_inside_a_role_and_perform_pair() {
+    for name in ["print", "eprint", "println", "eprintln", "flush"] {
+        analyze_source(&with_node(&format!(
+            "role Show {{ verb {name}(ins self: Node); }} perform Show for Node {{ verb {name}(ins self: Node) {{ }} }} verb main() {{ }}"
+        )))
+        .unwrap_or_else(|error| panic!("a method named `{name}` must be accepted: {error:?}"));
+    }
 }
 
 /// REQ-OWN-0081

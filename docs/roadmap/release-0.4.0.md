@@ -43,3 +43,7 @@ output one API (bug #155); everything below waits for 0.4.0.
   (bug #162). It is built after type resolution instead, with the resolved
   target of each call, so it holds exactly the edges the program can take.
 - Structured fixes for the remaining diagnostics that have none.
+- Unlabelled `print(x)` and `eprint(x)` stay `E1154` in the 0.3.x releases. When
+  `E1154` is retired in 0.4.0 they move to `E1021` with the same fix, as the
+  unlabelled `println(x)` and `eprintln(x)` already are (ADR-0084, REQ-STD-0017):
+  one form for console output.

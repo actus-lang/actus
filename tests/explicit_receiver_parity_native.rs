@@ -86,7 +86,7 @@ fn assert_main(label: &str, body: &str, expected_output: &str) {
 fn an_ins_receiver_in_a_loop_body_is_lent_on_every_iteration() {
     assert_main(
         "loop-body",
-        "loop { erg x: Int = bump(self: ins c); print(x); if x > 3 { break; } }",
+        "loop { erg x: Int = bump(self: ins c); println(int: x); if x > 3 { break; } }",
         "2\n3\n4\n",
     );
 }
@@ -96,7 +96,7 @@ fn an_ins_receiver_in_a_loop_body_is_lent_on_every_iteration() {
 fn an_ins_receiver_in_a_loop_condition_is_carried_across_iterations() {
     assert_main(
         "loop-condition",
-        "loop { if bump(self: ins c) > 3 { break; } } print(c.n);",
+        "loop { if bump(self: ins c) > 3 { break; } } println(int: c.n);",
         "4\n",
     );
 }
@@ -104,30 +104,38 @@ fn an_ins_receiver_in_a_loop_condition_is_carried_across_iterations() {
 /// REQ-TYPE-0012
 #[test]
 fn a_dat_receiver_is_moved_into_the_role_method_and_the_plain_verb() {
-    assert_main("dat-performed", "erg x: Int = eat(self: dat c); print(x);", "10\n");
-    assert_main("dat-plain", "erg x: Int = plain_eat(self: dat c); print(x);", "10\n");
+    assert_main("dat-performed", "erg x: Int = eat(self: dat c); println(int: x);", "10\n");
+    assert_main("dat-plain", "erg x: Int = plain_eat(self: dat c); println(int: x);", "10\n");
 }
 
 /// REQ-TYPE-0012
 #[test]
 fn an_abs_view_receiver_is_read_by_the_role_method() {
-    assert_main("abs-view", "abs v = ref c; erg x: Int = get(self: abs v); print(x);", "1\n");
+    assert_main(
+        "abs-view",
+        "abs v = ref c; erg x: Int = get(self: abs v); println(int: x);",
+        "1\n",
+    );
 }
 
 /// REQ-TYPE-0012
 #[test]
 fn a_discarded_result_of_a_role_method_is_still_computed() {
-    assert_main("discarded", "bump(self: ins c); print(c.n);", "2\n");
+    assert_main("discarded", "bump(self: ins c); println(int: c.n);", "2\n");
 }
 
 /// REQ-TYPE-0012
 #[test]
 fn arguments_after_the_receiver_are_evaluated_after_it() {
-    assert_main("argument-order", "erg x: Int = add(self: ins c, k: c.n + 1); print(x);", "3\n");
-    assert_main("constant", "erg x: Int = add(self: ins c, k: K); print(x);", "6\n");
+    assert_main(
+        "argument-order",
+        "erg x: Int = add(self: ins c, k: c.n + 1); println(int: x);",
+        "3\n",
+    );
+    assert_main("constant", "erg x: Int = add(self: ins c, k: K); println(int: x);", "6\n");
     assert_main(
         "binary",
-        "erg x: Int = bump(self: ins c) * 10 + bump(self: ins c); print(x);",
+        "erg x: Int = bump(self: ins c) * 10 + bump(self: ins c); println(int: x);",
         "23\n",
     );
 }
@@ -137,12 +145,12 @@ fn arguments_after_the_receiver_are_evaluated_after_it() {
 fn a_role_method_inside_a_case_arm_or_an_if_value_runs_in_source_order() {
     assert_main(
         "case-arm",
-        "erg k: Int = 1; erg x: Int = case k { 1 => bump(self: ins c) + bump(self: ins c), _ => 0, }; print(x);",
+        "erg k: Int = 1; erg x: Int = case k { 1 => bump(self: ins c) + bump(self: ins c), _ => 0, }; println(int: x);",
         "5\n",
     );
     assert_main(
         "if-value",
-        "erg x: Int = if true { bump(self: ins c) } else { 0 }; print(x);",
+        "erg x: Int = if true { bump(self: ins c) } else { 0 }; println(int: x);",
         "2\n",
     );
 }
@@ -153,7 +161,7 @@ fn a_role_method_result_is_the_payload_of_a_result_constructor() {
     let source = format!(
         "{OPS}verb mk(ins c: C) -> Result[Int, Fail] {{ return Result[Int, Fail].Ok(bump(self: ins c)); }} \
          verb main() -> Int {{ erg c = C {{ n: 1, }}; erg r = mk(c: ins c); \
-         case dat r {{ Result.Ok(v) => {{ print(v); }}, Result.Err(e) => {{ print(-1); }}, }}; return 0; }}\n"
+         case dat r {{ Result.Ok(v) => {{ println(int: v); }}, Result.Err(e) => {{ println(int: -1); }}, }}; return 0; }}\n"
     );
     assert_runs("result-payload", &source, "2\n", 0);
 }
@@ -166,7 +174,7 @@ fn a_try_on_a_role_method_result_returns_early_on_err_only() {
             "{OPS}verb run(abs c: C) -> Result[Int, Fail] {{ erg v = tryget(self: abs c)?; \
              return Result[Int, Fail].Ok(v + 1); }} \
              verb main() -> Int {{ erg c = C {{ n: {value}, }}; erg r = run(c: ref c); \
-             case dat r {{ Result.Ok(v) => {{ print(v); }}, Result.Err(e) => {{ print(-1); }}, }}; return 0; }}\n"
+             case dat r {{ Result.Ok(v) => {{ println(int: v); }}, Result.Err(e) => {{ println(int: -1); }}, }}; return 0; }}\n"
         );
         assert_runs(&format!("try-{label}"), &source, expected, 0);
     }
@@ -177,7 +185,7 @@ fn a_try_on_a_role_method_result_returns_early_on_err_only() {
 fn a_generic_bound_receiver_in_a_loop_is_lent_to_the_role_method() {
     let source = format!(
         "{OPS}verb via[T: Ops](ins item: T) -> Int {{ loop {{ if bump(self: ins item) > 3 {{ break; }} }} return 7; }} \
-         verb main() -> Int {{ erg c = C {{ n: 1, }}; print(via(item: ins c)); print(c.n); return 0; }}\n"
+         verb main() -> Int {{ erg c = C {{ n: 1, }}; println(int: via(item: ins c)); println(int: c.n); return 0; }}\n"
     );
     assert_runs("generic-loop", &source, "7\n4\n", 0);
 }
@@ -187,12 +195,12 @@ fn a_generic_bound_receiver_in_a_loop_is_lent_to_the_role_method() {
 fn a_field_path_receiver_is_lent_or_moved_in_place() {
     let ins = format!(
         "{OPS}verb main() -> Int {{ erg w = W {{ inner: C {{ n: 1, }}, }}; \
-         erg x: Int = bump(self: ins w.inner); print(x); print(w.inner.n); return 0; }}\n"
+         erg x: Int = bump(self: ins w.inner); println(int: x); println(int: w.inner.n); return 0; }}\n"
     );
     assert_runs("field-ins", &ins, "2\n2\n", 0);
     let dat = format!(
         "{OPS}verb main() -> Int {{ erg w = W {{ inner: C {{ n: 1, }}, }}; \
-         erg x: Int = eat(self: dat w.inner); print(x); return 0; }}\n"
+         erg x: Int = eat(self: dat w.inner); println(int: x); return 0; }}\n"
     );
     assert_runs("field-dat", &dat, "10\n", 0);
 }

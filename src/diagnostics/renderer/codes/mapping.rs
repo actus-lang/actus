@@ -244,7 +244,8 @@ fn ownership_call_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
         SemanticErrorKind::InvalidAbsReturnOrigin { .. } => {
             DiagnosticCode::INVALID_ABS_RETURN_ORIGIN
         }
-        SemanticErrorKind::InvalidIntrinsicArgument { .. } => {
+        SemanticErrorKind::InvalidIntrinsicArgument { .. }
+        | SemanticErrorKind::UnlabelledConsoleValue { .. } => {
             DiagnosticCode::INVALID_INTRINSIC_ARGUMENT
         }
         SemanticErrorKind::AmbiguousPositionalCall { .. } => {

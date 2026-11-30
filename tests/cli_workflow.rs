@@ -729,7 +729,7 @@ fn run_accepts_release_profile_and_forwards_arguments() {
 #[test]
 fn run_preserves_program_output_and_reports_status_without_temp_path() {
     let input = std::env::temp_dir().join(format!("actus-run-output-{}.act", unique_suffix()));
-    fs::write(&input, "\"\"\"\ncontract:\npurpose:\n    Print the number 42 and return 7 as the exit status.\noutputs:\n    7.\nside_effects:\n    Writes the number 42 to standard output.\n\"\"\"\nverb main() -> Int { print(42); return 7; }\n").expect("write source");
+    fs::write(&input, "\"\"\"\ncontract:\npurpose:\n    Print the number 42 and return 7 as the exit status.\noutputs:\n    7.\nside_effects:\n    Writes the number 42 to standard output.\n\"\"\"\nverb main() -> Int { println(int: 42); return 7; }\n").expect("write source");
 
     let output = Command::new(env!("CARGO_BIN_EXE_actus"))
         .args(["run", input.to_str().unwrap()])

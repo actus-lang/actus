@@ -470,7 +470,7 @@ fn build_command_executes_if_else_control_flow() {
     let output = root.with_extension("bin");
     fs::write(
         &input,
-        "verb main() -> Int { erg ready = 0; if ready == 1 { print(1); } else { print(42); }; return 0; }\n",
+        "verb main() -> Int { erg ready = 0; if ready == 1 { println(int: 1); } else { println(int: 42); }; return 0; }\n",
     )
     .expect("write source");
 

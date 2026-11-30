@@ -93,7 +93,7 @@ impl Analyzer {
                 .inferred_expression_types
                 .get(&self.expression_cache_key(span))
                 .and_then(|type_name| lookup_builtin_type(&type_name.name)),
-            Some(IntrinsicKind::Drop) => None,
+            Some(IntrinsicKind::Drop | IntrinsicKind::Flush) => None,
             None => self.verb_call_expression_type(callee, span),
         }
     }

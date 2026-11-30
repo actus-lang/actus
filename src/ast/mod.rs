@@ -26,7 +26,9 @@ pub use expr::{
     Argument, ArgumentRoleResolution, BinaryOp, CaseBody, CaseBranch, CaseMode, Expr, IfBranch,
     StructFieldInit, UnaryOp,
 };
-pub use intrinsic::{IntrinsicKind, IntrinsicSpec, lookup_call_intrinsic, lookup_intrinsic};
+pub use intrinsic::{
+    IntrinsicKind, IntrinsicSpec, is_flush_call, lookup_call_intrinsic, lookup_intrinsic,
+};
 pub use pattern::{LiteralPattern, NamedPattern, Pattern, PatternBinding, VariantPayload};
 pub use registry::RegistryStatus;
 pub use stmt::{Block, CompoundAssignmentOp, ForBinding, Place, Stmt};

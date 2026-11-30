@@ -82,13 +82,13 @@ fn an_erg_parameter_moves_the_erg_field_it_is_given() {
 fn an_erg_parameter_follows_the_arena_release_rules() {
     let placed = "erg source: Arena[64] = Arena[64](); erg node = place(arena: ins source, value: Node { value: 1, }); ";
     let live = analyze_main(&format!(
-        "{placed}abs view = ref node; hold_arena(held: erg source); print(view.value);"
+        "{placed}abs view = ref node; hold_arena(held: erg source); println(int: view.value);"
     ))
     .expect_err("an arena cannot move into a call while a view is live");
     assert!(matches!(live, SemanticErrorKind::ArenaReferenceLive { arena, reference }
         if arena == "source" && reference == "view"));
     let released =
-        analyze_main(&format!("{placed}hold_arena(held: erg source); print(node.value);"))
+        analyze_main(&format!("{placed}hold_arena(held: erg source); println(int: node.value);"))
             .expect_err("a placed value cannot be read once its arena moved into a call");
     assert!(matches!(released, SemanticErrorKind::ArenaReferenceReleased { arena, reference }
         if arena == "source" && reference == "node"));
@@ -126,23 +126,23 @@ fn an_erg_parameter_still_accepts_scalars_and_unused_owners() {
     for (label, body) in [
         (
             "scalar reused",
-            "erg count: Int = 1; hold_scalar(held: count); hold_scalar(held: count); print(count);",
+            "erg count: Int = 1; hold_scalar(held: count); hold_scalar(held: count); println(int: count);",
         ),
         (
             "an explicit copy of a struct keeps the source",
-            "erg plain = Inner { number: 1, }; erg duplicate = copy(value: abs plain); hold_plain(held: erg duplicate); print(plain.number);",
+            "erg plain = Inner { number: 1, }; erg duplicate = copy(value: abs plain); hold_plain(held: erg duplicate); println(int: plain.number);",
         ),
         (
             "moved and not read again",
-            "erg source: Buffer = Buffer[4]; hold_buffer(held: erg source); print(1);",
+            "erg source: Buffer = Buffer[4]; hold_buffer(held: erg source); println(int: 1);",
         ),
         (
             "moved arena",
-            "erg source: Arena[64] = Arena[64](); hold_arena(held: erg source); print(1);",
+            "erg source: Arena[64] = Arena[64](); hold_arena(held: erg source); println(int: 1);",
         ),
         (
             "dat still moves",
-            "erg source: Buffer = Buffer[4]; take_buffer(held: dat source); print(1);",
+            "erg source: Buffer = Buffer[4]; take_buffer(held: dat source); println(int: 1);",
         ),
     ] {
         analyze_main(body).unwrap_or_else(|error| panic!("{label}: {error:?}"));

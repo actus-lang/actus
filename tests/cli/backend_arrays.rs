@@ -390,7 +390,7 @@ fn llvm_backend_builds_and_runs_shared_print_runtime_bridge() {
         "[package]\nname = \"llvm-print-cli\"\nversion = \"1.0.0\"\n\n[build]\nbackend = \"llvm\"\n",
     )
     .expect("write LLVM print fixture manifest");
-    fs::write(&input, "\"\"\"\ncontract:\npurpose:\n    Print the number 42 and return it as the exit status.\noutputs:\n    42.\nside_effects:\n    Writes the number 42 to standard output.\n\"\"\"\nverb main() -> Int { print(42); return 42; }\n")
+    fs::write(&input, "\"\"\"\ncontract:\npurpose:\n    Print the number 42 and return it as the exit status.\noutputs:\n    42.\nside_effects:\n    Writes the number 42 to standard output.\n\"\"\"\nverb main() -> Int { println(int: 42); return 42; }\n")
         .expect("write LLVM print fixture source");
 
     let result = run_with_args(

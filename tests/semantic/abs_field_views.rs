@@ -116,16 +116,16 @@ fn an_abs_field_still_allows_reading_and_sharing_the_source() {
     for (label, body) in [
         (
             "read through the owner",
-            "erg plain = Plain { number: 1, }; erg holder = ViewPlain { held: plain, }; print(plain.number); print(holder.held.number);",
+            "erg plain = Plain { number: 1, }; erg holder = ViewPlain { held: plain, }; println(int: plain.number); println(int: holder.held.number);",
         ),
         (
             "two holders",
-            "erg plain = Plain { number: 1, }; erg first = ViewPlain { held: plain, }; erg second = ViewPlain { held: plain, }; print(plain.number);",
+            "erg plain = Plain { number: 1, }; erg first = ViewPlain { held: plain, }; erg second = ViewPlain { held: plain, }; println(int: plain.number);",
         ),
-        ("fresh value", "erg holder = ViewPlain { held: Plain { number: 1, }, }; print(1);"),
+        ("fresh value", "erg holder = ViewPlain { held: Plain { number: 1, }, }; println(int: 1);"),
         (
             "drop after the last use of the block",
-            "erg source: Buffer = Buffer[4]; erg holder = ViewBuffer { held: source, }; print(1);",
+            "erg source: Buffer = Buffer[4]; erg holder = ViewBuffer { held: source, }; println(int: 1);",
         ),
     ] {
         analyze_main(body).unwrap_or_else(|error| panic!("{label}: {error:?}"));
@@ -164,8 +164,10 @@ fn an_abs_enum_payload_freezes_its_source_like_an_abs_field() {
             "{label}"
         );
     }
-    analyze_main(&format!("{BUFFER}erg holder = Option[abs Buffer].Some(source); print(1);"))
-        .expect("an abs payload leaves its source alive");
+    analyze_main(&format!(
+        "{BUFFER}erg holder = Option[abs Buffer].Some(source); println(int: 1);"
+    ))
+    .expect("an abs payload leaves its source alive");
     analyze_main(&format!(
         "{BUFFER}{{ erg holder = Option[abs Buffer].Some(source); }} drop(source);"
     ))
@@ -176,7 +178,7 @@ fn an_abs_enum_payload_freezes_its_source_like_an_abs_field() {
 #[test]
 fn an_abs_field_of_a_scalar_type_is_rejected_at_the_declaration() {
     let source = "struct ViewCount { abs held: Int, } verb main() { erg count: Int = 1; \
-erg holder = ViewCount { held: count, }; print(count); }";
+erg holder = ViewCount { held: count, }; println(int: count); }";
     let (tokens, errors) = scan(source);
     assert!(errors.is_empty(), "unexpected lexer errors: {errors:?}");
     let error = analyze(&parse(tokens).expect("source should parse"))

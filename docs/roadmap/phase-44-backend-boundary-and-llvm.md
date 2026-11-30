@@ -1406,7 +1406,7 @@ The shared CLI contract now lowers the `print` intrinsic to the typed hosted
 runtime bridges `actus_print_int`, `actus_print_string`, and
 `actus_print_buffer_stdout`, with corresponding neutral external declarations.
 The LLVM CLI regression `llvm_backend_builds_and_runs_shared_print_runtime_bridge`
-builds and executes a program containing `print(42)` and verifies exit status
+builds and executes a program containing `println(int: 42)` and verifies exit status
 42. This establishes the hosted integer print bridge; the remaining standard
 library console intrinsics and freestanding provider coverage stay open.
 

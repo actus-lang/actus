@@ -7,7 +7,7 @@ use actus::parser::parse;
 use actus::semantic::{CleanupAction, SemanticModel, analyze};
 
 const PRELUDE: &str = "struct Tracker { id: Int, } \
-perform Drop for Tracker { verb drop(ins self: Tracker) { print(self.id); } } \
+perform Drop for Tracker { verb drop(ins self: Tracker) { println(int: self.id); } } \
 struct Pair { erg a: Tracker, erg b: Tracker, } enum Fail { Bad, } \
 verb pair() -> Pair { return Pair { a: Tracker { id: 1, }, b: Tracker { id: 2, }, }; } \
 verb make() -> Buffer { return Buffer[3]; } verb number() -> Int { return 1; } \

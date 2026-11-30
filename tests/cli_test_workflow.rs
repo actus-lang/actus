@@ -53,7 +53,7 @@ fn test_isolates_child_output_from_deterministic_runner_report() {
     let root = create_test_project(
         "runner-output",
         "noisy.act",
-        "meta test\nverb noisy() -> Int { print(0); return 0; }\n",
+        "meta test\nverb noisy() -> Int { println(int: 0); return 0; }\n",
     );
     let output = run_test_command(&root);
     let stdout = String::from_utf8_lossy(&output.stdout);

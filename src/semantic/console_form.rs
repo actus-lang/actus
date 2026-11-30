@@ -1,102 +1,147 @@
-//! The console calls that the one console API replaces (ADR-0084, REQ-STD-0005,
-//! REQ-STD-0006): every call whose output changes when `print` and `eprint`
-//! stop writing a newline, and every call of a standard library console verb
-//! that the same change removes, is reported with `E1154` and the call that
-//! replaces it.
+//! The console calls of the standard library verbs that the one console API removed (ADR-0084,
+//! REQ-STD-0011, REQ-STD-0012): a call of `io::print`, `io::println`, `io::print_int`,
+//! `io::printb`, `io::printlnb`, `io::eprint`, `io::eprintln`, `io::eprint_int` or `io::flush` is
+//! reported with `E1154` and the console call that replaces it, because the verb it names is no
+//! longer declared.
 
-use crate::ast::{Argument, IntrinsicKind, lookup_call_intrinsic};
+use crate::ast::Argument;
 use crate::lexer::SourceSpan;
 
 use super::analyzer::Analyzer;
 use super::errors::{ConsoleFormRewrite, SemanticError, SemanticErrorKind};
 
-/// The labels whose `print` and `eprint` output gets a newline today.
-const NEWLINE_LABELS: [&str; 5] = ["string", "int", "byte", "bool", "format"];
-
-/// A console verb of the standard library `io` module, and the console
-/// intrinsic and label that replace it: `(verb, intrinsic, label)`.
-const STD_CONSOLE_VERBS: [(&str, &str, &str); 7] = [
-    ("println", "println", "string"),
-    ("print_int", "println", "int"),
-    ("printlnb", "println", "buffer"),
-    ("eprintln", "eprintln", "buffer"),
-    ("eprint_int", "eprintln", "int"),
-    ("printb", "print", "buffer"),
-    ("eprint", "eprint", "buffer"),
+/// A console verb that `std::io` declared before the one console API, with the console call and
+/// label that replace it: `(verb, intrinsic, label)`. `flush` has no value and so no label.
+const REMOVED_STD_CONSOLE_VERBS: [(&str, &str, Option<&str>); 9] = [
+    ("print", "print", Some("string")),
+    ("println", "println", Some("string")),
+    ("print_int", "println", Some("int")),
+    ("printlnb", "println", Some("buffer")),
+    ("eprintln", "eprintln", Some("buffer")),
+    ("eprint_int", "eprintln", Some("int")),
+    ("printb", "print", Some("buffer")),
+    ("eprint", "eprint", Some("buffer")),
+    ("flush", "flush", None),
 ];
 
 impl Analyzer {
-    /// REQ-STD-0005, REQ-STD-0006: reports the console call that the one console API
-    /// replaces. It runs after the call itself was analysed, so a call with
-    /// another error reports that error first.
-    pub(super) fn reject_changed_console_form(
+    /// REQ-STD-0016, REQ-STD-0017: reports the unlabelled call `print(x)` or `eprint(x)` with
+    /// `E1154`, and `println(x)` or `eprintln(x)` with `E1021`, whose output the
+    /// one console API gives the label of the type of `x` and, for `print` and `eprint`, no
+    /// newline. The fix writes `println(LABEL: x)` or `eprintln(LABEL: x)`, which writes the
+    /// bytes the call wrote (`print(buffer: x)` for a buffer, which never ended the line); it is `safe` when the type names a label and `review` when it does
+    /// not, because a person must then choose the label. Other calls are not reported.
+    pub(super) fn reject_unlabelled_print(
         &self,
+        callee: &str,
+        value: &crate::ast::Expr,
+        span: SourceSpan,
+    ) -> Result<(), SemanticError> {
+        let label = self.unlabelled_print_label(value);
+        // A buffer was written without a newline, and still is: `print(buffer:)` keeps its bytes.
+        let intrinsic = match (callee, label) {
+            ("print", Some("buffer")) => "print",
+            ("eprint", Some("buffer")) => "eprint",
+            ("print", _) => "println",
+            ("eprint", _) => "eprintln",
+            ("println", _) => "println",
+            ("eprintln", _) => "eprintln",
+            _ => return Ok(()),
+        };
+        if matches!(callee, "println" | "eprintln") {
+            // `println(x)` has no meaning of its own: it is an invalid argument.
+            return Err(SemanticError {
+                kind: SemanticErrorKind::UnlabelledConsoleValue {
+                    callee: callee.to_owned(),
+                    rewrite: ConsoleFormRewrite { callee: intrinsic, label, safe: label.is_some() },
+                },
+                span,
+            });
+        }
+        Err(SemanticError {
+            kind: SemanticErrorKind::ConsoleFormChanged {
+                written: callee.to_owned(),
+                rewrite: ConsoleFormRewrite { callee: intrinsic, label, safe: label.is_some() },
+            },
+            span,
+        })
+    }
+
+    /// REQ-STD-0016: the label that names the analysed type of the value of an unlabelled
+    /// console call: `string`, `int`, `buffer` or `bool`. The unlabelled form accepts no other
+    /// type; `None` leaves the choice of a label to a person.
+    fn unlabelled_print_label(&self, value: &crate::ast::Expr) -> Option<&'static str> {
+        use crate::ast::BuiltinType;
+        match self.expression_type(value)? {
+            BuiltinType::String => Some("string"),
+            BuiltinType::Buffer => Some("buffer"),
+            BuiltinType::Bool => Some("bool"),
+            BuiltinType::Int => Some("int"),
+            _ => None,
+        }
+    }
+
+    /// REQ-STD-0011, REQ-STD-0012: reports a call of a removed `std::io` console verb with the
+    /// console call that replaces it. The arguments are analysed first, so a call with another
+    /// error reports that error first.
+    pub(super) fn reject_removed_console_verb(
+        &mut self,
         callee: &str,
         arguments: &[Argument],
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        let rewrite = if self.is_built_in_console_call(callee, arguments) {
-            Self::intrinsic_console_rewrite(callee, arguments)
-        } else {
-            self.std_console_rewrite(callee)
-        };
-        match rewrite {
-            Some(rewrite) => Err(SemanticError {
-                kind: SemanticErrorKind::ConsoleFormChanged { written: callee.to_owned(), rewrite },
-                span,
-            }),
-            None => Ok(()),
+        let Some(rewrite) = self.removed_console_rewrite(callee, arguments) else { return Ok(()) };
+        for argument in arguments {
+            self.visit_expression(&argument.expression)?;
         }
+        Err(SemanticError {
+            kind: SemanticErrorKind::ConsoleFormChanged { written: callee.to_owned(), rewrite },
+            span,
+        })
     }
 
-    /// REQ-STD-0005: `print` and `eprint` with a label that writes a newline today
-    /// become `println` and `eprintln`, which write it for good; REQ-STD-0008: the
-    /// `buffer` label does not change and is not reported.
-    fn intrinsic_console_rewrite(
+    /// REQ-STD-0011: the rewrite of a call that names a removed console verb of the `std::io`
+    /// module, or `None` when the call is not one. A name is recognized by the module it is
+    /// written through and not by how `io` was imported: `io::println`, an alias of the module,
+    /// and a bare name while a module named `io` is imported all count. A verb of the program
+    /// with such a name, in a module of its own, keeps the call.
+    ///
+    /// REQ-STD-0012: the call is safe to rewrite when it is a statement that drops its `Result`,
+    /// because the console call has no value.
+    fn removed_console_rewrite(
+        &self,
         callee: &str,
         arguments: &[Argument],
     ) -> Option<ConsoleFormRewrite> {
-        let intrinsic = match lookup_call_intrinsic(callee)? {
-            IntrinsicKind::Print => "println",
-            IntrinsicKind::Eprint => "eprintln",
-            _ => return None,
+        let (namespace, verb) = match callee.rsplit_once("::") {
+            Some((namespace, verb)) => (Some(namespace), verb),
+            None => (None, callee),
         };
-        let label = arguments.first()?.name.as_deref()?;
-        (NEWLINE_LABELS.contains(&label)).then_some(ConsoleFormRewrite {
-            callee: intrinsic,
-            label: None,
-            safe: true,
-        })
-    }
-
-    /// REQ-STD-0006: a call of one of the `io` console verbs becomes the console
-    /// intrinsic. The call is safe to rewrite when it is a statement that drops
-    /// its `Result`, because the intrinsic has no value.
-    fn std_console_rewrite(&self, callee: &str) -> Option<ConsoleFormRewrite> {
-        if matches!(callee, "eprint" | "eprintln") {
-            // Written without a path, the call already has the text of its new form.
-            return None;
-        }
-        let name = self.call_signature_name(callee)?;
-        let identity = self.signatures.get(&name)?.identity?;
-        let (package, module_path, verb_name) = identity.declaration_parts()?;
-        if !is_std_io_module(package, module_path) {
-            return None;
-        }
         let (_, intrinsic, label) =
-            STD_CONSOLE_VERBS.iter().find(|(verb, _, _)| *verb == verb_name)?;
-        Some(ConsoleFormRewrite {
-            callee: intrinsic,
-            label: Some(label),
-            safe: self.call_value_dropped,
-        })
+            REMOVED_STD_CONSOLE_VERBS.iter().find(|(removed, _, _)| *removed == verb)?;
+        let io_module = match namespace {
+            Some(namespace) => self.imported_namespaces.get(namespace).filter(|p| is_io_path(p))?,
+            None => self.imported_namespaces.values().find(|path| is_io_path(path))?,
+        };
+        let spelled_in_a_module = namespace.is_some();
+        // A bare `flush()` and a bare console call with a built-in label are the new forms.
+        if !spelled_in_a_module
+            && (verb == "flush" || self.is_built_in_console_call(callee, arguments))
+        {
+            return None;
+        }
+        let module_name = io_module.rsplit("::").next().unwrap_or(io_module);
+        if self.signatures.contains_key(callee)
+            || self.signatures.contains_key(&format!("{module_name}::{verb}"))
+        {
+            return None;
+        }
+        Some(ConsoleFormRewrite { callee: intrinsic, label: *label, safe: self.call_value_dropped })
     }
 }
 
-/// Whether a declaration of `package` and `module_path` is in the standard
-/// library `io` module: `std::io` of the `std` package, `io` of the `std`
-/// package when the standard library is checked itself, or the module that
-/// `import { open io }` binds from the standard library of a single file.
-fn is_std_io_module(package: &str, module_path: &str) -> bool {
-    matches!((package, module_path), ("std", "std::io" | "io") | ("io", "io"))
+/// Whether an import path names the standard library `io` module: `std::io`, or `io` for the
+/// module that `import { open io }` binds in a single file or in the standard library itself.
+fn is_io_path(path: &str) -> bool {
+    path == "io" || path.ends_with("::io")
 }

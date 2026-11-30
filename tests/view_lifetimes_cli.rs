@@ -336,7 +336,7 @@ fn check_keeps_a_view_stored_in_a_branch_that_does_not_return_frozen() {
     erg h = Hv { b: keep, };
     if c {
         h = Hv { b: keep2, };
-        print(1);
+        println(int: 1);
     }
     drop(keep2);
     return buffer_length(buffer: abs h.b);

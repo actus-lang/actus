@@ -17,8 +17,8 @@ verb tracked(erg ok: Bool) -> Result[Tracker, Fail] { if ok { \
 return Result[Tracker, Fail].Ok(Tracker { id: 8, }); } return Result[Tracker, Fail].Err(Fail.Bad); } \
 verb count(erg ok: Bool) -> Result[Int, Fail] { if ok { return Result[Int, Fail].Ok(10); } \
 return Result[Int, Fail].Err(Fail.Bad); } \
-verb report(dat r: Result[Int, Fail]) { case dat r { Result.Ok(n) => { print(n); }, \
-Result.Err(e) => { print(0); }, }; } ";
+verb report(dat r: Result[Int, Fail]) { case dat r { Result.Ok(n) => { println(int: n); }, \
+Result.Err(e) => { println(int: 0); }, }; } ";
 
 /// Runs `body` as the body of `main` after the declarations `verbs` and
 /// checks its output and memory behaviour on every back end.
@@ -30,12 +30,12 @@ fn check_temporaries(label: &str, verbs: &str, body: &str, expected: &str) {
 /// REQ-CLEAN-0040, REQ-CLEAN-0041
 #[test]
 fn a_discarded_call_result_is_released_at_the_end_of_its_statement() {
-    check_temporaries("discarded-buffer", "", "filled(); print(9);", "9\n");
-    check_temporaries("discarded-drop", "", "pair(); print(9);", "2\n1\n9\n");
+    check_temporaries("discarded-buffer", "", "filled(); println(int: 9);", "9\n");
+    check_temporaries("discarded-drop", "", "pair(); println(int: 9);", "2\n1\n9\n");
     check_temporaries(
         "discarded-in-branch",
         "",
-        "erg n: Int = 1; if n > 0 { pair(); } print(9);",
+        "erg n: Int = 1; if n > 0 { pair(); } println(int: 9);",
         "2\n1\n9\n",
     );
 }
@@ -48,7 +48,7 @@ Result.Ok(n) => { pair(); }, Result.Err(e) => { pair(); }, }; } ";
         "arm-tail",
         verbs,
         "erg yes: Bool = true; erg r: Result[Int, Fail] = count(ok: yes); \
-erg p: Pair = choose(r: dat r); print(9);",
+erg p: Pair = choose(r: dat r); println(int: 9);",
         "9\n2\n1\n",
     );
 }
@@ -56,11 +56,16 @@ erg p: Pair = choose(r: dat r); print(9);",
 /// REQ-CLEAN-0040, REQ-CLEAN-0041
 #[test]
 fn a_call_read_through_a_field_or_an_element_is_released_after_the_read() {
-    check_temporaries("field-of-call", "", "erg n: Int = pair().a.id; print(n);", "2\n1\n1\n");
+    check_temporaries(
+        "field-of-call",
+        "",
+        "erg n: Int = pair().a.id; println(int: n);",
+        "2\n1\n1\n",
+    );
     check_temporaries(
         "element-of-call",
         "",
-        "erg byte: u8 = filled()[0u32]; print(byte as Int);",
+        "erg byte: u8 = filled()[0u32]; println(int: byte as Int);",
         "7\n",
     );
 }
@@ -69,7 +74,7 @@ fn a_call_read_through_a_field_or_an_element_is_released_after_the_read() {
 #[test]
 fn a_failing_nested_try_releases_the_values_its_statement_evaluated() {
     let verbs = "verb run(erg ok: Bool) -> Result[Int, Fail] { erg one: Int = 1; \
-erg n: Int = track(id: one).id + tracked(ok: ok)?.id; print(n); \
+erg n: Int = track(id: one).id + tracked(ok: ok)?.id; println(int: n); \
 erg m: Int = count(ok: ok)? + count(ok: ok)?; return Result[Int, Fail].Ok(m); } ";
     check_temporaries(
         "nested-try",
@@ -84,7 +89,7 @@ erg no: Bool = false; erg second: Result[Int, Fail] = run(ok: no); report(r: dat
 #[test]
 fn a_failing_try_in_a_struct_literal_releases_the_fields_built_before_it() {
     let verbs = "verb build(erg ok: Bool) -> Result[Int, Fail] { erg three: Int = 3; \
-erg p: Pair = Pair { a: track(id: three), b: tracked(ok: ok)?, }; print(6); \
+erg p: Pair = Pair { a: track(id: three), b: tracked(ok: ok)?, }; println(int: 6); \
 return Result[Int, Fail].Ok(4); } ";
     check_temporaries(
         "nested-try-literal",

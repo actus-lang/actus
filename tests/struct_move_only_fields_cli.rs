@@ -45,7 +45,7 @@ fn check_rejects_use_of_a_source_that_a_plain_field_took() {
         ),
         (
             "struct-read",
-            "erg inner = Inner { number: 1, }; erg holder = PlainStruct { held: inner, }; print(inner.number);",
+            "erg inner = Inner { number: 1, }; erg holder = PlainStruct { held: inner, }; println(int: inner.number);",
         ),
     ] {
         let output = check(label, &format!("{PRELUDE}verb main() {{ {body} }}"));
@@ -57,7 +57,7 @@ fn check_rejects_use_of_a_source_that_a_plain_field_took() {
 
 #[test]
 fn check_rejects_a_plain_field_that_takes_an_arena_while_a_view_is_live() {
-    let body = "erg arena: Arena[64] = Arena[64](); erg node = place(arena: ins arena, value: Node { value: 1, }); abs view = ref node; erg holder = PlainArena { held: arena, }; print(view.value);";
+    let body = "erg arena: Arena[64] = Arena[64](); erg node = place(arena: ins arena, value: Node { value: 1, }); abs view = ref node; erg holder = PlainArena { held: arena, }; println(int: view.value);";
     let output = check("live-view", &format!("{PRELUDE}verb main() {{ {body} }}"));
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("E1079"));
@@ -68,13 +68,13 @@ fn check_accepts_a_plain_field_that_takes_a_resource_nobody_reads_again() {
     for (label, body) in [
         (
             "arena",
-            "erg arena: Arena[64] = Arena[64](); erg holder = PlainArena { held: arena, }; print(1);",
+            "erg arena: Arena[64] = Arena[64](); erg holder = PlainArena { held: arena, }; println(int: 1);",
         ),
         (
             "buffer",
-            "erg buffer: Buffer = Buffer[4]; erg holder = PlainBuffer { held: buffer, }; print(1);",
+            "erg buffer: Buffer = Buffer[4]; erg holder = PlainBuffer { held: buffer, }; println(int: 1);",
         ),
-        ("fresh", "erg holder = PlainArena { held: Arena[64](), }; print(1);"),
+        ("fresh", "erg holder = PlainArena { held: Arena[64](), }; println(int: 1);"),
     ] {
         let output = check(label, &format!("{PRELUDE}verb main() {{ {body} }}"));
         assert!(output.status.success(), "{label}: {}", String::from_utf8_lossy(&output.stderr));

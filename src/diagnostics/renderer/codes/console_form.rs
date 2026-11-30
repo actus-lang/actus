@@ -1,23 +1,24 @@
 use crate::semantic::{ConsoleFormRewrite, SemanticErrorKind};
 
-/// The message of `E1154`: the console call is written in the form of the one
-/// console API, which ends a line only where it says so (REQ-STD-0005,
-/// REQ-STD-0006).
+/// The message of `E1154`: the call names a console verb that `std::io` no longer declares, and
+/// the message names the console call to write (REQ-STD-0011, REQ-STD-0012). An unlabelled
+/// `println` names the labelled form (REQ-STD-0017).
 pub(super) fn message(kind: &SemanticErrorKind) -> Option<String> {
+    if let SemanticErrorKind::UnlabelledConsoleValue { callee, rewrite } = kind {
+        // The message names the labelled form to write.
+        let label = rewrite.label.unwrap_or("LABEL");
+        return Some(format!(
+            "`{callee}` names the kind of its value: write `{callee}({label}: x)`"
+        ));
+    }
     let SemanticErrorKind::ConsoleFormChanged { written, rewrite } = kind else { return None };
     let ConsoleFormRewrite { callee, label, .. } = rewrite;
-    let name = written.rsplit("::").next().unwrap_or(written);
     let form = match label {
         Some(label) => format!("{callee}({label}: ...)"),
-        None => format!("{callee}(...)"),
+        None if *callee == "flush" => "flush()".to_owned(),
+        None => format!("{callee}(LABEL: ...)"),
     };
-    Some(if label.is_none() {
-        format!(
-            "`{name}(...)` ends its line today, and `print` and `eprint` will write exactly the bytes they are given: write `{form}`, which ends the line"
-        )
-    } else {
-        format!(
-            "`{written}(...)` is replaced by the one console call: write `{form}`; this form is temporary and is retired in 0.4.0"
-        )
-    })
+    Some(format!(
+        "`{written}(...)` is replaced by the one console call: write `{form}`; this form is temporary and is retired in 0.4.0"
+    ))
 }

@@ -108,12 +108,12 @@ fn quick_fix_for_a_review_fix_is_not_preferred() {
 
 #[test]
 fn quick_fix_range_counts_utf16_units_after_non_ascii_text() {
-    let source = "struct Size {\n    width: Int,\n    height: Int,\n}\n\nverb main() {\n    erg size: Size = Size { width: 1, height: 2, };\n    print(\"é😀\"); print(size.heigth);\n}\n";
+    let source = "struct Size {\n    width: Int,\n    height: Int,\n}\n\nverb main() {\n    erg size: Size = Size { width: 1, height: 2, };\n    erg q =\"é😀\"; erg z=size.heigth;\n}\n";
     let messages = session(vec![open(1, source), code_action(2, json!({"diagnostics":[]}))]);
     let fixes = quick_fixes(&messages, 2);
     assert_eq!(fixes.len(), 1, "{fixes:?}");
-    // 4 spaces + `print("é😀");` (13 units, the emoji takes two) + 1 space +
-    // `print(size.` (11) = 29 UTF-16 units, but 33 bytes before the field name.
+    // 4 spaces + `erg q ="é😀";` (13 units, the emoji takes two) + 1 space +
+    // `erg z=size.` (11) = 29 UTF-16 units, but 33 bytes before the field name.
     let range = &fixes[0]["edit"]["changes"][URI][0]["range"];
     assert_eq!(range["start"], json!({"line":7,"character":29}), "{range}");
     assert_eq!(range["end"], json!({"line":7,"character":35}), "{range}");

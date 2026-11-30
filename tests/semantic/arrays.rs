@@ -98,9 +98,10 @@ fn accepts_dynamic_buffer_reads_as_u8() {
 
 #[test]
 fn rejects_non_integer_buffer_indices() {
-    let error =
-        analyze_source("verb main(abs bytes: Buffer, abs flag: Bool) { print(bytes[flag]); }")
-            .expect_err("boolean buffer indices must be rejected");
+    let error = analyze_source(
+        "verb main(abs bytes: Buffer, abs flag: Bool) { println(int: bytes[flag]); }",
+    )
+    .expect_err("boolean buffer indices must be rejected");
     assert!(matches!(error.kind, SemanticErrorKind::InvalidIndexType { found } if found == "Bool"));
 }
 
@@ -161,7 +162,7 @@ fn accepts_named_array_capacity_in_struct_literals() {
 /// REQ-TYPE-0006
 #[test]
 fn rejects_constant_array_index_out_of_bounds() {
-    let error = analyze_source("verb main(abs values: Array[Int, 4]) { print(values[4]); }")
+    let error = analyze_source("verb main(abs values: Array[Int, 4]) { println(int: values[4]); }")
         .expect_err("a constant index at capacity must be rejected");
     assert!(matches!(
         error.kind,
@@ -173,12 +174,12 @@ fn rejects_constant_array_index_out_of_bounds() {
 #[test]
 fn rejects_non_integer_and_non_array_indices() {
     let error = analyze_source(
-        "verb main(abs values: Array[Int, 4], abs flag: Bool) { print(values[flag]); }",
+        "verb main(abs values: Array[Int, 4], abs flag: Bool) { println(int: values[flag]); }",
     )
     .expect_err("boolean indices must be rejected");
     assert!(matches!(error.kind, SemanticErrorKind::InvalidIndexType { found } if found == "Bool"));
 
-    let error = analyze_source("verb main() { erg number = 1; print(number[0]); }")
+    let error = analyze_source("verb main() { erg number = 1; println(int: number[0]); }")
         .expect_err("scalar values must not be indexable");
     assert!(
         matches!(error.kind, SemanticErrorKind::NonIndexableTarget { found } if found == "Int")

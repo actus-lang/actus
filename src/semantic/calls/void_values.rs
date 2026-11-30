@@ -53,6 +53,9 @@ impl Analyzer {
     /// intrinsic, which returns nothing, rather than to a user verb of that
     /// name.
     fn is_output_intrinsic_call(&self, callee: &str, arguments: &[crate::ast::Argument]) -> bool {
+        if crate::ast::is_flush_call(callee, arguments) {
+            return true;
+        }
         if !is_console_name(callee) {
             return false;
         }

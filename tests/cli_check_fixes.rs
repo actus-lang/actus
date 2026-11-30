@@ -151,7 +151,7 @@ fn e1016_writes_the_role_the_call_left_out() {
     check_passes(&root);
 }
 
-const WRONG_PARAMETER: &str = "verb scale(abs value: Int, abs factor: Int) -> Int {\n    return value * factor;\n}\n\nverb main() {\n    erg a: Int = 2;\n    erg b: Int = 3;\n    print(scale(value: abs a, factr: abs b));\n}\n";
+const WRONG_PARAMETER: &str = "verb scale(abs value: Int, abs factor: Int) -> Int {\n    return value * factor;\n}\n\nverb main() {\n    erg a: Int = 2;\n    erg b: Int = 3;\n    println(int: scale(value: abs a, factr: abs b));\n}\n";
 
 #[test]
 fn e1012_renames_the_unknown_parameter() {
@@ -163,7 +163,7 @@ fn e1012_renames_the_unknown_parameter() {
 
 #[test]
 fn e1012_offers_nothing_for_two_equally_close_parameters() {
-    let source = "verb pair(abs lefta: Int, abs leftb: Int, abs other: Int) -> Int {\n    return lefta + leftb + other;\n}\n\nverb main() {\n    erg a: Int = 2;\n    print(pair(leftc: abs a, other: abs a, third: abs a));\n}\n";
+    let source = "verb pair(abs lefta: Int, abs leftb: Int, abs other: Int) -> Int {\n    return lefta + leftb + other;\n}\n\nverb main() {\n    erg a: Int = 2;\n    println(int: pair(leftc: abs a, other: abs a, third: abs a));\n}\n";
     assert_no_fix(source, "e1012-tie", "E1012");
 }
 
@@ -175,7 +175,7 @@ fn e1012_offers_nothing_when_no_parameter_is_close() {
 
 #[test]
 fn e1012_prefers_a_parameter_the_call_has_not_named() {
-    let source = "verb pair(abs lefta: Int, abs leftb: Int) -> Int {\n    return lefta + leftb;\n}\n\nverb main() {\n    erg a: Int = 2;\n    print(pair(lefta: abs a, leftc: abs a));\n}\n";
+    let source = "verb pair(abs lefta: Int, abs leftb: Int) -> Int {\n    return lefta + leftb;\n}\n\nverb main() {\n    erg a: Int = 2;\n    println(int: pair(lefta: abs a, leftc: abs a));\n}\n";
     let root = project("e1012-unnamed", source);
     let fixed = apply_only_fix(&root, source, "E1012", "rename to `leftb`", "safe");
     assert!(fixed.contains("leftb: abs a"), "{fixed}");
@@ -183,7 +183,7 @@ fn e1012_prefers_a_parameter_the_call_has_not_named() {
 }
 
 const WRONG_FIELD_LITERAL: &str = "struct Size {\n    width: Int,\n    height: Int,\n}\n\nverb main() {\n    erg size: Size = Size { width: 1, heigth: 2, };\n}\n";
-const WRONG_FIELD_ACCESS: &str = "struct Size {\n    width: Int,\n    height: Int,\n}\n\nverb main() {\n    erg size: Size = Size { width: 1, height: 2, };\n    print(size.heigth);\n}\n";
+const WRONG_FIELD_ACCESS: &str = "struct Size {\n    width: Int,\n    height: Int,\n}\n\nverb main() {\n    erg size: Size = Size { width: 1, height: 2, };\n    println(int: size.heigth);\n}\n";
 
 #[test]
 fn e1031_renames_the_field_of_a_struct_literal() {
@@ -273,7 +273,7 @@ fn e0003_offers_nothing_when_several_tokens_could_follow() {
 
 #[test]
 fn a_diagnostic_without_a_fix_has_an_empty_fixes_list() {
-    let source = "verb finish(dat data: Buffer) {\n    drop(data);\n}\n\nverb main() {\n    erg data: Buffer = Buffer[4];\n    finish(data: dat data);\n    print(buffer_length(buffer: abs data));\n}\n";
+    let source = "verb finish(dat data: Buffer) {\n    drop(data);\n}\n\nverb main() {\n    erg data: Buffer = Buffer[4];\n    finish(data: dat data);\n    println(int: buffer_length(buffer: abs data));\n}\n";
     assert_no_fix(source, "no-fix", "E1005");
 }
 

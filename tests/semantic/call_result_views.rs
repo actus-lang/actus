@@ -76,7 +76,9 @@ fn a_call_result_view_ends_with_the_block_that_receives_it() {
         ),
         (
             "read while viewed",
-            format!("{LOCAL}erg held = make(src: abs local); print(measure(src: abs local));"),
+            format!(
+                "{LOCAL}erg held = make(src: abs local); println(int: measure(src: abs local));"
+            ),
         ),
     ] {
         analyze_main(&body).unwrap_or_else(|error| panic!("{label}: {error:?}"));

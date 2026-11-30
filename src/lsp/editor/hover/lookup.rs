@@ -233,7 +233,7 @@ fn intrinsic_info(name: &str) -> Option<SymbolInfo> {
     let (signature, documentation) = match name {
         "print" => (
             "print(string: String | int: Int | byte: u8 | bool: Bool | buffer: Buffer) -> Result[Int, IoError]",
-            "Writes one typed value to standard output; formatted integer and boolean forms are also supported.",
+            "Writes one typed value to standard output, exactly its bytes and no newline; formatted integer and boolean forms are also supported.",
         ),
         "println" => (
             "println(string: String | int: Int | byte: u8 | bool: Bool | buffer: Buffer) -> Result[Int, IoError]",

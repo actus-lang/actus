@@ -138,7 +138,7 @@ fn the_explicit_place_blocks_an_arena_move_while_its_view_is_live() {
         "move",
         &with_arena(
             "erg node = place(arena: ins arena, value: Node { value: 1, }); \
-             abs view = ref node; take(arena: arena); print(view.value);",
+             abs view = ref node; take(arena: arena); println(int: view.value);",
         ),
         "E1079",
     );

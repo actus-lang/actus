@@ -98,7 +98,10 @@ fn check_accepts_a_source_once_the_result_block_has_ended_or_holds_no_view() {
         ("inner-block", "{ erg h = make(src: abs local); } drop(local);"),
         ("inner-block-move", "{ erg h = wrap(src: abs local); } erg other = local; drop(other);"),
         ("no-view-result", "erg size = measure(src: abs local); drop(local);"),
-        ("read-while-viewed", "erg h = make(src: abs local); print(measure(src: abs local));"),
+        (
+            "read-while-viewed",
+            "erg h = make(src: abs local); println(int: measure(src: abs local));",
+        ),
     ] {
         let output = actus(label, &format!("{PRELUDE}verb main() {{ {LOCAL}{body} }}"));
         assert!(output.status.success(), "{label}: {}", String::from_utf8_lossy(&output.stderr));

@@ -30,8 +30,8 @@ return a replacement buffer through a hidden allocation.
 
 ## Write sources
 
-`write`, `printb`, `eprint`, `cursor_write`, and a `Writer` implementation
-receive an `abs Buffer`. The source is inspected but not consumed. A writer
+`write`, `print(buffer:)`, `eprint(buffer:)`, `cursor_write`, and a `Writer`
+implementation receive an `abs Buffer`. The source is inspected but not consumed. A writer
 may accept fewer bytes than requested, so code that requires complete delivery
 must compare the returned count with the requested length.
 

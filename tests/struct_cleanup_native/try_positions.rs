@@ -12,12 +12,12 @@ use super::harness::{BACKENDS_BUILT, PRELUDE, run_on_every_backend};
 /// `flag` prints 7 and gives `Ok(true)` or the error. `report` prints the
 /// value of an `Ok` and 0 for an `Err`.
 const VERBS: &str = "enum Fail { Bad, } \
-verb count(erg ok: Bool) -> Result[Int, Fail] { print(7); if ok { return Result[Int, Fail].Ok(10); } \
+verb count(erg ok: Bool) -> Result[Int, Fail] { println(int: 7); if ok { return Result[Int, Fail].Ok(10); } \
 return Result[Int, Fail].Err(Fail.Bad); } \
-verb flag(erg ok: Bool) -> Result[Bool, Fail] { print(7); if ok { return Result[Bool, Fail].Ok(true); } \
+verb flag(erg ok: Bool) -> Result[Bool, Fail] { println(int: 7); if ok { return Result[Bool, Fail].Ok(true); } \
 return Result[Bool, Fail].Err(Fail.Bad); } \
-verb report(dat r: Result[Int, Fail]) { case dat r { Result.Ok(n) => { print(n); }, \
-Result.Err(e) => { print(0); }, }; } ";
+verb report(dat r: Result[Int, Fail]) { case dat r { Result.Ok(n) => { println(int: n); }, \
+Result.Err(e) => { println(int: 0); }, }; } ";
 
 /// Runs `body` as the body of `run(ok)`, which owns the tracker 1, once with
 /// `ok` true and once with it false, reports both results and checks the
@@ -33,7 +33,7 @@ report(r: dat b); return 5; }}"
     assert_eq!(run_on_every_backend(label, &source, expected, 5), BACKENDS_BUILT);
 }
 
-const OK_X: &str = "print(x); return Result[Int, Fail].Ok(x);";
+const OK_X: &str = "println(int: x); return Result[Int, Fail].Ok(x);";
 
 /// REQ-CLEAN-0047, REQ-CLEAN-0050, REQ-CLEAN-0051
 #[test]
@@ -94,12 +94,12 @@ fn a_try_in_a_condition_returns_before_either_branch_runs() {
     let ok4 = "return Result[Int, Fail].Ok(4);";
     check_try(
         "if-condition",
-        &format!("if flag(ok: ok)? {{ print(3); }} {ok4}"),
+        &format!("if flag(ok: ok)? {{ println(int: 3); }} {ok4}"),
         "7\n3\n1\n4\n7\n1\n0\n",
     );
     let else_if = |first: &str| {
         format!(
-            "erg a: Bool = {first}; if a {{ print(1); }} else if flag(ok: ok)? {{ print(3); }} {ok4}"
+            "erg a: Bool = {first}; if a {{ println(int: 1); }} else if flag(ok: ok)? {{ println(int: 3); }} {ok4}"
         )
     };
     check_try("else-if-condition", &else_if("false"), "7\n3\n1\n4\n7\n1\n0\n");

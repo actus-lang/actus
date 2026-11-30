@@ -129,7 +129,7 @@ UTF-8, truncate data, allocate behind an `abs` view, or expose a raw pointer.
 - [ ] Support integer and byte-oriented formatting without hidden allocation.
 - [ ] Define failure behavior for unsupported values, invalid UTF-8, and
       insufficient capacity.
-- [ ] Keep `std::io::print` and `println` ABI-compatible while allowing owned
+- [ ] Keep `print(string:)` and `println(string:)` ABI-compatible while allowing owned
       UTF-8 values to be passed through the documented borrowing boundary.
 - [ ] Add formatting, output, and round-trip tests with exact bytes.
 

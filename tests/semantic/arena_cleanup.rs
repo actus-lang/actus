@@ -39,7 +39,7 @@ fn return_resets(model: &SemanticModel, name: &str) -> usize {
 #[test]
 fn resets_a_live_arena_owner_exactly_once() {
     let model = analyze_main(
-        "erg arena: Arena[64] = Arena[64](); erg node = place(arena: ins arena, value: Node { value: 1, }); print(node.value);",
+        "erg arena: Arena[64] = Arena[64](); erg node = place(arena: ins arena, value: Node { value: 1, }); println(int: node.value);",
     );
     assert_eq!(scope_resets(&model, "arena"), 1);
 }
@@ -104,7 +104,7 @@ fn does_not_reset_an_arena_that_was_moved_on_the_return_path() {
 #[test]
 fn resets_the_arena_of_a_dat_parameter_but_not_of_a_loan_or_a_view() {
     // The parameters of `take`, `lend`, `view` and `pass` are all named `held`.
-    let model = analyze_main("print(1);");
+    let model = analyze_main("println(int: 1);");
     let counts = model
         .bindings
         .iter()

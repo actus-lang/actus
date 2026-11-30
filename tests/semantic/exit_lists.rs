@@ -32,7 +32,7 @@ fn releases(actions: &[CleanupAction], index: usize) -> bool {
 #[test]
 fn a_conditional_operand_that_moves_an_owner_is_rejected() {
     for (label, body) in [
-        ("and", "erg b: Buffer = Buffer[1]; if n > 0 && eat(packet: dat b) { print(1); }"),
+        ("and", "erg b: Buffer = Buffer[1]; if n > 0 && eat(packet: dat b) { println(int: 1); }"),
         ("or", "erg b: Buffer = Buffer[1]; erg ok = n > 0 || eat(packet: dat b);"),
     ] {
         let error = analyze_main(body).expect_err(label);

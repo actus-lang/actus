@@ -29,15 +29,17 @@ fn analyze_main(body: &str) -> Result<(), SemanticErrorKind> {
 fn building_a_view_payload_and_reading_through_the_case_is_accepted() {
     analyze_main(
         "erg source: Buffer = Buffer[4]; erg slot = Slot.Held(source); \
-         erg total = length_of(slot: abs slot); print(total);",
+         erg total = length_of(slot: abs slot); println(int: total);",
     )
     .expect("the holder may be read while its source is frozen");
 }
 
 #[test]
 fn a_view_payload_of_a_unit_variant_is_accepted() {
-    analyze_main("erg slot = Slot.Empty; erg total = length_of(slot: abs slot); print(total);")
-        .expect("a variant without a payload holds no view");
+    analyze_main(
+        "erg slot = Slot.Empty; erg total = length_of(slot: abs slot); println(int: total);",
+    )
+    .expect("a variant without a payload holds no view");
 }
 
 /// REQ-VIEW-0018
@@ -50,7 +52,7 @@ fn a_view_payload_freezes_its_source_while_the_holder_lives() {
     ] {
         let body = format!(
             "erg source: Buffer = Buffer[4]; erg slot = Slot.Held(source); {action} \
-             print(length_of(slot: abs slot));"
+             println(int: length_of(slot: abs slot));"
         );
         let error = analyze_main(&body).expect_err(label);
         assert!(format!("{error:?}").starts_with(expected), "{label}: {error:?}");
@@ -72,7 +74,7 @@ fn a_named_view_payload_field_freezes_its_source() {
 fn a_view_payload_source_is_free_again_once_the_holder_block_ends() {
     analyze_main(
         "erg source: Buffer = Buffer[4]; { erg slot = Slot.Held(source); \
-         print(length_of(slot: abs slot)); } drop(source);",
+         println(int: length_of(slot: abs slot)); } drop(source);",
     )
     .expect("the view ends with the block of its holder");
 }

@@ -102,7 +102,7 @@ fn rejects_every_arena_move_while_a_view_is_live() {
         ("nested block drop", "{ drop(arena); }"),
     ] {
         let error = analyze_with_prelude(&format!(
-            "{PLACE_NODE}abs view = ref node; print(view.value); {consume}"
+            "{PLACE_NODE}abs view = ref node; println(int: view.value); {consume}"
         ))
         .expect_err(label);
         assert!(
@@ -117,7 +117,7 @@ fn rejects_every_arena_move_while_a_view_is_live() {
 #[test]
 fn rejects_an_arena_move_while_a_view_of_a_placed_value_is_live() {
     let error = analyze_with_prelude(
-        "erg arena: Arena[64] = Arena[64](); erg node = place(arena: ins arena, value: Node { value: 1, }); abs view = ref node; take(arena: arena); print(view.value);",
+        "erg arena: Arena[64] = Arena[64](); erg node = place(arena: ins arena, value: Node { value: 1, }); abs view = ref node; take(arena: arena); println(int: view.value);",
     )
     .expect_err("a view of a placed value is a live view of the arena");
     assert!(
@@ -133,7 +133,7 @@ fn rejects_a_placed_value_read_after_its_arena_is_released() {
         ("drop", "drop(arena);"),
         ("block move", "{ erg other = arena; }"),
     ] {
-        for read in ["print(node.value);", "abs again = ref node;", "erg copy = node;"] {
+        for read in ["println(int: node.value);", "abs again = ref node;", "erg copy = node;"] {
             let error =
                 analyze_with_prelude(&format!("{PLACE_NODE}{consume} {read}")).expect_err(label);
             assert!(
@@ -148,7 +148,7 @@ fn rejects_a_placed_value_read_after_its_arena_is_released() {
 #[test]
 fn rejects_the_reported_move_with_a_live_view_and_a_later_read() {
     let error = analyze_source(
-        "struct Node { value: Int, } verb take(dat arena: Arena[64]) {} verb main() { erg arena: Arena[64] = Arena[64](); erg node = place(arena: ins arena, value: Node { value: 1, }); abs view = ref node; take(arena: arena); print(view.value); }",
+        "struct Node { value: Int, } verb take(dat arena: Arena[64]) {} verb main() { erg arena: Arena[64] = Arena[64](); erg node = place(arena: ins arena, value: Node { value: 1, }); abs view = ref node; take(arena: arena); println(int: view.value); }",
     )
     .expect_err("the reported program must be rejected");
     assert!(matches!(error, SemanticErrorKind::ArenaReferenceLive { arena, reference }
@@ -163,7 +163,7 @@ fn ends_a_view_with_the_block_that_holds_it() {
         ("owner binding", "erg other = arena;"),
     ] {
         analyze_with_prelude(&format!(
-            "{PLACE_NODE}{{ abs view = ref node; print(view.value); }} {consume}"
+            "{PLACE_NODE}{{ abs view = ref node; println(int: view.value); }} {consume}"
         ))
         .unwrap_or_else(|error| panic!("{label}: a closed block must not block: {error:?}"));
     }
@@ -174,13 +174,16 @@ fn accepts_arena_uses_that_the_adr_allows() {
     for (label, body) in [
         (
             "loan and view while a view is live",
-            "abs view = ref node; peek(arena: ins arena); look(arena: abs arena); print(view.value);",
+            "abs view = ref node; peek(arena: ins arena); look(arena: abs arena); println(int: view.value);",
         ),
-        ("placed value read before the drop", "print(node.value); drop(arena);"),
-        ("placed value kept by the new owner", "erg other = arena; print(node.value);"),
+        ("placed value read before the drop", "println(int: node.value); drop(arena);"),
+        ("placed value kept by the new owner", "erg other = arena; println(int: node.value);"),
         ("unused placed value before a move", "take(arena: dat arena);"),
-        ("view in a nested block", "{ { abs view = ref node; print(view.value); } } drop(arena);"),
-        ("scope end release", "abs view = ref node; print(view.value);"),
+        (
+            "view in a nested block",
+            "{ { abs view = ref node; println(int: view.value); } } drop(arena);",
+        ),
+        ("scope end release", "abs view = ref node; println(int: view.value);"),
     ] {
         analyze_with_prelude(&format!("{PLACE_NODE}{body}"))
             .unwrap_or_else(|error| panic!("{label}: {error:?}"));

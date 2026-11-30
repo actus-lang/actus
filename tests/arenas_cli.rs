@@ -78,8 +78,8 @@ fn check_rejects_an_arena_moved_while_a_view_is_live() {
         [("take", "take(arena: arena);"), ("bind", "erg other = arena;"), ("drop", "drop(arena);")]
     {
         for body in [
-            format!("{place}{consume} print(view.value);"),
-            format!("{place}print(view.value); {consume}"),
+            format!("{place}{consume} println(int: view.value);"),
+            format!("{place}println(int: view.value); {consume}"),
         ] {
             let result = check_arena_program(&body, label);
             assert_ne!(result, 0, "{label}: a moved arena with a live view must fail `check`");
@@ -93,7 +93,7 @@ fn check_accepts_an_arena_released_after_its_view_block_ends() {
     let place = "erg arena: Arena[64] = Arena[64](); erg node = place(arena: ins arena, value: Node { value: 1, }); ";
     for (label, consume) in [("take", "take(arena: dat arena);"), ("drop", "drop(arena);")] {
         let result = check_arena_program(
-            &format!("{place}{{ abs view = ref node; print(view.value); }} {consume}"),
+            &format!("{place}{{ abs view = ref node; println(int: view.value); }} {consume}"),
             label,
         );
         assert_eq!(result, 0, "{label}: a view in a closed block must not block the release");

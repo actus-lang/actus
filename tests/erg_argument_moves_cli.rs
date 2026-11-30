@@ -82,10 +82,13 @@ fn check_accepts_scalars_and_owners_nobody_reads_again() {
     for (label, body) in [
         (
             "scalar",
-            "erg count: Int = 1; hold_count(held: count); hold_count(held: count); print(count);",
+            "erg count: Int = 1; hold_count(held: count); hold_count(held: count); println(int: count);",
         ),
-        ("buffer", "erg buf: Buffer = Buffer[4]; hold_buffer(held: erg buf); print(1);"),
-        ("arena", "erg arena: Arena[64] = Arena[64](); hold_arena(held: erg arena); print(1);"),
+        ("buffer", "erg buf: Buffer = Buffer[4]; hold_buffer(held: erg buf); println(int: 1);"),
+        (
+            "arena",
+            "erg arena: Arena[64] = Arena[64](); hold_arena(held: erg arena); println(int: 1);",
+        ),
     ] {
         let output = actus(label, "check", &format!("{PRELUDE}verb main() {{ {body} }}"));
         assert!(output.status.success(), "{label}: {}", String::from_utf8_lossy(&output.stderr));

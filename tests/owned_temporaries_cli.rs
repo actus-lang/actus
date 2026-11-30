@@ -149,10 +149,10 @@ fn native_run_of_an_owned_temporary_returns_the_callee_result() {
 #[test]
 fn native_run_of_an_owned_temporary_releases_it_once_in_the_callee() {
     let tracked = "struct Tracker { id: Int, } \
-perform Drop for Tracker { verb drop(ins self: Tracker) { print(self.id); } } \
-verb sink(dat t: Tracker) { print(7); } verb keep(erg t: Tracker) { print(8); } \
+perform Drop for Tracker { verb drop(ins self: Tracker) { println(int: self.id); } } \
+verb sink(dat t: Tracker) { println(int: 7); } verb keep(erg t: Tracker) { println(int: 8); } \
 verb make() -> Tracker { return Tracker { id: 3, }; } ";
-    let body = "sink(t: dat Tracker { id: 1, }); keep(t: erg make()); print(9);";
+    let body = "sink(t: dat Tracker { id: 1, }); keep(t: erg make()); println(int: 9);";
     let source = format!("{tracked}verb main() -> Int {{ {body} return 42; }}");
     for (backend, stdout, code) in run_on_every_backend("drop-once", &source, false) {
         assert_eq!(code, 42, "{backend}");

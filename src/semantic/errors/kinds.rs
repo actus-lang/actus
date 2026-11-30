@@ -259,11 +259,17 @@ pub enum SemanticErrorKind {
         method: String,
         rewrite: Option<DottedCallRewrite>,
     },
-    /// A console call whose form the one console API replaces: the output of
-    /// `written` changes, or the call is removed, when `print` and `eprint`
-    /// stop writing a newline (REQ-STD-0005). `rewrite` is the new form.
+    /// A call of a console verb that `std::io` no longer declares (REQ-STD-0011).
+    /// `written` is the spelling of the call and `rewrite` is the console call that
+    /// replaces it.
     ConsoleFormChanged {
         written: String,
+        rewrite: ConsoleFormRewrite,
+    },
+    /// A console call written without the label that names the kind of its value:
+    /// `println(x)` or `eprintln(x)` (REQ-STD-0017). `rewrite` is the labelled call.
+    UnlabelledConsoleValue {
+        callee: String,
         rewrite: ConsoleFormRewrite,
     },
     /// A local binding declared with a role that is not a local role (REQ-VIEW-0090).

@@ -36,6 +36,9 @@ pub(in crate::codegen::shared_lowering::expression) fn lower_call(
     if is_scalar_copy_intrinsic(provider, callee) {
         return lower_copy_call(provider, arguments, *span, instructions);
     }
+    if crate::ast::is_flush_call(callee, arguments) {
+        return lower_flush_call(provider, callee, *span, instructions);
+    }
     if let Some(value) =
         constructors::lower_collection_constructor(provider, expression, instructions)?
     {
@@ -68,6 +71,25 @@ pub(in crate::codegen::shared_lowering::expression) fn lower_call(
         );
     }
     lower_user_call(provider, callee, arguments, lowered.writebacks, *span, instructions)
+}
+
+/// REQ-STD-0014: lowers the intrinsic `flush()` to a call of the stdout flush symbol, which
+/// takes no argument.
+fn lower_flush_call(
+    provider: &mut SharedExpressionProvider<'_>,
+    callee: &str,
+    span: SourceSpan,
+    instructions: &mut Vec<BackendInstruction>,
+) -> Result<BackendValueId, BackendContractError> {
+    runtime::lower_runtime_call(
+        provider,
+        callee,
+        crate::runtime::FLUSH_STDOUT_SYMBOL,
+        BackendValueType::Integer { signed: true, width: 32 },
+        Vec::new(),
+        span,
+        instructions,
+    )
 }
 
 fn is_print_intrinsic_call(

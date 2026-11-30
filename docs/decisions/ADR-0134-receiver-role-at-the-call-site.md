@@ -85,9 +85,18 @@ An intrinsic is an action the language itself defines. If a top-level verb of
 the same name could be declared, the call `place(arena: ins a, value: v)` would
 mean another action depending on a declaration elsewhere, and the reader could
 no longer learn from the call what the action does to each participant.
-Reserving the name keeps one meaning per call. `print` and `eprint` are
-reserved when the console API (bug #155) removes the standard library's verbs
-of those names.
+Reserving the name keeps one meaning per call.
+
+[REQ-TYPE-0017] The console names `print`, `eprint`, `println`, `eprintln` and
+`flush` are reserved like the other intrinsic names (bug #155, ADR-0084). A
+top-level verb with one of these names is rejected with E1022, with or without
+a `self` parameter. A method declared inside a `perform` or `role` block may
+carry the name, called with `self:` and chosen by the role (the `Writer` role
+has a method `flush`). This extends REQ-TYPE-0014 to the console names, which
+were unreserved while `std::io` declared verbs of those names; the verbs are
+removed, so a program verb with one of the names could only change what a
+console call does. The intrinsic `flush` is the call `flush()` without an
+argument, so `flush(self: ins writer)` stays a call of the method.
 
 ### The old form
 

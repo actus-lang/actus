@@ -82,7 +82,7 @@ fn valgrind_installed() -> bool {
 
 const PRELUDE: &str = "struct Node { value: Int, } struct Pool { erg slots: Arena[64], } ";
 
-const LOCAL_EXPLICIT: &str = "verb main() -> Int { erg arena: Arena[64] = Arena[64](); erg first = place(arena: ins arena, value: Node { value: 20, }); erg second = place(arena: ins arena, value: Node { value: 22, }); print(first.value); print(second.value); return first.value + second.value; }";
+const LOCAL_EXPLICIT: &str = "verb main() -> Int { erg arena: Arena[64] = Arena[64](); erg first = place(arena: ins arena, value: Node { value: 20, }); erg second = place(arena: ins arena, value: Node { value: 22, }); println(int: first.value); println(int: second.value); return first.value + second.value; }";
 const PARAMETER_EXPLICIT: &str = "verb fill(ins held: Arena[64]) -> Int { erg first = place(arena: ins held, value: Node { value: 20, }); erg second = place(arena: ins held, value: Node { value: 22, }); return first.value + second.value; } verb main() -> Int { erg arena: Arena[64] = Arena[64](); return fill(held: ins arena); }";
 const HOLDER_EXPLICIT: &str = "verb main() -> Int { erg pool = Pool { slots: Arena[64](), }; erg first = place(arena: ins pool.slots, value: Node { value: 20, }); erg second = place(arena: ins pool.slots, value: Node { value: 22, }); return first.value + second.value; }";
 

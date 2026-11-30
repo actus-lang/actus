@@ -10,6 +10,10 @@ pub(super) fn lower_expression_statement(
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<(), BackendContractError> {
     if let Expr::Call { callee, arguments, .. } = expression {
+        if crate::ast::is_flush_call(callee, arguments) {
+            provider.lower_expression(expression, instructions).map(|_| ())?;
+            return Ok(());
+        }
         if lookup_call_intrinsic(callee).is_some_and(|kind| {
             matches!(
                 kind,

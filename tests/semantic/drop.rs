@@ -14,7 +14,7 @@ fn analyze_source(
 /// REQ-CLEAN-0005, REQ-CLEAN-0007
 #[test]
 fn registers_drop_contract_and_plans_owned_cleanup() {
-    let source = "struct Counter { value: Int, } perform Drop for Counter { verb drop(ins self: Counter) { print(self.value); } } verb main() -> Int { erg counter = Counter { value: 7, }; return 0; }";
+    let source = "struct Counter { value: Int, } perform Drop for Counter { verb drop(ins self: Counter) { println(int: self.value); } } verb main() -> Int { erg counter = Counter { value: 7, }; return 0; }";
     let model = analyze_source(source).expect("drop contract should be valid");
     assert_eq!(model.drop_types, vec!["Counter"]);
     assert!(model.cleanup_plans.iter().any(|plan| {

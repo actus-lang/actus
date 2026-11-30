@@ -67,7 +67,8 @@ pub(crate) fn suggest_semantic_fixes(
         SemanticErrorKind::DottedCallForm { method, rewrite: Some(rewrite) } => {
             dotted_calls::use_one_form(error.span, method, rewrite, &tokens)
         }
-        SemanticErrorKind::ConsoleFormChanged { rewrite, .. } => {
+        SemanticErrorKind::ConsoleFormChanged { rewrite, .. }
+        | SemanticErrorKind::UnlabelledConsoleValue { rewrite, .. } => {
             console_calls::use_console_form(error.span, rewrite, &tokens)
         }
         SemanticErrorKind::UnknownParameter { callee, name } => {

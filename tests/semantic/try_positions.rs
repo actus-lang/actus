@@ -50,7 +50,7 @@ fn a_try_on_one_path_or_in_a_condition_is_accepted() {
         ),
         ("and", format!("erg l: Bool = true; erg b: Bool = l && flag(ok: ok)?; {ok}")),
         ("or", format!("erg l: Bool = false; erg b: Bool = l || flag(ok: ok)?; {ok}")),
-        ("if condition", format!("if flag(ok: ok)? {{ print(1); }} {ok}")),
+        ("if condition", format!("if flag(ok: ok)? {{ println(int: 1); }} {ok}")),
         (
             "else if condition",
             format!("erg a: Bool = false; if a {{ }} else if flag(ok: ok)? {{ }} {ok}"),
@@ -70,7 +70,7 @@ fn a_try_that_cannot_return_early_from_its_place_is_rejected_with_e1016() {
     for (label, body, place) in [
         (
             "intrinsic argument",
-            "print(count(ok: ok)?); return Result[Int, Fail].Ok(1);",
+            "print(int: count(ok: ok)?); return Result[Int, Fail].Ok(1);",
             "an argument of `print`",
         ),
         (

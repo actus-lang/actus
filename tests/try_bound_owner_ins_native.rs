@@ -75,7 +75,7 @@ fn assert_call(label: &str, helpers: &str, call: &str, expected: &str) {
         "{PRELUDE}{helpers}verb run() -> Result[Int, Fail] {{ erg r = Rd {{ n: 0, }}; \
          erg scratch = scratch_new()?; erg x: Int = {call}; return Result[Int, Fail].Ok(x); }} \
          verb main() -> Int {{ erg out = run(); \
-         case dat out {{ Result.Ok(v) => {{ print(v); }}, Result.Err(e) => {{ print(-1); }}, }}; \
+         case dat out {{ Result.Ok(v) => {{ println(int: v); }}, Result.Err(e) => {{ println(int: -1); }}, }}; \
          return 0; }}\n"
     );
     assert_runs(label, &source, expected, 0);
@@ -101,7 +101,7 @@ fn an_ins_buffer_bound_by_a_try_is_lent_through_a_generic_bound_receiver() {
          erg scratch = scratch_new()?; erg x: Int = read(self: ins reader, buffer: ins scratch); \
          return Result[Int, Fail].Ok(x); }} \
          verb main() -> Int {{ erg r = Rd {{ n: 0, }}; erg out = via(reader: ins r); \
-         case dat out {{ Result.Ok(v) => {{ print(v); }}, Result.Err(e) => {{ print(-1); }}, }}; \
+         case dat out {{ Result.Ok(v) => {{ println(int: v); }}, Result.Err(e) => {{ println(int: -1); }}, }}; \
          return 0; }}\n"
     );
     assert_runs("generic", &source, "9\n", 0);
@@ -119,7 +119,7 @@ fn assert_struct_call(label: &str, call: &str, expected: &str) {
         "{STRUCT_PRELUDE}verb run() -> Result[Int, Fail] {{ erg c = make()?; \
          erg x: Int = {call}; return Result[Int, Fail].Ok(x + c.n); }} \
          verb main() -> Int {{ erg out = run(); \
-         case dat out {{ Result.Ok(v) => {{ print(v); }}, Result.Err(e) => {{ print(-1); }}, }}; \
+         case dat out {{ Result.Ok(v) => {{ println(int: v); }}, Result.Err(e) => {{ println(int: -1); }}, }}; \
          return 0; }}\n"
     );
     assert_runs(label, &source, expected, 0);

@@ -42,31 +42,20 @@ The public I/O facade includes:
 - `write(abs buffer: Buffer) -> Result[Int, IoError]`;
 - `read_line(ins buffer: Buffer) -> Result[Int, IoError]`;
 - `read_byte() -> Result[Int, IoError]`;
-- `print(string: abs value)`, `print(int: erg value)`, `print(byte: erg value)`,
-  `print(bool: erg value)`, and `print(buffer: abs value)` for labelled output;
-- `println(string: ...)`, `println(int: ...)`, `println(byte: ...)`,
-  `println(bool: ...)`, `println(buffer: ...)` and `println(format: ..., ...)` for
-  output that ends the line, and the same forms of `eprintln` for stderr;
-- `println(abs text: String) -> Result[Int, IoError]`;
-- `print_int(erg value: Int)` as a compatibility alias;
-- `printb(abs text: Buffer) -> Result[Int, IoError]`;
-- `printlnb(abs text: Buffer) -> Result[Int, IoError]`;
-- labelled `eprint(string: ...)`, `eprint(int: ...)`, `eprint(byte: ...)`,
-  `eprint(bool: ...)`, and `eprint(buffer: ...)` for stderr;
-- `eprint_int`, `eprint`, and `eprintln` remain compatibility wrappers;
-- `flush()` for stdout;
 - `Cursor` and cursor read/write/seek/flush operations;
 - buffered reader and writer types and operations;
 - `copy` for reader-to-writer transfer.
 
-Use labelled `print(string: ...)`, `print(int: ...)`, `print(byte: ...)`,
-`print(bool: ...)`, or `print(buffer: ...)` for
-the unified console intrinsic. `print(int: ...)` and `eprint(int: ...)` take
-an integer of any type up to 64 bits and write its exact decimal value, so no
-`as Int` cast is needed (`print(format: ..., int: ...)` and `eprint(format: ..., int: ...)` accept the same types); wider integers are rejected with `E1139`. `printb` remains a compatibility wrapper for
-binary `Buffer` output, and typed result handling remains available through
-the explicit std wrappers. Do not pass a `String` to `printb` or a `Buffer` to
-`print(string: ...)`.
+Console output is not declared by `std::io`. `print`, `println`, `eprint`,
+`eprintln` and `flush` are the compiler's console calls (ADR-0084): each takes
+one labelled value (`string`, `int`, `byte`, `bool`, `buffer` or `format`), and
+`print` and `eprint` write exactly the bytes of the value with no newline,
+while `println` and `eprintln` end the line. `print(int: ...)` and
+`eprint(int: ...)` take an integer of any type up to 64 bits and write its exact
+decimal value, so no `as Int` cast is needed
+(`print(format: ..., int: ...)` and `eprint(format: ..., int: ...)` accept the
+same types); wider integers are rejected with `E1139`. Do not pass a `String`
+to `print(buffer: ...)` or a `Buffer` to `print(string: ...)`.
 
 `Result.Ok(count)` is the number of bytes processed, not merely a boolean
 success flag. EOF is a typed result condition where the API defines it.
@@ -84,8 +73,9 @@ transfer, or `utf8_from_string(abs text: String, dat storage: Buffer)` for a
 caller-buffer-backed String-to-owned-UTF-8 conversion. Use
 `utf8_length(abs text: Utf8Buffer)` for the exact byte length, and
 `utf8_byte_at(abs text: Utf8Buffer, erg index: Int)` for checked byte access.
-Use `std::io::print`/`println` for `String` and `printb`/`printlnb` for raw
-`Buffer` bytes; these representations must not be confused.
+Use `print(string: ...)` and `println(string: ...)` for `String` and
+`print(buffer: ...)` and `println(buffer: ...)` for raw `Buffer` bytes; these
+representations must not be confused.
 
 ### 20.2 `std::time`
 

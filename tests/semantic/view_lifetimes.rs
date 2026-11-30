@@ -143,33 +143,33 @@ fn a_source_that_lives_as_long_as_its_holder_is_accepted() {
         (
             "if value in the same scope",
             "erg c: Bool = true; erg local: Buffer = Buffer[4]; erg other: Buffer = Buffer[8]; \
-             erg h = if c { Hv { b: local, } } else { Hv { b: other, } }; print(1);",
+             erg h = if c { Hv { b: local, } } else { Hv { b: other, } }; println(int: 1);",
         ),
         (
             "holder in an inner block, then drop",
             "erg c: Bool = true; erg local: Buffer = Buffer[4]; erg other: Buffer = Buffer[8]; \
-             { erg h = if c { Hv { b: local, } } else { Hv { b: other, } }; print(1); } \
+             { erg h = if c { Hv { b: local, } } else { Hv { b: other, } }; println(int: 1); } \
              drop(local); drop(other);",
         ),
         (
             "assignment from the holder's scope",
             "erg keep: Buffer = Buffer[1]; erg keep2: Buffer = Buffer[2]; \
-             erg h = Hv { b: keep, }; { h = Hv { b: keep2, }; } print(1);",
+             erg h = Hv { b: keep, }; { h = Hv { b: keep2, }; } println(int: 1);",
         ),
         (
             "assignment in a branch",
             "erg c: Bool = true; erg keep: Buffer = Buffer[1]; erg keep2: Buffer = Buffer[2]; \
-             erg h = Hv { b: keep, }; if c { h = Hv { b: keep2, }; } print(1);",
+             erg h = Hv { b: keep, }; if c { h = Hv { b: keep2, }; } println(int: 1);",
         ),
         (
             "element from the holder's scope",
             "erg xs: Array[Hv, 2] = Array[Hv, 2](); erg local: Buffer = Buffer[4]; \
-             { xs[0] = Hv { b: local, }; } print(1);",
+             { xs[0] = Hv { b: local, }; } println(int: 1);",
         ),
         (
             "case dat value kept in the verb",
             "erg local: Buffer = Buffer[4]; erg w = Option[Hv].Some(Hv { b: local, }); \
-             erg h = case dat w { Option.Some(hv) => hv, Option.None => { return; }, }; print(1);",
+             erg h = case dat w { Option.Some(hv) => hv, Option.None => { return; }, }; println(int: 1);",
         ),
     ] {
         analyze_main(body).unwrap_or_else(|error| panic!("{label}: {error:?}"));
@@ -202,7 +202,7 @@ fn a_branch_that_returns_does_not_keep_the_view_it_stored() {
 fn a_branch_that_continues_keeps_the_view_it_stored() {
     let error = analyze_main(
         "erg c: Bool = true; erg keep: Buffer = Buffer[1]; erg keep2: Buffer = Buffer[2]; \
-         erg h = Hv { b: keep, }; if c { h = Hv { b: keep2, }; print(1); } drop(keep2);",
+         erg h = Hv { b: keep, }; if c { h = Hv { b: keep2, }; println(int: 1); } drop(keep2);",
     )
     .expect_err("the view may have been stored");
     assert!(matches!(error, SemanticErrorKind::DropFrozen { name, .. } if name == "keep2"));

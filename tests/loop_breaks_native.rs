@@ -76,7 +76,7 @@ fn run_on_every_backend(label: &str, source: &str, expected: &str) -> usize {
 }
 
 const PRELUDE: &str = "struct Tracker { id: Int, } \
-perform Drop for Tracker { verb drop(ins self: Tracker) { print(self.id); } } \
+perform Drop for Tracker { verb drop(ins self: Tracker) { println(int: self.id); } } \
 verb eat(dat packet: Tracker) { drop(packet); } ";
 
 #[test]
@@ -85,17 +85,17 @@ fn a_value_moved_on_the_only_break_path_is_cleaned_up_once() {
         (
             "loop",
             "erg x = Tracker { id: 1, }; erg n: Int = 0; \
-loop { n += 1; if n > 2 { eat(packet: dat x); break; } } print(9); return n;",
+loop { n += 1; if n > 2 { eat(packet: dat x); break; } } println(int: 9); return n;",
         ),
         (
             "nested",
             "erg x = Tracker { id: 1, }; erg n: Int = 0; \
-loop { loop { n += 1; if n > 2 { eat(packet: dat x); break; } } break; } print(9); return n;",
+loop { loop { n += 1; if n > 2 { eat(packet: dat x); break; } } break; } println(int: 9); return n;",
         ),
         (
             "every break moves",
             "erg x = Tracker { id: 1, }; erg n: Int = 0; \
-loop { n += 1; if n > 5 { eat(packet: dat x); break; } if n > 2 { eat(packet: dat x); break; } } print(9); return n;",
+loop { n += 1; if n > 5 { eat(packet: dat x); break; } if n > 2 { eat(packet: dat x); break; } } println(int: 9); return n;",
         ),
     ] {
         let source = format!("{PRELUDE}verb main() -> Int {{ {body} }}");

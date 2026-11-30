@@ -15,7 +15,7 @@ import std::io;
 import std::fs;
 import std::path;
 
-io::println(...);
+io::read_line(...);
 fs::file_open(...);
 path::from_bytes(...);
 ```
@@ -46,7 +46,7 @@ import {
     std::io,
 };
 
-io::println(...);
+io::read_line(...);
 ```
 
 Specific public declarations can be selected without opening the complete

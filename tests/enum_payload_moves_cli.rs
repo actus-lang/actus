@@ -75,7 +75,7 @@ fn check_rejects_use_of_a_source_that_a_payload_took() {
 
 #[test]
 fn check_rejects_an_arena_that_moves_into_a_payload_while_a_view_is_live() {
-    let body = "erg arena: Arena[64] = Arena[64](); erg node = place(arena: ins arena, value: Node { value: 1, }); abs view = ref node; erg held = Option[Arena[64]].Some(arena); print(view.value);";
+    let body = "erg arena: Arena[64] = Arena[64](); erg node = place(arena: ins arena, value: Node { value: 1, }); abs view = ref node; erg held = Option[Arena[64]].Some(arena); println(int: view.value);";
     let output = actus("live-view", "check", &format!("{PRELUDE}verb main() {{ {body} }}"));
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("E1079"));
@@ -86,11 +86,14 @@ fn check_accepts_a_payload_that_takes_a_resource_nobody_reads_again() {
     for (label, body) in [
         (
             "arena",
-            "erg arena: Arena[64] = Arena[64](); erg held = Option[Arena[64]].Some(arena); print(1);",
+            "erg arena: Arena[64] = Arena[64](); erg held = Option[Arena[64]].Some(arena); println(int: 1);",
         ),
-        ("buffer", "erg buffer: Buffer = Buffer[4]; erg held = Mine.Buffer(buffer); print(1);"),
-        ("fresh", "erg held = Option[Arena[64]].Some(Arena[64]()); print(1);"),
-        ("scalar", "erg count: Int = 1; erg held = Option[Int].Some(count); print(count);"),
+        (
+            "buffer",
+            "erg buffer: Buffer = Buffer[4]; erg held = Mine.Buffer(buffer); println(int: 1);",
+        ),
+        ("fresh", "erg held = Option[Arena[64]].Some(Arena[64]()); println(int: 1);"),
+        ("scalar", "erg count: Int = 1; erg held = Option[Int].Some(count); println(int: count);"),
     ] {
         let output = actus(label, "check", &format!("{PRELUDE}verb main() {{ {body} }}"));
         assert!(output.status.success(), "{label}: {}", String::from_utf8_lossy(&output.stderr));

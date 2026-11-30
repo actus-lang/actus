@@ -20,8 +20,6 @@ pub(crate) fn copy_standard_library(root: &Path) {
         "io/error.act",
         "io/reader.act",
         "io/writer.act",
-        "io/stdout.act",
-        "io/stderr.act",
         "io/stdin.act",
         "io/read.act",
         "io/write.act",

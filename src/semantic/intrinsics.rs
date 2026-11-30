@@ -7,15 +7,13 @@ use crate::ast::{
 use crate::lexer::SourceSpan;
 
 use super::analyzer::Analyzer;
-use super::calls::is_console_name;
 use super::errors::{SemanticError, SemanticErrorKind};
 
-/// REQ-TYPE-0014: the intrinsic names `place`, `raw_slice` and `copy` are reserved for every
-/// top-level verb, like the other intrinsic names. The four console names stay unreserved
-/// until the console API replaces the standard library verbs of those names.
+/// REQ-TYPE-0014, REQ-TYPE-0017: the intrinsic names `place`, `raw_slice` and `copy` and the
+/// console names `print`, `eprint`, `println`, `eprintln` and `flush` are reserved for every
+/// top-level verb, like the other intrinsic names.
 pub(super) fn is_reserved_name(name: &str) -> bool {
-    matches!(name, "allocate" | "place" | "raw_slice")
-        || (lookup_intrinsic(name).is_some() && !is_console_name(name))
+    matches!(name, "allocate" | "place" | "raw_slice") || lookup_intrinsic(name).is_some()
 }
 
 impl Analyzer {
@@ -58,7 +56,9 @@ impl Analyzer {
             | IntrinsicKind::Eprint
             | IntrinsicKind::Println
             | IntrinsicKind::Eprintln => self.validate_print(callee, arguments, span),
-            IntrinsicKind::Drop => unreachable!("call lookup excludes statement intrinsics"),
+            IntrinsicKind::Drop | IntrinsicKind::Flush => {
+                unreachable!("call lookup excludes statement intrinsics and `flush`")
+            }
             IntrinsicKind::SizeOf => {
                 self.validate_size_of(callee, arguments, generic_arguments, span)
             }

@@ -99,9 +99,9 @@ fn valgrind_installed() -> bool {
 /// prints 100 and the tracked field prints its id, so a release shows as
 /// `100`, then `7`: the contract first, then the fields in reverse order.
 const PRELUDE: &str = "struct Node { value: Int, } struct Tracker { id: Int, } \
-perform Drop for Tracker { verb drop(ins self: Tracker) { print(self.id); } } \
+perform Drop for Tracker { verb drop(ins self: Tracker) { println(int: self.id); } } \
 struct Hv { erg a: Arena[256], erg buf: Buffer, erg tag: Tracker, } \
-perform Drop for Hv { verb drop(ins self: Hv) { print(100); } } \
+perform Drop for Hv { verb drop(ins self: Hv) { println(int: 100); } } \
 struct Link { erg h: Hv, } \
 verb fill(dat h: Hv) -> Int { erg n = place(arena: ins h.a, value: Node { value: 20, }); \
 erg m = place(arena: ins h.a, value: Node { value: 22, }); return n.value + m.value; } \
@@ -131,7 +131,7 @@ erg m = place(arena: ins h.a, value: Node { value: 22, }); return first.value + 
         (
             "explicit-drop",
             format!(
-                "erg h = {BUILD}; {place_two} erg total = n.value + m.value; drop(h); print(8); return total;"
+                "erg h = {BUILD}; {place_two} erg total = n.value + m.value; drop(h); println(int: 8); return total;"
             ),
             "100\n7\n8\n".to_owned(),
         ),
@@ -202,9 +202,9 @@ fn a_holder_has_no_leak_and_no_double_free_under_valgrind() {
         // leaves the standard output buffer allocated, which valgrind lists as
         // still reachable.
         let source = native_source(&body)
-            .replace("print(self.id);", "")
-            .replace("print(100);", "")
-            .replace("print(8);", "");
+            .replace("println(int: self.id);", "")
+            .replace("println(int: 100);", "")
+            .replace("println(int: 8);", "");
         for run in run_on_every_backend(label, &source, true) {
             assert_eq!(
                 run.code, 42,
@@ -228,7 +228,7 @@ fn check_accepts_the_programs_of_bug_88() {
         ),
         (
             "place-through-a-holder",
-            "erg h = Hv { a: Arena[64](), }; erg n = place(arena: ins h.a, value: Node { value: 1, }); print(n.value);",
+            "erg h = Hv { a: Arena[64](), }; erg n = place(arena: ins h.a, value: Node { value: 1, }); println(int: n.value);",
         ),
     ] {
         let source = format!(
@@ -244,14 +244,14 @@ fn check_accepts_the_programs_of_bug_88() {
 fn check_rejects_the_misuse_of_a_holder_with_its_code_and_no_internal_error() {
     let placed = "erg h = Hv { a: Arena[128](), }; erg n = place(arena: ins h.a, value: Node { value: 1, }); ";
     for (label, body, code) in [
-        ("drop-with-a-live-view", format!("{placed}abs v = ref n; drop(h); print(v.value);"), "E1079"),
-        ("dat-with-a-live-view", format!("{placed}abs v = ref n; take(h: dat h); print(v.value);"), "E1079"),
-        ("rebind-with-a-live-view", format!("{placed}abs v = ref n; erg o = h; print(v.value);"), "E1079"),
-        ("read-after-drop", format!("{placed}drop(h); print(n.value);"), "E1079"),
-        ("read-after-dat", format!("{placed}take(h: dat h); print(n.value);"), "E1079"),
+        ("drop-with-a-live-view", format!("{placed}abs v = ref n; drop(h); println(int: v.value);"), "E1079"),
+        ("dat-with-a-live-view", format!("{placed}abs v = ref n; take(h: dat h); println(int: v.value);"), "E1079"),
+        ("rebind-with-a-live-view", format!("{placed}abs v = ref n; erg o = h; println(int: v.value);"), "E1079"),
+        ("read-after-drop", format!("{placed}drop(h); println(int: n.value);"), "E1079"),
+        ("read-after-dat", format!("{placed}take(h: dat h); println(int: n.value);"), "E1079"),
         (
             "arena-moved-with-a-live-view",
-            "erg arena: Arena[128] = Arena[128](); erg first = place(arena: ins arena, value: Node { value: 1, }); abs v = ref first; erg h = Hv { a: arena, }; print(v.value);".to_owned(),
+            "erg arena: Arena[128] = Arena[128](); erg first = place(arena: ins arena, value: Node { value: 1, }); abs v = ref first; erg h = Hv { a: arena, }; println(int: v.value);".to_owned(),
             "E1079",
         ),
         (

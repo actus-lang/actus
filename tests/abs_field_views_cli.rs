@@ -90,7 +90,7 @@ fn check_accepts_a_source_once_the_holder_block_has_ended() {
         ),
         (
             "read-while-viewed",
-            "erg plain = Plain { number: 1, }; erg holder = ViewPlain { held: plain, }; print(plain.number);",
+            "erg plain = Plain { number: 1, }; erg holder = ViewPlain { held: plain, }; println(int: plain.number);",
         ),
     ] {
         let output = actus(label, "check", &format!("{PRELUDE}verb main() {{ {body} }}"));

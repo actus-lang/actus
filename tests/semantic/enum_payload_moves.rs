@@ -37,7 +37,7 @@ fn a_payload_moves_every_move_only_source_into_the_enum_value() {
         ),
         ("option arena drop", ARENA, "Option[Arena[64]].Some(source)", "drop(source);"),
         ("option buffer", BUFFER, "Option[Buffer].Some(source)", "append(source, 1u8);"),
-        ("option struct", STRUCT, "Option[Inner].Some(source)", "print(source.number);"),
+        ("option struct", STRUCT, "Option[Inner].Some(source)", "println(int: source.number);"),
         ("option array", ARRAY, "Option[Array[Buffer, 2]].Some(source)", "drop(source);"),
         ("option enum", WRAPPED, "Option[Option[Buffer]].Some(source)", "drop(source);"),
         ("result ok arena", ARENA, "Result[Arena[64], Int].Ok(source)", "drop(source);"),
@@ -63,13 +63,13 @@ fn a_payload_moves_every_move_only_source_into_the_enum_value() {
 fn a_payload_that_takes_an_arena_follows_the_arena_release_rules() {
     let placed = "erg source: Arena[64] = Arena[64](); erg node = place(arena: ins source, value: Node { value: 1, }); ";
     let live = analyze_main(&format!(
-        "{placed}abs view = ref node; erg holder = Option[Arena[64]].Some(source); print(view.value);"
+        "{placed}abs view = ref node; erg holder = Option[Arena[64]].Some(source); println(int: view.value);"
     ))
     .expect_err("an arena cannot move into a payload while a view is live");
     assert!(matches!(live, SemanticErrorKind::ArenaReferenceLive { arena, reference }
         if arena == "source" && reference == "view"));
     let released = analyze_main(&format!(
-        "{placed}erg holder = Option[Arena[64]].Some(source); print(node.value);"
+        "{placed}erg holder = Option[Arena[64]].Some(source); println(int: node.value);"
     ))
     .expect_err("a placed value cannot be read once its arena moved into a payload");
     assert!(matches!(released, SemanticErrorKind::ArenaReferenceReleased { arena, reference }
@@ -116,23 +116,23 @@ fn a_payload_rejects_a_source_that_cannot_be_moved() {
 #[test]
 fn a_payload_still_accepts_fresh_values_and_scalar_sources() {
     for (label, body) in [
-        ("fresh arena", "erg holder = Option[Arena[64]].Some(Arena[64]()); print(1);"),
-        ("fresh buffer", "erg holder = Mine.Buffer(Buffer[4]); print(1);"),
+        ("fresh arena", "erg holder = Option[Arena[64]].Some(Arena[64]()); println(int: 1);"),
+        ("fresh buffer", "erg holder = Mine.Buffer(Buffer[4]); println(int: 1);"),
         (
             "moved arena is not used again",
-            "erg source: Arena[64] = Arena[64](); erg holder = Mine.Arena(source); print(1);",
+            "erg source: Arena[64] = Arena[64](); erg holder = Mine.Arena(source); println(int: 1);",
         ),
         (
             "scalar source stays readable",
-            "erg count: Int = 1; erg holder = Mine.Count(count); print(count);",
+            "erg count: Int = 1; erg holder = Mine.Count(count); println(int: count);",
         ),
         (
             "result scalar stays readable",
-            "erg count: Int = 1; erg holder = Result[Int, Int].Ok(count); print(count);",
+            "erg count: Int = 1; erg holder = Result[Int, Int].Ok(count); println(int: count);",
         ),
         (
             "placed value read before the arena moves",
-            "erg source: Arena[64] = Arena[64](); erg node = place(arena: ins source, value: Node { value: 1, }); print(node.value); erg holder = Option[Arena[64]].Some(source);",
+            "erg source: Arena[64] = Arena[64](); erg node = place(arena: ins source, value: Node { value: 1, }); println(int: node.value); erg holder = Option[Arena[64]].Some(source);",
         ),
     ] {
         analyze_main(body).unwrap_or_else(|error| panic!("{label}: {error:?}"));

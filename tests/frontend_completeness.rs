@@ -534,8 +534,10 @@ fn return_and_generic_rules_have_positive_and_negative_fixtures() {
 
 #[test]
 fn conditional_guards_require_bool_values() {
-    analyze_source("verb choose(erg ready: Bool) { if ready { print(1); } else { print(0); }; }")
-        .expect("Bool conditional guard should pass");
+    analyze_source(
+        "verb choose(erg ready: Bool) { if ready { println(int: 1); } else { println(int: 0); }; }",
+    )
+    .expect("Bool conditional guard should pass");
 
     let invalid =
         expect_semantic_error("verb main() -> Int { if 1 { return 1; } else { return 0; } }");

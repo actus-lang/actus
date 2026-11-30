@@ -77,32 +77,35 @@ verb take(erg held: Inner) {} verb take_mode(erg mode: Mode) {} ";
 #[test]
 fn check_rejects_use_of_a_struct_or_an_enum_after_it_moved() {
     for (label, body) in [
-        ("struct-binding", "erg a = Inner { number: 1, }; erg b = a; print(a.number);"),
+        ("struct-binding", "erg a = Inner { number: 1, }; erg b = a; println(int: a.number);"),
         (
             "struct-field",
-            "erg a = Inner { number: 1, }; erg h = Holder { held: a, }; print(a.number);",
+            "erg a = Inner { number: 1, }; erg h = Holder { held: a, }; println(int: a.number);",
         ),
         (
             "struct-field-assignment",
-            "erg a = Inner { number: 1, }; erg h = Holder { held: Inner { number: 2, }, }; h.held = a; print(a.number);",
+            "erg a = Inner { number: 1, }; erg h = Holder { held: Inner { number: 2, }, }; h.held = a; println(int: a.number);",
         ),
         (
             "struct-payload",
-            "erg a = Inner { number: 1, }; erg o = Option[Inner].Some(a); print(a.number);",
+            "erg a = Inner { number: 1, }; erg o = Option[Inner].Some(a); println(int: a.number);",
         ),
-        ("struct-argument", "erg a = Inner { number: 1, }; take(held: erg a); print(a.number);"),
-        ("enum-binding", "erg a = Mode.Idle; erg b = a; if a == Mode.Idle { print(1); }"),
+        (
+            "struct-argument",
+            "erg a = Inner { number: 1, }; take(held: erg a); println(int: a.number);",
+        ),
+        ("enum-binding", "erg a = Mode.Idle; erg b = a; if a == Mode.Idle { println(int: 1); }"),
         (
             "enum-field",
-            "erg a = Mode.Idle; erg s = Slot { mode: a, }; if a == Mode.Idle { print(1); }",
+            "erg a = Mode.Idle; erg s = Slot { mode: a, }; if a == Mode.Idle { println(int: 1); }",
         ),
         (
             "enum-payload",
-            "erg a = Mode.Idle; erg o = Option[Mode].Some(a); if a == Mode.Idle { print(1); }",
+            "erg a = Mode.Idle; erg o = Option[Mode].Some(a); if a == Mode.Idle { println(int: 1); }",
         ),
         (
             "enum-argument",
-            "erg a = Mode.Idle; take_mode(mode: erg a); if a == Mode.Idle { print(1); }",
+            "erg a = Mode.Idle; take_mode(mode: erg a); if a == Mode.Idle { println(int: 1); }",
         ),
     ] {
         let output = actus(label, "check", &format!("{PRELUDE}verb main() {{ {body} }}"));
@@ -115,9 +118,9 @@ fn check_rejects_use_of_a_struct_or_an_enum_after_it_moved() {
 /// REQ-OWN-0030
 #[test]
 fn check_accepts_reads_of_a_struct_and_an_enum() {
-    let body = "erg a = Inner { number: 1, }; erg m = Mode.Idle; print(a.number); print(a.number); \
-        if m == Mode.Idle { print(1); } if m != Mode.Busy { print(2); } \
-        erg v: Int = case abs m { Mode.Idle => 1, Mode.Busy => 2, }; print(v);";
+    let body = "erg a = Inner { number: 1, }; erg m = Mode.Idle; println(int: a.number); println(int: a.number); \
+        if m == Mode.Idle { println(int: 1); } if m != Mode.Busy { println(int: 2); } \
+        erg v: Int = case abs m { Mode.Idle => 1, Mode.Busy => 2, }; println(int: v);";
     let output = actus("reads", "check", &format!("{PRELUDE}verb main() {{ {body} }}"));
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
 }
@@ -128,7 +131,7 @@ fn check_accepts_a_written_copy_of_a_meta_copy_type() {
     let source = "meta copy struct Stamp { tick: u32, } meta copy enum Level { Low, High, } \
         verb main() { erg s = Stamp { tick: 1u32, }; erg c = copy(value: abs s); \
         erg l = Level.Low; erg d = copy(value: abs l); \
-        println(int: s.tick); println(int: c.tick); if l == Level.Low { print(1); } }";
+        println(int: s.tick); println(int: c.tick); if l == Level.Low { println(int: 1); } }";
     let output = actus("written-copy", "check", source);
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
 }

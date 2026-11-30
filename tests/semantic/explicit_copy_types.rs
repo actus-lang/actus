@@ -46,7 +46,7 @@ fn a_plain_struct_moves_through_every_operation() {
             "erg items: Array[Inner, 2] = Array[Inner, 2](); items[0] = source;",
         ),
     ] {
-        let error = analyze_main(&format!("{STRUCT}{operation} print(source.number);"))
+        let error = analyze_main(&format!("{STRUCT}{operation} println(int: source.number);"))
             .expect_err(&format!("{label}: the operation must move the struct"));
         assert!(
             matches!(&error, SemanticErrorKind::UseAfterMove { name } if name == "source"),
@@ -69,9 +69,10 @@ fn a_plain_enum_moves_through_every_operation() {
         ("dat argument", "take_mode_dat(mode: dat source);"),
         ("element assignment", "erg items: Array[Mode, 2] = Array[Mode, 2](); items[0] = source;"),
     ] {
-        let error =
-            analyze_main(&format!("{ENUM}{operation} if source == Mode.Idle {{ print(1); }}"))
-                .expect_err(&format!("{label}: the operation must move the enum"));
+        let error = analyze_main(&format!(
+            "{ENUM}{operation} if source == Mode.Idle {{ println(int: 1); }}"
+        ))
+        .expect_err(&format!("{label}: the operation must move the enum"));
         assert!(
             matches!(&error, SemanticErrorKind::UseAfterMove { name } if name == "source"),
             "{label}: {error:?}"
@@ -81,7 +82,7 @@ fn a_plain_enum_moves_through_every_operation() {
 
 #[test]
 fn a_user_enum_payload_moves_a_plain_enum() {
-    let source = "enum Mode { Idle, Busy, } enum Wrap { Held(Mode), Empty, } verb main() { erg source = Mode.Idle; erg wrapped = Wrap.Held(source); if source == Mode.Idle { print(1); } }";
+    let source = "enum Mode { Idle, Busy, } enum Wrap { Held(Mode), Empty, } verb main() { erg source = Mode.Idle; erg wrapped = Wrap.Held(source); if source == Mode.Idle { println(int: 1); } }";
     let error = analyze_source(source).expect_err("the payload must move the enum");
     assert!(matches!(&error, SemanticErrorKind::UseAfterMove { name } if name == "source"));
 }
@@ -90,7 +91,7 @@ fn a_user_enum_payload_moves_a_plain_enum() {
 #[test]
 fn a_returned_struct_moves_its_source() {
     let source = format!(
-        "{PRELUDE}verb give(erg held: Inner) -> Inner {{ return held; print(held.number); }} verb main() {{}}"
+        "{PRELUDE}verb give(erg held: Inner) -> Inner {{ return held; println(int: held.number); }} verb main() {{}}"
     );
     let error = analyze_source(&source).expect_err("the return must move the struct");
     assert!(matches!(&error, SemanticErrorKind::UseAfterMove { name } if name == "held"));
@@ -107,26 +108,26 @@ fn a_struct_read_from_a_plain_field_cannot_be_moved_out() {
 #[test]
 fn reads_do_not_move_a_struct_or_an_enum() {
     let body = "erg source = Inner { number: 1, }; erg mode = Mode.Idle; \
-        print(source.number); print(source.number + source.number); \
+        println(int: source.number); println(int: source.number + source.number); \
         erg same = mode == Mode.Idle; erg other: Bool = mode != Mode.Busy; \
         erg value: Int = case abs mode { Mode.Idle => 1, Mode.Busy => 2, }; \
-        print(source.number); print(value);";
+        println(int: source.number); println(int: value);";
     analyze_main(body).expect("reads must leave the sources usable");
     let view = "verb show(abs held: Inner) -> Int { return held.number; } \
         verb main() { erg source = Inner { number: 1, }; erg first = show(held: abs source); \
-        erg second = show(held: abs source); print(source.number + first + second); }";
+        erg second = show(held: abs source); println(int: source.number + first + second); }";
     analyze_source(&format!("{PRELUDE}{view}")).expect("an abs argument must not move");
 }
 
 #[test]
 fn scalars_keep_their_rules() {
     let body = "erg count: Int = 1; take_count(held: count); take_count(held: count); \
-        erg other = count; print(count); print(other);";
+        erg other = count; println(int: count); println(int: other);";
     let source = format!("verb take_count(erg held: Int) {{}} verb main() {{ {body} }}");
     // A scalar is a value (ADR-0126): the binding `erg other = count` copies it
     // and `count` stays usable, as it does after an `erg` argument.
     analyze_source(&source).expect("a scalar bound to another owner stays usable");
-    let arguments = "verb take_count(erg held: Int) {} verb main() { erg count: Int = 1; take_count(held: count); take_count(held: count); print(count); }";
+    let arguments = "verb take_count(erg held: Int) {} verb main() { erg count: Int = 1; take_count(held: count); take_count(held: count); println(int: count); }";
     analyze_source(arguments).expect("a scalar passed to an erg parameter stays usable");
 }
 
@@ -140,12 +141,12 @@ fn a_copy_type_is_still_moved_and_copied_only_by_the_written_copy() {
     .expect_err("meta copy does not make a copy implicit");
     assert!(matches!(&moved, SemanticErrorKind::UseAfterMove { name } if name == "stamp"));
     let level = analyze_source(&format!(
-        "{declarations}verb main() {{ erg level = Level.Low; erg other = level; if level == Level.Low {{ print(1); }} }}"
+        "{declarations}verb main() {{ erg level = Level.Low; erg other = level; if level == Level.Low {{ println(int: 1); }} }}"
     ))
     .expect_err("meta copy does not make an enum copy implicit");
     assert!(matches!(&level, SemanticErrorKind::UseAfterMove { name } if name == "level"));
     analyze_source(&format!(
-        "{declarations}verb main() {{ erg stamp = Stamp {{ tick: 1u32, }}; erg other = copy(value: abs stamp); erg level = Level.Low; erg again = copy(value: abs level); println(int: stamp.tick + other.tick); if level == Level.Low {{ print(1); }} }}"
+        "{declarations}verb main() {{ erg stamp = Stamp {{ tick: 1u32, }}; erg other = copy(value: abs stamp); erg level = Level.Low; erg again = copy(value: abs level); println(int: stamp.tick + other.tick); if level == Level.Low {{ println(int: 1); }} }}"
     ))
     .expect("the written copy leaves the source usable");
 }
@@ -163,7 +164,7 @@ fn a_written_copy_is_accepted_wherever_a_value_is_stored() {
         erg option = Option[Stamp].Some(copy(value: abs source)); \
         erg wrapped = Wrap.Held(copy(value: abs level)); \
         erg lent = copy(value: abs source); take(stamp: erg lent); \
-        println(int: source.tick); if level == Level.Low { print(1); }";
+        println(int: source.tick); if level == Level.Low { println(int: 1); }";
     analyze_source(&format!("{declarations}verb main() {{ {stored} }}"))
         .expect("a written copy leaves the source usable in every position");
 }

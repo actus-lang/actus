@@ -294,7 +294,7 @@ fn replaces_a_struct_assignment_after_cleaning_the_previous_owner() {
     let root = std::env::temp_dir().join(format!("actus-struct-replace-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");
-    let source = "struct Counter { value: Int, } perform Drop for Counter { verb drop(ins self: Counter) { print(self.value); } } verb main() -> Int { erg destination = Counter { value: 1, }; erg source = Counter { value: 2, }; destination = source; return 0; }";
+    let source = "struct Counter { value: Int, } perform Drop for Counter { verb drop(ins self: Counter) { println(int: self.value); } } verb main() -> Int { erg destination = Counter { value: 1, }; erg source = Counter { value: 2, }; destination = source; return 0; }";
     fs::write(&input, source).expect("write source");
     let result = run_with_args(
         vec![

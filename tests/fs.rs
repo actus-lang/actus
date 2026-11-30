@@ -243,8 +243,6 @@ fn copy_std_library(root: &Path) {
         ("io/error.act", library_file("io/error.act")),
         ("io/reader.act", library_file("io/reader.act")),
         ("io/writer.act", library_file("io/writer.act")),
-        ("io/stdout.act", library_file("io/stdout.act")),
-        ("io/stderr.act", library_file("io/stderr.act")),
         ("io/stdin.act", library_file("io/stdin.act")),
         ("io/read.act", library_file("io/read.act")),
         ("io/write.act", library_file("io/write.act")),
