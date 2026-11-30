@@ -131,9 +131,10 @@ fn collect_cleanup_bridges(backend_module: &BackendModule) -> Vec<BackendCleanup
             }
         }
     }
-    if backend_module.externals.iter().any(|external| external.runtime_pointer_return)
-        || bridges.iter().any(|bridge| matches!(bridge, BackendCleanupBridge::RegionDrop))
-    {
+    // The enum release bridge is referenced only by the call of an
+    // external that returns a runtime pointer; a `Region` release alone does
+    // not use it.
+    if backend_module.externals.iter().any(|external| external.runtime_pointer_return) {
         let enum_drop = BackendCleanupBridge::EnumDrop { size: 0 };
         if !bridges.contains(&enum_drop) {
             bridges.push(enum_drop);
