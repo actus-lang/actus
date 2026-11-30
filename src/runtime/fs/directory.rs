@@ -15,7 +15,7 @@ const DIRECTORY_STATUS_UNSUPPORTED: i32 = -4;
 const DIRECTORY_MAX_ORDERED_ENTRIES: usize = 4096;
 const DIRECTORY_MAX_ENTRY_NAME_BYTES: usize = 4095;
 
-enum DirectoryState {
+pub(super) enum DirectoryState {
     Native(Box<ReadDir>),
     Lexicographic { entries: Vec<PathBuf>, next: usize },
 }
@@ -38,7 +38,7 @@ impl DirectoryState {
 static DIRECTORIES: OnceLock<Mutex<HashMap<i32, DirectoryState>>> = OnceLock::new();
 static NEXT_DIRECTORY: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(1);
 
-fn directories() -> &'static Mutex<HashMap<i32, DirectoryState>> {
+pub(super) fn directories() -> &'static Mutex<HashMap<i32, DirectoryState>> {
     DIRECTORIES.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
