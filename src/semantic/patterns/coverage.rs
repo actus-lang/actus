@@ -127,7 +127,9 @@ impl Analyzer {
         result_type: &mut Option<String>,
         branch: &CaseBranch,
     ) -> Result<(), SemanticError> {
-        let Some(candidate) = super::analyzer::case_branch_type(self, &branch.body)
+        let Some(candidate) = self
+            .arm_literal_type(&branch.body)
+            .or_else(|| super::analyzer::case_branch_type(self, &branch.body))
             .map(|candidate| self.normalize_imported_type_key(&candidate))
         else {
             return Ok(());
@@ -147,6 +149,17 @@ impl Analyzer {
         }
         *result_type = Some(candidate);
         Ok(())
+    }
+
+    /// The type of an arm whose value is an unsuffixed integer literal: the
+    /// integer type that the `case` is declared to produce, the way the arm
+    /// of an `if` takes it (ADR-0119, BUG-0150).
+    fn arm_literal_type(&self, body: &CaseBody) -> Option<String> {
+        let expected =
+            super::analyzer::canonical_type_name(self.expected_expression_type.as_ref()?);
+        let (tail, _) = case_body_tail(body)?;
+        crate::semantic::calls::shapes::integer_literal_takes_type(&expected, tail)
+            .then_some(expected)
     }
 
     /// Rejects a `case` whose value is used while an arm yields none, the

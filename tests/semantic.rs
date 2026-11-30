@@ -22,6 +22,8 @@ mod branch_value_types;
 mod call_result_views;
 #[path = "semantic/case_arm_values.rs"]
 mod case_arm_values;
+#[path = "semantic/case_literal_arms.rs"]
+mod case_literal_arms;
 #[path = "semantic/case_view_scope.rs"]
 mod case_view_scope;
 #[path = "semantic/casts.rs"]
