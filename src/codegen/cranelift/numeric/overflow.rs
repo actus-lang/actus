@@ -48,20 +48,8 @@ pub(in crate::codegen::cranelift) fn overflowing_in(
 
 /// The result clamped to the bound the exact result crossed: the maximum,
 /// or for a signed operation whose exact result is negative, the minimum;
-/// an unsigned subtraction clamps at zero.
-pub(in crate::codegen::cranelift) fn saturating(
-    builder: &mut FunctionBuilder<'_>,
-    operation: BackendIntegerBinaryOp,
-    signed: bool,
-    left: cranelift_codegen::ir::Value,
-    right: cranelift_codegen::ir::Value,
-) -> cranelift_codegen::ir::Value {
-    let width = builder.func.dfg.value_type(left).bits() as u8;
-    saturating_in(builder, operation, BackendValueType::Integer { signed, width }, left, right)
-}
-
-/// [`saturating`] for the full range of `ty`, which may be narrower than its
-/// machine carrier.
+/// an unsigned subtraction clamps at zero. The full range of `ty` is used,
+/// which may be narrower than its machine carrier.
 pub(in crate::codegen::cranelift) fn saturating_in(
     builder: &mut FunctionBuilder<'_>,
     operation: BackendIntegerBinaryOp,

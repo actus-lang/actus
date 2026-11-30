@@ -12,7 +12,7 @@ use cranelift_object::ObjectModule;
 use super::super::aggregate::{
     Declaration, collect_call_arguments, prepare_call_arguments, record_call_results,
 };
-use super::super::native::BackendEmitError;
+use crate::codegen::BackendEmitError;
 use crate::codegen::{BackendInstruction, BackendValueId, SymbolIdentity};
 
 /// REQ-CG-0012: the vtable data object `vtable`, defined once per module with

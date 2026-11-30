@@ -4,7 +4,7 @@ use cranelift_codegen::ir::condcodes::IntCC;
 use cranelift_codegen::ir::{Block, BlockArg, InstBuilder};
 use cranelift_frontend::FunctionBuilder;
 
-use super::super::native::BackendEmitError;
+use crate::codegen::BackendEmitError;
 use crate::codegen::{BackendInstruction, BackendValueId};
 
 pub(super) fn lower_branch(

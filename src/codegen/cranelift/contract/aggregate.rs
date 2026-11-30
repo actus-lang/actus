@@ -6,8 +6,8 @@ use cranelift_module::Module;
 use cranelift_object::ObjectModule;
 
 use super::super::aggregate::Declaration;
-use super::super::native::BackendEmitError;
 use super::{arrays, packed};
+use crate::codegen::BackendEmitError;
 use crate::codegen::{BackendAggregateField, BackendInstruction, BackendValueId, BackendValueType};
 
 pub(super) fn lower_aggregate_construct(

@@ -5,8 +5,8 @@ use cranelift_frontend::FunctionBuilder;
 use cranelift_module::Module;
 use cranelift_object::ObjectModule;
 
-use super::super::native::BackendEmitError;
 use super::super::numeric::integer_carrier_type;
+use crate::codegen::BackendEmitError;
 use crate::codegen::{BackendInstruction, BackendValueId, BackendValueType};
 
 pub(super) fn lower(

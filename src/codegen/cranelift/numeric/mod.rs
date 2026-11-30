@@ -11,4 +11,3 @@ pub(super) use integer::{
     lower_trap_if_zero,
 };
 pub(super) use narrow::integer_carrier_type;
-pub(super) use overflow::{overflowing, saturating};

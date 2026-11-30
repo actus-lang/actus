@@ -7,9 +7,9 @@ use cranelift_module::{DataDescription, Linkage};
 use cranelift_object::ObjectModule;
 
 use super::super::aggregate::{Declaration, lower_call};
-use super::super::native::BackendEmitError;
 use super::super::numeric;
 use super::{aggregate, arena, cleanup, dynamic, enums, returns};
+use crate::codegen::BackendEmitError;
 use crate::codegen::{BackendFunction, BackendInstruction, BackendValueId};
 
 type ValueMap = BTreeMap<BackendValueId, cranelift_codegen::ir::Value>;

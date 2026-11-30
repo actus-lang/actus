@@ -1,7 +1,7 @@
 use crate::ast::{Block, Expr, Param, ReturnType, Stmt};
 use crate::semantic::TypeSubstitution;
 
-use super::definitions::canonical_type_name;
+use super::type_names::canonical_type_name;
 
 pub(super) fn specialize_param(param: &Param, substitution: &TypeSubstitution) -> Param {
     Param { ty: substitution.apply(&param.ty), ..param.clone() }

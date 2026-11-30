@@ -6,7 +6,7 @@ use cranelift_frontend::FunctionBuilder;
 use cranelift_module::Module;
 use cranelift_object::ObjectModule;
 
-use super::native::BackendEmitError;
+use crate::codegen::BackendEmitError;
 use crate::codegen::{
     BackendFunction, BackendInstruction, BackendPassingMode, BackendValueId, BackendValueType,
 };

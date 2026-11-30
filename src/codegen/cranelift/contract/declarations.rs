@@ -7,8 +7,8 @@ use cranelift_object::ObjectModule;
 use super::super::aggregate::{
     Declaration, declaration, direct_aggregate_types, runtime_declaration,
 };
-use super::super::native::BackendEmitError;
 use super::super::numeric::integer_carrier_type;
+use crate::codegen::BackendEmitError;
 use crate::codegen::{BackendModule, BackendPassingMode, BackendValueType};
 
 pub(super) fn declare_functions(

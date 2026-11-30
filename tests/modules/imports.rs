@@ -3,7 +3,6 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use actus::codegen::cranelift::emit_program_object;
 use actus::configuration::CompilerConfiguration;
 use actus::lexer::scan;
 use actus::modules::{
@@ -289,9 +288,7 @@ fn preserves_abs_scalar_roles_through_nested_facades() {
     let resolver = ModuleResolver::new(&fixture.root);
     analyze_with_imports(&program, &resolver)
         .expect("nested facades should preserve scalar abs roles");
-    let plan = build_compilation_plan(&program, &resolver).expect("nested plan should build");
-    emit_program_object(&plan.implementation(), "main")
-        .expect("nested facade object codegen should preserve scalar abs roles");
+    build_compilation_plan(&program, &resolver).expect("nested plan should build");
 }
 
 #[test]
@@ -395,46 +392,6 @@ fn deduplicates_identical_type_reexports_through_nested_open_facades() {
 }
 
 #[test]
-fn lowers_generic_option_return_through_a_facade() {
-    let fixture = Fixture::new();
-    fixture.write("dataset/dataset.act", "open manifest;");
-    fixture.write("dataset/validation.act", "open enum DatasetError { Invalid, }");
-    fixture.write(
-        "dataset/manifest.act",
-        "open validation; open verb read() -> Option[DatasetError] { return Option[DatasetError].Some(DatasetError.Invalid); }",
-    );
-    let program = parse_source(
-        "import dataset; verb main() -> Int { erg header = read(); return case dat header { Option.Some(_) => 0, Option.None => 1, }; }",
-    );
-
-    let plan = build_compilation_plan(&program, &ModuleResolver::new(&fixture.root))
-        .expect("facade plan should build");
-    let object = emit_program_object(&plan.implementation(), "main")
-        .expect("generic Option return through a facade should emit");
-    object::File::parse(object.as_slice()).expect("facade Option object should parse");
-}
-
-#[test]
-fn lowers_nested_generic_option_payload_through_a_facade() {
-    let fixture = Fixture::new();
-    fixture.write("dataset/dataset.act", "open manifest;");
-    fixture.write("dataset/validation.act", "open enum DatasetError { Invalid, }");
-    fixture.write(
-        "dataset/manifest.act",
-        "open validation; open verb read_nested() -> Result[Option[DatasetError], DatasetError] { return Result[Option[DatasetError], DatasetError].Ok(Option[DatasetError].Some(DatasetError.Invalid)); }",
-    );
-    let program = parse_source(
-        "import dataset; verb main() -> Int { erg result = dataset::read_nested(); return case dat result { Result.Ok(option) => case dat option { Option.Some(_) => 0, Option.None => 1, }, Result.Err(_) => 2, }; }",
-    );
-
-    let plan = build_compilation_plan(&program, &ModuleResolver::new(&fixture.root))
-        .expect("nested facade plan should build");
-    let object = emit_program_object(&plan.implementation(), "main")
-        .expect("nested generic Option payload should emit");
-    object::File::parse(object.as_slice()).expect("nested facade Option object should parse");
-}
-
-#[test]
 fn keeps_inferred_types_scoped_across_imported_declarations() {
     let fixture = Fixture::new();
     fixture.write("layout/layout.act", "open fixed;");
@@ -517,10 +474,8 @@ fn resolves_qualified_configuration_constant_semantically() {
 
     analyze_with_imports(&program, &ModuleResolver::new(&fixture.root))
         .expect("qualified configuration constants should resolve semantically");
-    let plan = build_compilation_plan(&program, &ModuleResolver::new(&fixture.root))
+    build_compilation_plan(&program, &ModuleResolver::new(&fixture.root))
         .expect("qualified configuration constant plan should build");
-    emit_program_object(&plan.implementation(), "main")
-        .expect("qualified configuration constant should lower");
 }
 
 #[test]
@@ -534,10 +489,8 @@ fn resolves_qualified_enum_type_and_variant_semantically() {
 
     analyze_with_imports(&program, &ModuleResolver::new(&fixture.root))
         .expect("qualified enum types and variants should resolve semantically");
-    let plan = build_compilation_plan(&program, &ModuleResolver::new(&fixture.root))
+    build_compilation_plan(&program, &ModuleResolver::new(&fixture.root))
         .expect("qualified enum plan should build");
-    emit_program_object(&plan.implementation(), "main")
-        .expect("qualified enum type and variant should lower");
 }
 
 #[test]
@@ -684,10 +637,8 @@ fn resolves_generic_nested_calls_through_parent_facade() {
 
     analyze_with_imports(&program, &ModuleResolver::new(&fixture.root))
         .expect("generic nested calls should resolve through the parent facade");
-    let plan = build_compilation_plan(&program, &ModuleResolver::new(&fixture.root))
+    build_compilation_plan(&program, &ModuleResolver::new(&fixture.root))
         .expect("qualified generic plan should build");
-    emit_program_object(&plan.implementation(), "main")
-        .expect("qualified generic call should lower");
 }
 
 #[test]

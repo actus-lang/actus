@@ -6,8 +6,8 @@ use cranelift_module::Module;
 use cranelift_object::ObjectModule;
 
 use super::super::aggregate::{Declaration, initialize_values};
-use super::super::native::BackendEmitError;
 use super::{declarations, dispatch};
+use crate::codegen::BackendEmitError;
 use crate::codegen::{BackendFunction, BackendInstruction, BackendValueId};
 
 pub(super) fn define_function(
