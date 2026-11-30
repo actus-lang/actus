@@ -488,7 +488,7 @@ fn name_resolution_rules_have_positive_and_negative_fixtures() {
     assert_eq!(semantic_diagnostic(&unknown_verb).code(), "E1069");
 }
 
-/// REQ-TYPE-0007, REQ-TYPE-0008
+/// REQ-TYPE-0008
 #[test]
 fn duplicate_and_call_resolution_rules_have_positive_and_negative_fixtures() {
     analyze_source("struct Left { value: Int, } struct Right { value: Int, }")
@@ -500,15 +500,15 @@ fn duplicate_and_call_resolution_rules_have_positive_and_negative_fixtures() {
     );
 
     analyze_source(
-        "verb copy(erg destination: Buffer, erg source: Buffer) { } verb caller() { erg first = Buffer[1]; erg second = Buffer[1]; copy(destination: erg first, source: erg second); }",
+        "verb transfer(erg destination: Buffer, erg source: Buffer) { } verb caller() { erg first = Buffer[1]; erg second = Buffer[1]; transfer(destination: erg first, source: erg second); }",
     )
     .expect("named same-role arguments should disambiguate a call");
     let ambiguous = expect_semantic_error(
-        "verb copy(erg destination: Buffer, erg source: Buffer) { } verb caller() { erg first = Buffer[1]; erg second = Buffer[1]; copy(first, second); }",
+        "verb transfer(erg destination: Buffer, erg source: Buffer) { } verb caller() { erg first = Buffer[1]; erg second = Buffer[1]; transfer(first, second); }",
     );
     assert!(matches!(
         ambiguous.kind,
-        SemanticErrorKind::AmbiguousPositionalCall { callee } if callee == "copy"
+        SemanticErrorKind::AmbiguousPositionalCall { callee } if callee == "transfer"
     ));
 }
 

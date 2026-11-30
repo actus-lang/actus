@@ -9,14 +9,13 @@ use crate::lexer::SourceSpan;
 use super::analyzer::Analyzer;
 use super::errors::{SemanticError, SemanticErrorKind};
 
-/// REQ-TYPE-0007: `copy` is not a reserved name, so a module-scoped verb may use it.
+/// REQ-TYPE-0014: the intrinsic names `place`, `raw_slice` and `copy` are
+/// reserved for every top-level verb, like the other intrinsic names. `print`
+/// and `eprint` stay unreserved until the console API replaces the standard
+/// library verbs of those names.
 pub(super) fn is_reserved_name(name: &str) -> bool {
-    // `copy` is also a public standard-library verb name. Intrinsic dispatch
-    // already yields to a locally registered signature, so the name must remain
-    // available to module-scoped declarations without weakening the intrinsic
-    // fallback for scalar reuse.
-    name == "allocate"
-        || (lookup_intrinsic(name).is_some() && !matches!(name, "print" | "eprint" | "copy"))
+    matches!(name, "allocate" | "place" | "raw_slice")
+        || (lookup_intrinsic(name).is_some() && !matches!(name, "print" | "eprint"))
 }
 
 impl Analyzer {

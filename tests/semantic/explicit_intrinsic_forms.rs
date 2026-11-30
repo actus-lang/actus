@@ -133,13 +133,66 @@ fn rejects_an_arena_move_while_a_view_of_an_explicitly_placed_value_is_live() {
     );
 }
 
-/// REQ-OWN-0081
+/// REQ-TYPE-0014, BUG-0160
 #[test]
-fn a_verb_named_place_keeps_precedence_over_the_intrinsic_form() {
-    analyze_source(
+fn rejects_a_free_verb_named_place_instead_of_letting_it_shadow_the_intrinsic() {
+    let error = analyze_source(
         "verb place(erg arena: Int, erg value: Int) -> Int { return arena + value; } verb main() -> Int { return place(arena: 1, value: 2); }",
     )
-    .expect("a declared verb is called as a verb");
+    .expect_err("`place` is a reserved intrinsic name");
+    assert!(matches!(error, SemanticErrorKind::ReservedIntrinsicName { name } if name == "place"));
+}
+
+/// REQ-TYPE-0014, BUG-0160
+#[test]
+fn rejects_a_free_verb_named_raw_slice() {
+    let error = analyze_source("verb raw_slice(abs input: Buffer) -> Int { return 0; }")
+        .expect_err("`raw_slice` is a reserved intrinsic name");
+    assert!(
+        matches!(error, SemanticErrorKind::ReservedIntrinsicName { name } if name == "raw_slice")
+    );
+}
+
+/// REQ-TYPE-0014, BUG-0160
+#[test]
+fn rejects_a_free_verb_named_copy() {
+    let error = analyze_source("verb copy(abs input: Buffer) -> Int { return 0; }")
+        .expect_err("`copy` is a reserved intrinsic name");
+    assert!(matches!(error, SemanticErrorKind::ReservedIntrinsicName { name } if name == "copy"));
+}
+
+/// REQ-TYPE-0014, BUG-0160
+#[test]
+fn rejects_a_top_level_verb_named_copy_with_a_self_parameter() {
+    let error = analyze_source(&with_node("verb copy(abs self: Node) -> Int { return 0; }"))
+        .expect_err("a top-level verb is reserved with or without `self`");
+    assert!(matches!(error, SemanticErrorKind::ReservedIntrinsicName { name } if name == "copy"));
+}
+
+/// REQ-TYPE-0014, BUG-0160
+#[test]
+fn rejects_a_top_level_verb_named_place_with_a_self_parameter() {
+    let error = analyze_source(&with_node("verb place(ins self: Node) { }"))
+        .expect_err("a top-level verb is reserved with or without `self`");
+    assert!(matches!(error, SemanticErrorKind::ReservedIntrinsicName { name } if name == "place"));
+}
+
+/// REQ-TYPE-0014, BUG-0160
+#[test]
+fn accepts_a_method_named_copy_inside_a_role_and_perform_pair() {
+    analyze_source(&with_node(
+        "role Duplicate { verb copy(abs self: Node) -> Int; } perform Duplicate for Node { verb copy(abs self: Node) -> Int { return self.value; } } verb main() { }",
+    ))
+    .expect("a method inside a perform block may carry the name `copy`");
+}
+
+/// REQ-TYPE-0014, BUG-0160
+#[test]
+fn accepts_a_method_named_place_inside_a_role_and_perform_pair() {
+    analyze_source(&with_node(
+        "role Placer { verb place(ins self: Node); } perform Placer for Node { verb place(ins self: Node) { } } verb main() { }",
+    ))
+    .expect("a method inside a perform block may carry the name `place`");
 }
 
 /// REQ-OWN-0081

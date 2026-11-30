@@ -180,9 +180,11 @@ The accepted conformance fixture is
 native executable emission and execution, semantic analysis, native indexed
 tests, LSP tests, architecture checks, and ownership tests all pass.
 
-[REQ-TYPE-0007] Compatibility impact: the declaration namespace permits a
-module-scoped verb named `copy` so existing standard-library APIs remain
-valid.
+[REQ-TYPE-0007, retired by ADR-0134] Compatibility impact: the declaration
+namespace permits a module-scoped verb named `copy` so existing
+standard-library APIs remain valid. The standard library's generic `copy` is
+now `copy_stream`, so the exemption has no reason left, and `copy` is a
+reserved intrinsic name (REQ-TYPE-0014).
 
 Intrinsic dispatch is a fallback when no local signature exists; the explicit
 scalar form remains available in sources without a local `copy` declaration.

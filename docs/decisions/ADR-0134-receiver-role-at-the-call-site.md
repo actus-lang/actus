@@ -74,6 +74,21 @@ v)`: placing a value changes the arena, so the arena is lent for the call. The
 buffer view is written `raw_slice(buffer: abs b, start: s, length: n)`: the
 buffer is only read, and the result is a view of it.
 
+[REQ-TYPE-0014] The names of the intrinsics `place`, `raw_slice` and `copy`
+are reserved like the other intrinsic names. A top-level verb named `place`,
+`raw_slice` or `copy` is rejected with E1022, with or without a `self`
+parameter. A method declared inside a `perform` or `role` block may carry the
+name, because it is called with `self:` and is chosen by the role. This retires
+REQ-TYPE-0007 of ADR-0059.
+
+An intrinsic is an action the language itself defines. If a top-level verb of
+the same name could be declared, the call `place(arena: ins a, value: v)` would
+mean another action depending on a declaration elsewhere, and the reader could
+no longer learn from the call what the action does to each participant.
+Reserving the name keeps one meaning per call. `print` and `eprint` are
+reserved when the console API (bug #155) removes the standard library's verbs
+of those names.
+
 ### The old form
 
 [REQ-DIAG-0013] A method spelling `receiver.verb(...)` is rejected with E1152
