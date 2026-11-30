@@ -25,6 +25,19 @@ package sources. It returns the findings in report order and can build the JSON
 `actus mcp` will return the document; neither has its own check logic, and
 `src/project_check/` depends on neither `src/cli/` nor `src/mcp/`.
 
+## Project fix
+
+`actus fix` (ADR-0135) is built the same way. `src/project_fix/` runs the
+project check in rounds on source overlays, applies the `safe` fixes of each
+round, and returns an outcome: the fixes applied per round, the review fixes
+and the fixes in sources it may not write, the changed files, the diff and the
+remaining findings. It writes the changed `.act` files once, at the end,
+through a temporary file in the same directory, and only inside the project:
+never the standard library, a dependency recorded in `Actus.lock`, the lock or
+the manifest. It never prints; `src/cli/fix.rs` and `src/cli/fix_report.rs`
+render the outcome, and `src/project_fix/` depends on `src/project_check/`, not
+on a front end.
+
 The same module reads the semantic facts of a whole package. A facts request
 (the input and the source overlays) loads the project exactly as a check does
 and keeps the semantic models of the validated plan instead of discarding them;
