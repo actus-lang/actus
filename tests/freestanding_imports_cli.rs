@@ -12,9 +12,11 @@ use object::{Object, ObjectSymbol};
 const LLVM: Option<&str> = Some("llvm");
 #[cfg(not(feature = "llvm"))]
 const LLVM: Option<&str> = None;
-#[cfg(feature = "cranelift")]
+// Cranelift on the macOS runner has no x86 target, so it cannot build for
+// x86_64-unknown-uefi there; tests/std_region_native.rs excludes it the same way.
+#[cfg(all(feature = "cranelift", not(target_os = "macos")))]
 const CRANELIFT: Option<&str> = Some("cranelift");
-#[cfg(not(feature = "cranelift"))]
+#[cfg(not(all(feature = "cranelift", not(target_os = "macos"))))]
 const CRANELIFT: Option<&str> = None;
 
 /// The process id and a counter unique in this test process, so that tests
