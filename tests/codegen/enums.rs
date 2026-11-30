@@ -142,9 +142,10 @@ fn emits_deterministic_generic_result_objects() {
 /// case on both back ends. The program runs and its exit status is the result.
 const VIEW_SPECIALIZED_ENUM: &str = r#"struct Item { n: Int, }
 enum Outcome[T] { Ok(T), Err(Int), }
-verb classify(erg value: Outcome[abs Item]) -> Int { return case dat value { Outcome.Ok(_) => 42, Outcome.Err(code) => code, }; }
+verb classify(erg value: Outcome[abs Item]) -> Int { return case dat value { Outcome.Ok(item) => item.n, Outcome.Err(code) => code, }; }
 verb main() -> Int { MAIN }"#;
 
+/// BUG-0158, REQ-VIEW-0018
 #[test]
 fn runs_a_generic_enum_specialized_with_an_abs_type_argument() {
     let from_view = VIEW_SPECIALIZED_ENUM.replace(
@@ -156,7 +157,7 @@ fn runs_a_generic_enum_specialized_with_an_abs_type_argument() {
         "erg value = Outcome[abs Item].Err(5); return classify(value: erg value);",
     );
     on_every_backend(|backend| {
-        assert_eq!(exit_status_of("view-ok", backend, &from_view), Some(42), "on {backend}");
+        assert_eq!(exit_status_of("view-ok", backend, &from_view), Some(7), "on {backend}");
         assert_eq!(exit_status_of("view-err", backend, &failed), Some(5), "on {backend}");
     });
 }

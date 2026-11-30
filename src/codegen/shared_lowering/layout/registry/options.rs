@@ -22,7 +22,7 @@ impl ProgramLayouts<'_> {
         &self,
         type_name: &TypeName,
     ) -> Option<super::super::super::super::abi::BackendEnumLayout> {
-        let payload = self.type_layout(&type_name.arguments[0], &mut Vec::new())?;
+        let payload = self.payload_storage_layout(&type_name.arguments[0], &mut Vec::new())?;
         let payload_offset = Self::align_up(4, payload.alignment)?;
         let alignment = 4u32.max(payload.alignment);
         Some(super::super::super::super::abi::BackendEnumLayout {

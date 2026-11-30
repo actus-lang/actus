@@ -151,6 +151,8 @@ fn lower_niche_option_constructor(
     Ok(result)
 }
 
+/// REQ-VIEW-0018: a `Result` payload declared as an `abs` view is stored as
+/// the address of the viewed value, not copied.
 fn lower_result_constructor(
     provider: &mut SharedExpressionProvider<'_>,
     result_type: &TypeName,
@@ -177,9 +179,17 @@ fn lower_result_constructor(
         return construct_result_unit(provider, result_type, discriminant, span, instructions);
     }
     let payload = provider.lower_expression(&argument.expression, instructions)?;
-    let payload_type = provider
-        .value_type(payload)
-        .ok_or_else(|| unsupported(span, "Result payload type is unavailable"))?;
+    let declared_view = result_type
+        .arguments
+        .get(discriminant as usize)
+        .is_some_and(|declared| declared.reference_role.is_some());
+    let payload_type = if declared_view {
+        BackendValueType::Pointer
+    } else {
+        provider
+            .value_type(payload)
+            .ok_or_else(|| unsupported(span, "Result payload type is unavailable"))?
+    };
     lower_result_constructor_payload(
         provider,
         result_type,

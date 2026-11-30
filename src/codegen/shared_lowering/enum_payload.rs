@@ -30,11 +30,7 @@ pub(super) fn lower_named_enum_constructor(
         instructions,
     )?;
     let payload_type = payload
-        .map(|value| {
-            provider
-                .value_type(value)
-                .ok_or_else(|| unsupported(span, "named enum payload type is unavailable"))
-        })
+        .map(|value| stored_payload_type(provider, type_name, variant, value, span))
         .transpose()?;
     let result = provider.allocate();
     if layout.payload.is_none() {
@@ -63,6 +59,37 @@ pub(super) fn lower_named_enum_constructor(
         span,
     });
     Ok(result)
+}
+
+/// REQ-VIEW-0018: the payload type of a variant whose single payload is an
+/// `abs` view is a pointer, the address of the viewed value, whatever the
+/// lowered expression is (a viewed struct lowers to its own address, which
+/// must be stored as that address and not copied into the payload).
+fn view_payload_type(
+    provider: &SharedExpressionProvider<'_>,
+    type_name: &TypeName,
+    variant: &str,
+) -> Option<BackendValueType> {
+    let fields = provider.enum_variant_payload_fields(type_name, variant)?;
+    match fields.as_slice() {
+        [field] if field.ty.reference_role.is_some() => Some(BackendValueType::Pointer),
+        _ => None,
+    }
+}
+
+/// REQ-VIEW-0018: the type under which the lowered payload `value` of
+/// `variant` is stored: a pointer for an `abs` view payload, otherwise the
+/// type of the value.
+fn stored_payload_type(
+    provider: &SharedExpressionProvider<'_>,
+    type_name: &TypeName,
+    variant: &str,
+    value: BackendValueId,
+    span: SourceSpan,
+) -> Result<BackendValueType, BackendContractError> {
+    view_payload_type(provider, type_name, variant)
+        .or_else(|| provider.value_type(value))
+        .ok_or_else(|| unsupported(span, "named enum payload type is unavailable"))
 }
 
 fn lower_named_enum_payload(

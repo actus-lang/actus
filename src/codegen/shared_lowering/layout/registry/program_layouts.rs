@@ -295,12 +295,28 @@ impl<'program> ProgramLayouts<'program> {
         let mut size = 0u32;
         let mut alignment = 1u32;
         for type_name in types {
-            let field = self.type_layout(type_name, visiting)?;
+            let field = self.payload_storage_layout(type_name, visiting)?;
             size = Self::align_up(size, field.alignment)?;
             size = size.checked_add(field.size)?;
             alignment = alignment.max(field.alignment);
         }
         Some(BackendLayout { size: Self::align_up(size, alignment)?, alignment })
+    }
+
+    /// REQ-VIEW-0018: the storage of an enum payload of type `type_name`. An
+    /// `abs` or `ins` view is stored as the address of the viewed value, a
+    /// pointer, whatever the size of the viewed type; any other payload is
+    /// stored by value.
+    pub(super) fn payload_storage_layout(
+        &self,
+        type_name: &TypeName,
+        visiting: &mut Vec<String>,
+    ) -> Option<BackendLayout> {
+        if matches!(type_name.reference_role, Some(Role::Abs | Role::Ins)) {
+            Some(self.pointer_layout())
+        } else {
+            self.type_layout(type_name, visiting)
+        }
     }
 
     pub(super) fn pointer_layout(&self) -> BackendLayout {
