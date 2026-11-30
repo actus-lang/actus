@@ -35,4 +35,9 @@ output one API (bug #155); everything below waits for 0.4.0.
 - `raw_slice(buffer: abs b, start: s, length: n)` checks but has no native
   lowering on LLVM or Cranelift, so a program that uses it cannot be built
   (bug #161); it gets a lowering on both back ends and an execution test.
+- The call graph of `meta bounded` and `meta stack_limit` is built before
+  types are known, so a call `name(self: ROLE x)` whose name is both a verb
+  with a `self` parameter and a role method gets an edge to each candidate
+  (bug #162). It is built after type resolution instead, with the resolved
+  target of each call, so it holds exactly the edges the program can take.
 - Structured fixes for the remaining diagnostics that have none.

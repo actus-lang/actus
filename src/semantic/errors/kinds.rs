@@ -120,6 +120,14 @@ pub enum SemanticErrorKind {
     },
     DeterministicFloatingPoint,
     StackLimitRecursion,
+    /// A diagnostic of a call-graph check (E1130, E1858, E1861, E1862) reached
+    /// through a call `name(self: ROLE x, ...)` whose name is both a verb that
+    /// takes `self` and a role method (BUG-0162). It keeps the code of `cause`.
+    CollidingReceiverCall {
+        cause: Box<SemanticErrorKind>,
+        verb: String,
+        role_methods: Vec<String>,
+    },
     MissingStackLimitClaim {
         callee: String,
     },

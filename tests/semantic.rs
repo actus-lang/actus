@@ -60,6 +60,8 @@ mod explicit_copy_packs;
 mod explicit_copy_types;
 #[path = "semantic/explicit_intrinsic_forms.rs"]
 mod explicit_intrinsic_forms;
+#[path = "semantic/explicit_receiver_call_graph.rs"]
+mod explicit_receiver_call_graph;
 #[path = "semantic/explicit_receiver_parity.rs"]
 mod explicit_receiver_parity;
 #[path = "semantic/explicit_receiver_parity_checks.rs"]

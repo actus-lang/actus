@@ -3,6 +3,14 @@ use crate::semantic::{RealtimeError, RoleMethodError, SemanticErrorKind};
 use super::extended;
 
 pub(crate) fn semantic_message(kind: &SemanticErrorKind) -> String {
+    if let SemanticErrorKind::CollidingReceiverCall { cause, verb, role_methods } = kind {
+        let methods =
+            role_methods.iter().map(|method| format!("`{method}`")).collect::<Vec<_>>().join(", ");
+        return format!(
+            "{}; `{verb}(self: ...)` may call the verb `{verb}` or the role method {methods}",
+            semantic_message(cause)
+        );
+    }
     if let SemanticErrorKind::NumericLiteralOutOfRange { ty, literal } = kind {
         return format!("literal `{literal}` is outside the range of `{ty}`");
     }
