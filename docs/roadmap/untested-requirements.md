@@ -40,7 +40,6 @@ rule on the list has a test. The list must be empty before Actus 1.0.
 - REQ-CLEAN-0080 — no test shows that the zeroing of a `zero_on_drop` owner runs after the cleanup of its nested fields.
 - REQ-OWN-0074 — no test shows that a loop body is analyzed once and records a `joined` event after the loop and none at the start of an iteration.
 - REQ-OWN-0075 — no test shows that the analysis never reads the history to decide anything, for example by comparing its result with a run that has no history.
-- REQ-VIEW-0090 — the compiler still accepts a local `ins` binding; the rejection lands in its own change.
 - REQ-CLEAN-0079 — the native test covers the scope exit of a `zero_on_drop` owner only, not explicit drop, early return, loop exits or transfer paths.
 
 Rules without an identifier yet: ADR-0029 requires the role of an `ins` receiver to be visible at the call, which the compiler does not do today; the rule awaits ADR-0134 (the receiver's role at the call site).

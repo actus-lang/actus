@@ -172,6 +172,26 @@ impl Analyzer {
             || self.pack_types.contains_key(head)
     }
 
+    /// A local binding cannot have the `ins` role: `ins` is an exclusive loan
+    /// that lasts for one call, so only a parameter and a call-site argument
+    /// can hold it. REQ-VIEW-0090.
+    fn reject_instrument_binding(
+        role: &Role,
+        name: &str,
+        span: SourceSpan,
+    ) -> Result<(), SemanticError> {
+        if *role != Role::Ins {
+            return Ok(());
+        }
+        Err(SemanticError {
+            kind: SemanticErrorKind::InvalidBindingRole {
+                name: name.to_owned(),
+                role: "ins".to_owned(),
+            },
+            span,
+        })
+    }
+
     fn visit_owner_decl(
         &mut self,
         role: &Role,
@@ -180,6 +200,7 @@ impl Analyzer {
         initializer: &Expr,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
+        Self::reject_instrument_binding(role, name, span)?;
         let mut declared_type_name = declared_type.cloned();
         if let Some(type_name) = &mut declared_type_name {
             self.normalize_array_capacities(type_name)?;

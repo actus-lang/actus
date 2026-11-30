@@ -70,9 +70,9 @@ fn rejects_linking_values_from_two_distinct_arenas() {
 
 /// REQ-VIEW-0074
 #[test]
-fn preserves_arena_provenance_through_ins_and_abs_bindings() {
+fn preserves_arena_provenance_through_erg_and_abs_bindings() {
     let model = analyze_source(
-        "struct Node { value: Int, } verb main() -> Int { erg arena: Arena[128] = Arena[128](); ins node = arena.place(value: Node { value: 1, }); abs view = ref node; return view.value; }",
+        "struct Node { value: Int, } verb main() -> Int { erg arena: Arena[128] = Arena[128](); erg node = arena.place(value: Node { value: 1, }); abs view = ref node; return view.value; }",
     )
     .expect("ins and abs references should preserve arena provenance");
     let node = model.bindings.iter().position(|binding| binding.name == "node").unwrap();
@@ -116,13 +116,13 @@ fn rejects_every_arena_move_while_a_view_is_live() {
 
 /// REQ-VIEW-0075, REQ-VIEW-0082
 #[test]
-fn rejects_an_arena_move_while_an_ins_view_is_live() {
+fn rejects_an_arena_move_while_a_view_of_a_placed_value_is_live() {
     let error = analyze_with_prelude(
-        "erg arena: Arena[64] = Arena[64](); ins node = arena.place(value: Node { value: 1, }); abs view = ref node; take(arena: arena); print(view.value);",
+        "erg arena: Arena[64] = Arena[64](); erg node = arena.place(value: Node { value: 1, }); abs view = ref node; take(arena: arena); print(view.value);",
     )
-    .expect_err("an ins placement is a live view of the arena");
+    .expect_err("a view of a placed value is a live view of the arena");
     assert!(
-        matches!(error, SemanticErrorKind::ArenaReferenceLive { reference, .. } if reference == "node")
+        matches!(error, SemanticErrorKind::ArenaReferenceLive { reference, .. } if reference == "view")
     );
 }
 

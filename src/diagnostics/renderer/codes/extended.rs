@@ -24,6 +24,11 @@ fn dynamic_role_message(kind: &SemanticErrorKind) -> Option<String> {
         SemanticErrorKind::DynamicRequiresAbs { parameter } => {
             format!("dynamic parameter `{parameter}` must use the `abs` role")
         }
+        SemanticErrorKind::InvalidBindingRole { name, role } => {
+            format!(
+                "`{name}` cannot be declared with the `{role}` role: `{role}` is an instrument lent for one call, so it is valid only on a parameter and at a call site; declare a local binding with `erg`"
+            )
+        }
         SemanticErrorKind::UnknownDynamicRole { name } => format!("unknown dynamic role `{name}`"),
         SemanticErrorKind::DynamicRoleMismatch { role, found } => {
             format!("type `{found}` has no performance implementation for dynamic role `{role}`")

@@ -89,6 +89,7 @@ fn declaration_semantic_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode>
         SemanticErrorKind::InvalidStructFieldRole { .. } => {
             DiagnosticCode::INVALID_STRUCT_FIELD_ROLE
         }
+        SemanticErrorKind::InvalidBindingRole { .. } => DiagnosticCode::INVALID_BINDING_ROLE,
         SemanticErrorKind::FrozenStructField { .. } => DiagnosticCode::FROZEN_STRUCT_FIELD,
         SemanticErrorKind::SelfAssignment { .. } => DiagnosticCode::SELF_ASSIGNMENT,
         SemanticErrorKind::InvalidReprC { .. } => DiagnosticCode::INVALID_REPR_C,

@@ -238,6 +238,11 @@ pub enum SemanticErrorKind {
         field: String,
         role: String,
     },
+    /// A local binding declared with a role that is not a local role (REQ-VIEW-0090).
+    InvalidBindingRole {
+        name: String,
+        role: String,
+    },
     ScalarViewField {
         struct_name: String,
         field: String,

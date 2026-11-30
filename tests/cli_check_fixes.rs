@@ -290,3 +290,19 @@ fn an_edit_names_its_file_and_the_terminal_position() {
     assert_eq!(edit["start"], serde_json::json!({ "line": 2, "column": 24 }));
     assert_eq!(edit["end"], edit["start"]);
 }
+
+const INS_LOCAL: &str = "verb main() -> Int {\n    ins value: Int = 0;\n    return value;\n}\n";
+
+/// REQ-VIEW-0090
+#[test]
+fn e1151_replaces_the_ins_keyword_by_erg() {
+    let root = project("e1151", INS_LOCAL);
+    let diagnostic = first_diagnostic(&root);
+    let edit = &diagnostic["fixes"][0]["edits"][0];
+    let (start, end) = (edit["span"]["start"].as_u64().unwrap(), edit["span"]["end"].as_u64());
+    assert_eq!(&INS_LOCAL[start as usize..end.unwrap() as usize], "ins");
+    assert_eq!(edit["replacement"], "erg");
+    let fixed = apply_only_fix(&root, INS_LOCAL, "E1151", "declare it with `erg`", "safe");
+    assert_eq!(fixed, INS_LOCAL.replace("ins value", "erg value"));
+    check_passes(&root);
+}

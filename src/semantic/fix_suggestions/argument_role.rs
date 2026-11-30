@@ -55,6 +55,28 @@ pub(super) fn use_declared_role(
     })
 }
 
+/// The fix that declares a local binding `erg` in place of `ins`
+/// (REQ-VIEW-0090).
+///
+/// The error points at the declaration, which starts with the role keyword.
+/// An `ins` binding was a mutable local that the compiler already treated as
+/// its owner; `erg` is that owner, so nothing but the keyword changes and the
+/// fix is `Safe`.
+pub(super) fn declare_as_owner(
+    error_span: SourceSpan,
+    tokens: &FileTokens,
+) -> Option<SuggestedFix> {
+    let keyword = tokens.starting_at(error_span.start)?;
+    if tokens.kind(keyword)? != &TokenKind::Ins {
+        return None;
+    }
+    Some(SuggestedFix {
+        title: "declare it with `erg`".to_owned(),
+        applicability: SuggestionApplicability::Safe,
+        edits: vec![SuggestedEdit { span: tokens.span(keyword)?, replacement: "erg".to_owned() }],
+    })
+}
+
 /// The role keyword at token `index`, when it is one.
 fn written_role(tokens: &FileTokens, index: usize) -> Option<Role> {
     match tokens.kind(index)? {

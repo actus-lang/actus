@@ -191,9 +191,9 @@ fn infers_abs_role_only_for_an_abs_binding() {
 #[test]
 fn infers_ins_role_only_for_an_ins_binding_and_resumes_it() {
     let model = analyze_source(
-        "verb update(ins value: Int) { value += 1; } verb main() -> Int { ins value = 0; update(value: value); return 0; }",
+        "verb update(ins value: Int) { value += 1; } verb main() -> Int { erg v: Int = 0; forward(value: ins v); return 0; } verb forward(ins value: Int) { update(value: value); }",
     )
-    .expect("an ins binding has one safe exclusive-loan role");
+    .expect("an ins parameter has one safe exclusive-loan role");
     let fact = model.argument_roles.last().expect("call role fact");
     assert_eq!(fact.role, actus::ast::Role::Ins);
     assert_eq!(fact.source, ArgumentRoleSource::Inferred);
@@ -223,13 +223,13 @@ fn rejects_inference_for_mutable_and_owned_bindings() {
 #[test]
 fn rejects_inference_for_buffers_and_external_calls() {
     let buffer = analyze_source(
-        "verb update(ins value: Buffer) { } verb main() { ins value = Buffer[1]; update(value: value); }",
+        "verb update(ins value: Buffer) { } verb forward(ins value: Buffer) { update(value: value); } verb main() { }",
     )
     .expect_err("buffer inference must remain explicit");
     assert!(matches!(buffer.kind, SemanticErrorKind::InvalidArgumentRole { .. }));
 
     let external = analyze_source(
-        "unsafe extern \"C\" verb update(ins value: Int); verb main() { ins value = 0; update(value: value); }",
+        "unsafe extern \"C\" verb update(ins value: Int); verb forward(ins value: Int) { update(value: value); } verb main() { }",
     )
     .expect_err("external ABI calls must not infer ownership roles");
     assert!(matches!(external.kind, SemanticErrorKind::InvalidArgumentRole { .. }));
@@ -266,4 +266,53 @@ fn records_explicit_roles_without_rewriting_them() {
     .expect("explicit abs role should remain valid");
     let fact = model.argument_roles.last().expect("call role fact");
     assert_eq!(fact.source, ArgumentRoleSource::Explicit);
+}
+
+const INS_SCALAR_LOCAL: &str = "verb main() -> Int { ins value = 0; return 0; }";
+const INS_ARENA_LOCAL: &str = "struct Node { value: Int, } verb main() -> Int { erg arena: Arena[128] = Arena[128](); ins node = arena.place(value: Node { value: 1, }); return 0; }";
+
+fn invalid_binding_role(source: &str) -> (String, String) {
+    let error = analyze_source(source).expect_err("an `ins` local binding must be rejected");
+    match error.kind {
+        SemanticErrorKind::InvalidBindingRole { name, role } => (name, role),
+        other => panic!("expected InvalidBindingRole, found {other:?}"),
+    }
+}
+
+/// REQ-VIEW-0090
+#[test]
+fn rejects_a_scalar_local_declared_with_the_ins_role() {
+    assert_eq!(invalid_binding_role(INS_SCALAR_LOCAL), ("value".to_owned(), "ins".to_owned()));
+}
+
+/// REQ-VIEW-0090
+#[test]
+fn rejects_an_arena_reference_local_declared_with_the_ins_role() {
+    assert_eq!(invalid_binding_role(INS_ARENA_LOCAL), ("node".to_owned(), "ins".to_owned()));
+}
+
+/// REQ-VIEW-0090
+#[test]
+fn rejects_an_ins_local_in_a_nested_block() {
+    let nested = "verb main() -> Int { if true { { ins inner = 1; } } return 0; }";
+    assert_eq!(invalid_binding_role(nested), ("inner".to_owned(), "ins".to_owned()));
+}
+
+/// REQ-VIEW-0090
+#[test]
+fn explains_in_role_terms_why_an_ins_local_is_rejected() {
+    let error = analyze_source(INS_SCALAR_LOCAL).expect_err("rejected");
+    let diagnostic = semantic_diagnostic(&error);
+    assert_eq!(diagnostic.code(), "E1151");
+    assert!(diagnostic.message().contains("lent for one call"), "{}", diagnostic.message());
+    assert!(diagnostic.message().contains("`erg`"), "{}", diagnostic.message());
+}
+
+/// REQ-VIEW-0090
+#[test]
+fn still_accepts_ins_parameters_and_call_site_ins_arguments() {
+    analyze_source(
+        "verb bump(ins value: Int) { value += 1; } verb relay(ins value: Int) { bump(value: ins value); } verb main() -> Int { erg v: Int = 0; relay(value: ins v); return v; }",
+    )
+    .expect("`ins` stays valid on parameters and at call sites");
 }

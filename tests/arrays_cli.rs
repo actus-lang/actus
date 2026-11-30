@@ -243,7 +243,7 @@ fn emits_object_and_executable_for_the_same_serialization_contract() {
 fn executes_inferred_abs_and_ins_roles_natively() {
     let status = run_array_fixture(
         "inferred-ownership-roles",
-        "verb read(abs value: Int) -> Int { return 41; } verb update(ins value: Int) -> Int { value += 1; return 1; } verb main() -> Int { erg source = 1; abs view = ref source; erg first = read(value: view); ins mutable = 0; erg updated = update(value: mutable); return first + updated; }",
+        "verb read(abs value: Int) -> Int { return 41; } verb update(ins value: Int) -> Int { value += 1; return 1; } verb forward(ins value: Int) -> Int { return update(value: value); } verb main() -> Int { erg source = 1; abs view = ref source; erg first = read(value: view); erg mutable: Int = 0; erg updated = forward(value: ins mutable); return first + updated; }",
     );
     assert_eq!(status.code(), Some(42));
 }

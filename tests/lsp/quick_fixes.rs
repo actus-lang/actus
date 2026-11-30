@@ -218,3 +218,21 @@ fn quick_fix_is_offered_inside_a_package_project() {
     assert_eq!(fixes[0]["edit"]["changes"][uri.as_str()][0]["newText"], "height");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// REQ-VIEW-0090
+#[test]
+fn quick_fix_declares_an_ins_local_with_erg() {
+    let source = "verb main() -> Int {\n    ins value: Int = 0;\n    return value;\n}\n";
+    let messages = session(vec![open(1, source), code_action(2, json!({"diagnostics":[]}))]);
+    let fixes = quick_fixes(&messages, 2);
+    assert_eq!(fixes.len(), 1, "{fixes:?}");
+    assert_eq!(fixes[0]["title"], "declare it with `erg`");
+    assert_eq!(fixes[0]["isPreferred"], true);
+    assert_eq!(fixes[0]["diagnostics"][0]["code"], "E1151");
+    let edits = &fixes[0]["edit"]["changes"][URI];
+    assert_eq!(
+        edits,
+        &json!([{"range":{"start":{"line":1,"character":4},"end":{"line":1,"character":7}},"newText":"erg"}])
+    );
+    assert_eq!(apply(source, edits), source.replace("ins value", "erg value"));
+}
