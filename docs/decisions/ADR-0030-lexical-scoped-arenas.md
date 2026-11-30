@@ -20,6 +20,15 @@ arena are addressed by arena-derived references. `ins` permits exclusive
 construction or mutation during a call, while `abs` permits read-only graph
 traversal.
 
+A value placed in an arena is bound with `erg`, as in
+`erg node = arena.place(value: Node { value: 1, });`. The binding owns the
+placed value (ADR-0125) and carries the provenance of the arena; a call lends
+it with `ins` or views it with `abs` like any other owner. A local binding is
+never declared `ins`, because `ins` is an instrument lent for one call
+(REQ-VIEW-0090, E1151); before E1151 an arena reference could be written
+`ins node = arena.place(...)`, and that form is now rejected with a fix that
+writes `erg`.
+
 [REQ-VIEW-0073] References cannot outlive the arena's lexical scope and cannot
 be stored in an owner with a longer lifetime.
 
