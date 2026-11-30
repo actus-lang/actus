@@ -81,7 +81,7 @@ fn rejects_borrowing_non_owner_bindings() {
 #[test]
 fn moves_dat_arguments_and_rejects_use_after_move() {
     let error = analyze_source(
-        "verb consume(dat packet: Buffer) { drop(packet); } verb caller() { erg buffer = make(); consume(packet: buffer); inspect(buffer); }",
+        "verb consume(dat packet: Buffer) { drop(packet); } verb caller() { erg buffer = make(); consume(packet: dat buffer); inspect(buffer); }",
     )
     .expect_err("a moved binding must not be reusable");
     assert!(matches!(error.kind, SemanticErrorKind::UseAfterMove { name } if name == "buffer"));

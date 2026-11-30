@@ -25,18 +25,21 @@ fn a_move_before_the_only_break_is_a_move_after_the_loop() {
     for (label, body) in [
         (
             "the reported program",
-            "loop { if n > 2 { eat(packet: x); break; } n += 1; } append(x, 1u8);",
+            "loop { if n > 2 { eat(packet: dat x); break; } n += 1; } append(x, 1u8);",
         ),
         (
             "every break moves",
-            "loop { if n > 2 { eat(packet: x); break; } if n > 5 { eat(packet: x); break; } n += 1; } append(x, 1u8);",
+            "loop { if n > 2 { eat(packet: dat x); break; } if n > 5 { eat(packet: dat x); break; } n += 1; } append(x, 1u8);",
         ),
-        ("a break in a block", "loop { n += 1; { eat(packet: x); break; } } append(x, 1u8);"),
+        ("a break in a block", "loop { n += 1; { eat(packet: dat x); break; } } append(x, 1u8);"),
         (
             "a break in a case arm",
-            "loop { case n { 1 => { eat(packet: x); break; }, _ => { n += 1; }, }; } append(x, 1u8);",
+            "loop { case n { 1 => { eat(packet: dat x); break; }, _ => { n += 1; }, }; } append(x, 1u8);",
         ),
-        ("a second move", "loop { if n > 2 { eat(packet: x); break; } n += 1; } eat(packet: x);"),
+        (
+            "a second move",
+            "loop { if n > 2 { eat(packet: dat x); break; } n += 1; } eat(packet: x);",
+        ),
     ] {
         let error = analyze_main(body).expect_err(&format!("{label}: x was moved on the break"));
         assert!(
@@ -67,10 +70,10 @@ fn a_second_drop_after_the_loop_is_a_double_drop() {
 #[test]
 fn a_move_on_a_break_path_that_is_not_used_afterwards_is_accepted() {
     for (label, body) in [
-        ("loop", "loop { if n > 2 { eat(packet: x); break; } n += 1; }"),
+        ("loop", "loop { if n > 2 { eat(packet: dat x); break; } n += 1; }"),
         (
             "every break moves",
-            "loop { if n > 2 { eat(packet: x); break; } if n > 5 { eat(packet: x); break; } n += 1; }",
+            "loop { if n > 2 { eat(packet: dat x); break; } if n > 5 { eat(packet: dat x); break; } n += 1; }",
         ),
     ] {
         if let Err(error) = analyze_main(body) {
@@ -85,11 +88,11 @@ fn a_move_before_a_return_does_not_reach_the_state_after_the_loop() {
     for (label, body) in [
         (
             "loop",
-            "loop { if n > 2 { eat(packet: x); return; } if n > 5 { break; } n += 1; } append(x, 1u8); drop(x);",
+            "loop { if n > 2 { eat(packet: dat x); return; } if n > 5 { break; } n += 1; } append(x, 1u8); drop(x);",
         ),
         (
             "for",
-            "for erg i in 0..3 { if n > 1 { eat(packet: x); return; } n += 1; } append(x, 1u8); drop(x);",
+            "for erg i in 0..3 { if n > 1 { eat(packet: dat x); return; } n += 1; } append(x, 1u8); drop(x);",
         ),
     ] {
         if let Err(error) = analyze_main(body) {
@@ -104,7 +107,7 @@ fn a_break_belongs_to_its_innermost_loop_only() {
     // The inner break moves x, so the inner loop ends with x moved, and the
     // outer break then leaves with it moved.
     let error = analyze_main(
-        "loop { loop { if n > 2 { eat(packet: x); break; } n += 1; } break; } append(x, 1u8);",
+        "loop { loop { if n > 2 { eat(packet: dat x); break; } n += 1; } break; } append(x, 1u8);",
     )
     .expect_err("x is moved when the outer loop is left");
     assert!(matches!(&error.kind, SemanticErrorKind::UseAfterMove { name } if name == "x"));
@@ -113,12 +116,12 @@ fn a_break_belongs_to_its_innermost_loop_only() {
     for (label, body) in [
         (
             "inner value",
-            "loop { erg y: Buffer = Buffer[4]; loop { eat(packet: y); break; } break; } append(x, 1u8); drop(x);",
+            "loop { erg y: Buffer = Buffer[4]; loop { eat(packet: dat y); break; } break; } append(x, 1u8); drop(x);",
         ),
-        ("move after the inner loop", "loop { loop { break; } eat(packet: x); break; }"),
+        ("move after the inner loop", "loop { loop { break; } eat(packet: dat x); break; }"),
         (
             "inner break only",
-            "loop { loop { n += 1; if n > 2 { break; } } eat(packet: x); break; }",
+            "loop { loop { n += 1; if n > 2 { break; } } eat(packet: dat x); break; }",
         ),
     ] {
         if let Err(error) = analyze_main(body) {
@@ -126,7 +129,7 @@ fn a_break_belongs_to_its_innermost_loop_only() {
         }
     }
     // A move after the inner loop is on the outer break path.
-    let error = analyze_main("loop { loop { break; } eat(packet: x); break; } append(x, 1u8);")
+    let error = analyze_main("loop { loop { break; } eat(packet: dat x); break; } append(x, 1u8);")
         .expect_err("x is moved on the outer break");
     assert!(matches!(&error.kind, SemanticErrorKind::UseAfterMove { name } if name == "x"));
 }
@@ -134,9 +137,10 @@ fn a_break_belongs_to_its_innermost_loop_only() {
 /// REQ-OWN-0013, REQ-OWN-0016
 #[test]
 fn break_paths_that_disagree_are_rejected_like_the_branches_of_an_if() {
-    let error =
-        analyze_main("loop { n += 1; if n > 2 { eat(packet: x); break; } if n > 5 { break; } }")
-            .expect_err("x is moved on one break path and owned on the other");
+    let error = analyze_main(
+        "loop { n += 1; if n > 2 { eat(packet: dat x); break; } if n > 5 { break; } }",
+    )
+    .expect_err("x is moved on one break path and owned on the other");
     assert!(
         matches!(&error.kind, SemanticErrorKind::BranchStateMismatch { name, .. } if name == "x"),
         "{:?}",
@@ -161,16 +165,19 @@ fn a_loop_without_a_move_before_its_breaks_keeps_the_value() {
 #[test]
 fn the_normal_exit_of_a_for_loop_joins_the_break_paths() {
     for (label, body) in [
-        ("move then break", "for erg i in 0..3 { if n > 1 { eat(packet: x); break; } n += 1; }"),
+        (
+            "move then break",
+            "for erg i in 0..3 { if n > 1 { eat(packet: dat x); break; } n += 1; }",
+        ),
         ("drop then break", "for erg i in 0..3 { if n > 1 { drop(x); break; } n += 1; } "),
-        ("unconditional", "for erg i in 0..3 { eat(packet: x); break; }"),
+        ("unconditional", "for erg i in 0..3 { eat(packet: dat x); break; }"),
         (
             "a use after it",
-            "for erg i in 0..3 { if n > 1 { eat(packet: x); break; } n += 1; } append(x, 1u8);",
+            "for erg i in 0..3 { if n > 1 { eat(packet: dat x); break; } n += 1; } append(x, 1u8);",
         ),
         (
             "array",
-            "erg a: Array[u32, 2] = Array[u32, 2](); for erg v: u32 in a { if n > 1 { eat(packet: x); break; } n += 1; }",
+            "erg a: Array[u32, 2] = Array[u32, 2](); for erg v: u32 in a { if n > 1 { eat(packet: dat x); break; } n += 1; }",
         ),
     ] {
         let error = analyze_main(body).expect_err(&format!("{label}: the exits disagree"));
@@ -198,7 +205,7 @@ fn a_for_loop_whose_exits_all_keep_the_value_is_accepted() {
         ),
         (
             "inner value",
-            "for erg i in 0..3 { erg y: Buffer = Buffer[4]; if n > 1 { eat(packet: y); break; } drop(y); } drop(x);",
+            "for erg i in 0..3 { erg y: Buffer = Buffer[4]; if n > 1 { eat(packet: dat y); break; } drop(y); } drop(x);",
         ),
     ] {
         if let Err(error) = analyze_main(body) {

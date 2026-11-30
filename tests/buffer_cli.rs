@@ -76,7 +76,7 @@ fn transfers_and_appends_a_large_buffer_without_native_fault() {
 #[cfg(unix)]
 #[test]
 fn transfers_dat_buffer_without_duplicate_cleanup() {
-    let source = "verb consume(dat buffer: Buffer) -> Int { return 42; } verb main() -> Int { erg buffer: Buffer = Buffer[4]; return consume(buffer: buffer); }\n";
+    let source = "verb consume(dat buffer: Buffer) -> Int { return 42; } verb main() -> Int { erg buffer: Buffer = Buffer[4]; return consume(buffer: dat buffer); }\n";
     assert_eq!(build_and_run(source, "buffer-dat"), 42);
 }
 

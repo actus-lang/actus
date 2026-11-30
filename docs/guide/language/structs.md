@@ -91,8 +91,8 @@ verb use_one_field() -> Int {
         first: Buffer[1],
         second: Buffer[2],
     };
-    consume(value: outer.first);
-    consume(value: outer.second);
+    consume(value: dat outer.first);
+    consume(value: dat outer.second);
     return 0;
 }
 ```

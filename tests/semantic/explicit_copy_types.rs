@@ -38,7 +38,7 @@ fn a_plain_struct_moves_through_every_operation() {
         ),
         ("option payload", "erg held = Option[Inner].Some(source);"),
         ("result payload", "erg held = Result[Inner, Int].Ok(source);"),
-        ("erg argument", "take_erg(held: source);"),
+        ("erg argument", "take_erg(held: erg source);"),
         ("explicit erg argument", "take_erg(held: erg source);"),
         ("dat argument", "take_dat(held: dat source);"),
         (
@@ -65,7 +65,7 @@ fn a_plain_enum_moves_through_every_operation() {
         ("field assignment", "erg slot = Slot { mode: Mode.Busy, }; slot.mode = source;"),
         ("option payload", "erg held = Option[Mode].Some(source);"),
         ("result payload", "erg held = Result[Mode, Int].Ok(source);"),
-        ("erg argument", "take_mode(mode: source);"),
+        ("erg argument", "take_mode(mode: erg source);"),
         ("dat argument", "take_mode_dat(mode: dat source);"),
         ("element assignment", "erg items: Array[Mode, 2] = Array[Mode, 2](); items[0] = source;"),
     ] {
@@ -162,7 +162,7 @@ fn a_written_copy_is_accepted_wherever_a_value_is_stored() {
         erg items: Array[Stamp, 2] = Array[Stamp, 2](); items[0] = copy(value: abs source); \
         erg option = Option[Stamp].Some(copy(value: abs source)); \
         erg wrapped = Wrap.Held(copy(value: abs level)); \
-        erg lent = copy(value: abs source); take(stamp: lent); \
+        erg lent = copy(value: abs source); take(stamp: erg lent); \
         print(int: source.tick); if level == Level.Low { print(1); }";
     analyze_source(&format!("{declarations}verb main() {{ {stored} }}"))
         .expect("a written copy leaves the source usable in every position");

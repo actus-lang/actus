@@ -29,7 +29,7 @@ fn kinds(model: &SemanticModel, name: &str) -> Vec<OwnershipEventKind> {
     model.history.events(index).iter().map(|event| event.kind).collect()
 }
 
-const BRANCHES: &str = "verb main(abs flag: Bool) -> Int {\n    erg data = Buffer[2];\n    if flag {\n        take(bytes: data);\n        return 0;\n    } else {\n        observe(bytes: abs data);\n    }\n    return 1;\n}\n";
+const BRANCHES: &str = "verb main(abs flag: Bool) -> Int {\n    erg data = Buffer[2];\n    if flag {\n        take(bytes: dat data);\n        return 0;\n    } else {\n        observe(bytes: abs data);\n    }\n    return 1;\n}\n";
 
 /// REQ-OWN-0077
 #[test]
@@ -55,7 +55,7 @@ fn the_else_branch_sees_the_owner_the_then_branch_moved() {
 #[test]
 fn a_dat_argument_records_its_callee_and_parameter() {
     let source = format!(
-        "{PRELUDE}verb main() -> Int {{\n    erg data = Buffer[2];\n    take(bytes: data);\n    return 0;\n}}\n"
+        "{PRELUDE}verb main() -> Int {{\n    erg data = Buffer[2];\n    take(bytes: dat data);\n    return 0;\n}}\n"
     );
     let model = analyzed(&source);
     let events = model.history.events(binding_index(&model, "data"));
@@ -102,7 +102,7 @@ fn a_field_moved_out_and_assigned_again_is_a_partial_move_then_a_reinitializatio
 #[test]
 fn an_assignment_to_a_moved_binding_is_a_reinitialization_without_a_drop() {
     let source = format!(
-        "{PRELUDE}verb main() -> Int {{\n    erg data = Buffer[2];\n    take(bytes: data);\n    data = Buffer[4];\n    return 0;\n}}\n"
+        "{PRELUDE}verb main() -> Int {{\n    erg data = Buffer[2];\n    take(bytes: dat data);\n    data = Buffer[4];\n    return 0;\n}}\n"
     );
     let model = analyzed(&source);
     let data = binding_index(&model, "data");

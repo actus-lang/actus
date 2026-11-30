@@ -236,3 +236,21 @@ fn quick_fix_declares_an_ins_local_with_erg() {
     );
     assert_eq!(apply(source, edits), source.replace("ins value", "erg value"));
 }
+
+/// REQ-OWN-0078, BUG-0152
+#[test]
+fn quick_fix_writes_the_role_an_argument_left_out_and_is_preferred() {
+    let source = "verb consume(dat packet: Buffer) {\n    drop(packet);\n}\n\nverb main() {\n    erg buffer: Buffer = Buffer[4];\n    consume(packet: buffer);\n}\n";
+    let messages = session(vec![open(1, source), code_action(2, json!({"diagnostics":[]}))]);
+    let fixes = quick_fixes(&messages, 2);
+    assert_eq!(fixes.len(), 1, "{fixes:?}");
+    assert_eq!(fixes[0]["title"], "use `dat`");
+    assert_eq!(fixes[0]["isPreferred"], true);
+    assert_eq!(fixes[0]["diagnostics"][0]["code"], "E1016");
+    let edits = &fixes[0]["edit"]["changes"][URI];
+    assert_eq!(
+        edits,
+        &json!([{"range":{"start":{"line":6,"character":20},"end":{"line":6,"character":20}},"newText":"dat "}])
+    );
+    assert_eq!(apply(source, edits), source.replace("packet: buffer", "packet: dat buffer"));
+}

@@ -126,6 +126,8 @@ mod temporaries;
 mod try_positions;
 #[path = "semantic/type_error_locations.rs"]
 mod type_error_locations;
+#[path = "semantic/unwritten_hand_over.rs"]
+mod unwritten_hand_over;
 #[path = "semantic/view_lifetimes.rs"]
 mod view_lifetimes;
 #[path = "semantic/void_values.rs"]

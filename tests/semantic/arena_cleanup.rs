@@ -55,7 +55,7 @@ fn resets_the_arena_on_the_return_path_while_it_is_still_owned() {
 
 #[test]
 fn does_not_reset_an_arena_that_moved_into_a_call() {
-    let model = analyze_main("erg arena: Arena[64] = Arena[64](); take(held: arena);");
+    let model = analyze_main("erg arena: Arena[64] = Arena[64](); take(held: dat arena);");
     assert_eq!(scope_resets(&model, "arena"), 0);
 }
 
@@ -85,7 +85,7 @@ fn does_not_reset_an_arena_that_was_dropped_or_returned_again() {
     let dropped = analyze_main("erg arena: Arena[64] = Arena[64](); drop(arena);");
     assert_eq!(scope_resets(&dropped, "arena"), 0);
     let passed = analyze_main(
-        "erg arena: Arena[64] = Arena[64](); erg back: Arena[64] = pass(held: arena);",
+        "erg arena: Arena[64] = Arena[64](); erg back: Arena[64] = pass(held: dat arena);",
     );
     assert_eq!(scope_resets(&passed, "arena"), 0);
     assert_eq!(scope_resets(&passed, "back"), 1);
@@ -94,7 +94,7 @@ fn does_not_reset_an_arena_that_was_dropped_or_returned_again() {
 #[test]
 fn does_not_reset_an_arena_that_was_moved_on_the_return_path() {
     let model = analyze_main(
-        "erg arena: Arena[64] = Arena[64](); erg node = arena.place(value: Node { value: 1, }); take(held: arena); return;",
+        "erg arena: Arena[64] = Arena[64](); erg node = arena.place(value: Node { value: 1, }); take(held: dat arena); return;",
     );
     assert_eq!(return_resets(&model, "arena"), 0);
     assert_eq!(scope_resets(&model, "arena"), 0);

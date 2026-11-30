@@ -306,3 +306,48 @@ fn e1151_replaces_the_ins_keyword_by_erg() {
     assert_eq!(fixed, INS_LOCAL.replace("ins value", "erg value"));
     check_passes(&root);
 }
+
+const OMITTED_DAT: &str = "verb consume(dat packet: Buffer) {\n    drop(packet);\n}\n\nverb main() {\n    erg buffer: Buffer = Buffer[4];\n    consume(packet: buffer);\n}\n";
+const OMITTED_DAT_FIELD: &str = "struct Holder {\n    erg payload: Buffer,\n}\n\nverb consume(dat packet: Buffer) {\n    drop(packet);\n}\n\nverb main() {\n    erg holder = Holder { payload: Buffer[4], };\n    consume(packet: holder.payload);\n}\n";
+const OMITTED_ERG: &str = "verb hold(erg held: Buffer) {\n    drop(held);\n}\n\nverb main() {\n    erg buffer: Buffer = Buffer[4];\n    hold(held: buffer);\n}\n";
+
+/// The one edit of the first diagnostic: a pure insertion of `role` at the
+/// start of `argument` in `source`.
+fn assert_role_insertion(root: &Path, source: &str, argument: &str, role: &str) {
+    let diagnostic = first_diagnostic(root);
+    assert_eq!(diagnostic["code"], "E1016", "{diagnostic}");
+    let edit = &diagnostic["fixes"][0]["edits"][0];
+    let at = source.find(argument).expect("the argument") as u64;
+    assert_eq!(edit["span"], serde_json::json!({ "start": at, "end": at }), "{diagnostic}");
+    assert_eq!(edit["replacement"], role);
+}
+
+/// REQ-OWN-0078, BUG-0152
+#[test]
+fn e1016_writes_dat_before_an_omitted_binding_as_a_safe_fix() {
+    let root = project("e1016-omitted-dat", OMITTED_DAT);
+    assert_role_insertion(&root, OMITTED_DAT, "buffer);", "dat ");
+    let fixed = apply_only_fix(&root, OMITTED_DAT, "E1016", "use `dat`", "safe");
+    assert!(fixed.contains("consume(packet: dat buffer)"), "{fixed}");
+    check_passes(&root);
+}
+
+/// REQ-OWN-0078, BUG-0152
+#[test]
+fn e1016_writes_dat_before_an_omitted_field_path_as_a_safe_fix() {
+    let root = project("e1016-omitted-field", OMITTED_DAT_FIELD);
+    assert_role_insertion(&root, OMITTED_DAT_FIELD, "holder.payload);", "dat ");
+    let fixed = apply_only_fix(&root, OMITTED_DAT_FIELD, "E1016", "use `dat`", "safe");
+    assert!(fixed.contains("consume(packet: dat holder.payload)"), "{fixed}");
+    check_passes(&root);
+}
+
+/// REQ-OWN-0078, BUG-0152
+#[test]
+fn e1016_writes_erg_before_an_omitted_binding_as_a_safe_fix() {
+    let root = project("e1016-omitted-erg", OMITTED_ERG);
+    assert_role_insertion(&root, OMITTED_ERG, "buffer);", "erg ");
+    let fixed = apply_only_fix(&root, OMITTED_ERG, "E1016", "use `erg`", "safe");
+    assert!(fixed.contains("hold(held: erg buffer)"), "{fixed}");
+    check_passes(&root);
+}

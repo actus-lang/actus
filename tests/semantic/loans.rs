@@ -290,7 +290,7 @@ fn rejects_a_second_ins_loan_of_the_lent_owner_in_another_argument() {
 #[test]
 fn keeps_rejecting_a_dat_move_of_the_lent_owner_in_another_argument() {
     let error = analyze_lending(
-        "erg value: Buffer = Buffer[1]; update(slot: ins value, n: take(b: value));",
+        "erg value: Buffer = Buffer[1]; update(slot: ins value, n: take(b: dat value));",
     )
     .expect_err("a lent owner cannot be moved inside the call");
     assert!(

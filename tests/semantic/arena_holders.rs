@@ -102,7 +102,7 @@ fn rejects_the_old_name_of_a_holder_that_moved() {
 /// REQ-OWN-0047
 #[test]
 fn rejects_a_value_read_after_its_holder_was_given_away() {
-    for (label, give) in [("drop", "drop(h);"), ("dat argument", "take(h: h);")] {
+    for (label, give) in [("drop", "drop(h);"), ("dat argument", "take(h: dat h);")] {
         let error = analyze_main(&format!("{PLACED}{give} return n.value;")).expect_err(label);
         assert!(
             matches!(error, SemanticErrorKind::ArenaReferenceReleased { arena, reference }

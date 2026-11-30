@@ -157,7 +157,8 @@ impl Analyzer {
         signature: &VerbSignature,
     ) -> Result<(), SemanticError> {
         for (argument, parameter_index) in arguments.iter().zip(parameter_indices) {
-            match signature.params[*parameter_index].1 {
+            let parameter_role = signature.params[*parameter_index].1.clone();
+            match parameter_role {
                 Role::Dat => {
                     let cause = OwnershipCause::DatArgument {
                         callee: callee.to_owned(),
@@ -187,6 +188,13 @@ impl Analyzer {
                     )?;
                 }
                 _ => {}
+            }
+            if matches!(parameter_role, Role::Dat | Role::Erg) {
+                self.reject_unwritten_hand_over(
+                    callee,
+                    &signature.params[*parameter_index].0,
+                    argument,
+                )?;
             }
         }
         Ok(())

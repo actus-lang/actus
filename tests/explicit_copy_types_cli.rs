@@ -90,7 +90,7 @@ fn check_rejects_use_of_a_struct_or_an_enum_after_it_moved() {
             "struct-payload",
             "erg a = Inner { number: 1, }; erg o = Option[Inner].Some(a); print(a.number);",
         ),
-        ("struct-argument", "erg a = Inner { number: 1, }; take(held: a); print(a.number);"),
+        ("struct-argument", "erg a = Inner { number: 1, }; take(held: erg a); print(a.number);"),
         ("enum-binding", "erg a = Mode.Idle; erg b = a; if a == Mode.Idle { print(1); }"),
         (
             "enum-field",
@@ -100,7 +100,10 @@ fn check_rejects_use_of_a_struct_or_an_enum_after_it_moved() {
             "enum-payload",
             "erg a = Mode.Idle; erg o = Option[Mode].Some(a); if a == Mode.Idle { print(1); }",
         ),
-        ("enum-argument", "erg a = Mode.Idle; take_mode(mode: a); if a == Mode.Idle { print(1); }"),
+        (
+            "enum-argument",
+            "erg a = Mode.Idle; take_mode(mode: erg a); if a == Mode.Idle { print(1); }",
+        ),
     ] {
         let output = actus(label, "check", &format!("{PRELUDE}verb main() {{ {body} }}"));
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -223,7 +226,7 @@ fn executes_a_copy_written_into_a_struct_field() {
 fn executes_a_copy_given_to_an_erg_parameter() {
     let source = format!(
         "{STAMP}verb main() -> Int {{ erg original = Stamp {{ kind: 1u8, length: 40u32, }}; \
-        erg lent = copy(value: abs original); erg bumped = bump(stamp: lent); \
+        erg lent = copy(value: abs original); erg bumped = bump(stamp: erg lent); \
         if original.length != 40u32 {{ return 1; }} \
         return (bumped as Int) + (original.length as Int) - 40; }}"
     );
@@ -268,7 +271,7 @@ fn check_rejects_use_of_a_pack_after_it_moved() {
             "payload",
             "erg a = Cell { storage: 1u16, }; erg o = Option[Cell].Some(a); print(int: a.kind);",
         ),
-        ("argument", "erg a = Cell { storage: 1u16, }; take(held: a); print(int: a.kind);"),
+        ("argument", "erg a = Cell { storage: 1u16, }; take(held: erg a); print(int: a.kind);"),
     ] {
         let output = actus(label, "check", &format!("{CELL}verb main() {{ {body} }}"));
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -348,7 +351,7 @@ fn executes_a_pack_copy_written_into_a_struct_field_and_an_erg_parameter() {
     let source = format!(
         "{PACKS}verb main() -> Int {{ erg original = Register {{ storage: 0u32, }}; original.channel = 3; \
         erg slot = Slot {{ register: copy(value: abs original), }}; slot.register.channel = 4; \
-        erg lent = copy(value: abs original); erg bumped = bump(register: lent); \
+        erg lent = copy(value: abs original); erg bumped = bump(register: erg lent); \
         if original.channel != 3 {{ return 1; }} \
         return (slot.register.channel as Int) + (bumped as Int) + (original.channel as Int) + 4; }}"
     );

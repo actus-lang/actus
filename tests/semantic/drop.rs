@@ -66,7 +66,7 @@ fn rejects_drop_while_owner_is_frozen_or_exclusively_loaned() {
 /// REQ-OWN-0006, REQ-CLEAN-0012, REQ-OWN-0051, REQ-OWN-0052, REQ-CLEAN-0060, REQ-CLEAN-0062
 #[test]
 fn moved_owner_is_removed_from_drop_plan() {
-    let source = "struct Counter { value: Int, } perform Drop for Counter { verb drop(ins self: Counter) { } } verb consume(dat value: Counter) { } verb main() -> Int { erg counter = Counter { value: 7, }; consume(value: counter); return 0; }";
+    let source = "struct Counter { value: Int, } perform Drop for Counter { verb drop(ins self: Counter) { } } verb consume(dat value: Counter) { } verb main() -> Int { erg counter = Counter { value: 7, }; consume(value: dat counter); return 0; }";
     let model = analyze_source(source).expect("moved owner should be valid");
     let counter_index =
         model.bindings.iter().position(|binding| binding.name == "counter").unwrap();

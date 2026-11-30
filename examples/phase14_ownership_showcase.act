@@ -67,8 +67,8 @@ verb main() -> Int {
         },
         tail: Buffer[3],
     };
-    consume(item: outer.inner.first);
-    consume(item: outer.inner.second);
+    consume(item: dat outer.inner.first);
+    consume(item: dat outer.inner.second);
     erg message = Message.Data(code: 1);
     return case dat message {
         Message.Data { code: value } => static_score + inspected + value,

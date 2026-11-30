@@ -462,7 +462,7 @@ fn imported_facades_preserve_effectful_public_signatures() {
 #[test]
 fn name_resolution_rules_have_positive_and_negative_fixtures() {
     analyze_source(
-        "meta copy struct Point { x: Int, } verb known(erg point: Point) { } verb main() -> Int { erg point = Point { x: 1, }; erg duplicate = copy(value: abs point); known(point: duplicate); return point.x; }",
+        "meta copy struct Point { x: Int, } verb known(erg point: Point) { } verb main() -> Int { erg point = Point { x: 1, }; erg duplicate = copy(value: abs point); known(point: erg duplicate); return point.x; }",
     )
     .expect("known types, fields, and verbs should pass");
 
@@ -500,7 +500,7 @@ fn duplicate_and_call_resolution_rules_have_positive_and_negative_fixtures() {
     );
 
     analyze_source(
-        "verb copy(erg destination: Buffer, erg source: Buffer) { } verb caller() { erg first = Buffer[1]; erg second = Buffer[1]; copy(destination: first, source: second); }",
+        "verb copy(erg destination: Buffer, erg source: Buffer) { } verb caller() { erg first = Buffer[1]; erg second = Buffer[1]; copy(destination: erg first, source: erg second); }",
     )
     .expect("named same-role arguments should disambiguate a call");
     let ambiguous = expect_semantic_error(

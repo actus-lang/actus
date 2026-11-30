@@ -85,17 +85,17 @@ fn a_value_moved_on_the_only_break_path_is_cleaned_up_once() {
         (
             "loop",
             "erg x = Tracker { id: 1, }; erg n: Int = 0; \
-loop { n += 1; if n > 2 { eat(packet: x); break; } } print(9); return n;",
+loop { n += 1; if n > 2 { eat(packet: dat x); break; } } print(9); return n;",
         ),
         (
             "nested",
             "erg x = Tracker { id: 1, }; erg n: Int = 0; \
-loop { loop { n += 1; if n > 2 { eat(packet: x); break; } } break; } print(9); return n;",
+loop { loop { n += 1; if n > 2 { eat(packet: dat x); break; } } break; } print(9); return n;",
         ),
         (
             "every break moves",
             "erg x = Tracker { id: 1, }; erg n: Int = 0; \
-loop { n += 1; if n > 5 { eat(packet: x); break; } if n > 2 { eat(packet: x); break; } } print(9); return n;",
+loop { n += 1; if n > 5 { eat(packet: dat x); break; } if n > 2 { eat(packet: dat x); break; } } print(9); return n;",
         ),
     ] {
         let source = format!("{PRELUDE}verb main() -> Int {{ {body} }}");

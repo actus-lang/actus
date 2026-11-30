@@ -15,7 +15,7 @@ const MANIFEST: &str =
     "[package]\nname = \"served\"\nversion = \"0.1.0\"\nedition = \"alpha\"\nentry = \"main\"\n";
 const EMPTY_MAIN: &str = "verb main() {\n}\n";
 /// `data` is moved by the call on line 5; `later` is declared on line 6.
-const MOVE_MAIN: &str = "verb take(dat bytes: Buffer) {\n}\nverb main() -> Int {\n    erg data = Buffer[2];\n    take(bytes: data);\n    erg later: u32 = 1u32;\n    return 0;\n}\n";
+const MOVE_MAIN: &str = "verb take(dat bytes: Buffer) {\n}\nverb main() -> Int {\n    erg data = Buffer[2];\n    take(bytes: dat data);\n    erg later: u32 = 1u32;\n    return 0;\n}\n";
 const MISSING_ROLE: &str = "verb bump(ins value: Int) {\n    value += 1;\n}\n\nverb main() {\n    erg a: Int = 2;\n    bump(value: a);\n}\n";
 const WRONG_PARAMETER: &str = "verb scale(abs value: Int, abs factor: Int) -> Int {\n    return value * factor;\n}\n\nverb main() {\n    erg a: Int = 2;\n    erg b: Int = 3;\n    print(scale(value: abs a, factr: abs b));\n}\n";
 const MOVED_BUFFER_ERROR: &str = "verb finish(dat data: Buffer) {\n    drop(data);\n}\n\nverb main() {\n    erg data: Buffer = Buffer[4];\n    finish(data: dat data);\n    print(buffer_length(buffer: abs data));\n}\n";
@@ -524,7 +524,7 @@ fn binding_state_is_the_state_at_the_line_asked_about() {
             "kind": "moved",
             "cause": { "kind": "dat_argument", "callee": "take", "parameter": "bytes" },
             "line": 5,
-            "column": 17,
+            "column": 21,
         })
     );
     fs::remove_dir_all(&root).expect("remove the project");

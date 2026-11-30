@@ -96,18 +96,22 @@ fn accepted_programs() -> Vec<(&'static str, String)> {
     let holder_places = "erg x = g.a.place(value: Node { value: 20, }); \
         erg y = g.a.place(value: Node { value: 22, }); return x.value + y.value;";
     let bodies = [
-        ("erg-arena-parameter", format!("erg r = Arena[64](); erg b = give(a: r); {places}")),
+        ("erg-arena-parameter", format!("erg r = Arena[64](); erg b = give(a: erg r); {places}")),
         (
             "dat-arena-parameter",
-            format!("erg r = Arena[64](); erg b = hand_back(held: r); {places}"),
+            format!("erg r = Arena[64](); erg b = hand_back(held: dat r); {places}"),
         ),
         (
             "erg-holder-parameter",
-            format!("erg h = Hv {{ a: Arena[64](), }}; erg g = give_holder(h: h); {holder_places}"),
+            format!(
+                "erg h = Hv {{ a: Arena[64](), }}; erg g = give_holder(h: erg h); {holder_places}"
+            ),
         ),
         (
             "dat-holder-parameter",
-            format!("erg h = Hv {{ a: Arena[64](), }}; erg g = hand_holder(h: h); {holder_places}"),
+            format!(
+                "erg h = Hv {{ a: Arena[64](), }}; erg g = hand_holder(h: dat h); {holder_places}"
+            ),
         ),
         (
             "ins-arena-replaced",

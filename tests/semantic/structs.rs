@@ -202,7 +202,7 @@ fn rejects_missing_unknown_and_invalid_field_access() {
 #[test]
 fn rejects_whole_struct_use_after_dat_transfer() {
     let error = analyze_source(
-        "struct Point { x: Int, } verb consume(dat point: Point) { } verb broken() { erg point = Point { x: 1, }; consume(point: point); inspect(point.x); }",
+        "struct Point { x: Int, } verb consume(dat point: Point) { } verb broken() { erg point = Point { x: 1, }; consume(point: dat point); inspect(point.x); }",
     )
     .expect_err("moved structs must not be reused");
     assert!(matches!(
@@ -214,7 +214,7 @@ fn rejects_whole_struct_use_after_dat_transfer() {
 #[test]
 fn rejects_partial_struct_use_after_field_move() {
     let error = analyze_source(
-        "struct Holder { erg payload: Buffer, value: Int, } verb consume(dat payload: Buffer) { drop(payload); } verb broken() { erg holder = Holder { payload: Buffer[4], value: 1, }; consume(payload: holder.payload); inspect(holder.payload); }",
+        "struct Holder { erg payload: Buffer, value: Int, } verb consume(dat payload: Buffer) { drop(payload); } verb broken() { erg holder = Holder { payload: Buffer[4], value: 1, }; consume(payload: dat holder.payload); inspect(holder.payload); }",
     )
     .expect_err("partially moved structs must not be reused");
     assert!(matches!(
@@ -227,7 +227,7 @@ fn rejects_partial_struct_use_after_field_move() {
 #[test]
 fn tracks_nested_partial_moves_as_paths_for_lifo_cleanup() {
     let model = analyze_source(
-        "struct Inner { erg first: Buffer, erg second: Buffer, } struct Outer { erg inner: Inner, } verb consume(dat item: Buffer) { drop(item); } verb main() { erg outer = Outer { inner: Inner { first: Buffer[1], second: Buffer[2], }, }; consume(item: outer.inner.first); consume(item: outer.inner.second); }",
+        "struct Inner { erg first: Buffer, erg second: Buffer, } struct Outer { erg inner: Inner, } verb consume(dat item: Buffer) { drop(item); } verb main() { erg outer = Outer { inner: Inner { first: Buffer[1], second: Buffer[2], }, }; consume(item: dat outer.inner.first); consume(item: dat outer.inner.second); }",
     )
     .expect("nested field moves should remain valid and deterministic");
 
@@ -260,7 +260,7 @@ fn tracks_nested_partial_moves_as_paths_for_lifo_cleanup() {
 #[test]
 fn rejects_nested_move_that_overlaps_an_existing_partial_move() {
     let error = analyze_source(
-        "struct Inner { erg first: Buffer, } struct Outer { erg inner: Inner, } verb consume(dat item: Inner) { } verb consume_buffer(dat item: Buffer) { drop(item); } verb main() { erg outer = Outer { inner: Inner { first: Buffer[1], }, }; consume(item: outer.inner); consume_buffer(item: outer.inner.first); }",
+        "struct Inner { erg first: Buffer, } struct Outer { erg inner: Inner, } verb consume(dat item: Inner) { } verb consume_buffer(dat item: Buffer) { drop(item); } verb main() { erg outer = Outer { inner: Inner { first: Buffer[1], }, }; consume(item: dat outer.inner); consume_buffer(item: outer.inner.first); }",
     )
     .expect_err("a nested field cannot be moved after its parent was moved");
 

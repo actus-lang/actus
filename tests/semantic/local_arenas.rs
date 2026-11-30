@@ -103,7 +103,7 @@ fn rejects_returning_an_array_that_holds_a_local_holder() {
 /// REQ-OWN-0001, BUG-0143
 #[test]
 fn rejects_returning_a_local_arena_that_a_call_hands_back() {
-    let source = "verb f() -> Arena[64] { erg l = Arena[64](); return pass(held: l); }";
+    let source = "verb f() -> Arena[64] { erg l = Arena[64](); return pass(held: dat l); }";
     assert_eq!(escape_of("through a call", source), names("l", Some("pass(..)"), None));
 }
 
@@ -164,7 +164,7 @@ fn accepts_returning_an_arena_parameter_it_owns() {
         ("dat arena", "verb f(dat a: Arena[64]) -> Arena[64] { return a; }"),
         ("erg holder", "verb f(erg h: Hv) -> Hv { return h; }"),
         ("dat holder", "verb f(dat h: Hv) -> Hv { return h; }"),
-        ("through a call", "verb f(dat a: Arena[64]) -> Arena[64] { return pass(held: a); }"),
+        ("through a call", "verb f(dat a: Arena[64]) -> Arena[64] { return pass(held: dat a); }"),
     ] {
         analyze_source(&format!("{PRELUDE}{source}"))
             .unwrap_or_else(|error| panic!("{label}: {error:?}"));

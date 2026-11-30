@@ -47,7 +47,7 @@ append_timestamp(buf: ins my_buf);
 The role before the argument expression is mandatory.
 
 Superseded in part by ADR-0060: the compiler infers an omitted `abs` or `ins`
-role where ADR-0060 allows it; `erg` and `dat` are always written.
+role where ADR-0060 allows it; `erg` and `dat` are always written. ADR-0060 REQ-OWN-0078 states which `erg` and `dat` arguments must carry the role.
 
 [REQ-VIEW-0048] The compiler verifies that the call-site role and the declared
 parameter role agree.

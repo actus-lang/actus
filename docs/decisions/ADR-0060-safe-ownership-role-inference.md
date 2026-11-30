@@ -36,6 +36,12 @@ resolved parameter role is `abs` or `ins`:
 6. [REQ-OWN-0063] If an omitted role cannot be proven by this profile, existing argument-role
    validation rejects the call. The caller must write the explicit role.
 
+[REQ-OWN-0078] An argument to an `erg` or `dat` parameter that is a binding or a field path of a non-scalar value must be written with its role; an omitted role is rejected with `E1016`, and the fix writes the declared role. A scalar value and a fresh owned value need no role.
+
+The rule follows from the role model: a participant that is handed over must be named as handed over. An `erg` or `dat` argument that is a binding or a field path moves its source out of the caller (ADR-0124), so the call site is the only place where the reader sees that the caller gives the value up. A scalar is a value that is copied (ADR-0126) and a fresh owned value belongs to nobody else (ADR-0129), so nothing leaves the caller and the role adds no information. For a parameter of generic type the argument's own type decides. The fix inserts the role the parameter declares, which is the role the compiler already executed, so it is `safe` and the meaning of the program does not change. The explicit receiver form `verb(self: x)` is an ordinary argument and follows the rule.
+
+Until ADR-0134 removes the method-call form, a receiver written as `x.verb()` is exempt from REQ-OWN-0078: the form has no place for a role. ADR-0134 moves these three tests to the explicit form `verb(self: dat x)`: tests/semantic/roles.rs `resolves_dat_receivers_and_moves_the_receiver_owner`, tests/semantic/structs.rs `resolves_owned_dat_method_receivers_and_moves_the_receiver` and tests/structs_cli.rs `executes_direct_dat_method_dispatch`.
+
 The AST keeps the parsed role and role span. Semantic analysis creates a
 resolved argument view for validation and records whether each call argument
 was explicit or inferred in the semantic model. Native lowering consumes the

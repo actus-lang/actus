@@ -130,7 +130,7 @@ fn rejects_an_arena_move_while_a_view_of_a_placed_value_is_live() {
 #[test]
 fn rejects_a_placed_value_read_after_its_arena_is_released() {
     for (label, consume) in [
-        ("move", "take(arena: arena);"),
+        ("move", "take(arena: dat arena);"),
         ("drop", "drop(arena);"),
         ("block move", "{ erg other = arena; }"),
     ] {
@@ -160,7 +160,7 @@ fn rejects_the_reported_move_with_a_live_view_and_a_later_read() {
 fn ends_a_view_with_the_block_that_holds_it() {
     for (label, consume) in [
         ("drop", "drop(arena);"),
-        ("dat argument", "take(arena: arena);"),
+        ("dat argument", "take(arena: dat arena);"),
         ("owner binding", "erg other = arena;"),
     ] {
         analyze_with_prelude(&format!(
@@ -179,7 +179,7 @@ fn accepts_arena_uses_that_the_adr_allows() {
         ),
         ("placed value read before the drop", "print(node.value); drop(arena);"),
         ("placed value kept by the new owner", "erg other = arena; print(node.value);"),
-        ("unused placed value before a move", "take(arena: arena);"),
+        ("unused placed value before a move", "take(arena: dat arena);"),
         ("view in a nested block", "{ { abs view = ref node; print(view.value); } } drop(arena);"),
         ("scope end release", "abs view = ref node; print(view.value);"),
     ] {

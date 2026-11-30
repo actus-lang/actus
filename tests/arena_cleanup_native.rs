@@ -61,7 +61,7 @@ verb pass(dat held: Arena[64]) -> Arena[64] { return held; } ";
 #[test]
 fn keeps_placed_values_intact_after_a_loan_and_a_move_into_a_callee() {
     let source = format!(
-        "{PRELUDE}verb main() -> Int {{ erg arena: Arena[64] = Arena[64](); erg first = arena.place(value: Node {{ value: 20, }}); lend(held: ins arena); erg second = arena.place(value: Node {{ value: 22, }}); erg total = first.value + second.value; take(held: arena); return total; }}"
+        "{PRELUDE}verb main() -> Int {{ erg arena: Arena[64] = Arena[64](); erg first = arena.place(value: Node {{ value: 20, }}); lend(held: ins arena); erg second = arena.place(value: Node {{ value: 22, }}); erg total = first.value + second.value; take(held: dat arena); return total; }}"
     );
     assert_eq!(run_on_every_backend("callee", &source), BACKENDS_BUILT);
 }
@@ -85,7 +85,7 @@ fn places_through_the_binding_an_arena_moved_into() {
 #[test]
 fn places_through_the_arena_a_callee_returned() {
     let source = format!(
-        "{PRELUDE}verb main() -> Int {{ erg arena: Arena[64] = Arena[64](); erg back: Arena[64] = pass(held: arena); erg first = back.place(value: Node {{ value: 20, }}); erg second = back.place(value: Node {{ value: 22, }}); return first.value + second.value; }}"
+        "{PRELUDE}verb main() -> Int {{ erg arena: Arena[64] = Arena[64](); erg back: Arena[64] = pass(held: dat arena); erg first = back.place(value: Node {{ value: 20, }}); erg second = back.place(value: Node {{ value: 22, }}); return first.value + second.value; }}"
     );
     assert_eq!(run_on_every_backend("returned", &source), BACKENDS_BUILT);
 }
@@ -93,7 +93,7 @@ fn places_through_the_arena_a_callee_returned() {
 #[test]
 fn places_in_a_nested_scope_that_gives_the_arena_away() {
     let source = format!(
-        "{PRELUDE}verb main() -> Int {{ erg total: Int = 0; {{ erg arena: Arena[64] = Arena[64](); erg first = arena.place(value: Node {{ value: 20, }}); erg second = arena.place(value: Node {{ value: 22, }}); total = first.value + second.value; take(held: arena); }} return total; }}"
+        "{PRELUDE}verb main() -> Int {{ erg total: Int = 0; {{ erg arena: Arena[64] = Arena[64](); erg first = arena.place(value: Node {{ value: 20, }}); erg second = arena.place(value: Node {{ value: 22, }}); total = first.value + second.value; take(held: dat arena); }} return total; }}"
     );
     assert_eq!(run_on_every_backend("nested", &source), BACKENDS_BUILT);
 }

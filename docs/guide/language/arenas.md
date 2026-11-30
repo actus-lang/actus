@@ -172,7 +172,7 @@ verb give(erg arena: Arena[64]) -> Arena[64] {
 
 verb main() -> Int {
     erg arena: Arena[64] = Arena[64]();
-    erg back: Arena[64] = give(arena: arena);
+    erg back: Arena[64] = give(arena: erg arena);
     erg node = back.place(value: Node { value: 42, });
     return node.value;
 }
@@ -258,7 +258,7 @@ verb fill(dat scene: Scene) -> Int {
 
 verb main() -> Int {
     erg scene = Scene { nodes: Arena[256](), };
-    return fill(scene: scene);
+    return fill(scene: dat scene);
 }
 ```
 

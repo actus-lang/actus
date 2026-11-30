@@ -130,7 +130,7 @@ fn applies_generic_enum_ownership_to_payload_cleanup() {
 #[test]
 fn rejects_use_after_move_for_generic_enum_owners() {
     let error = analyze_source(
-        "enum Box[T] { Some(T), None, } verb consume(dat item: Box[Int]) { } verb main(erg item: Box[Int]) { consume(item: item); return item; }",
+        "enum Box[T] { Some(T), None, } verb consume(dat item: Box[Int]) { } verb main(erg item: Box[Int]) { consume(item: dat item); return item; }",
     )
     .expect_err("moved generic enum owners must not be reused");
     assert!(matches!(error.kind, SemanticErrorKind::UseAfterMove { name } if name == "item"));

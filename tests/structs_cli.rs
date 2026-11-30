@@ -281,7 +281,7 @@ fn executes_result_constructors_inside_nested_case_blocks() {
 #[test]
 fn avoids_double_drop_after_moving_owned_field() {
     build_and_run(
-        "struct Holder { erg payload: Buffer, value: Int, } verb consume(dat payload: Buffer) -> Int { drop(payload); return 0; } verb main() -> Int { erg holder = Holder { payload: Buffer[4], value: 42, }; consume(payload: holder.payload); return 42; }\n",
+        "struct Holder { erg payload: Buffer, value: Int, } verb consume(dat payload: Buffer) -> Int { drop(payload); return 0; } verb main() -> Int { erg holder = Holder { payload: Buffer[4], value: 42, }; consume(payload: dat holder.payload); return 42; }\n",
         "partial-move",
         42,
     );

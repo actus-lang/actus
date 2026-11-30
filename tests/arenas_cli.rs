@@ -92,7 +92,7 @@ fn check_rejects_an_arena_moved_while_a_view_is_live() {
 fn check_accepts_an_arena_released_after_its_view_block_ends() {
     let place =
         "erg arena: Arena[64] = Arena[64](); erg node = arena.place(value: Node { value: 1, }); ";
-    for (label, consume) in [("take", "take(arena: arena);"), ("drop", "drop(arena);")] {
+    for (label, consume) in [("take", "take(arena: dat arena);"), ("drop", "drop(arena);")] {
         let result = check_arena_program(
             &format!("{place}{{ abs view = ref node; print(view.value); }} {consume}"),
             label,

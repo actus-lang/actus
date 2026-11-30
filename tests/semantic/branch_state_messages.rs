@@ -56,7 +56,7 @@ fn a_loop_that_moves_before_break_names_the_loop_exits() {
 #[test]
 fn a_short_circuit_operand_that_moves_names_the_operator() {
     let (code, message) = semantic_error(
-        "verb eat(dat b: Buffer) -> Bool { return true; } verb main() { erg data: Buffer = Buffer[4]; erg flag: Bool = true; if flag && eat(data) { } }",
+        "verb eat(dat b: Buffer) -> Bool { return true; } verb main() { erg data: Buffer = Buffer[4]; erg flag: Bool = true; if flag && eat(dat data) { } }",
     );
     assert_eq!(code, "E1061");
     assert_eq!(

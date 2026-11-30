@@ -36,7 +36,7 @@ fn a_pack_moves_through_every_operation() {
         ),
         ("option payload", "erg held = Option[Cell].Some(source);"),
         ("result payload", "erg held = Result[Cell, Int].Ok(source);"),
-        ("erg argument", "take_erg(held: source);"),
+        ("erg argument", "take_erg(held: erg source);"),
         ("explicit erg argument", "take_erg(held: erg source);"),
         ("dat argument", "take_dat(held: dat source);"),
         ("element assignment", "erg items: Array[Cell, 2] = Array[Cell, 2](); items[0] = source;"),
@@ -103,7 +103,7 @@ fn a_written_copy_of_a_pack_is_accepted_wherever_a_value_is_stored() {
         holder.held = copy(value: abs source); \
         erg items: Array[Cell, 2] = Array[Cell, 2](); items[0] = copy(value: abs source); \
         erg option = Option[Cell].Some(copy(value: abs source)); \
-        erg lent = copy(value: abs source); take(held: lent); print(int: source.kind);";
+        erg lent = copy(value: abs source); take(held: erg lent); print(int: source.kind);";
     analyze_source(&format!("{declarations}verb main() {{ {stored} }}"))
         .expect("a written copy leaves the source usable in every position");
 }

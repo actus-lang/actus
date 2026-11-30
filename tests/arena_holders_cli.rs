@@ -126,7 +126,7 @@ erg m = h.a.place(value: Node { value: 22, }); return first.value + m.value;"
                 .to_owned(),
             ONE_RELEASE.to_owned(),
         ),
-        ("dat-to-a-callee", format!("erg h = {BUILD}; return fill(h: h);"), ONE_RELEASE.to_owned()),
+        ("dat-to-a-callee", format!("erg h = {BUILD}; return fill(h: dat h);"), ONE_RELEASE.to_owned()),
         ("ins-loan", format!("erg h = {BUILD}; return lend(h: ins h);"), ONE_RELEASE.to_owned()),
         (
             "explicit-drop",
@@ -245,10 +245,10 @@ fn check_rejects_the_misuse_of_a_holder_with_its_code_and_no_internal_error() {
     let placed = "erg h = Hv { a: Arena[128](), }; erg n = h.a.place(value: Node { value: 1, }); ";
     for (label, body, code) in [
         ("drop-with-a-live-view", format!("{placed}abs v = ref n; drop(h); print(v.value);"), "E1079"),
-        ("dat-with-a-live-view", format!("{placed}abs v = ref n; take(h: h); print(v.value);"), "E1079"),
+        ("dat-with-a-live-view", format!("{placed}abs v = ref n; take(h: dat h); print(v.value);"), "E1079"),
         ("rebind-with-a-live-view", format!("{placed}abs v = ref n; erg o = h; print(v.value);"), "E1079"),
         ("read-after-drop", format!("{placed}drop(h); print(n.value);"), "E1079"),
-        ("read-after-dat", format!("{placed}take(h: h); print(n.value);"), "E1079"),
+        ("read-after-dat", format!("{placed}take(h: dat h); print(n.value);"), "E1079"),
         (
             "arena-moved-with-a-live-view",
             "erg arena: Arena[128] = Arena[128](); erg first = arena.place(value: Node { value: 1, }); abs v = ref first; erg h = Hv { a: arena, }; print(v.value);".to_owned(),
