@@ -51,8 +51,11 @@ it, and the ownership and access state after it. The kinds are:
 - joined: after an `if`, a `case` or a loop, the states of the paths are
   joined.
 
-[REQ-OWN-0074] A loop body is analyzed once, from the state on entry, so a loop
-has a `joined` event after it and no event at the start of an iteration. The
+[REQ-OWN-0074] A loop body is analyzed once, from the state on entry, so the
+paths that leave a loop join after it: a binding that they leave in another
+state than it had gets a `joined` event there, as every event records a
+change of state (REQ-OWN-0073), and no event is recorded at the start of an
+iteration. The
 cause of an event names the construct as data: the callee and parameter of a
 `dat` argument or a loan, the borrow of a view and, when the view is stored in
 an existing binding, that binding.

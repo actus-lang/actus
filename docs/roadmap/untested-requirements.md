@@ -18,7 +18,6 @@ rule on the list has a test. The list must be empty before Actus 1.0.
 - REQ-CLEAN-0024 — no test or check shows that code generation emits no drop flag or other hidden run-time ownership state, for example by inspecting the generated code of a conditional move.
 - REQ-VIEW-0040 — no test rejects `case dat make()` or `f(x: abs make())` with `E1050` or `E1016`.
 - REQ-CLEAN-0045 — no test shows that the value of a nested `?` lives in its generated local until the end of the scope.
-- REQ-CG-0008 — no test reaches the expression lowering with a `?` to show the internal error.
 - REQ-CLEAN-0052 — no test rejects a drop contract that takes ownership of its value again.
 - REQ-CLEAN-0053 — no test shows that a scalar is never released and that a scalar moved in the right operand of `&&` or `||` needs no join.
 - REQ-CLEAN-0033 — no native test gives the elements of an array distinct drop output, so the release order (last element first) is not checked.
@@ -38,7 +37,6 @@ rule on the list has a test. The list must be empty before Actus 1.0.
 - REQ-VIEW-0089 — no test shows that an `abs` or `ins` region view prevents a remap, publication, cancellation or close while it is live.
 - REQ-CLEAN-0078 — no test shows that a `zero_on_drop` value is zeroed only when its owner is cleaned up and that borrowing it never clears it.
 - REQ-CLEAN-0080 — no test shows that the zeroing of a `zero_on_drop` owner runs after the cleanup of its nested fields.
-- REQ-OWN-0074 — no test shows that a loop body is analyzed once and records a `joined` event after the loop and none at the start of an iteration.
 - REQ-OWN-0075 — no test shows that the analysis never reads the history to decide anything, for example by comparing its result with a run that has no history.
 - REQ-CLEAN-0079 — the native test covers the scope exit of a `zero_on_drop` owner only, not explicit drop, early return, loop exits or transfer paths.
 - REQ-CG-0014 — cross-unit dynamic passing is not enabled yet (ADR-0017 implementation gate), so no test can pass a dynamic object across an Actus unit boundary as two ABI words.
