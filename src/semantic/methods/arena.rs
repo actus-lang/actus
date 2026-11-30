@@ -25,6 +25,7 @@ impl Analyzer {
             .map(|arena_id| self.visit_arena_place(receiver, arena_id, arguments, span))
     }
 
+    /// REQ-VIEW-0074: a value placed in an arena carries its provenance; mixing arenas is rejected.
     fn visit_arena_place(
         &mut self,
         receiver: &Expr,
@@ -64,6 +65,7 @@ impl Analyzer {
         self.arena_provenances(expression).into_iter().next()
     }
 
+    /// REQ-VIEW-0076: an arena parameter or binding carries the provenance of its arena.
     pub(in crate::semantic) fn record_binding_arena_provenance(
         &mut self,
         binding_index: usize,

@@ -255,6 +255,9 @@ fn normalize_nested_expression(expression: &mut Expr) -> (Vec<Stmt>, Expr) {
     (Vec::new(), expression.clone())
 }
 
+/// REQ-OWN-0066, REQ-OWN-0067: a generated `erg` local is passed as `abs` and is local to the call.
+/// REQ-OWN-0068: it never changes the ownership state of an input binding. REQ-CLEAN-0072: it is
+/// released with the call scope.
 fn materialize_arguments(
     callee: &str,
     arguments: &mut [Argument],
@@ -388,6 +391,7 @@ mod tests {
         crate::parser::parse(tokens).expect("source should parse")
     }
 
+    /// REQ-OWN-0067
     #[test]
     fn materializes_pure_scalar_abs_arguments_in_source_order() {
         let program = parse_source(
@@ -467,6 +471,7 @@ mod tests {
         assert_eq!(name, "__actus_generated_1");
     }
 
+    /// REQ-OWN-0068
     #[test]
     fn generated_read_does_not_hide_a_prior_move() {
         let program = parse_source(

@@ -16,6 +16,7 @@ impl Analyzer {
     /// not arena owners are ignored.
     /// REQ-VIEW-0041, REQ-VIEW-0042: an arena or a holder cannot be moved or dropped while a view
     /// of its values is live.
+    /// REQ-VIEW-0075, REQ-VIEW-0082: an arena cannot be moved or dropped while a derived view is live.
     pub(in crate::semantic) fn ensure_arena_references_inactive(
         &self,
         arena_index: usize,

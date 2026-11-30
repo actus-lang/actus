@@ -126,7 +126,7 @@ fn a_view_stored_through_an_ins_element_must_come_from_an_abs_parameter() {
     .expect("a view of an abs parameter may be stored through an ins element");
 }
 
-/// REQ-VIEW-0023
+/// REQ-VIEW-0023, REQ-VIEW-0081
 #[test]
 fn a_view_stored_in_an_element_freezes_its_source() {
     let error = analyze_main(

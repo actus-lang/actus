@@ -6,7 +6,7 @@ use super::harness::{
     BACKENDS_BUILT, CFG, GUARDED, HOLDER, PAIR, PRELUDE, check, run_on_every_backend,
 };
 
-/// REQ-CLEAN-0002, REQ-CLEAN-0022
+/// REQ-CLEAN-0002, REQ-CLEAN-0022, REQ-CLEAN-0056, REQ-CLEAN-0065, REQ-CLEAN-0066
 #[test]
 fn an_early_return_cleans_up_every_owned_aggregate_once() {
     let source = format!(
@@ -17,13 +17,13 @@ verb main() -> Int {{ erg r: Int = pick(); print(9); return r; }}"
     assert_eq!(run_on_every_backend("early-return", &source, "7\n2\n1\n9\n", 5), BACKENDS_BUILT);
 }
 
-/// REQ-CLEAN-0002
+/// REQ-CLEAN-0002, REQ-CLEAN-0065, REQ-CLEAN-0066
 #[test]
 fn a_break_cleans_up_the_aggregates_of_the_loop_body_once() {
     check("break", &format!("loop {{ {CFG} {PAIR} print(8); break; }} print(9);"), "8\n2\n1\n9\n");
 }
 
-/// REQ-CLEAN-0025
+/// REQ-CLEAN-0025, REQ-CLEAN-0060, REQ-CLEAN-0062
 #[test]
 fn a_dat_parameter_consumed_on_one_return_path_is_cleaned_up_once_on_each_path() {
     for (label, condition, expected) in
@@ -53,7 +53,7 @@ verb main() -> Int {{ route(); print(9); return 5; }}"
     }
 }
 
-/// REQ-CLEAN-0022
+/// REQ-CLEAN-0022, REQ-CLEAN-0077
 #[test]
 fn a_loop_that_returns_cleans_up_the_owners_of_every_scope_it_leaves() {
     let source = format!(
@@ -67,7 +67,7 @@ verb main() -> Int {{ erg r: Int = search(); print(9); return 5; }}"
     );
 }
 
-/// REQ-CLEAN-0023
+/// REQ-CLEAN-0023, REQ-CLEAN-0059, REQ-CLEAN-0060
 #[test]
 fn a_return_whose_operand_moves_the_owner_does_not_release_it_again() {
     let source = format!(
@@ -77,7 +77,7 @@ verb main() -> Int {{ erg r: Int = relay(); print(r); return 5; }}"
     assert_eq!(run_on_every_backend("return-moves", &source, "2\n1\n5\n", 5), BACKENDS_BUILT);
 }
 
-/// REQ-CLEAN-0025
+/// REQ-CLEAN-0025, REQ-CLEAN-0076
 #[test]
 fn a_returned_case_releases_an_owner_only_where_no_arm_moved_it() {
     for (label, flag, expected) in
@@ -92,7 +92,7 @@ verb main() -> Int {{ erg f: Bool = {flag}; erg r: Int = route(flag: erg f); pri
     }
 }
 
-/// REQ-CLEAN-0022
+/// REQ-CLEAN-0022, REQ-CLEAN-0065
 #[test]
 fn a_continue_releases_the_owners_of_the_iteration_it_ends() {
     check(

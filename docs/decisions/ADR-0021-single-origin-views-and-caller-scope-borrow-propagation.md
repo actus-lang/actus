@@ -31,8 +31,8 @@ simple enough to be checked locally and must reject ambiguous origins.
 
 ## Decision
 
-An `abs` return is a non-owning view whose source is exactly one `abs` input
-parameter. The return syntax is:
+[REQ-VIEW-0057] An `abs` return is a non-owning view whose source is exactly one
+`abs` input parameter. The return syntax is:
 
 ```actus
 verb sub_slice(
@@ -44,8 +44,8 @@ verb sub_slice(
 }
 ```
 
-The single-origin rule applies to ordinary verbs and methods. A method receiver
-declared as `abs self` counts as the one `abs` source parameter:
+[REQ-VIEW-0058] The single-origin rule applies to ordinary verbs and methods. A
+method receiver declared as `abs self` counts as the one `abs` source parameter:
 
 ```actus
 verb sub_slice(abs self: Buffer, start: Usize, len: Usize) -> abs Slice {
@@ -57,7 +57,7 @@ The rule is based on the declared access role, not on the parameter name.
 
 ## Single Origin Invariant
 
-An `abs` return is valid only when all of the following hold:
+[REQ-VIEW-0059] An `abs` return is valid only when all of the following hold:
 
 1. The verb has exactly one `abs` input parameter, including `abs self`.
 2. The returned expression is that parameter or a supported derivation from it.
@@ -65,10 +65,11 @@ An `abs` return is valid only when all of the following hold:
 4. The source owner remains live for the returned view's caller scope.
 5. The returned value is never treated as an owned resource.
 
-Scalar parameters do not count as view origins. Thus a verb with one `abs`
-buffer and scalar indexes remains valid.
+[REQ-VIEW-0060] Scalar parameters do not count as view origins. Thus a verb with
+one `abs` buffer and scalar indexes remains valid.
 
-Two or more `abs` parameters make an unqualified `abs` return invalid:
+[REQ-VIEW-0061] Two or more `abs` parameters make an unqualified `abs` return
+invalid:
 
 ```actus
 verb choose(abs left: Buffer, abs right: Buffer) -> abs Slice {
@@ -94,7 +95,7 @@ Origin:
   Multiple(origins)
 ```
 
-The following forms are valid when they preserve the one origin:
+[REQ-VIEW-0062] The following forms are valid when they preserve the one origin:
 
 ```actus
 return input;
@@ -102,7 +103,7 @@ return input.raw_slice(start, len);
 return input.field;
 ```
 
-The following form is rejected:
+[REQ-VIEW-0063] The following form is rejected:
 
 ```actus
 verb invalid(abs input: Buffer) -> abs Slice {
@@ -111,14 +112,14 @@ verb invalid(abs input: Buffer) -> abs Slice {
 }
 ```
 
-An unknown call, a value derived from a local owner, or a combination of two
-different view sources produces `Unknown` or multiple origins and cannot be
-returned as `abs`.
+[REQ-VIEW-0064] An unknown call, a value derived from a local owner, or a
+combination of two different view sources produces `Unknown` or multiple origins
+and cannot be returned as `abs`.
 
-The set of origin-preserving operations must be explicit in the semantic
-model. A method is not origin-preserving merely because its receiver has an
-`abs` role; its declaration or intrinsic contract must say that it returns a
-view derived from that receiver.
+[REQ-VIEW-0065] The set of origin-preserving operations must be explicit in the
+semantic model. A method is not origin-preserving merely because its receiver
+has an `abs` role; its declaration or intrinsic contract must say that it
+returns a view derived from that receiver.
 
 ## Caller-scope propagation
 
@@ -147,9 +148,10 @@ during view:  buffer = Active + Frozen
 after scope:  buffer = Active + Mutable
 ```
 
-The callee reports an origin contract. It does not leave a borrow record in
-the callee's scope. The caller creates the borrow record for the returned view,
-and the caller's scope owns the corresponding end-borrow action.
+[REQ-VIEW-0066] The callee reports an origin contract. It does not leave a
+borrow record in the callee's scope. The caller creates the borrow record for
+the returned view, and the caller's scope owns the corresponding end-borrow
+action.
 
 In the current implementation, the callee's `abs` return contract is stored in
 its signature. At the call site, the argument origin is resolved to the
@@ -160,13 +162,13 @@ and freezes the binding until the record is ended.
 
 An `abs` view:
 
-- does not transfer ownership;
-- does not receive an owned drop action;
-- cannot be passed to `dat`;
-- cannot be passed to `ins`;
-- prevents moving or dropping its source owner while it is live;
-- ends its borrow at the enclosing caller scope;
-- thaws the source owner only after all derived views from that source end.
+- [REQ-OWN-0055] does not transfer ownership;
+- [REQ-CLEAN-0063] does not receive an owned drop action;
+- [REQ-VIEW-0067] cannot be passed to `dat`;
+- [REQ-VIEW-0068] cannot be passed to `ins`;
+- [REQ-VIEW-0069] prevents moving or dropping its source owner while it is live;
+- [REQ-VIEW-0070] ends its borrow at the enclosing caller scope;
+- [REQ-VIEW-0071] thaws the source owner only after all derived views from that source end.
 
 The source owner cannot be destroyed while a returned view is live:
 
@@ -175,7 +177,9 @@ abs view = sub_slice(input: abs buffer, start: 0, len: 10);
 drop(buffer); // rejected: the view still refers to buffer
 ```
 
-Nested views must preserve the same root origin. A view derived from a view is
+[REQ-VIEW-0072] Nested views must preserve the same root origin.
+
+[REQ-CLEAN-0064] A view derived from a view is
 not a new independent owner and does not create a second cleanup path.
 
 ## Type and AST obligations

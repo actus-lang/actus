@@ -154,6 +154,8 @@ impl Analyzer {
         Ok(())
     }
 
+    /// REQ-VIEW-0066: the caller records the borrow of a returned view and freezes the source owner.
+    /// REQ-OWN-0055: the returned view does not transfer ownership; the source owner stays active.
     pub(super) fn register_origin_borrow(
         &mut self,
         origin: &Origin,

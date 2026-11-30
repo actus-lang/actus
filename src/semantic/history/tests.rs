@@ -31,6 +31,7 @@ fn kinds(model: &SemanticModel, name: &str) -> Vec<OwnershipEventKind> {
 
 const BRANCHES: &str = "verb main(abs flag: Bool) -> Int {\n    erg data = Buffer[2];\n    if flag {\n        take(bytes: data);\n        return 0;\n    } else {\n        observe(bytes: abs data);\n    }\n    return 1;\n}\n";
 
+/// REQ-OWN-0077
 #[test]
 fn the_else_branch_sees_the_owner_the_then_branch_moved() {
     let source = format!("{PRELUDE}{BRANCHES}");
@@ -50,6 +51,7 @@ fn the_else_branch_sees_the_owner_the_then_branch_moved() {
     assert_eq!(after.ownership, OwnershipState::Active, "the path that moved it left the verb");
 }
 
+/// REQ-OWN-0073
 #[test]
 fn a_dat_argument_records_its_callee_and_parameter() {
     let source = format!(
@@ -68,6 +70,7 @@ fn a_dat_argument_records_its_callee_and_parameter() {
     assert_eq!(events[0].span.start, argument);
 }
 
+/// REQ-OWN-0073
 #[test]
 fn an_explicit_drop_is_recorded() {
     let source = format!(
@@ -80,6 +83,7 @@ fn an_explicit_drop_is_recorded() {
     assert_eq!(first[0].ownership_after, OwnershipState::Dropped);
 }
 
+/// REQ-OWN-0073
 #[test]
 fn a_field_moved_out_and_assigned_again_is_a_partial_move_then_a_reinitialization() {
     let source = "struct Cfg { erg a: Buffer, erg b: Buffer, }\nverb sink(dat x: Buffer) { drop(x); }\nverb main() -> Int {\n    erg c: Cfg = Cfg { a: Buffer[1], b: Buffer[1], };\n    sink(x: dat c.b);\n    c.b = Buffer[4];\n    return 0;\n}\n";
@@ -94,7 +98,7 @@ fn a_field_moved_out_and_assigned_again_is_a_partial_move_then_a_reinitializatio
     assert_eq!(events[1].cause, OwnershipCause::FieldAssignment { field: "b".to_owned() });
 }
 
-/// REQ-OWN-0049, REQ-CLEAN-0055
+/// REQ-OWN-0049, REQ-CLEAN-0055, REQ-OWN-0077
 #[test]
 fn an_assignment_to_a_moved_binding_is_a_reinitialization_without_a_drop() {
     let source = format!(
@@ -117,6 +121,7 @@ fn an_assignment_to_a_moved_binding_is_a_reinitialization_without_a_drop() {
     assert!(model.history_disagreements().is_empty());
 }
 
+/// REQ-OWN-0073
 #[test]
 fn replacing_a_held_resource_is_a_drop_that_leaves_the_owner_active() {
     let source = format!(
@@ -132,6 +137,7 @@ fn replacing_a_held_resource_is_a_drop_that_leaves_the_owner_active() {
     assert_eq!(events[0].ownership_after, OwnershipState::Active);
 }
 
+/// REQ-OWN-0073
 #[test]
 fn a_returned_owner_records_the_return() {
     let source = "verb make() -> Buffer {\n    erg data = Buffer[2];\n    return data;\n}\n";
@@ -144,6 +150,7 @@ fn a_returned_owner_records_the_return() {
     );
 }
 
+/// REQ-OWN-0073, REQ-OWN-0077
 #[test]
 fn a_view_freezes_its_owner_and_releases_it_at_the_end_of_the_scope() {
     let source =
@@ -160,6 +167,7 @@ fn a_view_freezes_its_owner_and_releases_it_at_the_end_of_the_scope() {
     assert!(matches!(frozen.access, AccessState::Frozen { .. }));
 }
 
+/// REQ-VIEW-0049, REQ-OWN-0073
 #[test]
 fn an_ins_loan_is_suspended_for_the_call_and_returned_after_it() {
     let source = "verb update(ins slot: Int) {\n    slot += 1;\n}\nverb main() -> Int {\n    erg value = 0;\n    update(slot: ins value);\n    return value;\n}\n";
@@ -182,6 +190,7 @@ fn an_ins_loan_is_suspended_for_the_call_and_returned_after_it() {
     assert_eq!(after.access, AccessState::Mutable);
 }
 
+/// REQ-OWN-0076
 #[test]
 fn a_correct_analysis_has_no_disagreement_and_a_tampered_model_has() {
     let source = format!("{PRELUDE}{BRANCHES}");

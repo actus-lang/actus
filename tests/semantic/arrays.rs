@@ -77,7 +77,7 @@ fn preserves_pattern_payload_types_through_case_results() {
     analyze_source(source).expect("case payload should retain its declared primitive type");
 }
 
-/// REQ-VIEW-0036
+/// REQ-VIEW-0036, REQ-OWN-0058, REQ-VIEW-0081
 #[test]
 fn rejects_nested_mutation_through_an_abs_array_place() {
     let error = analyze_source(

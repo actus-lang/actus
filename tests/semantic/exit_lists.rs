@@ -86,6 +86,7 @@ fn an_assignment_releases_the_replaced_value_unless_the_value_consumed_it() {
     assert!(releases(&model.cleanup_plans[verb.scopes.end - 1].actions, owner));
 }
 
+/// REQ-CLEAN-0068
 #[test]
 fn an_assignment_releases_the_arena_it_replaces_and_the_binding_still_places() {
     let model = analyze_main(
@@ -115,7 +116,7 @@ erg k: Int = case dat held { Slot.Free => 1, _ => 2, };",
     }));
 }
 
-/// REQ-CLEAN-0015, REQ-CLEAN-0023, REQ-CG-0007
+/// REQ-CLEAN-0015, REQ-CLEAN-0023, REQ-CG-0007, REQ-CLEAN-0065
 #[test]
 fn every_exit_list_belongs_to_the_body_that_planned_it() {
     let model = analyze_main("erg b: Buffer = Buffer[1]; if n > 0 { return; } drop(b);")

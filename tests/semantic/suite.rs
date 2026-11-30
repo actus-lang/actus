@@ -77,6 +77,7 @@ fn rejects_borrowing_non_owner_bindings() {
     );
 }
 
+/// REQ-OWN-0052, REQ-OWN-0071
 #[test]
 fn moves_dat_arguments_and_rejects_use_after_move() {
     let error = analyze_source(
@@ -328,7 +329,7 @@ fn plans_lifo_cleanup_and_skips_moved_bindings() {
     );
 }
 
-/// REQ-CLEAN-0011
+/// REQ-CLEAN-0011, REQ-CLEAN-0058, REQ-CLEAN-0063, REQ-CLEAN-0061
 #[test]
 fn plans_borrow_end_before_outer_owner_drop() {
     let model = analyze_source(

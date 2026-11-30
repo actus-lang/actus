@@ -28,7 +28,7 @@ fn rejects_zero_and_non_numeric_arena_capacity() {
     }
 }
 
-/// REQ-VIEW-0032
+/// REQ-VIEW-0032, REQ-VIEW-0073
 #[test]
 fn rejects_arena_derived_reference_escaping_through_return() {
     let error = analyze_source(
@@ -38,7 +38,7 @@ fn rejects_arena_derived_reference_escaping_through_return() {
     assert!(matches!(error, SemanticErrorKind::ArenaReferenceEscape { name } if name == "node"));
 }
 
-/// REQ-VIEW-0033
+/// REQ-VIEW-0033, REQ-VIEW-0073
 #[test]
 fn rejects_arena_reference_assignment_to_an_outer_scope() {
     let error = analyze_source(
@@ -58,7 +58,7 @@ fn rejects_arena_reference_hidden_in_a_returned_struct() {
     assert!(matches!(error, SemanticErrorKind::ArenaReferenceEscape { .. }));
 }
 
-/// REQ-VIEW-0034
+/// REQ-VIEW-0034, REQ-VIEW-0074
 #[test]
 fn rejects_linking_values_from_two_distinct_arenas() {
     let error = analyze_source(
@@ -68,6 +68,7 @@ fn rejects_linking_values_from_two_distinct_arenas() {
     assert!(matches!(error, SemanticErrorKind::CrossArenaReference { .. }));
 }
 
+/// REQ-VIEW-0074
 #[test]
 fn preserves_arena_provenance_through_ins_and_abs_bindings() {
     let model = analyze_source(
@@ -88,6 +89,7 @@ fn analyze_with_prelude(body: &str) -> Result<actus::semantic::SemanticModel, Se
 const PLACE_NODE: &str =
     "erg arena: Arena[64] = Arena[64](); erg node = arena.place(value: Node { value: 1, }); ";
 
+/// REQ-VIEW-0075, REQ-VIEW-0082
 #[test]
 fn rejects_every_arena_move_while_a_view_is_live() {
     for (label, consume) in [
@@ -112,6 +114,7 @@ fn rejects_every_arena_move_while_a_view_is_live() {
     }
 }
 
+/// REQ-VIEW-0075, REQ-VIEW-0082
 #[test]
 fn rejects_an_arena_move_while_an_ins_view_is_live() {
     let error = analyze_with_prelude(
@@ -185,6 +188,7 @@ fn accepts_arena_uses_that_the_adr_allows() {
     }
 }
 
+/// REQ-CLEAN-0068
 #[test]
 fn keeps_arena_provenance_after_the_binding_is_reassigned() {
     analyze_source(
@@ -193,6 +197,7 @@ fn keeps_arena_provenance_after_the_binding_is_reassigned() {
     .expect("an arena binding must still place after it is reassigned");
 }
 
+/// REQ-VIEW-0076
 #[test]
 fn places_into_an_arena_that_a_verb_receives_as_a_parameter() {
     for role in ["ins", "erg", "dat"] {
@@ -204,6 +209,7 @@ fn places_into_an_arena_that_a_verb_receives_as_a_parameter() {
     }
 }
 
+/// REQ-VIEW-0077
 #[test]
 fn rejects_returning_a_value_placed_in_an_arena_parameter() {
     let error = analyze_source(
@@ -213,6 +219,7 @@ fn rejects_returning_a_value_placed_in_an_arena_parameter() {
     assert!(matches!(error, SemanticErrorKind::ArenaReferenceEscape { name } if name == "node"));
 }
 
+/// REQ-VIEW-0076
 #[test]
 fn rejects_linking_a_value_of_an_arena_parameter_with_a_local_arena() {
     let error = analyze_source(
@@ -222,6 +229,7 @@ fn rejects_linking_a_value_of_an_arena_parameter_with_a_local_arena() {
     assert!(matches!(error, SemanticErrorKind::CrossArenaReference { .. }));
 }
 
+/// REQ-VIEW-0077
 #[test]
 fn rejects_storing_a_placed_value_in_an_ins_parameter_that_outlives_the_call() {
     for (label, body) in [("whole binding", "target = node;"), ("field", "holder.inner = node;")] {

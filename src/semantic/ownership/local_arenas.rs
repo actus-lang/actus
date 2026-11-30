@@ -77,6 +77,7 @@ impl Analyzer {
     /// `ins` arena parameter is unaffected: the assignment releases the caller's
     /// arena in place and binds the new one to the callee's own name only. An
     /// `ins` holder parameter would keep the pointer, so it is E1077.
+    /// REQ-CLEAN-0069: assigning a new arena to an `ins` arena parameter stays accepted.
     pub(in crate::semantic) fn check_local_arena_assignment(
         &mut self,
         binding_index: usize,

@@ -58,7 +58,8 @@ impl Analyzer {
     /// never judged.
     /// REQ-OWN-0031, REQ-OWN-0032: a by-value read of an array element is rejected in every
     /// position that stores or hands over a value (`E1010`). REQ-DIAG-0004: the message names the
-    /// path and the fix. REQ-VIEW-0039: a scalar element is never judged.
+    /// path and the fix. REQ-VIEW-0039: a scalar element is never judged. REQ-OWN-0056: the array
+    /// stays the owner of its elements, so none moves out of it.
     fn reject_move_out_of_element(
         &self,
         expression: &Expr,

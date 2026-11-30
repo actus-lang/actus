@@ -20,8 +20,8 @@ lexical scope.
 
 [REQ-CLEAN-0006] Drops execute in strict last-in, first-out order.
 
-The same cleanup plan is used for normal scope exit, explicit return, loop
-control, and error propagation.
+[REQ-CLEAN-0065] The same cleanup plan is used for normal scope exit, explicit
+return, loop control, and error propagation.
 
 [REQ-CLEAN-0007] A resource type declares its cleanup contract through an
 explicit performance of the standard `Drop` role:
@@ -43,7 +43,8 @@ perform Drop for File {
 compiler does not infer a destructor from a field name or a host-language
 implementation detail.
 
-The cleanup action is emitted exactly once for every live owned resource.
+[REQ-CLEAN-0066] The cleanup action is emitted exactly once for every live owned
+resource.
 
 [REQ-CLEAN-0011] `abs` views and `ins` loans are non-owning and never receive
 an owned drop.

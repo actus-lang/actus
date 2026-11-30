@@ -173,6 +173,7 @@ fn resolves_dat_receivers_and_moves_the_receiver_owner() {
     assert!(matches!(model.bindings[0].ownership, actus::semantic::OwnershipState::Moved));
 }
 
+/// REQ-OWN-0059, REQ-VIEW-0083
 #[test]
 fn infers_abs_role_only_for_an_abs_binding() {
     let model = analyze_source(
@@ -186,6 +187,7 @@ fn infers_abs_role_only_for_an_abs_binding() {
     assert_eq!(fact.source, ArgumentRoleSource::Inferred);
 }
 
+/// REQ-VIEW-0084
 #[test]
 fn infers_ins_role_only_for_an_ins_binding_and_resumes_it() {
     let model = analyze_source(
@@ -201,6 +203,7 @@ fn infers_ins_role_only_for_an_ins_binding_and_resumes_it() {
     ));
 }
 
+/// REQ-OWN-0060, REQ-OWN-0063, REQ-VIEW-0083, REQ-VIEW-0084
 #[test]
 fn rejects_inference_for_mutable_and_owned_bindings() {
     let mutable = analyze_source(
@@ -216,6 +219,7 @@ fn rejects_inference_for_mutable_and_owned_bindings() {
     assert!(matches!(owned.kind, SemanticErrorKind::InvalidArgumentRole { .. }));
 }
 
+/// REQ-OWN-0059, REQ-OWN-0060, REQ-OWN-0061, REQ-OWN-0063
 #[test]
 fn rejects_inference_for_buffers_and_external_calls() {
     let buffer = analyze_source(
@@ -243,6 +247,7 @@ fn rejects_inference_for_buffers_and_external_calls() {
     assert!(matches!(dat.kind, SemanticErrorKind::InvalidArgumentRole { .. }));
 }
 
+/// REQ-VIEW-0083
 #[test]
 fn preserves_inferred_roles_across_branch_loop_and_cleanup_boundaries() {
     let model = analyze_source(
@@ -252,6 +257,7 @@ fn preserves_inferred_roles_across_branch_loop_and_cleanup_boundaries() {
     assert!(model.argument_roles.iter().any(|fact| fact.source == ArgumentRoleSource::Inferred));
 }
 
+/// REQ-OWN-0062
 #[test]
 fn records_explicit_roles_without_rewriting_them() {
     let model = analyze_source(

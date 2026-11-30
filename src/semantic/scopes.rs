@@ -97,6 +97,7 @@ impl Analyzer {
         ));
     }
 
+    /// REQ-VIEW-0070: a view ends with its caller scope. REQ-VIEW-0071: its owner thaws once every view ends.
     pub(super) fn leave_scope(&mut self) {
         let frame = self.scopes.pop().expect("scope stack cannot be empty");
         let scope_depth = self.scopes.len() + 1;

@@ -164,6 +164,7 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
         result
     }
 
+    /// REQ-CLEAN-0076: records the value of each binding when the block is entered, for its cleanup.
     pub(super) fn lower_block_in_scope(
         &mut self,
         id: BackendBlockId,

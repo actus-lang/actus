@@ -77,6 +77,8 @@ value is: an `erg` or `dat` argument, a return, a payload, a field initializer
 an operator expression such as `a + 1` and a call that returns a scalar are
 values and are accepted as `erg` and `dat` arguments.
 
+This replaces the place-based rule of ADR-0066 for scalars.
+
 [REQ-COPY-0023] One guard stays: a scalar field of a `meta zero_on_drop` owner
 is not passed to a `dat` parameter (`E1145`), because the copy would leave
 part of the secret where nothing zeroes it.

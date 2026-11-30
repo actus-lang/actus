@@ -137,6 +137,10 @@ pub struct LoopUnwindPlan {
 /// REQ-CLEAN-0013: a partly moved owner drops its remaining fields.
 /// REQ-CLEAN-0026: the owners are the `erg` bindings and the `erg` and `dat` parameters.
 /// REQ-CLEAN-0019: a partly moved owner drops only the fields it still owns.
+/// REQ-CLEAN-0056, REQ-CLEAN-0066: each live owner is released exactly once. REQ-CLEAN-0058: an `abs`
+/// view never receives a drop. REQ-CLEAN-0060: a moved or dropped owner is left out. REQ-CLEAN-0067:
+/// an arena owner is emptied in one step.
+/// REQ-CLEAN-0061, REQ-CLEAN-0063: a view only ends its borrow; its owner is dropped once.
 pub(super) fn plan_scope_cleanup(
     depth: usize,
     span: SourceSpan,
@@ -238,6 +242,7 @@ impl Analyzer {
 
     /// REQ-CLEAN-0022, REQ-CLEAN-0023: the exit list of a `return` or a `?` releases the live
     /// owners of every scope being left, innermost first.
+    /// REQ-CLEAN-0059, REQ-CLEAN-0065: a returned owner is left out; the plan is the one of a scope end.
     pub(super) fn plan_return_unwind(&mut self, span: SourceSpan) {
         let plans = self
             .scopes
@@ -261,6 +266,8 @@ impl Analyzer {
 
     /// REQ-CLEAN-0022: the exit list of a `break` or a `continue` releases the live owners of the
     /// scopes it leaves.
+    /// REQ-CLEAN-0065: the plan of `break` and `continue` is the one of a scope end. REQ-CLEAN-0070: the
+    /// target is the nearest enclosing loop, also from a `case` arm. REQ-CLEAN-0071: a `for` loop uses it.
     pub(super) fn plan_loop_unwind(
         &mut self,
         kind: LoopExitKind,

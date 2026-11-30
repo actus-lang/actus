@@ -34,6 +34,7 @@ fn accepts_zero_on_drop_concrete_c_structs() {
         .expect("zero_on_drop requires a concrete repr(C) value layout");
 }
 
+/// REQ-CLEAN-0081
 #[test]
 fn rejects_zero_on_drop_without_c_layout_or_with_runtime_resources() {
     let missing_c = analyze_source("meta zero_on_drop struct Secret { key: u64, }")

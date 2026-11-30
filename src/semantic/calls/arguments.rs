@@ -8,6 +8,7 @@ use crate::semantic::errors::{SemanticError, SemanticErrorKind};
 use crate::semantic::state::{AccessState, OwnershipState};
 
 impl Analyzer {
+    /// REQ-VIEW-0068: an `abs` binding cannot be lent as `ins`; it is read-only.
     pub(in crate::semantic) fn validate_explicit_owner_view(
         &self,
         callee: &str,

@@ -69,7 +69,7 @@ fn accepted(label: &str, body: &str) {
     }
 }
 
-/// REQ-OWN-0031, REQ-DIAG-0004
+/// REQ-OWN-0031, REQ-DIAG-0004, REQ-OWN-0056
 #[test]
 fn a_by_value_element_read_of_every_aggregate_type_is_rejected_in_a_binding() {
     for (name, element, copyable) in ARRAYS {

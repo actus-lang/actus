@@ -8,6 +8,7 @@ use super::errors::{SemanticError, SemanticErrorKind};
 use super::model::{Origin, OriginRecord, OriginRoot};
 
 impl Analyzer {
+    /// REQ-VIEW-0058: an `abs self` receiver is the source. REQ-VIEW-0060: a scalar is not an origin.
     pub(super) fn initialize_origin_parameter_map(&mut self, parameters: &[crate::ast::Param]) {
         self.current_abs_origins.clear();
         for (index, parameter) in parameters.iter().enumerate() {
@@ -17,6 +18,9 @@ impl Analyzer {
         }
     }
 
+    /// REQ-VIEW-0062: a parameter, a field of it or a view call on it keeps its origin. REQ-VIEW-0063: a
+    /// value derived from a local owner has none. REQ-VIEW-0065: only `raw_slice` and a verb declared
+    /// `-> abs` preserve the origin of their arguments. REQ-VIEW-0072: nested views keep the root origin.
     pub(super) fn origin_of(&self, expression: &Expr) -> Origin {
         match expression {
             Expr::Identifier { name, span } => self.binding_origin(name, *span),
@@ -67,6 +71,8 @@ impl Analyzer {
         origin
     }
 
+    /// REQ-VIEW-0057, REQ-VIEW-0059: an `abs` return has exactly one non-scalar `abs` source parameter.
+    /// REQ-VIEW-0061: two or more are rejected. REQ-VIEW-0064: an unknown, local or mixed origin is rejected.
     pub(super) fn validate_abs_return(&self, expression: &Expr) -> Result<(), SemanticError> {
         if self.current_abs_origins.len() != 1 {
             return Err(abs_origin_error(

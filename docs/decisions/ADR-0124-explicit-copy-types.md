@@ -73,7 +73,8 @@ An array element is owned by its array, and the language does not track moves
 of single elements: the array releases every element at its own cleanup
 (ADR-0125). Reading an element of a struct, enum, pack or array type BY VALUE
 (`erg p = points[i];`) is therefore a move out of an indexed element, which
-cannot be honoured, and nothing writes a copy, so it is not a copy either.
+cannot be honoured, and nothing writes a copy, so it is not a copy either. This replaces the
+element-read sentence of ADR-0042.
 
 [REQ-OWN-0031] The compiler rejects such a read with `E1010` for every such
 type, whether it holds a resource or only plain data (bug #123; bug #126 first

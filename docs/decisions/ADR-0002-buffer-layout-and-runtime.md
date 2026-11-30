@@ -22,7 +22,9 @@ capacity: usize
 ```
 
 The header itself and its data allocation are owned by the handle. The handle
-is passed by value through the native ABI. `abs` bindings alias the same handle
+is passed by value through the native ABI.
+
+[REQ-CLEAN-0061] `abs` bindings alias the same handle
 for read-only operations; they do not increment a runtime reference count and
 never call the destructor.
 
@@ -42,8 +44,10 @@ for proving the ownership rules before any runtime call is emitted.
 
 `actus_buffer_drop` releases the data allocation first and then the header.
 It is idempotence-protected by compiler state, not by silently accepting a
-second call. The backend must not emit a second drop for a binding in `Moved`
-or `Dropped` state.
+second call.
+
+[REQ-CLEAN-0062] The backend must not emit a second drop for a binding in
+`Moved` or `Dropped` state.
 
 The header layout is native and target-sized in Alpha. A stable external C ABI
 for `Buffer` is deferred until the C interoperability phase; these symbols

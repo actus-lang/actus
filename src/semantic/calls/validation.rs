@@ -264,6 +264,8 @@ impl Analyzer {
         Ok(())
     }
 
+    /// REQ-OWN-0062: an explicit role is kept as written. REQ-OWN-0063: a role that cannot be proven is
+    /// left omitted, so the role validation rejects the call.
     fn resolve_argument_roles(
         &mut self,
         callee: &str,
@@ -312,6 +314,9 @@ impl Analyzer {
             .collect()
     }
 
+    /// REQ-OWN-0059: only a static call of a local verb with an `abs` or `ins` parameter is inferred.
+    /// REQ-OWN-0060: `erg` and `dat` are never inferred. REQ-OWN-0061: nor through dynamic dispatch or an
+    /// external call.
     fn infer_argument_role(
         &self,
         callee: &str,
@@ -336,11 +341,14 @@ impl Analyzer {
         }
     }
 
+    /// REQ-VIEW-0083: an omitted `abs` role is inferred for a readable `abs` binding only.
     fn infer_abs_argument(&self, argument: &Argument) -> bool {
         matches!(argument.expression, crate::ast::Expr::Identifier { .. })
             && self.is_borrow_argument(&argument.expression)
     }
 
+    /// REQ-VIEW-0084: an omitted `ins` role is inferred for an active, mutable `ins` binding only.
+    /// REQ-OWN-0061: never for an aggregate or a buffer.
     fn infer_ins_argument(&self, argument: &Argument) -> bool {
         let Some(root) = self.root_binding_index(&argument.expression) else { return false };
         self.model.bindings[root].role == Role::Ins
@@ -388,6 +396,7 @@ impl Analyzer {
         )
     }
 
+    /// REQ-VIEW-0048: the call-site role must agree with the declared parameter role.
     fn validate_call_role(
         &self,
         callee: &str,

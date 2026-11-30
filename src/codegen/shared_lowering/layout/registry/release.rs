@@ -302,6 +302,8 @@ impl ProgramLayouts<'_> {
 
     /// The release of the storage of a whole owner, after its parts: a secret
     /// is zeroed and a large aggregate's heap block is freed.
+    /// REQ-CLEAN-0078, REQ-CLEAN-0080: the storage of a `zero_on_drop` owner is zeroed after its parts
+    /// when the owner is cleaned up.
     fn release_storage(&self, root: &TypeName, layout: BackendLayout) -> Option<CleanupStep> {
         if self
             .structs

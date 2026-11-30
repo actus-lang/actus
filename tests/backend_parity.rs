@@ -459,6 +459,7 @@ fn hosted_cli_backends_reject_the_same_contract_failures_before_object_emission(
     }
 }
 
+/// REQ-CLEAN-0076
 #[test]
 fn hosted_cli_backends_lower_directory_drop_cleanup_identically() {
     let source = "import { open std::fs, open std::path, };\n\"\"\"\ncontract:\npurpose:\n    Build a Path for the current directory from the ASCII bytes of a dot.\noutputs:\n    Result.Ok with the Path, or Result.Err with a PathError.\nownership:\n    The raw buffer is moved into the path conversion.\nerrors:\n    Any PathError from path_from_ascii is returned unchanged.\n\"\"\"\nverb current() -> Result[Path, PathError] { erg raw: Buffer = Buffer[0]; append(raw, 46u8); append(raw, 0u8); return path_from_ascii(storage: dat raw); }\n\"\"\"\ncontract:\npurpose:\n    Open the current directory for reading and report which stage failed.\noutputs:\n    0 when the directory opened, 1 when the path could not be built, 2 when the directory could not be opened.\nownership:\n    The path is borrowed by read_dir; the returned directory is dropped.\nerrors:\n    Path and read_dir errors map to the exit codes 1 and 2.\nside_effects:\n    Opens a directory with blocking filesystem access.\n\"\"\"\nmeta effect(\"filesystem\", \"blocking\") verb main() -> Int { erg current_path = current(); return case dat current_path { Result.Err(_) => 1, Result.Ok(path) => { erg opened = read_dir(path: abs path); return case dat opened { Result.Err(_) => 2, Result.Ok(_) => 0, }; }, }; }\n";

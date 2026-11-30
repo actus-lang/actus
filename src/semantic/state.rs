@@ -75,6 +75,7 @@ impl ResourceState {
         true
     }
 
+    /// REQ-VIEW-0049: a suspended owner cannot be moved, dropped, partly moved or frozen.
     pub fn suspend(&mut self, loan_id: usize) -> bool {
         if !matches!(self.ownership, OwnershipState::Active)
             || !matches!(self.access, AccessState::Mutable)
@@ -93,6 +94,7 @@ impl ResourceState {
         true
     }
 
+    /// REQ-OWN-0051, REQ-OWN-0052: an active owner is moved to exactly one destination.
     pub fn move_owner(&mut self) -> bool {
         if !matches!(self.ownership, OwnershipState::Active)
             || !matches!(self.access, AccessState::Mutable)
@@ -113,6 +115,7 @@ impl ResourceState {
         true
     }
 
+    /// REQ-OWN-0051: an active owner can be dropped; a dropped owner is never dropped again.
     pub fn drop_owner(&mut self) -> bool {
         if !matches!(self.ownership, OwnershipState::Active | OwnershipState::PartiallyMoved { .. })
             || !matches!(self.access, AccessState::Mutable)

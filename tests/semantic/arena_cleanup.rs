@@ -35,7 +35,7 @@ fn return_resets(model: &SemanticModel, name: &str) -> usize {
     model.return_unwind_plans.iter().map(|unwind| resets(&unwind.scopes, index)).sum()
 }
 
-/// REQ-CLEAN-0028
+/// REQ-CLEAN-0028, REQ-CLEAN-0067
 #[test]
 fn resets_a_live_arena_owner_exactly_once() {
     let model = analyze_main(

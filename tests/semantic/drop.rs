@@ -32,7 +32,7 @@ fn rejects_invalid_drop_contract() {
     );
 }
 
-/// REQ-CLEAN-0034
+/// REQ-CLEAN-0034, REQ-OWN-0051, REQ-CLEAN-0057, REQ-CLEAN-0060
 #[test]
 fn records_explicit_drop_for_backend_lowering() {
     let source = "verb main() { erg buffer: Buffer = Buffer[4]; drop(buffer); }";
@@ -63,7 +63,7 @@ fn rejects_drop_while_owner_is_frozen_or_exclusively_loaned() {
     assert!(matches!(error.kind, SemanticErrorKind::DropBorrow { name } if name == "counter"));
 }
 
-/// REQ-OWN-0006, REQ-CLEAN-0012
+/// REQ-OWN-0006, REQ-CLEAN-0012, REQ-OWN-0051, REQ-OWN-0052, REQ-CLEAN-0060, REQ-CLEAN-0062
 #[test]
 fn moved_owner_is_removed_from_drop_plan() {
     let source = "struct Counter { value: Int, } perform Drop for Counter { verb drop(ins self: Counter) { } } verb consume(dat value: Counter) { } verb main() -> Int { erg counter = Counter { value: 7, }; consume(value: counter); return 0; }";
@@ -89,7 +89,7 @@ fn drop_receiver_uses_the_instrumental_role() {
     assert_eq!(method.params[0].role, Role::Ins);
 }
 
-/// REQ-CLEAN-0015
+/// REQ-CLEAN-0015, REQ-CLEAN-0065
 #[test]
 fn try_error_path_plans_drop_cleanup() {
     let source = "struct Counter { value: Int, } perform Drop for Counter { verb drop(ins self: Counter) { } } verb fail() -> Result[Int, Int] { return Err(1); } verb worker() -> Result[Int, Int] { erg counter = Counter { value: 9, }; fail()?; return Ok(0); }";
@@ -110,6 +110,7 @@ fn explains_that_a_moved_arena_cannot_be_dropped() {
     assert!(message.contains("use of moved binding"), "unexpected message: {message}");
 }
 
+/// REQ-CLEAN-0060
 #[test]
 fn keeps_the_double_drop_message_for_a_second_drop() {
     let source = "verb main() { erg buffer: Buffer = Buffer[4]; drop(buffer); drop(buffer); }\n";
@@ -119,7 +120,7 @@ fn keeps_the_double_drop_message_for_a_second_drop() {
     assert!(message.contains("dropped twice"), "unexpected message: {message}");
 }
 
-/// REQ-CLEAN-0013, REQ-CLEAN-0019
+/// REQ-CLEAN-0013, REQ-CLEAN-0019, REQ-CLEAN-0066
 #[test]
 fn drops_the_remaining_fields_of_a_partly_moved_owner_once() {
     let source = "struct Holder { erg held: Buffer, } verb take(dat buffer: Buffer) { drop(buffer); } verb main() { erg holder = Holder { held: Buffer[4], }; take(buffer: dat holder.held); drop(holder); }";

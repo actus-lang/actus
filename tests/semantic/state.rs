@@ -101,7 +101,7 @@ fn transition_matrix_rejects_failed_cleanup_and_ambiguous_access() {
     assert!(!state.thaw());
 }
 
-/// REQ-VIEW-0003
+/// REQ-VIEW-0003, REQ-VIEW-0049
 #[test]
 fn exclusive_loan_suspends_and_resumes_the_same_owner() {
     let mut state = ResourceState::active();

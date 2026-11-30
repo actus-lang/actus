@@ -33,10 +33,10 @@ a record of them.
 
 ### The history is recorded, never read
 
-The analyzer records an **ownership history**: for each binding, the ordered
-list of the events that change its ownership or access state. An event holds
-the binding, its kind, the source span of the construct that causes it, and
-the ownership and access state after it. The kinds are:
+[REQ-OWN-0073] The analyzer records an **ownership history**: for each binding,
+the ordered list of the events that change its ownership or access state. An
+event holds the binding, its kind, the source span of the construct that causes
+it, and the ownership and access state after it. The kinds are:
 
 - moved: by a `dat` argument, by binding or assigning the value to another
   owner, by a `case` on a `dat` subject, by a return, by a field initializer
@@ -51,22 +51,22 @@ the ownership and access state after it. The kinds are:
 - joined: after an `if`, a `case` or a loop, the states of the paths are
   joined.
 
-A loop body is analyzed once, from the state on entry, so a loop has a
-`joined` event after it and no event at the start of an iteration. The cause
-of an event names the construct as data: the callee and parameter of a `dat`
-argument or a loan, the borrow of a view and, when the view is stored in an
-existing binding, that binding.
+[REQ-OWN-0074] A loop body is analyzed once, from the state on entry, so a loop
+has a `joined` event after it and no event at the start of an iteration. The
+cause of an event names the construct as data: the callee and parameter of a
+`dat` argument or a loan, the borrow of a view and, when the view is stored in
+an existing binding, that binding.
 
-Recording is the only change. The analyzer never reads the history to decide
-anything: the programs it accepts, the errors it reports, their codes,
-messages and locations, and the code generated from the model stay exactly
-as they are.
+[REQ-OWN-0075] Recording is the only change. The analyzer never reads the
+history to decide anything: the programs it accepts, the errors it reports,
+their codes, messages and locations, and the code generated from the model stay
+exactly as they are.
 
 ### The history agrees with the model
 
-Replaying the history of a binding from its declaration must end in the
-ownership and access state the model records for that binding at the end of
-its scope. This is checked automatically:
+[REQ-OWN-0076] Replaying the history of a binding from its declaration must end
+in the ownership and access state the model records for that binding at the end
+of its scope. This is checked automatically:
 
 - in every analysis of a debug build, so every test that analyzes a program
   checks it;
@@ -80,11 +80,11 @@ analysis.
 
 ### The state at a place
 
-The state of a binding at a place is the state after the last event of that
-binding whose span starts at or before the place. Because a `restored` event
-starts each branch, the last event before a place inside a branch belongs to
-that branch's own path, not to an earlier branch.
-Before its first event, a binding has the state of its declaration.
+[REQ-OWN-0077] The state of a binding at a place is the state after the last
+event of that binding whose span starts at or before the place. Because a
+`restored` event starts each branch, the last event before a place inside a
+branch belongs to that branch's own path, not to an earlier branch. Before its
+first event, a binding has the state of its declaration.
 
 ### Uses
 

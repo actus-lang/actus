@@ -17,7 +17,7 @@ fn unique_suffix() -> String {
     format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
 }
 
-/// REQ-CLEAN-0005, REQ-CLEAN-0006
+/// REQ-CLEAN-0005, REQ-CLEAN-0006, REQ-CLEAN-0056, REQ-CLEAN-0057, REQ-CLEAN-0066
 #[cfg(unix)]
 #[test]
 fn invokes_user_drop_contract_in_lifo_order() {
@@ -45,7 +45,7 @@ fn invokes_user_drop_contract_in_lifo_order() {
     let _ = fs::remove_file(output);
 }
 
-/// REQ-CLEAN-0015
+/// REQ-CLEAN-0015, REQ-CLEAN-0057, REQ-CLEAN-0065
 #[cfg(unix)]
 #[test]
 fn try_error_path_runs_drop_before_returning_err() {

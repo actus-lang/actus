@@ -171,7 +171,7 @@ fn accepts_returning_an_arena_parameter_it_owns() {
     }
 }
 
-/// REQ-OWN-0001, BUG-0143
+/// REQ-OWN-0001, BUG-0143, REQ-CLEAN-0069
 #[test]
 fn accepts_an_arena_that_stays_in_its_verb() {
     for (label, source) in [

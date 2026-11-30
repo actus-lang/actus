@@ -17,19 +17,22 @@ resource handle. The handle is a value transferred between registers and
 function parameters; copying it is not an ownership operation.
 
 Each resource type supplies one destructor entry point known to the backend.
-The destructor consumes the handle and is called exactly once for every live
-owner. The backend emits destructor calls for explicit `drop`, normal lexical
-scope exit, and control-flow unwinding.
+
+[REQ-CLEAN-0056] The destructor consumes the handle and is called exactly once
+for every live owner.
+
+[REQ-CLEAN-0057] The backend emits destructor calls for explicit `drop`, normal
+lexical scope exit, and control-flow unwinding.
 
 Ownership operations follow these rules:
 
-- `erg` owns the handle and may be moved or dropped.
-- `dat` transfers the handle into the callee; the caller binding becomes
+- [REQ-OWN-0051] `erg` owns the handle and may be moved or dropped.
+- [REQ-OWN-0052] `dat` transfers the handle into the callee; the caller binding becomes
   `Moved` and receives no cleanup call.
-- `abs` borrows the handle and never receives a destructor call.
-- returning an owned handle transfers it to the caller and excludes it from
-  callee cleanup.
-- a moved or explicitly dropped handle is never destroyed again.
+- [REQ-CLEAN-0058] `abs` borrows the handle and never receives a destructor call.
+- [REQ-CLEAN-0059] returning an owned handle transfers it to the caller and excludes it
+  from callee cleanup.
+- [REQ-CLEAN-0060] a moved or explicitly dropped handle is never destroyed again.
 
 The compiler remains responsible for proving borrow and ownership safety. The
 native backend only lowers validated cleanup actions and does not add a

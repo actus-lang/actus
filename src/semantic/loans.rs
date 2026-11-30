@@ -12,6 +12,7 @@ use crate::ast::{Argument, Role};
 type PendingExclusiveLoan = (usize, usize, String, usize, crate::lexer::SourceSpan);
 
 impl Analyzer {
+    /// REQ-VIEW-0053: one root resource cannot receive overlapping loans in one call.
     pub(super) fn validate_exclusive_aliases(
         &self,
         arguments: &[Argument],
@@ -42,6 +43,8 @@ impl Analyzer {
         Ok(())
     }
 
+    /// REQ-VIEW-0050: each loan has a deterministic id and one record. REQ-VIEW-0055: the loan ends once
+    /// and gives the owner back `Mutable` access. REQ-OWN-0054: a loan never changes the ownership.
     pub(super) fn execute_exclusive_loans(
         &mut self,
         callee: &str,
@@ -82,6 +85,9 @@ impl Analyzer {
         Ok(())
     }
 
+    /// REQ-VIEW-0054: only an active, mutable owner is lent. REQ-VIEW-0049: it is `Suspended` for the
+    /// call. REQ-VIEW-0051, REQ-VIEW-0052: an `ins` binding is forwarded to a helper the same way.
+    /// REQ-VIEW-0080: an indexed slot is lent like a binding and ties the array to the call.
     fn prepare_exclusive_loan(
         &mut self,
         callee: &str,

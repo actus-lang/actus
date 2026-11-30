@@ -6,7 +6,7 @@
 
 use super::harness::{BACKENDS_BUILT, PRELUDE, run_on_every_backend};
 
-/// REQ-CLEAN-0029
+/// REQ-CLEAN-0029, REQ-CLEAN-0067
 #[test]
 fn an_arena_declared_in_a_loop_reuses_its_storage_on_every_iteration() {
     let source = format!(
@@ -18,7 +18,7 @@ print(total); return 5; }}"
     assert_eq!(run_on_every_backend("arena-loop", &source, "2000\n", 5), BACKENDS_BUILT);
 }
 
-/// REQ-CLEAN-0028, REQ-CLEAN-0030
+/// REQ-CLEAN-0028, REQ-CLEAN-0030, REQ-CLEAN-0067
 #[test]
 fn a_value_placed_in_an_arena_is_released_once_with_the_arena() {
     let source = format!(

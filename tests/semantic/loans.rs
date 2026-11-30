@@ -12,7 +12,7 @@ fn analyze_source(
     analyze(&parse(tokens).expect("source should parse"))
 }
 
-/// REQ-VIEW-0003, REQ-CLEAN-0011, REQ-VIEW-0029
+/// REQ-VIEW-0003, REQ-CLEAN-0011, REQ-VIEW-0029, REQ-OWN-0054, REQ-VIEW-0055
 #[test]
 fn accepts_explicit_ins_call_and_restores_the_owner() {
     let model = analyze_source(
@@ -30,7 +30,7 @@ fn accepts_explicit_ins_call_and_restores_the_owner() {
     }));
 }
 
-/// REQ-VIEW-0029
+/// REQ-VIEW-0029, REQ-VIEW-0080, REQ-VIEW-0081
 #[test]
 fn accepts_abs_and_ins_indexed_slot_views() {
     analyze_source(
@@ -39,6 +39,7 @@ fn accepts_abs_and_ins_indexed_slot_views() {
     .expect("indexed abs and ins views should preserve the array owner");
 }
 
+/// REQ-VIEW-0080
 #[test]
 fn restores_array_access_after_an_indexed_ins_loan() {
     let model = analyze_source(
@@ -49,7 +50,7 @@ fn restores_array_access_after_an_indexed_ins_loan() {
     assert_eq!(values.ownership, OwnershipState::Active);
 }
 
-/// REQ-VIEW-0036
+/// REQ-VIEW-0036, REQ-VIEW-0080
 #[test]
 fn rejects_aliasing_indexed_slot_loans_from_one_array() {
     let error = analyze_source(
@@ -60,7 +61,7 @@ fn rejects_aliasing_indexed_slot_loans_from_one_array() {
     );
 }
 
-/// REQ-VIEW-0036
+/// REQ-VIEW-0036, REQ-VIEW-0054, REQ-VIEW-0080
 #[test]
 fn rejects_ins_indexed_slot_from_abs_array() {
     let error = analyze_source(
@@ -71,6 +72,7 @@ fn rejects_ins_indexed_slot_from_abs_array() {
     );
 }
 
+/// REQ-VIEW-0051, REQ-VIEW-0052
 #[test]
 fn allows_nested_ins_forwarding() {
     analyze_source(
@@ -79,6 +81,7 @@ fn allows_nested_ins_forwarding() {
     .expect("an instrumental parameter may be forwarded sequentially");
 }
 
+/// REQ-VIEW-0050, REQ-VIEW-0051, REQ-VIEW-0052
 #[test]
 fn forwards_ins_through_multiple_named_helpers() {
     let model = analyze_source(
@@ -88,6 +91,7 @@ fn forwards_ins_through_multiple_named_helpers() {
     assert_eq!(model.exclusive_loans.iter().map(|loan| loan.id).collect::<Vec<_>>(), vec![0, 1]);
 }
 
+/// REQ-VIEW-0055
 #[test]
 fn joins_case_branches_after_sequential_exclusive_loans() {
     analyze_source(
@@ -96,6 +100,7 @@ fn joins_case_branches_after_sequential_exclusive_loans() {
     .expect("case branch snapshots should restore the owner after each loan");
 }
 
+/// REQ-VIEW-0048
 #[test]
 fn requires_explicit_ins_at_the_call_site() {
     let error = analyze_source(
@@ -107,6 +112,7 @@ fn requires_explicit_ins_at_the_call_site() {
     );
 }
 
+/// REQ-VIEW-0048, REQ-VIEW-0054, REQ-VIEW-0068
 #[test]
 fn rejects_ins_from_an_abs_binding() {
     let error = analyze_source(
@@ -116,7 +122,7 @@ fn rejects_ins_from_an_abs_binding() {
     assert!(matches!(error.kind, SemanticErrorKind::InvalidArgumentRole { .. }));
 }
 
-/// REQ-VIEW-0031
+/// REQ-VIEW-0031, REQ-VIEW-0053
 #[test]
 fn rejects_duplicate_ins_and_ins_abs_aliases() {
     let duplicate = analyze_source(
@@ -147,7 +153,7 @@ fn rejects_shared_alias_during_writable_volatile_loan() {
     );
 }
 
-/// REQ-VIEW-0030
+/// REQ-VIEW-0030, REQ-VIEW-0056
 #[test]
 fn rejects_ins_loan_escape_through_owner_initialization_and_return() {
     let initialized = analyze_source("verb broken(ins input: Buffer) { erg stored = input; }")
@@ -166,6 +172,7 @@ fn rejects_ins_loan_escape_through_owner_initialization_and_return() {
     assert_eq!(actus::diagnostics::semantic_diagnostic(&returned).code(), "E1082");
 }
 
+/// REQ-VIEW-0048, REQ-OWN-0053, REQ-OWN-0054
 #[test]
 fn rejects_ins_loan_as_owner_or_dat_transfer_argument() {
     let owner = analyze_source(
@@ -196,7 +203,7 @@ fn rejects_ins_loan_as_owner_or_dat_transfer_argument() {
     ));
 }
 
-/// REQ-VIEW-0003
+/// REQ-VIEW-0003, REQ-VIEW-0049, REQ-VIEW-0050, REQ-VIEW-0055
 #[test]
 fn assigns_deterministic_loan_ids_and_resumes_each_call_once() {
     let model = analyze_source(

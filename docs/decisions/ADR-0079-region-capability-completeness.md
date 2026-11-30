@@ -288,8 +288,10 @@ Every public Region operation states its Actus role at the declaration and at
 each call site. Opening and remapping consume resident buffers with `dat`.
 Read-only inspection and reads use `abs` Region views; writes, publication,
 cancellation, and close use an exclusive `ins` Region loan. Indexes, counts,
-and layout values are owned scalar inputs (`erg`). A `dat` transfer is written
-explicitly by the caller and the source binding is unavailable after the call.
+and layout values are owned scalar inputs (`erg`).
+
+[REQ-OWN-0071] A `dat` transfer is written explicitly by the caller and the
+source binding is unavailable after the call.
 
 The descriptor stored in an Actus `Region[T]` value is an opaque pointer to the
 runtime-owned descriptor. Its generation is copied into every hosted view and
@@ -299,19 +301,25 @@ operation or coexist with a conflicting remap, close, or publication.
 
 The native cleanup bridge accepts the descriptor pointer directly. It searches
 the bounded descriptor table without dereferencing an unknown pointer, removes
-the matching resident capability, and drops the descriptor exactly once. A
-closed Region retains its descriptor registration until lexical cleanup so an
-explicit successful close and automatic cleanup are complementary operations,
-not two releases of the same descriptor. Unknown and repeated cleanup returns
+the matching resident capability, and drops the descriptor exactly once.
+
+[REQ-CLEAN-0074] A closed Region retains its descriptor registration until
+lexical cleanup so an explicit successful close and automatic cleanup are
+complementary operations, not two releases of the same descriptor.
+
+Unknown and repeated cleanup returns
 failure without dereferencing the supplied pointer.
 
-Recoverable close and lifecycle failures preserve the owner and its capability.
-The runtime validates descriptor identity and generation before taking a slot;
-therefore a failed close, stale view, or invalid access cannot consume the
-owner. Early returns, lexical scope exits, nested ownership transfer, and
-explicit close are all covered by native execution evidence. A transferred
-`dat` value is cleaned by its receiving scope, while the source receives no
-second cleanup action.
+[REQ-OWN-0072] Recoverable close and lifecycle failures preserve the owner and
+its capability. The runtime validates descriptor identity and generation before
+taking a slot; therefore a failed close, stale view, or invalid access cannot
+consume the owner.
+
+Early returns, lexical scope exits, nested ownership transfer, and
+explicit close are all covered by native execution evidence.
+
+[REQ-CLEAN-0075] A transferred `dat` value is cleaned by its receiving scope,
+while the source receives no second cleanup action.
 
 ### 5.6 Provider boundary
 
@@ -407,7 +415,7 @@ Required behavior includes:
 
 - immutable views may coexist only when the region state permits it;
 - an `ins` operation excludes incompatible mutation and remap;
-- a mutable loan cannot escape its call scope;
+- [REQ-VIEW-0088] a mutable loan cannot escape its call scope;
 - a provider transition cannot invalidate a live loan silently;
 - pinned windows cannot be evicted;
 - a failed acquisition leaves existing owners valid;
@@ -416,11 +424,13 @@ Required behavior includes:
 If concurrency is not implemented in the first release, the unsupported state
 must be a typed result and the roadmap must retain the later gate.
 
-The first release adopts the single-threaded semantic model. `abs` creates an
-immutable call-scoped view and `ins` creates an exclusive call-scoped mutable
-loan. Their lifetimes prevent remap, publication, cancellation, or close from
-running while the incompatible view remains live. `WindowBusy` represents
-unsupported or conflicting transitions at runtime.
+The first release adopts the single-threaded semantic model.
+
+[REQ-VIEW-0089] `abs` creates an immutable call-scoped view and `ins` creates an
+exclusive call-scoped mutable loan. Their lifetimes prevent remap, publication,
+cancellation, or close from running while the incompatible view remains live.
+
+`WindowBusy` represents unsupported or conflicting transitions at runtime.
 
 The 64-byte descriptor stores `pinned` at byte offset 59; bytes 60 through 63
 remain reserved. Pinning protects the resident window from provider eviction

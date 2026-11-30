@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted for implementation planning.
+Accepted.
 
 ## Context
 
@@ -58,26 +58,28 @@ different semantic identities, layout identities, and call-boundary contracts.
 
 ### Ownership
 
-- `erg Region[T]` is the mutable owner and cleanup authority.
-- `abs Region[T]` is a read-only region operation view and cannot mutate,
+- [REQ-OWN-0069] `erg Region[T]` is the mutable owner and cleanup authority.
+- [REQ-VIEW-0085] `abs Region[T]` is a read-only region operation view and cannot mutate,
   publish, evict, or reuse the region.
-- `ins Region[T]` is the exclusive call-scoped mutable loan used by explicit
+- [REQ-VIEW-0086] `ins Region[T]` is the exclusive call-scoped mutable loan used by explicit
   mutation or publication operations.
-- `dat Region[T]` transfers terminal ownership through an operation that
+- [REQ-OWN-0070] `dat Region[T]` transfers terminal ownership through an operation that
   documents whether the capability is closed or transferred.
 
-An `abs` or `ins` view cannot escape its call scope. The compiler must reject
-aliasing, use after move, publication while a view is live, and an owned region
-stored inside a borrowed view. The runtime still validates handle and
+[REQ-VIEW-0087] An `abs` or `ins` view cannot escape its call scope. The
+compiler must reject aliasing, use after move, publication while a view is live,
+and an owned region stored inside a borrowed view.
+
+The runtime still validates handle and
 generation because type checking alone cannot validate stale external state.
 
-An owned `erg Region[T]` registers a cleanup action at initialization. The
-normal LIFO teardown path lowers that action to the private runtime close/drop
-bridge, which releases the capability slot exactly once. Moves remove the
-source cleanup action; failed initialization does not register one; and
-explicit close transfers or consumes the cleanup responsibility according to
-the operation contract. A region must never leave a live capability slot
-behind merely because its lexical scope ended.
+[REQ-CLEAN-0073] An owned `erg Region[T]` registers a cleanup action at
+initialization. The normal LIFO teardown path lowers that action to the private
+runtime close/drop bridge, which releases the capability slot exactly once.
+Moves remove the source cleanup action; failed initialization does not register
+one; and explicit close transfers or consumes the cleanup responsibility
+according to the operation contract. A region must never leave a live capability
+slot behind merely because its lexical scope ended.
 
 ### Initial operation surface
 

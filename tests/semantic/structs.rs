@@ -334,6 +334,7 @@ fn resolves_owned_dat_method_receivers_and_moves_the_receiver() {
     ));
 }
 
+/// REQ-VIEW-0067
 #[test]
 fn rejects_abs_receiver_for_dat_method() {
     let error = analyze_source(

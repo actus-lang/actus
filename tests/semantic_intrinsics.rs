@@ -122,6 +122,7 @@ fn accepts_explicit_copy_of_integer_and_boolean_scalars() {
     .expect("explicit copy should preserve eligible scalar values");
 }
 
+/// REQ-OWN-0065
 #[test]
 fn accepts_bounded_for_ranges_and_rejects_non_integer_bindings() {
     analyze_source(

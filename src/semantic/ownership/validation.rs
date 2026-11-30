@@ -182,6 +182,7 @@ impl Analyzer {
     /// nothing: the assignment records no release and only revives it.
     /// REQ-OWN-0049: the assignment makes a moved or dropped binding active again.
     /// REQ-CLEAN-0055: such an assignment releases nothing.
+    /// REQ-CLEAN-0068: an arena binding keeps its provenance and the arena it replaces is released.
     pub(in crate::semantic) fn replace_owned_value(&mut self, index: usize, span: SourceSpan) {
         let binding = &self.model.bindings[index];
         if !matches!(binding.role, Role::Erg | Role::Dat) {
@@ -223,6 +224,7 @@ impl Analyzer {
         }
     }
 
+    /// REQ-VIEW-0056: an `ins` loan cannot initialize an owner.
     fn validate_owner_source(
         &self,
         expression: &Expr,
@@ -331,6 +333,7 @@ impl Analyzer {
         self.ensure_writable_role_and_access(index, name, span)
     }
 
+    /// REQ-OWN-0058, REQ-VIEW-0081: an `abs` binding or element place is read-only; only `erg` mutates.
     fn ensure_writable_role_and_access(
         &self,
         index: usize,
@@ -359,6 +362,7 @@ impl Analyzer {
     /// view or an `ins` loan is never dropped.
     /// REQ-CLEAN-0034: `drop(x)` ends the ownership of `x` and plans its cleanup where it is
     /// written.
+    /// REQ-VIEW-0069: a source owner cannot be dropped while a view of it is live.
     pub(in crate::semantic) fn drop_binding(
         &mut self,
         name: &str,

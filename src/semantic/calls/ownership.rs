@@ -7,6 +7,7 @@ use super::super::history::{OwnershipCause, Transition};
 use super::super::state::OwnershipState;
 
 impl Analyzer {
+    /// REQ-VIEW-0067: an `abs` view cannot be passed to a `dat` parameter.
     pub(crate) fn move_dat_argument(
         &mut self,
         expression: &Expr,
@@ -91,6 +92,7 @@ impl Analyzer {
     }
 
     /// REQ-OWN-0006, REQ-OWN-0025: a `dat` argument moves its source to exactly one destination.
+    /// REQ-OWN-0052, REQ-OWN-0071: the source of a `dat` argument is `Moved` after the call.
     fn update_dat_ownership(
         &mut self,
         index: usize,
@@ -273,6 +275,7 @@ impl Analyzer {
         })
     }
 
+    /// REQ-OWN-0053, REQ-OWN-0054: an `ins` loan is never transferred as a `dat` value.
     fn reject_ins_dat_transfer(
         &self,
         index: usize,

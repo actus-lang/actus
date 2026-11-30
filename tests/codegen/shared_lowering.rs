@@ -864,6 +864,7 @@ fn lowers_local_region_cleanup_at_nested_scope_boundary() {
     assert!(return_index.is_none() || cleanup_index < return_index.unwrap());
 }
 
+/// REQ-CLEAN-0077
 #[test]
 fn lowers_loop_break_with_region_unwind_cleanup() {
     let source = "verb forward(dat region: Region[u32]) -> Region[u32] { return region; } verb inspect(dat region: Region[u32]) -> Int { loop { erg local: Region[u32] = forward(region: dat region); break; } return 0; }";

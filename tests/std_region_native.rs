@@ -648,6 +648,7 @@ fn hosted_std_region_rejects_out_of_window_read_without_trap() {
     let _ = fs::remove_dir_all(root);
 }
 
+/// REQ-OWN-0072
 #[test]
 fn hosted_std_region_pinning_blocks_remap_until_unpinned() {
     let root = std::env::temp_dir().join(format!("actus-std-region-pinning-{}", unique_suffix()));
@@ -687,6 +688,7 @@ fn hosted_std_region_pinning_blocks_remap_until_unpinned() {
     let _ = fs::remove_dir_all(root);
 }
 
+/// REQ-CLEAN-0074
 #[test]
 fn hosted_std_region_rejects_access_after_close_without_trap() {
     let root = std::env::temp_dir().join(format!("actus-std-region-closed-{}", unique_suffix()));
@@ -726,6 +728,7 @@ fn hosted_std_region_rejects_access_after_close_without_trap() {
     let _ = fs::remove_dir_all(root);
 }
 
+/// REQ-OWN-0069, REQ-OWN-0070, REQ-CLEAN-0073, REQ-CLEAN-0075
 #[test]
 fn hosted_std_region_cleanup_handles_early_return_and_nested_transfer() {
     let root = std::env::temp_dir().join(format!("actus-std-region-cleanup-{}", unique_suffix()));

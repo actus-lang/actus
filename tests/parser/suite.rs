@@ -283,6 +283,7 @@ fn parses_instrumental_parameters_and_call_site_roles() {
     assert_eq!(arguments[0].role, Some(Role::Ins));
 }
 
+/// REQ-OWN-0062
 #[test]
 fn preserves_explicit_and_omitted_argument_role_sources() {
     let program = parse_source(

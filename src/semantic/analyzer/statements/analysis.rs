@@ -339,6 +339,7 @@ impl Analyzer {
 
     /// REQ-VIEW-0034: values of two arenas cannot be mixed. REQ-VIEW-0032: an arena-derived value
     /// cannot outlive its arena.
+    /// REQ-VIEW-0073: an arena reference cannot be stored in a binding that outlives its arena.
     fn validate_arena_provenance_for_binding(
         &self,
         name: &str,
@@ -368,6 +369,7 @@ impl Analyzer {
     }
 
     /// REQ-VIEW-0034, REQ-VIEW-0032: as `validate_arena_provenance_for_binding`, for an assignment.
+    /// REQ-VIEW-0073: an arena reference cannot be assigned to a place that outlives its arena.
     pub(crate) fn validate_arena_provenance_target(
         &self,
         binding_index: usize,

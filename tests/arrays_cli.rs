@@ -910,6 +910,7 @@ fn restores_an_ins_buffer_when_short_circuit_evaluates_the_rhs() {
     assert_eq!(status.code(), Some(7));
 }
 
+/// REQ-CLEAN-0070
 #[cfg(unix)]
 #[test]
 fn preserves_nested_case_loop_control_after_short_circuit_evaluation() {

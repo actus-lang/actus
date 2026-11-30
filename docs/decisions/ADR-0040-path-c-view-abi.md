@@ -30,10 +30,10 @@ retains ownership.
 
 ## Lifetime and mutation contract
 
-The view is valid only while the source `Path` and its backing `Buffer` remain
-alive and unmodified. The source must not be moved, dropped, reallocated, or
-mutated while native code uses the pointer. The output descriptor is caller
-owned and may be discarded after the native call returns.
+[REQ-VIEW-0079] The view is valid only while the source `Path` and its backing
+`Buffer` remain alive and unmodified. The source must not be moved, dropped,
+reallocated, or mutated while native code uses the pointer. The output
+descriptor is caller owned and may be discarded after the native call returns.
 
 The runtime validates the descriptor metadata, payload bounds, required
 terminator, embedded-null rule, UTF-16 surrogate structure, and Windows pointer

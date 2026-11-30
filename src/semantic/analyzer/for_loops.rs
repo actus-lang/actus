@@ -5,6 +5,8 @@ use super::super::errors::{SemanticError, SemanticErrorKind};
 use super::Analyzer;
 
 impl Analyzer {
+    /// REQ-OWN-0065: the range binding must be `erg`. REQ-CLEAN-0071: `break`, `continue` and `return`
+    /// use the cleanup plan of the loop.
     pub(super) fn visit_for_range(
         &mut self,
         binding: &ForBinding,

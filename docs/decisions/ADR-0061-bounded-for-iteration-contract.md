@@ -26,12 +26,13 @@ for erg index: u32 in values {
 }
 ```
 
-The range is half-open: `start` is included and `end` is excluded. The range
-binding requires an explicit primitive integer type and an explicit ownership
-role. The initial profile accepts `erg` only because the binding is a fresh,
-mutable scalar that carries the current index. `abs`, `ins`, and `dat` bindings
-are parsed but rejected by semantic analysis; they do not silently change the
-ownership contract.
+The range is half-open: `start` is included and `end` is excluded.
+
+[REQ-OWN-0065] The range binding requires an explicit primitive integer type and
+an explicit ownership role. The initial profile accepts `erg` only because the
+binding is a fresh, mutable scalar that carries the current index. `abs`, `ins`,
+and `dat` bindings are parsed but rejected by semantic analysis; they do not
+silently change the ownership contract.
 
 The collection form is index iteration over a statically known `Array[T, N]`.
 It accepts direct array bindings and pack fields backed by fixed arrays. The
@@ -46,8 +47,10 @@ that type is rejected before native lowering. The half-open contract also
 prevents an increment after the maximum valid endpoint from wrapping into a
 second traversal.
 
-`break`, `continue`, nested loops, and early return use the existing loop
-cleanup plan. `continue` targets the generated increment block, so it cannot
+[REQ-CLEAN-0071] `break`, `continue`, nested loops, and early return use the
+existing loop cleanup plan.
+
+`continue` targets the generated increment block, so it cannot
 skip index advancement. Outer mutable scalar bindings are carried through the
 same verified block parameters used by `loop`. The iterator itself is a scalar
 block value and has no cleanup allocation.
