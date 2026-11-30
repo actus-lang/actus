@@ -58,6 +58,8 @@ mod exit_lists;
 mod explicit_copy_packs;
 #[path = "semantic/explicit_copy_types.rs"]
 mod explicit_copy_types;
+#[path = "semantic/explicit_intrinsic_forms.rs"]
+mod explicit_intrinsic_forms;
 #[path = "semantic/float_negation.rs"]
 mod float_negation;
 #[path = "semantic/generics.rs"]

@@ -29,6 +29,9 @@ impl Analyzer {
         {
             return result;
         }
+        if let Some(result) = self.visit_explicit_intrinsic_form(callee, arguments, span) {
+            return result;
+        }
         if let Some(result) =
             self.visit_special_call(callee, arguments, resolved_type, generic_arguments, span)?
         {

@@ -21,6 +21,7 @@ impl Analyzer {
     /// REQ-VIEW-0062: a parameter, a field of it or a view call on it keeps its origin. REQ-VIEW-0063: a
     /// value derived from a local owner has none. REQ-VIEW-0065: only `raw_slice` and a verb declared
     /// `-> abs` preserve the origin of their arguments. REQ-VIEW-0072: nested views keep the root origin.
+    /// REQ-OWN-0081: the explicit `raw_slice(buffer: abs b, ..)` keeps the origin of `b`.
     pub(super) fn origin_of(&self, expression: &Expr) -> Origin {
         match expression {
             Expr::Identifier { name, span } => self.binding_origin(name, *span),
@@ -41,6 +42,12 @@ impl Analyzer {
                 self.origin_from_abs_call(std::iter::once(receiver.as_ref()))
             }
             Expr::Call { callee, arguments, .. } => {
+                if callee == "raw_slice"
+                    && !self.signatures.contains_key(callee)
+                    && let Some(buffer) = arguments.first()
+                {
+                    return derive_from(self.origin_of(&buffer.expression));
+                }
                 let Some(signature) = self.signatures.get(callee) else { return Origin::Unknown };
                 if signature.return_access != Some(ReturnAccess::Abs) {
                     return Origin::None;

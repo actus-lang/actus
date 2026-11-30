@@ -43,7 +43,6 @@ rule on the list has a test. The list must be empty before Actus 1.0.
 - REQ-CLEAN-0079 — the native test covers the scope exit of a `zero_on_drop` owner only, not explicit drop, early return, loop exits or transfer paths.
 - REQ-OWN-0079 — lands with E1152 (ADR-0134 commit 2).
 - REQ-OWN-0080 — lands with E1152 (ADR-0134 commit 2).
-- REQ-OWN-0081 — lands with the place/raw_slice intrinsic form (ADR-0134 commit 2).
 - REQ-DIAG-0013 — lands with E1152 (ADR-0134 commit 2).
 - REQ-CG-0014 — cross-unit dynamic passing is not enabled yet (ADR-0017 implementation gate), so no test can pass a dynamic object across an Actus unit boundary as two ABI words.
 

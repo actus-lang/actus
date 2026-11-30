@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use crate::ast::Expr;
+use crate::ast::{Argument, Expr, Role};
 use crate::lexer::SourceSpan;
 
 use super::super::analyzer::Analyzer;
@@ -23,6 +23,30 @@ impl Analyzer {
         }
         self.arena_provenance(receiver)
             .map(|arena_id| self.visit_arena_place(receiver, arena_id, arguments, span))
+    }
+
+    /// REQ-OWN-0081: `place(arena: ins a, value: v)` places `v` in the arena `a` exactly as
+    /// `a.place(value: v)` does. The arena is lent with `ins` because placing changes it, and the
+    /// role is written like that of every argument (`E1016` for another role or none).
+    pub(in crate::semantic) fn visit_explicit_arena_place(
+        &mut self,
+        arguments: &[Argument],
+        span: SourceSpan,
+    ) -> Result<(), SemanticError> {
+        let bound = self.bind_explicit_arguments("place", &["arena", "value"], arguments, span)?;
+        let (arena, value) = (bound[0], bound[1]);
+        self.require_written_role("place", "arena", arena, Role::Ins)?;
+        self.reject_place_through_view(&arena.expression, span)?;
+        let Some(arena_id) = self.arena_provenance(&arena.expression) else {
+            return Err(SemanticError {
+                kind: SemanticErrorKind::InvalidIntrinsicArgument {
+                    callee: "place".to_owned(),
+                    parameter: "arena".to_owned(),
+                },
+                span: expression_span(&arena.expression),
+            });
+        };
+        self.visit_arena_place(&arena.expression, arena_id, std::slice::from_ref(value), span)
     }
 
     /// REQ-VIEW-0074: a value placed in an arena carries its provenance; mixing arenas is rejected.

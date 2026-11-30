@@ -391,7 +391,7 @@ impl Analyzer {
         self.bind_named_intrinsic_arguments(callee, arguments, parameter_names, span)
     }
 
-    fn validate_intrinsic_shape(
+    pub(in crate::semantic) fn validate_intrinsic_shape(
         &self,
         callee: &str,
         arguments: &[Argument],
@@ -415,7 +415,7 @@ impl Analyzer {
         Ok(())
     }
 
-    fn bind_named_intrinsic_arguments<'a>(
+    pub(in crate::semantic) fn bind_named_intrinsic_arguments<'a>(
         &self,
         callee: &str,
         arguments: &'a [Argument],

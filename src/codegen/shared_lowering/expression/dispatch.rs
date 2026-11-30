@@ -73,7 +73,7 @@ fn lower_expression_kind(
         Expr::Unary { .. } => provider.lower_unary(expression, instructions),
         Expr::Binary { .. } => provider.lower_binary(expression, instructions),
         Expr::If { .. } => lower_if_expression(provider, expression, instructions),
-        Expr::Call { .. } => super::calls::lower_call(provider, expression, instructions),
+        Expr::Call { .. } => super::arena::lower_call(provider, expression, instructions),
         Expr::MethodCall { .. } => provider.lower_method_call(expression, instructions),
         Expr::StructLit { .. } | Expr::FieldAccess { .. } | Expr::Index { .. } => {
             super::aggregate::lower_aggregate_expression(provider, expression, instructions)
