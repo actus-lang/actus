@@ -31,6 +31,9 @@ impl SharedExpressionProvider<'_> {
         if arena::is_place_call(self, expression) {
             return arena::lower_place(self, expression, instructions);
         }
+        if let Some(result) = calls::lower_dynamic_method(self, expression, instructions)? {
+            return Ok(result);
+        }
         let Expr::MethodCall { receiver, method, arguments, span, .. } = expression else {
             return Err(unsupported(expression_span(expression), "method call expected"));
         };
@@ -53,16 +56,14 @@ impl SharedExpressionProvider<'_> {
             .clone();
         let key = (self.performance_lookup_key(&receiver_type), method.clone());
         let callee = self.method_callee(&key, &receiver_type, method, *span)?;
-        let mut lowered_arguments = Vec::with_capacity(arguments.len() + 1);
-        lowered_arguments.push(receiver_value);
-        lowered_arguments.extend(
-            arguments
-                .iter()
-                .map(|argument| {
-                    dispatch::lower_expression(self, &argument.expression, instructions)
-                })
-                .collect::<Result<Vec<_>, _>>()?,
-        );
+        let mut lowered_arguments = vec![receiver_value];
+        for argument in arguments {
+            lowered_arguments.push(dispatch::lower_expression(
+                self,
+                &argument.expression,
+                instructions,
+            )?);
+        }
         let result_type = self.method_result_type(&key, &receiver_type, method);
         let result = result_type.map(|_| self.allocate());
         if let (Some(result), Some(result_type)) = (result, result_type) {
@@ -121,6 +122,17 @@ impl SharedExpressionProvider<'_> {
 
     fn performance_lookup_key(&self, type_name: &TypeName) -> String {
         type_name.canonical_lookup_key()
+    }
+
+    /// REQ-CG-0012: the `abs dynamic` object a method call is made on, and
+    /// its role, when the receiver is a binding that holds one.
+    pub(in crate::codegen::shared_lowering) fn dynamic_receiver(
+        &self,
+        receiver: &Expr,
+    ) -> Option<(BackendValueId, String)> {
+        let Expr::Identifier { name, .. } = receiver else { return None };
+        let value = self.binding_value(name)?;
+        Some((value, self.dynamic_object_role(value)?.to_owned()))
     }
 
     fn is_binding_receiver(&self, expression: &Expr) -> bool {

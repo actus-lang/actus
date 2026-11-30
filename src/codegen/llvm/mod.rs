@@ -6,6 +6,7 @@ mod cleanup;
 mod context;
 mod control_flow;
 mod declarations;
+mod dynamic;
 mod emission;
 mod enums;
 mod failures;

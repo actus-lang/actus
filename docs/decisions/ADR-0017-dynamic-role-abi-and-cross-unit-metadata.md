@@ -29,8 +29,16 @@ machine words:
 | 1 | `vtable_ptr` | Address of the role vtable for that concrete type |
 
 The pair uses the selected `TargetSpec` pointer width, alignment, endianness,
-and native calling convention. Passing a dynamic role through an Actus unit
-boundary expands it to two ABI words in the same order. The receiver passed to
+and native calling convention.
+
+[REQ-CG-0013] Inside one native build a dynamic object is passed as one ABI
+word, the address of a two-word record of `data_ptr` and `vtable_ptr` in that
+order.
+
+[REQ-CG-0014] Passing a dynamic role through an Actus unit boundary expands it
+to two ABI words in the same order.
+
+The receiver passed to
 a vtable method is `data_ptr`; `vtable_ptr` is dispatch metadata and is never
 an ownership handle.
 
@@ -47,6 +55,8 @@ deterministically named vtable data object:
 actus_vtable_<encoded-role>_<encoded-native-target>
 ```
 
+This name is superseded by REQ-CG-0012, which names the vtable `<namespace>__vtable_<role>__<type>`, one vtable per performed type.
+
 The encoding keeps ASCII letters and digits and represents every other byte
 as an underscore followed by two lowercase hexadecimal digits. Vtable entries
 are target-sized function pointers. Method slots are ordered by the canonical
@@ -57,6 +67,29 @@ and native calling convention.
 The vtable function pointer at the selected slot is loaded and invoked with
 `data_ptr` as the first argument. The call is indirect; it never changes the
 ownership role of the dynamic object.
+
+### Dynamic dispatch in code generation
+
+[REQ-CG-0012] A call on an `abs dynamic` role object is lowered by both back
+ends as an indirect call through the role vtable of the object's concrete
+type. A concrete value given to an `abs dynamic R` parameter becomes a record
+of two words, the address of the participant and the address of the vtable of
+`R` for its type; a dynamic object given on to another parameter of the same
+role is that record again. The vtable of `R` for a type has one slot per method
+of `R`, in the canonical order of the performance symbols, and is named
+`<namespace>__vtable_<role>__<type>` with every part encoded; both back ends
+and the lowering take the name and the order from the one symbol rule. The call
+loads the function in the slot of the method and calls it with the address of
+the participant first and the other arguments after it, passed as for every
+call: an `ins` argument by address, a result of a struct or of a `Result` in the
+result slot of the signature, a method without a result as a statement. The
+object only names the participant and its role table; it never owns the
+participant, so no cleanup runs for it, and the method form and the explicit
+form `speak(self: abs who)` lower the same call.
+
+[REQ-TYPE-0013] A parameter `abs dynamic R` accepts a dynamic object of the same
+role `R` as it is: a verb that holds one passes it on without naming a concrete
+type, and a dynamic object of another role is rejected (E1116).
 
 ### `.actmeta` dynamic interface records
 

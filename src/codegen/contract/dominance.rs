@@ -89,13 +89,15 @@ fn instruction_result(instruction: &BackendInstruction) -> Option<BackendValueId
         | BackendInstruction::ScalarLoanLoad { result, .. }
         | BackendInstruction::ScalarLoanMaterialize { result, .. }
         | BackendInstruction::ArenaConstruct { result, .. }
+        | BackendInstruction::DynamicObjectConstruct { result, .. }
         | BackendInstruction::ArenaPlace { result, .. }
         | BackendInstruction::AggregateConstruct { result, .. }
         | BackendInstruction::AggregateCopy { result, .. }
         | BackendInstruction::AggregateFieldLoad { result, .. }
         | BackendInstruction::PackedFieldLoad { result, .. }
         | BackendInstruction::ArrayElementLoad { result, .. } => Some(*result),
-        BackendInstruction::Call { result, .. } => *result,
+        BackendInstruction::Call { result, .. }
+        | BackendInstruction::DynamicCall { result, .. } => *result,
         _ => None,
     }
 }

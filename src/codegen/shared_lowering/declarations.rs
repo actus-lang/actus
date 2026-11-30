@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use crate::ast::{ExternalVerbDecl, PerformDecl, Program, TopLevelDecl, TypeName, VerbDecl};
 
+use super::dynamic_dispatch::DynamicDispatch;
 use super::errors::unsupported;
 use super::performance;
 use super::{
@@ -26,17 +27,19 @@ pub(crate) struct SharedDeclarations<'program> {
     pub(crate) parameter_modes: BTreeMap<String, Vec<BackendPassingMode>>,
     pub(crate) parameter_types: BTreeMap<String, Vec<BackendValueType>>,
     pub(crate) performance_externals: Vec<BackendExternal>,
+    /// The vtables and the dynamic parameters of the program (REQ-CG-0012).
+    pub(crate) dynamic: DynamicDispatch,
 }
 
-struct DeclarationInputs<'program> {
-    verbs: Vec<&'program VerbDecl>,
-    externals: Vec<&'program ExternalVerbDecl>,
-    performances: Vec<(&'program PerformDecl, &'program VerbDecl)>,
+pub(super) struct DeclarationInputs<'program> {
+    pub(super) verbs: Vec<&'program VerbDecl>,
+    pub(super) externals: Vec<&'program ExternalVerbDecl>,
+    pub(super) performances: Vec<(&'program PerformDecl, &'program VerbDecl)>,
     signatures: Vec<BackendSignature>,
-    performance_signatures: Vec<BackendSignature>,
+    pub(super) performance_signatures: Vec<BackendSignature>,
     external_signatures: Vec<BackendSignature>,
-    context_performances: Vec<(&'program PerformDecl, &'program VerbDecl)>,
-    context_performance_signatures: Vec<BackendSignature>,
+    pub(super) context_performances: Vec<(&'program PerformDecl, &'program VerbDecl)>,
+    pub(super) context_performance_signatures: Vec<BackendSignature>,
 }
 
 type ReturnMetadata = (
@@ -69,6 +72,8 @@ impl<'program> SharedDeclarations<'program> {
             performance_externals,
         ) = build_performance_metadata(&inputs)?;
         let (mut parameter_modes, mut parameter_types) = build_parameter_metadata(&inputs);
+        let mut dynamic =
+            DynamicDispatch::from_declarations(namespace, program, performance_context, &inputs);
         let (mut return_types, mut return_nominal_types, mut return_payload_types) =
             (return_types, return_nominal_types, return_payload_types);
         register_performance_callees(
@@ -78,6 +83,7 @@ impl<'program> SharedDeclarations<'program> {
             &mut return_payload_types,
             &mut parameter_modes,
             &mut parameter_types,
+            &mut dynamic,
         );
         Ok(Self {
             verbs: inputs.verbs,
@@ -94,6 +100,7 @@ impl<'program> SharedDeclarations<'program> {
             parameter_modes,
             parameter_types,
             performance_externals,
+            dynamic,
         })
     }
 }
@@ -106,6 +113,7 @@ fn register_performance_callees(
     return_payload_types: &mut BTreeMap<String, [Option<BackendValueType>; 2]>,
     parameter_modes: &mut BTreeMap<String, Vec<BackendPassingMode>>,
     parameter_types: &mut BTreeMap<String, Vec<BackendValueType>>,
+    dynamic: &mut DynamicDispatch,
 ) {
     let performances = inputs
         .performances
@@ -122,6 +130,7 @@ fn register_performance_callees(
             return_payload_types,
             parameter_modes,
             parameter_types,
+            dynamic,
         },
     );
 }

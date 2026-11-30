@@ -13,6 +13,35 @@ pub(super) struct LoweredArguments {
     pub(super) writebacks: Vec<ScalarLoanWriteback>,
 }
 
+/// How the arguments of a call are passed: the mode and the type of each
+/// parameter, and the role of each parameter that takes a dynamic object
+/// (REQ-CG-0012).
+pub(super) struct ArgumentShape<'a> {
+    callee: &'a str,
+    modes: Vec<BackendPassingMode>,
+    types: Vec<BackendValueType>,
+    roles: Vec<Option<String>>,
+}
+
+impl<'a> ArgumentShape<'a> {
+    /// The shape of the parameters of `callee` after its first `skipped` ones.
+    pub(super) fn of_callee(
+        provider: &SharedExpressionProvider<'_>,
+        callee: &'a str,
+        skipped: usize,
+    ) -> Self {
+        let modes = provider.parameter_modes.get(callee).cloned().unwrap_or_default();
+        let types = provider.parameter_types.get(callee).cloned().unwrap_or_default();
+        let roles = provider.dispatch.parameter_roles(callee).to_vec();
+        Self {
+            callee,
+            modes: modes.into_iter().skip(skipped).collect(),
+            types: types.into_iter().skip(skipped).collect(),
+            roles: roles.into_iter().skip(skipped).collect(),
+        }
+    }
+}
+
 pub(super) fn lower_arguments(
     provider: &mut SharedExpressionProvider<'_>,
     callee: &str,
@@ -20,17 +49,38 @@ pub(super) fn lower_arguments(
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<LoweredArguments, BackendContractError> {
-    let modes = provider.parameter_modes.get(callee).cloned().unwrap_or_default();
-    let parameter_types = provider.parameter_types.get(callee).cloned().unwrap_or_default();
+    let shape = ArgumentShape::of_callee(provider, callee, 0);
+    lower_arguments_for(provider, &shape, arguments, span, instructions)
+}
+
+pub(super) fn lower_arguments_for(
+    provider: &mut SharedExpressionProvider<'_>,
+    shape: &ArgumentShape<'_>,
+    arguments: &[Argument],
+    span: SourceSpan,
+    instructions: &mut Vec<BackendInstruction>,
+) -> Result<LoweredArguments, BackendContractError> {
     let mut values = Vec::with_capacity(arguments.len());
     let mut writebacks = Vec::new();
     for (index, argument) in arguments.iter().enumerate() {
-        let (value, writeback) =
-            lower_argument(provider, argument, callee, modes.get(index), span, instructions)?;
+        let (value, writeback) = lower_argument(
+            provider,
+            argument,
+            shape.callee,
+            shape.modes.get(index),
+            span,
+            instructions,
+        )?;
+        let value = match shape.roles.get(index).and_then(Option::as_deref) {
+            Some(role) => {
+                super::dynamic::to_dynamic_object(provider, value, role, span, instructions)?
+            }
+            None => value,
+        };
         values.push(coerce_call_argument(
             provider,
             value,
-            parameter_types.get(index).copied(),
+            shape.types.get(index).copied(),
             span,
             instructions,
         ));

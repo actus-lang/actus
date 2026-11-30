@@ -46,11 +46,16 @@ impl Analyzer {
         self.validate_static_argument(callee, parameter, expected, expression)
     }
 
+    /// REQ-TYPE-0013: a dynamic object of the role `expected` is passed on as
+    /// it is; any other argument must be of a type that performs the role.
     fn validate_dynamic_argument(
         &self,
         expected: &str,
         expression: &Expr,
     ) -> Result<(), SemanticError> {
+        if self.dynamic_role_for_expression(expression).is_some_and(|role| role == expected) {
+            return Ok(());
+        }
         let found = self.expression_type_name(expression).unwrap_or_else(|| "unknown".to_owned());
         let Some(type_name) = self.resolved_type_name(expression) else {
             return Err(SemanticError {

@@ -340,6 +340,18 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
             )?;
             return Ok(());
         }
+        if let Expr::MethodCall { receiver, method, arguments, span, .. } = expression
+            && let Some((value, role)) = self.dynamic_receiver(receiver)
+        {
+            return calls::lower_dynamic_call(
+                self,
+                (&role, method, value),
+                arguments,
+                *span,
+                instructions,
+            )
+            .map(|_| ());
+        }
         self.lower_expression(expression, instructions).map(|_| ())
     }
 

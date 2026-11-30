@@ -3,6 +3,7 @@ mod cleanup;
 mod dominance;
 mod errors;
 mod flow;
+mod inputs;
 mod instruction;
 mod semantic_cleanup;
 mod types;

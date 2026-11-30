@@ -102,14 +102,8 @@ pub(super) fn lower_shared_functions(
         external_symbols,
         bindings,
     };
-    let mut functions = Vec::with_capacity(
-        declarations.verbs.len()
-            + declarations
-                .performances
-                .iter()
-                .filter(|(perform, _)| !perform.module_import)
-                .count(),
-    );
+    let mut functions =
+        Vec::with_capacity(declarations.verbs.len() + declarations.performances.len());
     for verb in &declarations.verbs {
         functions.push(lower_shared_verb(
             namespace,
@@ -127,6 +121,7 @@ pub(super) fn lower_shared_functions(
             &declarations.parameter_types,
             external_symbols,
             bindings,
+            &declarations.dynamic,
         )?);
     }
     for ((perform, method), signature) in declarations
@@ -166,6 +161,7 @@ fn lower_shared_performance<L: BackendLayoutProvider>(
         &context.declarations.performance_return_nominal_types,
         context.external_symbols,
         context.bindings,
+        &context.declarations.dynamic,
         context.cleanup.1.verb(&method.name, method.span),
     );
     let mut function = super::lower_verb_with_expressions_as(

@@ -26,6 +26,7 @@ pub(crate) fn lower_shared_verb(
     parameter_types: &BTreeMap<String, Vec<BackendValueType>>,
     external_symbols: &BTreeMap<String, SymbolIdentity>,
     bindings: Option<&BackendSymbolBindings>,
+    dispatch: &super::dynamic_dispatch::DynamicDispatch,
 ) -> Result<super::BackendFunction, BackendContractError> {
     let function_symbol = symbol_for_verb(namespace, verb, entry_name)?;
     let mut provider = SharedExpressionProvider::new(
@@ -43,6 +44,7 @@ pub(crate) fn lower_shared_verb(
         performance_return_nominal_types,
         external_symbols,
         bindings,
+        dispatch,
         schedule.verb(&verb.name, verb.span),
     );
     let mut function = match entry_name.filter(|name| *name == verb.name) {

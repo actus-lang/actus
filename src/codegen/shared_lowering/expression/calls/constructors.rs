@@ -1,4 +1,4 @@
-use crate::ast::TypeName;
+use crate::ast::{Expr, TypeName};
 use crate::codegen::{BackendContractError, BackendInstruction, BackendValueId, BackendValueType};
 use crate::lexer::SourceSpan;
 
@@ -64,4 +64,32 @@ fn parse_capacity(type_name: &TypeName, span: SourceSpan) -> Result<u32, Backend
         ));
     }
     Ok(capacity)
+}
+
+/// The constructor call `Array[...]()` or `Arena[...]()`, which has no
+/// arguments and the type the analysis resolved; `None` for any other call.
+pub(super) fn lower_collection_constructor(
+    provider: &mut SharedExpressionProvider<'_>,
+    expression: &Expr,
+    instructions: &mut Vec<BackendInstruction>,
+) -> Result<Option<BackendValueId>, BackendContractError> {
+    let Expr::Call { callee, resolved_type, arguments, span, .. } = expression else {
+        return Ok(None);
+    };
+    let array = callee.starts_with("Array[");
+    if !arguments.is_empty() || !(array || callee.starts_with("Arena[")) {
+        return Ok(None);
+    }
+    let kind = if array { "array" } else { "arena" };
+    let type_name = resolved_type.as_ref().ok_or_else(|| {
+        super::super::super::errors::unsupported(
+            *span,
+            format!("{kind} constructor reached codegen without a resolved type"),
+        )
+    })?;
+    if array {
+        lower_array_constructor(provider, type_name, *span, instructions).map(Some)
+    } else {
+        super::super::arena::lower_constructor(provider, type_name, *span, instructions).map(Some)
+    }
 }

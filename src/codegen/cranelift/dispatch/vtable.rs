@@ -4,8 +4,6 @@ use cranelift_module::DataId;
 use cranelift_module::{DataDescription, Linkage, Module};
 use cranelift_object::ObjectModule;
 
-use super::super::super::symbols::{SymbolIdentity, SymbolKind};
-
 use super::super::layout::LayoutRegistry;
 use super::super::native::{BackendEmitError, FunctionMeta};
 use super::super::performance::{PerformanceDefinition, dispatch_key};
@@ -88,7 +86,13 @@ fn group_definitions(
             .method_symbols
             .push(dispatch_key(target, &definition.method.name));
     }
-    Ok(grouped.into_values().collect())
+    let mut vtables = grouped.into_values().collect::<Vec<_>>();
+    for vtable in &mut vtables {
+        super::super::super::canonical_slot_order(&mut vtable.method_symbols, |symbol| {
+            symbol.as_str()
+        });
+    }
+    Ok(vtables)
 }
 
 pub(in crate::codegen::cranelift) fn vtable_symbol_for_native_in_namespace(
@@ -113,7 +117,7 @@ pub(in crate::codegen::cranelift) fn vtable_symbol_for_native_in_namespace(
         NativeType::Arena(capacity) => format!("arena_{capacity}"),
         NativeType::Region => "region".to_owned(),
     };
-    SymbolIdentity::specialized(namespace_prefix, SymbolKind::Vtable, role, &[&target])
+    super::super::super::vtable_symbol(namespace_prefix, role, &target)
         .expect("vtable names are validated by semantic analysis")
         .as_str()
         .to_owned()

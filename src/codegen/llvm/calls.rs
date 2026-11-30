@@ -40,6 +40,37 @@ pub(super) fn emit_call(
     )
 }
 
+/// REQ-CG-0012: calls `function` with the ABI of the declaration of `callee`,
+/// whose receiver is `data`, followed by the lowered `argument_ids`.
+pub(super) fn emit_indirect_call(
+    context: llvm_sys::prelude::LLVMContextRef,
+    builder: LLVMBuilderRef,
+    (callee, function, data): (&str, LLVMValueRef, LLVMValueRef),
+    argument_ids: &[BackendValueId],
+    result: Option<BackendValueId>,
+    declarations: &BTreeMap<String, FunctionDeclaration>,
+    values: &mut BTreeMap<BackendValueId, LLVMValueRef>,
+) -> Result<(), BackendEmitError> {
+    let declaration = declarations
+        .get(callee)
+        .copied()
+        .ok_or_else(|| BackendEmitError(format!("LLVM callee `{callee}` is unavailable")))?;
+    validate_argument_count(callee, argument_ids, declaration.parameter_count.saturating_sub(1))?;
+    let mut arguments = vec![data];
+    arguments.extend(collect_arguments(callee, argument_ids, values)?);
+    let return_slot = prepare_return_slot(builder, declaration, result, &mut arguments)?;
+    let indirect = FunctionDeclaration { value: function, ..declaration };
+    let call = build_call(builder, indirect, result, &mut arguments)?;
+    record_call_result(
+        CallResultContext { context, builder, declarations },
+        declaration,
+        result,
+        return_slot,
+        call,
+        values,
+    )
+}
+
 fn validate_argument_count(
     callee: &str,
     arguments: &[BackendValueId],

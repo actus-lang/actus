@@ -43,22 +43,16 @@ pub(super) fn callee_for(
         .map_err(|error| super::super::super::errors::unsupported(span, error.to_string()))
 }
 
-/// REQ-TYPE-0012: the symbol of the performed method that a call resolved to,
-/// the one performance of the method name for a `dynamic` receiver.
+/// REQ-TYPE-0012: the symbol of the performed method that a call resolved to.
+/// A call on a `dynamic` receiver has no static symbol; it is dispatched
+/// through the vtable of the receiver (REQ-CG-0012).
 fn performed_callee(
     provider: &SharedExpressionProvider<'_>,
     method: &str,
     type_key: &str,
     span: SourceSpan,
 ) -> Result<SymbolIdentity, BackendContractError> {
-    let by_type = provider.performance_symbols.get(&(type_key.to_owned(), method.to_owned()));
-    let mut by_name = provider
-        .performance_symbols
-        .iter()
-        .filter(|((_, candidate), _)| candidate == method)
-        .map(|(_, symbol)| symbol);
-    let found = by_type.or_else(|| if type_key.is_empty() { by_name.next() } else { None });
-    found.cloned().ok_or_else(|| {
-        super::super::super::errors::unsupported(span, "performed method has no static symbol")
-    })
+    provider.performance_symbols.get(&(type_key.to_owned(), method.to_owned())).cloned().ok_or_else(
+        || super::super::super::errors::unsupported(span, "performed method has no static symbol"),
+    )
 }

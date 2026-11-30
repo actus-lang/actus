@@ -4,7 +4,7 @@ use super::super::super::super::{
 };
 use super::super::super::errors::{expression_span, unsupported};
 use super::super::SharedExpressionProvider;
-use super::{arguments, constructors, loan, print, resolution, runtime};
+use super::{arguments, constructors, dynamic, loan, print, resolution, runtime};
 use crate::ast::{Expr, IntrinsicKind, lookup_call_intrinsic};
 use crate::lexer::SourceSpan;
 
@@ -21,8 +21,7 @@ pub(in crate::codegen::shared_lowering::expression) fn lower_call(
     expression: &Expr,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<BackendValueId, BackendContractError> {
-    let Expr::Call { callee, resolved_type, generic_arguments, arguments, span, .. } = expression
-    else {
+    let Expr::Call { callee, generic_arguments, arguments, span, .. } = expression else {
         return Err(unsupported(expression_span(expression), "call expression expected"));
     };
     if let Some(value) = super::super::layout::lower_intrinsic(
@@ -37,17 +36,13 @@ pub(in crate::codegen::shared_lowering::expression) fn lower_call(
     if is_scalar_copy_intrinsic(provider, callee) {
         return lower_copy_call(provider, arguments, *span, instructions);
     }
-    if arguments.is_empty() && callee.starts_with("Array[") {
-        let type_name = resolved_type.as_ref().ok_or_else(|| {
-            unsupported(*span, "array constructor reached codegen without a resolved type")
-        })?;
-        return constructors::lower_array_constructor(provider, type_name, *span, instructions);
+    if let Some(value) =
+        constructors::lower_collection_constructor(provider, expression, instructions)?
+    {
+        return Ok(value);
     }
-    if arguments.is_empty() && callee.starts_with("Arena[") {
-        let type_name = resolved_type.as_ref().ok_or_else(|| {
-            unsupported(*span, "arena constructor reached codegen without a resolved type")
-        })?;
-        return super::super::arena::lower_constructor(provider, type_name, *span, instructions);
+    if let Some(method) = dynamic::explicit_method(callee) {
+        return dynamic::lower_explicit_value(provider, method, arguments, *span, instructions);
     }
     let lowered = arguments::lower_arguments(provider, callee, arguments, *span, instructions)?;
     let arguments = lowered.values;
@@ -158,7 +153,7 @@ fn lower_copy_call(
     Ok(copy)
 }
 
-fn remember_return_metadata(
+pub(super) fn remember_return_metadata(
     provider: &mut SharedExpressionProvider<'_>,
     result: BackendValueId,
     callee: &str,
@@ -189,6 +184,10 @@ pub(in crate::codegen::shared_lowering::expression) fn lower_unit_call(
     let Expr::Call { callee, arguments, span, .. } = expression else {
         return Err(unsupported(expression_span(expression), "unit call expected"));
     };
+    if let Some(method) = dynamic::explicit_method(callee) {
+        dynamic::lower_explicit_call(provider, method, arguments, *span, instructions)?;
+        return Ok(());
+    }
     let lowered = arguments::lower_arguments(provider, callee, arguments, *span, instructions)?;
     instructions.push(BackendInstruction::Call {
         callee: provider.callee_for(callee, *span)?,

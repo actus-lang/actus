@@ -5,6 +5,7 @@ mod cleanup;
 mod control_flow;
 mod declarations;
 mod dispatch;
+mod dynamic;
 mod emission;
 mod enums;
 mod functions;

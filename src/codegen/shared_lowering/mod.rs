@@ -4,6 +4,7 @@
 mod aggregate_assignment;
 mod constructors;
 mod declarations;
+mod dynamic_dispatch;
 mod enum_payload;
 mod errors;
 mod exits;

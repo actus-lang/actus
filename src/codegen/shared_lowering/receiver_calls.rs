@@ -15,8 +15,8 @@ use super::{BackendPassingMode, BackendSignature, BackendValueType};
 
 /// The name under which the lowering knows a performed method as a callee:
 /// `method@type`, with the lookup key of the performed type, or `method@`
-/// for the one performance of a method that a `dynamic` receiver calls. No
-/// verb name contains `@`.
+/// for a method that a `dynamic` receiver calls, which is dispatched through
+/// the vtable of the receiver (REQ-CG-0012). No verb name contains `@`.
 pub(super) fn performance_callee(type_key: &str, method: &str) -> String {
     format!("{method}@{type_key}")
 }
@@ -34,10 +34,11 @@ pub(super) struct CalleeMaps<'a> {
     pub(super) return_payload_types: &'a mut BTreeMap<String, [Option<BackendValueType>; 2]>,
     pub(super) parameter_modes: &'a mut BTreeMap<String, Vec<BackendPassingMode>>,
     pub(super) parameter_types: &'a mut BTreeMap<String, Vec<BackendValueType>>,
+    pub(super) dynamic: &'a mut super::dynamic_dispatch::DynamicDispatch,
 }
 
 /// REQ-TYPE-0012: registers each performed method under its [`performance_callee`]
-/// name, and under `method@` when no other performance has that method name.
+/// name.
 pub(super) fn register_performance_callees(
     performances: &[(&PerformDecl, &VerbDecl, &BackendSignature)],
     maps: &mut CalleeMaps<'_>,
@@ -45,10 +46,6 @@ pub(super) fn register_performance_callees(
     for (perform, method, signature) in performances {
         let key = perform.target.canonical_lookup_key();
         register(maps, performance_callee(&key, &method.name), method, signature);
-        let unique = performances.iter().filter(|(_, other, _)| other.name == method.name).count();
-        if unique == 1 {
-            register(maps, performance_callee("", &method.name), method, signature);
-        }
     }
 }
 
@@ -68,6 +65,7 @@ fn register(
     if let Some(payload) = maps.return_payload_types.get(&method.name).copied() {
         maps.return_payload_types.insert(callee.clone(), payload);
     }
+    maps.dynamic.register_callee(&callee, &method.params);
     maps.parameter_modes.insert(
         callee.clone(),
         signature.parameters.iter().map(|parameter| parameter.passing.clone()).collect(),
