@@ -57,7 +57,7 @@ pub(super) fn needs_hoist(expression: &Expr) -> bool {
         | Expr::Borrow { expression, .. }
         | Expr::BufferLiteral { length: expression, .. }
         | Expr::FieldAccess { object: expression, .. } => needs_hoist(expression),
-        Expr::Call { arguments, .. } => {
+        Expr::Call { arguments, .. } | Expr::Constructor { arguments, .. } => {
             arguments.iter().any(|argument| needs_hoist(&argument.expression))
         }
         Expr::MethodCall { receiver, arguments, .. } => {
@@ -77,6 +77,7 @@ pub(super) fn is_effectful(expression: &Expr) -> bool {
         expression,
         Expr::Call { .. }
             | Expr::MethodCall { .. }
+            | Expr::Constructor { .. }
             | Expr::Binary { .. }
             | Expr::Unary { .. }
             | Expr::Cast { .. }
@@ -93,7 +94,10 @@ pub(super) fn argument_is_bindable(argument: &Argument) -> bool {
     match &argument.role {
         None => true,
         Some(Role::Erg | Role::Dat) => {
-            matches!(argument.expression, Expr::Call { .. } | Expr::MethodCall { .. })
+            matches!(
+                argument.expression,
+                Expr::Call { .. } | Expr::MethodCall { .. } | Expr::Constructor { .. }
+            )
         }
         Some(Role::Abs | Role::Ins) => false,
     }
@@ -137,6 +141,7 @@ pub(super) fn expression_span(expression: &Expr) -> SourceSpan {
         | Expr::Try { span, .. }
         | Expr::Call { span, .. }
         | Expr::MethodCall { span, .. }
+        | Expr::Constructor { span, .. }
         | Expr::StructLit { span, .. }
         | Expr::FieldAccess { span, .. }
         | Expr::Index { span, .. }

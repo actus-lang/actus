@@ -46,7 +46,9 @@ names an enum type (a declared enum, a generic enum such as `Outcome[Int]`,
 `Option[T]` or `Result[T, E]`, with or without a module path) becomes a
 constructor, `Expr::Constructor`, with the type, the variant and the
 arguments; a variant without a payload has no arguments. The contextual
-`Ok(x)` and `Err(e)` become the same node. A field access whose target is a
+`Ok(x)` and `Err(e)` stay calls through analysis, which resolves them from the
+expected type, and become `Expr::Constructor` before code generation
+(REQ-CG-0015). A field access whose target is a
 value stays a field access.
 
 Every dotted call that is not a constructor is the method spelling, rejected
@@ -68,6 +70,15 @@ constructors) builds `Expr::Constructor` directly.
    reads or builds a constructor through `Expr::MethodCall` or
    `Expr::FieldAccess` to it. No program changes meaning; every test passes
    unchanged.
+
+   Step 1 resolves in the annotation pass of the declaration registry
+   (ADR-0108), which every path that analyzes a program runs, and decides that
+   a name is an enum as the analysis always did: by the simple name of an
+   enum of the program, one that a namespace qualifies, or one of the
+   compiler's own (`Option`, `Result`, `SerializationError`). The contextual
+   `Ok(x)` and `Err(e)` become constructors in `normalize_program`, which
+   already knows the expected type.
+
 2. Remove the method-call path from the analyzer and code generation, and
    rename the remaining syntax node `Expr::DottedCall`: the parser, the
    formatter, the spans and the resolution that reports E1152 are its only

@@ -51,7 +51,7 @@ impl Analyzer {
                     .then_some(BuiltinType::Buffer)
             }
             Expr::MethodCall { method, span, .. } => self.method_expression_type(method, *span),
-            Expr::StructLit { .. } => None,
+            Expr::StructLit { .. } | Expr::Constructor { .. } => None,
             Expr::FieldAccess { object, field, .. } => self.field_expression_type(object, field),
             Expr::Index { target, index, .. } => self
                 .validate_index_access(target, index)

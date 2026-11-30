@@ -369,7 +369,9 @@ fn collect_expr_bindings(expression: &Expr, bindings: &mut HashSet<String>) {
             collect_block_bindings(then_branch, bindings);
             collect_branch_bindings(else_branch.as_ref(), bindings);
         }
-        Expr::Call { arguments, .. } | Expr::MethodCall { arguments, .. } => {
+        Expr::Call { arguments, .. }
+        | Expr::MethodCall { arguments, .. }
+        | Expr::Constructor { arguments, .. } => {
             if let Expr::MethodCall { receiver, .. } = expression {
                 collect_expr_bindings(receiver, bindings);
             }

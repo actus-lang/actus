@@ -179,7 +179,7 @@ fn expression_try_span(expression: &Expr) -> Option<SourceSpan> {
         Expr::Binary { left, right, .. } | Expr::Index { target: left, index: right, .. } => {
             expression_try_span(left).or_else(|| expression_try_span(right))
         }
-        Expr::Call { arguments, .. } => each(arguments),
+        Expr::Call { arguments, .. } | Expr::Constructor { arguments, .. } => each(arguments),
         Expr::MethodCall { receiver, arguments, .. } => {
             expression_try_span(receiver).or_else(|| each(arguments))
         }

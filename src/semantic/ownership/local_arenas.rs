@@ -122,6 +122,9 @@ impl Analyzer {
                 self.local_arena_in_arguments(arguments)
                     .map(|found| found.held_by(format!("{method}(..)")))
             }
+            Expr::Constructor { variant, arguments, .. } => self
+                .local_arena_in_arguments(arguments)
+                .map(|found| found.held_by(format!("{variant}(..)"))),
             Expr::Case { branches, .. } => branches.iter().find_map(|branch| match &branch.body {
                 CaseBody::Expression(value) => self.local_arena_in(value),
                 CaseBody::Block(block) => {
@@ -155,13 +158,11 @@ impl Analyzer {
     }
 
     /// Whether a call gives its arguments on to a result that holds an arena:
-    /// an enum or `Result` constructor, or a verb whose result type holds one.
+    /// the contextual `Some`, `Ok` and `Err`, or a verb whose result type holds
+    /// one. A constructor passes its arguments on in `local_arena_in`.
     fn call_passes_arenas_on(&self, expression: &Expr) -> bool {
         match expression {
             Expr::Call { callee, .. } if matches!(callee.as_str(), "Some" | "Ok" | "Err") => true,
-            Expr::MethodCall { receiver, .. } if self.enum_receiver_name(receiver).is_some() => {
-                true
-            }
             Expr::Call { resolved_type: Some(type_name), .. }
             | Expr::MethodCall { resolved_type: Some(type_name), .. } => {
                 self.type_holds_arena(type_name)

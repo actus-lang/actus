@@ -82,7 +82,9 @@ pub(in crate::codegen::body) fn collect_expression_ins_argument_names(
     names: &mut Vec<String>,
 ) {
     match expression {
-        Expr::Call { arguments, .. } => collect_call_ins_argument_names(arguments, names),
+        Expr::Call { arguments, .. } | Expr::Constructor { arguments, .. } => {
+            collect_call_ins_argument_names(arguments, names)
+        }
         Expr::Grouping { expression, .. }
         | Expr::Unary { expression, .. }
         | Expr::Cast { expression, .. }

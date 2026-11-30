@@ -41,7 +41,6 @@ rule on the list has a test. The list must be empty before Actus 1.0.
 - REQ-CLEAN-0079 — the native test covers the scope exit of a `zero_on_drop` owner only, not explicit drop, early return, loop exits or transfer paths.
 - REQ-CG-0014 — cross-unit dynamic passing is not enabled yet (ADR-0017 implementation gate), so no test can pass a dynamic object across an Actus unit boundary as two ABI words.
 - REQ-PARSE-0004 — lands with the rename to `Expr::DottedCall` (ADR-0136 step 2).
-- REQ-TYPE-0015 — lands with `Expr::Constructor` and the resolution (ADR-0136 step 1).
 - REQ-TYPE-0016 — lands when the analyzer loses the method-call path (ADR-0136 step 2).
 - REQ-CG-0015 — lands with `Expr::Constructor` (ADR-0136 step 1) and the removal of the method-call path (step 2).
 

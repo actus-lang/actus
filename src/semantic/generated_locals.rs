@@ -361,6 +361,7 @@ fn expression_span(expression: &Expr) -> Option<SourceSpan> {
         | Expr::Try { span, .. }
         | Expr::Call { span, .. }
         | Expr::MethodCall { span, .. }
+        | Expr::Constructor { span, .. }
         | Expr::StructLit { span, .. }
         | Expr::FieldAccess { span, .. }
         | Expr::Index { span, .. }

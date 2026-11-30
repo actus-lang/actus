@@ -77,10 +77,8 @@ impl Analyzer {
                     }
                 })
                 .collect(),
-            Expr::MethodCall { receiver, method, arguments, .. }
-                if self.enum_receiver_name(receiver).is_some() =>
-            {
-                let enum_name = self.enum_receiver_name(receiver).unwrap_or_default();
+            Expr::Constructor { enum_type, variant, arguments, .. } => {
+                let enum_name = self.normalize_imported_type_name(enum_type).name;
                 let stores_views = self.resolved_type_name(expression).is_some_and(|ty| {
                     ty.arguments.iter().any(|a| a.reference_role == Some(Role::Abs))
                 });
@@ -89,7 +87,7 @@ impl Analyzer {
                     .enumerate()
                     .flat_map(|(position, argument)| {
                         if stores_views
-                            || self.variant_slot_is_view(enum_name, method, position, argument)
+                            || self.variant_slot_is_view(&enum_name, variant, position, argument)
                         {
                             self.view_source_origins(&argument.expression)
                         } else {
@@ -227,9 +225,7 @@ impl Analyzer {
         };
         match source {
             Expr::StructLit { .. } => self.value_view_origins(source),
-            Expr::MethodCall { receiver, .. } if self.enum_receiver_name(receiver).is_some() => {
-                self.value_view_origins(source)
-            }
+            Expr::Constructor { .. } => self.value_view_origins(source),
             Expr::Identifier { name, .. } if self.is_constant_name(name) => Vec::new(),
             Expr::Integer { .. }
             | Expr::BoolLiteral { .. }

@@ -95,6 +95,7 @@ pub(in crate::semantic) fn expression_span(expression: &Expr) -> SourceSpan {
         | Expr::Try { span, .. }
         | Expr::Call { span, .. }
         | Expr::MethodCall { span, .. }
+        | Expr::Constructor { span, .. }
         | Expr::StructLit { span, .. }
         | Expr::FieldAccess { span, .. }
         | Expr::Index { span, .. }

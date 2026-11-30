@@ -157,9 +157,7 @@ impl Analyzer {
     }
 
     pub(in crate::semantic) fn is_move_only_aggregate(&self, expression: &Expr) -> bool {
-        if let Expr::FieldAccess { object, .. } = expression
-            && self.enum_receiver_name(object).is_some()
-        {
+        if matches!(expression, Expr::Constructor { arguments, .. } if arguments.is_empty()) {
             return false;
         }
         let Some(type_name) = self.expression_type_name(expression) else { return false };

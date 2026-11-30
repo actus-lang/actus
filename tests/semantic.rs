@@ -32,6 +32,8 @@ mod casts;
 mod conditional_assignment_values;
 #[path = "semantic/conditional_values.rs"]
 mod conditional_values;
+#[path = "semantic/constructor_resolution.rs"]
+mod constructor_resolution;
 #[path = "semantic/contract_messages.rs"]
 mod contract_messages;
 #[path = "semantic/drop.rs"]

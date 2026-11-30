@@ -39,11 +39,7 @@ impl SharedExpressionProvider<'_> {
         };
         let receiver_is_binding = self.is_binding_receiver(receiver);
         if !receiver_is_binding {
-            return super::super::super::constructors::lower_method_call(
-                self,
-                expression,
-                instructions,
-            );
+            return Err(unsupported(*span, "method call receiver is not a binding"));
         }
         let receiver_value = if let Some(address) = self.scalar_loan_parameter_address(receiver) {
             address

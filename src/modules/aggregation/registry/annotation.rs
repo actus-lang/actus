@@ -263,9 +263,16 @@ impl DeclarationRegistry {
                 self.annotate_expr(scope, right);
             }
             Expr::Call { .. } => self.annotate_call(scope, expression),
-            Expr::MethodCall { .. } => self.annotate_method_call(scope, expression),
+            Expr::MethodCall { .. } => {
+                self.annotate_method_call(scope, expression);
+                self.resolve_constructor(expression);
+            }
+            Expr::Constructor { .. } => self.annotate_constructor(scope, expression),
             Expr::StructLit { .. } => self.annotate_struct_literal(scope, expression),
-            Expr::FieldAccess { .. } => self.annotate_field_access(scope, expression),
+            Expr::FieldAccess { .. } => {
+                self.annotate_field_access(scope, expression);
+                self.resolve_constructor(expression);
+            }
             Expr::Index { target, index, .. } => {
                 self.annotate_expr(scope, target);
                 self.annotate_expr(scope, index);
@@ -318,6 +325,14 @@ impl DeclarationRegistry {
             }
         }
         self.annotate_expr(scope, receiver);
+        for argument in arguments {
+            self.annotate_expr(scope, &mut argument.expression);
+        }
+    }
+
+    fn annotate_constructor(&self, scope: Scope<'_>, expression: &mut crate::ast::Expr) {
+        let Expr::Constructor { enum_type, arguments, .. } = expression else { unreachable!() };
+        self.resolve_scoped_type_name(scope, enum_type);
         for argument in arguments {
             self.annotate_expr(scope, &mut argument.expression);
         }

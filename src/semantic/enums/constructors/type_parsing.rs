@@ -1,9 +1,4 @@
-use crate::ast::{Expr, TypeName};
-pub(super) fn receiver_type_name(receiver: &Expr) -> Option<TypeName> {
-    let Expr::MethodCall { resolved_type, .. } = receiver else { return None };
-    resolved_type.clone()
-}
-
+use crate::ast::TypeName;
 pub(super) fn canonical_type_name(type_name: &TypeName) -> String {
     let role = type_name
         .reference_role
@@ -23,8 +18,4 @@ pub(super) fn canonical_type_name(type_name: &TypeName) -> String {
         type_name.name,
         type_name.arguments.iter().map(canonical_type_name).collect::<Vec<_>>().join(",")
     )
-}
-
-pub(crate) fn generic_receiver_type(receiver: &Expr) -> Option<TypeName> {
-    receiver_type_name(receiver)
 }

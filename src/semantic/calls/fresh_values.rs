@@ -20,10 +20,8 @@ impl Analyzer {
         match expression {
             Expr::Grouping { expression, .. } => self.is_fresh_owned_value(expression),
             Expr::StructLit { .. } => true,
-            Expr::FieldAccess { object, .. } => self.enum_receiver_name(object).is_some(),
-            Expr::MethodCall { receiver, method, .. } => {
-                self.enum_receiver_name(receiver).is_some() || self.signature_returns_owned(method)
-            }
+            Expr::Constructor { .. } => true,
+            Expr::MethodCall { method, .. } => self.signature_returns_owned(method),
             Expr::Call { callee, arguments, .. } => {
                 self.should_use_scalar_copy_intrinsic(callee, arguments)
                     || matches!(callee.as_str(), "Ok" | "Err")

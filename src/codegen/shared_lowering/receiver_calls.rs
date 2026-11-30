@@ -183,6 +183,7 @@ impl Namer<'_> {
                 self.expression(receiver);
                 self.arguments(arguments);
             }
+            Expr::Constructor { arguments, .. } => self.arguments(arguments),
             Expr::StructLit { fields, .. } => {
                 for field in fields {
                     self.expression(&mut field.value);

@@ -267,6 +267,11 @@ fn normalize_expression(
         Expr::MethodCall { receiver, arguments, .. } => {
             normalize_method_call(receiver, arguments, signatures, locals)
         }
+        Expr::Constructor { arguments, .. } => {
+            for argument in arguments {
+                normalize_expression(&mut argument.expression, None, signatures, locals);
+            }
+        }
         Expr::Grouping { expression, .. }
         | Expr::Cast { expression, .. }
         | Expr::Borrow { expression, .. }
@@ -362,14 +367,12 @@ fn rewrite_result_call(
         signatures,
         locals,
     );
-    let receiver = Expr::Identifier { name: canonical_type_name(result_type), span: *span };
-    let method = callee.clone();
+    let variant = callee.clone();
     let rewritten_arguments = std::mem::take(arguments);
-    *expression = Expr::MethodCall {
-        receiver: Box::new(receiver),
-        method,
+    *expression = Expr::Constructor {
+        enum_type: result_type.clone(),
+        variant,
         arguments: rewritten_arguments,
-        resolved_type: Some(result_type.clone()),
         span: *span,
     };
 }
@@ -420,15 +423,4 @@ fn normalize_arguments(
             locals,
         );
     }
-}
-
-fn canonical_type_name(type_name: &TypeName) -> String {
-    if type_name.arguments.is_empty() {
-        return type_name.name.clone();
-    }
-    format!(
-        "{}[{}]",
-        type_name.name,
-        type_name.arguments.iter().map(canonical_type_name).collect::<Vec<_>>().join(",")
-    )
 }

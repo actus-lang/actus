@@ -6,16 +6,6 @@ use super::super::errors::{SemanticError, SemanticErrorKind};
 use super::dispatch::expression_span;
 
 impl Analyzer {
-    pub(super) fn visit_raw_slice_call(
-        &mut self,
-        receiver: &Expr,
-        arguments: &[Argument],
-        span: SourceSpan,
-    ) -> Result<(), SemanticError> {
-        let bounds = arguments.iter().map(|argument| &argument.expression).collect::<Vec<_>>();
-        self.visit_raw_slice_operands(receiver, &bounds, span)
-    }
-
     /// REQ-OWN-0081: `raw_slice(buffer: abs b, start: s, length: n)` is the view of `b` that
     /// `b.raw_slice(start: s, length: n)` is. The buffer is only read, so its role is `abs`,
     /// written at the call (`E1016` for another role or none).

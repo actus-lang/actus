@@ -60,7 +60,9 @@ impl Analyzer {
             Expr::Unary { expression, .. } | Expr::Cast { expression, .. } => {
                 self.origin_of(expression)
             }
-            Expr::Case { .. } | Expr::If { .. } => Origin::Unknown,
+            // A constructor builds a value of its own; as for the dotted spelling
+            // it had, no origin of its payload is tracked.
+            Expr::Case { .. } | Expr::If { .. } | Expr::Constructor { .. } => Origin::Unknown,
             Expr::BufferLiteral { .. }
             | Expr::BoolLiteral { .. }
             | Expr::Integer { .. }
@@ -203,6 +205,7 @@ fn expression_span(expression: &Expr) -> SourceSpan {
         | Expr::Try { span, .. }
         | Expr::Call { span, .. }
         | Expr::MethodCall { span, .. }
+        | Expr::Constructor { span, .. }
         | Expr::StructLit { span, .. }
         | Expr::FieldAccess { span, .. }
         | Expr::Index { span, .. }

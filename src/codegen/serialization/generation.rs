@@ -457,10 +457,10 @@ fn result_err(value_type: &TypeName, variant: &str, span: SourceSpan) -> Expr {
     result_constructor(
         value_type,
         "Err",
-        Expr::FieldAccess {
-            object: Box::new(identifier("SerializationError", span)),
-            field: variant.to_owned(),
-            resolved_type: Some(TypeName::builtin("SerializationError", Vec::new(), None, span)),
+        Expr::Constructor {
+            enum_type: TypeName::builtin("SerializationError", Vec::new(), None, span),
+            variant: variant.to_owned(),
+            arguments: Vec::new(),
             span,
         },
         span,
@@ -478,19 +478,15 @@ fn short_result_constructor(method: &str, value: Expr, span: SourceSpan) -> Expr
 }
 
 fn result_constructor(value_type: &TypeName, method: &str, value: Expr, span: SourceSpan) -> Expr {
-    Expr::MethodCall {
-        receiver: Box::new(identifier(
-            &format!("Result[{},SerializationError]", value_type.spelling_key()),
-            span,
-        )),
-        method: method.to_owned(),
-        arguments: vec![argument(None, Role::Erg, value)],
-        resolved_type: Some(crate::ast::TypeName::builtin(
+    Expr::Constructor {
+        enum_type: crate::ast::TypeName::builtin(
             "Result",
             vec![value_type.clone(), type_name("SerializationError", span)],
             None,
             span,
-        )),
+        ),
+        variant: method.to_owned(),
+        arguments: vec![argument(None, Role::Erg, value)],
         span,
     }
 }

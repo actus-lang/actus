@@ -139,6 +139,7 @@ fn intrinsic_target(label: &'static str, role: Role, parameters: &[&str]) -> Rec
 fn holds_method_call(expression: &Expr) -> bool {
     match expression {
         Expr::MethodCall { .. } => true,
+        Expr::Constructor { arguments, .. } => !arguments.is_empty(),
         Expr::Grouping { expression, .. }
         | Expr::Borrow { expression, .. }
         | Expr::Try { expression, .. }

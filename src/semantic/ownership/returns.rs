@@ -291,6 +291,7 @@ fn contains_returned_borrow(expression: &Expr) -> bool {
         }
         Expr::Call { .. }
         | Expr::MethodCall { .. }
+        | Expr::Constructor { .. }
         | Expr::Identifier { .. }
         | Expr::Integer { .. }
         | Expr::BoolLiteral { .. }
@@ -325,6 +326,7 @@ fn expression_span(expression: &Expr) -> SourceSpan {
         | Expr::Try { span, .. }
         | Expr::Call { span, .. }
         | Expr::MethodCall { span, .. }
+        | Expr::Constructor { span, .. }
         | Expr::StructLit { span, .. }
         | Expr::FieldAccess { span, .. }
         | Expr::Index { span, .. }

@@ -121,6 +121,18 @@ impl Analyzer {
                 self.validate_guard_call(callee, arguments, *span)
             }
             Expr::MethodCall { method, span, .. } => Err(self.invalid_guard_access(method, *span)),
+            // A constructor with a payload was a call, which a guard rejects;
+            // a variant without a payload was a field access of the type.
+            Expr::Constructor { variant, arguments, span, .. } if !arguments.is_empty() => {
+                Err(self.invalid_guard_access(variant, *span))
+            }
+            Expr::Constructor { variant, span, .. } => Err(SemanticError {
+                kind: SemanticErrorKind::UnknownStructField {
+                    struct_name: "<non-struct>".to_owned(),
+                    field: variant.clone(),
+                },
+                span: *span,
+            }),
             Expr::Integer { .. }
             | Expr::BoolLiteral { .. }
             | Expr::BufferLiteral { .. }

@@ -170,6 +170,7 @@ fn specialize_expression(expression: &Expr, substitution: &TypeSubstitution) -> 
         Expr::Binary { .. }
         | Expr::Call { .. }
         | Expr::MethodCall { .. }
+        | Expr::Constructor { .. }
         | Expr::StructLit { .. }
         | Expr::FieldAccess { .. }
         | Expr::Index { .. }
@@ -184,6 +185,7 @@ fn specialize_complex_expression(expression: &Expr, substitution: &TypeSubstitut
         Expr::Binary { .. } => specialize_binary(expression, substitution),
         Expr::Call { .. } => specialize_call(expression, substitution),
         Expr::MethodCall { .. } => specialize_method_call(expression, substitution),
+        Expr::Constructor { .. } => specialize_constructor(expression, substitution),
         Expr::StructLit { .. } => specialize_struct_literal(expression, substitution),
         Expr::FieldAccess { .. } => specialize_field_access(expression, substitution),
         Expr::Index { target, index, span } => Expr::Index {
@@ -326,6 +328,18 @@ fn specialize_method_call(expression: &Expr, substitution: &TypeSubstitution) ->
         method: method.clone(),
         arguments: specialize_arguments(arguments, substitution),
         resolved_type: resolved_type.clone().map(|type_name| substitution.apply(&type_name)),
+        span: *span,
+    }
+}
+
+fn specialize_constructor(expression: &Expr, substitution: &TypeSubstitution) -> Expr {
+    let Expr::Constructor { enum_type, variant, arguments, span } = expression else {
+        unreachable!()
+    };
+    Expr::Constructor {
+        enum_type: substitution.apply(enum_type),
+        variant: variant.clone(),
+        arguments: specialize_arguments(arguments, substitution),
         span: *span,
     }
 }

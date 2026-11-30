@@ -150,6 +150,7 @@ fn is_compile_time_expression(
         | Expr::Try { .. }
         | Expr::Call { .. }
         | Expr::MethodCall { .. }
+        | Expr::Constructor { .. }
         | Expr::StructLit { .. }
         | Expr::FieldAccess { .. }
         | Expr::Index { .. }
@@ -187,7 +188,9 @@ fn collect_dependencies(
             collect_dependencies(left, constants, dependencies);
             collect_dependencies(right, constants, dependencies);
         }
-        Expr::Call { arguments, .. } | Expr::MethodCall { arguments, .. } => {
+        Expr::Call { arguments, .. }
+        | Expr::MethodCall { arguments, .. }
+        | Expr::Constructor { arguments, .. } => {
             for argument in arguments {
                 collect_dependencies(&argument.expression, constants, dependencies);
             }

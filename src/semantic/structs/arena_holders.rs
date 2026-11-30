@@ -88,11 +88,7 @@ impl Analyzer {
             {
                 arguments
             }
-            Expr::MethodCall { receiver, arguments, .. }
-                if self.enum_receiver_name(receiver).is_some() =>
-            {
-                arguments
-            }
+            Expr::Constructor { arguments, .. } => arguments,
             _ => return std::collections::HashSet::new(),
         };
         arguments

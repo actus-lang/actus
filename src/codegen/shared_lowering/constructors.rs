@@ -9,17 +9,17 @@ use super::enum_payload::lower_named_enum_constructor;
 use super::errors::{expression_span, unsupported};
 use super::expression::SharedExpressionProvider;
 
-pub(super) fn lower_method_call(
+/// REQ-TYPE-0015: lowers a constructor, the value of one variant of an enum
+/// type, `Option`, `Result` and a variant without a payload included.
+pub(super) fn lower_constructor(
     provider: &mut SharedExpressionProvider<'_>,
     expression: &Expr,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<BackendValueId, BackendContractError> {
-    let Expr::MethodCall { method, arguments, resolved_type, span, .. } = expression else {
-        return Err(unsupported(expression_span(expression), "method call expected"));
+    let Expr::Constructor { variant: method, arguments, enum_type, span } = expression else {
+        return Err(unsupported(expression_span(expression), "constructor expected"));
     };
-    let result_type = resolved_type.clone().ok_or_else(|| {
-        unsupported(*span, "Result constructor receiver has an invalid type name")
-    })?;
+    let result_type = enum_type.clone();
     if result_type.name == "Option" && result_type.arguments.len() == 1 {
         let layout = provider
             .enum_layout(&result_type)

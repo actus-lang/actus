@@ -91,6 +91,7 @@ pub(crate) fn is_origin_return_expression(expression: &Expr) -> bool {
             is_origin_return_expression(expression)
         }
         Expr::Call { .. } | Expr::MethodCall { .. } => true,
+        Expr::Constructor { arguments, .. } => !arguments.is_empty(),
         _ => false,
     }
 }
@@ -149,6 +150,7 @@ pub(crate) fn expression_span(expression: &Expr) -> SourceSpan {
         | Expr::Try { span, .. }
         | Expr::Call { span, .. }
         | Expr::MethodCall { span, .. }
+        | Expr::Constructor { span, .. }
         | Expr::StructLit { span, .. }
         | Expr::FieldAccess { span, .. }
         | Expr::Index { span, .. }

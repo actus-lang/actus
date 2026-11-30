@@ -75,6 +75,22 @@ pub enum Expr {
         resolved_type: Option<TypeName>,
         span: SourceSpan,
     },
+    /// A value of an enum type built from one of its variants: `Shape.Circle(2)`,
+    /// `Option[Int].Some(1)`, `Result[Int, IoError].Ok(n)` or, without a
+    /// payload, `Mode.Idle`. The parser records the spelling as written, a
+    /// dotted call or a field access; the resolution of names that precedes
+    /// analysis turns it into this node once its target names an enum type
+    /// (REQ-TYPE-0015). A constructor is not an action and has no roles: it
+    /// assembles a value from its payload.
+    Constructor {
+        /// The enum type with its type arguments, spelled as written
+        /// (`ns::Outcome[Int]` keeps its module path) and resolved.
+        enum_type: TypeName,
+        variant: String,
+        /// The payload; a variant without one has no arguments.
+        arguments: Vec<Argument>,
+        span: SourceSpan,
+    },
     StructLit {
         name: String,
         type_arguments: Vec<TypeName>,

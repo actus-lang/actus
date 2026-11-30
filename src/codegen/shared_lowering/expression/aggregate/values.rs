@@ -113,19 +113,7 @@ pub(in crate::codegen::shared_lowering::expression) fn lower_aggregate_expressio
         Expr::StructLit { .. } => {
             structs::lower_struct_literal_expression(provider, expression, instructions)
         }
-        Expr::FieldAccess { object, field, resolved_type, span } => {
-            if let Some(type_name) = resolved_type
-                && provider.enum_variant(type_name, field).is_some()
-            {
-                return super::super::super::constructors::lower_named_unit_enum(
-                    provider,
-                    type_name,
-                    field,
-                    &[],
-                    *span,
-                    instructions,
-                );
-            }
+        Expr::FieldAccess { object, field, span, .. } => {
             fields::lower_field_access_expression(provider, object, field, *span, instructions)
         }
         Expr::Index { target, index, span } => {

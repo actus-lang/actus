@@ -147,11 +147,13 @@ fn expression_try(expression: &Expr, place: &str) -> Option<(SourceSpan, String)
             arguments.iter().find_map(|argument| expression_try(&argument.expression, &place))
         }
         Expr::MethodCall { receiver, method, arguments, .. } => {
-            let constructor = super::nested_tries::names_a_type(receiver);
-            let place = if constructor { place.to_owned() } else { arguments_of(method) };
+            let place = arguments_of(method);
             expression_try(receiver, &place).or_else(|| {
                 arguments.iter().find_map(|argument| expression_try(&argument.expression, &place))
             })
+        }
+        Expr::Constructor { arguments, .. } => {
+            arguments.iter().find_map(|argument| expression_try(&argument.expression, place))
         }
         Expr::StructLit { fields, .. } => {
             fields.iter().find_map(|field| expression_try(&field.value, place))

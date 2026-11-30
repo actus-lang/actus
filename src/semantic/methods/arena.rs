@@ -8,23 +8,6 @@ use super::super::errors::{SemanticError, SemanticErrorKind};
 use super::dispatch::expression_span;
 
 impl Analyzer {
-    pub(super) fn try_visit_arena_place(
-        &mut self,
-        receiver: &Expr,
-        method: &str,
-        arguments: &[crate::ast::Argument],
-        span: SourceSpan,
-    ) -> Option<Result<(), SemanticError>> {
-        if method != "place" {
-            return None;
-        }
-        if let Err(error) = self.reject_place_through_view(receiver, span) {
-            return Some(Err(error));
-        }
-        self.arena_provenance(receiver)
-            .map(|arena_id| self.visit_arena_place(receiver, arena_id, arguments, span))
-    }
-
     /// REQ-OWN-0081: `place(arena: ins a, value: v)` places `v` in the arena `a` exactly as
     /// `a.place(value: v)` does. The arena is lent with `ins` because placing changes it, and the
     /// role is written like that of every argument (`E1016` for another role or none).
@@ -110,7 +93,9 @@ impl Analyzer {
                 .into_iter()
                 .flat_map(|index| self.binding_arena_provenance.get(&index).copied())
                 .collect(),
-            Expr::MethodCall { span, .. } | Expr::Call { span, .. } => self
+            Expr::MethodCall { span, .. }
+            | Expr::Call { span, .. }
+            | Expr::Constructor { span, .. } => self
                 .expression_arena_provenance
                 .get(&self.expression_cache_key(*span))
                 .map(|arena| HashSet::from([*arena]))
@@ -191,6 +176,14 @@ fn placed_value_label(expression: &Expr) -> String {
         }
         Expr::MethodCall { receiver, method, .. } => {
             format!("{}.{method}(..)", placed_value_label(receiver))
+        }
+        Expr::Constructor { enum_type, variant, arguments, .. } => {
+            let enum_type = crate::semantic::analyzer::canonical_type_name(enum_type);
+            if arguments.is_empty() {
+                format!("{enum_type}.{variant}")
+            } else {
+                format!("{enum_type}.{variant}(..)")
+            }
         }
         Expr::Call { callee, .. } => format!("{callee}(..)"),
         Expr::StructLit { name, .. } => format!("{name} {{ .. }}"),

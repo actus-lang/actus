@@ -211,9 +211,9 @@ fn operands_mut(expression: &mut Expr) -> Vec<&mut Expr> {
         {
             arguments.iter_mut().map(|argument| &mut argument.expression).collect()
         }
-        // A constructor of a type application (`Result[T, E].Ok(...)`) is
-        // parsed as a method of the type's name.
-        Expr::MethodCall { receiver, arguments, .. } if names_a_type(receiver) => {
+        // A constructor of an enum type (`Result[T, E].Ok(...)`) takes its
+        // payload by value as well.
+        Expr::Constructor { arguments, .. } => {
             arguments.iter_mut().map(|argument| &mut argument.expression).collect()
         }
         Expr::StructLit { fields, .. } => fields.iter_mut().map(|field| &mut field.value).collect(),
@@ -234,13 +234,6 @@ fn operands_mut(expression: &mut Expr) -> Vec<&mut Expr> {
         | Expr::FieldAccess { object: expression, .. } => vec![expression.as_mut()],
         _ => Vec::new(),
     }
-}
-
-/// Whether `receiver` is a type name, such as `Result[Int, Fail]`, so that
-/// a method called on it is an enum constructor.
-pub(super) fn names_a_type(receiver: &Expr) -> bool {
-    matches!(receiver, Expr::Identifier { name, .. }
-        if name.starts_with(|first: char| first.is_ascii_uppercase()))
 }
 
 /// Whether `expression` holds a `?` that this rewrite binds: in an operand

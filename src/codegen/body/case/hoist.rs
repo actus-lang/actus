@@ -125,9 +125,10 @@ impl Hoister {
                 let [target, index] = two(parts);
                 Expr::Index { target: Box::new(target), index: Box::new(index), span: *span }
             }
-            Expr::Call { .. } | Expr::MethodCall { .. } | Expr::StructLit { .. } => {
-                self.calls(expression)
-            }
+            Expr::Call { .. }
+            | Expr::MethodCall { .. }
+            | Expr::Constructor { .. }
+            | Expr::StructLit { .. } => self.calls(expression),
             _ => expression.clone(),
         }
     }
@@ -155,6 +156,12 @@ impl Hoister {
                     span: *span,
                 }
             }
+            Expr::Constructor { enum_type, variant, arguments, span } => Expr::Constructor {
+                enum_type: enum_type.clone(),
+                variant: variant.clone(),
+                arguments: self.arguments(arguments),
+                span: *span,
+            },
             Expr::StructLit { name, type_arguments, resolved_type, fields, span } => {
                 let values: Vec<(&Expr, bool)> =
                     fields.iter().map(|field| (&field.value, true)).collect();

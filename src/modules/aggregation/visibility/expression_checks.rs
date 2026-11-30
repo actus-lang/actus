@@ -106,6 +106,7 @@ fn check_expr_with_context(
         Expr::Cast { .. } => check_cast(expression, context)?,
         Expr::Binary { .. } => check_binary(expression, context)?,
         Expr::MethodCall { .. } => check_method_call(expression, context)?,
+        Expr::Constructor { .. } => check_constructor(expression, context)?,
         Expr::FieldAccess { .. } | Expr::Index { .. } => check_access(expression, context)?,
         Expr::Case { .. } => check_case(expression, context)?,
         Expr::If { .. } => check_if_expression(expression, context)?,
@@ -198,6 +199,18 @@ fn check_method_call(
 ) -> Result<(), ModuleError> {
     let Expr::MethodCall { receiver, arguments, .. } = expression else { unreachable!() };
     check_expr_with_context(receiver, context)?;
+    for argument in arguments {
+        check_expr_with_context(&argument.expression, context)?;
+    }
+    Ok(())
+}
+
+fn check_constructor(
+    expression: &Expr,
+    context: &VisibilityContext<'_>,
+) -> Result<(), ModuleError> {
+    let Expr::Constructor { enum_type, arguments, span, .. } = expression else { unreachable!() };
+    check_type(enum_type, context, *span)?;
     for argument in arguments {
         check_expr_with_context(&argument.expression, context)?;
     }

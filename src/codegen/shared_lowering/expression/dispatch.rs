@@ -1,6 +1,7 @@
 use super::super::super::{
     BackendContractError, BackendInstruction, BackendValueId, BackendValueType,
 };
+use super::super::constructors::lower_constructor;
 use super::super::errors::{expression_kind, expression_span, unsupported, unsupported_operation};
 use super::super::scalar_types::parse_integer;
 use super::SharedExpressionProvider;
@@ -75,6 +76,7 @@ fn lower_expression_kind(
         Expr::If { .. } => lower_if_expression(provider, expression, instructions),
         Expr::Call { .. } => super::arena::lower_call(provider, expression, instructions),
         Expr::MethodCall { .. } => provider.lower_method_call(expression, instructions),
+        Expr::Constructor { .. } => lower_constructor(provider, expression, instructions),
         Expr::StructLit { .. } | Expr::FieldAccess { .. } | Expr::Index { .. } => {
             super::aggregate::lower_aggregate_expression(provider, expression, instructions)
         }

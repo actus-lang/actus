@@ -19,6 +19,7 @@ pub(super) fn expression_span(expression: &Expr) -> SourceSpan {
         | Expr::BufferLiteral { span, .. }
         | Expr::FloatLiteral { span, .. }
         | Expr::MethodCall { span, .. }
+        | Expr::Constructor { span, .. }
         | Expr::StructLit { span, .. }
         | Expr::FieldAccess { span, .. }
         | Expr::Index { span, .. }
@@ -43,6 +44,7 @@ pub(super) fn expression_kind(expression: &Expr) -> &'static str {
         Expr::BufferLiteral { .. } => "buffer-literal",
         Expr::FloatLiteral { .. } => "float-literal",
         Expr::MethodCall { .. } => "method-call",
+        Expr::Constructor { .. } => "constructor",
         Expr::StructLit { .. } => "struct-literal",
         Expr::FieldAccess { .. } => "field-access",
         Expr::Index { .. } => "index-expression",

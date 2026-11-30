@@ -319,6 +319,11 @@ fn inline_expression_node(expression: &mut Expr, constants: &HashMap<String, Exp
         Expr::MethodCall { receiver, arguments, .. } => {
             inline_method_call(receiver, arguments, constants);
         }
+        Expr::Constructor { arguments, .. } => {
+            for argument in arguments {
+                inline_expression(&mut argument.expression, constants);
+            }
+        }
         Expr::StructLit { name, type_arguments, fields, .. } => {
             inline_struct_literal(name, type_arguments, fields, constants);
         }

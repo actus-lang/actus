@@ -72,8 +72,11 @@ impl Analyzer {
             Expr::Call { callee, resolved_type, generic_arguments, arguments, span } => {
                 self.visit_call(callee, arguments, resolved_type.as_ref(), generic_arguments, *span)
             }
-            Expr::MethodCall { receiver, method, arguments, resolved_type, span } => {
-                self.visit_method_call(receiver, method, arguments, resolved_type.as_ref(), *span)
+            Expr::MethodCall { receiver, method, span, .. } => {
+                self.visit_method_call(receiver, method, *span)
+            }
+            Expr::Constructor { enum_type, variant, arguments, span } => {
+                self.validate_enum_constructor(enum_type, variant, arguments, *span)
             }
             Expr::StructLit { name, type_arguments, resolved_type, fields, span } => self
                 .visit_struct_literal(name, type_arguments, resolved_type.as_ref(), fields, *span),
@@ -376,9 +379,6 @@ impl Analyzer {
         field: &str,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        if self.enum_receiver_name(object).is_some() {
-            return self.validate_enum_unit_variant(object, field, span);
-        }
         self.validate_field_access(object, field, span)?;
         self.ensure_indexed_path_readable(object)?;
         self.ensure_field_access_readable(object, field, span)

@@ -11,7 +11,7 @@ impl Formatter<'_> {
                 self.expression(length);
                 self.output.push(']');
             }
-            Expr::Integer { value, suffix, .. } => {
+            Expr::Integer { value, suffix, .. } | Expr::FloatLiteral { value, suffix, .. } => {
                 self.output.push_str(value);
                 if let Some(suffix) = suffix {
                     self.output.push_str(suffix);
@@ -19,12 +19,6 @@ impl Formatter<'_> {
             }
             Expr::BoolLiteral { value, .. } => {
                 self.output.push_str(if *value { "true" } else { "false" });
-            }
-            Expr::FloatLiteral { value, suffix, .. } => {
-                self.output.push_str(value);
-                if let Some(suffix) = suffix {
-                    self.output.push_str(suffix);
-                }
             }
             Expr::StringLiteral { value, .. } => self.string_literal(value),
             Expr::Grouping { expression, .. } => self.grouping(expression),
@@ -44,6 +38,7 @@ impl Formatter<'_> {
             Expr::MethodCall { receiver, method, arguments, .. } => {
                 self.method_call(receiver, method, arguments)
             }
+            Expr::Constructor { .. } => unreachable!("the parser records the dotted spelling"),
             Expr::StructLit { name, type_arguments, fields, .. } => {
                 self.struct_literal(name, type_arguments, fields)
             }
