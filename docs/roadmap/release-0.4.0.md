@@ -8,8 +8,10 @@ output one API (bug #155); everything below waits for 0.4.0.
 ## Requirement traceability (ADR-0131)
 
 - Step 4: give identifiers to the normative rules of the remaining areas, one
-  area per change, in this order: FMT, EFF, MOD, FFI, STD, CLI, DIAG, TYPE,
-  CG, LEX, PARSE. A Proposed ADR that is implemented becomes Accepted in the
+  area per change. First ADR-0095 (`meta bounded`) and ADR-0103
+  (`meta stack_limit`): they are safety proofs and their rules have no
+  identifier yet. Then, in this order: FMT, EFF, MOD, FFI, STD, CLI, DIAG,
+  TYPE, CG, LEX, PARSE. A Proposed ADR that is implemented becomes Accepted in the
   same change; a superseded rule gets no identifier and is marked in both
   ADRs; process ADRs (0003, 0010, 0045, 0053, 0106), future-design ADRs (0005,
   0011, 0012, 0013) and the editor ADRs (0019, extension/*) get none.
