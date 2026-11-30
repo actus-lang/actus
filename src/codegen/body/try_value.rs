@@ -356,6 +356,7 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
             context.span,
         );
         let result = self.provider.allocate_value(context.payload_type);
+        self.provider.copy_value_metadata(context.payload_value, result);
         let binding_instructions = self.bind_try_owner(context.target, result, context.span)?;
         let continuation = Block {
             statements: context.block.statements[context.index + 1..].to_vec(),
