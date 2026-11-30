@@ -51,6 +51,20 @@ impl Analyzer {
         Some(self.visit_call_with_signature(callee, arguments, span, &method.signature))
     }
 
+    /// REQ-TYPE-0012, REQ-VIEW-0008, REQ-OWN-0011: the signature of the role
+    /// method a call `name(self: ROLE x, ...)` resolves to, for a check that
+    /// only reads the parameter roles (the `case` guard). `None` when the
+    /// call is not a receiver call or its resolution fails; the ambiguity
+    /// error belongs to the ordinary visit of the call, not to this query.
+    pub(in crate::semantic) fn receiver_method_signature(
+        &self,
+        callee: &str,
+        arguments: &[Argument],
+        span: SourceSpan,
+    ) -> Option<VerbSignature> {
+        self.resolve_receiver_method(callee, arguments, span).ok()?.map(|method| method.signature)
+    }
+
     /// REQ-TYPE-0012: the role method named `callee` whose `self` parameter
     /// takes the type of the `self` argument. `Ok(None)` is an ordinary call:
     /// a plain verb takes the type, or nothing does. When a plain verb and a

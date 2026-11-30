@@ -64,6 +64,8 @@ mod explicit_intrinsic_forms;
 mod explicit_receiver_parity;
 #[path = "semantic/explicit_receiver_parity_checks.rs"]
 mod explicit_receiver_parity_checks;
+#[path = "semantic/explicit_receiver_parity_guards.rs"]
+mod explicit_receiver_parity_guards;
 #[path = "semantic/explicit_receiver_parity_views.rs"]
 mod explicit_receiver_parity_views;
 #[path = "semantic/float_negation.rs"]

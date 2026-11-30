@@ -135,6 +135,8 @@ impl Analyzer {
 
     /// Accepts a guard call only when the callee takes nothing but `abs`
     /// parameters, so the call reads values and cannot move or change one.
+    /// A call `name(self: ROLE x, ...)` that resolves to a role method is
+    /// checked against that method's parameters, as the plain verb is.
     /// REQ-OWN-0011 (a guard call cannot transfer ownership), REQ-VIEW-0008.
     fn validate_guard_call(
         &self,
@@ -143,7 +145,8 @@ impl Analyzer {
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
         let lookup = self.qualified_call_lookup_name(callee, span)?;
-        let Some(signature) = self.signatures.get(&lookup) else {
+        let method = self.receiver_method_signature(callee, arguments, span);
+        let Some(signature) = method.as_ref().or_else(|| self.signatures.get(&lookup)) else {
             return Ok(());
         };
         if signature.params.iter().any(|(_, role, _)| *role != crate::ast::Role::Abs) {
