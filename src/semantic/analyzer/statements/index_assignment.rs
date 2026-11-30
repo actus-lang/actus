@@ -24,7 +24,9 @@ impl Analyzer {
         self.reject_void_value(value)?;
         let element = self.validate_index_access(target, index)?;
         // Visit the value first: an explicit `copy` is typed by its operand.
-        self.visit_expression(value)?;
+        // The element type is the expected type, so a conditional of
+        // unsuffixed literals takes it (ADR-0119).
+        self.visit_expression_with_expected(value, Some(&element))?;
         self.validate_index_value(target, index, value)?;
         self.reject_local_arena_in_parameter_place(target, "[..]", value, span)?;
         self.reject_move_out_of_view(value, super::super::validation::expression_span(value))?;

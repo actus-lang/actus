@@ -28,6 +28,8 @@ mod case_literal_arms;
 mod case_view_scope;
 #[path = "semantic/casts.rs"]
 mod casts;
+#[path = "semantic/conditional_assignment_values.rs"]
+mod conditional_assignment_values;
 #[path = "semantic/conditional_values.rs"]
 mod conditional_values;
 #[path = "semantic/contract_messages.rs"]

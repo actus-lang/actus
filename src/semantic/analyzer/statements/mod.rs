@@ -1,4 +1,5 @@
 mod analysis;
+mod compound_assignment;
 mod control;
 mod index_assignment;
 mod inferred_types;

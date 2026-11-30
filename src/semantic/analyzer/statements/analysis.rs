@@ -72,67 +72,6 @@ impl Analyzer {
         }
     }
 
-    fn visit_compound_assignment(
-        &mut self,
-        target: &Place,
-        operator: crate::ast::CompoundAssignmentOp,
-        value: &Expr,
-        span: SourceSpan,
-    ) -> Result<(), SemanticError> {
-        let binary_operator = operator.binary_operator();
-        match target {
-            Place::Binding { name, span: target_span } => {
-                self.reject_constant_assignment(name, *target_span)?;
-                let binding = self.binding(name, span)?;
-                self.ensure_mutable(binding, name, span)?;
-                self.reject_write_to_pending_loan(binding, "", span)?;
-                let left = Expr::Identifier { name: name.clone(), span };
-                self.visit_expression(value)?;
-                self.validate_binary_operator(binary_operator, &left, value)
-            }
-            Place::Field { object, field, .. } => {
-                let object_expression = object.to_expr();
-                let left = Expr::FieldAccess {
-                    object: Box::new(object_expression.clone()),
-                    field: field.clone(),
-                    resolved_type: None,
-                    span,
-                };
-                self.precheck_compound_operands(binary_operator, &left, value)?;
-                self.validate_field_assignment(&object_expression, field, value, span)?;
-                self.validate_binary_operator(binary_operator, &left, value)
-            }
-            Place::Index { target, index, .. } => {
-                let target_expression = target.to_expr();
-                let left = Expr::Index {
-                    target: Box::new(target_expression.clone()),
-                    index: index.clone(),
-                    span,
-                };
-                self.precheck_compound_operands(binary_operator, &left, value)?;
-                self.visit_index_assignment(&target_expression, index, value, span)?;
-                self.validate_binary_operator(binary_operator, &left, value)
-            }
-        }
-    }
-
-    /// Reports a mixed-type compound assignment to a field or element as the
-    /// operator error (`E1140`) before the place's own type check reports the
-    /// same difference as a plain assignment mismatch. Silent when either
-    /// type is unknown, so the place's own diagnostics stay in charge.
-    fn precheck_compound_operands(
-        &self,
-        operator: crate::ast::BinaryOp,
-        place: &Expr,
-        value: &Expr,
-    ) -> Result<(), SemanticError> {
-        if self.expression_type_name(place).is_some() && self.expression_type_name(value).is_some()
-        {
-            return self.validate_binary_operator(operator, place, value);
-        }
-        Ok(())
-    }
-
     fn visit_place_assignment(
         &mut self,
         target: &Place,
@@ -171,11 +110,11 @@ impl Analyzer {
         self.reject_write_to_pending_loan(index, "", span)?;
         self.ensure_arena_references_inactive(index, name, span)?;
         self.reject_void_value(value)?;
+        // The binding's type is the expected type of the value, so a
+        // conditional of unsuffixed literals takes it (ADR-0119).
+        let expected = self.binding_type_names.get(&index).cloned();
+        self.visit_expression_with_expected(value, expected.as_ref())?;
         self.validate_binding_assignment(index, name, value, span)?;
-        if let Some(expected) = self.binding_type_names.get(&index) {
-            self.validate_expected_literal(value, expected)?;
-        }
-        self.visit_expression(value)?;
         self.move_aggregate_assignment_source(name, value, span)?;
         self.validate_arena_provenance_target(index, name, value, span)?;
         self.check_local_arena_assignment(index, name, value, span)?;
