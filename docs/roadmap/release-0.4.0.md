@@ -29,4 +29,7 @@ output one API (bug #155); everything below waits for 0.4.0.
 
 - An aggregate `if` or `case` value as an `erg` or `dat` argument (ADR-0129)
   is still rejected until code generation lowers it.
+- `raw_slice(buffer: abs b, start: s, length: n)` checks but has no native
+  lowering on LLVM or Cranelift, so a program that uses it cannot be built
+  (bug #161); it gets a lowering on both back ends and an execution test.
 - Structured fixes for the remaining diagnostics that have none.
