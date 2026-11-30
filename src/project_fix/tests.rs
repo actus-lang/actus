@@ -308,3 +308,11 @@ fn a_fix_with_edits_in_two_files_is_applied_in_both_places() {
     assert_eq!(fs::read_to_string(&second).expect("read"), "ybbb\n");
     assert_eq!(outcome.files.iter().map(|file| file.fixes).collect::<Vec<_>>(), vec![1, 1]);
 }
+
+/// BUG-0170
+#[cfg(windows)]
+#[test]
+fn a_displayed_path_uses_the_forward_slash_on_windows() {
+    let shown = super::display_path::display_path(Path::new("src\\main.act"));
+    assert_eq!(shown, "src/main.act");
+}
