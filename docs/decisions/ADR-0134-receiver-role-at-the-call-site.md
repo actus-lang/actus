@@ -139,6 +139,8 @@ identifier.
   writes the same call as concrete code.
 - `Expr::MethodCall` stops being a call path: the analyzer and both back ends
   lose the second path, and the parser keeps the spelling only to report it.
+  ADR-0136 gives constructors their own node and names the remaining
+  syntax node `Expr::DottedCall`.
 - A chain `a.b().c()` is written `c(self: ROLE b(self: ROLE a))`, with the
   roles that the rules above require; a call result is a fresh value.
 
