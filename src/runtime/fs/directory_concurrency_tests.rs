@@ -44,8 +44,9 @@ fn unique_root(label: &str) -> std::path::PathBuf {
     root
 }
 
-/// BUG-0159: concurrent open, read and close on distinct directories give every
-/// thread its own handle, its own entries and exactly one successful close.
+/// Concurrent open, read and close on distinct directories give every thread
+/// its own handle, its own entries and exactly one successful close.
+/// BUG-0159
 #[test]
 fn concurrent_open_read_close_keeps_every_handle_independent() {
     let workers = (0..WORKER_THREADS)
@@ -80,9 +81,10 @@ fn concurrent_open_read_close_keeps_every_handle_independent() {
     assert_eq!(all.len(), count, "no handle may be issued twice");
 }
 
-/// BUG-0159: a poisoned directory table fails closed. Poisoning is global to
-/// the process, so the check runs in a child process that re-invokes this test
+/// A poisoned directory table fails closed. Poisoning is global to the
+/// process, so the check runs in a child process that re-invokes this test
 /// binary on the ignored child test; the other tests never see a poisoned lock.
+/// BUG-0159
 #[test]
 fn directory_calls_fail_closed_on_a_poisoned_table() {
     let output = std::process::Command::new(std::env::current_exe().expect("test binary path"))
