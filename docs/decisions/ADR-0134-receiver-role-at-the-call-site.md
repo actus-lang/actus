@@ -109,9 +109,14 @@ the one form.
 
 ### Editors
 
-The language server keeps offering, after `x.`, the verbs and role methods
-whose `self` parameter takes the type of `x`; accepting one writes the call in
-the one form, `verb(self: ROLE x, )`, with the role the signature declares.
+After `x.`, completion in the language server offers the verbs and role
+methods whose `self` parameter takes the type of `x`; accepting one replaces
+`x.` with the call in the one form, `verb(self: ROLE x, )`, with the role the
+signature declares. The dot is where a person looks for what can be done with
+`x`; the call that results is the one form. No completion after `.` exists
+yet: it is implemented in release 0.4.0 (docs/roadmap/release-0.4.0.md). Like
+the other editor decisions (ADR-0019), this behaviour carries no requirement
+identifier.
 
 ## Migration
 
