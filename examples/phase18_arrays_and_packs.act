@@ -69,7 +69,7 @@ array and is released when the verb returns.
 """
 verb arena_total() -> Int {
     erg arena: Arena[256] = Arena[256]();
-    erg arena_values: Array[Int, 2] = arena.place(value: Array[Int, 2]());
+    erg arena_values: Array[Int, 2] = place(arena: ins arena, value: Array[Int, 2]());
     arena_values[1] = 7;
     return arena_values[1];
 }

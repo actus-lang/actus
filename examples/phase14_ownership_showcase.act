@@ -54,7 +54,7 @@ verb main() -> Int {
         value: 41,
     };
     abs file_view = ref file;
-    erg static_score = file_view.write();
+    erg static_score = write(self: abs file_view);
     erg color = Color.Red;
     erg inspected = case abs color {
         Color.Red => 1,

@@ -102,7 +102,7 @@ open verb copy_stream_write[W: Writer](
     erg expected: Int,
     erg total: Int
 ) -> Result[Int, IoError] {
-    erg write_result: Result[Int, IoError] = writer.write(buffer: abs scratch);
+    erg write_result: Result[Int, IoError] = write(self: ins writer, buffer: abs scratch);
     return case dat write_result {
         Result.Ok(written) => copy_written_chunk(
             total: total,
@@ -127,7 +127,7 @@ open verb copy_stream[R: Reader, W: Writer](ins reader: R, ins writer: W) -> Res
     erg scratch = copy_scratch()?;
     erg total = 0;
     loop {
-        erg read_result: Result[Int, IoError] = reader.read(buffer: ins scratch);
+        erg read_result: Result[Int, IoError] = read(self: ins reader, buffer: ins scratch);
         case dat read_result {
             Result.Ok(count) => case count {
                 0 => {

@@ -53,7 +53,7 @@ fn check_rejects_use_of_a_source_that_an_erg_parameter_took() {
         ),
         (
             "arena-place",
-            "erg arena: Arena[64] = Arena[64](); hold_arena(held: erg arena); erg node = arena.place(value: Node { value: 1, });",
+            "erg arena: Arena[64] = Arena[64](); hold_arena(held: erg arena); erg node = place(arena: ins arena, value: Node { value: 1, });",
             "E1005",
         ),
         (

@@ -53,7 +53,7 @@ fn check_rejects_changing_a_source_while_a_call_result_views_it() {
         ("option", "erg h = maybe(src: abs local); drop(local);", "E1009"),
         (
             "method",
-            "erg source = Src { data: Buffer[4], }; abs view = ref source; erg h = view.view_with(extra: abs local); drop(local);",
+            "erg source = Src { data: Buffer[4], }; abs view = ref source; erg h = view_with(self: abs view, extra: abs local); drop(local);",
             "E1009",
         ),
         (

@@ -103,15 +103,15 @@ perform Drop for Tracker { verb drop(ins self: Tracker) { print(self.id); } } \
 struct Hv { erg a: Arena[256], erg buf: Buffer, erg tag: Tracker, } \
 perform Drop for Hv { verb drop(ins self: Hv) { print(100); } } \
 struct Link { erg h: Hv, } \
-verb fill(dat h: Hv) -> Int { erg n = h.a.place(value: Node { value: 20, }); \
-erg m = h.a.place(value: Node { value: 22, }); return n.value + m.value; } \
-verb lend(ins h: Hv) -> Int { erg n = h.a.place(value: Node { value: 42, }); return n.value; } ";
+verb fill(dat h: Hv) -> Int { erg n = place(arena: ins h.a, value: Node { value: 20, }); \
+erg m = place(arena: ins h.a, value: Node { value: 22, }); return n.value + m.value; } \
+verb lend(ins h: Hv) -> Int { erg n = place(arena: ins h.a, value: Node { value: 42, }); return n.value; } ";
 const BUILD: &str = "Hv { a: Arena[256](), buf: Buffer[8], tag: Tracker { id: 7, }, }";
 const ONE_RELEASE: &str = "100\n7\n";
 
 /// Each program returns 42 and prints what the release of its holders prints.
 fn native_programs() -> Vec<(&'static str, String, String)> {
-    let place_two = "erg n = h.a.place(value: Node { value: 20, }); erg m = h.a.place(value: Node { value: 22, }); ";
+    let place_two = "erg n = place(arena: ins h.a, value: Node { value: 20, }); erg m = place(arena: ins h.a, value: Node { value: 22, }); ";
     vec![
         (
             "fresh-arena",
@@ -120,9 +120,9 @@ fn native_programs() -> Vec<(&'static str, String, String)> {
         ),
         (
             "moved-arena-binding",
-            "erg arena: Arena[256] = Arena[256](); erg first = arena.place(value: Node { value: 20, }); \
+            "erg arena: Arena[256] = Arena[256](); erg first = place(arena: ins arena, value: Node { value: 20, }); \
 erg h = Hv { a: arena, buf: Buffer[8], tag: Tracker { id: 7, }, }; \
-erg m = h.a.place(value: Node { value: 22, }); return first.value + m.value;"
+erg m = place(arena: ins h.a, value: Node { value: 22, }); return first.value + m.value;"
                 .to_owned(),
             ONE_RELEASE.to_owned(),
         ),
@@ -138,14 +138,14 @@ erg m = h.a.place(value: Node { value: 22, }); return first.value + m.value;"
         (
             "new-owner",
             format!(
-                "erg h = {BUILD}; erg o = h; erg n = o.a.place(value: Node {{ value: 42, }}); return n.value;"
+                "erg h = {BUILD}; erg o = h; erg n = place(arena: ins o.a, value: Node {{ value: 42, }}); return n.value;"
             ),
             ONE_RELEASE.to_owned(),
         ),
         (
             "nested-holder",
             format!(
-                "erg l = Link {{ h: {BUILD}, }}; erg n = l.h.a.place(value: Node {{ value: 42, }}); return n.value;"
+                "erg l = Link {{ h: {BUILD}, }}; erg n = place(arena: ins l.h.a, value: Node {{ value: 42, }}); return n.value;"
             ),
             ONE_RELEASE.to_owned(),
         ),
@@ -158,7 +158,7 @@ erg m = h.a.place(value: Node { value: 22, }); return first.value + m.value;"
             "loop-break-continue",
             format!(
                 "erg i: Int = 0; erg total: Int = 0; loop {{ erg h = {BUILD}; \
-erg n = h.a.place(value: Node {{ value: 10, }}); i = i + 1; if i == 2 {{ continue; }} \
+erg n = place(arena: ins h.a, value: Node {{ value: 10, }}); i = i + 1; if i == 2 {{ continue; }} \
 total = total + n.value; if i == 5 {{ break; }} }} return total + 2;"
             ),
             ONE_RELEASE.repeat(5),
@@ -170,8 +170,8 @@ total = total + n.value; if i == 5 {{ break; }} }} return total + 2;"
 fn native_source(body: &str) -> String {
     format!(
         "{PRELUDE}verb pick(erg flag: Bool) -> Int {{ erg h = {BUILD}; \
-erg n = h.a.place(value: Node {{ value: 20, }}); if flag {{ return n.value; }} \
-erg m = h.a.place(value: Node {{ value: 22, }}); return m.value; }} \
+erg n = place(arena: ins h.a, value: Node {{ value: 20, }}); if flag {{ return n.value; }} \
+erg m = place(arena: ins h.a, value: Node {{ value: 22, }}); return m.value; }} \
 verb main() -> Int {{ {body} }}"
     )
 }
@@ -228,7 +228,7 @@ fn check_accepts_the_programs_of_bug_88() {
         ),
         (
             "place-through-a-holder",
-            "erg h = Hv { a: Arena[64](), }; erg n = h.a.place(value: Node { value: 1, }); print(n.value);",
+            "erg h = Hv { a: Arena[64](), }; erg n = place(arena: ins h.a, value: Node { value: 1, }); print(n.value);",
         ),
     ] {
         let source = format!(
@@ -242,7 +242,7 @@ fn check_accepts_the_programs_of_bug_88() {
 /// REQ-VIEW-0041, REQ-VIEW-0042, REQ-OWN-0044, REQ-DIAG-0006
 #[test]
 fn check_rejects_the_misuse_of_a_holder_with_its_code_and_no_internal_error() {
-    let placed = "erg h = Hv { a: Arena[128](), }; erg n = h.a.place(value: Node { value: 1, }); ";
+    let placed = "erg h = Hv { a: Arena[128](), }; erg n = place(arena: ins h.a, value: Node { value: 1, }); ";
     for (label, body, code) in [
         ("drop-with-a-live-view", format!("{placed}abs v = ref n; drop(h); print(v.value);"), "E1079"),
         ("dat-with-a-live-view", format!("{placed}abs v = ref n; take(h: dat h); print(v.value);"), "E1079"),
@@ -251,17 +251,17 @@ fn check_rejects_the_misuse_of_a_holder_with_its_code_and_no_internal_error() {
         ("read-after-dat", format!("{placed}take(h: dat h); print(n.value);"), "E1079"),
         (
             "arena-moved-with-a-live-view",
-            "erg arena: Arena[128] = Arena[128](); erg first = arena.place(value: Node { value: 1, }); abs v = ref first; erg h = Hv { a: arena, }; print(v.value);".to_owned(),
+            "erg arena: Arena[128] = Arena[128](); erg first = place(arena: ins arena, value: Node { value: 1, }); abs v = ref first; erg h = Hv { a: arena, }; print(v.value);".to_owned(),
             "E1079",
         ),
         (
             "self-reference-in-a-literal",
-            "erg arena: Arena[128] = Arena[128](); erg n = arena.place(value: Node { value: 1, }); erg h = Hv2 { a: arena, n: n, };".to_owned(),
+            "erg arena: Arena[128] = Arena[128](); erg n = place(arena: ins arena, value: Node { value: 1, }); erg h = Hv2 { a: arena, n: n, };".to_owned(),
             "E1149",
         ),
         (
             "self-reference-by-assignment",
-            "erg h = Hv2 { a: Arena[128](), n: Node { value: 0, }, }; erg n = h.a.place(value: Node { value: 1, }); h.n = n;".to_owned(),
+            "erg h = Hv2 { a: Arena[128](), n: Node { value: 0, }, }; erg n = place(arena: ins h.a, value: Node { value: 1, }); h.n = n;".to_owned(),
             "E1149",
         ),
     ] {

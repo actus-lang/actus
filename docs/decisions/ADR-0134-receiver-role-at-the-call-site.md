@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted.
+Accepted. Supersedes ADR-0029.
 
 ## Context
 
@@ -97,6 +97,8 @@ at the call. Its fix rewrites it to the one form, writing the declared role of
 the call resolves to one verb or method and the role it writes is the role the
 compiler executes today, and `review` otherwise (an ambiguous name, or an
 `abs` receiver that is an owner, which did not compile before).
+
+`E1036` (unknown method) and `E1038` (receiver type mismatch) are retired: the method spelling is `E1152`, and an explicit call with no such verb or with a `self` of another type is an unknown verb (`E1069`) or a type mismatch (`E1025`).
 
 ADR-0029 is superseded by this decision. REQ-OWN-0078's exemption of the
 method form ends with it: the three tests that exercised a `dat` receiver in

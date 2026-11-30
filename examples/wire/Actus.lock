@@ -1,5 +1,5 @@
 lockfile_version = 3
 runtime = "std"
 runtime_version = "0.1.0"
-runtime_checksum = "9eb70f51c65a6f1d"
+runtime_checksum = "797b37f04a9fd6f9"
 package = []

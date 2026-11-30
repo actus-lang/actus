@@ -177,7 +177,7 @@ fn accepts_an_arena_that_stays_in_its_verb() {
     for (label, source) in [
         (
             "local use",
-            "verb f() -> Int { erg a = Arena[64](); erg n = a.place(value: Node { value: 1, }); return n.value; }",
+            "verb f() -> Int { erg a = Arena[64](); erg n = place(arena: ins a, value: Node { value: 1, }); return n.value; }",
         ),
         (
             "local holder field",

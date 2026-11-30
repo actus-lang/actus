@@ -140,7 +140,7 @@ fn in_bounds_buffer_accesses_pass_their_checks() {
 fn failed_arena_check_reports_its_location() {
     assert_check_fails(
         "arena",
-        "struct Node {\n    value: Int,\n}\n\nverb main() -> Int {\n    erg arena: Arena[4] = Arena[4]();\n    erg first: Node = arena.place(value: Node { value: 1, });\n    erg second: Node = arena.place(value: Node { value: 2, });\n    return first.value + second.value;\n}\n",
+        "struct Node {\n    value: Int,\n}\n\nverb main() -> Int {\n    erg arena: Arena[4] = Arena[4]();\n    erg first: Node = place(arena: ins arena, value: Node { value: 1, });\n    erg second: Node = place(arena: ins arena, value: Node { value: 2, });\n    return first.value + second.value;\n}\n",
         "",
         "arena capacity exceeded at main.act:8:24",
     );

@@ -16,7 +16,7 @@ use object::{Object, ObjectSection, ObjectSymbol, RelocationTarget};
 const VERIFY_NO_FLOAT_IR: &str = "verify_no_float_ir = true\n";
 
 /// A role object called through its vtable (REQ-CG-0012).
-const DYNAMIC_ROLE: &str = r#"struct File { value: Int, } role Writer { verb write(abs self: File) -> Int; } perform Writer for File { verb write(abs self: File) -> Int { return self.value + 1; } } verb send(abs writer: dynamic Writer) -> Int { return writer.write(); } verb main() -> Int { erg file = File { value: 41, }; return send(writer: ref file); }"#;
+const DYNAMIC_ROLE: &str = r#"struct File { value: Int, } role Writer { verb write(abs self: File) -> Int; } perform Writer for File { verb write(abs self: File) -> Int { return self.value + 1; } } verb send(abs writer: dynamic Writer) -> Int { return write(self: abs writer); } verb main() -> Int { erg file = File { value: 41, }; return send(writer: ref file); }"#;
 
 /// The object of `source` built with the verification of float IR on.
 fn verified_object(label: &str, backend: &str, source: &str) -> Vec<u8> {
@@ -268,7 +268,7 @@ const FREESTANDING: &str = "target = \"x86_64-unknown-uefi\"\nverify_no_float_ir
 #[cfg(not(target_os = "macos"))]
 #[test]
 fn arena_lowering_is_freestanding_and_has_no_host_runtime_imports() {
-    let source = r#"struct Node { value: Int, } verb main() -> Int { erg arena: Arena[128] = Arena[128](); erg node = arena.place(value: Node { value: 7, }); return node.value; }"#;
+    let source = r#"struct Node { value: Int, } verb main() -> Int { erg arena: Arena[128] = Arena[128](); erg node = place(arena: ins arena, value: Node { value: 7, }); return node.value; }"#;
     on_every_backend(|backend| {
         let bytes =
             project_object_of("arena-freestanding", backend, ("main", FREESTANDING), source)
@@ -300,7 +300,7 @@ fn array_and_pack_lowering_is_freestanding_and_has_no_host_runtime_imports() {
 #[cfg(target_os = "macos")]
 #[test]
 fn arena_freestanding_contract_is_valid_on_macos() {
-    let source = r#"struct Node { value: Int, } verb main() -> Int { erg arena: Arena[128] = Arena[128](); erg node = arena.place(value: Node { value: 7, }); return node.value; }"#;
+    let source = r#"struct Node { value: Int, } verb main() -> Int { erg arena: Arena[128] = Arena[128](); erg node = place(arena: ins arena, value: Node { value: 7, }); return node.value; }"#;
     let (tokens, errors) = scan(source);
     assert!(errors.is_empty());
     let program = parse(tokens).expect("arena source should parse");

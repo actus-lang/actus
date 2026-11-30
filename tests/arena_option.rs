@@ -37,7 +37,7 @@ fn accepts_option_reference_payloads_for_recursive_nodes() {
 #[test]
 fn rejects_arena_drop_while_an_option_reference_is_live() {
     let error = analyze_source(
-        "struct Node { value: Int, }\n\"\"\"Entry point that places a Node in an arena, takes a borrowed view of it, drops the arena while the view is alive, and returns the node value; the test expects the compiler to reject the use after drop.\"\"\"\nverb main() -> Int { erg arena: Arena[128] = Arena[128](); erg node = arena.place(value: Node { value: 1, }); abs view = ref node; drop(arena); return view.value; }",
+        "struct Node { value: Int, }\n\"\"\"Entry point that places a Node in an arena, takes a borrowed view of it, drops the arena while the view is alive, and returns the node value; the test expects the compiler to reject the use after drop.\"\"\"\nverb main() -> Int { erg arena: Arena[128] = Arena[128](); erg node = place(arena: ins arena, value: Node { value: 1, }); abs view = ref node; drop(arena); return view.value; }",
     )
     .expect_err("an arena owner must not be dropped while its view is live");
     assert!(
@@ -129,9 +129,9 @@ verb sum(abs node: ListNode) -> Int {
 """Entry point that places a three-node list holding 10, 20 and 30 in an arena, borrows its head and returns the sum computed by sum."""
 verb main() -> Int {
     erg arena: Arena[256] = Arena[256]();
-    erg tail = arena.place(value: ListNode { value: 30, next: Option[abs ListNode].None, });
-    erg middle = arena.place(value: ListNode { value: 20, next: Option[abs ListNode].Some(tail), });
-    erg head = arena.place(value: ListNode { value: 10, next: Option[abs ListNode].Some(middle), });
+    erg tail = place(arena: ins arena, value: ListNode { value: 30, next: Option[abs ListNode].None, });
+    erg middle = place(arena: ins arena, value: ListNode { value: 20, next: Option[abs ListNode].Some(tail), });
+    erg head = place(arena: ins arena, value: ListNode { value: 10, next: Option[abs ListNode].Some(middle), });
     abs root = ref head;
     return sum(node: abs root);
 }

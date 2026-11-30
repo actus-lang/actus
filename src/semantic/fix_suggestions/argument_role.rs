@@ -127,7 +127,7 @@ fn can_play(held: &Role, declared: &Role) -> bool {
     *declared == Role::Abs || *held != Role::Abs
 }
 
-fn keyword(role: &Role) -> &'static str {
+pub(super) fn keyword(role: &Role) -> &'static str {
     match role {
         Role::Erg => "erg",
         Role::Abs => "abs",

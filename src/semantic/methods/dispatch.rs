@@ -5,6 +5,10 @@ use super::super::analyzer::Analyzer;
 use super::super::errors::{SemanticError, SemanticErrorKind};
 
 impl Analyzer {
+    /// REQ-OWN-0079, REQ-DIAG-0013: only an enum constructor is written with a dot; every
+    /// other `receiver.verb(...)` is rejected with `E1152` (ADR-0134), which carries the one
+    /// form that the fix writes. The analysis of the dotted forms below stays until the
+    /// method-call node is removed.
     pub(crate) fn visit_method_call(
         &mut self,
         receiver: &Expr,
@@ -13,6 +17,9 @@ impl Analyzer {
         resolved_type: Option<&crate::ast::TypeName>,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
+        if self.enum_receiver_name(receiver).is_none() {
+            return Err(self.method_spelling_error(receiver, method, span));
+        }
         if let Some(result) =
             self.visit_special_method_call(receiver, method, arguments, resolved_type, span)
         {

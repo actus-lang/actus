@@ -37,7 +37,7 @@ fn check_rejects_use_of_a_source_that_a_plain_field_took() {
     for (label, body) in [
         (
             "arena-place",
-            "erg arena: Arena[64] = Arena[64](); erg holder = PlainArena { held: arena, }; erg node = arena.place(value: Node { value: 1, });",
+            "erg arena: Arena[64] = Arena[64](); erg holder = PlainArena { held: arena, }; erg node = place(arena: ins arena, value: Node { value: 1, });",
         ),
         (
             "buffer-append",
@@ -57,7 +57,7 @@ fn check_rejects_use_of_a_source_that_a_plain_field_took() {
 
 #[test]
 fn check_rejects_a_plain_field_that_takes_an_arena_while_a_view_is_live() {
-    let body = "erg arena: Arena[64] = Arena[64](); erg node = arena.place(value: Node { value: 1, }); abs view = ref node; erg holder = PlainArena { held: arena, }; print(view.value);";
+    let body = "erg arena: Arena[64] = Arena[64](); erg node = place(arena: ins arena, value: Node { value: 1, }); abs view = ref node; erg holder = PlainArena { held: arena, }; print(view.value);";
     let output = check("live-view", &format!("{PRELUDE}verb main() {{ {body} }}"));
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("E1079"));

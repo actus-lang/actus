@@ -40,7 +40,7 @@ fn an_erg_parameter_moves_every_move_only_argument() {
             "arena",
             ARENA,
             "hold_arena(held: erg source);",
-            "erg node = source.place(value: Node { value: 1, });",
+            "erg node = place(arena: ins source, value: Node { value: 1, });",
         ),
         ("arena drop", ARENA, "hold_arena(held: erg source);", "drop(source);"),
         ("array", ARRAY, "hold_array(held: erg source);", "drop(source);"),
@@ -80,8 +80,7 @@ fn an_erg_parameter_moves_the_erg_field_it_is_given() {
 
 #[test]
 fn an_erg_parameter_follows_the_arena_release_rules() {
-    let placed =
-        "erg source: Arena[64] = Arena[64](); erg node = source.place(value: Node { value: 1, }); ";
+    let placed = "erg source: Arena[64] = Arena[64](); erg node = place(arena: ins source, value: Node { value: 1, }); ";
     let live = analyze_main(&format!(
         "{placed}abs view = ref node; hold_arena(held: erg source); print(view.value);"
     ))

@@ -95,7 +95,7 @@ fn guard_rejects_a_method_call_that_takes_ins() {
     let source = format!(
         "{callee}\nenum Shape {{ Circle(Int), Dot, }}\n\
          verb area(abs s: Shape, ins c: Counter) -> Int {{ return case s {{ \
-         Shape.Circle(r) if c.bump() => 1, Shape.Circle(r) => 2, Shape.Dot => 3, }}; }}\n\
+         Shape.Circle(r) if bump(self: ins c) => 1, Shape.Circle(r) => 2, Shape.Dot => 3, }}; }}\n\
          verb main() {{}}"
     );
     assert_guard_call_rejected(&check("ins", &source), "bump");

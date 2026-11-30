@@ -32,7 +32,7 @@ fn accepts_direct_and_derived_single_origin_returns() {
     )
     .expect("nested view calls should preserve their root origin");
 
-    analyze_source("verb view(abs input: Buffer) -> abs Buffer { return input.raw_slice(0, 1); }")
+    analyze_source("verb view(abs input: Buffer) -> abs Buffer { return raw_slice(buffer: abs input, start: 0, length: 1); }")
         .expect("raw_slice should preserve its receiver origin");
 }
 

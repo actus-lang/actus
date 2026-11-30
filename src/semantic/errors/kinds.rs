@@ -1,6 +1,6 @@
 use super::{
-    ArenaHolderError, ConstantError, PackLayoutError, RealtimeError, RoleMethodError,
-    ScalarViewTypeError,
+    ArenaHolderError, ConstantError, MethodCallRewrite, PackLayoutError, RealtimeError,
+    RoleMethodError, ScalarViewTypeError,
 };
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum SemanticErrorKind {
@@ -251,6 +251,13 @@ pub enum SemanticErrorKind {
     AmbiguousReceiverCall {
         callee: String,
         candidates: Vec<String>,
+    },
+    /// A call written `receiver.verb(...)`, which does not call a verb
+    /// (REQ-OWN-0079, REQ-DIAG-0013). `rewrite` is how the one form is written
+    /// when the call resolves, and is what the fix of the error uses.
+    MethodCallForm {
+        method: String,
+        rewrite: Option<MethodCallRewrite>,
     },
     /// A local binding declared with a role that is not a local role (REQ-VIEW-0090).
     InvalidBindingRole {

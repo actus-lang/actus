@@ -9,6 +9,7 @@ mod argument_role;
 mod arm_removal;
 mod declarations;
 mod ins_local_calls;
+mod method_calls;
 mod renames;
 mod source_tokens;
 mod suggestion;

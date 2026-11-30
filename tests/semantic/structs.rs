@@ -307,12 +307,12 @@ fn rejects_dat_move_of_a_frozen_struct_field() {
 #[test]
 fn validates_method_receiver_roles_and_types() {
     analyze_source(
-        "struct Point { x: Int, } verb read(abs self: Point) -> Int { return self.x; } verb main() -> Int { erg source = Point { x: 7, }; abs point = ref source; return point.read(); }",
+        "struct Point { x: Int, } verb read(abs self: Point) -> Int { return self.x; } verb main() -> Int { erg source = Point { x: 7, }; abs point = ref source; return read(self: abs point); }",
     )
     .expect("an abs struct receiver should be valid");
 
     let error = analyze_source(
-        "struct Point { x: Int, } verb read(erg self: Point) -> Int { return self.x; } verb main() -> Int { abs point = ref Point { x: 7, }; return point.read(); }",
+        "struct Point { x: Int, } verb read(erg self: Point) -> Int { return self.x; } verb main() -> Int { abs point = ref Point { x: 7, }; return read(self: erg point); }",
     )
     .expect_err("an erg receiver must not be called through an abs binding");
     assert!(matches!(error.kind, SemanticErrorKind::InvalidArgumentRole { .. }));
@@ -321,7 +321,7 @@ fn validates_method_receiver_roles_and_types() {
 #[test]
 fn resolves_owned_dat_method_receivers_and_moves_the_receiver() {
     let model = analyze_source(
-        "struct File { value: Int, } verb consume(dat self: File) { } verb main() { erg file = File { value: 1, }; file.consume(); }",
+        "struct File { value: Int, } verb consume(dat self: File) { } verb main() { erg file = File { value: 1, }; consume(self: dat file); }",
     )
     .expect("dat method receivers should resolve");
     assert!(matches!(
@@ -338,7 +338,7 @@ fn resolves_owned_dat_method_receivers_and_moves_the_receiver() {
 #[test]
 fn rejects_abs_receiver_for_dat_method() {
     let error = analyze_source(
-        "struct File { value: Int, } verb consume(dat self: File) { } verb main() { erg source = File { value: 1, }; abs file = ref source; file.consume(); }",
+        "struct File { value: Int, } verb consume(dat self: File) { } verb main() { erg source = File { value: 1, }; abs file = ref source; consume(self: dat file); }",
     )
     .expect_err("a dat method must not consume an abs receiver");
     assert!(matches!(error.kind, SemanticErrorKind::InvalidDatArgument { .. }));

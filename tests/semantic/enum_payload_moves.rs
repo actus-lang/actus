@@ -33,7 +33,7 @@ fn a_payload_moves_every_move_only_source_into_the_enum_value() {
             "option arena",
             ARENA,
             "Option[Arena[64]].Some(source)",
-            "erg again = source.place(value: Node { value: 1, });",
+            "erg again = place(arena: ins source, value: Node { value: 1, });",
         ),
         ("option arena drop", ARENA, "Option[Arena[64]].Some(source)", "drop(source);"),
         ("option buffer", BUFFER, "Option[Buffer].Some(source)", "append(source, 1u8);"),
@@ -61,8 +61,7 @@ fn a_payload_moves_every_move_only_source_into_the_enum_value() {
 
 #[test]
 fn a_payload_that_takes_an_arena_follows_the_arena_release_rules() {
-    let placed =
-        "erg source: Arena[64] = Arena[64](); erg node = source.place(value: Node { value: 1, }); ";
+    let placed = "erg source: Arena[64] = Arena[64](); erg node = place(arena: ins source, value: Node { value: 1, }); ";
     let live = analyze_main(&format!(
         "{placed}abs view = ref node; erg holder = Option[Arena[64]].Some(source); print(view.value);"
     ))
@@ -133,7 +132,7 @@ fn a_payload_still_accepts_fresh_values_and_scalar_sources() {
         ),
         (
             "placed value read before the arena moves",
-            "erg source: Arena[64] = Arena[64](); erg node = source.place(value: Node { value: 1, }); print(node.value); erg holder = Option[Arena[64]].Some(source);",
+            "erg source: Arena[64] = Arena[64](); erg node = place(arena: ins source, value: Node { value: 1, }); print(node.value); erg holder = Option[Arena[64]].Some(source);",
         ),
     ] {
         analyze_main(body).unwrap_or_else(|error| panic!("{label}: {error:?}"));

@@ -73,7 +73,7 @@ fn requires_role_and_performance_deterministic_contracts_to_match() {
 
 #[test]
 fn requires_role_and_performance_must_use_contracts_to_match() {
-    let valid = "struct File { value: Int, } role Writer { meta must_use(\"inspect the write result\") verb write(abs self: File) -> Int; } perform Writer for File { meta must_use(\"inspect the write result\") verb write(abs self: File) -> Int { return 1; } } verb main() -> Int { erg file = File { value: 1, }; abs view = ref file; return view.write(); }";
+    let valid = "struct File { value: Int, } role Writer { meta must_use(\"inspect the write result\") verb write(abs self: File) -> Int; } perform Writer for File { meta must_use(\"inspect the write result\") verb write(abs self: File) -> Int { return 1; } } verb main() -> Int { erg file = File { value: 1, }; abs view = ref file; return write(self: abs view); }";
     analyze_source(valid).expect("matching role and implementation must-use contracts should pass");
 
     let missing = "struct File { value: Int, } role Writer { meta must_use(\"inspect the write result\") verb write(abs self: File) -> Int; } perform Writer for File { verb write(abs self: File) -> Int { return 1; } }";
@@ -154,7 +154,7 @@ fn rejects_mismatched_and_implicit_performance_receivers() {
 #[test]
 fn resolves_performance_calls_and_records_reachable_implementations() {
     let model = analyze_source(
-        "struct File { value: Int, } role Writer { verb write(abs self: File) -> Int; } perform Writer for File { verb write(abs self: File) -> Int { return 1; } } verb main() -> Int { erg source = File { value: 1, }; abs file = ref source; return file.write(); }",
+        "struct File { value: Int, } role Writer { verb write(abs self: File) -> Int; } perform Writer for File { verb write(abs self: File) -> Int { return 1; } } verb main() -> Int { erg source = File { value: 1, }; abs file = ref source; return write(self: abs file); }",
     )
     .expect("performed method calls should resolve");
     assert_eq!(model.reachable_performances.len(), 1);
@@ -166,7 +166,7 @@ fn resolves_performance_calls_and_records_reachable_implementations() {
 #[test]
 fn resolves_dat_receivers_and_moves_the_receiver_owner() {
     let model = analyze_source(
-        "struct File { value: Int, } role Consumer { verb consume(dat self: File); } perform Consumer for File { verb consume(dat self: File) { } } verb main() { erg file = File { value: 1, }; file.consume(); }",
+        "struct File { value: Int, } role Consumer { verb consume(dat self: File); } perform Consumer for File { verb consume(dat self: File) { } } verb main() { erg file = File { value: 1, }; consume(self: dat file); }",
     )
     .expect("performed dat receiver should resolve");
     assert_eq!(model.reachable_performances[0].role_name, "Consumer");
@@ -269,7 +269,7 @@ fn records_explicit_roles_without_rewriting_them() {
 }
 
 const INS_SCALAR_LOCAL: &str = "verb main() -> Int { ins value = 0; return 0; }";
-const INS_ARENA_LOCAL: &str = "struct Node { value: Int, } verb main() -> Int { erg arena: Arena[128] = Arena[128](); ins node = arena.place(value: Node { value: 1, }); return 0; }";
+const INS_ARENA_LOCAL: &str = "struct Node { value: Int, } verb main() -> Int { erg arena: Arena[128] = Arena[128](); ins node = place(arena: ins arena, value: Node { value: 1, }); return 0; }";
 
 fn invalid_binding_role(source: &str) -> (String, String) {
     let error = analyze_source(source).expect_err("an `ins` local binding must be rejected");

@@ -1093,7 +1093,7 @@ fn executes_nested_place_in_a_generic_array_aggregate() {
 fn places_contiguous_arrays_in_an_arena_without_reallocation() {
     let status = run_array_fixture(
         "array-arena",
-        "verb main() -> Int { erg arena: Arena[128] = Arena[128](); erg values: Array[Int, 4] = arena.place(value: Array[Int, 4]()); values[2] = 41; return values[2] + 1; }",
+        "verb main() -> Int { erg arena: Arena[128] = Arena[128](); erg values: Array[Int, 4] = place(arena: ins arena, value: Array[Int, 4]()); values[2] = 41; return values[2] + 1; }",
     );
     assert_eq!(status.code(), Some(42));
 }

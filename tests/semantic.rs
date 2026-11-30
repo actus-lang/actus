@@ -92,6 +92,8 @@ mod loop_breaks;
 mod loop_moves;
 #[path = "semantic/message_names.rs"]
 mod message_names;
+#[path = "semantic/method_call_form.rs"]
+mod method_call_form;
 #[path = "semantic/misleading_messages.rs"]
 mod misleading_messages;
 #[path = "semantic/move_only_fields.rs"]

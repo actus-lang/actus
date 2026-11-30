@@ -39,7 +39,7 @@ fn accepts_dynamic_abs_parameter_for_a_performed_type() {
 
 #[test]
 fn dynamic_role_calls_propagate_the_role_effect_contract() {
-    let source = "struct File { value: Int, } role Writer { meta effect(\"filesystem\") verb write(abs self: File) -> Int; } perform Writer for File { meta effect(\"filesystem\") verb write(abs self: File) -> Int { return self.value; } } verb send(abs writer: dynamic Writer) -> Int { return writer.write(); }";
+    let source = "struct File { value: Int, } role Writer { meta effect(\"filesystem\") verb write(abs self: File) -> Int; } perform Writer for File { meta effect(\"filesystem\") verb write(abs self: File) -> Int { return self.value; } } verb send(abs writer: dynamic Writer) -> Int { return write(self: abs writer); }";
     let error = analyze_source(source).expect_err("dynamic callers must declare role effects");
     assert!(matches!(
         error.kind,

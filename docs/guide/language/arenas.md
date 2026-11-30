@@ -22,8 +22,8 @@ struct Node {
 
 verb main() -> Int {
     erg arena: Arena[64] = Arena[64]();
-    erg first: Node = arena.place(value: Node { value: 20, });
-    erg second: Node = arena.place(value: Node { value: 22, });
+    erg first: Node = place(arena: ins arena, value: Node { value: 20, });
+    erg second: Node = place(arena: ins arena, value: Node { value: 22, });
     return first.value + second.value;
 }
 ```
@@ -38,7 +38,7 @@ A placement can also store a fixed aggregate:
 ```actus
 verb array_example() -> Int {
     erg arena: Arena[256] = Arena[256]();
-    erg values: Array[Int, 2] = arena.place(
+    erg values: Array[Int, 2] = place(arena: ins arena,
         value: Array[Int, 2](),
     );
     values[1] = 7;
@@ -73,11 +73,11 @@ verb sum(abs node: ListNode) -> Int {
 
 verb main() -> Int {
     erg arena: Arena[256] = Arena[256]();
-    erg tail = arena.place(value: ListNode {
+    erg tail = place(arena: ins arena, value: ListNode {
         value: 30,
         next: Option[abs ListNode].None,
     });
-    erg head = arena.place(value: ListNode {
+    erg head = place(arena: ins arena, value: ListNode {
         value: 10,
         next: Option[abs ListNode].Some(tail),
     });
@@ -112,8 +112,8 @@ caller's arena for the call:
 
 ```actus
 verb fill(ins held: Arena[64]) -> Int {
-    erg first = held.place(value: Node { value: 20, });
-    erg second = held.place(value: Node { value: 22, });
+    erg first = place(arena: ins held, value: Node { value: 20, });
+    erg second = place(arena: ins held, value: Node { value: 22, });
     return first.value + second.value;
 }
 
@@ -173,7 +173,7 @@ verb give(erg arena: Arena[64]) -> Arena[64] {
 verb main() -> Int {
     erg arena: Arena[64] = Arena[64]();
     erg back: Arena[64] = give(arena: erg arena);
-    erg node = back.place(value: Node { value: 42, });
+    erg node = place(arena: ins back, value: Node { value: 42, });
     return node.value;
 }
 ```
@@ -192,7 +192,7 @@ view cannot outlive that owner:
 ```actus
 verb invalid_lifetime() -> Int {
     erg arena: Arena[128] = Arena[128]();
-    erg node = arena.place(value: Node { value: 1, });
+    erg node = place(arena: ins arena, value: Node { value: 1, });
     abs view = ref node;
     drop(arena);
     return view.value;
@@ -208,7 +208,7 @@ view in its own block before the arena is moved or dropped:
 ```actus
 verb valid_lifetime() -> Int {
     erg arena: Arena[128] = Arena[128]();
-    erg node = arena.place(value: Node { value: 1, });
+    erg node = place(arena: ins arena, value: Node { value: 1, });
     erg seen: Int = 0;
     {
         abs view = ref node;
@@ -251,8 +251,8 @@ struct Scene {
 }
 
 verb fill(dat scene: Scene) -> Int {
-    erg first = scene.nodes.place(value: Node { value: 20, });
-    erg second = scene.nodes.place(value: Node { value: 22, });
+    erg first = place(arena: ins scene.nodes, value: Node { value: 20, });
+    erg second = place(arena: ins scene.nodes, value: Node { value: 22, });
     return first.value + second.value;
 }
 
@@ -262,7 +262,7 @@ verb main() -> Int {
 }
 ```
 
-A value placed through the holder, `scene.nodes.place(...)`, belongs to the
+A value placed through the holder, `place(arena: ins scene.nodes, ...)`, belongs to the
 holder, exactly as a value placed in a local arena belongs to that arena. The
 rules of the arena apply to the holder:
 
@@ -285,7 +285,7 @@ rules of the arena apply to the holder:
   result computed from it.
 
 Placement works through a field path, so a holder inside a holder places with
-`outer.inner.nodes.place(...)`. The release follows the usual order: the
+`place(arena: ins outer.inner.nodes, ...)`. The release follows the usual order: the
 holder's own drop contract (`perform Drop`) first, then its fields in reverse
 order of declaration, with the arena field released in one bulk step. A struct
 with an arena field cannot be `meta copy`, because an arena cannot be copied

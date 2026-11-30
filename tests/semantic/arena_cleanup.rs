@@ -39,7 +39,7 @@ fn return_resets(model: &SemanticModel, name: &str) -> usize {
 #[test]
 fn resets_a_live_arena_owner_exactly_once() {
     let model = analyze_main(
-        "erg arena: Arena[64] = Arena[64](); erg node = arena.place(value: Node { value: 1, }); print(node.value);",
+        "erg arena: Arena[64] = Arena[64](); erg node = place(arena: ins arena, value: Node { value: 1, }); print(node.value);",
     );
     assert_eq!(scope_resets(&model, "arena"), 1);
 }
@@ -47,7 +47,7 @@ fn resets_a_live_arena_owner_exactly_once() {
 #[test]
 fn resets_the_arena_on_the_return_path_while_it_is_still_owned() {
     let model = analyze_main(
-        "erg arena: Arena[64] = Arena[64](); erg node = arena.place(value: Node { value: 1, }); return;",
+        "erg arena: Arena[64] = Arena[64](); erg node = place(arena: ins arena, value: Node { value: 1, }); return;",
     );
     assert_eq!(return_resets(&model, "arena"), 1);
     assert_eq!(scope_resets(&model, "arena"), 1);
@@ -62,7 +62,7 @@ fn does_not_reset_an_arena_that_moved_into_a_call() {
 #[test]
 fn does_not_reset_an_arena_that_moved_into_another_binding() {
     let model = analyze_main(
-        "erg arena: Arena[64] = Arena[64](); erg other = arena; erg node = other.place(value: Node { value: 1, });",
+        "erg arena: Arena[64] = Arena[64](); erg other = arena; erg node = place(arena: ins other, value: Node { value: 1, });",
     );
     assert_eq!(scope_resets(&model, "arena"), 0);
     assert_eq!(scope_resets(&model, "other"), 1);
@@ -94,7 +94,7 @@ fn does_not_reset_an_arena_that_was_dropped_or_returned_again() {
 #[test]
 fn does_not_reset_an_arena_that_was_moved_on_the_return_path() {
     let model = analyze_main(
-        "erg arena: Arena[64] = Arena[64](); erg node = arena.place(value: Node { value: 1, }); take(held: dat arena); return;",
+        "erg arena: Arena[64] = Arena[64](); erg node = place(arena: ins arena, value: Node { value: 1, }); take(held: dat arena); return;",
     );
     assert_eq!(return_resets(&model, "arena"), 0);
     assert_eq!(scope_resets(&model, "arena"), 0);

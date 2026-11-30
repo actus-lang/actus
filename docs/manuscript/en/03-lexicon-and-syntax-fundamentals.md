@@ -292,7 +292,7 @@ verb transfer(erg target: Buffer, abs view: Buffer, dat item: Item) -> Int {
 }
 
 verb sub_view(abs input: Buffer) -> abs Buffer {
-    return input.raw_slice(0, 1);
+    return raw_slice(buffer: abs input, start: 0, length: 1);
 }
 ```
 

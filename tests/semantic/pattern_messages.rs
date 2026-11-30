@@ -88,8 +88,8 @@ fn a_missing_variant_is_still_non_exhaustive() {
 
 #[test]
 fn a_receiver_type_mismatch_closes_every_quoted_name() {
-    let source = "struct Counter { n: Int, } struct Other { n: Int, } verb double(abs self: Counter) -> Int { return 2; } verb main() { erg o: Other = Other { n: 1, }; abs view = ref o; print(view.double()); }";
+    let source = "struct Counter { n: Int, } struct Other { n: Int, } verb double(abs self: Counter) -> Int { return 2; } verb main() { erg o: Other = Other { n: 1, }; abs view = ref o; print(double(self: abs view)); }";
     let (code, message) = semantic_error(source);
-    assert_eq!(code, "E1038");
-    assert_eq!(message, "receiver type mismatch for `double`: expected `Counter`, found `Other`");
+    assert_eq!(code, "E1025");
+    assert_eq!(message, "type mismatch for `self` in `double`: expected `Counter`, found `Other`");
 }

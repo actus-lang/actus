@@ -3,7 +3,7 @@ use crate::semantic::{
     SemanticErrorKind,
 };
 
-use super::packing;
+use super::{method_call, packing};
 
 pub(super) fn extended_semantic_message(kind: &SemanticErrorKind) -> Option<String> {
     dynamic_role_message(kind)
@@ -12,6 +12,7 @@ pub(super) fn extended_semantic_message(kind: &SemanticErrorKind) -> Option<Stri
         .or_else(|| guard_semantic_message(kind))
         .or_else(|| struct_semantic_message(kind))
         .or_else(|| packing::message(kind))
+        .or_else(|| method_call::message(kind))
         .or_else(|| serialization_message(kind))
         .or_else(|| arena_semantic_message(kind))
         .or_else(|| array_semantic_message(kind))

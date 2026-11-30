@@ -106,6 +106,16 @@ impl Analyzer {
         })
     }
 
+    /// REQ-TYPE-0012: how many verbs and role methods take the type of `receiver`
+    /// under the name `callee`; the call is ambiguous when it is more than one.
+    /// `None` when the type of the receiver is not known.
+    pub(super) fn receiver_candidate_count(&self, callee: &str, receiver: &Expr) -> Option<usize> {
+        let type_name = self.resolved_type_name(receiver)?;
+        let actual = canonical_type_name(&type_name);
+        let roles = self.role_method_candidates(callee, receiver, &type_name, &actual).len();
+        Some(roles + usize::from(self.plain_verb_takes_type(callee, &actual)))
+    }
+
     fn role_method_candidates(
         &self,
         callee: &str,

@@ -1,7 +1,6 @@
 //! Native execution of the calls `name(self: ROLE x, ...)` that resolve to a
-//! role method (ADR-0134). Each program is written in the explicit form and in
-//! the method form; both must print the same results on every back end that is
-//! built in.
+//! role method (ADR-0134). Each program prints the same results on every back
+//! end that is built in.
 #![cfg(unix)]
 
 use std::fs;
@@ -71,40 +70,29 @@ perform Eater for File { verb eat(dat self: File) -> Int { return self.value + 2
 perform Writer for File { verb write(abs self: File) -> Int { return self.value + 300; } } ";
 
 /// Runs `body` (the text of `main` after `erg file = File { value: 1, };`,
-/// with `CALL` where the role method is called) once with the explicit call
-/// and once with the method call, on every back end, and checks that both
-/// print `expected` and exit with 0.
-fn assert_same_as_method_form(
-    label: &str,
-    helpers: &str,
-    body: &str,
-    explicit_call: &str,
-    method_call: &str,
-    expected: &str,
-) {
-    for (form, call) in [("method", method_call), ("explicit", explicit_call)] {
-        let source = format!(
-            "{DECLARATIONS}{helpers}verb main() -> Int {{ erg file = File {{ value: 1, }}; {} return 0; }}\n",
-            body.replace("CALL", call)
-        );
-        let results = run_on_every_backend(&format!("{label}-{form}"), &source);
-        assert_eq!(results.len(), BACKENDS_BUILT);
-        for (backend, printed, status) in results {
-            assert_eq!(printed, expected, "{label} ({form} form) on {backend}");
-            assert_eq!(status, Some(0), "{label} ({form} form) on {backend}");
-        }
+/// with `CALL` where the role method is called) with the explicit call, on
+/// every back end, and checks that it prints `expected` and exits with 0.
+fn assert_explicit_call(label: &str, helpers: &str, body: &str, call: &str, expected: &str) {
+    let source = format!(
+        "{DECLARATIONS}{helpers}verb main() -> Int {{ erg file = File {{ value: 1, }}; {} return 0; }}\n",
+        body.replace("CALL", call)
+    );
+    let results = run_on_every_backend(label, &source);
+    assert_eq!(results.len(), BACKENDS_BUILT);
+    for (backend, printed, status) in results {
+        assert_eq!(printed, expected, "{label} on {backend}");
+        assert_eq!(status, Some(0), "{label} on {backend}");
     }
 }
 
 /// REQ-TYPE-0012
 #[test]
 fn explicit_call_of_an_ins_method_of_a_perform_runs_on_every_backend() {
-    assert_same_as_method_form(
+    assert_explicit_call(
         "ins",
         "",
         "erg first = CALL; erg second = CALL; print(int: first); print(int: second);",
         "bump(self: ins file)",
-        "file.bump()",
         "2\n3\n",
     );
 }
@@ -112,12 +100,11 @@ fn explicit_call_of_an_ins_method_of_a_perform_runs_on_every_backend() {
 /// REQ-TYPE-0012
 #[test]
 fn explicit_call_of_an_abs_method_of_a_perform_runs_on_every_backend() {
-    assert_same_as_method_form(
+    assert_explicit_call(
         "abs",
         "",
         "abs view = ref file; print(int: CALL);",
         "peek(self: abs view)",
-        "view.peek()",
         "101\n",
     );
 }
@@ -125,14 +112,7 @@ fn explicit_call_of_an_abs_method_of_a_perform_runs_on_every_backend() {
 /// REQ-TYPE-0012
 #[test]
 fn explicit_call_of_a_dat_method_of_a_perform_runs_on_every_backend() {
-    assert_same_as_method_form(
-        "dat",
-        "",
-        "print(int: CALL);",
-        "eat(self: dat file)",
-        "file.eat()",
-        "201\n",
-    );
+    assert_explicit_call("dat", "", "print(int: CALL);", "eat(self: dat file)", "201\n");
 }
 
 /// REQ-TYPE-0012
@@ -141,17 +121,14 @@ fn explicit_call_through_a_generic_bound_runs_on_every_backend() {
     let helpers = |call: &str| {
         format!("verb generic_bump[T: Counter](ins item: T) -> Int {{ return {call}; }} ")
     };
-    for (form, call) in [("method", "item.bump()"), ("explicit", "bump(self: ins item)")] {
-        let source = format!(
-            "{DECLARATIONS}{}verb main() -> Int {{ erg file = File {{ value: 1, }}; \
-             print(int: generic_bump(item: ins file)); print(int: generic_bump(item: ins file)); return 0; }}\n",
-            helpers(call)
-        );
-        for (backend, printed, status) in run_on_every_backend(&format!("generic-{form}"), &source)
-        {
-            assert_eq!(printed, "2\n3\n", "generic ({form} form) on {backend}");
-            assert_eq!(status, Some(0), "generic ({form} form) on {backend}");
-        }
+    let source = format!(
+        "{DECLARATIONS}{}verb main() -> Int {{ erg file = File {{ value: 1, }}; \
+         print(int: generic_bump(item: ins file)); print(int: generic_bump(item: ins file)); return 0; }}\n",
+        helpers("bump(self: ins item)")
+    );
+    for (backend, printed, status) in run_on_every_backend("generic", &source) {
+        assert_eq!(printed, "2\n3\n", "generic on {backend}");
+        assert_eq!(status, Some(0), "generic on {backend}");
     }
 }
 
@@ -160,17 +137,14 @@ fn explicit_call_through_a_generic_bound_runs_on_every_backend() {
 fn explicit_call_through_a_dynamic_role_runs_on_every_backend() {
     let helpers =
         |call: &str| format!("verb send(abs writer: dynamic Writer) -> Int {{ return {call}; }} ");
-    for (form, call) in [("method", "writer.write()"), ("explicit", "write(self: abs writer)")] {
-        let source = format!(
-            "{DECLARATIONS}{}verb main() -> Int {{ erg file = File {{ value: 1, }}; \
-             print(int: send(writer: ref file)); return 0; }}\n",
-            helpers(call)
-        );
-        for (backend, printed, status) in run_on_every_backend(&format!("dynamic-{form}"), &source)
-        {
-            assert_eq!(printed, "301\n", "dynamic ({form} form) on {backend}");
-            assert_eq!(status, Some(0), "dynamic ({form} form) on {backend}");
-        }
+    let source = format!(
+        "{DECLARATIONS}{}verb main() -> Int {{ erg file = File {{ value: 1, }}; \
+         print(int: send(writer: ref file)); return 0; }}\n",
+        helpers("write(self: abs writer)")
+    );
+    for (backend, printed, status) in run_on_every_backend("dynamic", &source) {
+        assert_eq!(printed, "301\n", "dynamic on {backend}");
+        assert_eq!(status, Some(0), "dynamic on {backend}");
     }
 }
 
@@ -235,4 +209,22 @@ fn explicit_call_through_a_dynamic_role_passes_ins_arguments_by_address() {
         "through_add(item: ref a, total: ins first)",
         "through_sum(item: ref a, total: ins second)",
     );
+}
+
+const TWO: &str = "struct C { n: Int, } \
+role Pairer { verb two(ins self: Self, erg a: Int, erg b: Int) -> Int; } \
+perform Pairer for C { verb two(ins self: C, erg a: Int, erg b: Int) -> Int { return a * 100 + b + self.n; } } ";
+
+/// BUG-0165, REQ-TYPE-0012
+#[test]
+fn named_arguments_of_a_performed_method_follow_the_signature_order_on_every_backend() {
+    let source = format!(
+        "{TWO}verb main() -> Int {{ erg c = C {{ n: 1, }}; print(int: two(self: ins c, b: 2, a: 3)); return 0; }}\n"
+    );
+    let results = run_on_every_backend("named-order", &source);
+    assert_eq!(results.len(), BACKENDS_BUILT);
+    for (backend, printed, status) in results {
+        assert_eq!(printed, "303\n", "on {backend}");
+        assert_eq!(status, Some(0), "on {backend}");
+    }
 }

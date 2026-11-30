@@ -3,7 +3,7 @@ use crate::lexer::SourceSpan;
 use crate::semantic::{SemanticError, SemanticErrorKind};
 
 use super::source_tokens::FileTokens;
-use super::{argument_role, arm_removal, renames};
+use super::{argument_role, arm_removal, method_calls, renames};
 
 /// Whether a suggested fix may be applied without a look.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -63,6 +63,9 @@ pub(crate) fn suggest_semantic_fixes(
         }
         SemanticErrorKind::InvalidBindingRole { name, .. } => {
             argument_role::declare_as_owner(error.span, name, programs, &tokens)
+        }
+        SemanticErrorKind::MethodCallForm { method, rewrite: Some(rewrite) } => {
+            method_calls::use_one_form(error.span, method, rewrite, &tokens)
         }
         SemanticErrorKind::UnknownParameter { callee, name } => {
             renames::rename_parameter(error.span, callee, name, programs, &tokens)

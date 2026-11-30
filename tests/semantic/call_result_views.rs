@@ -47,7 +47,7 @@ fn a_call_result_that_holds_a_view_freezes_the_abs_argument() {
 #[test]
 fn a_method_result_that_holds_a_view_freezes_its_abs_arguments() {
     let error = analyze_main(&format!(
-        "{LOCAL}erg source = Src {{ data: Buffer[4], }}; abs view = ref source; erg held = view.view_with(extra: abs local); erg other = local;"
+        "{LOCAL}erg source = Src {{ data: Buffer[4], }}; abs view = ref source; erg held = view_with(self: abs view, extra: abs local); erg other = local;"
     ))
     .expect_err("an abs argument of a view-holding method result stays frozen");
     assert!(format!("{error:?}").starts_with("MoveFrozen"), "{error:?}");

@@ -8,7 +8,7 @@ verb cursor_reads_owned_bytes_through_reader() -> Int {
     append(source, 65);
     erg cursor = cursor(dat source);
     erg destination = Buffer[1];
-    erg result = cursor.read(buffer: ins destination);
+    erg result = read(self: ins cursor, buffer: ins destination);
     return case dat result {
         Result.Ok(count) => case count {
             1 => 0,
@@ -23,7 +23,7 @@ verb cursor_reports_end_of_stream() -> Int {
     erg source = Buffer[0];
     erg cursor = cursor(dat source);
     erg destination = Buffer[1];
-    erg result = cursor.read(buffer: ins destination);
+    erg result = read(self: ins cursor, buffer: ins destination);
     return case dat result {
         Result.Ok(_) => 1,
         Result.Err(error) => case dat error {
@@ -39,7 +39,7 @@ verb cursor_writes_through_writer() -> Int {
     erg cursor = cursor(dat destination);
     erg source = Buffer[0];
     append(source, 66);
-    erg result = cursor.write(buffer: abs source);
+    erg result = write(self: ins cursor, buffer: abs source);
     return case dat result {
         Result.Ok(count) => case count {
             1 => 0,
@@ -54,7 +54,7 @@ verb cursor_seek_rejects_out_of_bounds_position() -> Int {
     erg bytes = Buffer[1];
     erg cursor = cursor(dat bytes);
     erg offset = 2;
-    erg result = cursor.seek(offset: offset);
+    erg result = seek(self: ins cursor, offset: offset);
     return case dat result {
         Result.Ok(_) => 1,
         Result.Err(_) => 0,
@@ -65,7 +65,7 @@ meta test
 verb cursor_flush_returns_typed_success() -> Int {
     erg bytes = Buffer[1];
     erg cursor = cursor(dat bytes);
-    erg result = cursor.flush();
+    erg result = flush(self: ins cursor);
     return case dat result {
         Result.Ok(_) => 0,
         Result.Err(_) => 1,

@@ -102,11 +102,15 @@ fn rejects_an_explicit_void_verb_the_same_way() {
 
 #[test]
 fn rejects_the_result_of_a_method_that_returns_nothing() {
-    rejects("verb main(abs pair: Pair) { erg x = pair.note(); }", "note", "pair.note()");
     rejects(
-        "verb run(abs logger: dynamic Logger) { erg x = logger.note(); }",
+        "verb main(abs pair: Pair) { erg x = note(self: abs pair); }",
         "note",
-        "logger.note()",
+        "note(self: abs pair)",
+    );
+    rejects(
+        "verb run(abs logger: dynamic Logger) { erg x = note(self: abs logger); }",
+        "note",
+        "note(self: abs logger)",
     );
 }
 
@@ -125,7 +129,7 @@ fn accepts_a_void_call_as_a_statement() {
     accepts("verb main() { greet(); }");
     accepts("verb main() { explicit(); }");
     accepts("verb main() { (greet()); }");
-    accepts("verb main(abs pair: Pair) { pair.note(); }");
+    accepts("verb main(abs pair: Pair) { note(self: abs pair); }");
     accepts("verb main() { if true { greet(); } else if false { greet(); } else { greet(); } }");
     accepts("verb main() { loop { greet(); break; } }");
     accepts("verb main() { case 1 { 1 => greet(), _ => greet(), }; }");
@@ -159,8 +163,16 @@ fn rejects_a_void_call_nested_inside_a_statement_call() {
     rejects("verb main() { sink(v: greet()); }", "greet", "greet()");
     rejects("verb main() { print(int: greet()); }", "greet", "greet()");
     rejects("verb main() { (sink(v: greet())); }", "greet", "greet()");
-    rejects("verb main(abs pair: Pair) { sink(v: pair.note()); }", "note", "pair.note()");
-    rejects("verb main(abs pair: Pair) { pair.note(); sink(v: greet() + 1); }", "greet", "greet()");
+    rejects(
+        "verb main(abs pair: Pair) { sink(v: note(self: abs pair)); }",
+        "note",
+        "note(self: abs pair)",
+    );
+    rejects(
+        "verb main(abs pair: Pair) { note(self: abs pair); sink(v: greet() + 1); }",
+        "greet",
+        "greet()",
+    );
 }
 
 #[test]

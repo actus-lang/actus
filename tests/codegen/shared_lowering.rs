@@ -271,7 +271,7 @@ fn lowers_aggregate_owner_construction_into_scoped_drop_cleanup() {
 
 #[test]
 fn lowers_arena_constructor_and_placement_into_neutral_instructions() {
-    let source = "struct Point { x: Int, y: Int, } verb main() -> Int { erg arena: Arena[64] = Arena[64](); erg point = arena.place(value: Point { x: 20, y: 22, }); return point.x + point.y; }";
+    let source = "struct Point { x: Int, y: Int, } verb main() -> Int { erg arena: Arena[64] = Arena[64](); erg point = place(arena: ins arena, value: Point { x: 20, y: 22, }); return point.x + point.y; }";
     let (tokens, errors) = actus::lexer::scan(source);
     assert!(errors.is_empty(), "arena fixture should lex: {errors:?}");
     let program = actus::parser::parse(tokens).expect("arena fixture should parse");

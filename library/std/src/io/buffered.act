@@ -64,7 +64,7 @@ result reports the exact byte count or a typed I/O error.
 """
 meta effect("filesystem", "blocking")
 open verb refill[Source: Reader](ins reader: BufferedReader[Source]) -> Result[Int, IoError] {
-    return reader.source.read(buffer: ins reader.buffer);
+    return read(self: ins reader.source, buffer: ins reader.buffer);
 }
 
 """
@@ -292,11 +292,11 @@ open verb flush_buffer[Target: Writer](ins writer: BufferedWriter[Target]) -> Re
         },
         _ => {},
     };
-    erg result = writer.target.write(buffer: abs writer.buffer);
+    erg result = write(self: ins writer.target, buffer: abs writer.buffer);
     return case dat result {
         Result.Ok(count) => {
             actus_buffer_clear(buffer: ins writer.buffer);
-            writer.target.flush()?;
+            flush(self: ins writer.target)?;
             return Result[Int, IoError].Ok(count);
         },
         Result.Err(error) => Result[Int, IoError].Err(error),

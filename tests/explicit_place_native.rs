@@ -1,9 +1,8 @@
 //! The explicit form of the arena intrinsic, `place(arena: ins a, value: v)`
-//! (ADR-0134, REQ-OWN-0081), runs on every back end that is built in and does
-//! what the method form `a.place(value: v)` does: the same values are placed
-//! and read, with the same output, and nothing leaks under valgrind.
+//! (ADR-0134, REQ-OWN-0081), runs on every back end that is built in: the
+//! values are placed and read, and nothing leaks under valgrind.
 //!
-//! `raw_slice` has no native lowering in either spelling, so it has no
+//! `raw_slice` has no native lowering, so it has no
 //! execution test here; its explicit form is covered by the semantic tests.
 #![cfg(unix)]
 
@@ -84,7 +83,6 @@ fn valgrind_installed() -> bool {
 const PRELUDE: &str = "struct Node { value: Int, } struct Pool { erg slots: Arena[64], } ";
 
 const LOCAL_EXPLICIT: &str = "verb main() -> Int { erg arena: Arena[64] = Arena[64](); erg first = place(arena: ins arena, value: Node { value: 20, }); erg second = place(arena: ins arena, value: Node { value: 22, }); print(first.value); print(second.value); return first.value + second.value; }";
-const LOCAL_METHOD: &str = "verb main() -> Int { erg arena: Arena[64] = Arena[64](); erg first = arena.place(value: Node { value: 20, }); erg second = arena.place(value: Node { value: 22, }); print(first.value); print(second.value); return first.value + second.value; }";
 const PARAMETER_EXPLICIT: &str = "verb fill(ins held: Arena[64]) -> Int { erg first = place(arena: ins held, value: Node { value: 20, }); erg second = place(arena: ins held, value: Node { value: 22, }); return first.value + second.value; } verb main() -> Int { erg arena: Arena[64] = Arena[64](); return fill(held: ins arena); }";
 const HOLDER_EXPLICIT: &str = "verb main() -> Int { erg pool = Pool { slots: Arena[64](), }; erg first = place(arena: ins pool.slots, value: Node { value: 20, }); erg second = place(arena: ins pool.slots, value: Node { value: 22, }); return first.value + second.value; }";
 
@@ -116,15 +114,12 @@ fn places_through_the_explicit_form_on_a_holder_field() {
 
 /// REQ-OWN-0081
 #[test]
-fn the_explicit_form_prints_what_the_method_form_prints() {
-    let explicit =
-        run_on_every_backend("alike-explicit", &format!("{PRELUDE}{LOCAL_EXPLICIT}"), false);
-    let method = run_on_every_backend("alike-method", &format!("{PRELUDE}{LOCAL_METHOD}"), false);
-    assert_eq!(explicit.len(), BACKENDS_BUILT);
-    for (explicit, method) in explicit.iter().zip(&method) {
-        assert_eq!(explicit.stdout, "20\n22\n", "explicit on {}", explicit.backend);
-        assert_eq!(explicit.stdout, method.stdout, "on {}", explicit.backend);
-        assert_eq!(explicit.code, method.code, "on {}", explicit.backend);
+fn the_explicit_form_prints_the_placed_values_on_every_backend() {
+    let runs = run_on_every_backend("prints", &format!("{PRELUDE}{LOCAL_EXPLICIT}"), false);
+    assert_eq!(runs.len(), BACKENDS_BUILT);
+    for run in runs {
+        assert_eq!(run.stdout, "20\n22\n", "explicit on {}", run.backend);
+        assert_eq!(run.code, 42, "explicit on {}", run.backend);
     }
 }
 

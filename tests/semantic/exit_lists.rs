@@ -90,7 +90,7 @@ fn an_assignment_releases_the_replaced_value_unless_the_value_consumed_it() {
 #[test]
 fn an_assignment_releases_the_arena_it_replaces_and_the_binding_still_places() {
     let model = analyze_main(
-        "erg arena: Arena[64] = Arena[64](); arena = Arena[64](); erg slot = arena.place(value: 1);",
+        "erg arena: Arena[64] = Arena[64](); arena = Arena[64](); erg slot = place(arena: ins arena, value: 1);",
     )
     .expect("a reassigned arena stays a placing owner");
     let owner = binding(&model, "arena");

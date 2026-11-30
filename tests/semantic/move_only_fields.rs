@@ -30,7 +30,7 @@ fn a_plain_field_moves_every_move_only_source_like_an_erg_field() {
             ARENA,
             "PlainArena { held: source, }",
             "OwnedArena { held: source, }",
-            "erg again = source.place(value: Node { value: 1, });",
+            "erg again = place(arena: ins source, value: Node { value: 1, });",
         ),
         (
             "arena drop",
@@ -83,8 +83,7 @@ fn a_plain_field_moves_every_move_only_source_like_an_erg_field() {
 
 #[test]
 fn a_plain_field_that_takes_an_arena_follows_the_arena_release_rules() {
-    let placed =
-        "erg source: Arena[64] = Arena[64](); erg node = source.place(value: Node { value: 1, }); ";
+    let placed = "erg source: Arena[64] = Arena[64](); erg node = place(arena: ins source, value: Node { value: 1, }); ";
     let live = analyze_main(&format!(
         "{placed}abs view = ref node; erg holder = PlainArena {{ held: source, }}; print(view.value);"
     ))

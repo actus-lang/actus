@@ -79,7 +79,7 @@ fn assert_prints(name: &str, sources: &[(&str, &str)], expected: &str) {
 }
 
 const IMPORT: &str = "import {\n    open lib,\n};\n\n";
-const ROLE: &str = "open role Speaker {\n    verb speak(abs self: Self) -> Int;\n}\nopen verb say(abs who: dynamic Speaker) -> Int { return who.speak(); }\n";
+const ROLE: &str = "open role Speaker {\n    verb speak(abs self: Self) -> Int;\n}\nopen verb say(abs who: dynamic Speaker) -> Int { return speak(self: abs who); }\n";
 
 /// REQ-CG-0012, BUG-0156
 #[test]

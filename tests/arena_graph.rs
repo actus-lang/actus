@@ -27,9 +27,9 @@ struct Node { value: Int, abs left: Leaf, abs right: Leaf, }
 
 verb main() -> Int {
     erg arena: Arena[128] = Arena[128]();
-    erg left = arena.place(Leaf { value: 10, });
-    erg right = arena.place(Leaf { value: 20, });
-    erg root = arena.place(Node { value: 12, left: left, right: right, });
+    erg left = place(arena: ins arena, value: Leaf { value: 10, });
+    erg right = place(arena: ins arena, value: Leaf { value: 20, });
+    erg root = place(arena: ins arena, value: Node { value: 12, left: left, right: right, });
     return root.value + root.left.value + root.right.value;
 }
 "#;

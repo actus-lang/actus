@@ -339,12 +339,12 @@ fn bounded_contract_proves_ranges_and_call_budgets() {
     .expect("generic specializations must preserve bounded contracts");
 
     analyze_source(
-        "struct File { value: Int, } role Writer { meta bounded(max_iterations: 0u32) verb write(abs self: File) -> Int; } perform Writer for File { meta bounded(max_iterations: 0u32) verb write(abs self: File) -> Int { return self.value; } } meta bounded(max_calls: 1u32, max_call_depth: 1u32) verb send(abs writer: dynamic Writer) -> Int { return writer.write(); }",
+        "struct File { value: Int, } role Writer { meta bounded(max_iterations: 0u32) verb write(abs self: File) -> Int; } perform Writer for File { meta bounded(max_iterations: 0u32) verb write(abs self: File) -> Int { return self.value; } } meta bounded(max_calls: 1u32, max_call_depth: 1u32) verb send(abs writer: dynamic Writer) -> Int { return write(self: abs writer); }",
     )
     .expect("dynamic method boundaries must preserve bounded role contracts");
 
     let dynamic_recursive_error = expect_semantic_error(
-        "struct File { value: Int, } role Writer { meta bounded(max_iterations: 0u32) verb first(abs self: File) -> Int; meta bounded(max_iterations: 0u32) verb second(abs self: File) -> Int; } perform Writer for File { meta bounded(max_iterations: 0u32) verb first(abs self: File) -> Int { return self.second(); } meta bounded(max_iterations: 0u32) verb second(abs self: File) -> Int { return self.first(); } }",
+        "struct File { value: Int, } role Writer { meta bounded(max_iterations: 0u32) verb first(abs self: File) -> Int; meta bounded(max_iterations: 0u32) verb second(abs self: File) -> Int; } perform Writer for File { meta bounded(max_iterations: 0u32) verb first(abs self: File) -> Int { return second(self: abs self); } meta bounded(max_iterations: 0u32) verb second(abs self: File) -> Int { return first(self: abs self); } }",
     );
     assert!(matches!(
         dynamic_recursive_error.kind,

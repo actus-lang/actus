@@ -1,4 +1,4 @@
-//! A method call resolves to the verb of its receiver's own type. A performance
+//! A call `seek(self: ROLE x, ...)` resolves to the verb or role method whose `self` takes the type of `x`. A performance
 //! of the same method name for another type (`File` performing `seek`) must not
 //! capture the call while that receiver has no performance of its own.
 
@@ -11,9 +11,9 @@ verb main() -> Int {
     erg c: Cursor = Cursor { position: 1 };
     erg f: File = File { descriptor: 0 };
     erg offset = 2;
-    erg moved = c.seek(offset: offset);
+    erg moved = seek(self: ins c, offset: offset);
     erg origin = 4;
-    erg other = f.seek(from: dat origin);
+    erg other = seek(self: ins f, from: dat origin);
     return moved + other;
 }
 ";
@@ -71,7 +71,7 @@ fn dynamic_role_call_still_reaches_its_performance_beside_a_same_named_verb() {
     let main = "import { open cursor, open file };
 verb send(abs writer: dynamic Seeker) -> Int {
     erg origin = 4;
-    return writer.seek(from: dat origin);
+    return seek(self: abs writer, from: dat origin);
 }
 verb main() -> Int {
     erg f: File = File { descriptor: 1 };

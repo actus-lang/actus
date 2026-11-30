@@ -20,8 +20,8 @@ fn program(reversed: bool) -> String {
         "role Speaker {{ verb speak(abs self: Self) -> Int; \
          verb add(abs self: Self, ins total: Int); }} \
          struct A {{ n: Int, }} struct B {{ n: Int, }} {first}{second}\
-         verb say(abs who: dynamic Speaker) -> Int {{ return who.speak(); }} \
-         verb accumulate(abs who: dynamic Speaker, ins total: Int) {{ who.add(total: ins total); }} \
+         verb say(abs who: dynamic Speaker) -> Int {{ return speak(self: abs who); }} \
+         verb accumulate(abs who: dynamic Speaker, ins total: Int) {{ add(self: abs who, total: ins total); }} \
          verb main() -> Int {{ erg a = A {{ n: 1, }}; erg b = B {{ n: 2, }}; \
          erg total: Int = 0; accumulate(who: abs b, total: ins total); \
          return say(who: abs a) + say(who: abs b); }}"

@@ -35,10 +35,6 @@ fn the_explicit_place_gives_its_value_the_provenance_of_the_arena() {
         "verb main() -> Int { erg arena: Arena[64] = Arena[64](); erg node = place(arena: ins arena, value: Node { value: 1, }); abs view = ref node; return view.value; }",
     ))
     .expect("explicit place");
-    let method = analyze_source(&with_node(
-        "verb main() -> Int { erg arena: Arena[64] = Arena[64](); erg node = arena.place(value: Node { value: 1, }); abs view = ref node; return view.value; }",
-    ))
-    .expect("method place");
     let provenance = |model: &actus::semantic::SemanticModel| {
         let node = model.bindings.iter().position(|binding| binding.name == "node").unwrap();
         let view = model.bindings.iter().position(|binding| binding.name == "view").unwrap();
@@ -47,7 +43,6 @@ fn the_explicit_place_gives_its_value_the_provenance_of_the_arena() {
     let (explicit_node, explicit_view) = provenance(&explicit);
     assert!(explicit_node.is_some());
     assert_eq!(explicit_node, explicit_view);
-    assert_eq!(provenance(&method).0.is_some(), explicit_node.is_some());
 }
 
 /// REQ-OWN-0081

@@ -91,10 +91,10 @@ fn run_on_every_backend(label: &str, source: &str, valgrind: bool) -> Vec<(&'sta
 /// Programs that return 42 and keep every arena in the storage of the verb
 /// that owns it.
 fn accepted_programs() -> Vec<(&'static str, String)> {
-    let places = "erg x = b.place(value: Node { value: 20, }); \
-        erg y = b.place(value: Node { value: 22, }); return x.value + y.value;";
-    let holder_places = "erg x = g.a.place(value: Node { value: 20, }); \
-        erg y = g.a.place(value: Node { value: 22, }); return x.value + y.value;";
+    let places = "erg x = place(arena: ins b, value: Node { value: 20, }); \
+        erg y = place(arena: ins b, value: Node { value: 22, }); return x.value + y.value;";
+    let holder_places = "erg x = place(arena: ins g.a, value: Node { value: 20, }); \
+        erg y = place(arena: ins g.a, value: Node { value: 22, }); return x.value + y.value;";
     let bodies = [
         ("erg-arena-parameter", format!("erg r = Arena[64](); erg b = give(a: erg r); {places}")),
         (
@@ -115,9 +115,9 @@ fn accepted_programs() -> Vec<(&'static str, String)> {
         ),
         (
             "ins-arena-replaced",
-            "erg b = Arena[64](); erg first = b.place(value: Node { value: 1, }); \
-             replace(a: ins b); erg x = b.place(value: Node { value: 20, }); \
-             erg y = b.place(value: Node { value: 22, }); return x.value + y.value;"
+            "erg b = Arena[64](); erg first = place(arena: ins b, value: Node { value: 1, }); \
+             replace(a: ins b); erg x = place(arena: ins b, value: Node { value: 20, }); \
+             erg y = place(arena: ins b, value: Node { value: 22, }); return x.value + y.value;"
                 .to_owned(),
         ),
         (
@@ -167,8 +167,8 @@ fn rejected_programs() -> Vec<(&'static str, &'static str, &'static str)> {
             "bug-143",
             "verb make_arena() -> Arena[64] { return Arena[64](); } \
              verb make() -> Hv { return Hv { a: Arena[64](), }; } \
-             verb main() -> Int { erg r = make_arena(); erg m = r.place(value: Node { value: 5, }); \
-             erg h = make(); erg n = h.a.place(value: Node { value: 7, }); return m.value + n.value; }",
+             verb main() -> Int { erg r = make_arena(); erg m = place(arena: ins r, value: Node { value: 5, }); \
+             erg h = make(); erg n = place(arena: ins h.a, value: Node { value: 7, }); return m.value + n.value; }",
             "arena `Arena[64]()` is local to this verb, and cannot be returned",
         ),
         (

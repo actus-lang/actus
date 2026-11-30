@@ -37,7 +37,7 @@ fn check_rejects_use_of_a_source_that_a_payload_took() {
     for (label, body, code) in [
         (
             "option-arena-place",
-            "erg arena: Arena[64] = Arena[64](); erg held: Option[Arena[64]] = Option[Arena[64]].Some(arena); erg node = arena.place(value: Node { value: 1, });",
+            "erg arena: Arena[64] = Arena[64](); erg held: Option[Arena[64]] = Option[Arena[64]].Some(arena); erg node = place(arena: ins arena, value: Node { value: 1, });",
             "E1005",
         ),
         (
@@ -75,7 +75,7 @@ fn check_rejects_use_of_a_source_that_a_payload_took() {
 
 #[test]
 fn check_rejects_an_arena_that_moves_into_a_payload_while_a_view_is_live() {
-    let body = "erg arena: Arena[64] = Arena[64](); erg node = arena.place(value: Node { value: 1, }); abs view = ref node; erg held = Option[Arena[64]].Some(arena); print(view.value);";
+    let body = "erg arena: Arena[64] = Arena[64](); erg node = place(arena: ins arena, value: Node { value: 1, }); abs view = ref node; erg held = Option[Arena[64]].Some(arena); print(view.value);";
     let output = actus("live-view", "check", &format!("{PRELUDE}verb main() {{ {body} }}"));
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("E1079"));
@@ -102,7 +102,7 @@ fn executes_an_arena_and_a_buffer_moved_into_payloads() {
     for (label, source, expected) in [
         (
             "arena",
-            "struct Node { value: Int, } verb main() -> Int { erg arena: Arena[64] = Arena[64](); erg node = arena.place(value: Node { value: 42, }); erg answer: Int = node.value; erg held: Option[Arena[64]] = Option[Arena[64]].Some(arena); return answer; }",
+            "struct Node { value: Int, } verb main() -> Int { erg arena: Arena[64] = Arena[64](); erg node = place(arena: ins arena, value: Node { value: 42, }); erg answer: Int = node.value; erg held: Option[Arena[64]] = Option[Arena[64]].Some(arena); return answer; }",
             42,
         ),
         (

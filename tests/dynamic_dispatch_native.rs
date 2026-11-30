@@ -1,8 +1,7 @@
 //! Native execution of the calls on `abs dynamic` role objects (ADR-0017,
 //! REQ-CG-0012). A role performed by more than one type is called through the
-//! vtable of the concrete type; each program is written in the method form and
-//! in the explicit form, and both must print the same results on every back
-//! end that is built in.
+//! vtable of the concrete type; each program prints the same results on every
+//! back end that is built in.
 #![cfg(unix)]
 
 use std::fs;
@@ -61,30 +60,23 @@ fn run_on_every_backend(label: &str, source: &str) -> Vec<(String, String, Optio
     results
 }
 
-/// Runs `declarations`, the helper verbs made by `helpers` for each spelling
-/// of the call, and a `main` with `body`, once with the method form and once
-/// with the explicit form, and checks that both print `expected` and exit
-/// with 0 on every back end. `helpers` receives the spelling of each call
-/// that `calls` names, in the order of `calls`.
-fn assert_both_forms(
+/// Runs `declarations`, the helper verbs made by `helpers` for the spelling of
+/// each call that `calls` names, and a `main` with `body`, and checks that it
+/// prints `expected` and exits with 0 on every back end.
+fn assert_explicit_calls(
     label: &str,
     declarations: &str,
     helpers: impl Fn(&[&str]) -> String,
-    calls: [[&str; 2]; 2],
+    calls: [&str; 2],
     (body, expected): (&str, &str),
 ) {
-    for (form, index) in [("method", 0), ("explicit", 1)] {
-        let spelled = [calls[0][index], calls[1][index]];
-        let source = format!(
-            "{declarations}{}verb main() -> Int {{ {body} return 0; }}\n",
-            helpers(&spelled)
-        );
-        let results = run_on_every_backend(&format!("{label}-{form}"), &source);
-        assert_eq!(results.len(), BACKENDS_BUILT);
-        for (backend, printed, status) in results {
-            assert_eq!(printed, expected, "{label} ({form} form) on {backend}");
-            assert_eq!(status, Some(0), "{label} ({form} form) on {backend}");
-        }
+    let source =
+        format!("{declarations}{}verb main() -> Int {{ {body} return 0; }}\n", helpers(&calls));
+    let results = run_on_every_backend(label, &source);
+    assert_eq!(results.len(), BACKENDS_BUILT);
+    for (backend, printed, status) in results {
+        assert_eq!(printed, expected, "{label} on {backend}");
+        assert_eq!(status, Some(0), "{label} on {backend}");
     }
 }
 
@@ -98,12 +90,12 @@ fn say(calls: &[&str]) -> String {
     format!("verb say(abs who: dynamic Speaker) -> Int {{ return {}; }} ", calls[0])
 }
 
-const SPEAK: [&str; 2] = ["who.speak()", "speak(self: abs who)"];
+const SPEAK: &str = "speak(self: abs who)";
 
 /// REQ-CG-0012, REQ-CG-0013, BUG-0156
 #[test]
 fn a_role_performed_by_two_types_is_called_through_each_vtable() {
-    assert_both_forms(
+    assert_explicit_calls(
         "two",
         SPEAKERS,
         say,
@@ -119,7 +111,7 @@ fn a_role_performed_by_two_types_is_called_through_each_vtable() {
 /// REQ-CG-0012, REQ-CG-0013, BUG-0156
 #[test]
 fn a_role_performed_by_three_types_is_called_through_each_vtable() {
-    assert_both_forms(
+    assert_explicit_calls(
         "three",
         SPEAKERS,
         say,
@@ -143,7 +135,7 @@ verb sum(abs self: B, ins total: Int) -> Int { total += self.n * 2; return self.
 /// REQ-CG-0012, REQ-CG-0013, BUG-0156
 #[test]
 fn an_ins_scalar_argument_of_a_dynamic_method_is_passed_by_address() {
-    assert_both_forms(
+    assert_explicit_calls(
         "ins",
         ADDERS,
         |calls| {
@@ -153,10 +145,7 @@ fn an_ins_scalar_argument_of_a_dynamic_method_is_passed_by_address() {
                 calls[0], calls[1]
             )
         },
-        [
-            ["item.add(total: ins total)", "add(self: abs item, total: ins total)"],
-            ["item.sum(total: ins total)", "sum(self: abs item, total: ins total)"],
-        ],
+        ["add(self: abs item, total: ins total)", "sum(self: abs item, total: ins total)"],
         (
             "erg a = A { n: 5, }; erg b = B { n: 6, }; \
              erg first: Int = 1; through_add(item: abs a, total: ins first); print(int: first); \
@@ -178,11 +167,11 @@ perform Ticker for B { verb tick(abs self: B) { print(int: self.n + 200); } } ";
 /// REQ-CG-0012, REQ-CG-0013, BUG-0156
 #[test]
 fn a_dynamic_method_without_a_result_is_called_as_a_statement() {
-    assert_both_forms(
+    assert_explicit_calls(
         "unit",
         TICKERS,
         |calls| format!("verb poke(abs who: dynamic Ticker) {{ {}; }} ", calls[0]),
-        [["who.tick()", "tick(self: abs who)"], ["who.tick()", "tick(self: abs who)"]],
+        ["tick(self: abs who)", "tick(self: abs who)"],
         (
             "erg a = A { n: 1, }; erg b = B { n: 2, }; \
              poke(who: abs a); poke(who: abs b); poke(who: abs a);",
@@ -202,7 +191,7 @@ verb check(abs self: B) -> Result[Int, Failure] { return Err(Failure.Rejected); 
 /// REQ-CG-0012, REQ-CG-0013, BUG-0156
 #[test]
 fn a_dynamic_method_returns_a_struct_and_a_result() {
-    assert_both_forms(
+    assert_explicit_calls(
         "results",
         MAKERS,
         |calls| {
@@ -213,7 +202,7 @@ fn a_dynamic_method_returns_a_struct_and_a_result() {
                 calls[0], calls[1]
             )
         },
-        [["who.pair()", "pair(self: abs who)"], ["who.check()", "check(self: abs who)"]],
+        ["pair(self: abs who)", "check(self: abs who)"],
         (
             "erg a = A { n: 5, }; erg b = B { n: 6, }; show(who: abs a); show(who: abs b);",
             "5\n1\n35\n6\n2\n-1\n",
@@ -226,7 +215,7 @@ fn a_dynamic_method_returns_a_struct_and_a_result() {
 fn a_dynamic_object_is_passed_on_to_another_verb_that_takes_one() {
     for (form, pass) in [("plain", "who: who"), ("abs", "who: abs who")] {
         let helpers = format!(
-            "verb inner(abs who: dynamic Speaker) -> Int {{ return who.speak(); }} \
+            "verb inner(abs who: dynamic Speaker) -> Int {{ return speak(self: abs who); }} \
              verb outer(abs who: dynamic Speaker) -> Int {{ return inner({pass}) + 1000; }} "
         );
         let source = format!(
@@ -245,7 +234,7 @@ fn a_dynamic_object_is_passed_on_to_another_verb_that_takes_one() {
 /// REQ-CG-0012, REQ-CG-0013, BUG-0156
 #[test]
 fn a_dynamic_object_is_built_from_a_field_of_a_struct() {
-    assert_both_forms(
+    assert_explicit_calls(
         "field",
         &format!("{SPEAKERS}struct Holder {{ first: A, second: B, }} "),
         say,

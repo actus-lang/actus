@@ -18,7 +18,7 @@ fn lowers_an_integer_returning_verb_to_a_native_object() {
 
 #[test]
 fn lowers_struct_method_calls_to_a_native_object() {
-    let source = r#"struct Point { x: Int, } verb read(abs self: Point) -> Int { return self.x; } verb main() -> Int { erg source = Point { x: 7, }; abs point = ref source; return point.read(); }"#;
+    let source = r#"struct Point { x: Int, } verb read(abs self: Point) -> Int { return self.x; } verb main() -> Int { erg source = Point { x: 7, }; abs point = ref source; return read(self: abs point); }"#;
     on_every_backend(|backend| {
         let object = object_of_valid("lowers_struct_method_calls_to_", backend, source);
         assert_native_object(&object);
@@ -119,7 +119,7 @@ fn lowers_integer_parameters_to_a_native_object() {
 
 #[test]
 fn emits_deterministic_struct_method_objects() {
-    let source = r#"struct Point { x: Int, y: Int, } verb sum(abs self: Point) -> Int { return self.x + self.y; } verb main() -> Int { erg source = Point { x: 7, y: 5, }; abs point = ref source; return point.sum(); }"#;
+    let source = r#"struct Point { x: Int, y: Int, } verb sum(abs self: Point) -> Int { return self.x + self.y; } verb main() -> Int { erg source = Point { x: 7, y: 5, }; abs point = ref source; return sum(self: abs point); }"#;
     on_every_backend(|backend| {
         let first = object_of_valid("first", backend, source);
         let second = object_of_valid("second", backend, source);

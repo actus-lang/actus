@@ -346,7 +346,7 @@ open verb write_and_flush(
         Result.Err(error) => Result[Int, io::IoError].Err(error),
         Result.Ok(value) => {
             erg file: File = value;
-            erg written = file.write(buffer: abs contents);
+            erg written = write(self: ins file, buffer: abs contents);
             return case dat written {
                 Result.Err(error) => {
                     erg closed_on_write_error = file_close(self: ins file);
@@ -364,7 +364,7 @@ open verb write_and_flush(
                                 erg closed_on_size_mismatch = file_close(self: ins file);
                                 return Result[Int, io::IoError].Err(io::IoError.Failed);
                             }
-                            erg flushed = file.flush();
+                            erg flushed = flush(self: ins file);
                             return case dat flushed {
                                 Result.Ok(_) => {
                                     erg closed_after_flush = file_close(self: ins file);

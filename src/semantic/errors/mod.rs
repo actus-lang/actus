@@ -3,6 +3,7 @@ mod branch_join;
 mod constant;
 mod kinds;
 mod local_arena;
+mod method_call;
 mod model;
 mod pack_layout;
 mod realtime;
@@ -14,6 +15,7 @@ pub use branch_join::{BranchConstruct, describe_branch_state, describe_ownership
 pub use constant::ConstantError;
 pub use kinds::SemanticErrorKind;
 pub use local_arena::LocalArenaEscape;
+pub use method_call::MethodCallRewrite;
 pub use model::SemanticError;
 pub use pack_layout::PackLayoutError;
 pub use realtime::RealtimeError;
