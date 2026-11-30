@@ -60,6 +60,12 @@ mod explicit_copy_packs;
 mod explicit_copy_types;
 #[path = "semantic/explicit_intrinsic_forms.rs"]
 mod explicit_intrinsic_forms;
+#[path = "semantic/explicit_receiver_parity.rs"]
+mod explicit_receiver_parity;
+#[path = "semantic/explicit_receiver_parity_checks.rs"]
+mod explicit_receiver_parity_checks;
+#[path = "semantic/explicit_receiver_parity_views.rs"]
+mod explicit_receiver_parity_views;
 #[path = "semantic/float_negation.rs"]
 mod float_negation;
 #[path = "semantic/generics.rs"]
