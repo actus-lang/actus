@@ -180,8 +180,8 @@ fn expression_try_span(expression: &Expr) -> Option<SourceSpan> {
             expression_try_span(left).or_else(|| expression_try_span(right))
         }
         Expr::Call { arguments, .. } | Expr::Constructor { arguments, .. } => each(arguments),
-        Expr::MethodCall { receiver, arguments, .. } => {
-            expression_try_span(receiver).or_else(|| each(arguments))
+        Expr::DottedCall { target, arguments, .. } => {
+            expression_try_span(target).or_else(|| each(arguments))
         }
         Expr::StructLit { fields, .. } => {
             fields.iter().find_map(|field| expression_try_span(&field.value))

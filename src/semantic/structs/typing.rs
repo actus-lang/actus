@@ -23,7 +23,7 @@ impl Analyzer {
     }
 
     pub(super) fn inferred_call_type(&self, expression: &Expr) -> Option<TypeName> {
-        let (Expr::Call { span, .. } | Expr::MethodCall { span, .. }) = expression else {
+        let Expr::Call { span, .. } = expression else {
             return None;
         };
         self.inferred_expression_types.get(&self.expression_cache_key(*span)).cloned()

@@ -179,8 +179,8 @@ impl Namer<'_> {
                 self.arguments(arguments);
                 self.name_callee(callee, arguments, (span.start, span.end));
             }
-            Expr::MethodCall { receiver, arguments, .. } => {
-                self.expression(receiver);
+            Expr::DottedCall { target, arguments, .. } => {
+                self.expression(target);
                 self.arguments(arguments);
             }
             Expr::Constructor { arguments, .. } => self.arguments(arguments),

@@ -18,7 +18,7 @@ fn shape(expression: &Expr) -> String {
         Expr::Binary { left, operator, right, .. } => {
             format!("{operator:?}[{}, {}]", shape(left), shape(right))
         }
-        Expr::MethodCall { receiver, method, .. } => format!("{}.{method}()", shape(receiver)),
+        Expr::DottedCall { target, name: method, .. } => format!("{}.{method}()", shape(target)),
         Expr::Index { target, index, .. } => format!("{}[{}]", shape(target), shape(index)),
         Expr::Try { expression, .. } => format!("{}?", shape(expression)),
         other => panic!("unexpected expression in shape: {other:?}"),

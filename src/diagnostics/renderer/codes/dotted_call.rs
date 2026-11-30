@@ -1,12 +1,12 @@
 use crate::ast::Role;
-use crate::semantic::{MethodCallRewrite, SemanticErrorKind};
+use crate::semantic::{DottedCallRewrite, SemanticErrorKind};
 
 /// The message of `E1152`: the dot does not call a verb, and the one form that
 /// does names the receiver as a participant with its role (REQ-DIAG-0013).
 pub(super) fn message(kind: &SemanticErrorKind) -> Option<String> {
-    let SemanticErrorKind::MethodCallForm { method, rewrite } = kind else { return None };
+    let SemanticErrorKind::DottedCallForm { method, rewrite } = kind else { return None };
     let form = match rewrite {
-        Some(MethodCallRewrite { receiver_label, role, .. }) => {
+        Some(DottedCallRewrite { receiver_label, role, .. }) => {
             let role = role.as_ref().map(|role| format!("{} ", role_word(role)));
             format!("{method}({receiver_label}: {}receiver, ...)", role.unwrap_or_default())
         }

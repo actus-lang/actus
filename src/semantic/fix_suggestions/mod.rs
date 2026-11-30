@@ -8,8 +8,8 @@
 mod argument_role;
 mod arm_removal;
 mod declarations;
+mod dotted_calls;
 mod ins_local_calls;
-mod method_calls;
 mod renames;
 mod source_tokens;
 mod suggestion;

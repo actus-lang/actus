@@ -414,7 +414,7 @@ fn resolved_shape(declarations: &str, body: &str) -> String {
             format!("constructor {enum_type}.{variant}/{}", arguments.len())
         }
         crate::ast::Expr::FieldAccess { field, .. } => format!("field {field}"),
-        crate::ast::Expr::MethodCall { method, .. } => format!("method {method}"),
+        crate::ast::Expr::DottedCall { name, .. } => format!("method {name}"),
         other => format!("{other:?}"),
     }
 }

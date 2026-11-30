@@ -162,21 +162,15 @@ impl Analyzer {
         })
     }
 
-    /// The cost of an expression. A constructor with a payload counts as a call,
-    /// as its dotted spelling did; a variant without a payload costs nothing.
+    /// The cost of an expression. BUG-0168: a constructor is not a call; it
+    /// costs what its payload costs and counts no call, whether the variant has
+    /// a payload or not.
     fn bounded_expr_cost(&self, expression: &Expr) -> Result<Cost, SemanticError> {
         let cost = match expression {
             Expr::Call { callee, arguments, .. } => {
                 call_cost(self, callee, arguments_cost(self, arguments)?)
             }
-            Expr::MethodCall { receiver, method, arguments, .. } => call_cost(
-                self,
-                method,
-                self.bounded_expr_cost(receiver)?.sequence(arguments_cost(self, arguments)?),
-            ),
-            Expr::Constructor { variant, arguments, .. } if !arguments.is_empty() => {
-                call_cost(self, variant, arguments_cost(self, arguments)?)
-            }
+            Expr::Constructor { arguments, .. } => arguments_cost(self, arguments)?,
             Expr::If { condition, then_branch, else_branch, .. } => {
                 let condition_cost = self.bounded_expr_cost(condition)?;
                 let then_cost = self.bounded_block_cost(then_branch)?;

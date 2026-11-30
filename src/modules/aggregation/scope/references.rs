@@ -251,8 +251,8 @@ impl Collector {
                 self.type_name(target);
                 self.expr(expression);
             }
-            Expr::MethodCall { receiver, arguments, .. } => {
-                self.expr(receiver);
+            Expr::DottedCall { target, arguments, .. } => {
+                self.expr(target);
                 arguments.iter().for_each(|argument| self.expr(&argument.expression));
             }
             Expr::Case { subject, branches, .. } => self.case(subject, branches),
@@ -370,10 +370,10 @@ fn collect_expr_bindings(expression: &Expr, bindings: &mut HashSet<String>) {
             collect_branch_bindings(else_branch.as_ref(), bindings);
         }
         Expr::Call { arguments, .. }
-        | Expr::MethodCall { arguments, .. }
+        | Expr::DottedCall { arguments, .. }
         | Expr::Constructor { arguments, .. } => {
-            if let Expr::MethodCall { receiver, .. } = expression {
-                collect_expr_bindings(receiver, bindings);
+            if let Expr::DottedCall { target, .. } = expression {
+                collect_expr_bindings(target, bindings);
             }
             for argument in arguments {
                 collect_expr_bindings(&argument.expression, bindings);

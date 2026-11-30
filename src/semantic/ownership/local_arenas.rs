@@ -116,12 +116,6 @@ impl Analyzer {
             Expr::Call { callee, arguments, .. } if self.call_passes_arenas_on(expression) => self
                 .local_arena_in_arguments(arguments)
                 .map(|found| found.held_by(format!("{callee}(..)"))),
-            Expr::MethodCall { method, arguments, .. }
-                if self.call_passes_arenas_on(expression) =>
-            {
-                self.local_arena_in_arguments(arguments)
-                    .map(|found| found.held_by(format!("{method}(..)")))
-            }
             Expr::Constructor { variant, arguments, .. } => self
                 .local_arena_in_arguments(arguments)
                 .map(|found| found.held_by(format!("{variant}(..)"))),
@@ -163,10 +157,7 @@ impl Analyzer {
     fn call_passes_arenas_on(&self, expression: &Expr) -> bool {
         match expression {
             Expr::Call { callee, .. } if matches!(callee.as_str(), "Some" | "Ok" | "Err") => true,
-            Expr::Call { resolved_type: Some(type_name), .. }
-            | Expr::MethodCall { resolved_type: Some(type_name), .. } => {
-                self.type_holds_arena(type_name)
-            }
+            Expr::Call { resolved_type: Some(type_name), .. } => self.type_holds_arena(type_name),
             Expr::Call { .. } => self
                 .resolved_type_name(expression)
                 .is_some_and(|type_name| self.type_holds_arena(&type_name)),

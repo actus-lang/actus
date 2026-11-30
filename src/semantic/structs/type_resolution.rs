@@ -23,9 +23,6 @@ impl Analyzer {
             Expr::StructLit { resolved_type, .. } => Some(resolved_type.clone().expect(
                 "internal compiler error: struct literal reached semantic analysis without a resolved type",
             )),
-            Expr::MethodCall { method, resolved_type, .. } => resolved_type.clone()
-                .or_else(|| self.signatures.get(method).and_then(|s| s.return_type_name.clone()))
-                .or_else(|| panic!("internal compiler error: method call reached semantic analysis without a resolved type")),
             Expr::Identifier { name, span } => self.identifier_type_name(name, *span),
             Expr::Grouping { expression, .. } | Expr::Borrow { expression, .. } => self.resolved_type_name(expression),
             Expr::Cast { target, .. } => Some(target.clone()),

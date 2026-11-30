@@ -125,15 +125,14 @@ impl Hoister {
                 let [target, index] = two(parts);
                 Expr::Index { target: Box::new(target), index: Box::new(index), span: *span }
             }
-            Expr::Call { .. }
-            | Expr::MethodCall { .. }
-            | Expr::Constructor { .. }
-            | Expr::StructLit { .. } => self.calls(expression),
+            Expr::Call { .. } | Expr::Constructor { .. } | Expr::StructLit { .. } => {
+                self.calls(expression)
+            }
             _ => expression.clone(),
         }
     }
 
-    /// A call, a method call or a struct literal: the operands are evaluated
+    /// A call, a constructor or a struct literal: the operands are evaluated
     /// in source order.
     fn calls(&mut self, expression: &Expr) -> Expr {
         match expression {
@@ -143,16 +142,6 @@ impl Hoister {
                     resolved_type: resolved_type.clone(),
                     generic_arguments: generic_arguments.clone(),
                     arguments: self.arguments(arguments),
-                    span: *span,
-                }
-            }
-            Expr::MethodCall { receiver, method, arguments, resolved_type, span } => {
-                let receiver = self.expression(receiver, false, false);
-                Expr::MethodCall {
-                    receiver: Box::new(receiver),
-                    method: method.clone(),
-                    arguments: self.arguments(arguments),
-                    resolved_type: resolved_type.clone(),
                     span: *span,
                 }
             }

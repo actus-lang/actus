@@ -71,13 +71,10 @@ impl Analyzer {
     /// The span and verb name of an expression that is a direct call to a verb
     /// returning nothing, once the call has been resolved by its name.
     fn void_call(&self, expression: &Expr) -> Option<(SourceSpan, String)> {
-        let (Expr::Call { callee: name, .. } | Expr::MethodCall { method: name, .. }) = expression
-        else {
+        let Expr::Call { callee: name, arguments, .. } = expression else {
             return None;
         };
-        if let Expr::Call { arguments, .. } = expression
-            && self.is_output_intrinsic_call(name, arguments)
-        {
+        if self.is_output_intrinsic_call(name, arguments) {
             return Some((expression_span(expression), name.clone()));
         }
         let signature = self

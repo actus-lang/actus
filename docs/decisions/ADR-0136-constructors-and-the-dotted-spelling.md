@@ -81,8 +81,13 @@ constructors) builds `Expr::Constructor` directly.
 
 2. Remove the method-call path from the analyzer and code generation, and
    rename the remaining syntax node `Expr::DottedCall`: the parser, the
-   formatter, the spans and the resolution that reports E1152 are its only
-   readers. `Expr::MethodCall` no longer exists.
+   formatter, the spans and the pass that reports E1152 are its only readers.
+   That pass is the first step of the semantic phase, after the constructors
+   are resolved and before the analysis and the case guards are checked; it
+   takes the facts of the fix from the declarations only (the declared role
+   of `self`, the verbs and methods of that name, the declared role of the
+   receiver's binding), and a fix it cannot establish from them is `review`.
+   `Expr::MethodCall` no longer exists.
 
 ## Consequences
 

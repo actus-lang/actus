@@ -3,7 +3,7 @@
 //! data address and the vtable of its type, and a call on a dynamic object is
 //! an indirect call through the slot of the method in that vtable.
 
-use crate::ast::{Argument, Expr};
+use crate::ast::Argument;
 use crate::codegen::{
     BackendContractError, BackendExpressionProvider, BackendInstruction, BackendValueId,
     BackendValueType,
@@ -117,22 +117,6 @@ pub(in crate::codegen::shared_lowering::expression) fn lower_dynamic_call(
     });
     loan::append_scalar_loan_writebacks(provider, lowered.writebacks, span, instructions);
     Ok(result)
-}
-
-/// REQ-CG-0012: the method form `x.method(...)` on a dynamic object `x`, or
-/// `None` when the receiver of the call is not one.
-pub(in crate::codegen::shared_lowering::expression) fn lower_dynamic_method(
-    provider: &mut SharedExpressionProvider<'_>,
-    expression: &Expr,
-    instructions: &mut Vec<BackendInstruction>,
-) -> Result<Option<BackendValueId>, BackendContractError> {
-    let Expr::MethodCall { receiver, method, arguments, span, .. } = expression else {
-        return Ok(None);
-    };
-    let Some((value, role)) = provider.dynamic_receiver(receiver) else { return Ok(None) };
-    lower_dynamic_call(provider, (&role, method, value), arguments, *span, instructions)?
-        .map(Some)
-        .ok_or_else(|| unsupported(*span, "unit performance method cannot produce a value"))
 }
 
 /// REQ-CG-0012: [`lower_explicit_call`] for a call whose value is used.

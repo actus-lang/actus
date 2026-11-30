@@ -19,6 +19,13 @@ compute reached the expression lowering; it must be bound before its statement";
 const TRY_OUTSIDE_STATEMENT: &str =
     "internal error: a `?` outside a statement reached the expression lowering";
 
+/// The internal error for a dotted call that reached the expression lowering
+/// (REQ-CG-0015): `E1152` rejects the method spelling before the analysis and the
+/// registry turns a constructor spelling into `Expr::Constructor`, so neither
+/// is a dotted call by now.
+const DOTTED_CALL_IN_CODEGEN: &str =
+    "internal error: a dotted call reached the expression lowering";
+
 pub(super) fn lower_expression(
     provider: &mut SharedExpressionProvider<'_>,
     expression: &Expr,
@@ -75,7 +82,7 @@ fn lower_expression_kind(
         Expr::Binary { .. } => provider.lower_binary(expression, instructions),
         Expr::If { .. } => lower_if_expression(provider, expression, instructions),
         Expr::Call { .. } => super::arena::lower_call(provider, expression, instructions),
-        Expr::MethodCall { .. } => provider.lower_method_call(expression, instructions),
+        Expr::DottedCall { span, .. } => Err(unsupported(*span, DOTTED_CALL_IN_CODEGEN)),
         Expr::Constructor { .. } => lower_constructor(provider, expression, instructions),
         Expr::StructLit { .. } | Expr::FieldAccess { .. } | Expr::Index { .. } => {
             super::aggregate::lower_aggregate_expression(provider, expression, instructions)

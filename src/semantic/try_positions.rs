@@ -146,9 +146,9 @@ fn expression_try(expression: &Expr, place: &str) -> Option<(SourceSpan, String)
             let place = if constructor { place.to_owned() } else { arguments_of(callee) };
             arguments.iter().find_map(|argument| expression_try(&argument.expression, &place))
         }
-        Expr::MethodCall { receiver, method, arguments, .. } => {
-            let place = arguments_of(method);
-            expression_try(receiver, &place).or_else(|| {
+        Expr::DottedCall { target, name, arguments, .. } => {
+            let place = arguments_of(name);
+            expression_try(target, &place).or_else(|| {
                 arguments.iter().find_map(|argument| expression_try(&argument.expression, &place))
             })
         }

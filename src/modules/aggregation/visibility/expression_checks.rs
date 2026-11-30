@@ -105,7 +105,7 @@ fn check_expr_with_context(
         | Expr::Try { expression, .. } => check_expr_with_context(expression, context)?,
         Expr::Cast { .. } => check_cast(expression, context)?,
         Expr::Binary { .. } => check_binary(expression, context)?,
-        Expr::MethodCall { .. } => check_method_call(expression, context)?,
+        Expr::DottedCall { .. } => check_dotted_call(expression, context)?,
         Expr::Constructor { .. } => check_constructor(expression, context)?,
         Expr::FieldAccess { .. } | Expr::Index { .. } => check_access(expression, context)?,
         Expr::Case { .. } => check_case(expression, context)?,
@@ -193,12 +193,12 @@ fn check_binary(expression: &Expr, context: &VisibilityContext<'_>) -> Result<()
     check_expr_with_context(right, context)
 }
 
-fn check_method_call(
+fn check_dotted_call(
     expression: &Expr,
     context: &VisibilityContext<'_>,
 ) -> Result<(), ModuleError> {
-    let Expr::MethodCall { receiver, arguments, .. } = expression else { unreachable!() };
-    check_expr_with_context(receiver, context)?;
+    let Expr::DottedCall { target, arguments, .. } = expression else { unreachable!() };
+    check_expr_with_context(target, context)?;
     for argument in arguments {
         check_expr_with_context(&argument.expression, context)?;
     }

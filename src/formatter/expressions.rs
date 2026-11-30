@@ -35,8 +35,8 @@ impl Formatter<'_> {
                 self.output.push('?');
             }
             Expr::Call { callee, arguments, .. } => self.call(callee, arguments),
-            Expr::MethodCall { receiver, method, arguments, .. } => {
-                self.method_call(receiver, method, arguments)
+            Expr::DottedCall { target, name, arguments, .. } => {
+                self.dotted_call(target, name, arguments)
             }
             Expr::Constructor { .. } => unreachable!("the parser records the dotted spelling"),
             Expr::StructLit { name, type_arguments, fields, .. } => {
@@ -170,10 +170,10 @@ impl Formatter<'_> {
         self.output.push_str(field);
     }
 
-    fn method_call(&mut self, receiver: &Expr, method: &str, arguments: &[Argument]) {
-        self.expression(receiver);
+    fn dotted_call(&mut self, target: &Expr, name: &str, arguments: &[Argument]) {
+        self.expression(target);
         self.output.push('.');
-        self.call(method, arguments);
+        self.call(name, arguments);
     }
 
     fn case_expression(

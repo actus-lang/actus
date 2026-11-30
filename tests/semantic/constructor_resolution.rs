@@ -97,7 +97,7 @@ fn a_generic_constructor_checks_its_payload_against_the_type_arguments() {
 fn a_dotted_call_on_a_value_is_not_a_constructor() {
     let (_, result) = analyze_main("erg s = Shape.Dot; s.flip();");
     let error = result.expect_err("a dotted call on a value is the method spelling");
-    assert!(matches!(error.kind, SemanticErrorKind::MethodCallForm { .. }), "{error:?}");
+    assert!(matches!(error.kind, SemanticErrorKind::DottedCallForm { .. }), "{error:?}");
 }
 
 /// REQ-TYPE-0015

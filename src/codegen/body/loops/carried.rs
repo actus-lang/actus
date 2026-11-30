@@ -112,10 +112,7 @@ pub(in crate::codegen::body) fn collect_expression_ins_argument_names(
             collect_ins_argument_names(then_branch, names);
             collect_else_ins_argument_names(else_branch.as_ref(), names);
         }
-        Expr::MethodCall { receiver, arguments, .. } => {
-            collect_expression_ins_argument_names(receiver, names);
-            collect_call_ins_argument_names(arguments, names);
-        }
+        Expr::DottedCall { .. } => unreachable!("a dotted call never reaches code generation"),
         Expr::Identifier { .. }
         | Expr::Integer { .. }
         | Expr::BoolLiteral { .. }

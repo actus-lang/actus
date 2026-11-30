@@ -31,16 +31,6 @@ impl Analyzer {
             Expr::Try { expression, .. } => self.origin_of(expression),
             Expr::FieldAccess { object, .. } => derive_from(self.origin_of(object)),
             Expr::Index { target, .. } => derive_from(self.origin_of(target)),
-            Expr::MethodCall { receiver, method, .. } => {
-                if method == "raw_slice" {
-                    return derive_from(self.origin_of(receiver));
-                }
-                let Some(signature) = self.signatures.get(method) else { return Origin::Unknown };
-                if signature.return_access != Some(ReturnAccess::Abs) {
-                    return Origin::None;
-                }
-                self.origin_from_abs_call(std::iter::once(receiver.as_ref()))
-            }
             Expr::Call { callee, arguments, .. } => {
                 if callee == "raw_slice"
                     && !self.signatures.contains_key(callee)
@@ -60,9 +50,10 @@ impl Analyzer {
             Expr::Unary { expression, .. } | Expr::Cast { expression, .. } => {
                 self.origin_of(expression)
             }
-            // A constructor builds a value of its own; as for the dotted spelling
-            // it had, no origin of its payload is tracked.
+            // A constructor builds a value of its own, so no origin of its payload
+            // is tracked.
             Expr::Case { .. } | Expr::If { .. } | Expr::Constructor { .. } => Origin::Unknown,
+            Expr::DottedCall { .. } => crate::semantic::dotted_call_reached_analysis(),
             Expr::BufferLiteral { .. }
             | Expr::BoolLiteral { .. }
             | Expr::Integer { .. }
@@ -204,7 +195,7 @@ fn expression_span(expression: &Expr) -> SourceSpan {
         | Expr::Borrow { span, .. }
         | Expr::Try { span, .. }
         | Expr::Call { span, .. }
-        | Expr::MethodCall { span, .. }
+        | Expr::DottedCall { span, .. }
         | Expr::Constructor { span, .. }
         | Expr::StructLit { span, .. }
         | Expr::FieldAccess { span, .. }

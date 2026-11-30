@@ -1,7 +1,7 @@
 //! The resolution that turns a dotted call or a field access whose target
 //! names an enum type into a constructor (ADR-0136).
 
-use crate::ast::Expr;
+use crate::ast::{Expr, TypeName};
 
 use super::declarations::DeclarationRegistry;
 use super::resolution::is_builtin_enum_name;
@@ -11,21 +11,11 @@ impl DeclarationRegistry {
     /// enum type becomes `Expr::Constructor`, with the type, the variant and
     /// the arguments; a variant without a payload has no arguments. A target
     /// that is a value keeps its spelling: a field access stays one, and a
-    /// dotted call stays the method spelling that the analysis rejects with
-    /// `E1152`. The type was resolved by the annotation of the node, so the
+    /// dotted call stays the method spelling that is rejected with `E1152`
+    /// before the analysis. The type was resolved by the annotation of the node, so the
     /// constructor carries the type that annotation computed.
     pub(super) fn resolve_constructor(&self, expression: &mut Expr) {
         let constructor = match expression {
-            Expr::MethodCall { receiver, method, arguments, resolved_type, span }
-                if resolved_type.is_some() && self.names_an_enum(receiver) =>
-            {
-                Expr::Constructor {
-                    enum_type: resolved_type.take().expect("checked above"),
-                    variant: std::mem::take(method),
-                    arguments: std::mem::take(arguments),
-                    span: *span,
-                }
-            }
             Expr::FieldAccess { object, field, resolved_type, span }
                 if resolved_type.is_some() && self.names_an_enum(object) =>
             {
@@ -39,6 +29,26 @@ impl DeclarationRegistry {
             _ => return,
         };
         *expression = constructor;
+    }
+
+    /// REQ-TYPE-0015: the dotted call form of the resolution. `enum_type` is
+    /// the type its target spells once resolved, when it resolved at all.
+    pub(super) fn resolve_dotted_constructor(
+        &self,
+        expression: &mut Expr,
+        enum_type: Option<TypeName>,
+    ) {
+        let Expr::DottedCall { target, name, arguments, span } = expression else { return };
+        let Some(enum_type) = enum_type else { return };
+        if !self.names_an_enum(target) {
+            return;
+        }
+        *expression = Expr::Constructor {
+            enum_type,
+            variant: std::mem::take(name),
+            arguments: std::mem::take(arguments),
+            span: *span,
+        };
     }
 
     /// Whether `target`, the part of a dotted call or a field access before

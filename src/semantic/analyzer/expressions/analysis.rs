@@ -72,9 +72,7 @@ impl Analyzer {
             Expr::Call { callee, resolved_type, generic_arguments, arguments, span } => {
                 self.visit_call(callee, arguments, resolved_type.as_ref(), generic_arguments, *span)
             }
-            Expr::MethodCall { receiver, method, span, .. } => {
-                self.visit_method_call(receiver, method, *span)
-            }
+            Expr::DottedCall { .. } => crate::semantic::dotted_call_reached_analysis(),
             Expr::Constructor { enum_type, variant, arguments, span } => {
                 self.validate_enum_constructor(enum_type, variant, arguments, *span)
             }

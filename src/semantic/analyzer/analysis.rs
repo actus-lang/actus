@@ -37,6 +37,7 @@ pub fn analyze(program: &Program) -> Result<SemanticModel, SemanticError> {
 
 /// Analyzes a program whose types a compilation plan already annotated.
 pub(crate) fn analyze_resolved(program: &Program) -> Result<SemanticModel, SemanticError> {
+    crate::semantic::report_dotted_calls(program)?;
     let normalized = crate::semantic::normalize_generated_locals(program);
     let model = Analyzer::new().analyze(&normalized)?;
     // A `?` that no rule above rejected and that is not a statement of its

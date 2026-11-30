@@ -33,13 +33,6 @@ impl<'a> CallContext<'a> {
     /// The call target of `receiver.method()`: the role when the receiver is a
     /// `dynamic` parameter, so another role's method of the same name is not
     /// mistaken for it.
-    fn constructor_target(&self, variant: &str) -> String {
-        match self.performance_prefix {
-            Some(prefix) => format!("{prefix}::{variant}"),
-            None => format!("@method::{variant}"),
-        }
-    }
-
     fn method_target(&self, receiver: &Expr, method: &str) -> String {
         if let Some(prefix) = self.performance_prefix {
             return format!("{prefix}::{method}");
@@ -114,12 +107,10 @@ fn expression_calls(expression: &Expr, context: &CallContext<'_>) -> Vec<(String
                 None => call_expression_calls(callee, arguments, *span, context),
             }
         }
-        Expr::MethodCall { receiver, method, arguments, span, .. } => {
-            method_expression_calls(receiver, method, arguments, *span, context)
-        }
-        Expr::Constructor { variant, arguments, span, .. } => {
-            constructor_expression_calls(variant, arguments, *span, context)
-        }
+        Expr::Constructor { arguments, .. } => arguments
+            .iter()
+            .flat_map(|argument| expression_calls(&argument.expression, context))
+            .collect(),
         Expr::If { condition, then_branch, else_branch, .. } => {
             conditional_calls(condition, then_branch, else_branch, context)
         }
@@ -147,7 +138,7 @@ fn expression_calls(expression: &Expr, context: &CallContext<'_>) -> Vec<(String
 
 /// BUG-0162, ADR-0095, ADR-0103: the receiver of a call
 /// `name(self: ROLE x, ...)` that can be a role method, so the call gets the
-/// edges of the method form `x.name(...)` (a role method of a `perform`, of a
+/// edges of the role method that `x` takes (a role method of a `perform`, of a
 /// generic bound or of a `dynamic` receiver). A call of a plain verb that takes
 /// `self`, or of a qualified or generic callee, is an ordinary call.
 fn explicit_receiver<'e>(
@@ -165,7 +156,7 @@ fn explicit_receiver<'e>(
 }
 
 /// BUG-0162: the edges of a call `name(self: ROLE x, ...)` that can be a role
-/// method: those of the method form `x.name(...)`, and the verb `name` as well
+/// method: those of the role method that `x` takes, and the verb `name` as well
 /// when a verb that takes `self` has that name.
 fn explicit_receiver_calls(
     receiver: &Expr,
@@ -205,25 +196,6 @@ fn method_expression_calls(
     let callee = context.method_target(receiver, method);
     std::iter::once((callee, span))
         .chain(expression_calls(receiver, context))
-        .chain(
-            arguments.iter().flat_map(|argument| expression_calls(&argument.expression, context)),
-        )
-        .collect()
-}
-
-/// A constructor with a payload has the edge that the dotted spelling had,
-/// named after its variant; a variant without a payload has none.
-fn constructor_expression_calls(
-    variant: &str,
-    arguments: &[crate::ast::Argument],
-    span: SourceSpan,
-    context: &CallContext<'_>,
-) -> Vec<(String, SourceSpan)> {
-    if arguments.is_empty() {
-        return Vec::new();
-    }
-    let callee = context.constructor_target(variant);
-    std::iter::once((callee, span))
         .chain(
             arguments.iter().flat_map(|argument| expression_calls(&argument.expression, context)),
         )

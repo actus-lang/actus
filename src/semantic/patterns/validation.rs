@@ -91,6 +91,7 @@ impl Analyzer {
     }
 
     /// REQ-OWN-0011, REQ-VIEW-0008: a guard reads bindings only and cannot move or change one.
+    /// A dotted call in a guard was reported with `E1152` before the analysis (REQ-TYPE-0016).
     fn validate_guard_access(&self, expression: &Expr) -> Result<(), SemanticError> {
         match expression {
             Expr::Identifier { name, span } => {
@@ -120,7 +121,6 @@ impl Analyzer {
             Expr::Call { callee, arguments, span, .. } => {
                 self.validate_guard_call(callee, arguments, *span)
             }
-            Expr::MethodCall { method, span, .. } => Err(self.invalid_guard_access(method, *span)),
             // A constructor with a payload was a call, which a guard rejects;
             // a variant without a payload was a field access of the type.
             Expr::Constructor { variant, arguments, span, .. } if !arguments.is_empty() => {
@@ -133,6 +133,7 @@ impl Analyzer {
                 },
                 span: *span,
             }),
+            Expr::DottedCall { .. } => crate::semantic::dotted_call_reached_analysis(),
             Expr::Integer { .. }
             | Expr::BoolLiteral { .. }
             | Expr::BufferLiteral { .. }

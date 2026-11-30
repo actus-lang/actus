@@ -98,10 +98,7 @@ impl Analyzer {
             }
             Expr::If { span, .. } | Expr::Case { span, .. } => self.conditional_views(*span),
             Expr::Call { callee, arguments, .. } => {
-                self.call_view_origins(expression, callee, None, arguments)
-            }
-            Expr::MethodCall { receiver, method, arguments, .. } => {
-                self.call_view_origins(expression, method, Some(receiver), arguments)
+                self.call_view_origins(expression, callee, arguments)
             }
             _ => Vec::new(),
         }
@@ -141,30 +138,16 @@ impl Analyzer {
     /// The views a call puts into its result when the result can hold one: a
     /// view of every argument given as `abs`, and the views of every
     /// aggregate moved in.
-    fn call_view_origins(
-        &self,
-        call: &Expr,
-        callee: &str,
-        receiver: Option<&Expr>,
-        arguments: &[Argument],
-    ) -> Vec<Origin> {
+    fn call_view_origins(&self, call: &Expr, callee: &str, arguments: &[Argument]) -> Vec<Origin> {
         let Some(signature) = self.signatures.get(callee) else { return Vec::new() };
         if signature.return_access == Some(crate::ast::ReturnAccess::Abs)
             || !self.resolved_type_name(call).is_some_and(|ty| self.type_holds_view(&ty))
         {
             return Vec::new();
         }
-        let offset = usize::from(receiver.is_some());
-        let receiver_origins = receiver.into_iter().flat_map(|receiver| {
-            if signature.params.first().is_some_and(|(_, role, _)| *role == Role::Abs) {
-                self.view_source_origins(receiver)
-            } else {
-                self.value_view_origins(receiver)
-            }
-        });
         let argument_origins = arguments.iter().enumerate().flat_map(|(position, argument)| {
             let declared = signature.params.iter().enumerate().find(|(slot, (name, _, _))| {
-                argument.name.as_ref().map_or(*slot == position + offset, |given| given == name)
+                argument.name.as_ref().map_or(*slot == position, |given| given == name)
             });
             let role = argument.role.clone().or(declared.map(|(_, (_, role, _))| role.clone()));
             if role == Some(Role::Abs) {
@@ -173,7 +156,7 @@ impl Analyzer {
                 self.value_view_origins(&argument.expression)
             }
         });
-        receiver_origins.chain(argument_origins).collect()
+        argument_origins.collect()
     }
 
     /// Freezes the sources of a call whose result can hold a view of them

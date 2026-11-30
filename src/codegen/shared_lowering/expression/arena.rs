@@ -22,14 +22,6 @@ pub(super) fn lower_constructor(
     Ok(result)
 }
 
-pub(super) fn is_place_call(provider: &SharedExpressionProvider<'_>, expression: &Expr) -> bool {
-    let Expr::MethodCall { receiver, method, .. } = expression else {
-        return false;
-    };
-    method == "place"
-        && receiver_type(provider, receiver).is_some_and(|type_name| type_name.name == "Arena")
-}
-
 /// REQ-OWN-0081: a call, which is the explicit placement `place(arena: ins a,
 /// value: v)` when it is one, and an ordinary call otherwise.
 pub(super) fn lower_call(
@@ -83,12 +75,6 @@ pub(super) fn lower_place(
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<BackendValueId, BackendContractError> {
     match expression {
-        Expr::MethodCall { receiver, arguments, span, .. } => {
-            let [argument] = arguments.as_slice() else {
-                return Err(unsupported(*span, "arena.place requires exactly one value"));
-            };
-            lower_placement(provider, receiver, &argument.expression, *span, instructions)
-        }
         Expr::Call { arguments, span, .. } => {
             let (arena, value) = explicit_place_operands(arguments)
                 .ok_or_else(|| unsupported(*span, "place requires an arena and a value"))?;

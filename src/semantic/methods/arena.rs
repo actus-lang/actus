@@ -93,9 +93,7 @@ impl Analyzer {
                 .into_iter()
                 .flat_map(|index| self.binding_arena_provenance.get(&index).copied())
                 .collect(),
-            Expr::MethodCall { span, .. }
-            | Expr::Call { span, .. }
-            | Expr::Constructor { span, .. } => self
+            Expr::Call { span, .. } | Expr::Constructor { span, .. } => self
                 .expression_arena_provenance
                 .get(&self.expression_cache_key(*span))
                 .map(|arena| HashSet::from([*arena]))
@@ -173,9 +171,6 @@ fn placed_value_label(expression: &Expr) -> String {
         Expr::Identifier { name, .. } => name.clone(),
         Expr::FieldAccess { object, field, .. } => {
             format!("{}.{field}", placed_value_label(object))
-        }
-        Expr::MethodCall { receiver, method, .. } => {
-            format!("{}.{method}(..)", placed_value_label(receiver))
         }
         Expr::Constructor { enum_type, variant, arguments, .. } => {
             let enum_type = crate::semantic::analyzer::canonical_type_name(enum_type);

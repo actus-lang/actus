@@ -5,6 +5,7 @@ mod calls;
 mod cleanup;
 mod conditional_tries;
 mod copy_types;
+mod dotted_calls;
 mod dynamic;
 mod enums;
 mod errors;
@@ -49,8 +50,9 @@ pub use cleanup::{
     CleanupAction, LoopExitKind, LoopUnwindPlan, PlaceReplacement, ReplacedPlace, ScopeCleanup,
     TemporaryRelease, UnwindPlan, VerbCleanup,
 };
+pub(crate) use dotted_calls::{dotted_call_reached_analysis, report_dotted_calls};
 pub use errors::{
-    ArenaHolderError, BranchConstruct, ConstantError, LocalArenaEscape, MethodCallRewrite,
+    ArenaHolderError, BranchConstruct, ConstantError, DottedCallRewrite, LocalArenaEscape,
     PackLayoutError, RealtimeError, RoleMethodError, ScalarViewTypeError, SemanticError,
     SemanticErrorKind,
 };

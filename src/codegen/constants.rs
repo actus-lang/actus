@@ -316,8 +316,8 @@ fn inline_expression_node(expression: &mut Expr, constants: &HashMap<String, Exp
         Expr::Call { callee, resolved_type, arguments, .. } => {
             inline_call(callee, resolved_type.as_mut(), arguments, constants)
         }
-        Expr::MethodCall { receiver, arguments, .. } => {
-            inline_method_call(receiver, arguments, constants);
+        Expr::DottedCall { target, arguments, .. } => {
+            inline_dotted_call(target, arguments, constants);
         }
         Expr::Constructor { arguments, .. } => {
             for argument in arguments {
@@ -370,12 +370,14 @@ fn inline_call(
     }
 }
 
-fn inline_method_call(
-    receiver: &mut Box<Expr>,
+/// The constants are inlined before the analysis has rejected a dotted call,
+/// so its target and arguments are inlined as sub-expressions.
+fn inline_dotted_call(
+    target: &mut Expr,
     arguments: &mut [crate::ast::Argument],
     constants: &HashMap<String, Expr>,
 ) {
-    inline_expression(receiver, constants);
+    inline_expression(target, constants);
     for argument in arguments {
         inline_expression(&mut argument.expression, constants);
     }

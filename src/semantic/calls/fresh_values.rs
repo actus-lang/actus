@@ -21,7 +21,6 @@ impl Analyzer {
             Expr::Grouping { expression, .. } => self.is_fresh_owned_value(expression),
             Expr::StructLit { .. } => true,
             Expr::Constructor { .. } => true,
-            Expr::MethodCall { method, .. } => self.signature_returns_owned(method),
             Expr::Call { callee, arguments, .. } => {
                 self.should_use_scalar_copy_intrinsic(callee, arguments)
                     || matches!(callee.as_str(), "Ok" | "Err")
@@ -52,7 +51,6 @@ impl Analyzer {
             Expr::If { .. } => "if expression".to_owned(),
             Expr::Case { .. } => "case expression".to_owned(),
             Expr::Call { callee, .. } => self.describe_call(callee),
-            Expr::MethodCall { method, .. } => self.describe_call(method),
             Expr::StringLiteral { .. } => "string literal".to_owned(),
             Expr::BufferLiteral { .. } => "buffer literal".to_owned(),
             Expr::Binary { .. } | Expr::Unary { .. } | Expr::Cast { .. } => {

@@ -1,7 +1,7 @@
+mod dotted_call;
 mod extended;
 mod mapping;
 mod messages;
-mod method_call;
 
 mod packing;
 

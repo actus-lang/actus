@@ -25,9 +25,6 @@ pub(crate) struct SharedExpressionProvider<'a> {
     pub(super) parameter_modes: &'a BTreeMap<String, Vec<BackendPassingMode>>,
     pub(super) parameter_types: &'a BTreeMap<String, Vec<BackendValueType>>,
     pub(super) performance_symbols: &'a BTreeMap<(String, String), SymbolIdentity>,
-    pub(super) performance_return_types: &'a BTreeMap<(String, String), Option<BackendValueType>>,
-    pub(super) performance_return_nominal_types:
-        &'a BTreeMap<(String, String), Option<crate::ast::TypeName>>,
     pub(super) external_symbols: &'a BTreeMap<String, SymbolIdentity>,
     pub(super) bindings: Option<&'a BackendSymbolBindings>,
     /// The vtables and dynamic parameters of the program (REQ-CG-0012).
@@ -66,11 +63,6 @@ impl<'a> SharedExpressionProvider<'a> {
         parameter_modes: &'a BTreeMap<String, Vec<BackendPassingMode>>,
         call_parameter_types: &'a BTreeMap<String, Vec<BackendValueType>>,
         performance_symbols: &'a BTreeMap<(String, String), SymbolIdentity>,
-        performance_return_types: &'a BTreeMap<(String, String), Option<BackendValueType>>,
-        performance_return_nominal_types: &'a BTreeMap<
-            (String, String),
-            Option<crate::ast::TypeName>,
-        >,
         external_symbols: &'a BTreeMap<String, SymbolIdentity>,
         bindings: Option<&'a BackendSymbolBindings>,
         dispatch: &'a super::super::dynamic_dispatch::DynamicDispatch,
@@ -94,8 +86,6 @@ impl<'a> SharedExpressionProvider<'a> {
             parameter_modes,
             parameter_types: call_parameter_types,
             performance_symbols,
-            performance_return_types,
-            performance_return_nominal_types,
             external_symbols,
             bindings,
             dispatch,

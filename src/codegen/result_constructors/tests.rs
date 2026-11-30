@@ -51,12 +51,13 @@ const FRAME: &str = "pack FramePack { erg storage: Array[u8, 8]; layout little; 
 /// ADR-0136: the verbs that the compiler generates for a serialization contract
 /// build their `Result` and `SerializationError` values as constructors, and
 /// hold no dotted call.
+/// REQ-CG-0015
 #[test]
 fn generated_serialization_code_builds_constructors_and_no_dotted_call() {
     let program = normalized(FRAME);
     for name in ["frame_validate", "frame_encode", "frame_decode", "frame_migrate"] {
         let tree = format!("{:?}", verb_named(&program, name).body);
-        assert!(!tree.contains("MethodCall {"), "`{name}` holds a dotted call: {tree}");
+        assert!(!tree.contains("DottedCall {"), "`{name}` holds a dotted call: {tree}");
         let builds_result = name != "frame_validate";
         assert_eq!(tree.contains("Constructor {"), builds_result, "`{name}`: {tree}");
     }

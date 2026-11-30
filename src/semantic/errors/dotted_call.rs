@@ -5,10 +5,10 @@ use crate::ast::Role;
 /// The one form of a call that was written `receiver.verb(arguments)`
 /// (REQ-OWN-0079, REQ-DIAG-0013): `verb(label: ROLE receiver, arguments)`.
 ///
-/// The analyzer works it out from the call it resolved, so the fix of the
+/// The pass that reports the error works it out from the declarations, so the fix of the
 /// error needs only the text of the call.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct MethodCallRewrite {
+pub struct DottedCallRewrite {
     /// The name of the receiver's parameter: `self` for a verb or a role
     /// method, `arena` for `place`, `buffer` for `raw_slice`.
     pub receiver_label: String,

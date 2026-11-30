@@ -38,22 +38,23 @@ fn try_expression(program: &Program) -> Expr {
     }
 }
 
-/// REQ-CG-0008
-#[test]
-fn a_try_handed_to_the_expression_lowering_is_an_internal_error() {
-    let program = parsed(TRY_PROGRAM);
-    let expression = try_expression(&program);
-    let layouts = ProgramLayouts::new(&program, "test", "test", "root");
+/// Hands `expression` to the expression lowering of the `main` verb of
+/// `program`, with no declarations around it, and returns what it answered and
+/// the instructions it emitted.
+fn lower_alone(
+    program: &Program,
+    expression: &Expr,
+) -> (Result<crate::codegen::BackendValueId, BackendContractError>, Vec<BackendInstruction>) {
+    let layouts = ProgramLayouts::new(program, "test", "test", "root");
     let (return_types, return_nominal_types, return_payload_types) =
         (BTreeMap::new(), BTreeMap::new(), BTreeMap::new());
     let (parameter_modes, parameter_types) = (BTreeMap::new(), BTreeMap::new());
-    let (performance_symbols, performance_return_types) = (BTreeMap::new(), BTreeMap::new());
-    let (performance_return_nominal_types, external_symbols) = (BTreeMap::new(), BTreeMap::new());
+    let (performance_symbols, external_symbols) = (BTreeMap::new(), BTreeMap::new());
     let dispatch = DynamicDispatch::default();
     let symbol = SymbolIdentity::new("test", SymbolKind::Verb, "main").expect("symbol");
     let mut provider = SharedExpressionProvider::new(
         "test",
-        main_verb(&program),
+        main_verb(program),
         symbol,
         &layouts,
         &return_types,
@@ -62,23 +63,54 @@ fn a_try_handed_to_the_expression_lowering_is_an_internal_error() {
         &parameter_modes,
         &parameter_types,
         &performance_symbols,
-        &performance_return_types,
-        &performance_return_nominal_types,
         &external_symbols,
         None,
         &dispatch,
         None,
     );
     let mut instructions = Vec::new();
-    let error = provider
-        .lower_expression(&expression, &mut instructions)
-        .expect_err("a `?` must not be lowered as a value");
+    let result = provider.lower_expression(expression, &mut instructions);
+    (result, instructions)
+}
+
+/// REQ-CG-0008
+#[test]
+fn a_try_handed_to_the_expression_lowering_is_an_internal_error() {
+    let program = parsed(TRY_PROGRAM);
+    let expression = try_expression(&program);
+    let (result, instructions) = lower_alone(&program, &expression);
+    let error = result.expect_err("a `?` must not be lowered as a value");
     assert!(matches!(error, BackendContractError::Unsupported(_)), "{error:?}");
     assert!(
         error.to_string().contains("internal error: a `?` outside a statement reached"),
         "unexpected message: {error}"
     );
     assert!(instructions.is_empty(), "nothing is emitted for the refused `?`");
+}
+
+const DOTTED_PROGRAM: &str = "struct Counter { count: Int, }\nverb main() -> Int {\n    erg counter = Counter { count: 1, };\n    return counter.bump();\n}\n";
+
+/// The dotted call that `main` returns in the fixture, as the parser wrote it.
+fn dotted_call(program: &Program) -> Expr {
+    match main_verb(program).body.statements.last() {
+        Some(Stmt::Return { value: Some(value @ Expr::DottedCall { .. }), .. }) => value.clone(),
+        other => panic!("expected a returned dotted call, found {other:?}"),
+    }
+}
+
+/// REQ-CG-0015
+#[test]
+fn a_dotted_call_handed_to_the_expression_lowering_is_an_internal_error() {
+    let program = parsed(DOTTED_PROGRAM);
+    let expression = dotted_call(&program);
+    let (result, instructions) = lower_alone(&program, &expression);
+    let error = result.expect_err("a dotted call must not be lowered");
+    assert!(matches!(error, BackendContractError::Unsupported(_)), "{error:?}");
+    assert!(
+        error.to_string().contains("internal error: a dotted call reached the expression lowering"),
+        "unexpected message: {error}"
+    );
+    assert!(instructions.is_empty(), "nothing is emitted for the refused dotted call");
 }
 
 /// REQ-CG-0008

@@ -140,7 +140,7 @@ fn the_explicit_receiver_form_needs_the_role() {
 fn the_method_call_form_is_rejected_instead_of_exempt() {
     let error = analyze_main("erg h = Holder { payload: Buffer[1], }; h.dat_self();")
         .expect_err("the method spelling does not call a verb");
-    assert!(matches!(error.kind, SemanticErrorKind::MethodCallForm { .. }), "{:?}", error.kind);
+    assert!(matches!(error.kind, SemanticErrorKind::DottedCallForm { .. }), "{:?}", error.kind);
     assert_eq!(actus::diagnostics::semantic_diagnostic(&error).code(), "E1152");
 }
 

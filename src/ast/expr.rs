@@ -68,11 +68,16 @@ pub enum Expr {
         arguments: Vec<Argument>,
         span: SourceSpan,
     },
-    MethodCall {
-        receiver: Box<Expr>,
-        method: String,
+    /// The spelling `target.name(arguments)` as the parser wrote it, before
+    /// names are resolved (REQ-PARSE-0004). A target that names an enum type
+    /// makes it a constructor (`Expr::Constructor`, REQ-TYPE-0015); any other
+    /// dotted call is the method spelling, which is rejected with `E1152`
+    /// before the analysis starts (ADR-0134, REQ-TYPE-0016). It never reaches
+    /// the analysis or code generation.
+    DottedCall {
+        target: Box<Expr>,
+        name: String,
         arguments: Vec<Argument>,
-        resolved_type: Option<TypeName>,
         span: SourceSpan,
     },
     /// A value of an enum type built from one of its variants: `Shape.Circle(2)`,

@@ -4,7 +4,7 @@
 use actus::lexer::scan;
 use actus::parser::parse;
 use actus::semantic::{
-    MethodCallRewrite, SemanticError, SemanticErrorKind, SemanticModel, analyze,
+    DottedCallRewrite, SemanticError, SemanticErrorKind, SemanticModel, analyze,
 };
 
 fn analyze_source(source: &str) -> Result<SemanticModel, SemanticError> {
@@ -19,10 +19,10 @@ fn code_of(source: &str) -> String {
 }
 
 /// The rewrite that the error of the method spelling carries.
-fn rewrite_of(source: &str) -> MethodCallRewrite {
+fn rewrite_of(source: &str) -> DottedCallRewrite {
     let error = analyze_source(source).expect_err("the method spelling must be rejected");
     match error.kind {
-        SemanticErrorKind::MethodCallForm { rewrite: Some(rewrite), .. } => rewrite,
+        SemanticErrorKind::DottedCallForm { rewrite: Some(rewrite), .. } => rewrite,
         other => panic!("expected E1152 with a rewrite, found {other:?}"),
     }
 }
@@ -220,4 +220,44 @@ fn the_method_spelling_with_named_arguments_of_a_performed_method_is_rejected() 
     let rewrite = rewrite_of(source);
     assert_eq!(rewrite.parameters, ["a", "b"]);
     assert!(rewrite.safe);
+}
+
+/// The error of `source` as `E1152` carries, with the text the call spans.
+fn dotted_call_error_text(source: &str) -> (String, String) {
+    let error = analyze_source(source).expect_err("the method spelling must be rejected");
+    assert!(matches!(error.kind, SemanticErrorKind::DottedCallForm { .. }), "{error:?}");
+    (
+        actus::diagnostics::semantic_diagnostic(&error).code().to_owned(),
+        source[error.span.start..error.span.end].to_owned(),
+    )
+}
+
+/// REQ-TYPE-0016
+#[test]
+fn the_analysis_stops_at_the_method_spelling_before_it_reads_the_arguments() {
+    let source = format!(
+        "{VERBS}verb main() -> Int {{ erg c = C {{ n: 1, }}; return c.bump(extra: nope); }}"
+    );
+    let (code, call) = dotted_call_error_text(&source);
+    assert_eq!((code.as_str(), call.as_str()), ("E1152", "c.bump(extra: nope)"));
+}
+
+/// REQ-TYPE-0016
+#[test]
+fn the_analysis_gives_the_method_spelling_no_type() {
+    let source = format!(
+        "{VERBS}verb main() -> Int {{ erg c = C {{ n: 1, }}; erg flag: Bool = c.peek(); return 0; }}"
+    );
+    let (code, call) = dotted_call_error_text(&source);
+    assert_eq!((code.as_str(), call.as_str()), ("E1152", "c.peek()"));
+}
+
+/// REQ-TYPE-0016
+#[test]
+fn the_analysis_does_not_count_the_method_spelling_as_a_call_of_a_budget() {
+    let source = format!(
+        "{VERBS}meta bounded(max_calls: 0u32) verb main() -> Int {{ erg c = C {{ n: 1, }}; return c.bump(); }}"
+    );
+    let (code, call) = dotted_call_error_text(&source);
+    assert_eq!((code.as_str(), call.as_str()), ("E1152", "c.bump()"));
 }

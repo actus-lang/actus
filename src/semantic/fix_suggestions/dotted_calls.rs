@@ -1,5 +1,5 @@
 use crate::lexer::{SourceSpan, TokenKind};
-use crate::semantic::MethodCallRewrite;
+use crate::semantic::DottedCallRewrite;
 
 use super::argument_role::keyword;
 use super::source_tokens::FileTokens;
@@ -14,12 +14,12 @@ use super::suggestion::{SuggestedEdit, SuggestedFix, SuggestionApplicability};
 /// head in front of the receiver, turns `.verb(` into a comma (nothing when
 /// there is no argument), and writes `name:` before an argument that was
 /// written without one, because the receiver now has a name and a call does
-/// not mix named and positional arguments. It is `Safe` when the analyzer
-/// found that the one form means what the method spelling meant.
+/// not mix named and positional arguments. It is `Safe` when the declarations
+/// show that the one form means what the method spelling meant.
 pub(super) fn use_one_form(
     error_span: SourceSpan,
     method: &str,
-    rewrite: &MethodCallRewrite,
+    rewrite: &DottedCallRewrite,
     tokens: &FileTokens,
 ) -> Option<SuggestedFix> {
     let first = tokens.starting_at(error_span.start)?;
@@ -85,7 +85,7 @@ fn argument_starts(tokens: &FileTokens, open: usize, close: usize) -> Vec<usize>
 fn argument_labels(
     tokens: &FileTokens,
     starts: &[usize],
-    rewrite: &MethodCallRewrite,
+    rewrite: &DottedCallRewrite,
 ) -> Option<Vec<SuggestedEdit>> {
     let mut edits = Vec::new();
     for (position, start) in starts.iter().enumerate() {
