@@ -1,0 +1,32 @@
+# Release 0.4.0
+
+Work planned after 0.3.0. Release 0.3.0 removes the old direct Cranelift
+emitter, makes the explicit form `verb(self: ROLE x)` the only call form
+(ADR-0134), makes a discarded `Result` or `Option` an error and gives console
+output one API (bug #155); everything below waits for 0.4.0.
+
+## Requirement traceability (ADR-0131)
+
+- Step 4: give identifiers to the normative rules of the remaining areas, one
+  area per change, in this order: FMT, EFF, MOD, FFI, STD, CLI, DIAG, TYPE,
+  CG, LEX, PARSE. A Proposed ADR that is implemented becomes Accepted in the
+  same change; a superseded rule gets no identifier and is marked in both
+  ADRs; process ADRs (0003, 0010, 0045, 0053, 0106), future-design ADRs (0005,
+  0011, 0012, 0013) and the editor ADRs (0019, extension/*) get none.
+- Step 5: a report of the counts per area, the rules without a test
+  (docs/roadmap/untested-requirements.md, which must be empty before 1.0),
+  the ADRs that are not implemented, and the editor ADRs left outside the
+  qualification scope.
+
+## Tooling
+
+- An analysis cache for `actus mcp`, so a session does not re-analyze an
+  unchanged project for every tool call.
+- `actus audit`: the traceability report of ADR-0131 (identifiers, their
+  ADRs, tests and code) as a command and as an MCP tool.
+
+## Language follow-ups
+
+- An aggregate `if` or `case` value as an `erg` or `dat` argument (ADR-0129)
+  is still rejected until code generation lowers it.
+- Structured fixes for the remaining diagnostics that have none.
