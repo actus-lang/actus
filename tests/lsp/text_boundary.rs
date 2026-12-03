@@ -20,6 +20,7 @@ fn lsp_resolves_the_public_utf8_boundary_from_the_standard_runtime() {
         "verb main() -> Int {\n",
         "erg storage = Buffer[0];\n",
         "erg result = utf8_from_buffer(storage: dat storage);\n",
+        "drop(result);\n",
         "return 0;\n",
         "}\n",
     );
@@ -64,6 +65,7 @@ fn lsp_exposes_the_public_wire_surface_to_editor_clients() {
         "erg start: u32 = 0u32;\n",
         "erg end: u32 = 0u32;\n",
         "erg result = wire_crc16_ccitt(input: abs input, start: erg start, end: erg end);\n",
+        "drop(result);\n",
         "return 0;\n",
         "}\n",
     );
@@ -110,6 +112,7 @@ fn lsp_exposes_the_public_region_surface_to_editor_clients() {
         "erg start: u64 = 0u64;\n",
         "erg count: u64 = 1u64;\n",
         "erg opened = region_open[u32](backing: dat backing, logical_length: erg length, window_start: erg start, window_count: erg count);\n",
+        "drop(opened);\n",
         "return 0;\n",
         "}\n",
     );

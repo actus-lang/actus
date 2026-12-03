@@ -62,9 +62,9 @@ verb cleanup(
     abs destination: path::Path,
     abs staging: path::Path
 ) {
-    fs::remove_file(path: abs lock_path);
-    fs::remove_file(path: abs destination);
-    fs::remove_file(path: abs staging);
+    drop(fs::remove_file(path: abs lock_path));
+    drop(fs::remove_file(path: abs destination));
+    drop(fs::remove_file(path: abs staging));
 }
 
 meta effect("filesystem", "blocking")
@@ -193,7 +193,7 @@ verb conflict_case(
             return case dat holding_result {
                 Result.Err(_) => 6,
                 Result.Ok(holding) => {
-                    fs::remove_file(path: abs holding);
+                    drop(fs::remove_file(path: abs holding));
                     erg result = replaced_conflict_case(
                         lock_path: abs lock_path,
                         destination: abs destination,
@@ -203,7 +203,7 @@ verb conflict_case(
                         expected_secondary: erg expected_secondary,
                         expected_kind: erg expected_kind
                     );
-                    fs::remove_file(path: abs holding);
+                    drop(fs::remove_file(path: abs holding));
                     result;
                 },
             };

@@ -218,3 +218,10 @@ fn module_documentation_adds_no_blank_line_inside_the_next_declaration() {
     assert_eq!(formatted, source);
     assert_eq!(via_comments(&formatted), formatted, "not idempotent");
 }
+
+/// REQ-TYPE-0020, BUG-0155
+#[test]
+fn an_explicit_discard_keeps_its_drop_form() {
+    let source = "verb main() {\n    drop(load(path: abs name));\n    drop(buffer);\n}\n";
+    assert_both(source, source);
+}

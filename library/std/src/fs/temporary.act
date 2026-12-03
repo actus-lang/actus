@@ -251,8 +251,8 @@ open perform Drop for TemporaryFile {
     """
     meta effect("filesystem", "blocking")
     verb drop(ins self: TemporaryFile) {
-        file_close(self: ins self.file);
-        remove_file(path: abs self.path);
+        drop(file_close(self: ins self.file));
+        drop(remove_file(path: abs self.path));
     }
 }
 
@@ -270,6 +270,6 @@ open perform Drop for TemporaryDirectory {
     """
     meta effect("filesystem", "blocking")
     verb drop(ins self: TemporaryDirectory) {
-        remove_dir(path: abs self.path);
+        drop(remove_dir(path: abs self.path));
     }
 }

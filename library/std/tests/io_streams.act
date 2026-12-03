@@ -25,7 +25,13 @@ verb copy_transfers_cursor_streams() -> Int {
         },
     };
     erg offset = 0;
-    seek(self: ins writer, offset: offset);
+    erg sought = seek(self: ins writer, offset: offset);
+    case dat sought {
+        Result.Ok(_) => {},
+        Result.Err(_) => {
+            return 2;
+        },
+    };
     erg copied = Buffer[0];
     erg read_back = read(self: ins writer, buffer: ins copied);
     return case dat read_back {

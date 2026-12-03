@@ -263,7 +263,7 @@ open verb timer_poll_at(ins timer: Timer, abs instant: Instant) -> Result[TimerP
         1 => {
             return timer_poll_periodic(timer: ins timer, instant: abs instant);
         },
-        _ => Result[TimerPoll, TimeError].Err(TimeError.InvalidTimerState),
+        _ => {},
     };
     return Result[TimerPoll, TimeError].Err(TimeError.InvalidTimerState);
 }

@@ -1,6 +1,7 @@
 use crate::ast::{Argument, Expr};
+use crate::lexer::{SourceSpan, TokenKind, scan};
 
-use super::{Formatter, LINE_WIDTH, role_name};
+use super::{Formatter, LINE_WIDTH, escape_string, role_name};
 
 impl Formatter<'_> {
     pub(super) fn expression(&mut self, expression: &Expr) {
@@ -20,7 +21,7 @@ impl Formatter<'_> {
             Expr::BoolLiteral { value, .. } => {
                 self.output.push_str(if *value { "true" } else { "false" });
             }
-            Expr::StringLiteral { value, .. } => self.string_literal(value),
+            Expr::StringLiteral { value, span } => self.string_literal(value, *span),
             Expr::Grouping { expression, .. } => self.grouping(expression),
             Expr::Unary { operator, expression, .. } => self.unary(operator, expression),
             Expr::Cast { expression, target, .. } => {
@@ -58,9 +59,18 @@ impl Formatter<'_> {
         }
     }
 
-    fn string_literal(&mut self, value: &str) {
+    /// Writes a string literal as it is written in the source (REQ-LEX-0007).
+    /// The source spelling is used only when re-scanning it gives back `value`;
+    /// otherwise the canonical spelling of `value` is written.
+    fn string_literal(&mut self, value: &str, span: SourceSpan) {
+        if let Some(spelling) = self.source.get(span.start..span.end)
+            && spells_string(spelling, value)
+        {
+            self.output.push_str(spelling);
+            return;
+        }
         self.output.push('"');
-        self.output.push_str(value);
+        self.output.push_str(&escape_string(value));
         self.output.push('"');
     }
 
@@ -353,4 +363,16 @@ fn normalize_generic_spacing(callee: &str) -> String {
         }
     }
     normalized
+}
+
+/// Whether `spelling` is exactly one string literal whose decoded value is `value`.
+fn spells_string(spelling: &str, value: &str) -> bool {
+    let (tokens, errors) = scan(spelling);
+    errors.is_empty()
+        && matches!(
+            tokens.as_slice(),
+            [literal, end]
+                if end.kind == TokenKind::Eof
+                    && matches!(&literal.kind, TokenKind::StringLiteral(decoded) if decoded == value)
+        )
 }

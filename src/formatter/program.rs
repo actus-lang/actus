@@ -8,10 +8,27 @@ pub fn format_program(program: &Program) -> String {
     format_program_with_comments(program, &[])
 }
 
+/// Formats `program` without its source text. A string literal is written in
+/// its canonical spelling, because the spelling it had is not known.
 pub fn format_program_with_comments(program: &Program, comments: &[SourceComment]) -> String {
+    format_program_with_source(program, "", comments)
+}
+
+/// Formats `program`, which was parsed from `source`, and writes every string
+/// literal back exactly as it is written in `source`, escapes included
+/// (REQ-LEX-0007). The spelling is read through the literal's span; the decoded
+/// value of the literal is only the fallback for a span that does not name the
+/// literal.
+pub fn format_program_with_source(
+    program: &Program,
+    source: &str,
+    comments: &[SourceComment],
+) -> String {
     let mut formatter = Formatter {
         output: String::new(),
         indent: 0,
+        source,
+        meta_spellings: super::meta_spellings::MetaSpellings::from_source(source),
         comments,
         next_comment: 0,
         render_ast_docs: comments.is_empty(),
@@ -30,6 +47,8 @@ pub(super) const LINE_WIDTH: usize = 100;
 pub(super) struct Formatter<'comments> {
     pub(in crate::formatter) output: String,
     pub(in crate::formatter) indent: usize,
+    pub(in crate::formatter) source: &'comments str,
+    pub(in crate::formatter) meta_spellings: super::meta_spellings::MetaSpellings,
     pub(in crate::formatter) comments: &'comments [SourceComment],
     pub(in crate::formatter) next_comment: usize,
     pub(in crate::formatter) render_ast_docs: bool,
@@ -318,7 +337,9 @@ fn declaration_doc(declaration: &TopLevelDecl) -> Option<&str> {
 pub(super) fn meta_name(metadata: &crate::ast::MetaAttribute) -> String {
     match metadata {
         crate::ast::MetaAttribute::Test => "test".to_owned(),
-        crate::ast::MetaAttribute::Target(selector) => format!("target(\"{selector}\")"),
+        crate::ast::MetaAttribute::Target(selector) => {
+            format!("target(\"{}\")", escape_string(selector))
+        }
         crate::ast::MetaAttribute::Fault(fault) => format!("fault(\"{}\")", fault.name()),
         crate::ast::MetaAttribute::Limitless(scope) => {
             let scope = match scope {
@@ -375,8 +396,22 @@ fn format_bounded_metadata(contract: &crate::ast::BoundedContract) -> String {
     format!("bounded({})", fields.join(", "))
 }
 
-fn escape_string(value: &str) -> String {
-    value.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n")
+/// The canonical spelling of a string value: the escapes ADR-0137 names for the
+/// characters that cannot stand for themselves, every other character as is.
+pub(super) fn escape_string(value: &str) -> String {
+    let mut spelled = String::with_capacity(value.len());
+    for character in value.chars() {
+        match character {
+            '\\' => spelled.push_str("\\\\"),
+            '"' => spelled.push_str("\\\""),
+            '\n' => spelled.push_str("\\n"),
+            '\t' => spelled.push_str("\\t"),
+            '\r' => spelled.push_str("\\r"),
+            '\0' => spelled.push_str("\\0"),
+            _ => spelled.push(character),
+        }
+    }
+    spelled
 }
 
 pub(super) fn role_name(role: &Role) -> &'static str {

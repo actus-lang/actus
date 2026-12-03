@@ -195,7 +195,7 @@ verb directory_iteration_rejects_missing_directory() -> Int {
             return case dat opened {
                 Result.Err(_) => 0,
                 Result.Ok(directory) => {
-                    close_dir(directory: ins directory);
+                    drop(close_dir(directory: ins directory));
                     2;
                 },
             };
@@ -208,7 +208,7 @@ verb verify_repeated_eof(ins directory: Directory) -> Int {
     erg repeated = next_dir_entry(directory: ins directory);
     return case dat repeated {
         Result.Err(_) => {
-            close_dir(directory: ins directory);
+            drop(close_dir(directory: ins directory));
             1;
         },
         Result.Ok(second) => case dat second {
@@ -221,7 +221,7 @@ verb verify_repeated_eof(ins directory: Directory) -> Int {
             },
             Option.Some(entry) => {
                 drop(entry);
-                close_dir(directory: ins directory);
+                drop(close_dir(directory: ins directory));
                 3;
             },
         },
@@ -243,7 +243,7 @@ verb repeated_directory_eof_remains_clean() -> Int {
                         erg entry = next_dir_entry(directory: ins directory);
                         case dat entry {
                             Result.Err(_) => {
-                                close_dir(directory: ins directory);
+                                drop(close_dir(directory: ins directory));
                                 return 3;
                             },
                             Result.Ok(value) => case dat value {
@@ -256,7 +256,7 @@ verb repeated_directory_eof_remains_clean() -> Int {
                             },
                         };
                     }
-                    close_dir(directory: ins directory);
+                    drop(close_dir(directory: ins directory));
                     7;
                 },
             };

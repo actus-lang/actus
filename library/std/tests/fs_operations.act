@@ -156,13 +156,13 @@ verb read_to_bytes_closes_each_owned_file() -> Int {
             Result.Ok(bytes) => {
                 if bytes[0] != 65u8 {
                     drop(bytes);
-                    remove_file(path: abs path);
+                    drop(remove_file(path: abs path));
                     return 2;
                 }
                 drop(bytes);
             },
             Result.Err(_) => {
-                remove_file(path: abs path);
+                drop(remove_file(path: abs path));
                 return 3;
             },
         };

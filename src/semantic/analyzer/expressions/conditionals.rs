@@ -175,6 +175,13 @@ impl Analyzer {
                 }
                 _ => false,
             };
+        // An unterminated tail, or any tail of a returned `if`, is the value of the branch, not a
+        // discard (see `mark_value_tail`).
+        if let Some(Stmt::Expression { expression, span }) = tail
+            && (returning || span.end == expression_span(expression).end)
+        {
+            self.mark_value_tail(expression);
+        }
         self.visit_block(block)?;
         if let Some(Stmt::Expression { expression, span }) = tail
             && (returning || span.end == expression_span(expression).end)

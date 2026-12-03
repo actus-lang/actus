@@ -161,7 +161,7 @@ fn a_written_copy_is_accepted_wherever_a_value_is_stored() {
         erg holder = Holder { stamp: copy(value: abs source), }; \
         holder.stamp = copy(value: abs source); \
         erg items: Array[Stamp, 2] = Array[Stamp, 2](); items[0] = copy(value: abs source); \
-        erg option = Option[Stamp].Some(copy(value: abs source)); \
+        erg option = Option[Stamp].Some(copy(value: abs source)); drop(option); \
         erg wrapped = Wrap.Held(copy(value: abs level)); \
         erg lent = copy(value: abs source); take(stamp: erg lent); \
         println(int: source.tick); if level == Level.Low { println(int: 1); }";

@@ -86,14 +86,20 @@ fn check_accepts_a_payload_that_takes_a_resource_nobody_reads_again() {
     for (label, body) in [
         (
             "arena",
-            "erg arena: Arena[64] = Arena[64](); erg held = Option[Arena[64]].Some(arena); println(int: 1);",
+            "erg arena: Arena[64] = Arena[64](); erg held = Option[Arena[64]].Some(arena); erg seen = case abs held { Option.Some(_) => 1, Option.None => 0, }; println(int: 1);",
         ),
         (
             "buffer",
             "erg buffer: Buffer = Buffer[4]; erg held = Mine.Buffer(buffer); println(int: 1);",
         ),
-        ("fresh", "erg held = Option[Arena[64]].Some(Arena[64]()); println(int: 1);"),
-        ("scalar", "erg count: Int = 1; erg held = Option[Int].Some(count); println(int: count);"),
+        (
+            "fresh",
+            "erg held = Option[Arena[64]].Some(Arena[64]()); erg seen = case abs held { Option.Some(_) => 1, Option.None => 0, }; println(int: 1);",
+        ),
+        (
+            "scalar",
+            "erg count: Int = 1; erg held = Option[Int].Some(count); erg seen = case abs held { Option.Some(_) => 1, Option.None => 0, }; println(int: count);",
+        ),
     ] {
         let output = actus(label, "check", &format!("{PRELUDE}verb main() {{ {body} }}"));
         assert!(output.status.success(), "{label}: {}", String::from_utf8_lossy(&output.stderr));
@@ -105,7 +111,7 @@ fn executes_an_arena_and_a_buffer_moved_into_payloads() {
     for (label, source, expected) in [
         (
             "arena",
-            "struct Node { value: Int, } verb main() -> Int { erg arena: Arena[64] = Arena[64](); erg node = place(arena: ins arena, value: Node { value: 42, }); erg answer: Int = node.value; erg held: Option[Arena[64]] = Option[Arena[64]].Some(arena); return answer; }",
+            "struct Node { value: Int, } verb main() -> Int { erg arena: Arena[64] = Arena[64](); erg node = place(arena: ins arena, value: Node { value: 42, }); erg answer: Int = node.value; erg held: Option[Arena[64]] = Option[Arena[64]].Some(arena); erg seen = case abs held { Option.Some(_) => 1, Option.None => 0, }; return answer; }",
             42,
         ),
         (

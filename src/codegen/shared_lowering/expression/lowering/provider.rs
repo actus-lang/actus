@@ -329,15 +329,19 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
             if matches!(payload_type, BackendValueType::Bool | BackendValueType::Integer { .. }) {
                 return Ok(());
             }
-            crate::codegen::shared_lowering::constructors::lower_result_constructor_payload(
-                self,
-                result_type,
-                method,
-                payload,
-                payload_type,
-                *span,
-                instructions,
-            )?;
+            let value =
+                crate::codegen::shared_lowering::constructors::lower_result_constructor_payload(
+                    self,
+                    result_type,
+                    method,
+                    payload,
+                    payload_type,
+                    *span,
+                    instructions,
+                )?;
+            // The constructed value is a temporary like any other: the exit lists release it
+            // after this expression (see `drop(value);`).
+            super::super::cleanup::track_temporaries(self, *span, value, instructions);
             return Ok(());
         }
         self.lower_expression(expression, instructions).map(|_| ())

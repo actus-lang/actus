@@ -105,7 +105,7 @@ fn a_dotted_call_on_a_value_is_not_a_constructor() {
 fn constructors_of_a_declared_and_a_generic_enum_are_accepted() {
     let (_, result) = analyze_main(
         "erg a = Shape.Circle(1); erg b = Shape.Dot; erg c = Option[Shape].Some(Shape.Dot); \
-         erg d = Result[Int, Int].Ok(1); erg e = Option[Int].None;",
+         erg d = Result[Int, Int].Ok(1); erg e = Option[Int].None; drop(c); drop(d); drop(e);",
     );
     result.expect("every constructor names a variant of its enum");
 }
@@ -141,8 +141,8 @@ fn a_unit_variant_of_a_generic_enum_with_the_wrong_type_arguments_is_rejected() 
 fn a_unit_variant_of_a_generic_enum_with_the_right_type_arguments_is_accepted() {
     let user = "enum Outcome[T] { Done(T), Fail, } ";
     for (declarations, body) in [
-        ("", "erg o = Option[Int].None;"),
-        ("", "erg o = Option[Int].None();"),
+        ("", "erg o = Option[Int].None; drop(o);"),
+        ("", "erg o = Option[Int].None(); drop(o);"),
         (user, "erg o = Outcome[Int].Fail;"),
         (user, "erg o = Outcome[Int].Fail();"),
     ] {

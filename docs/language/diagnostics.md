@@ -27,7 +27,7 @@ fails the run is an `error`; strict mode makes every finding an error
 
 | Code range | Category |
 | --- | --- |
-| `E0001`–`E0002`, `E0024`–`E0027` | Lexer errors: unexpected character, unterminated string, unterminated doc string, invalid integer type, invalid hexadecimal literal, invalid float type |
+| `E0001`–`E0002`, `E0024`–`E0028` | Lexer errors: unexpected character, unterminated string, unterminated doc string, invalid integer type, invalid hexadecimal literal, invalid float type, invalid string escape |
 | `E0003`–`E0004` | Parser token and end-of-input errors |
 | `E0005`–`E0009` | Parser declaration, keyword, and metadata errors |
 | `E0010`–`E0023` | Parser target, metadata scope, contract, effect, capability, representation, and limit errors |
@@ -185,6 +185,6 @@ has no catalog entry. The table names the code that reports the case now.
 | `E1064` | Binding used while an exclusive loan suspends it | `E1065` for a second use of the owner in the call that borrows it |
 | `E1075` | Pack field with an access role other than `erg` or `abs` | `E0003`, from the parser |
 | `E1080` | Malformed internal type name of a `for` range binding | `E1025`, the binding is not an integer type |
-| `E1107` | Lexical failure with no error at a module boundary | The lexical error itself (`E0001`, `E0002`, `E0024`–`E0027`), with the path of the module file |
+| `E1107` | Lexical failure with no error at a module boundary | The lexical error itself (`E0001`, `E0002`, `E0024`–`E0028`), with the path of the module file |
 | `E1111` | One module owning two object units | None; a module that is imported more than once is loaded once |
 | `E1150` | `if` or `case` value in a place or with a shape that code generation did not lower yet (ADR-0133) | None; every conditional value is accepted, in every expression position, including inside a branch of another conditional value |

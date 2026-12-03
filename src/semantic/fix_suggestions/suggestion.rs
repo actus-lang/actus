@@ -3,7 +3,7 @@ use crate::lexer::SourceSpan;
 use crate::semantic::{SemanticError, SemanticErrorKind};
 
 use super::source_tokens::FileTokens;
-use super::{argument_role, arm_removal, console_calls, dotted_calls, renames};
+use super::{argument_role, arm_removal, console_calls, dotted_calls, renames, unhandled_results};
 
 /// Whether a suggested fix may be applied without a look.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -51,6 +51,9 @@ pub(crate) fn suggest_semantic_fixes(
     base: usize,
 ) -> Vec<SuggestedFix> {
     let Some(tokens) = FileTokens::scan(source, base) else { return Vec::new() };
+    if let SemanticErrorKind::UnhandledValueIgnored(value) = &error.kind {
+        return unhandled_results::handle_or_discard(error.span, value, &tokens);
+    }
     let fix = match &error.kind {
         SemanticErrorKind::UnreachablePattern { .. } => {
             arm_removal::remove_arm(error.span, source, &tokens, "remove the unreachable arm")

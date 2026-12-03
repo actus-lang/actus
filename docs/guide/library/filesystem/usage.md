@@ -77,7 +77,7 @@ open verb append_record(abs path: Path, abs record: Buffer)
         Result.Ok(file) => {
             erg written = file_write(self: ins file, buffer: abs record);
             erg flushed = file_flush(self: ins file);
-            file_close(self: ins file);
+            drop(file_close(self: ins file));
             return case dat written {
                 Result.Err(error) => Err(error),
                 Result.Ok(count) => case dat flushed {

@@ -320,6 +320,7 @@ verb main() -> Int {
     erg phrase: String = "Hello Giorgi";
     erg direct_index: Int = 0;
     erg direct_result = string_byte_at(text: abs phrase, index: erg direct_index);
+    drop(direct_result);
     erg result = inspect(text: abs phrase);
     return result.status;
 }

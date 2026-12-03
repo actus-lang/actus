@@ -479,7 +479,7 @@ open perform Drop for Walker {
     meta effect("filesystem", "blocking")
     verb drop(ins self: Walker) {
         if self.handle != -1 {
-            release_walker(walker: ins self);
+            drop(release_walker(walker: ins self));
         }
     }
 }

@@ -73,7 +73,10 @@ fn moves_the_provenance_with_the_holder() {
     for (label, give) in [
         ("erg binding", "erg o = h;"),
         ("struct field", "erg o = Link { h: h, };"),
-        ("payload", "erg o = Option[Hv].Some(h);"),
+        (
+            "payload",
+            "erg o = Option[Hv].Some(h); erg seen = case abs o { Option.Some(_) => 1, Option.None => 0, };",
+        ),
     ] {
         analyze_main(&format!("{PLACED}{give} return n.value;"))
             .unwrap_or_else(|error| panic!("{label}: {error:?}"));

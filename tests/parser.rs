@@ -6,6 +6,8 @@ mod contract_sections;
 mod dotted_calls;
 #[path = "parser/enum_payload_roles.rs"]
 mod enum_payload_roles;
+#[path = "parser/explicit_discard.rs"]
+mod explicit_discard;
 #[path = "parser/expressions.rs"]
 mod expressions;
 #[path = "parser/imports.rs"]

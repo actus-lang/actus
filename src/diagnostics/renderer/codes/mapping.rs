@@ -15,6 +15,9 @@ pub(crate) fn lex_code(error: &LexError) -> DiagnosticCode {
         LexErrorKind::InvalidIntegerType(_) => DiagnosticCode::LEX_INVALID_INTEGER_TYPE,
         LexErrorKind::InvalidHexLiteral(_) => DiagnosticCode::LEX_INVALID_HEX_LITERAL,
         LexErrorKind::InvalidFloatType(_) => DiagnosticCode::LEX_INVALID_FLOAT_TYPE,
+        LexErrorKind::InvalidStringEscape(_)
+        | LexErrorKind::NulStringEscape(_)
+        | LexErrorKind::NulStringCharacter => DiagnosticCode::LEX_INVALID_STRING_ESCAPE,
     }
 }
 
@@ -262,7 +265,9 @@ fn ownership_call_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
         | SemanticErrorKind::ReservedDropName { .. } => DiagnosticCode::RESERVED_INTRINSIC_NAME,
         SemanticErrorKind::ExclusiveLoanAlias { .. } => DiagnosticCode::EXCLUSIVE_LOAN_ALIAS,
         SemanticErrorKind::EscapingLoan { .. } => DiagnosticCode::ESCAPING_LOAN,
-        SemanticErrorKind::MustUseIgnored { .. } => DiagnosticCode::MUST_USE_IGNORED,
+        SemanticErrorKind::MustUseIgnored { .. } | SemanticErrorKind::UnhandledValueIgnored(_) => {
+            DiagnosticCode::MUST_USE_IGNORED
+        }
         SemanticErrorKind::UndeclaredEffect { .. } => DiagnosticCode::UNDECLARED_EFFECT,
         SemanticErrorKind::UndeclaredCapability { .. } => DiagnosticCode::UNDECLARED_CAPABILITY,
         SemanticErrorKind::UnsupportedCapability { .. } => DiagnosticCode::UNSUPPORTED_CAPABILITY,

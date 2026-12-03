@@ -23,6 +23,8 @@ mod lsp_semantic;
 mod lsp_semantic_intelligence;
 #[path = "lsp/semantic_states.rs"]
 mod lsp_semantic_states;
+#[path = "lsp/string_escapes.rs"]
+mod lsp_string_escapes;
 #[path = "lsp/text_boundary.rs"]
 mod lsp_text_boundary;
 #[path = "lsp/workspace.rs"]

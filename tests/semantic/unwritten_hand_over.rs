@@ -190,7 +190,7 @@ fn a_fresh_owned_value_needs_no_role() {
         ("call result buffer", "dat_buffer(b: make_buffer());"),
         ("enum constructor", "erg r = dat_slot(s: Slot.Full(1));"),
         ("enum unit variant", "erg r = dat_slot(s: Slot.Empty);"),
-        ("Ok constructor", "erg r: Result[Int, Int] = Result[Int, Int].Ok(1);"),
+        ("Ok constructor", "erg r: Result[Int, Int] = Result[Int, Int].Ok(1); drop(r);"),
     ] {
         accepted(label, body);
     }

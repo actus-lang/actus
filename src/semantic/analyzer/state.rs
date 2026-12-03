@@ -110,6 +110,9 @@ pub(crate) struct Analyzer {
     pub(crate) if_result_types: HashMap<ExpressionCacheKey, crate::ast::TypeName>,
     pub(crate) type_registry: super::super::types::TypeRegistry,
     pub(crate) discarded_expression: bool,
+    /// The byte ranges of the expressions that are the value of an arm of a `case` or an `if` whose value
+    /// is used: such a tail is received by the construct, not discarded (REQ-TYPE-0019).
+    pub(crate) value_tail_spans: std::collections::HashSet<(usize, usize)>,
     /// The span of the `case` or `if` whose value a `return` returns. Each of
     /// its arms leaves the verb by a `return` of its own, so each arm gets an
     /// exit list of its own (ADR-0125); the `case` or `if` takes it.
@@ -133,6 +136,12 @@ pub(crate) struct Analyzer {
     pub(crate) current_realtime: bool,
     pub(crate) current_bounded: Option<crate::ast::BoundedContract>,
     pub(crate) current_verb_name: Option<String>,
+    /// Every binding that a name resolved to since the verb began (REQ-TYPE-0023). A binding is
+    /// used when its name is mentioned anywhere in its scope, whatever the role or the path.
+    pub(crate) used_bindings: std::cell::RefCell<HashSet<usize>>,
+    /// The `erg` bindings of the verb being analysed that hold a `Result` or an `Option`, which
+    /// are reported at the end of the verb when nothing used them (REQ-TYPE-0023).
+    pub(crate) unhandled_candidates: Vec<super::statements::UnhandledCandidate>,
 }
 
 impl Analyzer {

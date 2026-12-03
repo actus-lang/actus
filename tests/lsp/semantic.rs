@@ -408,7 +408,7 @@ fn lsp_resolves_std_io_error_hover_and_definition_without_diagnostics() {
     let source = concat!(
         "import { open std::io };\n",
         "verb local_read() -> Result[Int, IoError] { return Result[Int, IoError].Err(IoError.Failed); }\n",
-        "verb main() -> Int { local_read(); return 0; }\n",
+        "verb main() -> Int { drop(local_read()); return 0; }\n",
     );
     let messages = [
         json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}),

@@ -77,7 +77,7 @@ fn neutral_reexport_project() -> PathBuf {
     )
     .expect("write neutral re-export entry");
     fs::write(root.join("src/app/app.act"), "\"\"\"Re-export the start module declarations for the fixture project.\"\"\" open start;\n").expect("write neutral app facade");
-    fs::write(root.join("src/app/start.act"), "import interface;\n\"\"\"Return the integer value 0 after it parses the interface into a typed Result.\"\"\" open verb start() -> Int {\n    erg result: Result[Int, interface::ParseError] = interface::parse();\n    return 0;\n}\n")
+    fs::write(root.join("src/app/start.act"), "import interface;\n\"\"\"Return the integer value 0 after it parses the interface into a typed Result.\"\"\" open verb start() -> Int {\n    erg result: Result[Int, interface::ParseError] = interface::parse();\n    drop(result);\n    return 0;\n}\n")
         .expect("write neutral start source");
     fs::write(root.join("src/interface/interface.act"), "\"\"\"Re-export the config module declarations for the fixture project.\"\"\" open config;\n\"\"\"Re-export the parser module declarations for the fixture project.\"\"\" open parser;\n")
         .expect("write neutral interface facade");
@@ -141,7 +141,7 @@ fn conflicting_reexport_project() -> PathBuf {
         .expect("write conflicting app facade");
     fs::write(
         root.join("src/app/start.act"),
-        "import interface;\n\"\"\"Return the integer value 0 after it parses the interface into a typed Result.\"\"\" open verb start() -> Int {\n    erg result: Result[Int, app::AppParseError] = interface::parse();\n    return 0;\n}\n",
+        "import interface;\n\"\"\"Return the integer value 0 after it parses the interface into a typed Result.\"\"\" open verb start() -> Int {\n    erg result: Result[Int, app::AppParseError] = interface::parse();\n    drop(result);\n    return 0;\n}\n",
     )
     .expect("write conflicting start source");
     fs::write(root.join("src/app/contract.act"), "open enum AppParseError { Missing, }\n")

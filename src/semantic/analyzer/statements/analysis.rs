@@ -7,11 +7,15 @@ use super::is_origin_return_expression;
 use super::{Analyzer, type_name_text_contains_float};
 
 impl Analyzer {
+    /// REQ-TYPE-0019: a discard belongs to the expression of an expression statement, so the
+    /// statements of a block never inherit the enclosing statement's discard; each statement
+    /// that discards a value sets it again for its own expression.
     pub(crate) fn visit_block(&mut self, block: &Block) -> Result<(), SemanticError> {
-        for statement in &block.statements {
-            self.visit_statement(statement)?;
-        }
-        Ok(())
+        let discarded = std::mem::replace(&mut self.discarded_expression, false);
+        let result =
+            block.statements.iter().try_for_each(|statement| self.visit_statement(statement));
+        self.discarded_expression = discarded;
+        result
     }
 
     fn visit_statement(&mut self, statement: &Stmt) -> Result<(), SemanticError> {
@@ -38,9 +42,7 @@ impl Analyzer {
                 self.visit_compound_assignment(target, *operator, value, *span)
             }
             Stmt::Expression { expression, span } => {
-                self.visit_expr_statement(expression)?;
-                self.release_discarded_value(expression, *span);
-                Ok(())
+                self.visit_expression_statement(expression, *span)
             }
             Stmt::If { condition, then_branch, else_branch, span } => {
                 let expression = Expr::If {
@@ -218,6 +220,7 @@ impl Analyzer {
             span,
         )?;
         self.record_owner_type_links(name, declared_type_name, initializer, span)?;
+        self.register_unhandled_candidate(role, name, binding_index, initializer, span);
         Ok(())
     }
 
@@ -420,16 +423,34 @@ impl Analyzer {
         Ok(())
     }
 
+    /// An expression statement: the explicit discard `drop(call);` (REQ-TYPE-0020), or an
+    /// expression whose value is dropped at the end of the statement (ADR-0125).
+    fn visit_expression_statement(
+        &mut self,
+        expression: &Expr,
+        span: crate::lexer::SourceSpan,
+    ) -> Result<(), SemanticError> {
+        if let Some(operand) = crate::ast::explicit_discard_operand(expression) {
+            return self.visit_explicit_discard(operand);
+        }
+        self.visit_expr_statement(expression)?;
+        self.release_discarded_value(expression, span);
+        Ok(())
+    }
+
     fn visit_expr_statement(&mut self, expression: &Expr) -> Result<(), SemanticError> {
         let previous = self.discarded_expression;
         let previous_consumed = self.expression_value_consumed;
-        self.discarded_expression = true;
+        // The tail of an arm whose value is used is that value, for a verb marked
+        // `meta must_use` as for a `Result`; a `case` or an `if` tail checks its own arms.
+        self.discarded_expression = !self.is_value_tail_call(expression);
         self.expression_value_consumed = false;
         self.drops_next_value = true;
         let result = self.visit_expression(expression);
         self.discarded_expression = previous;
         self.expression_value_consumed = previous_consumed;
         result?;
+        self.reject_discarded_unhandled(expression)?;
         // A bare literal statement, such as the tail of an `if` branch, is an `Int`.
         self.validate_default_integer_literal(expression)?;
         // The failure exit of a `?` statement is planned under the span of

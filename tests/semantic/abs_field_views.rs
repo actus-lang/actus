@@ -165,11 +165,11 @@ fn an_abs_enum_payload_freezes_its_source_like_an_abs_field() {
         );
     }
     analyze_main(&format!(
-        "{BUFFER}erg holder = Option[abs Buffer].Some(source); println(int: 1);"
+        "{BUFFER}erg holder = Option[abs Buffer].Some(source); erg seen = case abs holder {{ Option.Some(_) => 1, Option.None => 0, }}; println(int: 1);"
     ))
     .expect("an abs payload leaves its source alive");
     analyze_main(&format!(
-        "{BUFFER}{{ erg holder = Option[abs Buffer].Some(source); }} drop(source);"
+        "{BUFFER}{{ erg holder = Option[abs Buffer].Some(source); erg seen = case abs holder {{ Option.Some(_) => 1, Option.None => 0, }}; }} drop(source);"
     ))
     .expect("the view ends with the holder's block");
 }

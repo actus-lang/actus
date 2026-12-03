@@ -11,7 +11,7 @@ erg options = options_new();
 erg readable = options_read(dat options);
 erg writable = options_write(dat readable);
 erg creatable = options_create(dat writable);
-erg opened = options_open(options: dat creatable, path: abs path);
+erg opened = options_open(options: dat creatable, path: abs path)?;
 ```
 
 Every builder consumes the previous binding and returns a new complete value.
@@ -38,7 +38,7 @@ Use `options_create_new` when overwriting an existing path would be unsafe:
 ```actus
 erg base = options_new();
 erg exclusive = options_create_new(dat base);
-erg opened = options_open(options: dat exclusive, path: abs path);
+erg opened = options_open(options: dat exclusive, path: abs path)?;
 ```
 
 The result is `Err(IoError.Failed)` when the provider rejects the exclusive

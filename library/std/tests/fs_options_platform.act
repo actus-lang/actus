@@ -44,14 +44,14 @@ verb close_on_exec_open_succeeds() -> Int {
                     erg opened = options_open(options: dat isolated, path: abs resource.path);
                     return case dat opened {
                         Result.Err(_) => {
-                            fs::temporary_file_cleanup(self: ins resource);
+                            drop(fs::temporary_file_cleanup(self: ins resource));
                             return 3;
                         },
                         Result.Ok(file) => {
                             erg closed = fs::file_close(self: ins file);
                             return case dat closed {
                                 Result.Err(_) => {
-                                    fs::temporary_file_cleanup(self: ins resource);
+                                    drop(fs::temporary_file_cleanup(self: ins resource));
                                     return 4;
                                 },
                                 Result.Ok(_) => {

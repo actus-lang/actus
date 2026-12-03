@@ -22,7 +22,7 @@ A successful open creates one owned `File`.
 Reading needs an exclusive loan of both the file and destination buffer:
 
 ```actus
-file_read(self: ins file, buffer: ins bytes);
+erg count = file_read(self: ins file, buffer: ins bytes)?;
 ```
 
 The provider writes into existing storage and returns an exact byte count.
@@ -35,7 +35,7 @@ Writing takes an `ins` loan of the file and an immutable `abs` view of the
 source buffer:
 
 ```actus
-file_write(self: ins file, buffer: abs bytes);
+erg written = file_write(self: ins file, buffer: abs bytes)?;
 ```
 
 The source remains available after the call. A short successful count is
@@ -63,7 +63,7 @@ byte position:
 erg position = file_seek_current(
     self: ins file,
     offset: abs relative_offset,
-);
+)?;
 ```
 
 The offset is signed. Seeking does not read or write payload bytes.

@@ -73,7 +73,7 @@ fn copies_inline_array_struct_fields_across_native_return_and_call_boundaries() 
 #[test]
 fn transfers_an_owned_enum_return_without_double_drop() {
     build_and_run(
-        "verb produce() -> Option[u32] { erg result: Option[u32] = Option[u32].None; result = Option[u32].Some(1u32); return result; } verb main() -> Int { erg result: Option[u32] = produce(); return 42; }\n",
+        "verb produce() -> Option[u32] { erg result: Option[u32] = Option[u32].None; result = Option[u32].Some(1u32); return result; } verb main() -> Int { erg result: Option[u32] = produce(); erg seen = case abs result { Option.Some(_) => 1, Option.None => 0, }; return 42; }\n",
         "owned-enum-return",
         42,
     );

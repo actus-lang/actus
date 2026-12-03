@@ -418,13 +418,7 @@ impl Analyzer {
         let Some(operand) = self.enum_type_application(expression) else {
             return Err(try_type_mismatch(span, expected, "unknown"));
         };
-        if expected.name != "Result"
-            || expected.arguments.len() != 2
-            || operand.name != "Result"
-            || operand.arguments.len() != 2
-            || canonical_type_name(&expected.arguments[1])
-                != canonical_type_name(&operand.arguments[1])
-        {
+        if !self.try_is_compatible(expression) {
             return Err(try_type_mismatch(span, expected, &canonical_type_name(&operand)));
         }
         Ok(())

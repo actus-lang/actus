@@ -224,7 +224,7 @@ verb round_trip_copy_path() -> Path {
 
 meta effect("filesystem", "blocking")
 verb write_round_trip_file(abs path: Path) -> Int {
-    remove_file(path: abs path);
+    drop(remove_file(path: abs path));
     erg contents = Buffer[0];
     append(contents, 65);
     append(contents, 66);

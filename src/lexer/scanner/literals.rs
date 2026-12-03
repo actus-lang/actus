@@ -87,25 +87,38 @@ impl<'source> Scanner<'source> {
         Some(suffix)
     }
 
+    /// Scans a string literal. The token carries the decoded value; the span
+    /// covers the literal as written, quotes and escapes included.
+    ///
+    /// A NUL character written directly in the literal is reported as `E0028`
+    /// over that character only and is left out of the value.
+    ///
+    /// REQ-LEX-0001, REQ-LEX-0005, REQ-LEX-0006, REQ-LEX-0008
     pub(super) fn scan_string(&mut self, start: usize) {
-        let content_start = self.cursor;
+        let mut value = String::new();
         while let Some(character) = self.peek() {
             match character {
                 '"' => {
-                    let content = self.source[content_start..self.cursor].to_owned();
                     self.advance();
-                    self.tokens
-                        .push(Token::new(TokenKind::StringLiteral(content), self.span(start)));
+                    self.tokens.push(Token::new(TokenKind::StringLiteral(value), self.span(start)));
                     return;
                 }
                 '\\' => {
-                    self.advance();
-                    if !self.is_at_end() {
-                        self.advance();
+                    if !self.scan_escape(&mut value) {
+                        break;
                     }
                 }
                 '\n' | '\r' => break,
+                '\0' => {
+                    let nul_start = self.cursor;
+                    self.advance();
+                    self.errors.push(LexError::new(
+                        LexErrorKind::NulStringCharacter,
+                        self.span(nul_start),
+                    ));
+                }
                 _ => {
+                    value.push(character);
                     self.advance();
                 }
             }
@@ -113,6 +126,9 @@ impl<'source> Scanner<'source> {
         self.errors.push(LexError::new(LexErrorKind::UnterminatedString, self.span(start)));
     }
 
+    /// Scans a docstring. Its content is raw text: no escape is processed.
+    ///
+    /// REQ-LEX-0004
     pub(super) fn scan_doc_string(&mut self, start: usize) {
         let content_start = self.cursor;
         while !self.is_at_end() {

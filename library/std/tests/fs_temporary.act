@@ -65,7 +65,7 @@ verb secure_temporary_file_is_created_and_cleaned() -> Int {
                     erg inspected = fs::metadata(path: abs resource.path);
                     return case dat inspected {
                         Result.Err(_) => {
-                            fs::temporary_file_cleanup(self: ins resource);
+                            drop(fs::temporary_file_cleanup(self: ins resource));
                             return 3;
                         },
                         Result.Ok(metadata) => {
@@ -104,7 +104,7 @@ verb secure_temporary_directory_is_created_and_cleaned() -> Int {
                     erg inspected = fs::metadata(path: abs resource.path);
                     return case dat inspected {
                         Result.Err(_) => {
-                            fs::temporary_directory_cleanup(self: ins resource);
+                            drop(fs::temporary_directory_cleanup(self: ins resource));
                             return 3;
                         },
                         Result.Ok(metadata) => {
@@ -145,7 +145,7 @@ verb temporary_prefix_is_validated() -> Int {
                     _ => 2,
                 },
                 Result.Ok(resource) => {
-                    fs::temporary_file_cleanup(self: ins resource);
+                    drop(fs::temporary_file_cleanup(self: ins resource));
                     3;
                 },
             };

@@ -83,6 +83,8 @@ impl Analyzer {
         // `return case` of a verb that returns nothing.
         let returned_nothing = !self.returns_value() && self.returned_expression == Some(case_span);
         let value_used = !self.discarded_expression && !returned_nothing;
+        // A `case` that is the tail of an arm whose value is used is that value (`mark_value_tail`).
+        let value_tail = self.value_tail_spans.contains(&(case_span.start, case_span.end));
         let mut valueless_arm = false;
         for branch in branches {
             let arm_start = Transition::new(
@@ -95,7 +97,7 @@ impl Analyzer {
             self.validate_pattern(&branch.pattern, subject_type, subject)?;
             let watermark = self.next_borrow_id;
             self.enter_case_arm(branch, mode, subject)?;
-            let leaves = self.visit_case_arm(branch, returning)?;
+            let leaves = self.visit_case_arm(branch, returning, value_tail)?;
             arm_views.extend(self.case_body_view_origins(&branch.body));
             if leaves || case_branch_diverges(&branch.body) {
                 self.end_leaving_holder_borrows(watermark, branch.span);
@@ -294,6 +296,7 @@ impl Analyzer {
         &mut self,
         branch: &CaseBranch,
         returning: bool,
+        value_tail: bool,
     ) -> Result<bool, SemanticError> {
         // A statement `case` discards the value of its arms.
         let value_used = !self.discarded_expression;
@@ -313,7 +316,21 @@ impl Analyzer {
             });
             self.returned_arms.is_some()
         };
-        self.visit_case_body(&branch.body)?;
+        // The tail of an arm of a `case` whose value is used is the value of the arm; the tail
+        // of an arm of a statement `case` is a discard, and an arm written as an expression is
+        // checked here, since no statement holds it.
+        let value_arm = value_used || returning || value_tail;
+        if value_arm && let Some((expression, _)) = tail {
+            self.mark_value_tail(expression);
+        }
+        let discarded = self.discarded_expression;
+        self.discarded_expression = discarded && !value_tail;
+        let visited = self.visit_case_body(&branch.body);
+        self.discarded_expression = discarded;
+        visited?;
+        if !value_arm && let CaseBody::Expression(expression) = &branch.body {
+            self.reject_discarded_unhandled(expression)?;
+        }
         if (value_used || returning)
             && let Some((expression, span)) = tail
         {

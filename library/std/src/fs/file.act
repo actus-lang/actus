@@ -443,6 +443,6 @@ handle sentinel. Drop intentionally discards the close result; explicit
 """
     meta effect("filesystem", "blocking")
     verb drop(ins self: File) {
-        file_close(self: ins self);
+        drop(file_close(self: ins self));
     }
 }

@@ -9,7 +9,7 @@ use super::harness::check;
 fn a_payload_of_an_option_is_released_at_scope_end() {
     check(
         "option-buffer",
-        "erg src: Buffer = Buffer[1]; erg held: Option[Buffer] = Option[Buffer].Some(src); println(int: 9);",
+        "erg src: Buffer = Buffer[1]; erg held: Option[Buffer] = Option[Buffer].Some(src); erg seen = case abs held { Option.Some(_) => 1, Option.None => 0, }; println(int: 9);",
         "9\n",
     );
 }
@@ -18,7 +18,7 @@ fn a_payload_of_an_option_is_released_at_scope_end() {
 fn a_payload_with_a_drop_role_is_cleaned_up_at_scope_end() {
     check(
         "option-tracker",
-        "erg t = Tracker { id: 4, }; erg held: Option[Tracker] = Option[Tracker].Some(t); println(int: 9);",
+        "erg t = Tracker { id: 4, }; erg held: Option[Tracker] = Option[Tracker].Some(t); erg seen = case abs held { Option.Some(_) => 1, Option.None => 0, }; println(int: 9);",
         "9\n4\n",
     );
 }
@@ -39,7 +39,7 @@ fn an_option_releases_the_payload_of_some_and_nothing_for_none() {
     check(
         "option-some-none",
         "erg src: Buffer = Buffer[1]; erg some: Option[Buffer] = Option[Buffer].Some(src); \
-erg none: Option[Buffer] = Option[Buffer].None; println(int: 9);",
+erg none: Option[Buffer] = Option[Buffer].None; erg seen_some = case abs some { Option.Some(_) => 1, Option.None => 0, }; erg seen_none = case abs none { Option.Some(_) => 1, Option.None => 0, }; println(int: 9);",
         "9\n",
     );
 }

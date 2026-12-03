@@ -9,6 +9,11 @@ pub(super) fn lower_expression_statement(
     _statement_span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<(), BackendContractError> {
+    // `drop(call);` evaluates the call like the statement `call;`, whose result the analyzer
+    // recorded as a temporary to release.
+    if let Some(operand) = crate::ast::explicit_discard_operand(expression) {
+        return lower_expression_statement(provider, operand, _statement_span, instructions);
+    }
     if let Expr::Call { callee, arguments, .. } = expression {
         if crate::ast::is_flush_call(callee, arguments) {
             provider.lower_expression(expression, instructions).map(|_| ())?;

@@ -458,7 +458,7 @@ fn both_native_backends_build_call_with_indexed_scalar_argument_through_shared_l
 #[cfg(all(unix, feature = "cranelift", feature = "llvm"))]
 #[test]
 fn both_native_backends_build_standalone_result_constructor_through_shared_lowering() {
-    let source = "enum Failure { Bad, }\n\"\"\"Entry point that builds an Ok result as an expression statement, discards it, and returns 42.\"\"\"\nverb main() -> Int { Result[Int, Failure].Ok(41); return 42; }\n";
+    let source = "enum Failure { Bad, }\n\"\"\"Entry point that builds an Ok result, discards it explicitly with drop, and returns 42.\"\"\"\nverb main() -> Int { drop(Result[Int, Failure].Ok(41)); return 42; }\n";
     for backend in ["cranelift", "llvm"] {
         let root = std::env::temp_dir()
             .join(format!("actus-cli-standalone-result-{backend}-{}", unique_suffix()));

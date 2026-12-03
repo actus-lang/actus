@@ -135,8 +135,8 @@ meta effect("filesystem", "blocking")
 verb copy_without_overwrite_keeps_existing_destination() -> Int {
     erg source = copy_source_path();
     erg destination = copy_destination_path();
-    remove_file(path: abs source);
-    remove_file(path: abs destination);
+    drop(remove_file(path: abs source));
+    drop(remove_file(path: abs destination));
     if write_copy_fixture(
         path: abs source,
         first: abs 83u8,
@@ -149,7 +149,7 @@ verb copy_without_overwrite_keeps_existing_destination() -> Int {
         first: abs 68u8,
         second: abs 49u8
     ) != 0 {
-        remove_file(path: abs source);
+        drop(remove_file(path: abs source));
         return 2;
     }
     erg options = copy_options_new();
@@ -159,8 +159,8 @@ verb copy_without_overwrite_keeps_existing_destination() -> Int {
         to: abs destination
     );
     erg unchanged = read_to_bytes(path: abs destination);
-    remove_file(path: abs source);
-    remove_file(path: abs destination);
+    drop(remove_file(path: abs source));
+    drop(remove_file(path: abs destination));
     return verify_rejected_copy(copied: dat copied, unchanged: dat unchanged);
 }
 
@@ -169,8 +169,8 @@ meta effect("filesystem", "blocking")
 verb compatibility_copy_explicitly_overwrites() -> Int {
     erg source = copy_source_path();
     erg destination = copy_destination_path();
-    remove_file(path: abs source);
-    remove_file(path: abs destination);
+    drop(remove_file(path: abs source));
+    drop(remove_file(path: abs destination));
     if write_copy_fixture(
         path: abs source,
         first: abs 83u8,
@@ -183,13 +183,13 @@ verb compatibility_copy_explicitly_overwrites() -> Int {
         first: abs 68u8,
         second: abs 49u8
     ) != 0 {
-        remove_file(path: abs source);
+        drop(remove_file(path: abs source));
         return 2;
     }
     erg copied = copy_file(from: abs source, to: abs destination);
     erg result = read_to_bytes(path: abs destination);
-    remove_file(path: abs source);
-    remove_file(path: abs destination);
+    drop(remove_file(path: abs source));
+    drop(remove_file(path: abs destination));
     return case dat result {
         Result.Err(_) => 4,
         Result.Ok(bytes) => {

@@ -3,7 +3,7 @@ use crate::lexer::scan;
 use crate::parser::parse;
 use crate::semantic::{SemanticError, analyze};
 
-use super::{SuggestedFix, suggest_semantic_fixes};
+use super::{SuggestedFix, SuggestionApplicability, suggest_semantic_fixes};
 
 fn program(source: &str) -> Program {
     let (tokens, errors) = scan(source);
@@ -126,4 +126,63 @@ fn a_call_that_did_not_rely_on_the_inference_is_left_alone() {
     );
     let expected = source.replacen("ins n: Int = 0", "erg n: Int = 0", 1);
     assert_eq!(applied(&source), expected);
+}
+
+const FALLIBLE: &str = "verb fallible() -> Result[Int, Int] {\n    return Result[Int, Int].Ok(1);\n}\n\nverb maybe() -> Option[Int] {\n    return Option[Int].Some(1);\n}\n\n";
+
+/// Applies the edits of the fix at `index`, from the last to the first.
+fn applied_at(source: &str, index: usize) -> String {
+    let fixes = fixes(source);
+    let mut result = source.to_owned();
+    for edit in fixes[index].edits.iter().rev() {
+        result.replace_range(edit.span.start..edit.span.end, &edit.replacement);
+    }
+    result
+}
+
+/// REQ-TYPE-0021, BUG-0155
+#[test]
+fn a_discarded_result_in_a_verb_that_can_propagate_it_offers_try_and_drop() {
+    let source = format!(
+        "{FALLIBLE}verb run() -> Result[Int, Int] {{\n    fallible();\n    return Result[Int, Int].Ok(2);\n}}\n\nverb main() {{}}\n"
+    );
+    let offered = fixes(&source);
+    assert_eq!(offered.len(), 2, "{offered:?}");
+    assert!(offered.iter().all(|fix| fix.applicability == SuggestionApplicability::Review));
+    assert_eq!(offered[0].title, "propagate the error with `?`");
+    assert_eq!(applied_at(&source, 0), source.replace("    fallible();", "    fallible()?;"));
+    assert_eq!(offered[1].title, "discard the result explicitly with `drop(...)`");
+    assert_eq!(applied_at(&source, 1), source.replace("    fallible();", "    drop(fallible());"));
+}
+
+/// REQ-TYPE-0021, BUG-0155
+#[test]
+fn a_discarded_result_in_a_verb_that_cannot_propagate_it_offers_only_drop() {
+    let source = format!("{FALLIBLE}verb main() {{\n    fallible();\n}}\n");
+    let offered = fixes(&source);
+    assert_eq!(offered.len(), 1, "{offered:?}");
+    assert_eq!(offered[0].applicability, SuggestionApplicability::Review);
+    assert_eq!(applied_at(&source, 0), source.replace("    fallible();", "    drop(fallible());"));
+}
+
+/// REQ-TYPE-0021, BUG-0155
+#[test]
+fn a_discarded_option_offers_only_drop_because_the_try_operator_needs_a_result() {
+    let source = format!(
+        "{FALLIBLE}verb run() -> Result[Int, Int] {{\n    maybe();\n    return Result[Int, Int].Ok(2);\n}}\n\nverb main() {{}}\n"
+    );
+    let offered = fixes(&source);
+    assert_eq!(offered.len(), 1, "{offered:?}");
+    assert_eq!(applied_at(&source, 0), source.replace("    maybe();", "    drop(maybe());"));
+}
+
+/// REQ-TYPE-0021, BUG-0155
+#[test]
+fn an_error_type_that_the_verb_does_not_return_offers_no_try() {
+    let source = format!(
+        "{FALLIBLE}verb run() -> Result[Int, Bool] {{\n    fallible();\n    return Result[Int, Bool].Ok(2);\n}}\n\nverb main() {{}}\n"
+    );
+    let offered = fixes(&source);
+    assert_eq!(offered.len(), 1, "{offered:?}");
+    assert_eq!(offered[0].title, "discard the result explicitly with `drop(...)`");
 }

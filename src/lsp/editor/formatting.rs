@@ -1,5 +1,5 @@
 use crate::ast::TopLevelDecl;
-use crate::formatter::{format_program_with_comments, source_comments};
+use crate::formatter::{format_program_with_source, source_comments};
 use crate::lexer::scan;
 use crate::parser::parse;
 
@@ -16,7 +16,7 @@ pub fn format_document(source: &str) -> Option<(LspRange, String)> {
         start: super::position::LspPosition { line: 0, character: 0 },
         end: LineIndex::new(source).position(source, source.len()),
     };
-    Some((range, format_program_with_comments(&program, &comments)))
+    Some((range, format_program_with_source(&program, source, &comments)))
 }
 
 pub fn format_range(source: &str, requested: &LspRange) -> Option<(LspRange, String)> {
