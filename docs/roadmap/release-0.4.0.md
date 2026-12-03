@@ -26,6 +26,11 @@ output one API (bug #155); everything below waits for 0.4.0.
   unchanged project for every tool call.
 - `actus audit`: the traceability report of ADR-0131 (identifiers, their
   ADRs, tests and code) as a command and as an MCP tool.
+- A requirements catalog on the website, generated from the same report
+  (`cargo test --test traceability -- --format json`) when the site is built:
+  every identifier with its ADR, the text of its rule, the tests that verify
+  it and its state (covered, without a test, retired). It is never written by
+  hand, so a rule added to an ADR appears on the site with the next build.
 - Completion after `x.` in the language server (ADR-0134, Editors): it offers
   the verbs and role methods whose `self` parameter takes the type of `x` and
   inserts the call in the one form, `verb(self: ROLE x, )`.
