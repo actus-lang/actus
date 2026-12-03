@@ -73,7 +73,7 @@ verb create_new_rejects_existing_file() -> Int {
     case dat opened {
         Result.Ok(file) => {
             drop(file);
-            remove_file(path: abs path);
+            drop(remove_file(path: abs path));
             return 1;
         },
         Result.Err(_) => {},

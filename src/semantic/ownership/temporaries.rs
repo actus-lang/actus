@@ -30,6 +30,13 @@ impl Analyzer {
         self.record_temporary(expression, *span, *span);
     }
 
+    /// REQ-TYPE-0020: records the release of the value of the operand of `drop(operand);`, a
+    /// temporary like the one of a call that is a statement of its own.
+    pub(in crate::semantic) fn release_dropped_value(&mut self, operand: &Expr) {
+        let span = expression_span(operand);
+        self.record_temporary(operand, span, span);
+    }
+
     /// Takes back the release that `release_discarded_value` recorded for
     /// `expression` when it turns out to be the value of its block: the tail
     /// of an `if` branch or a `case` arm, which its receiver owns.

@@ -59,7 +59,7 @@ verb exercise_locking(dat resource: fs::TemporaryFile) -> Int {
     erg peer_result = open_peer(path: abs resource.path);
     return case dat peer_result {
         Result.Err(_) => {
-            fs::temporary_file_cleanup(self: ins resource);
+            drop(fs::temporary_file_cleanup(self: ins resource));
             return 3;
         },
         Result.Ok(peer) => {
@@ -86,7 +86,7 @@ verb exercise_locking(dat resource: fs::TemporaryFile) -> Int {
             }
             return case dat closed {
                 Result.Err(_) => {
-                    fs::temporary_file_cleanup(self: ins resource);
+                    drop(fs::temporary_file_cleanup(self: ins resource));
                     return 9;
                 },
                 Result.Ok(_) => {

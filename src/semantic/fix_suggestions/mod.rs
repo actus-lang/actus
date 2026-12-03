@@ -14,6 +14,7 @@ mod ins_local_calls;
 mod renames;
 mod source_tokens;
 mod suggestion;
+mod unhandled_results;
 
 pub(crate) use suggestion::{SuggestedFix, SuggestionApplicability, suggest_semantic_fixes};
 

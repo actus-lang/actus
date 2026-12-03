@@ -56,7 +56,13 @@ meta effect("filesystem", "blocking")
 verb inspect_eof(ins reader: fs::File) -> Int {
     erg destination = Buffer[0];
     erg capacity = 4;
-    reserve(buffer: ins destination, capacity: capacity);
+    erg reserved = reserve(buffer: ins destination, capacity: capacity);
+    case dat reserved {
+        Result.Ok(_) => {},
+        Result.Err(_) => {
+            return 4;
+        },
+    };
     erg first = read_count(reader: ins reader, destination: ins destination);
     erg second = read_eof(reader: ins reader, destination: ins destination);
     erg closed = fs::file_close(self: ins reader);
@@ -126,17 +132,17 @@ verb file_io_matrix_covers_flush_eof_and_failure() -> Int {
                     erg written = write_payload(file: ins resource.file, payload: abs payload);
                     erg flushed = flush_status(file: ins resource.file);
                     if written != 2 {
-                        fs::temporary_file_cleanup(self: ins resource);
+                        drop(fs::temporary_file_cleanup(self: ins resource));
                         return 3;
                     }
                     if flushed != 0 {
-                        fs::temporary_file_cleanup(self: ins resource);
+                        drop(fs::temporary_file_cleanup(self: ins resource));
                         return 4;
                     }
                     erg reopened = fs::file_open(path: abs resource.path);
                     return case dat reopened {
                         Result.Err(_) => {
-                            fs::temporary_file_cleanup(self: ins resource);
+                            drop(fs::temporary_file_cleanup(self: ins resource));
                             return 5;
                         },
                         Result.Ok(reader) => {

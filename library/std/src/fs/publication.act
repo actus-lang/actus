@@ -400,7 +400,7 @@ open verb cleanup_atomic_failure(
     dat staging: path_module::Path,
     dat error: io::IoError
 ) -> Result[Int, io::IoError] {
-    remove_file(path: abs staging);
+    drop(remove_file(path: abs staging));
     drop(staging);
     return Result[Int, io::IoError].Err(error);
 }

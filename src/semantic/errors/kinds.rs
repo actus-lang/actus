@@ -1,6 +1,6 @@
 use super::{
     ArenaHolderError, ConsoleFormRewrite, ConstantError, DottedCallRewrite, PackLayoutError,
-    RealtimeError, RoleMethodError, ScalarViewTypeError,
+    RealtimeError, RoleMethodError, ScalarViewTypeError, UnhandledValue,
 };
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum SemanticErrorKind {
@@ -102,6 +102,8 @@ pub enum SemanticErrorKind {
         callee: String,
         reason: String,
     },
+    /// A `Result` or an `Option` that an expression statement discards (REQ-TYPE-0018).
+    UnhandledValueIgnored(UnhandledValue),
     UndeclaredEffect {
         callee: String,
         effect: crate::ast::Effect,

@@ -289,13 +289,59 @@ impl Parser {
         Ok(if is_break { Stmt::Break { span } } else { Stmt::Continue { span } })
     }
 
+    /// `drop(name);` releases the binding `name` (REQ-CLEAN-0034). `drop(value);` is the
+    /// explicit discard of a fresh value, a call result, a constructor, a struct literal or a buffer
+    /// literal (REQ-TYPE-0020): it is kept as an expression statement that calls the `drop`
+    /// intrinsic on the value, which the analyzer and the code generator recognise
+    /// by `crate::ast::explicit_discard_operand`. Any other operand is read as a binding name, so
+    /// its errors are the ones of a binding.
     fn parse_drop_statement(&mut self) -> Result<Stmt, ParseError> {
         let start = self.previous().span.start;
         self.expect_simple(TokenKind::LeftParen, "`(`")?;
+        if !(self.check_identifier() && self.peek_next_is(&TokenKind::RightParen))
+            && let Some(statement) = self.try_parse_drop_call(start)?
+        {
+            return Ok(statement);
+        }
         let name = identifier_text(&self.take_identifier("binding name")?.kind);
         self.expect_simple(TokenKind::RightParen, "`)`")?;
         let end = self.expect_simple(TokenKind::Semicolon, "`;`")?.span.end;
         Ok(Stmt::Drop { name, span: SourceSpan::new(start, end) })
+    }
+
+    /// The statement `drop(value);` after its `(`, or `None` (with the cursor put back) when the
+    /// operand is not a fresh value.
+    fn try_parse_drop_call(&mut self, start: usize) -> Result<Option<Stmt>, ParseError> {
+        let saved = self.cursor;
+        let operand = match self.parse_expression() {
+            Ok(
+                operand @ (Expr::Call { .. }
+                | Expr::DottedCall { .. }
+                | Expr::StructLit { .. }
+                | Expr::BufferLiteral { .. }),
+            ) => operand,
+            _ => {
+                self.cursor = saved;
+                return Ok(None);
+            }
+        };
+        let close = self.expect_simple(TokenKind::RightParen, "`)`")?.span.end;
+        let end = self.expect_simple(TokenKind::Semicolon, "`;`")?.span.end;
+        let argument = crate::ast::Argument {
+            name: None,
+            role: None,
+            role_span: None,
+            role_resolution: crate::ast::ArgumentRoleResolution::Unspecified,
+            expression: operand,
+        };
+        let call = Expr::Call {
+            callee: "drop".to_owned(),
+            resolved_type: None,
+            generic_arguments: Vec::new(),
+            arguments: vec![argument],
+            span: SourceSpan::new(start, close),
+        };
+        Ok(Some(Stmt::Expression { expression: call, span: SourceSpan::new(start, end) }))
     }
 
     fn parse_owner_declaration(&mut self) -> Result<Stmt, ParseError> {

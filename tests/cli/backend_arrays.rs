@@ -1122,7 +1122,7 @@ fn both_native_backends_build_and_run_a_shared_generic_aggregate_array_element_s
 #[cfg(all(unix, feature = "cranelift", feature = "llvm"))]
 #[test]
 fn both_native_backends_build_and_run_a_shared_discarded_aggregate_result_constructor() {
-    let source = "enum Failure { Bad, } struct Counter { value: u32, }\n\"\"\"Entry point that builds an Ok result holding a Counter as an expression statement, discards it, and returns 42.\"\"\"\nverb main() -> Int { Result[Counter, Failure].Ok(Counter { value: 41u32, }); return 42; }\n";
+    let source = "enum Failure { Bad, } struct Counter { value: u32, }\n\"\"\"Entry point that builds an Ok result holding a Counter as an expression, discards it explicitly with drop, and returns 42.\"\"\"\nverb main() -> Int { drop(Result[Counter, Failure].Ok(Counter { value: 41u32, })); return 42; }\n";
     for backend in ["cranelift", "llvm"] {
         let root = std::env::temp_dir()
             .join(format!("actus-cli-{backend}-discarded-aggregate-result-{}", unique_suffix()));
@@ -1161,7 +1161,7 @@ fn both_native_backends_build_and_run_a_shared_discarded_aggregate_result_constr
 #[cfg(all(unix, feature = "cranelift", feature = "llvm"))]
 #[test]
 fn both_native_backends_build_and_run_shared_discarded_option_constructors() {
-    let source = "\"\"\"Entry point that builds an Option holding a borrowed u32 and a None of the same type as expression statements, discards them, and returns 42.\"\"\"\nverb main() -> Int { Option[u32].Some(41u32); Option[u32].None; return 42; }\n";
+    let source = "\"\"\"Entry point that builds an Option holding a borrowed u32 and a None of the same type, discards them explicitly with drop, and returns 42.\"\"\"\nverb main() -> Int { drop(Option[u32].Some(41u32)); erg none_value: Option[u32] = Option[u32].None; drop(none_value); return 42; }\n";
     for backend in ["cranelift", "llvm"] {
         let root = std::env::temp_dir()
             .join(format!("actus-cli-{backend}-discarded-option-{}", unique_suffix()));

@@ -633,6 +633,6 @@ open perform Drop for Directory {
     """
     meta effect("filesystem", "blocking")
     verb drop(ins self: Directory) {
-        close_dir(directory: ins self);
+        drop(close_dir(directory: ins self));
     }
 }

@@ -27,7 +27,8 @@ pub use expr::{
     StructFieldInit, UnaryOp,
 };
 pub use intrinsic::{
-    IntrinsicKind, IntrinsicSpec, is_flush_call, lookup_call_intrinsic, lookup_intrinsic,
+    IntrinsicKind, IntrinsicSpec, explicit_discard_operand, is_flush_call, lookup_call_intrinsic,
+    lookup_intrinsic,
 };
 pub use pattern::{LiteralPattern, NamedPattern, Pattern, PatternBinding, VariantPayload};
 pub use registry::RegistryStatus;

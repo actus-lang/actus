@@ -58,7 +58,7 @@ verb walker_emits_root_enter_event() -> Int {
                     },
                 },
             };
-            fs::close_walker(walker: dat walker);
+            drop(fs::close_walker(walker: dat walker));
             code;
         },
     };
@@ -97,7 +97,7 @@ verb walker_emits_root_leave_event() -> Int {
                     },
                 },
             };
-            fs::close_walker(walker: dat walker);
+            drop(fs::close_walker(walker: dat walker));
             code;
         },
     };
@@ -141,7 +141,7 @@ verb walker_reports_end_of_stream() -> Int {
                     },
                 },
             };
-            fs::close_walker(walker: dat walker);
+            drop(fs::close_walker(walker: dat walker));
             code;
         },
     };

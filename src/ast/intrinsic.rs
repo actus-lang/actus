@@ -142,4 +142,16 @@ pub fn lookup_call_intrinsic(name: &str) -> Option<IntrinsicKind> {
 pub fn is_flush_call(callee: &str, arguments: &[crate::ast::Argument]) -> bool {
     callee == "flush" && arguments.is_empty()
 }
+/// REQ-TYPE-0020: the call that `drop(value);` is kept as, and what it discards. The parser
+/// writes the explicit discard of a fresh value (a call result, a constructor, a struct literal or
+/// a buffer literal) as the call `drop(value)`, which only this form (the name `drop` and one
+/// unnamed argument) makes; `drop(name)` of a binding is the statement `Stmt::Drop`.
+pub fn explicit_discard_operand(expression: &crate::ast::Expr) -> Option<&crate::ast::Expr> {
+    let crate::ast::Expr::Call { callee, arguments, .. } = expression else { return None };
+    match arguments.as_slice() {
+        [argument] if callee == "drop" && argument.name.is_none() => Some(&argument.expression),
+        _ => None,
+    }
+}
+
 use super::RegistryStatus;

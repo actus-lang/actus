@@ -10,6 +10,7 @@ mod pack_layout;
 mod realtime;
 mod role_method;
 mod scalar_view_type;
+mod unhandled_value;
 
 pub use arena_holder::ArenaHolderError;
 pub use branch_join::{BranchConstruct, describe_branch_state, describe_ownership};
@@ -23,3 +24,4 @@ pub use pack_layout::PackLayoutError;
 pub use realtime::RealtimeError;
 pub use role_method::RoleMethodError;
 pub use scalar_view_type::ScalarViewTypeError;
+pub use unhandled_value::{UnhandledCarrier, UnhandledValue};

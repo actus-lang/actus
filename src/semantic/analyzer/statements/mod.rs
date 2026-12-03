@@ -1,6 +1,7 @@
 mod analysis;
 mod compound_assignment;
 mod control;
+mod discarded_results;
 mod index_assignment;
 mod inferred_types;
 
