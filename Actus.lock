@@ -1,39 +1,39 @@
 lockfile_version = 3
 runtime = "std"
 runtime_version = "0.1.0"
-runtime_checksum = "96246993e505d276"
+runtime_checksum = "5519105f540d259c"
 
 [[package]]
 name = "charmap"
 version = "0.1.0"
 source = "path"
 path = "library/std"
-checksum = "96246993e505d276"
+checksum = "5519105f540d259c"
 
 [[package]]
 name = "fs"
 version = "0.1.0"
 source = "path"
 path = "library/std"
-checksum = "96246993e505d276"
+checksum = "5519105f540d259c"
 
 [[package]]
 name = "io"
 version = "0.1.0"
 source = "path"
 path = "library/std"
-checksum = "96246993e505d276"
+checksum = "5519105f540d259c"
 
 [[package]]
 name = "path"
 version = "0.1.0"
 source = "path"
 path = "library/std"
-checksum = "96246993e505d276"
+checksum = "5519105f540d259c"
 
 [[package]]
 name = "process"
 version = "0.1.0"
 source = "path"
 path = "library/std"
-checksum = "96246993e505d276"
+checksum = "5519105f540d259c"

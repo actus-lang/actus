@@ -85,7 +85,11 @@ independently, including their local names and source spans.
 In external consumer code, standalone `open module;` is not valid. Write
 `import { open module };` instead. A plain `import module;` creates a namespace
 binding; it does not inject the module's declarations into the surrounding
-scope.
+scope. This holds in every module, not only in the root module: an unqualified
+spelling that only a plain import could supply is rejected with `E1119` in a
+module of a package, and the message names the two fixes, `a::name` (preferred)
+or `import { open a };`. A selecting import such as `import { a { name } };`
+brings only the selected names into the unqualified scope.
 
 Directory facades are a separate scope. Inside a canonical facade, `open`
 remains the declaration used to re-export public declarations from sibling

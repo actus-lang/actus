@@ -105,7 +105,7 @@ fn a_module_file_sees_the_names_a_sibling_imports() {
             ("src/shapes/area.act", "open verb area() -> Int {\n    return ping();\n}\n"),
             (
                 "src/shapes/use_extra.act",
-                "import {\n    other,\n    shapes::extra,\n};\n\nverb helper() -> Int {\n    return extra::one();\n}\n",
+                "import {\n    open other,\n    shapes::extra,\n};\n\nverb helper() -> Int {\n    return extra::one();\n}\n",
             ),
             ("src/shapes/extra/extra.act", "open one;\n"),
             ("src/shapes/extra/one.act", "open verb one() -> Int {\n    return 1;\n}\n"),

@@ -41,7 +41,7 @@ unit only when one of these holds:
 3. `D` is exported by a child directory that `M` opens, where a directory
    exports the `open` declarations of the sibling files its facade opens and,
    recursively, the exports of the child directories its facade opens; or
-4. an `open` or selecting import written in a file of `M` names a module `Q`
+4. [REQ-MOD-0003] an `open` or selecting import written in a file of `M` names a module `Q`
    of the unit and `D` is exported by `Q`, or `Q` is `M` or an ancestor of
    `M` and declares `D`.
 
@@ -124,3 +124,39 @@ language server report the same diagnostic.
 - A unit still rejects one declaration name in two of its directories; making
   names directory-scoped would change declaration identity and native symbols
   and needs a separate decision.
+
+## 2026-12-04: a plain import opens nothing
+
+Bug #176. Rule 4 above and ADR-0087 already decide what a plain import does:
+`import { a };` binds the namespace `a` and nothing else, and only an `open` or
+selecting import of `a` brings the exports of `a` into the unqualified scope.
+The compiler enforced this in the root module only (an unqualified call there
+is `E1069`). In every other module of a unit an unqualified spelling of an
+export of `a` resolved after a plain import, as if `import { open a };` had
+been written, and the program built and ran.
+
+This module-visibility rule involves no role decision: no participant, role
+or state changes, and only the set of names a module may write unqualified is
+enforced.
+
+- [REQ-MOD-0001] A plain `import { a };` brings no unqualified name into the
+  scope of the module that writes it, in the root module and in every other
+  module alike. It binds the namespace `a`; `a::name` stays valid.
+- [REQ-MOD-0002] An unqualified spelling of a declaration that only a plain
+  import could supply is `E1119` at the spelling, reported before declaration
+  annotation like the other `E1119` causes. The message names the referencing
+  module, the spelling and the exporting module, and gives the two fixes:
+  `a::name` (preferred by ADR-0087) or `import { open a };`. A selecting
+  import supplies only the names it selects; every other export of the module
+  stays qualified.
+- Rules 1 to 4 of the scope list are unchanged (rule 4 is REQ-MOD-0003): the
+  same module, an ancestor, an opened child, and an `open` or selecting import
+  still bring names into the unqualified scope.
+- [REQ-MOD-0004] A call that passes `self` to the name of a role method is
+  dispatched by the role of the receiver (REQ-OWN-0079), not by an import, so
+  it is not a reference that a plain import must supply. The check skips such a
+  call when a role of the plan declares a method of that name; the root module
+  already behaved this way.
+
+The sources of this repository that relied on the hole are migrated by
+qualifying the spelling with the module binding.

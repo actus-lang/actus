@@ -306,7 +306,7 @@ fn imported_object_program_carries_only_facade_exported_constants() {
     fixture.write("feature/feature.act", "open implementation;");
     fixture.write(
         "feature/implementation.act",
-        "import config; open verb stride() -> u16 { return BUFFER_STRIDE; }",
+        "import config; open verb stride() -> u16 { return config::BUFFER_STRIDE; }",
     );
     let (tokens, errors) = scan("import feature; verb main() -> Int { return stride() as Int; }");
     assert!(errors.is_empty());
@@ -343,12 +343,12 @@ fn imported_object_program_collects_transitive_facade_constants() {
     fixture.write("bridge/bridge.act", "open implementation;");
     fixture.write(
         "bridge/implementation.act",
-        "import config; open const EXPORTED_STRIDE: u16 = BUFFER_STRIDE;",
+        "import config; open const EXPORTED_STRIDE: u16 = config::BUFFER_STRIDE;",
     );
     fixture.write("feature/feature.act", "open implementation;");
     fixture.write(
         "feature/implementation.act",
-        "import bridge; open verb stride() -> u16 { return EXPORTED_STRIDE; }",
+        "import bridge; open verb stride() -> u16 { return bridge::EXPORTED_STRIDE; }",
     );
     let (tokens, errors) = scan("import feature; verb main() -> Int { return stride() as Int; }");
     assert!(errors.is_empty());

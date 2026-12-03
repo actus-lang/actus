@@ -41,9 +41,7 @@ open save;
     .expect("write runtime facade");
     fs::write(
         root.join("src/feature/runtime/api.act"),
-        r#"import std::io;
-import std::fs;
-import std::path;
+        r#"import { open std::io, open std::fs, open std::path };
 
 """Re-export the standard input and output module."""
 open io;
@@ -67,8 +65,7 @@ open verb publish_stage(abs staged: Path, abs active: Path) -> Result[Int, IoErr
     .expect("write result producer");
     fs::write(
         root.join("src/feature/runtime/flush.act"),
-        r#"import std::io;
-import std::path;
+        r#"import { open std::io, open std::path };
 
 """Re-export the standard input and output module."""
 open io;
@@ -88,8 +85,7 @@ open verb flush_stage(abs staged: Path, abs active: Path, abs payload: Buffer) -
     .expect("write result flusher");
     fs::write(
         root.join("src/feature/runtime/save.act"),
-        r#"import std::io;
-import std::path;
+        r#"import { open std::io, open std::path };
 
 """Re-export the standard input and output module."""
 open io;

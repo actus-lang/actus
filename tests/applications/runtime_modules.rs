@@ -114,7 +114,7 @@ open implementation;
 open verb inspect(erg value: u8) -> Int {
     if value == 0u8 {
         return 2;
-    } else if value == EXPECTED {
+    } else if value == config::EXPECTED {
         return 0;
     }
     return 1;
@@ -664,9 +664,9 @@ open struct Settings {
 
 """Return the configured stride plus N when N is 2, and 0 otherwise."""
 open verb inspect[N: Usize]() -> u16 {
-    erg scalar: u16 = BUFFER_STRIDE;
-    erg settings = Settings { stride: BUFFER_STRIDE, };
-    if scalar == BUFFER_STRIDE && (N as u16) == 2u16 {
+    erg scalar: u16 = config::BUFFER_STRIDE;
+    erg settings = Settings { stride: config::BUFFER_STRIDE, };
+    if scalar == config::BUFFER_STRIDE && (N as u16) == 2u16 {
         return settings.stride + (N as u16);
     }
     return 0u16;

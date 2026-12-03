@@ -306,3 +306,192 @@ fn checking_a_nested_module_file_alone_still_rejects_an_unknown_name() {
     assert!(stderr(&output).contains("missing"), "{}", stderr(&output));
     fs::remove_dir_all(root).expect("remove nested-file-reject fixture");
 }
+
+const SEVEN_FACADE: &str =
+    "\"\"\"Re-export the seven module declarations for the fixture project.\"\"\" open f;\n";
+const SEVEN_VERB: &str = "\"\"\"Returns the Int constant 7 and cannot fail.\"\"\" open verb seven() -> Int { return 7; }\n";
+const MAIN_VIA_B: &str = "import { b };\n\"\"\"Entry point that exits with the value that module b computes.\"\"\"\nverb main() -> Int { return b::via_b(); }\n";
+
+/// A unit `b` whose file `g.act` is `g`, importing the unit `a`, which exports
+/// `seven`; `main` reaches `b` through its own plain import.
+fn plain_import_project(name: &str, g: &str) -> PathBuf {
+    project(
+        name,
+        &[
+            ("main.act", MAIN_VIA_B),
+            ("a/a.act", SEVEN_FACADE),
+            ("a/f.act", SEVEN_VERB),
+            (
+                "b/b.act",
+                "\"\"\"Re-export the g module declarations for the fixture project.\"\"\" open g;\n",
+            ),
+            ("b/g.act", g),
+        ],
+    )
+}
+
+fn via_b(import: &str, call: &str) -> String {
+    format!(
+        "{import}\n\"\"\"Returns the value of seven: takes no input and cannot fail.\"\"\" open verb via_b() -> Int {{ return {call}; }}\n"
+    )
+}
+
+/// REQ-MOD-0001, REQ-MOD-0002, BUG-0176
+#[test]
+fn plain_import_brings_no_unqualified_name_into_a_non_root_module() {
+    let root = plain_import_project("plain-import", &via_b("import { a };", "seven()"));
+    assert_scope_error(
+        &root,
+        "`seven` is exported by module `a`, which module `b` imports without `open`; a plain import binds only the namespace `a`, so write `a::seven` or import it with `import { open a }`",
+    );
+    let output = actus(&root, &["check", "--strict", "src/main.act"]);
+    assert!(stderr(&output).contains("src/b/g.act"), "{}", stderr(&output));
+    fs::remove_dir_all(root).expect("remove plain-import fixture");
+}
+
+/// REQ-MOD-0001, REQ-MOD-0002, BUG-0176
+#[test]
+fn plain_import_brings_no_unqualified_type_into_a_non_root_module() {
+    let sources = [
+        ("main.act", MAIN_VIA_B),
+        (
+            "a/a.act",
+            "\"\"\"Re-export the shape module declarations for the fixture project.\"\"\" open shape;\n",
+        ),
+        (
+            "a/shape.act",
+            "\"\"\"Holder of one Int for the plain import fixture.\"\"\" open struct Holder { \"\"\"The held value.\"\"\" erg held: Int, }\n",
+        ),
+        (
+            "b/b.act",
+            "\"\"\"Re-export the g module declarations for the fixture project.\"\"\" open g;\n",
+        ),
+        (
+            "b/g.act",
+            "import { a };\n\"\"\"Returns zero: takes no input and cannot fail.\"\"\" open verb via_b() -> Int { erg holder: Holder = Holder { held: 0, }; return holder.held; }\n",
+        ),
+    ];
+    let root = project("plain-import-type", &sources);
+    assert_scope_error(
+        &root,
+        "`Holder` is exported by module `a`, which module `b` imports without `open`",
+    );
+    fs::remove_dir_all(root).expect("remove plain-import-type fixture");
+}
+
+/// REQ-MOD-0001
+#[test]
+fn plain_import_still_allows_the_qualified_call() {
+    let root =
+        plain_import_project("plain-import-qualified", &via_b("import { a };", "a::seven()"));
+    assert_eq!(check_build_run(&root), Some(7));
+    fs::remove_dir_all(root).expect("remove plain-import-qualified fixture");
+}
+
+/// REQ-MOD-0003
+#[test]
+fn open_import_brings_the_exports_into_the_unqualified_scope() {
+    let root = plain_import_project("open-import", &via_b("import { open a };", "seven()"));
+    assert_eq!(check_build_run(&root), Some(7));
+    fs::remove_dir_all(root).expect("remove open-import fixture");
+}
+
+/// REQ-MOD-0003
+#[test]
+fn selecting_import_brings_the_selected_name_into_the_unqualified_scope() {
+    let root =
+        plain_import_project("selecting-import", &via_b("import { a { seven } };", "seven()"));
+    assert_eq!(check_build_run(&root), Some(7));
+    fs::remove_dir_all(root).expect("remove selecting-import fixture");
+}
+
+/// REQ-MOD-0001, REQ-MOD-0003
+#[test]
+fn selecting_import_of_another_name_opens_nothing_else() {
+    let root =
+        plain_import_project("selecting-other", &via_b("import { a { other } };", "seven()"));
+    assert_scope_error(
+        &root,
+        "`seven` is exported by module `a`, which module `b` imports without `open`",
+    );
+    fs::remove_dir_all(root).expect("remove selecting-other fixture");
+}
+
+fn nested_plain_import_project(name: &str, import: &str, call: &str) -> PathBuf {
+    project(
+        name,
+        &[
+            ("main.act", MAIN_VIA_B),
+            ("a/a.act", SEVEN_FACADE),
+            ("a/f.act", SEVEN_VERB),
+            (
+                "b/b.act",
+                "\"\"\"Re-export the g module declarations for the fixture project.\"\"\" open g;\n\"\"\"Re-export the child module declarations for the fixture project.\"\"\" open child;\n",
+            ),
+            (
+                "b/g.act",
+                "\"\"\"Returns the value of seven through the child module: takes no input and cannot fail.\"\"\" open verb via_b() -> Int { return step(); }\n\"\"\"Returns the Int constant 1 for the child module: takes no input and cannot fail.\"\"\" verb one() -> Int { return 1; }\n",
+            ),
+            (
+                "b/child/child.act",
+                "\"\"\"Re-export the h module declarations for the fixture project.\"\"\" open h;\n",
+            ),
+            (
+                "b/child/h.act",
+                &format!(
+                    "{import}\n\"\"\"Returns the value of seven plus one minus one: takes no input and cannot fail.\"\"\" open verb step() -> Int {{ return {call}; }}\n"
+                ),
+            ),
+        ],
+    )
+}
+
+/// REQ-MOD-0001, REQ-MOD-0002, BUG-0176
+#[test]
+fn plain_import_opens_nothing_in_a_child_directory_module() {
+    let root = nested_plain_import_project("nested-plain", "import { a };", "seven()");
+    assert_scope_error(&root, "which module `b::child` imports without `open`");
+    fs::remove_dir_all(root).expect("remove nested-plain fixture");
+}
+
+/// REQ-MOD-0001, REQ-MOD-0003
+#[test]
+fn child_directory_module_keeps_ancestor_names_next_to_a_plain_import() {
+    let root = nested_plain_import_project(
+        "nested-ancestor",
+        "import { a };",
+        "a::seven() + one() - one()",
+    );
+    assert_eq!(check_build_run(&root), Some(7));
+    fs::remove_dir_all(root).expect("remove nested-ancestor fixture");
+}
+
+/// A role method called with `self` is dispatched by the role of the
+/// receiver; a plain import neither brings it in nor takes it away.
+///
+/// REQ-MOD-0004
+#[test]
+fn plain_import_does_not_affect_a_role_method_call() {
+    let sources = [
+        ("main.act", MAIN_VIA_B),
+        (
+            "a/a.act",
+            "\"\"\"Re-export the speaker module declarations for the fixture project.\"\"\" open speaker;\n",
+        ),
+        (
+            "a/speaker.act",
+            "\"\"\"Role of the values that report an Int.\"\"\" open role Speaker {\n    \"\"\"Reports the held Int: reads the receiver only and cannot fail.\"\"\"\n    verb say(abs self: Self) -> Int;\n}\n\"\"\"Holder of one Int for the role fixture.\"\"\" open struct Voice { \"\"\"The held value.\"\"\" erg held: Int, }\n\"\"\"Reports the held Int of a Voice.\"\"\" open perform Speaker for Voice {\n    \"\"\"Returns the held Int: reads the receiver only and cannot fail.\"\"\"\n    verb say(abs self: Voice) -> Int { return self.held; }\n}\n\"\"\"Free verb that shares the role method name: returns its argument unchanged.\"\"\" open verb say(dat fallback: Int) -> Int { return fallback; }\n",
+        ),
+        (
+            "b/b.act",
+            "\"\"\"Re-export the g module declarations for the fixture project.\"\"\" open g;\n",
+        ),
+        (
+            "b/g.act",
+            "import { a };\n\"\"\"Returns 7 through the role method: takes no input and cannot fail.\"\"\" open verb via_b() -> Int { erg voice: a::Voice = a::Voice { held: 7, }; return say(self: abs voice); }\n",
+        ),
+    ];
+    let root = project("plain-import-role", &sources);
+    assert_eq!(check_build_run(&root), Some(7));
+    fs::remove_dir_all(root).expect("remove plain-import-role fixture");
+}

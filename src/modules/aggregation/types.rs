@@ -117,6 +117,9 @@ pub enum ScopeViolation {
     PrivateToChild { declared_in: String },
     /// Brought in by an import of another module; imports are not inherited.
     ImportNotInherited { imported_by: String },
+    /// Exported by a unit that this module imports without `open` or a
+    /// selection; a plain import binds the namespace `binding` only.
+    PlainImportOpensNothing { binding: String, module: String },
     /// Qualified by a binding of a module of the unit that does not declare it.
     NotDeclared { module: String },
     /// Reached through an import of another unit's child module that does
@@ -311,6 +314,10 @@ fn write_scope_violation(
         ScopeViolation::NotExported { module: child } => write!(
             formatter,
             "`{symbol}` is not exported by module `{child}`, which `{module}` imports; only the declarations its facade opens are reachable"
+        ),
+        ScopeViolation::PlainImportOpensNothing { binding, module: imported } => write!(
+            formatter,
+            "`{symbol}` is exported by module `{imported}`, which module `{module}` imports without `open`; a plain import binds only the namespace `{binding}`, so write `{binding}::{symbol}` or import it with `import {{ open {imported} }}`"
         ),
         ScopeViolation::ImportNotInherited { imported_by } => write!(
             formatter,

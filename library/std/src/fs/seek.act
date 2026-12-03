@@ -38,5 +38,5 @@ open role Seeker {
     No path, buffer, hidden allocation, or implicit cleanup is introduced.
     """
     meta effect("filesystem", "blocking")
-    verb seek(ins self: File, dat from: SeekFrom) -> Result[Int, IoError];
+    verb seek(ins self: File, dat from: SeekFrom) -> Result[Int, io::IoError];
 }
