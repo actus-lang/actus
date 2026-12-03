@@ -242,3 +242,91 @@ fn a_statement_case_or_if_still_discards_a_must_use_call_in_an_arm() {
         matches!(&if_statement.kind, SemanticErrorKind::MustUseIgnored { callee, .. } if callee == "status")
     );
 }
+
+/// Wraps `statement` in each block that a statement `case`, a statement `if` and a loop nested
+/// in an arm give it, with `marked` (a `Result`) and `index` (an `Int`) in scope.
+fn in_statement_blocks(statement: &str) -> Vec<String> {
+    let step = "verb step() -> Result[Int, Int] { return Result[Int, Int].Ok(0); } \
+struct Slot { erg field: Result[Int, Int], } \
+meta must_use(\"look at the outcome\") verb keep(dat x: Int) -> Result[Int, Int] { return Result[Int, Int].Ok(x); } ";
+    let arm = format!("erg marked = step(); {statement}");
+    let bodies = [
+        format!("case dat created {{ Option.None => {{}}, Option.Some(index) => {{ {arm} }}, }};"),
+        format!("drop(created); erg index = 3; if true {{ {arm} }}"),
+        format!(
+            "case dat created {{ Option.None => {{}}, Option.Some(index) => {{ loop {{ {arm} break; }} }}, }};"
+        ),
+    ];
+    bodies
+        .iter()
+        .map(|body| {
+            format!(
+                "{step} verb nested() -> Int {{ erg created: Option[Int] = Option[Int].Some(4); \
+erg result: Result[Int, Int] = Result[Int, Int].Err(0); \
+erg slot = Slot {{ field: Result[Int, Int].Ok(1), }}; {body} \
+return case dat result {{ Result.Ok(value) => value, Result.Err(code) => code, }}; }}"
+            )
+        })
+        .collect()
+}
+
+const MARKED_CASE: &str = "case dat marked { Result.Err(_) => Result[Int, Int].Err(1), \
+Result.Ok(_) => Result[Int, Int].Ok(index), }";
+
+/// REQ-TYPE-0019, BUG-0173
+#[test]
+fn an_assigned_case_inside_a_statement_block_is_a_used_value() {
+    for declarations in in_statement_blocks(&format!("result = {MARKED_CASE};")) {
+        analyze_body(&declarations, "").expect("an assigned case is a used value");
+    }
+}
+
+/// REQ-TYPE-0019, BUG-0173
+#[test]
+fn a_bound_case_inside_a_statement_block_is_a_used_value() {
+    for declarations in in_statement_blocks(&format!("erg bound = {MARKED_CASE}; result = bound;"))
+    {
+        analyze_body(&declarations, "").expect("a bound case is a used value");
+    }
+}
+
+/// REQ-TYPE-0019, BUG-0173
+#[test]
+fn a_case_assigned_to_a_field_inside_a_statement_block_is_a_used_value() {
+    for declarations in in_statement_blocks(&format!("slot.field = {MARKED_CASE};")) {
+        analyze_body(&declarations, "").expect("a case assigned to a field is a used value");
+    }
+}
+
+/// REQ-TYPE-0019, BUG-0173
+#[test]
+fn an_assigned_case_of_must_use_calls_inside_a_statement_block_is_a_used_value() {
+    let marked_arms = "case dat marked { Result.Err(_) => keep(x: dat 1), \
+Result.Ok(_) => keep(x: dat index), }";
+    for declarations in in_statement_blocks(&format!("result = {marked_arms};")) {
+        analyze_body(&declarations, "").expect("the arms of an assigned case are its value");
+    }
+}
+
+/// REQ-TYPE-0019, BUG-0173
+#[test]
+fn a_returned_case_inside_a_statement_block_is_a_used_value() {
+    let returned = "return case dat marked { Result.Err(_) => 1, Result.Ok(_) => index, };";
+    for declarations in in_statement_blocks(returned) {
+        analyze_body(&declarations, "").expect("a returned case is a used value");
+    }
+}
+
+/// REQ-TYPE-0019, BUG-0173
+#[test]
+fn a_statement_in_a_statement_block_is_still_a_discard() {
+    let nested_case = format!("{MARKED_CASE};");
+    for declarations in in_statement_blocks(&nested_case) {
+        let error = rejected(&declarations, "");
+        assert_ignored(&error, UnhandledCarrier::Result, None);
+    }
+    for declarations in in_statement_blocks("step(); drop(marked);") {
+        let error = rejected(&declarations, "");
+        assert_ignored(&error, UnhandledCarrier::Result, Some("step"));
+    }
+}

@@ -7,11 +7,15 @@ use super::is_origin_return_expression;
 use super::{Analyzer, type_name_text_contains_float};
 
 impl Analyzer {
+    /// REQ-TYPE-0019: a discard belongs to the expression of an expression statement, so the
+    /// statements of a block never inherit the enclosing statement's discard; each statement
+    /// that discards a value sets it again for its own expression.
     pub(crate) fn visit_block(&mut self, block: &Block) -> Result<(), SemanticError> {
-        for statement in &block.statements {
-            self.visit_statement(statement)?;
-        }
-        Ok(())
+        let discarded = std::mem::replace(&mut self.discarded_expression, false);
+        let result =
+            block.statements.iter().try_for_each(|statement| self.visit_statement(statement));
+        self.discarded_expression = discarded;
+        result
     }
 
     fn visit_statement(&mut self, statement: &Stmt) -> Result<(), SemanticError> {
