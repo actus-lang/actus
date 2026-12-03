@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use crate::configuration::{CompilerConfiguration, MissingLockfile};
 use crate::diagnostics::{render_lex_error, render_parse_error};
-use crate::formatter::{SourceComment, format_program_with_comments, source_comments};
+use crate::formatter::{SourceComment, format_program_with_source, source_comments};
 use crate::lexer::scan;
 use crate::parser::parse;
 
@@ -125,7 +125,7 @@ fn format_program_source(
     check_only: bool,
 ) -> (i32, bool) {
     let display = path.display();
-    let formatted = format_program_with_comments(program, comments);
+    let formatted = format_program_with_source(program, source, comments);
     if check_only {
         if formatted == source {
             outln!("{display} is formatted");

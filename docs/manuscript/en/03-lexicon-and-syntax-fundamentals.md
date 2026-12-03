@@ -179,8 +179,40 @@ verb message() -> String {
 }
 ```
 
-The quotes delimit the value. Escaped quotes do not terminate it. A newline
-before the closing quote produces an unterminated-string diagnostic.
+The quotes delimit the value. A newline before the closing quote produces an
+unterminated-string diagnostic (`E0002`).
+
+A backslash in a string literal starts an escape sequence. The lexer replaces
+each escape by the character it names, once, so every later phase sees the
+decoded value:
+
+| Escape | Character |
+| --- | --- |
+| `\n` | line feed |
+| `\t` | tab |
+| `\r` | carriage return |
+| `\\` | backslash |
+| `\"` | double quote |
+| `\u{H...}` | the Unicode scalar value named by 1 to 6 hexadecimal digits, stored as its UTF-8 bytes |
+
+```actus
+verb message() -> String {
+    return "line one\nsay \"ready\" \u{1F600}";
+}
+```
+
+Any other character after a backslash, an empty or unterminated `\u{}`, more
+than six digits, a digit that is not hexadecimal, and a value that is not a
+Unicode scalar value (a surrogate from `U+D800` to `U+DFFF`, or a value above
+`U+10FFFF`) is `E0028`; so is the NUL character (`\0`, `\u{0}`), because a
+`String` ends at its first NUL byte. Both are errors of E0028, which points at the escape only. Docstrings
+(`"""..."""`) are raw text and take no escapes. `actus fmt` writes a literal
+back exactly as it is written. The decision is
+[ADR-0137](../../decisions/ADR-0137-string-literal-escapes.md).
+
+A string is a value written in the source, not a participant: an escape changes
+how the value is spelled, never a role or who owns it.
+
 Standalone byte literals are not currently implemented. Hexadecimal integer
 literals are accepted where the semantic context permits them.
 

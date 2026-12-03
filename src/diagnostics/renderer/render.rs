@@ -141,6 +141,12 @@ fn lex_message(error: &LexError) -> String {
             format!("invalid float type `{text}`; expected `f32` or `f64`")
         }
         LexErrorKind::InvalidHexLiteral(text) => format!("invalid hexadecimal literal `{text}`"),
+        LexErrorKind::NulStringEscape(text) => format!(
+            "invalid string escape `{text}`: a string literal cannot hold the NUL character, because a `String` ends at its first NUL byte"
+        ),
+        LexErrorKind::InvalidStringEscape(text) => format!(
+            "invalid string escape `{text}`; the valid escapes are `\\n`, `\\t`, `\\r`, `\\\\`, `\\\"` and `\\u{{H...}}` with 1 to 6 hexadecimal digits that name a Unicode scalar value"
+        ),
     }
 }
 

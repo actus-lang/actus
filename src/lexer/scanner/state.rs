@@ -4,6 +4,10 @@ use crate::lexer::{SourceSpan, Token, TokenKind};
 pub enum LexErrorKind {
     UnexpectedCharacter(char),
     UnterminatedString,
+    /// An escape sequence of a string literal that is not valid, as written.
+    InvalidStringEscape(String),
+    /// An escape that names the NUL character (`\0`, `\u{0}`), as written.
+    NulStringEscape(String),
     UnterminatedDocString,
     InvalidIntegerType(String),
     InvalidFloatType(String),

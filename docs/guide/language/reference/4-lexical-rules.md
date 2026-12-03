@@ -111,6 +111,12 @@ operator. Do not rely on implicit signed/unsigned conversion between
 variables, and do not mix integer types in one operator. Explicit casts use
 `as`.
 
+String literals take the escapes `\n`, `\t`, `\r`, `\\`, `\"` and
+`\u{H...}` (1 to 6 hexadecimal digits that name a Unicode scalar value, stored
+as UTF-8). The lexer decodes them once and the token carries the decoded value,
+while its span and the formatter keep the spelling of the source. Any other
+escape is `E0028`, and so is NUL (`\0`, `\u{0}`): a `String` cannot hold it. Docstrings are raw text (ADR-0137).
+
 String literals are native data, not temporary text buffers. During native
 emission the compiler collects every reachable `String` literal through the
 complete AST, stores its UTF-8 bytes with a trailing null byte in a module-local

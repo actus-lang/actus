@@ -1,4 +1,4 @@
-use super::super::{Formatter, meta_name, role_name};
+use super::super::{Formatter, role_name};
 
 impl Formatter<'_> {
     fn metadata(&mut self, metadata: &[crate::ast::MetaAttribute]) {
@@ -40,7 +40,8 @@ impl Formatter<'_> {
             }
             self.line_indent();
             self.output.push_str("meta ");
-            self.output.push_str(&meta_name(&metadata[index]));
+            let text = self.meta_text(&metadata[index]);
+            self.output.push_str(&text);
             self.output.push('\n');
             index += 1;
         }
