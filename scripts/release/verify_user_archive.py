@@ -146,11 +146,42 @@ def verify_installer(archive: Path, support: Path, version: str, commit: str, wo
         print(f"installer: installed {version} at {installed}; hello NOT RUN")
 
 
-def verify_hosted(binary: Path, work: Path) -> bool:
-    """Build and run a hosted hello; False when the host cannot link it."""
-    if os.name == "nt" and (shutil.which("link.exe") is None or os.environ.get("VCToolsInstallDir") is None):
-        print("NOT RUN: hosted Windows hello requires the MSVC linker and Windows SDK")
+def vswhere_finds_build_tools() -> bool:
+    """Whether vswhere.exe reports a Visual Studio with the MSVC x64 tools."""
+    files = os.environ.get("ProgramFiles(x86)")
+    if not files:
         return False
+    vswhere = Path(files) / "Microsoft Visual Studio" / "Installer" / "vswhere.exe"
+    if not vswhere.is_file():
+        return False
+    result = run([str(vswhere), "-latest", "-products", "*", "-requires",
+                  "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-property", "installationPath"])
+    return result.returncode == 0 and bool(result.stdout.strip())
+
+
+def fresh_install_environment() -> dict[str, str]:
+    """The environment of a plain Windows prompt: no Developer Command Prompt
+    variables and no linker or LLVM directory on PATH (bug #36, ADR-0138)."""
+    environment = dict(os.environ)
+    for name in ("LIB", "LIBPATH", "INCLUDE", "VCToolsInstallDir", "WindowsSdkDir", "WindowsSDKLibVersion"):
+        environment.pop(name, None)
+    hiding = ("lld-link.exe", "link.exe", "ld.lld.exe", "clang.exe", "llvm-config.exe")
+    kept = [directory for directory in environment.get("PATH", "").split(os.pathsep)
+            if directory and not any((Path(directory) / program).is_file() for program in hiding)]
+    environment["PATH"] = os.pathsep.join(kept)
+    return environment
+
+
+def verify_hosted(binary: Path, work: Path) -> bool:
+    """Build and run a hosted hello; False when the host cannot link it. On
+    Windows it runs in the environment of a fresh install, and is skipped only
+    when the runner has no MSVC Build Tools at all."""
+    environment = None
+    if os.name == "nt":
+        if not vswhere_finds_build_tools():
+            print("NOT RUN: hosted Windows hello requires the MSVC Build Tools, and vswhere.exe found none")
+            return False
+        environment = fresh_install_environment()
     source = work / "hello.act"
     source.write_text(
         "\"\"\"Entry point of the hosted archive check: takes no input, allocates nothing and exits with status zero.\"\"\"\n"
@@ -158,7 +189,10 @@ def verify_hosted(binary: Path, work: Path) -> bool:
         encoding="utf-8",
     )
     output = work / ("hello.exe" if os.name == "nt" else "hello")
-    result = run([str(binary), "build", "--strict", "--emit", "exe", "-o", str(output), str(source)])
+    result = subprocess.run(
+        [str(binary), "build", "--strict", "--emit", "exe", "-o", str(output), str(source)],
+        text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=environment,
+    )
     if result.returncode != 0:
         raise SystemExit(f"hosted build failed: {result.stderr}")
     result = run([str(output)])

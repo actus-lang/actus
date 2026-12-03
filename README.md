@@ -90,6 +90,11 @@ on Windows) and adds it to `PATH`. See
 [Installing a release](docs/guide/workflow/project-setup.md#installing-a-release)
 for versions, locations and removal.
 
+On Windows, linking a program needs the MSVC and Windows SDK libraries: install
+"Build Tools for Visual Studio" with the "Desktop development with C++"
+workload, or run from a Developer Command Prompt. Actus links with its own
+bundled LLD.
+
 ## Build and run
 
 Build the compiler and run the introductory example through the frontend:

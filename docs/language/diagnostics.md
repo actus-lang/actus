@@ -81,6 +81,7 @@ fails the run is an `error`; strict mode makes every finding an error
 | `E1880` | Required bundled linker or compiler-rt component is missing |
 | `E1881` | Selected linker identity or target does not match the bundled contract |
 | `E1882` | Strict mode rejects a manually selected freestanding linker |
+| `E1883` | A hosted Windows link found neither `LIB` nor the MSVC toolset and Windows SDK libraries |
 | `E1801` | Package manifest name is not a valid or unique identity namespace |
 
 Diagnostics are represented independently from terminal rendering. Every
