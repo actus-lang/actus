@@ -124,3 +124,20 @@ fn a_must_use_reason_with_escapes_is_shown_decoded() {
     let message = semantic_diagnostic(&error).message().to_owned();
     assert!(message.ends_with("say \"why\"!"), "{message}");
 }
+
+/// REQ-LEX-0008, BUG-0174
+#[test]
+fn a_raw_nul_in_a_string_literal_is_e0028_over_the_character() {
+    let source = "verb main() {\n    println(string: \"a\0b\");\n}\n";
+    let (output, document) = check_json(source);
+    assert_eq!(output.status.code(), Some(1));
+    let diagnostics = document["diagnostics"].as_array().expect("diagnostics");
+    assert_eq!(diagnostics.len(), 1, "{document}");
+    let entry = &diagnostics[0];
+    assert_eq!(entry["code"], "E0028");
+    let start = source.find('\0').expect("the NUL");
+    assert_eq!(entry["span"]["start"], start);
+    assert_eq!(entry["span"]["end"], start + 1);
+    let message = entry["message"].as_str().expect("message");
+    assert!(message.contains("cannot hold the NUL character"), "{message}");
+}

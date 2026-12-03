@@ -231,3 +231,29 @@ fn the_span_of_a_literal_covers_the_source_spelling() {
     assert_eq!(tokens[0].span, SourceSpan::new(0, 14));
     assert_eq!(tokens[1].span, SourceSpan::new(15, 16));
 }
+
+/// REQ-LEX-0008, BUG-0174
+#[test]
+fn a_raw_nul_in_a_string_literal_is_rejected_over_the_character_only() {
+    let (_, errors) = scan("\"a\0b\"");
+    match errors.as_slice() {
+        [error] => {
+            assert_eq!(error.kind, LexErrorKind::NulStringCharacter);
+            assert_eq!(error.span, SourceSpan::new(2, 3));
+        }
+        other => panic!("expected one NUL error, got {other:?}"),
+    }
+}
+
+/// REQ-LEX-0008, BUG-0174
+#[test]
+fn a_raw_nul_after_an_escape_has_its_own_span() {
+    let (_, errors) = scan("\"\\n\0\"");
+    match errors.as_slice() {
+        [error] => {
+            assert_eq!(error.kind, LexErrorKind::NulStringCharacter);
+            assert_eq!(error.span, SourceSpan::new(3, 4));
+        }
+        other => panic!("expected one NUL error, got {other:?}"),
+    }
+}

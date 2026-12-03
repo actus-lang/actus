@@ -144,6 +144,7 @@ fn lex_message(error: &LexError) -> String {
         LexErrorKind::NulStringEscape(text) => format!(
             "invalid string escape `{text}`: a string literal cannot hold the NUL character, because a `String` ends at its first NUL byte"
         ),
+        LexErrorKind::NulStringCharacter => "invalid string literal: a string literal cannot hold the NUL character, because a `String` ends at its first NUL byte".to_owned(),
         LexErrorKind::InvalidStringEscape(text) => format!(
             "invalid string escape `{text}`; the valid escapes are `\\n`, `\\t`, `\\r`, `\\\\`, `\\\"` and `\\u{{H...}}` with 1 to 6 hexadecimal digits that name a Unicode scalar value"
         ),

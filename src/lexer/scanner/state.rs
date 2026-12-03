@@ -8,6 +8,8 @@ pub enum LexErrorKind {
     InvalidStringEscape(String),
     /// An escape that names the NUL character (`\0`, `\u{0}`), as written.
     NulStringEscape(String),
+    /// A NUL character written directly between the quotes of a string literal.
+    NulStringCharacter,
     UnterminatedDocString,
     InvalidIntegerType(String),
     InvalidFloatType(String),

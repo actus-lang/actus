@@ -90,7 +90,10 @@ impl<'source> Scanner<'source> {
     /// Scans a string literal. The token carries the decoded value; the span
     /// covers the literal as written, quotes and escapes included.
     ///
-    /// REQ-LEX-0001, REQ-LEX-0005, REQ-LEX-0006
+    /// A NUL character written directly in the literal is reported as `E0028`
+    /// over that character only and is left out of the value.
+    ///
+    /// REQ-LEX-0001, REQ-LEX-0005, REQ-LEX-0006, REQ-LEX-0008
     pub(super) fn scan_string(&mut self, start: usize) {
         let mut value = String::new();
         while let Some(character) = self.peek() {
@@ -106,6 +109,14 @@ impl<'source> Scanner<'source> {
                     }
                 }
                 '\n' | '\r' => break,
+                '\0' => {
+                    let nul_start = self.cursor;
+                    self.advance();
+                    self.errors.push(LexError::new(
+                        LexErrorKind::NulStringCharacter,
+                        self.span(nul_start),
+                    ));
+                }
                 _ => {
                     value.push(character);
                     self.advance();

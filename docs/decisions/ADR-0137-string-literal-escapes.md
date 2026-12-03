@@ -72,11 +72,13 @@ E0002.
 
 ### No NUL in a string literal
 
-[REQ-LEX-0008] A string literal cannot hold the NUL character. `\0` and
-`\u{0}` (with any number of leading zeros) are E0028, the same code as any
+[REQ-LEX-0008] A string literal cannot hold the NUL character, whether written
+as `\0`, as `\u{0}` (with any number of leading zeros) or directly as the
+U+0000 character between the quotes. Each is E0028, the same code as any
 other invalid escape, with its own message: a string literal cannot hold the
 NUL character, because a `String` is a NUL-terminated pointer and ends at its
-first NUL byte. The span covers the escape. This is not a new code. The reason
+first NUL byte. The span covers the escape, or the one NUL character when it
+is written directly (bug #174). This is not a new code. The reason
 is the model's, not a limit of one back end: a `String` value would otherwise
 read as shorter than it is written, and the LLVM back end would refuse it at
 emission while the Cranelift back end would cut it silently.

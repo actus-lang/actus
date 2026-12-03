@@ -15,9 +15,9 @@ pub(crate) fn lex_code(error: &LexError) -> DiagnosticCode {
         LexErrorKind::InvalidIntegerType(_) => DiagnosticCode::LEX_INVALID_INTEGER_TYPE,
         LexErrorKind::InvalidHexLiteral(_) => DiagnosticCode::LEX_INVALID_HEX_LITERAL,
         LexErrorKind::InvalidFloatType(_) => DiagnosticCode::LEX_INVALID_FLOAT_TYPE,
-        LexErrorKind::InvalidStringEscape(_) | LexErrorKind::NulStringEscape(_) => {
-            DiagnosticCode::LEX_INVALID_STRING_ESCAPE
-        }
+        LexErrorKind::InvalidStringEscape(_)
+        | LexErrorKind::NulStringEscape(_)
+        | LexErrorKind::NulStringCharacter => DiagnosticCode::LEX_INVALID_STRING_ESCAPE,
     }
 }
 
