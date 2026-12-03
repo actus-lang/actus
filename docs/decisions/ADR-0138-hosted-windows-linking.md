@@ -36,6 +36,11 @@ development fallback of the bundled toolchain root (the prefix of
 When there is no bundled toolchain at all, the linker stays `lld-link.exe` from
 `PATH`. An explicit linker is never replaced.
 
+The bundled linker ships with its own VC runtime DLLs (`VCRUNTIME140.dll`,
+`VCRUNTIME140_1.dll`, `MSVCP140.dll`) in `lib/actus/bin` next to
+`ld.lld.exe`, so it does not depend on the VC runtime of the system (bug #178).
+E1881 names the exit status when its version run fails.
+
 ### The libraries
 
 [REQ-CLI-0013] For the MSVC linker flavor on a Windows host, when `LIB` is set

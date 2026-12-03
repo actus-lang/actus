@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import itertools
 import json
 import os
 from pathlib import Path
@@ -13,6 +14,40 @@ import shutil
 import subprocess
 import sys
 import tempfile
+
+
+# DLLs that ship with Windows itself. Everything else a bundled executable
+# imports, the VC runtime (VCRUNTIME140*, MSVCP140*) included, must sit in the
+# same archive directory as the executable (bug #178): an older system copy of
+# the VC runtime crashes LLD at start. ucrtbase.dll is a system DLL.
+WINDOWS_SYSTEM_DLLS = frozenset({
+    "advapi32.dll", "bcrypt.dll", "bcryptprimitives.dll", "crypt32.dll", "dbghelp.dll",
+    "gdi32.dll", "kernel32.dll", "msvcrt.dll", "ncrypt.dll", "netapi32.dll", "ntdll.dll",
+    "ole32.dll", "oleaut32.dll", "powrprof.dll", "psapi.dll", "rpcrt4.dll", "secur32.dll",
+    "shell32.dll", "shlwapi.dll", "ucrtbase.dll", "user32.dll", "userenv.dll", "uuid.dll",
+    "version.dll", "ws2_32.dll",
+})
+WINDOWS_SYSTEM_DLL_PREFIXES = ("api-ms-win-", "ext-ms-win-")
+
+
+def undeclared_dependencies(imports: list[str], directory_listing: list[str]) -> list[str]:
+    """The imported DLLs that are neither Windows system DLLs nor present, by
+    case-insensitive name, in the executable's own archive directory."""
+    present = {name.lower() for name in directory_listing}
+    missing = []
+    for name in imports:
+        lowered = name.lower()
+        if lowered in WINDOWS_SYSTEM_DLLS or lowered.startswith(WINDOWS_SYSTEM_DLL_PREFIXES):
+            continue
+        if lowered not in present and name not in missing:
+            missing.append(name)
+    return missing
+
+
+def parse_dumpbin_dependents(output: str) -> list[str]:
+    """The DLL names `dumpbin /dependents` lists, one per indented line."""
+    return [line.strip() for line in output.splitlines()
+            if re.fullmatch(r"\s+[\w.+-]+\.dll", line, re.IGNORECASE)]
 
 
 def args() -> argparse.Namespace:
@@ -218,7 +253,7 @@ def verify_runtime(root: Path, target: str) -> None:
             raise SystemExit(f"installed compiler-rt builtin is missing: {builtin}")
 
 
-def verify_platform(binary: Path) -> None:
+def verify_platform(root: Path, binary: Path) -> None:
     if sys.platform.startswith("linux"):
         ldd = run(["ldd", str(binary)]).stdout
         print(ldd, end="")
@@ -235,10 +270,25 @@ def verify_platform(binary: Path) -> None:
         candidates = [Path(line.strip()) for line in result.stdout.splitlines() if line.strip()]
         if result.returncode != 0 or not candidates:
             raise SystemExit("Windows archive verification requires dumpbin.exe")
-        dumpbin = str(candidates[-1])
-        result = subprocess.run([dumpbin, "/dependents", str(binary)], text=True)
-        if result.returncode != 0:
-            raise SystemExit("dumpbin failed")
+        for executable in (binary, root / "lib/actus/bin/ld.lld.exe"):
+            verify_windows_dependencies(str(candidates[-1]), executable)
+
+
+def verify_windows_dependencies(dumpbin: str, executable: Path) -> None:
+    """Fail when the executable imports a DLL that is neither a Windows system
+    DLL nor next to it in the archive (bug #178)."""
+    result = run([dumpbin, "/dependents", str(executable)])
+    if result.returncode != 0:
+        raise SystemExit(f"dumpbin failed on {executable}: {result.stdout}{result.stderr}")
+    imports = parse_dumpbin_dependents(result.stdout)
+    print(f"{executable.name} imports: {', '.join(imports)}")
+    if not imports:
+        raise SystemExit(f"dumpbin listed no imported DLLs for {executable}")
+    missing = undeclared_dependencies(imports, [path.name for path in executable.parent.iterdir()])
+    if missing:
+        raise SystemExit(
+            f"{executable.name} imports {missing}, which are neither Windows system DLLs nor in {executable.parent}"
+        )
 
 
 def verify_windows_runtime(root: Path) -> None:
@@ -246,12 +296,14 @@ def verify_windows_runtime(root: Path) -> None:
         return
     import struct
 
-    for name in ("VCRUNTIME140.dll", "VCRUNTIME140_1.dll", "MSVCP140.dll"):
-        path = root / "bin" / name
+    for name, directory in itertools.product(("VCRUNTIME140.dll", "VCRUNTIME140_1.dll", "MSVCP140.dll"), ("bin", "lib/actus/bin")):
+        path = root / directory / name
+        if not path.is_file():
+            raise SystemExit(f"VC runtime DLL is missing next to its executable: {path}")
         data = path.read_bytes()
         pe_offset = struct.unpack_from("<I", data, 0x3C)[0]
         if data[pe_offset:pe_offset + 4] != b"PE\0\0" or struct.unpack_from("<H", data, pe_offset + 4)[0] != 0x8664:
-            raise SystemExit(f"{name} is not an x64 PE image")
+            raise SystemExit(f"{path} is not an x64 PE image")
 
 
 def verify_arm(root: Path, binary: Path, startup: Path, work: Path) -> None:
@@ -333,7 +385,7 @@ def main() -> int:
         binary = root / ("bin/actus.exe" if os.name == "nt" else "bin/actus")
         verify_identity(binary, parsed.commit)
         verify_runtime(root, parsed.target)
-        verify_platform(binary)
+        verify_platform(root, binary)
         verify_windows_runtime(root)
         verify_hosted(binary, Path(temporary))
         verify_arm(root, binary, startup, Path(temporary))

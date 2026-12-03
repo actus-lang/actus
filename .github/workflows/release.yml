@@ -26,6 +26,9 @@ jobs:
           set -euo pipefail
           version="$(cargo metadata --no-deps --format-version 1 | python3 -c 'import json,sys; print(json.load(sys.stdin)["packages"][0]["version"])')"
           if [ "$GITHUB_EVENT_NAME" = push ]; then test "$GITHUB_REF_NAME" = "v$version"; fi
+      - name: Test release script helpers
+        shell: bash
+        run: python3 scripts/release/test_archive_runtime.py
       - name: Bootstrap bundled LLVM
         shell: bash
         run: scripts/bootstrap_llvm.sh

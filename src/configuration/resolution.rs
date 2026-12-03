@@ -141,10 +141,45 @@ fn validate_bundled_linker_version(path: &Path) -> Result<(), ConfigurationError
     if output.status.success() && version.contains("LLD 23.1.2") {
         return Ok(());
     }
-    Err(ConfigurationError::environment(
-        STRICT_LINKER_IDENTITY_MISMATCH,
-        format!("bundled linker `{}` is not LLVM LLD 23.1.2: {}", path.display(), version.trim()),
-    ))
+    let message = if output.status.success() && !version.trim().is_empty() {
+        format!("bundled linker `{}` is not LLVM LLD 23.1.2: {}", path.display(), version.trim())
+    } else {
+        format!(
+            "bundled linker `{}` is not LLVM LLD 23.1.2: `--version` {}{}",
+            path.display(),
+            describe_run_end(&output),
+            describe_run_output(&output)
+        )
+    };
+    Err(ConfigurationError::environment(STRICT_LINKER_IDENTITY_MISMATCH, message))
+}
+
+/// How a linker version run ended, so E1881 is never blank (bug #178). On
+/// Windows the exit code is also shown as the hexadecimal NTSTATUS.
+fn describe_run_end(output: &std::process::Output) -> String {
+    match output.status.code() {
+        Some(code) if cfg!(windows) => {
+            format!("ended with exit code {code} ({:#010X})", code as u32)
+        }
+        Some(code) => format!("ended with exit code {code}"),
+        None => format!("was stopped without an exit code ({})", output.status),
+    }
+}
+
+/// The version text and standard error a failed linker version run printed.
+fn describe_run_output(output: &std::process::Output) -> String {
+    let printed = String::from_utf8_lossy(&output.stdout);
+    let diagnostics = String::from_utf8_lossy(&output.stderr);
+    let mut text = String::new();
+    if printed.trim().is_empty() {
+        text.push_str(" and printed no version");
+    } else {
+        text.push_str(&format!(" and printed `{}`", printed.trim()));
+    }
+    if !diagnostics.trim().is_empty() {
+        text.push_str(&format!("; stderr: {}", diagnostics.trim()));
+    }
+    text
 }
 
 pub(crate) fn bundled_builtins(target: &TargetSpec) -> Result<PathBuf, ConfigurationError> {
@@ -341,6 +376,32 @@ mod tests {
         let error = validate_bundled_linker_version(&path).expect_err("wrong version must fail");
         assert_eq!(error.code, Some(crate::diagnostics::STRICT_LINKER_IDENTITY_MISMATCH));
         let _ = std::fs::remove_file(path);
+    }
+
+    /// BUG-0178
+    ///
+    /// A linker that fails and prints nothing still names how the version run
+    /// ended.
+    #[cfg(unix)]
+    #[test]
+    fn a_crashing_bundled_linker_names_its_exit_status() {
+        use std::os::unix::fs::PermissionsExt;
+
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let suffix = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let path =
+            std::env::temp_dir().join(format!("actus-crash-ld-{}-{suffix}", std::process::id()));
+        std::fs::write(&path, "#!/bin/sh\nexit 139\n").expect("write fake linker");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
+            .expect("make fake linker executable");
+        let error = validate_bundled_linker_version(&path).expect_err("a crash must fail");
+        let report = error.report();
+        let _ = std::fs::remove_file(path);
+        assert!(
+            report.contains("is not LLVM LLD 23.1.2: `--version` ended with exit code 139"),
+            "{report}"
+        );
+        assert!(report.contains("printed no version"), "{report}");
     }
 
     #[cfg(unix)]

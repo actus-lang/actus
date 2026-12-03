@@ -22,6 +22,8 @@ ARTIFACTS = (
     "lib/actus/targets/thumbv7em-none-eabi/libclang_rt.builtins.a",
 )
 
+WINDOWS_RUNTIME_DIRECTORIES = ("bin", "lib/actus/bin")
+
 
 def arguments() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -87,8 +89,11 @@ def copy_windows_runtime(stage: Path, redist_root: Path | None) -> None:
     files = [redist_root / name for name in ("VCRUNTIME140.dll", "VCRUNTIME140_1.dll", "MSVCP140.dll")]
     if any(not path.is_file() for path in files):
         raise SystemExit(f"exactly the x64 VC runtime set is required: {files}")
-    for path in files:
-        copy_file(path, stage / "bin" / path.name)
+    # The bundled linker needs its own copy: Windows loads the DLLs next to the
+    # executable first, and an older system VC runtime crashes LLD (bug #178).
+    for directory in WINDOWS_RUNTIME_DIRECTORIES:
+        for path in files:
+            copy_file(path, stage / directory / path.name)
 
 
 def write_release_manifest(stage: Path, target: str, suffix: str) -> None:
