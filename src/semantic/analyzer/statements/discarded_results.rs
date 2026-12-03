@@ -35,6 +35,7 @@ impl Analyzer {
                 carrier,
                 callee,
                 try_compatible,
+                unused_binding: None,
             }),
             span: expression_span(expression),
         })
@@ -68,7 +69,7 @@ impl Analyzer {
         self.value_tail_spans.insert(span_key(tail));
     }
 
-    fn unhandled_carrier(&self, expression: &Expr) -> Option<UnhandledCarrier> {
+    pub(super) fn unhandled_carrier(&self, expression: &Expr) -> Option<UnhandledCarrier> {
         let type_name = self.resolved_type_name(expression)?;
         match canonical_type_name(&type_name).split('[').next()? {
             "Result" => Some(UnhandledCarrier::Result),

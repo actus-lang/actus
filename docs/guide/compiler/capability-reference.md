@@ -131,7 +131,7 @@ verb read_first(dat backing: Buffer) -> Result[Int, RegionError] {
                 index: 0u64,
                 destination: ins destination
             );
-            region_close[u32](region: ins region);
+            drop(region_close[u32](region: ins region));
             result
         },
     };

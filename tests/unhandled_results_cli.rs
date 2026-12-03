@@ -111,3 +111,72 @@ fn actus_fix_lists_the_fixes_of_a_discarded_result_and_applies_none() {
     );
     assert!(text.contains("no fixes to apply"), "{text}");
 }
+
+const UNUSED_PROPAGATING: &str = "verb fallible() -> Result[Int, Int] {\n    return Result[Int, Int].Ok(1);\n}\n\nverb main() -> Result[Int, Int] {\n    erg outcome = fallible();\n    return Result[Int, Int].Ok(2);\n}\n";
+const UNUSED_OPTION: &str = "verb maybe() -> Option[Int] {\n    return Option[Int].Some(1);\n}\n\nverb main() {\n    erg found = maybe();\n}\n";
+
+/// REQ-TYPE-0024, BUG-0155
+#[test]
+fn the_fixes_of_an_unused_result_binding_replace_the_declaration_and_each_one_checks() {
+    let root = project("unused-fixes", UNUSED_PROPAGATING);
+    let diagnostic = first_diagnostic(&root);
+    assert_eq!(diagnostic["code"], "E1120", "{diagnostic}");
+    let fixes = diagnostic["fixes"].as_array().expect("fixes");
+    let titles: Vec<_> = fixes.iter().map(|fix| fix["title"].as_str().unwrap()).collect();
+    assert_eq!(
+        titles,
+        [
+            "replace the unused binding with `?`",
+            "replace the unused binding with an explicit `drop(...)`"
+        ]
+    );
+    assert!(fixes.iter().all(|fix| fix["applicability"] == "review"), "{diagnostic}");
+    let declaration = "erg outcome = fallible();";
+    for (fix, replacement) in fixes.iter().zip(["fallible()?;", "drop(fallible());"]) {
+        let fixed = apply(UNUSED_PROPAGATING, fix);
+        assert_eq!(fixed, UNUSED_PROPAGATING.replace(declaration, replacement));
+        fs::write(root.join("src/main.act"), &fixed).expect("write the fixed source");
+        let output = actus(&root, &["check"]);
+        assert_eq!(output.status.code(), Some(0), "{replacement}: {}", stdout(&output));
+        fs::write(root.join("src/main.act"), UNUSED_PROPAGATING).expect("restore the source");
+    }
+}
+
+/// REQ-TYPE-0024, BUG-0155
+#[test]
+fn an_unused_option_binding_is_offered_only_the_explicit_discard() {
+    let root = project("unused-option", UNUSED_OPTION);
+    let diagnostic = first_diagnostic(&root);
+    assert_eq!(diagnostic["code"], "E1120", "{diagnostic}");
+    let fixes = diagnostic["fixes"].as_array().expect("fixes");
+    assert_eq!(fixes.len(), 1, "{diagnostic}");
+    assert_eq!(fixes[0]["applicability"], "review");
+    assert_eq!(
+        apply(UNUSED_OPTION, &fixes[0]),
+        UNUSED_OPTION.replace("erg found = maybe();", "drop(maybe());")
+    );
+}
+
+/// REQ-TYPE-0024, BUG-0155
+#[test]
+fn actus_fix_lists_the_fixes_of_an_unused_binding_and_applies_none() {
+    let root = project("unused-fix-lists", UNUSED_PROPAGATING);
+    let output = actus(&root, &["fix"]);
+    assert_eq!(output.status.code(), Some(1), "{}", stdout(&output));
+    assert_eq!(fs::read_to_string(root.join("src/main.act")).unwrap(), UNUSED_PROPAGATING);
+    let text = stdout(&output);
+    assert!(text.contains("review fixes left (not applied):"), "{text}");
+    assert!(text.contains("E1120 src/main.act:6:5: replace the unused binding with `?`"), "{text}");
+    assert!(text.contains("no fixes to apply"), "{text}");
+}
+
+const UNUSED_UNIT_VARIANT: &str = "verb main() {\n    erg none = Option[Int].None;\n}\n";
+
+/// REQ-TYPE-0024, BUG-0155
+#[test]
+fn an_unused_binding_of_a_unit_variant_gets_no_drop_fix_because_drop_reads_a_call() {
+    let root = project("unused-unit", UNUSED_UNIT_VARIANT);
+    let diagnostic = first_diagnostic(&root);
+    assert_eq!(diagnostic["code"], "E1120", "{diagnostic}");
+    assert!(diagnostic["fixes"].as_array().is_none_or(|fixes| fixes.is_empty()), "{diagnostic}");
+}

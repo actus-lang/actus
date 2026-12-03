@@ -102,7 +102,7 @@ fn a_written_copy_of_a_pack_is_accepted_wherever_a_value_is_stored() {
         erg holder = Holder { held: copy(value: abs source), }; \
         holder.held = copy(value: abs source); \
         erg items: Array[Cell, 2] = Array[Cell, 2](); items[0] = copy(value: abs source); \
-        erg option = Option[Cell].Some(copy(value: abs source)); \
+        erg option = Option[Cell].Some(copy(value: abs source)); drop(option); \
         erg lent = copy(value: abs source); take(held: erg lent); println(int: source.kind);";
     analyze_source(&format!("{declarations}verb main() {{ {stored} }}"))
         .expect("a written copy leaves the source usable in every position");

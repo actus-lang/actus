@@ -116,7 +116,10 @@ fn a_payload_rejects_a_source_that_cannot_be_moved() {
 #[test]
 fn a_payload_still_accepts_fresh_values_and_scalar_sources() {
     for (label, body) in [
-        ("fresh arena", "erg holder = Option[Arena[64]].Some(Arena[64]()); println(int: 1);"),
+        (
+            "fresh arena",
+            "erg holder = Option[Arena[64]].Some(Arena[64]()); erg seen = case abs holder { Option.Some(_) => 1, Option.None => 0, }; println(int: 1);",
+        ),
         ("fresh buffer", "erg holder = Mine.Buffer(Buffer[4]); println(int: 1);"),
         (
             "moved arena is not used again",
@@ -128,11 +131,11 @@ fn a_payload_still_accepts_fresh_values_and_scalar_sources() {
         ),
         (
             "result scalar stays readable",
-            "erg count: Int = 1; erg holder = Result[Int, Int].Ok(count); println(int: count);",
+            "erg count: Int = 1; erg holder = Result[Int, Int].Ok(count); erg seen = case abs holder { Result.Ok(_) => 1, Result.Err(_) => 0, }; println(int: count);",
         ),
         (
             "placed value read before the arena moves",
-            "erg source: Arena[64] = Arena[64](); erg node = place(arena: ins source, value: Node { value: 1, }); println(int: node.value); erg holder = Option[Arena[64]].Some(source);",
+            "erg source: Arena[64] = Arena[64](); erg node = place(arena: ins source, value: Node { value: 1, }); println(int: node.value); erg holder = Option[Arena[64]].Some(source); erg seen = case abs holder { Option.Some(_) => 1, Option.None => 0, };",
         ),
     ] {
         analyze_main(body).unwrap_or_else(|error| panic!("{label}: {error:?}"));

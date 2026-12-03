@@ -24,4 +24,4 @@ pub use pack_layout::PackLayoutError;
 pub use realtime::RealtimeError;
 pub use role_method::RoleMethodError;
 pub use scalar_view_type::ScalarViewTypeError;
-pub use unhandled_value::{UnhandledCarrier, UnhandledValue};
+pub use unhandled_value::{UnhandledCarrier, UnhandledValue, UnusedBinding};

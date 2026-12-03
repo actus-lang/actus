@@ -152,6 +152,8 @@ mod try_positions;
 mod type_error_locations;
 #[path = "semantic/unhandled_results.rs"]
 mod unhandled_results;
+#[path = "semantic/unused_result_bindings.rs"]
+mod unused_result_bindings;
 #[path = "semantic/unwritten_hand_over.rs"]
 mod unwritten_hand_over;
 #[path = "semantic/view_lifetimes.rs"]

@@ -56,8 +56,8 @@ fn a_literal_takes_the_type_of_an_enum_payload() {
     assert_accepted(
         "enum E { V(u8), W { n: Usize, }, } verb main() -> Int { erg e = E.V(1); erg w = E.W(n: 2); return 0; }",
     );
-    assert_accepted("verb main() -> Int { erg o = Option[u8].Some(2); return 0; }");
-    assert_accepted("verb main() -> Int { erg r = Result[u8, Int].Ok(4); return 0; }");
+    assert_accepted("verb main() -> Int { erg o = Option[u8].Some(2); drop(o); return 0; }");
+    assert_accepted("verb main() -> Int { erg r = Result[u8, Int].Ok(4); drop(r); return 0; }");
 }
 
 #[test]

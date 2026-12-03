@@ -37,15 +37,19 @@ impl Analyzer {
         Ok(())
     }
 
+    /// REQ-TYPE-0023: resolving a name is a mention of the binding, which counts as its use.
     pub(super) fn binding(&self, name: &str, span: SourceSpan) -> Result<usize, SemanticError> {
-        self.scopes
+        let index = self
+            .scopes
             .iter()
             .rev()
             .find_map(|scope| scope.bindings.get(name).or_else(|| scope.retired.get(name)).copied())
             .ok_or_else(|| SemanticError {
                 kind: SemanticErrorKind::UndeclaredIdentifier { name: name.to_owned() },
                 span,
-            })
+            })?;
+        self.used_bindings.borrow_mut().insert(index);
+        Ok(index)
     }
 
     pub(super) fn enter_scope(&mut self, span: SourceSpan) {

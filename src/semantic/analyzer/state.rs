@@ -136,6 +136,12 @@ pub(crate) struct Analyzer {
     pub(crate) current_realtime: bool,
     pub(crate) current_bounded: Option<crate::ast::BoundedContract>,
     pub(crate) current_verb_name: Option<String>,
+    /// Every binding that a name resolved to since the verb began (REQ-TYPE-0023). A binding is
+    /// used when its name is mentioned anywhere in its scope, whatever the role or the path.
+    pub(crate) used_bindings: std::cell::RefCell<HashSet<usize>>,
+    /// The `erg` bindings of the verb being analysed that hold a `Result` or an `Option`, which
+    /// are reported at the end of the verb when nothing used them (REQ-TYPE-0023).
+    pub(crate) unhandled_candidates: Vec<super::statements::UnhandledCandidate>,
 }
 
 impl Analyzer {

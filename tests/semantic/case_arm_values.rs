@@ -95,7 +95,7 @@ fn an_arm_ending_in_a_constructor_written_with_a_semicolon_has_that_value() {
     let source = "verb pick() -> Option[Int] { erg o = Option[Int].Some(1); \
 return case dat o { Option.None => Option[Int].Some(2), \
 Option.Some(_) => { Option[Int].None; }, }; } \
-verb main() -> Int { erg r: Option[Int] = pick(); return 0; }";
+verb main() -> Int { erg r: Option[Int] = pick(); drop(r); return 0; }";
     assert_eq!(analyze_source(source), None);
 }
 

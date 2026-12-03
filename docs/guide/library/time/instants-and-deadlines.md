@@ -8,7 +8,7 @@ ordered within that provider domain, but its origin is unspecified:
 ```actus
 erg started: Instant = now();
 # perform bounded work here
-erg elapsed = elapsed_since(earlier: abs started);
+erg elapsed = elapsed_since(earlier: abs started)?;
 ```
 
 `instant_ticks` exposes the provider tick only for same-domain diagnostics or

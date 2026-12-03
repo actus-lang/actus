@@ -42,8 +42,8 @@ bounded wait decision.
 
 ```actus
 erg timer: Timer = timer_one_shot();
-erg armed = timer_arm(timer: ins timer, delay: abs budget);
-erg poll = timer_poll(timer: ins timer);
+timer_arm(timer: ins timer, delay: abs budget)?;
+erg poll = timer_poll(timer: ins timer)?;
 ```
 
 Handle `InvalidTimerState` if the surrounding lifecycle can poll or arm at an

@@ -67,7 +67,7 @@ fn accepts_reading_a_scalar_after_passing_it_to_an_erg_parameter() {
 /// REQ-COPY-0018
 #[test]
 fn accepts_reading_a_scalar_after_storing_it_in_a_payload_or_a_field() {
-    analyze_main("erg a: Int = 1; erg o = Option[Int].Some(a); return a;")
+    analyze_main("erg a: Int = 1; erg o = Option[Int].Some(a); drop(o); return a;")
         .expect("an enum payload copies a scalar");
     analyze_main("erg a: Int = 1; erg s = Slot { number: a, }; return a + s.number;")
         .expect("a field initializer copies a scalar");
@@ -85,8 +85,10 @@ fn accepts_a_written_copy_as_an_erg_or_dat_argument() {
 /// REQ-COPY-0021
 #[test]
 fn accepts_a_written_copy_as_a_return_a_payload_and_a_field() {
-    analyze_main("erg a: Int = 1; erg o = Option[Int].Some(copy(value: abs a)); return a;")
-        .expect("a copy in a payload");
+    analyze_main(
+        "erg a: Int = 1; erg o = Option[Int].Some(copy(value: abs a)); drop(o); return a;",
+    )
+    .expect("a copy in a payload");
     analyze_main("erg a: Int = 1; erg s = Slot { number: copy(value: abs a), }; return a;")
         .expect("a copy in a field initializer");
     analyze_main("erg a: Int = 1; return copy(value: abs a);").expect("a copy as a return");

@@ -93,7 +93,7 @@ fn rejects_the_method_spelling_of_the_buffer_view_intrinsic() {
 #[test]
 fn a_dot_still_reads_a_field_and_names_an_enum_constructor() {
     let source = "enum Mode { Idle, Busy { code: Int }, } struct P { x: Int, } \
-        verb main() -> Int { erg p = P { x: 1, }; erg mode = Mode.Busy(code: 2); erg idle = Mode.Idle; erg o = Option[Int].Some(1); return p.x; }";
+        verb main() -> Int { erg p = P { x: 1, }; erg mode = Mode.Busy(code: 2); erg idle = Mode.Idle; erg o = Option[Int].Some(1); drop(o); return p.x; }";
     analyze_source(source).expect("field reads and enum constructors are not calls");
 }
 

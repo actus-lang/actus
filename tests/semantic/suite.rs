@@ -435,7 +435,7 @@ fn validates_result_returns_and_try_propagation() {
 #[test]
 fn infers_short_result_constructors_from_return_and_binding_contexts() {
     analyze_source(
-        "enum IoError { Failed, } verb consume(dat result: Result[Int, IoError]) { } verb success() -> Result[Int, IoError] { erg result: Result[Int, IoError] = Ok(1); consume(result: Ok(2)); return case 0 { 0 => Ok(3), _ => Err(IoError.Failed), }; } verb failure() -> Result[Int, IoError] { return Err(IoError.Failed); }",
+        "enum IoError { Failed, } verb consume(dat result: Result[Int, IoError]) { } verb success() -> Result[Int, IoError] { erg result: Result[Int, IoError] = Ok(1); drop(result); consume(result: Ok(2)); return case 0 { 0 => Ok(3), _ => Err(IoError.Failed), }; } verb failure() -> Result[Int, IoError] { return Err(IoError.Failed); }",
     )
     .expect("short Result constructors should use return, binding, argument, and case types");
 }

@@ -17,7 +17,7 @@ heap object, or own a scheduler entry.
 
 ```actus
 erg timer: Timer = timer_one_shot();
-timer_arm(timer: ins timer, delay: abs duration);
+timer_arm(timer: ins timer, delay: abs duration)?;
 ```
 
 Before the deadline, `timer_poll` returns `Pending`. At or after the deadline,
@@ -34,11 +34,11 @@ Configure a fresh timer with a positive period:
 
 ```actus
 erg timer: Timer = timer_one_shot();
-erg configured = timer_periodic(
+timer_periodic(
     timer: ins timer,
     period: abs period,
     policy: abs MissedTickPolicy.CatchUp,
-);
+)?;
 ```
 
 A zero period returns `InvalidTimerPeriod`. Configuration of a timer outside

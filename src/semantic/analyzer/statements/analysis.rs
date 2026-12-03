@@ -216,6 +216,7 @@ impl Analyzer {
             span,
         )?;
         self.record_owner_type_links(name, declared_type_name, initializer, span)?;
+        self.register_unhandled_candidate(role, name, binding_index, initializer, span);
         Ok(())
     }
 

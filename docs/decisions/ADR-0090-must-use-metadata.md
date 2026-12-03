@@ -123,4 +123,66 @@ The programs of the repository that discarded a `Result` or an `Option` are
 migrated by meaning: `?` where the error has to reach the caller, `drop(...)`
 where the value is deliberately ignored, and a `case` where a test has to fail
 on the error. The unused binding of a `Result` or an `Option` (`erg r = f();`
-that nothing reads) is a separate step and is not part of this extension.
+that nothing reads) is not part of this extension; the next one covers it.
+
+## Extension 2026-12-03, step 2: a binding that nothing uses
+
+### The argument from the role model
+
+`erg r = f();` makes the binding `r` the owner of the value that `f` produced.
+When `f` returns a `Result` or an `Option`, that value carries an outcome: an
+error, or the absence of a value. The owner is the only participant that can
+take part in the outcome, by giving the value a role in an action (`abs r` to
+an observer, `ins r` lent for a call, `dat r` handed over), by matching it with
+`case`, by returning it, by propagating it with `?`, or by ending it on purpose
+with `drop(r)`. A binding that is declared and then never mentioned again is
+an owner of a value in the active state whose scope ends with no participant
+having taken part in the outcome: the value is produced, held, and dropped by
+the cleanup of the scope without anyone looking at what it carried. It is the
+rule of the extension above seen from the binding instead of from the
+statement. The statement `f();` discards the value at the end of the statement;
+the binding `erg r = f();` discards it at the end of the scope, and writing the
+binding does not change that nobody handled it.
+
+The explicit end of the value is the same act as before: `drop(r);` on the
+binding, or `drop(f());` where no binding is needed. A binding whose only use is
+`drop(r)` is handled, because `drop` is an action with the binding as its
+participant. Actus has no wildcard binding and no name that exempts a binding
+(a leading `_` is not special): the author says "ignored" with the verb that
+ends a value, not with a spelling of the name.
+
+The check counts the use over the whole scope of the binding and is not path
+sensitive. A binding that one branch uses and another does not is used: the
+participant takes part in the outcome on a path, and telling the other paths
+apart is a different analysis that this step does not make. An assignment that
+gives a binding a new value before it was used (`r = g();`) is not examined
+either: the name is mentioned, so the binding counts as used, and the value that
+was replaced is not reported.
+
+### Rules
+
+[REQ-TYPE-0023] A binding declared with `erg` that holds a `Result` or an
+`Option` and is never used in its scope is rejected with `E1120`, with the same
+built-in reasons as REQ-TYPE-0018. The binding is used when its name is
+mentioned anywhere in its scope after the declaration: read, passed as an
+argument in any role, matched by `case`, returned, assigned from, assigned to,
+used with `?`, or given to `drop`. The use is counted over the whole scope, not
+per path. The error spans the declaration `erg x = EXPR;` and its message names
+the binding. A binding of any other type is not affected, and neither is the
+value of a verb marked `meta must_use` that is not a `Result` or an `Option`.
+
+[REQ-TYPE-0024] The fix of that `E1120` is `review`, never `safe`, and
+`actus fix` lists it and applies nothing. It replaces the whole declaration
+`erg x = EXPR;` by the statement `drop(EXPR);` when `EXPR` is a call or a
+constructor (a fresh value that `drop` accepts, REQ-TYPE-0020), and also by
+`EXPR?;` when the enclosing verb returns a `Result` with the error type of
+`EXPR` (the compatibility rule of `?`, REQ-TYPE-0021). An `Option` is offered
+only `drop`, and an initializer that is not a call or a constructor gets no
+`drop` fix.
+
+### Consequences
+
+The programs that bound a `Result` or an `Option` and never used it are
+migrated by meaning, as in the extension above: `?` where the error has to
+reach the caller, `drop(f());` where the value is deliberately ignored, and a
+`case` where the outcome is handled.
