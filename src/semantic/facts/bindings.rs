@@ -1,4 +1,4 @@
-use crate::ast::Role;
+use crate::ast::{PrimitiveType, Role, primitive_type};
 use crate::lexer::SourceSpan;
 use crate::semantic::{AccessState, OwnershipEvent, OwnershipState, PlaceState, SemanticModel};
 
@@ -25,6 +25,10 @@ pub struct BindingFact {
     /// analysis recorded them (ADR-0128). `ownership` and `access` are the
     /// state after the last of them.
     pub history: Vec<OwnershipEvent>,
+    /// Whether the declared type is a scalar type, a value that has no
+    /// ownership state (ADR-0126). A client reads this instead of inferring
+    /// it from the spelling of `type_name`.
+    pub scalar: bool,
     pub span: SourceSpan,
     /// Present when the type supports checked indexing.
     pub indexed: Option<IndexedTypeFact>,
@@ -68,6 +72,7 @@ pub(super) fn binding_facts(model: &SemanticModel) -> Vec<BindingFact> {
                 name: binding.name.clone(),
                 role: binding.role.clone(),
                 indexed: indexed_type_fact(&type_name),
+                scalar: is_scalar_type_name(&type_name),
                 type_name,
                 ownership: binding.ownership.clone(),
                 access: binding.access.clone(),
@@ -76,6 +81,15 @@ pub(super) fn binding_facts(model: &SemanticModel) -> Vec<BindingFact> {
             }
         })
         .collect()
+}
+
+/// REQ-COPY-0017: the scalar types are `Int`, `Bool`, `Usize`, the fixed-width
+/// integers, and the floats; every one of them is a value without ownership state.
+/// REQ-COPY-0027: a binding fact says whether its declared type is a scalar.
+fn is_scalar_type_name(type_name: &str) -> bool {
+    matches!(type_name, "Int" | "Bool")
+        || primitive_type(type_name)
+            .is_some_and(|primitive| !matches!(primitive, PrimitiveType::Void))
 }
 
 fn indexed_type_fact(type_name: &str) -> Option<IndexedTypeFact> {

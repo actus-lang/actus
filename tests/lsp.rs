@@ -7,6 +7,8 @@ mod lsp_diagnostics;
 mod lsp_imported_diagnostics;
 #[path = "lsp/memory_graph.rs"]
 mod lsp_memory_graph;
+#[path = "lsp/memory_graph_history.rs"]
+mod lsp_memory_graph_history;
 #[path = "lsp/navigation.rs"]
 mod lsp_navigation;
 #[path = "lsp/performance.rs"]

@@ -33,6 +33,28 @@ and target capabilities) are compiler-owned: `SemanticFacts::collect` in
 no protocol type. The language server only renders them, adding LSP ranges and
 JSON, so another front end reads the same facts without touching `src/lsp/`.
 
+### Memory graph
+
+`actus/memoryGraph` builds `nodes`, `edges` and `transitions` from the same
+facts. Every binding node has `scalar` (`true` for a scalar type, which has no
+ownership state). `transitions` lists, per binding and in binding order, the
+declaration entry (`source: "semantic-analysis"`) and then one entry per event
+of the ownership history in the order the compiler recorded them
+(`source: "ownership-history"`, ADR-0128). An event entry has `node`, `kind`
+(`moved`, `dropped`, `reinitialized`, `frozen`, `released`, `loaned`,
+`returned`, `restored`, `joined`), `from` and `to` (`{ownership, access}`),
+`range` (UTF-16 LSP range of the cause) and `cause`, an object with a `kind`
+(for example `datArgument`, `view`, `loan`, `branchStart`) and the names it
+involves (`callee`, `parameter`, `borrowId`, `loanId`, `holder`, `construct`).
+For `erg data` moved by `take(bytes: dat data)`:
+
+```json
+{"node":"binding:2","kind":"moved","from":{"ownership":"Active","access":"Mutable"},"to":{"ownership":"Moved","access":"Mutable"},"range":{"start":{"line":5,"character":24},"end":{"line":5,"character":28}},"cause":{"kind":"datArgument","callee":"take","parameter":"bytes"},"source":"ownership-history"}
+```
+
+The cleanup nodes stay the compiler's cleanup plan (`actions`). A document
+that has no analysis answers `transitions: []`.
+
 ### Quick fixes
 
 The server offers the fixes of `actus check --format json` as `quickfix` code

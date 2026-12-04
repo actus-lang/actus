@@ -126,3 +126,67 @@ changed, and gives phase 57 no events to work with.
 Rejected for this decision. The history must first be shown to agree with the
 current analysis everywhere. Changing the rules is phase 57's work, with its
 own ADR.
+
+## 2026-12-04: the memory graph carries the history
+
+The "Uses" section says the language server may fill the `transitions` of its
+memory graph from the history. This section makes it the rule. The extension
+panel shows compiler facts only; before this change `transitions` held one
+entry per binding, from `null` to its declared state, and a client that wanted
+to show how a participant got into that state had to guess it from the source.
+
+No language rule changes: no participant, role or state is added, and the
+event records, the states and the analysis stay as they are. The language
+server only sends what the compiler recorded.
+
+- [REQ-OWN-0082] `transitions` of `actus/memoryGraph` lists, for every binding
+  of the document, first the declaration entry it has always had
+  (`source: "semantic-analysis"`), then one entry per event of the binding's
+  history, in the order the analyzer recorded them (`source:
+  "ownership-history"`). The whole list is ordered by binding index, then by
+  recorded order. An event entry has `node` (the binding node id), `kind` (the
+  event kind in lower camel case: `moved`, `dropped`, `reinitialized`,
+  `frozen`, `released`, `loaned`, `returned`, `restored`, `joined`), `from` and
+  `to` (each `{ "ownership", "access" }` in the state names of the semantic
+  model; `from` is the state after the binding's previous event, and
+  `Active` / `Mutable` before the first), `range` (the span of the cause, in
+  the same UTF-16 conversion as the nodes) and `cause`. A document that has no
+  analysis answers `transitions: []` as before.
+- The `cause` is an object whose `kind` names the construct in lower camel
+  case (`datArgument`, `ergArgument`, `explicitDrop`, `view`, `viewEnded`,
+  `loan`, `loanEnded`, `branchStart`, `branchJoin`, and the rest of
+  `OwnershipCause`) and whose other properties carry the names it involves:
+  `callee` and `parameter` of an argument or a loan, `borrowId` of a view,
+  `loanId` of a loan, `holder` (the node id of the binding a view is stored
+  in, or `null`), `construct` (`if`, `case`, `loop`, `shortCircuit`) of a
+  branch start or join, `field` and `struct`.
+- [REQ-COPY-0027] A binding node of the memory graph (and a binding of
+  `actus/semanticModel`) carries `scalar: true` when its declared type is a
+  scalar type of REQ-COPY-0017, and `false` otherwise, so a client never
+  infers it from the spelling of a type.
+- The change is additive: `schemaVersion` stays 1, and the existing fields and
+  entries keep their meaning. `actus/semanticModel` gains `scalar` and a
+  `history` array on each binding, the events with the state after each one;
+  the memory graph builds its entries from it.
+
+One binding of a small program, in the order the list gives it:
+
+```text
+verb take(dat bytes: Buffer) { }
+verb main(abs flag: Bool) -> Int {
+    erg data = Buffer[2];
+    if flag { take(bytes: dat data); return 0; }
+    else { abs view = ref data; }
+    return 1;
+}
+```
+
+```json
+{"node":"binding:2","from":null,"to":"Active","source":"semantic-analysis"}
+{"node":"binding:2","kind":"moved","from":{"ownership":"Active","access":"Mutable"},"to":{"ownership":"Moved","access":"Mutable"},"cause":{"kind":"datArgument","callee":"take","parameter":"bytes"},"source":"ownership-history"}
+{"node":"binding:2","kind":"restored","from":{"ownership":"Moved","access":"Mutable"},"to":{"ownership":"Active","access":"Mutable"},"cause":{"kind":"branchStart","construct":"if"},"source":"ownership-history"}
+{"node":"binding:2","kind":"frozen","from":{"ownership":"Active","access":"Mutable"},"to":{"ownership":"Active","access":{"state":"Frozen","borrowIds":[0]}},"cause":{"kind":"view","borrowId":0,"holder":null},"source":"ownership-history"}
+{"node":"binding:2","kind":"released","from":{"ownership":"Active","access":{"state":"Frozen","borrowIds":[0]}},"to":{"ownership":"Active","access":"Mutable"},"cause":{"kind":"viewEnded","borrowId":0},"source":"ownership-history"}
+```
+
+(each entry also has its `range`; they are left out here.)

@@ -126,6 +126,8 @@ fn bindings(source: &str, index: &LineIndex, facts: &[BindingFact]) -> Vec<Value
                 "ownership": ownership_name(&fact.ownership),
                 "access": access_name(&fact.access),
                 "range": source_range(source, index, fact.span),
+                "scalar": fact.scalar,
+                "history": super::history::events_json(source, index, &fact.history),
             });
             if let Some(indexed) = &fact.indexed {
                 result["indexed"] = indexed_type_value(indexed);
@@ -325,7 +327,7 @@ fn target_capabilities(target: &TargetFacts) -> Value {
     })
 }
 
-fn source_range(source: &str, index: &LineIndex, span: SourceSpan) -> LspRange {
+pub(super) fn source_range(source: &str, index: &LineIndex, span: SourceSpan) -> LspRange {
     let start = index.position(source, span.start.min(source.len()));
     let end = index.position(source, span.end.min(source.len()).max(span.start.min(source.len())));
     LspRange { start, end }
@@ -345,7 +347,7 @@ fn role_name(role: &crate::ast::Role) -> &'static str {
     }
 }
 
-fn ownership_name(state: &OwnershipState) -> Value {
+pub(super) fn ownership_name(state: &OwnershipState) -> Value {
     match state {
         OwnershipState::Active => json!("Active"),
         OwnershipState::Moved => json!("Moved"),
@@ -356,7 +358,7 @@ fn ownership_name(state: &OwnershipState) -> Value {
     }
 }
 
-fn access_name(state: &AccessState) -> Value {
+pub(super) fn access_name(state: &AccessState) -> Value {
     match state {
         AccessState::Mutable => json!("Mutable"),
         AccessState::Frozen { borrow_ids } => json!({"state":"Frozen","borrowIds":borrow_ids}),
