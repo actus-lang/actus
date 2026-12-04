@@ -1,5 +1,6 @@
 mod accessors;
 mod checksum;
+mod constraint;
 mod dependencies;
 mod loading;
 mod lockfile;
@@ -14,6 +15,7 @@ mod version;
 
 pub use crate::codegen::BackendKind;
 pub use crate::target::{EntryContract, LinkerFlavor, RelocationModel, SymbolVisibility};
+pub use constraint::VersionConstraint;
 pub use loading::package_identity;
 pub use lockfile::{ActusLock, LockedPackage, LockfileError};
 pub(crate) use lockfile_policy::MissingLockfile;
@@ -25,7 +27,7 @@ pub use types::{
     CompilerConfiguration, ConfigurationError, LinkLibrary, NativeBackendConfiguration,
     PackageIdentity,
 };
-pub use version::{Version, VersionConstraint, VersionError};
+pub use version::{PreReleaseIdentifier, Version, VersionError};
 
 #[cfg(test)]
 mod tests;

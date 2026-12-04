@@ -114,9 +114,27 @@ sources are not part of phase 1 (see [R17]).
 
 ### Versions and resolution
 
-[R6, PKG] Versions follow semantic versioning. A requirement is `^x.y.z` (the
-default when only a version is written), `~x.y.z`, `=x.y.z`, or a range
-`>=a, <b`. Pre-release versions are selected only when a requirement names one.
+[R6, PKG] Versions follow semantic versioning 2.0, and a requirement is read
+the way semantic versioning tools read it:
+
+- [REQ-PKG-0003] A requirement is `^x.y.z`, `~x.y.z`, `=x.y.z`, or one or more
+  comparators `>=`, `>`, `<` and `<=` joined by `, ` (for example
+  `>=1.2, <2`). A version written without an operator is a caret requirement,
+  so `1.2.3` means `^1.2.3`. The minor and patch numbers may be left out
+  (`^1.2`, `~1`). Build metadata (`+...`) is rejected with a message that says
+  so.
+- [REQ-PKG-0004] A caret requirement allows every version that does not change
+  the leftmost non-zero number: `^1.2.3` is `>=1.2.3, <2.0.0`, `^0.3.1` is
+  `>=0.3.1, <0.4.0`, and `^0.0.3` is `=0.0.3`. A tilde requirement allows the
+  versions of the named minor version: `~1.2.3` is `>=1.2.3, <1.3.0`, and `~1`
+  is `>=1.0.0, <2.0.0`.
+- [REQ-PKG-0005] Versions are ordered by semantic versioning 2.0: a version
+  with a pre-release part is lower than its release (`1.2.3-alpha.1` is lower
+  than `1.2.3`), and pre-release parts are compared identifier by identifier,
+  numeric identifiers by value, others lexically in ASCII order, a numeric
+  identifier lower than an alphanumeric one, and a shorter part lower than a
+  longer one that starts with it. A pre-release version is selected only by a
+  requirement that names a pre-release of the same `major.minor.patch`.
 
 [R7, PKG] Resolution is **minimal version selection**: for every package, the
 selected version is the highest of the minimum versions that the root and the

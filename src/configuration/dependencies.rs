@@ -87,7 +87,7 @@ fn visit_dependency_specs(
     for (name, specification) in dependencies {
         match specification {
             DependencySpec::Version(version) => {
-                super::version::validate_constraint(&version).map_err(|error| {
+                super::constraint::validate_constraint(&version).map_err(|error| {
                     ConfigurationError::new(format!(
                         "InvalidVersionConstraint for `{name}`: {error}"
                     ))
@@ -225,7 +225,7 @@ fn validate_dependency_version(
         return Ok(());
     };
     let constraint =
-        super::version::VersionConstraint::parse(constraint_text_value).map_err(|error| {
+        super::constraint::VersionConstraint::parse(constraint_text_value).map_err(|error| {
             ConfigurationError::new(format!("InvalidVersionConstraint for `{name}`: {error}"))
         })?;
     let package_version =
@@ -237,7 +237,7 @@ fn validate_dependency_version(
     }
     Err(ConfigurationError::new(format!(
         "VersionConflict: dependency `{name}` requires `{}` but package provides `{package_version_text}`",
-        constraint_text(constraint)
+        constraint
     )))
 }
 
@@ -256,18 +256,4 @@ fn record_package(
     }
     graph.packages.push(package);
     Ok(())
-}
-
-fn constraint_text(constraint: super::version::VersionConstraint) -> String {
-    match constraint {
-        super::version::VersionConstraint::Exact(version) => {
-            format!("={}.{}.{}", version.major, version.minor, version.patch)
-        }
-        super::version::VersionConstraint::Compatible(version) => {
-            format!("^{}.{}.{}", version.major, version.minor, version.patch)
-        }
-        super::version::VersionConstraint::GreaterOrEqual(version) => {
-            format!(">={}.{}.{}", version.major, version.minor, version.patch)
-        }
-    }
 }

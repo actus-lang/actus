@@ -41,8 +41,8 @@ fn resolves_basic_semver_constraints() {
 
 #[test]
 fn rejects_invalid_semver_constraints() {
-    assert!(VersionConstraint::parse("~1.0.0").is_err());
-    assert!(VersionConstraint::parse("^1.0").is_err());
+    assert!(VersionConstraint::parse("^1.0.0.0").is_err());
+    assert!(VersionConstraint::parse("^1.0.0+build").is_err());
 }
 
 #[test]
