@@ -1,0 +1,318 @@
+# ADR-0139: Package Registry
+
+- Date: 2026-12-04
+- Scope: remote package sources, version resolution, publishing, the
+  compatibility of published interfaces, and the effects a dependency may bring
+
+## Status
+
+Proposed. The design questions were decided by the owner on 2026-12-04 (see
+"Decisions taken"); nothing is implemented yet. The draft rules are labelled
+`[R1]` … `[R17]`, each with the requirement area it will belong to. They receive
+stable `REQ-PKG-<NNNN>` or `REQ-EFF-<NNNN>` identifiers (ADR-0131) in the change
+that implements phase 1, together with the tests that cite them, and this record
+becomes Accepted then. The new area `PKG` is added in the same change to
+AGENTS.md, ADR-0131 and `AREAS` in `tests/traceability/identifiers.rs`. Until
+then the draft rules are not requirements and the traceability check does not
+read them.
+
+## Context
+
+ADR-0009 already defines the package as the distribution and dependency
+boundary, the `[dependencies]` table of `Actus.toml`, and `Actus.lock` as the
+exact, reproducible resolution with content hashes. The compiler has the pieces
+of a registry, but only on the local disk:
+
+- `actus publish` builds a deterministic package archive
+  (`src/packaging.rs`: files sorted, fixed headers) and records its checksum;
+- `src/registry/` holds a local registry (`index.toml` and `packages/`), a
+  package cache and a `TrustPolicy` that verifies an archive against its
+  checksum before it is accepted;
+- the lockfile records a dependency source as `path` or `registry`.
+
+What is missing is a registry that other machines can read: a published index,
+downloads, version requirements wider than one exact version, a way to publish
+without a shared disk, and a page where people find packages. Today twin-e is
+the only Actus project, so nothing breaks if the design starts clean and strict;
+it must still be right for projects that come later, including safety-critical
+ones that build without network access.
+
+Most of this record is a toolchain decision: it adds no participant, role or
+state to an Actus program. Two parts are argued from the role model because
+they are about what a verb promises to the participants of a call: the
+compatibility of published interfaces ([R12], [R13]) and the effects a
+dependency may perform ([R14], [R15]).
+
+## Decision
+
+### Index: static files, one per package
+
+[R1, PKG] A registry is a base URL that serves static files. `config.json` at
+the base names the download location of archives. The index has one file per
+package at `index/<owner>/<name>`. Each line of the file is one JSON object for
+one published version: full name, version, `sha256` of the archive,
+dependencies with their requirements, the minimum compiler version, the
+runtime profile (`core`, `freestanding` or `std`), the effect set of the public
+interface ([R14]), the interface hash ([R12]), and `yanked`.
+
+Reason: a client reads only the files of the packages it resolves, a few
+kilobytes each, in parallel, from a content delivery network. There is no index
+to clone and no server code on the read path, so reads are fast, cheap to host
+and trivial to mirror or copy for a build without network.
+
+### Archives are immutable
+
+[R2, PKG] A published version is never changed or deleted. Its archive is
+served at an immutable URL and is accepted only when its `sha256` equals the
+index line and, after resolution, the `Actus.lock` entry. A version can be
+**yanked**: a new resolution does not select it, but a lockfile that names it
+still builds.
+
+### Names belong to an owner
+
+[R3, PKG] A published package has a full name `<owner>/<name>`. `<owner>` is a
+GitHub user or organisation, and only that owner may publish under it ([R11]
+says how this is proven). `<owner>` and `<name>` are lower case ASCII letters,
+digits and `_`, start with a letter and are at most 64 characters each. A name
+that equals an existing name of the same owner once every `_` is removed from
+both is rejected, so look-alike names cannot be taken. The owner `actus` and the
+names `std` and `core` are reserved.
+
+[R4, PKG] In `Actus.toml` the key of a dependency is its local name, and the
+local name is the name the program imports:
+
+```toml
+[dependencies]
+wire = { package = "actus-lang/wire", version = "^1.0" }
+```
+
+```actus
+import wire;
+```
+
+Two dependencies with the same `<name>` from different owners can live in one
+project under different local names. The owner never appears in Actus source.
+
+### Where dependencies come from
+
+[R5, PKG] A dependency is a registry package (as above), a registry package of
+a named registry, or a local package:
+
+```toml
+[dependencies]
+wire = { package = "actus-lang/wire", version = "^1.0" }
+serial = { package = "work/serial", version = "^1.2", registry = "work" }
+board = { path = "../board" }
+
+[registries]
+work = "https://packages.example.com"
+```
+
+The default registry is `https://packages.actus-lang.org`. The lockfile records
+the source as `registry+<base URL>` or `path`, with the archive checksum. Git
+sources are not part of phase 1 (see [R17]).
+
+### Versions and resolution
+
+[R6, PKG] Versions follow semantic versioning. A requirement is `^x.y.z` (the
+default when only a version is written), `~x.y.z`, `=x.y.z`, or a range
+`>=a, <b`. Pre-release versions are selected only when a requirement names one.
+
+[R7, PKG] Resolution is **minimal version selection**: for every package, the
+selected version is the highest of the minimum versions that the root and the
+selected dependencies require, and never a newer version that nobody asked
+for. The result depends only on the manifests in the graph, not on what was
+published later, so the same manifest resolves to the same graph on every
+machine and on every day. Resolution is linear in the size of the graph; there
+is no search and no backtracking.
+
+[R8, PKG] `actus lock --upgrade` raises the requirements written in
+`Actus.toml` to the newest compatible published versions (`--upgrade <name>`
+for one dependency), writes the manifest, then resolves as [R7] says. An
+upgrade is therefore always a visible change of the manifest, made on request;
+nothing is upgraded by any other command.
+
+[R9, PKG] A build graph holds one version of a package. Types and canonical
+declaration identities (ADR-0068, ADR-0108) belong to one package, so two
+versions of one package in one program would give two distinct types with one
+name. When the requirements cannot meet in one version, `actus lock` fails with
+a diagnostic that names both requirement paths.
+
+### What touches the network
+
+[R10, PKG] Only `actus lock` resolves and writes `Actus.lock` (ADR-0009,
+unchanged). `check`, `build`, `run` and `test` never resolve: they download
+only archives that the lockfile names and that are missing from the cache,
+verify each checksum, and never contact the index. With `--offline` no command
+contacts the network, and a missing archive is an error that names it. A cached
+archive is shared by every project of the user and verified again on each use.
+`actus vendor` copies every archive the lockfile names into the project, and a
+build reads them from there without network. A registry mirror is a copy of the
+static files, so `[registries]` can point at an internal mirror.
+
+### Publishing
+
+[R11, PKG] `actus publish` to a remote registry runs the gates a package must
+pass before it is offered to others: `actus check --strict` (which includes the
+documentation rule of E1840), `actus test`, `actus conformance`, the interface
+check of [R13], and the rule of [R17] on git sources. It then builds the
+deterministic archive and computes its checksum, interface hash and effect set.
+
+Phase 1 needs no registry server. The source of truth is the GitHub repository
+`actus-lang/registry-index`: publishing is a pull request that adds the index
+line. Its CI checks that the pull request comes from the owner of the name,
+rebuilds the archive from the tagged source, checks that it is byte-identical,
+runs the gates again, and after the merge uploads the archive and the index file
+to the registry storage. The history of that repository is the audit record of
+who published what and when. Phase 2 adds direct uploads authenticated with the
+CI provider's OpenID Connect token ("trusted publishing"), which proves the
+owner without a stored token; a personal token (`actus login`) is the fallback.
+
+### Interface compatibility follows the roles (argued from the model)
+
+A public verb is a promise to every caller about the participants of the call:
+which participants take part, in which role, and in which state each one is
+after the call. The caller writes that role again at every call site
+(`archive(log: dat log)`), the way a case ending marks a noun. So a change of a
+role in a public signature is a change the caller has to write: every call
+site that names the old role stops compiling, whatever the direction of the
+change. Moving a parameter from `abs` to `dat` also changes the state of the
+caller's participant after the call (active becomes moved), and from `ins` to
+`dat` it stops coming back.
+
+[R12, PKG] The interface of a package version is the set of its public
+declarations with their full signatures: names, parameters with their roles
+and types, return types, effects, struct and enum shapes, and role methods. Its
+hash is part of the index line.
+
+[R13, PKG] Publishing compares the interface with the highest earlier version
+of the same major version and requires the version step the change needs. It
+is a gate from the first release of the registry:
+
+| Change to a public declaration | Required step |
+| --- | --- |
+| a role of a parameter changes (any of `erg`, `abs`, `ins`, `dat`) | major |
+| a parameter is added, removed, renamed or changes type | major |
+| a return type changes; a declaration is removed or renamed | major |
+| a struct field or enum variant is removed, renamed or changes type | major |
+| an effect is added to a public verb ([R14]) | major |
+| a new public declaration is added | minor |
+| an effect is removed from a public verb | minor |
+| no change to the interface | patch |
+
+Before 1.0.0 the steps shift one place (minor for breaking, patch otherwise),
+as semantic versioning allows. A release whose step is smaller than the change
+requires is rejected with the list of changes.
+
+### The effects a dependency may bring (argued from the model)
+
+Effects (ADR-0091: `blocking`, `clock`, `filesystem`, `network`, `allocation`,
+`entropy`) are part of a verb's signature and propagate to its callers. An
+effect means that the action reaches outside the participants written at the
+call: the file system, the network or the clock take part in it too. A
+dependency that starts to use the network brings a new participant into the
+consumer's program that the consumer never wrote.
+
+[R14, EFF] The effect set of a package version is the union of the effects of
+its public verbs, as the compiler checks them; it is part of the index line and
+is shown on the package page.
+
+[R15, EFF] A dependency may carry an allow-list:
+
+```toml
+[dependencies]
+wire = { package = "actus-lang/wire", version = "^1.0", effects = ["allocation"] }
+```
+
+Resolution rejects a version whose effect set is not a subset of the list, and
+names the effects that are not allowed. Without `effects` any effect set is
+accepted. The rule is enforced from the first release of the registry.
+
+### The standard library
+
+[R16, PKG] `std` stays part of the toolchain (ADR-0050) and is never resolved
+from a registry.
+
+### Git sources, later and narrow
+
+[R17, PKG] Phase 1 has no git sources: local work uses `path`. When git
+sources are added, a git dependency names a full commit hash (never a branch or
+a tag), is allowed only in the root project, and is recorded in the lockfile
+with the commit and a content hash. `actus publish` rejects a package that has
+a git dependency, so everything in the registry stands on immutable, hashed
+archives.
+
+### Commands
+
+`actus add <owner>/<name>[@<requirement>] [--as <local name>]` writes the
+dependency to `Actus.toml` and runs `actus lock`. `actus lock [--upgrade
+[<name>]]`, `actus publish`, `actus vendor`, and in phase 2 `actus yank` and
+`actus login`. Each command gets its own section in the command-line reference
+when it is implemented.
+
+### Hosting
+
+The registry is served at `packages.actus-lang.org` from Cloudflare R2 (index
+files and archives; R2 has no charge for downloads) behind Cloudflare's network,
+where the website already runs. The index repository on GitHub is the source of
+truth and can rebuild the storage. Archives may also be attached to a GitHub
+release of the index repository as a second copy.
+
+### Phases
+
+1. The index format, owner-scoped names with local names, requirements and
+   minimal version selection with `--upgrade`, downloads with checksum
+   verification and the shared cache, `--offline`, `actus add`, `actus vendor`,
+   publishing by pull request to the index repository, and the gates of [R11],
+   including the interface check [R13] and the effect allow-list [R15].
+2. Direct uploads with trusted publishing, `actus yank`, `actus login`, the
+   package pages on the website (description, versions, documentation of the
+   public verbs with their role signatures, effect set), and git sources under
+   [R17].
+
+## Decisions taken (2026-12-04)
+
+1. Names carry an owner (`<owner>/<name>`), and the program imports the local
+   name chosen in `Actus.toml` ([R3], [R4]).
+2. Minimal version selection is the only resolution strategy; upgrades are
+   explicit with `actus lock --upgrade` ([R7], [R8]).
+3. The interface check and the effect allow-list are gates from the first
+   release, while the registry is empty and no published package can break
+   ([R13], [R15]).
+4. No git sources in phase 1; later only a pinned commit in the root project,
+   and never in a published package ([R17]).
+5. The registry is `packages.actus-lang.org` on Cloudflare R2, with
+   `actus-lang/registry-index` on GitHub as the source of truth.
+6. Registry rules use a new area `PKG`; the effect rules [R14] and [R15] use
+   `EFF`.
+
+## Consequences
+
+- A build with a lockfile and a filled cache never touches the network; the
+  registry adds no time to it. A new dependency costs a few small index reads.
+  The cost of a first build is compiling the dependencies, which the unit cache
+  of ADR-0009 pays once per compiler, target and profile.
+- A resolution cannot change because someone published a new version, which
+  suits reproducible and qualified builds.
+- A consumer sees, before adding a package, which effects it brings, and a
+  library author cannot ship a role change or a new effect as a patch.
+- Hosting is static files and archive storage; the only server code before
+  phase 2 is the CI of the index repository.
+
+## Alternatives considered
+
+- **Flat names.** The first to arrive takes the general names, and who may
+  publish needs a separate permission system. Rejected for [R3].
+- **One index cloned with git.** Every client downloads the history of every
+  package; this was the slowest part of registries that used it. Rejected for
+  [R1].
+- **A resolver that searches for the newest compatible versions.** It can pick
+  different graphs on different days and can take long on conflicts. Rejected
+  for [R7].
+- **Several versions of one package in one program.** Conflicts with one type
+  identity per declaration (ADR-0068, ADR-0108). Rejected for [R9].
+- **Reporting the interface and effect checks first and enforcing them later.**
+  Tightening a rule after packages are published breaks them; while the
+  registry is empty the strict rule costs nothing. Rejected for [R13], [R15].
+- **Dependencies on a git branch or tag.** Neither is immutable. Rejected for
+  [R17].
