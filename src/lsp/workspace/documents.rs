@@ -3,6 +3,7 @@ use std::path::PathBuf;
 
 use super::super::queries::cache::{ParseSnapshot, QueryCache};
 use super::position::{LspRange, byte_range};
+use super::published::PublishedDiagnostics;
 use super::state::{MAX_DOCUMENT_BYTES, MAX_OPEN_DOCUMENTS, WorkspaceModel};
 use crate::target::TargetSpec;
 
@@ -17,6 +18,7 @@ pub struct DocumentStore {
     documents: BTreeMap<String, Document>,
     workspace: WorkspaceModel,
     cache: std::cell::RefCell<QueryCache>,
+    published: PublishedDiagnostics,
 }
 
 impl DocumentStore {
@@ -84,6 +86,10 @@ impl DocumentStore {
         document.version = version;
         self.workspace.refresh(&self.documents);
         Ok(())
+    }
+
+    pub(in crate::lsp) fn published_mut(&mut self) -> &mut PublishedDiagnostics {
+        &mut self.published
     }
 
     pub fn get(&self, uri: &str) -> Option<&Document> {

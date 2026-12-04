@@ -155,7 +155,7 @@ pub struct PublishDiagnosticsParams {
     pub diagnostics: Vec<LspDiagnostic>,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct LspDiagnostic {
     pub range: LspRange,
     pub severity: u8,
@@ -166,13 +166,13 @@ pub struct LspDiagnostic {
     pub related_information: Vec<LspRelatedInformation>,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct LspRelatedInformation {
     pub location: LspLocation,
     pub message: String,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct LspLocation {
     pub uri: String,
     pub range: LspRange,

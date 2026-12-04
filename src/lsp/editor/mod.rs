@@ -5,6 +5,8 @@ pub(super) mod diagnostics;
 pub(super) mod formatting;
 pub(super) mod hover;
 pub(super) mod navigation;
+pub(super) mod package_analysis;
+pub(super) mod package_failure;
 pub(super) mod quick_fixes;
 pub(super) mod rename;
 pub(super) mod signature_help;

@@ -15,4 +15,4 @@ use self::{
 };
 use super::editor::{diagnostics, navigation, signature_help};
 use super::queries::{bounds, handlers, memory_graph, semantic, source};
-use super::workspace::{documents, position};
+use super::workspace::{documents, position, published};

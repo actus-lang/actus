@@ -56,7 +56,7 @@ pub(in crate::lsp) fn quick_fixes(
     let overlays = store.source_overlays();
     let mut actions = Vec::new();
     for diagnostic in document_diagnostics(uri, source, &overlays, target) {
-        let published = to_lsp_diagnostic(source, &index, &diagnostic);
+        let published = to_lsp_diagnostic(source, &index, &diagnostic, &overlays);
         if !intersects(&published.range, &requested) || !was_sent(&published, &sent) {
             continue;
         }
