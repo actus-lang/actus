@@ -1,5 +1,6 @@
-use crate::ast::{PrimitiveType, Role, primitive_type};
+use crate::ast::Role;
 use crate::lexer::SourceSpan;
+use crate::semantic::cleanup::is_scalar_type_name;
 use crate::semantic::{AccessState, OwnershipEvent, OwnershipState, PlaceState, SemanticModel};
 
 use super::type_label::type_label;
@@ -81,15 +82,6 @@ pub(super) fn binding_facts(model: &SemanticModel) -> Vec<BindingFact> {
             }
         })
         .collect()
-}
-
-/// REQ-COPY-0017: the scalar types are `Int`, `Bool`, `Usize`, the fixed-width
-/// integers, and the floats; every one of them is a value without ownership state.
-/// REQ-COPY-0027: a binding fact says whether its declared type is a scalar.
-fn is_scalar_type_name(type_name: &str) -> bool {
-    matches!(type_name, "Int" | "Bool")
-        || primitive_type(type_name)
-            .is_some_and(|primitive| !matches!(primitive, PrimitiveType::Void))
 }
 
 fn indexed_type_fact(type_name: &str) -> Option<IndexedTypeFact> {

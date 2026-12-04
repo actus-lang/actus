@@ -19,7 +19,6 @@ rule on the list has a test. The list must be empty before Actus 1.0.
 - REQ-VIEW-0040 — no test rejects `case dat make()` or `f(x: abs make())` with `E1050` or `E1016`.
 - REQ-CLEAN-0045 — no test shows that the value of a nested `?` lives in its generated local until the end of the scope.
 - REQ-CLEAN-0052 — no test rejects a drop contract that takes ownership of its value again.
-- REQ-CLEAN-0053 — no test shows that a scalar is never released and that a scalar moved in the right operand of `&&` or `||` needs no join.
 - REQ-CLEAN-0033 — no native test gives the elements of an array distinct drop output, so the release order (last element first) is not checked.
 - REQ-VIEW-0065 — no test shows that a method not declared `-> abs`, whose receiver is an `abs` binding, is not accepted as an origin-preserving view.
 - REQ-CLEAN-0064 — no test derives a view from a view in the caller and shows that the cleanup plan ends it without a second owned drop.

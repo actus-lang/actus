@@ -128,3 +128,44 @@ fn every_exit_list_belongs_to_the_body_that_planned_it() {
     let owner = binding(&model, "b");
     assert!(early.scopes.iter().any(|scope| releases(&scope.actions, owner)));
 }
+
+/// A scalar is a value without ownership state and is never released, so no exit list of a verb
+/// names one: the scope end and the `return` of this verb release the buffer and nothing else.
+///
+/// REQ-CLEAN-0053, BUG-0182
+#[test]
+fn exit_lists_hold_no_action_for_a_scalar_binding() {
+    let source = "verb work(erg n: Int) -> Int { erg count = 1; erg flag = true; erg wide: u64 = 7; \
+        erg buffer = Buffer[2]; return n + count; } verb main() -> Int { return work(n: 1); }";
+    let (tokens, errors) = scan(source);
+    assert!(errors.is_empty(), "unexpected lexer errors: {errors:?}");
+    let model = analyze(&parse(tokens).expect("source should parse")).expect("source is valid");
+    let buffer = binding(&model, "buffer");
+    let verb = model.verb_cleanups.iter().find(|verb| verb.name == "work").expect("work plans");
+    let scope_actions = model.cleanup_plans[verb.scopes.clone()]
+        .iter()
+        .flat_map(|scope| scope.actions.iter())
+        .collect::<Vec<_>>();
+    let return_actions = model.return_unwind_plans[verb.returns.clone()]
+        .iter()
+        .flat_map(|unwind| unwind.scopes.iter().flat_map(|scope| scope.actions.iter()))
+        .collect::<Vec<_>>();
+    let expected = [&CleanupAction::DropBinding { binding_index: buffer }];
+    assert_eq!(scope_actions, expected);
+    assert_eq!(return_actions, expected);
+}
+
+/// A scalar passed to a `dat` parameter in the right operand of `&&` or `||` is copied, so it
+/// has no state for the join rule (`E1061`) to compare, unlike an owner in the same position.
+///
+/// REQ-CLEAN-0053, BUG-0182
+#[test]
+fn a_scalar_in_a_conditional_operand_needs_no_join() {
+    let source = "verb take(dat value: Int) -> Bool { return value > 0; } \
+        verb main() -> Int { erg n: Int = 1; erg both = n > 0 && take(value: dat n); \
+        erg either = n < 0 || take(value: dat n); if both && either { return n; } return 0; }";
+    let (tokens, errors) = scan(source);
+    assert!(errors.is_empty(), "unexpected lexer errors: {errors:?}");
+    analyze(&parse(tokens).expect("source should parse"))
+        .expect("a scalar moved in a conditional operand needs no join");
+}

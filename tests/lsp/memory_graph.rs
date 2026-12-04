@@ -42,3 +42,36 @@ fn memory_graph_rejects_stale_document_versions_without_guessing() {
 fn has_kind(values: &Value, kind: &str) -> bool {
     values.as_array().into_iter().flatten().any(|entry| entry["kind"] == kind)
 }
+
+/// A scalar is never released, so the cleanup nodes of the graph name no scalar binding: the
+/// only binding released is the buffer, even though the verb also declares scalars.
+///
+/// REQ-CLEAN-0053, BUG-0182
+#[test]
+fn memory_graph_cleanup_actions_name_no_scalar_binding() {
+    let uri = "file:///tmp/actus-lsp-memory-graph-scalar-cleanup.act";
+    let source = "\"\"\"Declares scalars next to a buffer.\"\"\"\nverb work(erg n: Int) -> Int { erg count = 1; erg flag = true; erg wide: u64 = 7; erg buffer = Buffer[2]; return n + count; }\n";
+    let output = run_lsp(vec![
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"initializationOptions":{"actus":{"capabilities":["memoryGraph"]}}}}),
+        json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":uri,"version":1,"text":source}}}),
+        json!({"jsonrpc":"2.0","id":2,"method":"actus/memoryGraph","params":{"textDocument":{"uri":uri,"version":1}}}),
+        json!({"jsonrpc":"2.0","id":3,"method":"shutdown","params":null}),
+        json!({"jsonrpc":"2.0","method":"exit","params":null}),
+    ]);
+    let response = response_with_id(&output, 2);
+    assert_eq!(response["result"]["state"], "available", "{response}");
+    let nodes = response["result"]["nodes"].as_array().expect("nodes");
+    let name_of = |index: &Value| {
+        let id = format!("binding:{index}");
+        nodes.iter().find(|node| node["id"] == id.as_str()).map(|node| node["name"].clone())
+    };
+    let released = nodes
+        .iter()
+        .filter(|node| node["kind"] == "cleanup")
+        .flat_map(|node| node["actions"].as_array().into_iter().flatten())
+        .filter(|action| action["kind"] == "dropBinding")
+        .map(|action| name_of(&action["bindingIndex"]).expect("a released binding is a node"))
+        .collect::<Vec<_>>();
+    assert!(!released.is_empty(), "the buffer is released: {nodes:?}");
+    assert!(released.iter().all(|name| name == "buffer"), "released: {released:?}");
+}
