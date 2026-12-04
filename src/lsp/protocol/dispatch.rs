@@ -355,6 +355,7 @@ fn definition<W: Write>(
         id,
         params,
         context.store,
+        context.target,
         context.output,
         context.metadata.clone(),
         context.cancellation,

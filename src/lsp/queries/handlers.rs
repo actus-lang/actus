@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 
 use super::cancellation::CancellationToken;
 use super::completion::{Context as CompletionContext, items};
-use super::definition::find_definition;
+use super::definition::find_definition_in_workspace;
 use super::documents::DocumentStore;
 use super::formatting::format_document;
 use super::formatting::format_range;
@@ -141,6 +141,7 @@ pub(in crate::lsp) fn definition(
     id: Option<Value>,
     params: Value,
     store: &DocumentStore,
+    target: &TargetSpec,
     output: &mut impl Write,
     mut metadata: ResponseMetadata,
     cancellation: Option<&CancellationToken>,
@@ -155,11 +156,12 @@ pub(in crate::lsp) fn definition(
         metadata.result_state = "stale";
         return super::server::respond(output, id, Value::Null, metadata, cancellation);
     }
-    let result = find_definition(
+    let result = find_definition_in_workspace(
         &params.text_document.uri,
         &document.text,
         &params.position,
-        &store.source_overlays(),
+        store,
+        target,
     )
     .map(|location| {
         let mut value = json!({ "uri": location.uri, "range": location.range });

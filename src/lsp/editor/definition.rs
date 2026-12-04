@@ -7,8 +7,12 @@ use crate::lexer::{SourceSpan, Token, TokenKind, scan};
 use crate::modules::ModuleResolver;
 use crate::parser::parse;
 
+use super::documents::DocumentStore;
+use super::package_analysis::PackageAnalysis;
 use super::position::{LineIndex, LspPosition, LspRange};
+use super::query_cache::ParseSnapshot;
 use super::uri::{file_uri_to_path, path_to_file_uri};
+use crate::target::TargetSpec;
 
 #[derive(Clone, Debug)]
 pub struct DefinitionLocation {
@@ -23,47 +27,146 @@ pub fn find_definition(
     position: &LspPosition,
     overlays: &HashMap<PathBuf, String>,
 ) -> Option<DefinitionLocation> {
+    resolve_definition(uri, source, position, overlays, &PackageKnowledge::default())
+}
+
+/// What the language server knows about the package of a document besides its
+/// current text: the analysis that checks the package, and the program the
+/// document last parsed to, for the time the current text does not parse.
+#[derive(Default)]
+pub(in crate::lsp) struct PackageKnowledge {
+    pub(in crate::lsp) analysis: Option<std::sync::Arc<PackageAnalysis>>,
+    pub(in crate::lsp) last_valid: Option<Program>,
+}
+
+/// The definition of the name at `position` in the open document `uri`, with
+/// the facts of its package: the declarations of the sibling files of its
+/// directory module come from the analysis `actus check` runs (BUG-0184).
+pub(in crate::lsp) fn find_definition_in_workspace(
+    uri: &str,
+    source: &str,
+    position: &LspPosition,
+    store: &DocumentStore,
+    target: &TargetSpec,
+) -> Option<DefinitionLocation> {
+    let knowledge = match store.parse_snapshot(uri) {
+        Some(ParseSnapshot::Valid(program)) => PackageKnowledge {
+            analysis: store
+                .package_analysis(uri, target, &program)
+                .filter(|analysis| analysis.checks())
+                .or_else(|| store.last_checked_package(uri)),
+            last_valid: None,
+        },
+        _ => PackageKnowledge {
+            analysis: store.last_checked_package(uri),
+            last_valid: store.last_valid_program(uri),
+        },
+    };
+    resolve_definition(uri, source, position, &store.source_overlays(), &knowledge)
+}
+
+/// The order of the search: a parameter or local binding in scope, then a
+/// declaration of the same file, then of a sibling file, then an import.
+fn resolve_definition(
+    uri: &str,
+    source: &str,
+    position: &LspPosition,
+    overlays: &HashMap<PathBuf, String>,
+    knowledge: &PackageKnowledge,
+) -> Option<DefinitionLocation> {
     let tokens = scan(source).0;
     let offset = LineIndex::new(source).byte_offset(source, position)?;
     let (qualified_name, name) = qualified_identifier_at(source, &tokens, offset)?;
-    let program = parse(tokens).ok()?;
     let current_path = file_uri_to_path(uri)?;
-    if let Some(span) = local_definition(source, &program, &name, offset) {
+    let parsed = parse(tokens.clone()).ok();
+    let program = parsed.as_ref().or(knowledge.last_valid.as_ref())?;
+    let local = match &parsed {
+        Some(program) => local_definition(source, program, &name, offset),
+        None => relocated_definition(&tokens, program, &name),
+    };
+    if let Some(span) = local {
+        let documentation = super::hover::contract_documentation_for_name(program, &name);
+        return Some(location(uri, source, span, documentation));
+    }
+    if qualified_name == name
+        && let Some(site) = super::sibling_declarations::declaration_site(
+            &current_path,
+            &name,
+            overlays,
+            knowledge.analysis.as_deref(),
+        )
+    {
+        let documentation = parse(scan(&site.source).0)
+            .ok()
+            .and_then(|sibling| super::hover::contract_documentation_for_name(&sibling, &name));
         return Some(location(
-            uri,
-            source,
-            span,
-            super::hover::contract_documentation_for_name(&program, &name),
+            &path_to_file_uri(&site.path),
+            &site.source,
+            site.span,
+            documentation,
         ));
     }
-    imported_definition(&current_path, &program, &qualified_name, overlays)
+    imported_definition(&current_path, program, &qualified_name, overlays)
 }
 
+/// The top-level declaration `name` of the program the document last parsed
+/// to, found again in the current text by its keyword and name; `None` when
+/// the declaration is not where it can be told (a position of the old text is
+/// never used, so the jump cannot land on a wrong place).
+fn relocated_definition(tokens: &[Token], program: &Program, name: &str) -> Option<SourceSpan> {
+    program.declarations.iter().find(|declaration| top_level_name(declaration) == Some(name))?;
+    tokens.windows(2).find_map(|pair| {
+        let declares = matches!(
+            pair[0].kind,
+            TokenKind::Verb
+                | TokenKind::Struct
+                | TokenKind::Pack
+                | TokenKind::Serialize
+                | TokenKind::Enum
+                | TokenKind::Role
+                | TokenKind::Const
+        );
+        (declares && matches!(&pair[1].kind, TokenKind::Identifier(found) if found == name))
+            .then_some(pair[1].span)
+    })
+}
+
+/// The declaration of `name` that a use at `use_offset` sees. A top-level
+/// declaration is visible in the whole file, so it is found wherever it is
+/// written; a parameter or a local binding is visible after its declaration
+/// only, and the nearest declaration before the use wins over a top-level one.
 fn local_definition(
     source: &str,
     program: &Program,
     name: &str,
     use_offset: usize,
 ) -> Option<SourceSpan> {
-    let mut definitions = Vec::new();
+    let mut top_level = Vec::new();
+    let mut scoped = Vec::new();
     for declaration in &program.declarations {
-        collect_top_level_definition(source, declaration, name, &mut definitions);
-        collect_generic_parameter_definitions(source, declaration, name, &mut definitions);
+        collect_top_level_definition(source, declaration, name, &mut top_level);
+        collect_generic_parameter_definitions(source, declaration, name, &mut scoped);
         if let TopLevelDecl::Struct(definition) = declaration {
-            collect_struct_field_definitions(source, definition, name, &mut definitions);
+            collect_struct_field_definitions(source, definition, name, &mut scoped);
         }
         if let TopLevelDecl::Pack(pack) = declaration {
-            collect_pack_field_definitions(source, pack, name, &mut definitions);
+            collect_pack_field_definitions(source, pack, name, &mut scoped);
         }
         if let TopLevelDecl::Verb(verb) = declaration
             && verb.span.start <= use_offset
             && use_offset <= verb.span.end
         {
-            collect_params(source, &verb.params, name, &mut definitions);
-            collect_block_definitions(source, &verb.body, name, &mut definitions);
+            collect_params(source, &verb.params, name, &mut scoped);
+            collect_block_definitions(source, &verb.body, name, &mut scoped);
         }
     }
-    definitions.into_iter().filter(|span| span.start <= use_offset).max_by_key(|span| span.start)
+    let before_use = scoped
+        .iter()
+        .chain(top_level.iter())
+        .filter(|span| span.start <= use_offset)
+        .max_by_key(|span| span.start)
+        .copied();
+    before_use.or_else(|| top_level.into_iter().min_by_key(|span| span.start))
 }
 
 fn collect_generic_parameter_definitions(
@@ -143,20 +246,37 @@ fn collect_top_level_definition(
     name: &str,
     definitions: &mut Vec<SourceSpan>,
 ) {
-    let (declared_name, span) = match declaration {
-        TopLevelDecl::Verb(value) => (&value.name, value.span),
-        TopLevelDecl::ExternalVerb(value) => (&value.name, value.span),
-        TopLevelDecl::Struct(value) => (&value.name, value.span),
-        TopLevelDecl::Enum(value) => (&value.name, value.span),
-        TopLevelDecl::Role(value) => (&value.name, value.span),
-        TopLevelDecl::Pack(value) => (&value.name, value.span),
-        TopLevelDecl::Constant(value) => (&value.name, value.span),
-        _ => return,
-    };
-    if declared_name == name
-        && let Some(identifier) = identifier_span(source, span, name)
+    if top_level_name(declaration) == Some(name)
+        && let Some(identifier) = identifier_span(source, top_level_extent(declaration), name)
     {
         definitions.push(identifier);
+    }
+}
+
+/// The name a top-level declaration introduces into the scope of the file.
+fn top_level_name(declaration: &TopLevelDecl) -> Option<&str> {
+    match declaration {
+        TopLevelDecl::Verb(value) => Some(&value.name),
+        TopLevelDecl::ExternalVerb(value) => Some(&value.name),
+        TopLevelDecl::Struct(value) => Some(&value.name),
+        TopLevelDecl::Enum(value) => Some(&value.name),
+        TopLevelDecl::Role(value) => Some(&value.name),
+        TopLevelDecl::Pack(value) => Some(&value.name),
+        TopLevelDecl::Constant(value) => Some(&value.name),
+        _ => None,
+    }
+}
+
+fn top_level_extent(declaration: &TopLevelDecl) -> SourceSpan {
+    match declaration {
+        TopLevelDecl::Verb(value) => value.span,
+        TopLevelDecl::ExternalVerb(value) => value.span,
+        TopLevelDecl::Struct(value) => value.span,
+        TopLevelDecl::Enum(value) => value.span,
+        TopLevelDecl::Role(value) => value.span,
+        TopLevelDecl::Pack(value) => value.span,
+        TopLevelDecl::Constant(value) => value.span,
+        _ => SourceSpan::new(0, 0),
     }
 }
 
@@ -271,19 +391,11 @@ fn imported_definition(
     None
 }
 
-fn top_level_span(source: &str, program: &Program, name: &str) -> Option<SourceSpan> {
+pub(super) fn top_level_span(source: &str, program: &Program, name: &str) -> Option<SourceSpan> {
     program.declarations.iter().find_map(|declaration| {
-        let (declared_name, span) = match declaration {
-            TopLevelDecl::Verb(value) => (&value.name, value.span),
-            TopLevelDecl::ExternalVerb(value) => (&value.name, value.span),
-            TopLevelDecl::Struct(value) => (&value.name, value.span),
-            TopLevelDecl::Enum(value) => (&value.name, value.span),
-            TopLevelDecl::Role(value) => (&value.name, value.span),
-            TopLevelDecl::Pack(value) => (&value.name, value.span),
-            TopLevelDecl::Constant(value) => (&value.name, value.span),
-            _ => return None,
-        };
-        (declared_name == name).then(|| identifier_span(source, span, name)).flatten()
+        (top_level_name(declaration) == Some(name))
+            .then(|| identifier_span(source, top_level_extent(declaration), name))
+            .flatten()
     })
 }
 
@@ -321,7 +433,7 @@ fn qualified_identifier_at(
     Some((path.to_owned(), name))
 }
 
-fn identifier_span(source: &str, span: SourceSpan, name: &str) -> Option<SourceSpan> {
+pub(super) fn identifier_span(source: &str, span: SourceSpan, name: &str) -> Option<SourceSpan> {
     let (tokens, _) = scan(source.get(span.start..span.end)?);
     tokens.into_iter().find_map(|token| match token.kind {
         TokenKind::Identifier(identifier) if identifier == name => {

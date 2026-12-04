@@ -7,10 +7,15 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use crate::ast::Program;
-use crate::project_check::{DocumentPackage, analyze_document_package, document_file_facts};
+use crate::project_check::{
+    DocumentPackage, FileFacts, ProjectFacts, analyze_document_package, collect_files,
+    document_file_facts,
+};
 use crate::semantic::SemanticFacts;
+use crate::source_map::canonical_path;
 use crate::target::TargetSpec;
 
 use super::uri::file_uri_to_path;
@@ -21,6 +26,8 @@ pub(in crate::lsp) struct PackageAnalysis {
     pub(super) package: DocumentPackage,
     pub(super) opened: PathBuf,
     target: TargetSpec,
+    /// The facts of every file of the package, collected on first use.
+    files: OnceLock<Option<ProjectFacts>>,
 }
 
 impl PackageAnalysis {
@@ -37,6 +44,36 @@ impl PackageAnalysis {
                 .map_or_else(|| "the package does not check".to_owned(), failure_reason)),
         }
     }
+}
+
+impl PackageAnalysis {
+    /// Whether the package checks: only then does the analysis have facts.
+    pub(in crate::lsp) fn checks(&self) -> bool {
+        self.package.outcome.is_ok()
+    }
+
+    /// The facts of every file of the package, each with its own text and
+    /// file-local spans (BUG-0184), or `None` when the package does not check.
+    pub(in crate::lsp) fn package_files(&self) -> Option<&[FileFacts]> {
+        self.files
+            .get_or_init(|| {
+                let plan = self.package.outcome.as_ref().ok()?;
+                Some(collect_files(plan, &self.package.session, &self.target))
+            })
+            .as_ref()
+            .map(|facts| facts.files.as_slice())
+    }
+
+    /// The facts of the opened document alone, as [`Self::package_files`]
+    /// holds them.
+    pub(in crate::lsp) fn opened_file_facts(&self) -> Option<&FileFacts> {
+        self.package_files()?.iter().find(|file| same_file(&file.path, &self.opened))
+    }
+}
+
+/// Whether two paths name one file.
+pub(super) fn same_file(first: &Path, second: &Path) -> bool {
+    first == second || canonical_path(first) == canonical_path(second)
 }
 
 /// The code and the message of a finding, as a reason a query is unavailable.
@@ -59,7 +96,7 @@ pub(in crate::lsp) fn analyze_package(
 ) -> Option<PackageAnalysis> {
     let opened = file_uri_to_path(uri)?;
     let package = analyze_document_package(&opened, program, overlays, target)?;
-    Some(PackageAnalysis { package, opened, target: target.clone() })
+    Some(PackageAnalysis { package, opened, target: target.clone(), files: OnceLock::new() })
 }
 
 pub(super) fn path_components(path: &Path) -> Vec<String> {

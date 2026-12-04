@@ -38,6 +38,32 @@ per document for one state of the workspace, and the diagnostics, the semantic
 model and the memory graph of a document version share it (ADR-0127,
 REQ-DIAG-0014, REQ-DIAG-0015).
 
+### Definition and completion in a package
+
+Go to Definition looks a name up in this order: a parameter or local binding
+in scope (declared before the use), a top-level declaration of the same file
+(visible in the whole file, so a verb declared below its call site is found),
+a declaration of a sibling `.act` file of the same directory module (no import
+is needed, ADR-0018), then the imports. A local binding in scope wins over a
+top-level declaration of the same name. For a package that checks, the sibling
+declarations are the declaration facts of the analysis `actus check` runs; for
+a package that does not, the files of a module directory are read and only
+names and ranges are taken from their syntax.
+
+Completion is requested by the first letter of a type and by `:` and `.`.
+While the line being typed does not parse (`adapters::`, `erg x = foo`), the
+program is read without that line, and when that fails too, the program the
+document last parsed to is used for names only, never for positions. Local
+bindings and parameters of the verb around the cursor come from the facts of
+the package analysis (with their role, type and state), or from the analysis of
+the document alone, or, last, from the syntax as bare names. After
+`namespace::` only the public items of that import are offered. After `Enum.`
+the variants are offered. After `x.` the fields of the struct that `x` is are
+offered, and the verbs whose `self` parameter takes the type of `x`: accepting
+one replaces `x.` with the call in the one form of ADR-0134,
+`verb(self: ROLE x, )`, with the role the signature declares. The methods of a
+`perform` or `role` block are not offered yet (BUG-0184).
+
 ### Semantic model
 
 The facts behind `actus/semanticModel` (bindings with ownership and access

@@ -42,9 +42,9 @@ pub(crate) use finding::{Finding, FindingOrigin};
 pub(crate) use module_failure::{file_failure_finding, module_failure_finding};
 pub(crate) use package_sources::{package_source_findings, source_limit_findings};
 pub(crate) use project_entry::project_entry;
-#[cfg_attr(not(test), expect(unused_imports, reason = "named only by tests"))]
-pub(crate) use project_facts::ProjectFacts;
-pub(crate) use project_facts::{FactsRequest, document_file_facts, run_project_facts};
+pub(crate) use project_facts::{
+    FactsRequest, FileFacts, ProjectFacts, collect_files, document_file_facts, run_project_facts,
+};
 pub(crate) use request::{CheckOutcome, CheckRequest, SourceOverlay};
 pub(crate) use run::run_project_check;
 pub(crate) use signature_lookup::{SignatureRequest, VerbSignature, run_project_signatures};

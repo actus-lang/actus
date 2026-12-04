@@ -102,7 +102,9 @@ struct FileEntry {
     file: FileFacts,
 }
 
-fn collect_files(
+/// The facts of every file of an analyzed plan, one entry per file that has a
+/// fact, with spans relative to that file.
+pub(crate) fn collect_files(
     analyzed: &AnalyzedPlan,
     session: &CompilationSession,
     target: &TargetSpec,
