@@ -4,7 +4,7 @@ use std::sync::Arc;
 use serde_json::Value;
 
 use super::cancellation::{CancellationRegistry, CancellationToken};
-use super::diagnostics::analyze_document_files;
+use super::diagnostics::analyze_stored_document;
 use super::documents::DocumentStore;
 use super::progress;
 use super::protocol::{
@@ -187,11 +187,10 @@ fn publish_analysis(
     store: &mut DocumentStore,
     target: &TargetSpec,
 ) -> io::Result<()> {
-    let overlays = store.source_overlays();
     let Some(text) = store.get(uri).map(|document| document.text.clone()) else {
         return Ok(());
     };
-    let analyzed = analyze_document_files(uri, &text, &overlays, target);
+    let analyzed = analyze_stored_document(store, uri, &text, target);
     let mut produced = ProducedDiagnostics::new();
     produced.insert(uri.to_owned(), analyzed.own);
     produced.extend(analyzed.others);

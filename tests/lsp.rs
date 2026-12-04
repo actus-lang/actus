@@ -11,6 +11,8 @@ mod lsp_memory_graph;
 mod lsp_memory_graph_history;
 #[path = "lsp/navigation.rs"]
 mod lsp_navigation;
+#[path = "lsp/package_analysis.rs"]
+mod lsp_package_analysis;
 #[path = "lsp/performance.rs"]
 mod lsp_performance;
 #[path = "lsp/platform.rs"]

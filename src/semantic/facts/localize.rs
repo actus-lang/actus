@@ -9,6 +9,7 @@ use crate::lexer::SourceSpan;
 use crate::semantic::{
     ArgumentRoleFact, BorrowRecord, ConditionalFact, ExclusiveLoan, LiteralFact, ScopeCleanup,
 };
+use crate::target::TargetSpec;
 
 use super::bindings::BindingFact;
 use super::collect::SemanticFacts;
@@ -197,6 +198,11 @@ impl<K: Eq, L: Fn(SourceSpan) -> Option<(K, usize)>> FileSplit<'_, K, L> {
 }
 
 impl SemanticFacts {
+    /// The facts of a file that has none: only the target.
+    pub fn empty(target: &TargetSpec) -> Self {
+        Self::without_facts(TargetFacts::from_target(target))
+    }
+
     fn without_facts(target: TargetFacts) -> Self {
         Self {
             target,

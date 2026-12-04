@@ -88,7 +88,7 @@ mod tests {
         LspDiagnostic {
             range: LspRange { start: origin.clone(), end: origin },
             severity: 1,
-            code: Some("E1069".to_owned()),
+            code: Some(crate::diagnostics::DiagnosticCode::UNKNOWN_VERB.as_str().to_owned()),
             source: Some("actus".to_owned()),
             message: message.to_owned(),
             related_information: Vec::new(),

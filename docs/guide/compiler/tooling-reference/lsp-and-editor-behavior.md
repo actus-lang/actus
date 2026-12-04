@@ -24,6 +24,20 @@ Unsaved source must be analyzed consistently with the current in-memory
 workspace. A new syntax is not complete if the LSP treats it as invalid,
 reorders its docstrings, or reports stale module interfaces.
 
+### Package analysis
+
+A document that is part of a package is analyzed the way `actus check <file>`
+analyzes it: the same module plan, the same hierarchical scope validation and
+the same semantic analysis, inside one compilation session whose files are the
+open documents. The editor therefore reports the diagnostics of the command
+line (same codes, messages and spans), placed on the file that holds each one;
+the document itself gets the error at the import declaration through which a
+failing file is reached. Every analysis of an open document publishes its list
+for that document, empty when there is nothing to report. The analysis is kept
+per document for one state of the workspace, and the diagnostics, the semantic
+model and the memory graph of a document version share it (ADR-0127,
+REQ-DIAG-0014, REQ-DIAG-0015).
+
 ### Semantic model
 
 The facts behind `actus/semanticModel` (bindings with ownership and access
@@ -32,6 +46,9 @@ and target capabilities) are compiler-owned: `SemanticFacts::collect` in
 `src/semantic/facts/` builds them as typed values with byte spans, and carries
 no protocol type. The language server only renders them, adding LSP ranges and
 JSON, so another front end reads the same facts without touching `src/lsp/`.
+For a document of a package the facts come from the analysis of the package
+(the one `check` runs), split to the document's file; a package that does not
+check answers `state: "invalid"` with a `reason` naming the first failure.
 
 ### Memory graph
 

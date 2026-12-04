@@ -1,7 +1,7 @@
 //! The checks of one entry file or module, once the configuration and the
 //! session are known.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::configuration::CompilerConfiguration;
 use crate::diagnostics::{Diagnostic, DiagnosticCode, DiagnosticPhase};
@@ -10,6 +10,7 @@ use crate::modules::{
     AnalyzedPlan, ModuleError, ModuleResolver, analyze_compilation_plan, build_compilation_plan,
 };
 use crate::session::CompilationSession;
+use crate::target::TargetSpec;
 
 use super::conformance_mode::ConformanceMode;
 use super::finding::Finding;
@@ -32,6 +33,21 @@ pub(super) fn check_input(
     if valid { finish_check(session, input_path, configuration, mode, findings) } else { 1 }
 }
 
+/// What one analysis of an input needs besides the configuration and the
+/// session. A check fills it from the configuration; the language server
+/// fills it with the target it was started for and, for a file of a module's
+/// `tests` directory, the files that compile as part of the module
+/// (ADR-0121).
+pub(crate) struct AnalysisUnit<'a> {
+    pub(crate) configuration: &'a CompilerConfiguration,
+    pub(crate) input_path: &'a Path,
+    /// The module the input is a file of, or `None` for an input that is
+    /// analyzed as an entry file.
+    pub(crate) module_path: Option<&'a str>,
+    pub(crate) target: &'a TargetSpec,
+    pub(crate) module_tests: Option<(String, Vec<PathBuf>)>,
+}
+
 /// Loads and analyzes the input the way a check does, up to the strict package
 /// checks. The analysis is `None` when the input is invalid; `findings` then
 /// holds the failure.
@@ -42,29 +58,50 @@ pub(super) fn analyze_input(
     session: &CompilationSession,
     findings: &mut Vec<Finding>,
 ) -> Option<AnalyzedPlan> {
-    if explicit
-        && let Some(module_path) = super::configuration_input::module_path_for_file(
-            session,
-            configuration.source_root(),
-            input_path,
-        )
-    {
-        return analyze_module(configuration, input_path, &module_path, session, findings);
-    }
-    analyze_source(configuration, input_path, session, findings)
+    let module_path = explicit
+        .then(|| {
+            super::configuration_input::module_path_for_file(
+                session,
+                configuration.source_root(),
+                input_path,
+            )
+        })
+        .flatten();
+    let unit = AnalysisUnit {
+        configuration,
+        input_path,
+        module_path: module_path.as_deref(),
+        target: configuration.target(),
+        module_tests: None,
+    };
+    analyze_unit(&unit, session, findings)
 }
 
-fn analyze_source(
-    configuration: &CompilerConfiguration,
-    input_path: &Path,
+/// Analyzes `unit` as `actus check` does: a module is analyzed as the unit a
+/// project that imports it sees, any other input as an entry file. This is the
+/// one analysis of a package, for the command line, the MCP server and the
+/// language server (BUG-0181).
+pub(crate) fn analyze_unit(
+    unit: &AnalysisUnit<'_>,
     session: &CompilationSession,
     findings: &mut Vec<Finding>,
 ) -> Option<AnalyzedPlan> {
-    let input = input_path.to_path_buf();
+    match unit.module_path {
+        Some(module_path) => analyze_module(unit, module_path, session, findings),
+        None => analyze_source(unit, session, findings),
+    }
+}
+
+fn analyze_source(
+    unit: &AnalysisUnit<'_>,
+    session: &CompilationSession,
+    findings: &mut Vec<Finding>,
+) -> Option<AnalyzedPlan> {
+    let input = unit.input_path.to_path_buf();
     let source = read_check_source(session, &input, findings)?;
     let program = parse_check_source(&input, session, &source, findings)?;
-    let plan = resolve_check_program(configuration, &input, &source, program, session, findings)?;
-    analyze_check_program(&input, &source, session, configuration, plan, findings)
+    let plan = resolve_check_program(unit, &source, program, session, findings)?;
+    analyze_check_program(unit, &source, session, plan, findings)
 }
 
 fn read_check_source(
@@ -108,14 +145,10 @@ fn parse_check_source(
     }
 }
 
-fn resolve_check_program(
-    configuration: &CompilerConfiguration,
-    input: &Path,
-    source: &str,
-    program: crate::ast::Program,
-    session: &CompilationSession,
-    findings: &mut Vec<Finding>,
-) -> Option<crate::modules::ModuleCompilationPlan> {
+/// The resolver of a check: the roots of the configuration, the package
+/// identity and the session every read goes through.
+fn check_resolver(unit: &AnalysisUnit<'_>, session: &CompilationSession) -> ModuleResolver {
+    let configuration = unit.configuration;
     let resolver = ModuleResolver::with_dependencies_and_runtime(
         configuration.source_root(),
         configuration.dependency_roots(),
@@ -124,34 +157,63 @@ fn resolve_check_program(
     )
     .with_package_identity(configuration.package_identity(), configuration.source_root())
     .with_session(session.clone());
-    let plan = super::configuration_input::reject_production_tests(configuration, input, &program)
-        .and_then(|()| build_compilation_plan(&program, &resolver));
+    match &unit.module_tests {
+        Some((module_path, files)) => resolver.with_module_tests(module_path, files.clone()),
+        None => resolver,
+    }
+}
+
+fn resolve_check_program(
+    unit: &AnalysisUnit<'_>,
+    source: &str,
+    program: crate::ast::Program,
+    session: &CompilationSession,
+    findings: &mut Vec<Finding>,
+) -> Option<crate::modules::ModuleCompilationPlan> {
+    let resolver = check_resolver(unit, session);
+    let plan = super::configuration_input::reject_production_tests(
+        unit.configuration,
+        unit.input_path,
+        &program,
+    )
+    .and_then(|()| build_compilation_plan(&program, &resolver));
     match plan {
         Ok(plan) => Some(plan),
         Err(error) => {
-            findings.push(module_failure_finding(session, input, Some(source), &error, &[]));
+            findings.push(module_failure_finding(
+                session,
+                unit.input_path,
+                Some(source),
+                &error,
+                &[],
+            ));
             None
         }
     }
 }
 
 fn analyze_check_program(
-    input: &Path,
+    unit: &AnalysisUnit<'_>,
     source: &str,
     session: &CompilationSession,
-    configuration: &CompilerConfiguration,
     plan: crate::modules::ModuleCompilationPlan,
     findings: &mut Vec<Finding>,
 ) -> Option<AnalyzedPlan> {
     match analyze_compilation_plan(
         &plan,
-        configuration.target(),
-        configuration.native_backend().backend().name(),
+        unit.target,
+        unit.configuration.native_backend().backend().name(),
     ) {
         Ok(analyzed) => Some(analyzed),
         Err(error) => {
             let programs = plan_programs(&plan);
-            findings.push(module_failure_finding(session, input, Some(source), &error, &programs));
+            findings.push(module_failure_finding(
+                session,
+                unit.input_path,
+                Some(source),
+                &error,
+                &programs,
+            ));
             None
         }
     }
@@ -174,37 +236,29 @@ fn finish_check(
 }
 
 fn analyze_module(
-    configuration: &CompilerConfiguration,
-    input_path: &Path,
+    unit: &AnalysisUnit<'_>,
     module_path: &str,
     session: &CompilationSession,
     findings: &mut Vec<Finding>,
 ) -> Option<AnalyzedPlan> {
-    let resolver = ModuleResolver::with_dependencies_and_runtime(
-        configuration.source_root(),
-        configuration.dependency_roots(),
-        configuration.runtime_source_root(),
-        configuration.runtime_module_roots(),
-    )
-    .with_package_identity(configuration.package_identity(), configuration.source_root())
-    .with_session(session.clone());
+    let resolver = check_resolver(unit, session);
     let program = module_import_program(module_path);
     let plan = match build_compilation_plan(&program, &resolver) {
         Ok(plan) => plan,
         Err(error) => {
-            report_module_error(input_path, error, session, &[], findings);
+            report_module_error(unit.input_path, error, session, &[], findings);
             return None;
         }
     };
     match analyze_compilation_plan(
         &plan,
-        configuration.target(),
-        configuration.native_backend().backend().name(),
+        unit.target,
+        unit.configuration.native_backend().backend().name(),
     ) {
         Ok(analyzed) => Some(analyzed),
         Err(error) => {
             let programs = plan_programs(&plan);
-            report_module_error(input_path, error, session, &programs, findings);
+            report_module_error(unit.input_path, error, session, &programs, findings);
             None
         }
     }

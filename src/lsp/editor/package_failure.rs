@@ -13,8 +13,7 @@ use std::path::{Path, PathBuf};
 use crate::ast::{Program, TopLevelDecl};
 use crate::diagnostics::{Diagnostic, DiagnosticRelatedLocation, line_column};
 use crate::lexer::SourceSpan;
-use crate::modules::ModuleError;
-use crate::project_check::{Finding, module_failure_finding};
+use crate::project_check::Finding;
 use crate::session::CompilationSession;
 use crate::source_map::canonical_path;
 
@@ -35,11 +34,10 @@ pub(super) struct PlacedFailure {
     pub(super) foreign: Vec<ForeignDiagnostics>,
 }
 
-/// What the placement of one failure needs to know about the analysis.
+/// What the placement of a failure needs to know about the analysis.
 pub(super) struct FailureContext<'a> {
     pub(super) session: &'a CompilationSession,
     pub(super) opened: &'a Path,
-    pub(super) source: &'a str,
     /// The opened document, parsed alone (its spans are in its own text).
     pub(super) program: &'a Program,
     pub(super) project_root: &'a Path,
@@ -48,28 +46,25 @@ pub(super) struct FailureContext<'a> {
     pub(super) module_roots: &'a [PathBuf],
 }
 
-/// Places `error` on the file that holds it. A failure in the opened file is
-/// an own diagnostic. A failure in another file is a foreign diagnostic of that
-/// file, and the opened file gets the import-site diagnostic that points at it.
-pub(super) fn place_failure(error: &ModuleError, context: &FailureContext<'_>) -> PlacedFailure {
-    let session = context.session;
-    let bare = module_failure_finding(session, context.opened, Some(context.source), error, &[]);
-    // The fixes of a failure are computed from the programs of the file that
-    // holds it; only the opened document is at hand, so a failure of another
-    // file carries none.
-    let finding = match session.parse(context.opened, context.source).program() {
-        Ok(program) if finding_path(&bare, context.opened) == context.opened => {
-            module_failure_finding(
-                session,
-                context.opened,
-                Some(context.source),
-                error,
-                &[&program],
-            )
+/// Places the findings `actus check` reports for the package on the files
+/// that hold them. A finding in the opened file is an own diagnostic. A finding
+/// in another file is a foreign diagnostic of that file, and the opened file
+/// gets the import-site diagnostic that points at it. The findings are the
+/// ones the check gives, with the fixes it computes from the programs of the
+/// plan (BUG-0181, REQ-DIAG-0014).
+pub(super) fn place_findings(findings: &[Finding], context: &FailureContext<'_>) -> PlacedFailure {
+    let mut placed = PlacedFailure { own: Vec::new(), foreign: Vec::new() };
+    for finding in findings {
+        let PlacedFailure { own, foreign } = place_finding(finding.clone(), context);
+        placed.own.extend(own);
+        for file in foreign {
+            match placed.foreign.iter_mut().find(|known| known.path == file.path) {
+                Some(known) => known.diagnostics.extend(file.diagnostics),
+                None => placed.foreign.push(file),
+            }
         }
-        _ => bare,
-    };
-    place_finding(finding, context)
+    }
+    placed
 }
 
 fn finding_path(finding: &Finding, opened: &Path) -> PathBuf {

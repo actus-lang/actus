@@ -1,10 +1,11 @@
 //! The semantic facts of a whole package, one entry per source file.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::modules::{AnalyzedPlan, AnalyzedProgram};
 use crate::semantic::SemanticFacts;
 use crate::session::CompilationSession;
+use crate::source_map::canonical_path;
 use crate::target::TargetSpec;
 
 use super::conformance_mode::ConformanceMode;
@@ -106,9 +107,36 @@ fn collect_files(
     session: &CompilationSession,
     target: &TargetSpec,
 ) -> ProjectFacts {
+    ProjectFacts { files: split_plan(analyzed, session, target, None) }
+}
+
+/// The facts of the file `path` of an analyzed plan, with spans relative to
+/// that file, or the facts of a file without any when the plan has none for it.
+/// The facts are the ones [`run_project_facts`] gives the file, so a document
+/// of a package has the model the MCP tools describe (ADR-0127).
+pub(crate) fn document_file_facts(
+    analyzed: &AnalyzedPlan,
+    session: &CompilationSession,
+    target: &TargetSpec,
+    path: &Path,
+) -> SemanticFacts {
+    split_plan(analyzed, session, target, Some(path))
+        .into_iter()
+        .next()
+        .map_or_else(|| SemanticFacts::empty(target), |file| file.facts)
+}
+
+/// The facts of a plan file by file; with `only`, the facts of that file alone
+/// (the other files' facts are not even copied).
+fn split_plan(
+    analyzed: &AnalyzedPlan,
+    session: &CompilationSession,
+    target: &TargetSpec,
+    only: Option<&Path>,
+) -> Vec<FileFacts> {
     let mut entries: Vec<FileEntry> = Vec::new();
     for program in &analyzed.programs {
-        for entry in split_program(program, session, target) {
+        for entry in split_program(program, session, target, only) {
             // Imported units repeat declarations of other modules without
             // analyzing them in full: a file belongs to the program that
             // recorded the most facts for it, the earliest on a tie.
@@ -121,7 +149,7 @@ fn collect_files(
             }
         }
     }
-    ProjectFacts { files: entries.into_iter().map(|entry| entry.file).collect() }
+    entries.into_iter().map(|entry| entry.file).collect()
 }
 
 /// The facts of one analyzed program, split over the files they lie in with
@@ -130,12 +158,15 @@ fn split_program(
     program: &AnalyzedProgram,
     session: &CompilationSession,
     target: &TargetSpec,
+    only: Option<&Path>,
 ) -> Vec<FileEntry> {
     let facts =
         SemanticFacts::from_analysis(&program.written, &program.targeted, &program.model, target);
     let map = session.source_map().lock();
     let located = |span: crate::lexer::SourceSpan| {
-        map.file_containing(span.start).map(|(_, start, _)| (start, start))
+        map.file_containing(span.start)
+            .filter(|(path, _, _)| only.is_none_or(|only| same_file(path, only)))
+            .map(|(_, start, _)| (start, start))
     };
     facts
         .split_by_file(located)
@@ -161,4 +192,8 @@ fn fact_count(facts: &SemanticFacts) -> usize {
         + facts.packs.len()
         + facts.serializations.len()
         + facts.declarations.len()
+}
+
+fn same_file(first: &Path, second: &Path) -> bool {
+    first == second || canonical_path(first) == canonical_path(second)
 }

@@ -37,8 +37,15 @@ pub(super) fn query(
     if cancellation.is_some_and(CancellationToken::checkpoint) {
         return json!({"state":"partial","reason":"canceled","facts":[]});
     }
-    let Ok(facts) = SemanticFacts::collect(&program, target) else {
-        return json!({"state":"invalid","facts":[]});
+    let facts = match document_facts(uri, store, target, &program) {
+        Ok(facts) => facts,
+        Err(reason) => {
+            let mut result = json!({"state":"invalid","facts":[]});
+            if let Some(reason) = reason {
+                result["reason"] = json!(reason);
+            }
+            return result;
+        }
     };
     if cancellation.is_some_and(CancellationToken::checkpoint) {
         return json!({"state":"partial","reason":"canceled","facts":[]});
@@ -61,6 +68,22 @@ pub(super) fn query(
     });
     store.cache_semantic(uri, &target_name, version, result.clone());
     result
+}
+
+/// The facts of the document: those of its file in the analysis of its
+/// package, the one `actus check` runs (BUG-0181), or those of the document
+/// alone when it is not part of a package. The error is the reason a package
+/// that does not check has no facts.
+fn document_facts(
+    uri: &str,
+    store: &DocumentStore,
+    target: &TargetSpec,
+    program: &crate::ast::Program,
+) -> Result<SemanticFacts, Option<String>> {
+    match store.package_analysis(uri, target, program) {
+        Some(analysis) => analysis.document_facts().map_err(Some),
+        None => SemanticFacts::collect(program, target).map_err(|_| None),
+    }
 }
 
 fn argument_roles(source: &str, index: &LineIndex, facts: &[ArgumentRoleFact]) -> Vec<Value> {

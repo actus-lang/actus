@@ -1,10 +1,13 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
+use std::sync::Arc;
 
+use super::super::editor::package_analysis::{PackageAnalysis, analyze_package};
 use super::super::queries::cache::{ParseSnapshot, QueryCache};
 use super::position::{LspRange, byte_range};
 use super::published::PublishedDiagnostics;
 use super::state::{MAX_DOCUMENT_BYTES, MAX_OPEN_DOCUMENTS, WorkspaceModel};
+use crate::ast::Program;
 use crate::target::TargetSpec;
 
 #[derive(Clone, Debug)]
@@ -123,7 +126,7 @@ impl DocumentStore {
         target: &str,
         version: i64,
     ) -> Option<serde_json::Value> {
-        self.cache.borrow().semantic(uri, target, version)
+        self.cache.borrow().semantic(uri, target, version, self.workspace.generation())
     }
 
     pub(in crate::lsp) fn cache_semantic(
@@ -133,7 +136,31 @@ impl DocumentStore {
         version: i64,
         result: serde_json::Value,
     ) {
-        self.cache.borrow_mut().store_semantic(uri, target, version, result);
+        let generation = self.workspace.generation();
+        self.cache.borrow_mut().store_semantic(uri, target, version, generation, result);
+    }
+
+    /// The analysis of the package of the open document `uri`, whose parsed
+    /// form is `program`: the one kept for the current state of the workspace,
+    /// or a new one that is kept. `None` when the document is not open or is
+    /// not part of a package. The diagnostics and the semantic queries of a
+    /// document share this analysis, so a document is analyzed once per state
+    /// of the workspace.
+    pub(in crate::lsp) fn package_analysis(
+        &self,
+        uri: &str,
+        target: &TargetSpec,
+        program: &Program,
+    ) -> Option<Arc<PackageAnalysis>> {
+        self.documents.get(uri)?;
+        let target_name = target.triple().to_string();
+        let generation = self.workspace.generation();
+        if let Some(kept) = self.cache.borrow_mut().package(uri, &target_name, generation) {
+            return kept;
+        }
+        let analysis = analyze_package(uri, program, &self.source_overlays(), target).map(Arc::new);
+        self.cache.borrow_mut().store_package(uri, &target_name, generation, analysis.clone());
+        analysis
     }
 }
 
