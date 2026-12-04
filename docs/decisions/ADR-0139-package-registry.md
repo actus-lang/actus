@@ -72,11 +72,22 @@ still builds.
 
 [R3, PKG] A published package has a full name `<owner>/<name>`. `<owner>` is a
 GitHub user or organisation, and only that owner may publish under it ([R11]
-says how this is proven). `<owner>` and `<name>` are lower case ASCII letters,
-digits and `_`, start with a letter and are at most 64 characters each. A name
+says how this is proven). `<owner>` follows the rule of a GitHub user name:
+lower case ASCII letters, digits and `-`, not starting or ending with `-`, no
+two `-` in a row, at most 39 characters. `<name>` is lower case ASCII letters,
+digits and `_`, starts with a letter and is at most 64 characters. A name
 that equals an existing name of the same owner once every `_` is removed from
 both is rejected, so look-alike names cannot be taken. The owner `actus` and the
-names `std` and `core` are reserved.
+names `std` and `core` are reserved. A manifest checks the syntax and the
+reserved names; the look-alike rule is checked when a package is published:
+
+- [REQ-PKG-0006] A package named in a manifest is `<owner>/<name>`. The owner
+  is lower case ASCII letters, digits and `-`; it does not start or end with
+  `-`, has no two `-` in a row and has at most 39 characters. The name is lower
+  case ASCII letters, digits and `_`, starts with a letter and has at most 64
+  characters. A manifest that names a package of another form is rejected.
+- [REQ-PKG-0007] A manifest that names the owner `actus` or a package named
+  `std` or `core` is rejected.
 
 [R4, PKG] In `Actus.toml` the key of a dependency is its local name, and the
 local name is the name the program imports:
@@ -92,6 +103,10 @@ import wire;
 
 Two dependencies with the same `<name>` from different owners can live in one
 project under different local names. The owner never appears in Actus source.
+
+- [REQ-PKG-0008] The key of a registry dependency must be a valid module name:
+  one identifier that is not a keyword. Packages of two owners with the same
+  `<name>` are accepted under two different keys.
 
 ### Where dependencies come from
 
@@ -111,6 +126,21 @@ work = "https://packages.example.com"
 The default registry is `https://packages.actus-lang.org`. The lockfile records
 the source as `registry+<base URL>` or `path`, with the archive checksum. Git
 sources are not part of phase 1 (see [R17]).
+
+- [REQ-PKG-0009] A dependency is a table. It has `package` and `version` (a
+  requirement of [R6]), optionally `registry` and `effects`; or it has `path`,
+  optionally with `version`. `package` and `path` are mutually exclusive,
+  `package` needs `version`, and `registry` and `effects` are only for a
+  `package` dependency. A bare version string (`name = "1.0"`) cannot name an
+  owner and the key `[package] dependencies` no longer exists: a manifest that
+  uses either is rejected with a message that shows the table form.
+- [REQ-PKG-0010] `[registries]` maps a name to a base URL that starts with
+  `https://` or `file://`. `registry = "<name>"` must name an entry of
+  `[registries]`; a dependency without `registry` comes from the default
+  registry.
+- [REQ-PKG-0011] Every item of `effects` is a name of the closed effect
+  vocabulary of ADR-0091. The manifest only validates the names; the effect
+  allow-list is enforced by resolution ([R15]).
 
 ### Versions and resolution
 

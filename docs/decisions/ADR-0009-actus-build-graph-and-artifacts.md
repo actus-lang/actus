@@ -48,8 +48,11 @@ name = "sensor_app"
 version = "0.1.0"
 
 [dependencies]
-hal = "0.3.0"
-serial = { version = "1.2.0", source = "registry" }
+hal = { package = "owner/hal", version = "0.3.0" }
+serial = { package = "owner/serial", version = "1.2.0", registry = "work" }
+
+[registries]
+work = "https://packages.example.com"
 ```
 
 When a package contains multiple independently compiled units, unit-level

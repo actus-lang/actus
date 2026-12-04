@@ -170,10 +170,6 @@ impl Display for VersionConstraint {
     }
 }
 
-pub fn validate_constraint(constraint: &str) -> Result<(), VersionError> {
-    VersionConstraint::parse(constraint).map(|_| ())
-}
-
 /// Reads one comparator: an optional operator and a possibly partial version.
 /// Returns the operator, the version and the canonical text.
 ///

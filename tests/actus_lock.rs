@@ -21,7 +21,7 @@ impl Fixture {
         fs::write(
             &path,
             format!(
-                "[package]\nname = \"fixture\"\nversion = \"0.1.0\"\n\n[package.dependencies]\n{dependencies}"
+                "[package]\nname = \"fixture\"\nversion = \"0.1.0\"\n\n[dependencies]\n{dependencies}"
             ),
         )
         .expect("write manifest");
@@ -68,7 +68,10 @@ fn serializes_packages_in_deterministic_order() {
 #[test]
 fn generates_and_validates_lockfile_against_manifest_dependencies() {
     let fixture = Fixture::new();
-    let manifest = fixture.manifest("zeta = \"1.0.0\"\nalpha = \"2.0.0\"\n");
+    let manifest = fixture.manifest(concat!(
+        "zeta = { package = \"owner/zeta\", version = \"1.0.0\" }\n",
+        "alpha = { package = \"owner/alpha\", version = \"2.0.0\" }\n",
+    ));
     let lock = ActusLock::generate_from_manifest(&manifest).expect("lockfile should generate");
     lock.validate_against_manifest(&manifest).expect("generated lockfile should validate");
     let path = ActusLock::sync(&manifest).expect("lockfile should be written");
@@ -101,7 +104,7 @@ fn lockfile_records_runtime_profile() {
 #[test]
 fn rejects_lockfile_that_does_not_match_manifest() {
     let fixture = Fixture::new();
-    let manifest = fixture.manifest("alpha = \"2.0.0\"\n");
+    let manifest = fixture.manifest("alpha = { package = \"owner/alpha\", version = \"2.0.0\" }\n");
     let stale = ActusLock::from_packages(vec![LockedPackage {
         name: "alpha".to_owned(),
         version: "1.0.0".to_owned(),
@@ -122,7 +125,7 @@ fn rejects_lockfile_that_does_not_match_manifest() {
 #[test]
 fn a_stale_lockfile_is_described_in_a_sentence() {
     let fixture = Fixture::new();
-    let manifest = fixture.manifest("alpha = \"2.0.0\"\n");
+    let manifest = fixture.manifest("alpha = { package = \"owner/alpha\", version = \"2.0.0\" }\n");
     let stale = ActusLock::from_packages(vec![LockedPackage {
         name: "alpha".to_owned(),
         version: "1.0.0".to_owned(),

@@ -2,25 +2,10 @@ use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use serde::Deserialize;
-
 use super::ConfigurationError;
 use super::checksum::content_checksum;
+use super::dependency_source::{DependencySource, RegistryDependency, dependency_sources};
 use super::manifest::{ActusManifest, source_root};
-
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
-#[serde(untagged)]
-pub(crate) enum DependencySpec {
-    Version(String),
-    Local(DependencyTable),
-}
-
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct DependencyTable {
-    pub(crate) path: Option<String>,
-    pub(crate) version: Option<String>,
-}
 
 #[derive(Clone, Debug)]
 pub(crate) struct DependencyPackage {
@@ -62,8 +47,8 @@ fn visit_manifest(
         )));
     }
     let manifest = super::manifest::read_with_compiler_std(&canonical, compiler_std_manifest)?;
-    let dependencies = dependency_specs(&manifest)?;
-    visit_dependency_specs(&canonical, dependencies, graph, visiting, compiler_std_manifest)?;
+    let dependencies = dependency_sources(&manifest)?;
+    visit_dependency_sources(&canonical, dependencies, graph, visiting, compiler_std_manifest)?;
     visiting.remove(&canonical);
     Ok(())
 }
@@ -77,37 +62,21 @@ fn canonical_manifest_path(manifest_path: &Path) -> Result<PathBuf, Configuratio
     })
 }
 
-fn visit_dependency_specs(
+fn visit_dependency_sources(
     canonical: &Path,
-    dependencies: BTreeMap<String, DependencySpec>,
+    dependencies: BTreeMap<String, DependencySource>,
     graph: &mut DependencyGraph,
     visiting: &mut HashSet<PathBuf>,
     compiler_std_manifest: Option<&Path>,
 ) -> Result<(), ConfigurationError> {
-    for (name, specification) in dependencies {
-        match specification {
-            DependencySpec::Version(version) => {
-                super::constraint::validate_constraint(&version).map_err(|error| {
-                    ConfigurationError::new(format!(
-                        "InvalidVersionConstraint for `{name}`: {error}"
-                    ))
-                })?;
-                record_package(
-                    graph,
-                    DependencyPackage {
-                        identity_name: name.clone(),
-                        source_root: None,
-                        name,
-                        version,
-                        path: None,
-                        checksum: None,
-                    },
-                )?;
-            }
-            DependencySpec::Local(table) => visit_local_dependency(
+    for (name, source) in dependencies {
+        match source {
+            DependencySource::Registry(registry) => record_registry_package(graph, name, registry)?,
+            DependencySource::Path { path, version } => visit_local_dependency(
                 canonical,
                 name,
-                table,
+                path,
+                version,
                 graph,
                 visiting,
                 compiler_std_manifest,
@@ -117,48 +86,42 @@ fn visit_dependency_specs(
     Ok(())
 }
 
-fn dependency_specs(
-    manifest: &ActusManifest,
-) -> Result<BTreeMap<String, DependencySpec>, ConfigurationError> {
-    let mut dependencies = BTreeMap::new();
-    for (name, version) in &manifest.package.dependencies {
-        dependencies.insert(name.clone(), DependencySpec::Version(version.clone()));
-    }
-    for (name, specification) in &manifest.dependencies {
-        if let Some(previous) = dependencies.get(name)
-            && previous != specification
-        {
-            return Err(ConfigurationError::new(format!(
-                "VersionConflict: dependency `{name}` has conflicting declarations"
-            )));
-        }
-        dependencies.insert(name.clone(), specification.clone());
-    }
-    Ok(dependencies)
+/// A registry dependency is recorded under its local name with the
+/// requirement as written; it has no source root until it is fetched.
+fn record_registry_package(
+    graph: &mut DependencyGraph,
+    name: String,
+    registry: RegistryDependency,
+) -> Result<(), ConfigurationError> {
+    record_package(
+        graph,
+        DependencyPackage {
+            identity_name: name.clone(),
+            source_root: None,
+            name,
+            version: registry.requirement_text,
+            path: None,
+            checksum: None,
+        },
+    )
 }
 
 fn visit_local_dependency(
     parent_manifest: &Path,
     name: String,
-    table: DependencyTable,
+    relative_path: String,
+    version: Option<String>,
     graph: &mut DependencyGraph,
     visiting: &mut HashSet<PathBuf>,
     compiler_std_manifest: Option<&Path>,
 ) -> Result<(), ConfigurationError> {
-    let relative_path = required_local_path(&name, table.path)?;
     let (package_root, dependency_manifest, child) =
         load_local_dependency(parent_manifest, &name, &relative_path, compiler_std_manifest)?;
-    validate_dependency_version(&name, table.version.as_deref(), &child.package.version)?;
+    validate_dependency_version(&name, version.as_deref(), &child.package.version)?;
     let child_source_root = dependency_source_root(&name, &child, &package_root)?;
     graph.roots.insert(name.clone(), child_source_root.clone());
     record_local_package(graph, name, relative_path, child_source_root, &child, &package_root)?;
     visit_manifest(&dependency_manifest, graph, visiting, compiler_std_manifest)
-}
-
-fn required_local_path(name: &str, path: Option<String>) -> Result<String, ConfigurationError> {
-    path.ok_or_else(|| {
-        ConfigurationError::new(format!("dependency `{name}` must declare a local `path`"))
-    })
 }
 
 fn dependency_source_root(

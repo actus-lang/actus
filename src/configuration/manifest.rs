@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 
 use super::ConfigurationError;
-use super::dependencies::DependencySpec;
+use super::dependency_source::DependencySpec;
 
 pub(crate) const MANIFEST_FILE_NAME: &str = "Actus.toml";
 pub(crate) const LOCK_FILE_NAME: &str = "Actus.lock";
@@ -16,6 +16,9 @@ pub(crate) struct ActusManifest {
     pub(crate) package: PackageManifest,
     #[serde(default)]
     pub(crate) dependencies: std::collections::BTreeMap<String, DependencySpec>,
+    /// Registry names and their base URLs (ADR-0139 rule R5).
+    #[serde(default)]
+    pub(crate) registries: std::collections::BTreeMap<String, String>,
     #[serde(default)]
     pub(crate) build: BuildManifest,
     #[serde(default)]
@@ -33,8 +36,25 @@ pub(crate) struct PackageManifest {
     pub(crate) entry: Option<String>,
     pub(crate) source_root: Option<String>,
     pub(crate) source_limits: Option<SourceLimitMode>,
-    #[serde(default)]
-    pub(crate) dependencies: std::collections::BTreeMap<String, String>,
+    /// The removed `[package] dependencies` key: naming it is an error that
+    /// shows where dependencies are declared.
+    #[serde(rename = "dependencies")]
+    #[allow(dead_code)] // only to name the key; reading it is always an error
+    pub(crate) removed_dependencies: Option<RemovedPackageDependencies>,
+}
+
+/// The value of the removed `[package] dependencies` key. It never reads: any
+/// value is a configuration error.
+///
+/// REQ-PKG-0009
+pub(crate) enum RemovedPackageDependencies {}
+
+impl<'de> Deserialize<'de> for RemovedPackageDependencies {
+    fn deserialize<D: serde::Deserializer<'de>>(_deserializer: D) -> Result<Self, D::Error> {
+        Err(serde::de::Error::custom(
+            "`[package] dependencies` is not a manifest key; declare dependencies in `[dependencies]` as `<name> = { package = \"<owner>/<name>\", version = \"<requirement>\" }` or `<name> = { path = \"<directory>\" }`",
+        ))
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, serde::Serialize)]
@@ -262,7 +282,9 @@ pub(crate) fn validate(
     validate_package(manifest, allow_compiler_owned_std)?;
     validate_build(manifest)?;
     validate_libraries(manifest)?;
-    validate_runtime_manifest(manifest)
+    validate_runtime_manifest(manifest)?;
+    super::registries::validate_registries(&manifest.registries)?;
+    super::dependency_source::dependency_sources(manifest).map(|_| ())
 }
 
 fn validate_package(
