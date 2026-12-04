@@ -45,6 +45,7 @@ AGENTS.md lists:
 | `STD` | the standard library |
 | `FFI` | the C ABI and foreign verbs |
 | `CG` | code generation |
+| `PKG` | packages, lockfiles and registries |
 
 A new area is added by changing this ADR and AGENTS.md together.
 

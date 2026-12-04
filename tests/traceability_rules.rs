@@ -31,6 +31,8 @@ mod adr_definition_tests;
 mod check_tests;
 #[path = "traceability/fixtures.rs"]
 mod fixtures;
+#[path = "traceability/identifier_tests.rs"]
+mod identifier_tests;
 #[path = "traceability/output_tests.rs"]
 mod output_tests;
 #[path = "traceability/rust_citation_tests.rs"]

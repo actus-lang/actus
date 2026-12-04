@@ -302,7 +302,8 @@ The rules below build that trace while the compiler is still small.
   `[REQ-OWN-0042] A view ends with the scope of the binding that holds it.`
   Areas: `LEX`, `PARSE`, `TYPE`, `OWN` (moves and roles), `VIEW`, `COPY`,
   `CLEAN` (cleanup), `EFF` (effects and budgets), `MOD` (modules), `DIAG`,
-  `CLI`, `FMT`, `STD`, `FFI`, `CG` (code generation). Numbers are assigned in
+  `CLI`, `FMT`, `STD`, `FFI`, `CG` (code generation), `PKG` (packages,
+  lockfiles and registries). Numbers are assigned in
   order within an area and are never reused or renumbered.
 - **A removed rule is retired, not deleted.** Its identifier stays in the ADR,
   marked retired with the ADR or commit that retired it, like retired
