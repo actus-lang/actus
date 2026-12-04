@@ -345,7 +345,8 @@ fn plain_import_brings_no_unqualified_name_into_a_non_root_module() {
         "`seven` is exported by module `a`, which module `b` imports without `open`; a plain import binds only the namespace `a`, so write `a::seven` or import it with `import { open a }`",
     );
     let output = actus(&root, &["check", "--strict", "src/main.act"]);
-    assert!(stderr(&output).contains("src/b/g.act"), "{}", stderr(&output));
+    let failing_file = Path::new("src").join("b").join("g.act").display().to_string();
+    assert!(stderr(&output).contains(&failing_file), "{}", stderr(&output));
     fs::remove_dir_all(root).expect("remove plain-import fixture");
 }
 
