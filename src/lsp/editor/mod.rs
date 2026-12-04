@@ -1,12 +1,17 @@
 pub(super) mod code_lens;
 pub(super) mod completion;
+pub(super) mod completion_members;
+pub(super) mod completion_scope;
 pub(super) mod definition;
 pub(super) mod diagnostics;
 pub(super) mod formatting;
 pub(super) mod hover;
 pub(super) mod navigation;
+pub(super) mod package_analysis;
+pub(super) mod package_failure;
 pub(super) mod quick_fixes;
 pub(super) mod rename;
+pub(super) mod sibling_declarations;
 pub(super) mod signature_help;
 pub(super) mod workflow;
 

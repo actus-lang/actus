@@ -2,7 +2,7 @@
 //! (ADR-0127), so the person in an editor gets the fix an agent gets.
 //!
 //! Nothing here decides what a fix is. The compiler computes the fixes
-//! (`document_diagnostics`) and this module only places them: it selects the
+//! (`stored_document_diagnostics`) and this module only places them: it selects the
 //! diagnostics a request asks about and turns each byte span into an LSP range
 //! with the line index of the edited file, in UTF-16 units like every other
 //! response of the server.
@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use crate::diagnostics::{DiagnosticFix, FixApplicability, FixEdit};
 use crate::target::TargetSpec;
 
-use super::diagnostics::{document_diagnostics, to_lsp_diagnostic};
+use super::diagnostics::{stored_document_diagnostics, to_lsp_diagnostic};
 use super::documents::DocumentStore;
 use super::position::{LineIndex, LspPosition, LspRange};
 use super::protocol::LspDiagnostic;
@@ -55,8 +55,8 @@ pub(in crate::lsp) fn quick_fixes(
     let index = LineIndex::new(source);
     let overlays = store.source_overlays();
     let mut actions = Vec::new();
-    for diagnostic in document_diagnostics(uri, source, &overlays, target) {
-        let published = to_lsp_diagnostic(source, &index, &diagnostic);
+    for diagnostic in stored_document_diagnostics(store, uri, source, target) {
+        let published = to_lsp_diagnostic(source, &index, &diagnostic, &overlays);
         if !intersects(&published.range, &requested) || !was_sent(&published, &sent) {
             continue;
         }

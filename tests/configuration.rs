@@ -23,6 +23,7 @@ fn unique_suffix() -> String {
     format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
 }
 
+/// REQ-CLI-0012
 #[test]
 fn linker_plan_is_deterministic_across_supported_host_profiles() {
     let _lock = configuration_test_lock();
@@ -52,8 +53,17 @@ fn linker_plan_is_deterministic_across_supported_host_profiles() {
             .iter()
             .map(|argument| argument.to_string_lossy().into_owned())
             .collect::<Vec<_>>();
-        assert_eq!(plan.linker(), configuration.linker());
-        assert_eq!(arguments.first().map(String::as_str), Some("/tmp/actus-root.o"));
+        let bundled_coff_link = cfg!(windows)
+            && label == "windows"
+            && Path::new(plan.linker()).file_name() == Some(OsStr::new("ld.lld.exe"));
+        if bundled_coff_link {
+            // ADR-0138: a hosted MSVC link on a Windows host with a bundled
+            // toolchain runs the bundled LLD in the COFF flavor.
+            assert_eq!(arguments[..3], ["-flavor", "link", "/tmp/actus-root.o"]);
+        } else {
+            assert_eq!(plan.linker(), configuration.linker());
+            assert_eq!(arguments.first().map(String::as_str), Some("/tmp/actus-root.o"));
+        }
         let output_argument =
             if TargetSpec::parse(target).expect("host target should parse").linker_flavor()
                 == actus::target::LinkerFlavor::Msvc

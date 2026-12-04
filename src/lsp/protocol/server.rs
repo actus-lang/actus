@@ -4,7 +4,7 @@ use std::sync::Arc;
 use serde_json::Value;
 
 use super::cancellation::{CancellationRegistry, CancellationToken};
-use super::diagnostics::analyze_document_for_target;
+use super::diagnostics::analyze_stored_document;
 use super::documents::DocumentStore;
 use super::progress;
 use super::protocol::{
@@ -12,6 +12,7 @@ use super::protocol::{
     PublishDiagnosticsParams, Request, Response, ResponseMetadata,
 };
 use super::protocol_contract::{SessionState, response_metadata};
+use super::published::ProducedDiagnostics;
 use super::query_bounds::MAX_RESPONSE_BYTES;
 use super::request_dispatch::{dispatch_request, is_expensive};
 use super::transport::{spawn_reader, write_message};
@@ -142,48 +143,74 @@ pub(in crate::lsp) fn close_document(
     store: &mut DocumentStore,
     output: &mut impl Write,
 ) -> io::Result<()> {
-    if let Some(uri) =
+    let Some(uri) =
         params.get("textDocument").and_then(|document| document.get("uri")).and_then(Value::as_str)
-    {
-        store.close(uri);
-        return write_message(
-            output,
-            &serde_json::to_value(Notification {
-                jsonrpc: "2.0",
-                method: "textDocument/publishDiagnostics",
-                params: PublishDiagnosticsParams {
-                    uri: uri.to_owned(),
-                    version: None,
-                    diagnostics: Vec::new(),
-                },
-            })
-            .map_err(invalid_params)?,
-        );
+    else {
+        return Ok(());
+    };
+    store.close(uri);
+    // The document's own URI is published again even if it produced nothing:
+    // closing clears it, unless another open document still has a diagnostic
+    // for it. The files its analysis produced diagnostics for follow.
+    let mut touched = store.published_mut().forget(uri);
+    touched.push(uri.to_owned());
+    touched.sort();
+    touched.dedup();
+    for target in touched {
+        publish_shown(output, &target, store)?;
     }
     Ok(())
 }
 
+/// Analyzes the document `uri` and publishes the diagnostics of every file the
+/// analysis produced, then publishes again the documents whose diagnostics for
+/// `uri` were produced from the text it had before.
 fn publish(
     output: &mut impl Write,
     uri: &str,
-    store: &DocumentStore,
+    store: &mut DocumentStore,
     target: &TargetSpec,
 ) -> io::Result<()> {
-    let overlays = store.source_overlays();
-    let Some(document) = store.get(uri) else {
+    publish_analysis(output, uri, store, target)?;
+    for dependent in store.published_mut().dependents_of(uri) {
+        publish_analysis(output, &dependent, store, target)?;
+    }
+    Ok(())
+}
+
+/// Records what the analysis of the document `uri` produced and publishes
+/// every URI it touched (the document's own URI always, even without
+/// diagnostics), in URI order.
+fn publish_analysis(
+    output: &mut impl Write,
+    uri: &str,
+    store: &mut DocumentStore,
+    target: &TargetSpec,
+) -> io::Result<()> {
+    let Some(text) = store.get(uri).map(|document| document.text.clone()) else {
         return Ok(());
     };
-    let diagnostics = analyze_document_for_target(uri, &document.text, &overlays, target);
+    let analyzed = analyze_stored_document(store, uri, &text, target);
+    let mut produced = ProducedDiagnostics::new();
+    produced.insert(uri.to_owned(), analyzed.own);
+    produced.extend(analyzed.others);
+    for touched in store.published_mut().record(uri, produced) {
+        publish_shown(output, &touched, store)?;
+    }
+    Ok(())
+}
+
+/// Publishes the diagnostics shown for `uri`, with the version of the open
+/// document when there is one.
+fn publish_shown(output: &mut impl Write, uri: &str, store: &mut DocumentStore) -> io::Result<()> {
+    let version = store.get(uri).map(|document| document.version);
+    let diagnostics = store.published_mut().shown(uri);
     write_message(
         output,
         &serde_json::to_value(Notification {
             jsonrpc: "2.0",
             method: "textDocument/publishDiagnostics",
-            params: PublishDiagnosticsParams {
-                uri: uri.to_owned(),
-                version: Some(document.version),
-                diagnostics,
-            },
+            params: PublishDiagnosticsParams { uri: uri.to_owned(), version, diagnostics },
         })
         .map_err(invalid_params)?,
     )

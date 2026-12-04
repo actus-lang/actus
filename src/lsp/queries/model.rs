@@ -37,8 +37,15 @@ pub(super) fn query(
     if cancellation.is_some_and(CancellationToken::checkpoint) {
         return json!({"state":"partial","reason":"canceled","facts":[]});
     }
-    let Ok(facts) = SemanticFacts::collect(&program, target) else {
-        return json!({"state":"invalid","facts":[]});
+    let facts = match document_facts(uri, store, target, &program) {
+        Ok(facts) => facts,
+        Err(reason) => {
+            let mut result = json!({"state":"invalid","facts":[]});
+            if let Some(reason) = reason {
+                result["reason"] = json!(reason);
+            }
+            return result;
+        }
     };
     if cancellation.is_some_and(CancellationToken::checkpoint) {
         return json!({"state":"partial","reason":"canceled","facts":[]});
@@ -61,6 +68,22 @@ pub(super) fn query(
     });
     store.cache_semantic(uri, &target_name, version, result.clone());
     result
+}
+
+/// The facts of the document: those of its file in the analysis of its
+/// package, the one `actus check` runs (BUG-0181), or those of the document
+/// alone when it is not part of a package. The error is the reason a package
+/// that does not check has no facts.
+fn document_facts(
+    uri: &str,
+    store: &DocumentStore,
+    target: &TargetSpec,
+    program: &crate::ast::Program,
+) -> Result<SemanticFacts, Option<String>> {
+    match store.package_analysis(uri, target, program) {
+        Some(analysis) => analysis.document_facts().map_err(Some),
+        None => SemanticFacts::collect(program, target).map_err(|_| None),
+    }
 }
 
 fn argument_roles(source: &str, index: &LineIndex, facts: &[ArgumentRoleFact]) -> Vec<Value> {
@@ -126,6 +149,8 @@ fn bindings(source: &str, index: &LineIndex, facts: &[BindingFact]) -> Vec<Value
                 "ownership": ownership_name(&fact.ownership),
                 "access": access_name(&fact.access),
                 "range": source_range(source, index, fact.span),
+                "scalar": fact.scalar,
+                "history": super::history::events_json(source, index, &fact.history),
             });
             if let Some(indexed) = &fact.indexed {
                 result["indexed"] = indexed_type_value(indexed);
@@ -325,7 +350,7 @@ fn target_capabilities(target: &TargetFacts) -> Value {
     })
 }
 
-fn source_range(source: &str, index: &LineIndex, span: SourceSpan) -> LspRange {
+pub(super) fn source_range(source: &str, index: &LineIndex, span: SourceSpan) -> LspRange {
     let start = index.position(source, span.start.min(source.len()));
     let end = index.position(source, span.end.min(source.len()).max(span.start.min(source.len())));
     LspRange { start, end }
@@ -345,7 +370,7 @@ fn role_name(role: &crate::ast::Role) -> &'static str {
     }
 }
 
-fn ownership_name(state: &OwnershipState) -> Value {
+pub(super) fn ownership_name(state: &OwnershipState) -> Value {
     match state {
         OwnershipState::Active => json!("Active"),
         OwnershipState::Moved => json!("Moved"),
@@ -356,7 +381,7 @@ fn ownership_name(state: &OwnershipState) -> Value {
     }
 }
 
-fn access_name(state: &AccessState) -> Value {
+pub(super) fn access_name(state: &AccessState) -> Value {
     match state {
         AccessState::Mutable => json!("Mutable"),
         AccessState::Frozen { borrow_ids } => json!({"state":"Frozen","borrowIds":borrow_ids}),

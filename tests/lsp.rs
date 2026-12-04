@@ -3,10 +3,18 @@ mod lsp_support;
 
 #[path = "lsp/diagnostics.rs"]
 mod lsp_diagnostics;
+#[path = "lsp/imported_diagnostics.rs"]
+mod lsp_imported_diagnostics;
 #[path = "lsp/memory_graph.rs"]
 mod lsp_memory_graph;
+#[path = "lsp/memory_graph_history.rs"]
+mod lsp_memory_graph_history;
 #[path = "lsp/navigation.rs"]
 mod lsp_navigation;
+#[path = "lsp/navigation_package.rs"]
+mod lsp_navigation_package;
+#[path = "lsp/package_analysis.rs"]
+mod lsp_package_analysis;
 #[path = "lsp/performance.rs"]
 mod lsp_performance;
 #[path = "lsp/platform.rs"]

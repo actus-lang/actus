@@ -30,7 +30,7 @@ pub(super) fn initialize_result(target: &TargetSpec, params: &Value) -> Value {
             "workspaceSymbolProvider": true,
             "callHierarchyProvider": true,
             "hoverProvider": true,
-            "completionProvider": {"triggerCharacters": ["u", "i", "f"], "resolveProvider": true},
+            "completionProvider": {"triggerCharacters": ["u", "i", "f", ":", "."], "resolveProvider": true},
             "signatureHelpProvider": {"triggerCharacters": ["(", ","]},
             "renameProvider": {"prepareProvider": true},
             "codeActionProvider": {"codeActionKinds": ["quickfix", "source.format", "source.organizeImports"]},

@@ -96,9 +96,39 @@ fn build_graph(uri: &str, version: i64, semantic: Value) -> Value {
 fn add_bindings(semantic: &Value, nodes: &mut Vec<Value>, transitions: &mut Vec<Value>) {
     for binding in semantic["bindings"].as_array().into_iter().flatten() {
         let id = format!("binding:{}", binding["index"]);
-        nodes.push(json!({"id": id, "kind": "binding", "name": binding["name"], "role": binding["role"], "state": binding["ownership"], "range": binding["range"]}));
+        nodes.push(json!({"id": id, "kind": "binding", "name": binding["name"], "role": binding["role"], "state": binding["ownership"], "scalar": binding["scalar"], "range": binding["range"]}));
         transitions.push(json!({"node": id, "from": Value::Null, "to": binding["ownership"], "range": binding["range"], "source": "semantic-analysis"}));
+        add_history(&id, binding, transitions);
     }
+}
+
+/// REQ-OWN-0082: after the declaration entry, one entry per recorded event of the
+/// binding, in recorded order; `from` is the state before the event, which is
+/// the declared state (`Active`, `Mutable`) before the first one.
+fn add_history(id: &str, binding: &Value, transitions: &mut Vec<Value>) {
+    let mut before = json!({"ownership": "Active", "access": "Mutable"});
+    for event in binding["history"].as_array().into_iter().flatten() {
+        let after = json!({"ownership": event["ownership"], "access": event["access"]});
+        transitions.push(json!({
+            "node": id,
+            "kind": event["kind"],
+            "from": before,
+            "to": after,
+            "range": event["range"],
+            "cause": transition_cause(&event["cause"]),
+            "source": "ownership-history",
+        }));
+        before = after;
+    }
+}
+
+/// The cause of an event; the binding that holds a view is named by its node id.
+fn transition_cause(cause: &Value) -> Value {
+    let mut cause = cause.clone();
+    if let Some(holder) = cause.get("holder").and_then(Value::as_u64) {
+        cause["holder"] = json!(format!("binding:{holder}"));
+    }
+    cause
 }
 
 fn add_borrows(semantic: &Value, nodes: &mut Vec<Value>, edges: &mut Vec<Value>) {

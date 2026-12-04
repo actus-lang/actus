@@ -19,6 +19,9 @@ use crate::lexer::SourceSpan;
 pub(super) struct Reference {
     pub(super) path: String,
     pub(super) span: SourceSpan,
+    /// The spelling is the callee of a call that passes a `self` argument:
+    /// a verb or a role method (REQ-OWN-0079).
+    pub(super) receiver_call: bool,
 }
 
 pub(super) fn program_references(program: &Program) -> Vec<Reference> {
@@ -156,7 +159,11 @@ impl Collector {
         for path in spelling_paths(spelling) {
             let head = path.split("::").next().unwrap_or(path);
             if !self.locals.contains(head) {
-                self.references.push(Reference { path: path.to_owned(), span });
+                self.references.push(Reference {
+                    path: path.to_owned(),
+                    span,
+                    receiver_call: false,
+                });
             }
         }
     }
@@ -238,7 +245,13 @@ impl Collector {
         match expression {
             Expr::Identifier { name, span } => self.spelling(name, *span),
             Expr::Call { callee, generic_arguments, arguments, span, .. } => {
+                let first = self.references.len();
                 self.spelling(callee, *span);
+                let receiver_call =
+                    arguments.iter().any(|argument| argument.name.as_deref() == Some("self"));
+                self.references[first..]
+                    .iter_mut()
+                    .for_each(|reference| reference.receiver_call = receiver_call);
                 generic_arguments.iter().for_each(|argument| self.type_name(argument));
                 arguments.iter().for_each(|argument| self.expr(&argument.expression));
             }

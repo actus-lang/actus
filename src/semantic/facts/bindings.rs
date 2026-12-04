@@ -1,5 +1,6 @@
 use crate::ast::Role;
 use crate::lexer::SourceSpan;
+use crate::semantic::cleanup::is_scalar_type_name;
 use crate::semantic::{AccessState, OwnershipEvent, OwnershipState, PlaceState, SemanticModel};
 
 use super::type_label::type_label;
@@ -25,6 +26,10 @@ pub struct BindingFact {
     /// analysis recorded them (ADR-0128). `ownership` and `access` are the
     /// state after the last of them.
     pub history: Vec<OwnershipEvent>,
+    /// Whether the declared type is a scalar type, a value that has no
+    /// ownership state (ADR-0126). A client reads this instead of inferring
+    /// it from the spelling of `type_name`.
+    pub scalar: bool,
     pub span: SourceSpan,
     /// Present when the type supports checked indexing.
     pub indexed: Option<IndexedTypeFact>,
@@ -68,6 +73,7 @@ pub(super) fn binding_facts(model: &SemanticModel) -> Vec<BindingFact> {
                 name: binding.name.clone(),
                 role: binding.role.clone(),
                 indexed: indexed_type_fact(&type_name),
+                scalar: is_scalar_type_name(&type_name),
                 type_name,
                 ownership: binding.ownership.clone(),
                 access: binding.access.clone(),

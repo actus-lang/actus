@@ -43,7 +43,11 @@ The response contains:
   moved values, and cleanup actions;
 - directed edges for ownership, view origin, loan, move, provenance, call,
   and cleanup dependencies;
-- state transitions with source spans and stable semantic state names;
+- state transitions with source spans and stable semantic state names: per
+  binding, the declaration entry and then one entry per recorded event of the
+  ownership history (ADR-0128, REQ-OWN-0082), each with `kind`, `from`, `to`,
+  `range`, `cause` and `source: "ownership-history"`; a binding node carries
+  `scalar` (REQ-COPY-0027);
 - diagnostic references for rejected transitions; and
 - a `complete` flag plus an explanatory reason when recovery made the graph
   partial.

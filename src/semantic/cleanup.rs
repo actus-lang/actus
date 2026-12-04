@@ -1,4 +1,4 @@
-use crate::ast::{Role, TypeName};
+use crate::ast::{BuiltinType, PrimitiveType, Role, TypeName, primitive_type};
 use crate::lexer::SourceSpan;
 
 use super::analyzer::Analyzer;
@@ -131,6 +131,35 @@ pub struct LoopUnwindPlan {
     pub scopes: Vec<ScopeCleanup>,
 }
 
+/// REQ-COPY-0017: the scalar types are `Int`, `Bool`, `Usize`, the fixed-width
+/// integers, and the floats; every one of them is a value without ownership state.
+/// REQ-COPY-0027: a binding fact says whether its declared type is a scalar.
+pub(super) fn is_scalar_type_name(type_name: &str) -> bool {
+    matches!(type_name, "Int" | "Bool")
+        || primitive_type(type_name)
+            .is_some_and(|primitive| !matches!(primitive, PrimitiveType::Void))
+}
+
+/// REQ-CLEAN-0053: a binding is a scalar when its type name is one, or, without a type name,
+/// when the analyzer typed it `Int` or `Bool`.
+fn is_scalar_binding(binding: &Binding, type_name: Option<&TypeName>) -> bool {
+    match type_name {
+        Some(type_name) => is_scalar_type_name(&type_name.name),
+        None => matches!(binding.ty, Some(BuiltinType::Int | BuiltinType::Bool)),
+    }
+}
+
+/// REQ-CLEAN-0011, REQ-CLEAN-0012, REQ-CLEAN-0053: an owner that still holds a resource at this
+/// exit: an active or partly moved `erg` or `dat` binding that is not a scalar.
+fn is_live_owner(binding: &Binding, type_name: Option<&TypeName>) -> bool {
+    !is_scalar_binding(binding, type_name)
+        && matches!(binding.role, Role::Erg | Role::Dat)
+        && matches!(
+            binding.ownership,
+            OwnershipState::Active | OwnershipState::PartiallyMoved { .. }
+        )
+}
+
 /// REQ-CLEAN-0002: one release for each live owner of the exit.
 /// REQ-CLEAN-0005: the owners of the scope are dropped where it ends. REQ-CLEAN-0006: last declared
 /// first. REQ-CLEAN-0011, REQ-CLEAN-0012: views, loans and moved owners are left out.
@@ -141,6 +170,8 @@ pub struct LoopUnwindPlan {
 /// view never receives a drop. REQ-CLEAN-0060: a moved or dropped owner is left out. REQ-CLEAN-0067:
 /// an arena owner is emptied in one step.
 /// REQ-CLEAN-0061, REQ-CLEAN-0063: a view only ends its borrow; its owner is dropped once.
+/// REQ-CLEAN-0053: a scalar binding is a value and is never released, so the plan lists no action
+/// for it; tools and back ends see only real releases.
 pub(super) fn plan_scope_cleanup(
     depth: usize,
     span: SourceSpan,
@@ -172,14 +203,7 @@ pub(super) fn plan_scope_cleanup(
         .iter()
         .rev()
         .copied()
-        .filter(|index| {
-            let binding = &bindings[*index];
-            matches!(binding.role, Role::Erg | Role::Dat)
-                && matches!(
-                    binding.ownership,
-                    OwnershipState::Active | OwnershipState::PartiallyMoved { .. }
-                )
-        })
+        .filter(|index| is_live_owner(&bindings[*index], binding_type_names.get(index)))
         .collect::<Vec<_>>();
     actions.extend(live_owners.iter().map(|index| match &bindings[*index].ownership {
         OwnershipState::PartiallyMoved { fields } => CleanupAction::DropRemainingFields {

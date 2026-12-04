@@ -89,26 +89,40 @@ pub(super) fn resolve_manifest_target(
     Ok((target, linker_flavor, entry_contract, linker, linker_explicit))
 }
 
+/// The bundled `ld.lld` of the toolchain, in the version-checked form of
+/// [`bundled_component`], when there is a bundled toolchain at all; `None`
+/// when there is none, so the caller keeps the default `lld-link.exe` from
+/// `PATH`. A hosted `*-windows-msvc` link without an explicit linker uses it,
+/// in the COFF flavor (REQ-CLI-0012).
+pub(crate) fn bundled_hosted_coff_linker(
+    target: &TargetSpec,
+) -> Result<Option<OsString>, ConfigurationError> {
+    if bundled_toolchain_root(target).is_none() {
+        return Ok(None);
+    }
+    bundled_component(target, "ld.lld").map(Some)
+}
+
 pub(crate) fn bundled_component(
     target: &TargetSpec,
     component: &str,
 ) -> Result<OsString, ConfigurationError> {
-    let root = bundled_toolchain_root(target).ok_or_else(|| {
+    let kind =
+        if target.entry_contract() == EntryContract::Hosted { "hosted" } else { "freestanding" };
+    let missing = || {
         ConfigurationError::environment(
             STRICT_BUNDLED_COMPONENT_MISSING,
-            format!("bundled component `{component}` is missing for freestanding target `{}`; run scripts/bootstrap_llvm.sh or scripts/bootstrap_llvm.ps1", target.triple()),
+            format!(
+                "bundled component `{component}` is missing for {kind} target `{}`; run scripts/bootstrap_llvm.sh or scripts/bootstrap_llvm.ps1",
+                target.triple()
+            ),
         )
-    })?;
+    };
+    let root = bundled_toolchain_root(target).ok_or_else(missing)?;
     let candidate =
         root.join("lib/actus/bin").join(format!("{component}{}", std::env::consts::EXE_SUFFIX));
     if !candidate.is_file() {
-        return Err(ConfigurationError::environment(
-            STRICT_BUNDLED_COMPONENT_MISSING,
-            format!(
-                "bundled component `{component}` is missing for freestanding target `{}`; run scripts/bootstrap_llvm.sh or scripts/bootstrap_llvm.ps1",
-                target.triple()
-            ),
-        ));
+        return Err(missing());
     }
     if component == "ld.lld" {
         validate_bundled_linker_version(&candidate)?;
@@ -127,10 +141,45 @@ fn validate_bundled_linker_version(path: &Path) -> Result<(), ConfigurationError
     if output.status.success() && version.contains("LLD 23.1.2") {
         return Ok(());
     }
-    Err(ConfigurationError::environment(
-        STRICT_LINKER_IDENTITY_MISMATCH,
-        format!("bundled linker `{}` is not LLVM LLD 23.1.2: {}", path.display(), version.trim()),
-    ))
+    let message = if output.status.success() && !version.trim().is_empty() {
+        format!("bundled linker `{}` is not LLVM LLD 23.1.2: {}", path.display(), version.trim())
+    } else {
+        format!(
+            "bundled linker `{}` is not LLVM LLD 23.1.2: `--version` {}{}",
+            path.display(),
+            describe_run_end(&output),
+            describe_run_output(&output)
+        )
+    };
+    Err(ConfigurationError::environment(STRICT_LINKER_IDENTITY_MISMATCH, message))
+}
+
+/// How a linker version run ended, so E1881 is never blank (bug #178). On
+/// Windows the exit code is also shown as the hexadecimal NTSTATUS.
+fn describe_run_end(output: &std::process::Output) -> String {
+    match output.status.code() {
+        Some(code) if cfg!(windows) => {
+            format!("ended with exit code {code} ({:#010X})", code as u32)
+        }
+        Some(code) => format!("ended with exit code {code}"),
+        None => format!("was stopped without an exit code ({})", output.status),
+    }
+}
+
+/// The version text and standard error a failed linker version run printed.
+fn describe_run_output(output: &std::process::Output) -> String {
+    let printed = String::from_utf8_lossy(&output.stdout);
+    let diagnostics = String::from_utf8_lossy(&output.stderr);
+    let mut text = String::new();
+    if printed.trim().is_empty() {
+        text.push_str(" and printed no version");
+    } else {
+        text.push_str(&format!(" and printed `{}`", printed.trim()));
+    }
+    if !diagnostics.trim().is_empty() {
+        text.push_str(&format!("; stderr: {}", diagnostics.trim()));
+    }
+    text
 }
 
 pub(crate) fn bundled_builtins(target: &TargetSpec) -> Result<PathBuf, ConfigurationError> {
@@ -185,8 +234,15 @@ fn bundled_toolchain_root(target: &TargetSpec) -> Option<PathBuf> {
     }
     let config = option_env!("ACTUS_LLVM_CONFIG_PATH")?;
     let prefix = Path::new(config).parent()?.parent()?;
-    (target.arm32_profile().is_some() && prefix.join("share/actus/toolchain.json").is_file())
+    let uses_bundled_linker = target.arm32_profile().is_some() || is_hosted_msvc(target);
+    (uses_bundled_linker && prefix.join("share/actus/toolchain.json").is_file())
         .then(|| prefix.to_path_buf())
+}
+
+/// A hosted `*-windows-msvc` target, which links with the bundled LLD in the
+/// COFF flavor (REQ-CLI-0012).
+fn is_hosted_msvc(target: &TargetSpec) -> bool {
+    target.linker_flavor() == LinkerFlavor::Msvc && target.entry_contract() == EntryContract::Hosted
 }
 
 pub(super) fn default_linker(target: &TargetSpec) -> OsString {
@@ -320,6 +376,32 @@ mod tests {
         let error = validate_bundled_linker_version(&path).expect_err("wrong version must fail");
         assert_eq!(error.code, Some(crate::diagnostics::STRICT_LINKER_IDENTITY_MISMATCH));
         let _ = std::fs::remove_file(path);
+    }
+
+    /// BUG-0178
+    ///
+    /// A linker that fails and prints nothing still names how the version run
+    /// ended.
+    #[cfg(unix)]
+    #[test]
+    fn a_crashing_bundled_linker_names_its_exit_status() {
+        use std::os::unix::fs::PermissionsExt;
+
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let suffix = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let path =
+            std::env::temp_dir().join(format!("actus-crash-ld-{}-{suffix}", std::process::id()));
+        std::fs::write(&path, "#!/bin/sh\nexit 139\n").expect("write fake linker");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
+            .expect("make fake linker executable");
+        let error = validate_bundled_linker_version(&path).expect_err("a crash must fail");
+        let report = error.report();
+        let _ = std::fs::remove_file(path);
+        assert!(
+            report.contains("is not LLVM LLD 23.1.2: `--version` ended with exit code 139"),
+            "{report}"
+        );
+        assert!(report.contains("printed no version"), "{report}");
     }
 
     #[cfg(unix)]

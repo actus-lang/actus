@@ -4,9 +4,10 @@ use std::path::PathBuf;
 use serde_json::json;
 
 use super::cancellation::CancellationToken;
+use super::completion_scope::{CompletionScope, scope_at};
 use super::documents::DocumentStore;
 use super::position::{LineIndex, LspPosition};
-use super::query_cache::ParseSnapshot;
+use super::uri::file_uri_to_path;
 use crate::ast::TopLevelDecl;
 use crate::lexer::{SourceSpan, TokenKind, scan};
 use crate::target::TargetSpec;
@@ -28,76 +29,108 @@ pub(in crate::lsp) fn items(
     if context.cancellation.is_some_and(CancellationToken::checkpoint) {
         return serde_json::Value::Array(Vec::new());
     }
+    let offset = source
+        .zip(position)
+        .and_then(|(text, value)| LineIndex::new(text).byte_offset(text, value));
+    let scope = source.and_then(|text| scope_at(uri, text, offset, &context));
+    if let (Some(text), Some(value), Some(scope)) = (source, position, &scope)
+        && let Some(members) =
+            super::completion_members::member_items(uri, text, value, scope, overlays)
+    {
+        return serde_json::Value::Array(members);
+    }
     let mut labels = builtin_labels();
     let mut semantic_items = Vec::new();
     labels.extend((1..=128).map(|width| format!("u{width}")));
     labels.extend((1..=128).map(|width| format!("i{width}")));
-    extend_program_items(
-        &mut labels,
-        &mut semantic_items,
-        uri,
-        source,
-        overlays,
-        position,
-        &context,
-    );
+    if let (Some(text), Some(scope)) = (source, &scope) {
+        let cursor = Cursor { text, position, offset };
+        extend_program_items(&mut labels, &mut semantic_items, uri, overlays, &cursor, scope);
+    }
     let replacement =
         source.and_then(|text| position.and_then(|value| replacement_range(text, value)));
-    let mut items = labels
-        .into_iter()
-        .map(|label| {
-            let mut item = json!({
-                "label": label,
-                "kind": completion_kind(&label),
-                "detail": completion_detail(&label),
-                "data": {"uri": uri, "symbol": label, "version": context.document_version},
-            });
-            if let Some(range) = replacement.clone() {
-                item["textEdit"] = json!({"range": range, "newText": item["label"]});
-            }
-            item
-        })
-        .collect::<Vec<_>>();
-    items.extend(semantic_items.into_iter().map(|mut item| {
-        if let Some(range) = replacement.clone() {
+    let labelled = labels.into_iter().map(|label| label_item(uri, context.document_version, label));
+    let mut items = labelled.collect::<Vec<_>>();
+    items.extend(semantic_items);
+    if let Some(range) = replacement {
+        for item in &mut items {
             item["textEdit"] = json!({"range": range, "newText": item["label"]});
         }
-        item
-    }));
+    }
     serde_json::Value::Array(items)
 }
 
+fn label_item(uri: &str, version: Option<i64>, label: String) -> serde_json::Value {
+    json!({
+        "label": label,
+        "kind": completion_kind(&label),
+        "detail": completion_detail(&label),
+        "data": {"uri": uri, "symbol": label, "version": version},
+    })
+}
+
+/// The program filtered for the target, with its names resolved without a
+/// compilation plan: completion reads a document, not a plan.
+pub(super) fn resolved_program(
+    program: &crate::ast::Program,
+    target: &TargetSpec,
+) -> Option<crate::ast::Program> {
+    let mut resolved = crate::semantic::filter_program_for_target_checked(program, target).ok()?;
+    crate::modules::DeclarationRegistry::resolve_standalone(&mut resolved);
+    Some(resolved)
+}
+
+/// Where the cursor is in the text of the document.
+struct Cursor<'a> {
+    text: &'a str,
+    position: Option<&'a LspPosition>,
+    offset: Option<usize>,
+}
+
+/// The names the program around the cursor offers: its own declarations,
+/// those of the sibling files of its directory module, the public items of
+/// its imports and its bindings. After `namespace::` only the public items of
+/// that import are offered.
 fn extend_program_items(
     labels: &mut Vec<String>,
     semantic_items: &mut Vec<serde_json::Value>,
     uri: &str,
-    source: Option<&str>,
     overlays: &HashMap<PathBuf, String>,
-    position: Option<&LspPosition>,
-    context: &Context<'_>,
+    cursor: &Cursor<'_>,
+    scope: &CompletionScope,
 ) {
-    let Some(source) = source else { return };
-    let Some(ParseSnapshot::Valid(program)) = context.store.parse_snapshot(uri) else { return };
-    let Ok(mut program) =
-        crate::semantic::filter_program_for_target_checked(&program, context.target)
-    else {
-        return;
-    };
-    crate::modules::DeclarationRegistry::resolve_standalone(&mut program);
-    labels.extend(super::module_scope::internal_symbols(&program));
-    let namespace = position.and_then(|value| namespace_before_cursor(source, value));
-    labels.extend(super::module_scope::imported_public_symbols(
+    let namespace =
+        cursor.position.and_then(|position| namespace_before_cursor(cursor.text, position));
+    let imported = super::module_scope::imported_public_symbols(
         uri,
-        &program,
+        &scope.program,
         overlays,
         namespace.as_deref(),
-    ));
-    semantic_items.extend(binding_items(&program));
-    semantic_items.extend(pack_items(&program));
-    for declaration in program.declarations {
+    );
+    if namespace.is_some() && !imported.is_empty() {
+        labels.clear();
+        labels.extend(imported);
+        return;
+    }
+    labels.extend(super::module_scope::internal_symbols(&scope.program));
+    if let Some(path) = file_uri_to_path(uri) {
+        let siblings =
+            super::sibling_declarations::declared_names(&path, overlays, scope.analysis.as_deref());
+        for name in siblings {
+            if !labels.contains(&name) {
+                labels.push(name);
+            }
+        }
+    }
+    labels.extend(imported);
+    if let Some(offset) = cursor.offset {
+        semantic_items.extend(scope.binding_items(offset));
+    }
+    semantic_items.extend(pack_items(&scope.program));
+    for declaration in &scope.program.declarations {
         if let TopLevelDecl::Pack(pack) = declaration {
-            labels.push(pack.name);
-            labels.extend(pack.fields.into_iter().map(|field| field.name));
+            labels.push(pack.name.clone());
+            labels.extend(pack.fields.iter().map(|field| field.name.clone()));
         }
     }
 }
@@ -186,34 +219,7 @@ fn pack_storage_detail(storage: &crate::ast::PackStorage) -> String {
     }
 }
 
-fn binding_items(program: &crate::ast::Program) -> Vec<serde_json::Value> {
-    let Ok(model) = crate::semantic::analyze(program) else { return Vec::new() };
-    model
-        .bindings
-        .iter()
-        .enumerate()
-        .map(|(index, binding)| {
-            let type_name = model
-                .binding_type_names
-                .get(&index)
-                .map(format_type_name)
-                .or_else(|| binding.ty.map(|ty| ty.spec().name.to_owned()))
-                .unwrap_or_else(|| "inferred".to_owned());
-            json!({
-                "label": binding.name,
-                "kind": 6,
-                "detail": format!(
-                    "{} {}: {} [{}; {}]",
-                    role_name(&binding.role), binding.name, type_name,
-                    ownership_name(&binding.ownership), access_name(&binding.access),
-                ),
-                "data": {"kind": "binding", "symbol": binding.name},
-            })
-        })
-        .collect()
-}
-
-fn format_type_name(type_name: &crate::ast::TypeName) -> String {
+pub(super) fn format_type_name(type_name: &crate::ast::TypeName) -> String {
     if type_name.arguments.is_empty() {
         return type_name.name.clone();
     }
@@ -224,7 +230,7 @@ fn format_type_name(type_name: &crate::ast::TypeName) -> String {
     )
 }
 
-fn role_name(role: &crate::ast::Role) -> &'static str {
+pub(super) fn role_name(role: &crate::ast::Role) -> &'static str {
     match role {
         crate::ast::Role::Erg => "erg",
         crate::ast::Role::Abs => "abs",
@@ -233,7 +239,7 @@ fn role_name(role: &crate::ast::Role) -> &'static str {
     }
 }
 
-fn ownership_name(state: &crate::semantic::OwnershipState) -> &'static str {
+pub(super) fn ownership_name(state: &crate::semantic::OwnershipState) -> &'static str {
     match state {
         crate::semantic::OwnershipState::Active => "Active",
         crate::semantic::OwnershipState::PartiallyMoved { .. } => "PartiallyMoved",
@@ -242,7 +248,7 @@ fn ownership_name(state: &crate::semantic::OwnershipState) -> &'static str {
     }
 }
 
-fn access_name(state: &crate::semantic::AccessState) -> &'static str {
+pub(super) fn access_name(state: &crate::semantic::AccessState) -> &'static str {
     match state {
         crate::semantic::AccessState::Mutable => "Mutable",
         crate::semantic::AccessState::Frozen { .. } => "Frozen",

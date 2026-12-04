@@ -51,6 +51,11 @@ pub const STRICT_LINKER_IDENTITY_MISMATCH: &str =
 pub const STRICT_MANUAL_FREESTANDING_LINKER: &str =
     DiagnosticCode::STRICT_MANUAL_FREESTANDING_LINKER.as_str();
 
+/// A hosted Windows link found neither `LIB` nor the MSVC toolset and Windows
+/// SDK libraries it needs.
+pub const STRICT_WINDOWS_LIBRARIES_MISSING: &str =
+    DiagnosticCode::STRICT_WINDOWS_LIBRARIES_MISSING.as_str();
+
 /// The selected runtime profile requires unavailable compiler-owned metadata.
 pub const STRICT_RUNTIME_METADATA_MISSING: &str =
     DiagnosticCode::STRICT_RUNTIME_METADATA_MISSING.as_str();

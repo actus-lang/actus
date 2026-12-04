@@ -90,11 +90,19 @@ linker, compiler-rt builtins, identity manifest, and license notices.
 The alpha archives are unsigned. On macOS, a quarantine attribute may block
 an extracted binary; inspect the source and remove quarantine only when the
 archive is trusted, for example with `xattr -dr com.apple.quarantine <dir>`.
-Windows hosted executable builds require the Windows SDK and MSVC linker; the
-archive supplies the three x64 VC runtime DLLs but does not replace the SDK.
-This is a known alpha limitation: hosted Windows linking needs `lld-link` and
-the Windows SDK, while freestanding ARM linking works from the bundled
-`ld.lld` and compiler-rt builtins.
+Hosted executable builds on Windows link with the bundled `ld.lld` (as
+`lld-link`), so the machine needs no `lld-link.exe` or `link.exe` on `PATH`.
+They still need the MSVC and Windows SDK libraries (`libcmt.lib`,
+`kernel32.lib`, `libucrt.lib`), which the archive does not carry. Install
+"Build Tools for Visual Studio" with the "Desktop development with C++"
+workload, which brings both, or run `actus` from a Developer Command Prompt
+(which sets `LIB`). When `LIB` is not set, `actus` finds the libraries itself
+through `VCToolsInstallDir`, `vswhere.exe`, `WindowsSdkDir` and the registry
+(ADR-0138); when they are missing it stops with `E1883` before any linker runs
+and says what to install. The archive supplies the three x64 VC runtime DLLs.
+Freestanding ARM linking works from the bundled `ld.lld` and compiler-rt
+builtins alone. Self-contained Windows libraries, which would remove the Visual
+Studio requirement, are future work.
 
 To remove an installation, delete its extracted archive directory and remove
 that directory's `bin/` entry from `PATH`; restore the previous `PATH` value if

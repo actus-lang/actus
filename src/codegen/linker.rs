@@ -1,5 +1,5 @@
 use std::ffi::{OsStr, OsString};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::configuration::CompilerConfiguration;
@@ -15,7 +15,7 @@ impl NativeLinkError {
         Self { message: message.into(), code: None }
     }
 
-    /// The code of a toolchain failure (E1880, E1881), if this is one.
+    /// The code of a toolchain failure (E1880, E1881, E1883), if this is one.
     pub fn code(&self) -> Option<&'static str> {
         self.code
     }
@@ -53,6 +53,13 @@ pub struct LinkerPlan {
 }
 
 impl LinkerPlan {
+    /// Plans the link of `objects` into `executable`.
+    ///
+    /// On a Windows host, a hosted MSVC link with no explicit linker uses the
+    /// bundled `ld.lld` in the COFF flavor (REQ-CLI-0012), and one without
+    /// `LIB` gets the discovered toolset and SDK directories as `/LIBPATH:`
+    /// arguments, or fails with E1883 before any linker runs (REQ-CLI-0013,
+    /// REQ-CLI-0016).
     pub fn from_configuration(
         objects: &[&Path],
         executable: &Path,
@@ -61,11 +68,43 @@ impl LinkerPlan {
         if objects.is_empty() {
             return Err(NativeLinkError::plain("link requires at least one object".to_owned()));
         }
-        let linker = configuration.linker().to_os_string();
-        let mut arguments = Vec::new();
-        if configuration.linker_flavor() == crate::configuration::LinkerFlavor::Msvc
-            && is_rust_lld(&linker)
+        let flavor = configuration.linker_flavor();
+        let bundled = if cfg!(windows)
+            && flavor == crate::configuration::LinkerFlavor::Msvc
+            && configuration.entry_contract() == crate::configuration::EntryContract::Hosted
+            && !configuration.linker_is_explicit()
         {
+            crate::configuration::resolution::bundled_hosted_coff_linker(configuration.target())?
+        } else {
+            None
+        };
+        let choice = choose_linker(
+            configuration.linker(),
+            configuration.linker_is_explicit(),
+            bundled,
+            flavor,
+        );
+        let search_paths =
+            if configuration.entry_contract() == crate::configuration::EntryContract::Hosted {
+                crate::configuration::library_search_paths(configuration.target())?
+            } else {
+                Vec::new()
+            };
+        Self::assemble(objects, executable, configuration, choice, &search_paths)
+    }
+
+    /// Builds the plan from a linker choice and the library directories that
+    /// the MSVC link needs besides the manifest's own.
+    fn assemble(
+        objects: &[&Path],
+        executable: &Path,
+        configuration: &CompilerConfiguration,
+        choice: LinkerChoice,
+        search_paths: &[PathBuf],
+    ) -> Result<Self, NativeLinkError> {
+        let linker = choice.program;
+        let mut arguments = Vec::new();
+        if choice.lld_coff_driver {
             arguments.extend([OsString::from("-flavor"), OsString::from("link")]);
         }
         if let Some(linker_script) = configuration.linker_script() {
@@ -77,7 +116,7 @@ impl LinkerPlan {
             arguments.extend([OsString::from("-T"), linker_script.as_os_str().to_os_string()]);
         }
         arguments.extend(objects.iter().map(|object| object.as_os_str().to_os_string()));
-        append_link_inputs(&mut arguments, configuration)?;
+        append_link_inputs(&mut arguments, configuration, search_paths)?;
         arguments.extend(
             configuration
                 .linker_flavor()
@@ -145,9 +184,13 @@ pub fn link_objects(
 fn append_link_inputs(
     arguments: &mut Vec<OsString>,
     configuration: &CompilerConfiguration,
+    search_paths: &[PathBuf],
 ) -> Result<(), NativeLinkError> {
     append_runtime_inputs(arguments, configuration)?;
     for path in configuration.library_paths() {
+        arguments.push(OsString::from(configuration.linker_flavor().library_path_argument(path)));
+    }
+    for path in search_paths {
         arguments.push(OsString::from(configuration.linker_flavor().library_path_argument(path)));
     }
     for library in configuration.libraries() {
@@ -201,6 +244,32 @@ fn run_link_command(plan: &LinkerPlan) -> Result<std::process::Output, NativeLin
         .map_err(|error| NativeLinkError::plain(format!("cannot execute linker: {error}")))
 }
 
+/// The linker a plan runs and whether it is LLD's driver, which then needs the
+/// `-flavor link` arguments first to act as the COFF linker.
+struct LinkerChoice {
+    program: OsString,
+    lld_coff_driver: bool,
+}
+
+/// REQ-CLI-0012: a link with no explicit linker uses the bundled `ld.lld`
+/// when there is one (`bundled`) and an explicit linker is never replaced. The
+/// COFF flavor is selected for the bundled `ld.lld` and for `rust-lld`.
+fn choose_linker(
+    configured: &OsStr,
+    explicit: bool,
+    bundled: Option<OsString>,
+    flavor: crate::configuration::LinkerFlavor,
+) -> LinkerChoice {
+    let msvc = flavor == crate::configuration::LinkerFlavor::Msvc;
+    match bundled {
+        Some(program) if !explicit && msvc => LinkerChoice { program, lld_coff_driver: true },
+        _ => LinkerChoice {
+            program: configured.to_os_string(),
+            lld_coff_driver: msvc && is_rust_lld(configured),
+        },
+    }
+}
+
 fn is_rust_lld(linker: &std::ffi::OsStr) -> bool {
     linker
         .to_string_lossy()
@@ -212,9 +281,10 @@ fn is_rust_lld(linker: &std::ffi::OsStr) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use std::ffi::OsStr;
-    use std::path::Path;
+    use std::ffi::{OsStr, OsString};
+    use std::path::{Path, PathBuf};
 
+    use super::LinkerPlan;
     use crate::target::LinkerFlavor;
 
     #[test]
@@ -258,6 +328,84 @@ mod tests {
         assert!(libraries.contains(&"ws2_32.lib"));
         assert!(libraries.contains(&"synchronization.lib"));
         assert!(LinkerFlavor::Gnu.runtime_library_arguments().is_empty());
+    }
+
+    fn msvc_configuration() -> crate::configuration::CompilerConfiguration {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let manifest = std::env::temp_dir().join(format!(
+            "actus-linker-msvc-{}-{}.toml",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::write(
+            &manifest,
+            "[package]\nname = \"msvc_plan\"\nversion = \"1.0.0\"\n\n[build]\ntarget = \"x86_64-pc-windows-msvc\"\n",
+        )
+        .expect("write the MSVC manifest");
+        let configuration = crate::configuration::CompilerConfiguration::from_manifest(&manifest)
+            .expect("the MSVC manifest loads");
+        let _ = std::fs::remove_file(manifest);
+        configuration
+    }
+
+    fn plan_arguments(plan: &LinkerPlan) -> Vec<String> {
+        plan.arguments().iter().map(|argument| argument.to_string_lossy().into_owned()).collect()
+    }
+
+    /// REQ-CLI-0012, REQ-CLI-0013, BUG-0036
+    #[test]
+    fn the_bundled_lld_plan_selects_the_coff_flavor_first_and_carries_the_library_paths() {
+        let configuration = msvc_configuration();
+        let choice = super::choose_linker(
+            configuration.linker(),
+            false,
+            Some(OsString::from("C:\\Actus\\lib\\actus\\bin\\ld.lld.exe")),
+            LinkerFlavor::Msvc,
+        );
+        let search = [PathBuf::from("C:\\VC\\lib\\x64"), PathBuf::from("C:\\Kits\\um\\x64")];
+        let plan = LinkerPlan::assemble(
+            &[Path::new("root.o")],
+            Path::new("out.exe"),
+            &configuration,
+            choice,
+            &search,
+        )
+        .expect("the plan builds");
+        assert_eq!(plan.linker(), OsStr::new("C:\\Actus\\lib\\actus\\bin\\ld.lld.exe"));
+        let arguments = plan_arguments(&plan);
+        assert_eq!(arguments[..3], ["-flavor", "link", "root.o"]);
+        assert!(arguments.contains(&"/LIBPATH:C:\\VC\\lib\\x64".to_owned()), "{arguments:?}");
+        assert!(arguments.contains(&"/LIBPATH:C:\\Kits\\um\\x64".to_owned()), "{arguments:?}");
+        assert!(arguments.contains(&"/OUT:out.exe".to_owned()), "{arguments:?}");
+    }
+
+    /// REQ-CLI-0012
+    #[test]
+    fn an_explicit_linker_is_kept_as_it_is() {
+        let configuration = msvc_configuration();
+        let bundled = Some(OsString::from("ld.lld.exe"));
+        let choice =
+            super::choose_linker(OsStr::new("my-link.exe"), true, bundled, LinkerFlavor::Msvc);
+        let plan = LinkerPlan::assemble(
+            &[Path::new("root.o")],
+            Path::new("out.exe"),
+            &configuration,
+            choice,
+            &[],
+        )
+        .expect("the plan builds");
+        assert_eq!(plan.linker(), OsStr::new("my-link.exe"));
+        assert_eq!(plan_arguments(&plan)[0], "root.o");
+    }
+
+    /// REQ-CLI-0012
+    #[test]
+    fn without_a_bundled_toolchain_the_default_linker_stays() {
+        let choice =
+            super::choose_linker(OsStr::new("lld-link.exe"), false, None, LinkerFlavor::Msvc);
+        assert_eq!(choice.program, OsStr::new("lld-link.exe"));
+        assert!(!choice.lld_coff_driver);
     }
 
     #[test]

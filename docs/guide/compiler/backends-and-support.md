@@ -122,6 +122,16 @@ targets unless a complete startup, linker script, runtime provider, and target
 toolchain are supplied. Passing a host test does not establish execution on a
 microcontroller.
 
+On Windows, a hosted `x86_64-pc-windows-msvc` executable is linked with the
+bundled LLD in its COFF flavor (`ld.lld -flavor link`), so no `lld-link.exe` or
+`link.exe` is needed on `PATH`. The MSVC and Windows SDK libraries are not
+bundled: install "Build Tools for Visual Studio" with the "Desktop development
+with C++" workload, or run from a Developer Command Prompt (`LIB` set). Without
+`LIB`, the compiler finds the libraries through `VCToolsInstallDir`,
+`vswhere.exe`, `WindowsSdkDir` and the registry, and reports `E1883` when they
+are missing (ADR-0138). An explicit linker (`ACTUS_LINKER`, `build.linker`) is
+never replaced.
+
 Both backends consume the same shared lowering contract for the supported
 parity slice. The current evidence includes hosted executable parity,
 freestanding object parity, target-aware float policy, aggregate layout and

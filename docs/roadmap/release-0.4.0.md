@@ -47,6 +47,12 @@ output one API (bug #155); everything below waits for 0.4.0.
   with a `self` parameter and a role method gets an edge to each candidate
   (bug #162). It is built after type resolution instead, with the resolved
   target of each call, so it holds exactly the edges the program can take.
+- The plain-import scope check (ADR-0110, REQ-MOD-0004) also runs before types
+  are known, so it exempts an unqualified call that passes `self` whenever any
+  role declares a method of that name. A free verb with a `self` parameter
+  exported by a module imported without `open` can therefore still be called
+  unqualified when its name equals a role method (bug #177). With the call
+  graph of bug #162, the check uses the resolved callee of each call instead.
 - Structured fixes for the remaining diagnostics that have none.
 - Unlabelled `print(x)` and `eprint(x)` stay `E1154` in the 0.3.x releases. When
   `E1154` is retired in 0.4.0 they move to `E1021` with the same fix, as the

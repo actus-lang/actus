@@ -254,3 +254,39 @@ the compiler it describes.
 Rejected for the first version. A server that only reads cannot damage a
 project; the agent applies edits through its own tools, where the person sees
 them.
+
+## 2026-12-04: the language server runs the analysis of `check`
+
+The language server analyzed the module of an open document through its own
+route, and `actus/semanticModel` analyzed the document alone. The same program
+then had two answers: the hierarchical scope validation (ADR-0110) ran in
+`actus check` and not in the editor (E1119 in one, E1069 in the other), a
+qualified constant of another module passed as an `abs` scalar argument was
+rejected with E1016 in the editor and accepted by `check`, and a file of a
+package that imports other modules had no semantic model at all (BUG-0181,
+BUG-0180).
+
+No language rule changes: no participant, role or state is added or removed,
+and the program accepted is the one `check` accepts. The server stops having
+its own opinion of a package.
+
+- [REQ-DIAG-0014] For an open document that is part of a package, the language
+  server reports the diagnostics `actus check <file>` reports for that file: it
+  builds the same module plan and runs the same validation of the plan inside
+  one compilation session whose files are the open documents. The codes,
+  messages and spans are those of `check`. A finding in the document is placed
+  on the document; a finding in another file is placed on that file, and the
+  document gets the error at the import declaration through which the file is
+  reached (BUG-0175). Every analysis of an open document publishes the list of
+  that document, empty when it has no diagnostic.
+- [REQ-DIAG-0015] `actus/semanticModel` and `actus/memoryGraph` of a document
+  of a package answer from the facts of that same analysis, split to the
+  document's file with the code the MCP tools use, so a package file that
+  checks has `state: "available"` with the bindings, history, cleanup, views
+  and loans of that file only, with ranges in the document's own text. A
+  package that does not check answers `state: "invalid"` with a `reason` that
+  names the first failure (its code and message).
+- The analysis is kept per document for one state of the workspace (any open,
+  change or close of a document changes the state), so the diagnostics and the
+  two queries of one document version share one analysis. A document outside a
+  package keeps the analysis of the document alone.

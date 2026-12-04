@@ -1,19 +1,22 @@
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use crate::ast::Program;
 use crate::configuration::CompilerConfiguration;
 use crate::diagnostics::{
-    Diagnostic, DiagnosticSeverity, lex_diagnostic, module_diagnostic, parse_diagnostic,
-    parse_error_fixes, render_diagnostic, semantic_diagnostic, semantic_error_fixes,
-    sort_diagnostics,
+    Diagnostic, DiagnosticSeverity, lex_diagnostic, parse_diagnostic, parse_error_fixes,
+    render_diagnostic, semantic_diagnostic, semantic_error_fixes, sort_diagnostics,
 };
 use crate::lexer::{SourceSpan, TokenKind, scan};
-use crate::modules::{ModuleError, ModuleResolver};
 use crate::parser::{ParseError, ParseErrorKind, parse};
 use crate::semantic::{SemanticError, analyze, filter_program_for_target_checked};
+use crate::source_map::canonical_path;
 use crate::target::TargetSpec;
 
+use super::documents::DocumentStore;
+use super::package_analysis::{PackageAnalysis, analyze_package};
+use super::package_failure::{FailureContext, ForeignDiagnostics, PlacedFailure, place_findings};
 use super::position::{LineIndex, LspRange};
 use super::protocol::{LspDiagnostic, LspLocation, LspRelatedInformation};
 use super::uri::{file_uri_to_path, path_to_file_uri};
@@ -35,77 +38,174 @@ pub fn analyze_document(
     analyze_document_for_target(uri, source, overlays, &target)
 }
 
+/// The diagnostics of one document, in the document itself. A failure found in
+/// another file is reported here as the import-site diagnostic only; the
+/// failure itself belongs to that file (see [`analyze_document_files`]).
 pub fn analyze_document_for_target(
     uri: &str,
     source: &str,
     overlays: &std::collections::HashMap<PathBuf, String>,
     target: &TargetSpec,
 ) -> Vec<LspDiagnostic> {
+    analyze_document_files(uri, source, overlays, target).own
+}
+
+/// The published diagnostics of one analysis: those of the document and, per
+/// file URI in order, those of the other files its failure was found in.
+pub(in crate::lsp) struct AnalyzedFiles {
+    pub(in crate::lsp) own: Vec<LspDiagnostic>,
+    pub(in crate::lsp) others: Vec<(String, Vec<LspDiagnostic>)>,
+}
+
+/// Analyzes one document and places every diagnostic on the file it belongs
+/// to, with its range computed from the text of that file (BUG-0175).
+pub(in crate::lsp) fn analyze_document_files(
+    uri: &str,
+    source: &str,
+    overlays: &std::collections::HashMap<PathBuf, String>,
+    target: &TargetSpec,
+) -> AnalyzedFiles {
+    let found = document_findings(uri, source, overlays, target);
+    placed_diagnostics(source, overlays, found)
+}
+
+/// [`analyze_document_files`] for an open document of `store`: the package
+/// analysis is the one the store keeps for the document's version, so the
+/// diagnostics and the semantic queries of a version share one analysis.
+pub(in crate::lsp) fn analyze_stored_document(
+    store: &DocumentStore,
+    uri: &str,
+    source: &str,
+    target: &TargetSpec,
+) -> AnalyzedFiles {
+    let overlays = store.source_overlays();
+    let package = |program: &Program| store.package_analysis(uri, target, program);
+    let mut found = collect_diagnostics(uri, source, target, &package);
+    found.own.truncate(MAX_DIAGNOSTICS);
+    placed_diagnostics(source, &overlays, found)
+}
+
+fn placed_diagnostics(
+    source: &str,
+    overlays: &std::collections::HashMap<PathBuf, String>,
+    found: DocumentFindings,
+) -> AnalyzedFiles {
     let index = LineIndex::new(source);
-    document_diagnostics(uri, source, overlays, target)
+    let own = found
+        .own
         .iter()
-        .map(|diagnostic| to_lsp_diagnostic(source, &index, diagnostic))
-        .collect()
+        .map(|diagnostic| to_lsp_diagnostic(source, &index, diagnostic, overlays))
+        .collect();
+    let mut others: Vec<(String, Vec<LspDiagnostic>)> =
+        found.foreign.iter().map(|file| foreign_diagnostics(file, overlays)).collect();
+    others.sort_by(|first, second| first.0.cmp(&second.0));
+    AnalyzedFiles { own, others }
+}
+
+fn foreign_diagnostics(
+    file: &ForeignDiagnostics,
+    overlays: &std::collections::HashMap<PathBuf, String>,
+) -> (String, Vec<LspDiagnostic>) {
+    let index = LineIndex::new(&file.source);
+    let diagnostics = file
+        .diagnostics
+        .iter()
+        .map(|diagnostic| to_lsp_diagnostic(&file.source, &index, diagnostic, overlays))
+        .collect();
+    (path_to_file_uri(&file.path), diagnostics)
+}
+
+/// The diagnostics of a document and of the other files they were found in.
+pub(super) struct DocumentFindings {
+    pub(super) own: Vec<Diagnostic>,
+    pub(super) foreign: Vec<ForeignDiagnostics>,
+}
+
+impl DocumentFindings {
+    fn own(own: Vec<Diagnostic>) -> Self {
+        Self { own, foreign: Vec::new() }
+    }
 }
 
 /// The diagnostics of one document in the shared model, each with the fixes
-/// `actus check` offers for it (ADR-0127).
+/// `actus check` offers for it (ADR-0127), and the diagnostics of the other
+/// files the failure was found in. The own list is bounded like the published
+/// list.
 ///
 /// The fixes are computed by the same pure functions as the command line, from
 /// the document text given here, so unsaved edits are what the fixes see. A
 /// code action recomputes them from the current text instead of reading a
-/// cache that an edit could leave stale. The result is bounded like the
-/// published list, so a code action sees the diagnostics the editor shows.
-pub(super) fn document_diagnostics(
+/// cache that an edit could leave stale.
+pub(super) fn document_findings(
     uri: &str,
     source: &str,
     overlays: &std::collections::HashMap<PathBuf, String>,
     target: &TargetSpec,
-) -> Vec<Diagnostic> {
-    let mut diagnostics = collect_diagnostics(uri, source, overlays, target);
-    diagnostics.truncate(MAX_DIAGNOSTICS);
-    diagnostics
+) -> DocumentFindings {
+    let package = |program: &Program| analyze_package(uri, program, overlays, target).map(Arc::new);
+    let mut found = collect_diagnostics(uri, source, target, &package);
+    found.own.truncate(MAX_DIAGNOSTICS);
+    found
 }
+
+/// The diagnostics of an open document of `store`, with the package
+/// analysis the store keeps for its version.
+pub(super) fn stored_document_diagnostics(
+    store: &DocumentStore,
+    uri: &str,
+    source: &str,
+    target: &TargetSpec,
+) -> Vec<Diagnostic> {
+    let package = |program: &Program| store.package_analysis(uri, target, program);
+    let mut found = collect_diagnostics(uri, source, target, &package);
+    found.own.truncate(MAX_DIAGNOSTICS);
+    found.own
+}
+
+/// Where the package analysis of a document comes from: a fresh analysis, or
+/// the one a store kept for the version of the document.
+type PackageSource<'a> = &'a dyn Fn(&Program) -> Option<Arc<PackageAnalysis>>;
 
 fn collect_diagnostics(
     uri: &str,
     source: &str,
-    overlays: &std::collections::HashMap<PathBuf, String>,
     target: &TargetSpec,
-) -> Vec<Diagnostic> {
+    package: PackageSource<'_>,
+) -> DocumentFindings {
     let (tokens, lex_errors) = scan(source);
     if !lex_errors.is_empty() {
         let mut diagnostics: Vec<Diagnostic> = lex_errors.iter().map(lex_diagnostic).collect();
         sort_diagnostics(&mut diagnostics);
-        return diagnostics;
+        return DocumentFindings::own(diagnostics);
     }
     let program = match parse(tokens) {
         Ok(program) => program,
         Err(error) => {
-            return vec![recovered_parse_diagnostic(source, &error)];
+            return DocumentFindings::own(vec![recovered_parse_diagnostic(source, &error)]);
         }
     };
-    if let Some(result) = analyze_package_module(uri, &program, overlays, target) {
-        let mut diagnostics = package_diagnostics(result, source, &program);
-        if diagnostics.is_empty() {
-            diagnostics.extend(stack_limit_target_diagnostic(uri, &program, target));
+    if let Some(analysis) = package(&program) {
+        let mut found = package_diagnostics(&analysis, &program);
+        if found.own.is_empty() {
+            found.own.extend(stack_limit_target_diagnostic(uri, &program, target));
         }
-        sort_diagnostics(&mut diagnostics);
-        return diagnostics;
-    }
-    if let Some(result) = analyze_test_fixture(uri, &program, target) {
-        let mut diagnostics = package_diagnostics(result, source, &program);
-        sort_diagnostics(&mut diagnostics);
-        return diagnostics;
+        sort_diagnostics(&mut found.own);
+        return found;
     }
     let program = match filter_program_for_target_checked(&program, target) {
         Ok(program) => program,
-        Err(error) => return vec![semantic_diagnostic(&error)],
+        Err(error) => return DocumentFindings::own(vec![semantic_diagnostic(&error)]),
     };
     if let Err(error) = analyze(&program) {
-        return vec![semantic_diagnostic_with_fixes(&error, &[&program], source)];
+        return DocumentFindings::own(vec![semantic_diagnostic_with_fixes(
+            &error,
+            &[&program],
+            source,
+        )]);
     }
-    stack_limit_target_diagnostic(uri, &program, target).into_iter().collect()
+    DocumentFindings::own(
+        stack_limit_target_diagnostic(uri, &program, target).into_iter().collect(),
+    )
 }
 
 /// The `E1863` finding `actus check` reports when the document declares
@@ -125,133 +225,23 @@ fn stack_limit_target_diagnostic(
         .map(|error| semantic_diagnostic(&error))
 }
 
-fn analyze_test_fixture(
-    uri: &str,
-    program: &crate::ast::Program,
-    target: &TargetSpec,
-) -> Option<Result<(), ModuleError>> {
-    let path = file_uri_to_path(uri)?;
-    let configuration = match CompilerConfiguration::from_input_path_read_only(&path) {
-        Ok(configuration) => configuration,
-        Err(_) => return None,
+/// The diagnostics of a package analysis, each placed on the file that holds
+/// it (BUG-0175). A failure of the document carries the fixes computed from
+/// the document's own program: the fix producers check the tokens under the
+/// error span, so a failure that belongs to another file gets no fix.
+fn package_diagnostics(analysis: &PackageAnalysis, program: &Program) -> DocumentFindings {
+    let Err(findings) = &analysis.package.outcome else {
+        return DocumentFindings::own(Vec::new());
     };
-    let syntax_fixture_roots = [
-        configuration.project_root().join("tests/fixtures/formatter"),
-        configuration.project_root().join("tests/fixtures/parser"),
-    ];
-    if syntax_fixture_roots.iter().any(|root| path.starts_with(root)) {
-        return Some(Ok(()));
-    }
-    let tests_root = configuration.project_root().join("tests");
-    if !path.starts_with(tests_root) {
-        return None;
-    }
-    let resolver = ModuleResolver::with_dependencies_and_runtime(
-        configuration.source_root(),
-        configuration.dependency_roots(),
-        configuration.runtime_source_root(),
-        configuration.runtime_module_roots(),
-    );
-    Some(crate::modules::analyze_with_imports_for_target(program, &resolver, target).map(|_| ()))
-}
-
-fn analyze_package_module(
-    uri: &str,
-    program: &crate::ast::Program,
-    overlays: &std::collections::HashMap<PathBuf, String>,
-    target: &TargetSpec,
-) -> Option<Result<(), ModuleError>> {
-    let path = file_uri_to_path(uri)?;
-    let configuration = match CompilerConfiguration::from_input_path_read_only(&path) {
-        Ok(configuration) => configuration,
-        Err(_) => return None,
+    let context = FailureContext {
+        session: &analysis.package.session,
+        opened: &analysis.opened,
+        program,
+        project_root: &analysis.package.project_root,
+        module_roots: &analysis.package.module_roots,
     };
-    let mut resolver = ModuleResolver::with_dependencies_and_runtime(
-        configuration.source_root(),
-        configuration.dependency_roots(),
-        configuration.runtime_source_root(),
-        configuration.runtime_module_roots(),
-    );
-    let module_root = module_root_for_file(&configuration, &path);
-    // A file of a module's `tests` directory is analyzed as part of its module
-    // together with the other files of that directory (ADR-0121).
-    if let (Some(root), Some(directory)) = (module_root.as_deref(), path.parent())
-        && directory.file_name().is_some_and(|name| name == "tests")
-        && let Some(module) = directory.parent().and_then(|parent| parent.strip_prefix(root).ok())
-        && !module.as_os_str().is_empty()
-    {
-        let files = fs::read_dir(directory)
-            .into_iter()
-            .flatten()
-            .filter_map(|entry| Some(entry.ok()?.path()))
-            .filter(|file| file.extension().is_some_and(|extension| extension == "act"))
-            .collect();
-        resolver = resolver.with_module_tests(&path_components(module).join("::"), files);
-    }
-    let result = match module_root.as_deref().and_then(|root| module_path_for_file(root, &path)) {
-        Some(module_path) => crate::modules::analyze_module_with_overlays_for_target(
-            &resolver,
-            &module_path,
-            overlays,
-            target,
-        ),
-        None if path.parent() == Some(configuration.source_root()) => {
-            crate::modules::analyze_with_imports_with_overlays_for_target(
-                program, &resolver, overlays, target,
-            )
-        }
-        None if is_project_entry_with_imports(&path, program, configuration.project_root()) => {
-            crate::modules::analyze_with_imports_with_overlays_for_target(
-                program, &resolver, overlays, target,
-            )
-        }
-        None => return None,
-    };
-    Some(result.map(|_| ()))
-}
-
-fn module_root_for_file(configuration: &CompilerConfiguration, path: &Path) -> Option<PathBuf> {
-    if path.starts_with(configuration.source_root()) {
-        return Some(configuration.source_root().to_owned());
-    }
-    if let Some(root) = configuration.runtime_source_root()
-        && path.starts_with(root)
-    {
-        return Some(root.to_owned());
-    }
-    configuration.dependency_roots().values().find(|root| path.starts_with(root)).cloned()
-}
-
-fn is_project_entry_with_imports(
-    path: &Path,
-    program: &crate::ast::Program,
-    project_root: &Path,
-) -> bool {
-    path.starts_with(project_root)
-        && !path.starts_with(project_root.join("tests"))
-        && program
-            .declarations
-            .iter()
-            .any(|declaration| matches!(declaration, crate::ast::TopLevelDecl::Import(_)))
-}
-
-/// The diagnostics of a package analysis. A semantic failure carries the fixes
-/// computed from the document's own program: the fix producers check the
-/// tokens under the error span, so a failure that belongs to another file of
-/// the package gets no fix, and a declaration that lives in another file is
-/// not found.
-fn package_diagnostics(
-    result: Result<(), ModuleError>,
-    source: &str,
-    program: &Program,
-) -> Vec<Diagnostic> {
-    match result {
-        Ok(()) => Vec::new(),
-        Err(ModuleError::Semantic(error)) => {
-            vec![semantic_diagnostic_with_fixes(&error, &[program], source)]
-        }
-        Err(error) => vec![module_diagnostic(&error)],
-    }
+    let PlacedFailure { own, foreign } = place_findings(findings, &context);
+    DocumentFindings { own, foreign }
 }
 
 fn semantic_diagnostic_with_fixes(
@@ -270,27 +260,6 @@ fn clamp_span(span: crate::lexer::SourceSpan, source_length: usize) -> crate::le
     crate::lexer::SourceSpan::new(start, end)
 }
 
-fn module_path_for_file(source_root: &Path, file: &Path) -> Option<String> {
-    file.strip_prefix(source_root).ok()?;
-    let mut directory = file.parent()?;
-    let mut module_path = None;
-    while directory.starts_with(source_root) && directory != source_root {
-        let name = directory.file_name()?.to_str()?;
-        if directory.join(format!("{name}.act")).is_file() {
-            let module = directory.strip_prefix(source_root).ok()?;
-            module_path = Some(path_components(module).join("::"));
-        }
-        directory = directory.parent()?;
-    }
-    module_path
-}
-
-fn path_components(path: &Path) -> Vec<String> {
-    path.components()
-        .filter_map(|component| component.as_os_str().to_str().map(str::to_owned))
-        .collect()
-}
-
 fn recovered_parse_diagnostic(source: &str, error: &ParseError) -> Diagnostic {
     let diagnostic = parse_error_fixes(error, source, 0)
         .into_iter()
@@ -306,10 +275,14 @@ fn recovered_parse_diagnostic(source: &str, error: &ParseError) -> Diagnostic {
     }
 }
 
+/// The published form of `diagnostic`, which belongs to the file whose text is
+/// `source`. `overlays` holds the text of the open documents, which a related
+/// location in another file is read from before the file on disk.
 pub(super) fn to_lsp_diagnostic(
     source: &str,
     index: &LineIndex,
     diagnostic: &Diagnostic,
+    overlays: &std::collections::HashMap<PathBuf, String>,
 ) -> LspDiagnostic {
     let span = clamp_span(diagnostic.span(), source.len());
     let start = index.position(source, span.start);
@@ -323,7 +296,7 @@ pub(super) fn to_lsp_diagnostic(
         related_information: diagnostic
             .related_locations()
             .iter()
-            .map(|location| related_information(source, diagnostic, location))
+            .map(|location| related_information(source, diagnostic, location, overlays))
             .collect(),
     }
 }
@@ -332,10 +305,11 @@ fn related_information(
     source: &str,
     diagnostic: &Diagnostic,
     location: &crate::diagnostics::DiagnosticRelatedLocation,
+    overlays: &std::collections::HashMap<PathBuf, String>,
 ) -> LspRelatedInformation {
     let related_source = location
         .source_path()
-        .and_then(|path| fs::read_to_string(path).ok())
+        .and_then(|path| open_or_disk_text(Path::new(path), overlays))
         .unwrap_or_else(|| source.to_owned());
     let related_index = LineIndex::new(&related_source);
     let span = clamp_span(location.span(), related_source.len());
@@ -359,6 +333,21 @@ fn related_information(
     }
 }
 
+/// The text of `path`: the open document when there is one, the file on disk
+/// otherwise.
+fn open_or_disk_text(
+    path: &Path,
+    overlays: &std::collections::HashMap<PathBuf, String>,
+) -> Option<String> {
+    let open = overlays.get(path).or_else(|| {
+        overlays
+            .iter()
+            .find(|(open, _)| canonical_path(open) == canonical_path(path))
+            .map(|(_, text)| text)
+    });
+    open.cloned().or_else(|| fs::read_to_string(path).ok())
+}
+
 fn lsp_severity(severity: DiagnosticSeverity) -> u8 {
     match severity {
         DiagnosticSeverity::Error => 1,
@@ -368,12 +357,49 @@ fn lsp_severity(severity: DiagnosticSeverity) -> u8 {
 
 #[cfg(test)]
 mod tests {
-    use super::lsp_severity;
-    use crate::diagnostics::DiagnosticSeverity;
+    use std::collections::HashMap;
+    use std::path::PathBuf;
+
+    use super::{ForeignDiagnostics, foreign_diagnostics, lsp_severity, to_lsp_diagnostic};
+    use crate::diagnostics::{Diagnostic, DiagnosticSeverity};
+    use crate::lexer::SourceSpan;
+    use crate::lsp::workspace::position::LineIndex;
 
     #[test]
     fn maps_diagnostic_severity_to_lsp_values() {
         assert_eq!(lsp_severity(DiagnosticSeverity::Error), 1);
         assert_eq!(lsp_severity(DiagnosticSeverity::Warning), 2);
+    }
+
+    /// BUG-0175
+    #[test]
+    fn a_span_past_the_opened_file_is_converted_with_the_text_of_its_own_file() {
+        let opened = "import a;\n";
+        let other = "line one\nline two\n    return missing();\n";
+        let offset = other.find("missing").expect("offset in the other file");
+        assert!(offset > opened.len(), "the span lies past the end of the opened file");
+        let error = Diagnostic::error(
+            crate::diagnostics::DiagnosticCode::UNKNOWN_VERB.as_str(),
+            SourceSpan::new(offset, offset + 7),
+            "unknown verb",
+        );
+        let file = ForeignDiagnostics {
+            path: PathBuf::from("/tmp/actus-bug-0175/other.act"),
+            source: other.to_owned(),
+            diagnostics: vec![error.clone()],
+        };
+
+        let (uri, published) = foreign_diagnostics(&file, &HashMap::new());
+
+        assert_eq!(uri, "file:///tmp/actus-bug-0175/other.act");
+        let range = &published[0].range;
+        assert_eq!((range.start.line, range.start.character), (2, 11));
+        assert_eq!((range.end.line, range.end.character), (2, 18));
+        assert!(published[0].message.contains("at 3:12"), "{}", published[0].message);
+        // With the opened file's text the range collapses onto its last line:
+        // the defect the placement on the right file prevents.
+        let wrong =
+            to_lsp_diagnostic(opened, &LineIndex::new(opened), &error, &HashMap::new()).range;
+        assert_ne!((wrong.start.line, wrong.start.character), (2, 11));
     }
 }

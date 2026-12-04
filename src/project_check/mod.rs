@@ -16,6 +16,7 @@ mod binding_lookup;
 mod configuration_input;
 mod conformance_mode;
 mod document;
+mod document_analysis;
 mod finding;
 mod module_failure;
 mod package_sources;
@@ -36,13 +37,14 @@ pub(crate) use configuration_input::{
     configuration_finding_for_input, entry_path, reject_production_tests,
 };
 pub(crate) use conformance_mode::ConformanceMode;
+pub(crate) use document_analysis::{DocumentPackage, analyze_document_package};
 pub(crate) use finding::{Finding, FindingOrigin};
 pub(crate) use module_failure::{file_failure_finding, module_failure_finding};
 pub(crate) use package_sources::{package_source_findings, source_limit_findings};
 pub(crate) use project_entry::project_entry;
-#[cfg_attr(not(test), expect(unused_imports, reason = "named only by tests"))]
-pub(crate) use project_facts::ProjectFacts;
-pub(crate) use project_facts::{FactsRequest, run_project_facts};
+pub(crate) use project_facts::{
+    FactsRequest, FileFacts, ProjectFacts, collect_files, document_file_facts, run_project_facts,
+};
 pub(crate) use request::{CheckOutcome, CheckRequest, SourceOverlay};
 pub(crate) use run::run_project_check;
 pub(crate) use signature_lookup::{SignatureRequest, VerbSignature, run_project_signatures};
