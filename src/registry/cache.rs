@@ -16,7 +16,8 @@ impl PackageCache {
     }
 
     pub fn archive_path(&self, checksum: &str) -> PathBuf {
-        self.root.join(format!("{checksum}.actus"))
+        // `sha256:<hex>` has a colon, which is not a valid file name character everywhere.
+        self.root.join(format!("{}.actus", checksum.replace(':', "-")))
     }
 
     pub fn store(&self, archive: &Path, checksum: &str) -> Result<PathBuf, RegistryError> {

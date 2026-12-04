@@ -86,7 +86,7 @@ fn records_local_dependency_path_and_content_checksum_in_lockfile() {
         lock.packages.iter().find(|package| package.name == "foo").expect("foo lock entry");
     assert_eq!(package.source.as_deref(), Some("path"));
     assert_eq!(package.path.as_deref(), Some("../foo"));
-    assert!(package.checksum.as_deref().is_some_and(|checksum| checksum.len() == 16));
+    assert!(package.checksum.as_deref().is_some_and(|checksum| checksum.len() == 71));
 }
 
 #[test]

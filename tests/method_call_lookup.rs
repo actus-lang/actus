@@ -43,7 +43,7 @@ fn run(name: &str, main: &str, cursor: &str, file: &str) -> (Option<i32>, String
         "[package]\nname = \"method-lookup\"\nversion = \"0.1.0\"\nedition = \"alpha\"\nentry = \"main\"\n",
     )
     .expect("write manifest");
-    fs::write(root.join("Actus.lock"), "lockfile_version = 3\nruntime = \"core\"\npackage = []\n")
+    fs::write(root.join("Actus.lock"), "lockfile_version = 4\nruntime = \"core\"\npackage = []\n")
         .expect("write lockfile");
     fs::write(root.join("src/main.act"), main).expect("write main");
     fs::write(root.join("src/cursor/cursor.act"), "open api;\n").expect("write facade");

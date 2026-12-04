@@ -38,7 +38,8 @@ path = { path = "library/std" }
 ```
 
 Run `actus lock` after changing dependencies. `actus lock --check` verifies
-that `Actus.lock` agrees with the manifest and package checksums. No other
+that `Actus.lock` agrees with the manifest and package checksums (sha256,
+written `sha256:<hex>`). No other
 command writes `Actus.lock`: a project with a dependency, the `std` runtime or
 `source_limits = "limitless"` fails with `E1800` when it is missing.
 

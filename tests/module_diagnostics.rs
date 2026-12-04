@@ -69,7 +69,7 @@ fn neutral_reexport_project() -> PathBuf {
         "[package]\nname = \"neutral-reexport\"\nversion = \"0.1.0\"\nedition = \"alpha\"\nentry = \"main\"\n",
     )
     .expect("write neutral re-export manifest");
-    fs::write(root.join("Actus.lock"), "lockfile_version = 3\nruntime = \"core\"\npackage = []\n")
+    fs::write(root.join("Actus.lock"), "lockfile_version = 4\nruntime = \"core\"\npackage = []\n")
         .expect("write neutral re-export lockfile");
     fs::write(
         root.join("src/main.act"),
@@ -130,7 +130,7 @@ fn conflicting_reexport_project() -> PathBuf {
         "[package]\nname = \"conflicting-reexport\"\nversion = \"0.1.0\"\nedition = \"alpha\"\nentry = \"main\"\n",
     )
     .expect("write conflicting re-export manifest");
-    fs::write(root.join("Actus.lock"), "lockfile_version = 3\nruntime = \"core\"\npackage = []\n")
+    fs::write(root.join("Actus.lock"), "lockfile_version = 4\nruntime = \"core\"\npackage = []\n")
         .expect("write conflicting re-export lockfile");
     fs::write(
         root.join("src/main.act"),

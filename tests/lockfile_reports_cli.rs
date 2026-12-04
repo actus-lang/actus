@@ -39,7 +39,7 @@ fn run(root: &Path, arguments: &[&str]) -> (bool, String) {
     (output.status.success(), String::from_utf8_lossy(&output.stderr).into_owned())
 }
 
-const STALE_LOCK: &str = "lockfile_version = 3\nruntime = \"core\"\n[[package]]\nname = \"extra\"\nversion = \"1.0.0\"\n";
+const STALE_LOCK: &str = "lockfile_version = 4\nruntime = \"core\"\n[[package]]\nname = \"extra\"\nversion = \"1.0.0\"\n";
 
 #[test]
 fn check_reports_a_stale_lockfile_on_the_lockfile() {

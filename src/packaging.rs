@@ -1,6 +1,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::integrity::sha256_checksum;
+
 const BLOCK_SIZE: usize = 512;
 const FILE_MODE: u32 = 0o644;
 
@@ -22,6 +24,10 @@ impl std::fmt::Display for ArchiveError {
 
 impl std::error::Error for ArchiveError {}
 
+/// Writes the deterministic archive of a package and returns its sha256
+/// checksum.
+///
+/// REQ-PKG-0001
 pub fn create_package_archive(root: &Path, output: &Path) -> Result<PackageArchive, ArchiveError> {
     let mut files = Vec::new();
     collect_files(root, root, output, &mut files)?;
@@ -39,30 +45,24 @@ pub fn create_package_archive(root: &Path, output: &Path) -> Result<PackageArchi
         .map_err(|error| ArchiveError(format!("cannot write `{}`: {error}", output.display())))?;
     Ok(PackageArchive {
         path: output.to_owned(),
-        checksum: fnv1a_checksum(&archive),
+        checksum: sha256_checksum(&archive),
         files: files.into_iter().map(|(relative, _)| relative).collect(),
     })
 }
 
+/// Checks that the archive at `path` has the sha256 checksum `expected`.
+///
+/// REQ-PKG-0001
 pub fn verify_archive_checksum(path: &Path, expected: &str) -> Result<(), ArchiveError> {
     let bytes = fs::read(path)
         .map_err(|error| ArchiveError(format!("cannot read `{}`: {error}", path.display())))?;
-    let actual = fnv1a_checksum(&bytes);
+    let actual = sha256_checksum(&bytes);
     if actual != expected {
         return Err(ArchiveError(format!(
             "ArchiveChecksumMismatch: expected `{expected}`, found `{actual}`"
         )));
     }
     Ok(())
-}
-
-pub fn fnv1a_checksum(bytes: &[u8]) -> String {
-    let mut hash = 0xcbf29ce484222325_u64;
-    for byte in bytes {
-        hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(0x100000001b3);
-    }
-    format!("{hash:016x}")
 }
 
 fn collect_files(

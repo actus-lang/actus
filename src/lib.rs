@@ -8,6 +8,7 @@ pub mod diagnostics;
 pub mod documentation;
 pub mod ffi;
 pub mod formatter;
+pub mod integrity;
 pub mod lexer;
 pub mod lsp;
 mod mcp;

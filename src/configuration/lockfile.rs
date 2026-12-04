@@ -3,8 +3,9 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use super::ConfigurationError;
+use crate::integrity::is_sha256_checksum;
 
-const LOCKFILE_VERSION: u32 = 3;
+const LOCKFILE_VERSION: u32 = 4;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct LockedPackage {
@@ -116,7 +117,14 @@ impl ActusLock {
         toml::to_string_pretty(self).map_err(|error| LockfileError::new(error.to_string()))
     }
 
+    /// Reads a lockfile. A lockfile whose version is not the current one is out
+    /// of date, whatever else it holds.
+    ///
+    /// REQ-PKG-0002
     pub fn parse(source: &str) -> Result<Self, LockfileError> {
+        if let Ok(VersionProbe { lockfile_version: Some(found) }) = toml::from_str(source) {
+            check_version(found)?;
+        }
         let lockfile = toml::from_str::<Self>(source).map_err(|error| {
             let mut failure =
                 LockfileError::new(format!("cannot parse Actus.lock: {}", error.message()));
@@ -201,12 +209,20 @@ impl ActusLock {
         LockfileError::new("Actus.lock is missing; run `actus lock` to create it")
     }
 
+    /// REQ-PKG-0001, REQ-PKG-0002
     fn validate_shape(&self) -> Result<(), LockfileError> {
-        if self.lockfile_version != LOCKFILE_VERSION {
-            return Err(LockfileError::new(format!(
-                "unsupported Actus.lock version {}; expected {}",
-                self.lockfile_version, LOCKFILE_VERSION
-            )));
+        check_version(self.lockfile_version)?;
+        let runtime = self.runtime_checksum.iter().map(|checksum| ("the std runtime", checksum));
+        let packages = self
+            .packages
+            .iter()
+            .filter_map(|package| Some((package.name.as_str(), package.checksum.as_ref()?)));
+        for (owner, checksum) in runtime.chain(packages) {
+            if !is_sha256_checksum(checksum) {
+                return Err(LockfileError::new(format!(
+                    "Actus.lock is out of date: the checksum `{checksum}` of `{owner}` is not of the form `sha256:<64 hex digits>`; run `actus lock` to update it"
+                )));
+            }
         }
         if self
             .packages
@@ -217,6 +233,24 @@ impl ActusLock {
         }
         Ok(())
     }
+}
+
+/// The version of a lockfile, read before the rest of it.
+#[derive(Deserialize)]
+struct VersionProbe {
+    lockfile_version: Option<u32>,
+}
+
+/// A lockfile of any version but the current one is out of date.
+///
+/// REQ-PKG-0002
+fn check_version(found: u32) -> Result<(), LockfileError> {
+    if found == LOCKFILE_VERSION {
+        return Ok(());
+    }
+    Err(LockfileError::new(format!(
+        "Actus.lock is out of date: it has lockfile version {found}, expected {LOCKFILE_VERSION}; run `actus lock` to update it"
+    )))
 }
 
 fn package_key(package: &LockedPackage) -> (&str, &str, Option<&str>, Option<&str>) {

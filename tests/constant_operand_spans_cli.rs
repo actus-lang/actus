@@ -29,7 +29,7 @@ fn project(name: &str, sources: &[(&str, &str)]) -> PathBuf {
         ),
     )
     .expect("write manifest");
-    fs::write(root.join("Actus.lock"), "lockfile_version = 3\nruntime = \"core\"\npackage = []\n")
+    fs::write(root.join("Actus.lock"), "lockfile_version = 4\nruntime = \"core\"\npackage = []\n")
         .expect("write lockfile");
     for (path, source) in sources {
         let path = root.join("src").join(path);

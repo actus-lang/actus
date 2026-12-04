@@ -182,7 +182,7 @@ fn an_out_of_date_lockfile_is_still_the_out_of_date_error() {
     let root = std_project("stale");
     fs::write(
         lock_path(&root),
-        "lockfile_version = 3\nruntime = \"core\"\n[[package]]\nname = \"extra\"\nversion = \"1.0.0\"\n",
+        "lockfile_version = 4\nruntime = \"core\"\n[[package]]\nname = \"extra\"\nversion = \"1.0.0\"\n",
     )
     .expect("write lockfile");
     let output = actus(&root, &["check"]);
