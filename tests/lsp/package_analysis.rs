@@ -63,6 +63,36 @@ fn plain_import_package(name: &str) -> PathBuf {
     )
 }
 
+/// The package of BUG-0183: `p/h.act` imports `std::io` and the file
+/// `p/c/f.act` of the child module `p::c` calls `buffer_size` unqualified.
+fn std_import_package(name: &str) -> PathBuf {
+    let root = package(
+        name,
+        &[
+            (
+                "src/main.act",
+                "import { p, p::c };\nverb main() -> Int { erg z = p::zero(); return c::size_of_fresh() + z; }\n",
+            ),
+            ("src/p/p.act", "open h;\nopen c;\n"),
+            ("src/p/h.act", "import std::io;\nopen verb zero() -> Int { return 0; }\n"),
+            ("src/p/c/c.act", "open f;\n"),
+            (
+                "src/p/c/f.act",
+                "open verb size_of_fresh() -> Int {\n    erg bytes = Buffer[4];\n    erg result = buffer_size(buffer: abs bytes);\n    return case dat result { Result.Ok(n) => n, Result.Err(_) => 1, };\n}\n",
+            ),
+        ],
+    );
+    fs::write(root.join("Actus.toml"), format!("{MANIFEST}\n[build]\nruntime = \"std\"\n"))
+        .expect("write std runtime manifest");
+    let lock = Command::new(env!("CARGO_BIN_EXE_actus"))
+        .arg("lock")
+        .current_dir(&root)
+        .output()
+        .expect("run actus lock");
+    assert!(lock.status.success(), "{}", String::from_utf8_lossy(&lock.stderr));
+    root
+}
+
 fn open(path: &Path, version: i64, text: &str) -> Value {
     json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":file_uri(path),"version":version,"text":text}}})
 }
@@ -258,5 +288,29 @@ fn an_opened_file_whose_sibling_fails_still_gets_a_publication_for_its_own_uri()
     let on_broken = diagnostics_of(&stdout, &broken);
     assert_eq!(on_broken.len(), 1, "{on_broken:?}");
     assert_eq!(on_broken[0]["code"], "E1069");
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// BUG-0183, REQ-MOD-0005, REQ-DIAG-0014
+#[test]
+fn a_name_only_an_import_of_the_parent_module_supplies_is_rejected_like_check() {
+    let root = std_import_package("std-parent-import");
+    let file = root.join("src/p/c/f.act");
+    let text = fs::read_to_string(&file).expect("read f.act");
+    let stdout = session(&[open(&file, 1, &text)]);
+    let found = diagnostics_of(&stdout, &file);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0]["code"], "E1119", "{found:?}");
+    let message = found[0]["message"].as_str().expect("message");
+    assert!(
+        message.contains(
+            "`buffer_size` is imported by module `p`, not by `p::c`; imports are not inherited"
+        ),
+        "{message}"
+    );
+    assert_eq!(found[0]["range"]["start"], json!({"line":2,"character":17}), "{found:?}");
+    let cli = check_stderr(&root, "src/p/c/f.act");
+    let first = message.lines().next().expect("first line");
+    assert!(cli.contains(first), "check: {cli}\nserver: {first}");
     let _ = fs::remove_dir_all(&root);
 }

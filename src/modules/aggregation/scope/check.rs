@@ -4,7 +4,8 @@
 //! its unit only when that declaration is declared by `M` or an ancestor of
 //! `M`, exported by a child directory that `M` opens, or brought in by an
 //! `open` or selecting import written in `M` (a plain import opens nothing,
-//! REQ-MOD-0001). Imports are not inherited by child modules.
+//! REQ-MOD-0001). Imports are not inherited by child modules, whether they
+//! name a module of the unit or another unit (REQ-MOD-0005).
 
 use std::collections::{HashMap, HashSet};
 
@@ -91,6 +92,8 @@ impl Checker<'_> {
         }
     }
 
+    /// An unqualified name; one that only an import of another module
+    /// supplies is `E1119` (REQ-MOD-0005).
     fn check_name(&self, name: &str, receiver_call: bool) -> Result<(), ScopeViolation> {
         if let Some(owner) = self.tree.owner(name) {
             if self.sees_unqualified(owner, name) || self.opens_import_of(name) {
@@ -101,18 +104,44 @@ impl Checker<'_> {
         let suppliers =
             self.unit_imports().filter(|(_, import)| self.import_supplies(import, name));
         let mut imported_by = None;
-        for (module_path, _) in suppliers {
+        for (module_path, import) in suppliers {
             if module_path == self.module_path {
                 return Ok(());
             }
-            imported_by.get_or_insert(module_path);
+            imported_by.get_or_insert((module_path, import));
         }
         match imported_by {
-            Some(imported_by) => {
-                Err(ScopeViolation::ImportNotInherited { imported_by: imported_by.to_owned() })
+            Some((imported_by, import)) => Err(not_inherited(imported_by, import)),
+            None => {
+                self.check_plain_import_opens_nothing(name, receiver_call)?;
+                self.check_plain_import_not_inherited(name, receiver_call)
             }
-            None => self.check_plain_import_opens_nothing(name, receiver_call),
         }
+    }
+
+    /// REQ-MOD-0005: imports are not inherited, those of other units (std
+    /// and dependencies) included, and a plain import of another module of
+    /// the unit does not supply an unqualified name either. A name that no
+    /// import of this module supplies but that another module of the unit
+    /// imports from a unit that exports it is `E1119` at the spelling; the
+    /// import is written in the referencing module. A call that passes `self`
+    /// to a role method is a role dispatch (REQ-MOD-0004).
+    fn check_plain_import_not_inherited(
+        &self,
+        name: &str,
+        receiver_call: bool,
+    ) -> Result<(), ScopeViolation> {
+        if receiver_call && self.role_methods.contains(name) {
+            return Ok(());
+        }
+        let exporting = self.unit_imports().find(|(_, import)| {
+            !self.tree.contains(&import.path)
+                && self
+                    .unit_exports
+                    .get(import.path.as_str())
+                    .is_some_and(|exports| exports.symbols.iter().any(|symbol| symbol.name == name))
+        });
+        exporting.map_or(Ok(()), |(imported_by, import)| Err(not_inherited(imported_by, import)))
     }
 
     /// REQ-MOD-0001, REQ-MOD-0002: a plain `import { a };` binds the
@@ -145,6 +174,8 @@ impl Checker<'_> {
         })
     }
 
+    /// A qualified spelling; a binding that only another module's import
+    /// introduces is `E1119` (REQ-MOD-0005).
     fn check_qualified(&self, head: &str, rest: &str) -> Result<(), ScopeViolation> {
         let leaf = rest.rsplit("::").next().unwrap_or(rest);
         if let Some(import) = self.own_imports().find(|import| binding(import) == head) {
@@ -165,9 +196,7 @@ impl Checker<'_> {
             return self.check_name(head, false);
         }
         match self.unit_imports().find(|(_, import)| binding(import) == head) {
-            Some((imported_by, _)) => {
-                Err(ScopeViolation::ImportNotInherited { imported_by: imported_by.to_owned() })
-            }
+            Some((imported_by, import)) => Err(not_inherited(imported_by, import)),
             None => Ok(()),
         }
     }
@@ -232,6 +261,13 @@ impl Checker<'_> {
         self.tree.modules().flat_map(|(path, module)| {
             module.imports.iter().map(move |import| (path.as_str(), import))
         })
+    }
+}
+
+fn not_inherited(imported_by: &str, import: &ImportDecl) -> ScopeViolation {
+    ScopeViolation::ImportNotInherited {
+        imported_by: imported_by.to_owned(),
+        imported: import.path.clone(),
     }
 }
 

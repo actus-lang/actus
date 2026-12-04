@@ -52,9 +52,11 @@ A qualified spelling `binding::name` in `M` uses a binding introduced by an
 import written in `M`. When that import names a module of the same unit, the
 same rule 4 decides whether `name` is reachable through it.
 
-Imports are not inherited: an import written in a file of module `P` does not
-bring names into a child of `P`. A name supplied only by an import of another
-module of the unit is rejected.
+[REQ-MOD-0005] Imports are not inherited: an import written in a file of module
+`P` does not bring names into a child of `P`, whatever it imports. A name
+supplied only by an import of another module of the unit is rejected, and so is
+a name supplied only by an import of another unit (`std` or a dependency) that
+another module of the unit writes (bug #183, 2026-12-04 (b) below).
 
 Directory files share one scope as ADR-0018 already requires; this decision
 does not add imports between files of one directory.
@@ -160,3 +162,31 @@ enforced.
 
 The sources of this repository that relied on the hole are migrated by
 qualifying the spelling with the module binding.
+
+## 2026-12-04 (b): imports of an ancestor are not inherited either
+
+Bug #183. REQ-MOD-0005 already said that imports are not inherited, but the
+scope check enforced it only for imports of modules of the same unit. A plain
+`import std::io;` written in a file of module `p` let a file of the child
+module `p::c` call `buffer_size(...)` unqualified: `check`, `build` and `run`
+accepted it. The unit is analyzed as one program in which the imports of all
+its modules are merged, so the names of the imported unit resolve in every
+module of the unit; the scope check is the only gate. It looked at the imports
+written in the referencing module (REQ-MOD-0001, REQ-MOD-0002) and, for
+`open` and selecting imports, at those of other modules, but not at a plain
+import of another module.
+
+Participants and roles do not change: no value, role or state is involved,
+only which module may write a name unqualified. The module that uses a name
+writes the import, the way a sentence carries its own case endings.
+
+- REQ-MOD-0005, extended: an unqualified spelling in module `M` of a name that another
+  unit exports is in scope only through an `open` or selecting import written
+  in a file of `M` (rule 4). When the only import that could supply it is
+  written in another module of the unit, whether a plain, an `open` or a
+  selecting import and whether it names the unit's own module, `std` or a
+  dependency, the spelling is `E1119` with the not-inherited cause, naming the
+  importing module and the two fixes: write `import { std::io }` in `M` and
+  qualify (`io::buffer_size`, preferred by ADR-0087), or `import { open std::io }`.
+  The root module and every other module follow the same rule, and so does the
+  language server, which runs the analysis of `actus check`.

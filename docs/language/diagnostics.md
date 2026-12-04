@@ -99,7 +99,8 @@ differ.
 of its unit that is not in that module's scope (ADR-0110): a declaration of a
 sibling or cousin directory that the module does not import, a private
 declaration of a child directory, or a name brought in only by an import of
-another module of the unit. It is also emitted for a name that is reached
+another module of the unit, or by an import of another unit (`std` or a
+dependency) written in another module. It is also emitted for a name that is reached
 through an import of another unit's child module but is not exported by that
 child. Imports are not inherited by child modules. The
 diagnostic names the referencing module and, for an out-of-scope directory,

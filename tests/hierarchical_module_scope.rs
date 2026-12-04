@@ -495,3 +495,111 @@ fn plain_import_does_not_affect_a_role_method_call() {
     assert_eq!(check_build_run(&root), Some(7));
     fs::remove_dir_all(root).expect("remove plain-import-role fixture");
 }
+
+/// A package on the std runtime whose module `p` imports `parent_import` in
+/// the file `p/h.act` and whose child module `p::c` imports `child_import` and
+/// calls `buffer_size` as `call` (the size of a fresh four-byte buffer, 4).
+fn std_import_project(name: &str, parent_import: &str, child_import: &str, call: &str) -> PathBuf {
+    let root = project(
+        name,
+        &[
+            (
+                "main.act",
+                "import { p, p::c };\n\"\"\"Entry point: exits with the size of a fresh buffer.\"\"\"\nverb main() -> Int { erg z = p::zero(); return c::size_of_fresh() + z; }\n",
+            ),
+            (
+                "p/p.act",
+                "\"\"\"Re-export the h module declarations for the fixture project.\"\"\" open h;\n\"\"\"Re-export the child module declarations for the fixture project.\"\"\" open c;\n",
+            ),
+            (
+                "p/h.act",
+                &format!(
+                    "{parent_import}\n\"\"\"Returns zero: takes no input and has no effect.\"\"\" open verb zero() -> Int {{ return 0; }}\n"
+                ),
+            ),
+            (
+                "p/c/c.act",
+                "\"\"\"Re-export the f module declarations for the fixture project.\"\"\" open f;\n",
+            ),
+            (
+                "p/c/f.act",
+                &format!(
+                    "{child_import}\n\"\"\"Returns the size of a fresh buffer: takes no input and returns the count.\"\"\"\nopen verb size_of_fresh() -> Int {{\n    erg bytes = Buffer[4];\n    erg result = {call}(buffer: abs bytes);\n    return case dat result {{ Result.Ok(n) => n, Result.Err(_) => 1, }};\n}}\n"
+                ),
+            ),
+        ],
+    );
+    fs::write(
+        root.join("Actus.toml"),
+        format!(
+            "[package]\nname = \"scope-{name}\"\nversion = \"0.1.0\"\nedition = \"alpha\"\nentry = \"main\"\n\n[build]\nruntime = \"std\"\n"
+        ),
+    )
+    .expect("write std runtime manifest");
+    let lock = actus(&root, &["lock"]);
+    assert!(lock.status.success(), "lock stderr: {}", stderr(&lock));
+    root
+}
+
+fn assert_not_inherited(root: &Path) {
+    assert_scope_error(
+        root,
+        "`buffer_size` is imported by module `p`, not by `p::c`; imports are not inherited, so add the import to a file of `p::c`: `import { std::io }` and qualify the name with `io::`, or `import { open std::io }`",
+    );
+    let stderr = stderr(&actus(root, &["check", "--strict", "src/main.act"]));
+    assert!(stderr.contains("f.act: error[E1119] at 5:18"), "stderr: {stderr}");
+}
+
+/// A plain import of another unit written in the parent module is not
+/// inherited by the child module.
+///
+/// REQ-MOD-0005, BUG-0183
+#[test]
+fn plain_import_of_another_unit_in_a_parent_is_not_inherited() {
+    let root = std_import_project("std-parent-plain", "import std::io;", "", "buffer_size");
+    assert_not_inherited(&root);
+    fs::remove_dir_all(root).expect("remove std-parent-plain fixture");
+}
+
+/// An `open` import of another unit written in the parent module is not
+/// inherited either.
+///
+/// REQ-MOD-0005, BUG-0183
+#[test]
+fn open_import_of_another_unit_in_a_parent_is_not_inherited() {
+    let root = std_import_project("std-parent-open", "import { open std::io };", "", "buffer_size");
+    assert_not_inherited(&root);
+    fs::remove_dir_all(root).expect("remove std-parent-open fixture");
+}
+
+/// The child that imports the unit itself qualifies the spelling, as
+/// ADR-0087 prefers, whatever its parent imports.
+///
+/// REQ-MOD-0005, BUG-0183
+#[test]
+fn child_with_its_own_import_of_another_unit_qualifies_and_runs() {
+    let root = std_import_project(
+        "std-child-own",
+        "import std::io;",
+        "import { std::io };",
+        "io::buffer_size",
+    );
+    assert_eq!(check_build_run(&root), Some(4));
+    fs::remove_dir_all(root).expect("remove std-child-own fixture");
+}
+
+/// The child that writes an `open` import of the unit sees its names
+/// unqualified, as rule 4 of ADR-0110 says.
+///
+/// REQ-MOD-0005, REQ-MOD-0003, BUG-0183
+#[test]
+fn child_with_its_own_open_import_of_another_unit_runs_unqualified() {
+    let root = std_import_project(
+        "std-child-open",
+        "import std::io;",
+        "import { open std::io };",
+        "buffer_size",
+    );
+    assert_eq!(check_build_run(&root), Some(4));
+    fs::remove_dir_all(root).expect("remove std-child-open fixture");
+}
