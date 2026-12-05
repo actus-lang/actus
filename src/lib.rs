@@ -19,6 +19,7 @@ pub mod packaging;
 pub mod parser;
 mod project_check;
 mod project_fix;
+pub mod publication;
 pub mod registry;
 pub mod runtime;
 pub mod semantic;

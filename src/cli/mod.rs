@@ -17,6 +17,7 @@ mod module_report;
 mod output_format;
 mod project;
 mod publish;
+mod publish_remote;
 mod reporting;
 mod run;
 mod terminal_output;

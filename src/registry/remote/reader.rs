@@ -63,6 +63,41 @@ impl RegistryReader {
         parse_index(&url, package, &text)
     }
 
+    /// The URL of the names file of `owner`: `owners/<owner>`.
+    ///
+    /// REQ-PKG-0054
+    pub fn owner_names_url(&self, owner: &str) -> String {
+        format!("{}/owners/{owner}", self.base_url)
+    }
+
+    /// The text of the index file of `package`, as the registry serves it. A
+    /// package the registry does not serve is an error for which
+    /// [`IndexError::is_missing`] is true.
+    ///
+    /// REQ-PKG-0051
+    pub fn index_text(&self, package: &PackageName) -> Result<String, IndexError> {
+        let url = self.index_url(package);
+        String::from_utf8(self.fetch(&url)?)
+            .map_err(|_| IndexError::new(&url, "the index file is not UTF-8 text"))
+    }
+
+    /// The names of the packages `owner` has published: the lines of
+    /// `owners/<owner>`, blank lines skipped. An owner the registry has no file
+    /// for has none.
+    ///
+    /// REQ-PKG-0054
+    pub fn owner_names(&self, owner: &str) -> Result<Vec<String>, IndexError> {
+        let url = self.owner_names_url(owner);
+        let bytes = match self.fetch(&url) {
+            Ok(bytes) => bytes,
+            Err(error) if error.is_missing() => return Ok(Vec::new()),
+            Err(error) => return Err(error),
+        };
+        let text = String::from_utf8(bytes)
+            .map_err(|_| IndexError::new(&url, "the names file is not UTF-8 text"))?;
+        Ok(text.lines().map(str::trim).filter(|line| !line.is_empty()).map(str::to_owned).collect())
+    }
+
     /// The bytes of the file at `url` through this reader's transport: an
     /// archive named by the download template of `config.json`.
     ///

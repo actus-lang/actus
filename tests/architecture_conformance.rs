@@ -479,6 +479,21 @@ fn the_package_interface_and_the_registry_do_not_depend_on_each_other() {
     assert_layer_excludes("src/registry", &["crate::package_interface"]);
 }
 
+/// ADR-0139: publishing builds on the registry, the configuration and the
+/// package interface; none of them knows about it, and it does not print.
+#[test]
+fn publication_is_used_by_the_command_line_and_by_nothing_below_it() {
+    for layer in
+        ["src/registry", "src/package_interface", "src/package_identity", "src/configuration"]
+    {
+        assert_layer_excludes(layer, &["crate::publication"]);
+    }
+    assert_layer_excludes(
+        "src/publication",
+        &["crate::cli", "crate::lsp", "crate::mcp", "println!", "eprintln!", "outln!", "errln!"],
+    );
+}
+
 #[test]
 fn project_check_never_prints_and_does_not_depend_on_front_ends() {
     // ADR-0127: the project check returns its findings; only a front end

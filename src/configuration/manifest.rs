@@ -44,6 +44,9 @@ pub(crate) struct PackageManifest {
     pub(crate) entry: Option<String>,
     pub(crate) source_root: Option<String>,
     pub(crate) source_limits: Option<SourceLimitMode>,
+    /// The lowest compiler version that builds the package, written in the
+    /// index line when the package is published (ADR-0139 rule R11).
+    pub(crate) minimum_compiler: Option<String>,
     /// The removed `[package] dependencies` key: naming it is an error that
     /// shows where dependencies are declared.
     #[serde(rename = "dependencies")]

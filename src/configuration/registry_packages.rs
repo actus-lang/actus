@@ -324,11 +324,20 @@ fn fetch_source_root(
         None => fetcher.fetcher.fetch(&request, &reader),
     };
     let directory = fetched.map_err(|error| ConfigurationError::new(error.to_string()))?;
-    let Some(manifest_path) = manifest::manifest_in_directory(&directory) else {
+    package_source_root(&directory, &label)
+}
+
+/// The canonical source root of the extracted package in `directory`, which
+/// holds its `Actus.toml`. `label` names the package in the messages.
+pub(crate) fn package_source_root(
+    directory: &Path,
+    label: &str,
+) -> Result<PathBuf, ConfigurationError> {
+    let Some(manifest_path) = manifest::manifest_in_directory(directory) else {
         return Err(ConfigurationError::new(format!("the archive of {label} holds no Actus.toml")));
     };
     let parsed = manifest::read(&manifest_path)?;
-    let source_root = manifest::source_root(&parsed, &directory);
+    let source_root = manifest::source_root(&parsed, directory);
     fs::canonicalize(&source_root).map_err(|_| {
         ConfigurationError::new(format!(
             "InvalidSourceRoot: the package {label} has no source root `{}`",

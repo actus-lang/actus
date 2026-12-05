@@ -55,6 +55,9 @@ dependencies with their requirements, the minimum compiler version, the
 runtime profile (`core`, `freestanding` or `std`), the effect set of the public
 interface ([R14]), the interface hash ([R12]), and `yanked`.
 
+A names file `owners/<owner>` lists the package names of one owner, one per line
+(REQ-PKG-0054).
+
 Reason: a client reads only the files of the packages it resolves, a few
 kilobytes each, in parallel, from a content delivery network. There is no index
 to clone and no server code on the read path, so reads are fast, cheap to host
@@ -450,6 +453,62 @@ pass before it is offered to others: `actus check --strict` (which includes the
 documentation rule of E1840), `actus test`, `actus conformance`, the interface
 check of [R13], and the rule of [R17] on git sources. It then builds the
 deterministic archive and computes its checksum, interface hash and effect set.
+
+- [REQ-PKG-0051] `actus publish --package <owner>/<name> [--to <registry>] [--out
+  <dir>] [--offline] [path]` prepares a publication to a remote registry; the
+  form without `--package` is the local registry of the earlier phase and is
+  unchanged. `--to` is a base URL (`https://` or `file://`) or a name of
+  `[registries]` in the manifest, the default registry without it; `--out` is
+  `target/actus-publish/<owner>-<name>/<version>` of the package by default and
+  may not be inside the package except below `target`. Nothing is uploaded.
+  The directory it writes is what the pull request to the index repository
+  contains: `index/<owner>/<name>` (the lines already published, then the new
+  one), `owners/<owner>` (the names of the owner, with this name) and the
+  archive at the path the registry's `dl` template names, below the registry's
+  base URL. The registry is read through the transports of [R1]; with
+  `--offline` only a registry that is a directory (a checkout of the index
+  repository) is read.
+- [REQ-PKG-0052] The gates run in order and the first one that fails stops the
+  publication with its name and its reason, before anything is written: the
+  package name and the manifest, the version, the look-alike rule,
+  `check --strict`, `test --strict`, and the interface. `check --strict` carries
+  the documentation rule (E1840) and the source-limit and structure findings of
+  a package, so it is the conformance gate of a package; `actus conformance`
+  scans the compiler's own repository and is not a gate. A library package has
+  no `src/main.act`, so the check names the facade of the first module; a strict
+  check of one file checks every production file of its package. (This is a
+  workaround until `check` and `test` support library projects.)
+- [REQ-PKG-0053] The package version must not be published yet. The manifest of a
+  published package names no local (`path`) dependency, which no one else can
+  resolve, and no git source: there is no git source in phase 1, so a
+  dependency table with a `git` key is refused with that reason ([R17]).
+- [REQ-PKG-0054] The look-alike rule of [R3] reads the names of the owner from the
+  names file `owners/<owner>` of the index: one package name per line, read
+  through the same transports as the index files (a static https registry cannot
+  list a directory). A name that equals another name of the owner once every
+  `_` is removed from both is refused; the name of the package itself is not a
+  look-alike of itself. The names file is maintained by the index repository and
+  the publication adds the name to it.
+- [REQ-PKG-0055] The interface check of [R13] runs on the highest earlier version of
+  the same major that is not yanked: its archive is fetched through the cache
+  and verified, its interface read, and the changes to the new interface listed.
+  A release whose step is smaller than the step the changes need (with the
+  shift before 1.0.0) is refused with the list. The first version of a major has
+  nothing to compare with, and a breaking change within a major is refused.
+- [REQ-PKG-0056] The index line records `name`, `version`, `sha256` of the
+  archive, `compiler` (the version of the publishing compiler, or the
+  `[package] minimum_compiler` of the manifest), `runtime` (the `[build]
+  runtime`), `dependencies` (local name, package, requirement and, when it is
+  not the default, the registry URL), `effects` (REQ-EFF-0001), `interface`
+  (REQ-PKG-0048) and `yanked`, which is false. The keys are written in
+  alphabetical order, so the line is the same each time.
+- [REQ-PKG-0057] The archive is the deterministic archive of the package
+  directory, so publishing the same sources again gives the same archive and the
+  same line; the output directory may not be inside the package, where its
+  files would be archived.
+- [REQ-PKG-0058] `std`, `core` and the owner `actus` are never published
+  (REQ-PKG-0006, REQ-PKG-0007 apply at publication, where they are the gate
+  `package name`): `std` stays part of the toolchain ([R16]).
 
 Phase 1 needs no registry server. The source of truth is the GitHub repository
 `actus-lang/registry-index`: publishing is a pull request that adds the index

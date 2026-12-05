@@ -11,6 +11,7 @@ mod lockfile_registry;
 mod manifest;
 mod manifest_edit;
 mod msvc;
+mod publishable;
 mod registries;
 mod registry_packages;
 mod registry_requirements;
@@ -36,6 +37,8 @@ pub(crate) use lockfile_policy::{LoadPolicy, MissingLockfile};
 pub use lockfile_registry::{LockedEdge, LockedRegistryPackage, REGISTRY_SOURCE_PREFIX};
 pub use manifest::OptimizationLevel;
 pub use manifest::{BuildProfile, LibraryKind, RuntimeProfile, SourceLimitMode};
+pub use publishable::{PublishableManifest, PublishedDependency, publishable_manifest};
+pub(crate) use registry_packages::package_source_root;
 pub use registry_requirements::{registry_requirements, registry_requirements_with_effects};
 pub use report::ConfigurationFinding;
 pub use resolved_lock::{

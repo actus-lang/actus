@@ -48,3 +48,19 @@ checksum.
 `--offline` on `check`, `build`, `run`, `test`, `lock`, `add` and `vendor`
 forbids the network: a build downloads no archive, and `lock`, `add` and
 `vendor` read only registries that are files (`file://`).
+
+## Publishing to a registry
+
+`actus publish --package <owner>/<name> [--to <registry>] [--out <dir>]` does
+not upload anything. It checks the package and writes the files of a pull
+request to the index repository: `index/<owner>/<name>` with the new line,
+`owners/<owner>` and the archive. The gates, in order, are the package name
+(never `std`, `core` or the owner `actus`) and the manifest (no local `path`
+dependency and no git source), a version that is not published yet, the
+look-alike rule (a name equal to another name of the owner once `_` is removed
+is refused), `actus check --strict`, `actus test --strict` and the interface
+check: the public interface (verbs with their roles, types, effects, structs,
+enums, roles) is compared with the highest earlier version of the same major,
+and the version must take the step the changes need. A role change, a removed
+or renamed declaration or an added effect is a major change; a new declaration
+is a minor one; before 1.0 each step shifts one place.
