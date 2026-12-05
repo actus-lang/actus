@@ -98,6 +98,15 @@ directory module is a scope attribute, not a part of the identity. Native
 symbols, object ownership and the memoized frontend queries of ADR-0109 are
 unchanged.
 
+Amended by ADR-0141 (2026-12-05): the rule that a name is unique in a whole
+program no longer holds for verbs and constants. Two modules, or a module and
+the program, may declare a verb or a constant of one name; each has its own
+native symbol or value, a qualified use names one, and an unqualified use that
+two of them can answer is `E1155` (REQ-MOD-0007, REQ-MOD-0008, REQ-MOD-0010).
+A name stays unique inside one module (`E1106`, `E1117`). Structs, enums, packs
+and roles still need one name in a program (`E1110`) until the type step of
+ADR-0141.
+
 ### Diagnostic
 
 `E1119` reports a reference outside the hierarchical scope of its module. The
@@ -125,7 +134,8 @@ language server report the same diagnostic.
   that duplicates the child's declarations and code.
 - A unit still rejects one declaration name in two of its directories; making
   names directory-scoped would change declaration identity and native symbols
-  and needs a separate decision.
+  and needs a separate decision. (ADR-0141 took that decision for verbs and
+  constants; types follow in its type step.)
 
 ## 2026-12-04: a plain import opens nothing
 

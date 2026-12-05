@@ -58,7 +58,9 @@ The `builtin::` namespace replaces the `definition.span.start == 0` builtin
 sentinel currently used by `src/semantic/analyzer/verb.rs:70`.
 
 The E1110 namespace rule is unchanged. Relaxing or changing that rule is a
-separate language decision.
+separate language decision. (ADR-0141 took it for verbs and constants on
+2026-12-05: they are keyed by this identity and no longer share one name per
+program; types follow in its type step.)
 
 ## Data flow
 
@@ -212,7 +214,7 @@ spellings now use one declaration identity. Manifest-name validation is new;
 no manifest in the repository is affected.
 
 Internal mangling may change, but `extern "C"` and public native ABI symbols
-remain stable. The E1110 rule is unchanged.
+remain stable. The E1110 rule is unchanged (amended for verbs and constants by ADR-0141).
 
 ## Alternatives
 

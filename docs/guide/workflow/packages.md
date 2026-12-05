@@ -211,7 +211,7 @@ is an error that names both packages and the path from the root to each.
 **A path dependency.** The local name still names one module of the path
 package, as `io = { path = "library/std" }` imports the module `io`. This is a
 current difference between the two kinds of dependency: one rule for both is
-planned. A path package `board` with the module `ports` is imported with the
+planned (ADR-0141, step 4). A path package `board` with the module `ports` is imported with the
 key `ports`:
 
 ```toml
@@ -261,7 +261,7 @@ import) and the name is written without a qualifier. Call the verbs of other
 packages qualified. Constants follow the same rule: `left::LIMIT` and
 `right::LIMIT` are two constants. Structs, enums, packs and roles of one name in
 two modules are still one namespace in a build (`E1110`); ADR-0141 gives them
-the same rule in its type step.
+the same rule in its type step (not implemented yet).
 
 ### Registries
 

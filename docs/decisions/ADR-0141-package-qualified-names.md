@@ -2,13 +2,15 @@
 
 ## Status
 
-Proposed. The owner took all eight decisions listed under "Decisions taken
-(2026-12-05)". The rules are labelled [D1] to [D12]; each gets its `REQ-`
-identifiers in the step that implements it. Step 0 (the bug #187 stopgap) is
-the stopgap rule of ADR-0110 (section of 2026-12-05), retired by step 2. Every "today" outcome below was
-produced by `target/debug/actus` built at `1ccc03cd`, before step 0; the
-programs that step 0 changes are marked. Every "proposed" outcome is derived
-from this decision and was **not executed**.
+Proposed; steps 0 to 2 of the step plan are implemented, steps 3 to 5 are not.
+The owner took all eight decisions listed under "Decisions taken (2026-12-05)".
+The rules are labelled [D1] to [D12]; each gets its `REQ-` identifiers in the
+step that implements it. See "Implementation status" for what is done, with its
+commits, rules and tests. Every "today" outcome below was produced by
+`target/debug/actus` built at `1ccc03cd`, before step 0; the programs that
+step 0 changed are marked. Every "proposed" outcome is derived from this
+decision; the programs of steps 0 to 2 were run on both native backends when
+those steps were committed.
 
 ## Context
 
@@ -730,6 +732,43 @@ passes `check --strict` today; this is the form the repository migrates to.
 5. Tools (D10), documentation, `E1110` narrowed to native symbols, the catalog
    entry for `E1155`, amendments to ADR-0108, ADR-0110 and ADR-0139, and the
    traceability pass.
+
+## Implementation status
+
+Done (commit, content):
+
+| Step | Commit | Content |
+| --- | --- | --- |
+| 0 | `1b788e2a` | The stopgap for bug #187: an identical verb of two modules is `E1110` (REQ-MOD-0006, ADR-0110). |
+| 2.1 | `aafcb89b` | A call names the unit that defines an imported verb (REQ-CG-0016). |
+| 2.2 | `2e6016e4` | Generic specializations are bound by the verb's identity (REQ-CG-0017). |
+| 2.3 | `f4490972` | Module symbols name the canonical package (REQ-CG-0018). |
+| 2.4 | `88a867f8` | An ambiguous unqualified name is `E1155` (REQ-MOD-0007). |
+| 2.5 | `4997e0af` | Verbs of one name live in different modules; REQ-MOD-0006 retired (REQ-MOD-0008, REQ-MOD-0009). |
+| 2.6 | `f92b90ba` | Constants of one name live in different modules (REQ-MOD-0010). |
+| 2.7 | this change | The documentation sweep: ADR-0108, ADR-0110, ADR-0139, the packages guide and this ADR. |
+
+Not done: step 3 (types: struct, enum, pack and role of one name in two
+modules, and the removal of the bare-member lookup of REQ-MOD-0010), step 4 (one
+local-name rule for path and registry dependencies) and step 5 (tools, the
+`E1110` page for native symbols only, remaining ADR amendments).
+
+Requirements implemented so far, each with its tests and the code that cites it
+(`cargo test --test traceability` lists them; the retired REQ-MOD-0006 has none):
+
+| Rule | Tests | Code |
+| --- | --- | --- |
+| REQ-MOD-0007 | 7: `tests/ambiguous_names_cli.rs`, `tests/identical_declarations_cli.rs`, `scope/ambiguity.rs` | `scope/check.rs`, `scope/ambiguity.rs` |
+| REQ-MOD-0008 | 7: `tests/identical_declarations_cli.rs`, `tests/module_file_check_cli.rs`, `tests/modules/plan.rs` | `aggregation/declarations.rs`, `plan/validation.rs` |
+| REQ-MOD-0009 | 2: `tests/identical_declarations_cli.rs`, `tests/modules/plan.rs` | `plan/validation.rs` |
+| REQ-MOD-0010 | 10: `src/semantic/tests.rs`, `tests/module_constants_cli.rs`, `tests/identical_declarations_cli.rs`, `tests/modules/imports.rs` | `codegen/constants.rs`, `aggregation/declarations.rs`, `plan/validation.rs`, `semantic/analyzer/constants.rs`, `semantic/analyzer/state.rs` |
+| REQ-CG-0016 | 4: `shared_lowering/tests.rs`, `symbols/tests.rs`, `tests/modules/plan.rs` | `shared_lowering/declarations.rs`, `symbols/bindings.rs` |
+| REQ-CG-0017 | 2: `codegen/generic/identity.rs`, `codegen/generic/tests.rs` | `generic/identity.rs`, `generic/verbs.rs` |
+| REQ-CG-0018 | 5: `modules/aggregation/identity.rs`, `tests/package_symbols_cli.rs`, `tests/registry_lock_build.rs` | `configuration/*`, `modules/package_sources.rs`, `modules/resolver.rs`, `aggregation/identity.rs` |
+
+Rules that D1 to D12 state and no step has implemented yet get their identifiers
+in the step that does: the identity-keyed types (D1, D5 for types), D8 (one
+local-name rule), D10 (tools) and D9 (diagnostic wording for types).
 
 ## Alternatives considered
 

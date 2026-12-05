@@ -404,7 +404,7 @@ without a cache, which downloads nothing and finds no cached package.
   from the root to each, for example `the local name `wire` names two
   packages: work/wire 1.0.0 (root -> wire) and home/wire 2.0.0 (root ->
   work/a 1.0.0 -> wire)`. This is a limit of phase 1; scoping names per package
-  is a language change and has its own ADR.
+  is a language change and has its own ADR (ADR-0141).
 `actus vendor` copies every archive the lockfile names into the project, and a
 build reads them from there without network. A registry mirror is a copy of the
 static files, so `[registries]` can point at an internal mirror.
@@ -697,12 +697,13 @@ archives.
 
 - A registry dependency's local name names the package as a whole, while the
   local name of a path dependency still names a module of the path package. One
-  rule for both is planned.
+  rule for both is planned (ADR-0141, step 4: a path package becomes a library
+  package, `kind = "library"` with `lib.act`).
 - Type names are still one namespace in a build (`E1110`), so two packages that
   declare a struct, enum, pack or role of the same name cannot be used in one
   program yet. Verbs and constants of the same name coexist and are used
-  qualified (ADR-0141, step 2); package-qualified types follow in its type
-  step.
+  qualified (ADR-0141, step 2, done); package-qualified types follow in its type
+  step (step 3).
 
 ### Commands
 
