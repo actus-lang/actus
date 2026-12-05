@@ -50,6 +50,28 @@ the selected performance, monomorphizes reachable generic instances, and
 lowers the resulting direct calls. A `perform` declaration does not create a
 runtime vtable or a fat pointer.
 
+[REQ-TYPE-0028] A role is performed for a type once. A second `perform` of the
+same role for the same type, written in the same file or in another module of
+the program, is rejected at check with `E1156`; the message names the role, the
+type and both places. A role and a type are the same by their identity
+(ADR-0108), so two roles of one name in two modules, and two types of one name
+in two modules, are different roles and types and may be performed together. A
+performance of one instance of a generic type does not conflict with the
+performance of another instance (`Pair[Int]`, `Pair[Bool]`); a `perform` cannot
+name a type parameter, so no performance overlaps another.
+
+Argument from the model (added 2026-12-05, bug #191). In the action `speak`,
+the participant `self` is the value of one type, taking part in the role `abs`.
+The performance is the one definition of what the verb does to that
+participant: it reads it and leaves it unchanged. Two definitions of one
+action for one participant do not add up: the call would not say which one
+runs, and the compiler would have to pick one, so the state of the participant
+and the effects of the call would depend on a choice the author did not write.
+Before this rule, two performances in one file passed the check and failed at
+the link with a duplicate symbol, and a performance of a module and one of the
+program for the same role and type passed the check and the module's definition
+silently won.
+
 ### Role bounds
 
 Generic constraints use role requirements:

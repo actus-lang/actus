@@ -76,6 +76,10 @@ pub(crate) struct Analyzer {
     pub(crate) enum_types: HashMap<String, EnumDef>,
     pub(crate) role_types: HashMap<String, RoleDecl>,
     pub(crate) performances: HashSet<(String, String)>,
+    /// Where each performance of a role for a type was written: the module of the program that
+    /// holds a copy of it (`None` for a declaration of the program itself) and its span
+    /// (REQ-TYPE-0028).
+    pub(crate) performance_places: HashMap<(String, String), (Option<String>, SourceSpan)>,
     pub(crate) performance_methods: HashMap<(String, String), super::super::calls::VerbSignature>,
     pub(crate) performance_roles: HashMap<(String, String), String>,
     pub(crate) reachable_performances: HashSet<super::super::model::ReachablePerformance>,

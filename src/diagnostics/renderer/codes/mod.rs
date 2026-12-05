@@ -1,5 +1,6 @@
 mod console_form;
 mod dotted_call;
+mod duplicate_performance;
 mod extended;
 mod mapping;
 mod messages;

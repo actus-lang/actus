@@ -1,6 +1,6 @@
 use super::{
-    ArenaHolderError, ConsoleFormRewrite, ConstantError, DottedCallRewrite, PackLayoutError,
-    RealtimeError, RoleMethodError, ScalarViewTypeError, UnhandledValue,
+    ArenaHolderError, ConsoleFormRewrite, ConstantError, DottedCallRewrite, DuplicatePerformance,
+    PackLayoutError, RealtimeError, RoleMethodError, ScalarViewTypeError, UnhandledValue,
 };
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum SemanticErrorKind {
@@ -188,6 +188,7 @@ pub enum SemanticErrorKind {
     UnknownRole {
         name: String,
     },
+    DuplicatePerformance(Box<DuplicatePerformance>),
     DuplicateRoleMethod {
         role: String,
         method: String,
