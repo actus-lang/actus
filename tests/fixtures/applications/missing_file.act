@@ -1,8 +1,8 @@
 """Negative application fixture: a missing file must become IoError.Failed."""
 import {
-    open path,
-    open fs,
-    open io,
+    open std::path,
+    open std::fs,
+    open std::io,
 };
 
 """

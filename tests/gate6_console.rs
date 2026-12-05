@@ -55,20 +55,16 @@ fn project_workflow_runs_console_application_through_std_io() {
 
 #[cfg(unix)]
 fn write_console_project(root: &Path) {
-    let standard_library = Path::new(env!("CARGO_MANIFEST_DIR")).join("library/std");
     fs::create_dir_all(root.join("src")).expect("create project source directory");
     fs::write(
         root.join("Actus.toml"),
-        format!(
-            "[package]\nname = \"console\"\nversion = \"0.1.0\"\nsource_root = \"src\"\n\n[dependencies]\nio = {{ path = \"{}\" }}\n",
-            standard_library.display()
-        ),
+        "[package]\nname = \"console\"\nversion = \"0.1.0\"\nsource_root = \"src\"\n\n[build]\nruntime = \"std\"\n",
     )
     .expect("write project manifest");
     let _ = actus::configuration::ActusLock::sync(&root.join("Actus.toml"));
     fs::write(
         root.join("src/main.act"),
-        "import { open io }; verb main() -> Int { erg text = Buffer[0]; append(text, 79); append(text, 75); println(buffer: abs text); eprintln(buffer: abs text); return 9; }\n",
+        "import { open std::io }; verb main() -> Int { erg text = Buffer[0]; append(text, 79); append(text, 75); println(buffer: abs text); eprintln(buffer: abs text); return 9; }\n",
     )
     .expect("write console application");
 }

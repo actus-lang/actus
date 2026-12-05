@@ -515,6 +515,7 @@ fn resolves_qualified_struct_type_semantically() {
 #[test]
 fn resolves_qualified_struct_type_from_a_dependency_alias() {
     let fixture = Fixture::new();
+    fixture.write("lib.act", "open path;");
     fixture.write("path/path.act", "open types;");
     fixture.write("path/types.act", "open struct Path { value: Int, }");
     let mut dependencies = BTreeMap::new();

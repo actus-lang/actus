@@ -154,9 +154,10 @@ fn a_dependency_needs_a_lockfile() {
     fs::create_dir_all(helper.join("src")).expect("create helper sources");
     fs::write(
         helper.join("Actus.toml"),
-        "[package]\nname = \"helper\"\nversion = \"0.1.0\"\nedition = \"alpha\"\n",
+        "[package]\nname = \"helper\"\nversion = \"0.1.0\"\nedition = \"alpha\"\nkind = \"library\"\n",
     )
     .expect("write helper manifest");
+    fs::write(helper.join("src/lib.act"), "open helper;\n").expect("write helper root file");
     fs::write(helper.join("src/helper.act"), "\"\"\"Facade of the helper.\"\"\"\n")
         .expect("write helper source");
     let manifest = fs::read_to_string(root.join("Actus.toml")).expect("read manifest");

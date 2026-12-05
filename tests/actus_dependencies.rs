@@ -42,7 +42,11 @@ fn dependency_fixture() -> Fixture {
         "app/src/main.act",
         "import foo; verb main() -> Int { return foo::add(left: 40, right: 2); }\n",
     );
-    fixture.write("foo/Actus.toml", "[package]\nname = \"foo\"\nversion = \"1.2.0\"\n");
+    fixture.write(
+        "foo/Actus.toml",
+        "[package]\nname = \"foo\"\nversion = \"1.2.0\"\nkind = \"library\"\n",
+    );
+    fixture.write("foo/src/lib.act", "open foo;");
     fixture.write("foo/src/foo/foo.act", "open ops;");
     fixture.write(
         "foo/src/foo/ops.act",

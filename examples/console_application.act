@@ -4,7 +4,7 @@ It reads one line through std::io, echoes successful input to stdout,
 reports EOF to stderr, and returns an application-level status.
 """
 import {
-    open io,
+    open std::io,
 };
 
 """

@@ -76,6 +76,23 @@ pub(crate) fn project(name: &str, source: &str) -> (PathBuf, PathBuf, PathBuf) {
     (root.clone(), input, root.join("application"))
 }
 
+/// Like [`project`], for a program that imports the standard library as
+/// `std::<module>`: the project uses the compiler's own standard library
+/// (`runtime = "std"`) and holds no copy of it.
+pub(crate) fn std_project(name: &str, source: &str) -> (PathBuf, PathBuf, PathBuf) {
+    let root = std::env::temp_dir().join(format!("actus-{name}-{}", unique_suffix()));
+    fs::create_dir_all(root.join("src")).expect("create application project");
+    fs::write(
+        root.join("Actus.toml"),
+        "[package]\nname = \"application\"\nversion = \"0.1.0\"\nsource_root = \"src\"\n\n[build]\nruntime = \"std\"\n",
+    )
+    .expect("write application manifest");
+    let _ = actus::configuration::ActusLock::sync(&root.join("Actus.toml"));
+    let input = root.join("src/main.act");
+    fs::write(&input, source).expect("write application source");
+    (root.clone(), input, root.join("application"))
+}
+
 pub(crate) fn build(root: &Path, input: &Path, output: &Path) {
     let check = Command::new(env!("CARGO_BIN_EXE_actus"))
         .args(["check", input.to_str().expect("source path"), "--strict"])

@@ -2,38 +2,4 @@ lockfile_version = 4
 runtime = "std"
 runtime_version = "0.1.0"
 runtime_checksum = "sha256:8ce4cc8e1e0432317f51e7232cf4cf27a78598cd6750f22998d0652bfb4666e5"
-
-[[package]]
-name = "charmap"
-version = "0.1.0"
-source = "path"
-path = "library/std"
-checksum = "sha256:8ce4cc8e1e0432317f51e7232cf4cf27a78598cd6750f22998d0652bfb4666e5"
-
-[[package]]
-name = "fs"
-version = "0.1.0"
-source = "path"
-path = "library/std"
-checksum = "sha256:8ce4cc8e1e0432317f51e7232cf4cf27a78598cd6750f22998d0652bfb4666e5"
-
-[[package]]
-name = "io"
-version = "0.1.0"
-source = "path"
-path = "library/std"
-checksum = "sha256:8ce4cc8e1e0432317f51e7232cf4cf27a78598cd6750f22998d0652bfb4666e5"
-
-[[package]]
-name = "path"
-version = "0.1.0"
-source = "path"
-path = "library/std"
-checksum = "sha256:8ce4cc8e1e0432317f51e7232cf4cf27a78598cd6750f22998d0652bfb4666e5"
-
-[[package]]
-name = "process"
-version = "0.1.0"
-source = "path"
-path = "library/std"
-checksum = "sha256:8ce4cc8e1e0432317f51e7232cf4cf27a78598cd6750f22998d0652bfb4666e5"
+package = []

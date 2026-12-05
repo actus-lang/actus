@@ -232,7 +232,11 @@ fn a_manifest_without_registry_dependencies_keeps_its_lockfile() {
     let world = World::new();
     world.write("project/Actus.toml", "[package]\nname = \"app\"\nversion = \"0.1.0\"\n");
     world.write("project/src/main.act", "verb main() -> Int { return 1; }\n");
-    world.write("local/Actus.toml", "[package]\nname = \"local\"\nversion = \"0.2.0\"\n");
+    world.write(
+        "local/Actus.toml",
+        "[package]\nname = \"local\"\nversion = \"0.2.0\"\nkind = \"library\"\n",
+    );
+    world.write("local/src/lib.act", "open local;");
     world.write("local/src/local/local.act", "open ops;");
     world.write("local/src/local/ops.act", "open verb one() -> Int { return 1; }");
     for dependencies in ["", "[dependencies]\nlocal = { path = \"../local\" }\n"] {

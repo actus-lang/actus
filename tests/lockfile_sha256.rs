@@ -40,8 +40,12 @@ fn project(label: &str) -> PathBuf {
     )
     .expect("write app manifest");
     fs::write(root.join("app/src/main.act"), "verb main() {\n}\n").expect("write entry");
-    fs::write(root.join("foo/Actus.toml"), "[package]\nname = \"foo\"\nversion = \"0.1.0\"\n")
-        .expect("write foo manifest");
+    fs::write(
+        root.join("foo/Actus.toml"),
+        "[package]\nname = \"foo\"\nversion = \"0.1.0\"\nkind = \"library\"\n",
+    )
+    .expect("write foo manifest");
+    fs::write(root.join("foo/src/lib.act"), "open foo;\n").expect("write foo root file");
     fs::write(root.join("foo/src/foo.act"), "verb answer() -> Int { return 42; }\n")
         .expect("write foo source");
     root
