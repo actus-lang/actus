@@ -190,3 +190,29 @@ writes the import, the way a sentence carries its own case endings.
   qualify (`io::buffer_size`, preferred by ADR-0087), or `import { open std::io }`.
   The root module and every other module follow the same rule, and so does the
   language server, which runs the analysis of `actus check`.
+
+## 2026-12-05: identical declarations are not merged (stopgap)
+
+Bug #187. `E1110` said that two identical declarations of one name in two
+modules are accepted, a rule written for `extern "C"` (one C symbol declared
+twice). The compiler applied it to every declaration, so two modules that each
+declared an identical `verb size` passed `check --strict` and the build failed
+with `undefined reference to size`: the two verbs have two native symbols
+(`actus_mod_4_left__verb_size`, `actus_mod_5_right__verb_size`), the call site
+finds a module verb by its source name alone, and one name with two symbols has
+no entry.
+
+The verb is an action offered by two modules, and the call does not say which
+one it means; identical text does not make two actions one. ADR-0141 gives
+every call the declaration it names. Until its verb step lands, the stopgap
+makes the failure a compile error. No participant, role or state changes: the
+programs that change outcome were rejected at link time before.
+
+- [REQ-MOD-0006] Stopgap, retired by the verb step of ADR-0141. A verb that two
+  different modules declare is `E1110` even when their text is identical; no
+  verb of one module is merged into the other. Only `extern "C"` declarations of
+  one C symbol with identical roles, types and return type are one declaration.
+  Identical structs, enums, packs, roles and constants of two modules stay
+  accepted and merged as before: constants are inlined and a type has no native
+  symbol of its own, so bug #187 does not arise for them; ADR-0141 decides them
+  in its own steps.

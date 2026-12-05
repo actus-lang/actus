@@ -189,6 +189,48 @@ fn deduplicates_identical_declarations_reached_through_two_facades() {
     plan.object_plan().expect("identical declarations should build an object plan");
 }
 
+/// REQ-MOD-0006, BUG-0187
+#[test]
+fn rejects_identical_verbs_of_two_modules_instead_of_merging_them() {
+    let fixture = Fixture::new();
+    fixture.write("left/left.act", "open api;");
+    fixture.write("left/api.act", "open verb shared() -> Int { return 1; }");
+    fixture.write("right/right.act", "open api;");
+    fixture.write("right/api.act", "open verb shared() -> Int { return 1; }");
+    let (tokens, errors) = scan("import left; import right; verb main() -> Int { return 0; }");
+    assert!(errors.is_empty());
+    let program = parse(tokens).unwrap();
+
+    let error = build_compilation_plan(&program, &ModuleResolver::new(&fixture.0))
+        .expect_err("identical verbs of two modules have two symbols and must not be merged");
+    assert!(
+        matches!(error, ModuleError::SymbolCollision { ref symbol, .. } if symbol == "verb `shared`")
+    );
+}
+
+/// REQ-MOD-0006
+#[test]
+fn identical_externs_of_two_modules_still_build_an_object_plan() {
+    let fixture = Fixture::new();
+    fixture.write("left/left.act", "open api;");
+    fixture.write(
+        "left/api.act",
+        "unsafe extern \"C\" verb shared_bridge(abs buffer: Buffer) -> Int;",
+    );
+    fixture.write("right/right.act", "open api;");
+    fixture.write(
+        "right/api.act",
+        "unsafe extern \"C\" verb shared_bridge(abs buffer: Buffer) -> Int;",
+    );
+    let (tokens, errors) = scan("import left; import right; verb main() -> Int { return 0; }");
+    assert!(errors.is_empty());
+    let program = parse(tokens).unwrap();
+    let plan = build_compilation_plan(&program, &ModuleResolver::new(&fixture.0))
+        .expect("identical externs are one C symbol");
+
+    plan.object_plan().expect("identical externs should build an object plan");
+}
+
 #[test]
 fn rejects_incompatible_external_symbols_across_modules() {
     let fixture = Fixture::new();

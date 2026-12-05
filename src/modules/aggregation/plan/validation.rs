@@ -98,6 +98,13 @@ fn validate_program(program: &Program) -> Result<SemanticModel, ModuleError> {
         .map_err(|error| ModuleError::Semantic(Box::new(error)))
 }
 
+/// Rejects a declaration name that two modules of the plan declare.
+///
+/// REQ-MOD-0006: identical text is no exemption for a verb, because two verbs
+/// of two modules have two native symbols and a call cannot say which one it
+/// names (BUG-0187). Identical structs, enums, packs, roles and constants stay
+/// merged until ADR-0141 decides them, and `extern "C"` declarations of one C
+/// symbol with an equal contract are one declaration.
 pub(super) fn validate_symbol_collisions(
     local_declarations: &[TopLevelDecl],
     units: &[ModuleUnit],
@@ -137,7 +144,9 @@ fn record_symbols(
             {
                 continue;
             }
-            if declarations_are_identical_without_spans(&first.declaration, declaration) {
+            if (kind != "verb" || record.external_contract.is_some())
+                && declarations_are_identical_without_spans(&first.declaration, declaration)
+            {
                 continue;
             }
             if first.external_contract.is_some()

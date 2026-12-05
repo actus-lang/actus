@@ -108,11 +108,18 @@ pub(super) fn append_public_declarations(
     }
 }
 
+/// REQ-MOD-0006: an identical verb of another module is not merged.
 fn has_identical_imported_declaration(
     declarations: &[TopLevelDecl],
     candidate: &TopLevelDecl,
 ) -> bool {
     let Some(candidate_identity) = export_identity(candidate) else { return false };
+    // Two verbs of two modules have two symbols and are never merged; only a
+    // native declaration (`has_compatible_external_declaration`) or a non-verb
+    // declaration is shared.
+    if candidate_identity.0 == "verb" {
+        return false;
+    }
     declarations.iter().any(|declaration| {
         export_identity(declaration).as_ref() == Some(&candidate_identity)
             && declarations_are_identical_without_spans(declaration, candidate)
