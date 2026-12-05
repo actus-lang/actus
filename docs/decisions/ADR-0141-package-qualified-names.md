@@ -300,8 +300,12 @@ for good by D5 and D7 together.
   annotation writes this spelling into the declaration and into every use:
   field, payload, parameter, return and binding types, casts, generic
   arguments, constructors, struct literals, variant patterns and the role of a
-  `perform`. Step 3.2 changes no outcome, because no program can yet declare two
-  types of one name (E1110); the later sub-steps accept them.
+  `perform`. The analysis and the layouts keep a spelling that is the name of a
+  declaration of the program as it is written (`left::Header`), so two types of
+  one name stay two types; a qualifier that names no declaration is still reduced
+  to the namespace and the member it is. Steps 3.2 and 3.3 change no outcome,
+  because no program can yet declare two types of one name (E1110); the later
+  sub-steps accept them.
 
 [D6] **Native contracts keep their written name.** `extern "C"` declarations
 name a C symbol, which has one meaning in the program. Two declarations of one C
@@ -772,7 +776,8 @@ Done (commit, content):
 | 2.6 | `f92b90ba` | Constants of one name live in different modules (REQ-MOD-0010). |
 | 2.7 | `87796bfb` | The documentation sweep: ADR-0108, ADR-0110, ADR-0139, the packages guide and this ADR. |
 | 3.1 | `76bde908` | Type declarations and every type position carry identity (REQ-TYPE-0025); no outcome changes. |
-| 3.2 | this change | One program spelling per type identity (REQ-TYPE-0026); no outcome changes. |
+| 3.2 | `8e251f81` | One program spelling per type identity (REQ-TYPE-0026); no outcome changes. |
+| 3.3 | this change | The analysis and the layouts keep a declaration's own spelling (REQ-TYPE-0026); no outcome changes. |
 
 Not done: step 3 (types: struct, enum, pack and role of one name in two
 modules, and the removal of the bare-member lookup of REQ-MOD-0010), step 4 (one

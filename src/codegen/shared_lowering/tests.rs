@@ -443,3 +443,30 @@ fn an_imported_verb_whose_provider_has_no_symbol_is_an_error_not_a_raw_name() {
             .expect_err("a provider without a symbol must not fall back to the source name");
     assert!(format!("{error:?}").contains("actus_mod_5_right"), "{error:?}");
 }
+
+/// REQ-TYPE-0026
+#[test]
+fn two_structs_of_one_spelled_name_have_their_own_layouts() {
+    let source = "import left; import right; struct Header { length: Int, } struct Other { length: Int, flags: Int, } verb main() -> Int { return 0; }";
+    let (tokens, errors) = scan(source);
+    assert!(errors.is_empty(), "layout fixture should lex: {errors:?}");
+    let mut program = parse(tokens).expect("layout fixture should parse");
+    // The spelling that plan annotation gives two types that share the name `Header`.
+    let spellings = ["left::Header", "right::Header"];
+    let structs = program.declarations.iter_mut().filter_map(|declaration| match declaration {
+        crate::ast::TopLevelDecl::Struct(definition) => Some(definition),
+        _ => None,
+    });
+    for (definition, spelling) in structs.zip(spellings) {
+        definition.name = spelling.to_owned();
+    }
+    let layouts = ProgramLayouts::new(&program, "test", "test", "root");
+    let layout = |name: &str| {
+        let type_name =
+            crate::semantic::parse_type_name_key(name, crate::lexer::SourceSpan::new(0, 0))
+                .expect("a spelled type name parses");
+        layouts.layout_for(&type_name)
+    };
+    assert_eq!(layout("left::Header"), Some(BackendLayout { size: 4, alignment: 4 }));
+    assert_eq!(layout("right::Header"), Some(BackendLayout { size: 8, alignment: 4 }));
+}

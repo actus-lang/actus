@@ -185,6 +185,7 @@ impl DeclarationRegistry {
 mod tests {
     use super::super::{DeclarationRegistry, ROOT_MODULE_PATH, provider_declaration_id};
     use crate::ast::{Program, TopLevelDecl};
+    use crate::semantic::SemanticErrorKind;
     use crate::session::{CompilationSession, parse_source};
 
     /// Parses `source` through a compilation session, as the plan does.
@@ -335,5 +336,105 @@ mod tests {
         registry.register_program("app", ROOT_MODULE_PATH, &main);
         registry.annotate_program_headers(ROOT_MODULE_PATH, &mut main);
         assert_eq!(struct_named(&main, 0).fields[0].ty.name, "Header");
+    }
+
+    const LEFT_HEADER: &str = "open struct Header { length: Int, } \
+        open enum Kind { A, B(Int), } \
+        open verb make() -> Header { return Header { length: 1 }; }";
+    const RIGHT_HEADER: &str = "open struct Header { length: Int, flags: Int, } \
+        open enum Kind { A, B(Int), C, } \
+        open verb make() -> Header { return Header { length: 2, flags: 3 }; }";
+
+    /// The program of `left`, `right` and a `main` that uses both, as one program, the way the
+    /// analysis sees an aggregated plan, and the result of analyzing it.
+    fn analyzed(main_body: &str) -> Result<(), crate::semantic::SemanticError> {
+        let main = format!(
+            "import left; import right; \
+             verb take(abs header: left::Header) -> Int {{ return header.length; }} \
+             verb main() -> Int {{ {main_body} }}"
+        );
+        let (_, programs) = registry_with(&[("left", LEFT_HEADER), ("right", RIGHT_HEADER)], &main);
+        let declarations = programs
+            .into_iter()
+            .flat_map(|program| program.declarations)
+            .filter(|declaration| !matches!(declaration, TopLevelDecl::Verb(verb) if verb.name == "make"))
+            .collect();
+        crate::semantic::analyze_resolved(&Program { file_metadata: Vec::new(), declarations })
+            .map(|_| ())
+    }
+
+    /// REQ-TYPE-0026
+    #[test]
+    fn two_types_of_one_spelled_name_are_used_each_by_its_own_fields() {
+        let result = analyzed(
+            "erg a: left::Header = left::Header { length: 1 }; \
+             erg b: right::Header = right::Header { length: 2, flags: 3 }; \
+             return take(header: abs a) + b.flags + a.length;",
+        );
+        assert!(result.is_ok(), "{:?}", result.err().map(|error| error.kind));
+    }
+
+    /// REQ-TYPE-0026
+    #[test]
+    fn a_value_of_one_spelled_type_is_not_a_value_of_the_other() {
+        let binding = analyzed(
+            "erg a: left::Header = left::Header { length: 1 }; \
+             erg b: right::Header = a; return b.flags;",
+        );
+        assert!(
+            matches!(
+                binding.as_ref().err().map(|error| &error.kind),
+                Some(SemanticErrorKind::BindingTypeMismatch { .. })
+            ),
+            "a left::Header was bound as a right::Header: {:?}",
+            binding.err().map(|error| error.kind)
+        );
+        let argument = analyzed(
+            "erg b: right::Header = right::Header { length: 2, flags: 3 }; \
+             return take(header: abs b);",
+        );
+        assert!(
+            matches!(
+                argument.as_ref().err().map(|error| &error.kind),
+                Some(SemanticErrorKind::TypeMismatch { .. })
+            ),
+            "a right::Header was passed as a left::Header: {:?}",
+            argument.err().map(|error| error.kind)
+        );
+    }
+
+    /// REQ-TYPE-0026
+    #[test]
+    fn an_enum_of_a_spelled_name_has_its_own_variants() {
+        let accepted = analyzed(
+            "erg k: right::Kind = right::Kind.C; \
+             return case k { right::Kind.A => 0, right::Kind.B(n) => n, right::Kind.C => 2, };",
+        );
+        assert!(accepted.is_ok(), "{:?}", accepted.err().map(|error| error.kind));
+        let rejected = analyzed("erg k: left::Kind = left::Kind.C; return 0;");
+        assert!(
+            matches!(
+                rejected.as_ref().err().map(|error| &error.kind),
+                Some(SemanticErrorKind::UnknownEnumVariant { .. })
+            ),
+            "left::Kind has no variant C: {:?}",
+            rejected.err().map(|error| error.kind)
+        );
+    }
+
+    /// REQ-TYPE-0026
+    #[test]
+    fn a_generic_instance_of_a_spelled_type_keeps_its_argument() {
+        let accepted = analyzed(
+            "erg a: left::Header = left::Header { length: 1 }; \
+             erg o: Option[left::Header] = Option[left::Header].Some(a); \
+             return case o { Option.Some(header) => header.length, Option.None => 0, };",
+        );
+        assert!(accepted.is_ok(), "{:?}", accepted.err().map(|error| error.kind));
+        let rejected = analyzed(
+            "erg a: left::Header = left::Header { length: 1 }; \
+             erg o: Option[right::Header] = Option[left::Header].Some(a); return 0;",
+        );
+        assert!(rejected.is_err(), "an Option of left::Header is not an Option of right::Header");
     }
 }
