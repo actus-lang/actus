@@ -258,6 +258,15 @@ provider has no binding is an internal compiler error, never a raw name that
 fails at link time. The generic specialization binding is keyed by identity,
 not by the last segment of the spelling.
 
+- [REQ-CG-0016] A call to a verb that another module unit defines names that
+  unit: the declaration the caller sees carries the symbol prefix of its
+  provider (`ExternalVerbDecl.provider_namespace`), and code generation takes the
+  symbol the provider gave the verb. A source name that two units share never
+  decides which unit a call means. A provider that has no symbol for the verb is
+  a compiler error at code generation, never the raw source name left for the
+  linker to reject. A declaration written as `extern "C"` has no provider: it
+  names its C symbol.
+
 [D8] **One local-name rule for dependencies.** The key of a dependency in
 `Actus.toml`, path or registry, names the package as a whole: `import <local>;`
 reaches the library root of the package and `<local>::<module>` a module of it

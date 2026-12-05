@@ -392,3 +392,54 @@ fn a_case_subject_that_is_not_an_enum_keeps_the_neutral_enum_rejection() {
         );
     }
 }
+
+fn imported_size(provider: &str) -> crate::ast::ExternalVerbDecl {
+    let (tokens, errors) = scan("unsafe extern \"C\" verb size() -> Int;");
+    assert!(errors.is_empty());
+    let program = parse(tokens).expect("extern fixture should parse");
+    let crate::ast::TopLevelDecl::ExternalVerb(external) = &program.declarations[0] else {
+        panic!("expected an external verb");
+    };
+    let mut imported = external.clone();
+    imported.module_import = true;
+    imported.name = "module::size".to_owned();
+    imported.native_symbol = Some("size".to_owned());
+    imported.provider_namespace = Some(provider.to_owned());
+    imported
+}
+
+/// REQ-CG-0016, BUG-0187
+#[test]
+fn an_imported_verb_takes_the_symbol_of_its_provider_not_of_its_source_name() {
+    let bindings = crate::codegen::BackendSymbolBindings::new([
+        ("actus_mod_4_left".to_owned(), "size".to_owned(), "left_size".to_owned()),
+        ("actus_mod_5_right".to_owned(), "size".to_owned(), "right_size".to_owned()),
+    ]);
+    for (provider, expected) in
+        [("actus_mod_4_left", "left_size"), ("actus_mod_5_right", "right_size")]
+    {
+        let imported = imported_size(provider);
+        let symbols = super::declarations::scalar_external_symbols(
+            "actus_root",
+            &[&imported],
+            Some(&bindings),
+        )
+        .expect("the provider has a symbol");
+        assert_eq!(symbols["module::size"].as_str(), expected);
+    }
+}
+
+/// REQ-CG-0016
+#[test]
+fn an_imported_verb_whose_provider_has_no_symbol_is_an_error_not_a_raw_name() {
+    let bindings = crate::codegen::BackendSymbolBindings::new([(
+        "actus_mod_4_left".to_owned(),
+        "size".to_owned(),
+        "left_size".to_owned(),
+    )]);
+    let imported = imported_size("actus_mod_5_right");
+    let error =
+        super::declarations::scalar_external_symbols("actus_root", &[&imported], Some(&bindings))
+            .expect_err("a provider without a symbol must not fall back to the source name");
+    assert!(format!("{error:?}").contains("actus_mod_5_right"), "{error:?}");
+}

@@ -281,6 +281,7 @@ fn specialize_external_verb(
         metadata: verb.metadata.clone(),
         name: specialized_name,
         native_symbol,
+        provider_namespace: verb.provider_namespace.clone(),
         generic_parameters: Vec::new(),
         params: verb.params.iter().map(|param| specialize_param(param, &substitution)).collect(),
         return_type: verb

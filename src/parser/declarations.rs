@@ -392,6 +392,7 @@ impl Parser {
             metadata,
             name: signature.name,
             native_symbol: None,
+            provider_namespace: None,
             generic_parameters: signature.generic_parameters,
             params: signature.params,
             return_type: signature.return_type,

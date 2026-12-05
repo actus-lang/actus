@@ -173,6 +173,7 @@ fn module_scope_program(program: &Program) -> Program {
                 metadata: verb.metadata.clone(),
                 name: verb.name.clone(),
                 native_symbol: None,
+                provider_namespace: None,
                 generic_parameters: verb.generic_parameters.clone(),
                 params: verb.params.clone(),
                 return_type: verb.return_type.clone(),

@@ -54,6 +54,40 @@ fn compilation_plan_separates_public_caller_and_internal_module_units() {
     }));
 }
 
+/// REQ-CG-0016
+#[test]
+fn imported_verbs_name_the_unit_that_defines_them() {
+    for source in [
+        "import math; verb main() -> Int { return math::add(); }",
+        "import { open math }; verb main() -> Int { return add(); }",
+    ] {
+        let fixture = Fixture::new();
+        fixture.write("math/math.act", "open ops;");
+        fixture.write("math/ops.act", "open verb add() -> Int { return 1; }");
+        let (tokens, errors) = scan(source);
+        assert!(errors.is_empty());
+        let program = parse(tokens).unwrap();
+
+        let plan = build_compilation_plan(&program, &ModuleResolver::new(&fixture.0)).unwrap();
+        let providers = plan
+            .caller()
+            .declarations
+            .iter()
+            .filter_map(|declaration| match declaration {
+                actus::ast::TopLevelDecl::ExternalVerb(verb) if verb.name.ends_with("add") => {
+                    Some(verb.provider_namespace.clone())
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert!(!providers.is_empty(), "{source}");
+        assert!(
+            providers.iter().all(|provider| provider.as_deref() == Some("actus_mod_4_math")),
+            "{source}: {providers:?}"
+        );
+    }
+}
+
 #[test]
 fn compilation_plan_rejects_repeated_module_imports() {
     let fixture = Fixture::new();

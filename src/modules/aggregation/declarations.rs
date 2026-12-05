@@ -163,6 +163,7 @@ fn caller_declaration(
             metadata: verb.metadata.clone(),
             name: qualified_name(namespace, &verb.name),
             native_symbol: namespace.map(|_| verb.name.clone()),
+            provider_namespace: module_symbol_namespace.map(str::to_owned),
             generic_parameters: verb.generic_parameters.clone(),
             params: verb.params.clone(),
             return_type: verb.return_type.clone(),

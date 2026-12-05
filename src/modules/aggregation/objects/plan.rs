@@ -182,7 +182,11 @@ fn append_friend_import_aliases(
     }) {
         let Some(namespace) = import else { continue };
         for declaration in &local {
-            let imported = dependency_declaration(declaration, Some(&namespace));
+            let imported = dependency_declaration(
+                declaration,
+                Some(&namespace),
+                module.identity().namespace().symbol_prefix(),
+            );
             let Some((kind, name)) = export_identity(&imported) else { continue };
             if declaration_identities.insert((kind.to_owned(), name)) {
                 declarations.push(imported);
@@ -470,6 +474,11 @@ fn exported_dependency_declaration(
     namespace: Option<&str>,
 ) -> Option<TopLevelDecl> {
     let (kind, name) = export_identity(declaration)?;
-    (friend || dependency.exports().contains(kind, &name))
-        .then(|| dependency_declaration(declaration, namespace))
+    (friend || dependency.exports().contains(kind, &name)).then(|| {
+        dependency_declaration(
+            declaration,
+            namespace,
+            dependency.identity().namespace().symbol_prefix(),
+        )
+    })
 }
