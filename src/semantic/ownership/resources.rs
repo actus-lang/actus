@@ -45,6 +45,7 @@ impl Analyzer {
     /// a type parameter is judged for the worst case, a resource (ADR-0126).
     /// REQ-OWN-0035, REQ-OWN-0037: an aggregate, a resource and a type parameter move out of their
     /// source when stored or passed.
+    /// REQ-COPY-0008: whatever the spelling of its name.
     pub(in crate::semantic) fn type_moves_on_store(&self, type_name: &TypeName) -> bool {
         if self.type_holds_resource(type_name) {
             return true;
@@ -52,7 +53,10 @@ impl Analyzer {
         if matches!(type_name.reference_role, Some(Role::Abs | Role::Ins)) {
             return false;
         }
-        let head = type_name.name.split('[').next().unwrap_or(&type_name.name);
+        // The declaration a type names decides, however it is spelled
+        // (`io::IoError` and `IoError` are one type).
+        let name = self.normalize_imported_type_key(&type_name.name);
+        let head = name.split('[').next().unwrap_or(&name);
         self.is_generic_parameter(head)
             || self.struct_types.contains_key(head)
             || self.enum_types.contains_key(head)

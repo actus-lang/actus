@@ -5,7 +5,12 @@ converting a known cause into `Failed`.
 
 Runtime bridges use signed status values at the C boundary, but callers
 receive these variants through `Result` rather than inspecting raw codes.
+
+`IoError` is a copy type (`meta copy`): no variant has a payload, so a caller
+that holds one through an `abs` view duplicates it with the written
+`copy(value: abs error)`; it is never duplicated implicitly (ADR-0124).
 """
+meta copy
 open enum IoError {
     """The host or target stream rejected the operation."""
     Failed,
