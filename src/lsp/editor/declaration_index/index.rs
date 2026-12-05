@@ -34,6 +34,9 @@ pub(in crate::lsp) struct DeclarationEntry {
     pub(in crate::lsp) path: PathBuf,
     pub(in crate::lsp) name_span: SourceSpan,
     pub(in crate::lsp) documentation: Option<String>,
+    /// The signature as the analysis spells it: a type that two modules declare is
+    /// written `module::Name`, a verb keeps its bare name.
+    pub(in crate::lsp) signature: Option<String>,
 }
 
 /// A place in a file that names a declaration.
@@ -92,6 +95,7 @@ impl DeclarationIndex {
             path: file.to_path_buf(),
             name_span,
             documentation: raw.documentation,
+            signature: raw.signature,
         });
     }
 
@@ -111,6 +115,15 @@ impl DeclarationIndex {
     /// The declaration `id` names.
     pub(in crate::lsp) fn entry(&self, id: DeclarationId) -> Option<&DeclarationEntry> {
         self.entries.get(&id)
+    }
+
+    /// Whether another declaration of the package has the name of `id`, so the
+    /// name alone does not say which one is meant.
+    ///
+    /// REQ-DIAG-0020
+    pub(in crate::lsp) fn has_twin(&self, id: DeclarationId) -> bool {
+        let Some(entry) = self.entries.get(&id) else { return false };
+        self.entries.iter().any(|(other, found)| *other != id && found.name == entry.name)
     }
 
     /// The declaration that the place at `offset` of the file `path` names: the

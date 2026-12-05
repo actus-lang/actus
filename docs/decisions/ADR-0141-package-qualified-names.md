@@ -480,6 +480,14 @@ than one declaration of the spelling is in scope.
   file, the span of their name and their documentation) and of the places of every
   file that use them (a type position, a verb call, a struct literal). Two
   declarations of one spelling are two entries.
+- [REQ-DIAG-0019] A use that several declarations answer has every candidate as its
+  definition: Go to Definition on a name that two `open` imports offer answers each
+  of them, and hover lists each offer with its module and the qualified spellings
+  that say which one is meant. A name that has no one definition is not renamed and
+  has no references.
+- [REQ-DIAG-0020] A declaration whose name has a twin in the package is shown by its
+  qualified name: `verb left::make(abs n: Int) -> left::Header`, `struct
+  right::Header`. A declaration with no twin is shown as before.
 
 [D11] **Retired rule.** "A declaration name is unique in a program" (ADR-0110,
 section "Declaration identity", and the E1106/E1110 wording around it) is
@@ -896,7 +904,8 @@ Done (commit, content):
 | 4.3 | `0ff243c2` | A path dependency is a library package and never the standard library of the compiler (REQ-PKG-0071, REQ-PKG-0072); the `E1800` page lists the messages. |
 | 4.4 | `68d0ecf8` | Documentation, ADRs and traceability of step 4: the guides, ADR-0139 and ADR-0140, the migration counts of this ADR. |
 | 5.1 | `bd36c477` | The language server publishes a manifest or lockfile failure on its file and drops the follow-on source error; it does not analyze non-Actus documents (REQ-DIAG-0016, REQ-DIAG-0017, bug 194). |
-| 5.2 | this change | The package analysis holds an index of declarations by identity and of their uses, built from the annotated programs; no tool output changes (REQ-DIAG-0018). |
+| 5.2 | `f4b711d2` | The package analysis holds an index of declarations by identity and of their uses, built from the annotated programs; no tool output changes (REQ-DIAG-0018). |
+| 5.3 | this change | Go to Definition and hover resolve through the identity index; a name that two opened modules offer has every candidate; a declaration with a twin is shown qualified (REQ-DIAG-0019, REQ-DIAG-0020). |
 
 Not done: step 5 (full identity resolution in the tools, D10 (the language server
 shows no manifest error, bug 194, and member completion does not offer the fields

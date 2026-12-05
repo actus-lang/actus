@@ -217,7 +217,9 @@ fn return_type(return_type: Option<&crate::ast::ReturnType>) -> String {
     })
 }
 
-pub(super) fn declaration_signature(declaration: &crate::ast::TopLevelDecl) -> Option<String> {
+pub(in crate::lsp) fn declaration_signature(
+    declaration: &crate::ast::TopLevelDecl,
+) -> Option<String> {
     match declaration {
         crate::ast::TopLevelDecl::Verb(verb) => Some(format!(
             "verb {}{}{}",

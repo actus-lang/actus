@@ -52,12 +52,16 @@ names and ranges are taken from their syntax.
 
 Two modules can each declare a struct, a role or a constant of one name
 (ADR-0141). Go to Definition on `left::Header` or `right::LIMIT` goes to the
-declaration of the module the qualifier names, hover on a qualified name shows
-that declaration (the qualifier selects the import, as for definition), and an
-unqualified name inside a module file is the declaration of that module. The
-tools do not resolve a name by identity in every position yet (ADR-0141 step
-5): member completion offers the fields of a struct declared in the program or
-in a sibling file of the directory, not of a type that another module declares.
+declaration of the module the qualifier names, and an unqualified name inside a
+module file is the declaration of that module. A name that two `open` imports
+offer has both declarations as its definition, hover lists each offer with the
+qualified spellings that say which one is meant, and such a name is not renamed and
+has no references. A declaration whose name has a twin in the package is shown by its
+qualified name in hover (`verb left::make(abs n: Int) -> left::Header`); a unique name
+is shown as written. The tools do not resolve a name by identity in every position
+yet (ADR-0141 step 5): signature help and member completion still work by name, and
+member completion offers the fields of a struct declared in the program or in a
+sibling file of the directory, not of a type that another module declares.
 The MCP tools `check`, `signature` and `binding_state` report each module's own
 types (`left::Header`, `right::Header`).
 

@@ -3,6 +3,8 @@ mod lsp_support;
 
 #[path = "lsp/diagnostics.rs"]
 mod lsp_diagnostics;
+#[path = "lsp/identity_resolution.rs"]
+mod lsp_identity_resolution;
 #[path = "lsp/imported_diagnostics.rs"]
 mod lsp_imported_diagnostics;
 #[path = "lsp/library_analysis.rs"]

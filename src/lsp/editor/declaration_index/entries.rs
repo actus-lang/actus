@@ -3,7 +3,7 @@
 use crate::ast::{DeclarationId, Program, TopLevelDecl};
 use crate::lexer::SourceSpan;
 
-use super::super::hover::contract_documentation;
+use super::super::hover::{contract_documentation, declaration_signature};
 use super::index::DeclarationKind;
 
 /// A declaration of a program before its place is known: its identity, what it
@@ -13,6 +13,7 @@ pub(super) struct RawEntry {
     pub(super) kind: DeclarationKind,
     pub(super) span: SourceSpan,
     pub(super) documentation: Option<String>,
+    pub(super) signature: Option<String>,
 }
 
 /// The struct, enum, pack, role and verb declarations of `program` that carry an
@@ -47,5 +48,6 @@ fn entry_of(declaration: &TopLevelDecl) -> Option<RawEntry> {
         ),
         _ => return None,
     };
-    Some(RawEntry { id, kind, span, documentation })
+    let signature = declaration_signature(declaration);
+    Some(RawEntry { id, kind, span, documentation, signature })
 }

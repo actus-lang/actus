@@ -69,7 +69,6 @@ impl PackageAnalysis {
 
     /// The declarations of the package by identity and the places that use them, or
     /// `None` when the package does not check (REQ-DIAG-0018).
-    #[cfg_attr(not(test), expect(dead_code, reason = "used from 5.3"))]
     pub(in crate::lsp) fn declarations(&self) -> Option<&DeclarationIndex> {
         self.declarations
             .get_or_init(|| {

@@ -274,9 +274,14 @@ pub(in crate::lsp) fn resolve_item(
     }
     let Some(span) = identifier_span(&document.text, symbol) else { return false };
     let position = LineIndex::new(&document.text).position(&document.text, span.start);
-    if let Some(info) =
-        super::hover::find_hover(uri, &document.text, &position, &store.source_overlays(), target)
-    {
+    if let Some(info) = super::hover::find_hover(
+        uri,
+        &document.text,
+        &position,
+        &store.source_overlays(),
+        target,
+        None,
+    ) {
         item["documentation"] = json!({"kind": "markdown", "value": info.contents});
         item["detail"] = json!("Resolved Actus symbol");
         item["data"]["sourceRange"] = json!(info.range);

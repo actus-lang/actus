@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 
 use super::cancellation::CancellationToken;
 use super::completion::{Context as CompletionContext, items};
-use super::definition::find_definition_in_workspace;
+use super::definition::find_definitions_in_workspace;
 use super::documents::DocumentStore;
 use super::formatting::format_document;
 use super::formatting::format_range;
@@ -137,6 +137,8 @@ pub(in crate::lsp) fn semantic_tokens_full(
     super::server::respond(output, id, result, metadata, cancellation)
 }
 
+/// Answers a definition request: one location, or every candidate of an ambiguous
+/// name (REQ-DIAG-0019).
 pub(in crate::lsp) fn definition(
     id: Option<Value>,
     params: Value,
@@ -156,13 +158,14 @@ pub(in crate::lsp) fn definition(
         metadata.result_state = "stale";
         return super::server::respond(output, id, Value::Null, metadata, cancellation);
     }
-    let result = find_definition_in_workspace(
+    let locations = find_definitions_in_workspace(
         &params.text_document.uri,
         &document.text,
         &params.position,
         store,
         target,
     )
+    .into_iter()
     .map(|location| {
         let mut value = json!({ "uri": location.uri, "range": location.range });
         if let Some(documentation) = location.documentation {
@@ -170,7 +173,14 @@ pub(in crate::lsp) fn definition(
         }
         value
     })
-    .unwrap_or(Value::Null);
+    .collect::<Vec<_>>();
+    // One definition is answered as itself; a name that several declarations answer
+    // is answered with all of them.
+    let result = match locations.len() {
+        0 => Value::Null,
+        1 => locations.into_iter().next().unwrap_or(Value::Null),
+        _ => Value::Array(locations),
+    };
     super::server::respond(output, id, result, metadata, cancellation)
 }
 
@@ -193,12 +203,15 @@ pub(in crate::lsp) fn hover(
         metadata.result_state = "stale";
         return super::server::respond(output, id, Value::Null, metadata, cancellation);
     }
+    let knowledge =
+        super::definition::PackageKnowledge::of_document(store, &params.text_document.uri, target);
     let result = find_hover(
         &params.text_document.uri,
         &document.text,
         &params.position,
         &store.source_overlays(),
         target,
+        knowledge.current.as_deref(),
     )
     .map(|info| {
         let (contents, partial) = truncate_text(&info.contents, MAX_HOVER_BYTES);
