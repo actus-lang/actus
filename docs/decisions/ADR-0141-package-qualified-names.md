@@ -235,8 +235,8 @@ owner).
   module brings in. The message names every offering module and gives the
   qualified spelling of each. Two offers without an unqualified use, a plain
   import, and a qualified use are not errors. Two `extern "C"` declarations of
-  one C symbol are one declaration and not offers. Structs, enums, packs and
-  roles are not checked until the type step.
+  one C symbol are one declaration and not offers. Structs, enums and packs are
+  offers too (REQ-MOD-0012); roles are not checked until the role step.
 
 - [REQ-MOD-0008] Two verbs written in Actus of one name in different modules or
   packages are two declarations, whatever their text. Neither is merged into the
@@ -247,9 +247,9 @@ owner).
 - [REQ-MOD-0009] A C symbol has one meaning in a program. Two `extern "C"`
   declarations of one C symbol are one declaration only when their ownership
   roles, types and return type are identical; otherwise the program is rejected
-  with `E1110`, naming the symbol and both modules. Structs, enums, packs and
-  roles of one name in two modules are rejected with `E1110` unless identical,
-  until the type step of ADR-0141.
+  with `E1110`, naming the symbol and both modules. (Retired for structs, enums
+  and packs by REQ-MOD-0011: they are two types. Roles of one name in two modules
+  are rejected with `E1110` unless identical, until the role step of ADR-0141.)
 - [REQ-MOD-0010] Two constants of one name in different modules or packages, or
   a constant of the program and one of a module, are two constants, whatever
   their value. An imported constant is a declaration of its provider: under a
@@ -314,6 +314,22 @@ for good by D5 and D7 together.
   under its spelling. Step 3.4a changes no outcome, because no program can yet
   declare two types of one name; the object of a module that imports two modules
   with an identical enum holds both.
+
+- [REQ-MOD-0011] Structs, enums and packs of one name in different modules or
+  packages, and one of the program together with one of a module, are two
+  declarations whatever their text: neither is merged into the other and neither
+  is rejected, and each keeps its identity in the caller, in the object of every
+  module and in the layouts. Roles still need one name until the role step.
+- [REQ-MOD-0012] An unqualified spelling of a struct, enum or pack that two
+  offers can answer is `E1155` at the spelling, as for a verb or a constant
+  (REQ-MOD-0007): the offers are a declaration of the module itself and the
+  exports of the units that an `open` import, or an import that selects the name,
+  brings in, and an own declaration never hides an opened one. The message names
+  the offering modules and writes the qualified spelling of each.
+- [REQ-TYPE-0027] Two types of one name in different modules or packages are
+  two types, whatever their shape: a value of one is not a value of the other,
+  and binding or passing it is the ordinary mismatch (`E1027`, `E1025`), which
+  names the two types by their spelling (`wire_home::Header`, `wire_work::Header`).
 
 [D6] **Native contracts keep their written name.** `extern "C"` declarations
 name a C symbol, which has one meaning in the program. Two declarations of one C
@@ -786,7 +802,8 @@ Done (commit, content):
 | 3.1 | `76bde908` | Type declarations and every type position carry identity (REQ-TYPE-0025); no outcome changes. |
 | 3.2 | `8e251f81` | One program spelling per type identity (REQ-TYPE-0026); no outcome changes. |
 | 3.3 | `8cb3d954` | The analysis and the layouts keep a declaration's own spelling (REQ-TYPE-0026); no outcome changes. |
-| 3.4a | this change | The object plan holds types by identity (REQ-CG-0019); no outcome changes. |
+| 3.4a | `a824a600` | The object plan holds types by identity (REQ-CG-0019); no outcome changes. |
+| 3.4b | this change | Structs, enums and packs of one name coexist as distinct types; an unqualified use that two offers answer is `E1155` (REQ-MOD-0011, REQ-MOD-0012, REQ-TYPE-0027). |
 
 Not done: step 3 (types: struct, enum, pack and role of one name in two
 modules, and the removal of the bare-member lookup of REQ-MOD-0010), step 4 (one

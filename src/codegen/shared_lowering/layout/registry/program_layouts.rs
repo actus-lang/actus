@@ -48,18 +48,25 @@ impl<'program> ProgramLayouts<'program> {
             })
             .collect();
         let imported_namespaces = collect_imported_namespaces(program);
-        let drop_symbols = collect_drop_symbols(program, namespace);
+        let drops = collect_drop_symbols(program, namespace);
         let declaration_identities =
             crate::modules::DeclarationRegistry::declaration_ids(package, module_path, program);
-        Self {
+        let mut layouts = Self {
             structs,
             enums,
             packs,
             imported_namespaces,
             declaration_identities,
-            drop_symbols,
+            drop_symbols: BTreeMap::new(),
             pointer_bytes: usize::BITS / 8,
-        }
+        };
+        // A drop contract is keyed like every other lookup of a type, by the type as this
+        // program holds it.
+        layouts.drop_symbols = drops
+            .into_iter()
+            .map(|(target, symbol)| (layouts.lookup_key(&target), symbol))
+            .collect();
+        layouts
     }
 
     pub(super) fn declaration_type_name(

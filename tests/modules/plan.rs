@@ -195,7 +195,7 @@ fn deduplicates_compatible_external_symbols_across_modules() {
 }
 
 #[test]
-fn deduplicates_identical_declarations_across_nested_module_scopes() {
+fn identical_enums_of_two_modules_are_two_types_across_nested_module_scopes() {
     let fixture = Fixture::new();
     fixture.write("left/left.act", "open api;");
     fixture.write("left/api.act", "open enum SharedError { Missing, }");
@@ -205,12 +205,13 @@ fn deduplicates_identical_declarations_across_nested_module_scopes() {
     assert!(errors.is_empty());
     let program = parse(tokens).unwrap();
 
-    build_compilation_plan(&program, &ModuleResolver::new(&fixture.0))
-        .expect("identical declarations should be shared across module scopes");
+    let plan = build_compilation_plan(&program, &ModuleResolver::new(&fixture.0))
+        .expect("identical enums of two modules are two types");
+    assert_eq!(enum_names(&plan), vec!["left::SharedError", "right::SharedError"]);
 }
 
 #[test]
-fn deduplicates_identical_declarations_reached_through_two_facades() {
+fn identical_enums_reached_through_two_facades_are_two_types() {
     let fixture = Fixture::new();
     fixture.write("left/left.act", "open api;");
     fixture.write(
@@ -226,9 +227,10 @@ fn deduplicates_identical_declarations_reached_through_two_facades() {
     assert!(errors.is_empty());
     let program = parse(tokens).unwrap();
     let plan = build_compilation_plan(&program, &ModuleResolver::new(&fixture.0))
-        .expect("identical declarations through two facades should not collide");
+        .expect("identical enums through two facades are two types");
+    assert_eq!(enum_names(&plan), vec!["left::SharedError", "right::SharedError"]);
 
-    plan.object_plan().expect("identical declarations should build an object plan");
+    plan.object_plan().expect("two enums should build an object plan");
 }
 
 /// REQ-MOD-0008, BUG-0187
@@ -488,6 +490,21 @@ fn hierarchical_child_implementation_has_one_parent_object_owner() {
         matches!(declaration, actus::ast::TopLevelDecl::Verb(verb) if verb.name == "private_helper")
     }));
     assert_eq!(objects.units()[1].exported_verbs(), &["read".to_owned()]);
+}
+
+/// The names of the enums the caller of `plan` holds, in order.
+fn enum_names(plan: &actus::modules::ModuleCompilationPlan) -> Vec<String> {
+    let mut names = plan
+        .caller()
+        .declarations
+        .iter()
+        .filter_map(|declaration| match declaration {
+            actus::ast::TopLevelDecl::Enum(definition) => Some(definition.name.clone()),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    names.sort();
+    names
 }
 
 /// REQ-CG-0019

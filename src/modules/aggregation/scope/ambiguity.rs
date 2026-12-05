@@ -1,10 +1,10 @@
 //! Ambiguous unqualified names (ADR-0141).
 //!
-//! A verb or constant is an action or a value that a module offers. An
-//! unqualified spelling that two offers can answer does not say which one it
-//! means, so the use is rejected and names both. Declarations written as
-//! `extern "C"` are the exception: one C symbol is one declaration. Types stay
-//! merged until the type step of ADR-0141.
+//! A verb, a constant, a struct, an enum or a pack is an action, a value or a type
+//! that a module offers. An unqualified spelling that two offers can answer does
+//! not say which one it means, so the use is rejected and names both. Declarations
+//! written as `extern "C"` are the exception: one C symbol is one declaration.
+//! Roles stay merged until the role step of ADR-0141.
 
 use crate::ast::{ImportDecl, Program, TopLevelDecl};
 
@@ -13,16 +13,18 @@ use super::super::unit::ModuleUnit;
 use super::super::validation::export_identity;
 use super::references::program_references;
 
-/// Whether `declarations` hold a verb or a constant `name` written in Actus,
-/// which an unqualified use of `name` could mean.
+/// Whether `declarations` hold a verb, a constant, a struct, an enum or a pack `name` written in
+/// Actus, which an unqualified use of `name` could mean.
+/// REQ-MOD-0007, REQ-MOD-0012: types are offers like verbs and constants.
 pub(super) fn offers<'a>(
     mut declarations: impl Iterator<Item = &'a TopLevelDecl>,
     name: &str,
 ) -> bool {
     declarations.any(|declaration| {
         !matches!(declaration, TopLevelDecl::ExternalVerb(_))
-            && export_identity(declaration)
-                .is_some_and(|(kind, found)| found == name && matches!(kind, "verb" | "const"))
+            && export_identity(declaration).is_some_and(|(kind, found)| {
+                found == name && matches!(kind, "verb" | "const" | "struct" | "enum" | "pack")
+            })
     })
 }
 
@@ -91,17 +93,20 @@ mod tests {
         crate::parser::parse(tokens).expect("fixture parses").declarations
     }
 
-    /// REQ-MOD-0007
+    /// REQ-MOD-0007, REQ-MOD-0012
     #[test]
-    fn only_verbs_and_constants_written_in_actus_are_offers() {
+    fn verbs_constants_and_types_written_in_actus_are_offers() {
         let program = declarations(
             "open verb size() -> Int { return 1; } open const LIMIT: Int = 1; \
-             open struct Header { length: Int, } \
+             open struct Header { length: Int, } open enum Kind { A, } \
+             open role Speaker { verb speak(abs self: Self) -> Int; } \
              unsafe extern \"C\" verb shared_bridge(abs buffer: Buffer) -> Int;",
         );
         assert!(offers(program.iter(), "size"));
         assert!(offers(program.iter(), "LIMIT"));
-        assert!(!offers(program.iter(), "Header"), "types stay merged until the type step");
+        assert!(offers(program.iter(), "Header"));
+        assert!(offers(program.iter(), "Kind"));
+        assert!(!offers(program.iter(), "Speaker"), "roles stay merged until the role step");
         assert!(!offers(program.iter(), "shared_bridge"), "one C symbol is one declaration");
         assert!(!offers(program.iter(), "missing"));
     }

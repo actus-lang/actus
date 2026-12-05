@@ -1,16 +1,15 @@
 use super::*;
 
-/// Drop performance symbols declared by one program, keyed by canonical type.
+/// Drop performance symbols declared by one program, with the type each one drops.
 pub(super) fn collect_drop_symbols(
     program: &Program,
     namespace: &str,
-) -> BTreeMap<String, SymbolIdentity> {
+) -> Vec<(TypeName, SymbolIdentity)> {
     program
         .declarations
         .iter()
         .filter_map(|declaration| match declaration {
             TopLevelDecl::Perform(perform) if perform.role_name == "Drop" => {
-                let lookup_key = perform.target.canonical_lookup_key();
                 let symbol_target = perform.target.stable_symbol_name();
                 let symbol_namespace =
                     perform.module_import_namespace.as_deref().unwrap_or(namespace);
@@ -21,7 +20,7 @@ pub(super) fn collect_drop_symbols(
                     &["Drop", &symbol_target],
                 )
                 .ok()?;
-                Some((lookup_key, symbol))
+                Some((perform.target.clone(), symbol))
             }
             _ => None,
         })

@@ -1,10 +1,27 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::ops::Deref;
 
 use crate::ast::{
     BinaryOp, Block, CaseBody, EnumPayload, Expr, IfBranch, PackStorage, Place, Program, Stmt,
     TopLevelDecl, TypeName, UnaryOp,
 };
 use crate::lexer::SourceSpan;
+
+/// The constants of a program and the names of its types. A name that is a declared type is a
+/// spelling (`left::Header`) and keeps its qualifier; any other qualifier is dropped from a type
+/// name.
+struct Inlining {
+    values: HashMap<String, Expr>,
+    declared: HashSet<String>,
+}
+
+impl Deref for Inlining {
+    type Target = HashMap<String, Expr>;
+
+    fn deref(&self) -> &HashMap<String, Expr> {
+        &self.values
+    }
+}
 
 /// Inlines validated constant values before native lowering.
 ///
@@ -22,6 +39,18 @@ pub(super) fn inline_constants(program: &mut Program) {
             _ => None,
         })
         .collect::<HashMap<_, _>>();
+    let declared = program
+        .declarations
+        .iter()
+        .filter_map(|declaration| match declaration {
+            TopLevelDecl::Struct(definition) => Some(definition.name.clone()),
+            TopLevelDecl::Enum(definition) => Some(definition.name.clone()),
+            TopLevelDecl::Pack(definition) => Some(definition.name.clone()),
+            TopLevelDecl::Role(definition) => Some(definition.name.clone()),
+            _ => None,
+        })
+        .collect::<HashSet<_>>();
+    let constants = Inlining { values: constants, declared };
     for declaration in &mut program.declarations {
         inline_declaration_types(declaration, &constants);
         match declaration {
@@ -47,7 +76,7 @@ pub(super) fn inline_constants(program: &mut Program) {
     }
 }
 
-fn inline_declaration_types(declaration: &mut TopLevelDecl, constants: &HashMap<String, Expr>) {
+fn inline_declaration_types(declaration: &mut TopLevelDecl, constants: &Inlining) {
     match declaration {
         TopLevelDecl::Struct(definition) => {
             for field in &mut definition.fields {
@@ -92,7 +121,7 @@ fn inline_declaration_types(declaration: &mut TopLevelDecl, constants: &HashMap<
     }
 }
 
-fn inline_callable_types(verb: &mut crate::ast::VerbDecl, constants: &HashMap<String, Expr>) {
+fn inline_callable_types(verb: &mut crate::ast::VerbDecl, constants: &Inlining) {
     inline_params_and_return(&mut verb.params, &mut verb.return_type, constants);
     for parameter in &mut verb.generic_parameters {
         if let crate::ast::GenericParamKind::Const { domain } = &mut parameter.kind {
@@ -110,7 +139,7 @@ fn inline_callable_types(verb: &mut crate::ast::VerbDecl, constants: &HashMap<St
 fn inline_params_and_return(
     params: &mut [crate::ast::Param],
     return_type: &mut Option<crate::ast::ReturnType>,
-    constants: &HashMap<String, Expr>,
+    constants: &Inlining,
 ) {
     for parameter in params {
         inline_type_name(&mut parameter.ty, constants);
@@ -120,7 +149,7 @@ fn inline_params_and_return(
     }
 }
 
-fn inline_pack_storage(storage: &mut PackStorage, constants: &HashMap<String, Expr>) {
+fn inline_pack_storage(storage: &mut PackStorage, constants: &Inlining) {
     match storage {
         PackStorage::Scalar(type_name) => inline_type_name(type_name, constants),
         PackStorage::ByteArray { type_name, element, .. } => {
@@ -186,7 +215,7 @@ fn evaluate_constant_expression(
     }
 }
 
-fn inline_block(block: &mut Block, constants: &HashMap<String, Expr>) {
+fn inline_block(block: &mut Block, constants: &Inlining) {
     for statement in &mut block.statements {
         match statement {
             Stmt::OwnerDecl { initializer, .. } => inline_expression(initializer, constants),
@@ -227,7 +256,7 @@ fn inline_block(block: &mut Block, constants: &HashMap<String, Expr>) {
     }
 }
 
-fn inline_place(place: &mut Place, constants: &HashMap<String, Expr>) {
+fn inline_place(place: &mut Place, constants: &Inlining) {
     match place {
         Place::Binding { .. } => {}
         Place::Field { object, .. } => inline_place(object, constants),
@@ -238,7 +267,7 @@ fn inline_place(place: &mut Place, constants: &HashMap<String, Expr>) {
     }
 }
 
-fn inline_expression(expression: &mut Expr, constants: &HashMap<String, Expr>) {
+fn inline_expression(expression: &mut Expr, constants: &Inlining) {
     if let Expr::Identifier { name, span } = expression
         && let Some(replacement) = constants.get(name)
     {
@@ -276,7 +305,7 @@ fn relocate_to_use_site(expression: &mut Expr, use_site: SourceSpan) {
     }
 }
 
-fn inline_expression_node(expression: &mut Expr, constants: &HashMap<String, Expr>) {
+fn inline_expression_node(expression: &mut Expr, constants: &Inlining) {
     match expression {
         Expr::Grouping { expression, .. } | Expr::Unary { expression, .. } => {
             inline_expression(expression, constants)
@@ -309,6 +338,7 @@ fn inline_expression_node(expression: &mut Expr, constants: &HashMap<String, Exp
         Expr::FieldAccess { object, .. } => {
             if let Expr::Identifier { name, .. } = object.as_mut()
                 && name.find('[').is_none_or(|open| name[..open].contains("::"))
+                && !constants.declared.contains(name.split('[').next().unwrap_or(name))
                 && let Some((_, member)) = name.split_once("::")
             {
                 *name = member.to_owned();
@@ -336,7 +366,7 @@ fn inline_call(
     callee: &mut String,
     resolved_type: Option<&mut TypeName>,
     arguments: &mut [crate::ast::Argument],
-    constants: &HashMap<String, Expr>,
+    constants: &Inlining,
 ) {
     if let Some(type_name) = resolved_type {
         inline_type_name(type_name, constants);
@@ -354,7 +384,7 @@ fn inline_call(
 fn inline_dotted_call(
     target: &mut Expr,
     arguments: &mut [crate::ast::Argument],
-    constants: &HashMap<String, Expr>,
+    constants: &Inlining,
 ) {
     inline_expression(target, constants);
     for argument in arguments {
@@ -366,9 +396,11 @@ fn inline_struct_literal(
     name: &mut String,
     type_arguments: &mut [TypeName],
     fields: &mut [crate::ast::StructFieldInit],
-    constants: &HashMap<String, Expr>,
+    constants: &Inlining,
 ) {
-    if let Some((_, member)) = name.split_once("::") {
+    if !constants.declared.contains(name.as_str())
+        && let Some((_, member)) = name.split_once("::")
+    {
         *name = member.to_owned();
     }
     for type_argument in type_arguments {
@@ -382,7 +414,7 @@ fn inline_struct_literal(
 fn inline_case(
     subject: &mut Box<Expr>,
     branches: &mut [crate::ast::CaseBranch],
-    constants: &HashMap<String, Expr>,
+    constants: &Inlining,
 ) {
     inline_expression(subject, constants);
     for branch in branches {
@@ -397,14 +429,16 @@ fn inline_case(
 }
 
 /// REQ-MOD-0010: array capacities are evaluated under the constant name as written.
-fn inline_type_name(type_name: &mut TypeName, constants: &HashMap<String, Expr>) {
+fn inline_type_name(type_name: &mut TypeName, constants: &Inlining) {
     // The capacity is a constant of the module its importer names, so it is
     // evaluated under the name as written, before a qualifier is dropped from
     // the type names.
     let written_capacity = (type_name.name == "Array" && type_name.arguments.len() == 2)
         .then(|| evaluate_constant_name(&type_name.arguments[1].name, constants, &mut Vec::new()))
         .flatten();
-    if let Some((_, member)) = type_name.name.split_once("::") {
+    if !constants.declared.contains(type_name.name.as_str())
+        && let Some((_, member)) = type_name.name.split_once("::")
+    {
         type_name.name = member.to_owned();
     }
     for argument in &mut type_name.arguments {
@@ -425,7 +459,7 @@ fn inline_conditional(
     condition: &mut Expr,
     then_branch: &mut Block,
     else_branch: Option<&mut IfBranch>,
-    constants: &HashMap<String, Expr>,
+    constants: &Inlining,
 ) {
     inline_expression(condition, constants);
     inline_block(then_branch, constants);

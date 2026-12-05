@@ -47,15 +47,6 @@ fn collision_message(left: &str, right: &str) -> String {
 }
 
 #[test]
-fn a_struct_collision_names_the_struct_once() {
-    let message = collision_message(
-        "open struct Shape { side: Int, }",
-        "open struct Shape { side: Int, corners: Int, }",
-    );
-    assert_eq!(message, "struct `Shape` would collide between modules `left` and `right`");
-}
-
-#[test]
 fn a_native_collision_names_the_symbol_once() {
     let message = collision_message(
         "unsafe extern \"C\" verb shared_bridge(abs buffer: Buffer) -> Int;",

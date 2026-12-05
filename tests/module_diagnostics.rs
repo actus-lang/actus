@@ -315,7 +315,7 @@ fn check_and_build_preserve_cross_file_duplicate_provenance() {
 }
 
 #[test]
-fn check_and_build_accept_identical_declarations_with_distinct_source_spans() {
+fn check_and_build_accept_two_types_of_identical_text_with_distinct_source_spans() {
     let root = duplicate_facade_project();
     let check = Command::new(env!("CARGO_BIN_EXE_actus"))
         .args(["check", "--strict", "src/main.act"])

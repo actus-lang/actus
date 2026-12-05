@@ -259,9 +259,12 @@ both modules named:
 That happens when two packages are brought in with `open` (or a selecting
 import) and the name is written without a qualifier. Call the verbs of other
 packages qualified. Constants follow the same rule: `left::LIMIT` and
-`right::LIMIT` are two constants. Structs, enums, packs and roles of one name in
-two modules are still one namespace in a build (`E1110`); ADR-0141 gives them
-the same rule in its type step (not implemented yet).
+`right::LIMIT` are two constants. Structs, enums and packs of one name in
+two modules are two types, written `wire_home::Header` and `wire_work::Header`;
+a value of one is not a value of the other, even when the two have the same
+fields, and an unqualified `Header` that two opened modules offer is `E1155` too.
+Roles of one name in two modules are still one namespace in a build (`E1110`);
+ADR-0141 gives them the same rule in its role step (not implemented yet).
 
 ### Registries
 

@@ -10,6 +10,7 @@ use super::annotation::{Scope, annotate_callable};
 impl DeclarationRegistry {
     /// REQ-TYPE-0025: stamps the identity of a struct and resolves its fields.
     pub(super) fn annotate_struct(&self, scope: Scope<'_>, value: &mut crate::ast::StructDef) {
+        let scope = self.declaring_scope(scope, value.identity);
         value.identity = value.identity.or_else(|| self.type_id(scope, &value.name));
         self.annotate_generics(scope, &mut value.generic_parameters);
         let owner = self.type_owner(scope, value.identity, &value.name, &value.generic_parameters);
@@ -26,6 +27,7 @@ impl DeclarationRegistry {
         scope: Scope<'_>,
         value: &mut crate::ast::EnumDef,
     ) {
+        let scope = self.declaring_scope(scope, value.identity);
         value.identity = value.identity.or_else(|| self.type_id(scope, &value.name));
         self.annotate_generics(scope, &mut value.generic_parameters);
         let owner = self.type_owner(scope, value.identity, &value.name, &value.generic_parameters);
@@ -78,6 +80,7 @@ impl DeclarationRegistry {
     }
 
     pub(super) fn annotate_pack(&self, scope: Scope<'_>, value: &mut crate::ast::PackDecl) {
+        let scope = self.declaring_scope(scope, value.identity);
         value.identity = value.identity.or_else(|| self.type_id(scope, &value.name));
         for field in &mut value.fields {
             self.resolve_scoped_type_name(scope, &mut field.ty);
@@ -127,6 +130,7 @@ impl DeclarationRegistry {
 
     /// REQ-TYPE-0025: stamps the identity of a role and resolves its methods.
     pub(super) fn annotate_role(&self, scope: Scope<'_>, value: &mut crate::ast::RoleDecl) {
+        let scope = self.declaring_scope(scope, value.identity);
         value.identity = value.identity.or_else(|| self.type_id(scope, &value.name));
         for method in &mut value.methods {
             annotate_callable(self, scope, &mut method.params, &mut method.return_type);
@@ -148,6 +152,28 @@ impl DeclarationRegistry {
         if let Some(type_name) = enum_type.as_ref().filter(|ty| self.is_declared_type(ty)) {
             *enum_name = type_name.name.clone();
         }
+    }
+
+    /// REQ-TYPE-0025: a type that a program holds as a copy of the declaration of another module
+    /// names its field and payload types the way that module does, so the copy and the
+    /// declaration have the same field types whatever else the program declares.
+    pub(super) fn declaring_scope<'a>(
+        &self,
+        scope: Scope<'a>,
+        identity: Option<crate::ast::DeclarationId>,
+    ) -> Scope<'a> {
+        let Some(crate::ast::DeclarationIdentity::Declaration(path)) =
+            identity.map(|identity| identity.identity())
+        else {
+            return scope;
+        };
+        let module = path.module_path();
+        let declared_there = self.imports.contains_key(module)
+            || self.index.keys().any(|(declaring, _)| declaring == module);
+        if module == scope.module_path || !declared_there {
+            return scope;
+        }
+        Scope { module_path: module, ..scope }
     }
 
     /// REQ-TYPE-0026: a declaration is named by the spelling of its identity.

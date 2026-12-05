@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use crate::ast::{ExternalVerbDecl, ForeignAbi, TopLevelDecl};
 
 use super::collision::external_contract;
-use super::registry::{declaration_name, provider_declaration_id};
+use super::registry::{declaration_name, declared_identity, provider_declaration_id};
 use super::unit::ModuleUnit;
 use super::validation::{
     declarations_are_identical_without_spans, export_identity, target_scopes_are_disjoint,
@@ -22,10 +22,9 @@ pub(super) fn append_internal_declarations(
             continue;
         }
         let Some((kind, name)) = export_identity(declaration) else { continue };
+        let provider = provider_of_type(declaration, unit);
         if kind != "verb"
-            && target
-                .iter()
-                .any(|existing| export_identity(existing).as_ref() == Some(&(kind, name.clone())))
+            && target.iter().any(|existing| holds_declaration(existing, declaration, provider))
         {
             continue;
         }
@@ -41,7 +40,10 @@ pub(super) fn append_internal_declarations(
     }
 }
 
-pub(super) fn qualify_import_path(importer: &str, imported: &str) -> String {
+pub(in crate::modules::aggregation) fn qualify_import_path(
+    importer: &str,
+    imported: &str,
+) -> String {
     if importer.starts_with("std::") && !imported.contains("::") {
         format!("std::{imported}")
     } else {
@@ -113,16 +115,17 @@ pub(super) fn append_public_declarations(
     }
 }
 
-/// REQ-MOD-0008, REQ-MOD-0010: a verb or constant of another module is never
-/// merged with an identical one.
+/// REQ-MOD-0008, REQ-MOD-0010, REQ-MOD-0011: a verb, a constant, a struct, an enum or a pack of
+/// another module is never merged with an identical one.
 fn has_identical_imported_declaration(
     declarations: &[TopLevelDecl],
     candidate: &TopLevelDecl,
 ) -> bool {
     let Some(candidate_identity) = export_identity(candidate) else { return false };
-    // Two verbs or two constants of two modules are never merged; only a native
-    // declaration (`has_compatible_external_declaration`) or a type is shared.
-    if matches!(candidate_identity.0, "verb" | "const") {
+    // Two verbs, constants, structs, enums or packs of two modules are never merged, whatever
+    // their text; only a native declaration (`has_compatible_external_declaration`) or a role
+    // is shared.
+    if matches!(candidate_identity.0, "verb" | "const" | "struct" | "enum" | "pack") {
         return false;
     }
     declarations.iter().any(|declaration| {
@@ -279,4 +282,39 @@ fn provider_identity(mut declaration: TopLevelDecl, unit: &ModuleUnit) -> TopLev
         _ => {}
     }
     declaration
+}
+
+/// The identity of the struct, enum or pack that `unit` declares as `declaration`.
+fn provider_of_type(
+    declaration: &TopLevelDecl,
+    unit: &ModuleUnit,
+) -> Option<crate::ast::DeclarationId> {
+    matches!(declaration, TopLevelDecl::Struct(_) | TopLevelDecl::Enum(_) | TopLevelDecl::Pack(_))
+        .then(|| {
+            provider_declaration_id(
+                unit.identity().package(),
+                unit.identity().module_path(),
+                declaration_name(declaration).unwrap_or_default(),
+            )
+        })
+}
+
+/// REQ-MOD-0011: whether `existing` is the declaration `candidate` names: the same type (by its identity,
+/// `provider` for a candidate of the unit) or, for any other declaration, the same kind and name.
+fn holds_declaration(
+    existing: &TopLevelDecl,
+    candidate: &TopLevelDecl,
+    provider: Option<crate::ast::DeclarationId>,
+) -> bool {
+    let (Some(held), Some(wanted)) = (export_identity(existing), export_identity(candidate)) else {
+        return false;
+    };
+    if held != wanted {
+        return false;
+    }
+    match provider {
+        // A type of one name from another module is another type.
+        Some(provider) => declared_identity(existing) == Some(provider),
+        None => true,
+    }
 }

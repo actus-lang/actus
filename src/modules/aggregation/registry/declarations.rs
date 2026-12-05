@@ -15,7 +15,7 @@ type IdentityComparisonCache = Arc<RwLock<BTreeMap<(String, String), bool>>>;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct RegisteredDeclaration {
     identity: DeclarationIdentity,
-    kind: String,
+    pub(in crate::modules::aggregation::registry) kind: String,
     source: Arc<Program>,
     declaration_index: usize,
 }
@@ -44,6 +44,10 @@ pub struct DeclarationRegistry {
     /// excluded (REQ-TYPE-0026). A name with two keys is shared by two types.
     pub(in crate::modules::aggregation::registry) type_homes:
         BTreeMap<String, std::collections::BTreeSet<String>>,
+    /// The types that a program holds as copies of the declarations of other modules (ADR-0141),
+    /// by the module of the program and the name: the declaration each copy stands for.
+    pub(in crate::modules::aggregation::registry) copies:
+        BTreeMap<(String, String), DeclarationIdentity>,
     pub(in crate::modules::aggregation::registry) resolution_cache: ResolutionCache,
     pub(in crate::modules::aggregation::registry) identity_comparison_cache:
         IdentityComparisonCache,
@@ -154,6 +158,13 @@ impl DeclarationRegistry {
                     self.append_indexed_candidates(&import.path, short_name, &mut qualified);
                 }
             }
+        }
+        if qualified.is_empty()
+            && prefix.is_none()
+            && let Some(provider) =
+                self.copies.get(&(module_path.to_owned(), short_name.to_owned()))
+        {
+            return Some(provider.clone());
         }
         match qualified.as_slice() {
             [single] => Some(single.clone()),
@@ -287,53 +298,6 @@ impl DeclarationRegistry {
         }
     }
 
-    /// REQ-TYPE-0026: the name the analysis, the code generation and the
-    /// diagnostics give the type `identity` declares: its bare name when the
-    /// build holds one type of that name, and `<module path>::<name>` when two
-    /// or more do. The program's own types (the root module) keep their bare
-    /// name, and so does a copy of a declaration into the program. Two spellings
-    /// of one declaration, a binding, an alias or a facade, are one spelling.
-    pub(in crate::modules::aggregation::registry) fn type_spelling(
-        &self,
-        identity: DeclarationId,
-    ) -> Option<String> {
-        let DeclarationIdentity::Declaration(path) = identity.identity() else { return None };
-        let registered = self.declarations.get(identity.canonical_key())?;
-        if !registered.is_type() && registered.kind != "role" {
-            return None;
-        }
-        let shared = self.type_homes.get(path.name()).is_some_and(|homes| homes.len() > 1);
-        let own = path.module_path() == super::ROOT_MODULE_PATH;
-        Some(if shared && !own {
-            format!("{}::{}", path.module_path(), path.name())
-        } else {
-            path.name().to_owned()
-        })
-    }
-
-    /// REQ-TYPE-0025: the identity of the struct, enum, pack or role `name` that
-    /// the module of `scope` declares, found by the module and the name alone so
-    /// an opened import of the same name cannot make it ambiguous. The program
-    /// of a unit plan is registered as the root module, so a name that the module
-    /// does not hold is looked up there.
-    pub(in crate::modules::aggregation::registry) fn type_id(
-        &self,
-        scope: super::annotation::Scope<'_>,
-        name: &str,
-    ) -> Option<DeclarationId> {
-        [scope.module_path, super::ROOT_MODULE_PATH].into_iter().find_map(|module_path| {
-            let identities = self.index.get(&(module_path.to_owned(), name.to_owned()))?;
-            identities
-                .iter()
-                .find(|identity| {
-                    self.declarations.get(&identity.key()).is_some_and(|registered| {
-                        matches!(registered.kind.as_str(), "struct" | "enum" | "pack" | "role")
-                    })
-                })
-                .map(|identity| DeclarationId::intern(identity.clone()))
-        })
-    }
-
     /// Canonical key of the generic declaration `name` that owns `parameters`.
     pub(in crate::modules::aggregation::registry) fn generic_owner(
         &self,
@@ -375,7 +339,14 @@ impl DeclarationRegistry {
     ) {
         self.imports.entry(module_path.to_owned()).or_default().extend(
             program.declarations.iter().filter_map(|declaration| match declaration {
-                TopLevelDecl::Import(import) => Some(import.clone()),
+                // A module of the standard library names its siblings without the `std::`
+                // prefix (`import io;`); the declarations of `io` are registered as `std::io`.
+                TopLevelDecl::Import(import) => {
+                    let mut import = import.clone();
+                    import.path =
+                        super::super::declarations::qualify_import_path(module_path, &import.path);
+                    Some(import)
+                }
                 _ => None,
             }),
         );
@@ -396,8 +367,20 @@ impl DeclarationRegistry {
             ));
             // A type that carries another identity is the copy of a declaration
             // that its own module registers (ADR-0141); it is no new type.
-            let copy = super::identity::declared_identity(declaration)
-                .is_some_and(|stamped| stamped.identity() != &identity);
+            let stamped = super::identity::declared_identity(declaration)
+                .filter(|stamped| stamped.identity() != &identity);
+            let copy = stamped.is_some();
+            if let Some(provider) = stamped
+                && matches!(kind, "struct" | "enum" | "pack")
+            {
+                // The declaration of its own module is the type; the copy only lets the program
+                // name it without a qualifier. A role keeps its copy until the role step.
+                self.copies.insert(
+                    (module_path.to_owned(), name_of(&identity)),
+                    provider.identity().clone(),
+                );
+                continue;
+            }
             self.insert_registered(identity, kind, source.clone(), declaration_index, copy);
         }
     }
@@ -487,4 +470,11 @@ fn unit_declaration_key(plan: &ModuleCompilationPlan, unit: &ModuleUnit) -> Stri
 
 fn is_const_literal(value: &str) -> bool {
     value.chars().next().is_some_and(|character| character.is_ascii_digit())
+}
+
+fn name_of(identity: &DeclarationIdentity) -> String {
+    match identity {
+        DeclarationIdentity::Declaration(path) => path.name().to_owned(),
+        other => other.key(),
+    }
 }

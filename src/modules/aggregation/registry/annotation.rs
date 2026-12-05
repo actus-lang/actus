@@ -56,10 +56,12 @@ impl DeclarationRegistry {
                 // identity of its source verb.
                 value.identity =
                     value.identity.or_else(|| self.verb_id(scope.module_path, &value.name));
-                self.annotate_generics(scope, &mut value.generic_parameters);
+                // Its signature names types the way the module that declares the verb does.
+                let declaring = self.declaring_scope(scope, value.identity);
+                self.annotate_generics(declaring, &mut value.generic_parameters);
                 let owner = self.generic_owner(scope, &value.name, &value.generic_parameters);
-                let scope = scope.generic(&owner, &value.generic_parameters);
-                annotate_callable(self, scope, &mut value.params, &mut value.return_type)
+                let scope = declaring.generic(&owner, &value.generic_parameters);
+                annotate_callable(self, scope, &mut value.params, &mut value.return_type);
             }
             TopLevelDecl::Struct(value) => self.annotate_struct(scope, value),
             TopLevelDecl::Enum(value) => self.annotate_enum_declaration(scope, value),

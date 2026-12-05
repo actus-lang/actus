@@ -151,8 +151,9 @@ fn two_modules_declaring_one_verb_name_do_not_collide_in_a_module_file() {
     fs::remove_dir_all(&root).expect("remove the project");
 }
 
+/// REQ-MOD-0011
 #[test]
-fn two_different_modules_declaring_one_struct_name_still_collide_in_a_module_file() {
+fn two_modules_declaring_one_struct_name_do_not_collide_in_a_module_file() {
     let root = project(
         "real-collision",
         &[
@@ -166,8 +167,6 @@ fn two_different_modules_declaring_one_struct_name_still_collide_in_a_module_fil
         ],
     );
     let (success, stdout, stderr) = run(&root, &["check", "src/shapes/area.act"]);
-    assert!(!success, "{stdout}{stderr}");
-    assert!(stderr.contains("error[E1110]"), "{stderr}");
-    assert!(stderr.contains("struct `Shared` would collide between modules"), "{stderr}");
+    assert!(success, "{stdout}{stderr}");
     fs::remove_dir_all(&root).expect("remove the project");
 }
