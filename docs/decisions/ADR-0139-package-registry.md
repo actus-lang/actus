@@ -293,6 +293,51 @@ Archives are downloaded through the `https://` transport of [R1]. `actus lock
 --check` does not resolve either: it compares the lockfile with the manifests
 and, when it may read the index, with the index lines ([R2]), and never changes
 the lockfile.
+
+- [REQ-PKG-0025] An archive is named by the registry base URL, the package, the
+  version and its `sha256` (from the lockfile). It is downloaded through the
+  transport of its registry (REQ-PKG-0013) from the `dl` template of the
+  registry's `config.json`, as bytes in memory (an archive over the 16 MiB
+  size of one registry file cannot be downloaded in phase 1). Its `sha256` is
+  computed before anything else is done with it: a different checksum is an
+  error that names the package, the expected and the actual checksum, and
+  writes nothing to the cache.
+- [REQ-PKG-0026] A cache entry is the directory
+  `<cache root>/registry/<registry key>/<owner>/<name>/<version>/`. The registry
+  key is the host of the base URL followed by the first 16 hex digits of the
+  `sha256` of the base URL (without a trailing `/`), so two registries on one
+  host never share a directory. The entry holds the extracted package in
+  `package/` and `marker.toml`, which records the `sha256` of the archive and
+  the `sha256` of the extracted directories and files as they were written.
+- [REQ-PKG-0027] A cache entry is written atomically: the archive is extracted
+  into a temporary directory next to the entry and renamed to the entry. When
+  the rename fails because another writer published the entry first, the entry
+  that is there is verified as in REQ-PKG-0029 and used, so concurrent writers
+  end with one valid entry.
+- [REQ-PKG-0028] The archive reader accepts only what the deterministic archive
+  writer produces: regular files with a relative UTF-8 path of `/`-separated
+  components in ustar blocks, ended by zero blocks. It rejects, naming the
+  entry, an absolute path, an empty, `.` or `..` component, a backslash or `:`
+  in a path, a hard link, a symbolic link, a device, a directory, a named pipe
+  or any other entry type, a name that is not UTF-8, a name prefix, a path that
+  appears twice (also when it differs only in case) or is a file and the
+  directory of another entry, a wrong header checksum, an archive cut short or
+  without its end, data after its end, and an archive over the limits of
+  entries and content bytes. Nothing is written unless the whole archive is
+  valid.
+- [REQ-PKG-0029] A cached entry is used only when its marker names the expected
+  archive `sha256` and the content `sha256` of its files, computed again, equals
+  the one recorded; a link or any other kind of file in the entry is a
+  mismatch. A mismatch is an error that names the entry and tells the user to
+  remove its directory; nothing is deleted or repaired by the compiler.
+- [REQ-PKG-0030] With `--offline` the fetch layer calls no transport: a package
+  that is not in the cache is an error that names the package and the entry.
+- [REQ-PKG-0031] The default cache root is `<ACTUS_HOME>/cache`, as the
+  installer's `ACTUS_HOME` names the toolchain directory; without it
+  `%LOCALAPPDATA%\Actus\cache` on Windows and `~/.actus/cache` elsewhere. The
+  fetch layer takes the root as a parameter and does not read the environment.
+- [REQ-PKG-0032] A package that is in the cache and valid is returned with no
+  call to any transport, not even for `config.json`.
 `actus vendor` copies every archive the lockfile names into the project, and a
 build reads them from there without network. A registry mirror is a copy of the
 static files, so `[registries]` can point at an internal mirror.

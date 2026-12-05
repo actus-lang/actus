@@ -1,4 +1,5 @@
 mod cache;
+mod fetch;
 mod index;
 mod local;
 mod remote;
@@ -6,6 +7,10 @@ mod resolve;
 mod trust;
 
 pub use cache::PackageCache;
+pub use fetch::{
+    ArchiveRequest, ExtractLimits, FetchPackageError, FetchPackageErrorKind, PackageFetcher,
+    cache_root_from_environment, default_cache_root, extract_archive,
+};
 pub use index::{PackageIndex, PackageRecord};
 pub use local::{LocalRegistry, RegistryError};
 pub use remote::{

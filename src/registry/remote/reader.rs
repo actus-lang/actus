@@ -63,6 +63,14 @@ impl RegistryReader {
         parse_index(&url, package, &text)
     }
 
+    /// The bytes of the file at `url` through this reader's transport: an
+    /// archive named by the download template of `config.json`.
+    ///
+    /// REQ-PKG-0025
+    pub fn download(&self, url: &str) -> Result<Vec<u8>, IndexError> {
+        self.fetch(url)
+    }
+
     fn fetch(&self, url: &str) -> Result<Vec<u8>, IndexError> {
         self.transport.fetch(url).map_err(|error| match error {
             FetchError::NotFound => IndexError::new(url, "not found in the registry").missing(),
