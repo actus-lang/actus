@@ -25,7 +25,7 @@ impl RegisteredDeclaration {
         matches!(self.kind.as_str(), "struct" | "enum" | "pack")
     }
 
-    fn declaration(&self) -> &TopLevelDecl {
+    pub(in crate::modules::aggregation::registry) fn declaration(&self) -> &TopLevelDecl {
         self.source.declarations.get(self.declaration_index).expect("registered declaration index")
     }
 }
@@ -296,6 +296,7 @@ impl DeclarationRegistry {
         if let Some(spelling) = type_name.resolved.and_then(|id| self.type_spelling(id)) {
             type_name.name = spelling;
         }
+        self.fold_array_capacity(type_name);
     }
 
     /// Canonical key of the generic declaration `name` that owns `parameters`.

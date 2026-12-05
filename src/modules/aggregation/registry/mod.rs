@@ -1,5 +1,6 @@
 mod annotation;
 mod annotation_types;
+mod constant_values;
 mod constructors;
 mod declarations;
 mod identity;
@@ -7,6 +8,8 @@ mod resolution;
 mod spelling;
 mod token;
 
+#[cfg(test)]
+mod constant_value_tests;
 #[cfg(test)]
 mod tests;
 

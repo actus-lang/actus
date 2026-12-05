@@ -34,40 +34,6 @@ impl Analyzer {
         self.constants.get(name)
     }
 
-    /// The type of the constant a type names: as written, or by the bare member
-    /// name of the only constant that has it (REQ-MOD-0010).
-    pub(crate) fn type_constant_type(&self, name: &str) -> Option<&crate::ast::TypeName> {
-        self.constants
-            .get(name)
-            .or_else(|| self.constant_members.get(name).and_then(|key| self.constants.get(key)))
-    }
-
-    /// REQ-MOD-0010: a type or a pack offset of one module names a constant of its
-    /// own module (`config::LIMIT`), and once the declaration reaches another
-    /// program the qualifier it was written with may have been dropped. A
-    /// constant whose member name no other constant shares can be named by that
-    /// bare name in a type, as it could when one name meant one constant. This is
-    /// a limit of ADR-0141 step 2, removed by its type step; the
-    /// bare name is not a constant a program may write (`constants` is not
-    /// touched), and a name that two constants share is never reached this way.
-    fn add_unique_member_initializers(&mut self) {
-        let mut members = std::collections::HashMap::<String, Vec<String>>::new();
-        for name in self.constants.keys() {
-            let member = name.rsplit("::").next().unwrap_or(name);
-            members.entry(member.to_owned()).or_default().push(name.clone());
-        }
-        for (member, names) in members {
-            if let [only] = names.as_slice()
-                && only != &member
-                && !self.constant_initializers.contains_key(&member)
-                && let Some(initializer) = self.constant_initializers.get(only).cloned()
-            {
-                self.constant_initializers.insert(member.clone(), initializer);
-                self.constant_members.insert(member, only.clone());
-            }
-        }
-    }
-
     pub(super) fn register_constants(&mut self, program: &Program) -> Result<(), SemanticError> {
         for declaration in &program.declarations {
             let TopLevelDecl::Constant(constant) = declaration else { continue };
@@ -81,7 +47,6 @@ impl Analyzer {
             self.constants.insert(constant.name.clone(), constant.ty.clone());
             self.constant_initializers.insert(constant.name.clone(), constant.initializer.clone());
         }
-        self.add_unique_member_initializers();
         for declaration in &program.declarations {
             let TopLevelDecl::Constant(constant) = declaration else { continue };
             self.validate_constant(constant)?;

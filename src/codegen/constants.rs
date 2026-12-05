@@ -2,8 +2,8 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Deref;
 
 use crate::ast::{
-    BinaryOp, Block, CaseBody, EnumPayload, Expr, IfBranch, PackStorage, Place, Program, Stmt,
-    TopLevelDecl, TypeName, UnaryOp,
+    Block, CaseBody, EnumPayload, Expr, IfBranch, PackStorage, Place, Program, Stmt, TopLevelDecl,
+    TypeName,
 };
 use crate::lexer::SourceSpan;
 
@@ -169,50 +169,11 @@ fn evaluate_constant_name(
     }
     let expression = constants.get(name)?;
     path.push(name.to_owned());
-    let value = evaluate_constant_expression(expression, constants, path);
+    let value = crate::ast::evaluate_constant_expression(expression, &mut |inner| {
+        evaluate_constant_name(inner, constants, path)
+    });
     path.pop();
     value
-}
-
-fn evaluate_constant_expression(
-    expression: &Expr,
-    constants: &HashMap<String, Expr>,
-    path: &mut Vec<String>,
-) -> Option<i128> {
-    match expression {
-        Expr::Integer { value, .. } => value.parse().ok(),
-        Expr::Identifier { name, .. } => evaluate_constant_name(name, constants, path),
-        Expr::Grouping { expression, .. } => {
-            evaluate_constant_expression(expression, constants, path)
-        }
-        Expr::Cast { expression, .. } => evaluate_constant_expression(expression, constants, path),
-        Expr::Unary { operator, expression, .. } => {
-            let value = evaluate_constant_expression(expression, constants, path)?;
-            match operator {
-                UnaryOp::Negate => value.checked_neg(),
-                UnaryOp::BitwiseNot => Some(!value),
-                UnaryOp::WrappingNegate | UnaryOp::LogicalNot => None,
-            }
-        }
-        Expr::Binary { left, operator, right, .. } => {
-            let left = evaluate_constant_expression(left, constants, path)?;
-            let right = evaluate_constant_expression(right, constants, path)?;
-            match operator {
-                BinaryOp::Add => left.checked_add(right),
-                BinaryOp::Subtract => left.checked_sub(right),
-                BinaryOp::Multiply => left.checked_mul(right),
-                BinaryOp::Divide => left.checked_div(right),
-                BinaryOp::Remainder => left.checked_rem(right),
-                BinaryOp::BitwiseAnd => Some(left & right),
-                BinaryOp::BitwiseOr => Some(left | right),
-                BinaryOp::BitwiseXor => Some(left ^ right),
-                BinaryOp::ShiftLeft => left.checked_shl(u32::try_from(right).ok()?),
-                BinaryOp::ShiftRight => left.checked_shr(u32::try_from(right).ok()?),
-                _ => None,
-            }
-        }
-        _ => None,
-    }
 }
 
 fn inline_block(block: &mut Block, constants: &Inlining) {

@@ -40,9 +40,6 @@ pub(crate) struct Analyzer {
     pub(crate) imported_namespaces: HashMap<String, String>,
     pub(crate) constants: HashMap<String, crate::ast::TypeName>,
     pub(crate) constant_initializers: HashMap<String, crate::ast::Expr>,
-    /// The bare member name of a constant that no other constant shares, to the
-    /// name the constant is registered under (REQ-MOD-0010).
-    pub(crate) constant_members: HashMap<String, String>,
     pub(crate) loop_boundaries: Vec<usize>,
     /// Ownership of every binding when each enclosing loop was entered, so a
     /// move that survives to the next iteration can be found (ADR-0016).

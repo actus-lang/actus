@@ -44,9 +44,7 @@ fn the_misspelled_name_itself_is_not_offered() {
 }
 
 /// A program whose constant is registered under the name its importer writes
-/// (`config::SLOTS`), the way the programs of a compilation plan hold it, and
-/// whose type names it by the bare member name, because the declaration of the
-/// type came from another unit and its qualifier is not there.
+/// (`config::SLOTS`), the way the programs of a compilation plan hold it.
 fn program_with_qualified_constant(source: &str) -> crate::ast::Program {
     let (tokens, errors) = crate::lexer::scan(source);
     assert!(errors.is_empty(), "{errors:?}");
@@ -60,24 +58,26 @@ fn program_with_qualified_constant(source: &str) -> crate::ast::Program {
     program
 }
 
-/// REQ-MOD-0010
+/// REQ-MOD-0014
 ///
-/// A phase limit, removed by the type step of ADR-0141. A type that reached this
-/// program without its qualifier names a constant by its bare member name when
-/// no other constant has that name.
+/// A capacity that names a constant holds the value of that constant once the
+/// program is annotated, whatever qualifier the declaration was written with.
 #[test]
-fn a_type_names_the_only_constant_of_its_member_name_without_the_qualifier() {
+fn a_capacity_that_names_a_constant_holds_its_value_after_annotation() {
     let program = program_with_qualified_constant(
         "open const SLOTS: Usize = 4; struct Holder { erg items: Array[Int, SLOTS], } \
          verb main() -> Int { return 0; }",
     );
     super::analyzer::analyze_resolved(&program)
-        .expect("the capacity is found by the member name of the only constant that has it");
+        .expect("the capacity was folded to the value of the constant at annotation");
 }
 
-/// REQ-MOD-0010
+/// REQ-MOD-0014
+///
+/// Constants of one member name are two constants: the capacity holds the value
+/// of the one it names, and no other constant decides it.
 #[test]
-fn a_member_name_that_two_constants_share_names_no_capacity() {
+fn a_member_name_that_two_constants_share_does_not_decide_a_capacity() {
     let mut program = program_with_qualified_constant(
         "open const SLOTS: Usize = 4; struct Holder { erg items: Array[Int, SLOTS], } \
          verb main() -> Int { return 0; }",
@@ -95,16 +95,16 @@ fn a_member_name_that_two_constants_share_names_no_capacity() {
         })
         .expect("the fixture has a constant");
     program.declarations.push(other);
-    let error = super::analyzer::analyze_resolved(&program)
-        .expect_err("two constants of one member name must not be guessed");
-    assert!(matches!(error.kind, super::errors::SemanticErrorKind::InvalidArrayCapacity { .. }));
+    super::analyzer::analyze_resolved(&program)
+        .expect("the capacity holds the value of the constant it names");
 }
 
 /// REQ-MOD-0001, REQ-MOD-0010
 ///
-/// The bare member name is no constant a program may write.
+/// A constant registered under its qualified name is not writable by its bare
+/// member name.
 #[test]
-fn the_member_name_fallback_does_not_make_the_bare_constant_writable() {
+fn a_bare_member_name_is_not_a_writable_constant() {
     let program = program_with_qualified_constant(
         "open const SLOTS: Usize = 4; verb main() -> Int { return SLOTS as Int; }",
     );

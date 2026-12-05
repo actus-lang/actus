@@ -84,6 +84,7 @@ impl DeclarationRegistry {
         value.identity = value.identity.or_else(|| self.type_id(scope, &value.name));
         for field in &mut value.fields {
             self.resolve_scoped_type_name(scope, &mut field.ty);
+            self.fold_pack_offset(scope, field);
             if let Some(default_value) = &mut field.default_value {
                 self.annotate_expr(scope, default_value);
             }

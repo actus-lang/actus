@@ -259,15 +259,12 @@ owner).
   another module. An opened constant keeps its bare name, and a bare name that
   the program or an earlier opened module already holds is not taken again (an
   unqualified use of it is `E1155`). A plain import brings no unqualified
-  constant (REQ-MOD-0001). A type or a pack offset that names a constant of its
-  own module (`Array[T, config::LIMIT]`) is evaluated by the name as written;
-  where such a declaration reaches the program of another unit and the qualifier
-  does not exist there, the constant is found by its bare member name only when
-  no other constant of the program has that name, and otherwise the capacity is
-  rejected (`E1083`). This lookup by member name is a limit of this phase, not a
-  rule: the type step (step 3) lets type names keep their qualifier and
-  declarations keep their provider, and removes it. The bare member name is
-  never a constant a program may write.
+  constant (REQ-MOD-0001). The bare member name is never a constant a program may write.
+  Retired by REQ-MOD-0014 (step 3.7): the sentence that let a type or a pack
+  offset find a constant of its own module by the bare member name when the
+  declaration reached another program without its qualifier, and rejected it
+  (`E1083`) when two constants shared the name. It was a limit of the phase
+  before the type step, not a rule.
 
 [D5] **Identical declarations are never merged.** Two declarations of a verb,
 struct, enum, pack, role or constant in different modules are two declarations,
@@ -315,6 +312,21 @@ for good by D5 and D7 together.
   declare two types of one name; the object of a module that imports two modules
   with an identical enum holds both.
 
+- [REQ-MOD-0014] A type position that names a constant (the capacity of an
+  `Array`) and a pack field offset that names one take the value of the constant
+  of the module that writes the name, found by identity in the scope of that
+  module, never by a bare member name in the program that holds a copy of the
+  declaration. The annotation folds the value into the position once, as if it
+  had been written as a literal (an identity of kind `Const`); the initializer of
+  the constant names the constants of its own module. A name that is no constant
+  and a constant that has no value (a cycle, a call, a non-integer expression)
+  stay as written, and whether the value is a valid capacity or offset is the
+  analysis's question, as for a literal. The model argument: the capacity names
+  a participant of the declaration (its module's constant), and the participant
+  is the same one in every program that copies the declaration. A program that
+  declares its own constant of the same name, and other modules that declare
+  one, therefore change nothing (bug 193: a module's capacity or offset was read
+  as the program's constant of that name).
 - [REQ-CG-0020] A native symbol that names a struct, enum, pack or role that two
   modules declare (the target and the role of a performance, the vtable of a role
   for a type, the arguments of a generic instance) names it by its identity:
@@ -829,10 +841,11 @@ Done (commit, content):
 | 3.4a | `a824a600` | The object plan holds types by identity (REQ-CG-0019); no outcome changes. |
 | 3.4b | `68c5bd95` | Structs, enums and packs of one name coexist as distinct types; an unqualified use that two offers answer is `E1155` (REQ-MOD-0011, REQ-MOD-0012, REQ-TYPE-0027). |
 | 3.5 | `36f1a8fd` | Roles of one name coexist; dispatch and performance symbols follow the spelling of the role and of the target (REQ-MOD-0013, REQ-CG-0012 amended). |
-| 3.6 | this change | Symbols of types that two modules declare follow identity, never the local name of a package (REQ-CG-0020). |
+| 3.6 | `ed9ea736` | Symbols of types that two modules declare follow identity, never the local name of a package (REQ-CG-0020). |
+| 3.7 | this change | A capacity or a pack offset that names a constant takes the value of the constant of its own module; the bare-member lookup of REQ-MOD-0010 is retired (REQ-MOD-0014, bug 193). |
 
 Not done: step 3 (types: struct, enum, pack and role of one name in two
-modules, and the removal of the bare-member lookup of REQ-MOD-0010), step 4 (one
+modules), step 4 (one
 local-name rule for path and registry dependencies) and step 5 (tools, the
 `E1110` page for native symbols only, remaining ADR amendments).
 

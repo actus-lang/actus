@@ -174,7 +174,7 @@ impl Analyzer {
         let parsed_capacity = capacity.name.parse::<u32>().ok();
         let const_parameter = self.is_const_generic_parameter(&capacity.name);
         let named_const_capacity = if parsed_capacity.is_none() && !const_parameter {
-            self.type_constant_type(&capacity.name)
+            self.constant_type(&capacity.name)
                 .filter(|ty| canonical_type_name(ty) == "Usize")
                 .and_then(|_| {
                     super::packs::evaluate_constant_name(
