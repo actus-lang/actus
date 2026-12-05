@@ -338,6 +338,38 @@ the lockfile.
   fetch layer takes the root as a parameter and does not read the environment.
 - [REQ-PKG-0032] A package that is in the cache and valid is returned with no
   call to any transport, not even for `config.json`.
+- [REQ-PKG-0034] `actus lock` resolves the registry requirements of the manifest
+  and of its local packages with the resolver of [R7], reads the indexes
+  through the transport of each registry, and writes the result as the
+  `[[registry_package]]` entries of ADR-0009 (REQ-PKG-0033). It is the only
+  command that writes them. A manifest without registry dependencies gives the
+  lockfile it gave before: byte for byte.
+- [REQ-PKG-0035] `check`, `build`, `run` and `test` read the registry entries of
+  `Actus.lock`, fetch each archive that is not in the cache (REQ-PKG-0025,
+  REQ-PKG-0029) and give the source root of each package to the dependency
+  graph exactly as the source root of a path dependency, so `import <local
+  name>;` names the package. The dependencies of a registry package are the
+  edges of its lock entry; they are never resolved again and the manifest in
+  its archive does not decide them. The cache root is `ACTUS_HOME` or the home
+  directory (REQ-PKG-0031), read when the project is loaded.
+- [REQ-PKG-0036] A lockfile that holds a registry dependency without a
+  `[[registry_package]]` entry for it, as one written without a registry
+  records it, is rejected by builds with `E1800`, which names the dependency
+  and says to run `actus lock`.
+- [REQ-PKG-0037] A lockfile is checked against the manifests without reading a
+  registry: the runtime, the source limits and the local packages must be as
+  the manifests give them; every registry requirement of the manifests must be
+  met by the version of its entry; every edge must be met by the version of the
+  entry it points at; and every entry must be reached from a requirement.
+  Otherwise it is out of date (`E1800`).
+- [REQ-PKG-0038] The import names of a build are one namespace: one local name
+  means one package in the whole graph, whether the name is a key of the root
+  manifest, of a local package or an edge of a registry package. A local name
+  that names two packages is an error that names both packages and the path
+  from the root to each, for example `the local name `wire` names two
+  packages: work/wire 1.0.0 (root -> wire) and home/wire 2.0.0 (root ->
+  work/a 1.0.0 -> wire)`. This is a limit of phase 1; scoping names per package
+  is a language change and has its own ADR.
 `actus vendor` copies every archive the lockfile names into the project, and a
 build reads them from there without network. A registry mirror is a copy of the
 static files, so `[registries]` can point at an internal mirror.

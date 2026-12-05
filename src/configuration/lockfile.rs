@@ -3,6 +3,9 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use super::ConfigurationError;
+use super::lockfile_registry::{
+    Identity, LockedRegistryPackage, normalize, out_of_date, validate_registry_packages,
+};
 use crate::integrity::is_sha256_checksum;
 
 const LOCKFILE_VERSION: u32 = 4;
@@ -31,6 +34,9 @@ pub struct ActusLock {
     pub runtime_checksum: Option<String>,
     #[serde(rename = "package")]
     pub packages: Vec<LockedPackage>,
+    /// The registry packages of the build; see [`LockedRegistryPackage`].
+    #[serde(default, rename = "registry_package", skip_serializing_if = "Vec::is_empty")]
+    pub registry_packages: Vec<LockedRegistryPackage>,
 }
 
 /// A failure of the lockfile: what is wrong and which file it is reported on.
@@ -64,6 +70,12 @@ impl LockfileError {
     /// A failure of the lockfile itself, reported on `Actus.lock`.
     pub fn new(message: impl Into<String>) -> Self {
         Self { message: message.into(), offset: None, configuration: None }
+    }
+
+    /// A failure that the manifest at `manifest` causes, reported on the
+    /// manifest.
+    pub fn on_manifest(message: impl Into<String>, manifest: &Path) -> Self {
+        Self::from_configuration(ConfigurationError::new(message), manifest)
     }
 
     fn from_configuration(error: ConfigurationError, manifest: &Path) -> Self {
@@ -110,7 +122,27 @@ impl ActusLock {
             runtime_version: None,
             runtime_checksum: None,
             packages,
+            registry_packages: Vec::new(),
         }
+    }
+
+    /// The lockfile with `registry_packages` as its registry packages, in the
+    /// deterministic order of the file.
+    ///
+    /// REQ-PKG-0033
+    pub fn with_registry_packages(
+        mut self,
+        mut registry_packages: Vec<LockedRegistryPackage>,
+    ) -> Self {
+        registry_packages.sort_by(|left, right| {
+            (&left.source, &left.package, &left.version).cmp(&(
+                &right.source,
+                &right.package,
+                &right.version,
+            ))
+        });
+        self.registry_packages = registry_packages;
+        self
     }
 
     pub fn serialize(&self) -> Result<String, LockfileError> {
@@ -164,19 +196,97 @@ impl ActusLock {
         Ok(lockfile)
     }
 
+    /// Checks that the lockfile matches the manifest and the local packages
+    /// it reaches, without reading any registry.
+    ///
+    /// The runtime, the source limits and the `path` packages must be what
+    /// the manifests give. A registry dependency is either unresolved, as
+    /// `generate_from_manifest` records it, or resolved by `[[registry_package]]`
+    /// entries: then every requirement of the manifests must be met by the
+    /// version of its entry, every edge by the version of its target, and no
+    /// entry may be left over.
+    ///
+    /// REQ-PKG-0037
     pub fn validate_against_manifest(&self, path: &Path) -> Result<(), LockfileError> {
         let expected = Self::generate_from_manifest(path)?;
-        if self.runtime != expected.runtime
-            || self.source_limits != expected.source_limits
-            || self.runtime_version != expected.runtime_version
-            || self.runtime_checksum != expected.runtime_checksum
-            || self.packages != expected.packages
-        {
-            return Err(LockfileError::new(
-                "Actus.lock is out of date: it does not match the dependencies in Actus.toml; run `actus lock` to update it",
+        let (lock_paths, lock_unresolved) = split_unresolved(&self.packages);
+        let (expected_paths, expected_unresolved) = split_unresolved(&expected.packages);
+        let matches = self.runtime == expected.runtime
+            && self.source_limits == expected.source_limits
+            && self.runtime_version == expected.runtime_version
+            && self.runtime_checksum == expected.runtime_checksum
+            && lock_paths == expected_paths
+            && if self.registry_packages.is_empty() {
+                lock_unresolved == expected_unresolved
+            } else {
+                lock_unresolved.is_empty()
+            };
+        if !matches {
+            return Err(Self::out_of_date_against_manifest());
+        }
+        if self.registry_packages.is_empty() {
+            return Ok(());
+        }
+        self.validate_resolved(path)
+    }
+
+    fn out_of_date_against_manifest() -> LockfileError {
+        LockfileError::new(
+            "Actus.lock is out of date: it does not match the dependencies in Actus.toml; run `actus lock` to update it",
+        )
+    }
+
+    /// REQ-PKG-0037
+    fn validate_resolved(&self, path: &Path) -> Result<(), LockfileError> {
+        let requirements = super::registry_requirements::registry_requirements(path)
+            .map_err(|error| LockfileError::from_configuration(error, path))?;
+        let mut reached: std::collections::BTreeSet<Identity> = std::collections::BTreeSet::new();
+        let mut pending = Vec::new();
+        for requirement in &requirements {
+            let identity = (normalize(&requirement.registry_url), requirement.package.to_string());
+            let entry =
+                self.registry_entry(&identity).ok_or_else(Self::out_of_date_against_manifest)?;
+            check_requirement(&requirement.requirement, entry, &requirement.local_name)?;
+            pending.push(identity);
+        }
+        while let Some(identity) = pending.pop() {
+            if !reached.insert(identity.clone()) {
+                continue;
+            }
+            let Some(entry) = self.registry_entry(&identity) else { continue };
+            for edge in &entry.dependencies {
+                let target = self
+                    .registry_entry(&edge.target())
+                    .ok_or_else(Self::out_of_date_against_manifest)?;
+                let requirement = super::constraint::VersionConstraint::parse(&edge.requirement)
+                    .map_err(|error| out_of_date(error.to_string()))?;
+                check_requirement(&requirement, target, &edge.name)?;
+                pending.push(edge.target());
+            }
+        }
+        if reached.len() != self.registry_packages.len() {
+            return Err(out_of_date(
+                "it holds registry packages that no dependency reaches".to_owned(),
             ));
         }
         Ok(())
+    }
+
+    fn registry_entry(&self, identity: &Identity) -> Option<&LockedRegistryPackage> {
+        self.registry_packages.iter().find(|entry| &entry.identity() == identity)
+    }
+
+    /// The local names of the registry dependencies that the lockfile does not
+    /// resolve: entries recorded by `generate_from_manifest`, which has no
+    /// registry to ask.
+    ///
+    /// REQ-PKG-0036
+    pub fn unresolved_registry_dependencies(&self) -> Vec<&str> {
+        split_unresolved(&self.packages)
+            .1
+            .into_iter()
+            .map(|package| package.name.as_str())
+            .collect()
     }
 
     pub fn sync(manifest_path: &Path) -> Result<PathBuf, LockfileError> {
@@ -199,6 +309,7 @@ impl ActusLock {
     /// default source limits locks nothing and needs no lockfile.
     pub fn is_needed(&self) -> bool {
         !self.packages.is_empty()
+            || !self.registry_packages.is_empty()
             || self.runtime == super::manifest::RuntimeProfile::Std
             || self.source_limits == super::manifest::SourceLimitMode::Limitless
     }
@@ -224,6 +335,7 @@ impl ActusLock {
                 )));
             }
         }
+        validate_registry_packages(&self.registry_packages)?;
         if self
             .packages
             .windows(2)
@@ -255,4 +367,26 @@ fn check_version(found: u32) -> Result<(), LockfileError> {
 
 fn package_key(package: &LockedPackage) -> (&str, &str, Option<&str>, Option<&str>) {
     (&package.name, &package.version, package.source.as_deref(), package.path.as_deref())
+}
+
+/// The packages that are recorded for a local path, and the registry packages
+/// that are only recorded by name, in their order.
+fn split_unresolved(packages: &[LockedPackage]) -> (Vec<&LockedPackage>, Vec<&LockedPackage>) {
+    packages.iter().partition(|package| package.source.as_deref() != Some("registry"))
+}
+
+fn check_requirement(
+    requirement: &super::constraint::VersionConstraint,
+    entry: &LockedRegistryPackage,
+    local_name: &str,
+) -> Result<(), LockfileError> {
+    let version = super::version::Version::parse(&entry.version)
+        .map_err(|error| out_of_date(error.to_string()))?;
+    if requirement.matches(&version) {
+        return Ok(());
+    }
+    Err(out_of_date(format!(
+        "`{local_name}` requires `{}` of `{}`, but it is locked at {}",
+        requirement, entry.package, entry.version
+    )))
 }

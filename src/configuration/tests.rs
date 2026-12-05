@@ -88,3 +88,18 @@ fn a_registry_dependency_keeps_its_registry_and_effects() {
 fn the_default_registry_is_the_actus_package_host() {
     assert_eq!(DEFAULT_REGISTRY_URL, "https://packages.actus-lang.org");
 }
+
+/// REQ-PKG-0033
+#[test]
+fn a_lock_that_holds_only_registry_packages_is_needed() {
+    let entry = super::LockedRegistryPackage {
+        package: "work/wire".to_owned(),
+        version: "1.0.0".to_owned(),
+        source: "registry+https://packages.example.com".to_owned(),
+        checksum: format!("sha256:{}", "0".repeat(64)),
+        dependencies: Vec::new(),
+    };
+    let lock = ActusLock::from_packages(Vec::new()).with_registry_packages(vec![entry]);
+    assert!(lock.is_needed());
+    assert!(!ActusLock::from_packages(Vec::new()).is_needed());
+}

@@ -67,7 +67,9 @@ impl CompilerConfiguration {
         // another manifest or in the environment.
         let in_manifest = |error: ConfigurationError| error.in_manifest(path);
         let manifest = manifest::read(path)?;
-        let dependency_graph = super::dependencies::resolve(path).map_err(in_manifest)?;
+        let mut dependency_graph = super::dependencies::resolve(path).map_err(in_manifest)?;
+        super::registry_packages::attach(path, &mut dependency_graph, missing_lockfile)
+            .map_err(in_manifest)?;
         let compiler_std_source_root = super::resolution::compiler_owned_std_canonical_root();
         validate_package_identities(
             path,
@@ -365,9 +367,16 @@ fn validate_lockfile(
         ConfigurationError::new(format!("cannot read `{}`: {error}", lock_path.display()))
             .in_manifest(&lock_path)
     })?;
-    ActusLock::parse(&lock_source)
-        .and_then(|lock| lock.validate_against_manifest(path))
-        .map_err(|error| error.into_configuration(&lock_path))
+    let lock = ActusLock::parse(&lock_source)
+        .and_then(|lock| lock.validate_against_manifest(path).map(|()| lock))
+        .map_err(|error| error.into_configuration(&lock_path))?;
+    if let Some(name) = lock.unresolved_registry_dependencies().first() {
+        return Err(ConfigurationError::new(format!(
+            "Actus.lock does not resolve the registry dependency `{name}`; run `actus lock` to update it"
+        ))
+        .in_manifest(&lock_path));
+    }
+    Ok(())
 }
 
 fn handle_missing_lockfile(

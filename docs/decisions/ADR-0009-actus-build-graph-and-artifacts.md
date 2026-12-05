@@ -121,6 +121,37 @@ it has lockfile version 3, expected 4; run `actus lock` to update it`), and
 lockfile holds only values that `actus lock` derives from the manifest and the
 sources.
 
+### Registry packages in the lockfile
+
+[REQ-PKG-0033] A package that comes from a registry (ADR-0139) is one
+`[[registry_package]]` entry of `Actus.lock`, after the `[[package]]` entries of
+local packages:
+
+```toml
+[[registry_package]]
+package = "work/wire"
+version = "1.0.0"
+source = "registry+https://packages.example.com"
+checksum = "sha256:..."
+
+[[registry_package.dependencies]]
+name = "codec"
+package = "work/codec"
+requirement = "^1.0"
+```
+
+`package` is the full name, `source` is `registry+` and the registry base URL,
+`checksum` is the `sha256` of the archive, and `dependencies` are the edges of
+the package: the local name it imports a package under, the full name of that
+package, the base URL of its registry (`registry`, omitted for the default
+registry) and the requirement that was resolved. Entries are sorted by source,
+package and version, edges by local name, so the dependency graph can be
+audited from the lockfile alone. An entry whose package, version, source,
+checksum or edge is malformed, an edge to a package that has no entry, two
+versions of one package, or an entry out of order makes the lockfile out of
+date. A project without registry dependencies has no such entry, and its
+lockfile is the one it had before registry packages existed.
+
 ### Lockfile writes
 
 Only `actus lock` writes `Actus.lock`, and `actus new` and `actus init` write

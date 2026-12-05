@@ -4,6 +4,7 @@ mod index;
 mod local;
 mod remote;
 mod resolve;
+mod resolved_lock;
 mod trust;
 
 pub use cache::PackageCache;
@@ -21,4 +22,5 @@ pub use resolve::{
     IndexSource, PackageIdentity, ReaderIndexSource, ResolveError, ResolveErrorKind, ResolvedEdge,
     ResolvedGraph, ResolvedPackage, RootEdge, resolve,
 };
+pub use resolved_lock::{generate_resolved_lock, sync_resolved_lock};
 pub use trust::TrustPolicy;
