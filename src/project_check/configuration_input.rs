@@ -51,7 +51,10 @@ fn configuration_finding_for_path(
         .map_err(|error| Finding::from_configuration(&error.finding()))
 }
 
-/// The entry file: the explicit input, or the project's default entry.
+/// The entry file: the explicit input, or the project's root file (`main.act`
+/// of a program, `lib.act` of a library).
+///
+/// REQ-PKG-0060
 pub(crate) fn entry_path(configuration: &CompilerConfiguration, input: Option<&str>) -> PathBuf {
     input.map_or_else(|| configuration.default_entry_path(), PathBuf::from)
 }

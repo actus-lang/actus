@@ -62,8 +62,9 @@ impl World {
     fn package(&self, version: &str, verbs: &str) {
         self.write(
             "pkg/Actus.toml",
-            &format!("[package]\nname = \"wire\"\nversion = \"{version}\"\n"),
+            &format!("[package]\nname = \"wire\"\nversion = \"{version}\"\nkind = \"library\"\n"),
         );
+        self.write("pkg/src/lib.act", "\"\"\"Re-export the wire module.\"\"\"\nopen wire;\n");
         self.write("pkg/src/wire/wire.act", "\"\"\"The wire module.\"\"\"\nopen frames;\n");
         self.write("pkg/src/wire/frames.act", &format!("\"\"\"Frame helpers.\"\"\"\n\n{verbs}"));
     }
@@ -159,8 +160,9 @@ fn the_line_records_the_runtime_the_effects_the_minimum_compiler_and_the_depende
     let url = world.registry_url();
     world.write(
         "pkg/Actus.toml",
-        &format!("[package]\nname = \"wire\"\nversion = \"1.0.0\"\nminimum_compiler = \"0.2.0\"\n\n[build]\nruntime = \"std\"\n\n[registries]\nlocal = \"{url}\"\n\n[dependencies]\ncodec = {{ package = \"work/codec\", version = \"^1.2\", registry = \"local\" }}\nother = {{ package = \"home/other\", version = \"2\" }}\n"),
+        &format!("[package]\nname = \"wire\"\nversion = \"1.0.0\"\nkind = \"library\"\nminimum_compiler = \"0.2.0\"\n\n[build]\nruntime = \"std\"\n\n[registries]\nlocal = \"{url}\"\n\n[dependencies]\ncodec = {{ package = \"work/codec\", version = \"^1.2\", registry = \"local\" }}\nother = {{ package = \"home/other\", version = \"2\" }}\n"),
     );
+    world.write("pkg/src/lib.act", "open wire;\n");
     world.write("pkg/src/wire/wire.act", "open send;\n");
     world.write(
         "pkg/src/wire/send.act",
@@ -246,11 +248,7 @@ fn the_gates_run_in_order_and_a_failure_stops_the_publication_before_anything_is
         let words = seen.iter().map(|arguments| arguments[0].as_str()).collect::<Vec<_>>();
         assert_eq!(words, if failing == "check" { vec!["check"] } else { vec!["check", "test"] });
         assert_eq!(seen[0][1], "--strict");
-        assert!(
-            seen[0][2].ends_with("src/wire/wire.act"),
-            "the facade of the module: {:?}",
-            seen[0]
-        );
+        assert_eq!(seen[0], ["check", "--strict"], "the check starts from the library root");
         assert!(!out.exists(), "nothing is written");
     }
 }
@@ -269,6 +267,47 @@ fn the_strict_check_refuses_a_package_with_an_undocumented_verb() {
     let message = stderr(&publish);
     assert!(message.contains("the gate `check --strict`"), "{message}");
     assert!(message.contains("E1840"), "{message}");
+    assert!(!world.root.join("out").exists());
+}
+
+/// REQ-PKG-0062
+#[test]
+fn a_package_that_is_not_a_library_is_refused_before_anything_is_written() {
+    let world = World::new();
+    world.package("1.0.0", FRAME);
+    world.write(
+        "pkg/Actus.toml",
+        "[package]\nname = \"wire\"\nversion = \"1.0.0\"\nentry = \"main\"\n",
+    );
+    let publish = world.publish(&[]);
+    assert!(!publish.status.success());
+    let message = stderr(&publish);
+    assert!(message.contains("the gate `package kind`"), "{message}");
+    assert!(message.contains("kind = \"library\""), "{message}");
+    assert!(!world.root.join("out").exists());
+    world.write("pkg/Actus.toml", "[package]\nname = \"wire\"\nversion = \"1.0.0\"\n");
+    let without_entry = world.publish(&[]);
+    assert!(
+        stderr(&without_entry).contains("the gate `package kind`"),
+        "{}",
+        stderr(&without_entry)
+    );
+}
+
+/// REQ-PKG-0052, REQ-PKG-0062
+#[test]
+fn the_gates_start_from_the_library_root_and_not_from_a_module() {
+    let world = World::new();
+    world.package("1.0.0", FRAME);
+    world.write(
+        "pkg/src/lib.act",
+        "\"\"\"Root.\"\"\"\n\n\"\"\"Re-export a module that does not exist.\"\"\"\nopen absent;\n",
+    );
+    let publish = world.publish(&[]);
+    assert!(!publish.status.success());
+    let message = stderr(&publish);
+    assert!(message.contains("the gate `check --strict`"), "{message}");
+    assert!(message.contains("E1101"), "the root file is the start of the check: {message}");
     assert!(!world.root.join("out").exists());
 }
 

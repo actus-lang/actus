@@ -31,6 +31,21 @@ pub(super) fn configuration_for_input_with_mode(
 
 pub(super) use crate::project_check::entry_path;
 
+/// Prints the refusal of `actus run` or `actus build` (`action`) on a library
+/// package and returns true; false for a program.
+///
+/// REQ-PKG-0061, REQ-PKG-0065
+pub(super) fn refuse_library(
+    hint: &ExplainHint,
+    configuration: &CompilerConfiguration,
+    action: &str,
+) -> bool {
+    let Some(error) = configuration.library_refusal(action) else { return false };
+    hint.note_code(error.code());
+    crate::cli::terminal_output::errln!("{}", error.report());
+    true
+}
+
 pub(super) fn source_path(path: &Path) -> String {
     path.display().to_string()
 }

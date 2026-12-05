@@ -5,6 +5,8 @@ mod lsp_support;
 mod lsp_diagnostics;
 #[path = "lsp/imported_diagnostics.rs"]
 mod lsp_imported_diagnostics;
+#[path = "lsp/library_analysis.rs"]
+mod lsp_library_analysis;
 #[path = "lsp/memory_graph.rs"]
 mod lsp_memory_graph;
 #[path = "lsp/memory_graph_history.rs"]

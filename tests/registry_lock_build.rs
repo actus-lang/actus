@@ -246,6 +246,32 @@ fn a_manifest_without_registry_dependencies_keeps_its_lockfile() {
     }
 }
 
+/// REQ-PKG-0064
+#[test]
+fn a_registry_package_that_is_a_library_attaches_and_imports_as_before() {
+    let world = World::new();
+    world.publish("work/codec", "1.0.0", &[], &CODEC_FILES);
+    let mut files = CODEC_FILES.to_vec();
+    files.push((
+        "Actus.toml",
+        "[package]\nname = \"codec\"\nversion = \"1.0.0\"\nkind = \"library\"\n",
+    ));
+    files.push((
+        "src/lib.act",
+        "\"\"\"Root.\"\"\"\n\n\"\"\"Re-export the codec module.\"\"\"\nopen codec;\n",
+    ));
+    world.publish("work/codec", "1.1.0", &[], &files);
+    world.write_project(
+        &[("codec", "work/codec", "=1.1.0")],
+        "import codec; verb main() -> Int { return codec::add(left: 40, right: 2); }\n",
+    );
+    lock(&world);
+    let check = world.actus(&["check"]);
+    assert!(check.status.success(), "{}", stderr(&check));
+    let run = world.actus(&["run"]);
+    assert_eq!(run.status.code(), Some(42), "{}", stderr(&run));
+}
+
 /// REQ-PKG-0035
 #[test]
 fn a_program_runs_with_a_registry_package_and_its_transitive_package() {

@@ -47,48 +47,13 @@ impl GateRunner for ProcessGates {
 /// structure findings of a package, so it is the conformance gate of a package;
 /// `actus conformance` itself scans the compiler's repository and is not run.
 ///
-/// `actus check` has no entry file in a library package, so the check names the
-/// facade of the first module: a strict check of a file checks every
-/// production file of its package. This is a workaround until `check` and
-/// `test` support library projects, and it is the only place that knows it.
+/// A published package is a library (ADR-0140), so `check --strict` starts from
+/// its root file `lib.act` and checks every module that file reaches.
 ///
 /// REQ-PKG-0052
-pub(super) fn run_gates(
-    runner: &dyn GateRunner,
-    project: &Path,
-    source_root: &Path,
-) -> Result<(), PublishError> {
-    let facade = first_facade(project, source_root).ok_or_else(|| {
-        PublishError::new("check --strict", "the package has no module with a facade to check")
-    })?;
-    let check = ["check".to_owned(), "--strict".to_owned(), facade];
+pub(super) fn run_gates(runner: &dyn GateRunner, project: &Path) -> Result<(), PublishError> {
+    let check = ["check".to_owned(), "--strict".to_owned()];
     runner.run(project, &check).map_err(|reason| PublishError::new("check --strict", reason))?;
     let test = ["test".to_owned(), "--strict".to_owned()];
     runner.run(project, &test).map_err(|reason| PublishError::new("test --strict", reason))
-}
-
-/// The facade of the first module (a directory with `<name>/<name>.act`, or a
-/// file other than `main.act`), relative to `project`.
-fn first_facade(project: &Path, source_root: &Path) -> Option<String> {
-    let mut modules = std::fs::read_dir(source_root)
-        .ok()?
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .filter_map(|path| {
-            let name = path.file_stem()?.to_str()?.to_owned();
-            let facade = if path.is_dir() {
-                path.join(format!("{name}.act"))
-            } else if path.extension().is_some_and(|extension| extension == "act") && name != "main"
-            {
-                path.clone()
-            } else {
-                return None;
-            };
-            facade.is_file().then_some(facade)
-        })
-        .collect::<Vec<_>>();
-    modules.sort();
-    let facade = modules.into_iter().next()?;
-    let relative = facade.strip_prefix(project).unwrap_or(&facade);
-    Some(relative.to_string_lossy().replace('\\', "/"))
 }

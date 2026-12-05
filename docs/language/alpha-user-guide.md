@@ -21,7 +21,10 @@ actus init --no-git
 ```
 
 `new` and `init` create the initial manifest and `src/main.act`; they do not
-compile or publish the project. Git initialization is optional and is never
+compile or publish the project. A package that others import is a library:
+`actus new my_library --lib` (or `actus init --lib`) writes `kind = "library"` and
+`src/lib.act`, which opens the modules of the library, instead of
+`src/main.act`. A library has no `main` verb and `actus run` and `actus build` refuse it. Git initialization is optional and is never
 performed inside an existing parent repository.
 
 ```toml

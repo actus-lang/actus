@@ -60,7 +60,7 @@ pub struct PublishReport {
 /// the names of the owner; `check --strict` and `test --strict`; the interface
 /// compared with the highest earlier version of the same major.
 ///
-/// REQ-PKG-0051, REQ-PKG-0052, REQ-PKG-0055, REQ-PKG-0057, REQ-PKG-0058
+/// REQ-PKG-0051, REQ-PKG-0052, REQ-PKG-0055, REQ-PKG-0057, REQ-PKG-0058, REQ-PKG-0062
 pub fn publish_package(
     request: &PublishRequest<'_>,
     gates: &dyn GateRunner,
@@ -75,7 +75,7 @@ pub fn publish_package(
     check_look_alike(&existing.owner_names, &package)?;
     let project = request.manifest.parent().unwrap_or_else(|| Path::new("."));
     refuse_output_inside(project, request.out)?;
-    run_gates(gates, project, &manifest.source_root)?;
+    run_gates(gates, project)?;
     let interface = package_interface(&manifest.source_root)
         .map_err(|error| PublishError::new("interface", error.to_string()))?;
     check_interface(

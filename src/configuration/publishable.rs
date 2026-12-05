@@ -34,6 +34,8 @@ pub struct PublishableManifest {
     pub minimum_compiler: Option<Version>,
     /// The source root of the package.
     pub source_root: PathBuf,
+    /// Whether the package is a program or a library (`entry`).
+    pub kind: super::PackageKind,
     /// The registries the manifest names, by name.
     pub registries: std::collections::BTreeMap<String, String>,
 }
@@ -79,6 +81,7 @@ pub fn publishable_manifest(path: &Path) -> Result<PublishableManifest, Configur
         path_dependencies,
         minimum_compiler,
         source_root: manifest::source_root(&manifest, directory),
+        kind: super::PackageKind::from_manifest_value(manifest.package.kind.as_deref())?,
         registries: manifest.registries.clone(),
     })
 }

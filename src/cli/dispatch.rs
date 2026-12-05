@@ -177,10 +177,10 @@ fn package_command_help_text(command: &str) -> Option<&'static str> {
 fn command_help_text(command: &str) -> Option<&'static str> {
     match command {
         "new" => Some(
-            "usage: actus new <name> [--runtime core|std] [--no-git|--vcs none]\n\nCreate a new Actus project.",
+            "usage: actus new <name> [--lib] [--runtime core|std] [--no-git|--vcs none]\n\nCreate a new Actus project. With `--lib` the project is a library (`kind = \"library\"`): its root is `src/lib.act`, which opens the modules the library exports, and it has no `main` verb.",
         ),
         "init" => Some(
-            "usage: actus init [--runtime core|std] [--no-git|--vcs none]\n\nInitialize the current directory as an Actus project.",
+            "usage: actus init [--lib] [--runtime core|std] [--no-git|--vcs none]\n\nInitialize the current directory as an Actus project. With `--lib` the project is a library (`kind = \"library\"`): its root is `src/lib.act`, which opens the modules the library exports, and it has no `main` verb.",
         ),
         "check" => Some(
             "usage: actus check [file.act] [--strict] [--offline] [--format <human|json>] [--stdin-path <path>]\n\nParse, resolve, and validate an Actus project without code generation.\n\nWith `--stdin-path <path>` standard input is read as the text of the `.act` file `<path>` instead of the file on disk, for a file that is not saved yet; without a file argument `<path>` is the input. Nothing is written to disk, and `Actus.toml` and `Actus.lock` are still read from disk.\n\nWith `--offline` no registry package is downloaded: a package that is not in the cache is an error.\n\nWith `--format json` the result is one JSON document on standard output and nothing on standard error; the exit status is unchanged.",
@@ -193,7 +193,7 @@ fn command_help_text(command: &str) -> Option<&'static str> {
             "usage: actus build [file.act] [--strict] [--offline] [--release|--profile <name>] [--backend cranelift|llvm] [--emit obj|exe] [-o <output>]\n\nBuild an Actus source file or the project entry from Actus.toml.\n\nLLVM is the default backend. Use --backend cranelift for the explicit compatibility backend; the selected backend must be compiled into this actus binary and supported by the target. The compiler never silently falls back between backends.\n\nWith `--offline` no registry package is downloaded: a package that is not in the cache is an error.",
         ),
         "run" => Some(
-            "usage: actus run [file.act] [--offline] [--release|--profile <name>] [--backend cranelift|llvm] [-- program-args...]\n\nBuild and execute an Actus program once.\n\nLLVM is the default backend. Use --backend cranelift for the explicit compatibility backend; an unavailable backend is an error, not a fallback.\n\nWith `--offline` no registry package is downloaded: a package that is not in the cache is an error.",
+            "usage: actus run [file.act] [--offline] [--release|--profile <name>] [--backend cranelift|llvm] [-- program-args...]\n\nBuild and execute an Actus program once. A library (`kind = \"library\"`) has no main verb and is refused.\n\nLLVM is the default backend. Use --backend cranelift for the explicit compatibility backend; an unavailable backend is an error, not a fallback.\n\nWith `--offline` no registry package is downloaded: a package that is not in the cache is an error.",
         ),
         "watch" => Some(
             "usage: actus watch [file.act] [--once|--build] [--interval <ms>] [--release|--profile <name>]\n\nCheck an Actus project after source changes.",

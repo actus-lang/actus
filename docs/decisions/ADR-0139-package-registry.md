@@ -474,10 +474,9 @@ deterministic archive and computes its checksum, interface hash and effect set.
   `check --strict`, `test --strict`, and the interface. `check --strict` carries
   the documentation rule (E1840) and the source-limit and structure findings of
   a package, so it is the conformance gate of a package; `actus conformance`
-  scans the compiler's own repository and is not a gate. A library package has
-  no `src/main.act`, so the check names the facade of the first module; a strict
-  check of one file checks every production file of its package. (This is a
-  workaround until `check` and `test` support library projects.)
+  scans the compiler's own repository and is not a gate. A published package is
+  a library (REQ-PKG-0062), so both gates run without a file argument and
+  start from its root file `src/lib.act` (REQ-PKG-0060, ADR-0140).
 - [REQ-PKG-0053] The package version must not be published yet. The manifest of a
   published package names no local (`path`) dependency, which no one else can
   resolve, and no git source: there is no git source in phase 1, so a

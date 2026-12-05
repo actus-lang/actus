@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::configuration::CompilerConfiguration;
+use crate::configuration::{CompilerConfiguration, PackageKind};
 use crate::diagnostics::{Diagnostic, DiagnosticCode, DiagnosticPhase};
 use crate::lexer::SourceSpan;
 use crate::modules::{
@@ -100,8 +100,39 @@ fn analyze_source(
     let input = unit.input_path.to_path_buf();
     let source = read_check_source(session, &input, findings)?;
     let program = parse_check_source(&input, session, &source, findings)?;
+    let program = if is_library_root(unit) { library_root_program(program) } else { program };
     let plan = resolve_check_program(unit, &source, program, session, findings)?;
     analyze_check_program(unit, &source, session, plan, findings)
+}
+
+/// Whether the input is the root file `lib.act` of a library package.
+///
+/// REQ-PKG-0060
+fn is_library_root(unit: &AnalysisUnit<'_>) -> bool {
+    let canonical = |path: &Path| std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+    unit.configuration.package_kind() == PackageKind::Library
+        && canonical(unit.input_path) == canonical(&unit.configuration.default_entry_path())
+}
+
+/// The program that stands for checking a library from its root file: each
+/// `open <module>;` line of `lib.act` names a module of the package, and the
+/// check loads it as the unit a project that imports it sees, so every module
+/// the root reaches is analyzed (ADR-0140).
+///
+/// REQ-PKG-0060
+fn library_root_program(mut program: crate::ast::Program) -> crate::ast::Program {
+    for declaration in &mut program.declarations {
+        let crate::ast::TopLevelDecl::OpenSibling(opened) = declaration else { continue };
+        *declaration = crate::ast::TopLevelDecl::Import(crate::ast::ImportDecl {
+            path: opened.name.clone(),
+            alias: None,
+            is_open: false,
+            selected: Vec::new(),
+            grouped: false,
+            span: opened.span,
+        });
+    }
+    program
 }
 
 fn read_check_source(

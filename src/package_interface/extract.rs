@@ -30,10 +30,11 @@ impl std::error::Error for InterfaceError {}
 
 /// The public interface of the package whose sources are under `source_root`:
 /// every declaration its modules export, with its full signature. A module is
-/// a directory with its facade, or a source file at the root other than
-/// `main.act`.
+/// a directory with its facade, or a source file at the root other than the
+/// package roots `main.act` and `lib.act`, which hold no declarations of their
+/// own (the `open` lines of `lib.act` only name modules; ADR-0140).
 ///
-/// REQ-PKG-0047
+/// REQ-PKG-0047, REQ-PKG-0064
 pub fn package_interface(source_root: &Path) -> Result<PackageInterface, InterfaceError> {
     let resolver = ModuleResolver::new(source_root);
     let mut items = Vec::new();
@@ -59,7 +60,9 @@ fn module_names(source_root: &Path) -> Vec<String> {
             let is_module = if path.is_dir() {
                 path.join(format!("{name}.act")).is_file()
             } else {
-                path.extension().is_some_and(|extension| extension == "act") && name != "main"
+                path.extension().is_some_and(|extension| extension == "act")
+                    && name != "main"
+                    && name != "lib"
             };
             is_module.then_some(name)
         })

@@ -2,7 +2,7 @@
 name = "std"
 version = "0.1.0"
 edition = "alpha"
-entry = "lib"
+kind = "library"
 source_root = "src"
 
 [runtime]

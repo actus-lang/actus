@@ -47,7 +47,7 @@ pub use resolved_lock::{
 pub use strict::StrictConfigurationError;
 pub use types::{
     CompilerConfiguration, ConfigurationError, LinkLibrary, NativeBackendConfiguration,
-    PackageIdentity,
+    PackageIdentity, PackageKind,
 };
 pub use upgrade::{UpgradeChange, UpgradeReport, upgrade_and_lock};
 pub use vendor::{VendorReport, vendor_archives};

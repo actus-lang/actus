@@ -3,13 +3,15 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::configuration::{ActusLock, RuntimeProfile};
+use super::project_library::write_library_sources;
+use crate::configuration::{ActusLock, PackageKind, RuntimeProfile};
 
-const MANIFEST: &str = "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"alpha\"\nentry = \"main\"\n\n[build]\ntarget = \"host\"\nprofile = \"debug\"{runtime}\n";
+const MANIFEST: &str = "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"alpha\"\n{entry}\n[build]\ntarget = \"host\"\nprofile = \"debug\"{runtime}\n";
 const MAIN_SOURCE: &str = "\"\"\"Entry point of the new program: print a greeting to standard output.\"\"\"\nverb main() {\n    println(string: \"Hello, world!\");\n}\n";
 const GITIGNORE: &str = "/capsula/\nActus.lock\n*.o\n*.bin\n*.actus\n";
 
 struct ProjectOptions {
+    kind: PackageKind,
     vcs: bool,
     runtime: RuntimeProfile,
     path: PathBuf,
@@ -45,7 +47,7 @@ pub(super) fn new_command(mut arguments: impl Iterator<Item = String>) -> i32 {
         return 1;
     }
     outln!("created `{}`", options.path.display());
-    print_next_steps(&options.path, true);
+    print_next_steps(&options.path, true, options.kind);
     0
 }
 
@@ -62,17 +64,21 @@ pub(super) fn init_command(mut arguments: impl Iterator<Item = String>) -> i32 {
         return 1;
     }
     outln!("initialized `{}`", options.path.display());
-    print_next_steps(&options.path, false);
+    print_next_steps(&options.path, false, options.kind);
     0
 }
 
-fn print_next_steps(path: &Path, include_directory_change: bool) {
+fn print_next_steps(path: &Path, include_directory_change: bool, kind: PackageKind) {
     outln!("");
     outln!("Next steps:");
     if include_directory_change {
         outln!("  cd {}", path.display());
     }
     outln!("  actus check");
+    if kind == PackageKind::Library {
+        outln!("  actus test");
+        return;
+    }
     outln!("  actus build --emit exe");
     outln!("  actus build --release --emit exe");
     outln!("  actus run");
@@ -84,11 +90,13 @@ fn parse_options(
     create_path: bool,
 ) -> Result<ProjectOptions, String> {
     let mut vcs = true;
+    let mut kind = PackageKind::Program;
     // New projects use the hosted standard library; `--runtime core` opts out.
     let mut runtime = RuntimeProfile::Std;
     while let Some(argument) = arguments.next() {
         match argument.as_str() {
             "--no-git" => vcs = false,
+            "--lib" => kind = PackageKind::Library,
             "--vcs" => match arguments.next().as_deref() {
                 Some("none") => vcs = false,
                 Some("git") => vcs = true,
@@ -110,7 +118,7 @@ fn parse_options(
         std::env::current_dir()
             .map_err(|error| format!("cannot read current directory: {error}"))?
     };
-    Ok(ProjectOptions { vcs, runtime, path })
+    Ok(ProjectOptions { kind, vcs, runtime, path })
 }
 
 fn parse_runtime(value: Option<&str>) -> Result<RuntimeProfile, String> {
@@ -128,7 +136,7 @@ fn parse_runtime(value: Option<&str>) -> Result<RuntimeProfile, String> {
 
 fn create_project(path: &Path, name: &str, options: &ProjectOptions) -> Result<(), String> {
     fs::create_dir_all(path).map_err(|error| format!("cannot create project: {error}"))?;
-    initialize_project_files(path, name, options.runtime)?;
+    initialize_project_files(path, name, options)?;
     initialize_vcs(path, options.vcs)
 }
 
@@ -136,21 +144,24 @@ fn initialize_project(path: &Path, options: &ProjectOptions) -> Result<(), Strin
     if path.join("Actus.toml").exists() {
         return Err(format!("`{}` is already an Actus project", path.display()));
     }
-    initialize_project_files(path, "project", options.runtime)?;
+    initialize_project_files(path, "project", options)?;
     initialize_vcs(path, options.vcs)
 }
 
 fn initialize_project_files(
     path: &Path,
     name: &str,
-    runtime: RuntimeProfile,
+    options: &ProjectOptions,
 ) -> Result<(), String> {
     let source = path.join("src");
     fs::create_dir_all(&source).map_err(|error| format!("cannot create src/: {error}"))?;
-    fs::write(path.join("Actus.toml"), manifest_for(name, runtime))
+    fs::write(path.join("Actus.toml"), manifest_for(name, options.kind, options.runtime))
         .map_err(|error| format!("cannot write Actus.toml: {error}"))?;
-    fs::write(source.join("main.act"), MAIN_SOURCE)
-        .map_err(|error| format!("cannot write src/main.act: {error}"))?;
+    match options.kind {
+        PackageKind::Program => fs::write(source.join("main.act"), MAIN_SOURCE)
+            .map_err(|error| format!("cannot write src/main.act: {error}"))?,
+        PackageKind::Library => write_library_sources(&source)?,
+    }
     fs::write(path.join(".gitignore"), GITIGNORE)
         .map_err(|error| format!("cannot write .gitignore: {error}"))?;
     write_needed_lockfile(path)
@@ -168,13 +179,20 @@ fn write_needed_lockfile(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn manifest_for(name: &str, runtime: RuntimeProfile) -> String {
+/// The manifest of a new project: `kind = "library"` (and no `entry`) for a library.
+///
+/// REQ-PKG-0063
+fn manifest_for(name: &str, kind: PackageKind, runtime: RuntimeProfile) -> String {
+    let entry = match kind {
+        PackageKind::Program => "entry = \"main\"\n",
+        PackageKind::Library => "kind = \"library\"\n",
+    };
     let runtime = match runtime {
         RuntimeProfile::Core => String::new(),
         RuntimeProfile::Std => "\nruntime = \"std\"".to_owned(),
         RuntimeProfile::Freestanding => unreachable!("freestanding templates are rejected"),
     };
-    MANIFEST.replace("{name}", name).replace("{runtime}", &runtime)
+    MANIFEST.replace("{name}", name).replace("{entry}", entry).replace("{runtime}", &runtime)
 }
 
 fn initialize_vcs(path: &Path, requested: bool) -> Result<(), String> {

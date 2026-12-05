@@ -22,6 +22,7 @@ pub(crate) fn build_file(
     build_file_with_mode(input, output, emit, configuration, ConformanceMode::Standard, &hint)
 }
 
+/// Builds `input`; a library package is refused (REQ-PKG-0065).
 pub(crate) fn build_file_with_mode(
     input: &str,
     output: Option<&Path>,
@@ -30,6 +31,10 @@ pub(crate) fn build_file_with_mode(
     mode: ConformanceMode,
     hint: &ExplainHint,
 ) -> i32 {
+    // A library has no entry verb, so no object is built.
+    if crate::cli::input::refuse_library(hint, configuration, "build") {
+        return 1;
+    }
     build_file_with_report(input, output, emit, configuration, true, mode, hint)
 }
 

@@ -44,6 +44,7 @@ impl CompilerConfiguration {
             native_backend: super::NativeBackendConfiguration::default(),
             source_limits: manifest::SourceLimitMode::default(),
             entry_symbol: None,
+            package_kind: super::PackageKind::Program,
             library_paths: Vec::new(),
             libraries: Vec::new(),
         }
@@ -122,6 +123,7 @@ impl CompilerConfiguration {
     }
 }
 
+/// REQ-PKG-0059
 fn build_from_manifest(
     path: &Path,
     manifest: manifest::ActusManifest,
@@ -172,6 +174,7 @@ fn build_from_manifest(
         runtime_module_roots,
         native_backend,
         source_limits: manifest.package.source_limits.unwrap_or_default(),
+        package_kind: super::PackageKind::from_manifest_value(manifest.package.kind.as_deref())?,
         entry_symbol: manifest.package.entry,
         library_paths,
         libraries,

@@ -374,3 +374,18 @@ fn the_effect_set_is_the_union_of_the_effects_of_the_public_verbs_and_role_metho
     )]);
     assert_eq!(in_role.interface().effect_set(), [Effect::Network]);
 }
+
+/// REQ-PKG-0064
+#[test]
+fn the_root_file_of_a_library_is_not_a_module_of_the_interface() {
+    let without = shapes(|text| text.to_owned()).interface();
+    let library = Package::new(&[
+        (
+            "src/lib.act",
+            "\"\"\"Root.\"\"\"\n\n\"\"\"Re-export the shapes module.\"\"\"\nopen shapes;\n",
+        ),
+        ("src/shapes/shapes.act", SHAPES),
+    ]);
+    assert_eq!(library.interface().text(), without.text());
+    assert_eq!(library.interface().hash(), without.hash());
+}

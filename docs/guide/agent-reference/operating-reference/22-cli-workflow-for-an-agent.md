@@ -10,9 +10,13 @@ This page preserves the complete technical detail for this source section. The s
 actus new my_program
 actus new my_program --runtime core
 actus init --no-git
+actus new my_library --lib
+actus init --lib
 ```
 
 `new` creates a project directory. `init` initializes an existing directory.
+`--lib` creates a library (`kind = "library"`, root `src/lib.act`, no `main`
+verb); `actus run` and `actus build` refuse a library (`E1807`).
 Both select the hosted `std` runtime profile unless `--runtime core` is given.
 Neither command should be assumed to compile or publish code.
 

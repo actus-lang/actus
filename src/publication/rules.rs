@@ -1,14 +1,15 @@
 use super::error::PublishError;
-use crate::configuration::PublishableManifest;
+use crate::configuration::{PackageKind, PublishableManifest};
 use crate::package_identity::{PackageName, Version};
 use crate::registry::IndexEntry;
 
 /// The manifest must be the package that is published: its name is the `<name>`
-/// of the package, and it depends on no local package. A local (`path`)
+/// of the package, it is a library (`kind = "library"`, ADR-0140), and it depends
+/// on no local package. A local (`path`)
 /// package cannot be resolved by anyone else, so a published package names
 /// registry packages only.
 ///
-/// REQ-PKG-0053
+/// REQ-PKG-0053, REQ-PKG-0062
 pub(super) fn check_manifest(
     manifest: &PublishableManifest,
     package: &PackageName,
@@ -21,6 +22,12 @@ pub(super) fn check_manifest(
                 manifest.name,
                 package.name()
             ),
+        ));
+    }
+    if manifest.kind != PackageKind::Library {
+        return Err(PublishError::new(
+            "package kind",
+            "a package published to a registry is a library, because others import it and a program has nothing to import; set `kind = \"library\"` in Actus.toml and make `src/lib.act` open the modules the package exports".to_owned(),
         ));
     }
     if !manifest.path_dependencies.is_empty() {

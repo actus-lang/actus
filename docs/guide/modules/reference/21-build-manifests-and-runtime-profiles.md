@@ -24,6 +24,49 @@ position_independent = true
 [dependencies]
 ```
 
+### Programs and libraries
+
+`[package] kind` selects what the package is (ADR-0140):
+
+- `kind = "program"`, or no `kind`: a program. `entry` names the entry verb
+  (`main` by default; a freestanding target accepts another name, for example
+  `entry = "start"`), and the root file is `<source_root>/main.act`.
+- `kind = "library"`: a library. It has no entry verb, so `entry` together with
+  `kind = "library"` is an error, and any other `kind` value is an error. The
+  root file is `<source_root>/lib.act` (`src/lib.act` by default), a file of
+  documented `open <module>;` lines that names the modules the library exports.
+  A library needs no `verb main`.
+
+```toml
+[package]
+name = "geometry"
+version = "0.1.0"
+edition = "alpha"
+kind = "library"
+```
+
+```actus
+"""Root of the library: it opens the modules the library exports."""
+
+"""Re-export the shapes module."""
+open shapes;
+```
+
+`actus check` and `actus check --strict` start from the root file of the
+package. For a library each `open <module>;` line of `lib.act` loads that module,
+so a module that is missing or does not check fails the check, and `--strict`
+adds the source findings of every production file as for a program.
+`actus test` finds the `meta test` verbs of a library by the `tests`
+directories, as for a program. `actus run` and `actus build` (and `actus watch
+--build`) of a library are refused with `E1807`: ``Actus.toml: error[E1807] at
+5:8: `geometry` is a library (kind = "library"): it has no main verb to run``,
+exit status 1, and nothing is built. A package published to a registry must be a
+library (`actus publish --package` refuses another kind).
+
+`actus new <name> --lib` and `actus init --lib` create a library with the module
+`numbers`, one documented open verb and a test; the project passes
+`actus check --strict` and `actus test --strict` as created.
+
 Use `runtime = "core"` or omit the standard-library opt-in when the package
 must remain dependency-free. Use `runtime = "std"` for compiler-owned hosted
 I/O, filesystem, and path modules.

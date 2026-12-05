@@ -16,6 +16,7 @@ mod mcp;
 mod module_report;
 mod output_format;
 mod project;
+mod project_library;
 mod publish;
 mod publish_remote;
 mod reporting;

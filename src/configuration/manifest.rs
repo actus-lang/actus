@@ -42,6 +42,8 @@ pub(crate) struct PackageManifest {
     pub(crate) version: String,
     pub(crate) edition: Option<String>,
     pub(crate) entry: Option<String>,
+    /// `"program"` (the default) or `"library"` (ADR-0140, REQ-PKG-0059).
+    pub(crate) kind: Option<String>,
     pub(crate) source_root: Option<String>,
     pub(crate) source_limits: Option<SourceLimitMode>,
     /// The lowest compiler version that builds the package, written in the
@@ -305,11 +307,27 @@ fn validate_package(
         return Err(ConfigurationError::new("Actus.toml entry must not be empty".to_owned())
             .at_key("package.entry"));
     }
+    validate_package_kind(manifest)?;
     if manifest.package.source_root.as_deref().is_some_and(|value| value.trim().is_empty()) {
         return Err(ConfigurationError::new(
             "Actus.toml package.source_root must not be empty".to_owned(),
         )
         .at_key("package.source_root"));
+    }
+    Ok(())
+}
+
+/// `kind` is `program` or `library`, and a library names no entry verb.
+///
+/// REQ-PKG-0059
+fn validate_package_kind(manifest: &ActusManifest) -> Result<(), ConfigurationError> {
+    let kind = super::types::PackageKind::from_manifest_value(manifest.package.kind.as_deref())
+        .map_err(|error| error.at_key("package.kind"))?;
+    if kind == super::types::PackageKind::Library && manifest.package.entry.is_some() {
+        return Err(ConfigurationError::new(
+            "a library has no entry verb: remove `entry` or remove `kind = \"library\"`".to_owned(),
+        )
+        .at_key("package.entry"));
     }
     Ok(())
 }
