@@ -79,6 +79,8 @@ impl<'program> ProgramLayouts<'program> {
         )
     }
 
+    /// REQ-CLEAN-0001: the type as this program holds it, so a drop contract and a release are
+    /// found whichever way the type is spelled.
     pub(super) fn normalize_type_name(&self, type_name: &TypeName) -> TypeName {
         let name = type_name
             .name
@@ -91,7 +93,17 @@ impl<'program> ProgramLayouts<'program> {
                 .then(|| member.to_owned())
             })
             .unwrap_or_else(|| type_name.name.clone());
-        let resolved = type_name.resolved;
+        // A type has one identity in this program: the qualified spelling
+        // (`m::Token`) resolves to the module that declares it, the bare one to
+        // the copy this program holds, and a drop contract, a layout and a
+        // release are keyed by the declaration of the program.
+        let declared = self.structs.contains_key(name.as_str())
+            || self.enums.contains_key(name.as_str())
+            || self.packs.contains_key(name.as_str());
+        let resolved = declared
+            .then(|| self.declaration_identities.get(&name).copied())
+            .flatten()
+            .or(type_name.resolved);
         TypeName {
             name,
             arguments: type_name
