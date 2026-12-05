@@ -1,0 +1,719 @@
+# ADR-0141: Package-Qualified Names
+
+## Status
+
+Proposed. The owner took all eight decisions listed under "Decisions taken
+(2026-12-05)". The rules are labelled [D1] to [D12]; each gets its `REQ-`
+identifiers in the step that implements it. Step 0 (the bug #187 stopgap) is
+the stopgap rule of ADR-0110 (section of 2026-12-05). Every "today" outcome below was
+produced by `target/debug/actus` built at `1ccc03cd`, before step 0; the
+programs that step 0 changes are marked. Every "proposed" outcome is derived
+from this decision and was **not executed**.
+
+## Context
+
+### The rule today
+
+ADR-0110 and `E1110` make a program one unit in which a declaration name is
+unique, even across modules that are used with different qualifiers. Two
+modules that export a verb, struct, enum or constant of one name collide, even
+when the program never uses either of them unqualified, and even when the
+second declaration is the program's own (`verb frame` in `main.act` and
+`frame` in an imported module). Two **identical** declarations are accepted;
+that exemption was written for `extern "C"` (one C symbol declared twice).
+
+ADR-0139 (package registry, phase 1 limitations) accepts two packages from
+different owners under two local names (REQ-PKG-0008, REQ-PKG-0038), but a
+program that uses both is rejected as soon as both declare a verb `frame`. Its
+limitations also say that the local name of a path dependency still names a
+module of the package, while the local name of a registry dependency names the
+package as a whole, and that package-qualified identities are planned in a
+separate ADR. This is that ADR.
+
+### Why ADR-0110 chose one name per program
+
+The written reasons are thin; the decision is a guard that was kept.
+
+- `E1110` was introduced by `cf3d241d` (Gate 20.4, 2026-09-29) as
+  "deterministic native symbol collision across module implementations": when
+  each module became its own native object, two modules defining one symbol
+  would have reached the linker ambiguously. It was a guard against a link
+  failure, not a language rule about names.
+- ADR-0110 (section "Declaration identity") states the consequence and defers
+  the question: "Within one program every declaration name is unique (E1106,
+  E1110), so the unit path already identifies a declaration without ambiguity;
+  the directory module is a scope attribute, not a part of the identity" and
+  "A unit still rejects one declaration name in two of its directories; making
+  names directory-scoped would change declaration identity and native symbols
+  and needs a separate decision."
+- ADR-0108 (canonical declaration identity) keeps the rule on purpose: "The
+  E1110 namespace rule is unchanged. Relaxing or changing that rule is a
+  separate language decision", and rejects keying codegen by the short name
+  "because it makes codegen correctness depend on the E1110 namespace rule".
+  ADR-0068 asks that "distinct declarations with the same source name must
+  remain distinct" in the native symbol binding table, and allows the
+  unique-source fallback only for one unambiguous symbol.
+- ADR-0087 (qualified import namespaces) already says the call site should show
+  which module owns a symbol, and that `a::name` is preferred to an `open`;
+  nothing in it needs one name per program.
+- ADR-0004 separates package, module and unit; none of the three is part of a
+  declaration's name today.
+
+What the code relies on (all at `1ccc03cd`):
+
+- **Semantic keys are spellings.** `src/semantic/analyzer/state.rs` keeps
+  `signatures`, `constants`, `struct_types`, `pack_types`, `enum_types` and
+  `role_types` in `HashMap<String, _>` keyed by the name as the aggregated
+  caller program spells it. Non-test references: `struct_types` 41,
+  `enum_types` 48, `pack_types` 18, `role_types` 7, `signatures` 38,
+  `constants` 12, across about 40 files. Type comparison is by normalized
+  spelling; ADR-0108 deferred identity-based comparison ("PR B3").
+- **The caller program flattens imports.** `src/modules/aggregation/declarations.rs`
+  (`append_public_declarations`) appends the exported declarations of each
+  imported unit to the caller program. A verb of a plain import becomes an
+  `ExternalVerbDecl` named `binding::name` with `native_symbol = name`; an
+  `open` import appends the bare name. Structs, enums, packs, roles and
+  constants are appended with their bare name in both cases, so two exporters
+  of `Header` put two `Header` into one map.
+- **The merge.** The same function drops a candidate when
+  `has_identical_imported_declaration` finds a declaration with the same
+  `export_identity` (kind, name) whose formatted text is equal
+  (`declarations_are_identical_without_spans`), and `validate_symbol_collisions`
+  (`src/modules/aggregation/plan/validation.rs`) accepts identical records and
+  extern records with an equal contract. That is the only reason identical
+  declarations are accepted.
+- **Native symbols are already module-qualified.** A verb of the program is
+  `actus_root__verb_helper`; a verb of an imported module is
+  `actus_mod_4_left__verb_size` (`ModuleNamespace::symbol_prefix`,
+  `SymbolIdentity`, `src/modules/aggregation/identity.rs`,
+  `src/codegen/symbols/model.rs`). The prefix is the module path, whose first
+  segment is the local name of the dependency or a directory of the program,
+  so it is unique in a build (REQ-PKG-0038). Only the entry verb (`main`, or
+  the manifest `entry`) and `extern "C"` declarations keep a raw name. There is
+  no `meta export` attribute at this commit.
+- **The call site does not name the provider.**
+  `src/codegen/shared_lowering/expression/calls/resolution.rs` and
+  `scalar_external_symbols` look a callee up in `BackendSymbolBindings`
+  (`src/codegen/symbols/bindings.rs`) with the namespace of the **caller's**
+  unit (`actus_root`) and the source name. That key never matches a binding,
+  which is registered under the provider's prefix, so resolution always falls
+  back to `unique_source`: the source name has exactly one symbol in the whole
+  program. This is the dependency on the E1110 invariant. `Perform`
+  declarations already carry the provider namespace
+  (`module_import_namespace`); verbs and constants do not.
+- **Generic code matches the last segment.** `llvm_module_bindings_with_policy`
+  (`src/cli/build/emission/llvm.rs`) registers a specialization under
+  `specialized_full.rsplit("::").next()`. ADR-0108 says the last segment of a
+  spelling never selects a verb; this place does, and would be ambiguous for
+  two generic verbs of one name.
+- **ADR-0108 identity is already package + module path + name.**
+  `DeclarationIdentity::Declaration(DeclarationPath { package, module_path,
+  name })` (`src/ast/decl/types.rs`), key `package::module::name`. The package
+  of a module is `module_package_identity`: `std` for `std::*`, the first path
+  segment when it is a dependency key (that is, the local name), otherwise the
+  identity of the root package (`src/modules/package_sources.rs`). Identity is
+  used for type resolution, generic caches, layout lookup, object dependencies
+  and internal mangling. It is **not** the key of the semantic maps above, and
+  it is not used by `validate_symbol_collisions` or by the symbol lookup of
+  calls. So the gap between today and "package + module path + name" is not the
+  identity value: it is that the three consumers that decide acceptance (the
+  collision check, the semantic maps and the call-site symbol lookup) still use
+  the bare name.
+- **Tools.** The package interface of ADR-0139 already keys declarations by
+  `kind module::name` (`src/package_interface/model.rs`), so it is unaffected.
+  The language server and the MCP `signature` tool find a declaration by
+  comparing `name` with the spelling under the cursor
+  (`src/lsp/editor/definition.rs`, `signature_help.rs`,
+  `src/mcp/tools/signature.rs`); they do not compare identities.
+
+### Bug #187 (identical declarations)
+
+With two modules `left` and `right` that each declare an identical
+`open verb size() -> Int`, `check --strict` passes and the build fails with
+`undefined reference to size`, with the LLVM and the Cranelift backend alike.
+Cause: validation accepts the identical pair (above), the verbs get two
+different symbols (`actus_mod_4_left__verb_size`, `actus_mod_5_right__verb_size`),
+the call site looks the name up through `unique_source`, the two symbols for
+one name make `unique_source` drop the entry
+(`BackendSymbolBindings::new_with_unique_source_policy`, `remove(&source)`),
+and the lookup falls through to the raw spelling `size`. The program was only
+sound while a name had one symbol, and the identical exemption broke that
+without anyone noticing, because for a struct or an extern the merge is
+harmless.
+
+## The argument from the model
+
+A `verb` is an action. The values that take part in it are participants, each
+in a role that the signature of the verb declares (`erg`, `abs`, `ins`,
+`dat`), and the call site writes the role again (`f(x: dat b)`), the way a case
+ending marks a noun in a sentence.
+
+An action also has someone who offers it. `wire_home` offers a `frame`; `wire_work`
+offers another `frame`. They are two actions: they may have different
+participants, different roles for the participants they share, and different
+effects on each of them. A call that writes `wire_home::frame(length: abs n)`
+names one action; its participants and their roles are then those of that
+signature, and the compiler checks the role written at the call against it.
+
+Why a name alone is not enough to decide: the role marker at the call site is
+checked against a signature. If two actions can answer to `frame(x: dat b)`, one
+of them taking `x` as `dat` (handed over, `b` moved) and the other as `abs`
+(observed, `b` unchanged), then the state of `b` after the call (active or
+moved) depends on which action is meant. The compiler would have to pick one to
+know the state of a participant. So the property that must hold is not "there
+is one declaration named `frame` in the program". It is "every call names one
+action". Ambiguity is a property of a call that does not say which action it
+means, not of two declarations existing.
+
+Consequences for the model, in its own terms:
+
+- Participants and roles do not change. No value, role or state is added or
+  removed by this decision, and the same call has the same roles in the same
+  states before and after (`length: abs 1` is observed and unchanged in both
+  `frame`s). Scalars still carry no role (ADR-0126). This is a decision about
+  how an action is named, not about who takes part in it.
+- The name of an action is the one who offers it plus its name:
+  package, module path, name. That is already the identity of ADR-0108.
+- The qualifier belongs to the call site, as the role marker does. `a::f(x: dat b)`
+  says who offers the action and what role `b` has in it.
+- An `open` is a request to write the name without the qualifier. It is an
+  offer the reader accepts for one name. When two opened offers carry one name,
+  the call does not say which action is meant, and the error is at the call.
+- Nothing is added to types: no reference type, no lifetime, no annotation. The
+  qualifier is part of the name of the declaration, as a module path already is.
+
+Comparison, not reason: Rust and Go resolve `a::f` and `a.f` the same way, and
+Rust reports a glob-import ambiguity at the use, not at the import; C has one
+flat link namespace and relies on prefixes. None of this decides the rules
+below; the model above does.
+
+No drift is reported: the decision keeps roles on participants, adds no type
+syntax and describes actions by who offers them.
+
+## Decision (proposed)
+
+[D1] **Identity.** The identity of a declaration (verb, struct, enum, pack,
+role, constant) is its package identity, its module path and its name
+(ADR-0108, unchanged as a value). The package identity is the local name of the
+package in the build (REQ-PKG-0038 makes it unique), `std` for the compiler
+standard library, and the identity of the root package for the program's own
+sources. It is the key of every table that today uses the bare name: the
+semantic maps, the aggregated caller program, the collision check and the symbol
+lookup of a call.
+
+[D2] **Coexistence.** Two declarations of one name in different packages or
+different modules may coexist, including a declaration of the program's own
+module and one of an imported module. Inside one module (all files of one
+directory) a name stays unique (`E1106`, `E1117`). A module's own declaration
+never shadows an opened export of the same name (D4); the documentation advises
+calling the verbs of other packages qualified.
+
+[D3] **Qualified use.** `binding::name`, in value, call and type position,
+names exactly one declaration: the one that `binding` reaches (ADR-0087; the
+binding is unique per file, `E1115`). `E1119` still decides whether the name is
+reachable through that binding.
+
+[D4] **Ambiguous unqualified use.** An unqualified spelling that more than one
+declaration reachable in the module can mean (through `open` or selecting
+imports, or an own declaration and an opened one) is an error at that spelling.
+The message names every candidate by package, module and name, and gives the
+fix (`binding::name` for the intended one). It is reported by the scope check
+(`src/modules/aggregation/scope/check.rs`, `check_name`, where the suppliers of
+a name are already collected) before declaration annotation, like `E1119`, so
+`check`, `build`, `test` and the language server agree. Having two candidates
+without writing the name unqualified is not an error. Proposed code: `E1155`
+("ambiguous unqualified name"; the next free code at this commit, decided by the
+owner).
+
+[D5] **Identical declarations are never merged.** Two declarations of a verb,
+struct, enum, pack, role or constant in different modules are two declarations,
+whatever their text. `has_identical_imported_declaration` and the identical
+exemption of `validate_symbol_collisions` end for these kinds. A struct or enum
+written twice is two types; `wire_home::Header` and `wire_work::Header` are not
+interchangeable, and the mismatch is reported by the ordinary type rules.
+Bug #187 is made a compile error at once by step 0 (the stopgap rule of ADR-0110:
+identical verbs of two modules are `E1110`) and is removed
+for good by D5 and D7 together.
+
+[D6] **Native contracts keep their written name.** `extern "C"` declarations
+name a C symbol, which has one meaning in the program. Two declarations of one C
+symbol are one declaration only when their roles, types and return type are
+identical (as today); otherwise `E1110`, with a message that says the C name is
+shared and names both modules. This is the only remaining use of `E1110`; its
+text and its catalog page are narrowed to it. A declaration written in Actus
+never takes a C name.
+
+[D7] **Symbols follow identity.** The native symbol of an Actus declaration is
+derived from its canonical identity: the **canonical package identity**
+(`<owner>/<name>` for a registry package, the manifest name for the root and for
+a path package; `std` for the standard library), the module path inside that
+package, and the name. It never contains the local alias a consumer chose in its
+`Actus.toml`, so a symbol does not change when a consumer renames a dependency.
+(Today the prefix is the module path as the consumer spells it, whose first
+segment is the local alias; this changes in the verb step.) The entry verb keeps
+its configured name. A call carries the symbol namespace of the
+declaration it resolved to (as `Perform` does through `module_import_namespace`);
+`unique_source` is not used to resolve a module verb or constant. A call whose
+provider has no binding is an internal compiler error, never a raw name that
+fails at link time. The generic specialization binding is keyed by identity,
+not by the last segment of the spelling.
+
+[D8] **One local-name rule for dependencies.** The key of a dependency in
+`Actus.toml`, path or registry, names the package as a whole: `import <local>;`
+reaches the library root of the package and `<local>::<module>` a module of it
+(REQ-PKG-0008 for registry dependencies, extended to `path`). A path dependency
+is a package with `[package] kind = "library"` and `src/lib.act` (ADR-0140);
+there is no bridge for a path package that is not a library. The
+standard library needs no entry: `runtime = "std"` supplies `std::<module>`
+(`std` as a dependency key stays reserved, `E1800`).
+
+[D9] **Diagnostics speak roles and actions.** `E1110` is narrowed to native
+symbols (D6). `E1155` and `actus explain` describe the candidates as actions
+offered by a package and module, and the fix as naming the action; they do not
+use another language's terms.
+
+[D10] **Tools.** Hover, definition, signature help and the MCP `signature` tool
+resolve by identity, and show the qualified name (`wire_home::frame`) when more
+than one declaration of the spelling is in scope.
+
+[D11] **Retired rule.** "A declaration name is unique in a program" (ADR-0110,
+section "Declaration identity", and the E1106/E1110 wording around it) is
+retired by this ADR. ADR-0108's sentence "The E1110 namespace rule is
+unchanged" and the "Phase 1 limitations" of ADR-0139 are amended by reference.
+
+[D12] **Compatibility.** Every program accepted today keeps its meaning, with
+the exceptions of step 0 (identical declarations of two modules, accepted before,
+are `E1110` until the verb and type steps) and: a program that relied on two identical type declarations being
+one type (see "Programs whose outcome changes", P7) now has two types.
+Programs rejected today by `E1110` between verbs, structs, enums, packs, roles
+and constants of different modules are accepted if they name each use.
+
+## Programs whose outcome changes
+
+Each program is complete (all files). Common files for every project:
+`Actus.toml` is
+
+```toml
+[package]
+name = "<project>"
+version = "0.1.0"
+edition = "alpha"
+entry = "main"
+
+[build]
+target = "host"
+profile = "debug"
+runtime = "std"
+```
+
+and `Actus.lock` is the one `actus new` writes (empty `package = []`). The
+programs live in
+`/tmp/claude-1000/-home-magradze-Projects-actus-project-actus/c8a2889a-70e6-4f7e-b861-48dc1e102532/scratchpad/pqn/<project>/`
+(`run.sh <project>` runs `check --strict` and `run`).
+
+### P1. Two modules with `frame`, both used qualified (project `s1`)
+
+`src/main.act`
+
+```actus
+import wire_home;
+import wire_work;
+
+"""Calls the frame verb of each module by its qualified name and exits with their sum."""
+verb main() -> Int {
+    erg home: Int = wire_home::frame(length: abs 1);
+    erg work: Int = wire_work::frame(length: abs 1);
+    return home + work;
+}
+```
+
+`src/wire_home/wire_home.act`
+
+```actus
+"""Facade of the wire_home module."""
+open frame;
+```
+
+`src/wire_home/frame.act`
+
+```actus
+"""Frame of the home owner: prints a line and adds ten."""
+open verb frame(abs length: Int) -> Int {
+    println(string: "home frame");
+    return length + 10;
+}
+```
+
+`src/wire_work/wire_work.act` is the same facade with `wire_work`;
+`src/wire_work/frame.act` prints `work frame` and adds twenty.
+
+- Today, `check --strict` and `run`:
+  `src/main.act: error[E1110] at 1:1: verb `frame` would collide between modules `wire_home` and `wire_work``, exit 1.
+- Proposed: accepted. `run` prints `home frame`, `work frame`; process exit
+  status 32 (11 + 21). Not executed.
+
+### P2. The same two modules opened, unqualified `frame` (project `s2`)
+
+Same `wire_home` and `wire_work` files as P1.
+
+```actus
+import { open wire_home, open wire_work };
+
+"""Calls frame unqualified while two opened modules export a verb of that name."""
+verb main() -> Int {
+    return frame(length: abs 1);
+}
+```
+
+- Today: the same `E1110` as P1, exit 1.
+- Proposed: rejected at the call (D4), not at the declarations:
+  ``src/main.act: error[E1155] at 5:12: `frame` names two actions: `wire_home::frame` (module `wire_home`) and `wire_work::frame` (module `wire_work`); write the one you mean, `wire_home::frame(...)` or `wire_work::frame(...)` ``.
+  The same program with `import { wire_home, wire_work };` and no unqualified
+  use is accepted. Selecting only one (`open wire_home` and plain
+  `import wire_work`) is accepted and `frame` means `wire_home::frame`.
+
+### P3. Identical `size` in two modules (project `s3`; `s3o`, `s3q` variants)
+
+Step 0 changes the "today" outcome of P3 (and of P7, `s5`, and of any program
+that declares an identical struct, enum or constant in two modules): after step
+0 they are ``error[E1110] ... verb `size` would collide between modules `left`
+and `right` `` at `check`, with the same text as for different declarations. The
+"today" text below is the outcome at `1ccc03cd`.
+
+`src/main.act`
+
+```actus
+import left;
+import right;
+
+"""Calls size through both modules and exits with the sum."""
+verb main() -> Int {
+    return left::size() + right::size();
+}
+```
+
+`src/left/left.act`: `"""Facade of the left module."""` / `open size;`;
+`src/left/size.act`
+
+```actus
+"""Size of one frame header in bytes."""
+open verb size() -> Int {
+    return 8;
+}
+```
+
+`src/right/` is the same with `right` and an identical `size.act`.
+
+- Today: `check --strict` passes (`checked ... successfully (strict)`), `run`
+  fails: `error: cannot link `src/main.act`: linker `cc` failed with status 1:
+  ... actus.module:(.text+0x2): undefined reference to `size'` (twice). The
+  Cranelift backend fails the same way. Variant `s3q` (only `left::size()` is
+  called, `right` is imported and identical) and variant `s3o`
+  (`import { open left, open right }` and an unqualified `size()`) fail the same
+  way at link time.
+- Proposed: P3 is accepted; `run` exits with status 16. `s3q` is accepted, exit 8.
+  `s3o` is rejected at the call with `E1155` naming `left::size` and
+  `right::size`: identical text does not make them one action (D5). The program
+  never reaches the linker in any case.
+
+### P4. A struct, an enum and a constant of one name in two modules
+
+P4a, project `s4a` (struct). `src/wire_home/header.act`:
+
+```actus
+"""Header of the home owner: a length."""
+open struct Header {
+    """Length of the frame in bytes."""
+    length: Int,
+}
+
+"""Builds a home header."""
+open verb home_header(abs length: Int) -> Header {
+    return Header { length: length };
+}
+```
+
+`src/wire_work/header.act` declares `Header { length: Int, flags: Int }` and
+`work_header` returning `Header { length: length, flags: 3 }`; both facades are
+`open header;` with a docstring. `src/main.act`:
+
+```actus
+import wire_home;
+import wire_work;
+
+"""Builds one header of each owner and returns the work flags."""
+verb main() -> Int {
+    erg home: wire_home::Header = wire_home::home_header(length: abs 1);
+    erg work: wire_work::Header = wire_work::work_header(length: abs 2);
+    return home.length + work.length + work.flags;
+}
+```
+
+- Today: ``error[E1110] at 1:1: struct `Header` would collide between modules `wire_home` and `wire_work` ``, exit 1.
+  (The same program with only `wire_home` checks and runs, status 1.)
+- Proposed: accepted, exit status 6.
+
+P4b, project `s4b` (enum): `wire_home::Kind { Data, Ack }`, `wire_work::Kind
+{ Data, Ack, Nak }`, `main` binds `wire_home::Kind.Ack` and `wire_work::Kind.Nak`.
+Today ``enum `Kind` would collide between modules ...``, exit 1. Proposed accepted, exit 0.
+
+P4c, project `s4c` (constant): `open const LIMIT: Int = 10;` in `wire_home`,
+`= 20` in `wire_work`, `main` returns `wire_home::LIMIT + wire_work::LIMIT`.
+Today ``const `LIMIT` would collide between modules ...``, exit 1. Proposed accepted, exit 30.
+
+### P5. A declaration of the program and one of an imported module (project `s9`)
+
+```actus
+import { open wire_home };
+
+"""Frame of the program itself: adds one."""
+verb frame(abs length: Int) -> Int {
+    return length + 1;
+}
+
+"""Calls frame unqualified while the program and an opened module both declare it."""
+verb main() -> Int {
+    return frame(length: abs 1);
+}
+```
+
+(`wire_home` as in P1.)
+
+- Today: ``error[E1110] at 1:1: verb `frame` would collide between modules `<root>` and `wire_home` ``,
+  exit 1. This is rejected even when `wire_home` is only imported with a plain
+  `import` and `frame` is never used unqualified.
+- Proposed: with the plain `import wire_home;` accepted; with `open wire_home`
+  the unqualified `frame` is `E1155` naming `frame` of the program and
+  `wire_home::frame`: an own declaration is one of the candidates and never
+  shadows (D2, D4, decision 2).
+
+### P6. Two `extern "C"` declarations of one C symbol (projects `s6`, `s6b`)
+
+`src/left/bridge.act`: `open unsafe extern "C" verb shared_bridge(abs buffer: Buffer) -> Int;`;
+`src/right/bridge.act`: the same with `ins buffer: Buffer`; facades `open bridge;`;
+`main` is `verb main() -> Int { return 0; }` with `import left; import right;`.
+
+- Today and proposed (D6): ``error[E1110] at 1:1: native symbol `shared_bridge` would collide between modules `left` and `right` ``,
+  exit 1. Unchanged except for the narrowed explanation.
+- With identical contracts (`s6b`, both `abs`): accepted today (exit 0) and
+  proposed, one C symbol.
+
+### P7. Two identical structs are two types (projects `s5`, `s5b`)
+
+`wire_home` and `wire_work` each declare `open struct Header { length: Int }` and
+a `*_header` verb. `s5` builds each header and uses it with its own qualifier:
+accepted today (exit 3) and proposed (exit 3). `s5b`:
+
+```actus
+import wire_home;
+import wire_work;
+
+"""Stores a header built by the work module in a binding typed with the home Header."""
+verb main() -> Int {
+    erg mixed: wire_home::Header = wire_work::work_header(length: abs 2);
+    return mixed.length;
+}
+```
+
+- Today: accepted, exit 2 (the two `Header` were merged into one type).
+- Proposed: rejected by the ordinary type mismatch (`wire_work::Header` where
+  `wire_home::Header` is expected). This is the one accepted program that
+  changes meaning (D12). The repository, std and twin-e contain no such
+  program (see Impact).
+
+### P8. Path dependencies (projects `s7`, `s8`, `s10`, `s11`)
+
+`s7`: two library packages `deps/wire_home` and `deps/wire_work` (each
+`kind = "library"`, `src/lib.act` = `open <name>;`, module directory
+`src/<name>/` as in P1), root manifest
+
+```toml
+[dependencies]
+wire_home = { path = "deps/wire_home" }
+wire_work = { path = "deps/wire_work" }
+```
+
+and the `main.act` of P1. Today: the `E1110` of P1, exit 1. Proposed: accepted,
+as P1 (exit 32). With the same two packages as one registry dependency each, the
+program is identical.
+
+`s8` (new local-name rule, D8): package `wire` with `src/lib.act` (`open frames;`)
+and module `src/frames/`, root `wire = { path = "deps/wire" }`, source
+`import wire::frames;` and `frames::frame(length: abs 1)`.
+Today: ``error[E1101]: module `wire::frames` is missing its canonical facade `deps/wire/src/wire/frames/frames.act` ``
+(the key `wire` names the module `src/wire/`). Proposed: accepted, as it is for
+a registry dependency today.
+
+`s10`: `std = { path = ".../library/std" }` is rejected today
+(`Actus.toml: error[E1800]: dependency alias `std` conflicts with the builtin standard library`)
+and stays rejected. `s11`: `import std::path;` with **no** `[dependencies]`
+passes `check --strict` today; this is the form the repository migrates to.
+
+### Programs that stay rejected, and why
+
+- P6 with different contracts: one C name, two contracts (D6).
+- Two declarations of one name in one module (`E1106`, `E1117`): inside a module
+  the unqualified name must mean one action.
+- Two imports of one binding (`E1115`), two local names for two packages
+  (REQ-PKG-0038), a name qualified through a binding that does not export it
+  (`E1119`): unchanged.
+- An unqualified use that two opened modules (or the program and an opened
+  module) can satisfy (P2, P5, `s3o`): the call does not say which action it
+  means (D4).
+- A package key `std` or `builtin` (`E1800`, `E1801`): reserved identity.
+- A path or registry dependency whose key names a package without
+  `kind = "library"` and `src/lib.act`, once D8 applies: nothing for
+  `import <local>;` to reach (decision 3, no bridge).
+
+## Impact
+
+### Compiler areas
+
+- **Aggregation** (`src/modules/aggregation/declarations.rs`): append every kind
+  of declaration under an identity-qualified spelling (as verbs already get
+  `binding::name`), stop the identical-merge for verbs, structs, enums, packs,
+  roles and constants (keep the extern-contract merge), and attach the provider
+  symbol namespace to imported verbs and constants.
+- **Collision check** (`plan/validation.rs`, `collision.rs`): keep only the
+  native-symbol rule (D6). `ModuleError::SymbolCollision` and
+  `diagnostics/renderer/module.rs` keep `E1110` for it.
+- **Scope check** (`scope/check.rs`, `references.rs`): the ambiguity check D4,
+  new `ScopeViolation::AmbiguousName` and `E1155` in
+  `src/diagnostics/code/registry.rs` plus `docs/language/diagnostics/E1155.md`.
+- **Semantic** (`src/semantic/analyzer/state.rs` and the 40 files that read
+  `struct_types`, `enum_types`, `pack_types`, `role_types`, `signatures`,
+  `constants`): key by identity or by the qualified spelling, and compare types
+  by identity (the deferred ADR-0108 "PR B3"). This is the largest part and is
+  its own step.
+- **Code generation** (`src/codegen/shared_lowering/.../resolution.rs`,
+  `declarations.rs`, `symbols/bindings.rs`, `cli/build/emission/llvm.rs`,
+  `objects.rs`, `shared.rs`; Cranelift shares the same bindings): the call
+  carries the provider namespace; remove the `unique_source` fallback for module
+  items; specialization bindings keyed by identity.
+- **LSP and MCP**: `definition.rs`, `signature_help.rs`, `hover/lookup.rs`,
+  `completion*.rs`, `mcp/tools/signature.rs` resolve by identity.
+- **Configuration** (D8): path-dependency key names the package;
+  `module_package_identity` and `ModuleResolver` roots follow.
+- **Package interface and registry**: no change (already `kind module::name`);
+  `actus publish` keeps its gates.
+
+### Migration (counts)
+
+- Repository `Actus.toml` (root): five std path entries (`fs`, `io`, `process`,
+  `path`, `charmap`). They are removed: `runtime = "std"` already supplies
+  `std::<module>`. No `.act` source of the repository uses `import io;` against
+  them; the one `import io;` in `library/std/src/fs/locking.act` is a sibling
+  module of std itself.
+- `library/std`: 553 top-level declarations; the 7 names declared in more than
+  one file are `extern "C"` declarations with equal contracts or
+  target-scoped duplicates, and stay valid (D6). No source change.
+- twin-e (read-only, `~/Projects/twin-e`): 293 `.act` files, one manifest with
+  no `[dependencies]`; std is imported as `std::<module>` (61 `open std::io`,
+  37 `open std::path`, 24 `open std::fs`, 20 `open std::time`, 4
+  `open std::region`, 2 `open std::wire`, 2 `open std::string`, plus 4 plain
+  `import std::...`); 1258 top-level declarations, **no duplicate name** and no
+  `extern "C"`. Nothing in twin-e changes outcome or needs migration.
+- Tests with a path dependency keyed by a module name: about 16 lines in 10
+  files (`tests/actus_dependencies.rs` 4, `registry_resolution.rs` 3,
+  `dependency_manifest.rs` 2, and one each in `registry_publish.rs`,
+  `registry_lock_build.rs`, `lockfile_sha256.rs`, `gate6_console.rs`,
+  `configuration.rs`, `cli_lockfile_policy.rs`, `cli_fix.rs`). The fixtures
+  that import the path package need `kind = "library"` and a `lib.act`, or
+  move to the registry form.
+- Tests that mention `E1110`: 8 lines in `tests/modules/plan.rs`,
+  `tests/modules/message_wording.rs`, `tests/module_file_check_cli.rs`,
+  `tests/cli_mcp.rs`, `tests/private_qualified_verb_cli.rs`. Tests that accept
+  identical declarations: `tests/module_diagnostics.rs`
+  (`check_and_build_accept_identical_declarations_with_distinct_source_spans`,
+  an enum and an extern; the enum becomes two types).
+- Documentation: `docs/language/diagnostics/E1110.md` (the circle/square
+  example becomes an accepted program; the extern part stays),
+  `docs/language/diagnostics.md`, ADR-0110 (declaration identity,
+  consequences), ADR-0108 (E1110 sentences), ADR-0139 (phase 1 limitations),
+  `docs/guide/workflow/packages.md`, `docs/guide/modules/*`,
+  `docs/guide/compiler/actus-toml.md`, `docs/language/alpha-user-guide.md`
+  (path-dependency examples), and the website mirror.
+
+### Step plan
+
+0. **Stopgap, bug #187 (the stopgap rule of ADR-0110).** An identical verb of
+   one name in two modules is `E1110` like a different one, because the link
+   cannot tell the two apart; identical types stay merged until step 3, and
+   `extern "C"` declarations with an equal contract stay one declaration.
+   Retired by step 2. No existing test changes.
+1. The owner accepts this ADR; its rules get `REQ-MOD-`/`REQ-CG-` identifiers in
+   the steps below, each with a failing test first.
+2. **Verbs and constants, generic verbs included** (D2, D3, D4, D5, D7 for verbs
+   and constants): the call carries the provider's canonical namespace;
+   `unique_source` is no longer used for module items; specialization bindings
+   are keyed by identity (the `rsplit("::")` lookup is removed); the
+   ambiguity check and `E1155`; the symbol prefix uses the canonical package
+   identity; the stopgap rule of ADR-0110 is retired. Tests P1, P2, P3 and its variants, P4c, P5.
+3. **Types** (D2, D3, D5, D7 for struct, enum, pack, role): identity-keyed
+   semantic maps and layouts, identity-based type comparison (ADR-0108 "PR B3").
+   P4a, P4b, P7.
+4. **One local-name rule** (D8): configuration, `module_package_identity`,
+   `kind = "library"` and `lib.act` for path packages, migration of the ten
+   test fixtures, the root `Actus.toml`, and the documentation.
+5. Tools (D10), documentation, `E1110` narrowed to native symbols, the catalog
+   entry for `E1155`, amendments to ADR-0108, ADR-0110 and ADR-0139, and the
+   traceability pass.
+
+## Alternatives considered
+
+- **Keep one name per program and mangle on collision.** Rejected: the call
+  site still would not say which action is meant; the declarations would
+  silently change meaning with the set of packages in the build.
+- **Resolve `open` collisions by order or by "last import wins".** Rejected:
+  adding an export to a dependency would silently change which action a call
+  means, and the roles written at the call site would be checked against a
+  signature the author did not choose (see the model argument).
+- **Own declaration shadows an opened name** (Rust-like). Rejected by the owner
+  (decision 2): the author may not know a name of the dependency, and adding an
+  export would silently change what a call means.
+- **Keep merging identical declarations.** Rejected for verbs: two identical
+  verbs are two code copies with two symbols, which is bug #187. Harmless for
+  `extern "C"` (kept, D6). For types it lets the text of a declaration, not its
+  place, decide identity; ADR-0108 identity says otherwise.
+- **Package owner in the source name** (`work/wire::frame`). Rejected by
+  ADR-0139: the owner never appears in Actus source; the local name is the
+  package's name in a build.
+- **Keep the module-path prefix with the local alias.** Rejected by the owner
+  (decision 7): a symbol would change when a consumer renames a dependency.
+
+## Decisions taken (2026-12-05)
+
+The owner accepted all eight recommendations.
+
+1. **Ambiguity is a property of the call.** An unqualified use that two
+   candidates can satisfy is `E1155` ("ambiguous unqualified name") at that use,
+   not an error at the declarations or at the `open` (D4).
+2. **No silent shadowing.** A module's own declaration and an opened module's
+   export of one name make an unqualified use `E1155` too. The documentation
+   advises calling the verbs of other packages qualified (D2, D4).
+3. **Path dependencies follow the same local-name rule** and require
+   `kind = "library"` and `src/lib.act`; there is no bridge (D8). The ten test
+   fixtures with a path dependency are migrated to library packages.
+4. **Identical structs and enums of two modules are two types.** P7 becomes a
+   type mismatch (D5). Until the type step, step 0 reports them as `E1110`.
+5. **Order.** First a stopgap that makes bug #187 a compile error now (step 0),
+   then verbs and constants together with generic verbs, then types, then the one
+   local-name rule.
+6. **The code is `E1155`.**
+7. **Native symbols carry the canonical package identity** (`owner/name` for a
+   registry package, the manifest name for the root and path packages), never the
+   local alias, so symbols do not depend on a consumer's naming (D7).
+8. **Generic verbs are in the first verbs step.** The `rsplit("::")`
+   specialization lookup in `llvm_module_bindings_with_policy` is fixed there and
+   keyed by identity.
+
+## References
+
+- [ADR-0004: Package, Module, and Unit Boundaries](ADR-0004-package-module-unit-boundaries.md)
+- [ADR-0068: Canonical Generic Type Identity](ADR-0068-canonical-generic-type-identity.md)
+- [ADR-0087: Qualified Import Namespaces](ADR-0087-qualified-import-namespaces.md)
+- [ADR-0108: Canonical Declaration Identity](ADR-0108-canonical-declaration-identity.md)
+- [ADR-0110: Hierarchical Module Scope](ADR-0110-hierarchical-module-scope.md)
+- [ADR-0139: Package Registry](ADR-0139-package-registry.md)
+- [ADR-0140: Library Packages](ADR-0140-library-packages.md)
+- [E1110](../language/diagnostics/E1110.md)
