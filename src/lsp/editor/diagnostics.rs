@@ -176,6 +176,9 @@ fn collect_diagnostics(
     policy: &LoadPolicy,
     package: PackageSource<'_>,
 ) -> DocumentFindings {
+    if !is_actus_source(uri) {
+        return DocumentFindings::own(Vec::new());
+    }
     let (tokens, lex_errors) = scan(source);
     if !lex_errors.is_empty() {
         let mut diagnostics: Vec<Diagnostic> = lex_errors.iter().map(lex_diagnostic).collect();
@@ -210,6 +213,13 @@ fn collect_diagnostics(
     DocumentFindings::own(
         stack_limit_target_diagnostic(uri, &program, target, policy).into_iter().collect(),
     )
+}
+
+/// Whether the document is Actus source: a manifest, a lockfile or any other file
+/// a client sends is not analyzed as a program (REQ-DIAG-0017).
+fn is_actus_source(uri: &str) -> bool {
+    file_uri_to_path(uri)
+        .is_none_or(|path| path.extension().is_some_and(|extension| extension == "act"))
 }
 
 /// The `E1863` finding `actus check` reports when the document declares

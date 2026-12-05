@@ -279,6 +279,8 @@ its own opinion of a package.
   document gets the error at the import declaration through which the file is
   reached (BUG-0175). Every analysis of an open document publishes the list of
   that document, empty when it has no diagnostic.
+  A manifest or lockfile that does not load is placed on that file and the
+  document gets no follow-on error (REQ-DIAG-0016, ADR-0141).
 - [REQ-DIAG-0015] `actus/semanticModel` and `actus/memoryGraph` of a document
   of a package answer from the facts of that same analysis, split to the
   document's file with the code the MCP tools use, so a package file that

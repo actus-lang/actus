@@ -47,10 +47,14 @@ pub(crate) fn analyze_document_package(
     overlays: &OpenSources,
     target: &TargetSpec,
 ) -> Option<DocumentPackage> {
-    let configuration =
-        CompilerConfiguration::from_input_path_with_lockfile_policy(path, overlays.policy())
-            .ok()?;
     let session = overlay_session(overlays);
+    let configuration = match CompilerConfiguration::from_input_path_with_lockfile_policy(
+        path,
+        overlays.policy(),
+    ) {
+        Ok(configuration) => configuration,
+        Err(error) => return Some(configuration_failure(path, &error, session)),
+    };
     let module_roots = module_roots(&configuration);
     let package = |outcome| DocumentPackage {
         session: session.clone(),
@@ -76,6 +80,28 @@ pub(crate) fn analyze_document_package(
     let mut findings = Vec::new();
     let outcome = analyze_unit(&unit, &session, &mut findings).ok_or(findings);
     Some(package(outcome))
+}
+
+/// A document whose manifest or lockfile does not load: its package has no plan,
+/// and the failure is the finding of the analysis, which names the file that holds
+/// it (`Actus.toml` or `Actus.lock`). The document itself is not analyzed, because
+/// without its dependencies every import would fail and say nothing new.
+///
+/// REQ-DIAG-0016
+fn configuration_failure(
+    path: &Path,
+    error: &crate::configuration::ConfigurationError,
+    session: CompilationSession,
+) -> DocumentPackage {
+    let finding = Finding::from_configuration(&error.finding());
+    let project_root = error
+        .finding()
+        .manifest()
+        .and_then(Path::parent)
+        .or_else(|| path.parent())
+        .map(Path::to_owned)
+        .unwrap_or_default();
+    DocumentPackage { session, project_root, module_roots: Vec::new(), outcome: Err(vec![finding]) }
 }
 
 /// The compilation session of one analysis: the open documents are the text of

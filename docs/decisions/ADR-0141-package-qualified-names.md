@@ -463,6 +463,17 @@ use another language's terms.
 resolve by identity, and show the qualified name (`wire_home::frame`) when more
 than one declaration of the spelling is in scope.
 
+- [REQ-DIAG-0016] A manifest or a lockfile that does not load is a failure of the
+  analysis of the package of every document that belongs to it: the language
+  server publishes it on the file that holds it (`Actus.toml` or `Actus.lock`),
+  with the code `actus check` reports, and the documents of the package show no
+  error that only follows from the dependencies that did not load (bug 194). The
+  features that read other modules (hover and definition across modules,
+  completion, the code lens) answer nothing while the configuration fails.
+- [REQ-DIAG-0017] The language server analyzes a document as Actus source only
+  when it is an `.act` file; a manifest, a lockfile or any other file a client
+  sends gets no parse error.
+
 [D11] **Retired rule.** "A declaration name is unique in a program" (ADR-0110,
 section "Declaration identity", and the E1106/E1110 wording around it) is
 retired by this ADR. ADR-0108's sentence "The E1110 namespace rule is
@@ -876,7 +887,8 @@ Done (commit, content):
 | 4.1 | `27b49a45` | The repository reaches std as `std::<module>` and its path fixtures are library packages; no outcome changes. |
 | 4.2 | `6714981a` | The key of a path dependency names the package as a whole (REQ-PKG-0070); native symbols and type identities drop the key of every dependency. |
 | 4.3 | `0ff243c2` | A path dependency is a library package and never the standard library of the compiler (REQ-PKG-0071, REQ-PKG-0072); the `E1800` page lists the messages. |
-| 4.4 | this change | Documentation, ADRs and traceability of step 4: the guides, ADR-0139 and ADR-0140, the migration counts of this ADR. |
+| 4.4 | `68d0ecf8` | Documentation, ADRs and traceability of step 4: the guides, ADR-0139 and ADR-0140, the migration counts of this ADR. |
+| 5.1 | this change | The language server publishes a manifest or lockfile failure on its file and drops the follow-on source error; it does not analyze non-Actus documents (REQ-DIAG-0016, REQ-DIAG-0017, bug 194). |
 
 Not done: step 5 (full identity resolution in the tools, D10 (the language server
 shows no manifest error, bug 194, and member completion does not offer the fields
