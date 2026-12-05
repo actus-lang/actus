@@ -121,6 +121,13 @@ fn visit_local_dependency(
 ) -> Result<(), ConfigurationError> {
     let (package_root, dependency_manifest, child) =
         load_local_dependency(parent_manifest, &name, &relative_path, compiler_std_manifest)?;
+    super::path_dependency_checks::reject_compiler_owned_std(
+        &name,
+        &relative_path,
+        &dependency_manifest,
+        compiler_std_manifest,
+    )?;
+    super::path_dependency_checks::require_library(&name, &relative_path, &child, &package_root)?;
     validate_dependency_version(&name, version.as_deref(), &child.package.version)?;
     let child_source_root = dependency_source_root(&name, &child, &package_root)?;
     graph.roots.insert(name.clone(), child_source_root.clone());

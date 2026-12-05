@@ -170,7 +170,7 @@ fn a_key_that_is_not_a_module_name_is_rejected() {
 /// A package that is no library has no root file for `import <key>;` to reach,
 /// whatever module it names like the key.
 #[test]
-fn a_package_whose_module_is_named_like_its_key_is_no_longer_reached_without_a_root_file() {
+fn a_package_whose_module_is_named_like_its_key_is_no_longer_reached_without_being_a_library() {
     let root = root_of("module-key");
     write(&root, "Actus.toml", &manifest("old = { path = \"deps/old\" }\n"));
     write(
@@ -191,12 +191,12 @@ fn a_package_whose_module_is_named_like_its_key_is_no_longer_reached_without_a_r
         "deps/old/src/old/body.act",
         "\"\"\"Frame.\"\"\"\nopen verb frame(abs length: Int) -> Int { return length + 1; }\n",
     );
-    assert!(actus(&root, &["lock"]).status.success());
     let check = actus(&root, &["check"]);
     assert!(!check.status.success());
     let message = String::from_utf8_lossy(&check.stderr);
-    assert!(message.contains("E1101"), "{message}");
-    assert!(message.contains("src/lib.act"), "{message}");
+    assert!(message.contains("E1800"), "{message}");
+    assert!(message.contains("is not a library"), "{message}");
+    assert!(message.contains("`src/lib.act`"), "{message}");
     let _ = fs::remove_dir_all(root);
 }
 

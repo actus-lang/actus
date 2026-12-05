@@ -11,6 +11,7 @@ mod lockfile_registry;
 mod manifest;
 mod manifest_edit;
 mod msvc;
+mod path_dependency_checks;
 mod publishable;
 mod registries;
 mod registry_packages;

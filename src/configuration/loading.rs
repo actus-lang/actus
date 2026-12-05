@@ -254,7 +254,7 @@ fn validate_runtime_dependency_alias(
 ) -> Result<(), ConfigurationError> {
     if runtime == manifest::RuntimeProfile::Std && dependency_roots.contains_key("std") {
         return Err(ConfigurationError::new(
-            "dependency alias `std` conflicts with the builtin standard library".to_owned(),
+            super::path_dependency_checks::STD_KEY_MESSAGE.to_owned(),
         ));
     }
     Ok(())

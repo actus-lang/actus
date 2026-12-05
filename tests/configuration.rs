@@ -249,8 +249,12 @@ fn rejects_colliding_normalized_dependency_identity_names() {
     .expect("write root manifest");
     for (path, name) in [(first.join("Actus.toml"), "one-a"), (second.join("Actus.toml"), "one_a")]
     {
-        fs::write(path, format!("[package]\nname = \"{name}\"\nversion = \"1.0.0\"\n"))
-            .expect("write dependency manifest");
+        fs::write(
+            path,
+            format!("[package]\nname = \"{name}\"\nversion = \"1.0.0\"\nkind = \"library\"\n"),
+        )
+        .expect("write dependency manifest");
+        fs::write(root.join(name).join("src/lib.act"), "").expect("write dependency root file");
     }
 
     let error = CompilerConfiguration::from_manifest_strict(&root.join("Actus.toml"))
@@ -268,8 +272,9 @@ fn accepts_compiler_owned_standard_library_identity() {
     assert_eq!(identity.name, "std");
 }
 
+/// REQ-PKG-0072
 #[test]
-fn accepts_multiple_aliases_for_the_compiler_owned_standard_library() {
+fn rejects_aliases_for_the_compiler_owned_standard_library() {
     let _lock = configuration_test_lock();
     let root =
         std::env::temp_dir().join(format!("actus-identity-standard-aliases-{}", unique_suffix()));
@@ -285,10 +290,12 @@ fn accepts_multiple_aliases_for_the_compiler_owned_standard_library() {
         ),
     )
     .expect("write alias manifest");
-    let _ = actus::configuration::ActusLock::sync(&root.join("Actus.toml"));
-
-    CompilerConfiguration::from_manifest_strict(&root.join("Actus.toml"))
-        .expect("aliases for the compiler-owned standard library should load");
+    let error = CompilerConfiguration::from_manifest_strict(&root.join("Actus.toml"))
+        .expect_err("an alias for the compiler-owned standard library should be rejected");
+    assert_eq!(error.diagnostic().code(), "E1800");
+    let message = error.to_string();
+    assert!(message.contains("is the standard library of the compiler"), "{message}");
+    assert!(message.contains("`runtime = \"std\"` supplies `std::<module>`"), "{message}");
     fs::remove_dir_all(root).expect("remove alias fixture");
 }
 
@@ -633,9 +640,10 @@ fn rejects_dependency_alias_that_shadows_builtin_standard_library() {
     .expect("write root manifest");
     fs::write(
         dependency.join("Actus.toml"),
-        "[package]\nname = \"local_std\"\nversion = \"1.0.0\"\n",
+        "[package]\nname = \"local_std\"\nversion = \"1.0.0\"\nkind = \"library\"\n",
     )
     .expect("write dependency manifest");
+    fs::write(dependency.join("src/lib.act"), "").expect("write dependency root file");
 
     let error = CompilerConfiguration::from_manifest_read_only(&root.join("Actus.toml"))
         .expect_err("builtin std alias must not be shadowed");
