@@ -5,8 +5,7 @@ use crate::ast::{Program, TopLevelDecl};
 use super::super::identity::ModuleNamespace;
 use super::super::plan::ModuleCompilationPlan;
 use super::super::types::ModuleError;
-use super::super::validation::export_identity;
-use super::types::{declaration_type_dependencies, type_declaration_identity};
+use super::types::{declaration_key, declaration_type_dependencies, declared_name};
 use super::units::dependency_declaration;
 pub use super::units::{ModuleObjectOwner, ModuleObjectUnit};
 
@@ -112,11 +111,8 @@ fn implementation_declarations(
         .cloned()
         .collect::<Vec<_>>();
     let mut imported_paths = HashSet::new();
-    let mut declaration_identities = local_declarations
-        .iter()
-        .filter_map(export_identity)
-        .map(|(kind, name)| (kind.to_owned(), name))
-        .collect::<HashSet<_>>();
+    let mut declaration_identities =
+        local_declarations.iter().filter_map(declaration_key).collect::<HashSet<_>>();
     append_imported_declarations(
         module,
         module,
@@ -141,7 +137,7 @@ fn implementation_declarations(
         &mut declaration_identities,
         &mut declarations,
     );
-    declaration_identities.extend(declarations.iter().filter_map(type_declaration_identity));
+    declaration_identities.extend(declarations.iter().filter_map(declaration_key));
     append_generic_type_declarations(
         compilation,
         generic_types,
@@ -188,8 +184,8 @@ fn append_friend_import_aliases(
                 module.identity().namespace().symbol_prefix(),
                 &module.implementation().declarations,
             );
-            let Some((kind, name)) = export_identity(&imported) else { continue };
-            if declaration_identities.insert((kind.to_owned(), name)) {
+            let Some(key) = declaration_key(&imported) else { continue };
+            if declaration_identities.insert(key) {
                 declarations.push(imported);
             }
         }
@@ -217,8 +213,7 @@ fn append_shared_internal_declarations(
         if !include {
             continue;
         }
-        let Some((kind, name)) = export_identity(declaration) else { continue };
-        let identity = (kind.to_owned(), name);
+        let Some(identity) = declaration_key(declaration) else { continue };
         if declaration_identities.insert(identity) {
             declarations.push(declaration.clone());
         }
@@ -265,7 +260,7 @@ fn append_generic_type_declaration(
     else {
         return;
     };
-    if let Some(identity) = type_declaration_identity(declaration)
+    if let Some(identity) = declaration_key(declaration)
         && declaration_identities.insert(identity)
     {
         let declaration = declaration.clone();
@@ -371,7 +366,7 @@ fn append_dependency_declaration(
     declarations: &mut Vec<TopLevelDecl>,
 ) {
     if !selected.is_empty()
-        && export_identity(declaration)
+        && declared_name(declaration)
             .is_none_or(|(_, name)| !selected.iter().any(|item| item == &name))
     {
         return;
@@ -400,8 +395,8 @@ fn append_declaration_if_new(
     declaration_identities: &mut HashSet<(String, String)>,
     declarations: &mut Vec<TopLevelDecl>,
 ) {
-    let Some((kind, name)) = export_identity(&declaration) else { return };
-    if declaration_identities.insert((kind.to_owned(), name)) {
+    let Some(identity) = declaration_key(&declaration) else { return };
+    if declaration_identities.insert(identity) {
         declarations.push(declaration);
     }
 }
@@ -474,7 +469,7 @@ fn exported_dependency_declaration(
     friend: bool,
     namespace: Option<&str>,
 ) -> Option<TopLevelDecl> {
-    let (kind, name) = export_identity(declaration)?;
+    let (kind, name) = declared_name(declaration)?;
     (friend || dependency.exports().contains(kind, &name)).then(|| {
         dependency_declaration(
             declaration,

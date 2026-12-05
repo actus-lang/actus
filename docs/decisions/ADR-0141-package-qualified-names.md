@@ -307,6 +307,14 @@ for good by D5 and D7 together.
   because no program can yet declare two types of one name (E1110); the later
   sub-steps accept them.
 
+- [REQ-CG-0019] The object plan holds the struct, enum, pack and role
+  declarations of a module by their identity: two types are two entries and one
+  type is one entry, whatever the spelling plan annotation gave them, and a type
+  that a module's imports export is found under the name its module wrote, not
+  under its spelling. Step 3.4a changes no outcome, because no program can yet
+  declare two types of one name; the object of a module that imports two modules
+  with an identical enum holds both.
+
 [D6] **Native contracts keep their written name.** `extern "C"` declarations
 name a C symbol, which has one meaning in the program. Two declarations of one C
 symbol are one declaration only when their roles, types and return type are
@@ -777,7 +785,8 @@ Done (commit, content):
 | 2.7 | `87796bfb` | The documentation sweep: ADR-0108, ADR-0110, ADR-0139, the packages guide and this ADR. |
 | 3.1 | `76bde908` | Type declarations and every type position carry identity (REQ-TYPE-0025); no outcome changes. |
 | 3.2 | `8e251f81` | One program spelling per type identity (REQ-TYPE-0026); no outcome changes. |
-| 3.3 | this change | The analysis and the layouts keep a declaration's own spelling (REQ-TYPE-0026); no outcome changes. |
+| 3.3 | `8cb3d954` | The analysis and the layouts keep a declaration's own spelling (REQ-TYPE-0026); no outcome changes. |
+| 3.4a | this change | The object plan holds types by identity (REQ-CG-0019); no outcome changes. |
 
 Not done: step 3 (types: struct, enum, pack and role of one name in two
 modules, and the removal of the bare-member lookup of REQ-MOD-0010), step 4 (one

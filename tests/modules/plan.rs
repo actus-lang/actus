@@ -489,3 +489,40 @@ fn hierarchical_child_implementation_has_one_parent_object_owner() {
     }));
     assert_eq!(objects.units()[1].exported_verbs(), &["read".to_owned()]);
 }
+
+/// REQ-CG-0019
+#[test]
+fn the_object_of_a_module_holds_both_types_of_one_name_that_its_imports_export() {
+    let fixture = Fixture::new();
+    fixture.write("left/left.act", "open api;");
+    fixture.write("left/api.act", "open enum SharedError { Missing, }");
+    fixture.write("right/right.act", "open api;");
+    fixture.write("right/api.act", "open enum SharedError { Missing, }");
+    fixture.write("user/user.act", "open api;");
+    fixture
+        .write("user/api.act", "import left; import right; open verb ping() -> Int { return 1; }");
+    let (tokens, errors) = scan("import user; verb main() -> Int { return user::ping(); }");
+    assert!(errors.is_empty());
+    let program = parse(tokens).unwrap();
+    let plan = build_compilation_plan(&program, &ModuleResolver::new(&fixture.0)).unwrap();
+    let objects = plan.object_plan().unwrap();
+    let user = objects
+        .units()
+        .iter()
+        .find(|unit| matches!(unit.owner(), ModuleObjectOwner::Imported { module_path } if module_path == "user"))
+        .expect("the user unit");
+    let enums = user
+        .program()
+        .declarations
+        .iter()
+        .filter_map(|declaration| match declaration {
+            actus::ast::TopLevelDecl::Enum(definition) => Some(definition.name.clone()),
+            _ => None,
+        })
+        .collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(
+        enums.into_iter().collect::<Vec<_>>(),
+        vec!["left::SharedError".to_owned(), "right::SharedError".to_owned()],
+        "the object of `user` holds the enum of each module it imports"
+    );
+}
