@@ -225,6 +225,17 @@ without writing the name unqualified is not an error. Proposed code: `E1155`
 ("ambiguous unqualified name"; the next free code at this commit, decided by the
 owner).
 
+- [REQ-MOD-0007] An unqualified spelling of a verb or a constant that two offers
+  can answer is `E1155` at the spelling, in the program's own file and in every
+  module of a unit alike. The offers are a declaration of the module itself (an
+  own declaration never hides an opened one) and the exports of the other units
+  that an `open` import, or an import that selects the name, written in that
+  module brings in. The message names every offering module and gives the
+  qualified spelling of each. Two offers without an unqualified use, a plain
+  import, and a qualified use are not errors. Two `extern "C"` declarations of
+  one C symbol are one declaration and not offers. Structs, enums, packs and
+  roles are not checked until the type step.
+
 [D5] **Identical declarations are never merged.** Two declarations of a verb,
 struct, enum, pack, role or constant in different modules are two declarations,
 whatever their text. `has_identical_imported_declaration` and the identical

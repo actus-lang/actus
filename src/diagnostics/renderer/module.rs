@@ -1,5 +1,6 @@
 use crate::diagnostics::DiagnosticCode;
 use crate::lexer::SourceSpan;
+use crate::modules::ScopeViolation;
 use crate::modules::{ModuleError, ModuleResolutionError, PrivateCause};
 
 use crate::diagnostics::DiagnosticRelatedLocation;
@@ -32,8 +33,13 @@ pub fn module_diagnostic(error: &ModuleError) -> Diagnostic {
                 .with_source_path(path.display().to_string())
         }
         ModuleError::OutOfScopeReference(violation) => {
-            module_error(visibility_code(error), error.to_string(), violation.span)
-                .with_source_path(violation.path.display().to_string())
+            let diagnostic =
+                module_error(visibility_code(error), error.to_string(), violation.span);
+            if violation.path.as_os_str().is_empty() {
+                diagnostic
+            } else {
+                diagnostic.with_source_path(violation.path.display().to_string())
+            }
         }
         ModuleError::ConfigurationImport { .. }
         | ModuleError::ConfigurationRuntimeDeclaration { .. }
@@ -141,7 +147,10 @@ fn private_access_diagnostic(error: &ModuleError) -> Diagnostic {
 fn visibility_code(error: &ModuleError) -> DiagnosticCode {
     match error {
         ModuleError::ConflictingOpening { .. } => DiagnosticCode::MODULE_CONFLICTING_OPENING,
-        ModuleError::OutOfScopeReference(_) => DiagnosticCode::MODULE_OUT_OF_SCOPE_REFERENCE,
+        ModuleError::OutOfScopeReference(violation) => match violation.reason {
+            ScopeViolation::AmbiguousName { .. } => DiagnosticCode::AMBIGUOUS_UNQUALIFIED_NAME,
+            _ => DiagnosticCode::MODULE_OUT_OF_SCOPE_REFERENCE,
+        },
         _ => DiagnosticCode::MODULE_PRIVATE_DECLARATION_ACCESS,
     }
 }
