@@ -2,6 +2,10 @@ pub(super) mod code_lens;
 pub(super) mod completion;
 pub(super) mod completion_members;
 pub(super) mod completion_scope;
+// The index is built by the package analysis; the editor features use it from step 5.3 of
+// ADR-0141 on.
+#[cfg_attr(not(test), expect(dead_code, unused_imports, reason = "used from 5.3"))]
+pub(super) mod declaration_index;
 pub(super) mod definition;
 pub(super) mod diagnostics;
 pub(super) mod formatting;
