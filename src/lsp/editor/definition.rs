@@ -104,6 +104,32 @@ fn indexed_definition(
     Some(location(&path_to_file_uri(&entry.path), &source, entry.name_span, documentation))
 }
 
+/// The declaration of `qualified_name` that the file itself holds: none for a name
+/// written after a module, which is that module's declaration and never a declaration
+/// of the file with the same name (REQ-DIAG-0019). `current` says whether `program`
+/// is the program of the text, whose spans are the text's own.
+fn declared_in_file(
+    source: &str,
+    tokens: &[Token],
+    program: &Program,
+    current: bool,
+    qualified_name: &str,
+    offset: usize,
+) -> Option<SourceSpan> {
+    let (namespace, name) = qualified_name.rsplit_once("::").unzip();
+    let name = name.unwrap_or(qualified_name);
+    if namespace
+        .is_some_and(|namespace| super::definition_imports::is_import_binding(program, namespace))
+    {
+        return None;
+    }
+    if current {
+        local_definition(source, program, name, offset)
+    } else {
+        relocated_definition(tokens, program, name)
+    }
+}
+
 /// The order of the search: a place the identity index names, a parameter or local
 /// binding in scope, then a declaration of the same file, then of a sibling file,
 /// then an import.
@@ -129,10 +155,8 @@ fn resolve_definitions(
     let Some(program) = parsed.as_ref().or(knowledge.last_valid.as_ref()) else {
         return Vec::new();
     };
-    let local = match &parsed {
-        Some(program) => local_definition(source, program, &name, offset),
-        None => relocated_definition(&tokens, program, &name),
-    };
+    let local =
+        declared_in_file(source, &tokens, program, parsed.is_some(), &qualified_name, offset);
     if let Some(span) = local {
         let documentation = super::hover::contract_documentation_for_name(program, &name);
         return vec![location(uri, source, span, documentation)];

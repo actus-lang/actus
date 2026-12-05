@@ -429,3 +429,47 @@ fn member_completion_offers_the_receiver_verb_of_that_module_as_a_qualified_call
         let _ = fs::remove_dir_all(root);
     }
 }
+
+/// A file with its own `make` and an error elsewhere, so that the package does
+/// not check and no analysis answers: the name lookup is all there is.
+const OWN_MAKE_UNCHECKED: &str = "import left;\n\n\"\"\"Makes three, in the program.\"\"\"\nverb make(abs n: Int) -> Int {\n    return 3;\n}\n\n\"\"\"Entry.\"\"\"\nverb main() -> Int {\n    erg flag: Bool = 1;\n    erg a: left::Header = left::make(n: abs 1);\n    return make(n: abs 2);\n}\n";
+
+/// REQ-DIAG-0019
+///
+/// Without an analysis, hover of a name written after a module is that module's
+/// declaration, not the file's own declaration of the name.
+#[test]
+fn hover_after_a_module_follows_the_qualifier_without_an_analysis() {
+    let root = project(OWN_MAKE_UNCHECKED);
+    let text = OWN_MAKE_UNCHECKED;
+    let hover = hover_text(&ask(&root, text, "textDocument/hover", "left::make", json!({})));
+    assert!(hover.starts_with("```actus\nverb make(abs n: Int) -> Header\n```"), "{hover}");
+    let _ = fs::remove_dir_all(root);
+}
+
+/// REQ-DIAG-0019
+///
+/// Without an analysis, definition of a name written after a module is that
+/// module's declaration, not the file's own declaration of the name.
+#[test]
+fn definition_after_a_module_follows_the_qualifier_without_an_analysis() {
+    let root = project(OWN_MAKE_UNCHECKED);
+    let text = OWN_MAKE_UNCHECKED;
+    let definition = ask(&root, text, "textDocument/definition", "left::make", json!({}));
+    assert!(definition["uri"].as_str().expect("one location").ends_with("left/body.act"));
+    let _ = fs::remove_dir_all(root);
+}
+
+/// REQ-DIAG-0019
+///
+/// The same package: the unqualified name is still the file's own verb.
+#[test]
+fn hover_and_definition_of_an_unqualified_name_stay_the_own_verb_without_an_analysis() {
+    let root = project(OWN_MAKE_UNCHECKED);
+    let text = OWN_MAKE_UNCHECKED;
+    let hover = hover_text(&ask(&root, text, "textDocument/hover", "return make", json!({})));
+    assert!(hover.starts_with("```actus\nverb make(abs n: Int) -> Int\n```"), "{hover}");
+    let definition = ask(&root, text, "textDocument/definition", "return make", json!({}));
+    assert!(definition["uri"].as_str().expect("one location").ends_with("main.act"));
+    let _ = fs::remove_dir_all(root);
+}

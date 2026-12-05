@@ -83,7 +83,8 @@ fn leading_hover(named: &Named<'_>) -> Option<super::HoverInfo> {
 }
 
 /// A declaration: by identity when the package checks, else by name in the file and
-/// in the imports (several offers are listed, REQ-DIAG-0019).
+/// in the imports (several offers are listed, a name written after a module is that
+/// module's, REQ-DIAG-0019).
 fn declaration_hover(
     named: &Named<'_>,
     overlays: &OpenSources,
@@ -98,11 +99,16 @@ fn declaration_hover(
     {
         return Some(hover(contents));
     }
-    let mut info = match intrinsic_info(name).or_else(|| local_info(source, program, name, offset))
-    {
+    let namespace = qualifier_before(tokens, span);
+    // A name written after a module is that module's declaration, never a
+    // declaration of the file that has the same name.
+    let after_module = namespace.as_deref().is_some_and(|namespace| {
+        super::super::definition_imports::is_import_binding(program, namespace)
+    });
+    let local = || (!after_module).then(|| local_info(source, program, name, offset)).flatten();
+    let mut info = match intrinsic_info(name).or_else(local) {
         Some(info) => info,
         None => {
-            let namespace = qualifier_before(tokens, span);
             let mut offers =
                 imported_infos(uri, program, namespace.as_deref(), name, overlays, target);
             if offers.len() > 1 {

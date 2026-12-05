@@ -81,3 +81,15 @@ fn import_definition(
     }
     None
 }
+
+/// Whether `namespace` is the binding of an import of `program`: the name written
+/// before `::` then names that module, and no declaration of the file itself.
+///
+/// REQ-DIAG-0019
+pub(super) fn is_import_binding(program: &Program, namespace: &str) -> bool {
+    program.declarations.iter().any(|declaration| {
+        let TopLevelDecl::Import(import) = declaration else { return false };
+        let binding = import.alias.as_deref().or_else(|| import.path.rsplit("::").next());
+        binding == Some(namespace)
+    })
+}
