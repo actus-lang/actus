@@ -8,6 +8,7 @@ mod definition_imports;
 pub(super) mod diagnostics;
 pub(super) mod formatting;
 pub(super) mod hover;
+mod imported_programs;
 pub(super) mod navigation;
 pub(super) mod package_analysis;
 pub(super) mod package_failure;

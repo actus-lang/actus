@@ -494,6 +494,13 @@ than one declaration of the spelling is in scope.
   are read). Its label and the types in it are qualified when the name has a twin
   in the package (`left::make(abs n: Int) -> left::Header`); otherwise they are
   plain. A call with no module before it is answered as before.
+- [REQ-DIAG-0022] Member completion after `a.` offers the fields of the struct that
+  the type of `a` names: for a type written after a module (`left::Header`) the
+  struct that the import bound as `left` exports, for a type written alone the
+  struct of the document and its sibling files, and when none of them declares it
+  the struct that an `open` import exports. The detail of a field names the struct
+  as written (`field of right::Header: ...`). The verbs that take such a struct as
+  `self` are offered as a call qualified with the module when the type was.
 
 [D11] **Retired rule.** "A declaration name is unique in a program" (ADR-0110,
 section "Declaration identity", and the E1106/E1110 wording around it) is
@@ -912,7 +919,8 @@ Done (commit, content):
 | 5.1 | `bd36c477` | The language server publishes a manifest or lockfile failure on its file and drops the follow-on source error; it does not analyze non-Actus documents (REQ-DIAG-0016, REQ-DIAG-0017, bug 194). |
 | 5.2 | `f4b711d2` | The package analysis holds an index of declarations by identity and of their uses, built from the annotated programs; no tool output changes (REQ-DIAG-0018). |
 | 5.3 | `0ddef280` | Go to Definition and hover resolve through the identity index; a name that two opened modules offer has every candidate; a declaration with a twin is shown qualified (REQ-DIAG-0019, REQ-DIAG-0020). |
-| 5.4 | this change | Signature help of a call written after a module gives the signature of that module's verb, qualified when its name has a twin (REQ-DIAG-0021). |
+| 5.4 | `dad6722d` | Signature help of a call written after a module gives the signature of that module's verb, qualified when its name has a twin (REQ-DIAG-0021). |
+| 5.5 | this change | Member completion offers the fields of a struct that another module declares, by the module the type is written after or the `open` import that exports it (REQ-DIAG-0022). |
 
 Not done: step 5 (full identity resolution in the tools, D10 (the language server
 shows no manifest error, bug 194, and member completion does not offer the fields

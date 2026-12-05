@@ -58,10 +58,10 @@ offer has both declarations as its definition, hover lists each offer with the
 qualified spellings that say which one is meant, and such a name is not renamed and
 has no references. A declaration whose name has a twin in the package is shown by its
 qualified name in hover (`verb left::make(abs n: Int) -> left::Header`); a unique name
-is shown as written. The tools do not resolve a name by identity in every position
-yet (ADR-0141 step 5): member completion still works by name, and
-member completion offers the fields of a struct declared in the program or in a
-sibling file of the directory, not of a type that another module declares.
+is shown as written. Member completion offers the fields of a struct declared in
+the program or in a sibling file of the directory, and of a struct that an import
+exports, by the module the type is written after (`left::Header`) or the `open`
+import that exports it.
 The MCP tools `check`, `signature` and `binding_state` report each module's own
 types (`left::Header`, `right::Header`).
 

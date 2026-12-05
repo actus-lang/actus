@@ -74,8 +74,14 @@ pub(super) fn resolved_program(
     target: &TargetSpec,
 ) -> Option<crate::ast::Program> {
     let mut resolved = crate::semantic::filter_program_for_target_checked(program, target).ok()?;
-    crate::modules::DeclarationRegistry::resolve_standalone(&mut resolved);
+    resolve_names(&mut resolved);
     Some(resolved)
+}
+
+/// The names of a program resolved without a compilation plan, for a program of
+/// another module that completion reads.
+pub(super) fn resolve_names(program: &mut crate::ast::Program) {
+    crate::modules::DeclarationRegistry::resolve_standalone(program);
 }
 
 /// Where the cursor is in the text of the document.

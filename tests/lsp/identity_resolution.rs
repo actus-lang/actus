@@ -282,3 +282,150 @@ fn signature_help_keeps_the_answer_by_name_without_an_import_qualifier() {
     }
     let _ = fs::remove_dir_all(root);
 }
+
+/// `main` with a receiver `a` of the type of `left`, and `a.` being typed.
+const MEMBER_LEFT: &str = "import left;\nimport right;\n\n\"\"\"Reads a member.\"\"\"\nverb main() -> Int {\n    erg a: left::Header = left::make(n: abs 1);\n    a.\n    return 0;\n}\n";
+/// The same with the type of `right`.
+const MEMBER_RIGHT: &str = "import left;\nimport right;\n\n\"\"\"Reads a member.\"\"\"\nverb main() -> Int {\n    erg a: right::Header = right::make(n: abs 2);\n    a.\n    return 0;\n}\n";
+
+/// The labels of the fields (kind 5) that completion offers after `marker` in the
+/// file `relative` of the package, which holds `text`.
+fn fields_after(root: &Path, relative: &str, text: &str, marker: &str) -> Vec<String> {
+    let path = root.join(relative);
+    let stdout = run_lsp(vec![
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}),
+        json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":file_uri(&path),"version":1,"text":text}}}),
+        json!({"jsonrpc":"2.0","id":2,"method":"textDocument/completion","params":{"textDocument":{"uri":file_uri(&path)},"position":position_after(text, marker)}}),
+        json!({"jsonrpc":"2.0","id":99,"method":"shutdown","params":null}),
+        json!({"jsonrpc":"2.0","method":"exit","params":null}),
+    ]);
+    let items = response_with_id(&stdout, 2)["result"].clone();
+    let items = items.as_array().unwrap_or_else(|| panic!("no items: {items}")).clone();
+    items
+        .iter()
+        .filter(|item| item["kind"] == 5)
+        .filter_map(|item| item["label"].as_str().map(str::to_owned))
+        .collect()
+}
+
+/// REQ-DIAG-0022
+///
+/// `a.` offers the fields of the struct that the type of `a` names, the one of the
+/// module that declares it when two modules declare the name.
+#[test]
+fn member_completion_offers_the_fields_of_the_struct_of_that_module() {
+    for (text, expected) in [(MEMBER_LEFT, "length"), (MEMBER_RIGHT, "width")] {
+        let root = project(text);
+        assert_eq!(fields_after(&root, "src/main.act", text, "    a.\n"), [expected]);
+        let _ = fs::remove_dir_all(root);
+    }
+}
+
+/// REQ-DIAG-0022
+///
+/// Inside a file of the module, an unqualified type is the module's own struct.
+#[test]
+fn member_completion_in_a_module_file_offers_the_fields_of_its_own_struct() {
+    let root = project(UNIQUE);
+    let text = "\"\"\"Reads a member.\"\"\"\nopen verb read(abs h: Header) -> Int {\n    h.\n    return 0;\n}\n";
+    let body = format!("{}\n{text}", module("right", "width"));
+    assert_eq!(fields_after(&root, "src/right/body.act", &body, "    h.\n"), ["width"]);
+    let _ = fs::remove_dir_all(root);
+}
+
+/// `main` with `left` opened and an unqualified receiver type.
+const MEMBER_OPENED: &str = "import { open left };\n\n\"\"\"Reads a member.\"\"\"\nverb main() -> Int {\n    erg a: Header = make(n: abs 1);\n    a.\n    return 0;\n}\n";
+
+/// REQ-DIAG-0022
+///
+/// An unqualified type that no file of the document declares is the struct that an
+/// `open` import exports.
+#[test]
+fn member_completion_offers_the_fields_of_a_struct_of_an_open_import() {
+    let root = project(MEMBER_OPENED);
+    assert_eq!(fields_after(&root, "src/main.act", MEMBER_OPENED, "    a.\n"), ["length"]);
+    let _ = fs::remove_dir_all(root);
+}
+
+/// REQ-DIAG-0022
+///
+/// The detail of a field names the struct with the module it was written after.
+#[test]
+fn member_completion_names_the_module_in_the_detail_of_a_field() {
+    let root = project(MEMBER_RIGHT);
+    let path = root.join("src/main.act");
+    let stdout = run_lsp(vec![
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}),
+        json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":file_uri(&path),"version":1,"text":MEMBER_RIGHT}}}),
+        json!({"jsonrpc":"2.0","id":2,"method":"textDocument/completion","params":{"textDocument":{"uri":file_uri(&path)},"position":position_after(MEMBER_RIGHT, "    a.\n")}}),
+        json!({"jsonrpc":"2.0","id":99,"method":"shutdown","params":null}),
+        json!({"jsonrpc":"2.0","method":"exit","params":null}),
+    ]);
+    let items = response_with_id(&stdout, 2)["result"].clone();
+    let field = items
+        .as_array()
+        .expect("items")
+        .iter()
+        .find(|item| item["kind"] == 5)
+        .unwrap_or_else(|| panic!("no field: {items}"));
+    let detail = field["detail"].as_str().expect("detail");
+    assert!(detail.starts_with("field of right::Header: "), "{detail}");
+    let _ = fs::remove_dir_all(root);
+}
+
+/// A package in which both modules also declare `read`, a verb that takes the
+/// struct of its own module as `self`.
+fn project_with_readers(main: &str) -> PathBuf {
+    let root = project(main);
+    for (name, field) in [("left", "length"), ("right", "width")] {
+        let body = root.join(format!("src/{name}/body.act"));
+        let mut text = fs::read_to_string(&body).expect("read body");
+        text.push_str(&format!(
+            "\n\"\"\"Reads the {field} of the {name} header.\"\"\"\nopen verb read(abs self: Header) -> Int {{\n    return self.{field};\n}}\n"
+        ));
+        fs::write(body, text).expect("write body");
+    }
+    root
+}
+
+/// The `(label, detail)` of the receiver verbs (kind 3) that completion offers
+/// after `a.` in `text`.
+fn receiver_verbs(root: &Path, text: &str) -> Vec<(String, String)> {
+    let path = root.join("src/main.act");
+    let stdout = run_lsp(vec![
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}),
+        json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":file_uri(&path),"version":1,"text":text}}}),
+        json!({"jsonrpc":"2.0","id":2,"method":"textDocument/completion","params":{"textDocument":{"uri":file_uri(&path)},"position":position_after(text, "    a.\n")}}),
+        json!({"jsonrpc":"2.0","id":99,"method":"shutdown","params":null}),
+        json!({"jsonrpc":"2.0","method":"exit","params":null}),
+    ]);
+    let items = response_with_id(&stdout, 2)["result"].clone();
+    items
+        .as_array()
+        .unwrap_or_else(|| panic!("no items: {items}"))
+        .iter()
+        .filter(|item| item["kind"] == 3 && item["data"]["kind"] == "receiver-verb")
+        .map(|item| {
+            (
+                item["label"].as_str().expect("label").to_owned(),
+                item["detail"].as_str().expect("detail").to_owned(),
+            )
+        })
+        .collect()
+}
+
+/// REQ-DIAG-0022
+///
+/// The verb that takes the struct of the module as `self` is offered as a call
+/// written after that module, and the verb of the other module is not.
+#[test]
+fn member_completion_offers_the_receiver_verb_of_that_module_as_a_qualified_call() {
+    for (text, module) in [(MEMBER_LEFT, "left"), (MEMBER_RIGHT, "right")] {
+        let root = project_with_readers(text);
+        assert_eq!(
+            receiver_verbs(&root, text),
+            [("read".to_owned(), format!("{module}::read(self: abs a, )"))]
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+}
