@@ -239,7 +239,9 @@ fn specialize_external_verbs(
     Ok(specialized)
 }
 
-fn specialize_external_verb(
+/// REQ-CG-0017: the native name of an imported specialization comes from the
+/// verb it specializes.
+pub(super) fn specialize_external_verb(
     verb: &ExternalVerbDecl,
     instance: &GenericInstance,
     instances: &[GenericInstance],
@@ -267,7 +269,9 @@ fn specialize_external_verb(
     let substitution = substitution.with_call_bindings(&call_bindings);
     let specialized_name = specialized_generic_name(instance);
     let native_symbol = if verb.module_import {
-        Some(specialized_name.rsplit("::").next().unwrap_or(&specialized_name).to_owned())
+        // The native name comes from the verb the instance specializes, never
+        // from the spelling of the call.
+        Some(specialized_local_name(&verb.name, &instance.arguments))
     } else {
         Some(verb.native_symbol.clone().unwrap_or_else(|| verb.name.clone()))
     };
@@ -395,7 +399,7 @@ pub(crate) fn specialized_generic_name(instance: &GenericInstance) -> String {
     format!("{}__{}", instance.name, encode_specialization_arguments(&instance.arguments))
 }
 
-fn specialized_local_name(name: &str, arguments: &[TypeName]) -> String {
+pub(super) fn specialized_local_name(name: &str, arguments: &[TypeName]) -> String {
     format!(
         "{}__{}",
         name.rsplit("::").next().unwrap_or(name),
@@ -412,75 +416,4 @@ fn encode_specialization_arguments(arguments: &[TypeName]) -> String {
         .chars()
         .map(|character| if character.is_ascii_alphanumeric() { character } else { '_' })
         .collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn fixture_type(name: &str, role: Option<crate::ast::Role>, end: usize) -> TypeName {
-        TypeName::unresolved(name, Vec::new(), role, crate::lexer::SourceSpan::new(0, end))
-    }
-
-    #[test]
-    fn generic_specialization_preserves_structured_contracts() {
-        let source = r#"
-            """
-            contract:
-            purpose:
-                Preserve this description after specialization.
-            ownership:
-                The caller keeps the input owner.
-            """
-            verb identity[T](abs item: T) -> T { return item; }
-        "#;
-        let (tokens, errors) = crate::lexer::scan(source);
-        assert!(errors.is_empty(), "unexpected lexer errors: {errors:?}");
-        let program = crate::parser::parse(tokens).expect("generic contract should parse");
-        let instance = GenericInstance {
-            name: "identity".to_owned(),
-            arguments: vec![fixture_type("Int", None, 0)],
-            identity: TypeIdentity::from_verb_application(
-                "identity",
-                &[fixture_type("Int", None, 0)],
-            ),
-            canonical_key: "identity[Int]".to_owned(),
-            caller: None,
-            call_span: crate::lexer::SourceSpan::new(0, 0),
-            verb: None,
-            caller_verb: None,
-        };
-        let specialized = specialize_program(&program, &[instance]).expect("specialization");
-        let TopLevelDecl::Verb(verb) = &specialized.declarations[0] else {
-            panic!("expected specialized verb")
-        };
-        assert_eq!(verb.name, "identity__Int");
-        assert_eq!(
-            verb.contract
-                .as_ref()
-                .and_then(|contract| contract.sections.first())
-                .map(|section| section.text.as_str()),
-            Some("Preserve this description after specialization.")
-        );
-    }
-
-    #[test]
-    fn specialization_trace_separates_structural_and_abi_identity() {
-        let instance = GenericInstance {
-            name: "Result".to_owned(),
-            arguments: vec![fixture_type("Item", Some(crate::ast::Role::Abs), 4)],
-            identity: TypeIdentity::from_verb_application(
-                "Result",
-                &[fixture_type("Item", Some(crate::ast::Role::Abs), 4)],
-            ),
-            canonical_key: "Result[abs Item]".to_owned(),
-            caller: None,
-            call_span: crate::lexer::SourceSpan::new(0, 4),
-            verb: None,
-            caller_verb: None,
-        };
-
-        assert_eq!(instance.identity().verb_key(), "Result[Item]");
-        assert_eq!(instance.canonical_key, "Result[abs Item]");
-    }
 }

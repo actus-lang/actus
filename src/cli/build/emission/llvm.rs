@@ -99,27 +99,15 @@ fn llvm_module_bindings_with_policy(
                 name.clone(),
                 symbol.as_str().to_owned(),
             ));
-            for instance in
-                crate::codegen::generic_instances_of_verb(unit.program(), name, generic_instances)
-            {
-                let specialized_full = crate::codegen::specialized_generic_name(instance);
-                let specialized = specialized_full
-                    .rsplit("::")
-                    .next()
-                    .unwrap_or(specialized_full.as_str())
-                    .to_owned();
-                let symbol = SymbolIdentity::new(
+            bindings.extend(
+                crate::codegen::specialized_symbol_bindings(
                     unit.namespace().symbol_prefix(),
-                    SymbolKind::Verb,
-                    &specialized,
+                    unit.program(),
+                    name,
+                    generic_instances,
                 )
-                .map_err(|error| BackendEmitError(error.to_string()))?;
-                bindings.push((
-                    unit.namespace().symbol_prefix().to_owned(),
-                    specialized,
-                    symbol.as_str().to_owned(),
-                ));
-            }
+                .map_err(|error| BackendEmitError(error.to_string()))?,
+            );
         }
     }
     Ok(if prefer_first_unique_source {

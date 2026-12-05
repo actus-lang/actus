@@ -266,6 +266,11 @@ not by the last segment of the spelling.
   a compiler error at code generation, never the raw source name left for the
   linker to reject. A declaration written as `extern "C"` has no provider: it
   names its C symbol.
+- [REQ-CG-0017] The native name of a generic specialization is built from the
+  verb it specializes and the instance arguments, and the instance belongs to
+  its verb by declaration identity. The spelling of the call that reached the
+  instance (a qualifier, an alias, the last segment of the instance name) never
+  names a specialization or selects its verb.
 
 [D8] **One local-name rule for dependencies.** The key of a dependency in
 `Actus.toml`, path or registry, names the package as a whole: `import <local>;`
