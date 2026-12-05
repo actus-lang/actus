@@ -18,16 +18,10 @@ struct ProjectOptions {
     path: PathBuf,
 }
 
-pub(super) fn new_command(mut arguments: impl Iterator<Item = String>) -> i32 {
-    let Some(name) = arguments.next() else {
-        errln!("error: missing project name");
-        return 2;
-    };
-    if super::input::is_option_like(&name) {
-        errln!("error: {}", super::input::argument_error("new", &name));
-        return 2;
-    }
-    let options = match parse_options(&name, arguments, true) {
+/// `actus new` takes the project name and its options in either order: the name is
+/// the one argument that is not an option (BUG-0188).
+pub(super) fn new_command(arguments: impl Iterator<Item = String>) -> i32 {
+    let options = match parse_options(arguments, true) {
         Ok(options) => options,
         Err(error) => {
             errln!("error: {error}");
@@ -38,12 +32,15 @@ pub(super) fn new_command(mut arguments: impl Iterator<Item = String>) -> i32 {
         errln!("error: project path `{}` already exists", options.path.display());
         return 1;
     }
-    let package_name = Path::new(&name)
+    let package_name = options
+        .path
         .file_name()
         .and_then(|name| name.to_str())
         .filter(|name| !name.is_empty())
-        .unwrap_or(&name);
-    if let Err(error) = create_project(&options.path, package_name, &options) {
+        .or_else(|| options.path.to_str())
+        .unwrap_or_default()
+        .to_owned();
+    if let Err(error) = create_project(&options.path, &package_name, &options) {
         errln!("error: {error}");
         return 1;
     }
@@ -52,8 +49,8 @@ pub(super) fn new_command(mut arguments: impl Iterator<Item = String>) -> i32 {
     0
 }
 
-pub(super) fn init_command(mut arguments: impl Iterator<Item = String>) -> i32 {
-    let options = match parse_options("project", arguments.by_ref(), false) {
+pub(super) fn init_command(arguments: impl Iterator<Item = String>) -> i32 {
+    let options = match parse_options(arguments, false) {
         Ok(options) => options,
         Err(error) => {
             errln!("error: {error}");
@@ -85,8 +82,11 @@ fn print_next_steps(path: &Path, include_directory_change: bool, kind: PackageKi
     outln!("  actus run");
 }
 
+/// The options of `new` and `init`, before or after the project name that `new`
+/// takes; `init` takes no name, and a second name is an unexpected argument.
+///
+/// BUG-0188
 fn parse_options(
-    name: &str,
     mut arguments: impl Iterator<Item = String>,
     create_path: bool,
 ) -> Result<ProjectOptions, String> {
@@ -94,6 +94,7 @@ fn parse_options(
     let mut kind = PackageKind::Program;
     // New projects use the hosted standard library; `--runtime core` opts out.
     let mut runtime = RuntimeProfile::Std;
+    let mut name = None;
     while let Some(argument) = arguments.next() {
         match argument.as_str() {
             "--no-git" => vcs = false,
@@ -107,6 +108,9 @@ fn parse_options(
             "--runtime" => {
                 runtime = parse_runtime(arguments.next().as_deref())?;
             }
+            _ if create_path && name.is_none() && !super::input::is_option_like(&argument) => {
+                name = Some(argument);
+            }
             _ => {
                 let command = if create_path { "new" } else { "init" };
                 return Err(super::input::argument_error(command, &argument));
@@ -114,7 +118,7 @@ fn parse_options(
         }
     }
     let path = if create_path {
-        PathBuf::from(name)
+        PathBuf::from(name.ok_or_else(|| "missing project name".to_owned())?)
     } else {
         std::env::current_dir()
             .map_err(|error| format!("cannot read current directory: {error}"))?

@@ -177,7 +177,7 @@ fn package_command_help_text(command: &str) -> Option<&'static str> {
 fn command_help_text(command: &str) -> Option<&'static str> {
     match command {
         "new" => Some(
-            "usage: actus new <name> [--lib] [--runtime core|std] [--no-git|--vcs none]\n\nCreate a new Actus project. With `--lib` the project is a library (`kind = \"library\"`): its root is `src/lib.act`, which opens the modules the library exports, and it has no `main` verb.",
+            "usage: actus new <name> [--lib] [--runtime core|std] [--no-git|--vcs none]\n\nCreate a new Actus project. The options may come before or after `<name>`. With `--lib` the project is a library (`kind = \"library\"`): its root is `src/lib.act`, which opens the modules the library exports, and it has no `main` verb.",
         ),
         "init" => Some(
             "usage: actus init [--lib] [--runtime core|std] [--no-git|--vcs none]\n\nInitialize the current directory as an Actus project. With `--lib` the project is a library (`kind = \"library\"`): its root is `src/lib.act`, which opens the modules the library exports, and it has no `main` verb.",
