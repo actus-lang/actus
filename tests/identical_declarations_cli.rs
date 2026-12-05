@@ -153,3 +153,62 @@ fn identical_constants_of_two_modules_stay_accepted() {
     assert!(success, "identical constants must stay accepted: {stderr}");
     let _ = fs::remove_dir_all(root);
 }
+
+const OWN_VERB: &str =
+    "\"\"\"Makes three, in the program.\"\"\"\nverb make(abs n: Int) -> Int {\n    return 3;\n}\n";
+const LEFT_MAKE_SEVEN: &str = "\"\"\"Makes seven, in the module.\"\"\"\nopen verb make(abs n: Int) -> Int {\n    return 7;\n}\n";
+const LEFT_MAKE_HEADER: &str = "\"\"\"A header of the module.\"\"\"\nopen struct Header {\n    \"\"\"Length of the header.\"\"\"\n    length: Int,\n}\n\n\"\"\"Makes a header, in the module.\"\"\"\nopen verb make(abs n: Int) -> Header {\n    return Header { length: n };\n}\n";
+
+/// A program whose `main.act` declares `make` and imports a module `left` that
+/// declares `make` too, with `body` as the module and `entry` as the verb `main`.
+fn own_verb_project(body: &str, import: &str, entry: &str) -> PathBuf {
+    let main =
+        format!("{import}\n\n{OWN_VERB}\n\"\"\"Entry.\"\"\"\nverb main() -> Int {{\n{entry}\n}}\n");
+    let root = project("body", body, &main);
+    fs::remove_dir_all(root.join("src/right")).expect("remove the unused module");
+    root
+}
+
+/// REQ-MOD-0008, BUG-0195
+///
+/// A plain import opens nothing (ADR-0110): the unqualified `make` names the
+/// verb the program declares, not the verb of the imported module.
+#[test]
+fn unqualified_name_is_the_own_verb_not_the_one_of_a_plain_import() {
+    let root = own_verb_project(LEFT_MAKE_SEVEN, "import left;", "    return make(n: abs 1);");
+    assert_eq!(run_project_on_every_backend(root), 3);
+}
+
+/// REQ-MOD-0008, BUG-0195
+///
+/// The same when the two verbs differ in their signature: the program checks
+/// and the own verb is called.
+#[test]
+fn own_verb_with_another_signature_is_called_over_a_plain_import() {
+    let root = own_verb_project(LEFT_MAKE_HEADER, "import left;", "    return make(n: abs 1);");
+    assert_eq!(run_project_on_every_backend(root), 3);
+}
+
+/// REQ-MOD-0008, BUG-0195
+///
+/// The qualified name still names the verb of the module.
+#[test]
+fn qualified_call_reaches_the_module_verb_beside_an_own_verb() {
+    let entry = "    return left::make(n: abs 1) + make(n: abs 1);";
+    let root = own_verb_project(LEFT_MAKE_SEVEN, "import left;", entry);
+    assert_eq!(run_project_on_every_backend(root), 10);
+}
+
+/// REQ-MOD-0007, BUG-0195
+///
+/// An import that opens the module offers its `make` beside the own one: the
+/// unqualified name is ambiguous.
+#[test]
+fn unqualified_name_is_ambiguous_with_an_opened_import_and_an_own_verb() {
+    let root =
+        own_verb_project(LEFT_MAKE_SEVEN, "import { open left };", "    return make(n: abs 1);");
+    let (success, stderr) = check_strict(&root);
+    assert!(!success, "{stderr}");
+    assert!(stderr.contains("error[E1155]"), "{stderr}");
+    let _ = fs::remove_dir_all(root);
+}

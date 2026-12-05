@@ -3,6 +3,9 @@ use crate::lexer::SourceSpan;
 
 use super::super::SharedExpressionProvider;
 
+/// The symbol a call names. A verb that this unit declares is the verb a bare name
+/// means, before any binding of a source name that another unit also gave a symbol
+/// (BUG-0195, REQ-MOD-0008).
 pub(super) fn callee_for(
     provider: &SharedExpressionProvider<'_>,
     callee: &str,
@@ -27,17 +30,17 @@ pub(super) fn callee_for(
         })
         .or_else(|| {
             provider
-                .bindings
-                .map(|bindings| bindings.external_symbol(provider.namespace, callee))
-                .filter(|symbol| *symbol != callee)
-                .and_then(|symbol| SymbolIdentity::external_raw(symbol).ok())
-        })
-        .or_else(|| {
-            provider
                 .return_types
                 .contains_key(callee)
                 .then(|| SymbolIdentity::new(provider.namespace, SymbolKind::Verb, callee))
                 .and_then(Result::ok)
+        })
+        .or_else(|| {
+            provider
+                .bindings
+                .map(|bindings| bindings.external_symbol(provider.namespace, callee))
+                .filter(|symbol| *symbol != callee)
+                .and_then(|symbol| SymbolIdentity::external_raw(symbol).ok())
         })
         .map_or_else(|| SymbolIdentity::new(provider.namespace, SymbolKind::Verb, callee), Ok)
         .map_err(|error| super::super::super::errors::unsupported(span, error.to_string()))
