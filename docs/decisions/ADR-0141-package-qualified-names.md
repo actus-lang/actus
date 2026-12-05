@@ -2,8 +2,9 @@
 
 ## Status
 
-Proposed; steps 0 to 2 of the step plan are implemented, steps 3 to 5 are not.
-The owner took all eight decisions listed under "Decisions taken (2026-12-05)".
+Accepted. The owner took all eight decisions listed under "Decisions taken
+(2026-12-05)". Steps 0 to 5 of the step plan are implemented and tested; no
+step is open.
 The rules are labelled [D1] to [D12]; each gets its `REQ-` identifiers in the
 step that implements it. See "Implementation status" for what is done, with its
 commits, rules and tests. Every "today" outcome below was produced by
@@ -457,11 +458,13 @@ standard library needs no entry: `runtime = "std"` supplies `std::<module>`
 [D9] **Diagnostics speak roles and actions.** `E1110` is narrowed to native
 symbols (D6). `E1155` and `actus explain` describe the candidates as actions
 offered by a package and module, and the fix as naming the action; they do not
-use another language's terms.
+use another language's terms. *Done:* the `E1155` message and its explain page
+already speak this way (checked in 5.6); `E1110` was narrowed in 3.4b.
 
 [D10] **Tools.** Hover, definition, signature help and the MCP `signature` tool
 resolve by identity, and show the qualified name (`wire_home::frame`) when more
-than one declaration of the spelling is in scope.
+than one declaration of the spelling is in scope. *Done* in steps 5.1 to 5.5 and the
+fixes after them; the rules follow.
 
 - [REQ-DIAG-0016] A manifest or a lockfile that does not load is a failure of the
   analysis of the package of every document that belongs to it: the language
@@ -920,12 +923,15 @@ Done (commit, content):
 | 5.2 | `f4b711d2` | The package analysis holds an index of declarations by identity and of their uses, built from the annotated programs; no tool output changes (REQ-DIAG-0018). |
 | 5.3 | `0ddef280` | Go to Definition and hover resolve through the identity index; a name that two opened modules offer has every candidate; a declaration with a twin is shown qualified (REQ-DIAG-0019, REQ-DIAG-0020). |
 | 5.4 | `dad6722d` | Signature help of a call written after a module gives the signature of that module's verb, qualified when its name has a twin (REQ-DIAG-0021). |
-| 5.5 | this change | Member completion offers the fields of a struct that another module declares, by the module the type is written after or the `open` import that exports it (REQ-DIAG-0022). |
+| 5.5 | `7a97dbe5` | Member completion offers the fields of a struct that another module declares, by the module the type is written after or the `open` import that exports it (REQ-DIAG-0022). |
+| fix | `5d7b3c66` | Bug fix of step 5: without an analysis, hover and definition of a name written after a module follow the qualifier and no longer show the file's own declaration of the name (REQ-DIAG-0019). |
+| fix | `04a8fcc8` | Bug 195, a fix of step 2: an unqualified call names the program's own verb beside a plain import, never the verb of the module; a unit is validated without the root verbs that call a name it holds (REQ-MOD-0008). |
+| 5.6 | this change | Documentation and traceability that close this ADR: the status, D9 and D10 marked done, the requirements table, the amendments of ADR-0019 and ADR-0127, the language-server guide. No code changes. |
 
-Not done: step 5 (full identity resolution in the tools, D10 (the language server
-shows no manifest error, bug 194, and member completion does not offer the fields
-of a type of another module), and the remaining ADR amendments). Steps 3 and 4 are
-done.
+Nothing is open. Steps 3, 4 and 5 are done. D9 was checked in 5.6: the `E1155`
+message and `actus explain E1155` already name the candidates as declarations
+offered by modules and write the fix as naming the module (`left::Header`), with
+no term of another language, so no wording changed. D10 is done by 5.1 to 5.5.
 
 Requirements implemented so far, each with its tests and the code that cites it
 (`cargo test --test traceability` lists them; the retired REQ-MOD-0006 has none):
@@ -933,7 +939,7 @@ Requirements implemented so far, each with its tests and the code that cites it
 | Rule | Tests | Code |
 | --- | --- | --- |
 | REQ-MOD-0007 | 7: `tests/ambiguous_names_cli.rs`, `tests/identical_declarations_cli.rs`, `scope/ambiguity.rs` | `scope/check.rs`, `scope/ambiguity.rs` |
-| REQ-MOD-0008 | 7: `tests/identical_declarations_cli.rs`, `tests/module_file_check_cli.rs`, `tests/modules/plan.rs` | `aggregation/declarations.rs`, `plan/validation.rs` |
+| REQ-MOD-0008 | 11: `plan/performance_context.rs`, `tests/identical_declarations_cli.rs`, `tests/module_file_check_cli.rs`, `tests/modules/plan.rs` | `codegen/shared_lowering/expression/calls/resolution.rs`, `declarations.rs`, `plan/performance_context.rs`, `plan/validation.rs`, `tests/identical_declarations_cli.rs`, `tests/module_file_check_cli.rs` |
 | REQ-MOD-0009 | 2: `tests/identical_declarations_cli.rs`, `tests/modules/plan.rs` | `plan/validation.rs` |
 | REQ-MOD-0010 | 8: `semantic/tests.rs`, `tests/identical_declarations_cli.rs`, `tests/module_constants_cli.rs`, `tests/modules/imports.rs` | `codegen/constants.rs`, `declarations.rs`, `plan/validation.rs`, `semantic/analyzer/constants.rs` |
 | REQ-CG-0016 | 4: `shared_lowering/tests.rs`, `symbols/tests.rs`, `tests/modules/plan.rs` | `shared_lowering/declarations.rs`, `symbols/bindings.rs` |
@@ -952,10 +958,16 @@ Requirements implemented so far, each with its tests and the code that cites it
 | REQ-PKG-0070 | 9: `ast/decl/declaration_path.rs`, `tests/package_symbols_cli.rs`, `tests/path_dependency_key_cli.rs` | `ast/decl/declaration_path.rs`, `configuration/dependency_source.rs`, `registry/declarations.rs`, `unit.rs`, `modules/package_roots.rs`, `modules/package_sources.rs` |
 | REQ-PKG-0071 | 6: `tests/path_dependency_library_cli.rs` | `configuration/path_dependency_checks.rs` |
 | REQ-PKG-0072 | 2: `tests/configuration.rs`, `tests/path_dependency_library_cli.rs` | `configuration/path_dependency_checks.rs` |
+| REQ-DIAG-0016 | 4: `tests/lsp/manifest_failure.rs` | `lsp/editor/package_failure.rs`, `project_check/document_analysis.rs`, `project_check/finding.rs` |
+| REQ-DIAG-0017 | 1: `tests/lsp/manifest_failure.rs` | `lsp/editor/diagnostics.rs` |
+| REQ-DIAG-0018 | 6: `lsp/editor/declaration_index/tests.rs` | `lsp/editor/declaration_index/entries.rs`, `lsp/editor/declaration_index/index.rs`, `lsp/editor/declaration_index/mod.rs`, `lsp/editor/declaration_index/use_sites.rs`, `lsp/editor/definition.rs`, `lsp/editor/package_analysis.rs` |
+| REQ-DIAG-0019 | 8: `tests/lsp/identity_resolution.rs` | `lsp/editor/definition.rs`, `lsp/editor/definition_imports.rs`, `lsp/editor/hover/identity.rs`, `lsp/editor/hover/imports.rs`, `lsp/editor/hover/lookup.rs`, `lsp/queries/handlers.rs` |
+| REQ-DIAG-0020 | 2: `tests/lsp/identity_resolution.rs` | `lsp/editor/declaration_index/index.rs`, `lsp/editor/hover/identity.rs` |
+| REQ-DIAG-0021 | 5: `tests/lsp/identity_resolution.rs` | `lsp/editor/declaration_index/index.rs`, `lsp/editor/signature_imports.rs` |
+| REQ-DIAG-0022 | 5: `tests/lsp/identity_resolution.rs` | `lsp/editor/completion_members.rs`, `lsp/editor/imported_programs.rs` |
 
-Rules that D1 to D12 state and no step has implemented yet get their identifiers
-in the step that does: the identity-keyed types (D1, D5 for types), D8 (one
-local-name rule), D10 (tools) and D9 (diagnostic wording for types).
+Every rule of D1 to D12 has its identifiers. A change to a rule above is
+complete only with a test that cites it, as AGENTS.md says.
 
 ## Alternatives considered
 

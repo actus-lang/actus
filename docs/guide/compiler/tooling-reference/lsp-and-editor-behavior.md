@@ -69,6 +69,14 @@ Signature help of a call written after a module (`left::make(`) is the signature
 that module's verb, qualified like the hover when the name has a twin, also while the
 call is being typed; a call with no module before it is answered by name in the file.
 
+When the package checks, the analysis keeps an index of its declarations and of the
+places that use them, and definition and hover read it, so two declarations of one
+name are never mixed up. When the package does not check there is no index, and the
+answer comes from the names in the file and its imports: a name written after a
+module is still that module's declaration and never the file's own declaration of
+the same name. The verbs that take a struct of another module as `self` are offered
+after `x.` as a call qualified with that module (`left::read(self: abs x, )`).
+
 A failure of `Actus.toml` (a dependency key that is no module name, a path
 dependency that is no library) or of `Actus.lock` (out of date) is published on
 that file, as `actus check` and the MCP `check` tool report it, and the documents
