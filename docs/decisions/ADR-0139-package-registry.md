@@ -119,6 +119,14 @@ index line and, after resolution, the `Actus.lock` entry. A version can be
 **yanked**: a new resolution does not select it, but a lockfile that names it
 still builds.
 
+A build and `actus lock --check` never resolve (see [R10]). `actus lock --check`
+verifies that the lockfile satisfies every requirement of the manifests, holds
+one version of each package, and that each checksum equals the index line, so
+that a later publish or yank never makes a check fail. A lockfile that names a
+yanked version still builds. An explicit `actus lock` that moves away from a
+yanked version says so, for example `work/pkg 1.2.0 was yanked; selected 1.2.1`,
+by comparing the old and the new lockfile.
+
 ### Names belong to an owner
 
 [R3, PKG] A published package has a full name `<owner>/<name>`. `<owner>` is a
@@ -225,6 +233,42 @@ published later, so the same manifest resolves to the same graph on every
 machine and on every day. Resolution is linear in the size of the graph; there
 is no search and no backtracking.
 
+- [REQ-PKG-0019] Resolution starts from the registry dependencies of the root
+  manifest and of every local package it reaches through `path`. A local
+  package has no registry version; its registry dependencies join the graph,
+  and a requirement is reported under the chain of local packages that leads
+  to it (`root -> board -> work/wire ^1.0`).
+- [REQ-PKG-0020] The minimum of a requirement is the lowest published version
+  that satisfies it, with the pre-release rule of REQ-PKG-0005, and is not
+  yanked. The selected version of a package is the highest of the minimums
+  required by the root and by the selected versions of the packages that
+  depend on it. The dependencies of a selected version are the `dependencies`
+  of its index line; no archive is read. Selection repeats until no selected
+  version changes. A selected version only rises, and a package that no
+  selected version reaches is not in the graph. A graph holds each package
+  identity, the registry base URL and the full name, once; the same package
+  on two registries is two identities.
+- [REQ-PKG-0021] After selection every requirement on a package must be
+  satisfied by its selected version. When one is not, resolution fails with
+  one message that names the package and the path from the root to both
+  requirements, for example `root -> work/a 1.0.0 -> work/pkg ^1.2` and
+  `root -> work/b 1.0.0 -> work/pkg ^2.0`. A requirement that no non-yanked
+  published version satisfies, and a package the registry does not serve, fail
+  with a message that names the package and the path to the requirement.
+- [REQ-PKG-0022] The versions of a package are read from its index file only,
+  once per resolution, and the order in which the index lists them does not
+  matter.
+- [REQ-PKG-0023] A yanked version is never selected: it is never the minimum of
+  a requirement, so a new resolution moves to the next published version that
+  satisfies the requirement. That is the only effect of yanking on resolution.
+  Resolution takes no lockfile and no earlier result as input; a lockfile is a
+  record of its result. The reason is that the selection must be recomputable
+  from the manifests and the index alone, so that an auditor can reproduce it.
+- [REQ-PKG-0024] The graph is sorted (packages by identity, edges by local
+  name), and resolving the same requirements against the same index content
+  gives the same graph, whatever the order of the requirements, of the index
+  lines and of the reads.
+
 [R8, PKG] `actus lock --upgrade` raises the requirements written in
 `Actus.toml` to the newest compatible published versions (`--upgrade <name>`
 for one dependency), writes the manifest, then resolves as [R7] says. An
@@ -245,7 +289,10 @@ only archives that the lockfile names and that are missing from the cache,
 verify each checksum, and never contact the index. With `--offline` no command
 contacts the network, and a missing archive is an error that names it. A cached
 archive is shared by every project of the user and verified again on each use.
-Archives are downloaded through the `https://` transport of [R1].
+Archives are downloaded through the `https://` transport of [R1]. `actus lock
+--check` does not resolve either: it compares the lockfile with the manifests
+and, when it may read the index, with the index lines ([R2]), and never changes
+the lockfile.
 `actus vendor` copies every archive the lockfile names into the project, and a
 build reads them from there without network. A registry mirror is a copy of the
 static files, so `[registries]` can point at an internal mirror.

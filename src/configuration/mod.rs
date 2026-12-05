@@ -10,6 +10,7 @@ mod manifest;
 mod msvc;
 mod package_name;
 mod registries;
+mod registry_requirements;
 mod report;
 pub(crate) mod resolution;
 mod strict;
@@ -26,6 +27,8 @@ pub use manifest::OptimizationLevel;
 pub use manifest::{BuildProfile, LibraryKind, RuntimeProfile, SourceLimitMode};
 pub use package_name::PackageName;
 pub(crate) use package_name::is_module_name;
+pub(crate) use registries::DEFAULT_REGISTRY_URL;
+pub use registry_requirements::{RootRequirement, registry_requirements};
 pub use report::ConfigurationFinding;
 pub use strict::StrictConfigurationError;
 pub use types::{

@@ -67,8 +67,8 @@ pub(crate) enum DependencySource {
 }
 
 /// A dependency on a package of a registry.
-#[allow(dead_code)] // read by the resolver and the fetcher of ADR-0139 steps 5 to 9
 #[derive(Clone, Debug)]
+#[allow(dead_code)] // `registry` and `effects` are read by the effect allow-list (ADR-0139 step 10)
 pub(crate) struct RegistryDependency {
     pub(crate) package: PackageName,
     pub(crate) requirement: VersionConstraint,

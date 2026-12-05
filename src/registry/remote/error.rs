@@ -18,6 +18,13 @@ impl IndexError {
         Self { url: url.to_owned(), line: None, problem: problem.into(), missing: false }
     }
 
+    /// The error of a source that does not list the package at `url`. A
+    /// registry that does not serve a file is reported this way, and
+    /// [`IndexError::is_missing`] is true for it.
+    pub fn not_served(url: &str) -> Self {
+        Self::new(url, "not found in the registry").missing()
+    }
+
     pub(super) fn at_line(mut self, line: usize) -> Self {
         self.line = Some(line);
         self
