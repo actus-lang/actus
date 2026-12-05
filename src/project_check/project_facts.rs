@@ -13,6 +13,7 @@ use super::finding::Finding;
 use super::program_check::analyze_input;
 use super::request::{CheckOutcome, SourceOverlay};
 use super::run::{LoadedProject, load_project};
+use crate::configuration::LoadPolicy;
 
 /// What to read the facts of. Like a check, it reads the project from disk
 /// except for the files named by `overlays`, and writes nothing.
@@ -22,6 +23,7 @@ pub(crate) struct FactsRequest {
     /// directory.
     pub(crate) input: Option<String>,
     pub(crate) overlays: Vec<SourceOverlay>,
+    pub(crate) policy: LoadPolicy,
 }
 
 /// The semantic facts of every source file of a package that analyzed
@@ -61,13 +63,15 @@ pub(super) struct AnalyzedProject {
 /// findings.
 pub(super) fn analyze_project(
     input: Option<&str>,
+    policy: &LoadPolicy,
     overlays: &[SourceOverlay],
 ) -> Result<AnalyzedProject, CheckOutcome> {
     let mut findings = Vec::new();
-    let project = match load_project(input, ConformanceMode::Standard, overlays, &mut findings) {
-        Ok(project) => project,
-        Err(input) => return Err(failed(input, findings)),
-    };
+    let project =
+        match load_project(input, ConformanceMode::Standard, policy, overlays, &mut findings) {
+            Ok(project) => project,
+            Err(input) => return Err(failed(input, findings)),
+        };
     let analyzed = analyze_input(
         &project.configuration,
         &project.input_path,
@@ -86,7 +90,7 @@ pub(super) fn analyze_project(
 /// or analyzed gives the outcome a check would report, with its findings, and
 /// no facts.
 pub(crate) fn run_project_facts(request: &FactsRequest) -> Result<ProjectFacts, CheckOutcome> {
-    let analyzed = analyze_project(request.input.as_deref(), &request.overlays)?;
+    let analyzed = analyze_project(request.input.as_deref(), &request.policy, &request.overlays)?;
     let target = analyzed.project.configuration.target();
     Ok(collect_files(&analyzed.plan, &analyzed.project.session, target))
 }

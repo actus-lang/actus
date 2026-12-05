@@ -10,6 +10,7 @@ use super::documents::DocumentStore;
 use super::protocol::{LspDiagnostic, ResponseMetadata};
 use super::uri::file_uri_to_path;
 use crate::configuration::CompilerConfiguration;
+use crate::configuration::LoadPolicy;
 use crate::target::TargetSpec;
 
 pub(in crate::lsp) fn run(
@@ -68,7 +69,7 @@ fn validate_source(
         metadata.result_state = "unsupported";
         return Some(result("unsupported", "", &message, None, Vec::new()));
     }
-    if let Err(message) = target_status(path, target) {
+    if let Err(message) = target_status(path, target, store.load_policy()) {
         metadata.result_state = "unsupported";
         return Some(result("unsupported", "", &message, None, Vec::new()));
     }
@@ -94,8 +95,8 @@ fn saved_source_status(path: &Path, source: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn target_status(path: &Path, target: &TargetSpec) -> Result<(), String> {
-    let configuration = CompilerConfiguration::from_input_path_read_only(path)
+fn target_status(path: &Path, target: &TargetSpec, policy: &LoadPolicy) -> Result<(), String> {
+    let configuration = CompilerConfiguration::from_input_path_with_lockfile_policy(path, policy)
         .map_err(|error| error.to_string())?;
     if configuration.target().triple() != target.triple() {
         return Err("document target differs from the active LSP target".to_owned());

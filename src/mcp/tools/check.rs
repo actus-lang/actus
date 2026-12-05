@@ -6,11 +6,12 @@ use crate::mcp::protocol::RpcError;
 use crate::project_check::{CheckRequest, ConformanceMode, run_project_check};
 
 use super::arguments::Arguments;
-use super::confinement::{Confinement, Refusal};
+use super::confinement::Refusal;
 use super::outcome::ToolOutcome;
 use super::overlays::{FileText, read_files};
 use super::project_input::{input_for, overlay_set};
 use super::schema::{files_property, object, project_path_property, tool_description};
+use super::tool_context::ToolContext;
 
 pub(super) const NAME: &str = "check";
 
@@ -51,7 +52,7 @@ struct CheckArguments {
     files: Vec<FileText>,
 }
 
-pub(super) fn call(confinement: &Confinement, arguments: &Value) -> Result<ToolOutcome, RpcError> {
+pub(super) fn call(context: &ToolContext, arguments: &Value) -> Result<ToolOutcome, RpcError> {
     let arguments = Arguments::read(arguments, &["path", "strict", "files"])?;
     let request = CheckArguments {
         path: arguments.optional_string("path")?.unwrap_or(".").to_owned(),
@@ -62,16 +63,20 @@ pub(super) fn call(confinement: &Confinement, arguments: &Value) -> Result<ToolO
         },
         files: read_files(&arguments)?,
     };
-    Ok(run(confinement, request).unwrap_or_else(|refusal| ToolOutcome::failure(refusal.0)))
+    Ok(run(context, request).unwrap_or_else(|refusal| ToolOutcome::failure(refusal.0)))
 }
 
-fn run(confinement: &Confinement, request: CheckArguments) -> Result<ToolOutcome, Refusal> {
+fn run(context: &ToolContext, request: CheckArguments) -> Result<ToolOutcome, Refusal> {
+    let confinement = &context.confinement;
     let overlays = overlay_set(confinement, &request.files)?;
     let target = confinement.existing(&request.path)?;
-    let outcome = match input_for(&target, request.mode) {
-        Ok(input) => {
-            run_project_check(&CheckRequest { input: Some(input), mode: request.mode, overlays })
-        }
+    let outcome = match input_for(&target, request.mode, &context.policy) {
+        Ok(input) => run_project_check(&CheckRequest {
+            input: Some(input),
+            mode: request.mode,
+            overlays,
+            policy: context.policy.clone(),
+        }),
         Err(outcome) => outcome,
     };
     Ok(ToolOutcome::answer(outcome.document()))

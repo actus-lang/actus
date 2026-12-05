@@ -2,7 +2,7 @@
 //! and R9).
 //!
 //! [`resolve`] takes the registry requirements of the root manifest and of its
-//! local packages ([`crate::configuration::registry_requirements`]), the
+//! local packages (collected from the manifests by the configuration), the
 //! content of the registry indexes through an [`IndexSource`], and the
 //! versions an `Actus.lock` already names. It returns one selected version per
 //! package, chosen by minimal version selection, or the requirements that
@@ -12,10 +12,12 @@ mod error;
 mod explain;
 mod gather;
 mod graph;
+mod root_requirement;
 mod selection;
 mod source;
 
 pub use error::{ResolveError, ResolveErrorKind};
 pub use graph::{PackageIdentity, ResolvedEdge, ResolvedGraph, ResolvedPackage, RootEdge};
+pub use root_requirement::RootRequirement;
 pub use selection::resolve;
 pub use source::{IndexSource, ReaderIndexSource};

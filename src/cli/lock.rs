@@ -29,7 +29,7 @@ pub(super) fn lock_command(mut arguments: impl Iterator<Item = String>) -> i32 {
     if check_only {
         return check_lockfile(&manifest);
     }
-    match crate::registry::sync_resolved_lock(&manifest, &crate::registry::ReaderIndexSource) {
+    match crate::configuration::sync_resolved_lock(&manifest, &crate::registry::ReaderIndexSource) {
         Ok(path) => {
             outln!("updated `{}`", path.display());
             0

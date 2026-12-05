@@ -1,7 +1,7 @@
 use serde::Deserialize;
 
 use super::error::IndexError;
-use crate::configuration::{PackageName, Version};
+use crate::package_identity::{PackageName, Version};
 
 /// The placeholders of the download template, in the order they are filled.
 const TEMPLATE_PLACEHOLDERS: [&str; 3] = ["{owner}", "{name}", "{version}"];

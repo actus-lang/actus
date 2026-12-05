@@ -4,12 +4,10 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::configuration::{
-    ActusLock, DEFAULT_REGISTRY_URL, LockedEdge, LockedRegistryPackage, LockfileError,
-    REGISTRY_SOURCE_PREFIX, registry_requirements,
-};
-
-use super::{IndexSource, ResolvedPackage, resolve};
+use super::lockfile::{ActusLock, LockfileError};
+use super::lockfile_registry::{LockedEdge, LockedRegistryPackage, REGISTRY_SOURCE_PREFIX};
+use super::registry_requirements::registry_requirements;
+use crate::registry::{DEFAULT_REGISTRY_URL, IndexSource, ResolvedPackage, resolve};
 
 /// The lockfile of the manifest at `manifest`, with its registry dependencies
 /// resolved against `source`. A manifest without registry dependencies gives

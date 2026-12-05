@@ -187,12 +187,12 @@ fn validate_dependency_version(
     let Some(constraint_text_value) = constraint_text_value else {
         return Ok(());
     };
-    let constraint =
-        super::constraint::VersionConstraint::parse(constraint_text_value).map_err(|error| {
+    let constraint = crate::package_identity::VersionConstraint::parse(constraint_text_value)
+        .map_err(|error| {
             ConfigurationError::new(format!("InvalidVersionConstraint for `{name}`: {error}"))
         })?;
     let package_version =
-        super::version::Version::parse(package_version_text).map_err(|error| {
+        crate::package_identity::Version::parse(package_version_text).map_err(|error| {
             ConfigurationError::new(format!("InvalidVersion for `{name}`: {error}"))
         })?;
     if constraint.matches(&package_version) {

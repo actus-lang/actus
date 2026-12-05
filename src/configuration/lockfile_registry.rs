@@ -10,12 +10,12 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
-use super::constraint::VersionConstraint;
 use super::lockfile::LockfileError;
-use super::package_name::{PackageName, is_module_name};
 use super::registries::DEFAULT_REGISTRY_URL;
-use super::version::Version;
 use crate::integrity::is_sha256_checksum;
+use crate::package_identity::Version;
+use crate::package_identity::VersionConstraint;
+use crate::package_identity::{PackageName, is_module_name};
 
 /// The prefix of the `source` of a registry package: `registry+<base URL>`.
 pub const REGISTRY_SOURCE_PREFIX: &str = "registry+";

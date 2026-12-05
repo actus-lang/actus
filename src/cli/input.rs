@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use crate::configuration::{BackendKind, BuildProfile};
-use crate::configuration::{CompilerConfiguration, MissingLockfile};
+use crate::configuration::{CompilerConfiguration, LoadPolicy};
 use crate::project_check::configuration_finding_for_input;
 
 use super::conformance::ConformanceMode;
@@ -10,9 +10,9 @@ use super::reporting::{ExplainHint, render_finding};
 pub(super) fn configuration_for_input(
     hint: &ExplainHint,
     input: Option<&str>,
-    missing_lockfile: MissingLockfile,
+    policy: &LoadPolicy,
 ) -> Result<CompilerConfiguration, String> {
-    configuration_for_input_with_mode(hint, input, ConformanceMode::Standard, missing_lockfile)
+    configuration_for_input_with_mode(hint, input, ConformanceMode::Standard, policy)
 }
 
 /// Loads the configuration for the project of `input`, or of the current
@@ -21,9 +21,9 @@ pub(super) fn configuration_for_input_with_mode(
     hint: &ExplainHint,
     input: Option<&str>,
     mode: ConformanceMode,
-    missing_lockfile: MissingLockfile,
+    policy: &LoadPolicy,
 ) -> Result<CompilerConfiguration, String> {
-    configuration_finding_for_input(input, mode, missing_lockfile).map_err(|finding| {
+    configuration_finding_for_input(input, mode, policy).map_err(|finding| {
         hint.note_code(finding.code());
         render_finding(&finding, false)
     })

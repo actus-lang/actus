@@ -2,7 +2,7 @@ use super::config::RegistryConfig;
 use super::error::IndexError;
 use super::index_entry::IndexEntry;
 use super::transport::{FetchError, RegistryTransport, transport_for};
-use crate::configuration::PackageName;
+use crate::package_identity::PackageName;
 
 /// Reads the files of one registry: its `config.json` and the index file of a
 /// package.

@@ -7,8 +7,7 @@ use std::collections::BTreeMap;
 
 use super::ConfigurationError;
 
-/// The registry a dependency without `registry = "<name>"` comes from.
-pub(crate) const DEFAULT_REGISTRY_URL: &str = "https://packages.actus-lang.org";
+pub(crate) use crate::registry::DEFAULT_REGISTRY_URL;
 
 /// The only URL schemes of a registry base URL.
 const REGISTRY_URL_SCHEMES: [&str; 2] = ["https://", "file://"];

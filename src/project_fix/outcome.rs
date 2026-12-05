@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use crate::configuration::LoadPolicy;
 use crate::lexer::SourceSpan;
 use crate::project_check::{CheckOutcome, ConformanceMode};
 
@@ -10,6 +11,7 @@ pub(crate) struct FixRequest {
     pub(crate) input: Option<String>,
     pub(crate) mode: ConformanceMode,
     pub(crate) dry_run: bool,
+    pub(crate) policy: LoadPolicy,
 }
 
 /// One edit of an applied fix, in the text of the round that applied it.

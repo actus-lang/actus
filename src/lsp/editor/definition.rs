@@ -1,11 +1,10 @@
-use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use crate::ast::{Block, Param, Program, Stmt, TopLevelDecl};
-use crate::configuration::CompilerConfiguration;
 use crate::lexer::{SourceSpan, Token, TokenKind, scan};
 use crate::modules::ModuleResolver;
 use crate::parser::parse;
+use crate::project_check::OpenSources;
 
 use super::documents::DocumentStore;
 use super::package_analysis::PackageAnalysis;
@@ -25,7 +24,7 @@ pub fn find_definition(
     uri: &str,
     source: &str,
     position: &LspPosition,
-    overlays: &HashMap<PathBuf, String>,
+    overlays: &OpenSources,
 ) -> Option<DefinitionLocation> {
     resolve_definition(uri, source, position, overlays, &PackageKnowledge::default())
 }
@@ -71,7 +70,7 @@ fn resolve_definition(
     uri: &str,
     source: &str,
     position: &LspPosition,
-    overlays: &HashMap<PathBuf, String>,
+    overlays: &OpenSources,
     knowledge: &PackageKnowledge,
 ) -> Option<DefinitionLocation> {
     let tokens = scan(source).0;
@@ -337,12 +336,12 @@ fn imported_definition(
     current_path: &Path,
     program: &Program,
     qualified_name: &str,
-    overlays: &HashMap<PathBuf, String>,
+    overlays: &OpenSources,
 ) -> Option<DefinitionLocation> {
     let (namespace, name) = qualified_name
         .rsplit_once("::")
         .map_or((None, qualified_name), |(namespace, name)| (Some(namespace), name));
-    let configuration = CompilerConfiguration::from_input_path_read_only(current_path).ok()?;
+    let configuration = overlays.configuration_of(current_path).ok()?;
     let resolver = ModuleResolver::with_dependencies_and_runtime(
         configuration.source_root(),
         configuration.dependency_roots(),

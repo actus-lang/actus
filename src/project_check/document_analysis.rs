@@ -7,7 +7,6 @@
 //! for a package, so the server and the command line report the same
 //! diagnostics for the same program (BUG-0181, BUG-0180).
 
-use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -19,6 +18,7 @@ use crate::target::TargetSpec;
 
 use super::configuration_input::module_path_for_file;
 use super::finding::Finding;
+use super::open_sources::OpenSources;
 use super::program_check::{AnalysisUnit, analyze_unit};
 
 /// A document analyzed as part of its package (REQ-DIAG-0014).
@@ -44,10 +44,12 @@ pub(crate) struct DocumentPackage {
 pub(crate) fn analyze_document_package(
     path: &Path,
     program: &Program,
-    overlays: &HashMap<PathBuf, String>,
+    overlays: &OpenSources,
     target: &TargetSpec,
 ) -> Option<DocumentPackage> {
-    let configuration = CompilerConfiguration::from_input_path_read_only(path).ok()?;
+    let configuration =
+        CompilerConfiguration::from_input_path_with_lockfile_policy(path, overlays.policy())
+            .ok()?;
     let session = overlay_session(overlays);
     let module_roots = module_roots(&configuration);
     let package = |outcome| DocumentPackage {
@@ -78,9 +80,9 @@ pub(crate) fn analyze_document_package(
 
 /// The compilation session of one analysis: the open documents are the text of
 /// their files, like the overlays of `actus check` (ADR-0127).
-fn overlay_session(overlays: &HashMap<PathBuf, String>) -> CompilationSession {
+fn overlay_session(overlays: &OpenSources) -> CompilationSession {
     let mut files = SourceOverlays::new();
-    for (path, text) in overlays {
+    for (path, text) in overlays.iter() {
         files.insert(path, text.as_str());
     }
     CompilationSession::with_overlays(files)

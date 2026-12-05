@@ -1,6 +1,5 @@
 mod accessors;
 mod checksum;
-mod constraint;
 mod dependencies;
 mod dependency_source;
 mod loading;
@@ -9,36 +8,35 @@ mod lockfile_policy;
 mod lockfile_registry;
 mod manifest;
 mod msvc;
-mod package_name;
 mod registries;
 mod registry_packages;
 mod registry_requirements;
 mod report;
 pub(crate) mod resolution;
+mod resolved_lock;
 mod strict;
 mod types;
-mod version;
 
 pub use crate::codegen::BackendKind;
+pub use crate::package_identity::{
+    PackageName, PreReleaseIdentifier, Version, VersionConstraint, VersionError,
+};
+pub use crate::registry::RootRequirement;
 pub use crate::target::{EntryContract, LinkerFlavor, RelocationModel, SymbolVisibility};
-pub use constraint::VersionConstraint;
 pub use loading::package_identity;
 pub use lockfile::{ActusLock, LockedPackage, LockfileError};
-pub(crate) use lockfile_policy::MissingLockfile;
+pub(crate) use lockfile_policy::{LoadPolicy, MissingLockfile};
 pub use lockfile_registry::{LockedEdge, LockedRegistryPackage, REGISTRY_SOURCE_PREFIX};
 pub use manifest::OptimizationLevel;
 pub use manifest::{BuildProfile, LibraryKind, RuntimeProfile, SourceLimitMode};
-pub use package_name::PackageName;
-pub(crate) use package_name::is_module_name;
-pub(crate) use registries::DEFAULT_REGISTRY_URL;
-pub use registry_requirements::{RootRequirement, registry_requirements};
+pub use registry_requirements::registry_requirements;
 pub use report::ConfigurationFinding;
+pub use resolved_lock::{generate_resolved_lock, sync_resolved_lock};
 pub use strict::StrictConfigurationError;
 pub use types::{
     CompilerConfiguration, ConfigurationError, LinkLibrary, NativeBackendConfiguration,
     PackageIdentity,
 };
-pub use version::{PreReleaseIdentifier, Version, VersionError};
 
 #[cfg(test)]
 mod tests;

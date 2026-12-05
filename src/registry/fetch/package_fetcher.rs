@@ -6,8 +6,8 @@ use super::archive_reader::{ExtractLimits, extract_archive};
 use super::cache_location::entry_directory;
 use super::entry_marker::{EntryMarker, PACKAGE_DIRECTORY, content_checksum};
 use super::error::{FetchPackageError, FetchPackageErrorKind as Kind};
-use crate::configuration::{PackageName, Version};
 use crate::integrity::sha256_checksum;
+use crate::package_identity::{PackageName, Version};
 use crate::registry::RegistryReader;
 
 /// The archive of one package version, as the lockfile names it.

@@ -5,11 +5,11 @@
 //! serves the diagnostics and the semantic queries of the document alike
 //! (BUG-0181). A document outside a package is not analyzed here.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use crate::ast::Program;
+use crate::project_check::OpenSources;
 use crate::project_check::{
     DocumentPackage, FileFacts, ProjectFacts, analyze_document_package, collect_files,
     document_file_facts,
@@ -91,7 +91,7 @@ fn failure_reason(finding: &crate::project_check::Finding) -> String {
 pub(in crate::lsp) fn analyze_package(
     uri: &str,
     program: &Program,
-    overlays: &HashMap<PathBuf, String>,
+    overlays: &OpenSources,
     target: &TargetSpec,
 ) -> Option<PackageAnalysis> {
     let opened = file_uri_to_path(uri)?;

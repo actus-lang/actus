@@ -1,6 +1,7 @@
 use std::fmt::{Display, Formatter};
 
-use crate::configuration::{DEFAULT_REGISTRY_URL, PackageName};
+use crate::package_identity::PackageName;
+use crate::registry::DEFAULT_REGISTRY_URL;
 use crate::registry::IndexEntry;
 
 /// A package of one registry: the base URL of the registry and the full name.

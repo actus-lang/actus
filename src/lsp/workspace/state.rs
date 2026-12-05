@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use crate::ast::{Program, TopLevelDecl};
 use crate::configuration::CompilerConfiguration;
+use crate::configuration::LoadPolicy;
 use crate::lexer::scan;
 use crate::parser::parse;
 
@@ -25,6 +26,8 @@ pub(super) struct WorkspaceModel {
     generation: u64,
     overlay_bytes: usize,
     target: Option<String>,
+    /// How the projects of the indexed modules are loaded.
+    load_policy: LoadPolicy,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -81,6 +84,10 @@ impl WorkspaceModel {
         }
     }
 
+    pub(super) fn set_load_policy(&mut self, policy: LoadPolicy) {
+        self.load_policy = policy;
+    }
+
     pub(super) fn set_target(&mut self, target: &str) {
         if self.target.as_deref() != Some(target) {
             self.target = Some(target.to_owned());
@@ -120,7 +127,7 @@ impl WorkspaceModel {
 
     fn reindex(&mut self, path: &Path, uri: &str, document: &Document) {
         self.remove_module(path);
-        let Some(index) = index_document(path, uri, document) else { return };
+        let Some(index) = index_document(path, uri, document, &self.load_policy) else { return };
         for import in &index.imports {
             self.reverse_dependencies.entry(import.clone()).or_default().insert(path.to_owned());
         }
@@ -179,8 +186,14 @@ fn validate_overlay(
     Ok(())
 }
 
-fn index_document(path: &Path, _uri: &str, document: &Document) -> Option<ModuleIndex> {
-    let configuration = CompilerConfiguration::from_input_path_read_only(path).ok()?;
+fn index_document(
+    path: &Path,
+    _uri: &str,
+    document: &Document,
+    policy: &LoadPolicy,
+) -> Option<ModuleIndex> {
+    let configuration =
+        CompilerConfiguration::from_input_path_with_lockfile_policy(path, policy).ok()?;
     let module_path = module_path(path, configuration.source_root())?;
     let (tokens, errors) = scan(&document.text);
     if !errors.is_empty() {

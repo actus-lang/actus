@@ -516,3 +516,65 @@ fn a_command_that_only_reads_the_project_never_downloads() {
     assert!(!stderr(&fmt).contains("sha256"), "{}", stderr(&fmt));
     assert!(!world.root.join("home/cache/registry").exists(), "nothing is downloaded");
 }
+
+/// The URI of a file, with the path as the language server reads it.
+fn file_uri(path: &std::path::Path) -> String {
+    format!("file://{}", path.display())
+}
+
+/// The language server's `publishDiagnostics` of `text` opened as `path`,
+/// started with this world's cache home. The messages are framed as the
+/// protocol says.
+fn lsp_diagnostics(world: &World, path: &std::path::Path, text: &str) -> serde_json::Value {
+    use std::io::Write;
+    use std::process::Stdio;
+    let uri = file_uri(path);
+    let messages = [
+        serde_json::json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}),
+        serde_json::json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":uri,"version":1,"text":text}}}),
+        serde_json::json!({"jsonrpc":"2.0","id":2,"method":"shutdown","params":null}),
+        serde_json::json!({"jsonrpc":"2.0","method":"exit","params":null}),
+    ];
+    let input = messages
+        .iter()
+        .flat_map(|message| {
+            let body = serde_json::to_vec(message).expect("serialize");
+            format!("Content-Length: {}\r\n\r\n", body.len()).into_bytes().into_iter().chain(body)
+        })
+        .collect::<Vec<_>>();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_actus"))
+        .arg("lsp")
+        .current_dir(world.project())
+        .env("ACTUS_HOME", world.root.join("home"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("start the language server");
+    child.stdin.take().expect("stdin").write_all(&input).expect("write the messages");
+    let output = child.wait_with_output().expect("wait for the language server");
+    let stdout = String::from_utf8(output.stdout).expect("UTF-8 output");
+    stdout
+        .split("Content-Length: ")
+        .skip(1)
+        .filter_map(|frame| frame.split_once("\r\n\r\n"))
+        .filter_map(|(_, body)| serde_json::from_str::<serde_json::Value>(body).ok())
+        .find(|message| message["method"] == "textDocument/publishDiagnostics")
+        .map_or(serde_json::Value::Null, |message| message["params"]["diagnostics"].clone())
+}
+
+/// REQ-PKG-0035
+#[test]
+fn the_language_server_finds_a_cached_registry_package_and_downloads_nothing() {
+    let world = world_with_wire();
+    lock(&world);
+    assert_eq!(world.actus(&["run"]).status.code(), Some(42), "this fills the cache");
+    let main = world.project().join("src/main.act");
+    let cached = lsp_diagnostics(&world, &main, MAIN);
+    assert_eq!(cached, serde_json::json!([]), "the cached package resolves the import");
+    // Without the cache the same server cannot see the package, and it does
+    // not fetch it: the registry is still there.
+    fs::remove_dir_all(world.root.join("home")).expect("empty the cache");
+    let uncached = lsp_diagnostics(&world, &main, MAIN);
+    assert_ne!(uncached, serde_json::json!([]), "an uncached package is not found");
+    assert!(!world.root.join("home/cache/registry").exists(), "the server downloaded nothing");
+}

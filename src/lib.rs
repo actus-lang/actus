@@ -13,6 +13,7 @@ pub mod lexer;
 pub mod lsp;
 mod mcp;
 pub mod modules;
+mod package_identity;
 pub mod packaging;
 pub mod parser;
 mod project_check;

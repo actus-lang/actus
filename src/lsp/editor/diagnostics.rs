@@ -4,12 +4,14 @@ use std::sync::Arc;
 
 use crate::ast::Program;
 use crate::configuration::CompilerConfiguration;
+use crate::configuration::LoadPolicy;
 use crate::diagnostics::{
     Diagnostic, DiagnosticSeverity, lex_diagnostic, parse_diagnostic, parse_error_fixes,
     render_diagnostic, semantic_diagnostic, semantic_error_fixes, sort_diagnostics,
 };
 use crate::lexer::{SourceSpan, TokenKind, scan};
 use crate::parser::{ParseError, ParseErrorKind, parse};
+use crate::project_check::OpenSources;
 use crate::semantic::{SemanticError, analyze, filter_program_for_target_checked};
 use crate::source_map::canonical_path;
 use crate::target::TargetSpec;
@@ -35,16 +37,17 @@ pub fn analyze_document(
     overlays: &std::collections::HashMap<PathBuf, String>,
 ) -> Vec<LspDiagnostic> {
     let target = TargetSpec::host().expect("host target must be supported");
-    analyze_document_for_target(uri, source, overlays, &target)
+    let overlays = OpenSources::of_texts(overlays.clone());
+    analyze_document_for_target(uri, source, &overlays, &target)
 }
 
 /// The diagnostics of one document, in the document itself. A failure found in
 /// another file is reported here as the import-site diagnostic only; the
 /// failure itself belongs to that file (see [`analyze_document_files`]).
-pub fn analyze_document_for_target(
+pub(in crate::lsp) fn analyze_document_for_target(
     uri: &str,
     source: &str,
-    overlays: &std::collections::HashMap<PathBuf, String>,
+    overlays: &OpenSources,
     target: &TargetSpec,
 ) -> Vec<LspDiagnostic> {
     analyze_document_files(uri, source, overlays, target).own
@@ -62,7 +65,7 @@ pub(in crate::lsp) struct AnalyzedFiles {
 pub(in crate::lsp) fn analyze_document_files(
     uri: &str,
     source: &str,
-    overlays: &std::collections::HashMap<PathBuf, String>,
+    overlays: &OpenSources,
     target: &TargetSpec,
 ) -> AnalyzedFiles {
     let found = document_findings(uri, source, overlays, target);
@@ -80,14 +83,14 @@ pub(in crate::lsp) fn analyze_stored_document(
 ) -> AnalyzedFiles {
     let overlays = store.source_overlays();
     let package = |program: &Program| store.package_analysis(uri, target, program);
-    let mut found = collect_diagnostics(uri, source, target, &package);
+    let mut found = collect_diagnostics(uri, source, target, store.load_policy(), &package);
     found.own.truncate(MAX_DIAGNOSTICS);
     placed_diagnostics(source, &overlays, found)
 }
 
 fn placed_diagnostics(
     source: &str,
-    overlays: &std::collections::HashMap<PathBuf, String>,
+    overlays: &OpenSources,
     found: DocumentFindings,
 ) -> AnalyzedFiles {
     let index = LineIndex::new(source);
@@ -104,7 +107,7 @@ fn placed_diagnostics(
 
 fn foreign_diagnostics(
     file: &ForeignDiagnostics,
-    overlays: &std::collections::HashMap<PathBuf, String>,
+    overlays: &OpenSources,
 ) -> (String, Vec<LspDiagnostic>) {
     let index = LineIndex::new(&file.source);
     let diagnostics = file
@@ -139,11 +142,11 @@ impl DocumentFindings {
 pub(super) fn document_findings(
     uri: &str,
     source: &str,
-    overlays: &std::collections::HashMap<PathBuf, String>,
+    overlays: &OpenSources,
     target: &TargetSpec,
 ) -> DocumentFindings {
     let package = |program: &Program| analyze_package(uri, program, overlays, target).map(Arc::new);
-    let mut found = collect_diagnostics(uri, source, target, &package);
+    let mut found = collect_diagnostics(uri, source, target, overlays.policy(), &package);
     found.own.truncate(MAX_DIAGNOSTICS);
     found
 }
@@ -157,7 +160,7 @@ pub(super) fn stored_document_diagnostics(
     target: &TargetSpec,
 ) -> Vec<Diagnostic> {
     let package = |program: &Program| store.package_analysis(uri, target, program);
-    let mut found = collect_diagnostics(uri, source, target, &package);
+    let mut found = collect_diagnostics(uri, source, target, store.load_policy(), &package);
     found.own.truncate(MAX_DIAGNOSTICS);
     found.own
 }
@@ -170,6 +173,7 @@ fn collect_diagnostics(
     uri: &str,
     source: &str,
     target: &TargetSpec,
+    policy: &LoadPolicy,
     package: PackageSource<'_>,
 ) -> DocumentFindings {
     let (tokens, lex_errors) = scan(source);
@@ -187,7 +191,7 @@ fn collect_diagnostics(
     if let Some(analysis) = package(&program) {
         let mut found = package_diagnostics(&analysis, &program);
         if found.own.is_empty() {
-            found.own.extend(stack_limit_target_diagnostic(uri, &program, target));
+            found.own.extend(stack_limit_target_diagnostic(uri, &program, target, policy));
         }
         sort_diagnostics(&mut found.own);
         return found;
@@ -204,7 +208,7 @@ fn collect_diagnostics(
         )]);
     }
     DocumentFindings::own(
-        stack_limit_target_diagnostic(uri, &program, target).into_iter().collect(),
+        stack_limit_target_diagnostic(uri, &program, target, policy).into_iter().collect(),
     )
 }
 
@@ -215,9 +219,11 @@ fn stack_limit_target_diagnostic(
     uri: &str,
     program: &crate::ast::Program,
     target: &TargetSpec,
+    policy: &LoadPolicy,
 ) -> Option<Diagnostic> {
     let path = file_uri_to_path(uri)?;
-    let configuration = CompilerConfiguration::from_input_path_read_only(&path).ok()?;
+    let configuration =
+        CompilerConfiguration::from_input_path_with_lockfile_policy(&path, policy).ok()?;
     let backend = configuration.native_backend().backend().name();
     let targeted = filter_program_for_target_checked(program, target).ok()?;
     crate::semantic::validate_stack_limit_backend_target(&targeted, target, backend)
@@ -282,7 +288,7 @@ pub(super) fn to_lsp_diagnostic(
     source: &str,
     index: &LineIndex,
     diagnostic: &Diagnostic,
-    overlays: &std::collections::HashMap<PathBuf, String>,
+    overlays: &OpenSources,
 ) -> LspDiagnostic {
     let span = clamp_span(diagnostic.span(), source.len());
     let start = index.position(source, span.start);
@@ -305,7 +311,7 @@ fn related_information(
     source: &str,
     diagnostic: &Diagnostic,
     location: &crate::diagnostics::DiagnosticRelatedLocation,
-    overlays: &std::collections::HashMap<PathBuf, String>,
+    overlays: &OpenSources,
 ) -> LspRelatedInformation {
     let related_source = location
         .source_path()
@@ -335,10 +341,7 @@ fn related_information(
 
 /// The text of `path`: the open document when there is one, the file on disk
 /// otherwise.
-fn open_or_disk_text(
-    path: &Path,
-    overlays: &std::collections::HashMap<PathBuf, String>,
-) -> Option<String> {
+fn open_or_disk_text(path: &Path, overlays: &OpenSources) -> Option<String> {
     let open = overlays.get(path).or_else(|| {
         overlays
             .iter()
@@ -357,13 +360,13 @@ fn lsp_severity(severity: DiagnosticSeverity) -> u8 {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
     use std::path::PathBuf;
 
     use super::{ForeignDiagnostics, foreign_diagnostics, lsp_severity, to_lsp_diagnostic};
     use crate::diagnostics::{Diagnostic, DiagnosticSeverity};
     use crate::lexer::SourceSpan;
     use crate::lsp::workspace::position::LineIndex;
+    use crate::project_check::OpenSources;
 
     #[test]
     fn maps_diagnostic_severity_to_lsp_values() {
@@ -389,7 +392,7 @@ mod tests {
             diagnostics: vec![error.clone()],
         };
 
-        let (uri, published) = foreign_diagnostics(&file, &HashMap::new());
+        let (uri, published) = foreign_diagnostics(&file, &OpenSources::default());
 
         assert_eq!(uri, "file:///tmp/actus-bug-0175/other.act");
         let range = &published[0].range;
@@ -399,7 +402,8 @@ mod tests {
         // With the opened file's text the range collapses onto its last line:
         // the defect the placement on the right file prevents.
         let wrong =
-            to_lsp_diagnostic(opened, &LineIndex::new(opened), &error, &HashMap::new()).range;
+            to_lsp_diagnostic(opened, &LineIndex::new(opened), &error, &OpenSources::default())
+                .range;
         assert_ne!((wrong.start.line, wrong.start.character), (2, 11));
     }
 }

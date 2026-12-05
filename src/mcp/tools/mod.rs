@@ -15,7 +15,9 @@ mod overlays;
 mod project_input;
 mod schema;
 mod signature;
+mod tool_context;
 
 pub(super) use catalog::tool_descriptors;
 pub(super) use confinement::Confinement;
 pub(super) use dispatch::call_tool;
+pub(super) use tool_context::ToolContext;

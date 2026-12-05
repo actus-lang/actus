@@ -1,4 +1,4 @@
-use crate::configuration::PackageName;
+use crate::package_identity::PackageName;
 use crate::registry::{IndexEntry, IndexError, RegistryReader};
 
 /// Where the resolver reads the versions of a package from: the index of the

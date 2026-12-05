@@ -1,8 +1,8 @@
 use std::ffi::OsStr;
 use std::path::PathBuf;
 
-use crate::configuration::{PackageName, Version};
 use crate::integrity::sha256_checksum;
+use crate::package_identity::{PackageName, Version};
 
 /// The directory name of one registry in the cache: its host, for people who
 /// look at the cache, and the first 16 hex digits of the sha256 of its base

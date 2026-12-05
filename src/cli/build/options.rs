@@ -1,7 +1,7 @@
 use crate::cli::terminal_output::errln;
 use std::path::Path;
 
-use crate::configuration::{BackendKind, BuildProfile, CompilerConfiguration, MissingLockfile};
+use crate::configuration::{BackendKind, BuildProfile, CompilerConfiguration};
 
 use super::super::conformance::{ConformanceMode, parse_strict_option};
 use super::super::reporting::ExplainHint;
@@ -89,7 +89,7 @@ fn configuration_for_build(
         hint,
         input,
         mode,
-        MissingLockfile::Require,
+        &crate::cli::load_policy::require(),
     )?;
     if input.is_none() && !configuration.has_manifest() {
         return Err("error: cannot discover Actus.toml from the current directory".to_owned());

@@ -70,7 +70,7 @@ pub(super) fn conformance_command(arguments: impl Iterator<Item = String>) -> i3
         }
     }
     let configuration = match crate::configuration::CompilerConfiguration::from_current_manifest_with_lockfile_policy(
-        crate::configuration::MissingLockfile::Ignore,
+        &super::load_policy::ignore(),
     ) {
         Ok(configuration) => configuration,
         Err(error) => {

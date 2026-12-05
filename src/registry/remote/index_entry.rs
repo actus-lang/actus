@@ -1,10 +1,10 @@
 use serde::Deserialize;
 
 use crate::ast::Effect;
-use crate::configuration::{
+use crate::integrity::is_sha256_checksum;
+use crate::package_identity::{
     PackageName, RuntimeProfile, Version, VersionConstraint, is_module_name,
 };
-use crate::integrity::is_sha256_checksum;
 
 /// One version of a package: one line of its index file.
 ///

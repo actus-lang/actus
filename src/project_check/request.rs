@@ -1,5 +1,7 @@
 use std::path::PathBuf;
 
+use crate::configuration::LoadPolicy;
+
 use super::conformance_mode::ConformanceMode;
 use super::finding::Finding;
 
@@ -22,6 +24,8 @@ pub(crate) struct CheckRequest {
     pub(crate) input: Option<String>,
     pub(crate) mode: ConformanceMode,
     pub(crate) overlays: Vec<SourceOverlay>,
+    /// How the project is loaded: the lockfile policy and the registry context.
+    pub(crate) policy: LoadPolicy,
 }
 
 /// The result of one project check.

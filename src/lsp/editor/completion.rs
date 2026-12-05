@@ -1,6 +1,3 @@
-use std::collections::HashMap;
-use std::path::PathBuf;
-
 use serde_json::json;
 
 use super::cancellation::CancellationToken;
@@ -10,6 +7,7 @@ use super::position::{LineIndex, LspPosition};
 use super::uri::file_uri_to_path;
 use crate::ast::TopLevelDecl;
 use crate::lexer::{SourceSpan, TokenKind, scan};
+use crate::project_check::OpenSources;
 use crate::target::TargetSpec;
 
 pub(in crate::lsp) struct Context<'a> {
@@ -22,7 +20,7 @@ pub(in crate::lsp) struct Context<'a> {
 pub(in crate::lsp) fn items(
     uri: &str,
     source: Option<&str>,
-    overlays: &HashMap<PathBuf, String>,
+    overlays: &OpenSources,
     position: Option<&LspPosition>,
     context: Context<'_>,
 ) -> serde_json::Value {
@@ -95,7 +93,7 @@ fn extend_program_items(
     labels: &mut Vec<String>,
     semantic_items: &mut Vec<serde_json::Value>,
     uri: &str,
-    overlays: &HashMap<PathBuf, String>,
+    overlays: &OpenSources,
     cursor: &Cursor<'_>,
     scope: &CompletionScope,
 ) {

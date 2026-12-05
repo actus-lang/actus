@@ -5,7 +5,7 @@ use std::process::Command;
 
 use super::build::{EmitKind, build_file_quiet};
 use super::reporting::ExplainHint;
-use crate::configuration::{BackendKind, BuildProfile, CompilerConfiguration, MissingLockfile};
+use crate::configuration::{BackendKind, BuildProfile, CompilerConfiguration};
 
 struct RunOptions {
     input: Option<String>,
@@ -26,7 +26,7 @@ pub(super) fn run_command(mut arguments: impl Iterator<Item = String>) -> i32 {
     let configuration = match super::input::configuration_for_input(
         &hint,
         options.input.as_deref(),
-        MissingLockfile::Require,
+        &super::load_policy::require(),
     ) {
         Ok(configuration) => configuration,
         Err(error) => {

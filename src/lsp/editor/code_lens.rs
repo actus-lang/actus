@@ -21,7 +21,10 @@ pub(in crate::lsp) fn entry_lenses(
     target: &TargetSpec,
 ) -> Value {
     let Some(path) = file_uri_to_path(uri) else { return Value::Array(Vec::new()) };
-    let Some(configuration) = CompilerConfiguration::from_input_path_read_only(&path).ok() else {
+    let Some(configuration) =
+        CompilerConfiguration::from_input_path_with_lockfile_policy(&path, store.load_policy())
+            .ok()
+    else {
         return Value::Array(Vec::new());
     };
     if configuration.target().triple() != target.triple() {

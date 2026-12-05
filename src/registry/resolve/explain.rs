@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use super::error::{ResolveError, ResolveErrorKind};
 use super::gather::{Origin, Request};
 use super::graph::PackageIdentity;
-use crate::configuration::Version;
+use crate::package_identity::Version;
 use crate::registry::{IndexEntry, IndexError};
 
 /// What the messages need to know about the walk that found a requirement.

@@ -12,11 +12,11 @@ use serde::Deserialize;
 use serde::de::{MapAccess, Visitor, value::MapAccessDeserializer};
 
 use super::ConfigurationError;
-use super::constraint::VersionConstraint;
 use super::manifest::ActusManifest;
-use super::package_name::{PackageName, is_module_name};
 use super::registries::registry_base_url;
 use crate::ast::Effect;
+use crate::package_identity::VersionConstraint;
+use crate::package_identity::{PackageName, is_module_name};
 
 /// What the manifest says about a bare version string.
 pub(super) const BARE_DEPENDENCY_MESSAGE: &str = "a dependency is a table and a bare version string cannot name an owner; write `<name> = { package = \"<owner>/<name>\", version = \"<requirement>\" }` or `<name> = { path = \"<directory>\" }`";

@@ -8,11 +8,12 @@ use crate::project_check::{BindingLookupError, ConformanceMode, FactsRequest, ru
 
 use super::arguments::Arguments;
 use super::binding_json::binding_json;
-use super::confinement::{Confinement, Refusal};
+use super::confinement::Refusal;
 use super::outcome::ToolOutcome;
 use super::overlays::{FileText, read_files};
 use super::project_input::{governing_entry, input_for, overlay_set, source_file};
 use super::schema::{files_property, object, project_path_property, tool_description};
+use super::tool_context::ToolContext;
 
 pub(super) const NAME: &str = "binding_state";
 
@@ -71,7 +72,7 @@ struct BindingStateArguments {
     files: Vec<FileText>,
 }
 
-pub(super) fn call(confinement: &Confinement, arguments: &Value) -> Result<ToolOutcome, RpcError> {
+pub(super) fn call(context: &ToolContext, arguments: &Value) -> Result<ToolOutcome, RpcError> {
     let arguments = Arguments::read(arguments, &["path", "line", "column", "path_root", "files"])?;
     let request = BindingStateArguments {
         path: arguments.required_string("path")?.to_owned(),
@@ -80,15 +81,16 @@ pub(super) fn call(confinement: &Confinement, arguments: &Value) -> Result<ToolO
         path_root: arguments.optional_string("path_root")?.map(str::to_owned),
         files: read_files(&arguments)?,
     };
-    Ok(run(confinement, &request).unwrap_or_else(|refusal| ToolOutcome::failure(refusal.0)))
+    Ok(run(context, &request).unwrap_or_else(|refusal| ToolOutcome::failure(refusal.0)))
 }
 
-fn run(confinement: &Confinement, request: &BindingStateArguments) -> Result<ToolOutcome, Refusal> {
+fn run(context: &ToolContext, request: &BindingStateArguments) -> Result<ToolOutcome, Refusal> {
+    let confinement = &context.confinement;
     let overlays = overlay_set(confinement, &request.files)?;
     let file = source_file(confinement, &request.path, &overlays)?;
     let target = match &request.path_root {
         Some(root) => confinement.existing(root)?,
-        None => match governing_entry(&file) {
+        None => match governing_entry(&file, &context.policy) {
             Some(Ok(entry)) => entry,
             Some(Err(outcome)) => return Ok(ToolOutcome::project_does_not_check(&outcome)),
             None => file.clone(),
@@ -100,11 +102,15 @@ fn run(confinement: &Confinement, request: &BindingStateArguments) -> Result<Too
             request.path
         )));
     }
-    let input = match input_for(&target, ConformanceMode::Standard) {
+    let input = match input_for(&target, ConformanceMode::Standard, &context.policy) {
         Ok(input) => input,
         Err(outcome) => return Ok(ToolOutcome::project_does_not_check(&outcome)),
     };
-    let facts = match run_project_facts(&FactsRequest { input: Some(input), overlays }) {
+    let facts = match run_project_facts(&FactsRequest {
+        input: Some(input),
+        overlays,
+        policy: context.policy.clone(),
+    }) {
         Ok(facts) => facts,
         Err(outcome) => return Ok(ToolOutcome::project_does_not_check(&outcome)),
     };

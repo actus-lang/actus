@@ -8,6 +8,7 @@ mod fix;
 mod fix_report;
 mod fmt;
 mod input;
+mod load_policy;
 mod lock;
 mod lsp;
 mod mcp;

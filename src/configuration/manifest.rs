@@ -1,10 +1,10 @@
-use std::fmt::{Display, Formatter};
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
 use super::ConfigurationError;
 use super::dependency_source::DependencySpec;
+pub use crate::package_identity::RuntimeProfile;
 
 pub(crate) const MANIFEST_FILE_NAME: &str = "Actus.toml";
 pub(crate) const LOCK_FILE_NAME: &str = "Actus.lock";
@@ -86,15 +86,6 @@ pub(crate) struct BuildManifest {
     pub(crate) libraries: Vec<LibraryManifest>,
 }
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, serde::Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum RuntimeProfile {
-    #[default]
-    Core,
-    Std,
-    Freestanding,
-}
-
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RuntimeManifest {
@@ -135,17 +126,6 @@ impl RuntimeTargetClass {
                 | (Self::Hosted, crate::target::EntryContract::Hosted)
                 | (Self::Freestanding | Self::Embedded, crate::target::EntryContract::Freestanding)
         )
-    }
-}
-
-impl Display for RuntimeProfile {
-    fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
-        let name = match self {
-            Self::Core => "core",
-            Self::Std => "std",
-            Self::Freestanding => "freestanding",
-        };
-        formatter.write_str(name)
     }
 }
 

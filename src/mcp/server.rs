@@ -11,8 +11,9 @@ use super::lifecycle::initialize_result;
 use super::protocol::{
     Incoming, METHOD_NOT_FOUND, RpcError, error_response, parse_incoming, success_response,
 };
-use super::tools::{Confinement, call_tool, tool_descriptors};
+use super::tools::{Confinement, ToolContext, call_tool, tool_descriptors};
 use super::transport::{read_line, write_message};
+use crate::configuration::LoadPolicy;
 
 /// Serves one MCP session: reads messages from `reader` until it ends and
 /// writes every response to `writer`, one per line. `root` is the directory
@@ -21,12 +22,22 @@ use super::transport::{read_line, write_message};
 /// Nothing else is written to `writer`, and the server writes to no other
 /// stream and to no file. The result is an error only when a stream fails; a
 /// client that closes its end ends the session normally.
-pub(crate) fn serve(
+#[cfg(test)]
+pub(crate) fn serve(root: &Path, reader: impl BufRead, writer: impl Write) -> io::Result<()> {
+    serve_with_policy(root, LoadPolicy::require_without_registry(), reader, writer)
+}
+
+/// Like [`serve`], with the policy the tools load projects under: the lockfile
+/// policy and the registry context of the command line that started the
+/// server.
+pub(crate) fn serve_with_policy(
     root: &Path,
+    policy: LoadPolicy,
     mut reader: impl BufRead,
     mut writer: impl Write,
 ) -> io::Result<()> {
-    let mut server = Server { confinement: Confinement::new(root)?, initialized: false };
+    let context = ToolContext::new(Confinement::new(root)?, policy);
+    let mut server = Server { context, initialized: false };
     while let Some(line) = read_line(&mut reader)? {
         let response = match parse_incoming(&line) {
             Ok(incoming) => server.respond(incoming),
@@ -40,7 +51,7 @@ pub(crate) fn serve(
 }
 
 struct Server {
-    confinement: Confinement,
+    context: ToolContext,
     initialized: bool,
 }
 
@@ -71,7 +82,7 @@ impl Server {
                 Err(RpcError::new(super::protocol::INVALID_REQUEST, "server not initialized"))
             }
             "tools/list" => Ok(json!({ "tools": tool_descriptors() })),
-            "tools/call" => call_tool(&self.confinement, params),
+            "tools/call" => call_tool(&self.context, params),
             _ => Err(RpcError::new(METHOD_NOT_FOUND, format!("method not found: `{method}`"))),
         }
     }

@@ -10,26 +10,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use super::ConfigurationError;
-use super::constraint::VersionConstraint;
 use super::dependency_source::{DependencySource, dependency_sources};
 use super::manifest;
-use super::package_name::PackageName;
-
-/// One registry dependency of the root manifest or of a path package.
-///
-/// REQ-PKG-0019
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct RootRequirement {
-    /// The local names of the path packages between the root manifest and the
-    /// manifest that declares the dependency; empty for the root manifest.
-    pub via: Vec<String>,
-    /// The key of the dependency in the manifest that declares it.
-    pub local_name: String,
-    pub package: PackageName,
-    pub requirement: VersionConstraint,
-    /// The base URL of the registry the package comes from.
-    pub registry_url: String,
-}
+use crate::registry::RootRequirement;
 
 /// The registry dependencies of the manifest at `manifest_path` and, through
 /// `path` dependencies, of every local package it reaches, in the order they

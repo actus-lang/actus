@@ -1,11 +1,9 @@
-use std::collections::HashMap;
-use std::path::PathBuf;
-
 use crate::ast::{GenericParamKind, Program, TopLevelDecl};
 use crate::configuration::CompilerConfiguration;
 use crate::lexer::{SourceSpan, Token};
 use crate::modules::ModuleResolver;
 use crate::parser::parse;
+use crate::project_check::OpenSources;
 use crate::semantic::{AccessState, OwnershipState};
 use crate::target::TargetSpec;
 
@@ -22,7 +20,7 @@ pub(in crate::lsp) fn find_hover(
     uri: &str,
     source: &str,
     position: &LspPosition,
-    overlays: &HashMap<PathBuf, String>,
+    overlays: &OpenSources,
     target: &TargetSpec,
 ) -> Option<super::HoverInfo> {
     let tokens = crate::lexer::scan(source).0;
@@ -391,11 +389,15 @@ fn imported_info(
     uri: &str,
     program: &Program,
     name: &str,
-    overlays: &HashMap<PathBuf, String>,
+    overlays: &OpenSources,
     target: &TargetSpec,
 ) -> Option<SymbolInfo> {
     let current_path = file_uri_to_path(uri)?;
-    let configuration = CompilerConfiguration::from_input_path_read_only(&current_path).ok()?;
+    let configuration = CompilerConfiguration::from_input_path_with_lockfile_policy(
+        &current_path,
+        overlays.policy(),
+    )
+    .ok()?;
     let resolver = ModuleResolver::with_dependencies_and_runtime(
         configuration.source_root(),
         configuration.dependency_roots(),

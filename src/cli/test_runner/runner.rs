@@ -147,16 +147,21 @@ fn load_test_configuration(
     mode: ConformanceMode,
     hint: &ExplainHint,
 ) -> Result<CompilerConfiguration, String> {
+    let policy = crate::cli::load_policy::require();
     if mode.is_strict() {
-        CompilerConfiguration::from_current_manifest_strict().map_err(|error| {
-            hint.note_code(error.diagnostic().code());
-            error.to_string()
-        })
+        CompilerConfiguration::from_current_manifest_strict_with_lockfile_policy(&policy).map_err(
+            |error| {
+                hint.note_code(error.diagnostic().code());
+                error.to_string()
+            },
+        )
     } else {
-        CompilerConfiguration::from_current_manifest().map_err(|error| {
-            hint.note_code(error.finding().diagnostic().code());
-            error.report()
-        })
+        CompilerConfiguration::from_current_manifest_with_lockfile_policy(&policy).map_err(
+            |error| {
+                hint.note_code(error.finding().diagnostic().code());
+                error.report()
+            },
+        )
     }
 }
 

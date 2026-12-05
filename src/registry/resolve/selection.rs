@@ -6,8 +6,8 @@ use super::gather::{Gathered, Request, sorted_roots};
 use super::graph::{
     PackageIdentity, ResolvedEdge, ResolvedGraph, ResolvedPackage, RootEdge, dependency_identity,
 };
+use super::root_requirement::RootRequirement;
 use super::source::IndexSource;
-use crate::configuration::RootRequirement;
 use crate::registry::IndexEntry;
 
 /// The versions of every package read so far, each list ascending by version.

@@ -6,9 +6,9 @@ use crate::diagnostics::find_catalog_entry;
 use crate::mcp::protocol::RpcError;
 
 use super::arguments::Arguments;
-use super::confinement::Confinement;
 use super::outcome::ToolOutcome;
 use super::schema::{object, tool_description};
+use super::tool_context::ToolContext;
 
 pub(super) const NAME: &str = "explain";
 
@@ -37,7 +37,7 @@ pub(super) fn descriptor() -> Value {
     )
 }
 
-pub(super) fn call(_: &Confinement, arguments: &Value) -> Result<ToolOutcome, RpcError> {
+pub(super) fn call(_: &ToolContext, arguments: &Value) -> Result<ToolOutcome, RpcError> {
     let arguments = Arguments::read(arguments, &["code"])?;
     let code = arguments.required_string("code")?;
     Ok(match find_catalog_entry(code) {

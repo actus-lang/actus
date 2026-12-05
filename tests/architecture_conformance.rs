@@ -451,6 +451,22 @@ fn compiler_layers_do_not_import_reverse_pipeline_or_backend_logic() {
     );
 }
 
+/// ADR-0139: the registry (index, resolution, fetch) and the package
+/// identity types it shares with the manifests depend on neither the
+/// configuration nor the command line. Configuration may use the registry
+/// to attach packages; the direction is one way, so no module cycle exists.
+#[test]
+fn registry_and_package_identity_do_not_depend_on_configuration() {
+    assert_layer_excludes(
+        "src/registry",
+        &["crate::configuration", "super::super::configuration", "crate::cli"],
+    );
+    assert_layer_excludes(
+        "src/package_identity",
+        &["crate::configuration", "crate::registry", "crate::cli"],
+    );
+}
+
 #[test]
 fn project_check_never_prints_and_does_not_depend_on_front_ends() {
     // ADR-0127: the project check returns its findings; only a front end

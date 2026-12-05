@@ -1,7 +1,8 @@
 use std::collections::{BTreeMap, VecDeque};
 
 use super::graph::{PackageIdentity, dependency_identity};
-use crate::configuration::{RootRequirement, VersionConstraint};
+use super::root_requirement::RootRequirement;
+use crate::package_identity::VersionConstraint;
 use crate::registry::IndexEntry;
 
 /// Where a requirement comes from.

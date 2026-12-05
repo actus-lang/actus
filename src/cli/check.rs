@@ -47,6 +47,7 @@ fn check_request(options: &CheckOptions) -> CheckRequest {
         input: options.input.clone().or_else(|| options.stdin_path.clone()),
         mode: options.mode,
         overlays,
+        policy: super::load_policy::require(),
     }
 }
 

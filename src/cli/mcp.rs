@@ -20,7 +20,12 @@ pub(super) fn mcp_command(mut arguments: impl Iterator<Item = String>) -> i32 {
     };
     let stdin = std::io::stdin();
     let stdout = std::io::stdout();
-    match crate::mcp::serve(&root, stdin.lock(), stdout.lock()) {
+    match crate::mcp::serve_with_policy(
+        &root,
+        super::load_policy::require_cached_only(),
+        stdin.lock(),
+        stdout.lock(),
+    ) {
         Ok(()) => 0,
         // The client closing the connection is how a session ends.
         Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => {

@@ -10,12 +10,14 @@ use super::rounds::{ROUND_LIMIT, RoundsEnd, run_rounds};
 /// read and never written (ADR-0009).
 pub(crate) fn run_project_fix(request: &FixRequest) -> FixOutcome {
     let roots =
-        ProjectSourceRoots::of_input(request.input.as_deref(), request.mode).unwrap_or_default();
+        ProjectSourceRoots::of_input(request.input.as_deref(), request.mode, &request.policy)
+            .unwrap_or_default();
     let mut check = |overlays: Vec<SourceOverlay>| {
         run_project_check(&CheckRequest {
             input: request.input.clone(),
             mode: request.mode,
             overlays,
+            policy: request.policy.clone(),
         })
     };
     finish(request.dry_run, run_rounds(&mut check, &roots, ROUND_LIMIT))

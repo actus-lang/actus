@@ -7,9 +7,6 @@
 //! text from `x` to the cursor (BUG-0184). Role methods of a `perform` are not
 //! offered yet.
 
-use std::collections::HashMap;
-use std::path::PathBuf;
-
 use serde_json::{Value, json};
 
 use super::completion::role_name;
@@ -18,6 +15,7 @@ use super::position::{LineIndex, LspPosition};
 use super::sibling_declarations::sibling_programs;
 use super::uri::file_uri_to_path;
 use crate::ast::{EnumPayload, Program, Stmt, TopLevelDecl};
+use crate::project_check::OpenSources;
 
 /// The name written before a dot, and where it starts.
 struct DottedName<'a> {
@@ -35,7 +33,7 @@ pub(super) fn member_items(
     source: &str,
     position: &LspPosition,
     scope: &CompletionScope,
-    overlays: &HashMap<PathBuf, String>,
+    overlays: &OpenSources,
 ) -> Option<Vec<Value>> {
     let offset = LineIndex::new(source).byte_offset(source, position)?;
     let dotted = dotted_name_before(source, offset)?;

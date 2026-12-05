@@ -106,7 +106,7 @@ fn check_name(name: &str, text: &str) -> Result<(), String> {
 /// identifier that is not a keyword, the name a program imports.
 ///
 /// REQ-PKG-0008
-pub(crate) fn is_module_name(key: &str) -> bool {
+pub fn is_module_name(key: &str) -> bool {
     use crate::lexer::{TokenKind, scan};
     let (tokens, errors) = scan(key);
     errors.is_empty()

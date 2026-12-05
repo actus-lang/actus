@@ -36,6 +36,7 @@ fn request(entry: &Path, overlay: SourceOverlay) -> CheckRequest {
         input: Some(entry.display().to_string()),
         mode: ConformanceMode::Standard,
         overlays: vec![overlay],
+        policy: crate::configuration::LoadPolicy::default(),
     }
 }
 
@@ -135,7 +136,11 @@ fn package(name: &str, main: &str) -> PathBuf {
 }
 
 fn facts_of(entry: &Path, overlays: Vec<SourceOverlay>) -> ProjectFacts {
-    let request = FactsRequest { input: Some(entry.display().to_string()), overlays };
+    let request = FactsRequest {
+        input: Some(entry.display().to_string()),
+        overlays,
+        policy: crate::configuration::LoadPolicy::default(),
+    };
     run_project_facts(&request).unwrap_or_else(|outcome| panic!("{:?}", outcome.findings))
 }
 
@@ -270,7 +275,11 @@ fn a_lookup_outside_the_file_is_an_error() {
 fn a_project_with_an_error_gives_the_findings_of_the_check_and_no_facts() {
     let root = project("facts-error", BROKEN_MAIN);
     let entry = root.join("src/main.act");
-    let request = FactsRequest { input: Some(entry.display().to_string()), overlays: Vec::new() };
+    let request = FactsRequest {
+        input: Some(entry.display().to_string()),
+        overlays: Vec::new(),
+        policy: crate::configuration::LoadPolicy::default(),
+    };
     let outcome = run_project_facts(&request).expect_err("a broken project has no facts");
     let checked = run_project_check(&request_for(&entry));
     assert_eq!(outcome.status, 1);
@@ -284,6 +293,7 @@ fn request_for(entry: &Path) -> CheckRequest {
         input: Some(entry.display().to_string()),
         mode: ConformanceMode::Standard,
         overlays: Vec::new(),
+        policy: crate::configuration::LoadPolicy::default(),
     }
 }
 
@@ -335,7 +345,7 @@ fn strict_configuration(entry: &Path) -> crate::configuration::CompilerConfigura
     super::configuration_input::configuration_finding_for_input(
         Some(&entry.display().to_string()),
         ConformanceMode::Strict,
-        crate::configuration::MissingLockfile::Ignore,
+        &crate::configuration::LoadPolicy::default(),
     )
     .expect("the fixture project has a configuration")
 }

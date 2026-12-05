@@ -1,5 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
-use std::path::PathBuf;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use super::super::editor::package_analysis::{PackageAnalysis, analyze_package};
@@ -8,6 +7,8 @@ use super::position::{LspRange, byte_range};
 use super::published::PublishedDiagnostics;
 use super::state::{MAX_DOCUMENT_BYTES, MAX_OPEN_DOCUMENTS, WorkspaceModel};
 use crate::ast::Program;
+use crate::configuration::LoadPolicy;
+use crate::project_check::OpenSources;
 use crate::target::TargetSpec;
 
 #[derive(Clone, Debug)]
@@ -25,6 +26,9 @@ pub struct DocumentStore {
     /// What was last known good per open document, kept while the current
     /// text does not parse or its package does not check (BUG-0184).
     last_good: std::cell::RefCell<BTreeMap<String, LastGood>>,
+    /// How the projects of the open documents are loaded: read-only, with the
+    /// registry context of the command line that started the server.
+    load_policy: LoadPolicy,
 }
 
 /// The last parsed program and the last package analysis that checked for one
@@ -37,6 +41,17 @@ struct LastGood {
 }
 
 impl DocumentStore {
+    /// A store whose documents load their projects under `policy`.
+    pub(crate) fn with_load_policy(policy: LoadPolicy) -> Self {
+        let mut store = Self { load_policy: policy.clone(), ..Self::default() };
+        store.workspace.set_load_policy(policy);
+        store
+    }
+
+    pub(crate) fn load_policy(&self) -> &LoadPolicy {
+        &self.load_policy
+    }
+
     pub fn open(&mut self, uri: String, version: i64, text: String) -> Result<(), String> {
         if text.len() > MAX_DOCUMENT_BYTES {
             return Err(format!("document exceeds {MAX_DOCUMENT_BYTES} byte limit"));
@@ -126,8 +141,8 @@ impl DocumentStore {
         self.workspace.generation()
     }
 
-    pub fn source_overlays(&self) -> HashMap<PathBuf, String> {
-        self.workspace.overlays(&self.documents)
+    pub(crate) fn source_overlays(&self) -> OpenSources {
+        OpenSources::new(self.workspace.overlays(&self.documents), self.load_policy.clone())
     }
 
     pub(in crate::lsp) fn parse_snapshot(&self, uri: &str) -> Option<ParseSnapshot> {

@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::configuration::MissingLockfile;
+use crate::configuration::LoadPolicy;
 
 use super::configuration_input::{configuration_finding_for_input, entry_path};
 use super::conformance_mode::ConformanceMode;
@@ -15,9 +15,10 @@ use super::request::CheckOutcome;
 pub(crate) fn project_entry(
     directory: &Path,
     mode: ConformanceMode,
+    policy: &LoadPolicy,
 ) -> Result<PathBuf, CheckOutcome> {
     let input = directory.display().to_string();
-    match configuration_finding_for_input(Some(&input), mode, MissingLockfile::Require) {
+    match configuration_finding_for_input(Some(&input), mode, policy) {
         Ok(configuration) => Ok(entry_path(&configuration, None)),
         Err(finding) => Err(CheckOutcome {
             status: 1,

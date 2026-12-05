@@ -78,7 +78,7 @@ fn rename_edits(
     uri: &str,
     source: &str,
     target: &DefinitionLocation,
-    overlays: &std::collections::HashMap<std::path::PathBuf, String>,
+    overlays: &crate::project_check::OpenSources,
     new_name: &str,
     edit_count: &mut usize,
 ) -> Vec<Value> {

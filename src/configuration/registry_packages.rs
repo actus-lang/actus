@@ -16,15 +16,13 @@ use std::path::{Path, PathBuf};
 use super::ConfigurationError;
 use super::dependencies::{DependencyGraph, DependencyPackage};
 use super::lockfile::ActusLock;
-use super::lockfile_policy::MissingLockfile;
+use super::lockfile_policy::{LoadPolicy, MissingLockfile};
 use super::lockfile_registry::{LockedRegistryPackage, normalize};
 use super::manifest;
-use super::package_name::PackageName;
 use super::registry_requirements::registry_requirements;
-use super::version::Version;
-use crate::registry::{
-    ArchiveRequest, PackageFetcher, RegistryReader, cache_root_from_environment,
-};
+use crate::package_identity::PackageName;
+use crate::package_identity::Version;
+use crate::registry::{ArchiveRequest, PackageFetcher, RegistryContext, RegistryReader};
 
 type Identity = (String, String);
 
@@ -60,10 +58,11 @@ struct Fetched {
 pub(super) fn attach(
     manifest_path: &Path,
     graph: &mut DependencyGraph,
-    missing_lockfile: MissingLockfile,
+    policy: &LoadPolicy,
 ) -> Result<(), ConfigurationError> {
-    let downloads = missing_lockfile == MissingLockfile::Require;
-    match attach_packages(manifest_path, graph, !downloads) {
+    let downloads = policy.missing_lockfile() == MissingLockfile::Require;
+    let context = policy.registry();
+    match attach_packages(manifest_path, graph, context, !downloads || context.offline()) {
         Err(_) if !downloads => Ok(()),
         result => result,
     }
@@ -72,6 +71,7 @@ pub(super) fn attach(
 fn attach_packages(
     manifest_path: &Path,
     graph: &mut DependencyGraph,
+    context: &RegistryContext,
     offline: bool,
 ) -> Result<(), ConfigurationError> {
     let requirements = registry_requirements(manifest_path)?;
@@ -85,7 +85,7 @@ fn attach_packages(
     if lock.registry_packages.is_empty() || lock.validate_against_manifest(manifest_path).is_err() {
         return Ok(());
     }
-    let cache_root = cache_root_from_environment().ok_or_else(|| {
+    let cache_root = context.cache_root().map(Path::to_path_buf).ok_or_else(|| {
         ConfigurationError::new(
             "cannot find the package cache: set ACTUS_HOME or HOME to say where registry packages are cached",
         )

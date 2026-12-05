@@ -9,11 +9,12 @@ use crate::project_check::{
 
 use super::arguments::Arguments;
 use super::binding_json::role_label;
-use super::confinement::{Confinement, Refusal};
+use super::confinement::Refusal;
 use super::outcome::ToolOutcome;
 use super::overlays::{FileText, read_files};
 use super::project_input::{input_for, overlay_set};
 use super::schema::{files_property, object, project_path_property, tool_description};
+use super::tool_context::ToolContext;
 
 pub(super) const NAME: &str = "signature";
 
@@ -69,24 +70,30 @@ struct SignatureArguments {
     files: Vec<FileText>,
 }
 
-pub(super) fn call(confinement: &Confinement, arguments: &Value) -> Result<ToolOutcome, RpcError> {
+pub(super) fn call(context: &ToolContext, arguments: &Value) -> Result<ToolOutcome, RpcError> {
     let arguments = Arguments::read(arguments, &["name", "path", "files"])?;
     let request = SignatureArguments {
         name: arguments.required_string("name")?.to_owned(),
         path: arguments.optional_string("path")?.unwrap_or(".").to_owned(),
         files: read_files(&arguments)?,
     };
-    Ok(run(confinement, request).unwrap_or_else(|refusal| ToolOutcome::failure(refusal.0)))
+    Ok(run(context, request).unwrap_or_else(|refusal| ToolOutcome::failure(refusal.0)))
 }
 
-fn run(confinement: &Confinement, request: SignatureArguments) -> Result<ToolOutcome, Refusal> {
+fn run(context: &ToolContext, request: SignatureArguments) -> Result<ToolOutcome, Refusal> {
+    let confinement = &context.confinement;
     let overlays = overlay_set(confinement, &request.files)?;
     let target = confinement.existing(&request.path)?;
-    let input = match input_for(&target, ConformanceMode::Standard) {
+    let input = match input_for(&target, ConformanceMode::Standard, &context.policy) {
         Ok(input) => input,
         Err(outcome) => return Ok(ToolOutcome::project_does_not_check(&outcome)),
     };
-    let signature_request = SignatureRequest { input: Some(input), overlays, name: request.name };
+    let signature_request = SignatureRequest {
+        input: Some(input),
+        overlays,
+        policy: context.policy.clone(),
+        name: request.name,
+    };
     Ok(match run_project_signatures(&signature_request) {
         Err(outcome) => ToolOutcome::project_does_not_check(&outcome),
         Ok(found) if found.is_empty() => ToolOutcome::failure(format!(

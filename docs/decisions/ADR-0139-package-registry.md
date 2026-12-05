@@ -352,6 +352,21 @@ the lockfile.
   edges of its lock entry; they are never resolved again and the manifest in
   its archive does not decide them. The cache root is `ACTUS_HOME` or the home
   directory (REQ-PKG-0031), read when the project is loaded.
+Layering of the implementation: the types a manifest and a registry share (the
+package name, versions, requirements and the runtime profile) are in
+`package_identity`, which depends on neither; `registry` (index, resolution,
+fetch and the registry context) depends on `package_identity` only; and
+`configuration` (manifests, `Actus.lock`, project loading) uses `registry`.
+The dependency is one way, and `tests/architecture_conformance.rs` checks it.
+Project loading takes a load policy: what to do about a missing lockfile and a
+registry context (the cache root, read from `ACTUS_HOME` or the home directory,
+and the offline flag). The command line creates the context where it reads the
+environment, and the language server and the agent server do the same at their
+start; the commands that build download the archives the cache lacks, and the
+language server and the agent server use the cache only and download nothing
+and write nothing. A library caller that passes no policy gets a context
+without a cache, which downloads nothing and finds no cached package.
+
 - [REQ-PKG-0036] A lockfile that holds a registry dependency without a
   `[[registry_package]]` entry for it, as one written without a registry
   records it, is rejected by builds with `E1800`, which names the dependency
