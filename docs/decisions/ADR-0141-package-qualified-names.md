@@ -5,7 +5,7 @@
 Proposed. The owner took all eight decisions listed under "Decisions taken
 (2026-12-05)". The rules are labelled [D1] to [D12]; each gets its `REQ-`
 identifiers in the step that implements it. Step 0 (the bug #187 stopgap) is
-the stopgap rule of ADR-0110 (section of 2026-12-05). Every "today" outcome below was
+the stopgap rule of ADR-0110 (section of 2026-12-05), retired by step 2. Every "today" outcome below was
 produced by `target/debug/actus` built at `1ccc03cd`, before step 0; the
 programs that step 0 changes are marked. Every "proposed" outcome is derived
 from this decision and was **not executed**.
@@ -235,6 +235,19 @@ owner).
   import, and a qualified use are not errors. Two `extern "C"` declarations of
   one C symbol are one declaration and not offers. Structs, enums, packs and
   roles are not checked until the type step.
+
+- [REQ-MOD-0008] Two verbs written in Actus of one name in different modules or
+  packages are two declarations, whatever their text. Neither is merged into the
+  other and neither is rejected: each has its own native symbol, and a call names
+  the one it resolves to. A verb of a module and a verb of the program itself
+  coexist the same way. The stopgap REQ-MOD-0006 of ADR-0110 is retired by this
+  rule.
+- [REQ-MOD-0009] A C symbol has one meaning in a program. Two `extern "C"`
+  declarations of one C symbol are one declaration only when their ownership
+  roles, types and return type are identical; otherwise the program is rejected
+  with `E1110`, naming the symbol and both modules. Structs, enums, packs, roles
+  and constants of one name in two modules are rejected with `E1110` unless
+  identical, until the steps of ADR-0141 for constants and types.
 
 [D5] **Identical declarations are never merged.** Two declarations of a verb,
 struct, enum, pack, role or constant in different modules are two declarations,

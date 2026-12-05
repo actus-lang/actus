@@ -90,8 +90,11 @@ diagnostic carries a source span, and the CLI renderer converts it to a
 deterministic line-and-column message.
 
 `E1110` is emitted when two module implementations claim one native symbol
-with incompatible ABI contracts, such as different ownership roles. The
-diagnostic includes the native symbol and both module namespaces. A generic
+with incompatible ABI contracts, such as different ownership roles, and when
+two modules declare a struct, enum, pack, role or constant of one name with
+different text. Verbs written in Actus do not collide: each has its own native
+symbol (ADR-0141). The diagnostic includes the native symbol and both module
+namespaces. A generic
 type that renders with the same display text at two compiler boundaries is not
 reported as an ABI collision unless the resolved native contracts actually
 differ.

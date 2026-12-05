@@ -151,8 +151,9 @@ fn nested_sibling_facade_preserves_transitive_public_verbs_in_object_plan() {
     );
 }
 
+/// REQ-MOD-0008
 #[test]
-fn rejects_ambiguous_native_symbols_before_codegen() {
+fn different_verbs_of_one_name_in_two_modules_get_two_native_symbols() {
     let fixture = Fixture::new();
     fixture.write("left/left.act", "open api;");
     fixture.write("left/api.act", "open verb shared() -> Int { return 1; }");
@@ -162,12 +163,14 @@ fn rejects_ambiguous_native_symbols_before_codegen() {
     assert!(errors.is_empty());
     let program = parse(tokens).unwrap();
 
-    let error = build_compilation_plan(&program, &ModuleResolver::new(&fixture.0))
-        .expect_err("ambiguous implementation symbols must fail before codegen");
-    assert!(
-        matches!(error, ModuleError::SymbolCollision { ref symbol, .. } if symbol == "verb `shared`")
-    );
-    assert_eq!(actus::diagnostics::module_diagnostic(&error).code(), "E1110");
+    let plan = build_compilation_plan(&program, &ModuleResolver::new(&fixture.0))
+        .expect("verbs of two modules are two declarations");
+    let object_plan = plan.object_plan().expect("the object plan keeps both units");
+    let symbols = object_plan.units()[1..]
+        .iter()
+        .map(|unit| unit.namespace().symbol_prefix().to_owned())
+        .collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(symbols.len(), 2, "two units, two symbol prefixes: {symbols:?}");
 }
 
 #[test]
@@ -228,9 +231,9 @@ fn deduplicates_identical_declarations_reached_through_two_facades() {
     plan.object_plan().expect("identical declarations should build an object plan");
 }
 
-/// REQ-MOD-0006, BUG-0187
+/// REQ-MOD-0008, BUG-0187
 #[test]
-fn rejects_identical_verbs_of_two_modules_instead_of_merging_them() {
+fn identical_verbs_of_two_modules_are_two_declarations_and_not_merged() {
     let fixture = Fixture::new();
     fixture.write("left/left.act", "open api;");
     fixture.write("left/api.act", "open verb shared() -> Int { return 1; }");
@@ -240,14 +243,20 @@ fn rejects_identical_verbs_of_two_modules_instead_of_merging_them() {
     assert!(errors.is_empty());
     let program = parse(tokens).unwrap();
 
-    let error = build_compilation_plan(&program, &ModuleResolver::new(&fixture.0))
-        .expect_err("identical verbs of two modules have two symbols and must not be merged");
-    assert!(
-        matches!(error, ModuleError::SymbolCollision { ref symbol, .. } if symbol == "verb `shared`")
-    );
+    let plan = build_compilation_plan(&program, &ModuleResolver::new(&fixture.0))
+        .expect("identical verbs of two modules have two symbols and are both kept");
+    let kept = plan
+        .caller()
+        .declarations
+        .iter()
+        .filter(|declaration| {
+            matches!(declaration, actus::ast::TopLevelDecl::ExternalVerb(verb) if verb.name.ends_with("shared"))
+        })
+        .count();
+    assert_eq!(kept, 2, "each module's verb stays a declaration of its own");
 }
 
-/// REQ-MOD-0006
+/// REQ-MOD-0009
 #[test]
 fn identical_externs_of_two_modules_still_build_an_object_plan() {
     let fixture = Fixture::new();

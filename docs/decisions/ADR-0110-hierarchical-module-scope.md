@@ -209,11 +209,10 @@ every call the declaration it names. Until its verb step lands, the stopgap
 makes the failure a compile error. No participant, role or state changes: the
 programs that change outcome were rejected at link time before.
 
-- [REQ-MOD-0006] Stopgap, retired by the verb step of ADR-0141. A verb that two
-  different modules declare is `E1110` even when their text is identical; no
-  verb of one module is merged into the other. Only `extern "C"` declarations of
-  one C symbol with identical roles, types and return type are one declaration.
-  Identical structs, enums, packs, roles and constants of two modules stay
-  accepted and merged as before: constants are inlined and a type has no native
-  symbol of its own, so bug #187 does not arise for them; ADR-0141 decides them
-  in its own steps.
+- [REQ-MOD-0006, retired by ADR-0141] Stopgap. A verb that two different
+  modules declare was `E1110` even when their text was identical. ADR-0141
+  (REQ-MOD-0008) replaced it: verbs of two modules coexist, each with its own
+  native symbol. The text below the identifier is what the stopgap said. Only
+  `extern "C"` declarations of one C symbol with identical roles, types and
+  return type were one declaration (now REQ-MOD-0009), and identical structs,
+  enums, packs, roles and constants stayed accepted and merged.

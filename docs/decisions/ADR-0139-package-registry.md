@@ -698,9 +698,11 @@ archives.
 - A registry dependency's local name names the package as a whole, while the
   local name of a path dependency still names a module of the path package. One
   rule for both is planned.
-- Verb and type names are still one namespace in a build (`E1110`), so two
-  packages that declare a verb of the same name cannot be used in one program
-  yet. Package-qualified identities are planned in a separate ADR.
+- Type and constant names are still one namespace in a build (`E1110`), so two
+  packages that declare a struct, enum, pack, role or constant of the same name
+  cannot be used in one program yet. Verbs of the same name coexist and are
+  called qualified (ADR-0141, step 2); package-qualified types and constants
+  follow in its later steps.
 
 ### Commands
 

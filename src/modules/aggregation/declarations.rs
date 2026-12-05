@@ -108,7 +108,7 @@ pub(super) fn append_public_declarations(
     }
 }
 
-/// REQ-MOD-0006: an identical verb of another module is not merged.
+/// REQ-MOD-0008: a verb of another module is never merged with an identical one.
 fn has_identical_imported_declaration(
     declarations: &[TopLevelDecl],
     candidate: &TopLevelDecl,

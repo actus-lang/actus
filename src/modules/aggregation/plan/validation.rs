@@ -100,11 +100,12 @@ fn validate_program(program: &Program) -> Result<SemanticModel, ModuleError> {
 
 /// Rejects a declaration name that two modules of the plan declare.
 ///
-/// REQ-MOD-0006: identical text is no exemption for a verb, because two verbs
-/// of two modules have two native symbols and a call cannot say which one it
-/// names (BUG-0187). Identical structs, enums, packs, roles and constants stay
-/// merged until ADR-0141 decides them, and `extern "C"` declarations of one C
-/// symbol with an equal contract are one declaration.
+/// REQ-MOD-0008: verbs written in Actus never collide. Two verbs of one name in
+/// two modules are two declarations with two native symbols, and a call names
+/// the one it resolves to (BUG-0187). REQ-MOD-0009: a C symbol has one meaning,
+/// so two `extern "C"` declarations of it are one declaration only with an
+/// equal contract. Structs, enums, packs, roles and constants still need one
+/// name, and identical ones stay merged until ADR-0141 decides them.
 pub(super) fn validate_symbol_collisions(
     local_declarations: &[TopLevelDecl],
     units: &[ModuleUnit],
@@ -128,6 +129,9 @@ fn record_symbols(
 ) -> Result<(), ModuleError> {
     for declaration in declarations {
         let Some((kind, name)) = export_identity(declaration) else { continue };
+        if kind == "verb" && external_contract(declaration).is_none() {
+            continue;
+        }
         let key = (kind.to_owned(), name.clone());
         let record = SymbolRecord {
             module: module.to_owned(),
@@ -144,9 +148,7 @@ fn record_symbols(
             {
                 continue;
             }
-            if (kind != "verb" || record.external_contract.is_some())
-                && declarations_are_identical_without_spans(&first.declaration, declaration)
-            {
+            if declarations_are_identical_without_spans(&first.declaration, declaration) {
                 continue;
             }
             if first.external_contract.is_some()

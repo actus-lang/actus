@@ -2,7 +2,7 @@
 //! module under check and once more as the parent facade of a child module
 //! that a sibling imports. Both are one module, so its private verbs must not
 //! collide with themselves (E1110). Two different modules that declare one
-//! name still collide.
+//! struct name still collide; two verbs of one name never do (REQ-MOD-0008).
 
 #![cfg(unix)]
 
@@ -131,10 +131,11 @@ fn the_json_check_of_a_module_file_has_no_diagnostics() {
     fs::remove_dir_all(&root).expect("remove the project");
 }
 
+/// REQ-MOD-0008
 #[test]
-fn two_different_modules_declaring_one_name_still_collide_in_a_module_file() {
+fn two_modules_declaring_one_verb_name_do_not_collide_in_a_module_file() {
     let root = project(
-        "real-collision",
+        "verb-coexist",
         &[
             ("src/shapes/shapes.act", "open area;\n"),
             (
@@ -146,8 +147,27 @@ fn two_different_modules_declaring_one_name_still_collide_in_a_module_file() {
         ],
     );
     let (success, stdout, stderr) = run(&root, &["check", "src/shapes/area.act"]);
+    assert!(success, "{stdout}{stderr}");
+    fs::remove_dir_all(&root).expect("remove the project");
+}
+
+#[test]
+fn two_different_modules_declaring_one_struct_name_still_collide_in_a_module_file() {
+    let root = project(
+        "real-collision",
+        &[
+            ("src/shapes/shapes.act", "open area;\n"),
+            (
+                "src/shapes/area.act",
+                "import other;\n\nopen verb area() -> Int {\n    return 1;\n}\n\nstruct Shared {\n    side: Int,\n}\n",
+            ),
+            ("src/other/other.act", "open api;\n"),
+            ("src/other/api.act", "open struct Shared {\n    side: Int,\n    corners: Int,\n}\n"),
+        ],
+    );
+    let (success, stdout, stderr) = run(&root, &["check", "src/shapes/area.act"]);
     assert!(!success, "{stdout}{stderr}");
     assert!(stderr.contains("error[E1110]"), "{stderr}");
-    assert!(stderr.contains("verb `shared` would collide between modules"), "{stderr}");
+    assert!(stderr.contains("struct `Shared` would collide between modules"), "{stderr}");
     fs::remove_dir_all(&root).expect("remove the project");
 }

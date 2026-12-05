@@ -235,16 +235,32 @@ package:
 /work/app4/src/main.act: error[E1101]: module `board` is missing its canonical facade `/work/app4/../board/src/board/board.act`
 ```
 
-**One namespace for verbs and types.** Verb and type names are still one
-namespace in a build. Two packages that export a verb of the same name with
-different content cannot be used in one program yet, whatever their local
-names:
+**Verbs of the same name.** Two packages, or two modules, can export a verb of
+the same name. They are two verbs with two native symbols, and a qualified call
+names one of them (ADR-0141):
 
-```text
-/work/app/src/main.act: error[E1110] at 1:1: verb `size` would collide between modules `wire_work` and `wire_home`
+```actus
+import wire_home;
+import wire_work;
+
+"""Calls the frame verb of each package by its local name."""
+verb main() -> Int {
+    return wire_home::frame(length: abs 1) + wire_work::frame(length: abs 1);
+}
 ```
 
-Package-qualified names are planned in a separate ADR.
+A call that does not say which package it means is rejected at the call, with
+both modules named:
+
+```text
+/work/app/src/main.act: error[E1155] at 5:12: `size` is ambiguous in the program: it names the declarations of `wire_home` and `wire_work`; write `wire_home::size` or `wire_work::size` for the one you mean, because an unqualified name must name one declaration
+```
+
+That happens when two packages are brought in with `open` (or a selecting
+import) and the name is written without a qualifier. Call the verbs of other
+packages qualified. Structs, enums, packs, roles and constants of one name in
+two modules are still one namespace in a build (`E1110`); ADR-0141 gives them
+the same rule in its later steps.
 
 ### Registries
 

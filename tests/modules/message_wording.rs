@@ -47,12 +47,12 @@ fn collision_message(left: &str, right: &str) -> String {
 }
 
 #[test]
-fn a_verb_collision_names_the_verb_once() {
+fn a_struct_collision_names_the_struct_once() {
     let message = collision_message(
-        "open verb area() -> Int { return 1; }",
-        "open verb area() -> Int { return 2; }",
+        "open struct Shape { side: Int, }",
+        "open struct Shape { side: Int, corners: Int, }",
     );
-    assert_eq!(message, "verb `area` would collide between modules `left` and `right`");
+    assert_eq!(message, "struct `Shape` would collide between modules `left` and `right`");
 }
 
 #[test]
