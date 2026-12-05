@@ -9,6 +9,9 @@ pub enum ResolveErrorKind {
     NoVersion,
     /// The requirements on one package cannot be met by one version.
     Conflict,
+    /// The selected version of a dependency performs effects its allow-list
+    /// does not name.
+    EffectNotAllowed,
 }
 
 /// A resolution that failed. The message names the package and the paths from

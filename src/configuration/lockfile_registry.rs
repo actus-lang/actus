@@ -36,6 +36,11 @@ pub struct LockedRegistryPackage {
     /// The packages this one imports, by the local name it imports them under.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub dependencies: Vec<LockedEdge>,
+    /// The effect set the index line claims for the version, sorted; absent
+    /// when it claims none. A build compares it with what the package
+    /// performs (REQ-EFF-0003).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub effects: Vec<String>,
 }
 
 /// A dependency edge of a registry package: the local name it is imported under,

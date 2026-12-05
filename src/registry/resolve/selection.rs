@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
-use super::error::ResolveError;
+use super::allowed_effects::AllowedEffects;
+use super::error::{ResolveError, ResolveErrorKind};
 use super::explain::Context;
 use super::gather::{Gathered, Request, sorted_roots};
 use super::graph::{
@@ -51,6 +52,20 @@ pub fn resolve(
     roots: &[RootRequirement],
     source: &dyn IndexSource,
 ) -> Result<ResolvedGraph, ResolveError> {
+    resolve_with_allowed_effects(roots, &AllowedEffects::none(), source)
+}
+
+/// Like [`resolve`], and rejects a selected version of a dependency whose
+/// effect set is not within the dependency's allow-list (ADR-0139 rule R15).
+/// The message names the package, the version and the effects that are not
+/// allowed.
+///
+/// REQ-EFF-0002
+pub fn resolve_with_allowed_effects(
+    roots: &[RootRequirement],
+    allowed: &AllowedEffects,
+    source: &dyn IndexSource,
+) -> Result<ResolvedGraph, ResolveError> {
     let roots = sorted_roots(roots);
     let mut cache = IndexCache { source, loaded: BTreeMap::new() };
     let mut selected: BTreeMap<PackageIdentity, IndexEntry> = BTreeMap::new();
@@ -66,7 +81,7 @@ pub fn resolve(
             }
         }
         if !changed {
-            return finish(&roots, &gathered, selected, &mut cache);
+            return finish(&roots, allowed, &gathered, selected, &mut cache);
         }
     }
 }
@@ -111,6 +126,7 @@ fn lowest_published<'a>(entries: &'a [IndexEntry], request: &Request) -> Option<
 /// REQ-PKG-0021
 fn finish(
     roots: &[RootRequirement],
+    allowed: &AllowedEffects,
     gathered: &Gathered,
     selected: BTreeMap<PackageIdentity, IndexEntry>,
     cache: &mut IndexCache<'_>,
@@ -131,7 +147,48 @@ fn finish(
             .or_else(|| satisfied().next());
         return Err(context.conflict(identity, failing, raising, version));
     }
+    check_allowed_effects(roots, allowed, &selected)?;
     Ok(build_graph(roots, gathered, &selected))
+}
+
+/// The selected version of each dependency with an allow-list may perform only
+/// the effects of the list.
+///
+/// REQ-EFF-0002
+fn check_allowed_effects(
+    roots: &[RootRequirement],
+    allowed: &AllowedEffects,
+    selected: &BTreeMap<PackageIdentity, IndexEntry>,
+) -> Result<(), ResolveError> {
+    for root in roots {
+        let Some(list) = allowed.list(&root.via, &root.local_name) else { continue };
+        let identity = PackageIdentity::new(&root.registry_url, root.package.clone());
+        let entry = &selected[&identity];
+        let refused = entry
+            .effects
+            .iter()
+            .filter(|effect| !list.contains(effect))
+            .map(|effect| effect.name())
+            .collect::<Vec<_>>();
+        if refused.is_empty() {
+            continue;
+        }
+        let names = list.iter().map(|effect| effect.name()).collect::<Vec<_>>().join(", ");
+        let path =
+            [vec!["root".to_owned()], root.via.clone(), vec![root.local_name.clone()]].concat();
+        return Err(ResolveError::new(
+            ResolveErrorKind::EffectNotAllowed,
+            format!(
+                "`{identity} {}` performs effects that dependency `{}` does not allow: {} (allowed: {}); {}",
+                entry.version,
+                root.local_name,
+                refused.join(", "),
+                if names.is_empty() { "none".to_owned() } else { names },
+                path.join(" -> ")
+            ),
+        ));
+    }
+    Ok(())
 }
 
 fn build_graph(

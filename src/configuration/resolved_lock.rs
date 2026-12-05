@@ -6,8 +6,10 @@ use std::path::{Path, PathBuf};
 
 use super::lockfile::{ActusLock, LockfileError};
 use super::lockfile_registry::{LockedEdge, LockedRegistryPackage, REGISTRY_SOURCE_PREFIX};
-use super::registry_requirements::registry_requirements;
-use crate::registry::{DEFAULT_REGISTRY_URL, IndexSource, ResolvedPackage, resolve};
+use super::registry_requirements::registry_requirements_with_effects;
+use crate::registry::{
+    DEFAULT_REGISTRY_URL, IndexSource, ResolvedPackage, resolve_with_allowed_effects,
+};
 
 /// The lockfile of the manifest at `manifest`, with its registry dependencies
 /// resolved against `source`. A manifest without registry dependencies gives
@@ -19,12 +21,12 @@ pub fn generate_resolved_lock(
     source: &dyn IndexSource,
 ) -> Result<ActusLock, LockfileError> {
     let mut lock = ActusLock::generate_path_lock(manifest)?;
-    let requirements = registry_requirements(manifest)
+    let (requirements, allowed) = registry_requirements_with_effects(manifest)
         .map_err(|error| LockfileError::on_manifest(error.to_string(), manifest))?;
     if requirements.is_empty() {
         return Ok(lock);
     }
-    let graph = resolve(&requirements, source)
+    let graph = resolve_with_allowed_effects(&requirements, &allowed, source)
         .map_err(|error| LockfileError::on_manifest(error.to_string(), manifest))?;
     lock.packages.retain(|package| package.source.as_deref() != Some("registry"));
     let entries = graph.packages.iter().map(locked_entry).collect();
@@ -122,5 +124,6 @@ fn locked_entry(package: &ResolvedPackage) -> LockedRegistryPackage {
         source: format!("{REGISTRY_SOURCE_PREFIX}{}", package.identity.registry_url()),
         checksum: package.entry.checksum.clone(),
         dependencies,
+        effects: package.entry.effects.iter().map(|effect| effect.name().to_owned()).collect(),
     }
 }

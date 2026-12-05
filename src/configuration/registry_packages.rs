@@ -19,10 +19,14 @@ use super::lockfile::ActusLock;
 use super::lockfile_policy::{LoadPolicy, MissingLockfile};
 use super::lockfile_registry::{LockedRegistryPackage, normalize};
 use super::manifest;
-use super::registry_requirements::registry_requirements;
+use super::registry_requirements::registry_requirements_with_effects;
 use crate::package_identity::PackageName;
 use crate::package_identity::Version;
-use crate::registry::{ArchiveRequest, PackageFetcher, RegistryContext, RegistryReader};
+use crate::package_interface::package_interface;
+use crate::registry::{
+    AllowedEffects, ArchiveRequest, PackageFetcher, RegistryContext, RegistryReader,
+    RootRequirement,
+};
 
 type Identity = (String, String);
 
@@ -55,6 +59,8 @@ struct Claim {
 struct Fetched {
     source_root: PathBuf,
     label: String,
+    /// The effects the package performs, from its sources, sorted.
+    effects: Vec<String>,
     /// The path from the root to this package, up to the local name that
     /// reaches it.
     reached_by: Vec<String>,
@@ -90,7 +96,7 @@ fn attach_packages(
     context: &RegistryContext,
     offline: bool,
 ) -> Result<(), ConfigurationError> {
-    let requirements = registry_requirements(manifest_path)?;
+    let (requirements, allowed) = registry_requirements_with_effects(manifest_path)?;
     if requirements.is_empty() {
         return Ok(());
     }
@@ -124,6 +130,7 @@ fn attach_packages(
         queue.push_back(identity);
     }
     follow_edges(&lock, &fetcher, queue, &mut fetched, &mut claims)?;
+    check_allowed_effects(&requirements, &allowed, &fetched)?;
     add_to_graph(graph, &lock, &fetched, &claims)
 }
 
@@ -182,12 +189,74 @@ fn reach(
         let entry = entry_of(lock, identity)?;
         let source_root = fetch_source_root(fetcher, entry)?;
         let label = format!("{} {}", entry.package, entry.version);
-        fetched
-            .insert(identity.clone(), Fetched { source_root, label, reached_by: prefix.to_vec() });
+        let effects = checked_effects(&source_root, &label, &entry.effects)?;
+        fetched.insert(
+            identity.clone(),
+            Fetched { source_root, label, effects, reached_by: prefix.to_vec() },
+        );
     }
     let package = &fetched[identity];
     let path = format!("{} -> {local_name}", prefix.join(" -> "));
     claim(claims, local_name, &package.source_root, &package.label, path)
+}
+
+/// The effects the package performs, read from the interface of its sources.
+/// They must be the ones the index line claimed, which the lockfile records:
+/// an index that claims fewer effects than the package performs is wrong, and
+/// a build does not trust it.
+///
+/// REQ-EFF-0003
+fn checked_effects(
+    source_root: &Path,
+    label: &str,
+    claimed: &[String],
+) -> Result<Vec<String>, ConfigurationError> {
+    let interface = package_interface(source_root).map_err(|error| {
+        ConfigurationError::new(format!("cannot read the interface of {label}: {error}"))
+    })?;
+    let performed =
+        interface.effect_set().iter().map(|effect| effect.name().to_owned()).collect::<Vec<_>>();
+    let mut claimed = claimed.to_vec();
+    claimed.sort();
+    if performed != claimed {
+        return Err(ConfigurationError::new(format!(
+            "the registry says {label} performs [{}], but the package performs [{}]",
+            claimed.join(", "),
+            performed.join(", ")
+        )));
+    }
+    Ok(performed)
+}
+
+/// A dependency with an `effects` list may perform only the effects of the
+/// list, whatever its index line says.
+///
+/// REQ-EFF-0003
+fn check_allowed_effects(
+    requirements: &[RootRequirement],
+    allowed: &AllowedEffects,
+    fetched: &BTreeMap<Identity, Fetched>,
+) -> Result<(), ConfigurationError> {
+    for requirement in requirements {
+        let Some(list) = allowed.list(&requirement.via, &requirement.local_name) else { continue };
+        let identity = (normalize(&requirement.registry_url), requirement.package.to_string());
+        let package = &fetched[&identity];
+        let refused = package
+            .effects
+            .iter()
+            .filter(|performed| !list.iter().any(|effect| effect.name() == performed.as_str()))
+            .cloned()
+            .collect::<Vec<_>>();
+        if !refused.is_empty() {
+            return Err(ConfigurationError::new(format!(
+                "{} performs effects that dependency `{}` does not allow: {}",
+                package.label,
+                requirement.local_name,
+                refused.join(", ")
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// REQ-PKG-0038

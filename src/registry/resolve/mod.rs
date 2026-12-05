@@ -8,6 +8,7 @@
 //! package, chosen by minimal version selection, or the requirements that
 //! cannot meet.
 
+mod allowed_effects;
 mod error;
 mod explain;
 mod gather;
@@ -16,8 +17,9 @@ mod root_requirement;
 mod selection;
 mod source;
 
+pub use allowed_effects::AllowedEffects;
 pub use error::{ResolveError, ResolveErrorKind};
 pub use graph::{PackageIdentity, ResolvedEdge, ResolvedGraph, ResolvedPackage, RootEdge};
 pub use root_requirement::RootRequirement;
-pub use selection::resolve;
+pub use selection::{resolve, resolve_with_allowed_effects};
 pub use source::{IndexSource, OfflineIndexSource, ReaderIndexSource};

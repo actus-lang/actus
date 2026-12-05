@@ -152,6 +152,9 @@ versions of one package, or an entry out of order makes the lockfile out of
 date. A project without registry dependencies has no such entry, and its
 lockfile is the one it had before registry packages existed.
 
+An entry also records `effects`, the effect set the index line claims for the
+version, as a sorted list that is absent when empty (REQ-EFF-0003).
+
 ### Lockfile writes
 
 Only `actus lock` writes `Actus.lock`, and `actus new` and `actus init` write

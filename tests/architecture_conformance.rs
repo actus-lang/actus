@@ -467,6 +467,18 @@ fn registry_and_package_identity_do_not_depend_on_configuration() {
     );
 }
 
+/// ADR-0139: the interface of a package reads the module layer; it depends on
+/// neither the registry nor the configuration, and the registry never depends
+/// on it.
+#[test]
+fn the_package_interface_and_the_registry_do_not_depend_on_each_other() {
+    assert_layer_excludes(
+        "src/package_interface",
+        &["crate::registry", "crate::configuration", "crate::cli", "crate::lsp"],
+    );
+    assert_layer_excludes("src/registry", &["crate::package_interface"]);
+}
+
 #[test]
 fn project_check_never_prints_and_does_not_depend_on_front_ends() {
     // ADR-0127: the project check returns its findings; only a front end

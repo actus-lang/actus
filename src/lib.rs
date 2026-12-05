@@ -14,6 +14,7 @@ pub mod lsp;
 mod mcp;
 pub mod modules;
 mod package_identity;
+pub mod package_interface;
 pub mod packaging;
 pub mod parser;
 mod project_check;

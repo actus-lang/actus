@@ -478,6 +478,22 @@ declarations with their full signatures: names, parameters with their roles
 and types, return types, effects, struct and enum shapes, and role methods. Its
 hash is part of the index line.
 
+- [REQ-PKG-0047] The interface of a package is read from the declarations its
+  modules export, as the module layer decides what is exported (the
+  declarations marked `open` in a facade and in the siblings it opens). A
+  module is a directory with its facade, or a source file at the source root
+  other than `main.act`. Every exported verb, external verb, struct, pack,
+  enum, role, `perform`, serialize and constant is part of it, with its full
+  signature; a private declaration is not.
+- [REQ-PKG-0048] The interface has a canonical text: the line `actus-interface 1`
+  and one line for each declaration, sorted by kind, module and name, written
+  in Actus vocabulary (`verb wire::archive(dat log: Buffer) -> Int
+  effects(filesystem)`: roles by name, types as written, `abs` in front of a
+  borrowed return type, effects sorted). Its hash is the `sha256` of that text,
+  `sha256:<64 hex digits>`. Neither the order of the declarations in the
+  sources, nor the files they are in, nor bodies, documents, constant values
+  or private declarations change the text.
+
 [R13, PKG] Publishing compares the interface with the highest earlier version
 of the same major version and requires the version step the change needs. It
 is a gate from the first release of the registry:
@@ -497,6 +513,30 @@ Before 1.0.0 the steps shift one place (minor for breaking, patch otherwise),
 as semantic versioning allows. A release whose step is smaller than the change
 requires is rejected with the list of changes.
 
+- [REQ-PKG-0049] The comparison of two interfaces lists the changes, each with
+  the declaration it is in, and the step of the table above. A declaration
+  that is added is minor, one that is removed or renamed is major (a rename is
+  a removal and an addition). In a verb or a role method, a parameter that
+  changes its role (any change among `erg`, `abs`, `ins` and `dat`), is added,
+  removed, renamed or retyped, a return type or its access that changes, and a
+  change of the generic parameters are major; an effect added is major and an
+  effect removed is minor. Any change of a struct, pack or enum (a field or a
+  variant added, removed, renamed or retyped), of the type of a constant and of
+  the methods of a role or of a `perform` is major: adding a field or a
+  variant also breaks the code that builds the value or matches every
+  variant. The step of a whole change is the highest step of its changes, and
+  patch when there is none.
+
+In phase 1 types are compared as they are written in the package's source,
+not by their canonical declaration identity: spelling the same type another
+way (`Buffer` and `io::Buffer`) counts as a change. The error is on the safe
+side: it can ask for a larger step than needed, never let a breaking change
+pass as a patch. A later phase compares canonical identities (ADR-0108).
+- [REQ-PKG-0050] Before 1.0.0 the steps shift one place: a change that needs a
+  major step needs a minor step, and every other change a patch. A release is
+  a patch, minor or major step by the numbers of its version, and it is
+  accepted when its step is not smaller than the step the change requires.
+
 ### The effects a dependency may bring (argued from the model)
 
 Effects (ADR-0091: `blocking`, `clock`, `filesystem`, `network`, `allocation`,
@@ -510,6 +550,12 @@ consumer's program that the consumer never wrote.
 its public verbs, as the compiler checks them; it is part of the index line and
 is shown on the package page.
 
+- [REQ-EFF-0001] The effect set of an interface is the union of the effects
+  declared by its public verbs, external verbs and role and `perform` methods
+  (`meta effect(..)`), sorted by name. The compiler requires a declaration to
+  carry every effect of the verbs it calls (ADR-0091), so the declared set is
+  the checked one for a package that checks.
+
 [R15, EFF] A dependency may carry an allow-list:
 
 ```toml
@@ -520,6 +566,21 @@ wire = { package = "actus-lang/wire", version = "^1.0", effects = ["allocation"]
 Resolution rejects a version whose effect set is not a subset of the list, and
 names the effects that are not allowed. Without `effects` any effect set is
 accepted. The rule is enforced from the first release of the registry.
+
+- [REQ-EFF-0002] Resolution rejects a selected version of a dependency with an
+  `effects` list when its index line names an effect that is not in the list
+  (an empty list allows no effect), and says which package and version, which
+  effects are not allowed and the path to the dependency. A dependency
+  without an `effects` key allows every effect. The list belongs to the
+  dependency of the manifest that wrote it, so a package that a local package
+  depends on has the list of that local package's manifest.
+- [REQ-EFF-0003] The index is not trusted for the effects. The lockfile records the
+  effect set of the index line in the `[[registry_package]]` entry (`effects`,
+  absent when empty). When a build attaches a registry package it computes the
+  effect set of the fetched sources (REQ-EFF-0001) and requires it to equal the
+  recorded set: a difference is an error that says "the registry says <package>
+  <version> performs [..], but the package performs [..]". It also requires
+  the computed set to be within the `effects` list of the dependency.
 
 ### The standard library
 

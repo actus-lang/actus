@@ -98,6 +98,7 @@ fn a_lock_that_holds_only_registry_packages_is_needed() {
         source: "registry+https://packages.example.com".to_owned(),
         checksum: format!("sha256:{}", "0".repeat(64)),
         dependencies: Vec::new(),
+        effects: Vec::new(),
     };
     let lock = ActusLock::from_packages(Vec::new()).with_registry_packages(vec![entry]);
     assert!(lock.is_needed());

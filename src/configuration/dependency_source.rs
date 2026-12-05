@@ -68,16 +68,20 @@ pub(crate) enum DependencySource {
 
 /// A dependency on a package of a registry.
 #[derive(Clone, Debug)]
-#[allow(dead_code)] // `registry` and `effects` are read by the effect allow-list (ADR-0139 step 10)
 pub(crate) struct RegistryDependency {
     pub(crate) package: PackageName,
     pub(crate) requirement: VersionConstraint,
     /// The requirement as written in the manifest.
     pub(crate) requirement_text: String,
     /// The `[registries]` name, or `None` for the default registry.
+    #[allow(dead_code)] // the name is kept for messages; the URL below is what is read
     pub(crate) registry: Option<String>,
     pub(crate) registry_url: String,
+    /// The effects the manifest allows the package to perform.
     pub(crate) effects: Vec<Effect>,
+    /// The manifest has an `effects` list, even an empty one: only the listed
+    /// effects are allowed (ADR-0139 rule R15).
+    pub(crate) has_effect_list: bool,
 }
 
 /// Checks every dependency of the manifest and returns it by local name.
@@ -143,6 +147,7 @@ fn check_registry_dependency(
         registry: table.registry.clone(),
         registry_url,
         effects,
+        has_effect_list: table.effects.is_some(),
     }))
 }
 
