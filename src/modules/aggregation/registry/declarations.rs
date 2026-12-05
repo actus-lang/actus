@@ -369,19 +369,16 @@ impl DeclarationRegistry {
             // that its own module registers (ADR-0141); it is no new type.
             let stamped = super::identity::declared_identity(declaration)
                 .filter(|stamped| stamped.identity() != &identity);
-            let copy = stamped.is_some();
-            if let Some(provider) = stamped
-                && matches!(kind, "struct" | "enum" | "pack")
-            {
+            if let Some(provider) = stamped {
                 // The declaration of its own module is the type; the copy only lets the program
-                // name it without a qualifier. A role keeps its copy until the role step.
+                // name it without a qualifier.
                 self.copies.insert(
                     (module_path.to_owned(), name_of(&identity)),
                     provider.identity().clone(),
                 );
                 continue;
             }
-            self.insert_registered(identity, kind, source.clone(), declaration_index, copy);
+            self.insert_registered(identity, kind, source.clone(), declaration_index);
         }
     }
 
@@ -418,7 +415,7 @@ impl DeclarationRegistry {
                 file_metadata: Vec::new(),
                 declarations: vec![declaration.clone()],
             });
-            self.insert_registered(identity, kind, source, 0, false);
+            self.insert_registered(identity, kind, source, 0);
         }
     }
 
@@ -428,7 +425,6 @@ impl DeclarationRegistry {
         kind: &str,
         source: Arc<Program>,
         declaration_index: usize,
-        copy: bool,
     ) {
         let key = identity.key();
         if self.declarations.contains_key(&key) {
@@ -438,7 +434,7 @@ impl DeclarationRegistry {
         if kind == "enum" {
             self.enum_names.insert(path.name().to_owned());
         }
-        if !copy && matches!(kind, "struct" | "enum" | "pack" | "role") {
+        if matches!(kind, "struct" | "enum" | "pack" | "role") {
             self.type_homes.entry(path.name().to_owned()).or_default().insert(key.clone());
         }
         self.index

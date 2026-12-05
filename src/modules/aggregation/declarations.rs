@@ -125,7 +125,7 @@ fn has_identical_imported_declaration(
     // Two verbs, constants, structs, enums or packs of two modules are never merged, whatever
     // their text; only a native declaration (`has_compatible_external_declaration`) or a role
     // is shared.
-    if matches!(candidate_identity.0, "verb" | "const" | "struct" | "enum" | "pack") {
+    if matches!(candidate_identity.0, "verb" | "const" | "struct" | "enum" | "pack" | "role") {
         return false;
     }
     declarations.iter().any(|declaration| {
@@ -229,6 +229,7 @@ fn caller_declaration(
             let mut imported = perform.clone();
             imported.module_import = true;
             imported.module_import_namespace = module_symbol_namespace.map(str::to_owned);
+            imported.provider_module = Some(unit.identity().module_path().to_owned());
             TopLevelDecl::Perform(imported)
         }
         TopLevelDecl::Verb(verb) => TopLevelDecl::ExternalVerb(ExternalVerbDecl {
@@ -289,14 +290,20 @@ fn provider_of_type(
     declaration: &TopLevelDecl,
     unit: &ModuleUnit,
 ) -> Option<crate::ast::DeclarationId> {
-    matches!(declaration, TopLevelDecl::Struct(_) | TopLevelDecl::Enum(_) | TopLevelDecl::Pack(_))
-        .then(|| {
-            provider_declaration_id(
-                unit.identity().package(),
-                unit.identity().module_path(),
-                declaration_name(declaration).unwrap_or_default(),
-            )
-        })
+    matches!(
+        declaration,
+        TopLevelDecl::Struct(_)
+            | TopLevelDecl::Enum(_)
+            | TopLevelDecl::Pack(_)
+            | TopLevelDecl::Role(_)
+    )
+    .then(|| {
+        provider_declaration_id(
+            unit.identity().package(),
+            unit.identity().module_path(),
+            declaration_name(declaration).unwrap_or_default(),
+        )
+    })
 }
 
 /// REQ-MOD-0011: whether `existing` is the declaration `candidate` names: the same type (by its identity,

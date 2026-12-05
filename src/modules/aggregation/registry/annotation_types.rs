@@ -101,6 +101,7 @@ impl DeclarationRegistry {
     /// REQ-TYPE-0025: resolves the role a `perform` names; `Drop` is the
     /// compiler's own role and has no declaration.
     pub(super) fn annotate_perform(&self, scope: Scope<'_>, value: &mut crate::ast::PerformDecl) {
+        let scope = self.performing_scope(scope, value.provider_module.as_deref());
         self.resolve_scoped_type_name(scope, &mut value.target);
         if value.role_type.is_none() && value.role_name != "Drop" {
             let mut role = crate::ast::TypeName::unresolved(
@@ -168,6 +169,18 @@ impl DeclarationRegistry {
             return scope;
         };
         let module = path.module_path();
+        let declared_there = self.imports.contains_key(module)
+            || self.index.keys().any(|(declaring, _)| declaring == module);
+        if module == scope.module_path || !declared_there {
+            return scope;
+        }
+        Scope { module_path: module, ..scope }
+    }
+
+    /// REQ-MOD-0013: a copy of the `perform` of another module names its role and its target
+    /// the way that module does.
+    fn performing_scope<'a>(&'a self, scope: Scope<'a>, provider: Option<&'a str>) -> Scope<'a> {
+        let Some(module) = provider else { return scope };
         let declared_there = self.imports.contains_key(module)
             || self.index.keys().any(|(declaring, _)| declaring == module);
         if module == scope.module_path || !declared_there {

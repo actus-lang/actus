@@ -263,8 +263,10 @@ packages qualified. Constants follow the same rule: `left::LIMIT` and
 two modules are two types, written `wire_home::Header` and `wire_work::Header`;
 a value of one is not a value of the other, even when the two have the same
 fields, and an unqualified `Header` that two opened modules offer is `E1155` too.
-Roles of one name in two modules are still one namespace in a build (`E1110`);
-ADR-0141 gives them the same rule in its role step (not implemented yet).
+Roles follow the same rule: two modules can each declare a role `Speaker` with its
+own performers and its own `dynamic Speaker` verbs, a value is dispatched through the
+role its verb names, and an unqualified `Speaker` that two opened modules offer is
+`E1155`.
 
 ### Registries
 

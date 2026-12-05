@@ -101,6 +101,7 @@ impl Parser {
             is_open,
             module_import: false,
             module_import_namespace: None,
+            provider_module: None,
             doc,
             role_name,
             role_type: None,

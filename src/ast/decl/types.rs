@@ -353,12 +353,23 @@ impl TypeName {
     }
 
     /// Stable declaration-based name for ABI and runtime symbol contracts.
+    /// REQ-CG-0012: a type that two modules declare is named by its spelling.
     pub fn stable_symbol_name(&self) -> String {
         let identity = self.resolved.unwrap_or_else(|| {
             panic!("unresolved type `{}` reached stable symbol naming", self.name)
         });
         let identity = identity.identity();
         let name = match identity {
+            // A type that two modules declare is spelled with its module (`left::Header`), and
+            // that spelling names it in a symbol.
+            DeclarationIdentity::Declaration(path)
+                if self.name.len() == path.module_path().len() + 2 + path.name().len()
+                    && self.name.starts_with(path.module_path())
+                    && self.name.ends_with(path.name())
+                    && self.name[path.module_path().len()..].starts_with("::") =>
+            {
+                self.name.as_str()
+            }
             DeclarationIdentity::Declaration(path) => path.name(),
             DeclarationIdentity::Builtin { name }
             | DeclarationIdentity::GenericParameter { name, .. } => name,

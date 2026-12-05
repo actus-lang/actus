@@ -191,9 +191,11 @@ impl DynamicDispatch {
     }
 }
 
-/// The name of a role without the namespace it was imported through.
+/// REQ-MOD-0013, REQ-CG-0012: the name a role is dispatched by. Plan annotation spells every role
+/// by its identity (`Speaker`, or `wire_home::Speaker` when two modules declare one), so the
+/// spelling is the key: dropping a qualifier would make two roles of one name one role.
 pub(crate) fn plain_role(name: &str) -> &str {
-    name.rsplit_once("::").map_or(name, |(_, member)| member)
+    name
 }
 
 fn role_method_names(

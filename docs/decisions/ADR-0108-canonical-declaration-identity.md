@@ -58,9 +58,9 @@ The `builtin::` namespace replaces the `definition.span.start == 0` builtin
 sentinel currently used by `src/semantic/analyzer/verb.rs:70`.
 
 The E1110 namespace rule is unchanged. Relaxing or changing that rule is a
-separate language decision. (ADR-0141 took it for verbs, constants, structs, enums and packs on
+separate language decision. (ADR-0141 took it for verbs, constants, structs, enums, packs and roles on
 2026-12-05: they are keyed by this identity and no longer share one name per
-program; roles follow in its role step.)
+program.)
 
 ## Data flow
 

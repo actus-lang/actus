@@ -191,17 +191,55 @@ fn generic_structs_of_one_name_in_two_modules_keep_their_own_instances() {
     let _ = fs::remove_dir_all(root);
 }
 
-/// REQ-MOD-0009
+/// A module with a role `Speaker`, an `Animal` that performs it and a verb that dispatches by it.
+fn speaking(owner: &str, add: i32) -> String {
+    format!(
+        "\"\"\"Role of {owner}.\"\"\"\nopen role Speaker {{\n    \"\"\"Speaks a number.\"\"\"\n    verb speak(abs self: Self) -> Int;\n}}\n\n\
+         \"\"\"Animal of {owner}.\"\"\"\nopen struct Animal {{\n    \"\"\"Count.\"\"\"\n    n: Int,\n}}\n\n\
+         \"\"\"Animal performs the role of {owner}.\"\"\"\nopen perform Speaker for Animal {{\n    \"\"\"Speaks the count plus {add}.\"\"\"\n    verb speak(abs self: Animal) -> Int {{ return self.n + {add}; }}\n}}\n\n\
+         \"\"\"Builds an animal of {owner}.\"\"\"\nopen verb make_animal(abs n: Int) -> Animal {{\n    return Animal {{ n: n }};\n}}\n\n\
+         \"\"\"Says through the dynamic role of {owner}.\"\"\"\nopen verb say(abs who: dynamic Speaker) -> Int {{\n    return speak(self: abs who);\n}}\n"
+    )
+}
+
+/// REQ-MOD-0013
 #[test]
-fn roles_of_one_name_in_two_modules_still_collide_until_the_role_step() {
-    let role = |owner: &str| {
-        format!(
-            "\"\"\"Role of {owner}.\"\"\"\nopen role Speaker {{\n    \"\"\"Speaks.\"\"\"\n    verb speak(abs self: Self) -> Int;\n}}\n"
-        )
-    };
-    let main = "import wire_home;\nimport wire_work;\n\n\"\"\"Entry.\"\"\"\nverb main() -> Int {\n    return 0;\n}\n";
-    let root = project(main, &role("home"), &role("work"));
+fn roles_of_one_name_in_two_modules_are_two_roles_each_dispatched_by_its_own_performers() {
+    let main = "import wire_home;\nimport wire_work;\n\n\"\"\"Dispatches through each module's Speaker.\"\"\"\nverb main() -> Int {\n    erg a: wire_home::Animal = wire_home::make_animal(n: abs 1);\n    erg b: wire_work::Animal = wire_work::make_animal(n: abs 2);\n    return wire_home::say(who: abs a) + wire_work::say(who: abs b);\n}\n";
+    let root = project(main, &speaking("home", 10), &speaking("work", 20));
+    assert_eq!(run_everywhere(&root), 11 + 22);
+    let _ = fs::remove_dir_all(root);
+}
+
+/// REQ-MOD-0013, REQ-CG-0012
+#[test]
+fn one_role_performed_for_two_types_of_one_name_keeps_two_vtables() {
+    let animal = "\"\"\"Animal of the work module.\"\"\"\nopen struct Animal {\n    \"\"\"Count.\"\"\"\n    n: Int,\n}\n\n\"\"\"Builds an animal of the work module.\"\"\"\nopen verb make_animal(abs n: Int) -> Animal {\n    return Animal { n: n };\n}\n";
+    let main = "import wire_home;\nimport wire_work;\n\n\"\"\"Home animals speak with ten added.\"\"\"\nperform wire_home::Speaker for wire_work::Animal {\n    \"\"\"Speaks the count plus thirty.\"\"\"\n    verb speak(abs self: wire_work::Animal) -> Int { return self.n + 30; }\n}\n\n\"\"\"Dispatches the home role over both animals.\"\"\"\nverb main() -> Int {\n    erg a: wire_home::Animal = wire_home::make_animal(n: abs 1);\n    erg b: wire_work::Animal = wire_work::make_animal(n: abs 2);\n    return wire_home::say(who: abs a) + wire_home::say(who: abs b);\n}\n";
+    let root = project(main, &speaking("home", 10), animal);
+    assert_eq!(run_everywhere(&root), 11 + 32);
+    let _ = fs::remove_dir_all(root);
+}
+
+/// REQ-MOD-0012, REQ-MOD-0013
+#[test]
+fn an_unqualified_role_that_two_opened_modules_offer_is_ambiguous() {
+    let main = "import { open wire_home, open wire_work };\n\n\"\"\"Names Speaker while two opened modules export one.\"\"\"\nverb listen(abs who: dynamic Speaker) -> Int {\n    return 0;\n}\n\n\"\"\"Entry.\"\"\"\nverb main() -> Int {\n    return 0;\n}\n";
+    let root = project(main, &speaking("home", 10), &speaking("work", 20));
     let stderr = rejected(&root);
-    assert!(stderr.contains("error[E1110]") && stderr.contains("role `Speaker`"), "{stderr}");
+    assert!(
+        stderr.contains("error[E1155]")
+            && stderr.contains("write `wire_home::Speaker` or `wire_work::Speaker`"),
+        "{stderr}"
+    );
+    let _ = fs::remove_dir_all(root);
+}
+
+/// REQ-MOD-0013, REQ-CG-0012
+#[test]
+fn one_type_performing_two_roles_of_one_name_has_a_vtable_for_each() {
+    let main = "import wire_home;\nimport wire_work;\n\n\"\"\"A dog of the program.\"\"\"\nstruct Dog {\n    \"\"\"Count.\"\"\"\n    n: Int,\n}\n\n\"\"\"The dog speaks as the home role asks.\"\"\"\nperform wire_home::Speaker for Dog {\n    \"\"\"Speaks the count plus ten.\"\"\"\n    verb speak(abs self: Dog) -> Int { return self.n + 10; }\n}\n\n\"\"\"The dog speaks as the work role asks.\"\"\"\nperform wire_work::Speaker for Dog {\n    \"\"\"Speaks the count plus twenty.\"\"\"\n    verb speak(abs self: Dog) -> Int { return self.n + 20; }\n}\n\n\"\"\"Dispatches the dog through both roles.\"\"\"\nverb main() -> Int {\n    erg dog = Dog { n: 1 };\n    return wire_home::say(who: abs dog) + wire_work::say(who: abs dog);\n}\n";
+    let root = project(main, &speaking("home", 10), &speaking("work", 20));
+    assert_eq!(run_everywhere(&root), 11 + 21);
     let _ = fs::remove_dir_all(root);
 }

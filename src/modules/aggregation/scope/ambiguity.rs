@@ -4,7 +4,7 @@
 //! that a module offers. An unqualified spelling that two offers can answer does
 //! not say which one it means, so the use is rejected and names both. Declarations
 //! written as `extern "C"` are the exception: one C symbol is one declaration.
-//! Roles stay merged until the role step of ADR-0141.
+//! Roles are offers like types (REQ-MOD-0013).
 
 use crate::ast::{ImportDecl, Program, TopLevelDecl};
 
@@ -23,7 +23,8 @@ pub(super) fn offers<'a>(
     declarations.any(|declaration| {
         !matches!(declaration, TopLevelDecl::ExternalVerb(_))
             && export_identity(declaration).is_some_and(|(kind, found)| {
-                found == name && matches!(kind, "verb" | "const" | "struct" | "enum" | "pack")
+                found == name
+                    && matches!(kind, "verb" | "const" | "struct" | "enum" | "pack" | "role")
             })
     })
 }
@@ -106,7 +107,7 @@ mod tests {
         assert!(offers(program.iter(), "LIMIT"));
         assert!(offers(program.iter(), "Header"));
         assert!(offers(program.iter(), "Kind"));
-        assert!(!offers(program.iter(), "Speaker"), "roles stay merged until the role step");
+        assert!(offers(program.iter(), "Speaker"));
         assert!(!offers(program.iter(), "shared_bridge"), "one C symbol is one declaration");
         assert!(!offers(program.iter(), "missing"));
     }

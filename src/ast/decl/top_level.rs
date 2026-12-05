@@ -80,6 +80,9 @@ pub struct PerformDecl {
     pub is_open: bool,
     pub module_import: bool,
     pub module_import_namespace: Option<String>,
+    /// The module whose declaration this is when the program holds a copy of it: the role and the
+    /// target type are named the way that module names them (REQ-TYPE-0025).
+    pub provider_module: Option<String>,
     pub doc: Option<String>,
     pub role_name: String,
     /// The declared role `role_name` names, resolved by plan annotation. A

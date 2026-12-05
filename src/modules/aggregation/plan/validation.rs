@@ -104,8 +104,8 @@ fn validate_program(program: &Program) -> Result<SemanticModel, ModuleError> {
 /// in Actus never collide. Two verbs of one name in two modules are two declarations with two
 /// native symbols, two constants are two constants, and two types are two types; a use names the
 /// one it resolves to (BUG-0187). REQ-MOD-0009: a C symbol has one meaning, so two `extern "C"`
-/// declarations of it are one declaration only with an equal contract. Roles still need one
-/// name, and identical ones stay merged until the role step of ADR-0141.
+/// declarations of it are one declaration only with an equal contract. REQ-MOD-0013: roles
+/// never collide either.
 pub(super) fn validate_symbol_collisions(
     local_declarations: &[TopLevelDecl],
     units: &[ModuleUnit],
@@ -129,9 +129,12 @@ fn record_symbols(
 ) -> Result<(), ModuleError> {
     for declaration in declarations {
         let Some((kind, name)) = export_identity(declaration) else { continue };
-        if matches!(kind, "verb" | "const" | "struct" | "enum" | "pack")
+        if matches!(kind, "verb" | "const" | "struct" | "enum" | "pack" | "role")
             && external_contract(declaration).is_none()
         {
+            continue;
+        }
+        if kind == "perform" && performs_own_declaration(declaration, declarations) {
             continue;
         }
         let key = (kind.to_owned(), name.clone());
@@ -171,6 +174,21 @@ fn record_symbols(
         records.push(record);
     }
     Ok(())
+}
+
+/// REQ-MOD-0013: a performance whose role or target type is declared by its own module is a
+/// performance of that declaration, whatever another module's performance of a type or a role of
+/// the same name is: the two name two declarations.
+fn performs_own_declaration(declaration: &TopLevelDecl, declarations: &[TopLevelDecl]) -> bool {
+    let TopLevelDecl::Perform(perform) = declaration else { return false };
+    let target = perform.target.name.split('[').next().unwrap_or(&perform.target.name);
+    declarations.iter().any(|declared| match declared {
+        TopLevelDecl::Struct(value) => value.name == target,
+        TopLevelDecl::Enum(value) => value.name == target,
+        TopLevelDecl::Pack(value) => value.name == target,
+        TopLevelDecl::Role(value) => value.name == target || value.name == perform.role_name,
+        _ => false,
+    })
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
