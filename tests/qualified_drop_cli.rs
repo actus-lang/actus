@@ -103,6 +103,14 @@ fn a_discarded_payload_runs_its_drop_whether_or_not_its_type_is_qualified() {
     }
 }
 
+/// The `N open (M inherited)` counts of valgrind's `--track-fds` summary.
+fn descriptors_at_exit(report: &str) -> Option<(u32, u32)> {
+    let summary = report.split("FILE DESCRIPTORS: ").nth(1)?;
+    let (open, rest) = summary.split_once(" open (")?;
+    let (inherited, _) = rest.split_once(" inherited)")?;
+    Some((open.trim().parse().ok()?, inherited.trim().parse().ok()?))
+}
+
 fn valgrind_installed() -> bool {
     Command::new("valgrind").arg("--version").output().is_ok_and(|output| output.status.success())
 }
@@ -146,10 +154,11 @@ fn a_discarded_file_is_closed_whether_or_not_its_type_is_qualified() {
                 .output()
                 .expect("valgrind");
             let report = String::from_utf8_lossy(&output.stderr);
-            assert!(
-                report.contains("FILE DESCRIPTORS: 3 open (3 inherited) at exit"),
-                "`{ty}` on {backend} left a descriptor open: {report}"
-            );
+            // The process inherits as many descriptors as its parent holds, so every open
+            // descriptor at exit must be an inherited one; the count itself varies.
+            let (open, inherited) = descriptors_at_exit(&report)
+                .unwrap_or_else(|| panic!("`{ty}` on {backend}: no descriptor summary: {report}"));
+            assert_eq!(open, inherited, "`{ty}` on {backend} left a descriptor open: {report}");
         }
         let _ = fs::remove_dir_all(root);
     }
