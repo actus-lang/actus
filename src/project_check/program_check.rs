@@ -187,6 +187,7 @@ fn check_resolver(unit: &AnalysisUnit<'_>, session: &CompilationSession) -> Modu
         configuration.runtime_module_roots(),
     )
     .with_registry_dependencies(configuration.registry_dependency_names())
+    .with_canonical_packages(configuration.canonical_packages(), configuration.package_name())
     .with_package_identity(configuration.package_identity(), configuration.source_root())
     .with_session(session.clone());
     match &unit.module_tests {

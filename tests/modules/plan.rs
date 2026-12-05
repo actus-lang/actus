@@ -80,9 +80,14 @@ fn imported_verbs_name_the_unit_that_defines_them() {
                 _ => None,
             })
             .collect::<Vec<_>>();
+        // The root package is named after the source directory here, and
+        // `_` is written `_5f` in a package name.
+        let package = fixture.0.file_name().unwrap().to_str().unwrap().replace('-', "_");
+        let package = package.replace('_', "_5f");
+        let expected = format!("actus_mod_{}_{package}_4_math", package.len());
         assert!(!providers.is_empty(), "{source}");
         assert!(
-            providers.iter().all(|provider| provider.as_deref() == Some("actus_mod_4_math")),
+            providers.iter().all(|provider| provider.as_deref() == Some(expected.as_str())),
             "{source}: {providers:?}"
         );
     }

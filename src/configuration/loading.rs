@@ -22,8 +22,11 @@ impl CompilerConfiguration {
             source_root: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")).join("src"),
             package_identity: crate::modules::aggregation::registry::STANDALONE_PACKAGE_IDENTITY
                 .to_owned(),
+            package_name: crate::modules::aggregation::registry::STANDALONE_PACKAGE_IDENTITY
+                .to_owned(),
             dependency_roots: std::collections::BTreeMap::new(),
             registry_names: std::collections::BTreeSet::new(),
+            canonical_packages: std::collections::BTreeMap::new(),
             target_spec_hash: target.spec_hash(),
             lockfile_checksum: None,
             time_provider: (entry_contract == super::EntryContract::Hosted)
@@ -148,16 +151,17 @@ fn build_from_manifest(
     let lockfile_checksum =
         super::checksum::file_checksum(&manifest_directory.join(manifest::LOCK_FILE_NAME)).ok();
     let source_root = validated_source_root(&manifest, manifest_directory)?;
-    let package_name = manifest.package.name.clone();
     let (profile, native_backend, libraries, library_paths, linker_script) =
         build_settings(manifest.build, manifest.profile, &environment, manifest_directory);
     validate_explicit_backend(explicit_backend, &native_backend, &target)?;
     Ok(CompilerConfiguration {
         project_root: manifest_directory.to_path_buf(),
         source_root,
-        package_identity: manifest_package_identity(&package_name, compiler_owned_std)?,
+        package_identity: manifest_package_identity(&manifest.package.name, compiler_owned_std)?,
+        package_name: manifest.package.name.clone(),
         dependency_roots: dependency_graph.roots,
         registry_names: dependency_graph.registry_names,
+        canonical_packages: dependency_graph.canonical_packages,
         target_spec_hash: target_spec_hash(explicit_time_provider, &target, time_provider.as_ref()),
         lockfile_checksum,
         target,

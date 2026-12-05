@@ -69,6 +69,13 @@ pub struct ModuleResolver {
     /// The local names in `dependency_roots` that name a registry package as a
     /// whole (REQ-PKG-0008).
     pub(super) registry_names: BTreeSet<String>,
+    /// The canonical package of each dependency alias: `<owner>/<name>` of a
+    /// registry package, the manifest name of a path package. It names the
+    /// package in native symbols (REQ-CG-0018).
+    pub(super) canonical_packages: BTreeMap<String, String>,
+    /// The manifest name of the root package, which names its modules in native
+    /// symbols; without it the package identity stands in (REQ-CG-0018).
+    pub(super) root_package_name: Option<String>,
     runtime_source_root: Option<PathBuf>,
     runtime_module_roots: BTreeMap<String, PathBuf>,
     pub(crate) session: Option<CompilationSession>,
@@ -91,6 +98,8 @@ impl ModuleResolver {
             source_root,
             dependency_roots: BTreeMap::new(),
             registry_names: BTreeSet::new(),
+            canonical_packages: BTreeMap::new(),
+            root_package_name: None,
             runtime_source_root: None,
             runtime_module_roots: BTreeMap::new(),
             session: None,
@@ -108,6 +117,8 @@ impl ModuleResolver {
             package_identity: PackageSourceIdentity::new("root", source_root, PackageRole::Root),
             dependency_roots: dependency_roots.clone(),
             registry_names: BTreeSet::new(),
+            canonical_packages: BTreeMap::new(),
+            root_package_name: None,
             runtime_source_root: None,
             runtime_module_roots: BTreeMap::new(),
             session: None,
@@ -127,6 +138,8 @@ impl ModuleResolver {
             package_identity: PackageSourceIdentity::new("root", source_root, PackageRole::Root),
             dependency_roots: dependency_roots.clone(),
             registry_names: BTreeSet::new(),
+            canonical_packages: BTreeMap::new(),
+            root_package_name: None,
             runtime_source_root: runtime_source_root.map(Path::to_owned),
             runtime_module_roots: runtime_module_roots.clone(),
             session: None,

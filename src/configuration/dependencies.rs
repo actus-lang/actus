@@ -23,6 +23,10 @@ pub(crate) struct DependencyGraph {
     /// The local names of the registry packages. Each names its package as a
     /// whole (REQ-PKG-0008); the other roots name a module of a path package.
     pub(crate) registry_names: std::collections::BTreeSet<String>,
+    /// The canonical package of each local name: `<owner>/<name>` of a
+    /// registry package, the manifest name of a path package. Native symbols
+    /// name a package by it and never by the local name (REQ-CG-0018).
+    pub(crate) canonical_packages: BTreeMap<String, String>,
     pub(crate) packages: Vec<DependencyPackage>,
 }
 
@@ -123,6 +127,7 @@ fn visit_local_dependency(
     validate_dependency_version(&name, version.as_deref(), &child.package.version)?;
     let child_source_root = dependency_source_root(&name, &child, &package_root)?;
     graph.roots.insert(name.clone(), child_source_root.clone());
+    graph.canonical_packages.insert(name.clone(), child.package.name.clone());
     record_local_package(graph, name, relative_path, child_source_root, &child, &package_root)?;
     visit_manifest(&dependency_manifest, graph, visiting, compiler_std_manifest)
 }

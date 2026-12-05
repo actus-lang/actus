@@ -110,7 +110,7 @@ open verb add() -> Int { return 7; }
         "build stderr: {}",
         String::from_utf8_lossy(&build_result.stderr)
     );
-    assert!(!root.join("application.module.actus_mod_4_math.obj").exists());
+    assert!(!root.join("application.module.actus_mod_11_application_4_math.obj").exists());
     let bytes = fs::read(&object).expect("read program object");
     let file = object::File::parse(bytes.as_slice()).expect("parse program object");
     let global = file
@@ -125,7 +125,9 @@ open verb add() -> Int { return 7; }
     assert!(file.symbols().any(|symbol| {
         symbol.is_definition()
             && !symbol.is_global()
-            && symbol.name().is_ok_and(|name| symbol_matches(name, "actus_mod_4_math__verb_add"))
+            && symbol
+                .name()
+                .is_ok_and(|name| symbol_matches(name, "actus_mod_11_application_4_math__verb_add"))
     }));
     fs::remove_dir_all(root).expect("remove freestanding object project");
 }
@@ -150,7 +152,7 @@ fn object_build_emits_one_object_for_the_program() {
         .expect("build module objects");
     assert!(build.status.success(), "build stderr: {}", String::from_utf8_lossy(&build.stderr));
     assert!(object.exists());
-    assert!(!root.join("application.module.actus_mod_4_math.obj").exists());
+    assert!(!root.join("application.module.actus_mod_11_application_4_math.obj").exists());
     let manifest = fs::read_to_string(object.with_extension("symbols")).expect("read manifest");
     assert_eq!(manifest.matches("[[objects]]").count(), 1, "manifest: {manifest}");
     fs::remove_dir_all(root).expect("remove module object project");

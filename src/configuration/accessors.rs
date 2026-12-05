@@ -10,6 +10,12 @@ impl CompilerConfiguration {
         &self.source_root
     }
 
+    /// The package name as the manifest writes it, which names the modules of
+    /// the program in native symbols (REQ-CG-0018).
+    pub fn package_name(&self) -> &str {
+        &self.package_name
+    }
+
     pub fn package_identity(&self) -> &str {
         &self.package_identity
     }
@@ -62,6 +68,12 @@ impl CompilerConfiguration {
     /// of the package are `<name>::<module>` (REQ-PKG-0008).
     pub fn registry_dependency_names(&self) -> &std::collections::BTreeSet<String> {
         &self.registry_names
+    }
+
+    /// The canonical package of each local dependency name, which names the
+    /// package in native symbols (REQ-CG-0018).
+    pub fn canonical_packages(&self) -> &std::collections::BTreeMap<String, String> {
+        &self.canonical_packages
     }
 
     pub fn linker(&self) -> &OsStr {

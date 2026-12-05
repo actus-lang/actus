@@ -9,7 +9,8 @@ Proposed. Supersedes levels 2 and 3 of ADR-0112.
 ADR-0112 gave every function local linkage unless something outside its
 object needed it. Object emission still wrote one object for the root
 program and one for every imported unit (`app.obj`,
-`app.module.actus_mod_4_math.obj`), so three groups of functions stayed
+`app.module.actus_mod_4_math.obj`; since ADR-0141 the prefix names the
+package, `actus_mod_3_app_4_math`), so three groups of functions stayed
 global:
 
 - public verbs of imported units, which the root object calls;

@@ -66,6 +66,48 @@ impl ModuleResolver {
         &self.package_identity
     }
 
+    /// Names the canonical package of each dependency alias for the symbols of
+    /// its modules (REQ-CG-0018).
+    pub fn with_canonical_packages(
+        mut self,
+        packages: &std::collections::BTreeMap<String, String>,
+        root_package_name: &str,
+    ) -> Self {
+        self.canonical_packages = packages.clone();
+        self.root_package_name = Some(root_package_name.to_owned());
+        self
+    }
+
+    /// The namespace, and so the native symbol prefix, of module `module_path`:
+    /// its package is the canonical identity of the package that holds it
+    /// (`std`, `<owner>/<name>` of a registry package, the manifest name of a
+    /// path package or of the root package), never the alias of the importer.
+    ///
+    /// REQ-CG-0018
+    pub(crate) fn module_namespace(
+        &self,
+        module_path: &str,
+    ) -> Result<crate::modules::ModuleNamespace, super::ModuleResolutionError> {
+        use crate::modules::ModuleNamespace;
+        let segments = module_path.split("::").collect::<Vec<_>>();
+        let first = segments.first().copied().unwrap_or_default();
+        if first == "std" {
+            return ModuleNamespace::from_module_path(module_path);
+        }
+        if self.dependency_roots.contains_key(first) {
+            let canonical = self.canonical_packages.get(first).map_or(first, String::as_str);
+            // The alias of a registry package names the package as a whole; the
+            // alias of a path package names a module of it.
+            let relative =
+                if self.registry_names.contains(first) { &segments[1..] } else { &segments[..] };
+            return ModuleNamespace::for_package(module_path, canonical, relative);
+        }
+        let identity =
+            self.root_package_name.as_deref().unwrap_or(self.package_identity.identity());
+        ModuleNamespace::for_package(module_path, identity, &segments)
+            .or_else(|_| ModuleNamespace::from_module_path(module_path))
+    }
+
     pub(crate) fn module_package_identity(&self, module_path: &str) -> String {
         if module_path == "std" || module_path.starts_with("std::") {
             return "std".to_owned();

@@ -198,7 +198,8 @@ modules are accepted, a rule written for `extern "C"` (one C symbol declared
 twice). The compiler applied it to every declaration, so two modules that each
 declared an identical `verb size` passed `check --strict` and the build failed
 with `undefined reference to size`: the two verbs have two native symbols
-(`actus_mod_4_left__verb_size`, `actus_mod_5_right__verb_size`), the call site
+(`actus_mod_4_left__verb_size`, `actus_mod_5_right__verb_size`; since ADR-0141
+the prefix also names the package, `actus_mod_3_app_4_left__verb_size`), the call site
 finds a module verb by its source name alone, and one name with two symbols has
 no entry.
 

@@ -155,8 +155,7 @@ pub fn load_module_unit_with_overlays(
         .map(|source| format!("{}@{}", normalize(source.path()), source.fingerprint))
         .collect::<Vec<_>>()
         .join("|");
-    let namespace =
-        ModuleNamespace::from_module_path(module_path).map_err(ModuleError::Resolution)?;
+    let namespace = resolver.module_namespace(module_path).map_err(ModuleError::Resolution)?;
     let unit = ModuleUnit {
         identity: ModuleIdentity {
             package: resolver.module_package_identity(module_path),

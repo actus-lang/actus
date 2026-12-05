@@ -121,6 +121,7 @@ fn collect_chunk(
         configuration.runtime_module_roots(),
     )
     .with_registry_dependencies(configuration.registry_dependency_names())
+    .with_canonical_packages(configuration.canonical_packages(), configuration.package_name())
     .with_session(session.clone());
     chunk
         .iter()

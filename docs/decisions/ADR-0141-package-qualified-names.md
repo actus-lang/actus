@@ -266,6 +266,22 @@ not by the last segment of the spelling.
   a compiler error at code generation, never the raw source name left for the
   linker to reject. A declaration written as `extern "C"` has no provider: it
   names its C symbol.
+- [REQ-CG-0018] The native symbol prefix of a module is
+  `actus_mod_<package>[_<module path inside the package>]`, every part length
+  delimited. `<package>` is the canonical identity of the package that holds the
+  module: `std` for the standard library, `<owner>/<name>` of a registry package,
+  the manifest name of a path package and of the root package. It is written with
+  one injective encoding for every package: `_` is `_5f`, `-` is `_2d` and `/` is
+  `_2f`, and every other allowed character stays as it is. Two different package
+  identities therefore never share a prefix (`work/wire` is `work_2fwire`, a root
+  package `work_2fwire` is `work_5f2fwire`, `app-main` is `app_2dmain`,
+  `app_main` is `app_5fmain`); `std` has no character to encode. The path inside
+  the package leaves out the alias an importer gave the dependency: a registry
+  alias names the package as a whole, a path alias names a module of it. A
+  symbol therefore does not change when a consumer renames a dependency. The
+  program's own root file keeps `actus_root`; an entry verb and an `extern "C"`
+  name keep their written names. A program without a manifest has no package
+  name, and its modules keep the prefix of their module path.
 - [REQ-CG-0017] The native name of a generic specialization is built from the
   verb it specializes and the instance arguments, and the instance belongs to
   its verb by declaration identity. The spelling of the call that reached the

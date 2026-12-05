@@ -65,10 +65,10 @@ fn repeated_builds_have_identical_objects_and_symbol_manifests() {
         fs::read_to_string(root.join("second.symbols")).unwrap()
     );
     let manifest = fs::read_to_string(root.join("first.symbols")).unwrap();
-    assert!(manifest.contains("actus_mod_5_alpha__verb_aye"));
-    assert!(manifest.contains("actus_mod_4_zeta__verb_zed"));
+    assert!(manifest.contains("actus_mod_15_reproducibility_5_alpha__verb_aye"));
+    assert!(manifest.contains("actus_mod_15_reproducibility_4_zeta__verb_zed"));
     assert_eq!(manifest.matches("[[objects]]").count(), 1, "manifest: {manifest}");
-    assert!(!root.join("first.module.actus_mod_5_alpha.obj").exists());
-    assert!(!root.join("first.module.actus_mod_4_zeta.obj").exists());
+    assert!(!root.join("first.module.actus_mod_15_reproducibility_5_alpha.obj").exists());
+    assert!(!root.join("first.module.actus_mod_15_reproducibility_4_zeta.obj").exists());
     fs::remove_dir_all(root).unwrap();
 }

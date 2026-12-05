@@ -364,6 +364,9 @@ fn add_to_graph(
         let name = claims
             .iter()
             .find(|(_, claim)| claim.root == package.source_root)
+            .inspect(|(local, _)| {
+                graph.canonical_packages.insert((*local).clone(), entry.package.clone());
+            })
             .map(|(local, _)| local.clone())
             .or_else(|| {
                 manifest::manifest_in_directory(manifest_directory)

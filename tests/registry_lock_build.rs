@@ -303,6 +303,40 @@ fn two_owners_packages_with_one_name_are_imported_under_two_local_names_in_one_p
     assert_eq!(run.status.code(), Some(42), "{}", stderr(&run));
 }
 
+/// REQ-CG-0018
+#[test]
+fn native_symbols_name_the_owner_and_the_package_and_never_the_local_name() {
+    let world = World::new();
+    let files = |verb: &'static str| {
+        [
+            ("src/lib.act", "open wire;"),
+            ("src/wire/wire.act", "open frames;"),
+            (
+                "src/wire/frames.act",
+                if verb == "home" {
+                    "open verb home_frame(erg value: Int) -> Int { return value + 2; }"
+                } else {
+                    "open verb work_frame(erg value: Int) -> Int { return value + 3; }"
+                },
+            ),
+        ]
+    };
+    world.publish("home-labs/wire", "1.0.0", &[], &files("home"));
+    world.publish("work/wire", "1.0.0", &[], &files("work"));
+    world.write_project(
+        &[("alias_a", "home-labs/wire", "^1.0"), ("alias_b", "work/wire", "^1.0")],
+        "import alias_a::wire as home_wire; import alias_b::wire as work_wire;\nverb main() -> Int { return home_wire::home_frame(value: 20) + work_wire::work_frame(value: 17); }\n",
+    );
+    lock(&world);
+    let object = world.root.join("native.obj");
+    let build = world.actus(&["build", "--emit", "obj", "-o", object.to_str().expect("path")]);
+    assert!(build.status.success(), "{}", stderr(&build));
+    let symbols = fs::read_to_string(object.with_extension("symbols")).expect("symbol manifest");
+    assert!(symbols.contains("actus_mod_18_home_2dlabs_2fwire__verb_home_5fframe"), "{symbols}");
+    assert!(symbols.contains("actus_mod_11_work_2fwire__verb_work_5fframe"), "{symbols}");
+    assert!(!symbols.contains("alias_a") && !symbols.contains("alias_b"), "{symbols}");
+}
+
 /// REQ-PKG-0035
 #[test]
 fn a_program_runs_with_a_registry_package_and_its_transitive_package() {
