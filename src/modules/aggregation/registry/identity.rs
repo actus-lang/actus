@@ -58,3 +58,15 @@ pub(crate) fn declaration_name(declaration: &TopLevelDecl) -> Option<&str> {
         TopLevelDecl::Perform(_) | TopLevelDecl::Import(_) | TopLevelDecl::OpenSibling(_) => None,
     }
 }
+
+/// The interned identity of the declaration `name` of a module, which the
+/// aggregation stamps on the types it copies (REQ-TYPE-0025).
+pub(crate) fn provider_declaration_id(
+    package: &str,
+    module_path: &str,
+    name: &str,
+) -> crate::ast::DeclarationId {
+    crate::ast::DeclarationId::intern(DeclarationIdentity::Declaration(
+        crate::ast::DeclarationPath::new(super::RegistryToken::new(), package, module_path, name),
+    ))
+}

@@ -20,3 +20,7 @@ mod plan;
 mod reproducibility;
 #[path = "modules/resolver.rs"]
 mod resolver;
+#[path = "modules/type_identity.rs"]
+mod type_identity;
+#[path = "modules/type_positions.rs"]
+mod type_positions;

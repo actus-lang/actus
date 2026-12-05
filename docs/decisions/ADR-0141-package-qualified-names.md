@@ -279,6 +279,18 @@ Bug #187 is made a compile error at once by step 0 (the stopgap rule of ADR-0110
 identical verbs of two modules are `E1110`) and is removed
 for good by D5 and D7 together.
 
+- [REQ-TYPE-0025] A struct, enum, pack and role declaration carries the
+  identity (package, module path, name) of the module that declares it, whatever
+  binding, alias or facade reached it, and every position that names a type
+  carries the identity of the declaration it names: field, payload, parameter,
+  return and binding types, casts, generic arguments and bounds, struct
+  literals, constructors, the enum of a variant pattern and the role of a
+  `perform`. A spelling that no declaration answers carries the diagnostic
+  identity `Unknown`; the compiler's own role `Drop` has no role type. This is
+  step 3.1 of the type step and changes no outcome: it makes identity available
+  to the later sub-steps of the type step (one spelling per identity and the
+  coexistence of types of one name).
+
 [D6] **Native contracts keep their written name.** `extern "C"` declarations
 name a C symbol, which has one meaning in the program. Two declarations of one C
 symbol are one declaration only when their roles, types and return type are
@@ -746,7 +758,8 @@ Done (commit, content):
 | 2.4 | `88a867f8` | An ambiguous unqualified name is `E1155` (REQ-MOD-0007). |
 | 2.5 | `4997e0af` | Verbs of one name live in different modules; REQ-MOD-0006 retired (REQ-MOD-0008, REQ-MOD-0009). |
 | 2.6 | `f92b90ba` | Constants of one name live in different modules (REQ-MOD-0010). |
-| 2.7 | this change | The documentation sweep: ADR-0108, ADR-0110, ADR-0139, the packages guide and this ADR. |
+| 2.7 | `87796bfb` | The documentation sweep: ADR-0108, ADR-0110, ADR-0139, the packages guide and this ADR. |
+| 3.1 | this change | Type declarations and every type position carry identity (REQ-TYPE-0025); no outcome changes. |
 
 Not done: step 3 (types: struct, enum, pack and role of one name in two
 modules, and the removal of the bare-member lookup of REQ-MOD-0010), step 4 (one

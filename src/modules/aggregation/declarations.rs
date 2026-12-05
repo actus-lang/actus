@@ -3,6 +3,7 @@ use std::collections::HashSet;
 use crate::ast::{ExternalVerbDecl, ForeignAbi, TopLevelDecl};
 
 use super::collision::external_contract;
+use super::registry::{declaration_name, provider_declaration_id};
 use super::unit::ModuleUnit;
 use super::validation::{
     declarations_are_identical_without_spans, export_identity, target_scopes_are_disjoint,
@@ -35,12 +36,7 @@ pub(super) fn append_internal_declarations(
             target_selector(declaration).map(str::to_owned),
         );
         if appended_symbols.insert(key) {
-            target.push(caller_declaration(
-                declaration,
-                namespace,
-                Some(unit.identity().namespace().symbol_prefix()),
-                &unit.implementation().declarations,
-            ));
+            target.push(caller_declaration(declaration, namespace, unit));
         }
     }
 }
@@ -107,12 +103,7 @@ pub(super) fn append_public_declarations(
         if !appended_symbols.insert(key) {
             continue;
         }
-        let imported = caller_declaration(
-            declaration,
-            namespace,
-            Some(unit.identity().namespace().symbol_prefix()),
-            &unit.implementation().declarations,
-        );
+        let imported = caller_declaration(declaration, namespace, unit);
         if !has_compatible_external_declaration(target, &imported)
             && !is_taken_bare_constant(target, &imported)
             && !has_identical_imported_declaration(target, &imported)
@@ -213,13 +204,21 @@ fn qualify_constant_names(
     }
 }
 
+/// REQ-TYPE-0025: the declaration as the caller sees it. A struct, enum, pack
+/// or role keeps the identity of the module that declares it, whatever
+/// binding or facade reached it.
 fn caller_declaration(
     declaration: &TopLevelDecl,
     namespace: Option<&str>,
-    module_symbol_namespace: Option<&str>,
-    module_declarations: &[TopLevelDecl],
+    unit: &ModuleUnit,
 ) -> TopLevelDecl {
+    let module_symbol_namespace = Some(unit.identity().namespace().symbol_prefix());
+    let module_declarations = &unit.implementation().declarations;
     match declaration {
+        TopLevelDecl::Struct(_)
+        | TopLevelDecl::Enum(_)
+        | TopLevelDecl::Pack(_)
+        | TopLevelDecl::Role(_) => provider_identity(declaration.clone(), unit),
         TopLevelDecl::Constant(constant) => {
             TopLevelDecl::Constant(imported_constant(constant, namespace, module_declarations))
         }
@@ -263,4 +262,21 @@ fn caller_declaration(
 
 fn qualified_name(namespace: Option<&str>, name: &str) -> String {
     namespace.map_or_else(|| name.to_owned(), |namespace| format!("{namespace}::{name}"))
+}
+
+fn provider_identity(mut declaration: TopLevelDecl, unit: &ModuleUnit) -> TopLevelDecl {
+    let name = declaration_name(&declaration).unwrap_or_default();
+    let identity = Some(provider_declaration_id(
+        unit.identity().package(),
+        unit.identity().module_path(),
+        name,
+    ));
+    match &mut declaration {
+        TopLevelDecl::Struct(value) => value.identity = identity,
+        TopLevelDecl::Enum(value) => value.identity = identity,
+        TopLevelDecl::Pack(value) => value.identity = identity,
+        TopLevelDecl::Role(value) => value.identity = identity,
+        _ => {}
+    }
+    declaration
 }

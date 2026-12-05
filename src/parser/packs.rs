@@ -27,6 +27,7 @@ impl Parser {
             metadata: Vec::new(),
             endianness,
             fields,
+            identity: None,
             span: SourceSpan::new(start, end),
         })
     }

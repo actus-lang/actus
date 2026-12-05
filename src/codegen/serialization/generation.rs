@@ -33,6 +33,7 @@ pub(crate) fn append_builtin_serialization_error(program: &mut Program) {
         generic_parameters: Vec::<GenericParam>::new(),
         metadata: Vec::new(),
         variants,
+        identity: None,
         span,
     }));
 }

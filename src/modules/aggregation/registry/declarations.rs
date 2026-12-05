@@ -277,6 +277,29 @@ impl DeclarationRegistry {
         };
     }
 
+    /// REQ-TYPE-0025: the identity of the struct, enum, pack or role `name` that
+    /// the module of `scope` declares, found by the module and the name alone so
+    /// an opened import of the same name cannot make it ambiguous. The program
+    /// of a unit plan is registered as the root module, so a name that the module
+    /// does not hold is looked up there.
+    pub(in crate::modules::aggregation::registry) fn type_id(
+        &self,
+        scope: super::annotation::Scope<'_>,
+        name: &str,
+    ) -> Option<DeclarationId> {
+        [scope.module_path, super::ROOT_MODULE_PATH].into_iter().find_map(|module_path| {
+            let identities = self.index.get(&(module_path.to_owned(), name.to_owned()))?;
+            identities
+                .iter()
+                .find(|identity| {
+                    self.declarations.get(&identity.key()).is_some_and(|registered| {
+                        matches!(registered.kind.as_str(), "struct" | "enum" | "pack" | "role")
+                    })
+                })
+                .map(|identity| DeclarationId::intern(identity.clone()))
+        })
+    }
+
     /// Canonical key of the generic declaration `name` that owns `parameters`.
     pub(in crate::modules::aggregation::registry) fn generic_owner(
         &self,

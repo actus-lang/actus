@@ -60,6 +60,8 @@ pub struct RoleDecl {
     pub doc: Option<String>,
     pub name: String,
     pub methods: Vec<RoleMethod>,
+    /// The identity of this declaration, set by plan annotation (REQ-TYPE-0025).
+    pub identity: Option<super::DeclarationId>,
     pub span: SourceSpan,
 }
 
@@ -80,6 +82,9 @@ pub struct PerformDecl {
     pub module_import_namespace: Option<String>,
     pub doc: Option<String>,
     pub role_name: String,
+    /// The declared role `role_name` names, resolved by plan annotation. A
+    /// builtin role such as `Drop` has none (REQ-TYPE-0025).
+    pub role_type: Option<TypeName>,
     pub target: TypeName,
     pub methods: Vec<VerbDecl>,
     pub span: SourceSpan,

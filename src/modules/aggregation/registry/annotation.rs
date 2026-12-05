@@ -16,7 +16,11 @@ impl<'a> Scope<'a> {
         Self { module_path, generic_owner: "", generic_parameters: &[] }
     }
 
-    fn generic(self, generic_owner: &'a str, generic_parameters: &'a [GenericParam]) -> Self {
+    pub(super) fn generic(
+        self,
+        generic_owner: &'a str,
+        generic_parameters: &'a [GenericParam],
+    ) -> Self {
         Self { module_path: self.module_path, generic_owner, generic_parameters }
     }
 }
@@ -41,6 +45,7 @@ impl DeclarationRegistry {
             TopLevelDecl::Verb(value) => {
                 value.identity =
                     value.identity.or_else(|| self.verb_id(scope.module_path, &value.name));
+                self.annotate_generics(scope, &mut value.generic_parameters);
                 let owner = self.generic_owner(scope, &value.name, &value.generic_parameters);
                 let scope = scope.generic(&owner, &value.generic_parameters);
                 annotate_callable(self, scope, &mut value.params, &mut value.return_type);
@@ -51,94 +56,22 @@ impl DeclarationRegistry {
                 // identity of its source verb.
                 value.identity =
                     value.identity.or_else(|| self.verb_id(scope.module_path, &value.name));
+                self.annotate_generics(scope, &mut value.generic_parameters);
                 let owner = self.generic_owner(scope, &value.name, &value.generic_parameters);
                 let scope = scope.generic(&owner, &value.generic_parameters);
                 annotate_callable(self, scope, &mut value.params, &mut value.return_type)
             }
-            TopLevelDecl::Struct(value) => {
-                let owner = self.generic_owner(scope, &value.name, &value.generic_parameters);
-                let scope = scope.generic(&owner, &value.generic_parameters);
-                for field in &mut value.fields {
-                    self.resolve_scoped_type_name(scope, &mut field.ty);
-                }
-            }
-            TopLevelDecl::Enum(value) => {
-                let owner = self.generic_owner(scope, &value.name, &value.generic_parameters);
-                self.annotate_enum(
-                    scope.generic(&owner, &value.generic_parameters),
-                    &mut value.variants,
-                );
-            }
+            TopLevelDecl::Struct(value) => self.annotate_struct(scope, value),
+            TopLevelDecl::Enum(value) => self.annotate_enum_declaration(scope, value),
             TopLevelDecl::Pack(value) => self.annotate_pack(scope, value),
-            TopLevelDecl::Serialize(value) => {
-                self.resolve_scoped_type_name(scope, &mut value.source_type);
-                for section in &mut value.sections {
-                    if let crate::ast::SerializeSection::Version { ty, .. } = section {
-                        self.resolve_scoped_type_name(scope, ty);
-                    }
-                }
-            }
+            TopLevelDecl::Serialize(value) => self.annotate_serialize(scope, value),
             TopLevelDecl::Perform(value) => self.annotate_perform(scope, value),
             TopLevelDecl::Role(value) => self.annotate_role(scope, value),
             TopLevelDecl::Import(_) | TopLevelDecl::OpenSibling(_) => {}
         }
     }
 
-    fn annotate_enum(&self, scope: Scope<'_>, variants: &mut [crate::ast::EnumVariant]) {
-        for variant in variants {
-            match &mut variant.payload {
-                crate::ast::EnumPayload::Tuple(fields) => {
-                    for field in fields {
-                        self.resolve_scoped_type_name(scope, field);
-                    }
-                }
-                crate::ast::EnumPayload::Struct(fields) => {
-                    for field in fields {
-                        self.resolve_scoped_type_name(scope, &mut field.ty);
-                    }
-                }
-                crate::ast::EnumPayload::Unit => {}
-            }
-        }
-    }
-
-    fn annotate_pack(&self, scope: Scope<'_>, value: &mut crate::ast::PackDecl) {
-        for field in &mut value.fields {
-            self.resolve_scoped_type_name(scope, &mut field.ty);
-            if let Some(default_value) = &mut field.default_value {
-                self.annotate_expr(scope, default_value);
-            }
-        }
-        match &mut value.storage {
-            crate::ast::PackStorage::Scalar(value) => self.resolve_scoped_type_name(scope, value),
-            crate::ast::PackStorage::ByteArray { type_name, element, .. } => {
-                self.resolve_scoped_type_name(scope, type_name);
-                self.resolve_scoped_type_name(scope, element);
-            }
-        }
-    }
-
-    fn annotate_perform(&self, scope: Scope<'_>, value: &mut crate::ast::PerformDecl) {
-        self.resolve_scoped_type_name(scope, &mut value.target);
-        for verb in &mut value.methods {
-            let owner = if verb.generic_parameters.is_empty() {
-                String::new()
-            } else {
-                format!("{}::{}::{}", value.target.canonical_key(), value.role_name, verb.name)
-            };
-            let scope = scope.generic(&owner, &verb.generic_parameters);
-            annotate_callable(self, scope, &mut verb.params, &mut verb.return_type);
-            self.annotate_block(scope, &mut verb.body);
-        }
-    }
-
-    fn annotate_role(&self, scope: Scope<'_>, value: &mut crate::ast::RoleDecl) {
-        for method in &mut value.methods {
-            annotate_callable(self, scope, &mut method.params, &mut method.return_type);
-        }
-    }
-
-    fn annotate_block(&self, scope: Scope<'_>, block: &mut crate::ast::Block) {
+    pub(super) fn annotate_block(&self, scope: Scope<'_>, block: &mut crate::ast::Block) {
         for statement in &mut block.statements {
             self.annotate_stmt(scope, statement);
         }
@@ -245,7 +178,7 @@ impl DeclarationRegistry {
         }
     }
 
-    fn annotate_expr(&self, scope: Scope<'_>, expression: &mut crate::ast::Expr) {
+    pub(super) fn annotate_expr(&self, scope: Scope<'_>, expression: &mut crate::ast::Expr) {
         use crate::ast::Expr;
 
         match expression {
@@ -381,6 +314,7 @@ impl DeclarationRegistry {
         use crate::ast::CaseBody;
         self.annotate_expr(scope, subject);
         for branch in branches {
+            self.annotate_pattern(scope, &mut branch.pattern);
             if let Some(guard) = &mut branch.guard {
                 self.annotate_expr(scope, guard);
             }
@@ -444,7 +378,7 @@ fn receiver_type_name(
     }
 }
 
-fn annotate_callable(
+pub(super) fn annotate_callable(
     registry: &DeclarationRegistry,
     scope: Scope<'_>,
     params: &mut [crate::ast::Param],

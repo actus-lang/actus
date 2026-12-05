@@ -40,7 +40,14 @@ impl Parser {
             methods.push(method);
         }
         let end = self.expect_simple(TokenKind::RightBrace, "`}`")?.span.end;
-        Ok(RoleDecl { is_open, doc, name, methods, span: SourceSpan::new(start, end) })
+        Ok(RoleDecl {
+            is_open,
+            doc,
+            name,
+            methods,
+            identity: None,
+            span: SourceSpan::new(start, end),
+        })
     }
 
     fn parse_role_method(
@@ -96,6 +103,7 @@ impl Parser {
             module_import_namespace: None,
             doc,
             role_name,
+            role_type: None,
             target,
             methods,
             span: SourceSpan::new(start, end),
