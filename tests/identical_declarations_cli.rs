@@ -4,8 +4,8 @@
 //! its own declaration with its own symbol, and a call names the one it
 //! resolves to (REQ-MOD-0008): both verbs build and run, and an unqualified
 //! name that both can answer is `E1155`. Identical `extern "C"` declarations
-//! are one C symbol and stay accepted (REQ-MOD-0009), and so do identical
-//! constants until ADR-0141 decides them (inlined, no symbol).
+//! are one C symbol and stay accepted (REQ-MOD-0009). Identical constants are
+//! two constants (REQ-MOD-0010).
 
 #![cfg(unix)]
 
@@ -143,7 +143,7 @@ fn identical_extern_declarations_stay_one_symbol() {
     let _ = fs::remove_dir_all(root);
 }
 
-/// BUG-0187
+/// REQ-MOD-0010, BUG-0187
 #[test]
 fn identical_constants_of_two_modules_stay_accepted() {
     let body = "\"\"\"Frame limit written identically in two modules.\"\"\"\nopen const LIMIT: Int = 10;\n";

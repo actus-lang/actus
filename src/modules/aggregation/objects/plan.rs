@@ -186,6 +186,7 @@ fn append_friend_import_aliases(
                 declaration,
                 Some(&namespace),
                 module.identity().namespace().symbol_prefix(),
+                &module.implementation().declarations,
             );
             let Some((kind, name)) = export_identity(&imported) else { continue };
             if declaration_identities.insert((kind.to_owned(), name)) {
@@ -479,6 +480,7 @@ fn exported_dependency_declaration(
             declaration,
             namespace,
             dependency.identity().namespace().symbol_prefix(),
+            &dependency.implementation().declarations,
         )
     })
 }

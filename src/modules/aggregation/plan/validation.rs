@@ -100,12 +100,13 @@ fn validate_program(program: &Program) -> Result<SemanticModel, ModuleError> {
 
 /// Rejects a declaration name that two modules of the plan declare.
 ///
-/// REQ-MOD-0008: verbs written in Actus never collide. Two verbs of one name in
-/// two modules are two declarations with two native symbols, and a call names
-/// the one it resolves to (BUG-0187). REQ-MOD-0009: a C symbol has one meaning,
-/// so two `extern "C"` declarations of it are one declaration only with an
-/// equal contract. Structs, enums, packs, roles and constants still need one
-/// name, and identical ones stay merged until ADR-0141 decides them.
+/// REQ-MOD-0008, REQ-MOD-0010: verbs and constants written in Actus never
+/// collide. Two verbs of one name in two modules are two declarations with two
+/// native symbols, and two constants are two constants; a use names the one it
+/// resolves to (BUG-0187). REQ-MOD-0009: a C symbol has one meaning, so two
+/// `extern "C"` declarations of it are one declaration only with an equal
+/// contract. Structs, enums, packs and roles still need one name, and identical
+/// ones stay merged until ADR-0141 decides them.
 pub(super) fn validate_symbol_collisions(
     local_declarations: &[TopLevelDecl],
     units: &[ModuleUnit],
@@ -129,7 +130,7 @@ fn record_symbols(
 ) -> Result<(), ModuleError> {
     for declaration in declarations {
         let Some((kind, name)) = export_identity(declaration) else { continue };
-        if kind == "verb" && external_contract(declaration).is_none() {
+        if matches!(kind, "verb" | "const") && external_contract(declaration).is_none() {
             continue;
         }
         let key = (kind.to_owned(), name.clone());

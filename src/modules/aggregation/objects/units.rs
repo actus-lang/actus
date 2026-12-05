@@ -22,8 +22,12 @@ pub(super) fn dependency_declaration(
     declaration: &TopLevelDecl,
     namespace: Option<&str>,
     provider: &str,
+    module_declarations: &[TopLevelDecl],
 ) -> TopLevelDecl {
     match declaration {
+        TopLevelDecl::Constant(constant) => TopLevelDecl::Constant(
+            super::super::declarations::imported_constant(constant, namespace, module_declarations),
+        ),
         TopLevelDecl::Verb(verb) => TopLevelDecl::ExternalVerb(ExternalVerbDecl {
             is_open: verb.is_open,
             doc: verb.doc.clone(),

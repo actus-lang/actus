@@ -12,7 +12,7 @@ use crate::lexer::SourceSpan;
 /// codegen preparation makes that contract explicit while leaving semantic
 /// validation in the semantic phase.
 pub(super) fn inline_constants(program: &mut Program) {
-    let mut constants = program
+    let constants = program
         .declarations
         .iter()
         .filter_map(|declaration| match declaration {
@@ -22,27 +22,6 @@ pub(super) fn inline_constants(program: &mut Program) {
             _ => None,
         })
         .collect::<HashMap<_, _>>();
-    let namespaces = program
-        .declarations
-        .iter()
-        .filter_map(|declaration| match declaration {
-            TopLevelDecl::Import(import) if !import.is_open => Some(
-                import
-                    .alias
-                    .clone()
-                    .or_else(|| import.path.rsplit("::").next().map(str::to_owned))
-                    .unwrap_or_else(|| import.path.clone()),
-            ),
-            _ => None,
-        })
-        .collect::<Vec<_>>();
-    for namespace in namespaces {
-        for (name, initializer) in constants.clone() {
-            if !name.contains("::") {
-                constants.insert(format!("{namespace}::{name}"), initializer);
-            }
-        }
-    }
     for declaration in &mut program.declarations {
         inline_declaration_types(declaration, &constants);
         match declaration {
@@ -417,7 +396,14 @@ fn inline_case(
     }
 }
 
+/// REQ-MOD-0010: array capacities are evaluated under the constant name as written.
 fn inline_type_name(type_name: &mut TypeName, constants: &HashMap<String, Expr>) {
+    // The capacity is a constant of the module its importer names, so it is
+    // evaluated under the name as written, before a qualifier is dropped from
+    // the type names.
+    let written_capacity = (type_name.name == "Array" && type_name.arguments.len() == 2)
+        .then(|| evaluate_constant_name(&type_name.arguments[1].name, constants, &mut Vec::new()))
+        .flatten();
     if let Some((_, member)) = type_name.name.split_once("::") {
         type_name.name = member.to_owned();
     }
@@ -428,7 +414,9 @@ fn inline_type_name(type_name: &mut TypeName, constants: &HashMap<String, Expr>)
         return;
     }
     let capacity = &mut type_name.arguments[1];
-    if let Some(value) = evaluate_constant_name(&capacity.name, constants, &mut Vec::new()) {
+    if let Some(value) = written_capacity
+        .or_else(|| evaluate_constant_name(&capacity.name, constants, &mut Vec::new()))
+    {
         capacity.name = value.to_string();
     }
 }

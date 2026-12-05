@@ -39,6 +39,7 @@ pub(super) fn append_internal_declarations(
                 declaration,
                 namespace,
                 Some(unit.identity().namespace().symbol_prefix()),
+                &unit.implementation().declarations,
             ));
         }
     }
@@ -52,12 +53,11 @@ pub(super) fn qualify_import_path(importer: &str, imported: &str) -> String {
     }
 }
 
-pub(super) fn append_public_declarations(
+/// The namespace imports of `unit`, which its exported declarations still use.
+fn append_unit_imports(
     target: &mut Vec<TopLevelDecl>,
     unit: &ModuleUnit,
     module_path: &str,
-    namespace: Option<&str>,
-    selected: &[String],
     appended_symbols: &mut HashSet<(String, String, String, Option<String>)>,
 ) {
     for declaration in &unit.implementation().declarations {
@@ -77,6 +77,17 @@ pub(super) fn append_public_declarations(
             target.push(TopLevelDecl::Import(imported));
         }
     }
+}
+
+pub(super) fn append_public_declarations(
+    target: &mut Vec<TopLevelDecl>,
+    unit: &ModuleUnit,
+    module_path: &str,
+    namespace: Option<&str>,
+    selected: &[String],
+    appended_symbols: &mut HashSet<(String, String, String, Option<String>)>,
+) {
+    append_unit_imports(target, unit, module_path, appended_symbols);
     for declaration in &unit.implementation().declarations {
         let Some((kind, name)) = export_identity(declaration) else { continue };
         if !unit.exports().contains(kind, &name) {
@@ -85,7 +96,8 @@ pub(super) fn append_public_declarations(
         if !selected.is_empty() && !selected.iter().any(|item| item == &name) {
             continue;
         }
-        let symbol_namespace = (kind == "verb").then(|| namespace.unwrap_or_default().to_owned());
+        let symbol_namespace =
+            matches!(kind, "verb" | "const").then(|| namespace.unwrap_or_default().to_owned());
         let key = (
             module_path.to_owned(),
             format!("{kind}:{name}"),
@@ -99,8 +111,10 @@ pub(super) fn append_public_declarations(
             declaration,
             namespace,
             Some(unit.identity().namespace().symbol_prefix()),
+            &unit.implementation().declarations,
         );
         if !has_compatible_external_declaration(target, &imported)
+            && !is_taken_bare_constant(target, &imported)
             && !has_identical_imported_declaration(target, &imported)
         {
             target.push(imported);
@@ -108,16 +122,16 @@ pub(super) fn append_public_declarations(
     }
 }
 
-/// REQ-MOD-0008: a verb of another module is never merged with an identical one.
+/// REQ-MOD-0008, REQ-MOD-0010: a verb or constant of another module is never
+/// merged with an identical one.
 fn has_identical_imported_declaration(
     declarations: &[TopLevelDecl],
     candidate: &TopLevelDecl,
 ) -> bool {
     let Some(candidate_identity) = export_identity(candidate) else { return false };
-    // Two verbs of two modules have two symbols and are never merged; only a
-    // native declaration (`has_compatible_external_declaration`) or a non-verb
-    // declaration is shared.
-    if candidate_identity.0 == "verb" {
+    // Two verbs or two constants of two modules are never merged; only a native
+    // declaration (`has_compatible_external_declaration`) or a type is shared.
+    if matches!(candidate_identity.0, "verb" | "const") {
         return false;
     }
     declarations.iter().any(|declaration| {
@@ -141,12 +155,74 @@ fn has_compatible_external_declaration(
     })
 }
 
+/// REQ-MOD-0010: a constant that is opened keeps its bare name, and a bare name
+/// that the program or another opened module already holds is not taken again:
+/// an unqualified use of it is `E1155`, and each module's constant stays
+/// reachable under its own qualifier.
+fn is_taken_bare_constant(target: &[TopLevelDecl], candidate: &TopLevelDecl) -> bool {
+    let TopLevelDecl::Constant(constant) = candidate else { return false };
+    !constant.name.contains("::")
+        && target.iter().any(|existing| {
+            matches!(existing, TopLevelDecl::Constant(held) if held.name == constant.name)
+        })
+}
+
+/// REQ-MOD-0010: an imported constant is a declaration of its provider. Under a
+/// namespace it is `binding::NAME`, and its initializer names the constants of
+/// its own module the same way, so two modules' constants of one name stay two
+/// constants whatever else the program declares.
+pub(super) fn imported_constant(
+    constant: &crate::ast::ConstantDecl,
+    namespace: Option<&str>,
+    module_declarations: &[TopLevelDecl],
+) -> crate::ast::ConstantDecl {
+    let mut imported = constant.clone();
+    let Some(namespace) = namespace else { return imported };
+    let siblings = module_declarations
+        .iter()
+        .filter_map(|declaration| match declaration {
+            TopLevelDecl::Constant(sibling) => Some(sibling.name.as_str()),
+            _ => None,
+        })
+        .collect::<HashSet<_>>();
+    qualify_constant_names(&mut imported.initializer, namespace, &siblings);
+    imported.name = format!("{namespace}::{}", constant.name);
+    imported
+}
+
+/// A constant value is built from literals, names, groupings, negations, casts
+/// and binary operators only.
+fn qualify_constant_names(
+    expression: &mut crate::ast::Expr,
+    namespace: &str,
+    siblings: &HashSet<&str>,
+) {
+    use crate::ast::Expr;
+    match expression {
+        Expr::Identifier { name, .. } if siblings.contains(name.as_str()) => {
+            *name = format!("{namespace}::{name}");
+        }
+        Expr::Grouping { expression, .. }
+        | Expr::Unary { expression, .. }
+        | Expr::Cast { expression, .. } => qualify_constant_names(expression, namespace, siblings),
+        Expr::Binary { left, right, .. } => {
+            qualify_constant_names(left, namespace, siblings);
+            qualify_constant_names(right, namespace, siblings);
+        }
+        _ => {}
+    }
+}
+
 fn caller_declaration(
     declaration: &TopLevelDecl,
     namespace: Option<&str>,
     module_symbol_namespace: Option<&str>,
+    module_declarations: &[TopLevelDecl],
 ) -> TopLevelDecl {
     match declaration {
+        TopLevelDecl::Constant(constant) => {
+            TopLevelDecl::Constant(imported_constant(constant, namespace, module_declarations))
+        }
         TopLevelDecl::Perform(perform) => {
             let mut imported = perform.clone();
             imported.module_import = true;

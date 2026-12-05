@@ -245,9 +245,27 @@ owner).
 - [REQ-MOD-0009] A C symbol has one meaning in a program. Two `extern "C"`
   declarations of one C symbol are one declaration only when their ownership
   roles, types and return type are identical; otherwise the program is rejected
-  with `E1110`, naming the symbol and both modules. Structs, enums, packs, roles
-  and constants of one name in two modules are rejected with `E1110` unless
-  identical, until the steps of ADR-0141 for constants and types.
+  with `E1110`, naming the symbol and both modules. Structs, enums, packs and
+  roles of one name in two modules are rejected with `E1110` unless identical,
+  until the type step of ADR-0141.
+- [REQ-MOD-0010] Two constants of one name in different modules or packages, or
+  a constant of the program and one of a module, are two constants, whatever
+  their value. An imported constant is a declaration of its provider: under a
+  namespace it is `binding::NAME`, the initializer of an imported constant names
+  the constants of its own module and never those of the program or of another
+  module, and a name is looked up as written and never reduced to the member of
+  another module. An opened constant keeps its bare name, and a bare name that
+  the program or an earlier opened module already holds is not taken again (an
+  unqualified use of it is `E1155`). A plain import brings no unqualified
+  constant (REQ-MOD-0001). A type or a pack offset that names a constant of its
+  own module (`Array[T, config::LIMIT]`) is evaluated by the name as written;
+  where such a declaration reaches the program of another unit and the qualifier
+  does not exist there, the constant is found by its bare member name only when
+  no other constant of the program has that name, and otherwise the capacity is
+  rejected (`E1083`). This lookup by member name is a limit of this phase, not a
+  rule: the type step (step 3) lets type names keep their qualifier and
+  declarations keep their provider, and removes it. The bare member name is
+  never a constant a program may write.
 
 [D5] **Identical declarations are never merged.** Two declarations of a verb,
 struct, enum, pack, role or constant in different modules are two declarations,

@@ -258,9 +258,10 @@ both modules named:
 
 That happens when two packages are brought in with `open` (or a selecting
 import) and the name is written without a qualifier. Call the verbs of other
-packages qualified. Structs, enums, packs, roles and constants of one name in
+packages qualified. Constants follow the same rule: `left::LIMIT` and
+`right::LIMIT` are two constants. Structs, enums, packs and roles of one name in
 two modules are still one namespace in a build (`E1110`); ADR-0141 gives them
-the same rule in its later steps.
+the same rule in its type step.
 
 ### Registries
 
