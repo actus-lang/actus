@@ -5,7 +5,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use actus::configuration::ActusLock;
+use actus::configuration::{CompilerConfiguration, registry_requirements};
 
 /// A manifest in a temporary directory, removed when the test ends.
 struct Project {
@@ -36,8 +36,12 @@ impl Project {
 
     /// The names the lockfile records, or the message of the rejection.
     fn locked_names(&self) -> Result<Vec<String>, String> {
-        ActusLock::generate_from_manifest(&self.manifest())
-            .map(|lock| lock.packages.into_iter().map(|package| package.name).collect())
+        CompilerConfiguration::from_manifest_read_only(&self.manifest())
+            .map_err(|error| error.to_string())?;
+        registry_requirements(&self.manifest())
+            .map(|requirements| {
+                requirements.into_iter().map(|requirement| requirement.local_name).collect()
+            })
             .map_err(|error| error.to_string())
     }
 }

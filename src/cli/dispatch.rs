@@ -7,8 +7,8 @@ use crate::lexer::scan;
 use crate::parser::parse;
 
 use super::{
-    build, check, conformance, explain, fix, fmt, lock, lsp, mcp, project, publish, test_runner,
-    version, watch,
+    add, build, check, conformance, explain, fix, fmt, lock, lsp, mcp, project, publish,
+    test_runner, vendor, version, watch,
 };
 
 mod run {
@@ -56,6 +56,8 @@ fn dispatch_command(command: &str, arguments: Vec<String>) -> i32 {
         "lsp" => lsp::lsp_command(arguments),
         "mcp" => mcp::mcp_command(arguments),
         "lock" => lock::lock_command(arguments),
+        "add" => add::add_command(arguments),
+        "vendor" => vendor::vendor_command(arguments),
         "publish" => publish::publish_command(arguments),
         "watch" => watch::watch_command(arguments),
         "version" => version::version_command(arguments),
@@ -150,7 +152,26 @@ fn is_help_flag(argument: &str) -> bool {
 }
 
 fn usage_text() -> &'static str {
-    "usage: actus <command> [options]\n\nCommands:\n  new      Create a new Actus project.\n  init     Initialize an existing directory as an Actus project.\n  check    Parse, resolve, and validate without code generation.\n  parse    Parse one source file and print its AST.\n  explain  Explain a diagnostic code, such as E1140.\n  build    Compile an object or executable from a file or project.\n  run      Build and execute a program once.\n  watch    Re-check or rebuild after source changes.\n  test     Discover and run `meta test` verbs.\n  conformance  Report source structure and size conformance.\n  fix      Apply the safe fixes of diagnostics.\n  fmt      Format Actus sources, or check formatting.\n  lsp      Serve the Language Server Protocol over stdio.\n  mcp      Serve the Model Context Protocol over stdio.\n  lock     Synchronize or validate Actus.lock.\n  publish  Validate and publish a local package archive.\n\nRun `actus <command> --help` for command-specific options."
+    "usage: actus <command> [options]\n\nCommands:\n  new      Create a new Actus project.\n  init     Initialize an existing directory as an Actus project.\n  check    Parse, resolve, and validate without code generation.\n  parse    Parse one source file and print its AST.\n  explain  Explain a diagnostic code, such as E1140.\n  build    Compile an object or executable from a file or project.\n  run      Build and execute a program once.\n  watch    Re-check or rebuild after source changes.\n  test     Discover and run `meta test` verbs.\n  conformance  Report source structure and size conformance.\n  fix      Apply the safe fixes of diagnostics.\n  fmt      Format Actus sources, or check formatting.\n  lsp      Serve the Language Server Protocol over stdio.\n  mcp      Serve the Model Context Protocol over stdio.\n  lock     Resolve registry dependencies into Actus.lock, or validate it.\n  add      Add a registry dependency to Actus.toml and lock it.\n  vendor   Copy the archives of Actus.lock into the project.\n  publish  Validate and publish a local package archive.\n\nRun `actus <command> --help` for command-specific options."
+}
+
+/// The help of the commands that work on packages and the lockfile.
+fn package_command_help_text(command: &str) -> Option<&'static str> {
+    match command {
+        "lock" => Some(
+            "usage: actus lock [--check | --upgrade [<local name>]] [--offline]\n\nResolve the registry dependencies of Actus.toml by minimal version selection and write the deterministic Actus.lock; a project without registry dependencies gets the lockfile of its local packages. It is the only command that resolves, reads a registry index and writes Actus.lock. When a package moves away from a version that was yanked, one line says so: `<owner>/<name> <old> was yanked; selected <new>`.\n\nWith `--check` the lockfile is only compared with the manifests (every requirement met, one version of each package, every entry reached, shapes and order) and with the cache, where an archive is present: no registry is read, so a later publish or yank cannot make the check fail.\n\nWith `--upgrade` the requirements of `Actus.toml` are raised first, to the newest published version that is not yanked and has the major of the requirement (`^` and `~` keep their operator; an exact `=` requirement and a range are left as they are), for every registry dependency or only for `<local name>`. Only those values of `Actus.toml` change. Then the lockfile is resolved.\n\nWith `--offline` only registries that are files (`file://`) are read.",
+        ),
+        "add" => Some(
+            "usage: actus add <owner>/<name>[@<requirement>] [--as <local name>] [--registry <name>] [--offline]\n\nAdd a registry dependency to the `[dependencies]` table of Actus.toml and write Actus.lock. Without `@<requirement>` the requirement is `^` and the newest published version that is not yanked. The local name, the name a program imports, is the name of the package unless `--as` gives another; a name that the manifest already uses is an error. `--registry <name>` names an entry of `[registries]`; without it the default registry is used. If the lockfile cannot be resolved, Actus.toml is left as it was.\n\nWith `--offline` only registries that are files (`file://`) are read.",
+        ),
+        "vendor" => Some(
+            "usage: actus vendor [dir] [--offline]\n\nCopy every archive that Actus.lock names into `dir` (default `vendor`) as `<owner>/<name>/<version>.tar`, each compared with the checksum of the lockfile, and record the directory in the `[vendor]` table of Actus.toml. A build with a `[vendor]` table reads the archives from there and contacts no registry. An archive that is already there with the right checksum is kept.\n\nWith `--offline` an archive that is not already there is an error.",
+        ),
+        "publish" => Some(
+            "usage: actus publish [path]\n\nValidate and publish a local deterministic package archive.",
+        ),
+        _ => None,
+    }
 }
 
 fn command_help_text(command: &str) -> Option<&'static str> {
@@ -162,23 +183,23 @@ fn command_help_text(command: &str) -> Option<&'static str> {
             "usage: actus init [--runtime core|std] [--no-git|--vcs none]\n\nInitialize the current directory as an Actus project.",
         ),
         "check" => Some(
-            "usage: actus check [file.act] [--strict] [--format <human|json>] [--stdin-path <path>]\n\nParse, resolve, and validate an Actus project without code generation.\n\nWith `--stdin-path <path>` standard input is read as the text of the `.act` file `<path>` instead of the file on disk, for a file that is not saved yet; without a file argument `<path>` is the input. Nothing is written to disk, and `Actus.toml` and `Actus.lock` are still read from disk.\n\nWith `--format json` the result is one JSON document on standard output and nothing on standard error; the exit status is unchanged.",
+            "usage: actus check [file.act] [--strict] [--offline] [--format <human|json>] [--stdin-path <path>]\n\nParse, resolve, and validate an Actus project without code generation.\n\nWith `--stdin-path <path>` standard input is read as the text of the `.act` file `<path>` instead of the file on disk, for a file that is not saved yet; without a file argument `<path>` is the input. Nothing is written to disk, and `Actus.toml` and `Actus.lock` are still read from disk.\n\nWith `--offline` no registry package is downloaded: a package that is not in the cache is an error.\n\nWith `--format json` the result is one JSON document on standard output and nothing on standard error; the exit status is unchanged.",
         ),
         "fix" => Some(
             "usage: actus fix [file.act] [--strict] [--dry-run] [--format <human|json>]\n\nCheck an Actus project the way `actus check` does and apply the `safe` fixes of its diagnostics, round after round, until none is left. A fix that changes behavior (`review`) is listed and never applied. A fix may edit several places of a program; its edits are applied together or not at all.\n\nThe rounds work on copies in memory. When they end, every changed `.act` source of the project is written once, through a temporary file in its directory that replaces it. `Actus.toml`, `Actus.lock`, files outside the project directory, and the sources of the standard library and of dependencies recorded in `Actus.lock` are never written; a safe fix in such a source is listed with its file.\n\nWith `--dry-run` nothing is written: the command prints a unified diff of every file that would change and the diagnostics that would remain.\n\nWith `--format json` the result is one JSON document on standard output and nothing on standard error.\n\nThe exit status is 0 when no diagnostic remains after the fixes (or would, with `--dry-run`), 1 when one remains, and 2 for a usage error.",
         ),
         "parse" => Some("usage: actus parse <file.act>\n\nParse a source file and print its AST."),
         "build" => Some(
-            "usage: actus build [file.act] [--strict] [--release|--profile <name>] [--backend cranelift|llvm] [--emit obj|exe] [-o <output>]\n\nBuild an Actus source file or the project entry from Actus.toml.\n\nLLVM is the default backend. Use --backend cranelift for the explicit compatibility backend; the selected backend must be compiled into this actus binary and supported by the target. The compiler never silently falls back between backends.",
+            "usage: actus build [file.act] [--strict] [--offline] [--release|--profile <name>] [--backend cranelift|llvm] [--emit obj|exe] [-o <output>]\n\nBuild an Actus source file or the project entry from Actus.toml.\n\nLLVM is the default backend. Use --backend cranelift for the explicit compatibility backend; the selected backend must be compiled into this actus binary and supported by the target. The compiler never silently falls back between backends.\n\nWith `--offline` no registry package is downloaded: a package that is not in the cache is an error.",
         ),
         "run" => Some(
-            "usage: actus run [file.act] [--release|--profile <name>] [--backend cranelift|llvm] [-- program-args...]\n\nBuild and execute an Actus program once.\n\nLLVM is the default backend. Use --backend cranelift for the explicit compatibility backend; an unavailable backend is an error, not a fallback.",
+            "usage: actus run [file.act] [--offline] [--release|--profile <name>] [--backend cranelift|llvm] [-- program-args...]\n\nBuild and execute an Actus program once.\n\nLLVM is the default backend. Use --backend cranelift for the explicit compatibility backend; an unavailable backend is an error, not a fallback.\n\nWith `--offline` no registry package is downloaded: a package that is not in the cache is an error.",
         ),
         "watch" => Some(
             "usage: actus watch [file.act] [--once|--build] [--interval <ms>] [--release|--profile <name>]\n\nCheck an Actus project after source changes.",
         ),
         "test" => Some(
-            "usage: actus test [FILTER] [--module PATH] [--file PATH] [--exact] [--list] [--test-threads N] [--strict] [--release|--profile <name>]\n\nCollect and run Actus meta tests. FILTER, --module, and --file select tests by substring; --exact requires exact matches, --list prints selected tests without executing them, and --test-threads controls bounded parallel execution while preserving output order. --release and --profile <name> build every test executable with that profile, as for `actus build`; without an option the profile is the manifest `[build] profile`, debug when it names none, and the run header names any other profile.\n\nSet ACTUS_TEST_TIMEOUT_SECONDS to override the per-test process timeout; the default is 30 seconds.",
+            "usage: actus test [FILTER] [--module PATH] [--file PATH] [--exact] [--list] [--test-threads N] [--strict] [--offline] [--release|--profile <name>]\n\nCollect and run Actus meta tests. FILTER, --module, and --file select tests by substring; --exact requires exact matches, --list prints selected tests without executing them, and --test-threads controls bounded parallel execution while preserving output order. --release and --profile <name> build every test executable with that profile, as for `actus build`; without an option the profile is the manifest `[build] profile`, debug when it names none, and the run header names any other profile.\n\nWith `--offline` no registry package is downloaded: a package that is not in the cache is an error.\n\nSet ACTUS_TEST_TIMEOUT_SECONDS to override the per-test process timeout; the default is 30 seconds.",
         ),
         "conformance" => Some(
             "usage: actus conformance [--strict]\n\nReport source structure and size conformance across the repository.",
@@ -190,12 +211,7 @@ fn command_help_text(command: &str) -> Option<&'static str> {
         "mcp" => Some(
             "usage: actus mcp\n\nServe the Model Context Protocol over stdio, so an agent can ask the compiler about a project. The server is started in the project directory and reads only below it. It offers four read-only tools: `check`, `explain`, `binding_state` and `signature`. It never writes a file and runs no program.\n\nMessages are one JSON-RPC message per line on standard input and standard output; nothing else is written to standard output.",
         ),
-        "lock" => Some(
-            "usage: actus lock [--check]\n\nSynchronize or validate the deterministic Actus.lock dependency file.",
-        ),
-        "publish" => Some(
-            "usage: actus publish [path]\n\nValidate and publish a local deterministic package archive.",
-        ),
+        "lock" | "add" | "vendor" | "publish" => package_command_help_text(command),
         "explain" => Some(
             "usage: actus explain <E####> [--format <human|json>]\n\nPrint the catalog entry of a diagnostic code: what the code means, programs that trigger it and the fix. The catalog is part of this binary, so the command works offline and matches this compiler.\n\nWith `--format json` the entry is one JSON document on standard output with the fields `schema_version`, `command`, `code`, `title` and `markdown` (the entry text unchanged). An argument that is not a code, a code without an entry and a usage error exit with status 2 and plain text on standard error.",
         ),

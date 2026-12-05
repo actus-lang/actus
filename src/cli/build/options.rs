@@ -20,6 +20,7 @@ struct BuildOptions {
     profile: Option<BuildProfile>,
     backend: Option<BackendKind>,
     mode: ConformanceMode,
+    offline: bool,
 }
 
 pub(crate) fn build_command(arguments: impl Iterator<Item = String>) -> i32 {
@@ -59,7 +60,8 @@ fn configured_build(
     options: &BuildOptions,
     hint: &ExplainHint,
 ) -> Result<CompilerConfiguration, String> {
-    let configuration = configuration_for_build(hint, options.input.as_deref(), options.mode)?;
+    let configuration =
+        configuration_for_build(hint, options.input.as_deref(), options.mode, options.offline)?;
     let configuration = options.profile.map_or_else(
         || configuration.clone(),
         |profile| configuration.clone().with_profile(profile),
@@ -84,12 +86,13 @@ fn configuration_for_build(
     hint: &ExplainHint,
     input: Option<&str>,
     mode: ConformanceMode,
+    offline: bool,
 ) -> Result<CompilerConfiguration, String> {
     let configuration = super::super::input::configuration_for_input_with_mode(
         hint,
         input,
         mode,
-        &crate::cli::load_policy::require(),
+        &crate::cli::load_policy::require(offline),
     )?;
     if input.is_none() && !configuration.has_manifest() {
         return Err("error: cannot discover Actus.toml from the current directory".to_owned());
@@ -107,6 +110,7 @@ fn parse_build_options(
         profile: None,
         backend: None,
         mode: ConformanceMode::Standard,
+        offline: false,
     };
     while let Some(argument) = arguments.next() {
         parse_build_argument(argument, &mut arguments, &mut options)?;
@@ -124,6 +128,9 @@ fn parse_build_argument(
     }
     match argument.as_str() {
         "--strict" => parse_strict_option(&argument, &mut options.mode).map(|_| ())?,
+        "--offline" => {
+            super::super::input::parse_offline_option(&argument, &mut options.offline)?;
+        }
         "--backend" => {
             let backend =
                 arguments.next().ok_or_else(|| "missing value after `--backend`".to_owned())?;

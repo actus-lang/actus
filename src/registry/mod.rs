@@ -22,7 +22,8 @@ pub use remote::{
     RegistryConfig, RegistryReader, RegistryTransport,
 };
 pub use resolve::{
-    IndexSource, PackageIdentity, ReaderIndexSource, ResolveError, ResolveErrorKind, ResolvedEdge,
-    ResolvedGraph, ResolvedPackage, RootEdge, RootRequirement, resolve,
+    IndexSource, OfflineIndexSource, PackageIdentity, ReaderIndexSource, ResolveError,
+    ResolveErrorKind, ResolvedEdge, ResolvedGraph, ResolvedPackage, RootEdge, RootRequirement,
+    resolve,
 };
 pub use trust::TrustPolicy;

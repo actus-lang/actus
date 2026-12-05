@@ -59,7 +59,7 @@ fn resolve_watch_options(
     let configuration = super::input::configuration_for_input(
         &super::reporting::ExplainHint::default(),
         explicit_input.as_deref(),
-        &super::load_policy::require(),
+        &super::load_policy::require(false),
     )?;
     let configuration =
         profile.map_or(configuration.clone(), |profile| configuration.with_profile(profile));

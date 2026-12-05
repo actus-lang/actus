@@ -167,7 +167,31 @@ impl ActusLock {
         Ok(lockfile)
     }
 
+    /// The lockfile of a manifest without registry dependencies: the runtime,
+    /// the source limits and the `path` packages. A manifest with a registry
+    /// dependency is an error here, because only a registry can resolve it:
+    /// see `generate_resolved_lock`.
+    ///
+    /// REQ-PKG-0034
     pub fn generate_from_manifest(path: &Path) -> Result<Self, LockfileError> {
+        let lockfile = Self::generate_path_lock(path)?;
+        let unresolved = split_unresolved(&lockfile.packages).1;
+        if let Some(first) = unresolved.first() {
+            return Err(LockfileError::on_manifest(
+                format!(
+                    "the manifest has a registry dependency (`{}`); a lockfile for it needs a registry, which `actus lock` reads",
+                    first.name
+                ),
+                path,
+            ));
+        }
+        Ok(lockfile)
+    }
+
+    /// The lockfile of the manifest with each registry dependency standing
+    /// as an unresolved entry. Only the validation and the resolution use it;
+    /// it is never written.
+    pub(super) fn generate_path_lock(path: &Path) -> Result<Self, LockfileError> {
         let manifest = super::manifest::read(path)
             .map_err(|error| LockfileError::from_configuration(error, path))?;
         let graph = super::dependencies::resolve(path)
@@ -200,32 +224,32 @@ impl ActusLock {
     /// it reaches, without reading any registry.
     ///
     /// The runtime, the source limits and the `path` packages must be what
-    /// the manifests give. A registry dependency is either unresolved, as
-    /// `generate_from_manifest` records it, or resolved by `[[registry_package]]`
-    /// entries: then every requirement of the manifests must be met by the
-    /// version of its entry, every edge by the version of its target, and no
-    /// entry may be left over.
+    /// the manifests give, and no `[[package]]` entry may stand for a registry
+    /// package. Registry dependencies must be resolved by `[[registry_package]]`
+    /// entries: every requirement of the manifests must be met by the version
+    /// of its entry, every edge by the version of its target, and no entry may
+    /// be left over.
     ///
-    /// REQ-PKG-0037
+    /// REQ-PKG-0036, REQ-PKG-0037, REQ-PKG-0039
     pub fn validate_against_manifest(&self, path: &Path) -> Result<(), LockfileError> {
-        let expected = Self::generate_from_manifest(path)?;
-        let (lock_paths, lock_unresolved) = split_unresolved(&self.packages);
+        let expected = Self::generate_path_lock(path)?;
         let (expected_paths, expected_unresolved) = split_unresolved(&expected.packages);
         let matches = self.runtime == expected.runtime
             && self.source_limits == expected.source_limits
             && self.runtime_version == expected.runtime_version
             && self.runtime_checksum == expected.runtime_checksum
-            && lock_paths == expected_paths
-            && if self.registry_packages.is_empty() {
-                lock_unresolved == expected_unresolved
-            } else {
-                lock_unresolved.is_empty()
-            };
+            && self.packages.iter().collect::<Vec<_>>() == expected_paths;
         if !matches {
             return Err(Self::out_of_date_against_manifest());
         }
         if self.registry_packages.is_empty() {
-            return Ok(());
+            return match expected_unresolved.first() {
+                None => Ok(()),
+                Some(first) => Err(LockfileError::new(format!(
+                    "Actus.lock does not resolve the registry dependency `{}`; run `actus lock` to update it",
+                    first.name
+                ))),
+            };
         }
         self.validate_resolved(path)
     }
@@ -275,19 +299,6 @@ impl ActusLock {
 
     fn registry_entry(&self, identity: &Identity) -> Option<&LockedRegistryPackage> {
         self.registry_packages.iter().find(|entry| &entry.identity() == identity)
-    }
-
-    /// The local names of the registry dependencies that the lockfile does not
-    /// resolve: entries recorded by `generate_from_manifest`, which has no
-    /// registry to ask.
-    ///
-    /// REQ-PKG-0036
-    pub fn unresolved_registry_dependencies(&self) -> Vec<&str> {
-        split_unresolved(&self.packages)
-            .1
-            .into_iter()
-            .map(|package| package.name.as_str())
-            .collect()
     }
 
     pub fn sync(manifest_path: &Path) -> Result<PathBuf, LockfileError> {

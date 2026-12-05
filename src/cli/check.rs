@@ -47,7 +47,7 @@ fn check_request(options: &CheckOptions) -> CheckRequest {
         input: options.input.clone().or_else(|| options.stdin_path.clone()),
         mode: options.mode,
         overlays,
-        policy: super::load_policy::require(),
+        policy: super::load_policy::require(options.offline),
     }
 }
 
@@ -99,6 +99,7 @@ struct CheckOptions {
     stdin_path: Option<String>,
     mode: ConformanceMode,
     format: OutputFormat,
+    offline: bool,
 }
 
 fn parse_check_options(
@@ -108,8 +109,10 @@ fn parse_check_options(
     let mut stdin_path = None;
     let mut mode = ConformanceMode::Standard;
     let mut format = None;
+    let mut offline = false;
     while let Some(argument) = arguments.next() {
         if parse_strict_option(&argument, &mut mode)?
+            || super::input::parse_offline_option(&argument, &mut offline)?
             || parse_format_option(&argument, &mut arguments, &mut format)?
             || parse_stdin_path_option(&argument, &mut arguments, &mut stdin_path)?
         {
@@ -121,7 +124,7 @@ fn parse_check_options(
         }
         return Err(super::input::argument_error("check", &argument));
     }
-    Ok(CheckOptions { input, stdin_path, mode, format: format.unwrap_or_default() })
+    Ok(CheckOptions { input, stdin_path, mode, format: format.unwrap_or_default(), offline })
 }
 
 /// Parses `--stdin-path <path>`: the path whose text is standard input. The

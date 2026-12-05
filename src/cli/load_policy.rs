@@ -7,9 +7,9 @@ use crate::registry::RegistryContext;
 
 /// The policy of a command that builds, checks or tests the project: a needed
 /// lockfile must exist, and the registry packages it names are downloaded when
-/// the cache lacks them.
-pub(super) fn require() -> LoadPolicy {
-    LoadPolicy::require(RegistryContext::from_environment(false))
+/// the cache lacks them, unless `offline` (`--offline`) says no network.
+pub(super) fn require(offline: bool) -> LoadPolicy {
+    LoadPolicy::require(RegistryContext::from_environment(offline))
 }
 
 /// The policy of a command that only reads the project and does not depend on

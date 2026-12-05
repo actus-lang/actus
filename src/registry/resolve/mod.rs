@@ -20,4 +20,4 @@ pub use error::{ResolveError, ResolveErrorKind};
 pub use graph::{PackageIdentity, ResolvedEdge, ResolvedGraph, ResolvedPackage, RootEdge};
 pub use root_requirement::RootRequirement;
 pub use selection::resolve;
-pub use source::{IndexSource, ReaderIndexSource};
+pub use source::{IndexSource, OfflineIndexSource, ReaderIndexSource};

@@ -11,6 +11,7 @@ struct RunOptions {
     input: Option<String>,
     profile: Option<BuildProfile>,
     backend: Option<BackendKind>,
+    offline: bool,
     program_arguments: Vec<String>,
 }
 
@@ -26,7 +27,7 @@ pub(super) fn run_command(mut arguments: impl Iterator<Item = String>) -> i32 {
     let configuration = match super::input::configuration_for_input(
         &hint,
         options.input.as_deref(),
-        &super::load_policy::require(),
+        &super::load_policy::require(options.offline),
     ) {
         Ok(configuration) => configuration,
         Err(error) => {
@@ -76,6 +77,7 @@ fn parse_run_options(arguments: &mut impl Iterator<Item = String>) -> Result<Run
     let mut input = None;
     let mut profile = None;
     let mut backend = None;
+    let mut offline = false;
     let mut program_arguments = Vec::new();
     while let Some(argument) = arguments.next() {
         if argument == "--" {
@@ -86,6 +88,9 @@ fn parse_run_options(arguments: &mut impl Iterator<Item = String>) -> Result<Run
             continue;
         }
         match argument.as_str() {
+            "--offline" => {
+                super::input::parse_offline_option(&argument, &mut offline)?;
+            }
             "--backend" => {
                 let name =
                     arguments.next().ok_or_else(|| "missing value after `--backend`".to_owned())?;
@@ -100,7 +105,7 @@ fn parse_run_options(arguments: &mut impl Iterator<Item = String>) -> Result<Run
             _ => return Err(super::input::argument_error("run", &argument)),
         }
     }
-    Ok(RunOptions { input, profile, backend, program_arguments })
+    Ok(RunOptions { input, profile, backend, offline, program_arguments })
 }
 
 fn temporary_output(configuration: &CompilerConfiguration) -> PathBuf {

@@ -364,16 +364,9 @@ fn validate_lockfile(path: &Path, policy: &LoadPolicy) -> Result<(), Configurati
         ConfigurationError::new(format!("cannot read `{}`: {error}", lock_path.display()))
             .in_manifest(&lock_path)
     })?;
-    let lock = ActusLock::parse(&lock_source)
-        .and_then(|lock| lock.validate_against_manifest(path).map(|()| lock))
-        .map_err(|error| error.into_configuration(&lock_path))?;
-    if let Some(name) = lock.unresolved_registry_dependencies().first() {
-        return Err(ConfigurationError::new(format!(
-            "Actus.lock does not resolve the registry dependency `{name}`; run `actus lock` to update it"
-        ))
-        .in_manifest(&lock_path));
-    }
-    Ok(())
+    ActusLock::parse(&lock_source)
+        .and_then(|lock| lock.validate_against_manifest(path))
+        .map_err(|error| error.into_configuration(&lock_path))
 }
 
 fn handle_missing_lockfile(
@@ -385,7 +378,7 @@ fn handle_missing_lockfile(
         return Ok(());
     }
     let into_configuration = |error: super::LockfileError| error.into_configuration(lock_path);
-    let expected = ActusLock::generate_from_manifest(path).map_err(into_configuration)?;
+    let expected = ActusLock::generate_path_lock(path).map_err(into_configuration)?;
     if !expected.is_needed() {
         return Ok(());
     }

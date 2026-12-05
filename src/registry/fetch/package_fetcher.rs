@@ -93,6 +93,89 @@ impl PackageFetcher {
         self.publish(request, &entry, &archive)
     }
 
+    /// The bytes of the archive of `request`, downloaded through `reader` and
+    /// compared with the expected `sha256`. Nothing is cached.
+    ///
+    /// REQ-PKG-0025, REQ-PKG-0030
+    pub fn download_archive(
+        &self,
+        request: &ArchiveRequest<'_>,
+        reader: &RegistryReader,
+    ) -> Result<Vec<u8>, FetchPackageError> {
+        if self.offline {
+            return Err(FetchPackageError::new(
+                Kind::Offline,
+                format!("{} must be downloaded, and --offline does not allow it", request.label()),
+            ));
+        }
+        self.download(request, reader)
+    }
+
+    /// Returns the directory of the package of `request` from the archive at
+    /// `archive`, a vendored copy, with no call to any registry: a cached entry
+    /// is verified and used, otherwise the file is compared with the expected
+    /// `sha256` and extracted as a downloaded archive is.
+    ///
+    /// REQ-PKG-0044
+    pub fn fetch_vendored(
+        &self,
+        request: &ArchiveRequest<'_>,
+        archive: &Path,
+    ) -> Result<PathBuf, FetchPackageError> {
+        let entry = self.entry_directory(request);
+        if entry.exists() {
+            return verify_entry(request, &entry);
+        }
+        let bytes = fs::read(archive).map_err(|error| {
+            FetchPackageError::new(
+                Kind::Download,
+                format!(
+                    "the vendored archive of {} cannot be read at `{}`: {error}; run `actus vendor`",
+                    request.label(),
+                    archive.display()
+                ),
+            )
+        })?;
+        let actual = sha256_checksum(&bytes);
+        if actual != request.checksum {
+            return Err(FetchPackageError::new(
+                Kind::ChecksumMismatch,
+                format!(
+                    "the vendored archive of {} at `{}` has the checksum `{actual}`, expected `{}`; nothing was cached",
+                    request.label(),
+                    archive.display(),
+                    request.checksum
+                ),
+            ));
+        }
+        self.publish(request, &entry, &bytes)
+    }
+
+    /// The `sha256` of the archive a cache entry of `request` was made from,
+    /// or `None` when the package is not in the cache. The files are not
+    /// read again.
+    ///
+    /// REQ-PKG-0040
+    pub fn cached_archive_checksum(
+        &self,
+        request: &ArchiveRequest<'_>,
+    ) -> Result<Option<String>, FetchPackageError> {
+        let entry = self.entry_directory(request);
+        if !entry.exists() {
+            return Ok(None);
+        }
+        EntryMarker::read(&entry).map(|marker| Some(marker.archive)).map_err(|problem| {
+            FetchPackageError::new(
+                Kind::CorruptCache,
+                format!(
+                    "the cache entry of {} is not valid: {problem}; remove the directory `{}` and run the command again",
+                    request.label(),
+                    entry.display()
+                ),
+            )
+        })
+    }
+
     fn download(
         &self,
         request: &ArchiveRequest<'_>,

@@ -17,6 +17,8 @@ pub(crate) struct ActusManifest {
     #[serde(default)]
     pub(crate) dependencies: std::collections::BTreeMap<String, DependencySpec>,
     /// Registry names and their base URLs (ADR-0139 rule R5).
+    /// The directory of vendored archives (ADR-0139 rule R10).
+    pub(crate) vendor: Option<VendorManifest>,
     #[serde(default)]
     pub(crate) registries: std::collections::BTreeMap<String, String>,
     #[serde(default)]
@@ -25,6 +27,12 @@ pub(crate) struct ActusManifest {
     pub(crate) profile: ProfilesManifest,
     #[serde(default)]
     pub(crate) runtime: Option<RuntimeManifest>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct VendorManifest {
+    pub(crate) directory: String,
 }
 
 #[derive(Deserialize)]

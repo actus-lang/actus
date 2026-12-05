@@ -367,10 +367,13 @@ language server and the agent server use the cache only and download nothing
 and write nothing. A library caller that passes no policy gets a context
 without a cache, which downloads nothing and finds no cached package.
 
-- [REQ-PKG-0036] A lockfile that holds a registry dependency without a
-  `[[registry_package]]` entry for it, as one written without a registry
-  records it, is rejected by builds with `E1800`, which names the dependency
-  and says to run `actus lock`.
+- [REQ-PKG-0036] There is one way to write a lockfile with registry packages:
+  `actus lock` resolves them. A lockfile that has no `[[registry_package]]`
+  entry for the registry dependencies of its manifests is rejected with
+  `E1800`, which names the first dependency and says to run `actus lock`; the
+  library functions that write a lockfile without a registry
+  (`ActusLock::generate_from_manifest` and `sync`) refuse a manifest that has a
+  registry dependency.
 - [REQ-PKG-0037] A lockfile is checked against the manifests without reading a
   registry: the runtime, the source limits and the local packages must be as
   the manifests give them; every registry requirement of the manifests must be
@@ -388,6 +391,57 @@ without a cache, which downloads nothing and finds no cached package.
 `actus vendor` copies every archive the lockfile names into the project, and a
 build reads them from there without network. A registry mirror is a copy of the
 static files, so `[registries]` can point at an internal mirror.
+- [REQ-PKG-0039] `actus lock --check` never resolves and never reads a registry.
+  It verifies that the lockfile satisfies every requirement of the manifests,
+  holds one version of each package, has every entry reached from a
+  requirement, has the shapes and the order of REQ-PKG-0033, and has the
+  runtime, the source limits and the local packages the manifests give
+  (REQ-PKG-0037). A version published or yanked after the lockfile was written
+  cannot make it fail.
+- [REQ-PKG-0040] `actus lock --check` also compares the cache with the lockfile:
+  for each registry package that has a cache entry, the checksum of the archive
+  the entry was made from (its marker) must equal the checksum of the
+  lockfile. A package that is not cached is not an error.
+- [REQ-PKG-0041] `actus lock --upgrade [<local name>]` raises the requirements of
+  the registry dependencies of `Actus.toml` (all of them, or the one named) to
+  the newest published version that is not yanked, not a pre-release and has
+  the major of the requirement (for major 0, the major and minor). A `^` or `~`
+  requirement, or one without an operator, keeps its operator and gets the new
+  minimum; an exact `=` requirement, a range and a requirement that names a
+  pre-release are left as they are, and the command says so for each
+  dependency. Only the changed values of `Actus.toml` change: the file is edited
+  at the byte ranges of those values, so comments, order and layout stay. Then
+  the lockfile is resolved; when that fails the manifest is written back as it
+  was.
+- [REQ-PKG-0042] `actus add <owner>/<name>[@<requirement>] [--as <local name>]
+  [--registry <name>]` adds `<local name> = { package = "<owner>/<name>",
+  version = "<requirement>" }` (with `registry = "<name>"` when given) to the
+  `[dependencies]` table of `Actus.toml`, creating the table when it is missing,
+  and resolves the lockfile. Without `@<requirement>` the requirement is `^` and
+  the newest version that is published, not yanked and not a pre-release. The
+  local name is the name of the package unless `--as` gives one, and must be a
+  module name. A key the manifest already uses is an error, and when the
+  lockfile cannot be resolved the manifest is written back as it was.
+- [REQ-PKG-0043] `actus vendor [dir]` (default `vendor`) copies the archive of
+  every registry package of the lockfile to `<dir>/<owner>/<name>/<version>.tar`,
+  each compared with the checksum of the lockfile before it is written, through
+  a temporary file; an archive that is already there with the right checksum
+  is kept. It needs the lockfile to match the manifests.
+- [REQ-PKG-0044] The vendor directory is named in the manifest, explicitly:
+  `[vendor]` with `directory = "<dir>"`, relative to the manifest. `actus
+  vendor` adds the table when it is missing and refuses another directory. A
+  build of a manifest with a `[vendor]` table takes the archives from there,
+  compares each with the checksum of the lockfile, and contacts no registry. The
+  archives are extracted into the usual cache, so a machine with an empty cache
+  and no network builds.
+- [REQ-PKG-0045] `--offline` on `check`, `build`, `run`, `test`, `lock`, `add` and
+  `vendor` forbids the network. A build downloads no archive (REQ-PKG-0030);
+  `lock`, `add` and `vendor` read only registries that are files (`file://`)
+  and report any other registry as not readable offline. `lock --check` reads
+  no registry whatever the option.
+- [REQ-PKG-0046] An explicit `actus lock` compares the old lockfile with the new
+  one. For each package whose old version was yanked and is not the selected one
+  it prints `<owner>/<name> <old> was yanked; selected <new>`.
 
 ### Publishing
 

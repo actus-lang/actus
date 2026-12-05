@@ -23,7 +23,7 @@ pub(super) fn publish_command(arguments: impl Iterator<Item = String>) -> i32 {
     let manifest = manifest_path(&options.input);
     let configuration = match CompilerConfiguration::from_manifest_with_lockfile_policy(
         &manifest,
-        &super::load_policy::require(),
+        &super::load_policy::require(false),
     ) {
         Ok(configuration) => configuration,
         Err(error) => {

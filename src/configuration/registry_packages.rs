@@ -26,6 +26,22 @@ use crate::registry::{ArchiveRequest, PackageFetcher, RegistryContext, RegistryR
 
 type Identity = (String, String);
 
+/// Where the archives of a build come from: the cache the downloads go to and,
+/// when the manifest names a vendor directory, the archives that `actus
+/// vendor` copied there.
+///
+/// REQ-PKG-0044
+struct PackageSource {
+    fetcher: PackageFetcher,
+    vendor: Option<PathBuf>,
+}
+
+/// The vendored archive of `package` at `version` in `vendor`:
+/// `<owner>/<name>/<version>.tar`.
+pub(super) fn vendored_archive(vendor: &Path, package: &str, version: &Version) -> PathBuf {
+    vendor.join(package).join(format!("{version}.tar"))
+}
+
 /// A local name and the package it names.
 struct Claim {
     root: PathBuf,
@@ -90,7 +106,12 @@ fn attach_packages(
             "cannot find the package cache: set ACTUS_HOME or HOME to say where registry packages are cached",
         )
     })?;
-    let fetcher = PackageFetcher::new(cache_root, offline);
+    let parsed = manifest::read(manifest_path)?;
+    let manifest_directory = manifest_path.parent().unwrap_or_else(|| Path::new("."));
+    let fetcher = PackageSource {
+        fetcher: PackageFetcher::new(cache_root, offline),
+        vendor: parsed.vendor.map(|vendor| manifest_directory.join(vendor.directory)),
+    };
     let mut claims = path_claims(graph);
     let mut fetched: BTreeMap<Identity, Fetched> = BTreeMap::new();
     let mut queue: VecDeque<Identity> = VecDeque::new();
@@ -125,7 +146,7 @@ fn path_claims(graph: &DependencyGraph) -> BTreeMap<String, Claim> {
 /// Fetches every package the edges of the lock entries reach, breadth first.
 fn follow_edges(
     lock: &ActusLock,
-    fetcher: &PackageFetcher,
+    fetcher: &PackageSource,
     mut queue: VecDeque<Identity>,
     fetched: &mut BTreeMap<Identity, Fetched>,
     claims: &mut BTreeMap<String, Claim>,
@@ -150,7 +171,7 @@ fn follow_edges(
 /// Fetches the package at `identity` once, and claims `local_name` for it.
 fn reach(
     lock: &ActusLock,
-    fetcher: &PackageFetcher,
+    fetcher: &PackageSource,
     identity: &Identity,
     local_name: &str,
     prefix: &[String],
@@ -212,7 +233,7 @@ fn entry_identity(entry: &LockedRegistryPackage) -> Identity {
 /// Fetches the archive of `entry` into the cache and returns the source root
 /// of the package it holds.
 fn fetch_source_root(
-    fetcher: &PackageFetcher,
+    fetcher: &PackageSource,
     entry: &LockedRegistryPackage,
 ) -> Result<PathBuf, ConfigurationError> {
     let label = format!("{} {}", entry.package, entry.version);
@@ -227,9 +248,13 @@ fn fetch_source_root(
     };
     let reader = RegistryReader::open(entry.registry_url())
         .map_err(|error| ConfigurationError::new(format!("{label}: {error}")))?;
-    let directory = fetcher
-        .fetch(&request, &reader)
-        .map_err(|error| ConfigurationError::new(error.to_string()))?;
+    let fetched = match &fetcher.vendor {
+        Some(vendor) => fetcher
+            .fetcher
+            .fetch_vendored(&request, &vendored_archive(vendor, &entry.package, &version)),
+        None => fetcher.fetcher.fetch(&request, &reader),
+    };
+    let directory = fetched.map_err(|error| ConfigurationError::new(error.to_string()))?;
     let Some(manifest_path) = manifest::manifest_in_directory(&directory) else {
         return Err(ConfigurationError::new(format!("the archive of {label} holds no Actus.toml")));
     };

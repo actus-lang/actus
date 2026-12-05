@@ -25,6 +25,11 @@ impl IndexError {
         Self::new(url, "not found in the registry").missing()
     }
 
+    /// The error of a registry that `--offline` does not allow reading.
+    pub fn offline(registry_url: &str) -> Self {
+        Self::new(registry_url, "--offline does not allow reading a registry over the network")
+    }
+
     pub(super) fn at_line(mut self, line: usize) -> Self {
         self.line = Some(line);
         self

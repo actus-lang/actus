@@ -23,7 +23,7 @@ pub(super) fn fix_command(mut arguments: impl Iterator<Item = String>) -> i32 {
         input: options.input,
         mode: options.mode,
         dry_run: options.dry_run,
-        policy: super::load_policy::require(),
+        policy: super::load_policy::require(false),
     });
     match options.format {
         OutputFormat::Human => print_human_report(&outcome, &ExplainHint::default()),

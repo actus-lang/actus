@@ -86,3 +86,19 @@ pub(super) fn parse_profile_option(
 }
 
 pub(super) use crate::project_check::reject_production_tests;
+
+/// Reads `--offline`: no registry is read over the network and no archive is
+/// downloaded. `Ok(true)` when `argument` was the option; a second one is an
+/// error.
+///
+/// REQ-PKG-0045
+pub(super) fn parse_offline_option(argument: &str, offline: &mut bool) -> Result<bool, String> {
+    if argument != "--offline" {
+        return Ok(false);
+    }
+    if *offline {
+        return Err("duplicate `--offline` option".to_owned());
+    }
+    *offline = true;
+    Ok(true)
+}

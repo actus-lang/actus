@@ -24,3 +24,27 @@ a registry and the checksum that `actus publish` prints use the same form.
 Use the lock command described by the project workflow to synchronize and check
 the lockfile. Review lockfile changes separately from language or runtime
 changes. Do not hand-edit a generated lock value to hide a dependency mismatch.
+
+## Registry packages
+
+A package from a registry is one `[[registry_package]]` entry: its full name,
+its version, the registry it comes from, the sha256 of its archive and the
+packages it imports, so the whole dependency graph can be read from the
+lockfile. `actus lock` writes these entries; it reads the index of each
+registry, selects for every package the lowest version that satisfies the
+requirements (a version that is yanked is never selected), and is the only
+command that reads an index. Builds read the lockfile, take each archive from
+the cache, download the ones the cache lacks and compare each with its
+checksum.
+
+| Command | What it does |
+|---|---|
+| `actus lock` | Resolves the registry dependencies and writes `Actus.lock`. When a package moves away from a version that was yanked, it prints `<owner>/<name> <old> was yanked; selected <new>`. |
+| `actus lock --check` | Compares the lockfile with the manifests and the cache; reads no registry, so a package published or yanked later cannot make it fail. |
+| `actus lock --upgrade [<local name>]` | Raises the requirements of `Actus.toml` to the newest published version of their major that is not yanked (an exact `=` requirement and a range stay), then locks. |
+| `actus add <owner>/<name>[@<requirement>] [--as <local name>] [--registry <name>]` | Adds the dependency to `Actus.toml` and locks. |
+| `actus vendor [dir]` | Copies the archives of the lockfile to `dir` (default `vendor`) and records `[vendor] directory = "<dir>"` in `Actus.toml`; builds then need no registry. |
+
+`--offline` on `check`, `build`, `run`, `test`, `lock`, `add` and `vendor`
+forbids the network: a build downloads no archive, and `lock`, `add` and
+`vendor` read only registries that are files (`file://`).

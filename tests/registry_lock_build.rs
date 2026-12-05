@@ -320,7 +320,7 @@ fn a_registry_archive_that_is_not_what_the_lockfile_names_is_rejected() {
 #[test]
 fn a_lockfile_written_without_a_registry_is_not_enough_to_build() {
     let world = world_with_wire();
-    ActusLock::sync(&world.project().join("Actus.toml")).expect("an unresolved lockfile");
+    world.write("project/Actus.lock", "lockfile_version = 4\nruntime = \"core\"\npackage = []\n");
     let check = world.actus(&["check"]);
     assert!(!check.status.success());
     let message = stderr(&check);

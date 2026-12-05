@@ -1,3 +1,4 @@
+mod add;
 mod build;
 mod check;
 mod conformance;
@@ -20,6 +21,7 @@ mod reporting;
 mod run;
 mod terminal_output;
 mod test_runner;
+mod vendor;
 mod version;
 mod watch;
 
