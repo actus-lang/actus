@@ -109,12 +109,25 @@ fn check_dependency(
     match (&table.package, &table.path) {
         (Some(_), Some(_)) => Err("`package` and `path` are mutually exclusive".to_owned()),
         (Some(package), None) => check_registry_dependency(local_name, package, table, registries),
-        (None, Some(path)) => check_path_dependency(path, table),
+        (None, Some(path)) => check_path_dependency(local_name, path, table),
         (None, None) => Err("it needs `package` and `version`, or `path`".to_owned()),
     }
 }
 
-fn check_path_dependency(path: &str, table: &DependencyTable) -> Result<DependencySource, String> {
+/// The key of a path dependency names the package as a whole, so it is a name
+/// the program imports, as for a registry dependency.
+///
+/// REQ-PKG-0070
+fn check_path_dependency(
+    local_name: &str,
+    path: &str,
+    table: &DependencyTable,
+) -> Result<DependencySource, String> {
+    if !is_module_name(local_name) {
+        return Err(format!(
+            "`{local_name}` is the name the program imports and must be a valid module name"
+        ));
+    }
     if table.registry.is_some() || table.effects.is_some() {
         return Err("`registry` and `effects` belong to a `package` dependency".to_owned());
     }

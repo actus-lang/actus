@@ -348,7 +348,6 @@ fn imported_definition(
         configuration.runtime_source_root(),
         configuration.runtime_module_roots(),
     )
-    .with_registry_dependencies(configuration.registry_dependency_names())
     .with_canonical_packages(configuration.canonical_packages(), configuration.package_name());
     for declaration in &program.declarations {
         let TopLevelDecl::Import(import) = declaration else { continue };

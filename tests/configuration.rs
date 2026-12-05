@@ -244,7 +244,7 @@ fn rejects_colliding_normalized_dependency_identity_names() {
     fs::create_dir_all(second.join("src")).expect("create second dependency");
     fs::write(
         root.join("Actus.toml"),
-        "[package]\nname = \"root\"\nversion = \"1.0.0\"\n\n[dependencies]\none-a = { path = \"one-a\" }\none_a = { path = \"one_a\" }\n",
+        "[package]\nname = \"root\"\nversion = \"1.0.0\"\n\n[dependencies]\nfirst = { path = \"one-a\" }\nsecond = { path = \"one_a\" }\n",
     )
     .expect("write root manifest");
     for (path, name) in [(first.join("Actus.toml"), "one-a"), (second.join("Actus.toml"), "one_a")]

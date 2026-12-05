@@ -1,8 +1,7 @@
-//! The registry packages among the dependency roots of a [`ModuleResolver`]
-//! (ADR-0139 rule R4, REQ-PKG-0008): the local name of a registry package names
-//! the package as a whole.
+//! The packages among the dependency roots of a [`ModuleResolver`] (ADR-0139 rule
+//! R4, REQ-PKG-0008, REQ-PKG-0070): the key of a dependency names the package as a
+//! whole.
 
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use super::resolver::{
@@ -11,19 +10,14 @@ use super::resolver::{
 use crate::session::source_file_exists;
 
 impl ModuleResolver {
-    /// Names the registry dependencies among the dependency roots: the local
-    /// name of each names its package as a whole, so `<name>` is the library
-    /// root `lib.act` and `<name>::<module>` a module of the package.
+    /// The source root of the package that the dependency key `local` names,
+    /// if it is one. The key of every dependency, registry or path, names its
+    /// package as a whole: `<local>` is the library root `lib.act` and
+    /// `<local>::<module>` a module of the package.
     ///
-    /// REQ-PKG-0008
-    pub fn with_registry_dependencies(mut self, names: &BTreeSet<String>) -> Self {
-        self.registry_names = names.clone();
-        self
-    }
-
-    /// The source root of the registry package named `local`, if it is one.
-    pub(super) fn registry_root(&self, local: &str) -> Option<PathBuf> {
-        self.registry_names.contains(local).then(|| self.dependency_roots.get(local).cloned())?
+    /// REQ-PKG-0008, REQ-PKG-0070
+    pub(super) fn package_root(&self, local: &str) -> Option<PathBuf> {
+        self.dependency_roots.get(local).cloned()
     }
 
     pub(super) fn resolve_in_root(

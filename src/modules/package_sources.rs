@@ -96,11 +96,9 @@ impl ModuleResolver {
         }
         if self.dependency_roots.contains_key(first) {
             let canonical = self.canonical_packages.get(first).map_or(first, String::as_str);
-            // The alias of a registry package names the package as a whole; the
-            // alias of a path package names a module of it.
-            let relative =
-                if self.registry_names.contains(first) { &segments[1..] } else { &segments[..] };
-            return ModuleNamespace::for_package(module_path, canonical, relative);
+            // The key of a dependency names the package as a whole, so the path
+            // inside the package leaves it out.
+            return ModuleNamespace::for_package(module_path, canonical, &segments[1..]);
         }
         let identity =
             self.root_package_name.as_deref().unwrap_or(self.package_identity.identity());
@@ -108,9 +106,20 @@ impl ModuleResolver {
             .or_else(|_| ModuleNamespace::from_module_path(module_path))
     }
 
+    /// How many leading segments of `module_path` are the key an importer gave a
+    /// dependency (one for a module of a dependency, none for a module of the root
+    /// package and of the standard library). The key names the package as a whole, so
+    /// it is not part of the path of the module inside the package.
+    ///
+    /// REQ-PKG-0070
+    pub(crate) fn dependency_key_segments(&self, module_path: &str) -> usize {
+        let first = module_path.split("::").next().unwrap_or_default();
+        usize::from(first != "std" && self.dependency_roots.contains_key(first))
+    }
+
     /// The package that holds module `module_path`, as the declaration identity of
     /// its types names it: the canonical package of a dependency, never the alias
-    /// an importer gave it (REQ-CG-0020).
+    /// an importer gave it.
     ///
     /// REQ-CG-0020
     pub(crate) fn module_package_identity(&self, module_path: &str) -> String {

@@ -408,8 +408,8 @@ not by the last segment of the spelling.
   identities therefore never share a prefix (`work/wire` is `work_2fwire`, a root
   package `work_2fwire` is `work_5f2fwire`, `app-main` is `app_2dmain`,
   `app_main` is `app_5fmain`); `std` has no character to encode. The path inside
-  the package leaves out the alias an importer gave the dependency: a registry
-  alias names the package as a whole, a path alias names a module of it. A
+  the package leaves out the key an importer gave the dependency: the key of a
+  registry or a path dependency names the package as a whole (REQ-PKG-0070). A
   symbol therefore does not change when a consumer renames a dependency. The
   program's own root file keeps `actus_root`; an entry verb and an `extern "C"`
   name keep their written names. A program without a manifest has no package
@@ -428,6 +428,18 @@ is a package with `[package] kind = "library"` and `src/lib.act` (ADR-0140);
 there is no bridge for a path package that is not a library. The
 standard library needs no entry: `runtime = "std"` supplies `std::<module>`
 (`std` as a dependency key stays reserved, `E1800`).
+
+- [REQ-PKG-0070] The key of a path dependency names the package as a whole, as the
+  key of a registry dependency does (REQ-PKG-0008): `import <key>;` reaches the
+  root file `lib.act` of the package, `<key>::<module>` a module of it, and the
+  key is a valid module name (`E1800` at the dependency otherwise). The key is
+  the name the importer gave the package; it never names a module of it, and no
+  native symbol contains it (REQ-CG-0018, REQ-CG-0020). Retires the last
+  sentence of REQ-PKG-0008. The library check of the package and
+  the refusal of a path dependency on the compiler-owned standard library follow
+  in the next steps. The registry side is unchanged: its package is checked when
+  it is published (REQ-PKG-0062), and an archive without `lib.act` still fails at
+  the import.
 
 [D9] **Diagnostics speak roles and actions.** `E1110` is narrowed to native
 symbols (D6). `E1155` and `actus explain` describe the candidates as actions
@@ -843,10 +855,13 @@ Done (commit, content):
 | 3.5 | `36f1a8fd` | Roles of one name coexist; dispatch and performance symbols follow the spelling of the role and of the target (REQ-MOD-0013, REQ-CG-0012 amended). |
 | 3.6 | `ed9ea736` | Symbols of types that two modules declare follow identity, never the local name of a package (REQ-CG-0020). |
 | 3.7 | `a12bb907` | A capacity or a pack offset that names a constant takes the value of the constant of its own module; the bare-member lookup of REQ-MOD-0010 is retired (REQ-MOD-0014, bug 193). |
-| 3.8 | this change | Tools and documentation: hover on a qualified name follows its qualifier as definition does, tests for the language server and the MCP server on two names of one kind, and the sweep of ADR-0108, ADR-0110, `E1110`, `E1155` and the guides. Closes step 3. |
+| 3.8 | `0b27a445` | Tools and documentation: hover on a qualified name follows its qualifier as definition does, tests for the language server and the MCP server on two names of one kind, and the sweep of ADR-0108, ADR-0110, `E1110`, `E1155` and the guides. Closes step 3. |
+| 4.1 | `27b49a45` | The repository reaches std as `std::<module>` and its path fixtures are library packages; no outcome changes. |
+| 4.2 | this change | The key of a path dependency names the package as a whole (REQ-PKG-0070); native symbols and type identities drop the key of every dependency. |
 
-Not done: step 4 (one local-name rule for path and registry dependencies) and
-step 5 (full identity resolution in the tools, D10, and the remaining ADR
+Not done: the rest of step 4 (the library check of a path package, the
+refusal of a path dependency on the compiler-owned standard library, and the
+documentation) and step 5 (full identity resolution in the tools, D10, and the remaining ADR
 amendments). Step 3 is done: types of one name coexist, and the tools answer
 from the declaration the file asked about names (a type of another module is not
 yet offered by member completion).

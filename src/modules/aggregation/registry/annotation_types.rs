@@ -370,7 +370,7 @@ mod tests {
         let mut main = parsed("import left; struct Own { a: left::Header, }");
         let mut copy = left.declarations[0].clone();
         if let TopLevelDecl::Struct(value) = &mut copy {
-            value.identity = Some(provider_declaration_id("app", "left", "Header"));
+            value.identity = Some(provider_declaration_id("app", "left", 0, "Header"));
         }
         main.declarations.push(copy);
         registry.register_program("app", ROOT_MODULE_PATH, &main);

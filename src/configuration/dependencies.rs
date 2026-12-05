@@ -20,9 +20,6 @@ pub(crate) struct DependencyPackage {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct DependencyGraph {
     pub(crate) roots: BTreeMap<String, PathBuf>,
-    /// The local names of the registry packages. Each names its package as a
-    /// whole (REQ-PKG-0008); the other roots name a module of a path package.
-    pub(crate) registry_names: std::collections::BTreeSet<String>,
     /// The canonical package of each local name: `<owner>/<name>` of a
     /// registry package, the manifest name of a path package. Native symbols
     /// name a package by it and never by the local name (REQ-CG-0018).

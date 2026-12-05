@@ -386,7 +386,6 @@ fn add_to_graph(
     for (name, claim) in claims {
         if !graph.roots.contains_key(name) {
             graph.roots.insert(name.clone(), claim.root.clone());
-            graph.registry_names.insert(name.clone());
         }
     }
     graph.packages.sort_by(|left, right| left.name.cmp(&right.name));

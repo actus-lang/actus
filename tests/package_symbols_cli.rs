@@ -67,7 +67,7 @@ fn project() -> PathBuf {
     root
 }
 
-/// REQ-CG-0018
+/// REQ-CG-0018, REQ-PKG-0070
 #[test]
 fn modules_of_the_root_and_of_a_path_package_are_named_by_their_manifest_names() {
     let root = project();
@@ -77,8 +77,9 @@ fn modules_of_the_root_and_of_a_path_package_are_named_by_their_manifest_names()
     let build = actus(&root, &["build", "--emit", "obj", "-o", object.to_str().expect("path")]);
     assert!(build.status.success(), "{}", String::from_utf8_lossy(&build.stderr));
     let symbols = fs::read_to_string(object.with_extension("symbols")).expect("symbol manifest");
-    // `real-pkg` is the package, `wire_alias` its module; `app-main` holds `local`.
-    assert!(symbols.contains("actus_mod_10_real_2dpkg_10_wire_alias__verb_frame"), "{symbols}");
+    // `real-pkg` is the package and `wire_alias` the key that names it as a whole, so the
+    // verb lives in the root of the package; `app-main` holds `local`.
+    assert!(symbols.contains("actus_mod_10_real_2dpkg__verb_frame"), "{symbols}");
     assert!(symbols.contains("actus_mod_10_app_2dmain_5_local__verb_step"), "{symbols}");
     let _ = fs::remove_dir_all(root);
 }

@@ -273,6 +273,7 @@ fn provider_identity(mut declaration: TopLevelDecl, unit: &ModuleUnit) -> TopLev
     let identity = Some(provider_declaration_id(
         unit.identity().package(),
         unit.identity().module_path(),
+        unit.identity().dependency_key_segments(),
         name,
     ));
     match &mut declaration {
@@ -301,6 +302,7 @@ fn provider_of_type(
         provider_declaration_id(
             unit.identity().package(),
             unit.identity().module_path(),
+            unit.identity().dependency_key_segments(),
             declaration_name(declaration).unwrap_or_default(),
         )
     })

@@ -25,7 +25,6 @@ impl CompilerConfiguration {
             package_name: crate::modules::aggregation::registry::STANDALONE_PACKAGE_IDENTITY
                 .to_owned(),
             dependency_roots: std::collections::BTreeMap::new(),
-            registry_names: std::collections::BTreeSet::new(),
             canonical_packages: std::collections::BTreeMap::new(),
             target_spec_hash: target.spec_hash(),
             lockfile_checksum: None,
@@ -160,7 +159,6 @@ fn build_from_manifest(
         package_identity: manifest_package_identity(&manifest.package.name, compiler_owned_std)?,
         package_name: manifest.package.name.clone(),
         dependency_roots: dependency_graph.roots,
-        registry_names: dependency_graph.registry_names,
         canonical_packages: dependency_graph.canonical_packages,
         target_spec_hash: target_spec_hash(explicit_time_provider, &target, time_provider.as_ref()),
         lockfile_checksum,

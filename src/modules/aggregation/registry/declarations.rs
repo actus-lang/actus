@@ -325,17 +325,33 @@ impl DeclarationRegistry {
     }
 
     fn register_unit(&mut self, unit: &ModuleUnit) {
-        self.register_program(
+        self.register_program_under_key(
             unit.identity().package(),
             unit.identity().module_path(),
+            unit.identity().dependency_key_segments(),
             unit.implementation(),
         );
     }
 
+    /// Registers the declarations of a module of the root package or of the
+    /// standard library.
     pub(in crate::modules::aggregation::registry) fn register_program(
         &mut self,
         package: &str,
         module_path: &str,
+        program: &crate::ast::Program,
+    ) {
+        self.register_program_under_key(package, module_path, 0, program);
+    }
+
+    /// Registers the declarations of the module `module_path` of `package`, whose
+    /// first `dependency_key_segments` path segments are the key of a dependency
+    /// (REQ-PKG-0070).
+    fn register_program_under_key(
+        &mut self,
+        package: &str,
+        module_path: &str,
+        dependency_key_segments: usize,
         program: &crate::ast::Program,
     ) {
         self.imports.entry(module_path.to_owned()).or_default().extend(
@@ -360,12 +376,10 @@ impl DeclarationRegistry {
                 continue;
             }
             let Some((kind, name)) = export_identity(declaration) else { continue };
-            let identity = DeclarationIdentity::Declaration(DeclarationPath::new(
-                super::RegistryToken::new(),
-                package,
-                module_path,
-                name,
-            ));
+            let identity = DeclarationIdentity::Declaration(
+                DeclarationPath::new(super::RegistryToken::new(), package, module_path, name)
+                    .under_dependency_key(dependency_key_segments),
+            );
             // A type that carries another identity is the copy of a declaration
             // that its own module registers (ADR-0141); it is no new type.
             let stamped = super::identity::declared_identity(declaration)

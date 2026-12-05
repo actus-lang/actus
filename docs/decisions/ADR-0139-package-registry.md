@@ -179,9 +179,10 @@ project under different local names. The owner never appears in Actus source.
   (ADR-0140), whose `open <module>;` lines export the modules, and a module of
   the package is `<local>::<module>`. The local name is also the identity of the
   package in the build, so packages of two owners with the same `<name>` are
-  accepted under two different keys and are imported side by side. A local
-  (`path`) dependency keeps its own rule: its key names one module of the
-  package (`io = { path = "library/std" }` imports the module `io`).
+  accepted under two different keys and are imported side by side. (The sentence
+  that gave a local (`path`) dependency its own rule, a key that names one module
+  of the package, is retired by REQ-PKG-0070 of ADR-0141: the key of a path
+  dependency names the package as a whole too.)
 
 ### Where dependencies come from
 
@@ -695,10 +696,9 @@ archives.
 
 ### Phase 1 limitations
 
-- A registry dependency's local name names the package as a whole, while the
-  local name of a path dependency still names a module of the path package. One
-  rule for both is planned (ADR-0141, step 4: a path package becomes a library
-  package, `kind = "library"` with `lib.act`).
+- (Closed by ADR-0141, REQ-PKG-0070.) The local name of a path dependency named a
+  module of the path package, while a registry dependency's local name names the
+  package as a whole; both name the package as a whole now.
 - Type names are still one namespace in a build (`E1110`), so two packages that
   declare a struct, enum, pack or role of the same name cannot be used in one
   program yet. Verbs and constants of the same name coexist and are used

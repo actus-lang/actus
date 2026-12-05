@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use super::package_sources::{PackageRole, PackageSourceIdentity};
@@ -66,9 +66,6 @@ pub struct ModuleResolver {
     pub(crate) source_root: PathBuf,
     pub(crate) package_identity: PackageSourceIdentity,
     pub(crate) dependency_roots: BTreeMap<String, PathBuf>,
-    /// The local names in `dependency_roots` that name a registry package as a
-    /// whole (REQ-PKG-0008).
-    pub(super) registry_names: BTreeSet<String>,
     /// The canonical package of each dependency alias: `<owner>/<name>` of a
     /// registry package, the manifest name of a path package. It names the
     /// package in native symbols (REQ-CG-0018).
@@ -97,7 +94,6 @@ impl ModuleResolver {
             ),
             source_root,
             dependency_roots: BTreeMap::new(),
-            registry_names: BTreeSet::new(),
             canonical_packages: BTreeMap::new(),
             root_package_name: None,
             runtime_source_root: None,
@@ -116,7 +112,6 @@ impl ModuleResolver {
             source_root: source_root.clone(),
             package_identity: PackageSourceIdentity::new("root", source_root, PackageRole::Root),
             dependency_roots: dependency_roots.clone(),
-            registry_names: BTreeSet::new(),
             canonical_packages: BTreeMap::new(),
             root_package_name: None,
             runtime_source_root: None,
@@ -137,7 +132,6 @@ impl ModuleResolver {
             source_root: source_root.clone(),
             package_identity: PackageSourceIdentity::new("root", source_root, PackageRole::Root),
             dependency_roots: dependency_roots.clone(),
-            registry_names: BTreeSet::new(),
             canonical_packages: BTreeMap::new(),
             root_package_name: None,
             runtime_source_root: runtime_source_root.map(Path::to_owned),
@@ -177,7 +171,7 @@ impl ModuleResolver {
         {
             return self.resolve_runtime_module(module_path, &segments, module_name);
         }
-        if let Some(root) = self.registry_root(segments[0]) {
+        if let Some(root) = self.package_root(segments[0]) {
             return match &segments[1..] {
                 [] => self.resolve_directory(module_path, &root, "lib"),
                 module_segments => self.resolve_in_root(module_path, &root, module_segments),
@@ -312,12 +306,7 @@ impl ModuleResolver {
         {
             return (root.clone(), &segments[1..]);
         }
-        let root = self
-            .dependency_roots
-            .get(segments[0])
-            .cloned()
-            .unwrap_or_else(|| self.source_root.clone());
-        (root, segments)
+        (self.source_root.clone(), segments)
     }
 
     pub(super) fn module_file_root(&self, root: &Path, segments: &[&str]) -> PathBuf {

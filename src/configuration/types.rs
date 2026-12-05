@@ -222,7 +222,6 @@ pub struct CompilerConfiguration {
     pub(super) package_identity: String,
     pub(super) package_name: String,
     pub(super) dependency_roots: BTreeMap<String, PathBuf>,
-    pub(super) registry_names: std::collections::BTreeSet<String>,
     pub(super) canonical_packages: BTreeMap<String, String>,
     pub(super) target: TargetSpec,
     pub(super) target_spec_hash: String,

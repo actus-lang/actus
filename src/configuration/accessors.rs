@@ -63,13 +63,6 @@ impl CompilerConfiguration {
         &self.dependency_roots
     }
 
-    /// The local names of the registry dependencies: each names its package as
-    /// a whole, so `import <name>;` reaches the library root and the modules
-    /// of the package are `<name>::<module>` (REQ-PKG-0008).
-    pub fn registry_dependency_names(&self) -> &std::collections::BTreeSet<String> {
-        &self.registry_names
-    }
-
     /// The canonical package of each local dependency name, which names the
     /// package in native symbols (REQ-CG-0018).
     pub fn canonical_packages(&self) -> &std::collections::BTreeMap<String, String> {

@@ -64,10 +64,12 @@ pub(crate) fn declaration_name(declaration: &TopLevelDecl) -> Option<&str> {
 pub(crate) fn provider_declaration_id(
     package: &str,
     module_path: &str,
+    dependency_key_segments: usize,
     name: &str,
 ) -> crate::ast::DeclarationId {
     crate::ast::DeclarationId::intern(DeclarationIdentity::Declaration(
-        crate::ast::DeclarationPath::new(super::RegistryToken::new(), package, module_path, name),
+        crate::ast::DeclarationPath::new(super::RegistryToken::new(), package, module_path, name)
+            .under_dependency_key(dependency_key_segments),
     ))
 }
 
