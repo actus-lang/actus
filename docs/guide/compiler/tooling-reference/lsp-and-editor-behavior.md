@@ -61,6 +61,12 @@ in a sibling file of the directory, not of a type that another module declares.
 The MCP tools `check`, `signature` and `binding_state` report each module's own
 types (`left::Header`, `right::Header`).
 
+The language server shows no manifest error: a failure of `Actus.toml` (a
+dependency key that is no module name, a path dependency that is no library, a
+lockfile that is out of date) is reported by `actus check`, `actus lock` and the
+MCP `check` tool on `Actus.toml`, while the editor shows only what follows from
+it in the source (an import that finds nothing, bug 194).
+
 Completion is requested by the first letter of a type and by `:` and `.`.
 While the line being typed does not parse (`adapters::`, `erg x = foo`), the
 program is read without that line, and when that fails too, the program the

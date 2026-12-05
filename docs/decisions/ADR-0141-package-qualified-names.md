@@ -787,10 +787,13 @@ passes `check --strict` today; this is the form the repository migrates to.
 ### Migration (counts)
 
 - Repository `Actus.toml` (root): five std path entries (`fs`, `io`, `process`,
-  `path`, `charmap`). They are removed: `runtime = "std"` already supplies
-  `std::<module>`. No `.act` source of the repository uses `import io;` against
-  them; the one `import io;` in `library/std/src/fs/locking.act` is a sibling
-  module of std itself.
+  `path`, `charmap`). They were removed: `runtime = "std"` supplies
+  `std::<module>`. Three `.act` sources of the repository imported those modules by
+  their bare names and moved to `std::<module>` (`examples/console_application.act`,
+  `examples/file_utility.act`, `tests/fixtures/applications/missing_file.act`; found
+  by running `actus check` on all 214 `.act` files without the entries); the one
+  `import io;` in `library/std/src/fs/locking.act` is a sibling module of std
+  itself.
 - `library/std`: 553 top-level declarations; the 7 names declared in more than
   one file are `extern "C"` declarations with equal contracts or
   target-scoped duplicates, and stay valid (D6). No source change.
@@ -800,13 +803,14 @@ passes `check --strict` today; this is the form the repository migrates to.
   `open std::region`, 2 `open std::wire`, 2 `open std::string`, plus 4 plain
   `import std::...`); 1258 top-level declarations, **no duplicate name** and no
   `extern "C"`. Nothing in twin-e changes outcome or needs migration.
-- Tests with a path dependency keyed by a module name: about 16 lines in 10
-  files (`tests/actus_dependencies.rs` 4, `registry_resolution.rs` 3,
-  `dependency_manifest.rs` 2, and one each in `registry_publish.rs`,
-  `registry_lock_build.rs`, `lockfile_sha256.rs`, `gate6_console.rs`,
-  `configuration.rs`, `cli_lockfile_policy.rs`, `cli_fix.rs`). The fixtures
-  that import the path package need `kind = "library"` and a `lib.act`, or
-  move to the registry form.
+- Tests with a path dependency: 17 inline lines in 11 files (`actus_dependencies.rs`
+  4, `registry_resolution.rs` 3, `dependency_manifest.rs` 3, `cli_fix.rs`,
+  `gate6_console.rs`, `cli_lockfile_policy.rs`, `lockfile_sha256.rs`,
+  `registry_publish.rs`, `package_symbols_cli.rs`, `registry_lock_build.rs`,
+  `configuration.rs` one each) and 4 table forms (`[dependencies.<key>]`) in
+  `configuration.rs`. The fixtures that load the package became library packages
+  (`kind = "library"` and a root file `lib.act`); the tests that only read the
+  manifest did not change.
 - Tests that mention `E1110`: 8 lines in `tests/modules/plan.rs`,
   `tests/modules/message_wording.rs`, `tests/module_file_check_cli.rs`,
   `tests/cli_mcp.rs`, `tests/private_qualified_verb_cli.rs`. Tests that accept
@@ -871,12 +875,13 @@ Done (commit, content):
 | 3.8 | `0b27a445` | Tools and documentation: hover on a qualified name follows its qualifier as definition does, tests for the language server and the MCP server on two names of one kind, and the sweep of ADR-0108, ADR-0110, `E1110`, `E1155` and the guides. Closes step 3. |
 | 4.1 | `27b49a45` | The repository reaches std as `std::<module>` and its path fixtures are library packages; no outcome changes. |
 | 4.2 | `6714981a` | The key of a path dependency names the package as a whole (REQ-PKG-0070); native symbols and type identities drop the key of every dependency. |
-| 4.3 | this change | A path dependency is a library package and never the standard library of the compiler (REQ-PKG-0071, REQ-PKG-0072); the `E1800` page lists the messages. |
+| 4.3 | `0ff243c2` | A path dependency is a library package and never the standard library of the compiler (REQ-PKG-0071, REQ-PKG-0072); the `E1800` page lists the messages. |
+| 4.4 | this change | Documentation, ADRs and traceability of step 4: the guides, ADR-0139 and ADR-0140, the migration counts of this ADR. |
 
-Not done: the documentation of step 4 and step 5 (full identity resolution in the tools, D10, and the remaining ADR
-amendments). Step 3 is done: types of one name coexist, and the tools answer
-from the declaration the file asked about names (a type of another module is not
-yet offered by member completion).
+Not done: step 5 (full identity resolution in the tools, D10 (the language server
+shows no manifest error, bug 194, and member completion does not offer the fields
+of a type of another module), and the remaining ADR amendments). Steps 3 and 4 are
+done.
 
 Requirements implemented so far, each with its tests and the code that cites it
 (`cargo test --test traceability` lists them; the retired REQ-MOD-0006 has none):
@@ -889,7 +894,7 @@ Requirements implemented so far, each with its tests and the code that cites it
 | REQ-MOD-0010 | 8: `semantic/tests.rs`, `tests/identical_declarations_cli.rs`, `tests/module_constants_cli.rs`, `tests/modules/imports.rs` | `codegen/constants.rs`, `declarations.rs`, `plan/validation.rs`, `semantic/analyzer/constants.rs` |
 | REQ-CG-0016 | 4: `shared_lowering/tests.rs`, `symbols/tests.rs`, `tests/modules/plan.rs` | `shared_lowering/declarations.rs`, `symbols/bindings.rs` |
 | REQ-CG-0017 | 2: `codegen/generic/identity.rs`, `codegen/generic/tests.rs` | `generic/identity.rs`, `generic/verbs.rs` |
-| REQ-CG-0018 | 5: `modules/aggregation/identity.rs`, `tests/package_symbols_cli.rs`, `tests/registry_lock_build.rs` | `configuration/*`, `modules/package_sources.rs`, `modules/resolver.rs`, `aggregation/identity.rs` |
+| REQ-CG-0018 | 6: `identity.rs`, `tests/package_symbols_cli.rs`, `tests/path_dependency_key_cli.rs`, `tests/registry_lock_build.rs` | `configuration/accessors.rs`, `configuration/dependencies.rs`, `identity.rs`, `modules/package_sources.rs`, `modules/resolver.rs` |
 | REQ-TYPE-0025 | 6: `tests/modules/type_identity.rs`, `tests/std_unit_roles_cli.rs` | `ast/decl/data.rs`, `ast/decl/top_level.rs`, `ast/pattern.rs`, `declarations.rs`, `registry/annotation_types.rs`, `registry/identity.rs`, ... |
 | REQ-TYPE-0026 | 12: `codegen/shared_lowering/tests.rs`, `registry/annotation_types.rs`, `tests/qualified_dynamic_role_cli.rs` | `codegen/shared_lowering/layout/registry/program_layouts.rs`, `registry/annotation.rs`, `registry/annotation_types.rs`, `registry/declarations.rs`, `registry/spelling.rs`, `semantic/analyzer/lifecycle.rs`, ... |
 | REQ-TYPE-0027 | 4: `tests/type_coexistence_cli.rs` | `registry/spelling.rs` |
@@ -899,7 +904,10 @@ Requirements implemented so far, each with its tests and the code that cites it
 | REQ-MOD-0013 | 8: `tests/duplicate_performance_cli.rs`, `tests/lsp/shared_names.rs`, `tests/mcp_shared_names.rs`, `tests/type_coexistence_cli.rs` | `codegen/shared_lowering/dynamic_dispatch.rs`, `plan/validation.rs`, `registry/annotation_types.rs`, `scope/ambiguity.rs` |
 | REQ-MOD-0014 | 14: `registry/constant_value_tests.rs`, `semantic/tests.rs`, `tests/constant_identity_cli.rs`, `tests/lsp/shared_names.rs`, `tests/mcp_shared_names.rs` | `ast/constant_value.rs`, `registry/constant_values.rs` |
 | REQ-CG-0019 | 1: `tests/modules/plan.rs` | `objects/types.rs` |
-| REQ-CG-0020 | 7: `ast/decl/declaration_path.rs`, `tests/type_symbols_cli.rs` | `ast/decl/declaration_path.rs`, `ast/decl/top_level.rs`, `ast/decl/types.rs`, `codegen/generic/type_names.rs`, `modules/package_sources.rs` |
+| REQ-CG-0020 | 9: `ast/decl/declaration_path.rs`, `ast/decl/interning.rs`, `tests/path_dependency_key_cli.rs`, `tests/type_symbols_cli.rs` | `ast/decl/declaration_path.rs`, `ast/decl/interning.rs`, `ast/decl/top_level.rs`, `ast/decl/types.rs`, `codegen/generic/type_names.rs`, `modules/package_sources.rs` |
+| REQ-PKG-0070 | 9: `ast/decl/declaration_path.rs`, `tests/package_symbols_cli.rs`, `tests/path_dependency_key_cli.rs` | `ast/decl/declaration_path.rs`, `configuration/dependency_source.rs`, `registry/declarations.rs`, `unit.rs`, `modules/package_roots.rs`, `modules/package_sources.rs` |
+| REQ-PKG-0071 | 6: `tests/path_dependency_library_cli.rs` | `configuration/path_dependency_checks.rs` |
+| REQ-PKG-0072 | 2: `tests/configuration.rs`, `tests/path_dependency_library_cli.rs` | `configuration/path_dependency_checks.rs` |
 
 Rules that D1 to D12 state and no step has implemented yet get their identifiers
 in the step that does: the identity-keyed types (D1, D5 for types), D8 (one

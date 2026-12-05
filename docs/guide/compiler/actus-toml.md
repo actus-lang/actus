@@ -43,8 +43,10 @@ directory = "vendor"
   an entry of `[registries]`; without it the dependency comes from the default
   registry, `https://packages.actus-lang.org`. `effects` lists the effects the
   dependency may perform.
-- `path` is a local package, relative to the manifest. It excludes `package`,
-  and `registry` and `effects` do not apply to it.
+- `path` is a local library package (`kind = "library"` and a root file
+  `lib.act`), relative to the manifest. It excludes `package`, and `registry`
+  and `effects` do not apply to it. Its key names the package as a whole, as the
+  key of a registry dependency does, and must be a valid module name.
 - `[registries]` maps a name to a base URL that starts with `https://` or
   `file://`.
 - `[vendor]` names the directory, relative to the manifest, that holds the

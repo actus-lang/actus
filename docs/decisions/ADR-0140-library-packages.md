@@ -67,6 +67,8 @@ signature and at its call sites.
   object is the code reachable from one entry verb (ADR-0113) and a library has
   none. `actus check`, `actus test` and `actus publish` are the commands of a
   library.
+- A `path` dependency is a library too, with the same root file and the key that
+  names the package as a whole (ADR-0141, REQ-PKG-0070 and REQ-PKG-0071).
 - [REQ-PKG-0064] Another package that depends on a library imports its modules
   by module path, and never reads `lib.act`. The public interface of a package
   (ADR-0139) is the interface of its modules; `lib.act` at the source root is

@@ -43,13 +43,13 @@ runtime = "std"
 `runtime = "std"` makes the hosted standard library available. Pass
 `--runtime core` to `new` or `init` for a package without it.
 
-Standard-library modules are dependencies with manifest-relative paths:
+The standard library needs no dependency entry: `runtime = "std"` supplies its
+modules as `std::<module>` (`import std::io;`). A local package is a `path`
+dependency, a library whose key names the package as a whole:
 
 ```toml
 [dependencies]
-io = { path = "library/std" }
-fs = { path = "library/std" }
-path = { path = "library/std" }
+board = { path = "../board" }
 ```
 
 Run `actus lock` after changing dependencies. `actus lock --check` verifies

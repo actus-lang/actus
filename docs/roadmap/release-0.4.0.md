@@ -48,10 +48,10 @@ Open follow-ups:
   produces is not decided.
 - Trusted publishing: direct uploads authenticated by the OpenID Connect token
   of the CI provider, `actus yank` and `actus login`.
-- One local-name rule for path and registry dependencies. The local name of a
-  registry dependency names the package as a whole (`import wire;`,
-  `wire::<module>`), while the local name of a path dependency still names one
-  module of the path package.
+- One local-name rule for path and registry dependencies (done, ADR-0141 step
+  4). The local name of a dependency names the package as a whole (`import wire;`,
+  `wire::<module>`); a path dependency is a library package with a root file
+  `lib.act`, and the standard library needs no entry (`runtime = "std"`).
 - Package-qualified names, in a new ADR: verbs and types are identified by
   package, module and name, and an ambiguity is reported only at an unqualified
   call. Until then verb and type names are one namespace in a build, and two

@@ -57,9 +57,9 @@ forbids the network: a build downloads no archive, and `lock`, `add` and
 The key of a registry dependency is the local name of the package as a whole,
 as `std` is: `import wire;` reaches the library root `lib.act` of the package
 and `wire::<module>` a module of it. Packages of two owners with the same name
-are imported side by side under two keys (`wire_home`, `wire_work`). A local
-`path` dependency keeps its own rule for now: its key names one module of the
-package (ADR-0141 plans one rule for both).
+are imported side by side under two keys (`wire_home`, `wire_work`). The key of
+a local `path` dependency names its package as a whole too, and the package is a
+library with a root file `lib.act` (ADR-0141).
 
 `actus lock` selects versions without regard to the compiler. A selected
 version whose index line needs a newer compiler is an error that names the

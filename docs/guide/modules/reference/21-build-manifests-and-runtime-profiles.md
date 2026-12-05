@@ -71,13 +71,13 @@ Use `runtime = "core"` or omit the standard-library opt-in when the package
 must remain dependency-free. Use `runtime = "std"` for compiler-owned hosted
 I/O, filesystem, and path modules.
 
-Dependencies use manifest-relative package paths:
+The standard library needs no dependency entry: `runtime = "std"` supplies its
+modules as `std::<module>` (`import std::io;`). A local package is a `path`
+dependency, a library whose key names the package as a whole:
 
 ```toml
 [dependencies]
-io = { path = "library/std" }
-fs = { path = "library/std" }
-path = { path = "library/std" }
+board = { path = "../board" }
 ```
 
 Run `actus lock` after changing dependencies. `actus lock --check` verifies

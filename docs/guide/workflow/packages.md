@@ -208,19 +208,19 @@ The key must be a valid module name: one identifier that is not a keyword.
 One local name means one package in the whole graph. A local name that names two packages
 is an error that names both packages and the path from the root to each.
 
-**A path dependency.** The local name still names one module of the path
-package, as `io = { path = "library/std" }` imports the module `io`. This is a
-current difference between the two kinds of dependency: one rule for both is
-planned (ADR-0141, step 4). A path package `board` with the module `ports` is imported with the
-key `ports`:
+**A path dependency.** The local name names the package as a whole, as for a
+registry dependency. A path package is a library: its `Actus.toml` says
+`kind = "library"` and its root file `src/lib.act` opens its modules. A package
+`board` with the module `ports` is imported with the key `board` (or any key
+that is a valid module name):
 
 ```toml
 [dependencies]
-ports = { path = "../board" }
+board = { path = "../board" }
 ```
 
 ```actus
-import ports;
+import board::ports;
 
 """Entry point: count the ports of the board."""
 verb main() -> Int {
@@ -228,12 +228,17 @@ verb main() -> Int {
 }
 ```
 
-With the key `board` the import fails, because `board` is not a module of the
-package:
+`import board;` reaches the root file of the package, whose `open ports;` line
+exports the module, so the same verb is `board::count()`. A path package that is
+no library, or has no root file, is rejected on `Actus.toml`, and the message
+says what to add:
 
 ```text
-/work/app4/src/main.act: error[E1101]: module `board` is missing its canonical facade `/work/app4/../board/src/board/board.act`
+/work/app/Actus.toml: error[E1800]: dependency `board`: the package at `../board` is not a library, so `import board;` has nothing to reach: a dependency names a package as a whole, and a library package opens its modules in its root file (ADR-0140); declare `kind = "library"` in its `[package]` and add the root file `src/lib.act` that opens its modules
 ```
+
+The standard library is no dependency: `runtime = "std"` supplies `std::<module>`,
+and a `path` dependency on the compiler's own `library/std` is `E1800`.
 
 **Verbs of the same name.** Two packages, or two modules, can export a verb of
 the same name. They are two verbs with two native symbols, and a qualified call
@@ -304,7 +309,8 @@ from the file system.
 
 ### Path dependencies
 
-A `path` dependency is a local package. It is not published, has no registry
+A `path` dependency is a local library package (`kind = "library"` and the root
+file `lib.act`, ADR-0140). It is not published, has no registry
 version, and its registry dependencies join the build graph. A published
 package cannot have a `path` dependency, because nobody else can resolve it.
 
