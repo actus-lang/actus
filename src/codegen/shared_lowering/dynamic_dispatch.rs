@@ -131,7 +131,9 @@ impl DynamicDispatch {
         });
         let Some(first) = slots.first() else { return };
         let target_name = first.perform.target.stable_symbol_name();
-        let Ok(symbol) = crate::codegen::vtable_symbol(first.namespace, role, &target_name) else {
+        let role_name = first.perform.role_symbol_name();
+        let Ok(symbol) = crate::codegen::vtable_symbol(first.namespace, &role_name, &target_name)
+        else {
             return;
         };
         let receiver_by_address = slots.iter().all(|performer| {

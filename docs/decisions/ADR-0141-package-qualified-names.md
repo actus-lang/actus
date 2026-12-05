@@ -315,6 +315,21 @@ for good by D5 and D7 together.
   declare two types of one name; the object of a module that imports two modules
   with an identical enum holds both.
 
+- [REQ-CG-0020] A native symbol that names a struct, enum, pack or role that two
+  modules declare (the target and the role of a performance, the vtable of a role
+  for a type, the arguments of a generic instance) names it by its identity:
+  `<package>::<module path inside the package>::<name>`, where `<package>` is the
+  canonical identity of the package that holds the module (`<owner>/<name>` of a
+  registry package, the manifest name of a path package and of the root package)
+  and the alias a registry dependency was imported under is left out, as in
+  REQ-CG-0018. The declaration identity of a type of a dependency names that
+  canonical package, so two aliases of one package name one type. The local name
+  an importer gave a package never changes a symbol, and a type with one
+  declaration keeps its bare name in every symbol, so the symbols of such types,
+  of the standard library and of programs without a shared name do not change.
+  Step 3.6 changes no outcome of a program; it renames the symbols of the types
+  that steps 3.4b and 3.5 let two modules declare.
+
 - [REQ-MOD-0011] Structs, enums and packs of one name in different modules or
   packages, and one of the program together with one of a module, are two
   declarations whatever their text: neither is merged into the other and neither
@@ -813,7 +828,8 @@ Done (commit, content):
 | 3.3 | `8cb3d954` | The analysis and the layouts keep a declaration's own spelling (REQ-TYPE-0026); no outcome changes. |
 | 3.4a | `a824a600` | The object plan holds types by identity (REQ-CG-0019); no outcome changes. |
 | 3.4b | `68c5bd95` | Structs, enums and packs of one name coexist as distinct types; an unqualified use that two offers answer is `E1155` (REQ-MOD-0011, REQ-MOD-0012, REQ-TYPE-0027). |
-| 3.5 | this change | Roles of one name coexist; dispatch and performance symbols follow the spelling of the role and of the target (REQ-MOD-0013, REQ-CG-0012 amended). |
+| 3.5 | `36f1a8fd` | Roles of one name coexist; dispatch and performance symbols follow the spelling of the role and of the target (REQ-MOD-0013, REQ-CG-0012 amended). |
+| 3.6 | this change | Symbols of types that two modules declare follow identity, never the local name of a package (REQ-CG-0020). |
 
 Not done: step 3 (types: struct, enum, pack and role of one name in two
 modules, and the removal of the bare-member lookup of REQ-MOD-0010), step 4 (one

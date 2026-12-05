@@ -92,3 +92,16 @@ pub struct PerformDecl {
     pub methods: Vec<VerbDecl>,
     pub span: SourceSpan,
 }
+
+impl PerformDecl {
+    /// The name of the role in a native symbol: the identity name of a role that
+    /// two modules declare, else the role name as written.
+    ///
+    /// REQ-CG-0020
+    pub fn role_symbol_name(&self) -> String {
+        self.role_type
+            .as_ref()
+            .and_then(TypeName::shared_symbol_name)
+            .unwrap_or_else(|| self.role_name.clone())
+    }
+}

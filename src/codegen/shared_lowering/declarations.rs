@@ -366,12 +366,13 @@ fn lower_performance_signature(
     layouts: &impl BackendLayoutProvider,
 ) -> Result<BackendSignature, BackendContractError> {
     let target = perform.target.stable_symbol_name();
+    let role = perform.role_symbol_name();
     let symbol_namespace = perform.module_import_namespace.as_deref().unwrap_or(namespace);
     let symbol = SymbolIdentity::specialized(
         symbol_namespace,
         SymbolKind::Performance,
         &method.name,
-        &[&perform.role_name, &target],
+        &[&role, &target],
     )
     .map_err(|error| unsupported(method.span, error.to_string()))?;
     let parameters = method

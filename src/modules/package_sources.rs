@@ -108,13 +108,22 @@ impl ModuleResolver {
             .or_else(|_| ModuleNamespace::from_module_path(module_path))
     }
 
+    /// The package that holds module `module_path`, as the declaration identity of
+    /// its types names it: the canonical package of a dependency, never the alias
+    /// an importer gave it (REQ-CG-0020).
+    ///
+    /// REQ-CG-0020
     pub(crate) fn module_package_identity(&self, module_path: &str) -> String {
         if module_path == "std" || module_path.starts_with("std::") {
             return "std".to_owned();
         }
         let root = module_path.split("::").next().unwrap_or_default();
         if self.dependency_roots.contains_key(root) {
-            return root.replace('-', "_");
+            return self
+                .canonical_packages
+                .get(root)
+                .cloned()
+                .unwrap_or_else(|| root.replace('-', "_"));
         }
         self.package_identity.identity.clone()
     }
