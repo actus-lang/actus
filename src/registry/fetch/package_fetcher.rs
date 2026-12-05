@@ -176,6 +176,23 @@ impl PackageFetcher {
         })
     }
 
+    /// Checks the cache entry of `request` the way a build does before it uses
+    /// it: the marker names the archive of the request and the extracted files
+    /// still have the content checksum recorded when they were written. A
+    /// package that is not in the cache passes. Nothing is repaired.
+    ///
+    /// REQ-PKG-0040
+    pub fn verify_cached_entry(
+        &self,
+        request: &ArchiveRequest<'_>,
+    ) -> Result<(), FetchPackageError> {
+        let entry = self.entry_directory(request);
+        if !entry.exists() {
+            return Ok(());
+        }
+        verify_entry(request, &entry).map(|_| ())
+    }
+
     fn download(
         &self,
         request: &ArchiveRequest<'_>,

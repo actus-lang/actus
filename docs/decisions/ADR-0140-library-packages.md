@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed. The rules `REQ-PKG-0059` to `REQ-PKG-0065` are implemented and
+Proposed. The rules `REQ-PKG-0059` to `REQ-PKG-0066` are implemented and
 tested. The owner decided on 2026-12-05 that a library is declared by
 `[package] kind`, that `actus build` of a library is refused like `actus run`,
 and that both refusals have a diagnostic code.
@@ -85,6 +85,11 @@ signature and at its call sites.
   `increment.act`, and a test in `src/numbers/tests/increment.act`. The new
   project passes `actus check --strict` and `actus test --strict` as it is. The
   program template is unchanged.
+
+- [REQ-PKG-0066] The `.gitignore` that `actus new` and `actus init` write (for a
+  program and for a library) ignores `/capsula/`, `*.o`, `*.bin` and `*.actus`
+  and does not ignore `Actus.lock`: the lockfile is the configuration baseline
+  of the project and is committed with the manifest.
 
 ## Consequences
 

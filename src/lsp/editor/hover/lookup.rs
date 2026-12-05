@@ -403,7 +403,8 @@ fn imported_info(
         configuration.dependency_roots(),
         configuration.runtime_source_root(),
         configuration.runtime_module_roots(),
-    );
+    )
+    .with_registry_dependencies(configuration.registry_dependency_names());
     for declaration in &program.declarations {
         let TopLevelDecl::Import(import) = declaration else { continue };
         let exports =

@@ -8,7 +8,8 @@ use crate::configuration::{ActusLock, PackageKind, RuntimeProfile};
 
 const MANIFEST: &str = "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"alpha\"\n{entry}\n[build]\ntarget = \"host\"\nprofile = \"debug\"{runtime}\n";
 const MAIN_SOURCE: &str = "\"\"\"Entry point of the new program: print a greeting to standard output.\"\"\"\nverb main() {\n    println(string: \"Hello, world!\");\n}\n";
-const GITIGNORE: &str = "/capsula/\nActus.lock\n*.o\n*.bin\n*.actus\n";
+/// REQ-PKG-0066
+const GITIGNORE: &str = "/capsula/\n*.o\n*.bin\n*.actus\n";
 
 struct ProjectOptions {
     kind: PackageKind,

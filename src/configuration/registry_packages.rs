@@ -346,6 +346,9 @@ pub(crate) fn package_source_root(
     })
 }
 
+/// Adds the fetched registry packages to the graph; a package is identified by
+/// the local name that names it, and the local name names the package as a
+/// whole (REQ-PKG-0008).
 fn add_to_graph(
     graph: &mut DependencyGraph,
     lock: &ActusLock,
@@ -356,9 +359,18 @@ fn add_to_graph(
     for entry in &lock.registry_packages {
         let Some(package) = fetched.get(&entry_identity(entry)) else { continue };
         let manifest_directory = package.source_root.parent().unwrap_or(&package.source_root);
-        let name = manifest::manifest_in_directory(manifest_directory)
-            .and_then(|path| manifest::read(&path).ok())
-            .map_or_else(|| entry.package.clone(), |parsed| parsed.package.name);
+        // The identity of a registry package in a build is the local name that
+        // names it, so two owners' packages of one `<name>` do not collide.
+        let name = claims
+            .iter()
+            .find(|(_, claim)| claim.root == package.source_root)
+            .map(|(local, _)| local.clone())
+            .or_else(|| {
+                manifest::manifest_in_directory(manifest_directory)
+                    .and_then(|path| manifest::read(&path).ok())
+                    .map(|parsed| parsed.package.name)
+            })
+            .unwrap_or_else(|| entry.package.clone());
         graph.packages.push(DependencyPackage {
             identity_name: name,
             source_root: Some(package.source_root.clone()),
@@ -369,7 +381,10 @@ fn add_to_graph(
         });
     }
     for (name, claim) in claims {
-        graph.roots.entry(name.clone()).or_insert_with(|| claim.root.clone());
+        if !graph.roots.contains_key(name) {
+            graph.roots.insert(name.clone(), claim.root.clone());
+            graph.registry_names.insert(name.clone());
+        }
     }
     graph.packages.sort_by(|left, right| left.name.cmp(&right.name));
     Ok(())

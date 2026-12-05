@@ -221,6 +221,7 @@ pub struct CompilerConfiguration {
     pub(super) source_root: PathBuf,
     pub(super) package_identity: String,
     pub(super) dependency_roots: BTreeMap<String, PathBuf>,
+    pub(super) registry_names: std::collections::BTreeSet<String>,
     pub(super) target: TargetSpec,
     pub(super) target_spec_hash: String,
     pub(super) lockfile_checksum: Option<String>,

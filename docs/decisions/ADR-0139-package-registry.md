@@ -123,9 +123,9 @@ index line and, after resolution, the `Actus.lock` entry. A version can be
 still builds.
 
 A build and `actus lock --check` never resolve (see [R10]). `actus lock --check`
-verifies that the lockfile satisfies every requirement of the manifests, holds
-one version of each package, and that each checksum equals the index line, so
-that a later publish or yank never makes a check fail. A lockfile that names a
+never reads a registry: it verifies that the lockfile satisfies every
+requirement of the manifests and holds one version of each package, so that a
+later publish or yank never makes a check fail. A lockfile that names a
 yanked version still builds. An explicit `actus lock` that moves away from a
 yanked version says so, for example `work/pkg 1.2.0 was yanked; selected 1.2.1`,
 by comparing the old and the new lockfile.
@@ -151,8 +151,10 @@ reserved names; the look-alike rule is checked when a package is published:
 - [REQ-PKG-0007] A manifest that names the owner `actus` or a package named
   `std` or `core` is rejected.
 
-[R4, PKG] In `Actus.toml` the key of a dependency is its local name, and the
-local name is the name the program imports:
+[R4, PKG] In `Actus.toml` the key of a registry dependency is its local name,
+and the local name names the package as a whole, as `std` does: `import wire;`
+reaches the library root `lib.act` of the package, and the modules of the
+package are `wire::<module>`:
 
 ```toml
 [dependencies]
@@ -160,15 +162,22 @@ wire = { package = "actus-lang/wire", version = "^1.0" }
 ```
 
 ```actus
-import wire;
+import wire;                    # the library root: lib.act and the modules it opens
+import wire::frames as frames;  # a module of the package
 ```
 
 Two dependencies with the same `<name>` from different owners can live in one
 project under different local names. The owner never appears in Actus source.
 
 - [REQ-PKG-0008] The key of a registry dependency must be a valid module name:
-  one identifier that is not a keyword. Packages of two owners with the same
-  `<name>` are accepted under two different keys.
+  one identifier that is not a keyword. It is the local name of the package as
+  a whole: `import <local>;` reaches the root file `lib.act` of the package
+  (ADR-0140), whose `open <module>;` lines export the modules, and a module of
+  the package is `<local>::<module>`. The local name is also the identity of the
+  package in the build, so packages of two owners with the same `<name>` are
+  accepted under two different keys and are imported side by side. A local
+  (`path`) dependency keeps its own rule: its key names one module of the
+  package (`io = { path = "library/std" }` imports the module `io`).
 
 ### Where dependencies come from
 
@@ -294,8 +303,8 @@ contacts the network, and a missing archive is an error that names it. A cached
 archive is shared by every project of the user and verified again on each use.
 Archives are downloaded through the `https://` transport of [R1]. `actus lock
 --check` does not resolve either: it compares the lockfile with the manifests
-and, when it may read the index, with the index lines ([R2]), and never changes
-the lockfile.
+and the cache, never reads a registry (REQ-PKG-0039) and never changes the
+lockfile.
 
 - [REQ-PKG-0025] An archive is named by the registry base URL, the package, the
   version and its `sha256` (from the lockfile). It is downloaded through the
@@ -350,8 +359,9 @@ the lockfile.
 - [REQ-PKG-0035] `check`, `build`, `run` and `test` read the registry entries of
   `Actus.lock`, fetch each archive that is not in the cache (REQ-PKG-0025,
   REQ-PKG-0029) and give the source root of each package to the dependency
-  graph exactly as the source root of a path dependency, so `import <local
-  name>;` names the package. The dependencies of a registry package are the
+  graph as the root of the package named by the local name (REQ-PKG-0008), so
+  `import <local name>;` reaches its library root and `<local name>::<module>`
+  its modules. The dependencies of a registry package are the
   edges of its lock entry; they are never resolved again and the manifest in
   its archive does not decide them. The cache root is `ACTUS_HOME` or the home
   directory (REQ-PKG-0031), read when the project is loaded.
@@ -404,7 +414,9 @@ static files, so `[registries]` can point at an internal mirror.
 - [REQ-PKG-0040] `actus lock --check` also compares the cache with the lockfile:
   for each registry package that has a cache entry, the checksum of the archive
   the entry was made from (its marker) must equal the checksum of the
-  lockfile. A package that is not cached is not an error.
+  lockfile, and the extracted files must still have the content checksum
+  recorded when they were written, which is the check a build makes before it
+  uses an entry (REQ-PKG-0029). A package that is not cached is not an error.
 - [REQ-PKG-0041] `actus lock --upgrade [<local name>]` raises the requirements of
   the registry dependencies of `Actus.toml` (all of them, or the one named) to
   the newest published version that is not yanked, not a pre-release and has
@@ -450,8 +462,8 @@ static files, so `[registries]` can point at an internal mirror.
 
 [R11, PKG] `actus publish` to a remote registry runs the gates a package must
 pass before it is offered to others: `actus check --strict` (which includes the
-documentation rule of E1840), `actus test`, `actus conformance`, the interface
-check of [R13], and the rule of [R17] on git sources. It then builds the
+documentation rule of E1840), `actus test --strict`, the interface check of
+[R13], and the rule of [R17] on git sources. It then builds the
 deterministic archive and computes its checksum, interface hash and effect set.
 
 - [REQ-PKG-0051] `actus publish --package <owner>/<name> [--to <registry>] [--out
@@ -469,9 +481,12 @@ deterministic archive and computes its checksum, interface hash and effect set.
   `--offline` only a registry that is a directory (a checkout of the index
   repository) is read.
 - [REQ-PKG-0052] The gates run in order and the first one that fails stops the
-  publication with its name and its reason, before anything is written: the
-  package name and the manifest, the version, the look-alike rule,
-  `check --strict`, `test --strict`, and the interface. `check --strict` carries
+  publication with its name and its reason, before anything is written. The
+  gates are, in this order: `package name` (the name of `--package`), `manifest`
+  (the manifest is read; a git source is refused here), `package kind`
+  (REQ-PKG-0062), `path dependency`, `registry` (the index and the names file
+  are read), `version`, `look-alike name`, `output` (the directory is not inside
+  the package), `check --strict`, `test --strict`, `interface`, and `archive`. `check --strict` carries
   the documentation rule (E1840) and the source-limit and structure findings of
   a package, so it is the conformance gate of a package; `actus conformance`
   scans the compiler's own repository and is not a gate. A published package is
@@ -479,8 +494,12 @@ deterministic archive and computes its checksum, interface hash and effect set.
   start from its root file `src/lib.act` (REQ-PKG-0060, ADR-0140).
 - [REQ-PKG-0053] The package version must not be published yet. The manifest of a
   published package names no local (`path`) dependency, which no one else can
-  resolve, and no git source: there is no git source in phase 1, so a
-  dependency table with a `git` key is refused with that reason ([R17]).
+  resolve, and no git source. Phase 1 has no git source ([R17]), so `actus
+  check`, `build` and every other command reject a `git` key of a dependency as
+  an unknown field of the manifest (`E1800`), and `actus publish` reads the
+  manifest first and refuses it at the gate `manifest` with its own reason: the
+  dependency "is a git source, and a published package depends on registry
+  packages only".
 - [REQ-PKG-0054] The look-alike rule of [R3] reads the names of the owner from the
   names file `owners/<owner>` of the index: one package name per line, read
   through the same transports as the index files (a static https registry cannot
@@ -501,10 +520,26 @@ deterministic archive and computes its checksum, interface hash and effect set.
   not the default, the registry URL), `effects` (REQ-EFF-0001), `interface`
   (REQ-PKG-0048) and `yanked`, which is false. The keys are written in
   alphabetical order, so the line is the same each time.
-- [REQ-PKG-0057] The archive is the deterministic archive of the package
-  directory, so publishing the same sources again gives the same archive and the
-  same line; the output directory may not be inside the package, where its
-  files would be archived.
+- [REQ-PKG-0057] The archive is the deterministic archive of the package, so
+  publishing the same sources again gives the same archive and the same line;
+  the output directory may not be inside the package, where its files would be
+  archived.
+- [REQ-PKG-0067] The archive of a package, for the local registry and for a
+  remote one, holds `Actus.toml`, the tree of the source root (`src`, or the
+  `source_root` of the manifest), module tests included, and the files at the
+  package root whose names start with `README` or `LICENSE`. Everything else is
+  left out: a local `Actus.lock`, `target`, `capsula`, `.git`, editor files and
+  any other file. The files are sorted by path, so the archive is deterministic.
+- [REQ-PKG-0068] `actus lock` selects versions without regard to the compiler,
+  so the same manifests give the same lockfile with every compiler. When a
+  selected version has an index `compiler` newer than the running compiler,
+  `actus lock` fails and names the package, the version and the compiler it
+  needs, for example `work/x 1.3.0 needs actus >= 0.5.0; this is actus 0.4.0`.
+  A version is never skipped silently.
+- [REQ-PKG-0069] A package whose own `[package] minimum_compiler` is newer than
+  the running compiler is refused by every command that reads its manifest
+  (`check`, `build`, `run`, `test`) with `E1800` at the value: `the package
+  `<name>` needs actus >= <version>; this is actus <running>`.
 - [REQ-PKG-0058] `std`, `core` and the owner `actus` are never published
   (REQ-PKG-0006, REQ-PKG-0007 apply at publication, where they are the gate
   `package name`): `std` stays part of the toolchain ([R16]).
@@ -598,7 +633,7 @@ pass as a patch. A later phase compares canonical identities (ADR-0108).
 ### The effects a dependency may bring (argued from the model)
 
 Effects (ADR-0091: `blocking`, `clock`, `filesystem`, `network`, `allocation`,
-`entropy`) are part of a verb's signature and propagate to its callers. An
+`entropy`, `volatile`) are part of a verb's signature and propagate to its callers. An
 effect means that the action reaches outside the participants written at the
 call: the file system, the network or the clock take part in it too. A
 dependency that starts to use the network brings a new participant into the
@@ -653,6 +688,15 @@ a tag), is allowed only in the root project, and is recorded in the lockfile
 with the commit and a content hash. `actus publish` rejects a package that has
 a git dependency, so everything in the registry stands on immutable, hashed
 archives.
+
+### Phase 1 limitations
+
+- A registry dependency's local name names the package as a whole, while the
+  local name of a path dependency still names a module of the path package. One
+  rule for both is planned.
+- Verb and type names are still one namespace in a build (`E1110`), so two
+  packages that declare a verb of the same name cannot be used in one program
+  yet. Package-qualified identities are planned in a separate ADR.
 
 ### Commands
 

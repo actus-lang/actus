@@ -308,11 +308,35 @@ fn validate_package(
             .at_key("package.entry"));
     }
     validate_package_kind(manifest)?;
+    validate_minimum_compiler(manifest)?;
     if manifest.package.source_root.as_deref().is_some_and(|value| value.trim().is_empty()) {
         return Err(ConfigurationError::new(
             "Actus.toml package.source_root must not be empty".to_owned(),
         )
         .at_key("package.source_root"));
+    }
+    Ok(())
+}
+
+/// A package whose `minimum_compiler` is newer than the running compiler is
+/// refused: it needs a compiler this one is not (`E1800`, at the value). A
+/// value that is not a version is reported where the manifest is published.
+///
+/// REQ-PKG-0069
+fn validate_minimum_compiler(manifest: &ActusManifest) -> Result<(), ConfigurationError> {
+    let Some(text) = manifest.package.minimum_compiler.as_deref() else { return Ok(()) };
+    let (Ok(needed), Ok(running)) = (
+        crate::package_identity::Version::parse(text),
+        crate::package_identity::Version::parse(env!("CARGO_PKG_VERSION")),
+    ) else {
+        return Ok(());
+    };
+    if needed > running {
+        return Err(ConfigurationError::new(format!(
+            "the package `{}` needs actus >= {needed}; this is actus {running}",
+            manifest.package.name
+        ))
+        .at_key("package.minimum_compiler"));
     }
     Ok(())
 }

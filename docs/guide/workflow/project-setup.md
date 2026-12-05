@@ -48,10 +48,10 @@ the repository bootstrap for strict builds and reproducible backend evidence.
 
 Inspect the selected compiler and toolchain identity with:
 
-\`\`\`sh
+```sh
 actus --version
 actus --version --format json
-\`\`\`
+```
 
 ## Installing a release
 

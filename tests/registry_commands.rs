@@ -159,7 +159,8 @@ fn stderr(output: &Output) -> String {
     String::from_utf8_lossy(&output.stderr).into_owned()
 }
 
-const CODEC_FILES: [(&str, &str); 2] = [
+const CODEC_FILES: [(&str, &str); 3] = [
+    ("src/lib.act", "open codec;"),
     ("src/codec/codec.act", "open ops;"),
     (
         "src/codec/ops.act",
@@ -167,7 +168,8 @@ const CODEC_FILES: [(&str, &str); 2] = [
     ),
 ];
 
-const WIRE_FILES: [(&str, &str); 2] = [
+const WIRE_FILES: [(&str, &str); 3] = [
+    ("src/lib.act", "open wire;"),
     ("src/wire/wire.act", "open frames;"),
     (
         "src/wire/frames.act",
@@ -270,6 +272,50 @@ fn lock_check_finds_a_cache_entry_made_from_another_archive() {
     assert!(message.contains(&other), "{message}");
     fs::remove_dir_all(world.root.join("home")).expect("empty the cache");
     assert!(world.actus(&["lock", "--check"]).status.success(), "an absent entry is not an error");
+}
+
+/// REQ-PKG-0040, REQ-PKG-0029
+#[test]
+fn lock_check_finds_a_cache_entry_whose_files_changed_after_they_were_written() {
+    let world = world_with_wire();
+    lock(&world);
+    assert_eq!(world.actus(&["run"]).status.code(), Some(42), "this fills the cache");
+    assert!(world.actus(&["lock", "--check"]).status.success(), "an intact cache passes");
+    let frames = fs::read_dir(world.root.join("home/cache/registry"))
+        .expect("the cache")
+        .map(|entry| {
+            entry.expect("entry").path().join("work/wire/1.0.0/package/src/wire/frames.act")
+        })
+        .find(|path| path.is_file())
+        .expect("the frames file of wire");
+    let text = fs::read_to_string(&frames).expect("read the file");
+    fs::write(&frames, text.replace("right: 2", "right: 3")).expect("change the extracted file");
+    let check = world.actus(&["lock", "--check"]);
+    assert!(!check.status.success(), "the content hash no longer matches");
+    let message = stderr(&check);
+    assert!(message.contains("work/wire 1.0.0"), "{message}");
+    assert!(message.contains("its files have the checksum"), "{message}");
+}
+
+/// REQ-PKG-0068
+#[test]
+fn lock_names_a_selected_version_that_needs_a_newer_compiler() {
+    let world = world_with_wire();
+    let index = world.root.join("registry/index/work/wire");
+    let text = fs::read_to_string(&index).expect("the index file");
+    fs::write(&index, text.replace("\"compiler\":\"0.3.0\"", "\"compiler\":\"99.1.0\""))
+        .expect("raise the compiler of wire");
+    let lock = world.actus(&["lock"]);
+    assert!(!lock.status.success());
+    let message = stderr(&lock);
+    assert!(
+        message.contains(&format!(
+            "work/wire 1.0.0 needs actus >= 99.1.0; this is actus {}",
+            env!("CARGO_PKG_VERSION")
+        )),
+        "{message}"
+    );
+    assert!(!world.project().join("Actus.lock").exists(), "no lockfile is written");
 }
 
 /// REQ-PKG-0034, REQ-PKG-0036

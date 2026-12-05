@@ -28,7 +28,8 @@ pub(in crate::lsp) fn imported_public_symbols(
         configuration.dependency_roots(),
         configuration.runtime_source_root(),
         configuration.runtime_module_roots(),
-    );
+    )
+    .with_registry_dependencies(configuration.registry_dependency_names());
     program
         .declarations
         .iter()

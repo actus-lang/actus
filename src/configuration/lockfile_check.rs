@@ -11,7 +11,9 @@ use crate::registry::{ArchiveRequest, PackageFetcher, RegistryContext};
 
 /// Checks `Actus.lock` next to `manifest`: it must match the manifests
 /// (REQ-PKG-0037), and the cache entry of each of its registry packages that
-/// exists must have been made from the archive the lockfile names. A later
+/// exists must have been made from the archive the lockfile names and its
+/// files must still have the content checksum recorded when they were
+/// written, as a build requires before it uses the entry. A later
 /// publish or yank of a version cannot make this fail, because no registry is
 /// read.
 ///
@@ -44,6 +46,9 @@ pub fn check_lockfile(manifest: &Path, context: &RegistryContext) -> Result<(), 
                 entry.package, entry.version, entry.checksum
             )));
         }
+        fetcher
+            .verify_cached_entry(&request)
+            .map_err(|error| LockfileError::new(error.to_string()))?;
     }
     Ok(())
 }

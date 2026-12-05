@@ -159,7 +159,8 @@ fn stderr(output: &Output) -> String {
     String::from_utf8_lossy(&output.stderr).into_owned()
 }
 
-const CODEC_FILES: [(&str, &str); 2] = [
+const CODEC_FILES: [(&str, &str); 3] = [
+    ("src/lib.act", "open codec;"),
     ("src/codec/codec.act", "open ops;"),
     (
         "src/codec/ops.act",
@@ -167,7 +168,8 @@ const CODEC_FILES: [(&str, &str); 2] = [
     ),
 ];
 
-const WIRE_FILES: [(&str, &str); 2] = [
+const WIRE_FILES: [(&str, &str); 3] = [
+    ("src/lib.act", "open wire;"),
     ("src/wire/wire.act", "open frames;"),
     (
         "src/wire/frames.act",
@@ -268,6 +270,35 @@ fn a_registry_package_that_is_a_library_attaches_and_imports_as_before() {
     lock(&world);
     let check = world.actus(&["check"]);
     assert!(check.status.success(), "{}", stderr(&check));
+    let run = world.actus(&["run"]);
+    assert_eq!(run.status.code(), Some(42), "{}", stderr(&run));
+}
+
+/// REQ-PKG-0008, REQ-PKG-0035
+#[test]
+fn two_owners_packages_with_one_name_are_imported_under_two_local_names_in_one_program() {
+    let world = World::new();
+    let wire = |owner_offset: &'static str| {
+        [
+            ("src/lib.act", "open wire;"),
+            ("src/wire/wire.act", "open frames;"),
+            (
+                "src/wire/frames.act",
+                if owner_offset == "2" {
+                    "open verb home_frame(erg value: Int) -> Int { return value + 2; }"
+                } else {
+                    "open verb work_frame(erg value: Int) -> Int { return value + 3; }"
+                },
+            ),
+        ]
+    };
+    world.publish("home/wire", "1.0.0", &[], &wire("2"));
+    world.publish("work/wire", "1.0.0", &[], &wire("3"));
+    world.write_project(
+        &[("wire_home", "home/wire", "^1.0"), ("wire_work", "work/wire", "^1.0")],
+        "import wire_home; import wire_work::wire as work_wire;\nverb main() -> Int { return wire_home::home_frame(value: 20) + work_wire::work_frame(value: 17); }\n",
+    );
+    lock(&world);
     let run = world.actus(&["run"]);
     assert_eq!(run.status.code(), Some(42), "{}", stderr(&run));
 }

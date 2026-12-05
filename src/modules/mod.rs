@@ -1,5 +1,6 @@
 pub(crate) mod aggregation;
 mod package_sources;
+mod registry_roots;
 mod resolution_error;
 mod resolver;
 

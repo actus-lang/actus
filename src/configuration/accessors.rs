@@ -57,6 +57,13 @@ impl CompilerConfiguration {
         &self.dependency_roots
     }
 
+    /// The local names of the registry dependencies: each names its package as
+    /// a whole, so `import <name>;` reaches the library root and the modules
+    /// of the package are `<name>::<module>` (REQ-PKG-0008).
+    pub fn registry_dependency_names(&self) -> &std::collections::BTreeSet<String> {
+        &self.registry_names
+    }
+
     pub fn linker(&self) -> &OsStr {
         &self.linker
     }

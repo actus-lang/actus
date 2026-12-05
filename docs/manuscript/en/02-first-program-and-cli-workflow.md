@@ -135,7 +135,6 @@ The generated `.gitignore` contains:
 
 ```text
 /capsula/
-Actus.lock
 *.o
 *.bin
 *.actus
@@ -143,6 +142,8 @@ Actus.lock
 
 `capsula/` is reserved for generated build metadata and artifacts. Object
 files and binary outputs are local products of compilation, not source files.
+`Actus.lock` is not ignored: it is the configuration baseline of the project
+and is committed with the manifest.
 
 The `src/main.act` file is the initial source module:
 

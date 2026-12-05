@@ -23,6 +23,7 @@ impl CompilerConfiguration {
             package_identity: crate::modules::aggregation::registry::STANDALONE_PACKAGE_IDENTITY
                 .to_owned(),
             dependency_roots: std::collections::BTreeMap::new(),
+            registry_names: std::collections::BTreeSet::new(),
             target_spec_hash: target.spec_hash(),
             lockfile_checksum: None,
             time_provider: (entry_contract == super::EntryContract::Hosted)
@@ -156,6 +157,7 @@ fn build_from_manifest(
         source_root,
         package_identity: manifest_package_identity(&package_name, compiler_owned_std)?,
         dependency_roots: dependency_graph.roots,
+        registry_names: dependency_graph.registry_names,
         target_spec_hash: target_spec_hash(explicit_time_provider, &target, time_provider.as_ref()),
         lockfile_checksum,
         target,

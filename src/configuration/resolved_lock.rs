@@ -28,9 +28,31 @@ pub fn generate_resolved_lock(
     }
     let graph = resolve_with_allowed_effects(&requirements, &allowed, source)
         .map_err(|error| LockfileError::on_manifest(error.to_string(), manifest))?;
+    require_compiler_for_selected(&graph.packages)
+        .map_err(|message| LockfileError::on_manifest(message, manifest))?;
     lock.packages.retain(|package| package.source.as_deref() != Some("registry"));
     let entries = graph.packages.iter().map(locked_entry).collect();
     Ok(lock.with_registry_packages(entries))
+}
+
+/// Every selected version must build with the running compiler: an index line
+/// whose `compiler` is newer is an error that names the package, the version
+/// and the compiler it needs. Selection never skips a version because of the
+/// compiler, so the same manifests give the same lockfile with every compiler.
+///
+/// REQ-PKG-0068
+fn require_compiler_for_selected(packages: &[ResolvedPackage]) -> Result<(), String> {
+    let running = crate::package_identity::Version::parse(env!("CARGO_PKG_VERSION"))
+        .map_err(|error| error.to_string())?;
+    match packages.iter().find(|package| package.entry.compiler > running) {
+        Some(package) => Err(format!(
+            "{} {} needs actus >= {}; this is actus {running}",
+            package.identity.package(),
+            package.entry.version,
+            package.entry.compiler
+        )),
+        None => Ok(()),
+    }
 }
 
 /// What writing a lockfile did: where it is, and the registry packages it
