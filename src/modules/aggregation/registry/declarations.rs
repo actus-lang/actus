@@ -40,6 +40,10 @@ pub struct DeclarationRegistry {
         BTreeMap<(String, String), Vec<DeclarationIdentity>>,
     /// The simple names of every registered enum, whichever module declares it.
     pub(in crate::modules::aggregation::registry) enum_names: std::collections::BTreeSet<String>,
+    /// The identity keys of the declarations each bare type name has, copies
+    /// excluded (REQ-TYPE-0026). A name with two keys is shared by two types.
+    pub(in crate::modules::aggregation::registry) type_homes:
+        BTreeMap<String, std::collections::BTreeSet<String>>,
     pub(in crate::modules::aggregation::registry) resolution_cache: ResolutionCache,
     pub(in crate::modules::aggregation::registry) identity_comparison_cache:
         IdentityComparisonCache,
@@ -101,6 +105,9 @@ impl DeclarationRegistry {
             self.imports.entry(module.clone()).or_default().extend(imports.iter().cloned());
         }
         self.enum_names.extend(other.enum_names.iter().cloned());
+        for (name, homes) in &other.type_homes {
+            self.type_homes.entry(name.clone()).or_default().extend(homes.iter().cloned());
+        }
         for (key, identities) in &other.index {
             let target = self.index.entry(key.clone()).or_default();
             for identity in identities {
@@ -275,6 +282,33 @@ impl DeclarationRegistry {
         } else {
             self.resolve_id(scope.module_path, &type_name.name)
         };
+        if let Some(spelling) = type_name.resolved.and_then(|id| self.type_spelling(id)) {
+            type_name.name = spelling;
+        }
+    }
+
+    /// REQ-TYPE-0026: the name the analysis, the code generation and the
+    /// diagnostics give the type `identity` declares: its bare name when the
+    /// build holds one type of that name, and `<module path>::<name>` when two
+    /// or more do. The program's own types (the root module) keep their bare
+    /// name, and so does a copy of a declaration into the program. Two spellings
+    /// of one declaration, a binding, an alias or a facade, are one spelling.
+    pub(in crate::modules::aggregation::registry) fn type_spelling(
+        &self,
+        identity: DeclarationId,
+    ) -> Option<String> {
+        let DeclarationIdentity::Declaration(path) = identity.identity() else { return None };
+        let registered = self.declarations.get(identity.canonical_key())?;
+        if !registered.is_type() && registered.kind != "role" {
+            return None;
+        }
+        let shared = self.type_homes.get(path.name()).is_some_and(|homes| homes.len() > 1);
+        let own = path.module_path() == super::ROOT_MODULE_PATH;
+        Some(if shared && !own {
+            format!("{}::{}", path.module_path(), path.name())
+        } else {
+            path.name().to_owned()
+        })
     }
 
     /// REQ-TYPE-0025: the identity of the struct, enum, pack or role `name` that
@@ -360,7 +394,11 @@ impl DeclarationRegistry {
                 module_path,
                 name,
             ));
-            self.insert_registered(identity, kind, source.clone(), declaration_index);
+            // A type that carries another identity is the copy of a declaration
+            // that its own module registers (ADR-0141); it is no new type.
+            let copy = super::identity::declared_identity(declaration)
+                .is_some_and(|stamped| stamped.identity() != &identity);
+            self.insert_registered(identity, kind, source.clone(), declaration_index, copy);
         }
     }
 
@@ -397,7 +435,7 @@ impl DeclarationRegistry {
                 file_metadata: Vec::new(),
                 declarations: vec![declaration.clone()],
             });
-            self.insert_registered(identity, kind, source, 0);
+            self.insert_registered(identity, kind, source, 0, false);
         }
     }
 
@@ -407,6 +445,7 @@ impl DeclarationRegistry {
         kind: &str,
         source: Arc<Program>,
         declaration_index: usize,
+        copy: bool,
     ) {
         let key = identity.key();
         if self.declarations.contains_key(&key) {
@@ -415,6 +454,9 @@ impl DeclarationRegistry {
         let DeclarationIdentity::Declaration(path) = &identity else { return };
         if kind == "enum" {
             self.enum_names.insert(path.name().to_owned());
+        }
+        if !copy && matches!(kind, "struct" | "enum" | "pack" | "role") {
+            self.type_homes.entry(path.name().to_owned()).or_default().insert(key.clone());
         }
         self.index
             .entry((path.module_path().to_owned(), path.name().to_owned()))

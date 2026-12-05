@@ -77,6 +77,7 @@ impl DeclarationRegistry {
         }
     }
 
+    /// REQ-TYPE-0026: a binding's written type follows the spelling of its type.
     fn annotate_stmt(&self, scope: Scope<'_>, statement: &mut crate::ast::Stmt) {
         use crate::ast::Stmt;
 
@@ -93,7 +94,12 @@ impl DeclarationRegistry {
                     if let Some(carried) = &carried {
                         crate::ast::copy_source_spans(carried, &mut type_name);
                     }
+                    let written = type_name.to_string();
                     self.resolve_scoped_type_name(scope, &mut type_name);
+                    // The spelling the binding carries follows its type.
+                    if ty.as_deref() == Some(written.as_str()) {
+                        *ty = Some(type_name.to_string());
+                    }
                     *resolved_type = Some(type_name);
                 }
                 if resolved_type.is_none() {
@@ -266,6 +272,7 @@ impl DeclarationRegistry {
         }
     }
 
+    /// REQ-TYPE-0026: a struct literal names its type by the spelling of its identity.
     fn annotate_struct_literal(&self, scope: Scope<'_>, expression: &mut crate::ast::Expr) {
         let Expr::StructLit { name, type_arguments, resolved_type, fields, span } = expression
         else {
@@ -277,6 +284,12 @@ impl DeclarationRegistry {
         if resolved_type.is_none()
             && let Some(identity) = self.resolve(scope.module_path, name)
         {
+            // The literal names its type by the spelling of its identity.
+            if let Some(spelling) =
+                self.type_spelling(crate::ast::DeclarationId::intern(identity.clone()))
+            {
+                *name = spelling;
+            }
             *resolved_type = Some(crate::ast::TypeName::resolved(
                 identity,
                 name.clone(),

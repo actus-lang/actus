@@ -70,3 +70,14 @@ pub(crate) fn provider_declaration_id(
         crate::ast::DeclarationPath::new(super::RegistryToken::new(), package, module_path, name),
     ))
 }
+
+/// The identity a struct, enum, pack or role declaration carries, if any.
+pub(super) fn declared_identity(declaration: &TopLevelDecl) -> Option<crate::ast::DeclarationId> {
+    match declaration {
+        TopLevelDecl::Struct(value) => value.identity,
+        TopLevelDecl::Enum(value) => value.identity,
+        TopLevelDecl::Pack(value) => value.identity,
+        TopLevelDecl::Role(value) => value.identity,
+        _ => None,
+    }
+}

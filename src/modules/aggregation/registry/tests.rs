@@ -492,5 +492,5 @@ fn an_enum_that_a_namespace_qualifies_is_a_constructor() {
     let crate::ast::Expr::Constructor { enum_type, variant, .. } = initializer else {
         panic!("a qualified enum is a constructor, got {initializer:?}")
     };
-    assert_eq!((enum_type.name.as_str(), variant.as_str()), ("config::ParseError", "Bad"));
+    assert_eq!((enum_type.name.as_str(), variant.as_str()), ("ParseError", "Bad"));
 }

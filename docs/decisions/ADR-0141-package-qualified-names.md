@@ -291,6 +291,18 @@ for good by D5 and D7 together.
   to the later sub-steps of the type step (one spelling per identity and the
   coexistence of types of one name).
 
+- [REQ-TYPE-0026] The name a type has in analysis, in code generation and in
+  diagnostics is its bare name when the build holds exactly one struct, enum,
+  pack or role of that name, and `<module path>::<name>` for each of them when
+  two or more do. The program's own types (its root module) and a copy of a
+  declaration into the program keep their bare name. Two spellings of one
+  declaration, a binding, an alias or a facade, are one spelling. Plan
+  annotation writes this spelling into the declaration and into every use:
+  field, payload, parameter, return and binding types, casts, generic
+  arguments, constructors, struct literals, variant patterns and the role of a
+  `perform`. Step 3.2 changes no outcome, because no program can yet declare two
+  types of one name (E1110); the later sub-steps accept them.
+
 [D6] **Native contracts keep their written name.** `extern "C"` declarations
 name a C symbol, which has one meaning in the program. Two declarations of one C
 symbol are one declaration only when their roles, types and return type are
@@ -759,7 +771,8 @@ Done (commit, content):
 | 2.5 | `4997e0af` | Verbs of one name live in different modules; REQ-MOD-0006 retired (REQ-MOD-0008, REQ-MOD-0009). |
 | 2.6 | `f92b90ba` | Constants of one name live in different modules (REQ-MOD-0010). |
 | 2.7 | `87796bfb` | The documentation sweep: ADR-0108, ADR-0110, ADR-0139, the packages guide and this ADR. |
-| 3.1 | this change | Type declarations and every type position carry identity (REQ-TYPE-0025); no outcome changes. |
+| 3.1 | `76bde908` | Type declarations and every type position carry identity (REQ-TYPE-0025); no outcome changes. |
+| 3.2 | this change | One program spelling per type identity (REQ-TYPE-0026); no outcome changes. |
 
 Not done: step 3 (types: struct, enum, pack and role of one name in two
 modules, and the removal of the bare-member lookup of REQ-MOD-0010), step 4 (one
