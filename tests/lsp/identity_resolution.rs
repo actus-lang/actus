@@ -188,3 +188,97 @@ fn definition_of_a_qualified_name_is_one_location() {
     }
     let _ = fs::remove_dir_all(root);
 }
+
+fn signature_labels(result: &Value) -> Vec<String> {
+    result["signatures"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no signature help: {result}"))
+        .iter()
+        .map(|signature| signature["label"].as_str().expect("label").to_owned())
+        .collect()
+}
+
+/// REQ-DIAG-0021
+///
+/// A call written after a module gets the signature of that module's verb, written
+/// with the module when two modules declare the name.
+#[test]
+fn signature_help_of_a_qualified_call_is_the_verb_of_that_module() {
+    let root = project(QUALIFIED);
+    let help =
+        |marker: &str| ask(&root, QUALIFIED, "textDocument/signatureHelp", marker, json!({}));
+    let left = help("left::make(");
+    assert_eq!(signature_labels(&left), ["left::make(abs n: Int) -> left::Header"]);
+    assert_eq!(left["signatures"][0]["documentation"], "Makes a header of the left module.");
+    assert_eq!(
+        signature_labels(&help("right::size(")),
+        ["right::size(abs h: right::Header) -> Int"]
+    );
+    let _ = fs::remove_dir_all(root);
+}
+
+/// REQ-DIAG-0021
+///
+/// A verb with no twin keeps its plain spelling.
+#[test]
+fn signature_help_of_a_qualified_call_without_a_twin_is_plain() {
+    let root = project(UNIQUE);
+    let result = ask(&root, UNIQUE, "textDocument/signatureHelp", "left::make(", json!({}));
+    assert_eq!(signature_labels(&result), ["make(abs n: Int) -> Header"]);
+    let _ = fs::remove_dir_all(root);
+}
+
+/// REQ-DIAG-0021
+///
+/// While the call is typed and the text does not parse, the imports of the program
+/// that last parsed name the module.
+#[test]
+fn signature_help_of_a_qualified_call_in_broken_text_uses_the_last_program() {
+    let root = project(QUALIFIED);
+    let path = root.join("src/main.act");
+    let broken = QUALIFIED.replace("left::make(n: abs 1);", "left::make(n: abs 1, ");
+    let stdout = run_lsp(vec![
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}),
+        json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":file_uri(&path),"version":1,"text":QUALIFIED}}}),
+        json!({"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":file_uri(&path),"version":2},"contentChanges":[{"text":broken}]}}),
+        json!({"jsonrpc":"2.0","id":2,"method":"textDocument/signatureHelp","params":{"textDocument":{"uri":file_uri(&path)},"position":position_after(&broken, "left::make(n: abs 1, ")}}),
+        json!({"jsonrpc":"2.0","id":99,"method":"shutdown","params":null}),
+        json!({"jsonrpc":"2.0","method":"exit","params":null}),
+    ]);
+    let result = response_with_id(&stdout, 2)["result"].clone();
+    assert_eq!(signature_labels(&result), ["left::make(abs n: Int) -> left::Header"]);
+    assert_eq!(result["activeParameter"], 1);
+    let _ = fs::remove_dir_all(root);
+}
+
+/// A file that declares its own `make` and imports `left`.
+const SHADOWED: &str = "import left;\n\n\"\"\"Makes a number of this file.\"\"\"\nverb make(abs k: Int) -> Int {\n    return k;\n}\n\n\"\"\"Calls both.\"\"\"\nverb main() -> Int {\n    erg a: left::Header = left::make(n: abs 1);\n    erg b: Int = other::make(k: abs 3);\n    return make(k: abs 2);\n}\n";
+
+/// REQ-DIAG-0021
+///
+/// A call written after a module is the verb of that module, not the verb of the
+/// same name that the file declares.
+#[test]
+fn signature_help_of_a_qualified_call_ignores_the_own_verb_of_the_same_name() {
+    let root = project(SHADOWED);
+    let result = ask(&root, SHADOWED, "textDocument/signatureHelp", "left::make(", json!({}));
+    let labels = signature_labels(&result);
+    assert!(labels[0].ends_with("make(abs n: Int) -> Header"), "{labels:?}");
+    let _ = fs::remove_dir_all(root);
+}
+
+const FOREIGN_QUALIFIER: &str = "import left;\n\n\"\"\"Makes a number of this file.\"\"\"\nverb make(abs k: Int) -> Int {\n    return k;\n}\n\n\"\"\"Calls.\"\"\"\nverb main() -> Int {\n    erg b: Int = other::make(k: abs 3);\n    return make(k: abs 2);\n}\n";
+
+/// REQ-DIAG-0021
+///
+/// A qualifier that is no import, and a call with no qualifier, keep the answer
+/// by name in the file.
+#[test]
+fn signature_help_keeps_the_answer_by_name_without_an_import_qualifier() {
+    let root = project(FOREIGN_QUALIFIER);
+    for marker in ["other::make(", "return make("] {
+        let result = ask(&root, FOREIGN_QUALIFIER, "textDocument/signatureHelp", marker, json!({}));
+        assert_eq!(signature_labels(&result), ["make(abs k: Int) -> Int"], "{marker}");
+    }
+    let _ = fs::remove_dir_all(root);
+}

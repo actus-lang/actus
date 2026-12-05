@@ -126,6 +126,16 @@ impl DeclarationIndex {
         self.entries.iter().any(|(other, found)| *other != id && found.name == entry.name)
     }
 
+    /// Whether the module `module_path` declares `name` and another module of the
+    /// package declares it too.
+    ///
+    /// REQ-DIAG-0021
+    pub(in crate::lsp) fn has_twin_named(&self, module_path: &str, name: &str) -> bool {
+        let named = |found: &&DeclarationEntry| found.name == name;
+        let in_module = self.entries.values().filter(named).any(|e| e.module_path == module_path);
+        in_module && self.entries.values().filter(named).any(|e| e.module_path != module_path)
+    }
+
     /// The declaration that the place at `offset` of the file `path` names: the
     /// innermost use that covers it.
     ///

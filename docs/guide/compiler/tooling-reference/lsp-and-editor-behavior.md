@@ -59,11 +59,15 @@ qualified spellings that say which one is meant, and such a name is not renamed 
 has no references. A declaration whose name has a twin in the package is shown by its
 qualified name in hover (`verb left::make(abs n: Int) -> left::Header`); a unique name
 is shown as written. The tools do not resolve a name by identity in every position
-yet (ADR-0141 step 5): signature help and member completion still work by name, and
+yet (ADR-0141 step 5): member completion still works by name, and
 member completion offers the fields of a struct declared in the program or in a
 sibling file of the directory, not of a type that another module declares.
 The MCP tools `check`, `signature` and `binding_state` report each module's own
 types (`left::Header`, `right::Header`).
+
+Signature help of a call written after a module (`left::make(`) is the signature of
+that module's verb, qualified like the hover when the name has a twin, also while the
+call is being typed; a call with no module before it is answered by name in the file.
 
 A failure of `Actus.toml` (a dependency key that is no module name, a path
 dependency that is no library) or of `Actus.lock` (out of date) is published on

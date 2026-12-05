@@ -15,6 +15,7 @@ pub(super) mod quick_fixes;
 pub(super) mod rename;
 pub(super) mod sibling_declarations;
 pub(super) mod signature_help;
+mod signature_imports;
 pub(super) mod workflow;
 
 use super::protocol::{self, cancellation, server};
