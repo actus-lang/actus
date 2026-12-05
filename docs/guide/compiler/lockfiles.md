@@ -27,6 +27,9 @@ changes. Do not hand-edit a generated lock value to hide a dependency mismatch.
 
 ## Registry packages
 
+[Packages and the registry](../workflow/packages.md) explains the commands
+below with examples and the messages they print.
+
 A package from a registry is one `[[registry_package]]` entry: its full name,
 its version, the registry it comes from, the sha256 of its archive and the
 packages it imports, so the whole dependency graph can be read from the

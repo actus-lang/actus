@@ -2,10 +2,15 @@
 
 ## Status
 
-Proposed. The rules `REQ-PKG-0059` to `REQ-PKG-0066` are implemented and
-tested. The owner decided on 2026-12-05 that a library is declared by
-`[package] kind`, that `actus build` of a library is refused like `actus run`,
-and that both refusals have a diagnostic code.
+Accepted. The rules `REQ-PKG-0059` to `REQ-PKG-0066` are implemented and
+tested: `[package] kind`, the root file `lib.act`, the refusal of `actus run`
+and `actus build` of a library with `E1807`, the check of a library by
+`check`, `test` and `publish`, `actus new --lib` and `actus init --lib`, and
+the `.gitignore` that keeps `Actus.lock` under version control. The owner
+decided on 2026-12-05 that a library is declared by `[package] kind`, that
+`actus build` of a library is refused like `actus run`, and that both refusals
+have a diagnostic code. The user documentation is
+[Packages and the registry](../guide/workflow/packages.md).
 
 ## Context
 

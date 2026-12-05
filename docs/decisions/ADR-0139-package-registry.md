@@ -6,15 +6,19 @@
 
 ## Status
 
-Proposed. The design questions were decided by the owner on 2026-12-04 (see
-"Decisions taken"); nothing is implemented yet. The draft rules are labelled
-`[R1]` … `[R17]`, each with the requirement area it will belong to. They receive
-stable `REQ-PKG-<NNNN>` or `REQ-EFF-<NNNN>` identifiers (ADR-0131) in the change
-that implements phase 1, together with the tests that cite them, and this record
-becomes Accepted then. The new area `PKG` is added in the same change to
-AGENTS.md, ADR-0131 and `AREAS` in `tests/traceability/identifiers.rs`. Until
-then the draft rules are not requirements and the traceability check does not
-read them.
+Accepted. The design questions were decided by the owner on 2026-12-04 (see
+"Decisions taken"). Phase 1 is implemented and tested in the compiler: the
+manifest, the index reader, resolution, the cache and the archive reader, the
+lockfile, `actus lock`, `actus add`, `actus vendor`, `--offline`, the effect
+allow-list, the interface comparison and `actus publish --package`. The draft
+rules `[R1]` … `[R17]` below are implemented by the rules with a
+`REQ-PKG-<NNNN>` or `REQ-EFF-<NNNN>` identifier (ADR-0131), each cited by tests.
+The index repository `actus-lang/registry-index`, its CI and the hosting at
+`packages.actus-lang.org` are outside the compiler and are set up separately;
+phase 2 (direct uploads, `actus yank`, `actus login`, package pages and git
+sources) is not implemented. The phase 1 limitations are listed in the
+subsection "Phase 1 limitations". The user documentation is
+[Packages and the registry](../guide/workflow/packages.md).
 
 ## Context
 

@@ -18,7 +18,9 @@ A package that others import is a library: create it with
 `Actus.toml`, a root file `src/lib.act` that opens its modules, one example
 module with a documented verb and a test, and no `verb main`. `actus check`,
 `actus check --strict` and `actus test` work in it; `actus run` and `actus build` are refused
-because there is nothing to run. See ADR-0140.
+because there is nothing to run. See ADR-0140 and
+[Packages and the registry](packages.md), which also covers depending on a
+registry package, locking, and publishing a library.
 
 Keep generated build output and local artifacts outside committed source. Read
 the repository contribution instructions before creating a branch or pull

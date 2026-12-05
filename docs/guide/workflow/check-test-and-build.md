@@ -21,7 +21,8 @@ main`. `actus check` and `actus check --strict` start from that root and load
 every module it opens; `actus test` finds the tests of its modules as for a
 program. `actus run` and `actus build` are refused with `E1807` (the package is a
 library: it has no main verb to run or build) and exit status 1. `actus new
-<name> --lib` creates one.
+<name> --lib` creates one. See [Packages and the registry](packages.md) for
+publishing a library and depending on one.
 
 ## Explain a diagnostic code
 
