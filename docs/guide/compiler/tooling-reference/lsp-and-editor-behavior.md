@@ -50,6 +50,17 @@ declarations are the declaration facts of the analysis `actus check` runs; for
 a package that does not, the files of a module directory are read and only
 names and ranges are taken from their syntax.
 
+Two modules can each declare a struct, a role or a constant of one name
+(ADR-0141). Go to Definition on `left::Header` or `right::LIMIT` goes to the
+declaration of the module the qualifier names, hover on a qualified name shows
+that declaration (the qualifier selects the import, as for definition), and an
+unqualified name inside a module file is the declaration of that module. The
+tools do not resolve a name by identity in every position yet (ADR-0141 step
+5): member completion offers the fields of a struct declared in the program or
+in a sibling file of the directory, not of a type that another module declares.
+The MCP tools `check`, `signature` and `binding_state` report each module's own
+types (`left::Header`, `right::Header`).
+
 Completion is requested by the first letter of a type and by `:` and `.`.
 While the line being typed does not parse (`adapters::`, `erg x = foo`), the
 program is read without that line, and when that fails too, the program the

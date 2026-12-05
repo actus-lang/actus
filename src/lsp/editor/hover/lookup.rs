@@ -13,7 +13,7 @@ use super::formatting::{
     parameter_info, role_name, type_name,
 };
 use super::model::SymbolInfo;
-use super::tokens::{identifier_at, operator_at, range};
+use super::tokens::{identifier_at, operator_at, qualifier_before, range};
 use crate::lsp::workspace::position::{LineIndex, LspPosition};
 
 pub(in crate::lsp) fn find_hover(
@@ -31,15 +31,8 @@ pub(in crate::lsp) fn find_hover(
             range: range(source, span),
         });
     }
-    if let Some(token) = tokens.iter().find(|token| {
-        token.span.start <= offset
-            && offset <= token.span.end
-            && matches!(token.kind, crate::lexer::TokenKind::True | crate::lexer::TokenKind::False)
-    }) {
-        return Some(super::HoverInfo {
-            contents: "```actus\ntype Bool\n```".to_owned(),
-            range: range(source, token.span),
-        });
+    if let Some(hover) = boolean_literal_hover(source, &tokens, offset) {
+        return Some(hover);
     }
     let (name, name_span) = identifier_at(&tokens, offset)?;
     let program = target_program(&tokens, target)?;
@@ -68,11 +61,30 @@ pub(in crate::lsp) fn find_hover(
     }
     let mut info = intrinsic_info(&name)
         .or_else(|| local_info(source, &program, &name, offset))
-        .or_else(|| imported_info(uri, &program, &name, overlays, target))?;
+        .or_else(|| {
+            let namespace = qualifier_before(&tokens, name_span);
+            imported_info(uri, &program, namespace.as_deref(), &name, overlays, target)
+        })?;
     append_target_details(&mut info, target);
     Some(super::HoverInfo {
         contents: format_markdown(&info, source, name_span.start),
         range: range(source, name_span),
+    })
+}
+
+fn boolean_literal_hover(
+    source: &str,
+    tokens: &[Token],
+    offset: usize,
+) -> Option<super::HoverInfo> {
+    let token = tokens.iter().find(|token| {
+        token.span.start <= offset
+            && offset <= token.span.end
+            && matches!(token.kind, crate::lexer::TokenKind::True | crate::lexer::TokenKind::False)
+    })?;
+    Some(super::HoverInfo {
+        contents: "```actus\ntype Bool\n```".to_owned(),
+        range: range(source, token.span),
     })
 }
 
@@ -385,9 +397,14 @@ fn declaration_info(source: &str, declaration: &TopLevelDecl, name: &str) -> Opt
     })
 }
 
+/// The declaration that an import of the program exports under `name`. A name
+/// written with a namespace (`right::Header`) is found only in the module that
+/// namespace names, so two modules that export one name never answer for each
+/// other (REQ-MOD-0011).
 fn imported_info(
     uri: &str,
     program: &Program,
+    namespace: Option<&str>,
     name: &str,
     overlays: &OpenSources,
     target: &TargetSpec,
@@ -408,6 +425,10 @@ fn imported_info(
     .with_canonical_packages(configuration.canonical_packages(), configuration.package_name());
     for declaration in &program.declarations {
         let TopLevelDecl::Import(import) = declaration else { continue };
+        let binding = import.alias.as_deref().or_else(|| import.path.rsplit("::").next());
+        if namespace.is_some() && binding != namespace {
+            continue;
+        }
         let exports =
             crate::modules::exports_module_with_overlays(&resolver, &import.path, overlays).ok()?;
         let unit =

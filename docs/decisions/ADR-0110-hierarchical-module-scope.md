@@ -227,3 +227,11 @@ programs that change outcome were rejected at link time before.
   `extern "C"` declarations of one C symbol with identical roles, types and
   return type were one declaration (now REQ-MOD-0009), and identical structs,
   enums, packs, roles and constants stayed accepted and merged.
+
+Amended by ADR-0141 steps 2 and 3: identical structs, enums, packs, roles and
+constants are no longer merged. Two of one name in two modules or packages are
+two declarations (REQ-MOD-0010, REQ-MOD-0011, REQ-MOD-0013), an unqualified use
+that two modules offer is `E1155` (REQ-MOD-0007, REQ-MOD-0012), and `E1110`
+remains for a C symbol only. The language server and the MCP server answer from
+the declaration of the module the file or the qualifier names; hover follows the
+qualifier as definition does (ADR-0141 step 3.8).

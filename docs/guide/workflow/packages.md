@@ -268,6 +268,17 @@ own performers and its own `dynamic Speaker` verbs, a value is dispatched throug
 role its verb names, and an unqualified `Speaker` that two opened modules offer is
 `E1155`.
 
+Constants named in a type position follow the module that writes them: the
+capacity of `Array[Int, SLOTS]` in a struct of module `holder` is the `SLOTS` of
+`holder`, and a pack field `at HI` is the `HI` of the module that declares the
+pack, whatever constants of those names the program and its other modules
+declare (ADR-0141).
+
+Native symbols never name the local name an importer gave a package. A type, a
+role or a generic instance over a type that two modules declare is named in a
+symbol by its package, its module and its name, so renaming a dependency changes
+no symbol.
+
 ### Registries
 
 `[registries]` maps a name to the base URL of a registry. The URL starts with

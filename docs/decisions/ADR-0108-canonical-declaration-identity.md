@@ -143,6 +143,17 @@ caches, specialization, layout lookup, drop and performance registries,
 object dependencies, and internal (non-ABI) mangling. Semantic type
 representation and identity-based comparisons are deferred to PR B3.
 
+Amended by ADR-0141 (step 3, closed by 3.8): PR B3 is done. Every struct, enum,
+pack and role declaration carries its identity (REQ-TYPE-0025), a program names
+a type by one spelling per identity (REQ-TYPE-0026), the analysis and the
+layouts compare types by that identity, so two types of one name in two modules
+or packages are two types (REQ-TYPE-0027, REQ-MOD-0011, REQ-MOD-0013), and a
+constant in a type position is found by identity (REQ-MOD-0014). The object
+plan (REQ-CG-0019), dispatch and symbols (REQ-CG-0012, REQ-CG-0020) follow the
+same identity. Diagnostics, hover and definition write the spelling of the
+declaration; full identity resolution in the tools is ADR-0141 step 5 (D10),
+and until then they answer from the declaration the file asked about names.
+
 ## Representation
 
 A resolved `TypeName` stores a `DeclarationId`: a copyable handle to one
@@ -214,7 +225,7 @@ spellings now use one declaration identity. Manifest-name validation is new;
 no manifest in the repository is affected.
 
 Internal mangling may change, but `extern "C"` and public native ABI symbols
-remain stable. The E1110 rule is unchanged (amended for verbs and constants by ADR-0141).
+remain stable. The E1110 rule is unchanged for C symbols (amended for verbs, constants, structs, enums, packs and roles by ADR-0141).
 
 ## Alternatives
 

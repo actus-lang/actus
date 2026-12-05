@@ -842,12 +842,14 @@ Done (commit, content):
 | 3.4b | `68c5bd95` | Structs, enums and packs of one name coexist as distinct types; an unqualified use that two offers answer is `E1155` (REQ-MOD-0011, REQ-MOD-0012, REQ-TYPE-0027). |
 | 3.5 | `36f1a8fd` | Roles of one name coexist; dispatch and performance symbols follow the spelling of the role and of the target (REQ-MOD-0013, REQ-CG-0012 amended). |
 | 3.6 | `ed9ea736` | Symbols of types that two modules declare follow identity, never the local name of a package (REQ-CG-0020). |
-| 3.7 | this change | A capacity or a pack offset that names a constant takes the value of the constant of its own module; the bare-member lookup of REQ-MOD-0010 is retired (REQ-MOD-0014, bug 193). |
+| 3.7 | `a12bb907` | A capacity or a pack offset that names a constant takes the value of the constant of its own module; the bare-member lookup of REQ-MOD-0010 is retired (REQ-MOD-0014, bug 193). |
+| 3.8 | this change | Tools and documentation: hover on a qualified name follows its qualifier as definition does, tests for the language server and the MCP server on two names of one kind, and the sweep of ADR-0108, ADR-0110, `E1110`, `E1155` and the guides. Closes step 3. |
 
-Not done: step 3 (types: struct, enum, pack and role of one name in two
-modules), step 4 (one
-local-name rule for path and registry dependencies) and step 5 (tools, the
-`E1110` page for native symbols only, remaining ADR amendments).
+Not done: step 4 (one local-name rule for path and registry dependencies) and
+step 5 (full identity resolution in the tools, D10, and the remaining ADR
+amendments). Step 3 is done: types of one name coexist, and the tools answer
+from the declaration the file asked about names (a type of another module is not
+yet offered by member completion).
 
 Requirements implemented so far, each with its tests and the code that cites it
 (`cargo test --test traceability` lists them; the retired REQ-MOD-0006 has none):
@@ -857,10 +859,20 @@ Requirements implemented so far, each with its tests and the code that cites it
 | REQ-MOD-0007 | 7: `tests/ambiguous_names_cli.rs`, `tests/identical_declarations_cli.rs`, `scope/ambiguity.rs` | `scope/check.rs`, `scope/ambiguity.rs` |
 | REQ-MOD-0008 | 7: `tests/identical_declarations_cli.rs`, `tests/module_file_check_cli.rs`, `tests/modules/plan.rs` | `aggregation/declarations.rs`, `plan/validation.rs` |
 | REQ-MOD-0009 | 2: `tests/identical_declarations_cli.rs`, `tests/modules/plan.rs` | `plan/validation.rs` |
-| REQ-MOD-0010 | 10: `src/semantic/tests.rs`, `tests/module_constants_cli.rs`, `tests/identical_declarations_cli.rs`, `tests/modules/imports.rs` | `codegen/constants.rs`, `aggregation/declarations.rs`, `plan/validation.rs`, `semantic/analyzer/constants.rs`, `semantic/analyzer/state.rs` |
+| REQ-MOD-0010 | 8: `semantic/tests.rs`, `tests/identical_declarations_cli.rs`, `tests/module_constants_cli.rs`, `tests/modules/imports.rs` | `codegen/constants.rs`, `declarations.rs`, `plan/validation.rs`, `semantic/analyzer/constants.rs` |
 | REQ-CG-0016 | 4: `shared_lowering/tests.rs`, `symbols/tests.rs`, `tests/modules/plan.rs` | `shared_lowering/declarations.rs`, `symbols/bindings.rs` |
 | REQ-CG-0017 | 2: `codegen/generic/identity.rs`, `codegen/generic/tests.rs` | `generic/identity.rs`, `generic/verbs.rs` |
 | REQ-CG-0018 | 5: `modules/aggregation/identity.rs`, `tests/package_symbols_cli.rs`, `tests/registry_lock_build.rs` | `configuration/*`, `modules/package_sources.rs`, `modules/resolver.rs`, `aggregation/identity.rs` |
+| REQ-TYPE-0025 | 6: `tests/modules/type_identity.rs`, `tests/std_unit_roles_cli.rs` | `ast/decl/data.rs`, `ast/decl/top_level.rs`, `ast/pattern.rs`, `declarations.rs`, `registry/annotation_types.rs`, `registry/identity.rs`, ... |
+| REQ-TYPE-0026 | 12: `codegen/shared_lowering/tests.rs`, `registry/annotation_types.rs`, `tests/qualified_dynamic_role_cli.rs` | `codegen/shared_lowering/layout/registry/program_layouts.rs`, `registry/annotation.rs`, `registry/annotation_types.rs`, `registry/declarations.rs`, `registry/spelling.rs`, `semantic/analyzer/lifecycle.rs`, ... |
+| REQ-TYPE-0027 | 4: `tests/type_coexistence_cli.rs` | `registry/spelling.rs` |
+| REQ-TYPE-0028 | 6: `tests/duplicate_performance_cli.rs` | `diagnostics/renderer/codes/duplicate_performance.rs`, `semantic/analyzer/state.rs`, `semantic/errors/duplicate_performance.rs`, `semantic/roles.rs` |
+| REQ-MOD-0011 | 14: `tests/lsp/shared_names.rs`, `tests/mcp_shared_names.rs`, `tests/module_file_check_cli.rs`, `tests/type_coexistence_cli.rs` | `lsp/editor/hover/lookup.rs`, `declarations.rs`, `plan/validation.rs` |
+| REQ-MOD-0012 | 4: `scope/ambiguity.rs`, `tests/type_coexistence_cli.rs` | `scope/ambiguity.rs` |
+| REQ-MOD-0013 | 8: `tests/duplicate_performance_cli.rs`, `tests/lsp/shared_names.rs`, `tests/mcp_shared_names.rs`, `tests/type_coexistence_cli.rs` | `codegen/shared_lowering/dynamic_dispatch.rs`, `plan/validation.rs`, `registry/annotation_types.rs`, `scope/ambiguity.rs` |
+| REQ-MOD-0014 | 14: `registry/constant_value_tests.rs`, `semantic/tests.rs`, `tests/constant_identity_cli.rs`, `tests/lsp/shared_names.rs`, `tests/mcp_shared_names.rs` | `ast/constant_value.rs`, `registry/constant_values.rs` |
+| REQ-CG-0019 | 1: `tests/modules/plan.rs` | `objects/types.rs` |
+| REQ-CG-0020 | 7: `ast/decl/declaration_path.rs`, `tests/type_symbols_cli.rs` | `ast/decl/declaration_path.rs`, `ast/decl/top_level.rs`, `ast/decl/types.rs`, `codegen/generic/type_names.rs`, `modules/package_sources.rs` |
 
 Rules that D1 to D12 state and no step has implemented yet get their identifiers
 in the step that does: the identity-keyed types (D1, D5 for types), D8 (one
