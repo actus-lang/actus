@@ -18,7 +18,7 @@ const RESERVED_NAMES: [&str; 2] = ["std", "core"];
 
 /// The full name `<owner>/<name>` of a registry package.
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub(crate) struct PackageName {
+pub struct PackageName {
     owner: String,
     name: String,
 }
@@ -32,7 +32,7 @@ impl PackageName {
     /// `core` are reserved.
     ///
     /// REQ-PKG-0006, REQ-PKG-0007
-    pub(crate) fn parse(text: &str) -> Result<Self, String> {
+    pub fn parse(text: &str) -> Result<Self, String> {
         let Some((owner, name)) = text.split_once('/') else {
             return Err(format!("`{text}` is not a package name of the form `<owner>/<name>`"));
         };
@@ -45,6 +45,18 @@ impl PackageName {
             return Err(format!("the package name `{name}` of `{text}` is reserved"));
         }
         Ok(Self { owner: owner.to_owned(), name: name.to_owned() })
+    }
+}
+
+impl PackageName {
+    /// The GitHub user or organisation that owns the package.
+    pub fn owner(&self) -> &str {
+        &self.owner
+    }
+
+    /// The name of the package under its owner.
+    pub fn name(&self) -> &str {
+        &self.name
     }
 }
 

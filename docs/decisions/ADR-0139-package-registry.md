@@ -60,6 +60,57 @@ kilobytes each, in parallel, from a content delivery network. There is no index
 to clone and no server code on the read path, so reads are fast, cheap to host
 and trivial to mirror or copy for a build without network.
 
+- [REQ-PKG-0012] `config.json` at the base URL is a JSON object with one
+  required field, `dl`: the download template of archives, an `https://` or
+  `file://` URL that holds `{owner}`, `{name}` and `{version}`, for example
+  `{"dl": "https://packages.example.com/{owner}/{name}/{version}.tar"}`. A
+  `config.json` that is not JSON, has no `dl`, or has a `dl` that is not such a
+  template is an error that names the URL of `config.json`.
+- [REQ-PKG-0013] The index file of a package is at `index/<owner>/<name>` under
+  the base URL. A reader fetches a file through a transport chosen by the
+  scheme of the base URL: `file://` reads the file system and `https://` reads
+  the network; no other scheme is read. A file the registry does not serve is
+  reported as missing, apart from a file that cannot be read.
+- [REQ-PKG-0018] The `https://` transport runs the system `curl` as a child
+  process, with the program name `curl` on every platform (`curl.exe` on
+  Windows is found on `PATH`). The compiler holds no TLS library: `curl` is
+  already needed to install the toolchain, and the integrity of what is read
+  comes from the `sha256` of the index line and of the lockfile, not from the
+  transport. This transport is the only code of the compiler that reads a
+  registry over the network. It runs without a shell, with the arguments
+  `--proto =https --proto-redir =https --tlsv1.2 --fail --silent --show-error
+  --location --max-filesize <cap> --connect-timeout <s> --max-time <s>
+  --write-out %{http_code} --output <temporary file> <url>`, and it never runs
+  for a URL that does not start with `https://`. Exit status 22 with HTTP
+  status 404 or 410 is a missing file; every other failure is reported with
+  what `curl` wrote on standard error. When `curl` cannot be started, the error
+  says that curl is needed to read the registry over https.
+- [REQ-PKG-0014] An index file holds one JSON object per line, one per
+  published version, and blank lines are skipped. A line has the fields
+  `name` (the full name `<owner>/<name>`), `version` (a version of [R6]),
+  `sha256` (the archive checksum, `sha256:<64 hex digits>`), `compiler` (the
+  lowest compiler version that builds the package, a version) and `runtime`
+  (`core`, `freestanding` or `std`), which are required. The fields
+  `dependencies` (a list of `{name, package, requirement, registry}`: the
+  local name, the full package name, a requirement of [R6] and, when the
+  package is not on the default registry, the `https://` or `file://` base URL
+  of its registry), `effects` (names of the effect vocabulary of ADR-0091),
+  `interface` (the interface hash, `sha256:<64 hex digits>`) and `yanked` are
+  optional and default to none, none, absent and false. The effect set and the
+  interface hash are computed by publishing ([R12], [R14]); they are read and
+  validated here and may be absent in an index written before that exists. A
+  line with a missing required field, a value of the wrong type, a malformed
+  version, requirement, name or checksum, or an unknown effect is an error.
+- [REQ-PKG-0015] Fields of `config.json` and of an index line that this
+  compiler does not know are ignored, so the index can grow without breaking
+  older compilers.
+- [REQ-PKG-0016] A registry error names the URL of the file and the problem;
+  an error in an index line names the line number, counted from 1 in the file
+  and counting blank lines.
+- [REQ-PKG-0017] An index file holds only versions of its own package, and each
+  version once; a line for another package, or a second line for a version, is
+  an error that names the line. Versions are returned in file order.
+
 ### Archives are immutable
 
 [R2, PKG] A published version is never changed or deleted. Its archive is
@@ -194,6 +245,7 @@ only archives that the lockfile names and that are missing from the cache,
 verify each checksum, and never contact the index. With `--offline` no command
 contacts the network, and a missing archive is an error that names it. A cached
 archive is shared by every project of the user and verified again on each use.
+Archives are downloaded through the `https://` transport of [R1].
 `actus vendor` copies every archive the lockfile names into the project, and a
 build reads them from there without network. A registry mirror is a copy of the
 static files, so `[registries]` can point at an internal mirror.

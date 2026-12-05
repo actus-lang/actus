@@ -24,6 +24,8 @@ pub use lockfile::{ActusLock, LockedPackage, LockfileError};
 pub(crate) use lockfile_policy::MissingLockfile;
 pub use manifest::OptimizationLevel;
 pub use manifest::{BuildProfile, LibraryKind, RuntimeProfile, SourceLimitMode};
+pub use package_name::PackageName;
+pub(crate) use package_name::is_module_name;
 pub use report::ConfigurationFinding;
 pub use strict::StrictConfigurationError;
 pub use types::{
