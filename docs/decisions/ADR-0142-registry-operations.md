@@ -12,7 +12,10 @@ Proposed. The owner took the decisions listed under "Decisions taken
 (2026-12-06)". Implementation status: step 2 of "Steps" is implemented in the
 compiler: [O8] as REQ-PKG-0073 and REQ-PKG-0074, [O9] as REQ-PKG-0075,
 REQ-PKG-0076 and REQ-PKG-0077, and the archive test of [O12] as
-REQ-PKG-0078. The other steps are not implemented. The rules are labelled
+REQ-PKG-0078. Step 3 is implemented in `actus-lang/registry` (the verifier,
+the rebuild, the upload over a list of stores, the copy job, their actions and
+the templates and operations guide for the index repository), with its own
+tests. Steps 4 and 5 and phase 2 are not implemented. The rules are labelled
 [O1] to [O22]. A rule that the compiler
 enforces gets its `REQ-PKG-<NNNN>` identifier in the step that implements it,
 as in ADR-0141. A rule that only the registry repositories enforce is verified
