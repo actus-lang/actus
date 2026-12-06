@@ -204,13 +204,17 @@ fn backends() -> Vec<&'static str> {
 }
 
 /// The data symbols of an object that name a vtable, found in its bytes: the
-/// manifest lists functions only.
+/// manifest lists functions only. A Mach-O object writes every symbol with one
+/// leading underscore (`_actus_mod_...`); ELF and COFF write the name as it is.
 fn vtable_symbols(object: &[u8]) -> Vec<String> {
     let text = String::from_utf8_lossy(object);
     let mut found = text
         .split(|character: char| !(character.is_ascii_alphanumeric() || character == '_'))
+        .map(|word| {
+            word.strip_prefix("_actus_mod_")
+                .map_or(word.to_owned(), |rest| format!("actus_mod_{rest}"))
+        })
         .filter(|word| word.starts_with("actus_mod_") && word.contains("vtable"))
-        .map(str::to_owned)
         .collect::<Vec<_>>();
     found.sort();
     found.dedup();
@@ -322,4 +326,12 @@ fn types_of_two_modules_of_one_package_are_named_by_package_and_module() {
         );
         assert_eq!(world.run(backend), Some(34), "{backend}");
     }
+}
+
+/// The vtable symbols are found whether the object writes them as ELF and COFF do
+/// or with the leading underscore of Mach-O.
+#[test]
+fn vtable_symbols_are_found_with_and_without_the_macho_underscore() {
+    let object = b"\0actus_mod_1_vtable_A\0_actus_mod_2_vtable_B\0_other_vtable\0main\0";
+    assert_eq!(vtable_symbols(object), ["actus_mod_1_vtable_A", "actus_mod_2_vtable_B"]);
 }
