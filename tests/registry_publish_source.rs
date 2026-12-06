@@ -283,8 +283,9 @@ fn a_package_at_the_root_is_recorded_with_the_tag_v_version_and_an_empty_directo
             "{{\"commit\":\"{commit}\",\"directory\":\"\",\"repository\":\"{REPOSITORY}\",\"tag\":\"v1.0.0\"}}\n"
         )
     );
+    let printed = std::path::Path::new("provenance").join("work").join("wire").join("1.0.0.json");
     assert!(
-        publish_stdout(&publish).contains("provenance/work/wire/1.0.0.json"),
+        publish_stdout(&publish).contains(&printed.display().to_string()),
         "{}",
         publish_stdout(&publish)
     );
