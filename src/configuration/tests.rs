@@ -104,3 +104,11 @@ fn a_lock_that_holds_only_registry_packages_is_needed() {
     assert!(lock.is_needed());
     assert!(!ActusLock::from_packages(Vec::new()).is_needed());
 }
+
+/// A relative path is written with `/` in a diagnostic, whatever separator the
+/// platform builds it with.
+#[test]
+fn a_package_relative_path_is_written_with_forward_slashes() {
+    let relative: std::path::PathBuf = ["src", "ops", "lib.act"].iter().collect();
+    assert_eq!(super::path_dependency_checks::slash_separated(&relative), "src/ops/lib.act");
+}

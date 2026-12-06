@@ -51,7 +51,7 @@ pub(super) fn require_library(
         missing.push("declare `kind = \"library\"` in its `[package]`".to_owned());
     }
     if !root_file.is_file() {
-        let shown = root_file.strip_prefix(package_root).unwrap_or(&root_file).display();
+        let shown = slash_separated(root_file.strip_prefix(package_root).unwrap_or(&root_file));
         missing.push(format!("add the root file `{shown}` that opens its modules"));
     }
     if missing.is_empty() {
@@ -61,4 +61,14 @@ pub(super) fn require_library(
         "dependency `{name}`: the package at `{relative_path}` is not a library, so `import {name};` has nothing to reach: a dependency names a package as a whole, and a library package opens its modules in its root file (ADR-0140); {}",
         missing.join(" and ")
     )))
+}
+
+/// A package-relative path as a diagnostic writes it: its parts joined with `/` on
+/// every platform, as the dependency path is written in the manifest, so the message
+/// is the same on Windows as elsewhere.
+pub(super) fn slash_separated(path: &Path) -> String {
+    path.components()
+        .map(|part| part.as_os_str().to_string_lossy().into_owned())
+        .collect::<Vec<_>>()
+        .join("/")
 }
