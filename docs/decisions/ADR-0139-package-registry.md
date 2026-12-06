@@ -14,7 +14,8 @@ allow-list, the interface comparison and `actus publish --package`. The draft
 rules `[R1]` … `[R17]` below are implemented by the rules with a
 `REQ-PKG-<NNNN>` or `REQ-EFF-<NNNN>` identifier (ADR-0131), each cited by tests.
 The index repository `actus-lang/registry-index`, its CI and the hosting at
-`packages.actus-lang.org` are outside the compiler and are set up separately;
+`packages.actus-lang.org` are outside the compiler and are set up separately
+(ADR-0142, which amends the publishing workflow and the hosting below);
 phase 2 (direct uploads, `actus yank`, `actus login`, package pages and git
 sources) is not implemented. The phase 1 limitations are listed in the
 subsection "Phase 1 limitations". The user documentation is
@@ -558,6 +559,9 @@ to the registry storage. The history of that repository is the audit record of
 who published what and when. Phase 2 adds direct uploads authenticated with the
 CI provider's OpenID Connect token ("trusted publishing"), which proves the
 owner without a stored token; a personal token (`actus login`) is the fallback.
+ADR-0142 amends this workflow: the pull request carries no archive, the
+registry builds every archive itself from the recorded commit, and the CI code
+lives in a separate repository, `actus-lang/registry`.
 
 ### Interface compatibility follows the roles (argued from the model)
 
@@ -719,7 +723,9 @@ The registry is served at `packages.actus-lang.org` from Cloudflare R2 (index
 files and archives; R2 has no charge for downloads) behind Cloudflare's network,
 where the website already runs. The index repository on GitHub is the source of
 truth and can rebuild the storage. Archives may also be attached to a GitHub
-release of the index repository as a second copy.
+release of the index repository as a second copy. (Amended by ADR-0142: there is no
+GitHub release copy; the upload is built for a second, independent store that
+is added later.)
 
 ### Phases
 
