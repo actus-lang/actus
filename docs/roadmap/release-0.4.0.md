@@ -112,4 +112,5 @@ Open follow-ups:
 - Unlabelled `print(x)` and `eprint(x)` stay `E1154` in the 0.3.x releases. When
   `E1154` is retired in 0.4.0 they move to `E1021` with the same fix, as the
   unlabelled `println(x)` and `eprintln(x)` already are (ADR-0084, REQ-STD-0017):
-  one form for console output.
+  one form for console output. (Not done in 0.4.0, which still reported
+  `E1154`; done in 0.5.0, bug #197.)

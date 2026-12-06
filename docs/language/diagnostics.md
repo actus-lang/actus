@@ -58,7 +58,6 @@ fails the run is an `error`; strict mode makes every finding an error
 | `E1151` | Local binding declared with the `ins` role; `ins` is a loan for one call and is valid only on a parameter and at a call site, declare the binding `erg` (REQ-VIEW-0090) |
 | `E1152` | Call written `receiver.verb(...)`, which does not call a verb; write `verb(self: ROLE receiver, ...)` with the role the signature declares (REQ-DIAG-0013) |
 | `E1153` | Call `name(self: ROLE x, ...)` that more than one verb or role method takes: a verb and a role method, two roles that one type performs, or two roles that bound a generic receiver, each with that name; the message lists every candidate (REQ-TYPE-0012) |
-| `E1154` | Call of a console verb that `std::io` no longer declares (`print(text:)`, `println`, `print_int`, `printb`, `printlnb`, `eprint`, `eprintln`, `eprint_int` or `flush`); write `print`, `println`, `eprint`, `eprintln` or `flush()`. Temporary: retired in 0.4.0 (REQ-STD-0011, REQ-STD-0012) |
 | `E1155` | Unqualified name that two modules offer; the use is reported and both modules are named (ADR-0141) |
 | `E1156` | Second `perform` of one role for one type, in one file or in two modules; the message names the role, the type and both places (REQ-TYPE-0028) |
 | `E1090` | Cast between types that are not both integer types |
@@ -195,3 +194,4 @@ has no catalog entry. The table names the code that reports the case now.
 | `E1107` | Lexical failure with no error at a module boundary | The lexical error itself (`E0001`, `E0002`, `E0024`–`E0028`), with the path of the module file |
 | `E1111` | One module owning two object units | None; a module that is imported more than once is loaded once |
 | `E1150` | `if` or `case` value in a place or with a shape that code generation did not lower yet (ADR-0133) | None; every conditional value is accepted, in every expression position, including inside a branch of another conditional value |
+| `E1154` | Call of a console verb that `std::io` no longer declares, and the unlabelled `print(x)` and `eprint(x)` (ADR-0084) | `E1021` for the unlabelled `print(x)` and `eprint(x)`, whose message names the labelled call and whose fix writes it; `E1069`, unknown verb, for `io::println(text: s)`, `io::print_int(value: v)`, `io::printb`, `io::printlnb`, `io::eprint`, `io::eprintln`, `io::eprint_int` and `io::flush()`, and for the same names called without a module path (`print_int(value: v)`, `printb(text: b)`); `E1012`, unknown parameter, for `print(text: s)` and `println(text: s)` |

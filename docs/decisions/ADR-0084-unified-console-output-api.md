@@ -101,8 +101,9 @@ the `std::io` duplicates.
   return), because the intrinsic has no value. A call written without a path
   of `eprintln(buffer:)` or `eprint(buffer:)` already has the text of its new
   form and is not reported.
-- [REQ-STD-0007] `E1154` is temporary: it stays in the 0.3.x releases and is
-  retired in 0.4.0, and its `actus explain` document says so.
+- [REQ-STD-0007] `E1154` is temporary: it stays in the 0.3.x and 0.4.x
+  releases and is retired in 0.5.0 (bug #197; the 0.4.0 release still emitted
+  it), and `actus explain E1154` says it is retired.
 - [REQ-STD-0008, retired by ADR-0084] (step B replaced it by REQ-STD-0011 and REQ-STD-0013) `print(buffer:)`, `eprint(buffer:)`, `std::io::print(text:)` and
   `std::io::flush()` are not reported by step A: their output does not change
   in step B (`print(text:)` gets its byte-identical form there).
@@ -148,7 +149,7 @@ the line and do not change.
   those of `println` with the same label without its newline. `print(byte:)`
   writes the decimal number of the `u8` (REQ-STD-0009). Both back ends write
   the same bytes.
-- [REQ-STD-0011] `E1154` is reported on a call that names a console verb that
+- [REQ-STD-0011, retired by ADR-0084] (BUG-0197 / release 0.5.0) `E1154` was reported on a call that names a console verb that
   `std::io` declared and no longer declares: `print(text:)`, `println(text:)`,
   `print_int(value:)`, `printb(text:)`, `printlnb(text:)`, `eprint(buffer:)`,
   `eprintln(buffer:)`, `eprint_int(value:)` and `flush()`. The call is
@@ -160,11 +161,11 @@ the line and do not change.
   `println(buffer:)`, `eprint(buffer:)`, `eprintln(buffer:)`, `eprintln(int:)`
   and `flush()`. A verb of the program, in a module of its own, with the name of
   a removed verb keeps its call and is not reported.
-- [REQ-STD-0012] The fix of REQ-STD-0011 is `safe` when the call is a statement
+- [REQ-STD-0012, retired by ADR-0084] (BUG-0197 / release 0.5.0) The fix of REQ-STD-0011 was `safe` when the call is a statement
   that drops its `Result`, and `review` when the `Result` is used (`?`, a
   binding, an argument, a case subject, a return), because the console call has
   no value and a person decides what replaces the value.
-- [REQ-STD-0013] `E1154` does not report a call of the intrinsic `print`,
+- [REQ-STD-0013, retired by ADR-0084] (BUG-0197 / release 0.5.0) `E1154` did not report a call of the intrinsic `print`,
   `eprint`, `println` or `eprintln` with a label (REQ-STD-0016 reports the
   unlabelled `print(x)` and `eprint(x)`), nor `flush()`: their
   meaning in step B is the meaning of their text. A bare `eprint(buffer:)`,
@@ -185,7 +186,7 @@ the line and do not change.
   that only they used. Its `write` verb and the `Writer` role method `flush`
   stay. The runtime symbols that the console calls use do not change.
 
-- [REQ-STD-0016] `E1154` is reported on the unlabelled calls `print(x)` and
+- [REQ-STD-0016, retired by ADR-0084] (BUG-0197 / release 0.5.0) `E1154` was reported on the unlabelled calls `print(x)` and
   `eprint(x)` (the earlier positional form), because in step A they ended the
   line and in step B `print` and `eprint` do not. The fix writes `println(LABEL:
   x)` or `eprintln(LABEL: x)` with the argument and role as written, and the
@@ -197,21 +198,28 @@ the line and do not change.
   of 0.4.0 records that the unlabelled form stays an error for good
   (REQ-STD-0017).
 
-- [REQ-STD-0017] The unlabelled calls `println(x)` and `eprintln(x)` are rejected
-  with `E1021`, an invalid argument of an intrinsic (no new code). The message
-  names the labelled form: "`println` names the kind of its value: write
-  `println(string: x)`", with the label of the analysed type of `x` (`string`,
-  `int`, `bool` or `buffer`). The error spans the call. It carries a structured
-  fix to `println(LABEL: x)` or `eprintln(LABEL: x)` with the argument and role
-  as written; it is `safe` when the type names a label and `review` when it does
-  not. The unlabelled form accepts only a `String`, an `Int`, a `Bool` or a
-  `Buffer`, so the label `byte` cannot occur: a `u8` value without a label is an
-  ordinary type error. When `E1154` is retired in 0.4.0, the unlabelled `print`
-  and `eprint` move to this rule with the same fix, so console output has one
-  form.
+- [REQ-STD-0017] The unlabelled calls `print(x)`, `eprint(x)`, `println(x)` and
+  `eprintln(x)` are rejected with `E1021`, an invalid argument of an intrinsic
+  (no new code). The message names the labelled form: "`println` names the kind
+  of its value: write `println(string: x)`", with the label of the analysed type
+  of `x` (`string`, `int`, `bool` or `buffer`). The error spans the call. It
+  carries a structured fix with the argument and role as written: `println(LABEL:
+  x)` for `print(x)` and `println(x)`, `eprintln(LABEL: x)` for `eprint(x)` and
+  `eprintln(x)`, and, for a buffer, which an unlabelled `print` or `eprint`
+  never ended with a newline, `print(buffer: x)` or `eprint(buffer: x)`. The fix
+  is `safe` when the type names a label and `review` when it does not. The
+  unlabelled form accepts only a `String`, an `Int`, a `Bool` or a `Buffer`, so
+  the label `byte` cannot occur: a `u8` value without a label is an ordinary
+  type error. In 0.5.0 (bug #197) `print` and `eprint` moved to this rule when
+  `E1154` was retired, so console output has one form. A call of a verb that
+  `std::io` declared and no longer declares (`io::println(text: s)`,
+  `print_int`, `printb`, `printlnb`, `eprint`, `eprintln`, `eprint_int`,
+  `io::flush()`) has no special handling: it is an unknown verb (`E1069`), and
+  `print(text: s)` and `println(text: s)` an unknown parameter (`E1012`).
 
 The console names `print`, `eprint`, `println`, `eprintln` and `flush` are
 reserved for top-level verbs (REQ-TYPE-0017, ADR-0134), so no verb of a program
 can receive a console call.
 
-`E1154` is retired in 0.4.0 with the forms it reports (REQ-STD-0007).
+`E1154` was retired in 0.5.0 (bug #197, REQ-STD-0007) with the forms it reported;
+its number stays in the registry's retired list (ADR-0123).

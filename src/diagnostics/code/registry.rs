@@ -33,6 +33,7 @@ impl DiagnosticCode {
         DiagnosticCode("E1107"),
         DiagnosticCode("E1111"),
         DiagnosticCode("E1150"),
+        DiagnosticCode("E1154"),
     ];
 }
 
@@ -222,7 +223,6 @@ diagnostic_codes! {
     INVALID_BINDING_ROLE = "E1151",
     METHOD_CALL_FORM = "E1152",
     AMBIGUOUS_RECEIVER_CALL = "E1153",
-    CONSOLE_FORM_CHANGED = "E1154",
     AMBIGUOUS_UNQUALIFIED_NAME = "E1155",
     DUPLICATE_PERFORMANCE = "E1156",
     STRICT_CONFIGURATION_FAILURE = "E1800",

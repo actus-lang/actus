@@ -12,8 +12,11 @@ Proposed. The owner took the decisions listed under "Decisions taken
 (2026-12-06)". Implementation status: step 2 of "Steps" is implemented in the
 compiler: [O8] as REQ-PKG-0073 and REQ-PKG-0074, [O9] as REQ-PKG-0075,
 REQ-PKG-0076 and REQ-PKG-0077, and the archive test of [O12] as
-REQ-PKG-0078. The other steps are not implemented. The rules are labelled
-[O1] to [O21]. A rule that the compiler
+REQ-PKG-0078. Step 3 is implemented in `actus-lang/registry` (the verifier,
+the rebuild, the upload over a list of stores, the copy job, their actions and
+the templates and operations guide for the index repository), with its own
+tests. Steps 4 and 5 and phase 2 are not implemented. The rules are labelled
+[O1] to [O22]. A rule that the compiler
 enforces gets its `REQ-PKG-<NNNN>` identifier in the step that implements it,
 as in ADR-0141. A rule that only the registry repositories enforce is verified
 by the tests of those repositories and is traced there; it gets no identifier
@@ -83,10 +86,15 @@ phase 2 service lands in `actus-lang/registry` without moving anything.
 never run on `pull_request_target`. A job that holds a secret never consumes
 an artifact that a pull request job produced.
 
-[O4] The job that writes the storage runs only on a push to the default
-branch, in a protected environment that holds the storage key. The key can
-write the registry bucket and nothing else. The job does not trust anything
-the pull request jobs built: it builds the archive again ([O11]).
+[O4] Publishing after a merge is two jobs, both only on a push to the
+default branch. The job `rebuild` holds no secret: it builds every new
+version again from its recorded commit ([O11]), which runs the package's own
+tests, and hands the archives to the next job as a workflow artifact. The job
+`upload` runs in a protected environment that holds the storage key, which can
+write the registry bucket and nothing else. It runs no package code and no
+compiler: it uploads an archive only when its `sha256` equals the merged index
+line, so the bytes are the ones the reviewed line names whoever built them. It
+uses nothing that a pull request job built.
 
 [O5] The default branch is protected: no direct pushes, required checks, a
 merge queue. `CODEOWNERS` requires a maintainer's review for `.github/`,
@@ -100,8 +108,12 @@ and names can be renamed and later taken by another account. So the registry
 binds each owner to the numeric id of its account in `accounts/<owner>`:
 
 ```json
-{"provider": "github", "id": 1234567, "kind": "user"}
+{"id":1234567,"kind":"user","provider":"github"}
 ```
+
+Every record of the registry (an index line, a provenance, account or source
+record) is compact JSON on one line with its keys in alphabetical order and a
+newline at the end, so a record has exactly one byte form.
 
 The record is written by the first publication of the owner, from the GitHub
 API, and reviewed under [O5]. A later publication whose account id differs
@@ -199,8 +211,9 @@ directory for the author to inspect.
 recorded commit and runs `actus publish --package` with the registry compiler
 ([O15]) on it. The index line it writes must equal the line of the pull
 request, byte for byte; on a difference the verifier names the field and the
-expected value. The job of [O4] does the same again after the merge, checks
-that the `sha256` equals the merged line, and only then uploads. What is
+expected value. The job `rebuild` of [O4] does the same again after the
+merge, and the job `upload` checks that each archive's `sha256` equals the
+merged line before it uploads. What is
 published is always what the registry built from public source.
 
 [O12] The archive format is a frozen contract. The archive is deterministic
@@ -279,6 +292,18 @@ its GitHub App, and the upload job of [O4] stays the only writer of the
 storage. A direct publication and a yank in phase 2 are therefore in the same
 audit record as a phase 1 pull request.
 
+[O22] Agents use the registry through the compiler's own MCP server,
+`actus mcp`, not through a separate service. Its registry tools wrap the
+commands that already exist: searching, the facts of a package (versions,
+owner, effects, public verbs with their roles), `actus add`, `actus lock
+--upgrade`, and preparing a publication with `actus publish --package`. A
+tool never publishes or yanks: both act outside the project and cannot be
+undone, so a person confirms them. Text that a package author wrote (a README,
+a docstring) is returned marked as data, apart from the facts the compiler
+computes. A static registry cannot list its packages, so the job `upload`
+also writes a search catalog, `search.json`, from the index; its form, and the
+tools, are decided in their own record before they are built.
+
 ### Steps
 
 1. This record (no code).
@@ -294,7 +319,7 @@ audit record as a phase 1 pull request.
    from the index before the registry opens. The repair procedure of [O14] is
    run once.
 
-Phase 2 ([O17] to [O21]) starts after the registry is open.
+Phase 2 ([O17] to [O22]) starts after the registry is open.
 
 ## What changes for a user
 
@@ -329,6 +354,10 @@ Phase 2 ([O17] to [O21]) starts after the registry is open.
 10. No paid second store is run yet. The upload works over a list of stores so
     that one can be added later without a code change, Backblaze B2 with
     Object Lock being the preferred one ([O14]).
+11. Publishing after a merge is a job without secrets that rebuilds and a
+    job with the storage key that only checks checksums and uploads ([O4]).
+12. Agents reach the registry through `actus mcp`; publishing and yanking
+    stay with a person ([O22]).
 
 ## Consequences
 

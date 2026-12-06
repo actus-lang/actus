@@ -4,16 +4,14 @@ use crate::semantic::ConsoleFormRewrite;
 use super::source_tokens::FileTokens;
 use super::suggestion::{SuggestedEdit, SuggestedFix, SuggestionApplicability};
 
-/// The fix of a call of a removed `std::io` console verb (`E1154`, REQ-STD-0011,
-/// REQ-STD-0012): the call is written with the console call and the label of the
-/// new form, and keeps its other arguments.
+/// The fix of an unlabelled console call (`E1021`, REQ-STD-0017): the call is
+/// written with the console call and the label of the labelled form.
 ///
 /// The error spans the whole call. The fix replaces the callee, with its path
 /// when it has one, by the name of the intrinsic. When the new form has another
 /// label than the one written, it replaces that label, or writes it in front of
 /// an argument that was written without one. It is `Safe` when the analyzer
-/// found that the call is a statement that drops its value (REQ-STD-0012); a call
-/// whose `Result` is used is `Review`.
+/// found a label for the type of the value; otherwise it is `Review`.
 pub(super) fn use_console_form(
     error_span: SourceSpan,
     rewrite: &ConsoleFormRewrite,
