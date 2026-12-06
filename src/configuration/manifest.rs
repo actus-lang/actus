@@ -49,6 +49,9 @@ pub(crate) struct PackageManifest {
     /// The lowest compiler version that builds the package, written in the
     /// index line when the package is published (ADR-0139 rule R11).
     pub(crate) minimum_compiler: Option<String>,
+    /// The source repository of the package, `https://github.com/<account>/<repository>`
+    /// (ADR-0142 rule O8). Optional; `actus publish --package` requires it.
+    pub(crate) repository: Option<String>,
     /// The removed `[package] dependencies` key: naming it is an error that
     /// shows where dependencies are declared.
     #[serde(rename = "dependencies")]
@@ -308,35 +311,13 @@ fn validate_package(
             .at_key("package.entry"));
     }
     validate_package_kind(manifest)?;
-    validate_minimum_compiler(manifest)?;
+    super::package_keys::validate_minimum_compiler(manifest)?;
+    super::package_keys::validate_repository(manifest)?;
     if manifest.package.source_root.as_deref().is_some_and(|value| value.trim().is_empty()) {
         return Err(ConfigurationError::new(
             "Actus.toml package.source_root must not be empty".to_owned(),
         )
         .at_key("package.source_root"));
-    }
-    Ok(())
-}
-
-/// A package whose `minimum_compiler` is newer than the running compiler is
-/// refused: it needs a compiler this one is not (`E1800`, at the value). A
-/// value that is not a version is reported where the manifest is published.
-///
-/// REQ-PKG-0069
-fn validate_minimum_compiler(manifest: &ActusManifest) -> Result<(), ConfigurationError> {
-    let Some(text) = manifest.package.minimum_compiler.as_deref() else { return Ok(()) };
-    let (Ok(needed), Ok(running)) = (
-        crate::package_identity::Version::parse(text),
-        crate::package_identity::Version::parse(env!("CARGO_PKG_VERSION")),
-    ) else {
-        return Ok(());
-    };
-    if needed > running {
-        return Err(ConfigurationError::new(format!(
-            "the package `{}` needs actus >= {needed}; this is actus {running}",
-            manifest.package.name
-        ))
-        .at_key("package.minimum_compiler"));
     }
     Ok(())
 }

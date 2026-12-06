@@ -8,6 +8,7 @@ use super::index_line::index_line;
 use super::index_state::read_existing;
 use super::output::{Publication, write_output};
 use super::rules::{check_look_alike, check_manifest, check_version_is_new};
+use super::source::{Source, read_source};
 use crate::configuration::publishable_manifest;
 use crate::package_identity::{PackageName, Version};
 use crate::package_interface::package_interface;
@@ -49,6 +50,8 @@ pub struct PublishReport {
     pub index: PathBuf,
     pub owner_names: PathBuf,
     pub archive: PathBuf,
+    /// The provenance record (ADR-0142 rule O9).
+    pub provenance: PathBuf,
 }
 
 /// Checks the package against the rules of the registry and writes the
@@ -70,10 +73,11 @@ pub fn publish_package(
     let manifest = publishable_manifest(request.manifest)
         .map_err(|error| PublishError::new("manifest", error.to_string()))?;
     check_manifest(&manifest, &package)?;
+    let project = request.manifest.parent().unwrap_or_else(|| Path::new("."));
+    let source = read_source(project)?;
     let existing = read_existing(request.registry_url, &package, request.offline)?;
     check_version_is_new(&existing.entries, &package, &manifest.version)?;
     check_look_alike(&existing.owner_names, &package)?;
-    let project = request.manifest.parent().unwrap_or_else(|| Path::new("."));
     refuse_output_inside(project, request.out)?;
     run_gates(gates, project)?;
     let interface = package_interface(&manifest.source_root)
@@ -88,7 +92,7 @@ pub fn publish_package(
     )?;
     let scratch = request.out.with_extension("archive.tmp");
     let result =
-        build_and_write(request, &package, &manifest, &existing, &interface, project, &scratch);
+        build_and_write(request, &package, &manifest, &existing, &interface, &scratch, &source);
     let _ = fs::remove_file(&scratch);
     result
 }
@@ -99,9 +103,10 @@ fn build_and_write(
     manifest: &crate::configuration::PublishableManifest,
     existing: &super::index_state::ExistingIndex,
     interface: &crate::package_interface::PackageInterface,
-    project: &Path,
     scratch: &Path,
+    source: &Source,
 ) -> Result<PublishReport, PublishError> {
+    let project = request.manifest.parent().unwrap_or_else(|| Path::new("."));
     let archive = create_package_archive(project, scratch)
         .map_err(|error| PublishError::new("archive", error.to_string()))?;
     let line = index_line(package, manifest, request.compiler, &archive.checksum, interface);
@@ -115,6 +120,7 @@ fn build_and_write(
         owner_names: &existing.owner_names,
         line: &line,
         archive: scratch,
+        provenance: &provenance_record(source, manifest),
     })?;
     Ok(PublishReport {
         package: package.to_string(),
@@ -126,7 +132,33 @@ fn build_and_write(
         index: files.index,
         owner_names: files.owner_names,
         archive: files.archive,
+        provenance: files.provenance,
     })
+}
+
+/// The provenance record of a publication: one JSON object with the keys
+/// `commit`, `directory`, `repository` and `tag` in this order, and a newline.
+/// The tag is `v<version>` at the root of the repository and
+/// `<directory>/v<version>` below it.
+///
+/// REQ-PKG-0077
+fn provenance_record(
+    source: &Source,
+    manifest: &crate::configuration::PublishableManifest,
+) -> String {
+    let tag = if source.directory.is_empty() {
+        format!("v{}", manifest.version)
+    } else {
+        format!("{}/v{}", source.directory, manifest.version)
+    };
+    let repository = manifest.repository.as_deref().unwrap_or_default();
+    let record = serde_json::json!({
+        "commit": source.commit,
+        "directory": source.directory,
+        "repository": repository,
+        "tag": tag,
+    });
+    format!("{record}\n")
 }
 
 /// The output directory may not be inside the package, where its files would

@@ -707,6 +707,39 @@ earlier phase and is unchanged.
   line records the version of the compiler that publishes. See
   [Compiler versions](#compiler-versions).
 
+### The repository and the commit
+
+A package that is published to a remote registry names its source in
+`Actus.toml`:
+
+```toml
+[package]
+name = "wire"
+version = "1.2.0"
+kind = "library"
+repository = "https://github.com/work/wire"
+```
+
+`repository` is exactly `https://github.com/<account>/<repository>`. The
+account has ASCII letters, digits and single hyphens, and at most 39
+characters. The repository name has ASCII letters, digits, `.`, `_` and `-`.
+There is no trailing `/`, no `.git`, no query and no fragment. The key is
+optional for every other command. The directory of the package inside the
+repository is not written in the manifest; `actus publish` reads it from git.
+
+The registry builds the package again from the commit that you publish, so the
+package has to be in a git repository, and the work tree has to hold the files
+that the archive holds. `actus publish --package` runs `git` and refuses when:
+
+- the package is not inside a git work tree, `git` cannot be started, or the
+  repository has no commit;
+- a file that the archive holds is untracked, ignored by git, or different from
+  `HEAD`, staged or not. The error lists the files.
+
+A file that the archive does not hold, such as `notes.txt` at the package root,
+may change freely. There is no option to skip these rules. The local
+`actus publish` without `--package` does not read git.
+
 ### The gates
 
 The gates run in order. The first one that fails stops the publication with
@@ -715,9 +748,10 @@ its name and its reason, before anything is written.
 | Gate | What it requires |
 |---|---|
 | `package name` | `--package` is a valid `<owner>/<name>`, neither the owner `actus` nor the names `std` and `core`, and the manifest names the same package. |
-| `manifest` | The manifest is read. A git source is refused here (phase 1 has none; every other command reports a `git` key as an unknown field, `E1800`). |
+| `manifest` | The manifest is read. A git source is refused here (phase 1 has none; every other command reports a `git` key as an unknown field, `E1800`). The key `repository` is required. |
 | `package kind` | `kind = "library"`. |
 | `path dependency` | No `path` dependency. |
+| `source` | The package is in a git work tree with a commit, and every file the archive holds is committed and unchanged. |
 | `registry` | `config.json`, the index file of the package and `owners/<owner>` can be read. |
 | `version` | The version is not published yet. A published version is never changed. |
 | `look-alike name` | The name is not equal, without `_`, to another name of the owner. |
@@ -726,7 +760,7 @@ its name and its reason, before anything is written.
 | `test --strict` | `actus test --strict` passes. |
 | `interface` | The version step is large enough for the changes (see below). |
 
-The gate `package kind` runs before the registry is read. `actus conformance`
+The gates `package kind` and `source` run before the registry is read. `actus conformance`
 scans the repository of the compiler and is not a gate.
 
 For example, a manifest that names the wrong version fails at `version`:
@@ -839,6 +873,7 @@ directory: /work/wire/target/actus-publish/work-wire/1.1.1
   index/work/wire
   owners/work
   archives/work/wire/1.1.1.tar
+  provenance/work/wire/1.1.1.json
 copy these files to the index repository and open a pull request
 ```
 
@@ -846,6 +881,15 @@ copy these files to the index repository and open a pull request
 - `owners/<owner>` holds the names of the owner, with this name added.
 - The archive is at the path that the `dl` template of the registry names, below
   the base URL of the registry.
+- `provenance/<owner>/<name>/<version>.json` records where the version was
+  built from: one line of JSON with the keys `commit`, `directory`,
+  `repository` and `tag`, in this order, followed by a newline. For example
+  `{"commit":"<40 hex digits>","directory":"libs/wire","repository":"https://github.com/work/wire","tag":"libs/wire/v1.1.1"}`.
+  `commit` is the commit of `HEAD`. `directory` is the directory of the package
+  relative to the root of the work tree, with `/` separators, and is empty at
+  the root. The tag is `v<version>` at the root and `<directory>/v<version>`
+  below it. The registry trusts the commit, not the tag, because a tag can be
+  moved.
 
 The index line has the keys in alphabetical order, so the line is the same each
 time. The line records `name`, `version`, `sha256` of the archive, `compiler`,

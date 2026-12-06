@@ -481,17 +481,20 @@ deterministic archive and computes its checksum, interface hash and effect set.
   may not be inside the package except below `target`. Nothing is uploaded.
   The directory it writes is what the pull request to the index repository
   contains: `index/<owner>/<name>` (the lines already published, then the new
-  one), `owners/<owner>` (the names of the owner, with this name) and the
+  one), `owners/<owner>` (the names of the owner, with this name), the
   archive at the path the registry's `dl` template names, below the registry's
-  base URL. The registry is read through the transports of [R1]; with
-  `--offline` only a registry that is a directory (a checkout of the index
+  base URL, and `provenance/<owner>/<name>/<version>.json`, the record of the
+  commit it was built from (ADR-0142, REQ-PKG-0077). The registry is read
+  through the transports of [R1]; with `--offline` only a registry that is a directory (a checkout of the index
   repository) is read.
 - [REQ-PKG-0052] The gates run in order and the first one that fails stops the
   publication with its name and its reason, before anything is written. The
   gates are, in this order: `package name` (the name of `--package`), `manifest`
-  (the manifest is read; a git source is refused here), `package kind`
-  (REQ-PKG-0062), `path dependency`, `registry` (the index and the names file
-  are read), `version`, `look-alike name`, `output` (the directory is not inside
+  (the manifest is read; a git source is refused here, and the key `repository`
+  is required, REQ-PKG-0074), `package kind` (REQ-PKG-0062), `path dependency`,
+  `source` (the package is in a git work tree and the files the archive holds
+  are committed, REQ-PKG-0075, REQ-PKG-0076), `registry` (the index and the
+  names file are read), `version`, `look-alike name`, `output` (the directory is not inside
   the package), `check --strict`, `test --strict`, `interface`, and `archive`. `check --strict` carries
   the documentation rule (E1840) and the source-limit and structure findings of
   a package, so it is the conformance gate of a package; `actus conformance`
