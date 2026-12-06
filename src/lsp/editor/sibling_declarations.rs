@@ -8,12 +8,12 @@
 //! module, and only names and ranges are taken from their syntax: no role and
 //! no state is decided here.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use crate::ast::Program;
 use crate::lexer::{SourceSpan, scan};
 use crate::parser::parse;
+use crate::project_check::OpenSources;
 
 use super::definition::{identifier_span, top_level_span};
 use super::package_analysis::{PackageAnalysis, same_file};
@@ -37,7 +37,7 @@ pub(super) struct DeclarationSite {
 pub(super) fn declaration_site(
     current: &Path,
     name: &str,
-    overlays: &HashMap<PathBuf, String>,
+    overlays: &OpenSources,
     package: Option<&PackageAnalysis>,
 ) -> Option<DeclarationSite> {
     if let Some(files) = checked_files(current, package) {
@@ -61,7 +61,7 @@ pub(super) fn declaration_site(
 /// The names the sibling files of `current` declare.
 pub(super) fn declared_names(
     current: &Path,
-    overlays: &HashMap<PathBuf, String>,
+    overlays: &OpenSources,
     package: Option<&PackageAnalysis>,
 ) -> Vec<String> {
     if let Some(files) = checked_files(current, package) {
@@ -81,7 +81,7 @@ pub(super) fn declared_names(
 /// types and the verbs that take them.
 pub(super) fn sibling_programs(
     current: &Path,
-    overlays: &HashMap<PathBuf, String>,
+    overlays: &OpenSources,
     package: Option<&PackageAnalysis>,
 ) -> Vec<Program> {
     let files: Vec<SiblingFile> = match checked_files(current, package) {
@@ -113,7 +113,7 @@ fn checked_files<'a>(
 /// The `.act` files of the module directory of `current`, other than it, with
 /// the text of the open documents: none when the directory is not a module
 /// directory, whose facade is the file named like it.
-fn scanned_files(current: &Path, overlays: &HashMap<PathBuf, String>) -> Vec<SiblingFile> {
+fn scanned_files(current: &Path, overlays: &OpenSources) -> Vec<SiblingFile> {
     let Some(directory) = current.parent() else { return Vec::new() };
     let Some(facade) = directory.file_name().map(|name| format!("{}.act", name.to_string_lossy()))
     else {

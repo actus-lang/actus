@@ -221,6 +221,7 @@ fn build_compilation_plan_with_overlays_and_scope_check(
     )?;
     validate_symbol_collisions(&local_declarations, &units)?;
     super::super::scope::validate_plan_scopes(&units)?;
+    super::super::scope::validate_root_ambiguity(program, &units)?;
     let mut plan = ModuleCompilationPlan {
         local: Program {
             file_metadata: program.file_metadata.clone(),

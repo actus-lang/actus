@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
+use crate::integrity::is_sha256_checksum;
 use crate::packaging::verify_archive_checksum;
 
 use super::RegistryError;
@@ -20,9 +21,18 @@ impl TrustPolicy {
         Self { trusted_checksums: checksums.into_iter().collect(), require_trusted_checksum: true }
     }
 
+    /// Accepts an archive only when `checksum` is a sha256 checksum of the
+    /// written form and equals the checksum of the archive's bytes.
+    ///
+    /// REQ-PKG-0001
     pub fn verify_archive(&self, archive: &Path, checksum: &str) -> Result<(), RegistryError> {
         if checksum.is_empty() {
             return Err(RegistryError("TrustPolicy: package checksum is required".to_owned()));
+        }
+        if !is_sha256_checksum(checksum) {
+            return Err(RegistryError(format!(
+                "TrustPolicy: package checksum `{checksum}` is not of the form `sha256:<64 hex digits>`"
+            )));
         }
         verify_archive_checksum(archive, checksum)
             .map_err(|error| RegistryError(format!("TrustPolicy: {error}")))?;

@@ -217,8 +217,9 @@ fn dependency_project_at(name: &str, directory: &str, path: &str) -> PathBuf {
     write(
         &base,
         &format!("{directory}/Actus.toml"),
-        "[package]\nname = \"foo\"\nversion = \"1.2.0\"\n",
+        "[package]\nname = \"foo\"\nversion = \"1.2.0\"\nkind = \"library\"\n",
     );
+    write(&base, &format!("{directory}/src/lib.act"), "open foo;\n");
     write(&base, &format!("{directory}/src/foo/foo.act"), "open ops;\n");
     write(
         &base,

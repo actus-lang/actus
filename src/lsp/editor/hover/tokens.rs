@@ -25,6 +25,17 @@ pub(super) fn identifier_at(tokens: &[Token], offset: usize) -> Option<(String, 
     })
 }
 
+/// The namespace written right before the name at `span` (`left` of
+/// `left::Header`), which names the module the declaration belongs to.
+pub(super) fn qualifier_before(tokens: &[Token], span: SourceSpan) -> Option<String> {
+    let index = tokens.iter().position(|token| token.span == span)?;
+    let [namespace, separator] = tokens.get(index.checked_sub(2)?..index)? else { return None };
+    match (&namespace.kind, &separator.kind) {
+        (TokenKind::Identifier(name), TokenKind::ColonColon) => Some(name.clone()),
+        _ => None,
+    }
+}
+
 pub(super) fn operator_at(tokens: &[Token], offset: usize) -> Option<(&'static str, SourceSpan)> {
     tokens.iter().find_map(|token| {
         if token.span.start > offset || offset > token.span.end {

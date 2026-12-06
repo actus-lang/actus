@@ -131,7 +131,9 @@ impl DynamicDispatch {
         });
         let Some(first) = slots.first() else { return };
         let target_name = first.perform.target.stable_symbol_name();
-        let Ok(symbol) = crate::codegen::vtable_symbol(first.namespace, role, &target_name) else {
+        let role_name = first.perform.role_symbol_name();
+        let Ok(symbol) = crate::codegen::vtable_symbol(first.namespace, &role_name, &target_name)
+        else {
             return;
         };
         let receiver_by_address = slots.iter().all(|performer| {
@@ -191,9 +193,11 @@ impl DynamicDispatch {
     }
 }
 
-/// The name of a role without the namespace it was imported through.
+/// REQ-MOD-0013, REQ-CG-0012: the name a role is dispatched by. Plan annotation spells every role
+/// by its identity (`Speaker`, or `wire_home::Speaker` when two modules declare one), so the
+/// spelling is the key: dropping a qualifier would make two roles of one name one role.
 pub(crate) fn plain_role(name: &str) -> &str {
-    name.rsplit_once("::").map_or(name, |(_, member)| member)
+    name
 }
 
 fn role_method_names(

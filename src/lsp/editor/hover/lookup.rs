@@ -1,11 +1,7 @@
-use std::collections::HashMap;
-use std::path::PathBuf;
-
 use crate::ast::{GenericParamKind, Program, TopLevelDecl};
-use crate::configuration::CompilerConfiguration;
 use crate::lexer::{SourceSpan, Token};
-use crate::modules::ModuleResolver;
 use crate::parser::parse;
+use crate::project_check::OpenSources;
 use crate::semantic::{AccessState, OwnershipState};
 use crate::target::TargetSpec;
 
@@ -14,16 +10,22 @@ use super::formatting::{
     block_info, declaration_documentation, declaration_signature, format_markdown, pack_field_info,
     parameter_info, role_name, type_name,
 };
+use super::identity;
+use super::imports::imported_infos;
 use super::model::SymbolInfo;
-use super::tokens::{identifier_at, operator_at, range};
+use super::tokens::{identifier_at, operator_at, qualifier_before, range};
+use crate::lsp::editor::package_analysis::PackageAnalysis;
 use crate::lsp::workspace::position::{LineIndex, LspPosition};
 
+/// `analysis` is the analysis of the current text of the document when its package
+/// checks: it names the declaration of a type or a verb by identity.
 pub(in crate::lsp) fn find_hover(
     uri: &str,
     source: &str,
     position: &LspPosition,
-    overlays: &HashMap<PathBuf, String>,
+    overlays: &OpenSources,
     target: &TargetSpec,
+    analysis: Option<&PackageAnalysis>,
 ) -> Option<super::HoverInfo> {
     let tokens = crate::lexer::scan(source).0;
     let offset = LineIndex::new(source).byte_offset(source, position)?;
@@ -33,48 +35,105 @@ pub(in crate::lsp) fn find_hover(
             range: range(source, span),
         });
     }
-    if let Some(token) = tokens.iter().find(|token| {
-        token.span.start <= offset
-            && offset <= token.span.end
-            && matches!(token.kind, crate::lexer::TokenKind::True | crate::lexer::TokenKind::False)
-    }) {
-        return Some(super::HoverInfo {
-            contents: "```actus\ntype Bool\n```".to_owned(),
-            range: range(source, token.span),
-        });
+    if let Some(hover) = boolean_literal_hover(source, &tokens, offset) {
+        return Some(hover);
     }
     let (name, name_span) = identifier_at(&tokens, offset)?;
     let program = target_program(&tokens, target)?;
-    if crate::ast::primitive_type(&name).is_some() {
-        return Some(super::HoverInfo {
-            contents: format!("```actus\ntype {name}\n```"),
-            range: range(source, name_span),
-        });
+    let named = Named {
+        uri,
+        source,
+        tokens: &tokens,
+        program: &program,
+        name: &name,
+        span: name_span,
+        offset,
+    };
+    leading_hover(&named).or_else(|| declaration_hover(&named, overlays, target, analysis))
+}
+
+/// The name under the cursor, with the text and the program it is in.
+struct Named<'a> {
+    uri: &'a str,
+    source: &'a str,
+    tokens: &'a [Token],
+    program: &'a Program,
+    name: &'a str,
+    span: SourceSpan,
+    offset: usize,
+}
+
+/// A primitive type, an arena place, an argument role or a binding.
+fn leading_hover(named: &Named<'_>) -> Option<super::HoverInfo> {
+    let Named { source, tokens, program, name, span, offset, .. } = *named;
+    let hover = |contents: String| super::HoverInfo { contents, range: range(source, span) };
+    if crate::ast::primitive_type(name).is_some() {
+        return Some(hover(format!("```actus\ntype {name}\n```")));
     }
     if name == "place"
-        && let Some(info) = arena_place_info(source, &program, &tokens, name_span, offset)
+        && let Some(info) = arena_place_info(source, program, tokens, span, offset)
     {
-        return Some(super::HoverInfo {
-            contents: format_markdown(&info, source, info.span.start),
-            range: range(source, name_span),
-        });
+        return Some(hover(format_markdown(&info, source, info.span.start)));
     }
-    if let Some(info) = semantic_argument_role_info(&program, offset) {
+    if let Some(info) = semantic_argument_role_info(program, offset) {
         return Some(super::HoverInfo { contents: info.0, range: range(source, info.1) });
     }
-    if let Some(info) = semantic_binding_info(source, &program, &name, offset) {
-        return Some(super::HoverInfo {
-            contents: format_markdown(&info, source, info.span.start),
-            range: range(source, name_span),
-        });
+    let info = semantic_binding_info(source, program, name, offset)?;
+    Some(hover(format_markdown(&info, source, info.span.start)))
+}
+
+/// A declaration: by identity when the package checks, else by name in the file and
+/// in the imports (several offers are listed, a name written after a module is that
+/// module's, REQ-DIAG-0019).
+fn declaration_hover(
+    named: &Named<'_>,
+    overlays: &OpenSources,
+    target: &TargetSpec,
+    analysis: Option<&PackageAnalysis>,
+) -> Option<super::HoverInfo> {
+    let Named { uri, source, tokens, program, name, span, offset } = *named;
+    let hover = |contents: String| super::HoverInfo { contents, range: range(source, span) };
+    if let Some(analysis) = analysis
+        && let Some(path) = file_uri_to_path(uri)
+        && let Some(contents) = identity::qualified_hover(analysis, &path, offset)
+    {
+        return Some(hover(contents));
     }
-    let mut info = intrinsic_info(&name)
-        .or_else(|| local_info(source, &program, &name, offset))
-        .or_else(|| imported_info(uri, &program, &name, overlays, target))?;
+    let namespace = qualifier_before(tokens, span);
+    // A name written after a module is that module's declaration, never a
+    // declaration of the file that has the same name.
+    let after_module = namespace.as_deref().is_some_and(|namespace| {
+        super::super::definition_imports::is_import_binding(program, namespace)
+    });
+    let local = || (!after_module).then(|| local_info(source, program, name, offset)).flatten();
+    let mut info = match intrinsic_info(name).or_else(local) {
+        Some(info) => info,
+        None => {
+            let mut offers =
+                imported_infos(uri, program, namespace.as_deref(), name, overlays, target);
+            if offers.len() > 1 {
+                return Some(hover(identity::candidates_hover(name, &offers)));
+            }
+            offers.pop()?.1
+        }
+    };
     append_target_details(&mut info, target);
+    Some(hover(format_markdown(&info, source, span.start)))
+}
+
+fn boolean_literal_hover(
+    source: &str,
+    tokens: &[Token],
+    offset: usize,
+) -> Option<super::HoverInfo> {
+    let token = tokens.iter().find(|token| {
+        token.span.start <= offset
+            && offset <= token.span.end
+            && matches!(token.kind, crate::lexer::TokenKind::True | crate::lexer::TokenKind::False)
+    })?;
     Some(super::HoverInfo {
-        contents: format_markdown(&info, source, name_span.start),
-        range: range(source, name_span),
+        contents: "```actus\ntype Bool\n```".to_owned(),
+        range: range(source, token.span),
     })
 }
 
@@ -358,7 +417,11 @@ fn generic_parameter_info(
     })
 }
 
-fn declaration_info(source: &str, declaration: &TopLevelDecl, name: &str) -> Option<SymbolInfo> {
+pub(super) fn declaration_info(
+    source: &str,
+    declaration: &TopLevelDecl,
+    name: &str,
+) -> Option<SymbolInfo> {
     let matches_name = match declaration {
         TopLevelDecl::Verb(value) => value.name == name,
         TopLevelDecl::ExternalVerb(value) => value.name == name,
@@ -387,52 +450,7 @@ fn declaration_info(source: &str, declaration: &TopLevelDecl, name: &str) -> Opt
     })
 }
 
-fn imported_info(
-    uri: &str,
-    program: &Program,
-    name: &str,
-    overlays: &HashMap<PathBuf, String>,
-    target: &TargetSpec,
-) -> Option<SymbolInfo> {
-    let current_path = file_uri_to_path(uri)?;
-    let configuration = CompilerConfiguration::from_input_path_read_only(&current_path).ok()?;
-    let resolver = ModuleResolver::with_dependencies_and_runtime(
-        configuration.source_root(),
-        configuration.dependency_roots(),
-        configuration.runtime_source_root(),
-        configuration.runtime_module_roots(),
-    );
-    for declaration in &program.declarations {
-        let TopLevelDecl::Import(import) = declaration else { continue };
-        let exports =
-            crate::modules::exports_module_with_overlays(&resolver, &import.path, overlays).ok()?;
-        let unit =
-            crate::modules::load_module_unit_with_overlays(&resolver, &import.path, overlays)
-                .ok()?;
-        for source in unit.sources() {
-            let path = source.path();
-            if !exports.symbols.iter().any(|symbol| symbol.name == name && symbol.source == path) {
-                continue;
-            }
-            let module_source = super::super::module_scope::source_for_path(path, overlays)?;
-            let module_program = crate::semantic::filter_program_for_target_checked(
-                &parse(crate::lexer::scan(&module_source).0).ok()?,
-                target,
-            )
-            .ok()?;
-            if let Some(declaration) = module_program
-                .declarations
-                .iter()
-                .find(|declaration| declaration_name(declaration) == Some(name))
-            {
-                return declaration_info(&module_source, declaration, name);
-            }
-        }
-    }
-    None
-}
-
-fn declaration_name(declaration: &TopLevelDecl) -> Option<&str> {
+pub(super) fn declaration_name(declaration: &TopLevelDecl) -> Option<&str> {
     match declaration {
         TopLevelDecl::Verb(value) => Some(&value.name),
         TopLevelDecl::ExternalVerb(value) => Some(&value.name),

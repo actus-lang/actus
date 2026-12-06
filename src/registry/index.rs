@@ -4,6 +4,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use super::RegistryError;
+use crate::integrity::is_sha256_checksum;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct PackageRecord {
@@ -44,7 +45,17 @@ impl PackageIndex {
             .map_err(|error| RegistryError(format!("cannot write package index: {error}")))
     }
 
+    /// Adds an archive record. The checksum of a record is sha256 in the
+    /// written form.
+    ///
+    /// REQ-PKG-0001
     pub fn insert(&mut self, record: PackageRecord) -> Result<(), RegistryError> {
+        if !is_sha256_checksum(&record.checksum) {
+            return Err(RegistryError(format!(
+                "InvalidChecksum: {} {} has the checksum `{}`, which is not of the form `sha256:<64 hex digits>`",
+                record.name, record.version, record.checksum
+            )));
+        }
         if let Some(existing) = self
             .packages
             .iter()

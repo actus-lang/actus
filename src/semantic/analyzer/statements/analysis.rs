@@ -158,6 +158,8 @@ impl Analyzer {
         Ok(())
     }
 
+    /// REQ-COPY-0008: whether an expression is a move-only aggregate, whatever the
+    /// spelling of its type.
     pub(in crate::semantic) fn is_move_only_aggregate(&self, expression: &Expr) -> bool {
         if matches!(expression, Expr::Constructor { arguments, .. } if arguments.is_empty()) {
             return false;
@@ -165,6 +167,8 @@ impl Analyzer {
         let Some(type_name) = self.expression_type_name(expression) else { return false };
         // A generic instance such as `Array[Int, 4]` or `Option[Buffer]` is
         // move-only like its declaration, so only the head of the name counts.
+        // A qualified spelling names the same declaration.
+        let type_name = self.normalize_imported_type_key(&type_name);
         let head = type_name.split('[').next().unwrap_or(&type_name);
         matches!(head, "Buffer" | "Arena" | "Array")
             || self.struct_types.contains_key(head)

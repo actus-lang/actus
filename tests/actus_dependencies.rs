@@ -42,7 +42,11 @@ fn dependency_fixture() -> Fixture {
         "app/src/main.act",
         "import foo; verb main() -> Int { return foo::add(left: 40, right: 2); }\n",
     );
-    fixture.write("foo/Actus.toml", "[package]\nname = \"foo\"\nversion = \"1.2.0\"\n");
+    fixture.write(
+        "foo/Actus.toml",
+        "[package]\nname = \"foo\"\nversion = \"1.2.0\"\nkind = \"library\"\n",
+    );
+    fixture.write("foo/src/lib.act", "open foo;");
     fixture.write("foo/src/foo/foo.act", "open ops;");
     fixture.write(
         "foo/src/foo/ops.act",
@@ -86,7 +90,7 @@ fn records_local_dependency_path_and_content_checksum_in_lockfile() {
         lock.packages.iter().find(|package| package.name == "foo").expect("foo lock entry");
     assert_eq!(package.source.as_deref(), Some("path"));
     assert_eq!(package.path.as_deref(), Some("../foo"));
-    assert!(package.checksum.as_deref().is_some_and(|checksum| checksum.len() == 16));
+    assert!(package.checksum.as_deref().is_some_and(|checksum| checksum.len() == 71));
 }
 
 #[test]
@@ -139,14 +143,30 @@ fn enforces_a_local_dependency_version_constraint() {
     assert!(error.to_string().contains("VersionConflict"));
 }
 
+/// REQ-PKG-0009
 #[test]
-fn rejects_conflicting_dependency_declarations() {
+fn rejects_a_bare_version_string_dependency() {
     let fixture = dependency_fixture();
     fixture.write(
         "app/Actus.toml",
-        "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[package.dependencies]\nfoo = \"1.0.0\"\n\n[dependencies]\nfoo = \"2.0.0\"\n",
+        "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[dependencies]\nfoo = \"2.0.0\"\n",
     );
     let error = CompilerConfiguration::from_manifest(&fixture.root.join("app/Actus.toml"))
-        .expect_err("conflicting declarations must fail");
-    assert!(error.to_string().contains("VersionConflict"));
+        .expect_err("a bare version string must fail");
+    let message = error.to_string();
+    assert!(message.contains("bare version string"), "{message}");
+    assert!(message.contains("package = \"<owner>/<name>\""), "{message}");
+}
+
+/// REQ-PKG-0009
+#[test]
+fn rejects_the_package_dependencies_key() {
+    let fixture = dependency_fixture();
+    fixture.write(
+        "app/Actus.toml",
+        "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[package.dependencies]\nfoo = \"1.0.0\"\n",
+    );
+    let error = CompilerConfiguration::from_manifest(&fixture.root.join("app/Actus.toml"))
+        .expect_err("the removed key must fail");
+    assert!(error.to_string().contains("`[package] dependencies` is not a manifest key"));
 }

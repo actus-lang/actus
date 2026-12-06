@@ -55,6 +55,49 @@ pub fn exports_module_with_overlays(
     Ok(exports)
 }
 
+/// An exported symbol with the declaration it names, as parsed from the file
+/// the module exports it from.
+#[derive(Clone, Debug)]
+pub struct ExportedDeclaration {
+    pub symbol: ExportedSymbol,
+    pub declaration: TopLevelDecl,
+}
+
+/// The declarations of `module_path` that other modules can import: the
+/// exports of [`exports_module_with_overlays`], each with its declaration. The
+/// export rules are the ones of that function; nothing is decided again here.
+///
+/// REQ-PKG-0047
+pub fn exported_declarations(
+    resolver: &ModuleResolver,
+    module_path: &str,
+    overlays: &HashMap<PathBuf, String>,
+) -> Result<Vec<ExportedDeclaration>, ModuleError> {
+    let exports = exports_module_with_overlays(resolver, module_path, overlays)?;
+    let mut parsed: HashMap<PathBuf, Program> = HashMap::new();
+    let mut declarations = Vec::new();
+    for symbol in exports.symbols {
+        if !parsed.contains_key(&symbol.source) {
+            let program = parse_sources(resolver, [symbol.source.as_path()], overlays)?
+                .into_iter()
+                .next()
+                .map(|(_, program)| program);
+            parsed.extend(program.map(|program| (symbol.source.clone(), program)));
+        }
+        let found = parsed.get(&symbol.source).and_then(|program| {
+            program.declarations.iter().find(|declaration| {
+                declaration_is_open(declaration)
+                    && export_identity(declaration)
+                        .is_some_and(|(kind, name)| kind == symbol.kind && name == symbol.name)
+            })
+        });
+        if let Some(declaration) = found {
+            declarations.push(ExportedDeclaration { symbol, declaration: declaration.clone() });
+        }
+    }
+    Ok(declarations)
+}
+
 fn exports_child_module_with_overlays(
     resolver: &ModuleResolver,
     parent_module_path: &str,

@@ -5,9 +5,9 @@
 //! reported instead of being silently skipped.
 
 /// The areas of requirement identifiers, as listed in ADR-0131 section 1.
-pub const AREAS: [&str; 15] = [
+pub const AREAS: [&str; 16] = [
     "LEX", "PARSE", "TYPE", "OWN", "VIEW", "COPY", "CLEAN", "EFF", "MOD", "DIAG", "CLI", "FMT",
-    "STD", "FFI", "CG",
+    "STD", "FFI", "CG", "PKG",
 ];
 
 /// Which family a valid identifier belongs to.

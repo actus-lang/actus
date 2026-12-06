@@ -1,13 +1,19 @@
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
-use super::types::CompilerConfiguration;
+use super::types::{CompilerConfiguration, PackageKind};
 use super::{BackendKind, BuildProfile, ConfigurationError, RuntimeProfile, SourceLimitMode};
 use crate::target::{EntryContract, LinkerFlavor, TargetSpec, TimeProviderContract};
 
 impl CompilerConfiguration {
     pub fn source_root(&self) -> &Path {
         &self.source_root
+    }
+
+    /// The package name as the manifest writes it, which names the modules of
+    /// the program in native symbols (REQ-CG-0018).
+    pub fn package_name(&self) -> &str {
+        &self.package_name
     }
 
     pub fn package_identity(&self) -> &str {
@@ -22,12 +28,45 @@ impl CompilerConfiguration {
         self.project_root.join(super::manifest::MANIFEST_FILE_NAME).is_file()
     }
 
+    /// The root file of the package: `main.act` of a program and `lib.act` of
+    /// a library, inside the source root.
+    ///
+    /// REQ-PKG-0060
     pub fn default_entry_path(&self) -> PathBuf {
-        self.source_root.join("main.act")
+        self.source_root.join(self.package_kind.root_file_name())
+    }
+
+    pub const fn package_kind(&self) -> PackageKind {
+        self.package_kind
+    }
+
+    /// The failure of `actus run` or `actus build` (`action` is `run` or
+    /// `build`) on a library, which has no entry verb: `E1807`, at the `kind`
+    /// key of the manifest. `None` for a program.
+    ///
+    /// REQ-PKG-0061, REQ-PKG-0065
+    pub fn library_refusal(&self, action: &str) -> Option<ConfigurationError> {
+        (self.package_kind == PackageKind::Library).then(|| {
+            ConfigurationError::coded(
+                crate::diagnostics::DiagnosticCode::LIBRARY_HAS_NO_ENTRY_VERB.as_str(),
+                format!(
+                    "`{}` is a library (kind = \"library\"): it has no main verb to {action}",
+                    self.package_identity
+                ),
+            )
+            .at_key("package.kind")
+            .in_manifest(&self.project_root.join(super::manifest::MANIFEST_FILE_NAME))
+        })
     }
 
     pub fn dependency_roots(&self) -> &std::collections::BTreeMap<String, PathBuf> {
         &self.dependency_roots
+    }
+
+    /// The canonical package of each local dependency name, which names the
+    /// package in native symbols (REQ-CG-0018).
+    pub fn canonical_packages(&self) -> &std::collections::BTreeMap<String, String> {
+        &self.canonical_packages
     }
 
     pub fn linker(&self) -> &OsStr {
@@ -86,6 +125,7 @@ impl CompilerConfiguration {
         self.source_limits
     }
 
+    /// The entry verb the manifest names. A library names none.
     pub fn entry_symbol(&self) -> Option<&str> {
         self.entry_symbol.as_deref()
     }

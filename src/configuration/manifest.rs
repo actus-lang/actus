@@ -1,10 +1,10 @@
-use std::fmt::{Display, Formatter};
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
 use super::ConfigurationError;
-use super::dependencies::DependencySpec;
+use super::dependency_source::DependencySpec;
+pub use crate::package_identity::RuntimeProfile;
 
 pub(crate) const MANIFEST_FILE_NAME: &str = "Actus.toml";
 pub(crate) const LOCK_FILE_NAME: &str = "Actus.lock";
@@ -16,6 +16,11 @@ pub(crate) struct ActusManifest {
     pub(crate) package: PackageManifest,
     #[serde(default)]
     pub(crate) dependencies: std::collections::BTreeMap<String, DependencySpec>,
+    /// Registry names and their base URLs (ADR-0139 rule R5).
+    /// The directory of vendored archives (ADR-0139 rule R10).
+    pub(crate) vendor: Option<VendorManifest>,
+    #[serde(default)]
+    pub(crate) registries: std::collections::BTreeMap<String, String>,
     #[serde(default)]
     pub(crate) build: BuildManifest,
     #[serde(default)]
@@ -26,15 +31,43 @@ pub(crate) struct ActusManifest {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+pub(crate) struct VendorManifest {
+    pub(crate) directory: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct PackageManifest {
     pub(crate) name: String,
     pub(crate) version: String,
     pub(crate) edition: Option<String>,
     pub(crate) entry: Option<String>,
+    /// `"program"` (the default) or `"library"` (ADR-0140, REQ-PKG-0059).
+    pub(crate) kind: Option<String>,
     pub(crate) source_root: Option<String>,
     pub(crate) source_limits: Option<SourceLimitMode>,
-    #[serde(default)]
-    pub(crate) dependencies: std::collections::BTreeMap<String, String>,
+    /// The lowest compiler version that builds the package, written in the
+    /// index line when the package is published (ADR-0139 rule R11).
+    pub(crate) minimum_compiler: Option<String>,
+    /// The removed `[package] dependencies` key: naming it is an error that
+    /// shows where dependencies are declared.
+    #[serde(rename = "dependencies")]
+    #[allow(dead_code)] // only to name the key; reading it is always an error
+    pub(crate) removed_dependencies: Option<RemovedPackageDependencies>,
+}
+
+/// The value of the removed `[package] dependencies` key. It never reads: any
+/// value is a configuration error.
+///
+/// REQ-PKG-0009
+pub(crate) enum RemovedPackageDependencies {}
+
+impl<'de> Deserialize<'de> for RemovedPackageDependencies {
+    fn deserialize<D: serde::Deserializer<'de>>(_deserializer: D) -> Result<Self, D::Error> {
+        Err(serde::de::Error::custom(
+            "`[package] dependencies` is not a manifest key; declare dependencies in `[dependencies]` as `<name> = { package = \"<owner>/<name>\", version = \"<requirement>\" }` or `<name> = { path = \"<directory>\" }`",
+        ))
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, serde::Serialize)]
@@ -64,15 +97,6 @@ pub(crate) struct BuildManifest {
     pub(crate) library_paths: Vec<String>,
     #[serde(default)]
     pub(crate) libraries: Vec<LibraryManifest>,
-}
-
-#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, serde::Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum RuntimeProfile {
-    #[default]
-    Core,
-    Std,
-    Freestanding,
 }
 
 #[derive(Deserialize)]
@@ -115,17 +139,6 @@ impl RuntimeTargetClass {
                 | (Self::Hosted, crate::target::EntryContract::Hosted)
                 | (Self::Freestanding | Self::Embedded, crate::target::EntryContract::Freestanding)
         )
-    }
-}
-
-impl Display for RuntimeProfile {
-    fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
-        let name = match self {
-            Self::Core => "core",
-            Self::Std => "std",
-            Self::Freestanding => "freestanding",
-        };
-        formatter.write_str(name)
     }
 }
 
@@ -262,7 +275,9 @@ pub(crate) fn validate(
     validate_package(manifest, allow_compiler_owned_std)?;
     validate_build(manifest)?;
     validate_libraries(manifest)?;
-    validate_runtime_manifest(manifest)
+    validate_runtime_manifest(manifest)?;
+    super::registries::validate_registries(&manifest.registries)?;
+    super::dependency_source::dependency_sources(manifest).map(|_| ())
 }
 
 fn validate_package(
@@ -292,11 +307,51 @@ fn validate_package(
         return Err(ConfigurationError::new("Actus.toml entry must not be empty".to_owned())
             .at_key("package.entry"));
     }
+    validate_package_kind(manifest)?;
+    validate_minimum_compiler(manifest)?;
     if manifest.package.source_root.as_deref().is_some_and(|value| value.trim().is_empty()) {
         return Err(ConfigurationError::new(
             "Actus.toml package.source_root must not be empty".to_owned(),
         )
         .at_key("package.source_root"));
+    }
+    Ok(())
+}
+
+/// A package whose `minimum_compiler` is newer than the running compiler is
+/// refused: it needs a compiler this one is not (`E1800`, at the value). A
+/// value that is not a version is reported where the manifest is published.
+///
+/// REQ-PKG-0069
+fn validate_minimum_compiler(manifest: &ActusManifest) -> Result<(), ConfigurationError> {
+    let Some(text) = manifest.package.minimum_compiler.as_deref() else { return Ok(()) };
+    let (Ok(needed), Ok(running)) = (
+        crate::package_identity::Version::parse(text),
+        crate::package_identity::Version::parse(env!("CARGO_PKG_VERSION")),
+    ) else {
+        return Ok(());
+    };
+    if needed > running {
+        return Err(ConfigurationError::new(format!(
+            "the package `{}` needs actus >= {needed}; this is actus {running}",
+            manifest.package.name
+        ))
+        .at_key("package.minimum_compiler"));
+    }
+    Ok(())
+}
+
+/// `kind` is `program` or `library`, and a library names no entry verb.
+///
+/// REQ-PKG-0059
+fn validate_package_kind(manifest: &ActusManifest) -> Result<(), ConfigurationError> {
+    let kind = super::types::PackageKind::from_manifest_value(manifest.package.kind.as_deref())
+        .map_err(|error| error.at_key("package.kind"))?;
+    if kind == super::types::PackageKind::Library && manifest.package.entry.is_some() {
+        return Err(ConfigurationError::new(
+            "a library has no entry verb: remove `entry` or remove `kind = \"library\"`".to_owned(),
+        )
+        .at_key("package.entry"));
     }
     Ok(())
 }

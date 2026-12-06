@@ -39,6 +39,19 @@ impl BackendSymbolBindings {
         Self { external, unique_source }
     }
 
+    /// The symbol that `provider` (the symbol prefix of the unit that defines
+    /// a verb) gave to `source_name`; there is no fallback to another unit's
+    /// symbol of the same source name.
+    ///
+    /// REQ-CG-0016
+    pub(crate) fn provider_symbol<'a>(
+        &'a self,
+        provider: &str,
+        source_name: &str,
+    ) -> Option<&'a str> {
+        self.external.get(&(provider.to_owned(), source_name.to_owned())).map(String::as_str)
+    }
+
     pub(crate) fn external_symbol<'a>(&'a self, namespace: &str, source_name: &'a str) -> &'a str {
         self.external
             .get(&(namespace.to_owned(), source_name.to_owned()))

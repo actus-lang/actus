@@ -1,5 +1,9 @@
-//! Unit tests of the configuration module: when a project needs a lockfile.
+//! Unit tests of the configuration module: when a project needs a lockfile and
+//! how the dependencies of a manifest are read.
 
+use super::dependency_source::{DependencySource, RegistryDependency, dependency_sources};
+use super::manifest::ActusManifest;
+use super::registries::DEFAULT_REGISTRY_URL;
 use super::{ActusLock, LockedPackage, RuntimeProfile, SourceLimitMode};
 
 fn lock(runtime: RuntimeProfile, source_limits: SourceLimitMode) -> ActusLock {
@@ -39,4 +43,72 @@ fn a_dependency_needs_a_lock() {
         checksum: None,
     };
     assert!(ActusLock::from_packages(vec![package]).is_needed());
+}
+
+/// The registry dependency `name` of a manifest made of `dependencies`.
+fn registry_dependency(dependencies: &str, name: &str) -> RegistryDependency {
+    let manifest = format!(
+        "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[registries]\nwork = \"file:///srv/work\"\n\n[dependencies]\n{dependencies}"
+    );
+    let manifest: ActusManifest = toml::from_str(&manifest).expect("manifest should parse");
+    match dependency_sources(&manifest).expect("dependencies should be accepted").remove(name) {
+        Some(DependencySource::Registry(dependency)) => dependency,
+        other => panic!("`{name}` must be a registry dependency, found {other:?}"),
+    }
+}
+
+/// REQ-PKG-0009, REQ-PKG-0010
+#[test]
+fn a_registry_dependency_without_registry_comes_from_the_default_registry() {
+    let dependency =
+        registry_dependency("wire = { package = \"work/wire\", version = \"^1.0\" }\n", "wire");
+    assert_eq!(dependency.package.to_string(), "work/wire");
+    assert_eq!(dependency.requirement.to_string(), "^1.0");
+    assert_eq!(dependency.requirement_text, "^1.0");
+    assert_eq!(dependency.registry, None);
+    assert_eq!(dependency.registry_url, DEFAULT_REGISTRY_URL);
+    assert!(dependency.effects.is_empty());
+}
+
+/// REQ-PKG-0010, REQ-PKG-0011
+#[test]
+fn a_registry_dependency_keeps_its_registry_and_effects() {
+    let dependency = registry_dependency(
+        "serial = { package = \"work/serial\", version = \"=1.2.3\", registry = \"work\", effects = [\"network\", \"clock\"] }\n",
+        "serial",
+    );
+    assert_eq!(dependency.registry.as_deref(), Some("work"));
+    assert_eq!(dependency.registry_url, "file:///srv/work");
+    let names = dependency.effects.iter().map(|effect| effect.name()).collect::<Vec<_>>();
+    assert_eq!(names, ["network", "clock"]);
+}
+
+/// REQ-PKG-0010
+#[test]
+fn the_default_registry_is_the_actus_package_host() {
+    assert_eq!(DEFAULT_REGISTRY_URL, "https://packages.actus-lang.org");
+}
+
+/// REQ-PKG-0033
+#[test]
+fn a_lock_that_holds_only_registry_packages_is_needed() {
+    let entry = super::LockedRegistryPackage {
+        package: "work/wire".to_owned(),
+        version: "1.0.0".to_owned(),
+        source: "registry+https://packages.example.com".to_owned(),
+        checksum: format!("sha256:{}", "0".repeat(64)),
+        dependencies: Vec::new(),
+        effects: Vec::new(),
+    };
+    let lock = ActusLock::from_packages(Vec::new()).with_registry_packages(vec![entry]);
+    assert!(lock.is_needed());
+    assert!(!ActusLock::from_packages(Vec::new()).is_needed());
+}
+
+/// A relative path is written with `/` in a diagnostic, whatever separator the
+/// platform builds it with.
+#[test]
+fn a_package_relative_path_is_written_with_forward_slashes() {
+    let relative: std::path::PathBuf = ["src", "ops", "lib.act"].iter().collect();
+    assert_eq!(super::path_dependency_checks::slash_separated(&relative), "src/ops/lib.act");
 }

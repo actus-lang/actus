@@ -16,11 +16,18 @@ pub struct ModuleObjectUnit {
     pub(super) exported_verbs: Vec<String>,
 }
 
+/// The declaration of a verb of `provider` as another unit sees it:
+/// `provider` is the symbol prefix of the unit that defines the verb.
 pub(super) fn dependency_declaration(
     declaration: &TopLevelDecl,
     namespace: Option<&str>,
+    provider: &str,
+    module_declarations: &[TopLevelDecl],
 ) -> TopLevelDecl {
     match declaration {
+        TopLevelDecl::Constant(constant) => TopLevelDecl::Constant(
+            super::super::declarations::imported_constant(constant, namespace, module_declarations),
+        ),
         TopLevelDecl::Verb(verb) => TopLevelDecl::ExternalVerb(ExternalVerbDecl {
             is_open: verb.is_open,
             doc: verb.doc.clone(),
@@ -32,6 +39,7 @@ pub(super) fn dependency_declaration(
             name: namespace
                 .map_or_else(|| verb.name.clone(), |value| format!("{value}::{}", verb.name)),
             native_symbol: namespace.map(|_| verb.name.clone()),
+            provider_namespace: Some(provider.to_owned()),
             generic_parameters: verb.generic_parameters.clone(),
             params: verb.params.clone(),
             return_type: verb.return_type.clone(),

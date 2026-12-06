@@ -83,6 +83,33 @@ pub(crate) fn instances_of_verb<'a>(
     instances.iter().filter(|instance| instance.verb == Some(identity)).collect()
 }
 
+/// The symbol bindings `(unit prefix, source name, symbol)` of the instances of
+/// the verb `name` that `program` (the unit with symbol prefix `namespace`)
+/// declares. An instance belongs to the verb by identity, and its source name is
+/// built from the verb's own name and the instance arguments, never from the
+/// spelling of the call that reached it.
+///
+/// REQ-CG-0017
+pub(crate) fn specialized_symbol_bindings(
+    namespace: &str,
+    program: &crate::ast::Program,
+    name: &str,
+    instances: &[GenericInstance],
+) -> Result<Vec<(String, String, String)>, crate::codegen::SymbolError> {
+    instances_of_verb(program, name, instances)
+        .into_iter()
+        .map(|instance| {
+            let source = super::verbs::specialized_local_name(name, &instance.arguments);
+            let symbol = crate::codegen::SymbolIdentity::new(
+                namespace,
+                crate::codegen::SymbolKind::Verb,
+                &source,
+            )?;
+            Ok((namespace.to_owned(), source, symbol.as_str().to_owned()))
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::{called_from, names};
@@ -126,5 +153,48 @@ mod tests {
         let other = instance("wrap", Some(alpha), Some(("outer", id("beta::outer"))));
         assert!(called_from(&nested, &caller));
         assert!(!called_from(&other, &caller));
+    }
+
+    fn program_with_verb(name: &str, identity: DeclarationId) -> crate::ast::Program {
+        let (tokens, errors) = crate::lexer::scan(&format!("verb {name}() -> Int {{ return 1; }}"));
+        assert!(errors.is_empty());
+        let mut program = crate::parser::parse(tokens).expect("fixture parses");
+        let crate::ast::TopLevelDecl::Verb(verb) = &mut program.declarations[0] else {
+            panic!("expected a verb");
+        };
+        verb.identity = Some(identity);
+        program
+    }
+
+    /// REQ-CG-0017
+    #[test]
+    fn specialized_bindings_are_named_by_the_verb_and_not_by_the_spelling_of_the_call() {
+        let wrap = id("alpha::wrap");
+        let mut called_as_alias = instance("other_alias::renamed", Some(wrap), None);
+        called_as_alias.arguments = vec![crate::ast::TypeName::unresolved(
+            "Int",
+            Vec::new(),
+            None,
+            crate::lexer::SourceSpan::new(0, 0),
+        )];
+        let mut of_another_verb = instance("wrap", Some(id("beta::wrap")), None);
+        of_another_verb.arguments = called_as_alias.arguments.clone();
+
+        let bindings = super::specialized_symbol_bindings(
+            "actus_mod_5_alpha",
+            &program_with_verb("wrap", wrap),
+            "wrap",
+            &[called_as_alias, of_another_verb],
+        )
+        .expect("symbols are valid");
+
+        assert_eq!(
+            bindings,
+            [(
+                "actus_mod_5_alpha".to_owned(),
+                "wrap__Int".to_owned(),
+                "actus_mod_5_alpha__verb_wrap_5f_5fInt".to_owned()
+            )]
+        );
     }
 }

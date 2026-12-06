@@ -1,9 +1,9 @@
-use super::support::{build, project, run};
+use super::support::{build, project, run, std_project};
 use std::fs;
 #[test]
 fn console_application_proves_io_success_and_eof_contracts() {
     let source = include_str!("../../examples/console_application.act");
-    let (root, input, output) = project("console-application", source);
+    let (root, input, output) = std_project("console-application", source);
     build(&root, &input, &output);
     let success = run(&root, &output, b"hello\n");
     assert_eq!(success.status.code(), Some(0));
@@ -19,7 +19,7 @@ fn console_application_proves_io_success_and_eof_contracts() {
 #[test]
 fn file_utility_proves_path_fs_success_and_typed_failure() {
     let source = include_str!("../../examples/file_utility.act");
-    let (root, input, output) = project("file-utility", source);
+    let (root, input, output) = std_project("file-utility", source);
     build(&root, &input, &output);
     let execution = run(&root, &output, b"");
     assert_eq!(execution.status.code(), Some(0));
@@ -32,7 +32,7 @@ fn file_utility_proves_path_fs_success_and_typed_failure() {
 #[test]
 fn negative_application_proves_missing_file_is_typed() {
     let source = include_str!("../fixtures/applications/missing_file.act");
-    let (root, input, output) = project("missing-file", source);
+    let (root, input, output) = std_project("missing-file", source);
     build(&root, &input, &output);
     let execution = run(&root, &output, b"");
     assert_eq!(execution.status.code(), Some(0));

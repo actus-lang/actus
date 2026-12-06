@@ -12,7 +12,7 @@ use crate::lsp_support::{file_uri, response_with_id, run_lsp, temp_root};
 
 const MANIFEST: &str =
     "[package]\nname = \"fixture\"\nversion = \"0.1.0\"\nedition = \"alpha\"\nentry = \"main\"\n";
-const LOCKFILE: &str = "lockfile_version = 3\nruntime = \"core\"\npackage = []\n";
+const LOCKFILE: &str = "lockfile_version = 4\nruntime = \"core\"\npackage = []\n";
 const MAIN: &str = "import { m };\nverb main() -> Int {\n    erg from_main: Int = m::run();\n    return from_main;\n}\n";
 const CODEC: &str = "import { config };\nverb store(abs value: u32) -> u32 { return value + 1u32; }\nopen verb run() -> Int {\n    erg result: u32 = store(value: abs config::MAGIC);\n    erg source: u32 = result;\n    abs view = ref source;\n    return result as Int;\n}\n";
 

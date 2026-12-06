@@ -1,4 +1,5 @@
 mod abi;
+mod constant_value;
 mod decl;
 mod expr;
 mod intrinsic;
@@ -8,6 +9,7 @@ mod stmt;
 mod types;
 
 pub use abi::ForeignAbi;
+pub use constant_value::evaluate_constant_expression;
 pub use decl::{
     BoundedContract, Capability, ConstantDecl, DeclarationId, DeclarationIdentity, DeclarationPath,
     DispatchMode, Effect, EnumDef, EnumField, EnumPayload, EnumVariant, ExternalVerbDecl,

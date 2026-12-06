@@ -7,9 +7,6 @@
 //! text from `x` to the cursor (BUG-0184). Role methods of a `perform` are not
 //! offered yet.
 
-use std::collections::HashMap;
-use std::path::PathBuf;
-
 use serde_json::{Value, json};
 
 use super::completion::role_name;
@@ -18,6 +15,7 @@ use super::position::{LineIndex, LspPosition};
 use super::sibling_declarations::sibling_programs;
 use super::uri::file_uri_to_path;
 use crate::ast::{EnumPayload, Program, Stmt, TopLevelDecl};
+use crate::project_check::OpenSources;
 
 /// The name written before a dot, and where it starts.
 struct DottedName<'a> {
@@ -35,7 +33,7 @@ pub(super) fn member_items(
     source: &str,
     position: &LspPosition,
     scope: &CompletionScope,
-    overlays: &HashMap<PathBuf, String>,
+    overlays: &OpenSources,
 ) -> Option<Vec<Value>> {
     let offset = LineIndex::new(source).byte_offset(source, position)?;
     let dotted = dotted_name_before(source, offset)?;
@@ -49,15 +47,103 @@ pub(super) fn member_items(
     {
         return Some(variants);
     }
-    let mut type_name = binding_type(scope, offset, first)?;
+    let written = binding_type(scope, offset, first)?;
+    let receiver = Receiver::of(uri, &written, &programs, scope, overlays);
+    let (lookup, mut type_name) = match &receiver.programs {
+        Some(imported) => (imported, receiver.bare.clone()),
+        None => (&programs, written.clone()),
+    };
     for field in fields {
-        type_name = field_type(&programs, &type_name, field)?;
+        type_name = field_type(lookup, &type_name, field)?;
     }
-    let chain = dotted.segments.join(".");
-    let replaced = replacement(source, dotted.start, offset);
-    let mut items = field_items(&programs, &type_name);
-    items.extend(verb_items(&programs, &type_name, &chain, &replaced));
-    Some(items)
+    let call = Call {
+        chain: dotted.segments.join("."),
+        replaced: replacement(source, dotted.start, offset),
+    };
+    let own_name = if fields.is_empty() { written } else { type_name.clone() };
+    let found = Found { receiver, own_name, type_name, direct: fields.is_empty() };
+    Some(receiver_items(&programs, &found, &call))
+}
+
+/// The struct that the receiver of a member is, as the document and as the
+/// declaring programs name it.
+struct Found {
+    receiver: Receiver,
+    /// The type as the document writes it.
+    own_name: String,
+    /// The struct name, after the fields written after the receiver.
+    type_name: String,
+    /// Whether no field is written between the receiver and the dot.
+    direct: bool,
+}
+
+/// The fields of the struct and the verbs that take it as `self`.
+fn receiver_items(programs: &[Program], found: &Found, call: &Call) -> Vec<Value> {
+    let lookup = found.receiver.programs.as_deref().unwrap_or(programs);
+    let shown = match (&found.receiver.qualifier, found.direct) {
+        (Some(qualifier), true) => format!("{qualifier}::{}", found.type_name),
+        _ => found.type_name.clone(),
+    };
+    let mut items = field_items(lookup, &found.type_name, &shown);
+    items.extend(verb_items(programs, &found.own_name, call, ""));
+    if found.receiver.programs.is_some() && found.direct {
+        let prefix = found.receiver.qualifier.as_ref().map(|qualifier| format!("{qualifier}::"));
+        items.extend(verb_items(lookup, &found.type_name, call, &prefix.unwrap_or_default()));
+    }
+    items
+}
+
+/// The text a receiver verb replaces: the dotted name and its range.
+struct Call {
+    chain: String,
+    replaced: Value,
+}
+
+/// The struct a receiver has: its name without the module it is written after, and
+/// the programs that declare it when they are not those of the document and its
+/// sibling files (REQ-DIAG-0022).
+struct Receiver {
+    qualifier: Option<String>,
+    bare: String,
+    programs: Option<Vec<Program>>,
+}
+
+impl Receiver {
+    /// A type written after a module (`left::Header`) is the struct of that
+    /// module's exports. A type written alone is the struct of the document and its
+    /// siblings; when none of them declares it, it is the struct that an `open`
+    /// import exports. REQ-DIAG-0022
+    fn of(
+        uri: &str,
+        written: &str,
+        own: &[Program],
+        scope: &CompletionScope,
+        overlays: &OpenSources,
+    ) -> Self {
+        let (qualifier, bare) = match written.rsplit_once("::") {
+            Some((qualifier, bare)) => (Some(qualifier.to_owned()), bare.to_owned()),
+            None => (None, written.to_owned()),
+        };
+        let declared = |programs: &[Program]| {
+            programs.iter().flat_map(|program| &program.declarations).any(
+                |declaration| matches!(declaration, TopLevelDecl::Struct(found) if found.name == bare),
+            )
+        };
+        if qualifier.is_none() && declared(own) {
+            return Self { qualifier, bare, programs: None };
+        }
+        let imported = super::imported_programs::exporting_programs(
+            uri,
+            &scope.program,
+            qualifier.as_deref(),
+            &bare,
+            overlays,
+        );
+        match (imported.is_empty(), qualifier) {
+            (true, _) => Self { qualifier: None, bare: written.to_owned(), programs: None },
+            (false, qualifier) => Self { qualifier, bare, programs: Some(imported) },
+        }
+    }
 }
 
 /// The dotted name that ends right before the dot the cursor follows, with
@@ -152,7 +238,7 @@ fn field_type(programs: &[Program], struct_name: &str, field: &str) -> Option<St
     })
 }
 
-fn field_items(programs: &[Program], struct_name: &str) -> Vec<Value> {
+fn field_items(programs: &[Program], struct_name: &str, shown: &str) -> Vec<Value> {
     programs
         .iter()
         .flat_map(|program| &program.declarations)
@@ -165,7 +251,7 @@ fn field_items(programs: &[Program], struct_name: &str) -> Vec<Value> {
                 json!({
                     "label": field.name,
                     "kind": 5,
-                    "detail": format!("field of {}: {}", definition.name, field.ty.canonical_key()),
+                    "detail": format!("field of {shown}: {}", field.ty.canonical_key()),
                     "data": {"kind": "struct-field", "struct": definition.name, "symbol": field.name},
                 })
             })
@@ -175,7 +261,7 @@ fn field_items(programs: &[Program], struct_name: &str) -> Vec<Value> {
 
 /// The verbs whose first parameter is `self` of the type `type_name`, each as
 /// the call that accepting it writes in place of `chain.`.
-fn verb_items(programs: &[Program], type_name: &str, chain: &str, range: &Value) -> Vec<Value> {
+fn verb_items(programs: &[Program], type_name: &str, call: &Call, prefix: &str) -> Vec<Value> {
     programs
         .iter()
         .flat_map(|program| &program.declarations)
@@ -186,13 +272,18 @@ fn verb_items(programs: &[Program], type_name: &str, chain: &str, range: &Value)
         .filter_map(|verb| {
             let receiver = verb.params.first().filter(|param| param.name == "self")?;
             (receiver.ty.name == type_name).then(|| {
-                let call = format!("{}(self: {} {chain}, )", verb.name, role_name(&receiver.role));
+                let text = format!(
+                    "{prefix}{}(self: {} {}, )",
+                    verb.name,
+                    role_name(&receiver.role),
+                    call.chain
+                );
                 json!({
                     "label": verb.name,
                     "kind": 3,
-                    "detail": call,
-                    "filterText": format!("{chain}.{}", verb.name),
-                    "textEdit": {"range": range, "newText": call},
+                    "detail": text,
+                    "filterText": format!("{}.{}", call.chain, verb.name),
+                    "textEdit": {"range": call.replaced, "newText": text},
                     "data": {"kind": "receiver-verb", "symbol": verb.name},
                 })
             })

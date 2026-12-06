@@ -98,6 +98,16 @@ directory module is a scope attribute, not a part of the identity. Native
 symbols, object ownership and the memoized frontend queries of ADR-0109 are
 unchanged.
 
+Amended by ADR-0141 (2026-12-05): the rule that a name is unique in a whole
+program no longer holds for verbs and constants. Two modules, or a module and
+the program, may declare a verb, a constant, a struct, an enum, a pack or a role of
+one name; each has its own native symbol, value or type, a qualified use names one,
+and an unqualified use that two of them can answer is `E1155` (REQ-MOD-0007,
+REQ-MOD-0008, REQ-MOD-0010, REQ-MOD-0011, REQ-MOD-0012). A name stays unique
+inside one module (`E1106`, `E1117`). Only an `extern "C"` declaration of one C
+symbol still needs one meaning in a program (`E1110`); roles follow the rule of the
+other declarations (REQ-MOD-0013).
+
 ### Diagnostic
 
 `E1119` reports a reference outside the hierarchical scope of its module. The
@@ -125,7 +135,8 @@ language server report the same diagnostic.
   that duplicates the child's declarations and code.
 - A unit still rejects one declaration name in two of its directories; making
   names directory-scoped would change declaration identity and native symbols
-  and needs a separate decision.
+  and needs a separate decision. (ADR-0141 took that decision for verbs,
+  constants, structs, enums, packs and roles.)
 
 ## 2026-12-04: a plain import opens nothing
 
@@ -190,3 +201,37 @@ writes the import, the way a sentence carries its own case endings.
   qualify (`io::buffer_size`, preferred by ADR-0087), or `import { open std::io }`.
   The root module and every other module follow the same rule, and so does the
   language server, which runs the analysis of `actus check`.
+
+## 2026-12-05: identical declarations are not merged (stopgap)
+
+Bug #187. `E1110` said that two identical declarations of one name in two
+modules are accepted, a rule written for `extern "C"` (one C symbol declared
+twice). The compiler applied it to every declaration, so two modules that each
+declared an identical `verb size` passed `check --strict` and the build failed
+with `undefined reference to size`: the two verbs have two native symbols
+(`actus_mod_4_left__verb_size`, `actus_mod_5_right__verb_size`; since ADR-0141
+the prefix also names the package, `actus_mod_3_app_4_left__verb_size`), the call site
+finds a module verb by its source name alone, and one name with two symbols has
+no entry.
+
+The verb is an action offered by two modules, and the call does not say which
+one it means; identical text does not make two actions one. ADR-0141 gives
+every call the declaration it names. Until its verb step lands, the stopgap
+makes the failure a compile error. No participant, role or state changes: the
+programs that change outcome were rejected at link time before.
+
+- [REQ-MOD-0006, retired by ADR-0141] Stopgap. A verb that two different
+  modules declare was `E1110` even when their text was identical. ADR-0141
+  (REQ-MOD-0008) replaced it: verbs of two modules coexist, each with its own
+  native symbol. The text below the identifier is what the stopgap said. Only
+  `extern "C"` declarations of one C symbol with identical roles, types and
+  return type were one declaration (now REQ-MOD-0009), and identical structs,
+  enums, packs, roles and constants stayed accepted and merged.
+
+Amended by ADR-0141 steps 2 and 3: identical structs, enums, packs, roles and
+constants are no longer merged. Two of one name in two modules or packages are
+two declarations (REQ-MOD-0010, REQ-MOD-0011, REQ-MOD-0013), an unqualified use
+that two modules offer is `E1155` (REQ-MOD-0007, REQ-MOD-0012), and `E1110`
+remains for a C symbol only. The language server and the MCP server answer from
+the declaration of the module the file or the qualifier names; hover follows the
+qualifier as definition does (ADR-0141 step 3.8).

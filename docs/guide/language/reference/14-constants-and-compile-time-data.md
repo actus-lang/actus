@@ -42,3 +42,9 @@ arithmetic. They must resolve before native lowering and remain within the
 `u16` layout-offset domain. Calls, runtime reads, allocation, mutation,
 buffers, strings, booleans, floating point, and dynamic lengths are invalid in
 layout constants. The numeric `at 0` form remains valid for literal offsets.
+
+A constant in a type position (the capacity of `Array[T, SLOTS]`) and a named
+pack offset are the constants of the module that writes the name. A declaration
+that another module uses keeps meaning its own module's constant, even when the
+program, or another module, declares a constant of the same name (ADR-0141,
+REQ-MOD-0014).

@@ -125,6 +125,9 @@ pub enum ScopeViolation {
     /// Reached through an import of another unit's child module that does
     /// not export it.
     NotExported { module: String },
+    /// An unqualified spelling that more than one declaration can answer: the
+    /// modules that offer them, the module itself included (ADR-0141).
+    AmbiguousName { candidates: Vec<String> },
 }
 
 #[derive(Debug)]
@@ -319,6 +322,32 @@ fn write_scope_violation(
             formatter,
             "`{symbol}` is exported by module `{imported}`, which module `{module}` imports without `open`; a plain import binds only the namespace `{binding}`, so write `{binding}::{symbol}` or import it with `import {{ open {imported} }}`"
         ),
+        ScopeViolation::AmbiguousName { candidates } => {
+            let offered = candidates
+                .iter()
+                .map(|candidate| match candidate.as_str() {
+                    "<root>" => "the program".to_owned(),
+                    other => format!("`{other}`"),
+                })
+                .collect::<Vec<_>>()
+                .join(" and ");
+            let place = match module {
+                "<root>" => "the program".to_owned(),
+                other => format!("module `{other}`"),
+            };
+            let qualified = candidates
+                .iter()
+                .filter(|candidate| candidate.as_str() != module)
+                .map(|candidate| {
+                    format!("`{}::{symbol}`", candidate.rsplit("::").next().unwrap_or(candidate))
+                })
+                .collect::<Vec<_>>()
+                .join(" or ");
+            write!(
+                formatter,
+                "`{symbol}` is ambiguous in {place}: it names the declarations of {offered}; write {qualified} for the one you mean, because an unqualified name must name one declaration"
+            )
+        }
         ScopeViolation::ImportNotInherited { imported_by, imported } => write!(
             formatter,
             "`{symbol}` is imported by module `{imported_by}`, not by `{module}`; imports are not inherited, so add the import to a file of `{module}`: `import {{ {imported} }}` and qualify the name with `{binding}::`, or `import {{ open {imported} }}`",

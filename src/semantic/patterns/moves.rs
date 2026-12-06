@@ -13,7 +13,7 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         let Expr::Identifier { name, span } = subject else { return Ok(()) };
         let binding_index = self.binding(name, *span)?;
-        let Pattern::Variant { enum_name, variant, payload, span } = pattern else {
+        let Pattern::Variant { enum_name, variant, payload, span, .. } = pattern else {
             // A wildcard branch consumes the subject without naming a variant:
             // the branch releases it by its active variant (ADR-0125).
             if matches!(pattern, Pattern::Wildcard { .. })

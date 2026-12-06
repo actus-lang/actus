@@ -42,3 +42,73 @@ fn distance_is_limited_to_two_and_a_third_of_the_length() {
 fn the_misspelled_name_itself_is_not_offered() {
     assert_eq!(closest_name("value", ["value"]), None);
 }
+
+/// A program whose constant is registered under the name its importer writes
+/// (`config::SLOTS`), the way the programs of a compilation plan hold it.
+fn program_with_qualified_constant(source: &str) -> crate::ast::Program {
+    let (tokens, errors) = crate::lexer::scan(source);
+    assert!(errors.is_empty(), "{errors:?}");
+    let mut program = crate::parser::parse(tokens).expect("fixture parses");
+    crate::modules::DeclarationRegistry::resolve_standalone(&mut program);
+    for declaration in &mut program.declarations {
+        if let crate::ast::TopLevelDecl::Constant(constant) = declaration {
+            constant.name = format!("config::{}", constant.name);
+        }
+    }
+    program
+}
+
+/// REQ-MOD-0014
+///
+/// A capacity that names a constant holds the value of that constant once the
+/// program is annotated, whatever qualifier the declaration was written with.
+#[test]
+fn a_capacity_that_names_a_constant_holds_its_value_after_annotation() {
+    let program = program_with_qualified_constant(
+        "open const SLOTS: Usize = 4; struct Holder { erg items: Array[Int, SLOTS], } \
+         verb main() -> Int { return 0; }",
+    );
+    super::analyzer::analyze_resolved(&program)
+        .expect("the capacity was folded to the value of the constant at annotation");
+}
+
+/// REQ-MOD-0014
+///
+/// Constants of one member name are two constants: the capacity holds the value
+/// of the one it names, and no other constant decides it.
+#[test]
+fn a_member_name_that_two_constants_share_does_not_decide_a_capacity() {
+    let mut program = program_with_qualified_constant(
+        "open const SLOTS: Usize = 4; struct Holder { erg items: Array[Int, SLOTS], } \
+         verb main() -> Int { return 0; }",
+    );
+    let other = program
+        .declarations
+        .iter()
+        .find_map(|declaration| match declaration {
+            crate::ast::TopLevelDecl::Constant(constant) => Some(constant.clone()),
+            _ => None,
+        })
+        .map(|mut constant| {
+            constant.name = "other::SLOTS".to_owned();
+            crate::ast::TopLevelDecl::Constant(constant)
+        })
+        .expect("the fixture has a constant");
+    program.declarations.push(other);
+    super::analyzer::analyze_resolved(&program)
+        .expect("the capacity holds the value of the constant it names");
+}
+
+/// REQ-MOD-0001, REQ-MOD-0010
+///
+/// A constant registered under its qualified name is not writable by its bare
+/// member name.
+#[test]
+fn a_bare_member_name_is_not_a_writable_constant() {
+    let program = program_with_qualified_constant(
+        "open const SLOTS: Usize = 4; verb main() -> Int { return SLOTS as Int; }",
+    );
+    let error = super::analyzer::analyze_resolved(&program)
+        .expect_err("a bare use of a qualified constant is not a constant");
+    assert!(matches!(error.kind, super::errors::SemanticErrorKind::UndeclaredIdentifier { .. }));
+}

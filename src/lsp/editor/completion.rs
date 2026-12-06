@@ -1,6 +1,3 @@
-use std::collections::HashMap;
-use std::path::PathBuf;
-
 use serde_json::json;
 
 use super::cancellation::CancellationToken;
@@ -10,6 +7,7 @@ use super::position::{LineIndex, LspPosition};
 use super::uri::file_uri_to_path;
 use crate::ast::TopLevelDecl;
 use crate::lexer::{SourceSpan, TokenKind, scan};
+use crate::project_check::OpenSources;
 use crate::target::TargetSpec;
 
 pub(in crate::lsp) struct Context<'a> {
@@ -22,7 +20,7 @@ pub(in crate::lsp) struct Context<'a> {
 pub(in crate::lsp) fn items(
     uri: &str,
     source: Option<&str>,
-    overlays: &HashMap<PathBuf, String>,
+    overlays: &OpenSources,
     position: Option<&LspPosition>,
     context: Context<'_>,
 ) -> serde_json::Value {
@@ -76,8 +74,14 @@ pub(super) fn resolved_program(
     target: &TargetSpec,
 ) -> Option<crate::ast::Program> {
     let mut resolved = crate::semantic::filter_program_for_target_checked(program, target).ok()?;
-    crate::modules::DeclarationRegistry::resolve_standalone(&mut resolved);
+    resolve_names(&mut resolved);
     Some(resolved)
+}
+
+/// The names of a program resolved without a compilation plan, for a program of
+/// another module that completion reads.
+pub(super) fn resolve_names(program: &mut crate::ast::Program) {
+    crate::modules::DeclarationRegistry::resolve_standalone(program);
 }
 
 /// Where the cursor is in the text of the document.
@@ -95,7 +99,7 @@ fn extend_program_items(
     labels: &mut Vec<String>,
     semantic_items: &mut Vec<serde_json::Value>,
     uri: &str,
-    overlays: &HashMap<PathBuf, String>,
+    overlays: &OpenSources,
     cursor: &Cursor<'_>,
     scope: &CompletionScope,
 ) {
@@ -276,9 +280,14 @@ pub(in crate::lsp) fn resolve_item(
     }
     let Some(span) = identifier_span(&document.text, symbol) else { return false };
     let position = LineIndex::new(&document.text).position(&document.text, span.start);
-    if let Some(info) =
-        super::hover::find_hover(uri, &document.text, &position, &store.source_overlays(), target)
-    {
+    if let Some(info) = super::hover::find_hover(
+        uri,
+        &document.text,
+        &position,
+        &store.source_overlays(),
+        target,
+        None,
+    ) {
         item["documentation"] = json!({"kind": "markdown", "value": info.contents});
         item["detail"] = json!("Resolved Actus symbol");
         item["data"]["sourceRange"] = json!(info.range);

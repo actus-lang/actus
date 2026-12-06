@@ -1,12 +1,11 @@
-use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use crate::ast::{Block, Param, Program, Stmt, TopLevelDecl};
-use crate::configuration::CompilerConfiguration;
 use crate::lexer::{SourceSpan, Token, TokenKind, scan};
-use crate::modules::ModuleResolver;
 use crate::parser::parse;
+use crate::project_check::OpenSources;
 
+use super::declaration_index::DeclarationKind;
 use super::documents::DocumentStore;
 use super::package_analysis::PackageAnalysis;
 use super::position::{LineIndex, LspPosition, LspRange};
@@ -21,13 +20,19 @@ pub struct DefinitionLocation {
     pub documentation: Option<String>,
 }
 
+/// The one definition of the name at `position`; none when the name has several
+/// candidates, so rename and references leave an ambiguous name alone (REQ-DIAG-0019).
 pub fn find_definition(
     uri: &str,
     source: &str,
     position: &LspPosition,
-    overlays: &HashMap<PathBuf, String>,
+    overlays: &OpenSources,
 ) -> Option<DefinitionLocation> {
-    resolve_definition(uri, source, position, overlays, &PackageKnowledge::default())
+    let mut found =
+        resolve_definitions(uri, source, position, overlays, &PackageKnowledge::default());
+    // A name that several declarations answer has no one definition to rename or to
+    // count references of.
+    (found.len() == 1).then(|| found.remove(0))
 }
 
 /// What the language server knows about the package of a document besides its
@@ -37,56 +42,124 @@ pub fn find_definition(
 pub(in crate::lsp) struct PackageKnowledge {
     pub(in crate::lsp) analysis: Option<std::sync::Arc<PackageAnalysis>>,
     pub(in crate::lsp) last_valid: Option<Program>,
+    /// The analysis of the current text of the document, when the package checks:
+    /// the only one whose index has the places of the text as the client sees them.
+    pub(in crate::lsp) current: Option<std::sync::Arc<PackageAnalysis>>,
 }
 
-/// The definition of the name at `position` in the open document `uri`, with
+impl PackageKnowledge {
+    /// The knowledge of the open document `uri` of `store`.
+    pub(in crate::lsp) fn of_document(
+        store: &DocumentStore,
+        uri: &str,
+        target: &TargetSpec,
+    ) -> Self {
+        match store.parse_snapshot(uri) {
+            Some(ParseSnapshot::Valid(program)) => {
+                let current = store.package_analysis(uri, target, &program).filter(|a| a.checks());
+                Self {
+                    analysis: current.clone().or_else(|| store.last_checked_package(uri)),
+                    last_valid: None,
+                    current,
+                }
+            }
+            _ => Self {
+                analysis: store.last_checked_package(uri),
+                last_valid: store.last_valid_program(uri),
+                current: None,
+            },
+        }
+    }
+}
+
+/// The definitions of the name at `position` in the open document `uri`, with
 /// the facts of its package: the declarations of the sibling files of its
-/// directory module come from the analysis `actus check` runs (BUG-0184).
-pub(in crate::lsp) fn find_definition_in_workspace(
+/// directory module come from the analysis `actus check` runs (BUG-0184). A name
+/// that two opened modules offer has both definitions (REQ-DIAG-0019).
+pub(in crate::lsp) fn find_definitions_in_workspace(
     uri: &str,
     source: &str,
     position: &LspPosition,
     store: &DocumentStore,
     target: &TargetSpec,
-) -> Option<DefinitionLocation> {
-    let knowledge = match store.parse_snapshot(uri) {
-        Some(ParseSnapshot::Valid(program)) => PackageKnowledge {
-            analysis: store
-                .package_analysis(uri, target, &program)
-                .filter(|analysis| analysis.checks())
-                .or_else(|| store.last_checked_package(uri)),
-            last_valid: None,
-        },
-        _ => PackageKnowledge {
-            analysis: store.last_checked_package(uri),
-            last_valid: store.last_valid_program(uri),
-        },
-    };
-    resolve_definition(uri, source, position, &store.source_overlays(), &knowledge)
+) -> Vec<DefinitionLocation> {
+    let knowledge = PackageKnowledge::of_document(store, uri, target);
+    resolve_definitions(uri, source, position, &store.source_overlays(), &knowledge)
 }
 
-/// The order of the search: a parameter or local binding in scope, then a
-/// declaration of the same file, then of a sibling file, then an import.
-fn resolve_definition(
+/// The declaration that the identity index of the current analysis names at
+/// `offset`, with the location of its name (REQ-DIAG-0018). A declaration is
+/// shown with the documentation of a verb only, as it was before the index.
+fn indexed_definition(
+    knowledge: &PackageKnowledge,
+    path: &Path,
+    offset: usize,
+    overlays: &OpenSources,
+) -> Option<DefinitionLocation> {
+    let index = knowledge.current.as_ref()?.declarations()?;
+    let entry = index.entry(index.use_at(path, offset)?)?;
+    let source = super::module_scope::source_for_path(&entry.path, overlays)?;
+    let documentation =
+        (entry.kind == DeclarationKind::Verb).then(|| entry.documentation.clone()).flatten();
+    Some(location(&path_to_file_uri(&entry.path), &source, entry.name_span, documentation))
+}
+
+/// The declaration of `qualified_name` that the file itself holds: none for a name
+/// written after a module, which is that module's declaration and never a declaration
+/// of the file with the same name (REQ-DIAG-0019). `current` says whether `program`
+/// is the program of the text, whose spans are the text's own.
+fn declared_in_file(
+    source: &str,
+    tokens: &[Token],
+    program: &Program,
+    current: bool,
+    qualified_name: &str,
+    offset: usize,
+) -> Option<SourceSpan> {
+    let (namespace, name) = qualified_name.rsplit_once("::").unzip();
+    let name = name.unwrap_or(qualified_name);
+    if namespace
+        .is_some_and(|namespace| super::definition_imports::is_import_binding(program, namespace))
+    {
+        return None;
+    }
+    if current {
+        local_definition(source, program, name, offset)
+    } else {
+        relocated_definition(tokens, program, name)
+    }
+}
+
+/// The order of the search: a place the identity index names, a parameter or local
+/// binding in scope, then a declaration of the same file, then of a sibling file,
+/// then an import.
+fn resolve_definitions(
     uri: &str,
     source: &str,
     position: &LspPosition,
-    overlays: &HashMap<PathBuf, String>,
+    overlays: &OpenSources,
     knowledge: &PackageKnowledge,
-) -> Option<DefinitionLocation> {
+) -> Vec<DefinitionLocation> {
     let tokens = scan(source).0;
-    let offset = LineIndex::new(source).byte_offset(source, position)?;
-    let (qualified_name, name) = qualified_identifier_at(source, &tokens, offset)?;
-    let current_path = file_uri_to_path(uri)?;
-    let parsed = parse(tokens.clone()).ok();
-    let program = parsed.as_ref().or(knowledge.last_valid.as_ref())?;
-    let local = match &parsed {
-        Some(program) => local_definition(source, program, &name, offset),
-        None => relocated_definition(&tokens, program, &name),
+    let Some(offset) = LineIndex::new(source).byte_offset(source, position) else {
+        return Vec::new();
     };
+    let Some(current_path) = file_uri_to_path(uri) else { return Vec::new() };
+    if let Some(found) = indexed_definition(knowledge, &current_path, offset, overlays) {
+        return vec![found];
+    }
+    let Some((qualified_name, name)) = qualified_identifier_at(source, &tokens, offset) else {
+        return Vec::new();
+    };
+    let parsed = parse(tokens.clone()).ok();
+    let Some(program) = parsed.as_ref().or(knowledge.last_valid.as_ref()) else {
+        return Vec::new();
+    };
+    let local =
+        declared_in_file(source, &tokens, program, parsed.is_some(), &qualified_name, offset);
     if let Some(span) = local {
         let documentation = super::hover::contract_documentation_for_name(program, &name);
-        return Some(location(uri, source, span, documentation));
+        return vec![location(uri, source, span, documentation)];
     }
     if qualified_name == name
         && let Some(site) = super::sibling_declarations::declaration_site(
@@ -99,14 +172,19 @@ fn resolve_definition(
         let documentation = parse(scan(&site.source).0)
             .ok()
             .and_then(|sibling| super::hover::contract_documentation_for_name(&sibling, &name));
-        return Some(location(
+        return vec![location(
             &path_to_file_uri(&site.path),
             &site.source,
             site.span,
             documentation,
-        ));
+        )];
     }
-    imported_definition(&current_path, program, &qualified_name, overlays)
+    super::definition_imports::imported_definitions(
+        &current_path,
+        program,
+        &qualified_name,
+        overlays,
+    )
 }
 
 /// The top-level declaration `name` of the program the document last parsed
@@ -333,64 +411,6 @@ fn collect_block_definitions(
     }
 }
 
-fn imported_definition(
-    current_path: &Path,
-    program: &Program,
-    qualified_name: &str,
-    overlays: &HashMap<PathBuf, String>,
-) -> Option<DefinitionLocation> {
-    let (namespace, name) = qualified_name
-        .rsplit_once("::")
-        .map_or((None, qualified_name), |(namespace, name)| (Some(namespace), name));
-    let configuration = CompilerConfiguration::from_input_path_read_only(current_path).ok()?;
-    let resolver = ModuleResolver::with_dependencies_and_runtime(
-        configuration.source_root(),
-        configuration.dependency_roots(),
-        configuration.runtime_source_root(),
-        configuration.runtime_module_roots(),
-    );
-    for declaration in &program.declarations {
-        let TopLevelDecl::Import(import) = declaration else { continue };
-        let binding = import.alias.as_deref().or_else(|| import.path.rsplit("::").next());
-        if let Some(namespace) = namespace {
-            if binding != Some(namespace) {
-                continue;
-            }
-        } else if !import.is_open {
-            continue;
-        }
-        let exports =
-            crate::modules::exports_module_with_overlays(&resolver, &import.path, overlays).ok()?;
-        if !exports.symbols.iter().any(|symbol| symbol.name == name) {
-            continue;
-        }
-        let unit =
-            crate::modules::load_module_unit_with_overlays(&resolver, &import.path, overlays)
-                .ok()?;
-        for source in unit.sources() {
-            let path = source.path();
-            let module_source = super::module_scope::source_for_path(path, overlays)?;
-            let module_program = source.program();
-            if !exports.symbols.iter().any(|symbol| symbol.name == name && symbol.source == path) {
-                continue;
-            }
-            let documentation_program =
-                crate::parser::parse(crate::lexer::scan(&module_source).0).ok();
-            if let Some(span) = top_level_span(&module_source, module_program, name) {
-                return Some(location(
-                    &path_to_file_uri(path),
-                    &module_source,
-                    span,
-                    documentation_program.as_ref().and_then(|program| {
-                        super::hover::contract_documentation_for_name(program, name)
-                    }),
-                ));
-            }
-        }
-    }
-    None
-}
-
 pub(super) fn top_level_span(source: &str, program: &Program, name: &str) -> Option<SourceSpan> {
     program.declarations.iter().find_map(|declaration| {
         (top_level_name(declaration) == Some(name))
@@ -443,7 +463,7 @@ pub(super) fn identifier_span(source: &str, span: SourceSpan, name: &str) -> Opt
     })
 }
 
-fn location(
+pub(super) fn location(
     uri: &str,
     source: &str,
     span: SourceSpan,

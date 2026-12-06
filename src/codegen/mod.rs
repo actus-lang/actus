@@ -62,7 +62,6 @@ pub use symbols::{BackendSymbolBindings, SymbolError, SymbolIdentity, SymbolKind
 pub(crate) use symbols::{canonical_slot_order, vtable_symbol};
 
 pub(crate) use generic::expand_generic_instances;
-pub(crate) use generic::instances_of_verb as generic_instances_of_verb;
 pub(crate) use generic::specialize_program;
-pub(crate) use generic::specialized_generic_name;
+pub(crate) use generic::specialized_symbol_bindings;
 pub(crate) use result_constructors::normalize_program;

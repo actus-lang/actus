@@ -11,7 +11,7 @@ use std::time::{Duration, SystemTime};
 
 use super::build::{EmitKind, build_file};
 use super::check::check_without_hint;
-use crate::configuration::{BuildProfile, CompilerConfiguration, MissingLockfile};
+use crate::configuration::{BuildProfile, CompilerConfiguration};
 
 struct WatchOptions {
     input: Option<String>,
@@ -59,7 +59,7 @@ fn resolve_watch_options(
     let configuration = super::input::configuration_for_input(
         &super::reporting::ExplainHint::default(),
         explicit_input.as_deref(),
-        MissingLockfile::Require,
+        &super::load_policy::require(false),
     )?;
     let configuration =
         profile.map_or(configuration.clone(), |profile| configuration.with_profile(profile));

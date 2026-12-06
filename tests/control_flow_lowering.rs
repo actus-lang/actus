@@ -24,7 +24,7 @@ fn project(name: &str, source: &str) -> PathBuf {
         ),
     )
     .expect("write control flow manifest");
-    fs::write(root.join("Actus.lock"), "lockfile_version = 3\nruntime = \"core\"\npackage = []\n")
+    fs::write(root.join("Actus.lock"), "lockfile_version = 4\nruntime = \"core\"\npackage = []\n")
         .expect("write control flow lockfile");
     fs::write(root.join("src/main.act"), source).expect("write control flow source");
     root

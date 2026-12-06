@@ -27,15 +27,46 @@ fn interner() -> &'static Interner {
     INTERNER.get_or_init(|| RwLock::new(HashMap::new()))
 }
 
+/// One key is one identity, and `dependency_key_segments` of a declaration path
+/// is outside its equality, so the entry that was interned first keeps its value.
+/// Every site that interns the path of one declaration must therefore agree on it,
+/// and this is where a site that does not is found: the compiler stops, naming the
+/// key and both values, instead of naming a type by a wrong module path in a symbol.
+///
+/// REQ-CG-0020
+fn assert_same_dependency_key_segments(
+    existing: &DeclarationIdentity,
+    requested: &DeclarationIdentity,
+) {
+    let (DeclarationIdentity::Declaration(existing_path), DeclarationIdentity::Declaration(path)) =
+        (existing, requested)
+    else {
+        return;
+    };
+    assert_eq!(
+        existing_path.dependency_key_segments(),
+        path.dependency_key_segments(),
+        "internal compiler error: the declaration `{}` is interned with {} and with {} leading \
+         module-path segments that are the key of a dependency",
+        requested.key(),
+        existing_path.dependency_key_segments(),
+        path.dependency_key_segments()
+    );
+}
+
 impl DeclarationId {
     pub fn intern(identity: DeclarationIdentity) -> Self {
         if let Some(entry) =
             interner().read().expect("declaration interner poisoned").get(&identity)
         {
+            assert_same_dependency_key_segments(&entry.identity, &identity);
             return Self(entry);
         }
         let mut entries = interner().write().expect("declaration interner poisoned");
-        if let Some(entry) = entries.get(&identity) {
+        if let Some(entry) = entries.get(&identity).copied() {
+            // Released first: a failed check must not poison the interner.
+            drop(entries);
+            assert_same_dependency_key_segments(&entry.identity, &identity);
             return Self(entry);
         }
         let key = identity.key().into_boxed_str();
@@ -121,10 +152,24 @@ impl fmt::Debug for DeclarationId {
 
 #[cfg(test)]
 mod tests {
+    use super::super::declaration_path::DeclarationPath;
     use super::{DeclarationId, DeclarationIdentity};
 
     fn builtin(name: &str) -> DeclarationIdentity {
         DeclarationIdentity::Builtin { name: name.to_owned() }
+    }
+
+    /// REQ-CG-0020
+    #[test]
+    #[should_panic(expected = "is interned with 1 and with 0 leading module-path segments")]
+    fn one_key_interned_with_two_dependency_key_segments_is_an_internal_error() {
+        let path = || DeclarationPath::decoded("pkg", "key::module", "ConflictingKey");
+        let first =
+            DeclarationId::intern(DeclarationIdentity::Declaration(path().under_dependency_key(1)));
+        let again =
+            DeclarationId::intern(DeclarationIdentity::Declaration(path().under_dependency_key(1)));
+        assert_eq!(first, again);
+        DeclarationId::intern(DeclarationIdentity::Declaration(path()));
     }
 
     #[test]

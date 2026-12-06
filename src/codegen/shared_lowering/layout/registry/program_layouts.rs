@@ -48,18 +48,25 @@ impl<'program> ProgramLayouts<'program> {
             })
             .collect();
         let imported_namespaces = collect_imported_namespaces(program);
-        let drop_symbols = collect_drop_symbols(program, namespace);
+        let drops = collect_drop_symbols(program, namespace);
         let declaration_identities =
             crate::modules::DeclarationRegistry::declaration_ids(package, module_path, program);
-        Self {
+        let mut layouts = Self {
             structs,
             enums,
             packs,
             imported_namespaces,
             declaration_identities,
-            drop_symbols,
+            drop_symbols: BTreeMap::new(),
             pointer_bytes: usize::BITS / 8,
-        }
+        };
+        // A drop contract is keyed like every other lookup of a type, by the type as this
+        // program holds it.
+        layouts.drop_symbols = drops
+            .into_iter()
+            .map(|(target, symbol)| (layouts.lookup_key(&target), symbol))
+            .collect();
+        layouts
     }
 
     pub(super) fn declaration_type_name(
@@ -79,19 +86,39 @@ impl<'program> ProgramLayouts<'program> {
         )
     }
 
+    /// Whether `name` is the spelling of a struct, enum or pack that this program declares.
+    fn declares(&self, name: &str) -> bool {
+        self.structs.contains_key(name)
+            || self.enums.contains_key(name)
+            || self.packs.contains_key(name)
+    }
+
+    /// REQ-TYPE-0026, REQ-CLEAN-0001: the type as this program holds it, so a drop contract and a release are
+    /// found whichever way the type is spelled.
     pub(super) fn normalize_type_name(&self, type_name: &TypeName) -> TypeName {
-        let name = type_name
-            .name
-            .split_once("::")
-            .and_then(|(namespace, member)| {
-                (self.imported_namespaces.contains_key(namespace)
-                    || self.structs.contains_key(member)
-                    || self.enums.contains_key(member)
-                    || self.packs.contains_key(member))
-                .then(|| member.to_owned())
-            })
-            .unwrap_or_else(|| type_name.name.clone());
-        let resolved = type_name.resolved;
+        // A spelling that is the name of a declaration of the program is that type as written
+        // (`left::Header` when two modules declare `Header`); any other qualifier is a namespace.
+        let name = if self.declares(&type_name.name) {
+            type_name.name.clone()
+        } else {
+            type_name
+                .name
+                .split_once("::")
+                .and_then(|(namespace, member)| {
+                    (self.imported_namespaces.contains_key(namespace) || self.declares(member))
+                        .then(|| member.to_owned())
+                })
+                .unwrap_or_else(|| type_name.name.clone())
+        };
+        // A type has one identity in this program: the qualified spelling
+        // (`m::Token`) resolves to the module that declares it, the bare one to
+        // the copy this program holds, and a drop contract, a layout and a
+        // release are keyed by the declaration of the program.
+        let resolved = self
+            .declares(&name)
+            .then(|| self.declaration_identities.get(&name).copied())
+            .flatten()
+            .or(type_name.resolved);
         TypeName {
             name,
             arguments: type_name

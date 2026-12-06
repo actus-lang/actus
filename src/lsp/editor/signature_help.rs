@@ -7,6 +7,7 @@ use crate::lexer::{Token, TokenKind, scan};
 use crate::parser::parse;
 
 use super::cancellation::CancellationToken;
+use super::definition::PackageKnowledge;
 use super::documents::DocumentStore;
 use super::hover::contract_documentation;
 use super::position::{LineIndex, LspPosition};
@@ -50,10 +51,23 @@ fn signature_help(params: &Value, store: &DocumentStore, target: &TargetSpec) ->
     else {
         return Value::Null;
     };
-    let Some((callee, active_parameter)) = call_context(&document.text, &position) else {
+    let Some((namespace, callee, active_parameter)) = call_context(&document.text, &position)
+    else {
         return Value::Null;
     };
-    let Some(signatures) = find_signatures(&document.text, &callee, target) else {
+    let imported = namespace.as_deref().and_then(|namespace| {
+        let knowledge = PackageKnowledge::of_document(store, uri, target);
+        super::signature_imports::imported_signature(
+            uri,
+            &document.text,
+            namespace,
+            &callee,
+            &store.source_overlays(),
+            &knowledge,
+        )
+    });
+    let Some(signatures) = imported.or_else(|| find_signatures(&document.text, &callee, target))
+    else {
         return Value::Null;
     };
     json!({
@@ -63,7 +77,9 @@ fn signature_help(params: &Value, store: &DocumentStore, target: &TargetSpec) ->
     })
 }
 
-fn call_context(source: &str, position: &LspPosition) -> Option<(String, u32)> {
+/// The call that the cursor is in: the module the callee is written after
+/// (`left` of `left::make(`), the callee, and the parameter under the cursor.
+fn call_context(source: &str, position: &LspPosition) -> Option<(Option<String>, String, u32)> {
     let tokens = scan(source).0;
     let offset = LineIndex::new(source).byte_offset(source, position)?;
     let open_index = tokens.iter().rposition(|token| {
@@ -79,8 +95,17 @@ fn call_context(source: &str, position: &LspPosition) -> Option<(String, u32)> {
     ) {
         return None;
     }
+    let namespace = match open_index.checked_sub(3).map(|index| &tokens[index..open_index - 1]) {
+        Some([qualifier, separator]) if matches!(separator.kind, TokenKind::ColonColon) => {
+            match &qualifier.kind {
+                TokenKind::Identifier(name) => Some(name.clone()),
+                _ => None,
+            }
+        }
+        _ => None,
+    };
     let active = active_parameter(&tokens[open_index + 1..], offset);
-    Some((callee, active))
+    Some((namespace, callee, active))
 }
 
 fn active_parameter(tokens: &[Token], offset: usize) -> u32 {
@@ -175,7 +200,7 @@ fn labelled_print_signatures(name: &str) -> Vec<Value> {
     signatures
 }
 
-fn callable_signature(
+pub(super) fn callable_signature(
     name: &str,
     generic_parameters: &[GenericParam],
     params: &[Param],

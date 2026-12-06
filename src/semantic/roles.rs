@@ -133,9 +133,45 @@ impl Analyzer {
             ));
         };
         self.validate_type_reference(&perform.target)?;
+        self.reject_second_performance(perform, role_name)?;
         self.validate_performance_methods(&role, perform)?;
         self.register_performance_methods(perform, role_name);
         Ok(())
+    }
+
+    /// REQ-TYPE-0028: a role is performed for a type once. A second performance of the same role
+    /// (by identity) for the same type (by identity), in this file or in another module, would
+    /// define the one action of that participant twice, so the dispatch would be ambiguous.
+    fn reject_second_performance(
+        &mut self,
+        perform: &PerformDecl,
+        role_name: &str,
+    ) -> Result<(), SemanticError> {
+        let key = (role_name.to_owned(), canonical_type_name(&perform.target));
+        let place = (perform.provider_module.clone(), perform.span);
+        let Some(first) = self.performance_places.get(&key).cloned() else {
+            self.performance_places.insert(key, place);
+            return Ok(());
+        };
+        if first.1 == place.1 {
+            // The same declaration, reached twice.
+            return Ok(());
+        }
+        // The program's own performance is the one reported when the other is a module's.
+        let reported = if place.0.is_none() { place.1 } else { first.1 };
+        let second = place;
+        Err(role_error(
+            SemanticErrorKind::DuplicatePerformance(Box::new(
+                crate::semantic::DuplicatePerformance {
+                    role: key.0,
+                    target: key.1,
+                    first_module: first.0,
+                    second_module: second.0,
+                    first_span: first.1,
+                },
+            )),
+            reported,
+        ))
     }
 
     fn validate_performance_methods(

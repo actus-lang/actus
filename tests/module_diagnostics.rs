@@ -69,7 +69,7 @@ fn neutral_reexport_project() -> PathBuf {
         "[package]\nname = \"neutral-reexport\"\nversion = \"0.1.0\"\nedition = \"alpha\"\nentry = \"main\"\n",
     )
     .expect("write neutral re-export manifest");
-    fs::write(root.join("Actus.lock"), "lockfile_version = 3\nruntime = \"core\"\npackage = []\n")
+    fs::write(root.join("Actus.lock"), "lockfile_version = 4\nruntime = \"core\"\npackage = []\n")
         .expect("write neutral re-export lockfile");
     fs::write(
         root.join("src/main.act"),
@@ -130,7 +130,7 @@ fn conflicting_reexport_project() -> PathBuf {
         "[package]\nname = \"conflicting-reexport\"\nversion = \"0.1.0\"\nedition = \"alpha\"\nentry = \"main\"\n",
     )
     .expect("write conflicting re-export manifest");
-    fs::write(root.join("Actus.lock"), "lockfile_version = 3\nruntime = \"core\"\npackage = []\n")
+    fs::write(root.join("Actus.lock"), "lockfile_version = 4\nruntime = \"core\"\npackage = []\n")
         .expect("write conflicting re-export lockfile");
     fs::write(
         root.join("src/main.act"),
@@ -315,7 +315,7 @@ fn check_and_build_preserve_cross_file_duplicate_provenance() {
 }
 
 #[test]
-fn check_and_build_accept_identical_declarations_with_distinct_source_spans() {
+fn check_and_build_accept_two_types_of_identical_text_with_distinct_source_spans() {
     let root = duplicate_facade_project();
     let check = Command::new(env!("CARGO_BIN_EXE_actus"))
         .args(["check", "--strict", "src/main.act"])

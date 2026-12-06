@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use crate::configuration::{BackendKind, BuildProfile};
-use crate::configuration::{CompilerConfiguration, MissingLockfile};
+use crate::configuration::{CompilerConfiguration, LoadPolicy};
 use crate::project_check::configuration_finding_for_input;
 
 use super::conformance::ConformanceMode;
@@ -10,9 +10,9 @@ use super::reporting::{ExplainHint, render_finding};
 pub(super) fn configuration_for_input(
     hint: &ExplainHint,
     input: Option<&str>,
-    missing_lockfile: MissingLockfile,
+    policy: &LoadPolicy,
 ) -> Result<CompilerConfiguration, String> {
-    configuration_for_input_with_mode(hint, input, ConformanceMode::Standard, missing_lockfile)
+    configuration_for_input_with_mode(hint, input, ConformanceMode::Standard, policy)
 }
 
 /// Loads the configuration for the project of `input`, or of the current
@@ -21,15 +21,30 @@ pub(super) fn configuration_for_input_with_mode(
     hint: &ExplainHint,
     input: Option<&str>,
     mode: ConformanceMode,
-    missing_lockfile: MissingLockfile,
+    policy: &LoadPolicy,
 ) -> Result<CompilerConfiguration, String> {
-    configuration_finding_for_input(input, mode, missing_lockfile).map_err(|finding| {
+    configuration_finding_for_input(input, mode, policy).map_err(|finding| {
         hint.note_code(finding.code());
         render_finding(&finding, false)
     })
 }
 
 pub(super) use crate::project_check::entry_path;
+
+/// Prints the refusal of `actus run` or `actus build` (`action`) on a library
+/// package and returns true; false for a program.
+///
+/// REQ-PKG-0061, REQ-PKG-0065
+pub(super) fn refuse_library(
+    hint: &ExplainHint,
+    configuration: &CompilerConfiguration,
+    action: &str,
+) -> bool {
+    let Some(error) = configuration.library_refusal(action) else { return false };
+    hint.note_code(error.code());
+    crate::cli::terminal_output::errln!("{}", error.report());
+    true
+}
 
 pub(super) fn source_path(path: &Path) -> String {
     path.display().to_string()
@@ -86,3 +101,19 @@ pub(super) fn parse_profile_option(
 }
 
 pub(super) use crate::project_check::reject_production_tests;
+
+/// Reads `--offline`: no registry is read over the network and no archive is
+/// downloaded. `Ok(true)` when `argument` was the option; a second one is an
+/// error.
+///
+/// REQ-PKG-0045
+pub(super) fn parse_offline_option(argument: &str, offline: &mut bool) -> Result<bool, String> {
+    if argument != "--offline" {
+        return Ok(false);
+    }
+    if *offline {
+        return Err("duplicate `--offline` option".to_owned());
+    }
+    *offline = true;
+    Ok(true)
+}

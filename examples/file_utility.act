@@ -4,9 +4,9 @@ It constructs a raw POSIX path, writes and reads a file, inspects metadata,
 removes the file, and validates the typed missing-file failure afterward.
 """
 import {
-    open io,
-    open path,
-    open fs,
+    open std::io,
+    open std::path,
+    open std::fs,
 };
 
 """

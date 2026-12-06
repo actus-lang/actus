@@ -451,6 +451,49 @@ fn compiler_layers_do_not_import_reverse_pipeline_or_backend_logic() {
     );
 }
 
+/// ADR-0139: the registry (index, resolution, fetch) and the package
+/// identity types it shares with the manifests depend on neither the
+/// configuration nor the command line. Configuration may use the registry
+/// to attach packages; the direction is one way, so no module cycle exists.
+#[test]
+fn registry_and_package_identity_do_not_depend_on_configuration() {
+    assert_layer_excludes(
+        "src/registry",
+        &["crate::configuration", "super::super::configuration", "crate::cli"],
+    );
+    assert_layer_excludes(
+        "src/package_identity",
+        &["crate::configuration", "crate::registry", "crate::cli"],
+    );
+}
+
+/// ADR-0139: the interface of a package reads the module layer; it depends on
+/// neither the registry nor the configuration, and the registry never depends
+/// on it.
+#[test]
+fn the_package_interface_and_the_registry_do_not_depend_on_each_other() {
+    assert_layer_excludes(
+        "src/package_interface",
+        &["crate::registry", "crate::configuration", "crate::cli", "crate::lsp"],
+    );
+    assert_layer_excludes("src/registry", &["crate::package_interface"]);
+}
+
+/// ADR-0139: publishing builds on the registry, the configuration and the
+/// package interface; none of them knows about it, and it does not print.
+#[test]
+fn publication_is_used_by_the_command_line_and_by_nothing_below_it() {
+    for layer in
+        ["src/registry", "src/package_interface", "src/package_identity", "src/configuration"]
+    {
+        assert_layer_excludes(layer, &["crate::publication"]);
+    }
+    assert_layer_excludes(
+        "src/publication",
+        &["crate::cli", "crate::lsp", "crate::mcp", "println!", "eprintln!", "outln!", "errln!"],
+    );
+}
+
 #[test]
 fn project_check_never_prints_and_does_not_depend_on_front_ends() {
     // ADR-0127: the project check returns its findings; only a front end

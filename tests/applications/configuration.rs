@@ -37,7 +37,7 @@ open const LIMIT: u8 = 30u8;
         "object build stderr: {}",
         String::from_utf8_lossy(&object_build.stderr)
     );
-    assert!(!root.join("application.module.actus_mod_6_config.obj").exists());
+    assert!(!root.join("application.module.actus_mod_11_application_6_config.obj").exists());
     let module_bytes = fs::read(&object).expect("read const-only configuration object");
     let module_file = object::File::parse(module_bytes.as_slice())
         .expect("parse const-only configuration object");

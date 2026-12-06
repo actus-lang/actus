@@ -29,6 +29,7 @@ fn serialization_error_definition() -> EnumDef {
             span: zero_span(),
         })
         .collect(),
+        identity: None,
         span: zero_span(),
     }
 }
@@ -54,6 +55,7 @@ fn option_definition() -> EnumDef {
                 span: zero_span(),
             },
         ],
+        identity: None,
         span: zero_span(),
     }
 }
@@ -79,6 +81,7 @@ fn result_definition() -> EnumDef {
                 span: zero_span(),
             },
         ],
+        identity: None,
         span: zero_span(),
     }
 }

@@ -40,18 +40,19 @@ pub(crate) fn validate_plan_scopes(units: &[ModuleUnit]) -> Result<(), ModuleErr
         })
         .flat_map(|role| role.methods.iter().map(|method| method.name.as_str()))
         .collect::<RoleMethodNames<'_>>();
-    units.iter().try_for_each(|unit| validate_unit_scope(unit, &exports, &role_methods))
+    units.iter().try_for_each(|unit| validate_unit_scope(unit, units, &exports, &role_methods))
 }
 
 fn validate_unit_scope(
     unit: &ModuleUnit,
+    units: &[ModuleUnit],
     unit_exports: &UnitExports<'_>,
     role_methods: &RoleMethodNames<'_>,
 ) -> Result<(), ModuleError> {
     let tree = ModuleTree::of_unit(unit);
     for source in unit.sources() {
         let Some(module_path) = source_module(&tree, source) else { continue };
-        let checker = Checker { tree: &tree, module_path, unit_exports, role_methods };
+        let checker = Checker { tree: &tree, module_path, unit, units, unit_exports, role_methods };
         for reference in program_references(source.program()) {
             checker.check(&reference).map_err(|reason| {
                 ModuleError::OutOfScopeReference(Box::new(OutOfScopeReference {
@@ -80,6 +81,8 @@ fn source_module<'a>(tree: &'a ModuleTree, source: &'a ModuleSource) -> Option<&
 struct Checker<'a> {
     tree: &'a ModuleTree,
     module_path: &'a str,
+    unit: &'a ModuleUnit,
+    units: &'a [ModuleUnit],
     unit_exports: &'a UnitExports<'a>,
     role_methods: &'a RoleMethodNames<'a>,
 }
@@ -95,6 +98,7 @@ impl Checker<'_> {
     /// An unqualified name; one that only an import of another module
     /// supplies is `E1119` (REQ-MOD-0005).
     fn check_name(&self, name: &str, receiver_call: bool) -> Result<(), ScopeViolation> {
+        self.check_unambiguous(name)?;
         if let Some(owner) = self.tree.owner(name) {
             if self.sees_unqualified(owner, name) || self.opens_import_of(name) {
                 return Ok(());
@@ -117,6 +121,37 @@ impl Checker<'_> {
                 self.check_plain_import_not_inherited(name, receiver_call)
             }
         }
+    }
+
+    /// REQ-MOD-0007: an unqualified verb or constant that two offers can
+    /// answer is reported at the spelling, naming both. The offers are a
+    /// declaration the module sees as its own and the exports of the other
+    /// units that an `open` or selecting import written in this module brings
+    /// in. `extern "C"` declarations are one C symbol and are not offers.
+    fn check_unambiguous(&self, name: &str) -> Result<(), ScopeViolation> {
+        let mut candidates = Vec::new();
+        let own =
+            self.tree.owner(name).is_some_and(|owner| {
+                self.sees_unqualified(owner, name) || self.opens_import_of(name)
+            }) && super::ambiguity::offers(
+                self.unit.sources().iter().flat_map(|source| source.program().declarations.iter()),
+                name,
+            );
+        if own {
+            candidates.push(self.module_path.to_owned());
+        }
+        for import in self.own_imports() {
+            if self.import_supplies(import, name)
+                && super::ambiguity::unit_offers(self.units, &import.path, name)
+                && !candidates.contains(&import.path)
+            {
+                candidates.push(import.path.clone());
+            }
+        }
+        if candidates.len() > 1 {
+            return Err(ScopeViolation::AmbiguousName { candidates });
+        }
+        Ok(())
     }
 
     /// REQ-MOD-0005: imports are not inherited, those of other units (std

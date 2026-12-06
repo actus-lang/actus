@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use crate::configuration::{CompilerConfiguration, MissingLockfile};
+use crate::configuration::{CompilerConfiguration, LoadPolicy};
 use crate::diagnostics::{Diagnostic, DiagnosticCode, DiagnosticPhase};
 use crate::lexer::SourceSpan;
 
@@ -12,13 +12,13 @@ use super::finding::Finding;
 pub(crate) fn configuration_finding_for_input(
     input: Option<&str>,
     mode: ConformanceMode,
-    missing_lockfile: MissingLockfile,
+    policy: &LoadPolicy,
 ) -> Result<CompilerConfiguration, Finding> {
     let path = input.map_or_else(
         || std::env::current_dir().map_err(|error| current_directory_finding(&error)),
         |path| Ok(PathBuf::from(path)),
     )?;
-    configuration_finding_for_path(&path, mode, missing_lockfile)
+    configuration_finding_for_path(&path, mode, policy)
 }
 
 /// The finding of a current directory that cannot be read, so no project can
@@ -41,20 +41,20 @@ fn current_directory_finding(error: &std::io::Error) -> Finding {
 fn configuration_finding_for_path(
     path: &Path,
     mode: ConformanceMode,
-    missing_lockfile: MissingLockfile,
+    policy: &LoadPolicy,
 ) -> Result<CompilerConfiguration, Finding> {
     if mode.is_strict() {
-        return CompilerConfiguration::from_input_path_strict_with_lockfile_policy(
-            path,
-            missing_lockfile,
-        )
-        .map_err(|error| Finding::from_configuration(error.finding()));
+        return CompilerConfiguration::from_input_path_strict_with_lockfile_policy(path, policy)
+            .map_err(|error| Finding::from_configuration(error.finding()));
     }
-    CompilerConfiguration::from_input_path_with_lockfile_policy(path, missing_lockfile)
+    CompilerConfiguration::from_input_path_with_lockfile_policy(path, policy)
         .map_err(|error| Finding::from_configuration(&error.finding()))
 }
 
-/// The entry file: the explicit input, or the project's default entry.
+/// The entry file: the explicit input, or the project's root file (`main.act`
+/// of a program, `lib.act` of a library).
+///
+/// REQ-PKG-0060
 pub(crate) fn entry_path(configuration: &CompilerConfiguration, input: Option<&str>) -> PathBuf {
     input.map_or_else(|| configuration.default_entry_path(), PathBuf::from)
 }

@@ -1,3 +1,4 @@
+mod add;
 mod build;
 mod check;
 mod conformance;
@@ -8,17 +9,21 @@ mod fix;
 mod fix_report;
 mod fmt;
 mod input;
+mod load_policy;
 mod lock;
 mod lsp;
 mod mcp;
 mod module_report;
 mod output_format;
 mod project;
+mod project_library;
 mod publish;
+mod publish_remote;
 mod reporting;
 mod run;
 mod terminal_output;
 mod test_runner;
+mod vendor;
 mod version;
 mod watch;
 

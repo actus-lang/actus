@@ -452,14 +452,20 @@ fn rejects_runtime_declarations_inside_configuration_sources() {
     assert_eq!(diagnostic.code(), "E1114");
 }
 
+/// REQ-MOD-0001, REQ-MOD-0010
+///
+/// A plain import brings no unqualified constant, so the unqualified use needs
+/// `open`.
 #[test]
 fn accepts_transitive_public_configuration_constants_semantically() {
     let fixture = Fixture::new();
     fixture.write("config/config.act", "open values;");
     fixture.write("config/values.act", "open const LIMIT: u8 = 30u8;");
-    fixture.write("main.act", "import config; verb main() -> Int { return LIMIT as Int; }");
+    fixture
+        .write("main.act", "import { open config }; verb main() -> Int { return LIMIT as Int; }");
 
-    let program = parse_source("import config; verb main() -> Int { return LIMIT as Int; }");
+    let program =
+        parse_source("import { open config }; verb main() -> Int { return LIMIT as Int; }");
     analyze_with_imports(&program, &ModuleResolver::new(&fixture.root))
         .expect("transitive public configuration constants should be semantic inputs");
 }
@@ -509,6 +515,7 @@ fn resolves_qualified_struct_type_semantically() {
 #[test]
 fn resolves_qualified_struct_type_from_a_dependency_alias() {
     let fixture = Fixture::new();
+    fixture.write("lib.act", "open path;");
     fixture.write("path/path.act", "open types;");
     fixture.write("path/types.act", "open struct Path { value: Int, }");
     let mut dependencies = BTreeMap::new();

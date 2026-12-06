@@ -17,6 +17,7 @@ fn distinct_modules_keep_distinct_declaration_identities() {
         "app",
         "left",
         &crate::ast::TopLevelDecl::Enum(crate::ast::EnumDef {
+            identity: None,
             name: "Error".to_owned(),
             doc: None,
             is_open: false,
@@ -30,6 +31,7 @@ fn distinct_modules_keep_distinct_declaration_identities() {
         "app",
         "right",
         &crate::ast::TopLevelDecl::Enum(crate::ast::EnumDef {
+            identity: None,
             name: "Error".to_owned(),
             doc: None,
             is_open: false,
@@ -52,6 +54,7 @@ fn reexport_registry() -> DeclarationRegistry {
         &crate::ast::Program {
             file_metadata: Vec::new(),
             declarations: vec![crate::ast::TopLevelDecl::Enum(crate::ast::EnumDef {
+                identity: None,
                 name: "ParseError".to_owned(),
                 doc: None,
                 is_open: true,
@@ -117,6 +120,7 @@ fn identity_resolution_is_independent_of_registration_order() {
     let mut first = DeclarationRegistry::default();
     let mut second = DeclarationRegistry::default();
     let declaration = crate::ast::TopLevelDecl::Enum(crate::ast::EnumDef {
+        identity: None,
         name: "ParseError".to_owned(),
         doc: None,
         is_open: false,
@@ -137,6 +141,7 @@ fn identity_resolution_is_independent_of_registration_order() {
 fn reserved_root_module_path_is_distinct_from_user_root_module() {
     let mut registry = DeclarationRegistry::default();
     let value = crate::ast::TopLevelDecl::Enum(crate::ast::EnumDef {
+        identity: None,
         name: "Error".to_owned(),
         doc: None,
         is_open: false,
@@ -213,6 +218,7 @@ fn user_result_identity_is_distinct_from_builtin_result() {
         "app",
         super::ROOT_MODULE_PATH,
         &crate::ast::TopLevelDecl::Enum(crate::ast::EnumDef {
+            identity: None,
             name: "Result".to_owned(),
             doc: None,
             is_open: false,
@@ -379,6 +385,7 @@ fn spelling_resolves_in_the_scope_of_the_resolving_module() {
     let mut registry = DeclarationRegistry::default();
     let error = |name: &str| {
         crate::ast::TopLevelDecl::Enum(crate::ast::EnumDef {
+            identity: None,
             name: name.to_owned(),
             doc: None,
             is_open: true,
@@ -485,5 +492,5 @@ fn an_enum_that_a_namespace_qualifies_is_a_constructor() {
     let crate::ast::Expr::Constructor { enum_type, variant, .. } = initializer else {
         panic!("a qualified enum is a constructor, got {initializer:?}")
     };
-    assert_eq!((enum_type.name.as_str(), variant.as_str()), ("config::ParseError", "Bad"));
+    assert_eq!((enum_type.name.as_str(), variant.as_str()), ("ParseError", "Bad"));
 }

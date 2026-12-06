@@ -2,29 +2,34 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use super::ConfigurationError;
+use crate::integrity::{ChecksumHasher, sha256_checksum};
 
+/// The sha256 checksum of the files of a package directory, in sorted order.
+///
+/// REQ-PKG-0001
 pub(crate) fn content_checksum(root: &Path) -> Result<String, ConfigurationError> {
     let mut files = Vec::new();
     collect_files(root, root, &mut files)?;
     files.sort_by(|left, right| left.0.cmp(&right.0));
-    let mut hash = 0xcbf29ce484222325_u64;
+    let mut hasher = ChecksumHasher::new();
     for (relative, path) in files {
-        update_hash(&mut hash, relative.as_bytes());
         let bytes = fs::read(path).map_err(|error| {
             ConfigurationError::new(format!("cannot hash dependency content: {error}"))
         })?;
-        update_hash(&mut hash, &bytes);
+        update_length_prefixed(&mut hasher, relative.as_bytes());
+        update_length_prefixed(&mut hasher, &bytes);
     }
-    Ok(format!("{hash:016x}"))
+    Ok(hasher.finish())
 }
 
+/// The sha256 checksum of one file.
+///
+/// REQ-PKG-0001
 pub(crate) fn file_checksum(path: &Path) -> Result<String, ConfigurationError> {
     let bytes = fs::read(path).map_err(|error| {
         ConfigurationError::new(format!("cannot hash `{}`: {error}", path.display()))
     })?;
-    let mut hash = 0xcbf29ce484222325_u64;
-    update_hash(&mut hash, &bytes);
-    Ok(format!("{hash:016x}"))
+    Ok(sha256_checksum(&bytes))
 }
 
 fn collect_files(
@@ -66,9 +71,9 @@ fn relative_file(root: &Path, path: PathBuf) -> (String, PathBuf) {
     (relative, path)
 }
 
-fn update_hash(hash: &mut u64, bytes: &[u8]) {
-    for byte in bytes {
-        *hash ^= u64::from(*byte);
-        *hash = hash.wrapping_mul(0x100000001b3);
-    }
+/// Feeds `bytes` after their length, so that the end of a file name and the
+/// start of its content can never be confused.
+fn update_length_prefixed(hasher: &mut ChecksumHasher, bytes: &[u8]) {
+    hasher.update(&(bytes.len() as u64).to_le_bytes());
+    hasher.update(bytes);
 }

@@ -6,6 +6,7 @@ use crate::semantic::SemanticError;
 use super::codes::{lex_code, parse_code, semantic_code, semantic_message};
 use super::token_names::describe_token;
 use super::{Diagnostic, DiagnosticPhase, DiagnosticSeverity};
+use crate::diagnostics::DiagnosticRelatedLocation;
 
 /// Converts a lexical failure into the stable diagnostic model.
 pub fn lex_diagnostic(error: &LexError) -> Diagnostic {
@@ -37,8 +38,22 @@ pub fn parse_diagnostic(error: &ParseError) -> Diagnostic {
 
 /// Converts a semantic failure into the stable diagnostic model.
 pub fn semantic_diagnostic(error: &SemanticError) -> Diagnostic {
-    Diagnostic::error(semantic_code(&error.kind), error.span, semantic_message(&error.kind))
-        .with_phase(DiagnosticPhase::Semantic)
+    let diagnostic =
+        Diagnostic::error(semantic_code(&error.kind), error.span, semantic_message(&error.kind))
+            .with_phase(DiagnosticPhase::Semantic);
+    match &error.kind {
+        // Both performances are in one file: the first is shown where it is.
+        crate::semantic::SemanticErrorKind::DuplicatePerformance(duplicate)
+            if duplicate.first_module.is_none() && duplicate.second_module.is_none() =>
+        {
+            diagnostic.with_related_location(DiagnosticRelatedLocation::new(
+                None,
+                duplicate.first_span,
+                "first performance is here",
+            ))
+        }
+        _ => diagnostic,
+    }
 }
 
 pub fn render_lex_error(source: &str, error: &LexError) -> String {

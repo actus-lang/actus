@@ -34,6 +34,7 @@ impl Parser {
             generic_parameters,
             metadata,
             fields,
+            identity: None,
             span: SourceSpan::new(start, end),
         })
     }

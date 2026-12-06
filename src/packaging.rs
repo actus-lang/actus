@@ -1,6 +1,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::integrity::sha256_checksum;
+
 const BLOCK_SIZE: usize = 512;
 const FILE_MODE: u32 = 0o644;
 
@@ -22,9 +24,16 @@ impl std::fmt::Display for ArchiveError {
 
 impl std::error::Error for ArchiveError {}
 
+/// Writes the deterministic archive of a package and returns its sha256
+/// checksum. The archive holds `Actus.toml`, the source root tree (`src` unless
+/// the manifest names another `source_root`, module tests included) and the
+/// files at the package root whose names start with `README` or `LICENSE`;
+/// nothing else is archived.
+///
+/// REQ-PKG-0001, REQ-PKG-0067
 pub fn create_package_archive(root: &Path, output: &Path) -> Result<PackageArchive, ArchiveError> {
     let mut files = Vec::new();
-    collect_files(root, root, output, &mut files)?;
+    collect_package_files(root, output, &mut files)?;
     files.sort_by(|left, right| left.0.cmp(&right.0));
     let mut archive = Vec::new();
     for (relative, path) in &files {
@@ -39,30 +48,58 @@ pub fn create_package_archive(root: &Path, output: &Path) -> Result<PackageArchi
         .map_err(|error| ArchiveError(format!("cannot write `{}`: {error}", output.display())))?;
     Ok(PackageArchive {
         path: output.to_owned(),
-        checksum: fnv1a_checksum(&archive),
+        checksum: sha256_checksum(&archive),
         files: files.into_iter().map(|(relative, _)| relative).collect(),
     })
 }
 
+/// The source root named by `[package] source_root` of the manifest in `root`,
+/// `src` when the manifest names none or cannot be read.
+fn source_root_name(root: &Path) -> String {
+    fs::read_to_string(root.join("Actus.toml"))
+        .ok()
+        .and_then(|text| text.parse::<toml::Table>().ok())
+        .and_then(|table| table.get("package")?.get("source_root")?.as_str().map(str::to_owned))
+        .unwrap_or_else(|| "src".to_owned())
+}
+
+/// The files the archive holds: the manifest, the `README*` and `LICENSE*`
+/// files of the package root and the source root tree.
+fn collect_package_files(
+    root: &Path,
+    output: &Path,
+    files: &mut Vec<(String, PathBuf)>,
+) -> Result<(), ArchiveError> {
+    let entries = fs::read_dir(root)
+        .map_err(|error| ArchiveError(format!("cannot inspect `{}`: {error}", root.display())))?;
+    for entry in entries {
+        let path = entry.map_err(|error| ArchiveError(error.to_string()))?.path();
+        let name = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
+        let documented = name.starts_with("README") || name.starts_with("LICENSE");
+        if path.is_file() && (name == "Actus.toml" || documented) && path != output {
+            files.push((relative_path(root, &path)?, path));
+        }
+    }
+    let source_root = root.join(source_root_name(root));
+    if source_root.is_dir() {
+        collect_files(root, &source_root, output, files)?;
+    }
+    Ok(())
+}
+
+/// Checks that the archive at `path` has the sha256 checksum `expected`.
+///
+/// REQ-PKG-0001
 pub fn verify_archive_checksum(path: &Path, expected: &str) -> Result<(), ArchiveError> {
     let bytes = fs::read(path)
         .map_err(|error| ArchiveError(format!("cannot read `{}`: {error}", path.display())))?;
-    let actual = fnv1a_checksum(&bytes);
+    let actual = sha256_checksum(&bytes);
     if actual != expected {
         return Err(ArchiveError(format!(
             "ArchiveChecksumMismatch: expected `{expected}`, found `{actual}`"
         )));
     }
     Ok(())
-}
-
-pub fn fnv1a_checksum(bytes: &[u8]) -> String {
-    let mut hash = 0xcbf29ce484222325_u64;
-    for byte in bytes {
-        hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(0x100000001b3);
-    }
-    format!("{hash:016x}")
 }
 
 fn collect_files(

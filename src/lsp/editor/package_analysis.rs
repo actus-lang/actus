@@ -5,11 +5,11 @@
 //! serves the diagnostics and the semantic queries of the document alike
 //! (BUG-0181). A document outside a package is not analyzed here.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use crate::ast::Program;
+use crate::project_check::OpenSources;
 use crate::project_check::{
     DocumentPackage, FileFacts, ProjectFacts, analyze_document_package, collect_files,
     document_file_facts,
@@ -18,6 +18,7 @@ use crate::semantic::SemanticFacts;
 use crate::source_map::canonical_path;
 use crate::target::TargetSpec;
 
+use super::declaration_index::DeclarationIndex;
 use super::uri::file_uri_to_path;
 
 /// The analysis of the package of one document, with what is needed to place
@@ -28,6 +29,8 @@ pub(in crate::lsp) struct PackageAnalysis {
     target: TargetSpec,
     /// The facts of every file of the package, collected on first use.
     files: OnceLock<Option<ProjectFacts>>,
+    /// The declarations of the package by identity, built on first use.
+    declarations: OnceLock<Option<DeclarationIndex>>,
 }
 
 impl PackageAnalysis {
@@ -64,6 +67,17 @@ impl PackageAnalysis {
             .map(|facts| facts.files.as_slice())
     }
 
+    /// The declarations of the package by identity and the places that use them, or
+    /// `None` when the package does not check (REQ-DIAG-0018).
+    pub(in crate::lsp) fn declarations(&self) -> Option<&DeclarationIndex> {
+        self.declarations
+            .get_or_init(|| {
+                let plan = self.package.outcome.as_ref().ok()?;
+                Some(DeclarationIndex::build(plan, &self.package.session))
+            })
+            .as_ref()
+    }
+
     /// The facts of the opened document alone, as [`Self::package_files`]
     /// holds them.
     pub(in crate::lsp) fn opened_file_facts(&self) -> Option<&FileFacts> {
@@ -91,12 +105,18 @@ fn failure_reason(finding: &crate::project_check::Finding) -> String {
 pub(in crate::lsp) fn analyze_package(
     uri: &str,
     program: &Program,
-    overlays: &HashMap<PathBuf, String>,
+    overlays: &OpenSources,
     target: &TargetSpec,
 ) -> Option<PackageAnalysis> {
     let opened = file_uri_to_path(uri)?;
     let package = analyze_document_package(&opened, program, overlays, target)?;
-    Some(PackageAnalysis { package, opened, target: target.clone(), files: OnceLock::new() })
+    Some(PackageAnalysis {
+        package,
+        opened,
+        target: target.clone(),
+        files: OnceLock::new(),
+        declarations: OnceLock::new(),
+    })
 }
 
 pub(super) fn path_components(path: &Path) -> Vec<String> {

@@ -20,4 +20,6 @@ mod transport;
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
 pub(crate) use server::serve;
+pub(crate) use server::serve_with_policy;

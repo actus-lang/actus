@@ -17,6 +17,7 @@ use crate::session::CompilationSession;
 
 use super::project_facts::analyze_project;
 use super::request::{CheckOutcome, SourceOverlay};
+use crate::configuration::LoadPolicy;
 
 /// What to look up. Like a check, it reads the project from disk except for
 /// the files named by `overlays`, and writes nothing.
@@ -26,6 +27,7 @@ pub(crate) struct SignatureRequest {
     /// directory.
     pub(crate) input: Option<String>,
     pub(crate) overlays: Vec<SourceOverlay>,
+    pub(crate) policy: LoadPolicy,
     /// A verb name, alone (`area`) or qualified by the tail of its module path
     /// (`geometry::area`, `std::io::read_line`).
     pub(crate) name: String,
@@ -134,7 +136,7 @@ impl<'a> VerbParts<'a> {
 pub(crate) fn run_project_signatures(
     request: &SignatureRequest,
 ) -> Result<Vec<VerbSignature>, CheckOutcome> {
-    let analyzed = analyze_project(request.input.as_deref(), &request.overlays)?;
+    let analyzed = analyze_project(request.input.as_deref(), &request.policy, &request.overlays)?;
     let mut found: Vec<(usize, VerbSignature)> = Vec::new();
     for program in &analyzed.plan.programs {
         for declaration in &program.targeted.declarations {

@@ -57,13 +57,15 @@ test, format, and build a project.
 
 1. [Project setup](workflow/project-setup.md)
 2. [`Actus.toml`](compiler/actus-toml.md)
-3. [Modules and facades](modules/overview.md)
-4. [Runtime profiles](library/runtime-profiles.md)
-5. [Targets and profiles](compiler/targets-and-profiles.md)
-6. [Check, test, and build](workflow/check-test-and-build.md)
-7. [Native builds](compiler/native-builds.md)
-8. [Backends and support matrix](compiler/backends-and-support.md)
-9. [Diagnostics](compiler/diagnostics.md)
+3. [Packages and the registry](workflow/packages.md)
+4. [Lockfiles](compiler/lockfiles.md)
+5. [Modules and facades](modules/overview.md)
+6. [Runtime profiles](library/runtime-profiles.md)
+7. [Targets and profiles](compiler/targets-and-profiles.md)
+8. [Check, test, and build](workflow/check-test-and-build.md)
+9. [Native builds](compiler/native-builds.md)
+10. [Backends and support matrix](compiler/backends-and-support.md)
+11. [Diagnostics](compiler/diagnostics.md)
 
 ### Metadata and compiler annotations
 

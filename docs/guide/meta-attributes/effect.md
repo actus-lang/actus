@@ -26,6 +26,7 @@ the grouped canonical form.
 The supported vocabulary is deliberately closed:
 
 - `blocking`
+- `clock`
 - `filesystem`
 - `network`
 - `allocation`

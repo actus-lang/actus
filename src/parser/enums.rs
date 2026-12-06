@@ -38,6 +38,7 @@ impl Parser {
             generic_parameters,
             metadata,
             variants,
+            identity: None,
             span: SourceSpan::new(start, end),
         })
     }

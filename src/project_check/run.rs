@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use crate::configuration::{CompilerConfiguration, MissingLockfile};
+use crate::configuration::{CompilerConfiguration, LoadPolicy};
 use crate::session::{CompilationSession, SourceOverlays};
 
 use super::configuration_input::{configuration_finding_for_input, entry_path};
@@ -21,7 +21,13 @@ pub(crate) fn run_project_check(request: &CheckRequest) -> CheckOutcome {
 
 fn check_request(request: &CheckRequest, findings: &mut Vec<Finding>) -> (i32, String) {
     let explicit_input = request.input.as_deref();
-    let project = match load_project(explicit_input, request.mode, &request.overlays, findings) {
+    let project = match load_project(
+        explicit_input,
+        request.mode,
+        &request.policy,
+        &request.overlays,
+        findings,
+    ) {
         Ok(project) => project,
         Err(input) => return (1, input),
     };
@@ -51,17 +57,17 @@ pub(super) struct LoadedProject {
 pub(super) fn load_project(
     explicit_input: Option<&str>,
     mode: ConformanceMode,
+    policy: &LoadPolicy,
     overlays: &[SourceOverlay],
     findings: &mut Vec<Finding>,
 ) -> Result<LoadedProject, String> {
-    let configuration =
-        match configuration_finding_for_input(explicit_input, mode, MissingLockfile::Require) {
-            Ok(configuration) => configuration,
-            Err(finding) => {
-                findings.push(finding);
-                return Err(explicit_input.map_or_else(project_directory, str::to_owned));
-            }
-        };
+    let configuration = match configuration_finding_for_input(explicit_input, mode, policy) {
+        Ok(configuration) => configuration,
+        Err(finding) => {
+            findings.push(finding);
+            return Err(explicit_input.map_or_else(project_directory, str::to_owned));
+        }
+    };
     let input_path = entry_path(&configuration, explicit_input);
     match session_with_overlays(overlays) {
         Ok(session) => Ok(LoadedProject { configuration, input_path, session }),

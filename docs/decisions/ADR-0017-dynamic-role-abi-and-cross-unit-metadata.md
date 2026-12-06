@@ -87,6 +87,8 @@ object only names the participant and its role table; it never owns the
 participant, so no cleanup runs for it, and the method form and the explicit
 form `speak(self: abs who)` lower the same call.
 
+Amended by ADR-0141 (REQ-MOD-0013): the `<role>` and `<type>` parts of the vtable name and of the performance symbols are the bare name of the role and of the type, or, when two modules declare one, its identity `<package>::<module path inside the package>::<name>` with the canonical package (REQ-CG-0020), never the local name an importer gave the package. Two roles of one name, and two types of one name, therefore have two vtables, and a role is never reduced to the member of its qualified name.
+
 [REQ-TYPE-0013] A parameter `abs dynamic R` accepts a dynamic object of the same
 role `R` as it is: a verb that holds one passes it on without naming a concrete
 type, and a dynamic object of another role is rejected (E1116).

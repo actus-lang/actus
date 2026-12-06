@@ -15,7 +15,7 @@ type IdentityComparisonCache = Arc<RwLock<BTreeMap<(String, String), bool>>>;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct RegisteredDeclaration {
     identity: DeclarationIdentity,
-    kind: String,
+    pub(in crate::modules::aggregation::registry) kind: String,
     source: Arc<Program>,
     declaration_index: usize,
 }
@@ -25,7 +25,7 @@ impl RegisteredDeclaration {
         matches!(self.kind.as_str(), "struct" | "enum" | "pack")
     }
 
-    fn declaration(&self) -> &TopLevelDecl {
+    pub(in crate::modules::aggregation::registry) fn declaration(&self) -> &TopLevelDecl {
         self.source.declarations.get(self.declaration_index).expect("registered declaration index")
     }
 }
@@ -40,6 +40,14 @@ pub struct DeclarationRegistry {
         BTreeMap<(String, String), Vec<DeclarationIdentity>>,
     /// The simple names of every registered enum, whichever module declares it.
     pub(in crate::modules::aggregation::registry) enum_names: std::collections::BTreeSet<String>,
+    /// The identity keys of the declarations each bare type name has, copies
+    /// excluded (REQ-TYPE-0026). A name with two keys is shared by two types.
+    pub(in crate::modules::aggregation::registry) type_homes:
+        BTreeMap<String, std::collections::BTreeSet<String>>,
+    /// The types that a program holds as copies of the declarations of other modules (ADR-0141),
+    /// by the module of the program and the name: the declaration each copy stands for.
+    pub(in crate::modules::aggregation::registry) copies:
+        BTreeMap<(String, String), DeclarationIdentity>,
     pub(in crate::modules::aggregation::registry) resolution_cache: ResolutionCache,
     pub(in crate::modules::aggregation::registry) identity_comparison_cache:
         IdentityComparisonCache,
@@ -101,6 +109,9 @@ impl DeclarationRegistry {
             self.imports.entry(module.clone()).or_default().extend(imports.iter().cloned());
         }
         self.enum_names.extend(other.enum_names.iter().cloned());
+        for (name, homes) in &other.type_homes {
+            self.type_homes.entry(name.clone()).or_default().extend(homes.iter().cloned());
+        }
         for (key, identities) in &other.index {
             let target = self.index.entry(key.clone()).or_default();
             for identity in identities {
@@ -147,6 +158,13 @@ impl DeclarationRegistry {
                     self.append_indexed_candidates(&import.path, short_name, &mut qualified);
                 }
             }
+        }
+        if qualified.is_empty()
+            && prefix.is_none()
+            && let Some(provider) =
+                self.copies.get(&(module_path.to_owned(), short_name.to_owned()))
+        {
+            return Some(provider.clone());
         }
         match qualified.as_slice() {
             [single] => Some(single.clone()),
@@ -275,6 +293,10 @@ impl DeclarationRegistry {
         } else {
             self.resolve_id(scope.module_path, &type_name.name)
         };
+        if let Some(spelling) = type_name.resolved.and_then(|id| self.type_spelling(id)) {
+            type_name.name = spelling;
+        }
+        self.fold_array_capacity(type_name);
     }
 
     /// Canonical key of the generic declaration `name` that owns `parameters`.
@@ -303,22 +325,45 @@ impl DeclarationRegistry {
     }
 
     fn register_unit(&mut self, unit: &ModuleUnit) {
-        self.register_program(
+        self.register_program_under_key(
             unit.identity().package(),
             unit.identity().module_path(),
+            unit.identity().dependency_key_segments(),
             unit.implementation(),
         );
     }
 
+    /// Registers the declarations of a module of the root package or of the
+    /// standard library.
     pub(in crate::modules::aggregation::registry) fn register_program(
         &mut self,
         package: &str,
         module_path: &str,
         program: &crate::ast::Program,
     ) {
+        self.register_program_under_key(package, module_path, 0, program);
+    }
+
+    /// Registers the declarations of the module `module_path` of `package`, whose
+    /// first `dependency_key_segments` path segments are the key of a dependency
+    /// (REQ-PKG-0070).
+    fn register_program_under_key(
+        &mut self,
+        package: &str,
+        module_path: &str,
+        dependency_key_segments: usize,
+        program: &crate::ast::Program,
+    ) {
         self.imports.entry(module_path.to_owned()).or_default().extend(
             program.declarations.iter().filter_map(|declaration| match declaration {
-                TopLevelDecl::Import(import) => Some(import.clone()),
+                // A module of the standard library names its siblings without the `std::`
+                // prefix (`import io;`); the declarations of `io` are registered as `std::io`.
+                TopLevelDecl::Import(import) => {
+                    let mut import = import.clone();
+                    import.path =
+                        super::super::declarations::qualify_import_path(module_path, &import.path);
+                    Some(import)
+                }
                 _ => None,
             }),
         );
@@ -331,12 +376,23 @@ impl DeclarationRegistry {
                 continue;
             }
             let Some((kind, name)) = export_identity(declaration) else { continue };
-            let identity = DeclarationIdentity::Declaration(DeclarationPath::new(
-                super::RegistryToken::new(),
-                package,
-                module_path,
-                name,
-            ));
+            let identity = DeclarationIdentity::Declaration(
+                DeclarationPath::new(super::RegistryToken::new(), package, module_path, name)
+                    .under_dependency_key(dependency_key_segments),
+            );
+            // A type that carries another identity is the copy of a declaration
+            // that its own module registers (ADR-0141); it is no new type.
+            let stamped = super::identity::declared_identity(declaration)
+                .filter(|stamped| stamped.identity() != &identity);
+            if let Some(provider) = stamped {
+                // The declaration of its own module is the type; the copy only lets the program
+                // name it without a qualifier.
+                self.copies.insert(
+                    (module_path.to_owned(), name_of(&identity)),
+                    provider.identity().clone(),
+                );
+                continue;
+            }
             self.insert_registered(identity, kind, source.clone(), declaration_index);
         }
     }
@@ -393,6 +449,9 @@ impl DeclarationRegistry {
         if kind == "enum" {
             self.enum_names.insert(path.name().to_owned());
         }
+        if matches!(kind, "struct" | "enum" | "pack" | "role") {
+            self.type_homes.entry(path.name().to_owned()).or_default().insert(key.clone());
+        }
         self.index
             .entry((path.module_path().to_owned(), path.name().to_owned()))
             .or_default()
@@ -422,4 +481,11 @@ fn unit_declaration_key(plan: &ModuleCompilationPlan, unit: &ModuleUnit) -> Stri
 
 fn is_const_literal(value: &str) -> bool {
     value.chars().next().is_some_and(|character| character.is_ascii_digit())
+}
+
+fn name_of(identity: &DeclarationIdentity) -> String {
+    match identity {
+        DeclarationIdentity::Declaration(path) => path.name().to_owned(),
+        other => other.key(),
+    }
 }

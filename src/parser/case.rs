@@ -143,6 +143,7 @@ impl Parser {
         };
         Ok(Pattern::Variant {
             enum_name,
+            enum_type: None,
             variant,
             payload,
             span: SourceSpan::new(start.start, end),

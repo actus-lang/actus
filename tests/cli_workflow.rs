@@ -29,7 +29,7 @@ fn new_creates_an_actus_project_without_git_when_requested() {
     assert!(root.join("src/main.act").is_file());
     assert_eq!(
         fs::read_to_string(root.join(".gitignore")).unwrap(),
-        "/capsula/\nActus.lock\n*.o\n*.bin\n*.actus\n"
+        "/capsula/\n*.o\n*.bin\n*.actus\n"
     );
     assert!(!root.join(".git").exists());
     let _ = fs::remove_dir_all(root);

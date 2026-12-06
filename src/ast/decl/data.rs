@@ -13,6 +13,8 @@ pub struct EnumDef {
     pub generic_parameters: Vec<GenericParam>,
     pub metadata: Vec<MetaAttribute>,
     pub variants: Vec<EnumVariant>,
+    /// The identity of this declaration, set by plan annotation (REQ-TYPE-0025).
+    pub identity: Option<super::DeclarationId>,
     pub span: SourceSpan,
 }
 
@@ -47,6 +49,8 @@ pub struct StructDef {
     pub generic_parameters: Vec<GenericParam>,
     pub metadata: Vec<MetaAttribute>,
     pub fields: Vec<StructField>,
+    /// The identity of this declaration, set by plan annotation (REQ-TYPE-0025).
+    pub identity: Option<super::DeclarationId>,
     pub span: SourceSpan,
 }
 
@@ -70,6 +74,8 @@ pub struct PackDecl {
     pub metadata: Vec<MetaAttribute>,
     pub endianness: LayoutEndianness,
     pub fields: Vec<PackField>,
+    /// The identity of this declaration, set by plan annotation (REQ-TYPE-0025).
+    pub identity: Option<super::DeclarationId>,
     pub span: SourceSpan,
 }
 

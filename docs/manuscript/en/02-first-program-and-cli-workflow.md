@@ -86,6 +86,13 @@ For an existing directory, use:
 actus init --no-git
 ```
 
+A package that other packages import has nothing to run. Create it as a
+library with `actus new <name> --lib` or `actus init --lib`: the manifest says
+`kind = "library"`, the root of the package is `src/lib.act` (a file of
+documented `open <module>;` lines) in place of `src/main.act`, and there is no
+`verb main`. `actus check`, `actus check --strict` and `actus test` work in it,
+and `actus run` and `actus build` are refused (`E1807`).
+
 The generated project has this shape:
 
 ```text
@@ -128,7 +135,6 @@ The generated `.gitignore` contains:
 
 ```text
 /capsula/
-Actus.lock
 *.o
 *.bin
 *.actus
@@ -136,6 +142,8 @@ Actus.lock
 
 `capsula/` is reserved for generated build metadata and artifacts. Object
 files and binary outputs are local products of compilation, not source files.
+`Actus.lock` is not ignored: it is the configuration baseline of the project
+and is committed with the manifest.
 
 The `src/main.act` file is the initial source module:
 

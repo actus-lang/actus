@@ -59,6 +59,8 @@ fails the run is an `error`; strict mode makes every finding an error
 | `E1152` | Call written `receiver.verb(...)`, which does not call a verb; write `verb(self: ROLE receiver, ...)` with the role the signature declares (REQ-DIAG-0013) |
 | `E1153` | Call `name(self: ROLE x, ...)` that more than one verb or role method takes: a verb and a role method, two roles that one type performs, or two roles that bound a generic receiver, each with that name; the message lists every candidate (REQ-TYPE-0012) |
 | `E1154` | Call of a console verb that `std::io` no longer declares (`print(text:)`, `println`, `print_int`, `printb`, `printlnb`, `eprint`, `eprintln`, `eprint_int` or `flush`); write `print`, `println`, `eprint`, `eprintln` or `flush()`. Temporary: retired in 0.4.0 (REQ-STD-0011, REQ-STD-0012) |
+| `E1155` | Unqualified name that two modules offer; the use is reported and both modules are named (ADR-0141) |
+| `E1156` | Second `perform` of one role for one type, in one file or in two modules; the message names the role, the type and both places (REQ-TYPE-0028) |
 | `E1090` | Cast between types that are not both integer types |
 | `E1091` | Integer literal in a cast is outside the range of the target type |
 | `E1116`–`E1118` | Dynamic role dispatch and constant declaration validation |
@@ -89,8 +91,11 @@ diagnostic carries a source span, and the CLI renderer converts it to a
 deterministic line-and-column message.
 
 `E1110` is emitted when two module implementations claim one native symbol
-with incompatible ABI contracts, such as different ownership roles. The
-diagnostic includes the native symbol and both module namespaces. A generic
+with incompatible ABI contracts, such as different ownership roles. Verbs,
+constants, structs, enums, packs and roles written in Actus do not collide: each
+has its own identity and its own native symbols, and a type or role of one name
+in two modules is two types or two roles (ADR-0141). The diagnostic includes the native symbol and both module
+namespaces. A generic
 type that renders with the same display text at two compiler boundaries is not
 reported as an ABI collision unless the resolved native contracts actually
 differ.

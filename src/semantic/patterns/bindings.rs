@@ -10,7 +10,7 @@ impl Analyzer {
         subject: &Expr,
     ) -> Result<(), SemanticError> {
         match pattern {
-            Pattern::Variant { enum_name, variant, payload, span } => {
+            Pattern::Variant { enum_name, variant, payload, span, .. } => {
                 self.bind_variant_pattern(enum_name, variant, payload, *span, mode, subject)
             }
             Pattern::Literal { .. } | Pattern::Wildcard { .. } => Ok(()),

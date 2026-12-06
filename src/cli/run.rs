@@ -5,15 +5,18 @@ use std::process::Command;
 
 use super::build::{EmitKind, build_file_quiet};
 use super::reporting::ExplainHint;
-use crate::configuration::{BackendKind, BuildProfile, CompilerConfiguration, MissingLockfile};
+use crate::configuration::{BackendKind, BuildProfile, CompilerConfiguration};
 
 struct RunOptions {
     input: Option<String>,
     profile: Option<BuildProfile>,
     backend: Option<BackendKind>,
+    offline: bool,
     program_arguments: Vec<String>,
 }
 
+/// `actus run` (REQ-PKG-0061): a library package has no entry verb, so it is
+/// refused before anything is built.
 pub(super) fn run_command(mut arguments: impl Iterator<Item = String>) -> i32 {
     let options = match parse_run_options(&mut arguments) {
         Ok(options) => options,
@@ -23,31 +26,9 @@ pub(super) fn run_command(mut arguments: impl Iterator<Item = String>) -> i32 {
         }
     };
     let hint = ExplainHint::default();
-    let configuration = match super::input::configuration_for_input(
-        &hint,
-        options.input.as_deref(),
-        MissingLockfile::Require,
-    ) {
+    let configuration = match run_configuration(&options, &hint) {
         Ok(configuration) => configuration,
-        Err(error) => {
-            errln!("{error}");
-            hint.print_if_failed(1);
-            return 1;
-        }
-    };
-    let configuration = match options.profile {
-        Some(profile) => configuration.with_profile(profile),
-        None => configuration,
-    };
-    let configuration = match options.backend {
-        Some(backend) => match configuration.with_backend(backend) {
-            Ok(configuration) => configuration,
-            Err(error) => {
-                errln!("error: {error}");
-                return 1;
-            }
-        },
-        None => configuration,
+        Err(status) => return status,
     };
     let input = super::input::entry_path(&configuration, options.input.as_deref());
     let input = super::input::source_path(&input);
@@ -72,10 +53,46 @@ pub(super) fn run_command(mut arguments: impl Iterator<Item = String>) -> i32 {
     }
 }
 
+/// The configuration of the project with the profile and backend of the
+/// options. The error is the exit status, after the message was printed.
+fn run_configuration(
+    options: &RunOptions,
+    hint: &ExplainHint,
+) -> Result<CompilerConfiguration, i32> {
+    let configuration = match super::input::configuration_for_input(
+        hint,
+        options.input.as_deref(),
+        &super::load_policy::require(options.offline),
+    ) {
+        Ok(configuration) => configuration,
+        Err(error) => {
+            errln!("{error}");
+            hint.print_if_failed(1);
+            return Err(1);
+        }
+    };
+    if super::input::refuse_library(hint, &configuration, "run") {
+        hint.print_if_failed(1);
+        return Err(1);
+    }
+    let configuration = match options.profile {
+        Some(profile) => configuration.with_profile(profile),
+        None => configuration,
+    };
+    match options.backend {
+        Some(backend) => configuration.with_backend(backend).map_err(|error| {
+            errln!("error: {error}");
+            1
+        }),
+        None => Ok(configuration),
+    }
+}
+
 fn parse_run_options(arguments: &mut impl Iterator<Item = String>) -> Result<RunOptions, String> {
     let mut input = None;
     let mut profile = None;
     let mut backend = None;
+    let mut offline = false;
     let mut program_arguments = Vec::new();
     while let Some(argument) = arguments.next() {
         if argument == "--" {
@@ -86,6 +103,9 @@ fn parse_run_options(arguments: &mut impl Iterator<Item = String>) -> Result<Run
             continue;
         }
         match argument.as_str() {
+            "--offline" => {
+                super::input::parse_offline_option(&argument, &mut offline)?;
+            }
             "--backend" => {
                 let name =
                     arguments.next().ok_or_else(|| "missing value after `--backend`".to_owned())?;
@@ -100,7 +120,7 @@ fn parse_run_options(arguments: &mut impl Iterator<Item = String>) -> Result<Run
             _ => return Err(super::input::argument_error("run", &argument)),
         }
     }
-    Ok(RunOptions { input, profile, backend, program_arguments })
+    Ok(RunOptions { input, profile, backend, offline, program_arguments })
 }
 
 fn temporary_output(configuration: &CompilerConfiguration) -> PathBuf {

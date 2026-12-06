@@ -12,7 +12,7 @@ use crate::lsp_support::{file_uri, position_after, response_with_id, run_lsp, te
 
 const MANIFEST: &str =
     "[package]\nname = \"fixture\"\nversion = \"0.1.0\"\nedition = \"alpha\"\nentry = \"main\"\n";
-const LOCKFILE: &str = "lockfile_version = 3\nruntime = \"core\"\npackage = []\n";
+const LOCKFILE: &str = "lockfile_version = 4\nruntime = \"core\"\npackage = []\n";
 
 fn package(name: &str, files: &[(&str, &str)]) -> PathBuf {
     let root =

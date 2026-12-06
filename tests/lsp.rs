@@ -3,8 +3,14 @@ mod lsp_support;
 
 #[path = "lsp/diagnostics.rs"]
 mod lsp_diagnostics;
+#[path = "lsp/identity_resolution.rs"]
+mod lsp_identity_resolution;
 #[path = "lsp/imported_diagnostics.rs"]
 mod lsp_imported_diagnostics;
+#[path = "lsp/library_analysis.rs"]
+mod lsp_library_analysis;
+#[path = "lsp/manifest_failure.rs"]
+mod lsp_manifest_failure;
 #[path = "lsp/memory_graph.rs"]
 mod lsp_memory_graph;
 #[path = "lsp/memory_graph_history.rs"]
@@ -31,6 +37,8 @@ mod lsp_semantic;
 mod lsp_semantic_intelligence;
 #[path = "lsp/semantic_states.rs"]
 mod lsp_semantic_states;
+#[path = "lsp/shared_names.rs"]
+mod lsp_shared_names;
 #[path = "lsp/string_escapes.rs"]
 mod lsp_string_escapes;
 #[path = "lsp/text_boundary.rs"]

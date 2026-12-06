@@ -47,15 +47,6 @@ fn collision_message(left: &str, right: &str) -> String {
 }
 
 #[test]
-fn a_verb_collision_names_the_verb_once() {
-    let message = collision_message(
-        "open verb area() -> Int { return 1; }",
-        "open verb area() -> Int { return 2; }",
-    );
-    assert_eq!(message, "verb `area` would collide between modules `left` and `right`");
-}
-
-#[test]
 fn a_native_collision_names_the_symbol_once() {
     let message = collision_message(
         "unsafe extern \"C\" verb shared_bridge(abs buffer: Buffer) -> Int;",

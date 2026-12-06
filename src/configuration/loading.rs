@@ -7,7 +7,7 @@ use super::types::{
     CompilerConfiguration, ConfigurationError, DEFAULT_RUN_ARTIFACT_PREFIX,
     LINKER_ENVIRONMENT_VARIABLE, PackageIdentity,
 };
-use super::{ActusLock, MissingLockfile};
+use super::{ActusLock, LoadPolicy, MissingLockfile};
 
 impl CompilerConfiguration {
     pub fn from_environment() -> Self {
@@ -22,7 +22,10 @@ impl CompilerConfiguration {
             source_root: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")).join("src"),
             package_identity: crate::modules::aggregation::registry::STANDALONE_PACKAGE_IDENTITY
                 .to_owned(),
+            package_name: crate::modules::aggregation::registry::STANDALONE_PACKAGE_IDENTITY
+                .to_owned(),
             dependency_roots: std::collections::BTreeMap::new(),
+            canonical_packages: std::collections::BTreeMap::new(),
             target_spec_hash: target.spec_hash(),
             lockfile_checksum: None,
             time_provider: (entry_contract == super::EntryContract::Hosted)
@@ -44,30 +47,33 @@ impl CompilerConfiguration {
             native_backend: super::NativeBackendConfiguration::default(),
             source_limits: manifest::SourceLimitMode::default(),
             entry_symbol: None,
+            package_kind: super::PackageKind::Program,
             library_paths: Vec::new(),
             libraries: Vec::new(),
         }
     }
 
     pub fn from_manifest(path: &Path) -> Result<Self, ConfigurationError> {
-        Self::from_manifest_with_lockfile_policy(path, MissingLockfile::Require)
+        Self::from_manifest_with_lockfile_policy(path, &LoadPolicy::require_without_registry())
     }
 
     pub fn from_manifest_read_only(path: &Path) -> Result<Self, ConfigurationError> {
-        Self::from_manifest_with_lockfile_policy(path, MissingLockfile::Ignore)
+        Self::from_manifest_with_lockfile_policy(path, &LoadPolicy::ignore_without_registry())
     }
 
     /// Loads the configuration of the manifest at `path`; `missing_lockfile`
     /// decides what a missing `Actus.lock` does.
     pub(crate) fn from_manifest_with_lockfile_policy(
         path: &Path,
-        missing_lockfile: MissingLockfile,
+        policy: &LoadPolicy,
     ) -> Result<Self, ConfigurationError> {
         // A failure belongs to this manifest unless it says that it is in
         // another manifest or in the environment.
         let in_manifest = |error: ConfigurationError| error.in_manifest(path);
         let manifest = manifest::read(path)?;
-        let dependency_graph = super::dependencies::resolve(path).map_err(in_manifest)?;
+        let mut dependency_graph = super::dependencies::resolve(path).map_err(in_manifest)?;
+        super::registry_packages::attach(path, &mut dependency_graph, policy)
+            .map_err(in_manifest)?;
         let compiler_std_source_root = super::resolution::compiler_owned_std_canonical_root();
         validate_package_identities(
             path,
@@ -76,39 +82,39 @@ impl CompilerConfiguration {
             compiler_std_source_root.as_deref(),
         )
         .map_err(in_manifest)?;
-        validate_lockfile(path, missing_lockfile).map_err(in_manifest)?;
+        validate_lockfile(path, policy).map_err(in_manifest)?;
         let environment = Self::from_environment();
         build_from_manifest(path, manifest, dependency_graph, environment).map_err(in_manifest)
     }
 
     pub fn from_current_manifest() -> Result<Self, ConfigurationError> {
-        Self::from_current_manifest_with_lockfile_policy(MissingLockfile::Require)
+        Self::from_current_manifest_with_lockfile_policy(&LoadPolicy::require_without_registry())
     }
 
     /// Like `from_current_manifest`, with the given policy for a missing lockfile.
     pub(crate) fn from_current_manifest_with_lockfile_policy(
-        missing_lockfile: MissingLockfile,
+        policy: &LoadPolicy,
     ) -> Result<Self, ConfigurationError> {
         let Some(path) = manifest::manifest_in_directory(Path::new(".")) else {
             return Ok(Self::from_environment());
         };
-        Self::from_manifest_with_lockfile_policy(&path, missing_lockfile)
+        Self::from_manifest_with_lockfile_policy(&path, policy)
     }
 
     pub fn from_input_path(path: &Path) -> Result<Self, ConfigurationError> {
-        Self::from_input_path_with_lockfile_policy(path, MissingLockfile::Require)
+        Self::from_input_path_with_lockfile_policy(path, &LoadPolicy::require_without_registry())
     }
 
     /// Like `from_input_path`, with the given policy for a missing lockfile.
     pub(crate) fn from_input_path_with_lockfile_policy(
         path: &Path,
-        missing_lockfile: MissingLockfile,
+        policy: &LoadPolicy,
     ) -> Result<Self, ConfigurationError> {
         let start = if path.is_dir() { path } else { path.parent().unwrap_or(path) };
         let Some(manifest) = manifest::find_manifest(start) else {
             return Ok(Self::from_environment());
         };
-        Self::from_manifest_with_lockfile_policy(&manifest, missing_lockfile)
+        Self::from_manifest_with_lockfile_policy(&manifest, policy)
     }
 
     pub fn from_input_path_read_only(path: &Path) -> Result<Self, ConfigurationError> {
@@ -116,10 +122,11 @@ impl CompilerConfiguration {
         let Some(manifest) = manifest::find_manifest(start) else {
             return Ok(Self::from_environment());
         };
-        Self::from_manifest_with_lockfile_policy(&manifest, MissingLockfile::Ignore)
+        Self::from_manifest_with_lockfile_policy(&manifest, &LoadPolicy::ignore_without_registry())
     }
 }
 
+/// REQ-PKG-0059
 fn build_from_manifest(
     path: &Path,
     manifest: manifest::ActusManifest,
@@ -143,15 +150,16 @@ fn build_from_manifest(
     let lockfile_checksum =
         super::checksum::file_checksum(&manifest_directory.join(manifest::LOCK_FILE_NAME)).ok();
     let source_root = validated_source_root(&manifest, manifest_directory)?;
-    let package_name = manifest.package.name.clone();
     let (profile, native_backend, libraries, library_paths, linker_script) =
         build_settings(manifest.build, manifest.profile, &environment, manifest_directory);
     validate_explicit_backend(explicit_backend, &native_backend, &target)?;
     Ok(CompilerConfiguration {
         project_root: manifest_directory.to_path_buf(),
         source_root,
-        package_identity: manifest_package_identity(&package_name, compiler_owned_std)?,
+        package_identity: manifest_package_identity(&manifest.package.name, compiler_owned_std)?,
+        package_name: manifest.package.name.clone(),
         dependency_roots: dependency_graph.roots,
+        canonical_packages: dependency_graph.canonical_packages,
         target_spec_hash: target_spec_hash(explicit_time_provider, &target, time_provider.as_ref()),
         lockfile_checksum,
         target,
@@ -170,6 +178,7 @@ fn build_from_manifest(
         runtime_module_roots,
         native_backend,
         source_limits: manifest.package.source_limits.unwrap_or_default(),
+        package_kind: super::PackageKind::from_manifest_value(manifest.package.kind.as_deref())?,
         entry_symbol: manifest.package.entry,
         library_paths,
         libraries,
@@ -245,7 +254,7 @@ fn validate_runtime_dependency_alias(
 ) -> Result<(), ConfigurationError> {
     if runtime == manifest::RuntimeProfile::Std && dependency_roots.contains_key("std") {
         return Err(ConfigurationError::new(
-            "dependency alias `std` conflicts with the builtin standard library".to_owned(),
+            super::path_dependency_checks::STD_KEY_MESSAGE.to_owned(),
         ));
     }
     Ok(())
@@ -352,13 +361,10 @@ fn validate_package_identities(
 /// Validates `Actus.lock` next to the manifest at `path`. An existing lockfile
 /// is always checked against the manifest. A missing one is handled by
 /// `missing_lockfile`, and only when the project needs a lockfile at all.
-fn validate_lockfile(
-    path: &Path,
-    missing_lockfile: MissingLockfile,
-) -> Result<(), ConfigurationError> {
+fn validate_lockfile(path: &Path, policy: &LoadPolicy) -> Result<(), ConfigurationError> {
     let lock_path = path.with_file_name("Actus.lock");
     if !lock_path.is_file() {
-        return handle_missing_lockfile(path, &lock_path, missing_lockfile);
+        return handle_missing_lockfile(path, &lock_path, policy.missing_lockfile());
     }
     // A failure of the lockfile is reported on `Actus.lock`, not on the manifest.
     let lock_source = std::fs::read_to_string(&lock_path).map_err(|error| {
@@ -379,7 +385,7 @@ fn handle_missing_lockfile(
         return Ok(());
     }
     let into_configuration = |error: super::LockfileError| error.into_configuration(lock_path);
-    let expected = ActusLock::generate_from_manifest(path).map_err(into_configuration)?;
+    let expected = ActusLock::generate_path_lock(path).map_err(into_configuration)?;
     if !expected.is_needed() {
         return Ok(());
     }

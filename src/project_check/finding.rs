@@ -57,6 +57,13 @@ impl Finding {
         }
     }
 
+    /// Whether the finding is a failure of the manifest or the lockfile
+    /// (REQ-DIAG-0016).
+    pub(crate) fn is_configuration(&self) -> bool {
+        let (Self::Located { diagnostic, .. } | Self::Unlocated { diagnostic, .. }) = self;
+        diagnostic.phase() == crate::diagnostics::DiagnosticPhase::Configuration
+    }
+
     /// The finding of a configuration failure.
     pub(crate) fn from_configuration(finding: &ConfigurationFinding) -> Self {
         let diagnostic = finding.diagnostic().clone();

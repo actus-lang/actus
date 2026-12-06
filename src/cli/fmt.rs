@@ -2,7 +2,7 @@ use crate::cli::terminal_output::{errln, outln};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::configuration::{CompilerConfiguration, MissingLockfile};
+use crate::configuration::CompilerConfiguration;
 use crate::diagnostics::{render_lex_error, render_parse_error};
 use crate::formatter::{SourceComment, format_program_with_source, source_comments};
 use crate::lexer::scan;
@@ -46,7 +46,7 @@ pub(super) fn fmt_command(arguments: impl Iterator<Item = String>) -> i32 {
 
 fn project_sources() -> Vec<PathBuf> {
     let configuration = match CompilerConfiguration::from_current_manifest_with_lockfile_policy(
-        MissingLockfile::Ignore,
+        &super::load_policy::ignore(),
     ) {
         Ok(configuration) => configuration,
         Err(error) => {

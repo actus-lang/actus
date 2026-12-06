@@ -1,6 +1,7 @@
 mod builtins;
 mod callable;
 mod data;
+mod declaration_path;
 mod interning;
 mod top_level;
 mod type_keys;
@@ -16,6 +17,7 @@ pub use data::{
     EnumDef, EnumField, EnumPayload, EnumVariant, LayoutEndianness, PackDecl, PackField,
     PackStorage, SerializeDecl, SerializeSection, StructDef, StructField, StructFieldRole,
 };
+pub use declaration_path::DeclarationPath;
 pub use interning::DeclarationId;
 pub use top_level::{
     ConstantDecl, ImportDecl, OpenSiblingDecl, PerformDecl, Program, RoleDecl, RoleMethod,
@@ -26,6 +28,6 @@ pub(crate) use type_keys::{
 };
 pub use type_keys::{decode_type_key, encode_type_key};
 pub use types::{
-    DeclarationIdentity, DeclarationPath, GenericParam, GenericParamKind, ReturnAccess, ReturnType,
-    Role, TypeIdentity, TypeName,
+    DeclarationIdentity, GenericParam, GenericParamKind, ReturnAccess, ReturnType, Role,
+    TypeIdentity, TypeName,
 };

@@ -22,7 +22,9 @@ pub fn run_stdio() -> io::Result<()> {
     let mut output = io::stdout().lock();
     let cancellations = Arc::new(CancellationRegistry::default());
     let messages = spawn_reader(Arc::clone(&cancellations));
-    let mut store = DocumentStore::default();
+    let mut store = DocumentStore::with_load_policy(crate::configuration::LoadPolicy::ignore(
+        crate::registry::RegistryContext::from_environment(true),
+    ));
     let mut target = TargetSpec::host().expect("host target must be supported");
     let mut state = SessionState::default();
     while let Ok(message) = messages.recv() {

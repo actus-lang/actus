@@ -340,6 +340,7 @@ fn role_semantic_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
     Some(match kind {
         SemanticErrorKind::DuplicateRoleName { .. } => DiagnosticCode::DUPLICATE_ROLE_NAME,
         SemanticErrorKind::UnknownRole { .. } => DiagnosticCode::UNKNOWN_ROLE,
+        SemanticErrorKind::DuplicatePerformance(_) => DiagnosticCode::DUPLICATE_PERFORMANCE,
         SemanticErrorKind::DuplicateRoleMethod { .. } => DiagnosticCode::DUPLICATE_ROLE_METHOD,
         SemanticErrorKind::MissingRoleMethod { .. } => DiagnosticCode::MISSING_ROLE_METHOD,
         SemanticErrorKind::RoleMethod(RoleMethodError::Mismatch { .. }) => {

@@ -7,10 +7,10 @@ use crate::session::{CompilationSession, list_source_directory, source_file_exis
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ResolvedModule {
-    module_path: String,
-    facade: PathBuf,
-    siblings: Vec<PathBuf>,
-    children: Vec<ResolvedChildModule>,
+    pub(super) module_path: String,
+    pub(super) facade: PathBuf,
+    pub(super) siblings: Vec<PathBuf>,
+    pub(super) children: Vec<ResolvedChildModule>,
 }
 
 impl ResolvedModule {
@@ -66,6 +66,13 @@ pub struct ModuleResolver {
     pub(crate) source_root: PathBuf,
     pub(crate) package_identity: PackageSourceIdentity,
     pub(crate) dependency_roots: BTreeMap<String, PathBuf>,
+    /// The canonical package of each dependency alias: `<owner>/<name>` of a
+    /// registry package, the manifest name of a path package. It names the
+    /// package in native symbols (REQ-CG-0018).
+    pub(super) canonical_packages: BTreeMap<String, String>,
+    /// The manifest name of the root package, which names its modules in native
+    /// symbols; without it the package identity stands in (REQ-CG-0018).
+    pub(super) root_package_name: Option<String>,
     runtime_source_root: Option<PathBuf>,
     runtime_module_roots: BTreeMap<String, PathBuf>,
     pub(crate) session: Option<CompilationSession>,
@@ -87,6 +94,8 @@ impl ModuleResolver {
             ),
             source_root,
             dependency_roots: BTreeMap::new(),
+            canonical_packages: BTreeMap::new(),
+            root_package_name: None,
             runtime_source_root: None,
             runtime_module_roots: BTreeMap::new(),
             session: None,
@@ -103,6 +112,8 @@ impl ModuleResolver {
             source_root: source_root.clone(),
             package_identity: PackageSourceIdentity::new("root", source_root, PackageRole::Root),
             dependency_roots: dependency_roots.clone(),
+            canonical_packages: BTreeMap::new(),
+            root_package_name: None,
             runtime_source_root: None,
             runtime_module_roots: BTreeMap::new(),
             session: None,
@@ -121,6 +132,8 @@ impl ModuleResolver {
             source_root: source_root.clone(),
             package_identity: PackageSourceIdentity::new("root", source_root, PackageRole::Root),
             dependency_roots: dependency_roots.clone(),
+            canonical_packages: BTreeMap::new(),
+            root_package_name: None,
             runtime_source_root: runtime_source_root.map(Path::to_owned),
             runtime_module_roots: runtime_module_roots.clone(),
             session: None,
@@ -136,7 +149,7 @@ impl ModuleResolver {
         self
     }
 
-    fn resolve_directory(
+    pub(super) fn resolve_directory(
         &self,
         module_path: &str,
         directory: &Path,
@@ -158,36 +171,17 @@ impl ModuleResolver {
         {
             return self.resolve_runtime_module(module_path, &segments, module_name);
         }
+        if let Some(root) = self.package_root(segments[0]) {
+            return match &segments[1..] {
+                [] => self.resolve_directory(module_path, &root, "lib"),
+                module_segments => self.resolve_in_root(module_path, &root, module_segments),
+            };
+        }
         let (root, module_segments) = self.root_and_segments(&segments);
         if module_segments.is_empty() {
             return Err(ModuleResolutionError::InvalidPath(module_path.to_owned()));
         }
-        reject_facade_bypass(self.session.as_ref(), &root, module_segments, module_path)?;
-        let directory =
-            module_segments.iter().fold(root.clone(), |path, segment| path.join(segment));
-        let file = self.module_file_root(&root, module_segments).with_extension("act");
-        if directory.is_dir() && source_file_exists(self.session.as_ref(), &file) {
-            return Err(ModuleResolutionError::AmbiguousModule {
-                module: module_path.to_owned(),
-                directory,
-                file,
-            });
-        }
-        if directory.is_dir() {
-            return self.resolve_directory(module_path, &directory, segments.last().expect("path"));
-        }
-        if source_file_exists(self.session.as_ref(), &file) {
-            return Ok(ResolvedModule {
-                module_path: module_path.to_owned(),
-                facade: file,
-                siblings: Vec::new(),
-                children: Vec::new(),
-            });
-        }
-        Err(ModuleResolutionError::MissingFacade {
-            module: module_path.to_owned(),
-            expected: directory.join(format!("{}.act", module_segments.last().expect("path"))),
-        })
+        self.resolve_in_root(module_path, &root, module_segments)
     }
 
     /// Resolves a module for compiler-internal aggregation after its parent
@@ -312,15 +306,10 @@ impl ModuleResolver {
         {
             return (root.clone(), &segments[1..]);
         }
-        let root = self
-            .dependency_roots
-            .get(segments[0])
-            .cloned()
-            .unwrap_or_else(|| self.source_root.clone());
-        (root, segments)
+        (self.source_root.clone(), segments)
     }
 
-    fn module_file_root(&self, root: &Path, segments: &[&str]) -> PathBuf {
+    pub(super) fn module_file_root(&self, root: &Path, segments: &[&str]) -> PathBuf {
         segments.iter().fold(root.to_owned(), |path, segment| path.join(segment))
     }
 }
@@ -340,7 +329,7 @@ fn valid_segment(segment: &str) -> bool {
         && characters.all(|character| character == '_' || character.is_ascii_alphanumeric())
 }
 
-fn reject_facade_bypass(
+pub(super) fn reject_facade_bypass(
     session: Option<&CompilationSession>,
     root: &Path,
     segments: &[&str],

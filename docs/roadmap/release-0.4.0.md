@@ -5,6 +5,61 @@ emitter, makes the explicit form `verb(self: ROLE x)` the only call form
 (ADR-0134), makes a discarded `Result` or `Option` an error and gives console
 output one API (bug #155); everything below waits for 0.4.0.
 
+## Package registry and library packages (ADR-0139, ADR-0140)
+
+Landed:
+
+- Library packages: `[package] kind = "library"`, the root file `src/lib.act`,
+  `E1807` for `actus run` and `actus build` of a library, and `actus new --lib`
+  and `actus init --lib`.
+- Registry dependencies: the `[dependencies]` table with `package`, `version`,
+  `registry` and `effects`, `[registries]`, version requirements (`^`, `~`, `=`,
+  comparators, partial versions, pre-releases) and the lockfile with
+  `[[registry_package]]` entries and sha256 checksums.
+- Resolution by minimal version selection with one version of each package,
+  yanked versions, `actus lock --upgrade`, `actus lock --check` and `actus add`.
+- Downloads through the shared, verified cache, `--offline`, and `actus vendor`
+  with `[vendor] directory`.
+- The effect set of a package, the allow-list of a dependency and the check of
+  the fetched sources against the lockfile.
+- `actus publish --package`: the gates, the public interface, its hash and the
+  version step that a change needs, and the files of the pull request to the
+  index repository.
+- The archive of a package holds `Actus.toml`, the source tree and the `README*`
+  and `LICENSE*` files; `actus new` no longer ignores `Actus.lock`.
+- The compiler version of a package: `minimum_compiler` is checked by `actus
+  lock` and by every command that reads the manifest.
+- The user documentation, [Packages and the registry](../guide/workflow/packages.md).
+
+Open follow-ups:
+
+- The index repository `actus-lang/registry-index`, its CI (owner check,
+  byte-identical rebuild of the archive, the gates again) and the hosting at
+  `packages.actus-lang.org` are set up outside the compiler.
+- The interface comparison compares types as they are written; it compares
+  canonical declaration identities (ADR-0108) instead, so that spelling the
+  same type another way is no change.
+- An archive over 16 MiB cannot be downloaded: a registry file is read into
+  memory, with that size as its limit.
+- Git sources (rule R17 of ADR-0139): a pinned commit, in the root project
+  only, and never in a published package.
+- Library objects: `actus build` of a library is refused (`E1807`) because an
+  object is the code reachable from one entry verb. What the build of a library
+  produces is not decided.
+- Trusted publishing: direct uploads authenticated by the OpenID Connect token
+  of the CI provider, `actus yank` and `actus login`.
+- One local-name rule for path and registry dependencies (done, ADR-0141 step
+  4). The local name of a dependency names the package as a whole (`import wire;`,
+  `wire::<module>`); a path dependency is a library package with a root file
+  `lib.act`, and the standard library needs no entry (`runtime = "std"`).
+- Package-qualified names, in a new ADR: verbs and types are identified by
+  package, module and name, and an ambiguity is reported only at an unqualified
+  call. Until then verb and type names are one namespace in a build, and two
+  packages that export a verb of the same name cannot be used in one program
+  (`E1110`).
+- The `runtime` field of an index line is recorded and validated, but a build
+  does not compare it with the runtime of the project.
+
 ## Requirement traceability (ADR-0131)
 
 - Step 4: give identifiers to the normative rules of the remaining areas, one

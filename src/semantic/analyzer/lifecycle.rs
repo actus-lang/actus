@@ -3,7 +3,20 @@ use super::Analyzer;
 use crate::ast::Program;
 
 impl Analyzer {
+    /// REQ-TYPE-0026: whether `name` is the spelling of a struct, enum, pack or role of the
+    /// program, as it is declared. A type that two modules declare is spelled with its module
+    /// (`left::Header`), and that spelling is never a namespace and a member.
+    pub(crate) fn declares_type_spelling(&self, name: &str) -> bool {
+        self.struct_types.contains_key(name)
+            || self.enum_types.contains_key(name)
+            || self.pack_types.contains_key(name)
+            || self.role_types.contains_key(name)
+    }
+
     pub(crate) fn imported_member_name<'a>(&self, name: &'a str) -> Option<&'a str> {
+        if self.declares_type_spelling(name) {
+            return None;
+        }
         let (namespace, member) = name.split_once("::")?;
         self.imported_namespaces.contains_key(namespace).then_some(member)
     }
@@ -12,11 +25,14 @@ impl Analyzer {
         &self,
         type_name: &crate::ast::TypeName,
     ) -> crate::ast::TypeName {
-        let normalized_name = self
-            .imported_member_name(&type_name.name)
-            .map(str::to_owned)
-            .or_else(|| type_name.name.rsplit_once("::").map(|(_, member)| member.to_owned()))
-            .unwrap_or_else(|| type_name.name.clone());
+        let normalized_name = if self.declares_type_spelling(&type_name.name) {
+            type_name.name.clone()
+        } else {
+            self.imported_member_name(&type_name.name)
+                .map(str::to_owned)
+                .or_else(|| type_name.name.rsplit_once("::").map(|(_, member)| member.to_owned()))
+                .unwrap_or_else(|| type_name.name.clone())
+        };
         let resolved = type_name.resolved.unwrap_or_else(|| {
             panic!(
                 "internal compiler error: type `{}` reached semantic analysis unresolved",
@@ -63,6 +79,8 @@ impl Analyzer {
                 arguments.push(self.normalize_imported_type_key(inner[start..].trim()));
             }
             format!("{base}[{}]", arguments.join(","))
+        } else if self.declares_type_spelling(name) {
+            name.to_owned()
         } else {
             name.split_once("::")
                 .filter(|(namespace, _)| self.imported_namespaces.contains_key(*namespace))

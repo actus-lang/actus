@@ -232,6 +232,18 @@ fn visit_native_claims(
     Ok(())
 }
 
+/// The names that the verbs and performed methods of `program` call, as the call
+/// graph of the recursion checks reads them: a plain callee is its spelling, a call
+/// of a method of a role is a `@method::` target.
+pub(crate) fn called_names(program: &Program) -> std::collections::BTreeSet<String> {
+    let names = CallNames::new(program);
+    unresolved_call_graph(program, &names)
+        .into_values()
+        .flatten()
+        .map(|(callee, _)| callee)
+        .collect()
+}
+
 fn call_graph(program: &Program, names: &CallNames) -> CallGraph {
     resolve_method_edges(unresolved_call_graph(program, names))
 }

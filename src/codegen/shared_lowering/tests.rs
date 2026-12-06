@@ -392,3 +392,81 @@ fn a_case_subject_that_is_not_an_enum_keeps_the_neutral_enum_rejection() {
         );
     }
 }
+
+fn imported_size(provider: &str) -> crate::ast::ExternalVerbDecl {
+    let (tokens, errors) = scan("unsafe extern \"C\" verb size() -> Int;");
+    assert!(errors.is_empty());
+    let program = parse(tokens).expect("extern fixture should parse");
+    let crate::ast::TopLevelDecl::ExternalVerb(external) = &program.declarations[0] else {
+        panic!("expected an external verb");
+    };
+    let mut imported = external.clone();
+    imported.module_import = true;
+    imported.name = "module::size".to_owned();
+    imported.native_symbol = Some("size".to_owned());
+    imported.provider_namespace = Some(provider.to_owned());
+    imported
+}
+
+/// REQ-CG-0016, BUG-0187
+#[test]
+fn an_imported_verb_takes_the_symbol_of_its_provider_not_of_its_source_name() {
+    let bindings = crate::codegen::BackendSymbolBindings::new([
+        ("actus_mod_4_left".to_owned(), "size".to_owned(), "left_size".to_owned()),
+        ("actus_mod_5_right".to_owned(), "size".to_owned(), "right_size".to_owned()),
+    ]);
+    for (provider, expected) in
+        [("actus_mod_4_left", "left_size"), ("actus_mod_5_right", "right_size")]
+    {
+        let imported = imported_size(provider);
+        let symbols = super::declarations::scalar_external_symbols(
+            "actus_root",
+            &[&imported],
+            Some(&bindings),
+        )
+        .expect("the provider has a symbol");
+        assert_eq!(symbols["module::size"].as_str(), expected);
+    }
+}
+
+/// REQ-CG-0016
+#[test]
+fn an_imported_verb_whose_provider_has_no_symbol_is_an_error_not_a_raw_name() {
+    let bindings = crate::codegen::BackendSymbolBindings::new([(
+        "actus_mod_4_left".to_owned(),
+        "size".to_owned(),
+        "left_size".to_owned(),
+    )]);
+    let imported = imported_size("actus_mod_5_right");
+    let error =
+        super::declarations::scalar_external_symbols("actus_root", &[&imported], Some(&bindings))
+            .expect_err("a provider without a symbol must not fall back to the source name");
+    assert!(format!("{error:?}").contains("actus_mod_5_right"), "{error:?}");
+}
+
+/// REQ-TYPE-0026
+#[test]
+fn two_structs_of_one_spelled_name_have_their_own_layouts() {
+    let source = "import left; import right; struct Header { length: Int, } struct Other { length: Int, flags: Int, } verb main() -> Int { return 0; }";
+    let (tokens, errors) = scan(source);
+    assert!(errors.is_empty(), "layout fixture should lex: {errors:?}");
+    let mut program = parse(tokens).expect("layout fixture should parse");
+    // The spelling that plan annotation gives two types that share the name `Header`.
+    let spellings = ["left::Header", "right::Header"];
+    let structs = program.declarations.iter_mut().filter_map(|declaration| match declaration {
+        crate::ast::TopLevelDecl::Struct(definition) => Some(definition),
+        _ => None,
+    });
+    for (definition, spelling) in structs.zip(spellings) {
+        definition.name = spelling.to_owned();
+    }
+    let layouts = ProgramLayouts::new(&program, "test", "test", "root");
+    let layout = |name: &str| {
+        let type_name =
+            crate::semantic::parse_type_name_key(name, crate::lexer::SourceSpan::new(0, 0))
+                .expect("a spelled type name parses");
+        layouts.layout_for(&type_name)
+    };
+    assert_eq!(layout("left::Header"), Some(BackendLayout { size: 4, alignment: 4 }));
+    assert_eq!(layout("right::Header"), Some(BackendLayout { size: 8, alignment: 4 }));
+}

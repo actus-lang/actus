@@ -58,3 +58,28 @@ pub(crate) fn declaration_name(declaration: &TopLevelDecl) -> Option<&str> {
         TopLevelDecl::Perform(_) | TopLevelDecl::Import(_) | TopLevelDecl::OpenSibling(_) => None,
     }
 }
+
+/// The interned identity of the declaration `name` of a module, which the
+/// aggregation stamps on the types it copies (REQ-TYPE-0025).
+pub(crate) fn provider_declaration_id(
+    package: &str,
+    module_path: &str,
+    dependency_key_segments: usize,
+    name: &str,
+) -> crate::ast::DeclarationId {
+    crate::ast::DeclarationId::intern(DeclarationIdentity::Declaration(
+        crate::ast::DeclarationPath::new(super::RegistryToken::new(), package, module_path, name)
+            .under_dependency_key(dependency_key_segments),
+    ))
+}
+
+/// The identity a struct, enum, pack or role declaration carries, if any.
+pub(crate) fn declared_identity(declaration: &TopLevelDecl) -> Option<crate::ast::DeclarationId> {
+    match declaration {
+        TopLevelDecl::Struct(value) => value.identity,
+        TopLevelDecl::Enum(value) => value.identity,
+        TopLevelDecl::Pack(value) => value.identity,
+        TopLevelDecl::Role(value) => value.identity,
+        _ => None,
+    }
+}

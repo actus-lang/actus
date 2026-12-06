@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use crate::configuration::MissingLockfile;
+use crate::configuration::LoadPolicy;
 
 use super::configuration_input::configuration_finding_for_input;
 use super::conformance_mode::ConformanceMode;
@@ -23,9 +23,12 @@ impl ProjectSourceRoots {
     /// The roots of the project `input` belongs to, or of the current
     /// directory. `None` when its configuration cannot be loaded: the check
     /// then reports that failure itself. The lockfile is read, never written.
-    pub(crate) fn of_input(input: Option<&str>, mode: ConformanceMode) -> Option<Self> {
-        let configuration =
-            configuration_finding_for_input(input, mode, MissingLockfile::Require).ok()?;
+    pub(crate) fn of_input(
+        input: Option<&str>,
+        mode: ConformanceMode,
+        policy: &LoadPolicy,
+    ) -> Option<Self> {
+        let configuration = configuration_finding_for_input(input, mode, policy).ok()?;
         let mut foreign_roots: Vec<PathBuf> = configuration
             .dependency_roots()
             .values()

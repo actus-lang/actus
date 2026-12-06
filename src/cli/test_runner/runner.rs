@@ -21,6 +21,8 @@ pub(in crate::cli) struct TestOptions {
     /// The profile of `--release` or `--profile`; `None` keeps the profile
     /// of the configuration, `debug` unless the manifest says otherwise.
     pub(super) profile: Option<BuildProfile>,
+    /// `--offline`: no registry package is downloaded.
+    pub(super) offline: bool,
 }
 
 pub(in crate::cli) fn test_command(arguments: impl Iterator<Item = String>) -> i32 {
@@ -39,7 +41,7 @@ pub(in crate::cli) fn test_command(arguments: impl Iterator<Item = String>) -> i
 }
 
 fn run_test_command(options: &TestOptions, hint: &ExplainHint) -> i32 {
-    let configuration = match load_test_configuration(options.mode, hint) {
+    let configuration = match load_test_configuration(options.mode, options.offline, hint) {
         Ok(configuration) => match options.profile {
             Some(profile) => configuration.with_profile(profile),
             None => configuration,
@@ -80,8 +82,11 @@ fn parse_test_options(mut arguments: impl Iterator<Item = String>) -> Result<Tes
     let mut list = false;
     let mut test_threads = default_test_threads();
     let mut profile = None;
+    let mut offline = false;
     while let Some(argument) = arguments.next() {
-        if parse_profile_option(&argument, &mut arguments, &mut profile)? {
+        if parse_profile_option(&argument, &mut arguments, &mut profile)?
+            || crate::cli::input::parse_offline_option(&argument, &mut offline)?
+        {
             continue;
         }
         if argument == "--exact" {
@@ -113,7 +118,7 @@ fn parse_test_options(mut arguments: impl Iterator<Item = String>) -> Result<Tes
             return Err("`actus test` accepts only one positional filter".to_owned());
         }
     }
-    Ok(TestOptions { mode, filter, module, file, exact, list, test_threads, profile })
+    Ok(TestOptions { mode, filter, module, file, exact, list, test_threads, profile, offline })
 }
 
 fn default_test_threads() -> usize {
@@ -145,18 +150,24 @@ fn non_empty_test_value(value: &str, option: &str) -> Result<String, String> {
 /// The error is the complete line to print; its code is recorded in `hint`.
 fn load_test_configuration(
     mode: ConformanceMode,
+    offline: bool,
     hint: &ExplainHint,
 ) -> Result<CompilerConfiguration, String> {
+    let policy = crate::cli::load_policy::require(offline);
     if mode.is_strict() {
-        CompilerConfiguration::from_current_manifest_strict().map_err(|error| {
-            hint.note_code(error.diagnostic().code());
-            error.to_string()
-        })
+        CompilerConfiguration::from_current_manifest_strict_with_lockfile_policy(&policy).map_err(
+            |error| {
+                hint.note_code(error.diagnostic().code());
+                error.to_string()
+            },
+        )
     } else {
-        CompilerConfiguration::from_current_manifest().map_err(|error| {
-            hint.note_code(error.finding().diagnostic().code());
-            error.report()
-        })
+        CompilerConfiguration::from_current_manifest_with_lockfile_policy(&policy).map_err(
+            |error| {
+                hint.note_code(error.finding().diagnostic().code());
+                error.report()
+            },
+        )
     }
 }
 

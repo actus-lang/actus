@@ -105,6 +105,12 @@ Definition lookup must use the same ModuleResolver and facade filtering as a
 normal build. An editor must not see a private sibling declaration merely
 because the source file is open in the workspace.
 
+Amended 2026-12-06 (ADR-0141): a declaration is named by its identity, not by its
+spelling. Definition, hover, signature help and member completion follow the module
+a name is written after, a name that several opened modules offer lists every
+candidate, and a declaration whose name has a twin in the package is shown with its
+module.
+
 ### Formatting
 
 `textDocument/formatting` delegates to the canonical Actus formatter. The

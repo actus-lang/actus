@@ -16,6 +16,11 @@ pub struct ExternalVerbDecl {
     pub name: String,
     /// Native ABI symbol used when generic specialization changes the Actus name.
     pub native_symbol: Option<String>,
+    /// Symbol prefix of the module unit that defines this imported verb, so a
+    /// call names the provider and never a source name that another unit may
+    /// share (ADR-0141). `None` for a declaration written as `extern "C"`,
+    /// whose native name is the C name, and for a verb of the program itself.
+    pub provider_namespace: Option<String>,
     pub generic_parameters: Vec<GenericParam>,
     pub params: Vec<Param>,
     pub return_type: Option<ReturnType>,

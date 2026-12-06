@@ -14,6 +14,9 @@ pub struct ModuleIdentity {
     namespace: ModuleNamespace,
     package: String,
     module_path: String,
+    /// How many leading segments of `module_path` are the key an importer gave
+    /// the dependency that holds the module (REQ-PKG-0070).
+    dependency_key_segments: usize,
     source_key: String,
 }
 
@@ -28,6 +31,10 @@ impl ModuleIdentity {
 
     pub fn module_path(&self) -> &str {
         &self.module_path
+    }
+
+    pub fn dependency_key_segments(&self) -> usize {
+        self.dependency_key_segments
     }
 
     pub fn source_key(&self) -> &str {
@@ -155,13 +162,13 @@ pub fn load_module_unit_with_overlays(
         .map(|source| format!("{}@{}", normalize(source.path()), source.fingerprint))
         .collect::<Vec<_>>()
         .join("|");
-    let namespace =
-        ModuleNamespace::from_module_path(module_path).map_err(ModuleError::Resolution)?;
+    let namespace = resolver.module_namespace(module_path).map_err(ModuleError::Resolution)?;
     let unit = ModuleUnit {
         identity: ModuleIdentity {
             package: resolver.module_package_identity(module_path),
             namespace,
             module_path: module_path.to_owned(),
+            dependency_key_segments: resolver.dependency_key_segments(module_path),
             source_key,
         },
         facade: resolved.facade().to_owned(),

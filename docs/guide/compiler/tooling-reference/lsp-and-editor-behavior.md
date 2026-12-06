@@ -50,6 +50,40 @@ declarations are the declaration facts of the analysis `actus check` runs; for
 a package that does not, the files of a module directory are read and only
 names and ranges are taken from their syntax.
 
+Two modules can each declare a struct, a role or a constant of one name
+(ADR-0141). Go to Definition on `left::Header` or `right::LIMIT` goes to the
+declaration of the module the qualifier names, and an unqualified name inside a
+module file is the declaration of that module. A name that two `open` imports
+offer has both declarations as its definition, hover lists each offer with the
+qualified spellings that say which one is meant, and such a name is not renamed and
+has no references. A declaration whose name has a twin in the package is shown by its
+qualified name in hover (`verb left::make(abs n: Int) -> left::Header`); a unique name
+is shown as written. Member completion offers the fields of a struct declared in
+the program or in a sibling file of the directory, and of a struct that an import
+exports, by the module the type is written after (`left::Header`) or the `open`
+import that exports it.
+The MCP tools `check`, `signature` and `binding_state` report each module's own
+types (`left::Header`, `right::Header`).
+
+Signature help of a call written after a module (`left::make(`) is the signature of
+that module's verb, qualified like the hover when the name has a twin, also while the
+call is being typed; a call with no module before it is answered by name in the file.
+
+When the package checks, the analysis keeps an index of its declarations and of the
+places that use them, and definition and hover read it, so two declarations of one
+name are never mixed up. When the package does not check there is no index, and the
+answer comes from the names in the file and its imports: a name written after a
+module is still that module's declaration and never the file's own declaration of
+the same name. The verbs that take a struct of another module as `self` are offered
+after `x.` as a call qualified with that module (`left::read(self: abs x, )`).
+
+A failure of `Actus.toml` (a dependency key that is no module name, a path
+dependency that is no library) or of `Actus.lock` (out of date) is published on
+that file, as `actus check` and the MCP `check` tool report it, and the documents
+of the package show no error that follows from it. Hover, definition and
+completion across modules answer nothing until the configuration loads. The
+server analyzes only `.act` files as programs.
+
 Completion is requested by the first letter of a type and by `:` and `.`.
 While the line being typed does not parse (`adapters::`, `erg x = foo`), the
 program is read without that line, and when that fails too, the program the

@@ -237,3 +237,16 @@ explicitly on the path that keeps it.
   checker and assert no leak, no invalid free and the order of drop output.
 - The formal model of ownership (phase 57) proves the claim this decision
   rests on: in an accepted program the live owners at every exit are static.
+
+### 2026-12-05: a qualified type kept its drop contract from running (bug #190)
+
+The release of a payload that a `case dat` arm discards with `_` (REQ-CLEAN-0001,
+REQ-CLEAN-0032) looks the drop contract of its type up by the identity of the
+type. A type written with a qualifier (`Result[m::Token, Int]`) resolved to the
+module that declares it, while the drop contract of the program is keyed by the
+copy of the declaration that the program holds, so the lookup found no contract:
+the arm discarded the payload without running its `Drop`, and a standard-library
+`File` written `fs::File` stayed open. A type has one identity in a program: the
+layouts, the drop contracts and the releases are keyed by the declaration of the
+program, whichever way the type is spelled. Programs that wrote the type without a
+qualifier are unchanged.

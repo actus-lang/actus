@@ -13,3 +13,55 @@ pub(crate) enum MissingLockfile {
     /// `fmt` and `conformance`, which do not depend on the lock.
     Ignore,
 }
+
+/// How a command loads a project: what it does about a missing `Actus.lock`
+/// and which registry context it hands to the registry packages of the
+/// lockfile.
+///
+/// A command that builds loads under [`LoadPolicy::require`] with the context
+/// of its command line, so the packages the cache lacks are downloaded (unless
+/// the context is offline). A command that only reads the project, such as the
+/// language server, loads under [`LoadPolicy::ignore`]: it uses cached packages
+/// and never downloads, whatever the context says.
+///
+/// REQ-PKG-0035
+#[derive(Clone, Debug)]
+pub(crate) struct LoadPolicy {
+    missing_lockfile: MissingLockfile,
+    registry: crate::registry::RegistryContext,
+}
+
+impl Default for LoadPolicy {
+    /// A read-only policy with a context that never downloads.
+    fn default() -> Self {
+        Self::ignore_without_registry()
+    }
+}
+
+impl LoadPolicy {
+    pub(crate) fn require(registry: crate::registry::RegistryContext) -> Self {
+        Self { missing_lockfile: MissingLockfile::Require, registry }
+    }
+
+    pub(crate) fn ignore(registry: crate::registry::RegistryContext) -> Self {
+        Self { missing_lockfile: MissingLockfile::Ignore, registry }
+    }
+
+    pub(crate) fn missing_lockfile(&self) -> MissingLockfile {
+        self.missing_lockfile
+    }
+
+    pub(crate) fn registry(&self) -> &crate::registry::RegistryContext {
+        &self.registry
+    }
+
+    /// The policy of the public loading functions that take no policy: a
+    /// context without a cache, which never downloads.
+    pub(crate) fn require_without_registry() -> Self {
+        Self::require(crate::registry::RegistryContext::default())
+    }
+
+    pub(crate) fn ignore_without_registry() -> Self {
+        Self::ignore(crate::registry::RegistryContext::default())
+    }
+}

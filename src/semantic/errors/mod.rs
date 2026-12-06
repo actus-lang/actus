@@ -3,6 +3,7 @@ mod branch_join;
 mod console_form;
 mod constant;
 mod dotted_call;
+mod duplicate_performance;
 mod kinds;
 mod local_arena;
 mod model;
@@ -17,6 +18,7 @@ pub use branch_join::{BranchConstruct, describe_branch_state, describe_ownership
 pub use console_form::ConsoleFormRewrite;
 pub use constant::ConstantError;
 pub use dotted_call::DottedCallRewrite;
+pub use duplicate_performance::DuplicatePerformance;
 pub use kinds::SemanticErrorKind;
 pub use local_arena::LocalArenaEscape;
 pub use model::SemanticError;

@@ -366,12 +366,13 @@ fn lower_performance_signature(
     layouts: &impl BackendLayoutProvider,
 ) -> Result<BackendSignature, BackendContractError> {
     let target = perform.target.stable_symbol_name();
+    let role = perform.role_symbol_name();
     let symbol_namespace = perform.module_import_namespace.as_deref().unwrap_or(namespace);
     let symbol = SymbolIdentity::specialized(
         symbol_namespace,
         SymbolKind::Performance,
         &method.name,
-        &[&perform.role_name, &target],
+        &[&role, &target],
     )
     .map_err(|error| unsupported(method.span, error.to_string()))?;
     let parameters = method
@@ -383,6 +384,12 @@ fn lower_performance_signature(
     Ok(BackendSignature { symbol, parameters, return_value })
 }
 
+/// The native symbol of every external declaration of a unit. An imported verb
+/// names the unit that defines it (`provider_namespace`), and its symbol is the
+/// one that unit gave it; a source name that two units share never decides
+/// which one a call means.
+///
+/// REQ-CG-0016
 pub(crate) fn scalar_external_symbols(
     namespace: &str,
     externals: &[&ExternalVerbDecl],
@@ -396,10 +403,20 @@ pub(crate) fn scalar_external_symbols(
             // names exactly that C symbol; the import bindings, which map the
             // names of module verbs, must not rename it.
             let named_directly = !external.module_import && external.native_symbol.is_some();
-            let symbol = bindings
-                .filter(|_| !named_directly)
-                .map(|bindings| bindings.external_symbol(namespace, source))
-                .unwrap_or(source);
+            let symbol = match (&external.provider_namespace, bindings) {
+                (Some(provider), Some(bindings)) if !named_directly => {
+                    bindings.provider_symbol(provider, source).ok_or_else(|| {
+                        unsupported(
+                            external.span,
+                            format!("verb `{source}` has no symbol in unit `{provider}`"),
+                        )
+                    })?
+                }
+                _ => bindings
+                    .filter(|_| !named_directly)
+                    .map(|bindings| bindings.external_symbol(namespace, source))
+                    .unwrap_or(source),
+            };
             Ok((
                 external.name.clone(),
                 SymbolIdentity::external_raw(symbol)

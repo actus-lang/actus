@@ -41,6 +41,7 @@ mod volatile;
 
 pub use analyzer::analyze;
 pub(crate) use analyzer::analyze_resolved;
+pub(crate) use analyzer::called_names;
 pub(crate) use analyzer::validate_bounded_recursion;
 pub(crate) use analyzer::{
     validate_stack_limit_dynamic_dispatch, validate_stack_limit_native_claims,
@@ -54,8 +55,9 @@ pub use cleanup::{
 pub(crate) use dotted_calls::{dotted_call_reached_analysis, report_dotted_calls};
 pub use errors::{
     ArenaHolderError, BranchConstruct, ConsoleFormRewrite, ConstantError, DottedCallRewrite,
-    LocalArenaEscape, PackLayoutError, RealtimeError, RoleMethodError, ScalarViewTypeError,
-    SemanticError, SemanticErrorKind, UnhandledCarrier, UnhandledValue, UnusedBinding,
+    DuplicatePerformance, LocalArenaEscape, PackLayoutError, RealtimeError, RoleMethodError,
+    ScalarViewTypeError, SemanticError, SemanticErrorKind, UnhandledCarrier, UnhandledValue,
+    UnusedBinding,
 };
 pub use facts::{
     BindingFact, DeclarationFact, FactsUnavailable, IndexedTypeFact, PackFact, PackFieldFact,

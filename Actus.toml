@@ -4,13 +4,6 @@ version = "0.1.0"
 edition = "alpha"
 entry = "main"
 
-[dependencies]
-fs = { path = "library/std" }
-io = { path = "library/std" }
-process = { path = "library/std" }
-path = { path = "library/std" }
-charmap = { path = "library/std" }
-
 [build]
 target = "host"
 runtime = "std"

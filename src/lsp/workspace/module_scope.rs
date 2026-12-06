@@ -1,9 +1,9 @@
-use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use crate::ast::{Program, TopLevelDecl};
 use crate::configuration::CompilerConfiguration;
 use crate::modules::{ModuleResolver, exports_module_with_overlays};
+use crate::project_check::OpenSources;
 
 use super::uri::file_uri_to_path;
 
@@ -14,11 +14,13 @@ pub(in crate::lsp) fn internal_symbols(program: &Program) -> Vec<String> {
 pub(in crate::lsp) fn imported_public_symbols(
     uri: &str,
     program: &Program,
-    overlays: &HashMap<PathBuf, String>,
+    overlays: &OpenSources,
     namespace: Option<&str>,
 ) -> Vec<String> {
     let Some(path) = file_uri_to_path(uri) else { return Vec::new() };
-    let Ok(configuration) = CompilerConfiguration::from_input_path_read_only(&path) else {
+    let Ok(configuration) =
+        CompilerConfiguration::from_input_path_with_lockfile_policy(&path, overlays.policy())
+    else {
         return Vec::new();
     };
     let resolver = ModuleResolver::with_dependencies_and_runtime(
@@ -26,7 +28,8 @@ pub(in crate::lsp) fn imported_public_symbols(
         configuration.dependency_roots(),
         configuration.runtime_source_root(),
         configuration.runtime_module_roots(),
-    );
+    )
+    .with_canonical_packages(configuration.canonical_packages(), configuration.package_name());
     program
         .declarations
         .iter()
@@ -49,10 +52,7 @@ pub(in crate::lsp) fn imported_public_symbols(
         .collect()
 }
 
-pub(in crate::lsp) fn source_for_path(
-    path: &Path,
-    overlays: &HashMap<PathBuf, String>,
-) -> Option<String> {
+pub(in crate::lsp) fn source_for_path(path: &Path, overlays: &OpenSources) -> Option<String> {
     overlays.get(path).cloned().or_else(|| std::fs::read_to_string(path).ok())
 }
 

@@ -48,8 +48,11 @@ name = "sensor_app"
 version = "0.1.0"
 
 [dependencies]
-hal = "0.3.0"
-serial = { version = "1.2.0", source = "registry" }
+hal = { package = "owner/hal", version = "0.3.0" }
+serial = { package = "owner/serial", version = "1.2.0", registry = "work" }
+
+[registries]
+work = "https://packages.example.com"
 ```
 
 When a package contains multiple independently compiled units, unit-level
@@ -98,6 +101,59 @@ Cycle diagnostics must be deterministic and identify the complete cycle.
 
 `Actus.toml` expresses version and configuration requirements. `Actus.lock`
 records the exact reproducible resolution used for a build.
+
+### Lockfile version and checksums
+
+[REQ-PKG-0001] Every checksum that `Actus.lock` records (the content of a
+dependency, the std runtime) and every checksum of a package archive record
+(the local registry index, its `TrustPolicy`, the output of `actus publish`)
+is a sha256 digest, written as `sha256:` followed by 64 lower-case hexadecimal
+digits. A checksum of any other form, or an archive whose bytes do not have
+the recorded checksum, is rejected. The earlier 64-bit FNV-1a value detected
+change but was not an integrity check, so it is not used for any checksum that
+is written to `Actus.lock` or to a package record.
+
+[REQ-PKG-0002] The lockfile version is `4`. A lockfile with any other
+`lockfile_version` is out of date, whatever else it holds: the compiler reports
+`E1800` on `Actus.lock` with the version it found (`Actus.lock is out of date:
+it has lockfile version 3, expected 4; run `actus lock` to update it`), and
+`actus lock` writes a new one. There is no migration of an older lockfile: a
+lockfile holds only values that `actus lock` derives from the manifest and the
+sources.
+
+### Registry packages in the lockfile
+
+[REQ-PKG-0033] A package that comes from a registry (ADR-0139) is one
+`[[registry_package]]` entry of `Actus.lock`, after the `[[package]]` entries of
+local packages:
+
+```toml
+[[registry_package]]
+package = "work/wire"
+version = "1.0.0"
+source = "registry+https://packages.example.com"
+checksum = "sha256:..."
+
+[[registry_package.dependencies]]
+name = "codec"
+package = "work/codec"
+requirement = "^1.0"
+```
+
+`package` is the full name, `source` is `registry+` and the registry base URL,
+`checksum` is the `sha256` of the archive, and `dependencies` are the edges of
+the package: the local name it imports a package under, the full name of that
+package, the base URL of its registry (`registry`, omitted for the default
+registry) and the requirement that was resolved. Entries are sorted by source,
+package and version, edges by local name, so the dependency graph can be
+audited from the lockfile alone. An entry whose package, version, source,
+checksum or edge is malformed, an edge to a package that has no entry, two
+versions of one package, or an entry out of order makes the lockfile out of
+date. A project without registry dependencies has no such entry, and its
+lockfile is the one it had before registry packages existed.
+
+An entry also records `effects`, the effect set the index line claims for the
+version, as a sorted list that is absent when empty (REQ-EFF-0003).
 
 ### Lockfile writes
 

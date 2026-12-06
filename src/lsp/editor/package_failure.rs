@@ -79,6 +79,9 @@ fn finding_path(finding: &Finding, opened: &Path) -> PathBuf {
 
 fn place_finding(finding: Finding, context: &FailureContext<'_>) -> PlacedFailure {
     let path = finding_path(&finding, context.opened);
+    if finding.is_configuration() && path != context.opened {
+        return place_configuration_failure(finding, path);
+    }
     let (source, diagnostic) = match finding {
         Finding::Located { source, diagnostic, .. } => (source, *diagnostic),
         Finding::Unlocated { diagnostic, .. } => {
@@ -92,6 +95,22 @@ fn place_finding(finding: Finding, context: &FailureContext<'_>) -> PlacedFailur
     let site = import_site_diagnostic(&path, &source, &diagnostic, context);
     PlacedFailure {
         own: vec![site],
+        foreign: vec![ForeignDiagnostics { path, source, diagnostics: vec![diagnostic] }],
+    }
+}
+
+/// A failure of the manifest or the lockfile belongs to that file alone: the
+/// opened document gets no diagnostic for it, because every error it would show
+/// follows from the dependencies that did not load (REQ-DIAG-0016).
+fn place_configuration_failure(finding: Finding, path: PathBuf) -> PlacedFailure {
+    let (source, diagnostic) = match finding {
+        Finding::Located { source, diagnostic, .. } => (source, *diagnostic),
+        Finding::Unlocated { diagnostic, .. } => {
+            (std::fs::read_to_string(&path).unwrap_or_default(), *diagnostic)
+        }
+    };
+    PlacedFailure {
+        own: Vec::new(),
         foreign: vec![ForeignDiagnostics { path, source, diagnostics: vec![diagnostic] }],
     }
 }

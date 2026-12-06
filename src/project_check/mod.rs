@@ -19,6 +19,7 @@ mod document;
 mod document_analysis;
 mod finding;
 mod module_failure;
+mod open_sources;
 mod package_sources;
 mod program_check;
 mod project_entry;
@@ -40,6 +41,7 @@ pub(crate) use conformance_mode::ConformanceMode;
 pub(crate) use document_analysis::{DocumentPackage, analyze_document_package};
 pub(crate) use finding::{Finding, FindingOrigin};
 pub(crate) use module_failure::{file_failure_finding, module_failure_finding};
+pub(crate) use open_sources::OpenSources;
 pub(crate) use package_sources::{package_source_findings, source_limit_findings};
 pub(crate) use project_entry::project_entry;
 pub(crate) use project_facts::{

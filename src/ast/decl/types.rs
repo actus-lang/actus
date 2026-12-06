@@ -3,9 +3,8 @@ use std::hash::{Hash, Hasher};
 
 use crate::lexer::SourceSpan;
 
+use super::declaration_path::DeclarationPath;
 use super::interning::DeclarationId;
-
-use crate::modules::aggregation::registry::RegistryToken;
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub enum Role {
@@ -13,52 +12,6 @@ pub enum Role {
     Abs,
     Dat,
     Ins,
-}
-
-#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct DeclarationPath {
-    package: String,
-    module_path: String,
-    name: String,
-}
-
-impl DeclarationPath {
-    pub(crate) fn new(
-        _token: RegistryToken,
-        package: impl Into<String>,
-        module_path: impl Into<String>,
-        name: impl Into<String>,
-    ) -> Self {
-        let package = package.into();
-        let module_path = module_path.into();
-        assert!(!package.is_empty(), "declaration identity requires a package");
-        assert!(!module_path.is_empty(), "declaration identity requires a module path");
-        Self { package, module_path, name: name.into() }
-    }
-
-    pub(in crate::ast) fn decoded(
-        package: impl Into<String>,
-        module_path: impl Into<String>,
-        name: impl Into<String>,
-    ) -> Self {
-        let package = package.into();
-        let module_path = module_path.into();
-        assert!(!package.is_empty(), "decoded declaration identity requires a package");
-        assert!(!module_path.is_empty(), "decoded declaration identity requires a module path");
-        Self { package, module_path, name: name.into() }
-    }
-
-    pub fn package(&self) -> &str {
-        &self.package
-    }
-
-    pub fn module_path(&self) -> &str {
-        &self.module_path
-    }
-
-    pub fn name(&self) -> &str {
-        &self.name
-    }
 }
 
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -352,18 +305,39 @@ impl TypeName {
         self.canonical_key()
     }
 
+    /// The name of a type that two modules declare in a native symbol, built
+    /// from its identity; `None` for every other type, which a symbol names by
+    /// its bare declaration name. The spelling of a shared type carries the
+    /// module path its importer knows (`left::Header`), so a symbol is built
+    /// from the canonical package and module instead.
+    ///
+    /// REQ-CG-0020
+    pub fn shared_symbol_name(&self) -> Option<String> {
+        let DeclarationIdentity::Declaration(path) = self.resolved?.identity() else {
+            return None;
+        };
+        let spelled = self.name.len() == path.module_path().len() + 2 + path.name().len()
+            && self.name.starts_with(path.module_path())
+            && self.name.ends_with(path.name())
+            && self.name[path.module_path().len()..].starts_with("::");
+        spelled.then(|| path.symbol_name())
+    }
+
     /// Stable declaration-based name for ABI and runtime symbol contracts.
+    /// REQ-CG-0012, REQ-CG-0020: a type that two modules declare is named by its
+    /// identity, never by the alias an importer gave its package.
     pub fn stable_symbol_name(&self) -> String {
         let identity = self.resolved.unwrap_or_else(|| {
             panic!("unresolved type `{}` reached stable symbol naming", self.name)
         });
-        let identity = identity.identity();
-        let name = match identity {
-            DeclarationIdentity::Declaration(path) => path.name(),
-            DeclarationIdentity::Builtin { name }
-            | DeclarationIdentity::GenericParameter { name, .. } => name,
-            DeclarationIdentity::Const { value } => value,
-            DeclarationIdentity::Unknown { spelling } => spelling,
+        let shared = self.shared_symbol_name();
+        let name = match (&shared, identity.identity()) {
+            (Some(shared), _) => shared.as_str(),
+            (None, DeclarationIdentity::Declaration(path)) => path.name(),
+            (None, DeclarationIdentity::Builtin { name })
+            | (None, DeclarationIdentity::GenericParameter { name, .. }) => name,
+            (None, DeclarationIdentity::Const { value }) => value,
+            (None, DeclarationIdentity::Unknown { spelling }) => spelling,
         };
         if self.arguments.is_empty() {
             return name.to_owned();

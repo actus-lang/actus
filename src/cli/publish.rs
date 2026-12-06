@@ -2,7 +2,7 @@ use crate::cli::terminal_output::{errln, outln};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::configuration::{CompilerConfiguration, MissingLockfile, package_identity};
+use crate::configuration::{CompilerConfiguration, package_identity};
 use crate::packaging::create_package_archive;
 use crate::registry::{LocalRegistry, PackageCache, PackageRecord, TrustPolicy};
 
@@ -10,6 +10,17 @@ struct PublishOptions {
     input: PathBuf,
     registry: Option<PathBuf>,
     cache: Option<PathBuf>,
+    remote: RemoteOptions,
+}
+
+/// The options of the form that prepares a publication to a remote registry
+/// (`--package`).
+#[derive(Default)]
+pub(super) struct RemoteOptions {
+    pub(super) package: Option<String>,
+    pub(super) to: Option<String>,
+    pub(super) out: Option<PathBuf>,
+    pub(super) offline: bool,
 }
 
 pub(super) fn publish_command(arguments: impl Iterator<Item = String>) -> i32 {
@@ -21,9 +32,12 @@ pub(super) fn publish_command(arguments: impl Iterator<Item = String>) -> i32 {
         }
     };
     let manifest = manifest_path(&options.input);
+    if options.remote.package.is_some() {
+        return super::publish_remote::publish_to_registry(&manifest, &options.remote);
+    }
     let configuration = match CompilerConfiguration::from_manifest_with_lockfile_policy(
         &manifest,
-        MissingLockfile::Require,
+        &super::load_policy::require(false),
     ) {
         Ok(configuration) => configuration,
         Err(error) => {
@@ -105,17 +119,53 @@ fn parse_options(mut arguments: impl Iterator<Item = String>) -> Result<PublishO
     let mut input = PathBuf::from("Actus.toml");
     let mut registry = None;
     let mut cache = None;
+    let mut remote = RemoteOptions::default();
     while let Some(argument) = arguments.next() {
         match argument.as_str() {
             "--registry" => registry = Some(next_path(&mut arguments, "--registry")?),
             "--cache" => cache = Some(next_path(&mut arguments, "--cache")?),
+            "--package" => remote.package = Some(next_value(&mut arguments, "--package")?),
+            "--to" => remote.to = Some(next_value(&mut arguments, "--to")?),
+            "--out" => remote.out = Some(next_path(&mut arguments, "--out")?),
+            _ if super::input::parse_offline_option(&argument, &mut remote.offline)? => {}
             _ if input == Path::new("Actus.toml") && !super::input::is_option_like(&argument) => {
                 input = PathBuf::from(argument);
             }
             _ => return Err(super::input::argument_error("publish", &argument)),
         }
     }
-    Ok(PublishOptions { input, registry, cache })
+    check_remote_options(&remote, registry.as_ref(), cache.as_ref())?;
+    Ok(PublishOptions { input, registry, cache, remote })
+}
+
+/// `--to`, `--out` and `--offline` belong to the form with `--package`, which
+/// does not write a local registry.
+fn check_remote_options(
+    remote: &RemoteOptions,
+    registry: Option<&PathBuf>,
+    cache: Option<&PathBuf>,
+) -> Result<(), String> {
+    if remote.package.is_none() {
+        if remote.to.is_some() || remote.out.is_some() || remote.offline {
+            return Err(
+                "`--to`, `--out` and `--offline` need `--package <owner>/<name>`".to_owned()
+            );
+        }
+        return Ok(());
+    }
+    if registry.is_some() || cache.is_some() {
+        return Err(
+            "`--registry` and `--cache` belong to the local form, not to `--package`".to_owned()
+        );
+    }
+    Ok(())
+}
+
+fn next_value(
+    arguments: &mut impl Iterator<Item = String>,
+    option: &str,
+) -> Result<String, String> {
+    arguments.next().ok_or_else(|| format!("missing value after `{option}`"))
 }
 
 fn next_path(

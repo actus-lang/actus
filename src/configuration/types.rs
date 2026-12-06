@@ -179,12 +179,50 @@ impl NativeBackendConfiguration {
     }
 }
 
+/// What a package is, declared by `[package] kind`: a program, whose root file
+/// `main.act` holds the entry verb, or a library, whose root file `lib.act`
+/// only opens its modules and which has nothing to run (ADR-0140,
+/// REQ-PKG-0059).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PackageKind {
+    Program,
+    Library,
+}
+
+impl PackageKind {
+    /// The kind a manifest declares: `program` (also when `kind` is absent) or
+    /// `library`; any other value is a manifest error.
+    ///
+    /// REQ-PKG-0059
+    pub(crate) fn from_manifest_value(value: Option<&str>) -> Result<Self, ConfigurationError> {
+        match value {
+            None | Some("program") => Ok(Self::Program),
+            Some("library") => Ok(Self::Library),
+            Some(other) => Err(ConfigurationError::new(format!(
+                "unsupported package kind `{other}`; expected `program` or `library`"
+            ))),
+        }
+    }
+
+    /// The file name of the package root inside the source root.
+    ///
+    /// REQ-PKG-0060
+    pub const fn root_file_name(self) -> &'static str {
+        match self {
+            Self::Program => "main.act",
+            Self::Library => "lib.act",
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct CompilerConfiguration {
     pub(super) project_root: PathBuf,
     pub(super) source_root: PathBuf,
     pub(super) package_identity: String,
+    pub(super) package_name: String,
     pub(super) dependency_roots: BTreeMap<String, PathBuf>,
+    pub(super) canonical_packages: BTreeMap<String, String>,
     pub(super) target: TargetSpec,
     pub(super) target_spec_hash: String,
     pub(super) lockfile_checksum: Option<String>,
@@ -205,6 +243,7 @@ pub struct CompilerConfiguration {
     pub(super) native_backend: NativeBackendConfiguration,
     pub(super) source_limits: manifest::SourceLimitMode,
     pub(super) entry_symbol: Option<String>,
+    pub(super) package_kind: PackageKind,
     pub(super) library_paths: Vec<PathBuf>,
     pub(super) libraries: Vec<LinkLibrary>,
 }
