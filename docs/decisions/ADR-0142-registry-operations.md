@@ -8,9 +8,8 @@
 
 ## Status
 
-Proposed. The owner agreed to the direction on 2026-12-06 (see "Decisions
-taken"); the points under "Open questions" are not decided yet. Nothing is
-implemented. The rules are labelled [O1] to [O21]. A rule that the compiler
+Proposed. The owner took the decisions listed under "Decisions taken
+(2026-12-06)". Nothing is implemented. The rules are labelled [O1] to [O21]. A rule that the compiler
 enforces gets its `REQ-PKG-<NNNN>` identifier in the step that implements it,
 as in ADR-0141. A rule that only the registry repositories enforce is verified
 by the tests of those repositories and is traced there; it gets no identifier
@@ -18,9 +17,10 @@ in the compiler's trace, because the registry service is not part of the
 qualified tool.
 
 This record amends ADR-0139 in three places, each marked there: the pull
-request of a publication carries no archive ([O10]), the second copy of the
-archives is an independent store instead of a GitHub release ([O14]), and the
-index repository is joined by a code repository ([O1], [O2]).
+request of a publication carries no archive ([O10]), there is no GitHub
+release copy of the archives, and the upload is built for a second,
+independent store that is added later ([O14]), and the index repository is
+joined by a code repository ([O1], [O2]).
 
 ## Context
 
@@ -37,9 +37,9 @@ source and the audit record stay the same.
 
 This is a toolchain and operations decision. It adds no participant, role or
 state to an Actus program. Two parts change what the compiler accepts, both in
-the manifest and in `actus publish`, not in Actus source: the manifest keys of
-[O8], which a manifest may hold from then on, and the clean-work-tree rule of
-[O9], which refuses a publication that is refused nowhere today. Both are
+the manifest and in `actus publish`, not in Actus source: the manifest key of
+[O8], which a manifest may hold from then on, and the git rules of [O9], which
+refuse a publication that is refused nowhere today. Both are
 listed under "What changes for a user" and are shown to the owner before they
 are implemented.
 
@@ -122,13 +122,13 @@ its source:
 name = "wire"
 version = "1.2.0"
 repository = "https://github.com/work/wire"
-repository_directory = "libs/wire"
 ```
 
-`repository` is an `https://github.com/<account>/<repository>` URL.
-`repository_directory` is the path of the package inside it, the root when it
-is absent. Both are optional for `check`, `build` and the local registry, and
-`repository` is required by the gate `manifest` of `actus publish --package`.
+`repository` is an `https://github.com/<account>/<repository>` URL. It is
+optional for `check`, `build` and the local registry, and required by the gate
+`manifest` of `actus publish --package`. The manifest does not name the
+directory of the package inside the repository: `actus publish` reads it from
+git ([O9]), so it cannot be written wrong.
 The registry requires that the account of the repository has the id of the
 package owner ([O6]), so a package of `work` is built from a repository of
 `work`. The first publication of a package records the repository id (the
@@ -140,19 +140,31 @@ Reason: the binding of a package to its repository is what phase 2 trusted
 publishing checks ([O20]), and the package pages link to it. Writing it in a
 pull request text would leave it out of the data and would have to be redone.
 
-[O9] `actus publish --package` records the commit it publishes. When the
-package is inside a git work tree, it runs `git` (as a child process without a
-shell, as the `curl` transport of REQ-PKG-0018 does) to read the commit of
-`HEAD`, and refuses a work tree with uncommitted changes to files that the
-archive holds. It writes `provenance/<owner>/<name>/<version>.json` to its
-output directory:
+[O9] `actus publish --package` records the commit it publishes. It runs `git`
+(as a child process without a shell, as the `curl` transport of REQ-PKG-0018
+does) to read the commit of `HEAD` and the directory of the package relative
+to the root of its work tree. It refuses, before any other gate writes
+anything:
+
+- a package that is not inside a git work tree: the registry builds only from
+  a recorded commit, so a publication without one would be refused later, and
+  the author is told now that publishing needs a git repository and a commit;
+- a work tree with uncommitted changes to files that the archive holds, with
+  the list of those files.
+
+There is no option that skips these rules. The local `actus publish` without
+`--package` does not read git and is unchanged. It writes
+`provenance/<owner>/<name>/<version>.json` to its output directory:
 
 ```json
 {"commit": "<40 hex digits>", "directory": "libs/wire", "repository": "https://github.com/work/wire", "tag": "libs/wire/v1.2.0"}
 ```
 
-The tag is `v<version>`, or `<directory>/v<version>` for a package below the
-root of its repository. The registry checks that the tag exists and names the
+The tag is `v<version>` for a package at the root of its repository, and
+`<directory>/v<version>` for a package below it, the form Go uses for modules
+below the root of a repository, so several packages can share one repository
+without two of them wanting one tag. `directory` is empty at the root. The
+registry checks that the tag exists and names the
 commit. The commit, not the tag, is what the registry trusts, because a tag can
 be moved.
 
@@ -187,13 +199,21 @@ names a missing archive. It never overwrites an archive: a bucket lock rule
 keeps every object under the archive prefix for good. Archives are served as
 immutable with a long cache lifetime; index and names files with a short one.
 
-[O14] A second copy of every archive is kept with an independent provider and
-independent credentials, written by a nightly job. The repair procedure
-(rebuild the storage from the index repository and the second copy) is
-written down and run once before the registry opens. This replaces the GitHub
-release copy of ADR-0139: one release per published version does not scale,
-and a source repository can be deleted by its author, so rebuilding from
-source is not a backup.
+[O14] The upload job writes every archive to a list of stores named in one
+place of the index repository, each a store with the S3 interface, which R2
+has. The registry opens with one store, R2 with its bucket lock ([O13]); no
+paid second store is run yet. A second store with an independent provider and
+independent credentials is added later by adding it to the list and running
+the copy job of `actus-lang/registry` once, which copies every archive that
+the index names and checks each `sha256`; the upload code does not change.
+When it is added, the preferred store is Backblaze B2 with Object Lock in
+compliance mode, in its own account. Until then the protection is the bucket
+lock, and rebuilding from source ([O11]) for the archives whose source still
+exists. The repair procedure (rebuild the storage from the index repository and
+the stores) is written down and run once before the registry opens. This
+replaces the GitHub release copy of ADR-0139: one release per published
+version does not scale, and a source repository can be deleted by its author,
+so rebuilding from source alone is not a backup.
 
 ### The registry compiler
 
@@ -244,11 +264,12 @@ audit record as a phase 1 pull request.
 1. This record (no code).
 2. Compiler: [O8], [O9] and the archive test of [O12], with their
    `REQ-PKG` identifiers, tests and documentation, in a compiler release.
-3. `actus-lang/registry`: the verifier, the upload job and the backup job,
-   with tests against a local `file://` registry.
+3. `actus-lang/registry`: the verifier, the upload job over a list of stores
+   and the copy job of [O14], with tests against a local `file://` registry
+   and two local stores.
 4. `actus-lang/registry-index`, the R2 bucket, its lock rule, the custom
-   domain, the second store and branch protection, set up by the owner from a
-   written procedure.
+   domain and branch protection, set up by the owner from a written
+   procedure. The second store is not set up in this step.
 5. A dry run: a test package of the owner published end to end, then removed
    from the index before the registry opens. The repair procedure of [O14] is
    run once.
@@ -257,14 +278,13 @@ Phase 2 ([O17] to [O21]) starts after the registry is open.
 
 ## What changes for a user
 
-- A manifest may hold `repository` and `repository_directory` in `[package]`.
-  Today both are unknown fields (`E1800`). A package that uses them needs the
-  compiler release of step 2, which its `minimum_compiler` says
-  (REQ-PKG-0069).
+- A manifest may hold `repository` in `[package]`. Today it is an unknown
+  field (`E1800`). A package that uses it needs the compiler release of step
+  2, which its `minimum_compiler` says (REQ-PKG-0069).
 - `actus publish --package` without `repository` is refused at the gate
-  `manifest`, and in a git work tree with uncommitted changes to archived
-  files it is refused with the list of those files. The local
-  `actus publish` without `--package` is unchanged.
+  `manifest`. Outside a git work tree it is refused, and in a work tree with
+  uncommitted changes to archived files it is refused with the list of those
+  files. The local `actus publish` without `--package` is unchanged.
 
 ## Decisions taken (2026-12-06)
 
@@ -274,20 +294,21 @@ Phase 2 ([O17] to [O21]) starts after the registry is open.
    repository id at the first publication, and the commit is recorded
    ([O8], [O9]).
 3. Owners are numeric GitHub account ids ([O6]).
-4. The registry builds every archive from public source; R2 with a bucket
-   lock, plus an independent second store ([O10], [O11], [O13], [O14]).
+4. The registry builds every archive from public source and stores it in R2
+   with a bucket lock ([O10], [O11], [O13]).
 5. A maintainer approves publications in phase 1, with automation as a later
    change of branch protection ([O16]).
 6. The registry compiler is pinned by version and checksum ([O15]).
 7. Sign-in is GitHub through a GitHub App, run on Cloudflare, with no
    third-party sign-in service ([O18]).
-
-## Open questions
-
-- The names `repository_directory` and the tag form `<directory>/v<version>`.
-- The provider of the second store of [O14].
-- Whether `actus publish --package` outside a git work tree is refused, or
-  writes a provenance record without a commit that the registry then refuses.
+8. The manifest names only `repository`; the directory of the package comes
+   from git, and the tag is `v<version>` or `<directory>/v<version>` ([O8],
+   [O9]).
+9. `actus publish --package` outside a git work tree is refused at once, with
+   no option to skip it ([O9]).
+10. No paid second store is run yet. The upload works over a list of stores so
+    that one can be added later without a code change, Backblaze B2 with
+    Object Lock being the preferred one ([O14]).
 
 ## Consequences
 
@@ -309,6 +330,11 @@ Phase 2 ([O17] to [O21]) starts after the registry is open.
   Rejected for [O1], [O2].
 - **The source in the pull request text.** It is not data, and trusted
   publishing needs the binding anyway. Rejected for [O8].
+- **A manifest key for the directory of the package in its repository.** One
+  more thing to write, and one that can be written wrong, for a fact git
+  already knows. Rejected for [O8].
+- **An option that publishes from outside git or from a changed work tree.**
+  The registry cannot build what no commit holds. Rejected for [O9].
 - **Owners by user name.** A renamed name can be taken by another account.
   Rejected for [O6].
 - **The author's archive in the pull request.** Binary files in the audit
@@ -316,6 +342,9 @@ Phase 2 ([O17] to [O21]) starts after the registry is open.
   Rejected for [O10], [O11].
 - **Archives as GitHub release assets as the second copy.** One release per
   version, under the same provider as the source. Rejected for [O14].
+- **A paid second store from the first day.** A cost before there is anything
+  to protect; the list of stores makes adding it later a configuration
+  change. Deferred under [O14].
 - **Firebase Authentication, Auth0 or a similar service for sign-in.** A
   second user database and a second vendor for an identity that is a GitHub
   account in any case. Rejected for [O18].

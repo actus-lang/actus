@@ -723,8 +723,9 @@ The registry is served at `packages.actus-lang.org` from Cloudflare R2 (index
 files and archives; R2 has no charge for downloads) behind Cloudflare's network,
 where the website already runs. The index repository on GitHub is the source of
 truth and can rebuild the storage. Archives may also be attached to a GitHub
-release of the index repository as a second copy. (Amended by ADR-0142: the
-second copy is an independent store, not a GitHub release.)
+release of the index repository as a second copy. (Amended by ADR-0142: there is no
+GitHub release copy; the upload is built for a second, independent store that
+is added later.)
 
 ### Phases
 
