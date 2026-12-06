@@ -2,6 +2,9 @@
 //! indexes. The indexes are in memory or in temporary directories read through
 //! `file://`; no test touches the network.
 
+#[path = "support/file_url.rs"]
+mod file_url;
+
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
@@ -456,7 +459,7 @@ fn index_line(name: &str, number: &str, dependencies: &str) -> String {
 #[test]
 fn a_file_registry_resolves_through_the_reader_source() {
     let directory = Directory::new();
-    let url = format!("file://{}", directory.0.display());
+    let url = file_url::file_url(&directory.0);
     let wire_dependency = format!(
         "{{\"name\":\"codec\",\"package\":\"work/codec\",\"requirement\":\"^1.1\",\"registry\":\"{url}\"}}"
     );

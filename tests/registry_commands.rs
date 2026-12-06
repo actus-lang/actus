@@ -3,6 +3,9 @@
 //! are temporary directories read through `file://`; no test touches the
 //! network.
 
+#[path = "support/file_url.rs"]
+mod file_url;
+
 use std::fs;
 use std::path::PathBuf;
 use std::process::{Command, Output};
@@ -39,7 +42,7 @@ impl World {
     }
 
     fn registry_url(&self) -> String {
-        format!("file://{}", self.root.join("registry").display())
+        file_url::file_url(&self.root.join("registry"))
     }
 
     fn project(&self) -> PathBuf {

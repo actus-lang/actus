@@ -3,6 +3,9 @@
 //! the cache. Registries are temporary directories read through `file://`; no
 //! test touches the network.
 
+#[path = "support/file_url.rs"]
+mod file_url;
+
 use std::fs;
 use std::path::PathBuf;
 use std::process::{Command, Output};
@@ -39,7 +42,7 @@ impl World {
     }
 
     fn registry_url(&self) -> String {
-        format!("file://{}", self.root.join("registry").display())
+        file_url::file_url(&self.root.join("registry"))
     }
 
     fn project(&self) -> PathBuf {
@@ -614,7 +617,7 @@ fn a_command_that_only_reads_the_project_never_downloads() {
 
 /// The URI of a file, with the path as the language server reads it.
 fn file_uri(path: &std::path::Path) -> String {
-    format!("file://{}", path.display())
+    file_url::file_url(path)
 }
 
 /// The language server's `publishDiagnostics` of `text` opened as `path`,

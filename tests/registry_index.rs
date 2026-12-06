@@ -2,6 +2,9 @@
 //! Every registry here is a temporary directory read through `file://`; no
 //! test touches the network.
 
+#[path = "support/file_url.rs"]
+mod file_url;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -62,7 +65,7 @@ impl Drop for Registry {
 }
 
 fn file_url(path: &Path) -> String {
-    format!("file://{}", path.display())
+    file_url::file_url(path)
 }
 
 fn package(text: &str) -> PackageName {

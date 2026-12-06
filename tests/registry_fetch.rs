@@ -2,6 +2,9 @@
 //! temporary directories read through `file://`, or in-memory transports that
 //! count their calls; no test touches the network.
 
+#[path = "support/file_url.rs"]
+mod file_url;
+
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -150,13 +153,13 @@ fn an_archive_of_a_file_registry_is_fetched_and_extracted() {
     registry.write(
         "config.json",
         format!(
-            "{{\"dl\":\"file://{}/archives/{{owner}}/{{name}}/{{version}}.tar\"}}",
-            registry.0.display()
+            "{{\"dl\":\"{}/archives/{{owner}}/{{name}}/{{version}}.tar\"}}",
+            file_url::file_url(&registry.0)
         )
         .as_bytes(),
     );
     registry.write("archives/work/wire/1.0.0.tar", &bytes);
-    let base = format!("file://{}", registry.0.display());
+    let base = file_url::file_url(&registry.0);
     let cache = Directory::new("cache");
     let (package, version) = (package(), version());
     let request = ArchiveRequest {

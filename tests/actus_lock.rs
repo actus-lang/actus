@@ -1,3 +1,5 @@
+#[path = "support/file_url.rs"]
+mod file_url;
 use std::fs;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -46,7 +48,7 @@ impl Fixture {
     /// line for each `(package, version)`. Returns its base URL.
     fn registry(&self, packages: &[(&str, &str)]) -> String {
         let root = self.root.join("registry");
-        let url = format!("file://{}", root.display());
+        let url = file_url::file_url(&root);
         fs::create_dir_all(root.join("index")).expect("create the index");
         fs::write(
             root.join("config.json"),
