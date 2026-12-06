@@ -34,13 +34,15 @@ pub struct FileTransport;
 impl RegistryTransport for FileTransport {
     fn fetch(&self, url: &str) -> Result<Vec<u8>, FetchError> {
         let path = file_path(url).ok_or_else(|| FetchError::Failed("not a file URL".to_owned()))?;
+        // A directory is not a file of the registry. It is checked before opening,
+        // because Windows refuses to open a directory (access denied) where Unix opens it.
+        if path.is_dir() {
+            return Err(FetchError::NotFound);
+        }
         let file = fs::File::open(&path).map_err(|error| match error.kind() {
             std::io::ErrorKind::NotFound => FetchError::NotFound,
             _ => FetchError::Failed(error.to_string()),
         })?;
-        if file.metadata().is_ok_and(|metadata| metadata.is_dir()) {
-            return Err(FetchError::NotFound);
-        }
         let mut bytes = Vec::new();
         file.take(MAXIMUM_FILE_BYTES + 1)
             .read_to_end(&mut bytes)
