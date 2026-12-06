@@ -5,124 +5,19 @@
 
 #[path = "support/file_url.rs"]
 mod file_url;
+#[path = "support/publish_world.rs"]
+mod publish_world;
 
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::path::Path;
+use std::process::Command;
 
 use actus::configuration::{RuntimeProfile, Version};
 use actus::integrity::sha256_checksum;
 use actus::package_interface::package_interface;
 use actus::publication::{GateRunner, PublishRequest, publish_package};
 use actus::registry::RegistryContext;
-
-/// A registry, a package and an output directory, in one temporary directory.
-struct World {
-    root: PathBuf,
-}
-
-impl World {
-    fn new() -> Self {
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let root = std::env::temp_dir().join(format!(
-            "actus-publish-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir_all(&root).expect("create the world");
-        let world = Self { root };
-        world.write(
-            "registry/config.json",
-            &format!(
-                "{{\"dl\":\"{}/archives/{{owner}}/{{name}}/{{version}}.tar\"}}",
-                world.registry_url()
-            ),
-        );
-        world
-    }
-
-    fn registry_url(&self) -> String {
-        file_url::file_url(&self.root.join("registry"))
-    }
-
-    fn package_dir(&self) -> PathBuf {
-        self.root.join("pkg")
-    }
-
-    fn write(&self, relative: &str, text: &str) {
-        let path = self.root.join(relative);
-        fs::create_dir_all(path.parent().expect("parent")).expect("create directory");
-        fs::write(path, text).expect("write file");
-    }
-
-    fn read(&self, relative: &str) -> String {
-        fs::read_to_string(self.root.join(relative))
-            .unwrap_or_else(|error| panic!("{relative}: {error}"))
-    }
-
-    /// Writes the package `wire` at `version` with the facade and verbs given.
-    fn package(&self, version: &str, verbs: &str) {
-        self.write(
-            "pkg/Actus.toml",
-            &format!("[package]\nname = \"wire\"\nversion = \"{version}\"\nkind = \"library\"\n"),
-        );
-        self.write("pkg/src/lib.act", "\"\"\"Re-export the wire module.\"\"\"\nopen wire;\n");
-        self.write("pkg/src/wire/wire.act", "\"\"\"The wire module.\"\"\"\nopen frames;\n");
-        self.write("pkg/src/wire/frames.act", &format!("\"\"\"Frame helpers.\"\"\"\n\n{verbs}"));
-    }
-
-    /// Runs `actus publish` for the package with this world's registry.
-    fn publish(&self, extra: &[&str]) -> Output {
-        self.publish_to(&self.registry_url(), "work/wire", "out", extra)
-    }
-
-    fn publish_to(&self, to: &str, package: &str, out: &str, extra: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_actus"))
-            .args(["publish", "--package", package, "--to", to, "--out"])
-            .arg(self.root.join(out))
-            .args(extra)
-            .current_dir(self.package_dir())
-            .env("ACTUS_HOME", self.root.join("home"))
-            .output()
-            .expect("run the compiler")
-    }
-
-    /// Makes the directory `out` written by a publication part of the
-    /// registry, as the index repository does after the pull request.
-    fn accept(&self, out: &str) {
-        copy_tree(&self.root.join(out), &self.root.join("registry"));
-    }
-}
-
-impl Drop for World {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.root);
-    }
-}
-
-fn copy_tree(from: &Path, to: &Path) {
-    fs::create_dir_all(to).expect("create directory");
-    for entry in fs::read_dir(from).expect("read directory") {
-        let entry = entry.expect("entry");
-        let target = to.join(entry.file_name());
-        if entry.path().is_dir() {
-            copy_tree(&entry.path(), &target);
-        } else {
-            fs::copy(entry.path(), target).expect("copy file");
-        }
-    }
-}
-
-fn stderr(output: &Output) -> String {
-    String::from_utf8_lossy(&output.stderr).into_owned()
-}
-
-fn stdout(output: &Output) -> String {
-    String::from_utf8_lossy(&output.stdout).into_owned()
-}
-
-const FRAME: &str = "\"\"\"Adds two to a value.\n\nInputs: `value` is observed.\nOutputs: the sum.\nErrors: none.\nSide effects: none.\n\"\"\"\nopen verb frame(abs value: Int) -> Int { return value + 2; }\n";
+use publish_world::{FRAME, World, stderr, stdout};
 
 /// The same verb with another role for its parameter.
 const FRAME_DAT: &str = "\"\"\"Adds two to a value.\n\nInputs: `value` is taken.\nOutputs: the sum.\nErrors: none.\nSide effects: none.\n\"\"\"\nopen verb frame(dat value: Int) -> Int { return value + 2; }\n";
@@ -153,7 +48,7 @@ fn a_new_package_is_prepared_as_the_index_line_the_owner_names_and_the_archive()
         .map(|entry| entry.expect("entry").file_name().to_string_lossy().into_owned())
         .collect::<Vec<_>>();
     files.sort();
-    assert_eq!(files, ["archives", "index", "owners"], "nothing else is written");
+    assert_eq!(files, ["archives", "index", "owners", "provenance"], "nothing else is written");
 }
 
 /// REQ-PKG-0056, REQ-EFF-0001
@@ -163,7 +58,7 @@ fn the_line_records_the_runtime_the_effects_the_minimum_compiler_and_the_depende
     let url = world.registry_url();
     world.write(
         "pkg/Actus.toml",
-        &format!("[package]\nname = \"wire\"\nversion = \"1.0.0\"\nkind = \"library\"\nminimum_compiler = \"0.2.0\"\n\n[build]\nruntime = \"std\"\n\n[registries]\nlocal = \"{url}\"\n\n[dependencies]\ncodec = {{ package = \"work/codec\", version = \"^1.2\", registry = \"local\" }}\nother = {{ package = \"home/other\", version = \"2\" }}\n"),
+        &format!("[package]\nname = \"wire\"\nversion = \"1.0.0\"\nkind = \"library\"\nminimum_compiler = \"0.2.0\"\nrepository = \"https://github.com/work/wire\"\n\n[build]\nruntime = \"std\"\n\n[registries]\nlocal = \"{url}\"\n\n[dependencies]\ncodec = {{ package = \"work/codec\", version = \"^1.2\", registry = \"local\" }}\nother = {{ package = \"home/other\", version = \"2\" }}\n"),
     );
     world.write("pkg/src/lib.act", "open wire;\n");
     world.write("pkg/src/wire/wire.act", "open send;\n");

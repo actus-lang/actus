@@ -9,7 +9,11 @@
 ## Status
 
 Proposed. The owner took the decisions listed under "Decisions taken
-(2026-12-06)". Nothing is implemented. The rules are labelled [O1] to [O21]. A rule that the compiler
+(2026-12-06)". Implementation status: step 2 of "Steps" is implemented in the
+compiler: [O8] as REQ-PKG-0073 and REQ-PKG-0074, [O9] as REQ-PKG-0075,
+REQ-PKG-0076 and REQ-PKG-0077, and the archive test of [O12] as
+REQ-PKG-0078. The other steps are not implemented. The rules are labelled
+[O1] to [O21]. A rule that the compiler
 enforces gets its `REQ-PKG-<NNNN>` identifier in the step that implements it,
 as in ADR-0141. A rule that only the registry repositories enforce is verified
 by the tests of those repositories and is traced there; it gets no identifier
@@ -124,10 +128,16 @@ version = "1.2.0"
 repository = "https://github.com/work/wire"
 ```
 
-`repository` is an `https://github.com/<account>/<repository>` URL. It is
-optional for `check`, `build` and the local registry, and required by the gate
-`manifest` of `actus publish --package`. The manifest does not name the
-directory of the package inside the repository: `actus publish` reads it from
+[REQ-PKG-0073] `repository` is exactly
+`https://github.com/<account>/<repository>`: the account is ASCII letters,
+digits and single hyphens, does not start or end with a hyphen, and has at most
+39 characters; the repository name is ASCII letters, digits, `.`, `_` and `-`,
+and is not `.` or `..`; there is no trailing slash, `.git` suffix, query or
+fragment. A malformed value is `E1800` that names the key and the form.
+
+[REQ-PKG-0074] `repository` is optional for `check`, `build` and the local
+registry, and required by the gate `manifest` of `actus publish --package`.
+The manifest does not name the directory of the package inside the repository: `actus publish` reads it from
 git ([O9]), so it cannot be written wrong.
 The registry requires that the account of the repository has the id of the
 package owner ([O6]), so a package of `work` is built from a repository of
@@ -146,18 +156,27 @@ does) to read the commit of `HEAD` and the directory of the package relative
 to the root of its work tree. It refuses, before any other gate writes
 anything:
 
-- a package that is not inside a git work tree: the registry builds only from
+- [REQ-PKG-0075] a package that is not inside a git work tree, or whose git
+  cannot be started, or that has no commit: the registry builds only from
   a recorded commit, so a publication without one would be refused later, and
   the author is told now that publishing needs a git repository and a commit;
-- a work tree with uncommitted changes to files that the archive holds, with
-  the list of those files.
+- [REQ-PKG-0076] a file that the archive holds and that is untracked, ignored,
+  or different from `HEAD` in the work tree or the index, with the list of
+  those files (package-relative, `/` separators, sorted). A file the archive
+  does not hold may change freely.
 
 There is no option that skips these rules. The local `actus publish` without
-`--package` does not read git and is unchanged. It writes
-`provenance/<owner>/<name>/<version>.json` to its output directory:
+`--package` does not read git and is unchanged. The gate is `source`, right
+after the manifest gates, and `git` runs with every `GIT_*` environment
+variable removed.
+
+[REQ-PKG-0077] The publication writes
+`provenance/<owner>/<name>/<version>.json` to its output directory, one JSON
+object on one line with the keys in alphabetical order and no space after `:`
+or `,`, followed by a newline:
 
 ```json
-{"commit": "<40 hex digits>", "directory": "libs/wire", "repository": "https://github.com/work/wire", "tag": "libs/wire/v1.2.0"}
+{"commit":"<40 hex digits>","directory":"libs/wire","repository":"https://github.com/work/wire","tag":"libs/wire/v1.2.0"}
 ```
 
 The tag is `v<version>` for a package at the root of its repository, and
@@ -187,8 +206,9 @@ published is always what the registry built from public source.
 [O12] The archive format is a frozen contract. The archive is deterministic
 (REQ-PKG-0057, REQ-PKG-0067), and rebuilding an old version must give the same
 bytes years later. A change of the archived file set or of the header layout
-is a new archive format with its own version, never a silent change. A test of
-the compiler pins the bytes of the archive of a fixed package by its checksum.
+is a new archive format with its own version, never a silent change.
+
+[REQ-PKG-0078] A test of the compiler pins the bytes of the archive of a fixed package by its checksum.
 
 ### Storage
 

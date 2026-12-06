@@ -81,7 +81,7 @@ fn print_report(report: &PublishReport) {
     outln!("interface hash: {}", report.interface_hash);
     outln!("index line: {}", report.index_line);
     outln!("directory: {}", report.out.display());
-    for file in [&report.index, &report.owner_names, &report.archive] {
+    for file in [&report.index, &report.owner_names, &report.archive, &report.provenance] {
         outln!("  {}", file.display());
     }
     outln!("copy these files to the index repository and open a pull request");

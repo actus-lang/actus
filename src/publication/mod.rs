@@ -15,6 +15,7 @@ mod index_state;
 mod output;
 mod publish;
 mod rules;
+mod source;
 
 pub use error::PublishError;
 pub use gates::{GateRunner, ProcessGates};
