@@ -497,6 +497,25 @@ fn the_output_may_not_be_inside_the_package_except_below_target() {
     assert!(world.root.join("pkg/target/actus-publish/work-wire/1.0.0/index/work/wire").is_file());
 }
 
+/// REQ-PKG-0057, BUG-0196
+///
+/// The gate compares real directories: an output written through a symlink to the
+/// package is inside the package, however the path is spelled (the temporary
+/// directory of macOS is such a symlink).
+#[cfg(unix)]
+#[test]
+fn the_output_inside_the_package_through_a_symlink_is_refused() {
+    let world = World::new();
+    world.package("1.0.0", FRAME);
+    std::os::unix::fs::symlink(world.root.join("pkg"), world.root.join("alias"))
+        .expect("create the symlink");
+    let inside = world.publish_to(&world.registry_url(), "work/wire", "alias/out", &[]);
+    assert!(!inside.status.success(), "{}", stderr(&inside));
+    assert!(stderr(&inside).contains("the gate `output`"), "{}", stderr(&inside));
+    let below = world.publish_to(&world.registry_url(), "work/wire", "alias/target/out", &[]);
+    assert!(below.status.success(), "{}", stderr(&below));
+}
+
 /// REQ-PKG-0051
 #[test]
 fn offline_reads_only_a_registry_that_is_a_directory() {

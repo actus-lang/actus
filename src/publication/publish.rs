@@ -131,7 +131,9 @@ fn build_and_write(
 
 /// The output directory may not be inside the package, where its files would
 /// become part of the next archive; the `target` directory is not archived and
-/// is allowed.
+/// is allowed. The output is compared as the file system names it: its nearest
+/// existing ancestor is resolved, so a symlinked spelling of the package (as the
+/// temporary directory of macOS is) is refused the same (BUG-0196).
 ///
 /// REQ-PKG-0057
 fn refuse_output_inside(project: &Path, out: &Path) -> Result<(), PublishError> {
@@ -140,6 +142,7 @@ fn refuse_output_inside(project: &Path, out: &Path) -> Result<(), PublishError> 
     if absolute.is_relative() {
         absolute = std::env::current_dir().unwrap_or_default().join(absolute);
     }
+    let absolute = canonical_with_missing_tail(&absolute);
     let Ok(below) = absolute.strip_prefix(&project) else { return Ok(()) };
     if below.components().next().is_some_and(|first| first.as_os_str() == "target") {
         return Ok(());
@@ -151,4 +154,25 @@ fn refuse_output_inside(project: &Path, out: &Path) -> Result<(), PublishError> 
             out.display()
         ),
     ))
+}
+
+/// `path` with its nearest existing ancestor resolved to the real directory and the
+/// part that does not exist yet appended unchanged.
+///
+/// REQ-PKG-0057
+fn canonical_with_missing_tail(path: &Path) -> PathBuf {
+    let mut missing = Vec::new();
+    let mut existing = path;
+    loop {
+        if let Ok(real) = fs::canonicalize(existing) {
+            return missing.iter().rev().fold(real, |resolved, part| resolved.join(part));
+        }
+        match (existing.parent(), existing.file_name()) {
+            (Some(parent), Some(name)) => {
+                missing.push(name);
+                existing = parent;
+            }
+            _ => return path.to_owned(),
+        }
+    }
 }
