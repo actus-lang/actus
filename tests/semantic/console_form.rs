@@ -1,6 +1,5 @@
 //! The console API of four names and `flush` (ADR-0084, bug #155): `println` and `eprintln` end
-//! the line, `print` and `eprint` do not, and `E1154` moves a program from the `std::io` console
-//! verbs that step B removed.
+//! the line, `print` and `eprint` do not, and the unlabelled form is rejected with `E1021`.
 
 use actus::lexer::scan;
 use actus::parser::parse;
@@ -19,13 +18,14 @@ fn code_of(source: &str) -> String {
     actus::diagnostics::semantic_diagnostic(&error).code().to_owned()
 }
 
-/// The rewrite that the `E1154` of the program carries, with the text its error spans.
+/// The rewrite that the `E1021` of the unlabelled console call carries, with the text its error
+/// spans.
 fn rewrite_of(source: &str) -> (ConsoleFormRewrite, String) {
     let error = analyze_source(source).expect_err("the program must be rejected");
     let spanned = source[error.span.start..error.span.end].to_owned();
     match error.kind {
-        SemanticErrorKind::ConsoleFormChanged { rewrite, .. } => (rewrite, spanned),
-        other => panic!("expected E1154, found {other:?}"),
+        SemanticErrorKind::UnlabelledConsoleValue { rewrite, .. } => (rewrite, spanned),
+        other => panic!("expected E1021, found {other:?}"),
     }
 }
 
@@ -93,14 +93,12 @@ fn println_rejects_an_unknown_label() {
     }
 }
 
-/// REQ-STD-0013
 #[test]
 fn print_and_eprint_with_every_label_are_accepted_and_not_reported() {
     let source = "verb main() { erg bytes = Buffer[1]; erg text: String = \"t\"; print(string: \"text\"); print(string: abs text); print(int: 42); print(byte: 7u8); print(bool: true); print(buffer: abs bytes); print(format: \"n={}\", int: 1); print(format: \"f={}\", bool: false); eprint(string: \"text\"); eprint(string: abs text); eprint(int: 42); eprint(byte: 7u8); eprint(bool: true); eprint(buffer: abs bytes); eprint(format: \"n={}\", int: 1); eprint(format: \"f={}\", bool: false); }";
-    analyze_source(source).expect("print and eprint take every label and are not an E1154");
+    analyze_source(source).expect("print and eprint take every label and are not reported");
 }
 
-/// REQ-STD-0013
 #[test]
 fn a_type_error_of_print_is_reported_as_it_was() {
     assert_eq!(code_of("verb main() { print(int: \"text\"); }"), "E1021");
@@ -117,74 +115,29 @@ fn a_verb_named_like_a_console_call_is_rejected_instead_of_receiving_the_call() 
     }
 }
 
-/// The rewrite that `E1154` of the program carries, with the text its error spans.
-fn removed_verb_rewrite(call: &str) -> (ConsoleFormRewrite, String) {
-    rewrite_of(&format!(
-        "import std::io;\nverb main() {{ erg text: String = \"t\"; erg bytes = Buffer[0]; {call}; }}"
-    ))
-}
-
-/// REQ-STD-0011, REQ-STD-0012
+/// REQ-STD-0015, BUG-0197
 #[test]
-fn each_removed_console_verb_has_a_rewrite_to_its_console_call() {
-    let forms = [
-        ("io::print(text: abs text)", "print", Some("string")),
-        ("io::println(text: abs text)", "println", Some("string")),
-        ("io::print_int(value: 4)", "println", Some("int")),
-        ("io::printb(text: abs bytes)", "print", Some("buffer")),
-        ("io::printlnb(text: abs bytes)", "println", Some("buffer")),
-        ("io::eprint(buffer: abs bytes)", "eprint", Some("buffer")),
-        ("io::eprintln(buffer: abs bytes)", "eprintln", Some("buffer")),
-        ("io::eprint_int(value: 4)", "eprintln", Some("int")),
-        ("io::flush()", "flush", None),
-    ];
-    for (written, callee, label) in forms {
-        let (rewrite, spanned) = removed_verb_rewrite(written);
-        assert_eq!(rewrite, ConsoleFormRewrite { callee, label, safe: true }, "{written}");
-        assert_eq!(spanned, written);
-    }
-}
-
-/// REQ-STD-0012
-#[test]
-fn the_rewrite_of_a_call_whose_result_is_used_is_not_safe() {
-    let source = "import std::io;\nverb main() { erg shown = io::print(text: \"t\"); }";
-    let (rewrite, _) = rewrite_of(source);
-    assert_eq!(rewrite, ConsoleFormRewrite { callee: "print", label: Some("string"), safe: false });
-}
-
-/// REQ-STD-0011
-#[test]
-fn the_message_of_e1154_names_the_call_to_write() {
-    let source = "import std::io;\nverb main() { io::print_int(value: 1); }";
-    let error = analyze_source(source).expect_err("E1154");
-    let message = actus::diagnostics::semantic_diagnostic(&error).message().to_owned();
-    assert!(message.contains("write `println(int: ...)`"), "{message}");
-}
-
-/// REQ-STD-0011
-#[test]
-fn a_removed_verb_is_recognized_under_an_alias_and_as_a_bare_name() {
+fn a_removed_verb_under_an_alias_is_unknown_and_a_bare_println_is_unlabelled() {
     let aliased = "import std::io as console;\nverb main() { erg bytes = Buffer[0]; console::printlnb(text: abs bytes); }";
-    assert_eq!(code_of(aliased), "E1154");
+    assert_eq!(code_of(aliased), "E1069");
     let open = "import std::io;\nverb main() { erg text: String = \"t\"; println(abs text); }";
-    assert_eq!(code_of(open), "E1154");
+    assert_eq!(code_of(open), "E1021");
 }
 
-/// REQ-STD-0011
+/// REQ-STD-0015
 #[test]
 fn a_verb_of_the_program_named_like_a_removed_verb_is_not_reported() {
     let source = "import std::io;\nverb print_int(erg value: Int) -> Int { return value; } verb main() -> Int { return print_int(value: 4); }";
     analyze_source(source).expect("a verb of the program keeps its call");
 }
 
-/// REQ-STD-0011
+/// REQ-STD-0015
 #[test]
-fn a_call_of_an_unknown_name_without_an_io_import_is_not_an_e1154() {
+fn a_call_of_an_unknown_name_without_an_io_import_is_an_unknown_verb() {
     assert_eq!(code_of("verb main() { print_int(value: 4); }"), "E1069");
 }
 
-/// REQ-STD-0013
+/// REQ-STD-0015
 #[test]
 fn the_new_forms_of_the_removed_calls_are_not_reported() {
     let source = "verb main() { erg bytes = Buffer[1]; print(buffer: abs bytes); eprint(buffer: abs bytes); eprintln(buffer: abs bytes); flush(); }";
@@ -218,9 +171,9 @@ fn println_of_a_byte_takes_a_u8_value_like_print() {
     assert_eq!(code_of("verb main() { erg n: u16 = 5u16; println(byte: n); }"), "E1021");
 }
 
-/// REQ-STD-0016
+/// REQ-STD-0017
 #[test]
-fn an_unlabelled_print_or_eprint_is_e1154_with_the_label_of_its_type() {
+fn an_unlabelled_print_or_eprint_is_e1021_with_the_label_of_its_type() {
     let forms = [
         ("print(abs text)", "println", Some("string")),
         ("print(5)", "println", Some("int")),
@@ -240,9 +193,9 @@ fn an_unlabelled_print_or_eprint_is_e1154_with_the_label_of_its_type() {
     }
 }
 
-/// REQ-STD-0016
+/// REQ-STD-0017
 #[test]
-fn a_type_error_of_an_unlabelled_print_is_not_e1154() {
+fn a_type_error_of_an_unlabelled_print_is_reported_as_a_type_error() {
     assert_eq!(code_of("verb main() { erg b: u8 = 7u8; print(b); }"), "E1021");
 }
 

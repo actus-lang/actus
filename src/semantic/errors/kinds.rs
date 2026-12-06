@@ -262,15 +262,8 @@ pub enum SemanticErrorKind {
         method: String,
         rewrite: Option<DottedCallRewrite>,
     },
-    /// A call of a console verb that `std::io` no longer declares (REQ-STD-0011).
-    /// `written` is the spelling of the call and `rewrite` is the console call that
-    /// replaces it.
-    ConsoleFormChanged {
-        written: String,
-        rewrite: ConsoleFormRewrite,
-    },
     /// A console call written without the label that names the kind of its value:
-    /// `println(x)` or `eprintln(x)` (REQ-STD-0017). `rewrite` is the labelled call.
+    /// `print(x)`, `eprint(x)`, `println(x)` or `eprintln(x)` (REQ-STD-0017). `rewrite` is the labelled call.
     UnlabelledConsoleValue {
         callee: String,
         rewrite: ConsoleFormRewrite,

@@ -61,8 +61,8 @@ impl Analyzer {
         self.validate_print_value_type(callee, label, &argument.expression, span)
     }
 
-    /// REQ-STD-0004: checks the type of the value against its label; REQ-STD-0016: an
-    /// unlabelled `print` or `eprint` is reported with `E1154`.
+    /// REQ-STD-0004: checks the type of the value against its label; REQ-STD-0017: an
+    /// unlabelled console call is reported with `E1021`.
     fn validate_print_value_type(
         &self,
         callee: &str,
