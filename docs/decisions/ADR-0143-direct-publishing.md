@@ -107,11 +107,12 @@ stores only its SHA-256 in Cloudflare D1, with the account id, the time it was
 made and the time it expires (90 days). A request with a registry token
 publishes as that account.
 
-[P7] Trusted publishing: in a GitHub Actions workflow the step of
-`actus-lang/publish-action` asks GitHub for an OpenID Connect token with the
-audience `registry.actus-lang.org` and sends it instead of a registry token.
-The service checks its signature against the keys GitHub publishes, the
-issuer, the audience and the expiry, and accepts it only when the claims
+[P7] Trusted publishing: in a GitHub Actions workflow the step
+`actus-lang/registry/actions/publish` asks GitHub for an OpenID Connect token
+with the audience `registry.actus-lang.org` and sends it instead of a
+registry token. The service checks its signature against the keys GitHub
+publishes, the issuer, the audience and the expiry, and accepts it only when
+the claims
 `repository_id` and `repository_owner_id` equal the source binding and the
 owner account of the package ([O6], [O8]) and the claim `sha` equals the
 commit of the provenance record. No secret is stored on either side.
@@ -132,7 +133,11 @@ the index repository. The branch is `publish/<owner>-<name>-<version>`; the
 commit holds the appended index line, the names file and the provenance
 record, and on a first publication the account and source records, which the
 service writes from the GitHub API. The pull request body ends with one line
-`Publisher: github:<account id>`. The App has only contents and pull request
+that names who published: `Publisher: github:<account id>` for a person
+signed in with a registry token ([P5], [P6]), or
+`Publisher: github-workflow:<repository id>` for a GitHub Actions workflow
+([P7]), because trusted publishing proves the repository the workflow runs
+in, not a person. The App has only contents and pull request
 write access to the index repository; it holds no storage key and no bypass
 of the repository rules.
 
@@ -143,9 +148,15 @@ index as it will be.
 
 [P12] For a pull request whose author is the registry App, `verify` takes the
 publisher from the `Publisher:` line instead of the pull request author; for
-any other author it keeps the author ([O7]). Only the App can author a pull
-request as the App, and the App writes that line only for a publisher it
-proved ([P6], [P7]). A pull request by the App without that line is refused.
+any other author it keeps the author ([O7]). A `github:` publisher is checked
+as an author is ([O7]: the owner itself, or one of its `publishers`). A
+`github-workflow:` publisher is accepted when its repository id equals the
+source binding of the package ([O8]) and that repository belongs to the owner
+account ([O6]); the `publishers` list does not apply, so an organisation
+publishes from its own repository without listing anyone. Only the App can
+author a pull request as the App, and the App writes that line only for a
+publisher it proved ([P6], [P7]). A pull request by the App without that
+line, or with a line in another form, is refused.
 
 [P13] A publication by pull request by hand ([O10]) stays possible, so a
 registry keeps working when the service is down. Both paths meet in the same
@@ -169,7 +180,8 @@ publishing needs the network; with `--out` it works offline as today.
 1. This record.
 2. `actus-lang/registry`: the Worker (sessions, publications, status), the
    OpenID Connect check, the App client, the `Publisher:` rule of `verify`,
-   and `actus-lang/publish-action`. Tests with fakes.
+   and the publish action `actus-lang/registry/actions/publish`. Tests with
+   fakes.
 3. Compiler: [P1] to [P5] and [P16] with their identifiers, tests and
    documentation, in a compiler release.
 4. Owner: the GitHub App (device flow on, contents and pull requests write on
@@ -194,6 +206,9 @@ publishing needs the network; with `--out` it works offline as today.
    sign-in comes later ([P5]).
 3. Trusted publishing from GitHub Actions is in the first version ([P7]).
 4. The service runs at `registry.actus-lang.org` ([P6]).
+5. A workflow publication names the repository, `github-workflow:<repository
+   id>`, not a person; `verify` checks it against the source binding ([P10],
+   [P12]).
 
 ## Alternatives considered
 
