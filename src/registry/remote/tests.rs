@@ -5,6 +5,7 @@ use std::ffi::OsString;
 use std::path::Path;
 
 use super::https::{HttpsTransport, curl_arguments, interpret_outcome};
+use super::reader::RegistryReader;
 use super::transport::{FetchError, RegistryTransport};
 
 fn strings(arguments: &[OsString]) -> Vec<String> {
@@ -97,4 +98,62 @@ fn a_missing_curl_says_that_curl_is_needed() {
     };
     assert!(reason.contains("curl is needed to read the registry over https"), "{reason}");
     assert!(reason.contains("actus-test-program-that-does-not-exist"), "{reason}");
+}
+
+fn archive_directory(label: &str) -> std::path::PathBuf {
+    let directory =
+        std::env::temp_dir().join(format!("actus-archive-route-{label}-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).expect("directory");
+    directory
+}
+
+fn missing_curl() -> Box<dyn RegistryTransport> {
+    Box::new(HttpsTransport::with_program("actus-test-program-that-does-not-exist"))
+}
+
+/// REQ-PKG-0079, BUG-0198
+#[test]
+fn an_https_archive_of_a_file_registry_is_read_through_curl() {
+    let reader = RegistryReader::open_with_https_archives("file:///registry", missing_curl())
+        .expect("opens");
+    let error = reader
+        .download("https://packages.example.com/archives/work/wire/1.0.0.tar")
+        .expect_err("curl does not exist");
+    let text = error.to_string();
+    assert!(text.contains("curl is needed to read the registry over https"), "{text}");
+    assert!(!text.contains("not a file URL"), "{text}");
+}
+
+/// REQ-PKG-0079
+#[test]
+fn a_file_archive_of_a_file_registry_is_read_from_the_file_system() {
+    let directory = archive_directory("file-file");
+    std::fs::write(directory.join("a.tar"), b"bytes").expect("write");
+    let reader = RegistryReader::open_with_https_archives("file:///registry", missing_curl())
+        .expect("opens");
+    let url = format!("file://{}", directory.join("a.tar").display());
+    assert_eq!(reader.download(&url).expect("read"), b"bytes");
+    std::fs::remove_dir_all(directory).expect("cleanup");
+}
+
+/// REQ-PKG-0079
+#[test]
+fn a_file_archive_of_an_https_registry_is_read_from_the_file_system() {
+    let directory = archive_directory("https-file");
+    std::fs::write(directory.join("a.tar"), b"bytes").expect("write");
+    let reader =
+        RegistryReader::open_with_https_archives("https://registry.example.com", missing_curl())
+            .expect("opens");
+    let url = format!("file://{}", directory.join("a.tar").display());
+    assert_eq!(reader.download(&url).expect("read"), b"bytes");
+    std::fs::remove_dir_all(directory).expect("cleanup");
+}
+
+/// REQ-PKG-0079
+#[test]
+fn an_archive_url_of_another_scheme_is_refused() {
+    let reader = RegistryReader::open_with_https_archives("file:///registry", missing_curl())
+        .expect("opens");
+    let error = reader.download("http://packages.example.com/a.tar").expect_err("refused");
+    assert!(error.to_string().contains("starts with `https://` or `file://`"), "{error}");
 }

@@ -79,6 +79,15 @@ and trivial to mirror or copy for a build without network.
   scheme of the base URL: `file://` reads the file system and `https://` reads
   the network; no other scheme is read. A file the registry does not serve is
   reported as missing, apart from a file that cannot be read.
+- [REQ-PKG-0079] An archive is fetched through the transport of the scheme of
+  its own URL, not of the registry's base URL: `https://` reads the network
+  through `curl` and `file://` reads the file system, so the `dl` template of a
+  `file://` registry may name `https://` archives and the reverse; any other
+  scheme is refused. The index files (`config.json`, `index/...`, `owners/...`)
+  keep the transport of the base URL (REQ-PKG-0013). `--offline` refuses an
+  `https://` archive that is not in the cache with the offline message and
+  reads no network, whatever the scheme of the registry; the checksum
+  verification of REQ-PKG-0025 is unchanged.
 - [REQ-PKG-0018] The `https://` transport runs the system `curl` as a child
   process, with the program name `curl` on every platform (`curl.exe` on
   Windows is found on `PATH`). The compiler holds no TLS library: `curl` is

@@ -479,3 +479,52 @@ fn the_local_form_still_writes_the_local_registry() {
     assert!(stdout(&local).contains("published wire@1.0.0"), "{}", stdout(&local));
     assert!(world.root.join("local-registry/index.toml").is_file());
 }
+
+/// REQ-PKG-0079, BUG-0198
+// A symlinked tool directory is a Unix construct; the unit test
+// `an_https_archive_of_a_file_registry_is_read_through_curl` covers the rule everywhere.
+#[cfg(unix)]
+#[test]
+fn an_earlier_archive_with_an_https_template_is_read_over_https_not_from_the_file_system() {
+    let world = World::new();
+    world.package("1.0.0", FRAME);
+    assert!(world.publish(&[]).status.success());
+    world.accept("out");
+    world.write_uncommitted(
+        "registry/config.json",
+        "{\"dl\":\"https://packages.example.invalid/archives/{owner}/{name}/{version}.tar\"}",
+    );
+    // A PATH with `git` and no `curl`: the network read cannot start.
+    let tools = world.root.join("tools");
+    fs::create_dir_all(&tools).expect("tools");
+    std::os::unix::fs::symlink(find_git_on_path(), tools.join("git")).expect("link git");
+    world.package("1.0.1", FRAME);
+    let refused = Command::new(env!("CARGO_BIN_EXE_actus"))
+        .args(["publish", "--package", "work/wire", "--to", &world.registry_url(), "--out"])
+        .arg(world.root.join("out2"))
+        .current_dir(world.package_dir())
+        .env("ACTUS_HOME", world.root.join("home"))
+        .env("PATH", &tools)
+        .output()
+        .expect("run the compiler");
+    let message = stderr(&refused);
+    assert!(!refused.status.success(), "{message}");
+    assert!(message.contains("the gate `interface`"), "{message}");
+    assert!(message.contains("curl is needed to read the registry over https"), "{message}");
+    assert!(!message.contains("not a file URL"), "{message}");
+}
+
+/// The first executable file named `git` in a directory of the current `PATH`.
+#[cfg(unix)]
+fn find_git_on_path() -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let path = std::env::var_os("PATH").expect("PATH is set");
+    std::env::split_paths(&path)
+        .map(|directory| directory.join("git"))
+        .find(|candidate| {
+            candidate
+                .metadata()
+                .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+        })
+        .expect("an executable `git` must be on PATH for this test")
+}
