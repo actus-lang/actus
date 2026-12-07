@@ -11,28 +11,45 @@ The server needs no separate installation: it is part of the `actus` binary.
 
 ## Register the server
 
-Register `actus mcp` as a stdio server in the agent's configuration. The
-working directory must be the project, because the server reads only below the
-directory it was started in. The entry below is the generic shape; the file it
-goes in and the name of the key depend on the client.
+Register `actus mcp` as a stdio server in the agent's configuration. The server
+reads only below its root, so it must know the project. Pass the project with
+`--root`: VS Code and Cursor replace `${workspaceFolder}` in the arguments with
+the folder that is open, so the same entry works in every project.
+
+VS Code, in `.vscode/mcp.json` of the project:
 
 ```json
 {
-  "mcpServers": {
+  "servers": {
     "actus": {
       "type": "stdio",
       "command": "actus",
-      "args": ["mcp"],
-      "cwd": "/path/to/the/project"
+      "args": ["mcp", "--root", "${workspaceFolder}"]
     }
   }
 }
 ```
 
-A client that has no working-directory setting must start the server from the
-project directory itself.
+Cursor, in `.cursor/mcp.json` of the project:
 
-The server takes no options. It speaks the protocol versions `2025-06-18`,
+```json
+{
+  "mcpServers": {
+    "actus": {
+      "command": "actus",
+      "args": ["mcp", "--root", "${workspaceFolder}"]
+    }
+  }
+}
+```
+
+A client that expands no variables gets the absolute path of the project
+instead, `"args": ["mcp", "--root", "/path/to/the/project"]`. Without `--root`,
+the root is the directory the server is started in, so a client that sets the
+working directory (`cwd`) to the project needs no `--root`.
+
+`--root <dir>` is the only option. `<dir>` must be a directory that exists; a
+relative path is relative to the directory the server is started in. It speaks the protocol versions `2025-06-18`,
 `2025-03-26` and `2024-11-05`: a client that asks for one of them gets it, and a
 client that asks for another gets `2025-06-18`. Its `serverInfo.version` is the
 version `actus version` prints, and its `instructions` name the edition, so an
@@ -43,9 +60,9 @@ agent knows which rules apply.
 - **Read-only.** No tool writes a file, creates `Actus.lock` or runs a program.
   A missing `Actus.lock` is reported as `E1800`, as `actus check` reports it,
   and is not created. Every tool is annotated `readOnlyHint: true`.
-- **Confined to the project.** The server's root is the directory it was
-  started in. Every path a call names, the `path` of a tool and the path of
-  each unsaved file, is resolved against the root and must lie inside it after
+- **Confined to the project.** The server's root is the directory of `--root`,
+  or the directory it was started in. Every path a call names, the `path` of a
+  tool and the path of each unsaved file, is resolved against the root and must lie inside it after
   `..` and symbolic links are followed. A path outside is refused with an error
   result that names the path and the root, before anything is read or analyzed
   for that call. The files a project loads itself, such as the standard

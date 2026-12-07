@@ -9,7 +9,7 @@ use super::protocol::RpcError;
 const SUPPORTED_VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
 /// What an agent needs to know before it calls a tool.
-const INSTRUCTIONS: &str = "Actus compiler tools. All tools are read-only: they never write a file and never run a program. Paths are relative to the directory the server was started in and must stay inside it. Use `check` for the diagnostics of a project (apply only fixes whose applicability is `safe` without asking), `explain` for the catalog entry of an E#### code, `binding_state` for the type and ownership state of the bindings at a line (the state at that place, not at the end of the verb), and `signature` for the parameters, roles, return type and documentation of a verb.";
+const INSTRUCTIONS: &str = "Actus compiler tools. All tools are read-only: they never write a file and never run a program. Paths are relative to the server root (the directory of `--root`, or the directory the server was started in) and must stay inside it. Use `check` for the diagnostics of a project (apply only fixes whose applicability is `safe` without asking), `explain` for the catalog entry of an E#### code, `binding_state` for the type and ownership state of the bindings at a line (the state at that place, not at the end of the verb), and `signature` for the parameters, roles, return type and documentation of a verb.";
 
 /// The version the server speaks with a client that asks for
 /// `requested`: the same one when it is supported, else the newest.
