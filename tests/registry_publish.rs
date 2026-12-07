@@ -479,3 +479,34 @@ fn the_local_form_still_writes_the_local_registry() {
     assert!(stdout(&local).contains("published wire@1.0.0"), "{}", stdout(&local));
     assert!(world.root.join("local-registry/index.toml").is_file());
 }
+
+/// REQ-PKG-0079, BUG-0198
+#[test]
+fn an_earlier_archive_with_an_https_template_is_read_over_https_not_from_the_file_system() {
+    let world = World::new();
+    world.package("1.0.0", FRAME);
+    assert!(world.publish(&[]).status.success());
+    world.accept("out");
+    world.write_uncommitted(
+        "registry/config.json",
+        "{\"dl\":\"https://packages.example.invalid/archives/{owner}/{name}/{version}.tar\"}",
+    );
+    // A PATH with `git` and no `curl`: the network read cannot start.
+    let tools = world.root.join("tools");
+    fs::create_dir_all(&tools).expect("tools");
+    std::os::unix::fs::symlink("/usr/bin/git", tools.join("git")).expect("link git");
+    world.package("1.0.1", FRAME);
+    let refused = Command::new(env!("CARGO_BIN_EXE_actus"))
+        .args(["publish", "--package", "work/wire", "--to", &world.registry_url(), "--out"])
+        .arg(world.root.join("out2"))
+        .current_dir(world.package_dir())
+        .env("ACTUS_HOME", world.root.join("home"))
+        .env("PATH", &tools)
+        .output()
+        .expect("run the compiler");
+    let message = stderr(&refused);
+    assert!(!refused.status.success(), "{message}");
+    assert!(message.contains("the gate `interface`"), "{message}");
+    assert!(message.contains("curl is needed to read the registry over https"), "{message}");
+    assert!(!message.contains("not a file URL"), "{message}");
+}

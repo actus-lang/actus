@@ -1,7 +1,8 @@
 use super::config::RegistryConfig;
 use super::error::IndexError;
+use super::https::HttpsTransport;
 use super::index_entry::IndexEntry;
-use super::transport::{FetchError, RegistryTransport, transport_for};
+use super::transport::{FetchError, FileTransport, RegistryTransport, transport_for};
 use crate::package_identity::PackageName;
 
 /// Reads the files of one registry: its `config.json` and the index file of a
@@ -11,6 +12,17 @@ use crate::package_identity::PackageName;
 pub struct RegistryReader {
     base_url: String,
     transport: Box<dyn RegistryTransport>,
+    archives: ArchiveRoute,
+}
+
+/// Which transport reads an archive.
+enum ArchiveRoute {
+    /// The transport of the reader, which a caller chose with
+    /// [`RegistryReader::with_transport`].
+    SameTransport,
+    /// The transport of the scheme of the archive's own URL: `https://` is
+    /// read through `https`, `file://` from the file system.
+    SchemeOfUrl { https: Box<dyn RegistryTransport> },
 }
 
 impl RegistryReader {
@@ -22,12 +34,30 @@ impl RegistryReader {
         let transport = transport_for(base_url).ok_or_else(|| {
             IndexError::new(base_url, "a registry base URL starts with `https://` or `file://`")
         })?;
-        Ok(Self::with_transport(base_url, transport))
+        let mut reader = Self::with_transport(base_url, transport);
+        reader.archives = ArchiveRoute::SchemeOfUrl { https: Box::new(HttpsTransport::new()) };
+        Ok(reader)
+    }
+
+    /// Like [`RegistryReader::open`], with `https` as the transport of
+    /// `https://` archives.
+    #[cfg(test)]
+    pub(super) fn open_with_https_archives(
+        base_url: &str,
+        https: Box<dyn RegistryTransport>,
+    ) -> Result<Self, IndexError> {
+        let mut reader = Self::open(base_url)?;
+        reader.archives = ArchiveRoute::SchemeOfUrl { https };
+        Ok(reader)
     }
 
     /// A reader that fetches through `transport`.
     pub fn with_transport(base_url: &str, transport: Box<dyn RegistryTransport>) -> Self {
-        Self { base_url: base_url.trim_end_matches('/').to_owned(), transport }
+        Self {
+            base_url: base_url.trim_end_matches('/').to_owned(),
+            transport,
+            archives: ArchiveRoute::SameTransport,
+        }
     }
 
     /// The URL of `config.json`.
@@ -98,19 +128,37 @@ impl RegistryReader {
         Ok(text.lines().map(str::trim).filter(|line| !line.is_empty()).map(str::to_owned).collect())
     }
 
-    /// The bytes of the file at `url` through this reader's transport: an
-    /// archive named by the download template of `config.json`.
+    /// The bytes of the archive at `url`, named by the download template of
+    /// `config.json`. A reader made by [`RegistryReader::open`] fetches it
+    /// through the transport of the scheme of `url`, not of the registry's base
+    /// URL: an `https://` archive of a `file://` registry is read over the
+    /// network, a `file://` archive of an `https://` registry from the file
+    /// system, and any other scheme is refused.
     ///
-    /// REQ-PKG-0025
+    /// REQ-PKG-0025, REQ-PKG-0079
     pub fn download(&self, url: &str) -> Result<Vec<u8>, IndexError> {
-        self.fetch(url)
+        let result = match &self.archives {
+            ArchiveRoute::SameTransport => self.transport.fetch(url),
+            ArchiveRoute::SchemeOfUrl { https } if url.starts_with("https://") => https.fetch(url),
+            ArchiveRoute::SchemeOfUrl { .. } if url.starts_with("file://") => {
+                FileTransport.fetch(url)
+            }
+            ArchiveRoute::SchemeOfUrl { .. } => Err(FetchError::Failed(
+                "an archive URL starts with `https://` or `file://`".to_owned(),
+            )),
+        };
+        result.map_err(|error| Self::fetch_error(url, error))
     }
 
     fn fetch(&self, url: &str) -> Result<Vec<u8>, IndexError> {
-        self.transport.fetch(url).map_err(|error| match error {
+        self.transport.fetch(url).map_err(|error| Self::fetch_error(url, error))
+    }
+
+    fn fetch_error(url: &str, error: FetchError) -> IndexError {
+        match error {
             FetchError::NotFound => IndexError::new(url, "not found in the registry").missing(),
             FetchError::Failed(reason) => IndexError::new(url, format!("cannot be read: {reason}")),
-        })
+        }
     }
 }
 
