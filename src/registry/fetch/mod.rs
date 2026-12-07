@@ -15,6 +15,9 @@ mod error;
 mod package_fetcher;
 
 pub use archive_reader::{ExtractLimits, extract_archive};
-pub use cache_location::{cache_root_from_environment, default_cache_root};
+pub use cache_location::{
+    actus_home_from_environment, cache_root_from_environment, default_actus_home,
+    default_cache_root,
+};
 pub use error::{FetchPackageError, FetchPackageErrorKind};
 pub use package_fetcher::{ArchiveRequest, PackageFetcher};

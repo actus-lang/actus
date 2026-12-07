@@ -21,6 +21,7 @@ pub(super) struct RemoteOptions {
     pub(super) to: Option<String>,
     pub(super) out: Option<PathBuf>,
     pub(super) offline: bool,
+    pub(super) no_wait: bool,
 }
 
 pub(super) fn publish_command(arguments: impl Iterator<Item = String>) -> i32 {
@@ -33,7 +34,11 @@ pub(super) fn publish_command(arguments: impl Iterator<Item = String>) -> i32 {
     };
     let manifest = manifest_path(&options.input);
     if options.remote.package.is_some() {
-        return super::publish_remote::publish_to_registry(&manifest, &options.remote);
+        return if let Some(out) = options.remote.out.clone() {
+            super::publish_remote::publish_to_registry(&manifest, &options.remote, out)
+        } else {
+            super::publish_service::publish_to_service(&manifest, &options.remote)
+        };
     }
     let configuration = match CompilerConfiguration::from_manifest_with_lockfile_policy(
         &manifest,
@@ -127,6 +132,8 @@ fn parse_options(mut arguments: impl Iterator<Item = String>) -> Result<PublishO
             "--package" => remote.package = Some(next_value(&mut arguments, "--package")?),
             "--to" => remote.to = Some(next_value(&mut arguments, "--to")?),
             "--out" => remote.out = Some(next_path(&mut arguments, "--out")?),
+            "--no-wait" if remote.no_wait => return Err("duplicate `--no-wait` option".to_owned()),
+            "--no-wait" => remote.no_wait = true,
             _ if super::input::parse_offline_option(&argument, &mut remote.offline)? => {}
             _ if input == Path::new("Actus.toml") && !super::input::is_option_like(&argument) => {
                 input = PathBuf::from(argument);
@@ -146,12 +153,16 @@ fn check_remote_options(
     cache: Option<&PathBuf>,
 ) -> Result<(), String> {
     if remote.package.is_none() {
-        if remote.to.is_some() || remote.out.is_some() || remote.offline {
+        if remote.to.is_some() || remote.out.is_some() || remote.offline || remote.no_wait {
             return Err(
-                "`--to`, `--out` and `--offline` need `--package <owner>/<name>`".to_owned()
+                "`--to`, `--out`, `--offline` and `--no-wait` need `--package <owner>/<name>`"
+                    .to_owned(),
             );
         }
         return Ok(());
+    }
+    if remote.no_wait && remote.out.is_some() {
+        return Err("`--no-wait` has no meaning with `--out`, which sends nothing".to_owned());
     }
     if registry.is_some() || cache.is_some() {
         return Err(

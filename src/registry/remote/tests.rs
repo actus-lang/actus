@@ -157,3 +157,19 @@ fn an_archive_url_of_another_scheme_is_refused() {
     let error = reader.download("http://packages.example.com/a.tar").expect_err("refused");
     assert!(error.to_string().contains("starts with `https://` or `file://`"), "{error}");
 }
+
+/// REQ-PKG-0080, REQ-PKG-0015
+#[test]
+fn the_service_of_a_registry_is_an_optional_https_base_url() {
+    use super::config::RegistryConfig;
+    let parse = |text: &str| RegistryConfig::parse("https://r.test/config.json", text.as_bytes());
+    let dl = "\"dl\":\"https://r.test/{owner}/{name}/{version}.tar\"";
+    assert_eq!(parse(&format!("{{{dl}}}")).expect("no service").service(), None);
+    let with =
+        parse(&format!("{{{dl},\"compiler\":\"0.5.1\",\"service\":\"https://service.test/\"}}"));
+    assert_eq!(with.expect("service").service(), Some("https://service.test"));
+    for bad in ["http://service.test", "file:///x", "https://", "service.test"] {
+        let error = parse(&format!("{{{dl},\"service\":\"{bad}\"}}")).expect_err(bad);
+        assert!(error.to_string().contains("`service`"), "{error}");
+    }
+}

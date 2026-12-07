@@ -60,21 +60,43 @@ pub fn default_cache_root(
     home: Option<&OsStr>,
     local_app_data: Option<&OsStr>,
 ) -> Option<PathBuf> {
+    default_actus_home(actus_home, home, local_app_data).map(|directory| directory.join("cache"))
+}
+
+/// The Actus home directory, where the cache and `credentials.toml` live:
+/// `ACTUS_HOME`, otherwise `%LOCALAPPDATA%\Actus` on Windows and `~/.actus`
+/// elsewhere. `None` when none of the variables is set.
+///
+/// REQ-PKG-0031
+pub fn default_actus_home(
+    actus_home: Option<&OsStr>,
+    home: Option<&OsStr>,
+    local_app_data: Option<&OsStr>,
+) -> Option<PathBuf> {
     if let Some(actus_home) = actus_home.filter(|value| !value.is_empty()) {
-        return Some(PathBuf::from(actus_home).join("cache"));
+        return Some(PathBuf::from(actus_home));
     }
     if cfg!(windows) {
         let base = local_app_data.filter(|value| !value.is_empty())?;
-        return Some(PathBuf::from(base).join("Actus").join("cache"));
+        return Some(PathBuf::from(base).join("Actus"));
     }
     let home = home.filter(|value| !value.is_empty())?;
-    Some(PathBuf::from(home).join(".actus").join("cache"))
+    Some(PathBuf::from(home).join(".actus"))
 }
 
 /// [`default_cache_root`] with the process environment. Only a command that
 /// starts a fetch calls this; the fetch layer takes the root as a parameter.
 pub fn cache_root_from_environment() -> Option<PathBuf> {
     default_cache_root(
+        std::env::var_os("ACTUS_HOME").as_deref(),
+        std::env::var_os("HOME").as_deref(),
+        std::env::var_os("LOCALAPPDATA").as_deref(),
+    )
+}
+
+/// [`default_actus_home`] with the process environment.
+pub fn actus_home_from_environment() -> Option<PathBuf> {
+    default_actus_home(
         std::env::var_os("ACTUS_HOME").as_deref(),
         std::env::var_os("HOME").as_deref(),
         std::env::var_os("LOCALAPPDATA").as_deref(),

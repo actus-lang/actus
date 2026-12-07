@@ -8,11 +8,22 @@
 
 ## Status
 
-Proposed. The owner took the decisions listed under "Decisions taken
-(2026-12-07)". Nothing is implemented. The rules are labelled [P1] to [P16].
-A rule that the compiler enforces gets its `REQ-` identifier in the step that
-implements it, as in ADR-0141 and ADR-0142. A rule that only the registry
-repositories enforce is traced there.
+Accepted. Takes effect in release 0.6.0. The owner took the decisions listed
+under "Decisions taken (2026-12-07)". Step 2 (the service) is built in
+`actus-lang/registry` (release v0.3.0); step 3 (the compiler) is implemented
+in release 0.6.0: [P1]
+to [P5] and [P16] have the identifiers below, in `src/registry/service/`,
+`src/cli/publish_service.rs` and `src/cli/login.rs`. The rules are labelled
+[P1] to [P16]. A rule that the compiler enforces gets its `REQ-` identifier in
+the step that implements it, as in ADR-0141 and ADR-0142. A rule that only the
+registry repositories enforce is traced there.
+
+Implementation note of step 3: `actus publish --package` without `--out` runs
+the gates in a temporary directory outside the package and sends the index line
+and the provenance record they produced, the same bytes `--out` writes; the
+temporary directory is removed afterwards. The tests answer the `curl` of the
+transport with a script of their own placed first on `PATH`; no test touches the
+network. The wait of [P4] is 5 seconds between asks and 20 minutes in all.
 
 This record refines phase 2 of ADR-0142: it replaces the website token of
 [O19] by a sign-in from the command line ([P5]), keeps trusted publishing
@@ -63,17 +74,17 @@ still the audit record ([O21]).
 
 ### The command line
 
-[P1] `actus publish --package <owner>/<name>` runs the gates of ADR-0139 and
+[REQ-CLI-0018] [P1] `actus publish --package <owner>/<name>` runs the gates of ADR-0139 and
 ADR-0142 unchanged and then sends the publication to the registry of `--to`
 (the default registry without it). The publication is the index line, the
 names file line and the provenance record that the gates produced; the archive
 is not sent, because the registry builds its own ([O11]).
 
-[P2] `actus publish --package ... --out <dir>` writes the files of a pull
+[REQ-CLI-0019] [P2] `actus publish --package ... --out <dir>` writes the files of a pull
 request to `<dir>` as today and sends nothing. It is the way to publish to a
 registry that has no service, and to look at a publication before sending it.
 
-[P3] The publication is sent with `POST <service>/v1/publications` as JSON,
+[REQ-PKG-0080] [P3] The publication is sent with `POST <service>/v1/publications` as JSON,
 over the `curl` transport of REQ-PKG-0018 extended to a request with a body.
 The token is passed to `curl` through a header file or standard input, never
 on the command line, so it does not appear in the process list. The service
@@ -82,22 +93,26 @@ of a registry is named by an optional field `service` of its `config.json`
 cannot be published to directly, and `actus publish` says so and points to
 `--out`.
 
-[P4] After the service accepts the publication, `actus publish` asks
+[REQ-CLI-0020] [P4] After the service accepts the publication, `actus publish` asks
 `GET <service>/v1/publications/<id>` until the outcome is known, at most for a
 bounded time, and prints one of: published (the archive answers at its
 download URL), refused (with each finding of the check, code and message), or
 still running (with the address of the pull request, when the time is up).
 `actus publish --no-wait` returns once the service accepted it.
 
-[P5] `actus login [--registry <name or URL>]` signs in with the GitHub device
-flow of the registry's GitHub App: it prints a code and the address
-`https://github.com/login/device`, the person confirms in the browser, and
-`actus` receives a GitHub user token. It sends that token once to
+[REQ-CLI-0021] [P5] `actus login [--registry <name or URL>]` signs in with
+the GitHub device flow of the registry's GitHub App: it prints a code and the
+address `https://github.com/login/device`, the person confirms in the browser,
+and `actus` receives a GitHub user token. It sends that token once to
 `POST <service>/v1/sessions`, which reads the numeric account id from GitHub
-and answers with a registry token of its own. `actus` keeps only the registry
-token, in `credentials.toml` of the Actus home directory, readable by the user
-only, keyed by the registry URL; the GitHub token is dropped. `actus logout`
-deletes the registry token locally and revokes it at the service.
+and answers with a registry token of its own.
+
+[REQ-PKG-0081] [P5] `actus` keeps only the registry token, in
+`credentials.toml` of the Actus home directory, readable by the user only,
+keyed by the registry URL; the GitHub token is dropped.
+
+[REQ-CLI-0022] [P5] `actus logout` deletes the registry token locally and
+revokes it at the service.
 
 ### The service
 
@@ -172,7 +187,7 @@ merged or closed by a maintainer.
 [P15] The service logs each request with the account id, the package, the
 version and the outcome, without tokens.
 
-[P16] `actus publish` with `--offline` refuses to send and says that
+[REQ-CLI-0023] [P16] `actus publish` with `--offline` refuses to send and says that
 publishing needs the network; with `--out` it works offline as today.
 
 ### Steps
