@@ -8,9 +8,10 @@
 
 ## Status
 
-Proposed. The owner took the decisions listed under "Decisions taken
-(2026-12-07)". Step 2 (the service) is built in `actus-lang/registry`; step 3
-(the compiler) is implemented in the branch `feat/login-and-publish`: [P1]
+Accepted. Takes effect in release 0.6.0. The owner took the decisions listed
+under "Decisions taken (2026-12-07)". Step 2 (the service) is built in
+`actus-lang/registry` (release v0.3.0); step 3 (the compiler) is implemented
+in release 0.6.0: [P1]
 to [P5] and [P16] have the identifiers below, in `src/registry/service/`,
 `src/cli/publish_service.rs` and `src/cli/login.rs`. The rules are labelled
 [P1] to [P16]. A rule that the compiler enforces gets its `REQ-` identifier in
