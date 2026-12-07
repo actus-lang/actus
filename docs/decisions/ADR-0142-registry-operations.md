@@ -207,6 +207,14 @@ a pull request that adds a file outside `index/`, `owners/`, `accounts/`,
 `sources/` and `provenance/` is refused. The archive stays in the output
 directory for the author to inspect.
 
+A pull request that changes no path below those five directories is not a
+publication but a maintenance change (a workflow, the pin of
+`actus-lang/registry`, `stores.json`, the README): the check passes it with no
+lookup and no rebuild, and a maintainer reviews it before the merge. A pull
+request that changes both records and other files is refused. (Added in
+actus-lang/registry v0.1.2, after the dry run of step 5 found that the
+required check blocked every maintenance change.)
+
 [O11] The registry builds every archive itself. The verifier checks out the
 recorded commit and runs `actus publish --package` with the registry compiler
 ([O15]) on it. The index line it writes must equal the line of the pull
