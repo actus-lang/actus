@@ -48,8 +48,8 @@ the diff and `actus fix` to write it; a `review` fix is only listed. See
 To check code before it is saved, pass its text on standard input with
 `actus check --stdin-path <path>`; no source file is written.
 To let an agent ask the compiler directly (diagnostics, a code's explanation, the
-state of a binding at a line, a verb's signature), register `actus mcp` as a
-read-only stdio MCP server in the project directory. See
+state of a binding at a line, a verb's signature), register `actus mcp --root <project>` as a
+read-only stdio MCP server (`--root ${workspaceFolder}` in VS Code and Cursor). See
 [Using Actus with an agent (MCP)](../../workflow/agent-protocol.md).
 
 ### Tests, formatting, lockfile, and watch

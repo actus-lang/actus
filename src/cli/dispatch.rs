@@ -217,7 +217,7 @@ fn command_help_text(command: &str) -> Option<&'static str> {
         ),
         "lsp" => Some("usage: actus lsp\n\nServe the Language Server Protocol over stdio."),
         "mcp" => Some(
-            "usage: actus mcp\n\nServe the Model Context Protocol over stdio, so an agent can ask the compiler about a project. The server is started in the project directory and reads only below it. It offers four read-only tools: `check`, `explain`, `binding_state` and `signature`. It never writes a file and runs no program.\n\nMessages are one JSON-RPC message per line on standard input and standard output; nothing else is written to standard output.",
+            "usage: actus mcp [--root <dir>]\n\nServe the Model Context Protocol over stdio, so an agent can ask the compiler about a project. The server reads only below its root: the directory of `--root`, or the directory it is started in. A client that cannot set the working directory passes the project with `--root`, for example `--root ${workspaceFolder}` in VS Code or Cursor. It offers four read-only tools: `check`, `explain`, `binding_state` and `signature`. It never writes a file and runs no program.\n\nMessages are one JSON-RPC message per line on standard input and standard output; nothing else is written to standard output.",
         ),
         "lock" | "add" | "vendor" | "publish" | "login" | "logout" => {
             package_command_help_text(command)

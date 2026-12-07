@@ -189,6 +189,20 @@ rules apply. More tools are added when the use of these shows they are
 needed. The server uses the same analysis as `actus check` and the language
 server and has no logic of its own.
 
+The server reads only below its root. An agent asks about the project that
+the person works on, and the editor that starts the server knows that project
+as its workspace folder, but not every editor can set the working directory of
+the server it starts (Cursor has no such setting). Both VS Code and Cursor
+expand `${workspaceFolder}` in the arguments, so the root can be given there.
+The confinement of the tools to the root is unchanged.
+
+- [REQ-CLI-0024] `actus mcp [--root <dir>]`: the root of the server is `<dir>`
+  when `--root` is given, and the directory the server is started in otherwise.
+  `<dir>` names a directory that exists; a relative `<dir>` is relative to the
+  directory the server is started in. `--root` is given at most once and needs
+  a value, and the command takes no other argument. Each refusal is an error
+  on standard error with exit status 2, before anything is served.
+
 The protocol code lives in `src/mcp/`, a module beside `src/lsp/`: message
 framing, the tool descriptions and the request handlers. `src/cli/mcp.rs` only
 starts the server, as `src/cli/lsp.rs` starts the language server.
