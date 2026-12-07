@@ -336,6 +336,32 @@ fn offline_uses_a_cached_entry_and_refuses_a_missing_one() {
     assert_eq!(registry.calls(), calls);
 }
 
+/// REQ-PKG-0079, REQ-PKG-0030
+#[test]
+fn offline_refuses_an_https_archive_of_a_file_registry_without_the_network() {
+    let (_, checksum) = built_archive();
+    let registry = Directory::new("registry");
+    registry.write(
+        "config.json",
+        b"{\"dl\":\"https://packages.example.invalid/{owner}/{name}/{version}.tar\"}",
+    );
+    let base = file_url::file_url(&registry.0);
+    let cache = Directory::new("cache");
+    let (package, version) = (package(), version());
+    let request = ArchiveRequest {
+        registry_url: &base,
+        package: &package,
+        version: &version,
+        checksum: &checksum,
+    };
+    let error = PackageFetcher::new(&cache.0, true)
+        .fetch(&request, &RegistryReader::open(&base).expect("opens"))
+        .expect_err("an https archive is not read offline");
+    assert_eq!(error.kind(), FetchPackageErrorKind::Offline);
+    assert!(error.to_string().contains("--offline does not allow downloading"), "{error}");
+    assert!(!cache.0.join("registry").exists());
+}
+
 /// REQ-PKG-0027
 #[test]
 fn two_writers_end_with_one_valid_entry() {

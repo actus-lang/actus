@@ -32,6 +32,8 @@ pub struct PublishableManifest {
     pub path_dependencies: Vec<String>,
     /// The `minimum_compiler` of the manifest, when it names one.
     pub minimum_compiler: Option<Version>,
+    /// The `repository` of the manifest, when it names one (ADR-0142 rule O8).
+    pub repository: Option<String>,
     /// The source root of the package.
     pub source_root: PathBuf,
     /// Whether the package is a program or a library (`entry`).
@@ -80,6 +82,7 @@ pub fn publishable_manifest(path: &Path) -> Result<PublishableManifest, Configur
         dependencies,
         path_dependencies,
         minimum_compiler,
+        repository: manifest.package.repository.clone(),
         source_root: manifest::source_root(&manifest, directory),
         kind: super::PackageKind::from_manifest_value(manifest.package.kind.as_deref())?,
         registries: manifest.registries.clone(),

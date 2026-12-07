@@ -15,7 +15,11 @@ by default; `entry` names the entry verb of a program. See ADR-0140.
 ## Package keys
 
 `[package]` has these keys: `name`, `version`, `edition`, `entry`, `kind`,
-`source_root`, `source_limits` and `minimum_compiler`. `minimum_compiler` is the
+`source_root`, `source_limits`, `minimum_compiler` and `repository`.
+`repository` is the source repository of the package, written exactly as
+`https://github.com/<account>/<repository>`, with no trailing `/` and no
+`.git`. It is optional, and `actus publish --package` needs it. A value in any
+other form is `E1800`. `minimum_compiler` is the
 lowest compiler version that builds the package. `actus publish --package`
 writes it to the index line, and a package without it records the version of
 the compiler that publishes. The key `[package] dependencies` no longer exists:

@@ -10,6 +10,7 @@ pub(super) struct OutputFiles {
     pub(super) index: PathBuf,
     pub(super) owner_names: PathBuf,
     pub(super) archive: PathBuf,
+    pub(super) provenance: PathBuf,
 }
 
 /// What is written into the output directory.
@@ -27,19 +28,26 @@ pub(super) struct Publication<'a> {
     pub(super) line: &'a str,
     /// The archive that was built.
     pub(super) archive: &'a Path,
+    /// The provenance record, one line of JSON.
+    pub(super) provenance: &'a str,
 }
 
 /// Writes the directory that becomes the pull request: `index/<owner>/<name>`
 /// with the existing lines and the new one, `owners/<owner>` with the name of
-/// the package, and the archive at the path the registry's `dl` template names.
+/// the package, the archive at the path the registry's `dl` template names, and
+/// `provenance/<owner>/<name>/<version>.json`.
 ///
-/// REQ-PKG-0051
+/// REQ-PKG-0051, REQ-PKG-0077
 pub(super) fn write_output(publication: &Publication<'_>) -> Result<OutputFiles, PublishError> {
     let Publication { out, package, version, base_url, config, .. } = *publication;
     let files = OutputFiles {
         index: PathBuf::from("index").join(package.owner()).join(package.name()),
         owner_names: PathBuf::from("owners").join(package.owner()),
         archive: archive_path(base_url, &config.archive_url(package, version), package, version),
+        provenance: PathBuf::from("provenance")
+            .join(package.owner())
+            .join(package.name())
+            .join(format!("{version}.json")),
     };
     let mut index = publication.index_text.to_owned();
     if !index.is_empty() && !index.ends_with('\n') {
@@ -58,6 +66,7 @@ pub(super) fn write_output(publication: &Publication<'_>) -> Result<OutputFiles,
         PublishError::new("output", format!("cannot read the archive: {error}"))
     })?;
     write_file(&out.join(&files.archive), &bytes)?;
+    write_file(&out.join(&files.provenance), publication.provenance.as_bytes())?;
     Ok(files)
 }
 

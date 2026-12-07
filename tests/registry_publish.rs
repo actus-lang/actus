@@ -5,124 +5,19 @@
 
 #[path = "support/file_url.rs"]
 mod file_url;
+#[path = "support/publish_world.rs"]
+mod publish_world;
 
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::path::Path;
+use std::process::Command;
 
 use actus::configuration::{RuntimeProfile, Version};
 use actus::integrity::sha256_checksum;
 use actus::package_interface::package_interface;
 use actus::publication::{GateRunner, PublishRequest, publish_package};
 use actus::registry::RegistryContext;
-
-/// A registry, a package and an output directory, in one temporary directory.
-struct World {
-    root: PathBuf,
-}
-
-impl World {
-    fn new() -> Self {
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let root = std::env::temp_dir().join(format!(
-            "actus-publish-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir_all(&root).expect("create the world");
-        let world = Self { root };
-        world.write(
-            "registry/config.json",
-            &format!(
-                "{{\"dl\":\"{}/archives/{{owner}}/{{name}}/{{version}}.tar\"}}",
-                world.registry_url()
-            ),
-        );
-        world
-    }
-
-    fn registry_url(&self) -> String {
-        file_url::file_url(&self.root.join("registry"))
-    }
-
-    fn package_dir(&self) -> PathBuf {
-        self.root.join("pkg")
-    }
-
-    fn write(&self, relative: &str, text: &str) {
-        let path = self.root.join(relative);
-        fs::create_dir_all(path.parent().expect("parent")).expect("create directory");
-        fs::write(path, text).expect("write file");
-    }
-
-    fn read(&self, relative: &str) -> String {
-        fs::read_to_string(self.root.join(relative))
-            .unwrap_or_else(|error| panic!("{relative}: {error}"))
-    }
-
-    /// Writes the package `wire` at `version` with the facade and verbs given.
-    fn package(&self, version: &str, verbs: &str) {
-        self.write(
-            "pkg/Actus.toml",
-            &format!("[package]\nname = \"wire\"\nversion = \"{version}\"\nkind = \"library\"\n"),
-        );
-        self.write("pkg/src/lib.act", "\"\"\"Re-export the wire module.\"\"\"\nopen wire;\n");
-        self.write("pkg/src/wire/wire.act", "\"\"\"The wire module.\"\"\"\nopen frames;\n");
-        self.write("pkg/src/wire/frames.act", &format!("\"\"\"Frame helpers.\"\"\"\n\n{verbs}"));
-    }
-
-    /// Runs `actus publish` for the package with this world's registry.
-    fn publish(&self, extra: &[&str]) -> Output {
-        self.publish_to(&self.registry_url(), "work/wire", "out", extra)
-    }
-
-    fn publish_to(&self, to: &str, package: &str, out: &str, extra: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_actus"))
-            .args(["publish", "--package", package, "--to", to, "--out"])
-            .arg(self.root.join(out))
-            .args(extra)
-            .current_dir(self.package_dir())
-            .env("ACTUS_HOME", self.root.join("home"))
-            .output()
-            .expect("run the compiler")
-    }
-
-    /// Makes the directory `out` written by a publication part of the
-    /// registry, as the index repository does after the pull request.
-    fn accept(&self, out: &str) {
-        copy_tree(&self.root.join(out), &self.root.join("registry"));
-    }
-}
-
-impl Drop for World {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.root);
-    }
-}
-
-fn copy_tree(from: &Path, to: &Path) {
-    fs::create_dir_all(to).expect("create directory");
-    for entry in fs::read_dir(from).expect("read directory") {
-        let entry = entry.expect("entry");
-        let target = to.join(entry.file_name());
-        if entry.path().is_dir() {
-            copy_tree(&entry.path(), &target);
-        } else {
-            fs::copy(entry.path(), target).expect("copy file");
-        }
-    }
-}
-
-fn stderr(output: &Output) -> String {
-    String::from_utf8_lossy(&output.stderr).into_owned()
-}
-
-fn stdout(output: &Output) -> String {
-    String::from_utf8_lossy(&output.stdout).into_owned()
-}
-
-const FRAME: &str = "\"\"\"Adds two to a value.\n\nInputs: `value` is observed.\nOutputs: the sum.\nErrors: none.\nSide effects: none.\n\"\"\"\nopen verb frame(abs value: Int) -> Int { return value + 2; }\n";
+use publish_world::{FRAME, World, stderr, stdout};
 
 /// The same verb with another role for its parameter.
 const FRAME_DAT: &str = "\"\"\"Adds two to a value.\n\nInputs: `value` is taken.\nOutputs: the sum.\nErrors: none.\nSide effects: none.\n\"\"\"\nopen verb frame(dat value: Int) -> Int { return value + 2; }\n";
@@ -153,7 +48,7 @@ fn a_new_package_is_prepared_as_the_index_line_the_owner_names_and_the_archive()
         .map(|entry| entry.expect("entry").file_name().to_string_lossy().into_owned())
         .collect::<Vec<_>>();
     files.sort();
-    assert_eq!(files, ["archives", "index", "owners"], "nothing else is written");
+    assert_eq!(files, ["archives", "index", "owners", "provenance"], "nothing else is written");
 }
 
 /// REQ-PKG-0056, REQ-EFF-0001
@@ -163,7 +58,7 @@ fn the_line_records_the_runtime_the_effects_the_minimum_compiler_and_the_depende
     let url = world.registry_url();
     world.write(
         "pkg/Actus.toml",
-        &format!("[package]\nname = \"wire\"\nversion = \"1.0.0\"\nkind = \"library\"\nminimum_compiler = \"0.2.0\"\n\n[build]\nruntime = \"std\"\n\n[registries]\nlocal = \"{url}\"\n\n[dependencies]\ncodec = {{ package = \"work/codec\", version = \"^1.2\", registry = \"local\" }}\nother = {{ package = \"home/other\", version = \"2\" }}\n"),
+        &format!("[package]\nname = \"wire\"\nversion = \"1.0.0\"\nkind = \"library\"\nminimum_compiler = \"0.2.0\"\nrepository = \"https://github.com/work/wire\"\n\n[build]\nruntime = \"std\"\n\n[registries]\nlocal = \"{url}\"\n\n[dependencies]\ncodec = {{ package = \"work/codec\", version = \"^1.2\", registry = \"local\" }}\nother = {{ package = \"home/other\", version = \"2\" }}\n"),
     );
     world.write("pkg/src/lib.act", "open wire;\n");
     world.write("pkg/src/wire/wire.act", "open send;\n");
@@ -583,4 +478,53 @@ fn the_local_form_still_writes_the_local_registry() {
     assert!(local.status.success(), "{}", stderr(&local));
     assert!(stdout(&local).contains("published wire@1.0.0"), "{}", stdout(&local));
     assert!(world.root.join("local-registry/index.toml").is_file());
+}
+
+/// REQ-PKG-0079, BUG-0198
+// A symlinked tool directory is a Unix construct; the unit test
+// `an_https_archive_of_a_file_registry_is_read_through_curl` covers the rule everywhere.
+#[cfg(unix)]
+#[test]
+fn an_earlier_archive_with_an_https_template_is_read_over_https_not_from_the_file_system() {
+    let world = World::new();
+    world.package("1.0.0", FRAME);
+    assert!(world.publish(&[]).status.success());
+    world.accept("out");
+    world.write_uncommitted(
+        "registry/config.json",
+        "{\"dl\":\"https://packages.example.invalid/archives/{owner}/{name}/{version}.tar\"}",
+    );
+    // A PATH with `git` and no `curl`: the network read cannot start.
+    let tools = world.root.join("tools");
+    fs::create_dir_all(&tools).expect("tools");
+    std::os::unix::fs::symlink(find_git_on_path(), tools.join("git")).expect("link git");
+    world.package("1.0.1", FRAME);
+    let refused = Command::new(env!("CARGO_BIN_EXE_actus"))
+        .args(["publish", "--package", "work/wire", "--to", &world.registry_url(), "--out"])
+        .arg(world.root.join("out2"))
+        .current_dir(world.package_dir())
+        .env("ACTUS_HOME", world.root.join("home"))
+        .env("PATH", &tools)
+        .output()
+        .expect("run the compiler");
+    let message = stderr(&refused);
+    assert!(!refused.status.success(), "{message}");
+    assert!(message.contains("the gate `interface`"), "{message}");
+    assert!(message.contains("curl is needed to read the registry over https"), "{message}");
+    assert!(!message.contains("not a file URL"), "{message}");
+}
+
+/// The first executable file named `git` in a directory of the current `PATH`.
+#[cfg(unix)]
+fn find_git_on_path() -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let path = std::env::var_os("PATH").expect("PATH is set");
+    std::env::split_paths(&path)
+        .map(|directory| directory.join("git"))
+        .find(|candidate| {
+            candidate
+                .metadata()
+                .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+        })
+        .expect("an executable `git` must be on PATH for this test")
 }

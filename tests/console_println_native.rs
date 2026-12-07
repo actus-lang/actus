@@ -116,7 +116,7 @@ fn println_of_a_buffer_writes_the_bytes_of_the_buffer_and_one_newline() {
     }
 }
 
-/// The new form of each call of a removed `std::io` console verb that `E1154` reports, the bytes it
+/// The new form of each call of a removed `std::io` console verb that `std::io` declared, the bytes it
 /// writes to standard output and to standard error. The removed verb wrote the same bytes; the
 /// base compiler ran each removed verb and these are the bytes it wrote.
 #[cfg(unix)]
@@ -132,7 +132,7 @@ const REPLACED_FORMS: [(&str, &str, &[u8], &[u8]); 9] = [
     ("io::flush()", "flush()", b"", b""),
 ];
 
-/// REQ-STD-0011, REQ-STD-0014
+/// REQ-STD-0014
 #[cfg(unix)]
 #[test]
 fn each_replaced_form_and_its_fix_write_the_same_bytes() {
@@ -158,7 +158,7 @@ const UNLABELLED_FORMS: [(&str, &str, &[u8], &[u8]); 4] = [
     ("eprint(abs bytes)", "eprint(buffer: abs bytes)", b"", b"AB"),
 ];
 
-/// REQ-STD-0016
+/// REQ-STD-0017
 #[cfg(unix)]
 #[test]
 fn each_fixed_unlabelled_print_writes_the_bytes_the_unlabelled_call_wrote() {

@@ -14,7 +14,6 @@ impl Analyzer {
         generic_arguments: &[TypeName],
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        self.reject_removed_console_verb(callee, arguments, span)?;
         self.visit_call_form(callee, arguments, resolved_type, generic_arguments, span)
     }
 

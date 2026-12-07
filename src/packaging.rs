@@ -53,6 +53,18 @@ pub fn create_package_archive(root: &Path, output: &Path) -> Result<PackageArchi
     })
 }
 
+/// The package-relative paths (with `/` separators, sorted) that
+/// [`create_package_archive`] would archive for the package in `root`.
+///
+/// REQ-PKG-0067, REQ-PKG-0076
+pub fn archived_files(root: &Path) -> Result<Vec<String>, ArchiveError> {
+    let mut files = Vec::new();
+    collect_package_files(root, Path::new(""), &mut files)?;
+    let mut names: Vec<String> = files.into_iter().map(|(relative, _)| relative).collect();
+    names.sort();
+    Ok(names)
+}
+
 /// The source root named by `[package] source_root` of the manifest in `root`,
 /// `src` when the manifest names none or cannot be read.
 fn source_root_name(root: &Path) -> String {

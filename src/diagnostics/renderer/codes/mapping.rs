@@ -98,7 +98,6 @@ fn declaration_semantic_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode>
         SemanticErrorKind::InvalidBindingRole { .. } => DiagnosticCode::INVALID_BINDING_ROLE,
         SemanticErrorKind::DottedCallForm { .. } => DiagnosticCode::METHOD_CALL_FORM,
         SemanticErrorKind::AmbiguousReceiverCall { .. } => DiagnosticCode::AMBIGUOUS_RECEIVER_CALL,
-        SemanticErrorKind::ConsoleFormChanged { .. } => DiagnosticCode::CONSOLE_FORM_CHANGED,
         SemanticErrorKind::FrozenStructField { .. } => DiagnosticCode::FROZEN_STRUCT_FIELD,
         SemanticErrorKind::SelfAssignment { .. } => DiagnosticCode::SELF_ASSIGNMENT,
         SemanticErrorKind::InvalidReprC { .. } => DiagnosticCode::INVALID_REPR_C,

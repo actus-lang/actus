@@ -65,12 +65,16 @@ line, write `print(string: "name: ")`, then `flush()`, then call `read_line`.
 
 The `std::io` verbs that wrote to the console before are removed: `print(text:)`,
 `println(text:)`, `print_int`, `printb`, `printlnb`, `eprint`, `eprintln`,
-`eprint_int` and the console `flush()`. `E1154` (temporary, retired in 0.4.0)
-reports a call that still names one of them and offers the console call that
-replaces it, which `actus fix` applies: `io::println(text: s)` becomes
-`println(string: s)`, `io::print_int(value: v)` becomes `println(int: v)`,
-`io::printlnb(text: b)` becomes `println(buffer: b)`, `io::printb(text: b)`
-becomes `print(buffer: b)`, and `io::flush()` becomes `flush()`.
+`eprint_int` and the console `flush()`. A call that names one of them is an
+unknown verb (`E1069`; `E1012` for `print(text:)` and `println(text:)`). Write
+the console call instead: `println(string: s)`, `println(int: v)`,
+`println(buffer: b)`, `print(buffer: b)` and `flush()`.
+
+A console call names the kind of its value: the unlabelled `print(x)`,
+`eprint(x)`, `println(x)` and `eprintln(x)` are rejected with `E1021`. The
+message names the labelled call, with the label of the type of `x`, and
+`actus fix` applies it: `println(x)` becomes `println(string: x)`, and a
+buffer written with `print(x)` becomes `print(buffer: x)`.
 
 ## Stream output
 

@@ -41,7 +41,22 @@ pub(super) fn check_manifest(
             ),
         ));
     }
-    Ok(())
+    require_repository(manifest)
+}
+
+/// A package that is published to a remote registry names its source
+/// repository, so the registry can bind the package to it (ADR-0142 rule O8).
+/// The form of the value is checked when the manifest is read.
+///
+/// REQ-PKG-0074
+fn require_repository(manifest: &PublishableManifest) -> Result<(), PublishError> {
+    if manifest.repository.is_some() {
+        return Ok(());
+    }
+    Err(PublishError::new(
+        "manifest",
+        "`[package] repository` is needed to publish to a remote registry, so the registry can build the package from its source; add `repository = \"https://github.com/<account>/<repository>\"` to Actus.toml".to_owned(),
+    ))
 }
 
 /// The version must not be published yet: a published version is never

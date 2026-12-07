@@ -79,6 +79,15 @@ and trivial to mirror or copy for a build without network.
   scheme of the base URL: `file://` reads the file system and `https://` reads
   the network; no other scheme is read. A file the registry does not serve is
   reported as missing, apart from a file that cannot be read.
+- [REQ-PKG-0079] An archive is fetched through the transport of the scheme of
+  its own URL, not of the registry's base URL: `https://` reads the network
+  through `curl` and `file://` reads the file system, so the `dl` template of a
+  `file://` registry may name `https://` archives and the reverse; any other
+  scheme is refused. The index files (`config.json`, `index/...`, `owners/...`)
+  keep the transport of the base URL (REQ-PKG-0013). `--offline` refuses an
+  `https://` archive that is not in the cache with the offline message and
+  reads no network, whatever the scheme of the registry; the checksum
+  verification of REQ-PKG-0025 is unchanged.
 - [REQ-PKG-0018] The `https://` transport runs the system `curl` as a child
   process, with the program name `curl` on every platform (`curl.exe` on
   Windows is found on `PATH`). The compiler holds no TLS library: `curl` is
@@ -481,17 +490,20 @@ deterministic archive and computes its checksum, interface hash and effect set.
   may not be inside the package except below `target`. Nothing is uploaded.
   The directory it writes is what the pull request to the index repository
   contains: `index/<owner>/<name>` (the lines already published, then the new
-  one), `owners/<owner>` (the names of the owner, with this name) and the
+  one), `owners/<owner>` (the names of the owner, with this name), the
   archive at the path the registry's `dl` template names, below the registry's
-  base URL. The registry is read through the transports of [R1]; with
-  `--offline` only a registry that is a directory (a checkout of the index
+  base URL, and `provenance/<owner>/<name>/<version>.json`, the record of the
+  commit it was built from (ADR-0142, REQ-PKG-0077). The registry is read
+  through the transports of [R1]; with `--offline` only a registry that is a directory (a checkout of the index
   repository) is read.
 - [REQ-PKG-0052] The gates run in order and the first one that fails stops the
   publication with its name and its reason, before anything is written. The
   gates are, in this order: `package name` (the name of `--package`), `manifest`
-  (the manifest is read; a git source is refused here), `package kind`
-  (REQ-PKG-0062), `path dependency`, `registry` (the index and the names file
-  are read), `version`, `look-alike name`, `output` (the directory is not inside
+  (the manifest is read; a git source is refused here, and the key `repository`
+  is required, REQ-PKG-0074), `package kind` (REQ-PKG-0062), `path dependency`,
+  `source` (the package is in a git work tree and the files the archive holds
+  are committed, REQ-PKG-0075, REQ-PKG-0076), `registry` (the index and the
+  names file are read), `version`, `look-alike name`, `output` (the directory is not inside
   the package), `check --strict`, `test --strict`, `interface`, and `archive`. `check --strict` carries
   the documentation rule (E1840) and the source-limit and structure findings of
   a package, so it is the conformance gate of a package; `actus conformance`
