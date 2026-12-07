@@ -687,25 +687,112 @@ to import. Set `kind = "library"`, and make `src/lib.act` open the modules the
 package exports.
 
 ```text
-actus publish --package <owner>/<name> [--to <registry>] [--out <dir>] [--offline] [path]
+actus publish --package <owner>/<name> [--to <registry>] [--no-wait] [path]
+actus publish --package <owner>/<name> [--to <registry>] --out <dir> [--offline] [path]
 ```
 
-`actus publish --package` uploads nothing. It runs the gates and writes the
-files that a pull request to the index repository contains. Phase 1 publishes
-by that pull request. The form without `--package` is the local registry of the
-earlier phase and is unchanged.
+`actus publish --package` runs the gates and then either sends the publication
+to the registry's service (without `--out`, see
+[Publishing with one command](#publishing-with-one-command)) or writes the
+files that a pull request to the index repository contains and sends nothing
+(with `--out`, see [The output directory](#the-output-directory)). The form
+without `--package` is the local registry of the earlier phase and is
+unchanged.
 
 - `--to` is a registry base URL (`https://` or `file://`), or the name of an
   entry of `[registries]`. Without it, the default registry is used.
-- `--out` is the output directory. The default is
-  `target/actus-publish/<owner>-<name>/<version>` of the package. It may not be
-  inside the package, except below `target`.
-- `--offline` reads only a registry that is a directory, such as a checkout of
+- `--out` is the output directory. Nothing is sent. It may not be inside the
+  package, except below `target`.
+- `--no-wait` returns once the service accepted the publication, instead of
+  waiting for the outcome. It cannot be combined with `--out`.
+- `--offline` refuses to send, because publishing needs the network. With
+  `--out` it reads only a registry that is a directory, such as a checkout of
   the index repository.
 - `minimum_compiler` in `[package]` is the lowest compiler version that builds
   the package. It is written to the index line as `compiler`. Without it the
   line records the version of the compiler that publishes. See
   [Compiler versions](#compiler-versions).
+
+### Signing in
+
+```text
+actus login [--registry <name or URL>]
+actus logout [--registry <name or URL>]
+```
+
+Publishing to a registry's service needs a sign-in, once per machine. `actus
+login` asks the service for the client id of its GitHub App and starts the
+GitHub device flow. It prints two lines: a code, and the address
+`https://github.com/login/device`. Open the address in a browser and enter the
+code; `actus login` waits until you confirm it (it asks GitHub again every few
+seconds and stops when the code expires, or when you deny it) and then prints
+`signed in to <registry> as <login>`.
+
+`actus` sends the GitHub token it received once to the service, which answers
+with a registry token of its own. Only the registry token is kept, in
+`credentials.toml` of the Actus home directory (`ACTUS_HOME`, otherwise
+`~/.actus`). The file is readable by you only and has one table per registry,
+keyed by the registry URL, with `token`, `login`, `account_id` and `expires_at`.
+The GitHub token is never written. A registry token expires after 90 days; then
+`actus publish` asks you to run `actus login` again.
+
+`--registry` is a registry base URL, or a name of `[registries]` in the
+`Actus.toml` of the current directory; without it the default registry is used.
+A registry whose `config.json` has no `service` field cannot be signed in to.
+
+`actus logout` revokes the registry token at the service and removes it from
+`credentials.toml`, then prints `signed out of <registry>`. When the service
+cannot be reached, it says so and removes the local entry anyway.
+
+`curl` sends these requests, as it does for reading a registry. Tokens are
+handed to `curl` in files that only you can read and that are removed
+afterwards, so they never appear on a command line or in the process list.
+
+### Publishing with one command
+
+```text
+$ actus publish --package work/wire
+accepted work/wire 1.1.1: publication 7, https://github.com/actus-lang/registry-index/pull/7
+published work/wire 1.1.1: https://packages.actus-lang.org/work/wire/1.1.1.tar
+```
+
+Without `--out`, `actus publish --package` runs the gates exactly as before and
+then sends the publication to the service of the registry (the `service` field
+of its `config.json`) with the registry token of `actus login`: the index line
+and the provenance record. The archive is not sent, because the registry builds
+its own from the commit. The service opens a pull request to the index
+repository, the check builds the package again, and the pull request merges
+itself when the check passes.
+
+`actus publish` then asks the service every 5 seconds, for at most 20 minutes,
+and prints the outcome:
+
+- `published <owner>/<name> <version>: <url>` and exit status 0: the archive
+  answers at its download URL.
+- `refused <owner>/<name> <version>` followed by one line `<code>: <message>`
+  for each finding of the check, and exit status 1.
+- `still running (<state>): <url>` and exit status 1, when 20 minutes have
+  passed. `<url>` is the pull request; the publication may still finish.
+
+With `--no-wait` the command returns with exit status 0 once the service has
+accepted the publication and has printed its number and the address of the pull
+request.
+
+The service can also refuse at once, for example when the version is already in
+the index or the signed-in account is not the owner. The error carries the
+code and the message of the service. A registry without `service` cannot be
+published to directly; `actus publish` says so and points to `--out`. Without a
+sign-in, or with an expired one, it asks you to run `actus login`.
+
+### From GitHub Actions
+
+A workflow publishes without a stored secret. The step
+`actus-lang/registry/actions/publish` asks GitHub for an OpenID Connect token
+for the repository the workflow runs in, and sends the publication with it
+instead of a registry token. The service accepts the token only when the
+repository and its owner are the source binding and the owner account of the
+package. The workflow needs the permission `id-token: write`. See the
+repository `actus-lang/registry` for the action and its inputs.
 
 ### The repository and the commit
 
@@ -844,7 +931,7 @@ open verb size(dat frame: Frame) -> Int {
 Publishing this as 1.1.1 is refused:
 
 ```text
-$ actus publish --package work/wire --to file:///work/registry
+$ actus publish --package work/wire --to file:///work/registry --out out
 error: publication refused at the gate `interface`: work/wire 1.1.1 changes the interface of 1.1.0 and needs a major step; a breaking change needs a new major version. The changes:
   verb frames::size: parameter `frame` was `abs` and is `dat`
 ```
@@ -860,11 +947,13 @@ error: publication refused at the gate `interface`: work/wire 1.0.2 changes the 
 
 ### The output directory
 
-When every gate passes, the command prints the checksums and the index line,
-and lists the files it wrote:
+With `--out <dir>`, nothing is sent. This is the way to publish to a registry
+that has no service, and to look at a publication before sending it. When every
+gate passes, the command prints the checksums and the index line, and lists the
+files it wrote:
 
 ```text
-$ actus publish --package work/wire --to file:///work/registry
+$ actus publish --package work/wire --to file:///work/registry --out target/actus-publish/work-wire/1.1.1
 prepared work/wire 1.1.1 for the index
 archive checksum: sha256:869ff7c262c3735d512798f1b262ed39b8783c900df3fb0eea277ce91fcfaa80
 interface hash: sha256:2da86871bf23a09d58c03c1991f7e020b80e70aa342df7725d31965f854c409e

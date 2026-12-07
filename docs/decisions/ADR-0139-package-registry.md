@@ -485,9 +485,11 @@ deterministic archive and computes its checksum, interface hash and effect set.
   <dir>] [--offline] [path]` prepares a publication to a remote registry; the
   form without `--package` is the local registry of the earlier phase and is
   unchanged. `--to` is a base URL (`https://` or `file://`) or a name of
-  `[registries]` in the manifest, the default registry without it; `--out` is
-  `target/actus-publish/<owner>-<name>/<version>` of the package by default and
-  may not be inside the package except below `target`. Nothing is uploaded.
+  `[registries]` in the manifest, the default registry without it; `--out`
+  may not be inside the package except below `target`, and with it nothing is
+  uploaded.
+  Without `--out` the command publishes through the service of the registry
+  (ADR-0143, REQ-CLI-0018); there is no default output directory.
   The directory it writes is what the pull request to the index repository
   contains: `index/<owner>/<name>` (the lines already published, then the new
   one), `owners/<owner>` (the names of the owner, with this name), the

@@ -391,8 +391,8 @@ fn the_output_may_not_be_inside_the_package_except_below_target() {
         .env("ACTUS_HOME", world.root.join("home"))
         .output()
         .expect("run");
-    assert!(default.status.success(), "{}", stderr(&default));
-    assert!(world.root.join("pkg/target/actus-publish/work-wire/1.0.0/index/work/wire").is_file());
+    assert_eq!(default.status.code(), Some(1));
+    assert!(stderr(&default).contains("--out"), "{}", stderr(&default));
 }
 
 /// REQ-PKG-0057, BUG-0196

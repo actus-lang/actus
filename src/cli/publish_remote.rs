@@ -10,10 +10,13 @@ use crate::registry::{DEFAULT_REGISTRY_URL, RegistryContext};
 
 use super::publish::RemoteOptions;
 
-/// `actus publish --package <owner>/<name> [--to <registry>] [--out <dir>]`:
-/// prepares the pull request to the registry's index (ADR-0139 rule R11).
-pub(super) fn publish_to_registry(manifest: &Path, options: &RemoteOptions) -> i32 {
-    match prepare(manifest, options) {
+/// `actus publish --package <owner>/<name> [--to <registry>] --out <dir>`:
+/// prepares the pull request to the registry's index and sends nothing
+/// (ADR-0139 rule R11, ADR-0143 rule P2).
+///
+/// REQ-CLI-0019
+pub(super) fn publish_to_registry(manifest: &Path, options: &RemoteOptions, out: PathBuf) -> i32 {
+    match prepare(manifest, options, out) {
         Ok(report) => {
             print_report(&report);
             0
@@ -25,12 +28,15 @@ pub(super) fn publish_to_registry(manifest: &Path, options: &RemoteOptions) -> i
     }
 }
 
-fn prepare(manifest: &Path, options: &RemoteOptions) -> Result<PublishReport, String> {
+/// Runs the gates and writes the publication to `out`.
+pub(super) fn prepare(
+    manifest: &Path,
+    options: &RemoteOptions,
+    out: PathBuf,
+) -> Result<PublishReport, String> {
     let package = options.package.as_deref().unwrap_or_default();
     let parsed = publishable_manifest(manifest).map_err(|error| error.to_string())?;
     let registry_url = registry_url(options.to.as_deref(), &parsed.registries)?;
-    let project = manifest.parent().unwrap_or_else(|| Path::new("."));
-    let out = options.out.clone().unwrap_or_else(|| default_out(project, package, &parsed.version));
     let compiler = Version::parse(env!("CARGO_PKG_VERSION")).map_err(|error| error.to_string())?;
     let context = RegistryContext::from_environment(options.offline);
     let gates = ProcessGates::new(
@@ -50,7 +56,7 @@ fn prepare(manifest: &Path, options: &RemoteOptions) -> Result<PublishReport, St
 
 /// The registry of `--to`: a base URL, or a name of the manifest's
 /// `[registries]`; the default registry when `--to` is absent.
-fn registry_url(
+pub(super) fn registry_url(
     to: Option<&str>,
     registries: &std::collections::BTreeMap<String, String>,
 ) -> Result<String, String> {
@@ -65,14 +71,6 @@ fn registry_url(
             )
         }),
     }
-}
-
-fn default_out(project: &Path, package: &str, version: &Version) -> PathBuf {
-    project
-        .join("target")
-        .join("actus-publish")
-        .join(package.replace('/', "-"))
-        .join(version.to_string())
 }
 
 fn print_report(report: &PublishReport) {

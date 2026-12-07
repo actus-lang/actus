@@ -7,7 +7,7 @@ use crate::lexer::scan;
 use crate::parser::parse;
 
 use super::{
-    add, build, check, conformance, explain, fix, fmt, lock, lsp, mcp, project, publish,
+    add, build, check, conformance, explain, fix, fmt, lock, login, lsp, mcp, project, publish,
     test_runner, vendor, version, watch,
 };
 
@@ -59,6 +59,8 @@ fn dispatch_command(command: &str, arguments: Vec<String>) -> i32 {
         "add" => add::add_command(arguments),
         "vendor" => vendor::vendor_command(arguments),
         "publish" => publish::publish_command(arguments),
+        "login" => login::login_command(arguments),
+        "logout" => login::logout_command(arguments),
         "watch" => watch::watch_command(arguments),
         "version" => version::version_command(arguments),
         "parse" => parse_command(arguments),
@@ -152,7 +154,7 @@ fn is_help_flag(argument: &str) -> bool {
 }
 
 fn usage_text() -> &'static str {
-    "usage: actus <command> [options]\n\nCommands:\n  new      Create a new Actus project.\n  init     Initialize an existing directory as an Actus project.\n  check    Parse, resolve, and validate without code generation.\n  parse    Parse one source file and print its AST.\n  explain  Explain a diagnostic code, such as E1140.\n  build    Compile an object or executable from a file or project.\n  run      Build and execute a program once.\n  watch    Re-check or rebuild after source changes.\n  test     Discover and run `meta test` verbs.\n  conformance  Report source structure and size conformance.\n  fix      Apply the safe fixes of diagnostics.\n  fmt      Format Actus sources, or check formatting.\n  lsp      Serve the Language Server Protocol over stdio.\n  mcp      Serve the Model Context Protocol over stdio.\n  lock     Resolve registry dependencies into Actus.lock, or validate it.\n  add      Add a registry dependency to Actus.toml and lock it.\n  vendor   Copy the archives of Actus.lock into the project.\n  publish  Validate and publish a local package archive.\n\nRun `actus <command> --help` for command-specific options."
+    "usage: actus <command> [options]\n\nCommands:\n  new      Create a new Actus project.\n  init     Initialize an existing directory as an Actus project.\n  check    Parse, resolve, and validate without code generation.\n  parse    Parse one source file and print its AST.\n  explain  Explain a diagnostic code, such as E1140.\n  build    Compile an object or executable from a file or project.\n  run      Build and execute a program once.\n  watch    Re-check or rebuild after source changes.\n  test     Discover and run `meta test` verbs.\n  conformance  Report source structure and size conformance.\n  fix      Apply the safe fixes of diagnostics.\n  fmt      Format Actus sources, or check formatting.\n  lsp      Serve the Language Server Protocol over stdio.\n  mcp      Serve the Model Context Protocol over stdio.\n  lock     Resolve registry dependencies into Actus.lock, or validate it.\n  add      Add a registry dependency to Actus.toml and lock it.\n  vendor   Copy the archives of Actus.lock into the project.\n  publish  Publish a package to a registry, or into a local registry.\n  login    Sign in to a registry with GitHub.\n  logout   Sign out of a registry.\n\nRun `actus <command> --help` for command-specific options."
 }
 
 /// The help of the commands that work on packages and the lockfile.
@@ -168,7 +170,13 @@ fn package_command_help_text(command: &str) -> Option<&'static str> {
             "usage: actus vendor [dir] [--offline]\n\nCopy every archive that Actus.lock names into `dir` (default `vendor`) as `<owner>/<name>/<version>.tar`, each compared with the checksum of the lockfile, and record the directory in the `[vendor]` table of Actus.toml. A build with a `[vendor]` table reads the archives from there and contacts no registry. An archive that is already there with the right checksum is kept.\n\nWith `--offline` an archive that is not already there is an error.",
         ),
         "publish" => Some(
-            "usage: actus publish [path] [--registry <dir>] [--cache <dir>]\n       actus publish [path] --package <owner>/<name> [--to <registry>] [--out <dir>] [--offline]\n\nWithout `--package`: validate and publish a local deterministic package archive into a local registry.\n\nWith `--package`: prepare the publication of the package to a remote registry. Nothing is uploaded. The package must pass `actus check --strict` and `actus test --strict`, its version must not be published yet, it may not depend on a local `path` package or a git source, its name may not be a look-alike (equal once `_` is removed) of another name of the owner, and its public interface is compared with the highest earlier version of the same major, which needs the step of its changes (before 1.0 a breaking change needs a minor step). `--to` is a registry base URL or a name of `[registries]`; without it the default registry is used. The manifest must name `repository = \"https://github.com/<account>/<repository>\"`, and the package must be in a git work tree with a commit: every file the archive holds must be tracked and equal to `HEAD`, or the publication is refused at the gate `source` with the files listed. The command writes `index/<owner>/<name>` with the new line added, `owners/<owner>`, the archive and `provenance/<owner>/<name>/<version>.json` (the commit, the directory of the package in the repository, the repository and the tag) into `--out` (default `target/actus-publish/<owner>-<name>/<version>`), ready for a pull request to the index repository. With `--offline` only a registry that is a directory (a checkout of the index repository) is read.",
+            "usage: actus publish [path] [--registry <dir>] [--cache <dir>]\n       actus publish [path] --package <owner>/<name> [--to <registry>] [--no-wait] [--offline]\n       actus publish [path] --package <owner>/<name> [--to <registry>] --out <dir> [--offline]\n\nWithout `--package`: validate and publish a local deterministic package archive into a local registry.\n\nWith `--package`: publish the package to a remote registry. The package must pass `actus check --strict` and `actus test --strict`, its version must not be published yet, it may not depend on a local `path` package or a git source, its name may not be a look-alike (equal once `_` is removed) of another name of the owner, and its public interface is compared with the highest earlier version of the same major, which needs the step of its changes (before 1.0 a breaking change needs a minor step). `--to` is a registry base URL or a name of `[registries]`; without it the default registry is used. The manifest must name `repository = \"https://github.com/<account>/<repository>\"`, and the package must be in a git work tree with a commit: every file the archive holds must be tracked and equal to `HEAD`, or the publication is refused at the gate `source` with the files listed.\n\nWithout `--out`, the command then sends the publication (the index line and the provenance record, not the archive; the registry builds its own) to the service named by the `service` field of the registry's `config.json`, signed in with the token of `actus login`, and waits for the outcome: `published <owner>/<name> <version>: <download URL>`, or `refused` with each finding of the check (exit 1), or `still running` with the address of the pull request when 20 minutes have passed (exit 1). `--no-wait` returns once the service accepted the publication and prints its address. A registry without a `service` cannot be published to directly; use `--out`. `--offline` refuses to send, because publishing needs the network.\n\nWith `--out <dir>` nothing is sent: the command writes `index/<owner>/<name>` with the new line added, `owners/<owner>`, the archive and `provenance/<owner>/<name>/<version>.json` (the commit, the directory of the package in the repository, the repository and the tag) into `<dir>`, ready for a pull request to the index repository. With `--offline` only a registry that is a directory (a checkout of the index repository) is read.",
+        ),
+        "login" => Some(
+            "usage: actus login [--registry <name or URL>]\n\nSign in to a registry with GitHub. The command asks the registry's service (the `service` field of its `config.json`) for the client id of its GitHub App, prints a code and the address `https://github.com/login/device`, and waits until you confirm the code in the browser. It sends the GitHub token it receives once to the service, which answers with a registry token of its own. Only the registry token is kept, in `credentials.toml` of the Actus home directory (`ACTUS_HOME`, otherwise `~/.actus`), readable by you only and keyed by the registry URL; the GitHub token is dropped. `--registry` is a registry base URL or a name of `[registries]` in the `Actus.toml` of the current directory; without it the default registry is used. A registry without a `service` cannot be signed in to; publish to it with `actus publish --out`.",
+        ),
+        "logout" => Some(
+            "usage: actus logout [--registry <name or URL>]\n\nSign out of a registry: the registry token is revoked at the service and removed from `credentials.toml` of the Actus home directory. When the service cannot be reached, the failure is reported and the local entry is removed anyway. `--registry` is as for `actus login`.",
         ),
         _ => None,
     }
@@ -211,7 +219,9 @@ fn command_help_text(command: &str) -> Option<&'static str> {
         "mcp" => Some(
             "usage: actus mcp\n\nServe the Model Context Protocol over stdio, so an agent can ask the compiler about a project. The server is started in the project directory and reads only below it. It offers four read-only tools: `check`, `explain`, `binding_state` and `signature`. It never writes a file and runs no program.\n\nMessages are one JSON-RPC message per line on standard input and standard output; nothing else is written to standard output.",
         ),
-        "lock" | "add" | "vendor" | "publish" => package_command_help_text(command),
+        "lock" | "add" | "vendor" | "publish" | "login" | "logout" => {
+            package_command_help_text(command)
+        }
         "explain" => Some(
             "usage: actus explain <E####> [--format <human|json>]\n\nPrint the catalog entry of a diagnostic code: what the code means, programs that trigger it and the fix. The catalog is part of this binary, so the command works offline and matches this compiler.\n\nWith `--format json` the entry is one JSON document on standard output with the fields `schema_version`, `command`, `code`, `title` and `markdown` (the entry text unchanged). An argument that is not a code, a code without an entry and a usage error exit with status 2 and plain text on standard error.",
         ),
@@ -250,6 +260,8 @@ mod tests {
             "mcp",
             "lock",
             "publish",
+            "login",
+            "logout",
             "version",
             "explain",
         ] {
