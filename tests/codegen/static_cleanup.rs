@@ -1,7 +1,8 @@
 //! The cleanup that code generation emits is decided by the program text alone (ADR-0125): no
 //! drop flag and no other hidden run-time ownership state. A release runs unconditionally, or
 //! under the variant tag of the value it releases, which is part of that value; nothing else
-//! decides whether a release runs.
+//! decides whether a release runs. Nor does cleanup need an allocation, a thread or a
+//! registration at run time.
 
 use std::collections::BTreeMap;
 
@@ -141,4 +142,63 @@ fn no_release_depends_on_a_hidden_run_time_flag() {
     }
     assert!(releases > 0 && variant_releases > 0, "{releases} releases, {variant_releases} tagged");
     assert!(held_releases >= 2, "the held fresh owners are released: {held_releases}");
+}
+
+/// A verb whose owners carry only `Drop` contracts and leave by an explicit `drop`, a `continue`,
+/// a `break`, a failing `?`, a `return` and the end of their scopes. Its `Drop` contract prints,
+/// so the object needs the print bridge and nothing else.
+const CLEANUP_ONLY: &str = "struct Tracker { id: Int, } \
+perform Drop for Tracker { verb drop(ins self: Tracker) { println(int: self.id); } } \
+enum Fail { Bad, } \
+verb check(erg ok: Bool) -> Result[Int, Fail] { if ok { return Result[Int, Fail].Ok(1); } \
+return Result[Int, Fail].Err(Fail.Bad); } \
+verb work(erg ok: Bool) -> Result[Int, Fail] { erg kept: Tracker = Tracker { id: 1, }; \
+erg gone: Tracker = Tracker { id: 2, }; drop(gone); erg i: Int = 0; \
+loop { i += 1; erg t: Tracker = Tracker { id: 3, }; if i == 1 { continue; } if i > 2 { break; } } \
+erg n: Int = check(ok: ok)?; if n > 0 { return Result[Int, Fail].Ok(n); } \
+return Result[Int, Fail].Ok(0); } \
+verb main() -> Int { erg yes: Bool = true; erg r: Result[Int, Fail] = work(ok: yes); \
+case dat r { Result.Ok(n) => { return n; }, Result.Err(e) => { return 0; }, }; return 5; }";
+
+/// Whether the external `symbol` could allocate memory, start a thread or register work to run
+/// later: the runtime support a deferred or collected cleanup would need.
+fn is_deferred_cleanup_support(symbol: &str) -> bool {
+    let symbol = symbol.to_ascii_lowercase();
+    ["alloc", "thread", "thrd", "clone", "fork", "spawn", "atexit", "register", "drop"]
+        .iter()
+        .any(|word| symbol.contains(word))
+}
+
+/// The native object of a program whose only cleanup is the release of its owners at every exit
+/// refers to no allocator, thread or registration symbol: cleanup runs in line, on the exit
+/// edge, and keeps no drop record. A buffer added to the same verb shows that the check sees an
+/// allocation where there is one.
+///
+/// REQ-CLEAN-0016
+#[test]
+fn cleanup_allocates_nothing_and_starts_nothing_at_run_time() {
+    crate::cli_objects::on_every_backend(|backend| {
+        let object = crate::cli_objects::object_of_valid("cleanup-only", backend, CLEANUP_ONLY);
+        let external = crate::cli_objects::undefined_symbol_names(&object);
+        assert!(
+            external.iter().all(|symbol| !is_deferred_cleanup_support(symbol)),
+            "{backend}: {external:?}"
+        );
+        assert!(
+            external
+                .iter()
+                .any(|symbol| crate::cli_objects::symbol_matches(symbol, "actus_print_int")),
+            "{backend}: the Drop contract prints: {external:?}"
+        );
+        let with_buffer = CLEANUP_ONLY.replace(
+            "erg kept: Tracker = Tracker { id: 1, };",
+            "erg kept: Tracker = Tracker { id: 1, }; erg b: Buffer = Buffer[1];",
+        );
+        let object = crate::cli_objects::object_of_valid("cleanup-buffer", backend, &with_buffer);
+        let external = crate::cli_objects::undefined_symbol_names(&object);
+        assert!(
+            external.iter().any(|symbol| is_deferred_cleanup_support(symbol)),
+            "{backend}: a buffer allocates: {external:?}"
+        );
+    });
 }
