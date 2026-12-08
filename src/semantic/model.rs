@@ -125,6 +125,16 @@ pub struct ReceiverCallFact {
     pub parameters: Vec<String>,
 }
 
+/// A call `name(self: ROLE x, ...)` that resolved to the plain verb `name`,
+/// whose `self` parameter takes the type of `x` (REQ-TYPE-0012), and not to a
+/// role method of the same name. The module scope check reads it
+/// (REQ-MOD-0004).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct VerbReceiverCall {
+    pub span: SourceSpan,
+    pub callee: String,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ExplicitDrop {
     pub binding_index: usize,
@@ -244,4 +254,7 @@ pub struct SemanticModel {
     /// The calls that resolved to a role method by the type of their `self`
     /// argument (REQ-TYPE-0012).
     pub receiver_calls: Vec<ReceiverCallFact>,
+    /// The calls `name(self: ROLE x, ...)` that resolved to a plain verb by
+    /// the type of their `self` argument (REQ-TYPE-0012).
+    pub verb_receiver_calls: Vec<VerbReceiverCall>,
 }

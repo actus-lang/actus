@@ -100,7 +100,7 @@ fn conditional_calls(
 fn expression_calls(expression: &Expr, context: &CallContext<'_>) -> Vec<(String, SourceSpan)> {
     match expression {
         Expr::Call { callee, arguments, span, .. } => {
-            match explicit_receiver(callee, arguments, context) {
+            match explicit_receiver(callee, arguments, *span, context) {
                 Some(receiver) => {
                     explicit_receiver_calls(receiver, callee, &arguments[1..], *span, context)
                 }
@@ -136,17 +136,23 @@ fn expression_calls(expression: &Expr, context: &CallContext<'_>) -> Vec<(String
     }
 }
 
-/// BUG-0162, ADR-0095, ADR-0103: the receiver of a call
+/// BUG-0162, ADR-0095, ADR-0103, REQ-EFF-0004: the receiver of a call
 /// `name(self: ROLE x, ...)` that can be a role method, so the call gets the
 /// edges of the role method that `x` takes (a role method of a `perform`, of a
 /// generic bound or of a `dynamic` receiver). A call of a plain verb that takes
-/// `self`, or of a qualified or generic callee, is an ordinary call.
+/// `self`, of a name that collides when the call resolved to the verb, or of a
+/// qualified or generic callee, is an ordinary call.
 fn explicit_receiver<'e>(
     callee: &str,
     arguments: &'e [crate::ast::Argument],
+    span: SourceSpan,
     context: &CallContext<'_>,
 ) -> Option<&'e Expr> {
-    if callee.contains("::") || callee.contains('[') || context.names.self_verbs.contains(callee) {
+    if callee.contains("::")
+        || callee.contains('[')
+        || context.names.self_verbs.contains(callee)
+        || context.names.takes_verb(callee, span)
+    {
         return None;
     }
     arguments
@@ -155,9 +161,10 @@ fn explicit_receiver<'e>(
         .map(|argument| &argument.expression)
 }
 
-/// BUG-0162: the edges of a call `name(self: ROLE x, ...)` that can be a role
-/// method: those of the role method that `x` takes, and the verb `name` as well
-/// when a verb that takes `self` has that name.
+/// BUG-0162, REQ-EFF-0004: the edges of a call `name(self: ROLE x, ...)` that
+/// can be a role method: those of the role method that `x` takes, and, when
+/// no analysis resolved the call, the verb `name` as well when a verb that
+/// takes `self` has that name.
 fn explicit_receiver_calls(
     receiver: &Expr,
     callee: &str,
@@ -166,7 +173,7 @@ fn explicit_receiver_calls(
     context: &CallContext<'_>,
 ) -> Vec<(String, SourceSpan)> {
     let mut calls = method_expression_calls(receiver, callee, arguments, span, context);
-    if context.names.collides(callee) {
+    if context.names.takes_either(callee, span) {
         calls.insert(0, (callee.to_owned(), span));
         context.names.note_collision(callee, span);
     }

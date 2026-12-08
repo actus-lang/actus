@@ -169,7 +169,8 @@ enforced.
   dispatched by the role of the receiver (REQ-OWN-0079), not by an import, so
   it is not a reference that a plain import must supply. The check skips such a
   call when a role of the plan declares a method of that name; the root module
-  already behaved this way.
+  already behaved this way. Changed on 2026-12-08 (bug #177, below): the
+  call is skipped only when it resolves to a role method.
 
 The sources of this repository that relied on the hole are migrated by
 qualifying the spelling with the module binding.
@@ -235,3 +236,38 @@ that two modules offer is `E1155` (REQ-MOD-0007, REQ-MOD-0012), and `E1110`
 remains for a C symbol only. The language server and the MCP server answer from
 the declaration of the module the file or the qualifier names; hover follows the
 qualifier as definition does (ADR-0141 step 3.8).
+
+## 2026-12-08: the resolved callee decides a role dispatch
+
+Bug #177. REQ-MOD-0004 was decided before types are known: the check skipped
+every unqualified call that passes `self` when any role of the plan declares a
+method of its name. A free verb with a `self` parameter exported by a unit
+that a module imports without `open` could therefore still be called
+unqualified when its name equals a role method, as if `import { open a };`
+had been written; `check`, `build` and `run` accepted it.
+
+The call `say(self: abs note)` is one action, and the participant in the
+`self` role decides which verb performs it: the verb or role method whose
+`self` parameter takes the type of `note` (REQ-TYPE-0012). When that is a role
+method, the role of the receiver answers and no import is involved, so the
+plain import has nothing to supply. When that is the free verb `say` of `a`,
+the call names a declaration of `a` like any other unqualified spelling, and a
+plain import binds only the namespace `a`. No participant, role or state
+changes; only which declaration the spelling names is read from the resolved
+call instead of from the names of all roles.
+
+- REQ-MOD-0004, changed: a call that passes `self` and resolves to a role
+  method (REQ-TYPE-0012) is a role dispatch and is not a reference that a
+  plain import must supply. A call that resolves to a free verb exported by a
+  unit that the module imports without `open` is `E1119` with the plain-import
+  cause (REQ-MOD-0002), whatever role declares a method of the same name. The
+  call is decided when the plan is analysed, after the analysis of its unit
+  has resolved it; a call that the analysis does not reach (a verb left out
+  for the target) reports nothing.
+- REQ-MOD-0005, changed: the not-inherited check decides a call that passes
+  `self` the same way. A call in module `M` that resolves to a role method is
+  a role dispatch and needs no import. A call that resolves to a free verb
+  exported by a unit that only an import written in another module of the
+  unit supplies is `E1119` with the not-inherited cause, whatever role
+  declares a method of the same name: the module that calls the verb writes
+  the import, as for every other unqualified spelling.

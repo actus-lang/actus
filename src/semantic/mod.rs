@@ -75,7 +75,7 @@ pub use model::{
     ArgumentRoleFact, ArgumentRoleSource, Binding, BorrowRecord, ConditionalFact, DynamicRoleType,
     ExclusiveLoan, ExplicitDrop, FatPointerLayout, GenericInstance, LiteralFact, Origin,
     OriginRecord, OriginRoot, PackFieldContract, PackLayoutContract, ReachablePerformance,
-    ReceiverCallFact, ReceiverCallTarget, SemanticModel, SerializationContract,
+    ReceiverCallFact, ReceiverCallTarget, SemanticModel, SerializationContract, VerbReceiverCall,
 };
 pub use stack_limit::validate_stack_limit_backend_target;
 pub use state::{AccessState, OwnershipState, ResourceState};

@@ -316,6 +316,7 @@ mod tests {
             literal_facts: Vec::new(),
             conditional_facts: Vec::new(),
             receiver_calls: Vec::new(),
+            verb_receiver_calls: Vec::new(),
         }
     }
 
@@ -370,6 +371,7 @@ mod tests {
             literal_facts: Vec::new(),
             conditional_facts: Vec::new(),
             receiver_calls: Vec::new(),
+            verb_receiver_calls: Vec::new(),
         };
 
         assert!(validate_cleanup_plans(&model).is_err());
