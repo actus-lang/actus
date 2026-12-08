@@ -364,6 +364,23 @@ mod tests {
     #[cfg(unix)]
     use super::validate_bundled_linker_version;
 
+    /// Runs the version check of the fake linker at `path`, again while the
+    /// kernel reports the script busy. Another test thread that forks while
+    /// this one still has the script open for writing keeps the write handle
+    /// in its child until that child calls exec, and running the script in
+    /// that short window fails with "Text file busy" (os error 26).
+    #[cfg(unix)]
+    fn check_fake_linker(path: &std::path::Path) -> super::ConfigurationError {
+        for _ in 0..100 {
+            let error = validate_bundled_linker_version(path).expect_err("the fake linker fails");
+            if !error.report().contains("(os error 26)") {
+                return error;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!("the fake linker at `{}` stayed busy", path.display());
+    }
+
     #[cfg(unix)]
     #[test]
     fn rejects_a_bundled_linker_with_the_wrong_version() {
@@ -373,7 +390,7 @@ mod tests {
         std::fs::write(&path, "#!/bin/sh\nprintf 'LLD 22.1.0\\n'\n").expect("write fake linker");
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
             .expect("make fake linker executable");
-        let error = validate_bundled_linker_version(&path).expect_err("wrong version must fail");
+        let error = check_fake_linker(&path);
         assert_eq!(error.code, Some(crate::diagnostics::STRICT_LINKER_IDENTITY_MISMATCH));
         let _ = std::fs::remove_file(path);
     }
@@ -394,7 +411,7 @@ mod tests {
         std::fs::write(&path, "#!/bin/sh\nexit 139\n").expect("write fake linker");
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
             .expect("make fake linker executable");
-        let error = validate_bundled_linker_version(&path).expect_err("a crash must fail");
+        let error = check_fake_linker(&path);
         let report = error.report();
         let _ = std::fs::remove_file(path);
         assert!(

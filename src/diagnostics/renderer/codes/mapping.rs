@@ -205,6 +205,7 @@ fn ownership_binding_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
         SemanticErrorKind::ShadowedBinding { .. } => DiagnosticCode::SHADOWED_BINDING,
         SemanticErrorKind::UndeclaredIdentifier { .. } => DiagnosticCode::UNDECLARED_IDENTIFIER,
         SemanticErrorKind::InvalidBorrowTarget { .. } => DiagnosticCode::INVALID_BORROW_TARGET,
+        SemanticErrorKind::FreshOwnerInViewField(_) => DiagnosticCode::FRESH_OWNER_IN_VIEW_FIELD,
         SemanticErrorKind::UseAfterMove { .. }
         | SemanticErrorKind::MovedInPreviousIteration { .. } => DiagnosticCode::USE_AFTER_MOVE,
         SemanticErrorKind::UseAfterDrop { .. } => DiagnosticCode::USE_AFTER_DROP,

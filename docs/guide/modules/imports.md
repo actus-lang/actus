@@ -72,13 +72,41 @@ import {
     driver::{i2c, uart},
     telemetry::uart as telem_uart,
     open sensors::imu,
-    open config::{MAX_SPEED, MIN_VOLTAGE},
+    config { MAX_SPEED, MIN_VOLTAGE },
 };
 ```
 
 `driver::{i2c, uart}` creates the local namespace bindings `i2c` and `uart`.
+Every name inside `::{...}` is a module, like every other segment of a path.
 The alias applies only to the imported namespace. Grouped items are checked
 independently, including their local names and source spans.
+
+## Selecting declarations
+
+A path names modules only. A declaration of a module is picked with braces
+after the module, not with another `::` segment:
+
+```actus
+import { greeting { hello } };
+
+hello(name: abs visitor);
+```
+
+The selecting import brings `hello` into the unqualified scope of the file;
+`greeting::hello(...)` also works. The exports of `greeting` that it does not
+select are not reachable through this import at all: neither `wave(...)` nor
+`greeting::wave(...)` names a declaration. Select every declaration the file
+uses, or import the module with a plain `import greeting;` and qualify. A
+selection can name only what the
+module exports, and each name once; `import { greeting { helo } };` is
+`E1159`, and the message offers `hello` when it is the one close name.
+
+Writing the declaration as a path segment, `import greeting::hello;`, is
+`E1158`: the message says that `hello` is a verb of `greeting`, not a module,
+and gives the selecting import above. A file of a module is not a module
+either: when `greeting` keeps `hello` in `greeting/words.act`,
+`import greeting::words;` is `E1158` too, because the declarations of the file
+belong to `greeting`. A segment that names nothing in the module is `E1100`.
 
 ## `import` and `open` scopes
 

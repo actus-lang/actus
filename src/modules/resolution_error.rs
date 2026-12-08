@@ -27,6 +27,16 @@ pub enum ModuleResolutionError {
         parent: String,
         facade: PathBuf,
     },
+    /// An import names a child module directory that exists, but the facade
+    /// of its parent does not open it, or opens it with `open unit` only
+    /// (ADR-0110, ADR-0111, REQ-MOD-0017).
+    UnopenedChild {
+        module: String,
+        parent: String,
+        child: String,
+        facade: PathBuf,
+        unit_only: bool,
+    },
     Io {
         path: PathBuf,
         message: String,
@@ -69,6 +79,26 @@ impl Display for ModuleResolutionError {
                 "module `{module}` bypasses parent facade `{}` for `{parent}`",
                 facade.display()
             ),
+            Self::UnopenedChild { module, parent, child, facade, unit_only } => {
+                write!(
+                    formatter,
+                    "module `{module}` exists, but the facade `{}` of `{parent}` ",
+                    facade.display()
+                )?;
+                if *unit_only {
+                    write!(
+                        formatter,
+                        "opens it only for its own unit with `open unit {child};`; write \
+                         `open {child};` in that facade to export it"
+                    )
+                } else {
+                    write!(
+                        formatter,
+                        "does not open it, so `{parent}` does not export it; add `open {child};` \
+                         to that facade"
+                    )
+                }
+            }
             Self::TestLayout { path, message } => {
                 write!(formatter, "invalid test layout at `{}`: {message}", path.display())
             }

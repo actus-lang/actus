@@ -149,6 +149,8 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
     /// cleanup planned for the `?` at `span`, and the `Ok` path enters a new
     /// block that receives the payload and binds it to `owner` when there is
     /// one; `tail` then continues in that block.
+    /// REQ-CLEAN-0050, BUG-0218: the payload the new block receives keeps the nominal type of the
+    /// payload, so the owner it is bound to is released by that type.
     fn split_arm_try(
         &mut self,
         tail: &mut ArmTail,
@@ -174,7 +176,9 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
             let (payload_instructions, payload, payload_type) =
                 self.lower_try_payload(source, span)?;
             ok_instructions = payload_instructions;
+            // The binding that receives the arm's value takes this metadata at the merge.
             let received = self.provider.allocate_value(payload_type);
+            self.provider.copy_value_metadata(payload, received);
             parameters.push(BackendBlockParameter { value: received, ty: payload_type, span });
             arguments.push(BackendEdgeArgument { value: payload, ty: payload_type, span });
             self.provider.bind_owner(name, received, declared_type, span, &mut instructions)?;

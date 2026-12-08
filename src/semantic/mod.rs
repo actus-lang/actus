@@ -57,9 +57,9 @@ pub use cleanup::{
 pub(crate) use dotted_calls::{dotted_call_reached_analysis, report_dotted_calls};
 pub use errors::{
     ArenaHolderError, BranchConstruct, ConsoleFormRewrite, ConstantError, DottedCallRewrite,
-    DuplicatePerformance, EscapingFieldView, LocalArenaEscape, PackLayoutError, RealtimeError,
-    RoleMethodError, ScalarViewTypeError, SemanticError, SemanticErrorKind, UnhandledCarrier,
-    UnhandledValue, UnusedBinding,
+    DuplicatePerformance, EscapingFieldView, FreshViewOwner, LocalArenaEscape, PackLayoutError,
+    RealtimeError, RoleMethodError, ScalarViewTypeError, SemanticError, SemanticErrorKind,
+    UnhandledCarrier, UnhandledValue, UnusedBinding,
 };
 pub use facts::{
     BindingFact, DeclarationFact, FactsUnavailable, IndexedTypeFact, PackFact, PackFieldFact,
@@ -79,6 +79,7 @@ pub use model::{
     OriginRecord, OriginRoot, PackFieldContract, PackLayoutContract, ReachablePerformance,
     ReceiverCallFact, ReceiverCallTarget, SemanticModel, SerializationContract, VerbReceiverCall,
 };
+pub(crate) use name_suggestion::closest_name;
 pub use stack_limit::validate_stack_limit_backend_target;
 pub use state::{AccessState, OwnershipState, ResourceState};
 pub use target_filter::{filter_program_for_target, filter_program_for_target_checked};

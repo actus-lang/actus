@@ -33,9 +33,8 @@ pub(super) fn value_arms<'a>(
     fresh_name: &mut dyn FnMut() -> String,
 ) -> Vec<&'a mut Block> {
     let (root, linear) = match statement {
-        Stmt::OwnerDecl { initializer: value, .. } | Stmt::Assignment { value, .. } => {
-            (value, true)
-        }
+        Stmt::OwnerDecl { initializer: value, .. } => (observed_conditional(value), true),
+        Stmt::Assignment { value, .. } => (value, true),
         Stmt::Return { value: Some(value), .. } | Stmt::Expression { expression: value, .. } => {
             (value, false)
         }
@@ -43,9 +42,71 @@ pub(super) fn value_arms<'a>(
     };
     let mut arms = Vec::new();
     if expression_has_try(root) {
-        conditional_arms(root, linear, fresh_name, &mut arms);
+        if matches!(root, Expr::If { .. } | Expr::Case { .. }) {
+            conditional_arms(root, linear, fresh_name, &mut arms);
+        } else {
+            field_arms(root, fresh_name, &mut arms);
+        }
     }
     arms
+}
+
+/// REQ-CLEAN-0048, BUG-0217: prepares the arms of every conditional with a `?`
+/// that the rewrite kept as the value of a field or a payload
+/// (`nested_tries::hoist_in_order`), in nested struct literals and
+/// constructors too. The conditional is bound later, by the lowering, to a
+/// binding that receives its value, so its arms are prepared like the arms of
+/// a value an owner receives.
+fn field_arms<'a>(
+    expression: &'a mut Expr,
+    fresh_name: &mut dyn FnMut() -> String,
+    arms: &mut Vec<&'a mut Block>,
+) {
+    if !super::nested_tries::holds_field_values(expression) {
+        return;
+    }
+    let values: Vec<&mut Expr> = match expression {
+        Expr::StructLit { fields, .. } => fields.iter_mut().map(|field| &mut field.value).collect(),
+        Expr::Constructor { arguments, .. } | Expr::Call { arguments, .. } => {
+            arguments.iter_mut().map(|argument| &mut argument.expression).collect()
+        }
+        _ => Vec::new(),
+    };
+    for value in values {
+        if super::nested_tries::is_conditional_with_try(value) {
+            conditional_arms(value, true, fresh_name, arms);
+        } else {
+            field_arms(value, fresh_name, arms);
+        }
+    }
+}
+
+/// REQ-CLEAN-0047, REQ-CLEAN-0082, BUG-0216: the conditional that an `abs` binding observes,
+/// written behind the `ref` of its initializer (`abs view = ref if c { load()? } else { .. }`),
+/// is the whole value of the binding like the conditional of an `erg` binding. Its arms stay
+/// where the program wrote them, so the binding judges what each arm leaves it holding (ADR-0146
+/// [B8]) instead of observing a generated `erg` owner of the whole conditional. Any other
+/// initializer is returned unchanged.
+pub(super) fn observed_conditional(initializer: &mut Expr) -> &mut Expr {
+    let observed = matches!(initializer, Expr::Borrow { expression, .. }
+        if matches!(ungrouped(expression), Expr::If { .. } | Expr::Case { .. }));
+    if !observed {
+        return initializer;
+    }
+    let Expr::Borrow { expression, .. } = initializer else { unreachable!("checked above") };
+    let mut inner = expression.as_mut();
+    while let Expr::Grouping { expression, .. } = inner {
+        inner = expression.as_mut();
+    }
+    inner
+}
+
+/// `expression` without the parentheses around it.
+fn ungrouped(mut expression: &Expr) -> &Expr {
+    while let Expr::Grouping { expression: inner, .. } = expression {
+        expression = inner;
+    }
+    expression
 }
 
 /// Collects the arm blocks of the conditional `root` into `arms`, preparing
@@ -59,7 +120,7 @@ fn conditional_arms<'a>(
     match root {
         Expr::If { then_branch, else_branch, .. } => {
             if linear {
-                split_else_if(else_branch);
+                split_else_if_value(else_branch);
             }
             arms.push(prepare_arm(then_branch, linear, fresh_name));
             match else_branch {
@@ -140,6 +201,31 @@ pub(super) fn split_else_if(else_branch: &mut Option<IfBranch>) {
     };
     let statement = Stmt::If { condition: *condition, then_branch, else_branch: inner, span };
     *else_branch = Some(IfBranch::Block(Block { statements: vec![statement], span }));
+}
+
+/// REQ-CLEAN-0049, BUG-0219: the `else if` of a conditional whose value an owner receives is
+/// split only when its condition holds a `?`, which must run only when the earlier conditions
+/// failed; a `?` in its arms stays in an arm of the chain, which `conditional_arms` prepares like
+/// any other. A split `else if` becomes an `else` block whose value is the inner `if`, so the
+/// block yields what the inner `if` yields; as a statement the inner `if` would yield nothing, and
+/// the branches would disagree on their type.
+fn split_else_if_value(else_branch: &mut Option<IfBranch>) {
+    let Some(IfBranch::ElseIf(nested)) = else_branch else { return };
+    let Expr::If { condition, .. } = nested.as_ref() else { return };
+    if !expression_has_try(condition) {
+        return;
+    }
+    split_else_if(else_branch);
+    let Some(IfBranch::Block(block)) = else_branch else { return };
+    let [Stmt::If { .. }] = block.statements.as_slice() else { return };
+    let Some(Stmt::If { condition, then_branch, else_branch: inner, span }) =
+        block.statements.pop()
+    else {
+        return;
+    };
+    let expression =
+        Expr::If { condition: Box::new(condition), then_branch, else_branch: inner, span };
+    block.statements.push(Stmt::Expression { expression, span });
 }
 
 /// Whether a `?` appears anywhere in `expression`, on any path, including the

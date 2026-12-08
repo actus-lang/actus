@@ -1,19 +1,20 @@
 use super::error::PublishError;
 use super::index_state::ExistingIndex;
-use crate::configuration::package_source_root;
+use super::version_interfaces::earlier_version_interface;
 use crate::package_identity::{PackageName, Version};
 use crate::package_interface::{
-    InterfaceChange, PackageInterface, change_step, compare_interfaces, package_interface,
-    release_step, required_step,
+    InterfaceChange, PackageInterface, change_step, compare_interfaces, release_step, required_step,
 };
 use crate::registry::{ArchiveRequest, PackageFetcher, RegistryContext};
 
 /// The interface check of ADR-0139 [R13]: the interface of the new version is
 /// compared with that of the highest earlier version of the same major that is
 /// not yanked, and the version must take the step the changes need. The first
-/// version of a major has nothing to compare with.
+/// version of a major has nothing to compare with. Both interfaces name their
+/// types by canonical identity, so the comparison sees the declarations, not
+/// the paths written to reach them.
 ///
-/// REQ-PKG-0055
+/// REQ-PKG-0055, REQ-PKG-0048
 pub(super) fn check_interface(
     existing: &ExistingIndex,
     package: &PackageName,
@@ -46,11 +47,7 @@ pub(super) fn check_interface(
         .fetch(&request, &existing.reader)
         .map_err(|error| PublishError::new("interface", error.to_string()))?;
     let label = format!("{package} {}", earlier.version);
-    let source_root = package_source_root(&directory, &label)
-        .map_err(|error| PublishError::new("interface", error.to_string()))?;
-    let earlier_interface = package_interface(&source_root).map_err(|error| {
-        PublishError::new("interface", format!("cannot read the interface of {label}: {error}"))
-    })?;
+    let earlier_interface = earlier_version_interface(&directory, &label, context)?;
     let changes = compare_interfaces(&earlier_interface, new_interface);
     require_step(&changes, &earlier.version, version, package)
 }

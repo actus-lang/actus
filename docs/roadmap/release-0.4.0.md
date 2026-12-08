@@ -38,7 +38,8 @@ Open follow-ups:
   `packages.actus-lang.org` are set up outside the compiler.
 - The interface comparison compares types as they are written; it compares
   canonical declaration identities (ADR-0108) instead, so that spelling the
-  same type another way is no change.
+  same type another way is no change. (Done on 2026-12-08: ADR-0139, section
+  "2026-12-08: interfaces compare canonical identities".)
 - An archive over 16 MiB cannot be downloaded: a registry file is read into
   memory, with that size as its limit.
 - Git sources (rule R17 of ADR-0139): a pinned commit, in the root project

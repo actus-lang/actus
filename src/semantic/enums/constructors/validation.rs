@@ -150,7 +150,7 @@ impl Analyzer {
 
     fn validate_variant_argument(
         &mut self,
-        _enum_name: &str,
+        enum_name: &str,
         variant: &str,
         parameter: &str,
         expected: &TypeName,
@@ -177,6 +177,7 @@ impl Analyzer {
         {
             self.validate_expected_literal(&argument.expression, expected)?;
             self.store_enum_payload(
+                &format!("{enum_name}.{variant}"),
                 expected,
                 &argument.expression,
                 variants::argument_span(argument),
@@ -199,13 +200,18 @@ impl Analyzer {
     /// enum value (ADR-0046 3, ADR-0059, ADR-0124).
     /// An `abs` payload is a read-only view instead: it freezes its source for
     /// the rest of the block, as for an `abs` binding (ADR-0016, ADR-0046 2.3).
+    /// REQ-VIEW-0098: an `abs` payload never holds a fresh owner (`E1160`); `variant` names the
+    /// payload in that diagnostic.
     pub(in crate::semantic) fn store_enum_payload(
         &mut self,
+        variant: &str,
         payload_type: &TypeName,
         expression: &Expr,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
         if payload_type.reference_role == Some(Role::Abs) {
+            let holder = format!("the `abs` payload of `{variant}`");
+            self.reject_fresh_owner_in_view(payload_type, expression, holder)?;
             return self.register_view_borrow(expression, span);
         }
         // An array is stored by value too, though it is not tracked as moving.

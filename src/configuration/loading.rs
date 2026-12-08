@@ -26,6 +26,7 @@ impl CompilerConfiguration {
                 .to_owned(),
             dependency_roots: std::collections::BTreeMap::new(),
             canonical_packages: std::collections::BTreeMap::new(),
+            dependency_versions: std::collections::BTreeMap::new(),
             target_spec_hash: target.spec_hash(),
             lockfile_checksum: None,
             time_provider: (entry_contract == super::EntryContract::Hosted)
@@ -83,8 +84,55 @@ impl CompilerConfiguration {
         )
         .map_err(in_manifest)?;
         validate_lockfile(path, policy).map_err(in_manifest)?;
-        let environment = Self::from_environment();
+        let environment = Self::with_dependency_versions(&dependency_graph);
         build_from_manifest(path, manifest, dependency_graph, environment).map_err(in_manifest)
+    }
+
+    /// The configuration of a published version of a package, from the
+    /// `Actus.toml` at `path` in its extracted archive. The archive holds no
+    /// lockfile (REQ-PKG-0067), so the registry dependencies are resolved now,
+    /// as `actus lock` resolves them for a consumer, and fetched through the
+    /// sha256-verified cache, as a build fetches them. With an offline
+    /// `context` only a registry that is a directory is read and only cached
+    /// archives are used; anything else fails with the offline message.
+    /// Nothing is written next to the manifest.
+    ///
+    /// REQ-PKG-0084
+    pub(crate) fn from_archived_manifest(
+        path: &Path,
+        context: &crate::registry::RegistryContext,
+    ) -> Result<Self, ConfigurationError> {
+        use crate::registry::{IndexSource, OfflineIndexSource, ReaderIndexSource};
+        let in_manifest = |error: ConfigurationError| error.in_manifest(path);
+        let manifest = manifest::read(path)?;
+        let source: &dyn IndexSource =
+            if context.offline() { &OfflineIndexSource } else { &ReaderIndexSource };
+        let lock = super::generate_resolved_lock(path, source)
+            .map_err(|error| ConfigurationError::new(error.to_string()))?;
+        let mut dependency_graph = super::dependencies::resolve(path).map_err(in_manifest)?;
+        super::registry_packages::attach_resolved(path, &mut dependency_graph, &lock, context)
+            .map_err(in_manifest)?;
+        let compiler_std_source_root = super::resolution::compiler_owned_std_canonical_root();
+        validate_package_identities(
+            path,
+            &manifest,
+            &dependency_graph,
+            compiler_std_source_root.as_deref(),
+        )
+        .map_err(in_manifest)?;
+        let environment = Self::with_dependency_versions(&dependency_graph);
+        build_from_manifest(path, manifest, dependency_graph, environment).map_err(in_manifest)
+    }
+
+    /// The environment's configuration with the versions of the packages of
+    /// `graph`, which a configuration loaded from a manifest keeps.
+    ///
+    /// REQ-PKG-0086
+    fn with_dependency_versions(graph: &super::dependencies::DependencyGraph) -> Self {
+        Self {
+            dependency_versions: dependency_versions(&graph.packages),
+            ..Self::from_environment()
+        }
     }
 
     pub fn from_current_manifest() -> Result<Self, ConfigurationError> {
@@ -191,6 +239,26 @@ fn manifest_package_identity(
     compiler_owned_std: bool,
 ) -> Result<String, ConfigurationError> {
     manifest::package_identity_name(name, compiler_owned_std)
+}
+
+/// The version of each dependency package by its canonical package: the
+/// full name `<owner>/<name>` of a registry package, the manifest name of a
+/// path package, as `canonical_packages` names them. A registry dependency
+/// that no lockfile attached has no version yet and is left out.
+///
+/// REQ-PKG-0086
+fn dependency_versions(
+    packages: &[super::dependencies::DependencyPackage],
+) -> BTreeMap<String, String> {
+    packages
+        .iter()
+        .filter(|package| package.source_root.is_some() || package.path.is_some())
+        .map(|package| {
+            let canonical =
+                if package.path.is_some() { &package.identity_name } else { &package.name };
+            (canonical.clone(), package.version.clone())
+        })
+        .collect()
 }
 
 fn target_spec_hash(

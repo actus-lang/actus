@@ -411,6 +411,14 @@ fn selecting_import_brings_the_selected_name_into_the_unqualified_scope() {
 fn selecting_import_of_another_name_opens_nothing_else() {
     let root =
         plain_import_project("selecting-other", &via_b("import { a { other } };", "seven()"));
+    // `a` exports `other` too, so the selection names one of its exports.
+    fs::write(
+        root.join("src/a/f.act"),
+        format!(
+            "{SEVEN_VERB}\"\"\"Returns the Int constant 8 and cannot fail.\"\"\" open verb other() -> Int {{ return 8; }}\n"
+        ),
+    )
+    .expect("write the second export of a");
     assert_scope_error(
         &root,
         "`seven` is exported by module `a`, which module `b` imports without `open`",

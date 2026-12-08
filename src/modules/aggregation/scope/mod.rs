@@ -1,6 +1,7 @@
 mod ambiguity;
 mod check;
 mod external_imports;
+mod import_targets;
 mod internal_imports;
 mod qualified;
 mod references;

@@ -27,7 +27,11 @@ impl Analyzer {
         let validated = self.validate_return_expression(expression);
         self.returned_arms = None;
         self.returned_expression = None;
+        let fresh_view_field = self.deferred_fresh_view_field.take();
         validated?;
+        if let Some(error) = fresh_view_field {
+            return Err(error);
+        }
         if self.current_return_access == Some(crate::ast::ReturnAccess::Abs) {
             self.plan_return_unwind(statement_span);
             return Ok(());

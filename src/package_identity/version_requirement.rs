@@ -251,3 +251,30 @@ fn caret(partial: &PartialVersion, lower: Version) -> Result<Vec<Bound>, Version
         (Some(_), Some(_)) => Ok(vec![Bound::new(Comparison::Equal, lower)]),
     }
 }
+
+impl Version {
+    /// The compatibility series of the version: the leftmost non-zero part of
+    /// it that a caret requirement keeps (REQ-PKG-0004), read from the caret
+    /// range itself so the series is the resolver's rule and not a second
+    /// copy of it. `1.4.2` is in the series `1`, `0.4.1` in `0.4` and `0.0.3`
+    /// in `0.0.3`; two versions of one series are compatible.
+    ///
+    /// REQ-PKG-0086
+    pub fn compatibility_series(&self) -> Result<String, VersionError> {
+        let partial = PartialVersion {
+            major: self.major,
+            minor: Some(self.minor),
+            patch: Some(self.patch),
+            pre_release: Vec::new(),
+        };
+        let bounds = caret(&partial, partial.lower())?;
+        Ok(match bounds.as_slice() {
+            [Bound { comparison: Comparison::Equal, limit }] => {
+                format!("{}.{}.{}", limit.major, limit.minor, limit.patch)
+            }
+            [_, Bound { limit: upper, .. }] if upper.major > 0 => (upper.major - 1).to_string(),
+            [_, Bound { limit: upper, .. }] => format!("0.{}", upper.minor - 1),
+            _ => unreachable!("a caret range is one version or a lower and an upper bound"),
+        })
+    }
+}

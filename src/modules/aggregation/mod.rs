@@ -3,6 +3,7 @@ mod collision;
 mod declarations;
 mod exports;
 mod identity;
+mod import_target;
 mod objects;
 mod parsing;
 mod plan;
@@ -18,10 +19,12 @@ pub use analysis::{
     analyze_module_with_overlays_for_target, analyze_with_imports, analyze_with_imports_for_target,
     analyze_with_imports_with_overlays_for_target, resolve_imports,
 };
+pub(crate) use exports::exported_annotated_declarations;
 pub use exports::{
     ExportedDeclaration, exported_declarations, exports_module, exports_module_with_overlays,
 };
 pub use identity::ModuleNamespace;
+pub use import_target::{ImportTargetCause, ImportTargetFailure};
 pub use objects::{ModuleObjectOwner, ModuleObjectPlan, ModuleObjectUnit};
 pub use parsing::parse_module;
 pub(crate) use plan::{

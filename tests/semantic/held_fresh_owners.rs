@@ -1,0 +1,107 @@
+//! The fresh owners that an `abs` binding holds (ADR-0146 [B8], bugs #216): the owned result of
+//! a role method, a branch that ends with an owner it declares, and a branch whose value is a
+//! `?` make a fresh owner like `Buffer[1]` and `make()` do. An `if` or `case` that mixes such a
+//! branch with a view is rejected with `E1061`, and one whose branches all make fresh owners, or
+//! all yield views, is accepted.
+
+use crate::explicit_receiver_parity::assert_outcome;
+
+const PRELUDE: &str = "struct Factory { size: Int, } \
+role Maker { verb produce(abs self: Self) -> Buffer; } \
+perform Maker for Factory { verb produce(abs self: Factory) -> Buffer { return Buffer[2]; } } \
+verb make() -> Buffer { return Buffer[3]; } \
+verb make_result() -> Result[Buffer, Int] { return Ok(Buffer[2]); } \
+verb check() -> Result[Int, Int] { return Ok(1); } ";
+
+const FIRST: &str = "raw_slice(buffer: abs buffer, start: 0, length: 1)";
+const SECOND: &str = "raw_slice(buffer: abs other, start: 0, length: 1)";
+
+/// A program whose verb `run` owns `buffer`, `other` and `factory`, has a `flag`, may use `?`,
+/// and runs `body`, where `FIRST` and `SECOND` stand for views of `buffer` and of `other`.
+fn in_run(body: &str) -> String {
+    let body = body.replace("FIRST", FIRST).replace("SECOND", SECOND);
+    format!(
+        "{PRELUDE}verb run(erg flag: Bool) -> Result[Int, Int] {{ erg buffer = Buffer[4]; \
+         erg other = Buffer[4]; erg factory = Factory {{ size: 1, }}; {body} \
+         return Ok(0); }} \
+         verb main() -> Int {{ erg result = run(flag: true); \
+         return case result {{ Result.Ok(n) => n, Result.Err(e) => e, }}; }}"
+    )
+}
+
+/// The diagnostic that analysing `source` reports: its code, the byte offset it points at and
+/// its message.
+fn rejection(source: &str) -> (String, usize, String) {
+    let (tokens, errors) = actus::lexer::scan(source);
+    assert!(errors.is_empty(), "unexpected lexer errors: {errors:?}");
+    let program = actus::parser::parse(tokens).expect("the program should parse");
+    let error = actus::semantic::analyze(&program).expect_err("the program should be rejected");
+    let diagnostic = actus::diagnostics::semantic_diagnostic(&error);
+    (diagnostic.code().to_owned(), error.span.start, diagnostic.message().to_owned())
+}
+
+/// The `E1061` message of an `abs` binding `view` of an `if` or `case` that mixes a fresh owner
+/// and a view.
+fn mixed_message(keyword: &str) -> String {
+    format!(
+        "the branches of this `{keyword}` leave `view` in different states: on one path it holds \
+         a fresh value that only `view` holds and that its scope releases, on another it only \
+         observes a value another owner holds; write the difference, for example an `erg` binding \
+         that owns the fresh value and an `abs` binding for the view"
+    )
+}
+
+/// A branch that ends with an owner it declares, a branch whose value is a `?` and the owned
+/// result of a role method make a fresh owner, so beside a branch that yields a view they leave
+/// the binding in different states (bug #216).
+///
+/// REQ-VIEW-0094, REQ-CLEAN-0082, REQ-CLEAN-0024, REQ-CLEAN-0047, BUG-0216
+#[test]
+fn an_abs_binding_of_an_owner_made_in_a_branch_beside_a_view_is_rejected() {
+    let cases = [
+        ("abs view = ref if flag { erg made = make(); made } else { ref buffer };", "if flag"),
+        ("abs view = ref if flag { make_result()? } else { ref buffer };", "if flag"),
+        ("abs view = ref if flag { make_result()? } else { FIRST };", "if flag"),
+        ("abs view = ref case flag { true => make_result()?, false => ref buffer, };", "case flag"),
+        ("abs view = ref if flag { produce(self: abs factory) } else { ref buffer };", "if flag"),
+    ];
+    for (body, construct) in cases {
+        let source = in_run(&format!("{body} println(int: view[0]);"));
+        let (code, start, message) = rejection(&source);
+        assert_eq!(code, "E1061", "{body}: {message}");
+        assert!(source[start..].starts_with(construct), "{body}: points at {}", &source[start..]);
+        let keyword = construct.split(' ').next().unwrap_or(construct);
+        assert_eq!(message, mixed_message(keyword), "{body}");
+    }
+}
+
+/// The owned result of a role method is a fresh owner that the binding's scope releases, alone or
+/// as every branch of an `if` or `case`, and so is a branch that ends with an owner it declares.
+///
+/// REQ-CLEAN-0082, BUG-0216
+#[test]
+fn an_abs_binding_whose_branches_all_make_fresh_owners_is_accepted() {
+    for body in [
+        "abs view = ref produce(self: abs factory);",
+        "abs view = ref if flag { produce(self: abs factory) } else { make() };",
+        "abs view = ref case flag { true => make(), false => produce(self: abs factory), };",
+        "abs view = ref if flag { erg made = make(); made } else { make() };",
+        "abs view = ref if flag { make_result()? } else { make() };",
+    ] {
+        assert_outcome(body, &in_run(&format!("{body} println(int: view[0]);")), "accepted");
+    }
+}
+
+/// A `?` on its own, or in an arm whose branches all yield views, leaves nothing for the binding
+/// to release and is accepted like the same value without the `?`.
+///
+/// REQ-VIEW-0094, REQ-CLEAN-0082, REQ-CLEAN-0047, BUG-0216
+#[test]
+fn an_abs_binding_of_a_try_or_of_branches_that_all_yield_views_is_accepted() {
+    for body in [
+        "abs view = ref make_result()?;",
+        "abs view = ref if flag { check()?; FIRST } else { SECOND };",
+    ] {
+        assert_outcome(body, &in_run(&format!("{body} println(int: view[0]);")), "accepted");
+    }
+}

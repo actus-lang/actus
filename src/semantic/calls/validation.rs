@@ -145,7 +145,12 @@ impl Analyzer {
                 span: argument_span(argument),
             });
         }
-        self.store_enum_payload(payload_type, &argument.expression, argument_span(argument))
+        self.store_enum_payload(
+            constructor,
+            payload_type,
+            &argument.expression,
+            argument_span(argument),
+        )
     }
 
     /// Moves every argument that a `dat` or `erg` parameter takes over.

@@ -77,6 +77,11 @@ pub fn semantic_diagnostic(error: &SemanticError) -> Diagnostic {
                 "release what the contract is responsible for in place, through `self`; do not \
                  build, copy or hand on another `{type_name}`"
             )),
+        // A fresh owner in an `abs` field or payload (E1160): the owner it needs.
+        crate::semantic::SemanticErrorKind::FreshOwnerInViewField(_) => diagnostic.with_suggestion(
+            "bind the value to an `erg` binding first and let the holder observe that \
+                 binding, for example `erg buffer = make(); erg held = Held { b: buffer };`",
+        ),
         _ => diagnostic,
     }
 }

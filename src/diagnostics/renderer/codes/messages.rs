@@ -210,6 +210,11 @@ fn ownership_scope_message(kind: &SemanticErrorKind) -> Option<String> {
         SemanticErrorKind::AmbiguousPositionalCall { callee } => {
             format!("positional call to `{callee}` is ambiguous")
         }
+        SemanticErrorKind::FreshOwnerInViewField(owner) => format!(
+            "{} only observes a value that another owner keeps, but {} makes a fresh owner: no \
+             participant would own it, so nothing would release it",
+            owner.holder, owner.value
+        ),
         _ => return None,
     })
 }

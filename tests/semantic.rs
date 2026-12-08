@@ -84,8 +84,12 @@ mod explicit_receiver_parity_guards;
 mod explicit_receiver_parity_views;
 #[path = "semantic/float_negation.rs"]
 mod float_negation;
+#[path = "semantic/fresh_view_fields.rs"]
+mod fresh_view_fields;
 #[path = "semantic/generics.rs"]
 mod generics;
+#[path = "semantic/held_fresh_owners.rs"]
+mod held_fresh_owners;
 #[path = "semantic/integer_comparisons.rs"]
 mod integer_comparisons;
 #[path = "semantic/integer_operands.rs"]
@@ -138,6 +142,8 @@ mod reassignment;
 mod receiver_call_recursion;
 #[path = "semantic/receiver_calls.rs"]
 mod receiver_calls;
+#[path = "semantic/ref_branch_views.rs"]
+mod ref_branch_views;
 #[path = "semantic/repr.rs"]
 mod repr;
 #[path = "semantic/resolved_call_budget.rs"]
@@ -158,6 +164,8 @@ mod structs;
 mod suite;
 #[path = "semantic/temporaries.rs"]
 mod temporaries;
+#[path = "semantic/try_arm_fields.rs"]
+mod try_arm_fields;
 #[path = "semantic/try_positions.rs"]
 mod try_positions;
 #[path = "semantic/type_error_locations.rs"]

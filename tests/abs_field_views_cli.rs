@@ -134,3 +134,39 @@ fn check_rejects_an_abs_field_of_a_scalar_type_and_accepts_viewable_types() {
         assert!(output.status.success(), "{label}: {}", String::from_utf8_lossy(&output.stderr));
     }
 }
+
+/// An `abs` field or payload only observes, so a fresh owner made there is owned by no
+/// participant; `check` names the holder, the value and the binding to write.
+/// REQ-VIEW-0098, BUG-0215
+#[test]
+fn check_rejects_a_fresh_owner_in_an_abs_field_and_accepts_it_bound_first() {
+    const HELD: &str = "\"\"\"A holder that observes a buffer.\"\"\"\nstruct Held { abs b: Buffer, }\n\
+\"\"\"Makes a fresh buffer.\"\"\"\nverb make() -> Buffer { return Buffer[3]; }\n";
+    for (label, body, holder) in [
+        ("field", "erg held = Held { b: make() };", "the `abs` field `b` of `Held`"),
+        (
+            "payload",
+            "erg slot = Option[abs Buffer].Some(make());",
+            "the `abs` payload of `Option.Some`",
+        ),
+    ] {
+        let source =
+            format!("{HELD}\"\"\"Entry point.\"\"\"\nverb main() -> Int {{ {body} return 0; }}\n");
+        let output = actus(label, "check", &source);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "{label}: must be rejected");
+        assert!(stderr.contains("error[E1160]"), "{label}: {stderr}");
+        assert!(stderr.contains(holder), "{label}: {stderr}");
+        assert!(stderr.contains("the call to `make` makes a fresh owner"), "{label}: {stderr}");
+        assert!(
+            stderr.contains("erg buffer = make(); erg held = Held { b: buffer };"),
+            "{label}: {stderr}"
+        );
+    }
+    let fixed = format!(
+        "{HELD}\"\"\"Entry point.\"\"\"\nverb main() -> Int {{ erg buffer = make(); \
+         erg held = Held {{ b: buffer }}; return buffer_length(buffer: abs held.b); }}\n"
+    );
+    let output = actus("bound-first", "check", &fixed);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+}

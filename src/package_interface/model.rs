@@ -4,7 +4,7 @@ use crate::ast::Effect;
 use crate::integrity::sha256_checksum;
 
 /// A parameter of a verb or role method: the role it takes part in, its name
-/// and its type, as written.
+/// and its type by its canonical identity.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ParamSignature {
     pub role: String,
@@ -16,11 +16,12 @@ pub struct ParamSignature {
 /// and effects.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct VerbSignature {
-    /// The generic parameters as written, such as `[T: Copy, const N: Int]`;
+    /// The generic parameters, such as `[T: Copy, const N: builtin::Int]`;
     /// empty for a verb that is not generic.
     pub generics: String,
     pub params: Vec<ParamSignature>,
-    /// The return type as written, with `abs ` in front of a borrowed one.
+    /// The return type by its canonical identity, with `abs ` in front of a
+    /// borrowed one.
     pub returns: Option<String>,
     /// The declared effects, sorted.
     pub effects: Vec<String>,
@@ -36,8 +37,8 @@ pub struct FieldSignature {
     pub ty: String,
 }
 
-/// A variant of an enum, with its payload as written (`(Int, String)`,
-/// `{ x: Int }`, or empty).
+/// A variant of an enum, with its payload (`(builtin::Int, builtin::String)`,
+/// `{ x: builtin::Int }`, or empty).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct VariantSignature {
     pub name: String,
@@ -89,10 +90,23 @@ impl InterfaceItem {
         }
     }
 
-    /// What identifies the declaration across versions: its kind, module and
-    /// name.
+    /// What identifies the declaration across versions: its kind and its
+    /// qualified name.
     pub fn key(&self) -> String {
-        format!("{} {}::{}", self.kind(), self.module, self.name)
+        format!("{} {}", self.kind(), self.qualified_name())
+    }
+
+    /// The module and the name, `wire::frame`. A `perform` is named by the
+    /// identities of its role and its target alone (`app::wire::Show for
+    /// app::wire::Log`): they already say where it belongs, and the module
+    /// that exports it is not written again.
+    ///
+    /// REQ-PKG-0048
+    pub fn qualified_name(&self) -> String {
+        match self.shape {
+            ItemShape::Perform { .. } => self.name.clone(),
+            _ => format!("{}::{}", self.module, self.name),
+        }
     }
 }
 
@@ -114,12 +128,13 @@ impl PackageInterface {
         &self.items
     }
 
-    /// The canonical text: a format line and one line for each declaration,
-    /// sorted by key, so the order of the sources does not matter.
+    /// The canonical text: the format line `actus-interface 2` and one line
+    /// for each declaration, sorted by key, so the order of the sources does
+    /// not matter. Every type is written by its canonical identity.
     ///
     /// REQ-PKG-0048
     pub fn text(&self) -> String {
-        let mut text = String::from("actus-interface 1\n");
+        let mut text = String::from("actus-interface 2\n");
         for item in self.items.values() {
             text.push_str(&super::render::item_line(item));
             text.push('\n');
