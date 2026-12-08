@@ -23,6 +23,55 @@ fn performs_method(node: &str, target: &str) -> bool {
 }
 
 impl Analyzer {
+    /// REQ-EFF-0004: the `meta bounded` and `meta stack_limit` contracts on the
+    /// call graph of a program in which no call `name(self: ROLE x, ...)` names
+    /// both a verb and a role method. Each call then has one target before types
+    /// are resolved, so the graph is the one the program can take and the
+    /// contracts are checked before the verbs are analysed.
+    pub(in crate::semantic::analyzer) fn validate_call_graph_before_types(
+        &self,
+        program: &Program,
+    ) -> Result<(), SemanticError> {
+        let names = CallNames::new(program);
+        if names.has_collisions() {
+            return Ok(());
+        }
+        self.validate_call_graph(program, &names)
+    }
+
+    /// REQ-EFF-0004, BUG-0162: the same contracts on the call graph of a
+    /// program in which such a call names both, once the verbs are analysed:
+    /// each call has an edge to the verb or the role method it resolved to
+    /// (REQ-TYPE-0012) and to nothing else.
+    pub(in crate::semantic::analyzer) fn validate_call_graph_after_types(
+        &self,
+        program: &Program,
+    ) -> Result<(), SemanticError> {
+        let names = CallNames::resolved(
+            program,
+            &self.model.receiver_calls,
+            &self.model.verb_receiver_calls,
+        );
+        if !names.has_collisions() {
+            return Ok(());
+        }
+        self.validate_call_graph(program, &names)
+    }
+
+    /// A call that collides and that no analysis resolved keeps an edge to each
+    /// candidate, and a diagnostic reached through it names both (BUG-0162).
+    fn validate_call_graph(
+        &self,
+        program: &Program,
+        names: &CallNames,
+    ) -> Result<(), SemanticError> {
+        self.validate_bounded_recursion_checked(program, names)
+            .and_then(|()| self.validate_stack_limit_recursion_checked(program, names))
+            .and_then(|()| self.validate_stack_limit_native_claims_checked(program, names))
+            .and_then(|()| self.validate_stack_limit_dynamic_dispatch_checked(program, names))
+            .map_err(|error| names.name_candidates(error))
+    }
+
     /// BUG-0162: a diagnostic reached through a call whose name collides
     /// names both candidates.
     pub(crate) fn validate_bounded_recursion(

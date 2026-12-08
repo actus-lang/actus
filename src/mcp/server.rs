@@ -14,6 +14,7 @@ use super::protocol::{
 use super::tools::{Confinement, ToolContext, call_tool, tool_descriptors};
 use super::transport::{read_line, write_message};
 use crate::configuration::LoadPolicy;
+use crate::registry::DEFAULT_REGISTRY_URL;
 
 /// Serves one MCP session: reads messages from `reader` until it ends and
 /// writes every response to `writer`, one per line. `root` is the directory
@@ -33,10 +34,22 @@ pub(crate) fn serve(root: &Path, reader: impl BufRead, writer: impl Write) -> io
 pub(crate) fn serve_with_policy(
     root: &Path,
     policy: LoadPolicy,
+    reader: impl BufRead,
+    writer: impl Write,
+) -> io::Result<()> {
+    serve_with_catalog(root, policy, DEFAULT_REGISTRY_URL, reader, writer)
+}
+
+/// Like [`serve_with_policy`], with the registry whose catalog `package_search`
+/// and `package_info` read: the default registry for the command line.
+pub(crate) fn serve_with_catalog(
+    root: &Path,
+    policy: LoadPolicy,
+    catalog_registry: &str,
     mut reader: impl BufRead,
     mut writer: impl Write,
 ) -> io::Result<()> {
-    let context = ToolContext::new(Confinement::new(root)?, policy);
+    let context = ToolContext::new(Confinement::new(root)?, policy, catalog_registry);
     let mut server = Server { context, initialized: false };
     while let Some(line) = read_line(&mut reader)? {
         let response = match parse_incoming(&line) {

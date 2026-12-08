@@ -11,6 +11,7 @@ use super::publication::{
     Accepted, Outcome, STATUS_INTERVAL, STATUS_LIMIT, submit_publication, wait_for_outcome,
 };
 use super::session::{create_session, revoke_session};
+use super::yank::{YANK_REASON_LIMIT, submit_yank};
 
 type Seen = (HttpMethod, String, Vec<(String, String)>, Option<String>);
 
@@ -312,4 +313,80 @@ fn the_wait_gives_up_after_five_failed_asks_in_a_row() {
             .expect_err("gives up");
     assert!(error.contains("https://github.com/o/r/pull/7"), "{error}");
     assert_eq!(http.seen.borrow().len(), 5);
+}
+
+/// REQ-CLI-0029
+#[test]
+fn a_yank_posts_the_package_the_version_and_the_flag_with_the_token_in_a_header() {
+    let http = Fake::new(vec![answer(202, "{\"id\":9,\"url\":\"https://github.com/o/r/pull/9\"}")]);
+    let accepted = submit_yank(
+        &http,
+        "https://service.test",
+        "actus_SECRET",
+        "work/wire",
+        "1.0.0",
+        true,
+        Some("a bug"),
+    )
+    .expect("accepted");
+    assert_eq!(accepted.id, 9);
+    let seen = http.seen.borrow();
+    let (method, url, headers, body) = &seen[0];
+    assert_eq!((*method, url.as_str()), (HttpMethod::Post, "https://service.test/v1/yanks"));
+    assert!(headers.contains(&("Authorization".to_owned(), "Bearer actus_SECRET".to_owned())));
+    let body: serde_json::Value =
+        serde_json::from_str(body.as_deref().expect("a body")).expect("JSON");
+    assert_eq!(
+        body,
+        serde_json::json!({"name":"work/wire","version":"1.0.0","yanked":true,"reason":"a bug"})
+    );
+}
+
+/// REQ-CLI-0029
+#[test]
+fn an_undo_without_a_reason_sends_false_and_no_reason_key() {
+    let http = Fake::new(vec![answer(202, "{\"id\":9,\"url\":\"u\"}")]);
+    submit_yank(&http, "https://service.test", "t", "work/wire", "1.0.0", false, None)
+        .expect("accepted");
+    let seen = http.seen.borrow();
+    let body: serde_json::Value =
+        serde_json::from_str(seen[0].3.as_deref().expect("a body")).expect("JSON");
+    assert_eq!(body, serde_json::json!({"name":"work/wire","version":"1.0.0","yanked":false}));
+}
+
+/// REQ-CLI-0029
+#[test]
+fn an_empty_or_too_long_reason_is_refused_before_anything_is_sent() {
+    let http = Fake::new(Vec::new());
+    let too_long = "x".repeat(YANK_REASON_LIMIT + 1);
+    for reason in ["", "  ", too_long.as_str()] {
+        let error = submit_yank(
+            &http,
+            "https://service.test",
+            "t",
+            "work/wire",
+            "1.0.0",
+            true,
+            Some(reason),
+        )
+        .expect_err("refused");
+        assert!(error.contains("--reason"), "{error}");
+    }
+    assert!(http.seen.borrow().is_empty());
+    let longest = "x".repeat(YANK_REASON_LIMIT);
+    let http = Fake::new(vec![answer(202, "{\"id\":1,\"url\":\"u\"}")]);
+    submit_yank(&http, "https://service.test", "t", "work/wire", "1.0.0", true, Some(&longest))
+        .expect("500 characters are allowed");
+}
+
+/// REQ-CLI-0029, REQ-CLI-0018
+#[test]
+fn a_service_error_of_a_yank_carries_its_code_and_message() {
+    let http = Fake::new(vec![answer(
+        403,
+        "{\"error\":{\"code\":\"NOT_OWNER\",\"message\":\"not your package\"}}",
+    )]);
+    let error = submit_yank(&http, "https://service.test", "t", "work/wire", "1.0.0", true, None)
+        .expect_err("refused");
+    assert_eq!(error, "NOT_OWNER: not your package");
 }

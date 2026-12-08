@@ -112,3 +112,30 @@ fn a_package_relative_path_is_written_with_forward_slashes() {
     let relative: std::path::PathBuf = ["src", "ops", "lib.act"].iter().collect();
     assert_eq!(super::path_dependency_checks::slash_separated(&relative), "src/ops/lib.act");
 }
+
+fn description_error(description: &str) -> Option<String> {
+    let manifest = format!(
+        "[package]\nname = \"app\"\nversion = \"0.1.0\"\ndescription = {}\n",
+        toml::Value::String(description.to_owned())
+    );
+    let manifest: ActusManifest = toml::from_str(&manifest).expect("manifest should parse");
+    super::manifest::validate(&manifest, false).err().map(|error| format!("{error:?}"))
+}
+
+/// REQ-PKG-0082
+#[test]
+fn a_description_of_one_to_two_hundred_characters_on_one_line_is_accepted() {
+    for description in ["x", "Returns a greeting text; a test package.", &"ä".repeat(200)] {
+        assert_eq!(description_error(description), None, "{description}");
+    }
+}
+
+/// REQ-PKG-0082
+#[test]
+fn an_empty_too_long_or_multi_line_description_is_refused_at_the_value() {
+    let long = "x".repeat(201);
+    for description in ["", long.as_str(), "two\nlines", "tab\there", "bell\u{7}", "nul\u{0}"] {
+        let message = description_error(description).expect("refused");
+        assert!(message.contains("package.description"), "{description:?}: {message}");
+    }
+}

@@ -105,3 +105,30 @@ unknown-bound and over-budget negatives; direct and mutual recursion tests;
 imported, generic, dynamic, and native boundary tests; formatter and LSP
 coverage; stable diagnostics; and proof that no runtime counter or ownership
 behavior is introduced.
+
+## 2026-12-08: each call has the edge of the callee it resolves to
+
+Bug #162. A call `name(self: ROLE x, ...)` is one action, and the participant
+in the `self` role decides which verb performs it: the verb or role method
+whose `self` parameter takes the type of `x` (REQ-TYPE-0012). The call graph of
+this contract and of `meta stack_limit` (ADR-0103) was built before types are
+known, so when a verb with a `self` parameter and a role method share `name`,
+the call got an edge to each. A contract was then rejected for a recursion or
+an unclaimed native call that only the other candidate reaches, an action the
+program never performs. The participants, their roles and their states do not
+change; the graph only follows the action the call performs.
+
+- [REQ-EFF-0004] The call graph of `meta bounded` and of `meta stack_limit`
+  has, for each call, an edge to the verb or role method the call resolves to
+  (REQ-TYPE-0012) and to no other declaration of the same name. A program with
+  a call `name(self: ROLE x, ...)` whose name is both a verb that takes `self`
+  and a role method has its graph contracts checked after its verbs are
+  analysed, with the resolved target of each call; every other program has the
+  same graph before types are known and is checked before, as until now.
+
+The standalone check of an imported unit before its declarations are lowered
+(the library entry point `analyze_with_imports` and its target variants,
+which do not analyse the unit's bodies) has no resolved types: there such a
+call keeps an edge to each candidate, as does a call that the analysis does
+not reach, and a diagnostic reached through it names both. `actus check`,
+`build` and `test` analyse every unit with types.

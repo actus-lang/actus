@@ -1,4 +1,5 @@
 mod cache;
+mod catalog;
 mod context;
 mod default_registry;
 mod fetch;
@@ -10,6 +11,7 @@ mod service;
 mod trust;
 
 pub use cache::PackageCache;
+pub use catalog::{Catalog, CatalogEntry, CatalogError, read_catalog};
 pub use context::RegistryContext;
 pub use default_registry::DEFAULT_REGISTRY_URL;
 pub use fetch::{
@@ -31,7 +33,8 @@ pub use resolve::{
 pub use service::{
     Accepted, CredentialStore, CurlHttp, DeviceCode, Finding, HttpMethod, HttpRequest,
     HttpResponse, Outcome, STATUS_INTERVAL, STATUS_LIMIT, ServiceHttp, StoredSession,
-    create_session, has_expired, login_client_id, registry_service, request_device_code,
-    revoke_session, service_error, submit_publication, wait_for_github_token, wait_for_outcome,
+    YANK_REASON_LIMIT, check_yank_reason, create_session, has_expired, login_client_id,
+    registry_service, request_device_code, revoke_session, service_error, submit_publication,
+    submit_yank, wait_for_github_token, wait_for_outcome,
 };
 pub use trust::TrustPolicy;

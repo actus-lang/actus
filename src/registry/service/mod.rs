@@ -11,6 +11,7 @@ mod github_device;
 mod http;
 mod publication;
 mod session;
+mod yank;
 
 pub use credentials::{CredentialStore, StoredSession, has_expired};
 pub use github_device::{DeviceCode, request_device_code, wait_for_github_token};
@@ -21,6 +22,7 @@ pub use publication::{
 pub use session::{
     create_session, login_client_id, registry_service, revoke_session, service_error,
 };
+pub use yank::{YANK_REASON_LIMIT, check_yank_reason, submit_yank};
 
 #[cfg(test)]
 mod tests;

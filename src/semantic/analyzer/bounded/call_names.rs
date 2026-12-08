@@ -5,6 +5,7 @@ use crate::ast::{Program, TopLevelDecl};
 use crate::lexer::SourceSpan;
 
 use super::super::super::errors::{SemanticError, SemanticErrorKind};
+use super::super::super::model::{ReceiverCallFact, VerbReceiverCall};
 use super::call_edges::role_key;
 
 /// A call `name(self: ROLE x, ...)` whose name is both a verb that takes `self`
@@ -24,10 +25,22 @@ pub(super) struct CallNames {
     /// Verbs whose first parameter is `self` that are also role methods: the
     /// name of the verb to the `Role::name` of each role method.
     collisions: HashMap<String, Vec<String>>,
+    /// What each call `name(self: ROLE x, ...)` resolved to, by span and name
+    /// (REQ-TYPE-0012); empty before types are resolved.
+    resolved: HashMap<(usize, usize, String), ResolvedTarget>,
     notes: RefCell<Vec<CollisionNote>>,
 }
 
+/// What the analysis resolved a call `name(self: ROLE x, ...)` to.
+#[derive(Clone, Copy, PartialEq)]
+enum ResolvedTarget {
+    Verb,
+    RoleMethod,
+}
+
 impl CallNames {
+    /// The names before types are resolved: a call whose name collides may
+    /// take the verb or the role method.
     pub(super) fn new(program: &Program) -> Self {
         let mut self_verbs = BTreeSet::new();
         let mut collisions = HashMap::new();
@@ -39,11 +52,49 @@ impl CallNames {
                 collisions.insert(name, owners);
             }
         }
-        Self { self_verbs, collisions, notes: RefCell::new(Vec::new()) }
+        Self { self_verbs, collisions, resolved: HashMap::new(), notes: RefCell::new(Vec::new()) }
     }
 
-    pub(super) fn collides(&self, callee: &str) -> bool {
+    /// REQ-EFF-0004: the names once types are resolved, with the target that
+    /// each call `name(self: ROLE x, ...)` took.
+    pub(super) fn resolved(
+        program: &Program,
+        role_method_calls: &[ReceiverCallFact],
+        verb_calls: &[VerbReceiverCall],
+    ) -> Self {
+        let role_methods = role_method_calls.iter().map(|fact| (fact.span, &fact.callee));
+        let verbs = verb_calls.iter().map(|call| (call.span, &call.callee));
+        let resolved = verbs
+            .map(|call| (call, ResolvedTarget::Verb))
+            .chain(role_methods.map(|call| (call, ResolvedTarget::RoleMethod)))
+            .map(|((span, callee), target)| ((span.start, span.end, callee.clone()), target))
+            .collect();
+        Self { resolved, ..Self::new(program) }
+    }
+
+    /// Whether a call `name(self: ROLE x, ...)` can name both a verb and a
+    /// role method, so that only the resolved types tell which one it takes.
+    pub(super) fn has_collisions(&self) -> bool {
+        !self.collisions.is_empty()
+    }
+
+    /// A call of `callee` at `span` whose name collides and that no analysis
+    /// resolved (before types are known) may take the verb or a role method,
+    /// and the graph holds an edge to each.
+    pub(super) fn takes_either(&self, callee: &str, span: SourceSpan) -> bool {
+        self.collisions.contains_key(callee) && self.target(callee, span).is_none()
+    }
+
+    /// REQ-EFF-0004: the call of `callee` at `span` whose name collides
+    /// resolved to the verb and not to a role method, so it is an ordinary
+    /// call.
+    pub(super) fn takes_verb(&self, callee: &str, span: SourceSpan) -> bool {
         self.collisions.contains_key(callee)
+            && self.target(callee, span) == Some(ResolvedTarget::Verb)
+    }
+
+    fn target(&self, callee: &str, span: SourceSpan) -> Option<ResolvedTarget> {
+        self.resolved.get(&(span.start, span.end, callee.to_owned())).copied()
     }
 
     /// BUG-0162: remembers that the call at `span` may take the verb or a role

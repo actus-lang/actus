@@ -7,8 +7,8 @@ use crate::lexer::scan;
 use crate::parser::parse;
 
 use super::{
-    add, build, check, conformance, explain, fix, fmt, lock, login, lsp, mcp, project, publish,
-    test_runner, vendor, version, watch,
+    add, build, catalog, check, conformance, explain, fix, fmt, lock, login, lsp, mcp, project,
+    publish, test_runner, vendor, version, watch, yank,
 };
 
 mod run {
@@ -61,6 +61,10 @@ fn dispatch_command(command: &str, arguments: Vec<String>) -> i32 {
         "publish" => publish::publish_command(arguments),
         "login" => login::login_command(arguments),
         "logout" => login::logout_command(arguments),
+        "whoami" => login::whoami_command(arguments),
+        "search" => catalog::search_command(arguments),
+        "info" => catalog::info_command(arguments),
+        "yank" => yank::yank_command(arguments),
         "watch" => watch::watch_command(arguments),
         "version" => version::version_command(arguments),
         "parse" => parse_command(arguments),
@@ -154,7 +158,7 @@ fn is_help_flag(argument: &str) -> bool {
 }
 
 fn usage_text() -> &'static str {
-    "usage: actus <command> [options]\n\nCommands:\n  new      Create a new Actus project.\n  init     Initialize an existing directory as an Actus project.\n  check    Parse, resolve, and validate without code generation.\n  parse    Parse one source file and print its AST.\n  explain  Explain a diagnostic code, such as E1140.\n  build    Compile an object or executable from a file or project.\n  run      Build and execute a program once.\n  watch    Re-check or rebuild after source changes.\n  test     Discover and run `meta test` verbs.\n  conformance  Report source structure and size conformance.\n  fix      Apply the safe fixes of diagnostics.\n  fmt      Format Actus sources, or check formatting.\n  lsp      Serve the Language Server Protocol over stdio.\n  mcp      Serve the Model Context Protocol over stdio.\n  lock     Resolve registry dependencies into Actus.lock, or validate it.\n  add      Add a registry dependency to Actus.toml and lock it.\n  vendor   Copy the archives of Actus.lock into the project.\n  publish  Publish a package to a registry, or into a local registry.\n  login    Sign in to a registry with GitHub.\n  logout   Sign out of a registry.\n\nRun `actus <command> --help` for command-specific options."
+    "usage: actus <command> [options]\n\nCommands:\n  new      Create a new Actus project.\n  init     Initialize an existing directory as an Actus project.\n  check    Parse, resolve, and validate without code generation.\n  parse    Parse one source file and print its AST.\n  explain  Explain a diagnostic code, such as E1140.\n  build    Compile an object or executable from a file or project.\n  run      Build and execute a program once.\n  watch    Re-check or rebuild after source changes.\n  test     Discover and run `meta test` verbs.\n  conformance  Report source structure and size conformance.\n  fix      Apply the safe fixes of diagnostics.\n  fmt      Format Actus sources, or check formatting.\n  lsp      Serve the Language Server Protocol over stdio.\n  mcp      Serve the Model Context Protocol over stdio.\n  lock     Resolve registry dependencies into Actus.lock, or validate it.\n  add      Add a registry dependency to Actus.toml and lock it.\n  vendor   Copy the archives of Actus.lock into the project.\n  publish  Publish a package to a registry, or into a local registry.\n  login    Sign in to a registry with GitHub.\n  logout   Sign out of a registry.\n  whoami   Show whom the stored sign-in of a registry belongs to.\n  search   Search the package catalog of a registry.\n  info     Show the catalog entry of one package.\n  yank     Yank a published version, or take the yank back.\n\nRun `actus <command> --help` for command-specific options."
 }
 
 /// The help of the commands that work on packages and the lockfile.
@@ -177,6 +181,18 @@ fn package_command_help_text(command: &str) -> Option<&'static str> {
         ),
         "logout" => Some(
             "usage: actus logout [--registry <name or URL>]\n\nSign out of a registry: the registry token is revoked at the service and removed from `credentials.toml` of the Actus home directory. When the service cannot be reached, the failure is reported and the local entry is removed anyway. `--registry` is as for `actus login`.",
+        ),
+        "whoami" => Some(
+            "usage: actus whoami [--registry <name or URL>]\n\nShow whom the stored sign-in of a registry belongs to and until when it is valid: `<login> (github:<account id>) on <registry>, valid until <date>`, or `expired on <date>`. The command reads `credentials.toml` of the Actus home directory only and does not use the network; the token is never printed. Without a stored sign-in it prints `not signed in to <registry>` and exits with status 1. `--registry` is as for `actus login`.",
+        ),
+        "search" => Some(
+            "usage: actus search <word>... [--registry <name or URL>]\n\nSearch the package catalog (`search.json`) of a registry. A package matches when every word occurs, without regard to case, in its name or its description; a package whose name holds more of the words is listed first. Each line is the name, the version and the description of the newest version, which the package author wrote. `--registry` is as for `actus login`; without it the default registry is searched. A registry without `search.json` is an error. `--offline` is refused, because the catalog is read from the registry.",
+        ),
+        "info" => Some(
+            "usage: actus info <owner>/<name> [--registry <name or URL>]\n\nShow the catalog entry of one package, one fact per line: the name, the description, the newest version, the other versions, the runtime, the effects, the repository and the line `add: actus add <owner>/<name>`. It reads the same `search.json` as `actus search`, with the same `--registry`, and refuses `--offline`. A name the catalog does not hold is an error.",
+        ),
+        "yank" => Some(
+            "usage: actus yank <owner>/<name>@<version> [--undo] [--reason <text>] [--registry <name or URL>] [--no-wait] [--offline]\n\nYank a published version, so that a new resolution does not select it; a lockfile that names it still builds, and the archive stays where it is. With `--undo` the yank is taken back. The command sends the request to the service named by the `service` field of the registry's `config.json`, signed in with the token of `actus login`, and waits for the outcome as `actus publish` does: `yanked <owner>/<name> <version>` (or `unyanked`) once the pull request is merged, or `refused` with each finding (exit 1), or `still running` with the address of the pull request when 20 minutes have passed (exit 1). `--no-wait` returns once the service accepted the request and prints its address. `--reason <text>` (at most 500 characters) is written into the body of the pull request for the record, and nowhere else. Only a person signed in with `actus login` can yank: the owner of the package, or for a package of an organisation a publisher that the organisation lists. `--registry` is as for `actus login`. `--offline` refuses to send, because yanking needs the network.",
         ),
         _ => None,
     }
@@ -217,11 +233,10 @@ fn command_help_text(command: &str) -> Option<&'static str> {
         ),
         "lsp" => Some("usage: actus lsp\n\nServe the Language Server Protocol over stdio."),
         "mcp" => Some(
-            "usage: actus mcp [--root <dir>]\n\nServe the Model Context Protocol over stdio, so an agent can ask the compiler about a project. The server reads only below its root: the directory of `--root`, or the directory it is started in. A client that cannot set the working directory passes the project with `--root`, for example `--root ${workspaceFolder}` in VS Code or Cursor. It offers four read-only tools: `check`, `explain`, `binding_state` and `signature`. It never writes a file and runs no program.\n\nMessages are one JSON-RPC message per line on standard input and standard output; nothing else is written to standard output.",
+            "usage: actus mcp [--root <dir>]\n\nServe the Model Context Protocol over stdio, so an agent can ask the compiler about a project. The server reads only below its root: the directory of `--root`, or the directory it is started in. A client that cannot set the working directory passes the project with `--root`, for example `--root ${workspaceFolder}` in VS Code or Cursor. It offers seven tools: `check`, `explain`, `binding_state` and `signature` for the project, and `package_search` and `package_info` for the package catalog of the default registry, which they read over the network; all six are read-only. The seventh, `package_add`, adds a dependency to `Actus.toml` and `Actus.lock` as `actus add` does, and only when the effects of the version are accepted by name; it is the one tool that writes, and the client asks the person to confirm each call. No tool runs a program.\n\nMessages are one JSON-RPC message per line on standard input and standard output; nothing else is written to standard output.",
         ),
-        "lock" | "add" | "vendor" | "publish" | "login" | "logout" => {
-            package_command_help_text(command)
-        }
+        "lock" | "add" | "vendor" | "publish" | "login" | "logout" | "whoami" | "search"
+        | "info" | "yank" => package_command_help_text(command),
         "explain" => Some(
             "usage: actus explain <E####> [--format <human|json>]\n\nPrint the catalog entry of a diagnostic code: what the code means, programs that trigger it and the fix. The catalog is part of this binary, so the command works offline and matches this compiler.\n\nWith `--format json` the entry is one JSON document on standard output with the fields `schema_version`, `command`, `code`, `title` and `markdown` (the entry text unchanged). An argument that is not a code, a code without an entry and a usage error exit with status 2 and plain text on standard error.",
         ),
@@ -262,6 +277,10 @@ mod tests {
             "publish",
             "login",
             "logout",
+            "whoami",
+            "search",
+            "info",
+            "yank",
             "version",
             "explain",
         ] {

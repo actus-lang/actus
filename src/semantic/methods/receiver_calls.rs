@@ -4,7 +4,7 @@ use crate::lexer::SourceSpan;
 use super::super::analyzer::{Analyzer, canonical_type_name};
 use super::super::calls::VerbSignature;
 use super::super::errors::{SemanticError, SemanticErrorKind};
-use super::super::model::{ReceiverCallFact, ReceiverCallTarget};
+use super::super::model::{ReceiverCallFact, ReceiverCallTarget, VerbReceiverCall};
 
 /// The kind of role method a call `name(self: ROLE x, ...)` resolved to.
 enum ReceiverMethodKind {
@@ -35,7 +35,11 @@ impl Analyzer {
         span: SourceSpan,
     ) -> Option<Result<(), SemanticError>> {
         let method = match self.resolve_receiver_method(callee, arguments, span) {
-            Ok(method) => method?,
+            Ok(Some(method)) => method,
+            Ok(None) => {
+                self.record_verb_receiver_call(callee, arguments, span);
+                return None;
+            }
             Err(error) => return Some(Err(error)),
         };
         self.record_receiver_call(callee, span, &method);
@@ -189,6 +193,39 @@ impl Analyzer {
                 name == "self" && canonical_type_name(type_name) == actual
             })
         })
+    }
+
+    /// REQ-TYPE-0012, REQ-MOD-0004: remembers an unqualified call
+    /// `name(self: ROLE x, ...)` that no role method answers and that resolves
+    /// to the plain verb `name` because its `self` parameter takes the type of
+    /// `x`, so the scope check of the calling module knows that the call names
+    /// that verb and is not a role dispatch.
+    fn record_verb_receiver_call(
+        &mut self,
+        callee: &str,
+        arguments: &[Argument],
+        span: SourceSpan,
+    ) {
+        if callee.contains("::") || callee.contains('[') {
+            return;
+        }
+        let takes_verb = arguments
+            .first()
+            .filter(|argument| argument.name.as_deref() == Some("self"))
+            .and_then(|receiver| self.resolved_type_name(&receiver.expression))
+            .is_some_and(|type_name| {
+                self.plain_verb_takes_type(callee, &canonical_type_name(&type_name))
+            });
+        let known = self
+            .model
+            .verb_receiver_calls
+            .iter()
+            .any(|call| call.span == span && call.callee == callee);
+        if takes_verb && !known {
+            self.model
+                .verb_receiver_calls
+                .push(VerbReceiverCall { span, callee: callee.to_owned() });
+        }
     }
 
     fn record_receiver_call(&mut self, callee: &str, span: SourceSpan, method: &ReceiverMethod) {

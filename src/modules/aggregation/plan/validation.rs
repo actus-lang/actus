@@ -5,6 +5,7 @@ use crate::semantic::SemanticModel;
 use crate::target::TargetSpec;
 
 use super::super::collision::{ExternalContract, external_contract};
+use super::super::objects::ModuleObjectOwner;
 use super::super::registry::ROOT_MODULE_PATH;
 use super::super::types::ModuleError;
 use super::super::unit::ModuleUnit;
@@ -71,6 +72,13 @@ pub(crate) fn analyze_compilation_plan(
     for (index, unit) in object_plan.units().iter().enumerate() {
         let targeted = filter_program(unit.program(), target)?;
         let model = validate_program(&targeted)?;
+        if let ModuleObjectOwner::Imported { module_path } = unit.owner() {
+            super::super::scope::check_role_dispatches(
+                &plan.role_dispatch_candidates,
+                module_path,
+                &model,
+            )?;
+        }
         crate::semantic::validate_stack_limit_backend_target(&targeted, target, backend)
             .map_err(|error| ModuleError::Semantic(Box::new(error)))?;
         if index != 0 {
