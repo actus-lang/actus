@@ -10,10 +10,10 @@
 
 Proposed. It decides what [O22] of ADR-0142 left to its own record: the form
 of `search.json` and the tools that read it. The owner took the decisions
-listed under "Decisions taken (2026-12-08)". The rules are labelled [S1] to [S7]. A rule that the
-compiler enforces gets its `REQ-` identifier in the step that implements it, as
-in ADR-0142 and ADR-0143; a rule that only the registry, the extension or the
-website enforces is traced in that repository.
+listed under "Decisions taken (2026-12-08)". The rules are labelled [S1] to
+[S9]. A rule that the compiler enforces gets its `REQ-` identifier in the step
+that implements it, as in ADR-0142 and ADR-0143; a rule that only the registry,
+the extension or the website enforces is traced in that repository.
 
 ## Context
 
@@ -47,10 +47,10 @@ description = "Returns a greeting text; a test package of the registry."
 repository = "https://github.com/magradze/actus-greeting"
 ```
 
-- `description` in `[package]` is optional for every command.
+- [REQ-PKG-0082] `description` in `[package]` is optional for every command.
   It is a string of 1 to 200 characters on one line, without control
   characters; any other value is `E1800` at the value.
-- `actus publish --package` writes `description` to the index
+- [REQ-PKG-0083] `actus publish --package` writes `description` to the index
   line as the key `description`, in the alphabetical place of the keys, when
   the manifest has it, and leaves the key out when it does not. The key is
   optional for a reader of the index: a line without it is valid, and the
@@ -111,7 +111,7 @@ changes what a build resolves.
 
 ### The readers
 
-[S4] `actus search <words>` reads `search.json` of the registry (`--registry`
+[REQ-CLI-0025] [S4] `actus search <words>` reads `search.json` of the registry (`--registry`
 as in `actus login`) and prints one package per line, the name, the version
 and the description, best match first. A package matches when every word
 occurs, without regard to case, in its name or its description; a match in
@@ -121,13 +121,37 @@ the name ranks before a match in the description.
   match and the order of [S4]. A registry without `search.json` is an error
   that names the registry. `--offline` is refused.
 
-[S5] `actus mcp` gains two read-only tools ([O22]):
+[REQ-CLI-0027] [S8] `actus info <owner>/<name>` prints the catalog entry of one package, one
+fact per line: the name, the description, the newest version, the other
+versions, the runtime, the effects and the repository, and the line
+`add: actus add <owner>/<name>`. It reads the same `search.json` as
+`actus search`, with the same `--registry` and the same refusals; a name the
+catalog does not hold is an error that names it.
+
+[REQ-CLI-0026] [S5] `actus mcp` gains two read-only tools ([O22]):
 
 - `package_search` takes `query` and answers the matches of
   [S4] with the fields of [S3]; `package_info` takes `name` and answers its
   catalog entry, with the description in a field marked as text that the
-  author wrote. Neither tool writes a file or changes the manifest; adding a
-  dependency stays `actus add`, which a person runs or confirms.
+  author wrote. Neither tool writes a file or changes the manifest.
+
+[REQ-CLI-0030] [S9] `actus mcp` gains one tool that writes, `package_add`, so that an agent
+that found a package can add it. The project is the participant that the
+action changes, so the tool is built to make the change visible and confirmed:
+
+- It is annotated `readOnlyHint: false`, so the client asks the person before
+  each call; every other tool of the server stays read-only.
+- It takes `name`, an optional `requirement` and `accept_effects`, the list of
+  effects of the version it adds. The call is refused unless `accept_effects`
+  equals the effects of that version in the catalog, so an agent cannot add a
+  package without having read what the package may do.
+- It does what `actus add` does and nothing more: it adds one dependency to
+  `Actus.toml` and locks; it never removes, upgrades or replaces a dependency,
+  and it never selects a yanked version. A key the manifest already uses is
+  refused, and a failed lock leaves the manifest as it was.
+- Its answer names the line it wrote to `Actus.toml` and the version and
+  checksum it locked.
+- Publishing and yanking stay outside the server ([O22]).
 
 [S6] The VS Code extension adds the view **Packages** to the Actus sidebar,
 under the commands: a search box over `search.json`, a list of the matches and,
@@ -143,13 +167,13 @@ site needs no server either.
 ### Steps
 
 1. This record.
-2. The compiler: `description` ([S1]) and `actus search` ([S4]), in one
-   release.
+2. The compiler: `description` ([S1]), `actus search` ([S4]) and
+   `actus info` ([S8]), in one release.
 3. The registry: `search.json` in the job `upload`, and the publish action and
    the verifier pinned to that compiler.
 4. The extension view **Packages**.
 5. The website pages.
-6. The tools of `actus mcp` ([S5]).
+6. The tools of `actus mcp` ([S5], [S9]).
 
 Steps 4 to 6 need only the published `search.json` and may go in any order.
 
@@ -158,7 +182,8 @@ Steps 4 to 6 need only the published `search.json` and may go in any order.
 - A manifest may hold `description` in `[package]`. Today it is an unknown key
   (`E1800`); a package that uses it needs the compiler of step 2, which its
   `minimum_compiler` says.
-- `actus search` is a new command. Nothing else changes in the command line.
+- `actus search` and `actus info` are new commands. Nothing else changes in
+  the command line.
 
 ## Decisions taken (2026-12-08)
 
@@ -172,6 +197,9 @@ Steps 4 to 6 need only the published `search.json` and may go in any order.
 3. **The README in the views:** the extension and the website show it by
    reading the archive of the newest version, as text the author wrote;
    `search.json` does not carry it, so the catalog stays small.
+4. **An agent may add a package through `actus mcp`** ([S9]), with the
+   person's confirmation in the client and the effects accepted by name; it
+   may not remove, upgrade, publish or yank.
 
 ## Alternatives considered
 

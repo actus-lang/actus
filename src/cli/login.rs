@@ -3,8 +3,8 @@ use std::time::Duration;
 
 use crate::cli::terminal_output::{errln, outln};
 use crate::registry::{
-    CredentialStore, CurlHttp, DEFAULT_REGISTRY_URL, ServiceHttp, create_session, login_client_id,
-    registry_service, request_device_code, revoke_session, wait_for_github_token,
+    CredentialStore, CurlHttp, DEFAULT_REGISTRY_URL, ServiceHttp, create_session, has_expired,
+    login_client_id, registry_service, request_device_code, revoke_session, wait_for_github_token,
 };
 
 /// `actus login [--registry <name or URL>]`: signs in to a registry with the
@@ -25,6 +25,43 @@ pub(super) fn logout_command(arguments: impl Iterator<Item = String>) -> i32 {
     let result = parse_registry("logout", arguments)
         .and_then(|registry| sign_out(&registry, &CurlHttp::new()));
     finish(result)
+}
+
+/// `actus whoami [--registry <name or URL>]`: prints whom the stored sign-in of
+/// the registry belongs to and until when it is valid, from `credentials.toml`
+/// alone and without the network. Without a sign-in it exits with status 1.
+/// The token is never printed (ADR-0143 rule P5).
+///
+/// REQ-CLI-0028
+pub(super) fn whoami_command(arguments: impl Iterator<Item = String>) -> i32 {
+    let result = parse_registry("whoami", arguments).and_then(|registry| whoami(&registry));
+    match result {
+        Ok(true) => 0,
+        Ok(false) => 1,
+        Err(message) => {
+            errln!("error: {message}");
+            1
+        }
+    }
+}
+
+/// Prints the sign-in line; false when there is no stored sign-in.
+fn whoami(registry: &str) -> Result<bool, String> {
+    let Some(session) = CredentialStore::from_environment()?.get(registry)? else {
+        outln!("not signed in to {registry}");
+        return Ok(false);
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs());
+    let date = session.expires_at.split('T').next().unwrap_or(&session.expires_at);
+    let validity = if has_expired(&session.expires_at, now) {
+        format!("expired on {date}")
+    } else {
+        format!("valid until {date}")
+    };
+    outln!("{} (github:{}) on {registry}, {validity}", session.login, session.account_id);
+    Ok(true)
 }
 
 fn finish(result: Result<(), String>) -> i32 {
@@ -64,7 +101,7 @@ fn parse_registry(
 
 /// A base URL stays as it is; a name is looked up in `[registries]` of the
 /// manifest at `manifest`.
-fn registry_base_url(value: &str, manifest: &Path) -> Result<String, String> {
+pub(super) fn registry_base_url(value: &str, manifest: &Path) -> Result<String, String> {
     if value.starts_with("https://") || value.starts_with("file://") {
         return Ok(value.to_owned());
     }

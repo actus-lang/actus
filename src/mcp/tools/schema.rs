@@ -2,9 +2,11 @@
 
 use serde_json::{Value, json};
 
-/// The description of one tool. Every tool is read-only, deterministic and
-/// closed: it never changes anything, asks the same question the same way
-/// twice, and reads nothing but the project below the server's root.
+/// The description of one tool. Every tool but `package_add` (which sets its
+/// own annotations) is read-only, deterministic and closed: it never changes
+/// anything, asks the same question the same way twice, and reads nothing but
+/// the project below the server's root (the package tools are marked
+/// open-world with [`open_world`]).
 pub(super) fn tool_description(
     name: &str,
     title: &str,
@@ -26,6 +28,13 @@ pub(super) fn tool_description(
             "openWorldHint": false,
         },
     })
+}
+
+/// Marks a description as one of a tool that reads beyond the project: the
+/// package tools read a registry's catalog over the network.
+pub(super) fn open_world(mut description: Value) -> Value {
+    description["annotations"]["openWorldHint"] = json!(true);
+    description
 }
 
 /// An object schema that allows only the properties it lists.

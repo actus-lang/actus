@@ -173,3 +173,18 @@ fn the_service_of_a_registry_is_an_optional_https_base_url() {
         assert!(error.to_string().contains("`service`"), "{error}");
     }
 }
+
+/// REQ-PKG-0083, REQ-PKG-0015
+#[test]
+fn an_index_line_is_valid_with_or_without_a_description() {
+    use super::index_entry::IndexEntry;
+    let checksum = format!("sha256:{}", "a".repeat(64));
+    let line = |description: &str| {
+        format!(
+            "{{\"compiler\":\"0.6.1\",{description}\"name\":\"work/wire\",\"runtime\":\"core\",\"sha256\":\"{checksum}\",\"version\":\"1.0.0\"}}"
+        )
+    };
+    assert!(IndexEntry::parse(&line("")).is_ok());
+    let entry = IndexEntry::parse(&line("\"description\":\"Frames a wire.\",")).expect("accepted");
+    assert_eq!(entry.package.to_string(), "work/wire");
+}

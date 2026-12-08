@@ -72,6 +72,22 @@ impl RegistryReader {
         format!("{}/index/{}/{}", self.base_url, package.owner(), package.name())
     }
 
+    /// The URL of the catalog `search.json` (ADR-0144 rule S3).
+    ///
+    /// REQ-CLI-0025
+    pub fn search_url(&self) -> String {
+        format!("{}/search.json", self.base_url)
+    }
+
+    /// The bytes of `search.json`. A registry without one is an error for which
+    /// [`IndexError::is_missing`] is true; the catalog is read by
+    /// `registry::catalog`.
+    ///
+    /// REQ-CLI-0025
+    pub fn search_file(&self) -> Result<Vec<u8>, IndexError> {
+        self.fetch(&self.search_url())
+    }
+
     /// Reads `config.json`.
     ///
     /// REQ-PKG-0012

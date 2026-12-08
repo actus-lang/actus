@@ -114,6 +114,13 @@ keyed by the registry URL; the GitHub token is dropped.
 [REQ-CLI-0022] [P5] `actus logout` deletes the registry token locally and
 revokes it at the service.
 
+[REQ-CLI-0028] [P5] `actus whoami [--registry <name or URL>]` prints whom the stored sign-in
+of the registry belongs to and until when it is valid, from `credentials.toml`
+alone, without the network: `<login> (github:<account id>) on <registry>,
+valid until <date>`, or `expired on <date>`. Without a stored sign-in it says
+`not signed in to <registry>` and exits with status 1. It never prints the
+token.
+
 ### The service
 
 [P6] The service is a Cloudflare Worker at `registry.actus-lang.org`, built

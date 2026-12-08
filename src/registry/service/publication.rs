@@ -63,7 +63,21 @@ pub fn submit_publication(
 ) -> Result<Accepted, String> {
     let body =
         serde_json::json!({ "index_line": index_line, "provenance": provenance }).to_string();
-    let request = HttpRequest::new(HttpMethod::Post, &format!("{service}/v1/publications"))
+    post_for_acceptance(http, &format!("{service}/v1/publications"), token, body, "publication")
+}
+
+/// Posts `body` as JSON to `url` with the registry token and reads the 202
+/// answer `{id, url}` that every request of the service which opens a pull
+/// request gives. `what` names the request in the message about a body that
+/// cannot be read.
+pub(super) fn post_for_acceptance(
+    http: &dyn ServiceHttp,
+    url: &str,
+    token: &str,
+    body: String,
+    what: &str,
+) -> Result<Accepted, String> {
+    let request = HttpRequest::new(HttpMethod::Post, url)
         .header("Authorization", &format!("Bearer {token}"))
         .header("Content-Type", "application/json")
         .body(body.into_bytes());
@@ -74,7 +88,7 @@ pub fn submit_publication(
     }
     serde_json::from_slice(&response.body).map_err(|_| {
         format!(
-            "the service accepted the publication (HTTP {}) with an unexpected body",
+            "the service accepted the {what} (HTTP {}) with an unexpected body",
             response.status
         )
     })

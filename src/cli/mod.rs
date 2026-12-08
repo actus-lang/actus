@@ -1,5 +1,6 @@
 mod add;
 mod build;
+mod catalog;
 mod check;
 mod conformance;
 mod diagnostics;
@@ -28,5 +29,6 @@ mod test_runner;
 mod vendor;
 mod version;
 mod watch;
+mod yank;
 
 pub use dispatch::{run, run_with_args};
