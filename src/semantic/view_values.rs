@@ -66,9 +66,21 @@ impl Analyzer {
             .collect()
     }
 
+    /// REQ-VIEW-0094, REQ-OWN-0005, BUG-0217: how a diagnostic names a branch value that is a
+    /// view, or `None`. A `ref x` branch observes `x` and leaves it with its owner, so it is a view
+    /// like `abs result of sub`, unless `x` is a scalar, which is a value (ADR-0126).
     fn branch_view_name(&self, value: &Expr) -> Option<String> {
         if let Some(name) = self.abs_view_result(value) {
             return Some(name);
+        }
+        if let Expr::Borrow { expression, .. } = value
+            && matches!(
+                borrowed_value(expression),
+                Expr::Identifier { .. } | Expr::FieldAccess { .. } | Expr::Index { .. }
+            )
+            && self.is_move_only_aggregate(borrowed_value(expression))
+        {
+            return borrow_name(value);
         }
         let Expr::Identifier { name, span } = value else { return None };
         let index = self.binding(name, *span).ok()?;
@@ -198,8 +210,8 @@ impl Analyzer {
         branch_arms(borrowed_value(value), None, &mut arms);
         let fresh =
             arms.into_iter().find(|(value, block)| self.arm_makes_fresh_owner(value, *block));
-        let Some((fresh, _)) = fresh else { return Ok(()) };
-        let owner = FreshViewOwner { holder, value: describe_fresh(fresh) };
+        let Some((fresh, block)) = fresh else { return Ok(()) };
+        let owner = FreshViewOwner { holder, value: describe_fresh_arm(fresh, block) };
         let kind = SemanticErrorKind::FreshOwnerInViewField(owner);
         let error = SemanticError { kind, span: crate::parser::expression_span(value) };
         if self.returned_expression.is_some() {
@@ -249,6 +261,28 @@ fn owner_made_in(block: &Block, value: &Expr) -> bool {
             if declared == name)
     })
 }
+
+/// How `E1160` names the value of an arm that makes a fresh owner. The rewrite of a `?` that is
+/// the value of an arm binds its payload to a generated owner that the arm declares (BUG-0217);
+/// the message names the `?` that the program wrote, never the generated name.
+fn describe_fresh_arm(value: &Expr, block: Option<&Block>) -> String {
+    let Expr::Identifier { name, .. } = value else { return describe_fresh(value) };
+    let tried = block.and_then(|block| {
+        block.statements.iter().find_map(|statement| match statement {
+            Stmt::OwnerDecl {
+                name: declared, initializer: Expr::Try { expression, .. }, ..
+            } if declared == name && name.starts_with(GENERATED_PREFIX) => Some(expression),
+            _ => None,
+        })
+    });
+    match tried {
+        Some(expression) => format!("the `?` payload of {}", describe_fresh(expression)),
+        None => describe_fresh(value),
+    }
+}
+
+/// The prefix of the name of a local that the rewrite of a nested `?` generates.
+const GENERATED_PREFIX: &str = "__actus_generated_";
 
 /// How `E1160` names the value that makes a fresh owner.
 fn describe_fresh(value: &Expr) -> String {

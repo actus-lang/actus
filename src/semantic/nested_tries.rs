@@ -84,7 +84,7 @@ fn hoist(
     match expression {
         Expr::Try { expression: operand, .. } => hoist_inside(operand, fresh_name, &mut prefix),
         Expr::If { .. } | Expr::Case { .. } if keep_root_conditional => {
-            hoist_in_order(operands_mut(expression), fresh_name, &mut prefix)
+            hoist_in_order(operands_mut(expression), false, fresh_name, &mut prefix)
         }
         _ => hoist_inside(expression, fresh_name, &mut prefix),
     }
@@ -100,7 +100,7 @@ fn hoist_all(mut expressions: Vec<&mut Expr>, fresh_name: &mut dyn FnMut() -> St
         rewrite_logical_tries(expression);
     }
     let mut prefix = Vec::new();
-    hoist_in_order(expressions, fresh_name, &mut prefix);
+    hoist_in_order(expressions, false, fresh_name, &mut prefix);
     prefix
 }
 
@@ -119,7 +119,10 @@ fn hoist_inside(
     let bound_whole = matches!(expression, Expr::Try { .. }) || has_conditional_try(expression);
     match expression {
         Expr::Try { expression: operand, .. } => hoist_inside(operand, fresh_name, prefix),
-        _ => hoist_in_order(operands_mut(expression), fresh_name, prefix),
+        _ => {
+            let fields = holds_field_values(expression);
+            hoist_in_order(operands_mut(expression), fields, fresh_name, prefix)
+        }
     }
     if bound_whole {
         let span = expression_span(expression);
@@ -131,8 +134,18 @@ fn hoist_inside(
 /// Rewrites the operands `operands`, evaluated in this order: the operands
 /// before the last one that holds a `?` are bound when they produce a value,
 /// so they still run first, and the `?`s of that last one are rewritten.
+///
+/// REQ-CLEAN-0047, REQ-VIEW-0098, BUG-0217: when the operands are the fields
+/// of a struct literal or the payload of a constructor (`fields`), a last
+/// operand that is a conditional with a `?` in an arm stays where the program
+/// wrote it, and only its condition or subject is rewritten. The field or
+/// payload takes part in the action with its own role: an `abs` field only
+/// observes, so a generated `erg` owner of the whole conditional would be a
+/// participant that the program never wrote, and it would hide each arm from
+/// the field rule. Its arms become blocks of their own (`value_arms`).
 fn hoist_in_order(
     mut operands: Vec<&mut Expr>,
+    fields: bool,
     fresh_name: &mut dyn FnMut() -> String,
     prefix: &mut Vec<Stmt>,
 ) {
@@ -144,7 +157,28 @@ fn hoist_in_order(
             **operand = bind(value, span, fresh_name, prefix);
         }
     }
-    hoist_inside(operands[last], fresh_name, prefix);
+    let last = &mut *operands[last];
+    if fields && is_conditional_with_try(last) {
+        hoist_in_order(operands_mut(last), false, fresh_name, prefix);
+    } else {
+        hoist_inside(last, fresh_name, prefix);
+    }
+}
+
+/// Whether `expression` is an `if` or a `case` with a `?` in an arm, which
+/// stays in place as the value of a field or a payload.
+pub(super) fn is_conditional_with_try(expression: &Expr) -> bool {
+    matches!(expression, Expr::If { .. } | Expr::Case { .. }) && has_conditional_try(expression)
+}
+
+/// Whether the operands of `expression` are the fields of a struct literal or
+/// the payload of a constructor.
+pub(super) fn holds_field_values(expression: &Expr) -> bool {
+    match expression {
+        Expr::StructLit { .. } | Expr::Constructor { .. } => true,
+        Expr::Call { callee, .. } => callee.starts_with(|first: char| first.is_ascii_uppercase()),
+        _ => false,
+    }
 }
 
 /// Binds `value` to a new generated `erg` local and returns the read of it.

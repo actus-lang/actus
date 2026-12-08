@@ -88,8 +88,9 @@ as `-> abs Buffer` (REQ-VIEW-0062); any other origin is rejected as ADR-0021
 rejects it.
 
 [REQ-VIEW-0094] [B7] An `if` or `case` value with a branch that yields a view
-(a `raw_slice` result, a verb's `abs` result, or an `abs` binding of a type
-that is not a scalar) is a view. The action is the choice between the
+(a `raw_slice` result, a verb's `abs` result, an `abs` binding of a type that
+is not a scalar, or `ref` of a binding, field or element of such a type, bug
+#217) is a view. The action is the choice between the
 branches, and the value that leaves it is a window onto whatever the taken
 branch observed, so whoever holds it observes every one of those origins.
 Its origins are the origins of all the branches that yield a view. It is
@@ -314,3 +315,67 @@ c false:  a = Active + Frozen                           view observes a
 The fix the diagnostic asks for writes the owner before the choice:
 `erg made = make_result()?; abs view = ref if c { ref made } else { ref a };`
 The scope of `made` releases it, and `view` releases nothing.
+
+## 2026-12-08: a `ref` branch is a view, and a field sees its arms (bug #217)
+
+`erg held = Held { b: if c { make_result()? } else { ref a } };` was accepted
+and leaked 26 bytes. Two gaps let it through.
+
+The first is in [B7]. A branch `ref a` observes the owner `a`, which keeps
+its buffer: the branch hands nobody a new owner, it is a window onto `a`. That
+is a view (REQ-OWN-0005: a `ref` borrow is a view, and `erg copy = ref a;` is
+already `E1019`). [B7] listed a `raw_slice` result, a verb's `abs` result and
+an `abs` binding as the branch values that are views, and left `ref a` out. So
+`erg x = if c { make() } else { ref a };` and `erg x = if c { ref a } else {
+ref b };` were accepted: `x` became an owner of `a`'s buffer on one path, and
+both `x` and `a` released it (a double free). And an `abs` binding of `if c {
+ref a } else { ref b }` froze neither `a` nor `b`, so `drop(a)` while the
+binding lived was accepted and the binding read freed memory.
+
+The second is in the rewrite of a nested `?` (REQ-CLEAN-0047). A conditional
+with a `?` in an arm that is the value of a field was bound as a whole to a
+generated `erg` owner, and the field observed that owner. The field rule
+(REQ-VIEW-0098) saw a name, not the arms, and the generated owner was a
+participant the program never wrote: on the path of `ref a` it owned `a`'s
+buffer.
+
+The decision:
+
+- REQ-VIEW-0094 ([B7] above) is read with `ref x` among the branch values that are views,
+  for `x` of a type that is not a scalar (a scalar is a value, ADR-0126). A
+  value with such a branch is rejected in every owner position with `E1019`,
+  and an `abs` binding or an `abs` field that holds it freezes every `x`, so
+  `drop(a)` while it lives is rejected with `E1009`.
+- A conditional with a `?` in an arm that is the value of a field of a struct
+  literal or of the payload of a constructor stays where the program wrote it,
+  when it is the last operand of the literal that holds a `?`. Its arms become
+  blocks of their own (REQ-CLEAN-0048), and a `?` that is the value of an arm
+  is bound to an owner that the arm declares, which makes the arm fresh
+  (REQ-VIEW-0098). The field takes part with its own role: an `abs` field sees
+  each arm, an `erg` field receives the value of the arm that ran. A
+  conditional followed by a later operand with a `?` is still bound first, so
+  that the order of evaluation does not change; it is then an owner position
+  like any `erg` binding.
+
+What changes:
+
+- Rejected with `E1019`: `erg x = if c { make() } else { ref a };`,
+  `erg x = if c { ref a } else { ref b };`, and an owning field or payload
+  whose value is such an `if` or `case`.
+- Rejected with `E1009`: `abs view = ref if c { ref a } else { ref b };
+  drop(a);` while `view` is used afterwards, and the same with an `abs` field.
+- Rejected with `E1160`: `Held { b: if c { make_result()? } else { ref a } }`
+  and `Held { b: if c { make_result()? } else { make() } }`, which leaked; the
+  message names the `?` payload of the call to `make_result`.
+- Accepted and released correctly: `Held { b: if c { check()?; ref a } else {
+  ref b } }`, which double freed. The field observes `a` or `b`, both stay
+  frozen while `held` lives, and no participant releases anything that another
+  owner keeps.
+
+States, for `erg held = Held { b: if c { check()?; ref a } else { ref b } }`:
+
+```text
+c true:   held.b observes a      a, b = Active + Frozen   nothing to release
+c false:  held.b observes b      a, b = Active + Frozen   nothing to release
+check fails: returns early       a, b released at the exit, held never built
+```

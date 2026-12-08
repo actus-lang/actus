@@ -59,7 +59,8 @@ which copies the value.
 
 An `abs` field observes a value that another owner keeps, so its value cannot
 be a fresh owner: `Held { b: make() }`, `Held { b: Buffer[3] }`, or an `if` or
-`case` with a branch that makes a new buffer, is rejected with `E1160`. No
+`case` with a branch that makes a new buffer (a branch whose value is a `?`
+included), is rejected with `E1160`. No
 participant would own that buffer, so nothing would release it. Bind the value
 to an `erg` binding first and let the field observe it:
 `erg buffer = make(); erg held = Held { b: buffer };`. A value of a type that

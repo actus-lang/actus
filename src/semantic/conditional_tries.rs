@@ -42,9 +42,43 @@ pub(super) fn value_arms<'a>(
     };
     let mut arms = Vec::new();
     if expression_has_try(root) {
-        conditional_arms(root, linear, fresh_name, &mut arms);
+        if matches!(root, Expr::If { .. } | Expr::Case { .. }) {
+            conditional_arms(root, linear, fresh_name, &mut arms);
+        } else {
+            field_arms(root, fresh_name, &mut arms);
+        }
     }
     arms
+}
+
+/// REQ-CLEAN-0048, BUG-0217: prepares the arms of every conditional with a `?`
+/// that the rewrite kept as the value of a field or a payload
+/// (`nested_tries::hoist_in_order`), in nested struct literals and
+/// constructors too. The conditional is bound later, by the lowering, to a
+/// binding that receives its value, so its arms are prepared like the arms of
+/// a value an owner receives.
+fn field_arms<'a>(
+    expression: &'a mut Expr,
+    fresh_name: &mut dyn FnMut() -> String,
+    arms: &mut Vec<&'a mut Block>,
+) {
+    if !super::nested_tries::holds_field_values(expression) {
+        return;
+    }
+    let values: Vec<&mut Expr> = match expression {
+        Expr::StructLit { fields, .. } => fields.iter_mut().map(|field| &mut field.value).collect(),
+        Expr::Constructor { arguments, .. } | Expr::Call { arguments, .. } => {
+            arguments.iter_mut().map(|argument| &mut argument.expression).collect()
+        }
+        _ => Vec::new(),
+    };
+    for value in values {
+        if super::nested_tries::is_conditional_with_try(value) {
+            conditional_arms(value, true, fresh_name, arms);
+        } else {
+            field_arms(value, fresh_name, arms);
+        }
+    }
 }
 
 /// REQ-CLEAN-0047, REQ-CLEAN-0082, BUG-0216: the conditional that an `abs` binding observes,

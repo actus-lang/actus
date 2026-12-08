@@ -433,9 +433,13 @@ branch. A value whose branches all yield views is accepted.
 Whether a type owns a resource is judged by role: an `abs` field observes and
 owns nothing. A struct whose fields are all `abs`, or hold no resource, owns no
 resource, so `Outer { h: Held { b: ref a } }` is accepted. A pack holds only
-scalars and is not affected. A value with a `?` is not affected either: the
-statement is rewritten first, so a generated `erg` local owns the payload and
-the field observes that local. Inside a `return`, the check of the returned
+scalars and is not affected. A `?` that is the whole value of the field
+(`Held { b: make_result()? }`) is not affected either: the statement is
+rewritten first, so a generated `erg` local owns the payload and the field
+observes that local. A `?` that is the value of an arm of an `if` or `case`
+makes that arm fresh (ADR-0146, 2026-12-08, bug #217): `Held { b: if c {
+make_result()? } else { make() } }` is rejected like the same value without the
+`?`. Inside a `return`, the check of the returned
 value runs first, so a returned holder of a temporary keeps its `E1018`
 (REQ-DIAG-0001).
 

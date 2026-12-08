@@ -236,3 +236,23 @@ fn a_fresh_buffer_bound_first_and_viewed_by_an_abs_binding_is_released_once() {
     );
     assert_clean_run("bound-first-view", &source, "4\n5\n3\n3\n4\n3\n");
 }
+
+/// An `abs` field whose value is an `if` with a `?` in an arm and `ref` branches observes one of
+/// two owners and releases nothing; it double freed before. The `?` returns early with both owners
+/// released once.
+/// REQ-VIEW-0094, REQ-CLEAN-0047, REQ-CLEAN-0048, BUG-0217
+#[test]
+fn an_abs_field_of_ref_branches_with_a_try_in_an_arm_releases_nothing() {
+    let source = "struct Held { abs b: Buffer, } \
+         verb check(erg ok: Bool) -> Result[Int, Int] { if ok { return Ok(1); } return Err(9); } \
+         verb run(erg flag: Bool, erg ok: Bool) -> Result[Int, Int] { \
+         erg a = Buffer[3]; erg b = Buffer[5]; \
+         erg held = Held { b: if flag { check(ok: ok)?; ref a } else { ref b }, }; \
+         return Ok(buffer_length(buffer: abs held.b)); } \
+         verb show(erg result: Result[Int, Int]) { \
+         println(int: case result { Result.Ok(n) => n, Result.Err(e) => e, }); } \
+         verb main() -> Int { show(result: run(flag: true, ok: true)); \
+         show(result: run(flag: false, ok: true)); show(result: run(flag: true, ok: false)); \
+         return 0; }\n";
+    assert_clean_run("ref-branch-field", source, "3\n5\n9\n");
+}
