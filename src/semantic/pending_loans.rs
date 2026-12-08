@@ -5,7 +5,7 @@ use super::analyzer::Analyzer;
 use super::calls::VerbSignature;
 use super::calls::shapes::argument_span;
 use super::errors::{SemanticError, SemanticErrorKind};
-use super::loans::{field_loan_path, paths_overlap};
+use super::loans::{ELEMENT_PLACE, field_loan_path, loan_place_path, paths_overlap};
 use crate::ast::{Argument, Expr, Role};
 use crate::lexer::SourceSpan;
 
@@ -28,7 +28,7 @@ impl Analyzer {
                 continue;
             }
             let Some(root) = self.root_binding_index(&argument.expression) else { continue };
-            let path = field_loan_path(&argument.expression).unwrap_or_default();
+            let path = loan_place_path(&argument.expression);
             self.reject_write_to_pending_loan(root, &path, argument_span(argument))?;
             lent.push((root, path));
         }
@@ -43,7 +43,8 @@ impl Analyzer {
 
     /// REQ-VIEW-0046: an assignment, a mutation, a drop or a new `ins` loan
     /// of `path` in the binding `index` is rejected while an enclosing call
-    /// lends an overlapping path of that binding with `ins`.
+    /// lends an overlapping path of that binding with `ins`; the whole binding
+    /// overlaps every field of it (BUG-0213).
     pub(super) fn reject_write_to_pending_loan(
         &self,
         index: usize,
@@ -74,10 +75,13 @@ impl Analyzer {
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
         let Some(root) = self.root_binding_index(object) else { return Ok(()) };
-        let mut path = field_loan_path(object).unwrap_or_default();
-        if !field.is_empty() {
-            path = if path.is_empty() { field.to_owned() } else { format!("{path}.{field}") };
-        }
+        let path = match (field_loan_path(object), field.is_empty()) {
+            (Some(path), true) => path,
+            (Some(path), false) if path.is_empty() => field.to_owned(),
+            (Some(path), false) => format!("{path}.{field}"),
+            (None, true) => ELEMENT_PLACE.to_owned(),
+            (None, false) => field.to_owned(),
+        };
         self.reject_write_to_pending_loan(root, &path, span)
     }
 }

@@ -213,6 +213,19 @@ sentence; the caller writes two calls, or a copy, to give it two.
   (ADR-0126), do not conflict, and the existing E1065, E1005 and E1016 cases
   of this ADR are unchanged.
 
+### 2026-12-08: the whole of a binding overlaps each of its fields (bug #213)
+
+A participant lent whole with `ins` is the owner and every field inside it.
+REQ-VIEW-0053 and REQ-VIEW-0046 reject a second loan, a view or a write of the
+same participant during the call, and a field of it is part of that
+participant. The analyzer compared the empty path of the whole binding with a
+field path as two disjoint fields, so `f(whole: ins p, seen: abs p.a)`, the
+reverse order, `f(part: ins p.a, whole: abs p)`, and a write to `p.a` (or to the
+whole `p` while `p.a` is lent) in another argument of the lending call were
+accepted. The whole binding now overlaps every field path of it in both
+checks; the rules themselves are unchanged. Two different fields still do not
+overlap, and a place reached through an element is compared as before.
+
 ## Consequences
 
 Actus can express composable mutating helpers without ownership transfer or

@@ -12,7 +12,8 @@ use crate::ast::{Argument, Expr, Role};
 type PendingExclusiveLoan = (usize, usize, String, usize, crate::lexer::SourceSpan);
 
 impl Analyzer {
-    /// REQ-VIEW-0053: one root resource cannot receive overlapping loans in one call.
+    /// REQ-VIEW-0053: one root resource cannot receive overlapping loans in one call; a loan or a
+    /// view of the whole binding overlaps every field of it (BUG-0213).
     fn validate_exclusive_aliases(
         &self,
         arguments: &[Argument],
@@ -26,7 +27,7 @@ impl Analyzer {
                 continue;
             }
             let Some(root) = self.root_binding_index(&argument.expression) else { continue };
-            let path = field_loan_path(&argument.expression).unwrap_or_default();
+            let path = loan_place_path(&argument.expression);
             if let Some((previous_path, previous_role)) = roots.get(&root)
                 && paths_overlap(previous_path, &path)
                 && (previous_role == "ins" || *role == Role::Ins)
@@ -81,9 +82,7 @@ impl Analyzer {
             let conflict = seen.iter().find(|(other, other_path, other_role)| {
                 *other == root
                     && (**other_role == Role::Abs) != (*role == Role::Abs)
-                    && (other_path.is_empty()
-                        || path.is_empty()
-                        || paths_overlap(other_path, &path))
+                    && paths_overlap(other_path, &path)
             });
             if let Some((_, _, other_role)) = conflict {
                 let handed_over = if *role == Role::Abs { *other_role } else { role };
@@ -231,8 +230,21 @@ pub(super) fn field_loan_path(expression: &crate::ast::Expr) -> Option<String> {
     }
 }
 
+/// The path that a loan or a write takes of its root binding: the field path, empty for the whole
+/// binding, or [`ELEMENT_PLACE`] for a place reached through an element, which is not split by
+/// element and overlaps only the whole binding and other element places.
+pub(super) fn loan_place_path(expression: &crate::ast::Expr) -> String {
+    field_loan_path(expression).unwrap_or_else(|| ELEMENT_PLACE.to_owned())
+}
+
+pub(super) const ELEMENT_PLACE: &str = "[]";
+
+/// REQ-VIEW-0046, REQ-VIEW-0053: an empty path is the whole binding and overlaps every field path
+/// of it (BUG-0213); two field paths overlap when one is the other or a field inside it.
 pub(super) fn paths_overlap(left: &str, right: &str) -> bool {
-    left == right
+    left.is_empty()
+        || right.is_empty()
+        || left == right
         || left.strip_prefix(right).is_some_and(|suffix| suffix.starts_with('.'))
         || right.strip_prefix(left).is_some_and(|suffix| suffix.starts_with('.'))
 }

@@ -402,3 +402,59 @@ fn accepts_disjoint_fields_other_participants_and_scalars_in_one_call() {
         analyze_observing(call).unwrap_or_else(|error| panic!("{label}: {:?}", error.kind));
     }
 }
+
+/// Verbs that lend or view a whole `Pair` next to one of its fields.
+const WHOLE_AND_FIELD: &str = "struct Pair { erg a: Buffer, erg b: Buffer, } \
+     struct Rows { erg items: Array[Buffer, 2], erg name: Buffer, } \
+     verb ins_look(ins whole: Pair, abs seen: Buffer) -> Int { return 0; } \
+     verb look_ins(abs seen: Buffer, ins whole: Pair) -> Int { return 0; } \
+     verb ins_field(ins part: Buffer, abs whole: Pair) -> Int { return 0; } \
+     verb lend(ins whole: Pair, erg n: Int) -> Int { return 0; } \
+     verb lend_part(ins part: Buffer, erg n: Int) -> Int { return 0; } \
+     verb slot_and_name(ins slot: Buffer, abs name: Buffer) -> Int { return 0; } \
+     verb two_fields(ins a: Buffer, ins b: Buffer) -> Int { return 0; }";
+
+fn analyze_whole_and_field(
+    call: &str,
+) -> Result<actus::semantic::SemanticModel, actus::semantic::SemanticError> {
+    analyze_source(&format!(
+        "{WHOLE_AND_FIELD} verb main() -> Int {{ erg p = Pair {{ a: Buffer[1], b: Buffer[1], }}; \
+         erg r = Rows {{ items: Array[Buffer, 2](), name: Buffer[1], }}; erg n = {call}; return 0; }}"
+    ))
+}
+
+/// REQ-VIEW-0053, BUG-0213
+#[test]
+fn a_loan_of_the_whole_binding_overlaps_a_view_or_loan_of_its_field() {
+    for call in [
+        "ins_look(whole: ins p, seen: abs p.a)",
+        "look_ins(seen: abs p.a, whole: ins p)",
+        "ins_field(part: ins p.a, whole: abs p)",
+    ] {
+        assert_loan_alias(analyze_whole_and_field(call), "p");
+    }
+}
+
+/// REQ-VIEW-0046, BUG-0213
+#[test]
+fn a_write_to_a_field_or_the_whole_of_a_lent_binding_overlaps_the_loan() {
+    for call in [
+        "lend(whole: ins p, n: if true { p.a = Buffer[3]; 1 } else { 2 })",
+        "lend(whole: ins p, n: if true { append(p.a, 1u8); 1 } else { 2 })",
+        "lend_part(part: ins p.a, n: if true { p = Pair { a: Buffer[1], b: Buffer[1], }; 1 } else { 2 })",
+    ] {
+        assert_loan_alias(analyze_whole_and_field(call), "p");
+    }
+}
+
+/// REQ-VIEW-0046, REQ-VIEW-0053, BUG-0213
+#[test]
+fn disjoint_fields_and_element_places_still_do_not_overlap() {
+    for call in [
+        "two_fields(a: ins p.a, b: ins p.b)",
+        "lend_part(part: ins p.a, n: if true { p.b = Buffer[2]; 1 } else { 2 })",
+        "slot_and_name(slot: ins r.items[0], name: abs r.name)",
+    ] {
+        analyze_whole_and_field(call).unwrap_or_else(|error| panic!("{call}: {:?}", error.kind));
+    }
+}
