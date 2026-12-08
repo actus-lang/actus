@@ -130,12 +130,18 @@ mod pattern_ownership;
 mod place_replacements;
 #[path = "semantic/raw_slice_views.rs"]
 mod raw_slice_views;
+#[path = "semantic/realtime_recursion.rs"]
+mod realtime_recursion;
 #[path = "semantic/reassignment.rs"]
 mod reassignment;
+#[path = "semantic/receiver_call_recursion.rs"]
+mod receiver_call_recursion;
 #[path = "semantic/receiver_calls.rs"]
 mod receiver_calls;
 #[path = "semantic/repr.rs"]
 mod repr;
+#[path = "semantic/resolved_call_budget.rs"]
+mod resolved_call_budget;
 #[path = "semantic/roles.rs"]
 mod roles;
 #[path = "semantic/scalar_values.rs"]

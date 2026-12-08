@@ -30,12 +30,23 @@ impl<'a> CallContext<'a> {
         Self { performance_prefix, dynamic_roles, names }
     }
 
-    /// The call target of `receiver.method()`: the role when the receiver is a
-    /// `dynamic` parameter, so another role's method of the same name is not
-    /// mistaken for it.
-    fn method_target(&self, receiver: &Expr, method: &str) -> String {
+    /// The call target of `method(self: ROLE receiver, ...)`: the role when
+    /// the receiver is a `dynamic` parameter, so another role's method of the
+    /// same name is not mistaken for it.
+    ///
+    /// REQ-EFF-0004, BUG-0205: inside a performed method, a call that the
+    /// analysis resolved takes the method of the type it resolved to (a
+    /// `@performed::Type::method` target), or, for a generic or `dynamic`
+    /// receiver, every method that may answer it. Only a call that no analysis
+    /// resolved keeps the method of the same `perform`.
+    fn method_target(&self, receiver: &Expr, method: &str, span: SourceSpan) -> String {
         if let Some(prefix) = self.performance_prefix {
-            return format!("{prefix}::{method}");
+            if let Some(type_name) = self.names.performed_type(method, span) {
+                return format!("@performed::{type_name}::{method}");
+            }
+            if !self.names.is_resolved(method, span) {
+                return format!("{prefix}::{method}");
+            }
         }
         match receiver {
             Expr::Identifier { name, .. } if self.dynamic_roles.contains_key(name.as_str()) => {
@@ -200,7 +211,7 @@ fn method_expression_calls(
     span: SourceSpan,
     context: &CallContext<'_>,
 ) -> Vec<(String, SourceSpan)> {
-    let callee = context.method_target(receiver, method);
+    let callee = context.method_target(receiver, method, span);
     std::iter::once((callee, span))
         .chain(expression_calls(receiver, context))
         .chain(

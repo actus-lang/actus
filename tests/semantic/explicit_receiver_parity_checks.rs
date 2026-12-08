@@ -68,12 +68,13 @@ fn performed_steps(first: &str, second: &str) -> String {
     format!(
         "{STEPS}perform Step for S {{ \
          meta bounded(max_call_depth: 8u32) verb first(abs self: S) -> Int {{ {first} }} \
-         meta bounded(max_call_depth: 8u32) verb second(abs self: S) -> Int {{ {second} }} }} \
+         meta bounded(max_call_depth: 7u32) verb second(abs self: S) -> Int {{ {second} }} }} \
          verb main() -> Int {{ return 0; }}"
     )
 }
 
 /// ADR-0095
+/// REQ-EFF-0004, BUG-0204
 #[test]
 fn a_bounded_role_method_that_calls_itself_is_rejected() {
     assert_outcome(

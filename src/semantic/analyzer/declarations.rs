@@ -1,6 +1,6 @@
 use crate::ast::{DispatchMode, GenericParam, Param, Program, ReturnType, Role, TopLevelDecl};
 
-use super::super::analyzer::Analyzer;
+use super::super::analyzer::{Analyzer, canonical_type_name};
 use super::super::calls::VerbSignature;
 use super::super::errors::{SemanticError, SemanticErrorKind};
 
@@ -131,6 +131,7 @@ impl Analyzer {
                 if perform.module_import {
                     continue;
                 }
+                self.current_performance_target = Some(canonical_type_name(&perform.target));
                 for method in &perform.methods {
                     let parameters = method.generic_parameters.clone();
                     self.current_generic_owner =
@@ -140,6 +141,7 @@ impl Analyzer {
                     })?;
                     self.current_generic_owner = None;
                 }
+                self.current_performance_target = None;
             }
         }
         Ok(())
