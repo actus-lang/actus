@@ -7,6 +7,7 @@ mod loops;
 mod lowering;
 mod provider;
 mod statements;
+mod try_exits;
 mod try_value;
 mod value;
 mod value_state;

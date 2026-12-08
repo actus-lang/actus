@@ -271,6 +271,18 @@ pub trait BackendExpressionProvider {
         Ok(value)
     }
 
+    /// The `Err` value that a `?` whose operand is `source` returns from the
+    /// verb, in the layout of the verb's own `Result` (BUG-0220). A provider
+    /// without that layout returns `source` as it is.
+    fn lower_try_error_value(
+        &mut self,
+        source: BackendValueId,
+        _span: SourceSpan,
+        _instructions: &mut Vec<BackendInstruction>,
+    ) -> Result<BackendValueId, BackendContractError> {
+        Ok(source)
+    }
+
     fn coerce_value_to_type(
         &mut self,
         value: BackendValueId,
