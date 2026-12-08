@@ -167,14 +167,14 @@ fn a_stack_limit_root_does_not_reach_a_verb_its_call_does_not_take() {
 /// The call takes the role method, so the recursion of the verb
 /// `probe` is not on a path of the `bounded` root.
 ///
-/// REQ-EFF-0004, BUG-0162
+/// REQ-EFF-0004, BUG-0162, BUG-0204
 #[test]
 fn a_bounded_root_does_not_reach_a_verb_its_call_does_not_take() {
     let source = format!(
         "{PROBE}perform Probe for B {{ meta bounded(max_call_depth: 4u32) \
          verb probe(abs self: B) -> Int {{ return 2; }} }} \
          verb probe(abs self: A) -> Int {{ return probe(self: abs self); }} \
-         meta bounded(max_call_depth: 4u32) verb run(abs b: B) -> Int {{ \
+         meta bounded(max_call_depth: 5u32) verb run(abs b: B) -> Int {{ \
          return probe(self: abs b); }} verb main() -> Int {{ return 0; }}"
     );
     assert_eq!(diagnostic(&source), ("accepted".to_owned(), String::new()));

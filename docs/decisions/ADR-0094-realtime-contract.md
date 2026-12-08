@@ -47,3 +47,22 @@ effect-rejection, unbounded-loop, floating-point, formatter, and LSP fixtures.
 Diagnostics are stable: E1125 for forbidden effects, E1126 for unbounded
 loops, E1127 for floating point, E1128 for a missing role realtime contract,
 and E1129 for unbounded direct recursion.
+
+## 2026-12-08: a realtime verb reaches no recursive call path
+
+Bug #206. The contract refused only a verb that calls itself. A realtime verb
+`f` that calls `g`, which calls `f` again, re-enters the same action with no
+declared depth, exactly as a direct self-call does: `f`, the owner that acts,
+is suspended at its call of `g` and is started again before it resumes, and
+every participant it holds in the `erg`, `abs` and `ins` roles stays
+suspended or frozen for as long as the path repeats. Whether the path runs
+through one verb, through several, through a verb without the contract or
+through a role method does not change who takes part or in which state, so
+it does not change the answer. The contract now reads the call graph of
+`meta bounded` (ADR-0095), in which each call has the edge of the verb or
+role method it resolves to (REQ-EFF-0004).
+
+- [REQ-EFF-0005] A verb or performed method declared `meta realtime` reaches
+  no recursive call path: no path of calls from it, through verbs and role
+  methods with or without the contract, returns to a verb or method already
+  on the path. Such a path is refused with E1129 at the call that closes it.

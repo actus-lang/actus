@@ -4,7 +4,7 @@ use crate::semantic::OwnershipCause;
 
 use super::analyzer::Analyzer;
 use super::errors::{SemanticError, SemanticErrorKind};
-use super::model::{ArgumentRoleFact, ArgumentRoleSource};
+use super::model::{ArgumentRoleFact, ArgumentRoleSource, ReceiverCallTarget};
 use super::shapes::{argument_span, integer_literal_takes_type};
 use super::state::OwnershipState;
 use super::{VerbSignature, shapes};
@@ -215,15 +215,19 @@ impl Analyzer {
         Ok(())
     }
 
+    /// Analyses a call whose signature is known. `role_method` is the role
+    /// method the call resolved to (REQ-TYPE-0012), `None` for a call of a
+    /// verb.
     pub(in crate::semantic) fn visit_call_with_signature(
         &mut self,
         callee: &str,
         arguments: &[Argument],
         span: SourceSpan,
         signature: &VerbSignature,
+        role_method: Option<&ReceiverCallTarget>,
     ) -> Result<(), SemanticError> {
         self.reject_void_call_value(callee, signature, span)?;
-        self.validate_effects(callee, signature, span)?;
+        self.validate_effects(callee, signature, role_method, span)?;
         let discarded = self.discarded_expression;
         self.discarded_expression = false;
         let parameter_indices = self.bind_arguments(callee, signature, arguments, span)?;

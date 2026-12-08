@@ -117,7 +117,7 @@ impl Analyzer {
                 span: type_name.span,
             });
         }
-        self.visit_call_with_signature(&lookup_name, arguments, span, &signature)
+        self.visit_call_with_signature(&lookup_name, arguments, span, &signature, None)
     }
 
     fn visit_scalar_copy_call(

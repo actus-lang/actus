@@ -34,7 +34,9 @@ The compiler also rejects:
 - an unbounded `loop`;
 - floating-point literals or operations;
 - floating-point parameter, return, local, or call-result types;
-- direct self-recursion without a statically declared depth bound;
+- a recursive call path without a statically declared depth bound: a call of
+  itself, or a path of calls through other verbs or role methods that comes
+  back to a verb already on it;
 - a role implementation that omits `meta realtime` when the role method has
   declared it.
 
@@ -60,4 +62,4 @@ Diagnostics:
 - E1126 — unbounded `loop`;
 - E1127 — floating-point use;
 - E1128 — missing realtime role implementation contract.
-- E1129 — unbounded direct recursion.
+- E1129 — a recursive call path without a bound.

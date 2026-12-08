@@ -125,6 +125,36 @@ change; the graph only follows the action the call performs.
   and a role method has its graph contracts checked after its verbs are
   analysed, with the resolved target of each call; every other program has the
   same graph before types are known and is checked before, as until now.
+  The direct-recursion check of `meta bounded` and of `meta realtime`
+  (ADR-0094) reads the same resolved target: a call is a recursion of the verb
+  being analysed only when it takes that verb itself, or, in a performed
+  method, the method that the same `perform` target performs or a role method
+  of a generic or `dynamic` receiver, which may dispatch to it. A call that
+  takes a verb or a role method of another declaration of the same name is a
+  call of another verb, with the rules of every such call. Inside a performed
+  method, a call `name(self: ROLE x, ...)` has the edge of the method
+  performed for the type of `x`, which is the method of the same `perform`
+  only when `x` has its type; a call through a generic or `dynamic` receiver
+  has an edge to every method that may answer it. The budget of a call is
+  the contract of the declaration it resolves to: the role method that it
+  takes, or the verb.
+
+Bug #203. The same name decided the direct-recursion check: a bounded or
+realtime verb `seek` that hands `b` to the role method `seek` of `B` was
+refused as calling itself, although the participant in the `self` role sends
+the action to another declaration and the verb is never re-entered.
+
+Bug #204. The budget of a call was read from the verb of the callee's name:
+a call that took a role method cost the contract of a verb of that name, or
+one call of depth one when no verb had the name, whatever the method itself
+declares. The action the call performs is the method's, so its cost is.
+
+Bug #205. Inside a performed method, every call `name(self: ROLE x, ...)` had
+an edge to the method of the same `perform`, even when `x` has another type
+and the action is performed by that type's method. A method of `B` that hands
+a `C` to `seek` was refused as calling itself. Such a program has its graph
+contracts checked after its verbs are analysed, as for a call whose name
+collides.
 
 The standalone check of an imported unit before its declarations are lowered
 (the library entry point `analyze_with_imports` and its target variants,

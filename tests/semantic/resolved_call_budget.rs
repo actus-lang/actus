@@ -1,0 +1,141 @@
+//! A call `name(self: ROLE x, ...)` is costed and linked by the declaration it
+//! resolves to (REQ-TYPE-0012): BUG-0204, the bounded budget reads the
+//! contract of the role method the call takes, not the verb of its name
+//! (src/semantic/analyzer/bounded/recursion.rs); BUG-0205, inside a performed
+//! method the call graph links the method of the type the call takes, not the
+//! method of the same `perform` (src/semantic/analyzer/bounded/call_edges.rs).
+
+/// The code and the message that analysing `source` reports.
+fn diagnostic(source: &str) -> (String, String) {
+    let (tokens, errors) = actus::lexer::scan(source);
+    assert!(errors.is_empty(), "unexpected lexer errors: {errors:?}");
+    let program = actus::parser::parse(tokens).expect("the program should parse");
+    match actus::semantic::analyze(&program) {
+        Ok(_) => ("accepted".to_owned(), String::new()),
+        Err(error) => {
+            let diagnostic = actus::diagnostics::semantic_diagnostic(&error);
+            (diagnostic.code().to_owned(), diagnostic.message().to_owned())
+        }
+    }
+}
+
+fn accepted() -> (String, String) {
+    ("accepted".to_owned(), String::new())
+}
+
+/// A verb `seek` that takes `self: A` and a role method `seek` performed for
+/// `B`.
+const SEEK: &str = "struct A { v: Int, } struct B { v: Int, } \
+role Seek { verb seek(abs self: B) -> Int; } ";
+
+/// The call takes the role method of depth 4, which fits the depth 8 of the
+/// verb; the verb's own depth is not the cost of the call.
+///
+/// REQ-EFF-0004, BUG-0204
+#[test]
+fn a_call_of_a_role_method_of_the_verbs_name_costs_the_methods_depth() {
+    let source = format!(
+        "{SEEK}perform Seek for B {{ meta bounded(max_call_depth: 4u32) \
+         verb seek(abs self: B) -> Int {{ return 2; }} }} \
+         meta bounded(max_call_depth: 8u32) verb seek(abs self: A, abs b: B) -> Int {{ \
+         return seek(self: abs b); }} verb main() -> Int {{ return 0; }}"
+    );
+    assert_eq!(diagnostic(&source), accepted());
+}
+
+const STEP: &str = "struct S { v: Int, } role Step { verb first(abs self: S) -> Int; } \
+perform Step for S { meta bounded(max_call_depth: 8u32) \
+verb first(abs self: S) -> Int { return 1; } } ";
+
+/// The role method declares depth 8, so a call of it needs depth 9.
+///
+/// REQ-EFF-0004, BUG-0204
+#[test]
+fn a_call_of_a_role_method_costs_its_declared_depth() {
+    let source = format!(
+        "{STEP}meta bounded(max_call_depth: 4u32) verb run(abs s: S) -> Int {{ \
+         return first(self: abs s); }} verb main() -> Int {{ return 0; }}"
+    );
+    let (code, message) = diagnostic(&source);
+    assert_eq!(code, "E1130");
+    assert!(message.contains("allows 4, but the body requires 9"), "{message}");
+}
+
+/// REQ-EFF-0004, BUG-0204
+#[test]
+fn a_call_of_a_role_method_within_its_depth_is_accepted() {
+    let source = format!(
+        "{STEP}meta bounded(max_call_depth: 9u32) verb run(abs s: S) -> Int {{ \
+         return first(self: abs s); }} verb main() -> Int {{ return 0; }}"
+    );
+    assert_eq!(diagnostic(&source), accepted());
+}
+
+/// Methods `seek` performed for `B` and for `C`.
+const TWO_SEEKS: &str = "struct B { v: Int, } struct C { v: Int, } \
+role Seek { verb seek(abs self: Self) -> Int; } ";
+
+/// The method of `B` hands a `C` to the method of `C`: no recursive path, and
+/// the depth 4 of that method fits.
+///
+/// REQ-EFF-0004, BUG-0205
+#[test]
+fn a_performed_method_that_calls_the_method_of_another_type_is_not_recursive() {
+    let source = format!(
+        "{TWO_SEEKS}perform Seek for C {{ meta bounded(max_call_depth: 4u32) \
+         verb seek(abs self: C) -> Int {{ return 3; }} }} \
+         perform Seek for B {{ meta bounded(max_call_depth: 8u32) \
+         verb seek(abs self: B) -> Int {{ erg c: C = C {{ v: 1, }}; \
+         return seek(self: abs c); }} }} verb main() -> Int {{ return 0; }}"
+    );
+    assert_eq!(diagnostic(&source), accepted());
+}
+
+/// The same, under `meta stack_limit`, which reads the same graph.
+///
+/// REQ-EFF-0004, BUG-0205
+#[test]
+fn a_stack_limit_method_that_calls_the_method_of_another_type_is_not_recursive() {
+    let source = format!(
+        "{TWO_SEEKS}perform Seek for C {{ verb seek(abs self: C) -> Int {{ return 3; }} }} \
+         perform Seek for B {{ meta stack_limit(bytes: 256u32) \
+         verb seek(abs self: B) -> Int {{ erg c: C = C {{ v: 1, }}; \
+         return seek(self: abs c); }} }} verb main() -> Int {{ return 0; }}"
+    );
+    assert_eq!(diagnostic(&source), accepted());
+}
+
+/// The method of `C` hands a `B` back to the method of `B`: the two methods
+/// form a recursive path. The contracts bound iterations only, so the budget
+/// of each call fits and the path is what is refused.
+///
+/// REQ-EFF-0004, BUG-0205
+#[test]
+fn two_performed_methods_of_different_types_that_call_each_other_are_recursive() {
+    let source = format!(
+        "{TWO_SEEKS}perform Seek for C {{ meta bounded(max_iterations: 4u32) \
+         verb seek(abs self: C) -> Int {{ erg b: B = B {{ v: 1, }}; \
+         return seek(self: abs b); }} }} \
+         perform Seek for B {{ meta bounded(max_iterations: 4u32) \
+         verb seek(abs self: B) -> Int {{ erg c: C = C {{ v: 1, }}; \
+         return seek(self: abs c); }} }} verb main() -> Int {{ return 0; }}"
+    );
+    let (code, message) = diagnostic(&source);
+    assert_eq!(code, "E1130");
+    assert!(message.contains("recursive call path"), "{message}");
+}
+
+/// The method of `B` hands its own receiver to `seek`: itself.
+///
+/// REQ-EFF-0004, BUG-0205
+#[test]
+fn a_performed_method_that_calls_itself_stays_recursive() {
+    let source = format!(
+        "{TWO_SEEKS}perform Seek for B {{ meta bounded(max_call_depth: 8u32) \
+         verb seek(abs self: B) -> Int {{ return seek(self: abs self); }} }} \
+         verb main() -> Int {{ return 0; }}"
+    );
+    let (code, message) = diagnostic(&source);
+    assert_eq!(code, "E1130");
+    assert!(message.contains("recursive call path"), "{message}");
+}

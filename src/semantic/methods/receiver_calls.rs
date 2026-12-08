@@ -43,6 +43,8 @@ impl Analyzer {
             Err(error) => return Some(Err(error)),
         };
         self.record_receiver_call(callee, span, &method);
+        self.receiver_call_signatures
+            .insert((span.start, span.end, callee.to_owned()), method.signature.clone());
         match &method.kind {
             ReceiverMethodKind::Performed { target, role, .. } => {
                 self.mark_reachable_performance(target, callee, role);
@@ -52,7 +54,14 @@ impl Analyzer {
             }
             ReceiverMethodKind::Bound => {}
         }
-        Some(self.visit_call_with_signature(callee, arguments, span, &method.signature))
+        let target = receiver_call_target(&method.kind);
+        Some(self.visit_call_with_signature(
+            callee,
+            arguments,
+            span,
+            &method.signature,
+            Some(&target),
+        ))
     }
 
     /// REQ-TYPE-0012, REQ-VIEW-0008, REQ-OWN-0011: the signature of the role
@@ -237,13 +246,7 @@ impl Analyzer {
         self.model.receiver_calls.push(ReceiverCallFact {
             span,
             callee: callee.to_owned(),
-            target: match &method.kind {
-                ReceiverMethodKind::Performed { type_name, .. } => {
-                    ReceiverCallTarget::Performed(type_name.clone())
-                }
-                ReceiverMethodKind::Bound => ReceiverCallTarget::Bound,
-                ReceiverMethodKind::Dynamic { .. } => ReceiverCallTarget::Dynamic,
-            },
+            target: receiver_call_target(&method.kind),
             parameters: method
                 .signature
                 .params
@@ -252,6 +255,18 @@ impl Analyzer {
                 .map(|(name, _, _)| name.clone())
                 .collect(),
         });
+    }
+}
+
+/// What a call that resolved to the role method of `kind` takes, as the model
+/// and the direct-recursion checks (REQ-EFF-0004) read it.
+fn receiver_call_target(kind: &ReceiverMethodKind) -> ReceiverCallTarget {
+    match kind {
+        ReceiverMethodKind::Performed { type_name, .. } => {
+            ReceiverCallTarget::Performed(type_name.clone())
+        }
+        ReceiverMethodKind::Bound => ReceiverCallTarget::Bound,
+        ReceiverMethodKind::Dynamic { .. } => ReceiverCallTarget::Dynamic,
     }
 }
 
