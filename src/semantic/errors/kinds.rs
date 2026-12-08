@@ -96,6 +96,7 @@ pub enum SemanticErrorKind {
     BorrowedReturn {
         name: String,
     },
+    EscapingFieldView(Box<super::EscapingFieldView>), // REQ-DIAG-0001: a view in a field escapes
     EscapingLoan {
         name: String,
     },
@@ -320,8 +321,7 @@ pub enum SemanticErrorKind {
         ty: String,
         literal: String,
     },
-    /// `print(int:)` or `eprint(int:)` got an integer wider than the 64 bits the
-    /// runtime can print.
+    /// `print(int:)` or `eprint(int:)` got an integer wider than the 64 bits the runtime can print.
     PrintIntegerTooWide {
         callee: String,
         type_name: String,

@@ -52,6 +52,25 @@ pub fn semantic_diagnostic(error: &SemanticError) -> Diagnostic {
                 "first performance is here",
             ))
         }
+        // A view in a field escapes (E1018): where its origin begins and where it ends.
+        crate::semantic::SemanticErrorKind::EscapingFieldView(escape) => {
+            let (origin, made) = if escape.is_temporary() {
+                ("the temporary value".to_owned(), "is made")
+            } else {
+                (format!("`{}`", escape.origin), "is declared")
+            };
+            diagnostic
+                .with_related_location(DiagnosticRelatedLocation::new(
+                    None,
+                    escape.origin_span,
+                    format!("{origin} {made} here"),
+                ))
+                .with_related_location(DiagnosticRelatedLocation::new(
+                    None,
+                    escape.scope_end,
+                    format!("{origin} ends here"),
+                ))
+        }
         // A drop contract that starts itself again (E1157): what it does instead.
         crate::semantic::SemanticErrorKind::ReenteredDropContract(type_name, _) => diagnostic
             .with_suggestion(format!(

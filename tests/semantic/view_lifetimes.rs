@@ -22,8 +22,8 @@ fn analyze_main(body: &str) -> Result<(), SemanticErrorKind> {
 
 fn escaped_name(label: &str, result: Result<(), SemanticErrorKind>) -> String {
     match result {
-        Err(SemanticErrorKind::BorrowedReturn { name }) => name,
-        other => panic!("{label}: expected BorrowedReturn, found {other:?}"),
+        Err(SemanticErrorKind::EscapingFieldView(escape)) => escape.origin,
+        other => panic!("{label}: expected EscapingFieldView, found {other:?}"),
     }
 }
 

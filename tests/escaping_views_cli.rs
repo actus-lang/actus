@@ -115,3 +115,74 @@ return buffer_length(buffer: abs h.b); }}"
     assert_eq!(status.code(), Some(4));
     let _ = fs::remove_file(output);
 }
+
+/// The source of a view stored in an outer binding: `local` ends with the inner block.
+const STORED_OUTSIDE: &str = "struct Hv { abs b: Buffer, }\nverb main() { erg keep: Buffer = Buffer[1]; \
+erg h = Hv { b: keep, }; { erg local: Buffer = Buffer[4]; h = Hv { b: local, }; } }\n";
+
+/// REQ-DIAG-0001, BUG-0212
+#[test]
+fn the_escaping_view_diagnostic_names_the_field_the_origin_and_the_scope() {
+    for (label, source, expected) in [
+        (
+            "stored outside",
+            STORED_OUTSIDE.to_owned(),
+            "borrow `local` cannot escape its scope: field `b` holds a view of `local`, which ends with the block that declares it",
+        ),
+        (
+            "returned in a nested field",
+            format!(
+                "{PRELUDE}struct Wrap {{ erg inner: Hv, }} verb f() -> Wrap {{ erg buf: Buffer = Buffer[4]; return Wrap {{ inner: Hv {{ b: buf, }}, }}; }} verb main() {{ }}"
+            ),
+            "borrow `buf` cannot escape its scope: field `inner.b` holds a view of `buf`, which ends with the block that declares it",
+        ),
+        (
+            "returned in an enum payload",
+            format!(
+                "{PRELUDE}verb f() -> Option[abs Buffer] {{ erg buf: Buffer = Buffer[4]; return Option[abs Buffer].Some(buf); }} verb main() {{ }}"
+            ),
+            "borrow `buf` cannot escape its scope: field `Some` holds a view of `buf`, which ends with the block that declares it",
+        ),
+        (
+            "a temporary value",
+            format!(
+                "{PRELUDE}verb f() -> Hv {{ return Hv {{ b: Buffer[4], }}; }} verb main() {{ }}"
+            ),
+            "borrow `temporary value` cannot escape its scope: field `b` holds a view of a temporary value, which ends with its statement",
+        ),
+    ] {
+        let output = actus(label, &["check"], &source);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "{label}: must be rejected");
+        assert!(stderr.contains("E1018"), "{label}: {stderr}");
+        assert!(stderr.contains(expected), "{label}: {stderr}");
+    }
+}
+
+/// REQ-DIAG-0001, BUG-0212
+#[test]
+fn the_escaping_view_json_locates_the_origin_and_the_end_of_its_scope() {
+    let output = actus("json", &["check", "--format", "json"], STORED_OUTSIDE);
+    let report: serde_json::Value =
+        serde_json::from_slice(&output.stdout).expect("the check prints JSON");
+    let diagnostic = &report["diagnostics"][0];
+    assert_eq!(diagnostic["code"], "E1018");
+    let related = diagnostic["related"].as_array().expect("related locations");
+    let located: Vec<_> = related
+        .iter()
+        .map(|location| {
+            let span = &location["span"];
+            let (start, end) = (span["start"].as_u64().unwrap(), span["end"].as_u64().unwrap());
+            (location["message"].as_str().unwrap(), &STORED_OUTSIDE[start as usize..end as usize])
+        })
+        .collect();
+    assert_eq!(
+        located,
+        [
+            ("`local` is declared here", "erg local: Buffer = Buffer[4];"),
+            ("`local` ends here", "}"),
+        ]
+    );
+    let end = related[1]["span"]["end"].as_u64().unwrap() as usize;
+    assert!(STORED_OUTSIDE[..end].ends_with("h = Hv { b: local, }; }"), "the inner block ends");
+}

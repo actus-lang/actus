@@ -253,7 +253,9 @@ fn ownership_call_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
         SemanticErrorKind::AmbiguousPositionalCall { .. } => {
             DiagnosticCode::AMBIGUOUS_POSITIONAL_CALL
         }
-        SemanticErrorKind::BorrowedReturn { .. } => DiagnosticCode::BORROWED_RETURN,
+        SemanticErrorKind::BorrowedReturn { .. } | SemanticErrorKind::EscapingFieldView(_) => {
+            DiagnosticCode::BORROWED_RETURN
+        }
         SemanticErrorKind::InvalidOwnerInitializer { .. } => {
             DiagnosticCode::INVALID_OWNER_INITIALIZER
         }

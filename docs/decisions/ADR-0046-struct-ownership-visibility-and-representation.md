@@ -379,3 +379,21 @@ the holder keeps frozen. The loan is now rejected with E1095, the code of the
 assignment it is equivalent to, whatever the depth of the path: a field or an
 element under the `abs` field, or an `abs` field of a nested holder. The rule
 REQ-VIEW-0014 is unchanged; the analyzer now applies it to the `ins` role.
+
+## 2026-12-08: the escaping-view diagnostic names the field and the scope (bug #212)
+
+A value whose field holds a view takes part in an action that would carry the
+view past the participant it observes: a return, a store through an `ins`
+parameter or a store in a place that lives longer. REQ-DIAG-0001 asks the
+diagnostic to name the three things the reader needs to see that: the field
+that holds the view, the participant the view observes, and the scope that
+ends that participant. E1018 named only the participant. The error now has its
+own kind, `EscapingFieldView`, with the field path inside the escaping value
+(`b`, `inner.b`, or the variant of an enum payload such as `Some`), the origin,
+where the origin is declared and where its block ends. The message reads
+`borrow `local` cannot escape its scope: field `b` holds a view of `local`,
+which ends with the block that declares it`, and a temporary value is named as
+such and ends with its statement. The JSON diagnostic carries two related
+locations, "`local` is declared here" and "`local` ends here". The code stays
+E1018, the start of the message is unchanged, and a direct `return view` of an
+`abs` binding keeps its message.

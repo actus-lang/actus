@@ -1,7 +1,7 @@
 use crate::ast::{Argument, EnumPayload, Expr, Role, StructFieldRole, TypeName};
 
 use crate::semantic::analyzer::{Analyzer, expression_span};
-use crate::semantic::errors::{SemanticError, SemanticErrorKind};
+use crate::semantic::errors::SemanticError;
 use crate::semantic::model::{Origin, OriginRoot};
 
 /// Nesting depth at which a recursive declaration is assumed not to hold a
@@ -233,7 +233,7 @@ impl Analyzer {
     /// A view of a local or of a value the verb owns would dangle after the
     /// verb returns, so the compiler rejects it at the expression.
     /// REQ-VIEW-0013, REQ-VIEW-0033: a view of a local cannot be returned or stored in a
-    /// longer-lived owner.
+    /// longer-lived owner. REQ-DIAG-0001: the error names the field, the origin and its scope.
     pub(in crate::semantic) fn reject_escaping_views(
         &self,
         expression: &Expr,
@@ -249,14 +249,7 @@ impl Analyzer {
                 Origin::Unknown => Some(self.root_binding_index(expression)),
             });
         let Some(culprit) = escaping else { return Ok(()) };
-        let name = culprit.map_or_else(
-            || "temporary value".to_owned(),
-            |index| self.model.bindings[index].name.clone(),
-        );
-        Err(SemanticError {
-            kind: SemanticErrorKind::BorrowedReturn { name },
-            span: expression_span(expression),
-        })
+        Err(self.escaping_field_view(expression, culprit, expression_span(expression)))
     }
 
     /// Records the provenance of a binding that is declared or assigned a
@@ -276,7 +269,7 @@ impl Analyzer {
         if origins.is_empty() {
             self.binding_held_views.remove(&index);
         } else {
-            self.hold_views_in_binding(index, &origins, expression_span(value))?;
+            self.hold_views_in_binding(index, &origins, value)?;
             self.binding_held_views.insert(index, origins);
         }
         Ok(())
@@ -295,7 +288,7 @@ impl Analyzer {
         if self.model.bindings[index].role == Role::Ins {
             self.reject_escaping_views(value)?;
         }
-        self.hold_views_in_binding(index, &origins, expression_span(value))?;
+        self.hold_views_in_binding(index, &origins, value)?;
         self.binding_held_views.entry(index).or_default().extend(origins);
         Ok(())
     }
