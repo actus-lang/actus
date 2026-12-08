@@ -1,0 +1,150 @@
+//! A fresh owner that an `abs` binding holds (ADR-0146 [B8], bug #202) is released once where
+//! the binding's scope ends, on every exit of it: `abs view = ref Buffer[1];` leaked it before.
+//! When the value is an `if` or `case` whose branches mix fresh owners and views, the owner is
+//! released only when a branch that made it ran, and the buffer a view branch observes is left
+//! to its owner. Each program runs on every back end that is built in, under valgrind when it is
+//! installed, so a leak, a double free and a read of freed memory all fail.
+#![cfg(unix)]
+
+use std::fs;
+use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+#[cfg(feature = "llvm")]
+const LLVM: Option<&str> = Some("llvm");
+#[cfg(not(feature = "llvm"))]
+const LLVM: Option<&str> = None;
+#[cfg(feature = "cranelift")]
+const CRANELIFT: Option<&str> = Some("cranelift");
+#[cfg(not(feature = "cranelift"))]
+const CRANELIFT: Option<&str> = None;
+
+/// A number no other call in this test process has used, so tests that run in parallel never
+/// share a temporary file.
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
+fn valgrind_installed() -> bool {
+    Command::new("valgrind").arg("--version").output().is_ok_and(|output| output.status.success())
+}
+
+/// Builds `source` on every back end that is built in and runs it under valgrind, which exits
+/// with 99 on a definite leak or an invalid access, and checks that it prints `expected` and
+/// exits with 0. Without valgrind the test reports that it did not run.
+fn assert_clean_run(label: &str, source: &str, expected: &str) {
+    if !valgrind_installed() {
+        eprintln!("NOT RUN: valgrind is not installed");
+        return;
+    }
+    let mut ran = 0;
+    for backend in [LLVM, CRANELIFT].into_iter().flatten() {
+        let root = std::env::temp_dir()
+            .join(format!("actus-abs-held-{label}-{backend}-{}", unique_suffix()));
+        let input = root.with_extension("act");
+        let binary = root.with_extension("bin");
+        fs::write(&input, source).expect("write fixture");
+        let build = Command::new(env!("CARGO_BIN_EXE_actus"))
+            .args(["build", input.to_str().unwrap(), "--backend", backend, "--emit", "exe", "-o"])
+            .arg(&binary)
+            .output()
+            .expect("start the build");
+        let _ = fs::remove_file(&input);
+        assert!(
+            build.status.success(),
+            "{label} on {backend}: {}",
+            String::from_utf8_lossy(&build.stderr)
+        );
+        let output = Command::new("valgrind")
+            .args(["--error-exitcode=99", "--leak-check=full", "--errors-for-leak-kinds=definite"])
+            .arg(&binary)
+            .output()
+            .expect("start valgrind");
+        let _ = fs::remove_file(&binary);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert_eq!(stdout, expected, "{label} on {backend}");
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "{label} on {backend}: valgrind reports an error: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        ran += 1;
+    }
+    assert!(ran > 0, "no back end ran");
+}
+
+/// A verb that returns a view of its parameter, and one that makes a fresh buffer.
+const VERBS: &str = "verb sub(abs input: Buffer) -> abs Buffer { return input; } \
+                     verb make() -> Buffer { return Buffer[4]; } ";
+
+/// REQ-CLEAN-0082, BUG-0202
+#[test]
+fn a_fresh_buffer_held_by_an_abs_binding_is_released_once() {
+    let source = "verb main() -> Int { abs view = ref Buffer[1]; \
+                  println(int: buffer_length(buffer: abs view)); return 0; }\n";
+    assert_clean_run("literal", source, "1\n");
+}
+
+/// REQ-CLEAN-0082, BUG-0202
+#[test]
+fn the_owned_result_of_a_call_held_by_an_abs_binding_is_released_once() {
+    let source = format!(
+        "{VERBS}verb main() -> Int {{ {{ abs view = ref make(); \
+         println(int: buffer_length(buffer: abs view)); }} return 0; }}\n"
+    );
+    assert_clean_run("call", &source, "4\n");
+}
+
+/// REQ-CLEAN-0082, BUG-0202
+#[test]
+fn an_if_whose_branches_all_make_a_buffer_releases_the_one_that_ran() {
+    let source = "verb pick(erg flag: Bool) { \
+                  abs view = ref if flag { Buffer[2] } else { Buffer[1] }; \
+                  println(int: buffer_length(buffer: abs view)); } \
+                  verb main() -> Int { pick(flag: true); pick(flag: false); return 0; }\n";
+    assert_clean_run("all-fresh", source, "2\n1\n");
+}
+
+/// REQ-CLEAN-0082, REQ-VIEW-0094, BUG-0202
+#[test]
+fn a_mixed_if_releases_only_when_the_fresh_branch_ran() {
+    let source = format!(
+        "{VERBS}verb pick(erg flag: Bool) {{ erg buffer = Buffer[3]; buffer[0] = 9; \
+         {{ abs view = ref if flag {{ sub(input: abs buffer) }} else {{ Buffer[1] }}; \
+         println(int: buffer_length(buffer: abs view)); }} \
+         println(int: buffer[0]); drop(buffer); }} \
+         verb main() -> Int {{ pick(flag: true); pick(flag: false); return 0; }}\n"
+    );
+    assert_clean_run("mixed-if", &source, "3\n9\n1\n9\n");
+}
+
+/// REQ-CLEAN-0082, REQ-VIEW-0094, BUG-0202
+#[test]
+fn a_mixed_case_releases_only_when_a_fresh_arm_ran() {
+    let source = format!(
+        "{VERBS}verb pick(erg mode: Int) {{ erg buffer = Buffer[3]; \
+         abs view = ref case mode {{ 0 => Buffer[5], 1 => sub(input: abs buffer), _ => make(), }}; \
+         println(int: buffer_length(buffer: abs view)); }} \
+         verb main() -> Int {{ pick(mode: 0); pick(mode: 1); pick(mode: 2); return 0; }}\n"
+    );
+    assert_clean_run("mixed-case", &source, "5\n3\n4\n");
+}
+
+/// REQ-CLEAN-0082, REQ-CLEAN-0022, BUG-0202
+#[test]
+fn a_held_buffer_is_released_on_continue_break_and_return_in_a_loop() {
+    let source = format!(
+        "{VERBS}verb run(erg stop: Int) -> Int {{ erg buffer = Buffer[3]; erg index = 0; \
+         loop {{ index = index + 1; \
+         abs view = ref if index % 2 == 0 {{ sub(input: abs buffer) }} else {{ Buffer[1] }}; \
+         if index == stop {{ return buffer_length(buffer: abs view); }} \
+         if index == 5 {{ break; }} \
+         if index == 2 {{ continue; }} \
+         println(int: buffer_length(buffer: abs view)); }} return 0; }} \
+         verb main() -> Int {{ println(int: run(stop: 4)); println(int: run(stop: 3)); \
+         println(int: run(stop: 9)); return 0; }}\n"
+    );
+    assert_clean_run("loop-exits", &source, "1\n1\n3\n1\n1\n1\n1\n3\n0\n");
+}

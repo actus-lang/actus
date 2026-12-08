@@ -323,6 +323,7 @@ fn validate_parameters(parameters: &[BackendParameter]) -> Result<(), BackendCon
     Ok(())
 }
 
+/// REQ-CG-0021: a return slot receives an aggregate of its layout, or the header of a view.
 fn validate_return(return_value: &BackendReturn) -> Result<(), BackendContractError> {
     validate_value_type(return_value.ty)?;
     match &return_value.passing {
@@ -340,6 +341,8 @@ fn validate_return(return_value: &BackendReturn) -> Result<(), BackendContractEr
                 } if value_layout == *layout => {}
                 BackendValueType::NichePointerOption { payload_layout, .. }
                     if payload_layout.is_some_and(|payload_layout| payload_layout == *layout) => {}
+                // A view return fills the caller's header slot and yields its address.
+                BackendValueType::Pointer if return_value.role == Some(crate::ast::Role::Abs) => {}
                 _ => return Err(BackendContractError::ReturnSlotTypeMismatch),
             }
         }

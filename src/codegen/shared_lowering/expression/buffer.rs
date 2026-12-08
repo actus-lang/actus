@@ -8,6 +8,10 @@ use super::super::errors::unsupported;
 use super::SharedExpressionProvider;
 use crate::codegen::BackendExpressionProvider;
 
+/// The failure of a buffer access outside the buffer's length: an index, and a view made by
+/// `raw_slice` (REQ-VIEW-0095), trap with the same message.
+pub(super) const BUFFER_INDEX_OUTSIDE_LENGTH: &str = "Buffer index is outside the Buffer length";
+
 pub(super) fn lower_buffer_element_from_base(
     provider: &mut SharedExpressionProvider<'_>,
     base: BackendValueId,
@@ -46,7 +50,7 @@ pub(super) fn lower_buffer_element_from_base(
     });
     instructions.push(BackendInstruction::TrapIfBufferIndexOutOfBounds {
         status: raw,
-        reason: "Buffer index is outside the Buffer length".to_owned(),
+        reason: BUFFER_INDEX_OUTSIDE_LENGTH.to_owned(),
         span,
     });
     let result = provider.allocate();
@@ -117,13 +121,13 @@ pub(super) fn lower_buffer_element_store(
     });
     instructions.push(BackendInstruction::TrapIfBufferIndexOutOfBounds {
         status: result,
-        reason: "Buffer index is outside the Buffer length".to_owned(),
+        reason: BUFFER_INDEX_OUTSIDE_LENGTH.to_owned(),
         span,
     });
     Ok(())
 }
 
-fn checked_i32(
+pub(super) fn checked_i32(
     provider: &mut SharedExpressionProvider<'_>,
     value: BackendValueId,
     span: SourceSpan,

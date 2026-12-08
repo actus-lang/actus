@@ -49,6 +49,10 @@ pub(crate) struct OwnerRelease {
     pub(crate) name: String,
     pub(crate) action: LoweredCleanupInstruction,
     pub(crate) steps: Vec<CleanupStep>,
+    /// For the fresh owner an `abs` binding holds from an `if` or `case`, the spans of the
+    /// branch values that produce it: the release runs only when one of them ran
+    /// (REQ-CLEAN-0082). Empty for every other release, which always runs.
+    pub(crate) fresh_branches: Vec<SourceSpan>,
 }
 
 /// The release of the value a field or an array element held, run by the
@@ -137,6 +141,15 @@ impl VerbExits {
     /// The release of the temporary produced by the expression at `span`.
     pub(crate) fn temporary(&self, span: SourceSpan) -> Option<&PlaceRelease> {
         self.temporaries.iter().find(|(at, _, _)| *at == span).map(|(_, _, release)| release)
+    }
+
+    /// The `abs` binding whose held fresh owner the branch value at `span` produces, when the
+    /// release of that owner depends on which branch ran (REQ-CLEAN-0082).
+    pub(crate) fn held_branch(&self, span: SourceSpan) -> Option<usize> {
+        self.scope_ends
+            .iter()
+            .flat_map(|scope| &scope.owners)
+            .find_map(|owner| owner.fresh_branches.contains(&span).then_some(owner.binding_index))
     }
 
     /// The temporaries released once the expression at `span` is evaluated,
@@ -321,8 +334,18 @@ impl Resolver<'_, '_> {
     /// time: a view ends, and an owner of a plain data type owns no resource.
     /// An arena is released by `arena`.
     fn action(&self, action: &CleanupAction) -> Result<Option<OwnerRelease>, BackendContractError> {
+        let mut fresh_branches = Vec::new();
         let (binding_index, steps, action) = match action {
             CleanupAction::EndBorrow { .. } | CleanupAction::ResetArena { .. } => return Ok(None),
+            CleanupAction::ReleaseHeldValue { binding_index, fresh_branches: branches } => {
+                fresh_branches.clone_from(branches);
+                let steps = self.owner_steps(*binding_index, &[])?;
+                let action = LoweredCleanupInstruction::ReleaseHeldValue {
+                    binding_index: *binding_index,
+                    name: self.name(*binding_index)?,
+                };
+                (*binding_index, steps, action)
+            }
             CleanupAction::DropBinding { binding_index } => {
                 let steps = self.owner_steps(*binding_index, &[])?;
                 let action = LoweredCleanupInstruction::DropBinding {
@@ -361,7 +384,7 @@ impl Resolver<'_, '_> {
             return Ok(None);
         }
         let name = self.name(binding_index)?;
-        Ok(Some(OwnerRelease { binding_index, name, action, steps }))
+        Ok(Some(OwnerRelease { binding_index, name, action, steps, fresh_branches }))
     }
 
     fn owner_steps(

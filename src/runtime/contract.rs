@@ -91,6 +91,10 @@ pub const BUFFER_APPEND_SYMBOL: &str = "actus_buffer_append";
 pub const BUFFER_LENGTH_SYMBOL: &str = "actus_buffer_length";
 /// Stable runtime symbol for checked borrowed-buffer byte access.
 pub const BUFFER_BYTE_AT_SYMBOL: &str = "actus_buffer_byte_at";
+/// Stable runtime symbol that builds the header of a buffer view in a slot of
+/// the caller's frame (ADR-0146): `(view, buffer, start, length) -> i32`, the
+/// view's length on success and `-1` when the range lies outside the buffer.
+pub const BUFFER_VIEW_SYMBOL: &str = "actus_buffer_view";
 /// Stable runtime symbol for checked mutable-buffer byte access.
 pub const BUFFER_BYTE_SET_SYMBOL: &str = "actus_buffer_byte_set";
 /// Stable runtime symbol for allocation-free CRC32 over a validated buffer range.

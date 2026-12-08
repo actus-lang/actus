@@ -59,6 +59,7 @@ impl Analyzer {
             borrow_ids: Vec::new(),
             declaration_indices: Vec::new(),
             payload_cleanup: Vec::new(),
+            held_values: Vec::new(),
             retired: std::collections::HashMap::new(),
         });
     }
@@ -150,10 +151,7 @@ impl Analyzer {
         }
         self.model.cleanup_plans.push(super::cleanup::plan_scope_cleanup(
             self.scopes.len(),
-            frame.span,
-            &frame.declaration_indices,
-            &frame.borrow_ids,
-            &frame.payload_cleanup,
+            &frame,
             &self.model.bindings,
             &self.binding_type_names,
         ));

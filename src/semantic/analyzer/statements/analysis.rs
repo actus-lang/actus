@@ -130,6 +130,9 @@ impl Analyzer {
         Ok(())
     }
 
+    /// Moves the source of a move-only value that an assignment stores into the owner
+    /// `destination`. REQ-VIEW-0091, REQ-VIEW-0059, REQ-VIEW-0094, REQ-OWN-0005: an `abs` view or a
+    /// `ref` borrow is not such a source.
     fn move_aggregate_assignment_source(
         &mut self,
         destination: &str,
@@ -139,6 +142,7 @@ impl Analyzer {
         if !self.is_move_only_aggregate(value) {
             return Ok(());
         }
+        self.reject_view_as_owner(value, span)?;
         if let Expr::Identifier { name, .. } = value
             && name == destination
         {
@@ -223,6 +227,7 @@ impl Analyzer {
             binding_index,
             span,
         )?;
+        self.record_held_value(role, initializer, binding_index);
         self.record_owner_type_links(name, declared_type_name, initializer, span)?;
         self.register_unhandled_candidate(role, name, binding_index, initializer, span);
         Ok(())
