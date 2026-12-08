@@ -222,6 +222,10 @@ fn ownership_loan_message(kind: &SemanticErrorKind) -> Option<String> {
         SemanticErrorKind::EscapingLoan { name } => {
             format!("exclusive loan `{name}` cannot escape its call scope")
         }
+        SemanticErrorKind::ReenteredDropContract(type_name, place) => format!(
+            "the drop contract of `{type_name}` creates an owner of `{type_name}` {place}; that \
+             owner's release runs the same drop contract again, so the cleanup never ends"
+        ),
         SemanticErrorKind::InvalidOwnerInitializer { name } => {
             format!("invalid owner initializer `{name}`")
         }

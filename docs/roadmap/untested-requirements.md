@@ -13,7 +13,6 @@ rule on the list has a test. The list must be empty before Actus 1.0.
 - REQ-DIAG-0001 — no test checks that the diagnostic of an escaping reference field names the field, the source origin and the blocking scope.
 - REQ-CG-0002 — no test shows that a backend refuses a representation that semantic analysis rejected as escaping.
 - REQ-VIEW-0040 — no test rejects `case dat make()` or `f(x: abs make())` with `E1050` or `E1016`.
-- REQ-CLEAN-0052 — no test rejects a drop contract that takes ownership of its value again.
 - REQ-VIEW-0065 — no test shows that a method not declared `-> abs`, whose receiver is an `abs` binding, is not accepted as an origin-preserving view.
 - REQ-VIEW-0078 — no test shows that a path component returned by `std::path` is an `abs` view whose single origin is the `abs Path` argument.
 - REQ-VIEW-0079 — no test shows that the source `Path` of a native C view is not moved, dropped or mutated while the view is used; the runtime test checks only the descriptor.

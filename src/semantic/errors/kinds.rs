@@ -98,6 +98,8 @@ pub enum SemanticErrorKind {
     EscapingLoan {
         name: String,
     },
+    /// REQ-CLEAN-0052 (`E1157`): the type whose drop contract starts itself again, and where.
+    ReenteredDropContract(String, String),
     MustUseIgnored {
         callee: String,
         reason: String,

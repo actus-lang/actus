@@ -52,6 +52,12 @@ pub fn semantic_diagnostic(error: &SemanticError) -> Diagnostic {
                 "first performance is here",
             ))
         }
+        // A drop contract that starts itself again (E1157): what it does instead.
+        crate::semantic::SemanticErrorKind::ReenteredDropContract(type_name, _) => diagnostic
+            .with_suggestion(format!(
+                "release what the contract is responsible for in place, through `self`; do not \
+                 build, copy or hand on another `{type_name}`"
+            )),
         _ => diagnostic,
     }
 }

@@ -214,9 +214,45 @@ internal error.
 
 [REQ-CLEAN-0052] A drop contract receives its value through `ins self` and
 must not take ownership of it again: a contract that builds or passes on an
-owner of the same type would run itself without end.
+owner of the same type would run itself without end. The same holds through
+every release the contract starts: it is rejected with `E1157` when the
+release walk of an owner that ends inside it, or inside a verb it reaches on
+the resolved call graph, or inside the drop contract of such an owner's
+parts, holds a value of the contract's own type, as the value itself, an
+owned field, an enum payload, an array element or a type argument.
 
 A contract releases the resources it is responsible for in place.
+
+### 2026-12-08: a drop contract that starts itself again is rejected (bug #208)
+
+REQ-CLEAN-0052 had no check, so a drop contract that built an owner of its own
+type was accepted and never finished. The model says why it must be rejected.
+The drop contract of `T` is the last action of an owner of `T`: the owner takes
+part only as `ins self`, lent to the action, and is gone when the action ends.
+A new owner of `T` whose end lies inside that action has the same last action
+waiting at its own end, so the action starts itself again before it ends, and
+the ending never ends. Which participant carries the new `T` does not change
+this: a local `erg` owner, a temporary or a discarded call result, a value
+handed on with `dat` to a verb whose parameter is released at its end, a copy
+built from the fields of `self`, a struct, enum or array that holds a `T`, or
+an owner of another type whose own drop contract makes a `T`. Each of them ends
+inside the action that is ending `T`.
+
+The analyzer therefore follows every release a drop contract starts: the exit
+lists, explicit drops, replaced values and temporaries of its body, of every
+verb it reaches on the resolved call graph (REQ-TYPE-0012), and of the drop
+contracts of the values those releases end. When the release walk of one of
+them (the section "Cleanup of a value" above) holds a `T`, the program is rejected with
+`E1157` at the place in the contract that creates or receives that owner, and
+the message names `T` and that place. Lending is not a release: a verb that the
+contract passes `self` or a field of it with `ins` or `abs`, such as the
+standard library's `file_close(self: ins self)`, releases nothing of `T` and
+stays valid. Handing `self` itself on with `dat` is still `E1082`, because that
+is the loan escaping its call. A contract that reads `self` and owns values of
+other types is unchanged. A contract that would start itself again only on
+some values, for example behind an `if` on a field of `self`, is rejected as
+well: whether an ending ends follows from the text, not from the values, for
+the same reason that drop flags are rejected below.
 
 ### Rejected alternative: drop flags
 

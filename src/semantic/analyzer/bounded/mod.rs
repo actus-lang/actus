@@ -1,5 +1,6 @@
 mod call_edges;
 mod call_names;
+mod drop_reentry;
 mod graph;
 mod recursion;
 

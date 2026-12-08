@@ -8,7 +8,7 @@ use super::Analyzer;
 use super::call_edges::{CallContext, block_calls, role_key};
 use super::call_names::CallNames;
 
-type CallGraph = HashMap<String, Vec<(String, SourceSpan)>>;
+pub(super) type CallGraph = HashMap<String, Vec<(String, SourceSpan)>>;
 
 /// Whether the performance node `perform::Role::Target::method` implements
 /// `target`, which is `method` or `Role::method` (text after `@method::`).
@@ -291,7 +291,7 @@ pub(crate) fn called_names(program: &Program) -> std::collections::BTreeSet<Stri
         .collect()
 }
 
-fn call_graph(program: &Program, names: &CallNames) -> CallGraph {
+pub(super) fn call_graph(program: &Program, names: &CallNames) -> CallGraph {
     resolve_method_edges(unresolved_call_graph(program, names))
 }
 
@@ -394,7 +394,7 @@ fn visit_dynamic_targets(
     Ok(())
 }
 
-fn performance_node(perform: &crate::ast::PerformDecl, method: &str) -> String {
+pub(super) fn performance_node(perform: &crate::ast::PerformDecl, method: &str) -> String {
     format!("perform::{}::{}::{method}", role_key(&perform.role_name), perform.target.name)
 }
 

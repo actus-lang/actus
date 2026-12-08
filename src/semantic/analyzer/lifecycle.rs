@@ -118,6 +118,7 @@ impl Analyzer {
         self.validate_call_graph_before_types(program)?;
         self.analyze_verbs(program)?;
         self.validate_call_graph_after_types(program)?;
+        self.validate_drop_contract_reentry(program)?;
         let model = self.finalize_model();
         #[cfg(debug_assertions)]
         model.assert_history_agrees();

@@ -126,3 +126,92 @@ fn drops_the_remaining_fields_of_a_partly_moved_owner_once() {
     let source = "struct Holder { erg held: Buffer, } verb take(dat buffer: Buffer) { drop(buffer); } verb main() { erg holder = Holder { held: Buffer[4], }; take(buffer: dat holder.held); drop(holder); }";
     analyze_source(source).expect("a partly moved owner is dropped for its remaining fields");
 }
+
+/// `T` has a drop contract that runs `BODY`; `sink` releases a `T` it receives, `make` returns a
+/// new one, `churn` makes one and releases it, `Holder` owns one, and `U` has a drop contract
+/// that makes a `T`.
+const REENTRY: &str = "struct T { id: Int, } struct Holder { erg t: T, n: Int, } \
+struct U { id: Int, } verb sink(dat t: T) { } verb make() -> T { return T { id: 4, }; } \
+verb churn() { erg t: T = make(); } verb look(abs t: T) -> Int { return t.id; } \
+verb mend(ins t: T) { t.id = 0; } \
+perform Drop for T { verb drop(ins self: T) { BODY } } \
+verb main() -> Int { erg t: T = T { id: 1, }; return 0; }";
+
+fn reentry(body: &str) -> Result<actus::semantic::SemanticModel, actus::semantic::SemanticError> {
+    analyze_source(&REENTRY.replace("BODY", body))
+}
+
+/// A drop contract that creates or receives an owner of its own type, directly, inside a holder,
+/// through a verb it calls or through the drop contract of a value it releases, runs itself
+/// again when that owner ends, and is rejected.
+///
+/// REQ-CLEAN-0052, BUG-0208
+#[test]
+fn rejects_a_drop_contract_that_ends_an_owner_of_its_own_type() {
+    let other_contract =
+        "perform Drop for U { verb drop(ins self: U) { erg t: T = T { id: 9, }; } } ";
+    for (label, body, extra) in [
+        ("local", "erg other: T = T { id: 2, }; println(int: self.id);", ""),
+        ("handed on", "sink(t: dat T { id: 3, });", ""),
+        ("discarded result", "make();", ""),
+        ("copy handed on", "erg copy_of: T = T { id: self.id, }; sink(t: dat copy_of);", ""),
+        ("callee", "churn();", ""),
+        ("holder", "erg h: Holder = Holder { t: T { id: 5, }, n: 1, };", ""),
+        ("other contract", "erg u: U = U { id: self.id, };", other_contract),
+    ] {
+        let source = format!("{extra}{}", REENTRY.replace("BODY", body));
+        let error = analyze_source(&source).expect_err(label);
+        assert!(
+            matches!(&error.kind, SemanticErrorKind::ReenteredDropContract(..)),
+            "{label}: {error:?}"
+        );
+    }
+}
+
+/// The message names the type and the place in the contract that creates or receives the
+/// owner.
+///
+/// REQ-CLEAN-0052, BUG-0208
+#[test]
+fn names_the_type_and_the_place_that_starts_the_contract_again() {
+    for (body, place) in [
+        ("erg other: T = T { id: 2, };", "in `other`"),
+        ("churn();", "through `churn`"),
+        ("erg h: Holder = Holder { t: T { id: 5, }, n: 1, };", "inside `h`, a `Holder`"),
+        ("make();", "in a value that no binding receives"),
+    ] {
+        let source = REENTRY.replace("BODY", body);
+        let error = analyze_source(&source).expect_err(body);
+        let message = actus::diagnostics::render_semantic_error(&source, &error);
+        assert!(message.contains("error[E1157]"), "{message}");
+        assert!(
+            message.contains(&format!("the drop contract of `T` creates an owner of `T` {place};")),
+            "{message}"
+        );
+    }
+}
+
+/// A contract that reads `self`, lends it with `abs` and `ins`, and owns values of other types
+/// ends no `T`, and is accepted.
+///
+/// REQ-CLEAN-0052, BUG-0208
+#[test]
+fn accepts_a_drop_contract_that_lends_self_and_owns_other_types() {
+    reentry(
+        "erg b: Buffer = Buffer[1]; erg u: U = U { id: self.id, }; \
+println(int: look(t: abs self)); mend(t: ins self);",
+    )
+    .expect("a contract that releases no `T` is valid");
+}
+
+/// Handing `self` itself on with `dat` is the loan escaping its call, as before.
+///
+/// REQ-CLEAN-0052, BUG-0208
+#[test]
+fn handing_self_on_stays_an_escaping_loan() {
+    let error = reentry("sink(t: dat self);").expect_err("self is a loan");
+    assert!(
+        matches!(&error.kind, SemanticErrorKind::EscapingLoan { name } if name == "self"),
+        "{error:?}"
+    );
+}
