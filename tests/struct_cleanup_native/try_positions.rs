@@ -120,3 +120,25 @@ fn a_try_in_a_case_subject_or_a_compound_assignment_returns_early() {
         "7\n1\n10\n7\n1\n0\n",
     );
 }
+
+/// The value of an `else if` chain with a `?` in its last arm or in an `else if` condition is the
+/// value of the arm that ran, and the `?` returns early with the tracker released once (bug #219).
+/// REQ-CLEAN-0049, REQ-CLEAN-0050, BUG-0219
+#[test]
+fn a_try_in_an_else_if_chain_of_a_value_returns_early_from_the_verb() {
+    let chain = "erg f: Bool = false; erg g: Bool = false;";
+    check_try(
+        "else-if-arm",
+        &format!(
+            "{chain} erg x: Int = if f {{ 1 }} else if g {{ 2 }} else {{ count(ok: ok)? }}; {OK_X}"
+        ),
+        "7\n10\n1\n10\n7\n1\n0\n",
+    );
+    check_try(
+        "else-if-condition",
+        &format!(
+            "{chain} erg x: Int = if f {{ 1 }} else if flag(ok: ok)? {{ 2 }} else {{ 3 }}; {OK_X}"
+        ),
+        "7\n2\n1\n2\n7\n1\n0\n",
+    );
+}

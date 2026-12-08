@@ -94,3 +94,37 @@ return Result[Int, Fail].Ok(1);",
         assert!(spanned.ends_with('?'), "{label}: span `{spanned}`");
     }
 }
+
+/// An `else if` chain whose value an owner receives yields the value of the arm that ran: a `?` in
+/// an arm of the chain stays in that arm, and a `?` in an `else if` condition runs only after the
+/// earlier conditions failed. Both were rejected with a wrong `E1025` before (bug #219).
+/// REQ-CLEAN-0049, REQ-CLEAN-0048, BUG-0219
+#[test]
+fn a_try_in_an_else_if_chain_of_a_value_is_accepted() {
+    let ok = "return Result[Int, Fail].Ok(1);";
+    let chain = "erg f: Bool = false; erg g: Bool = false;";
+    for (label, body) in [
+        (
+            "last arm",
+            format!(
+                "{chain} erg x = if f {{ 1 }} else if g {{ 2 }} else {{ count(ok: ok)? }}; {ok}"
+            ),
+        ),
+        (
+            "middle arm",
+            format!(
+                "{chain} erg x = if f {{ 1 }} else if g {{ count(ok: ok)? }} else {{ 3 }}; {ok}"
+            ),
+        ),
+        (
+            "condition",
+            format!(
+                "{chain} erg x = if f {{ 1 }} else if flag(ok: ok)? {{ 2 }} else {{ 3 }}; {ok}"
+            ),
+        ),
+    ] {
+        if let Err((code, message, _)) = analyze_run(&body) {
+            panic!("{label}: expected acceptance, found {code}: {message}");
+        }
+    }
+}

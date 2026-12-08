@@ -191,7 +191,10 @@ other, so every `?` is a statement of the arm.
 
 [REQ-CLEAN-0049] An `else if` whose condition or arms hold a `?` becomes an
 `else` block holding the inner `if`, so its condition is evaluated, and its `?`
-returns, only when the earlier conditions failed.
+returns, only when the earlier conditions failed. In a conditional whose value
+an owner receives, only a `?` in the condition splits the chain, and the inner
+`if` is then the value of the `else` block; a `?` in an arm stays in its arm
+(bug #219, below).
 
 [REQ-CLEAN-0050] The lowering splits an arm at each `?` statement: the `Err`
 path returns with the exit list of that `?`, which releases the owners of the
@@ -303,3 +306,19 @@ flag, and a codegen test lowers moves on every branch, moves on a path that
 returns, loop exits, an enum payload and held fresh owners and checks that
 every release is unconditional or tests only the variant tag of the value it
 releases (REQ-CLEAN-0024).
+
+### 2026-12-08: the value of an `else if` chain with a `?` (bug #219)
+
+`erg x = if f { 1 } else if g { 2 } else { check()? };` was rejected with
+`E1025` ("expected `Int`, found `Void`"). REQ-CLEAN-0049 turned the `else if`
+into an `else` block that held the inner `if` as a statement, and a block that
+ends with a statement yields nothing. Only a `?` in the condition of the
+`else if` needs the split: it must run after the earlier conditions failed. A
+`?` in an arm already runs only when its arm is taken, and the arms of an
+`else if` chain are prepared one by one like the arms of any conditional value
+(REQ-CLEAN-0048). So, for a conditional whose value an owner receives, the
+chain is split only for a `?` in a condition, and the inner `if` is then the
+value of the `else` block. The program above, the same with the `?` in a
+middle arm, and `erg x = if f { 1 } else if flag()? { 2 } else { 3 };` are
+accepted; each yields the value of the arm that ran, and a `?` returns early
+with the exit list planned for it.

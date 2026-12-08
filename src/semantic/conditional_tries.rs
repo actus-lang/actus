@@ -120,7 +120,7 @@ fn conditional_arms<'a>(
     match root {
         Expr::If { then_branch, else_branch, .. } => {
             if linear {
-                split_else_if(else_branch);
+                split_else_if_value(else_branch);
             }
             arms.push(prepare_arm(then_branch, linear, fresh_name));
             match else_branch {
@@ -201,6 +201,31 @@ pub(super) fn split_else_if(else_branch: &mut Option<IfBranch>) {
     };
     let statement = Stmt::If { condition: *condition, then_branch, else_branch: inner, span };
     *else_branch = Some(IfBranch::Block(Block { statements: vec![statement], span }));
+}
+
+/// REQ-CLEAN-0049, BUG-0219: the `else if` of a conditional whose value an owner receives is
+/// split only when its condition holds a `?`, which must run only when the earlier conditions
+/// failed; a `?` in its arms stays in an arm of the chain, which `conditional_arms` prepares like
+/// any other. A split `else if` becomes an `else` block whose value is the inner `if`, so the
+/// block yields what the inner `if` yields; as a statement the inner `if` would yield nothing, and
+/// the branches would disagree on their type.
+fn split_else_if_value(else_branch: &mut Option<IfBranch>) {
+    let Some(IfBranch::ElseIf(nested)) = else_branch else { return };
+    let Expr::If { condition, .. } = nested.as_ref() else { return };
+    if !expression_has_try(condition) {
+        return;
+    }
+    split_else_if(else_branch);
+    let Some(IfBranch::Block(block)) = else_branch else { return };
+    let [Stmt::If { .. }] = block.statements.as_slice() else { return };
+    let Some(Stmt::If { condition, then_branch, else_branch: inner, span }) =
+        block.statements.pop()
+    else {
+        return;
+    };
+    let expression =
+        Expr::If { condition: Box::new(condition), then_branch, else_branch: inner, span };
+    block.statements.push(Stmt::Expression { expression, span });
 }
 
 /// Whether a `?` appears anywhere in `expression`, on any path, including the
