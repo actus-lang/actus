@@ -12,7 +12,8 @@
 //! not taken runs nothing.
 
 use super::lowering::{is_case_condition, is_structured_statement};
-use super::try_value::{append_try_condition_branch, exit_return};
+use super::try_exits::exit_return_error;
+use super::try_value::append_try_condition_branch;
 use super::{
     BackendBlock, BackendBlockId, BackendBlockParameter, BackendContractError, BackendEdgeArgument,
     BackendExpressionProvider, BackendInstruction, BodyLowering,
@@ -189,7 +190,7 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
             id: ok_block,
             instructions: ok_instructions,
         });
-        let error_instructions = exit_return(self.provider, source, span, span)?;
+        let error_instructions = exit_return_error(self.provider, source, span, span)?;
         self.blocks.push(BackendBlock {
             parameters: Vec::new(),
             id: error_block,

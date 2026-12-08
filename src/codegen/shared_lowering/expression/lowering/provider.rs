@@ -357,6 +357,16 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
         state::coerce_value_to_type(self, value, return_type, span, instructions)
     }
 
+    fn lower_try_error_value(
+        &mut self,
+        source: BackendValueId,
+        span: SourceSpan,
+        instructions: &mut Vec<BackendInstruction>,
+    ) -> Result<BackendValueId, BackendContractError> {
+        let return_type = self.return_types.get(&self.verb_name).copied().flatten();
+        case::lower_try_error_value(self, source, return_type, span, instructions)
+    }
+
     fn coerce_value_to_type(
         &mut self,
         value: BackendValueId,
