@@ -256,3 +256,25 @@ fn an_abs_field_of_ref_branches_with_a_try_in_an_arm_releases_nothing() {
          return 0; }\n";
     assert_clean_run("ref-branch-field", source, "3\n5\n9\n");
 }
+
+/// The payload of a `?` that is the value of an arm is the buffer the binding receives on that
+/// path, so the binding releases it once like the buffer of any other arm, held by an `erg` or by
+/// an `abs` binding; it leaked on every path before. An `Err` returns early with nothing to
+/// release.
+/// REQ-CLEAN-0050, REQ-CLEAN-0082, BUG-0218
+#[test]
+fn a_buffer_that_a_try_arm_yields_is_released_once() {
+    let source = "verb make() -> Buffer { return Buffer[3]; } \
+         verb load(erg ok: Bool) -> Result[Buffer, Int] { if ok { return Ok(Buffer[2]); } \
+         return Err(9); } \
+         verb run(erg flag: Bool, erg ok: Bool) -> Result[Int, Int] { \
+         erg owned = if flag { load(ok: ok)? } else { make() }; \
+         abs view = ref case flag { true => load(ok: ok)?, false => make(), }; \
+         return Ok(buffer_length(buffer: abs owned) * 10 + buffer_length(buffer: abs view)); } \
+         verb show(erg result: Result[Int, Int]) { \
+         println(int: case result { Result.Ok(n) => n, Result.Err(_) => 0 - 1, }); } \
+         verb main() -> Int { show(result: run(flag: true, ok: true)); \
+         show(result: run(flag: false, ok: true)); show(result: run(flag: true, ok: false)); \
+         return 0; }\n";
+    assert_clean_run("try-arm", source, "22\n33\n-1\n");
+}

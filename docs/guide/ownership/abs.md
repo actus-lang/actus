@@ -87,7 +87,7 @@ verb main() {
   observes it, so the buffer is released once at the end of the binding's
   scope, on every exit. This holds for an `if` or `case` whose every branch
   makes a fresh buffer; a branch that ends with an `erg` binding it declares
-  (`{ erg made = make(); made }`) makes one too.
+  (`{ erg made = make(); made }`), or whose value is a `?`, makes one too.
   An `abs` binding of an `if` or `case` that makes a fresh buffer in one
   branch and yields a view in another is rejected with `E1061`: the binding
   would hold a buffer to release on one path and nothing on the other, and
