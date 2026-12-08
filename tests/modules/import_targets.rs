@@ -196,7 +196,8 @@ fn a_child_directory_that_the_facade_does_not_open_stays_e1108() {
     fixture.write("app/shapes/circle/circle.act", "open area;");
     fixture.write("app/shapes/circle/area.act", "open verb area() -> Int { return 1; }");
     let error = fixture.error("import shapes::circle; verb main() {}");
-    let facade = fixture.root.join("app/shapes/shapes.act");
+    // Joined part by part, so the text has the separator of the platform.
+    let facade = fixture.root.join("app").join("shapes").join("shapes.act");
     assert!(matches!(
         &error,
         ModuleError::Resolution(ModuleResolutionError::UnopenedChild { facade: reported, unit_only: false, .. })
