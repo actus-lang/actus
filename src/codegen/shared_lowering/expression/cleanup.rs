@@ -11,9 +11,6 @@ use super::super::exits::{CleanupGuard, OwnerRelease, ScopeRelease};
 use super::SharedExpressionProvider;
 use crate::codegen::{BackendContractError, BackendExpressionProvider};
 
-/// The flag slot of a held fresh owner: one byte that holds a `Bool` (REQ-CLEAN-0082).
-pub(super) const HELD_FLAG_LAYOUT: BackendLayout = BackendLayout { size: 1, alignment: 1 };
-
 /// Whether a step that releases an owner's whole value (one without a field)
 /// fits the representation the lowering holds for it: a buffer or region
 /// handle, or a large aggregate whose storage the lowering allocated on the
@@ -196,47 +193,6 @@ pub(super) fn track_temporaries(
         let (_, held) = provider.temporaries.remove(index);
         emit_steps(provider, held, &release.action, &release.steps, span, instructions);
     }
-    if let Some(binding_index) = exits.held_branch(span) {
-        store_held_flag(provider, binding_index, true, span, instructions);
-    }
-}
-
-/// REQ-CLEAN-0082: records in the flag slot of the `abs` binding `binding_index` whether the
-/// fresh owner it holds exists: set by the branch that produces it, cleared by its release.
-fn store_held_flag(
-    provider: &mut SharedExpressionProvider<'_>,
-    binding_index: usize,
-    produced: bool,
-    span: SourceSpan,
-    instructions: &mut Vec<BackendInstruction>,
-) {
-    let flag = held_flag(provider, binding_index);
-    let value = provider.allocate_value(BackendValueType::Bool);
-    instructions.push(BackendInstruction::Constant {
-        result: value,
-        ty: BackendValueType::Bool,
-        value: u64::from(produced),
-        span,
-    });
-    instructions.push(BackendInstruction::AggregateFieldStore {
-        base: flag,
-        aggregate_layout: HELD_FLAG_LAYOUT,
-        offset: 0,
-        field_layout: HELD_FLAG_LAYOUT,
-        value,
-        ty: BackendValueType::Bool,
-        span,
-    });
-}
-
-/// The flag slot of the `abs` binding `binding_index`, made in the entry block.
-fn held_flag(provider: &mut SharedExpressionProvider<'_>, binding_index: usize) -> BackendValueId {
-    if let Some(flag) = provider.held_flags.get(&binding_index) {
-        return *flag;
-    }
-    let flag = provider.allocate_value(BackendValueType::Aggregate { layout: HELD_FLAG_LAYOUT });
-    provider.held_flags.insert(binding_index, flag);
-    flag
 }
 
 /// Frees the heap block of a large aggregate `value` whose bytes were just
@@ -329,54 +285,17 @@ fn emit_owner_release(
     instructions: &mut Vec<BackendInstruction>,
 ) {
     let Some(value) = provider.binding_value(&owner.name) else { return };
-    if owner.fresh_branches.is_empty() {
-        emit_steps(provider, value, &owner.action, &owner.steps, span, instructions);
-        return;
-    }
-    let flag = held_flag(provider, owner.binding_index);
-    let produced = provider.allocate_value(BackendValueType::Bool);
-    instructions.push(BackendInstruction::AggregateFieldLoad {
-        result: produced,
-        base: flag,
-        aggregate_layout: HELD_FLAG_LAYOUT,
-        offset: 0,
-        field_layout: HELD_FLAG_LAYOUT,
-        ty: BackendValueType::Bool,
-        span,
-    });
-    emit_steps_when(
-        provider,
-        value,
-        (&owner.action, &owner.steps),
-        Some(produced),
-        span,
-        instructions,
-    );
-    store_held_flag(provider, owner.binding_index, false, span, instructions);
+    emit_steps(provider, value, &owner.action, &owner.steps, span, instructions);
 }
 
-/// Emits `steps` on `value`, each under the variant tests it carries.
+/// Emits `steps` on `value`, each under the variant tests it carries. REQ-CLEAN-0024: a step
+/// runs unconditionally or under the variant tag of the value it releases, which is part of that
+/// value (REQ-CLEAN-0032); no other run-time state decides whether a release runs.
 fn emit_steps(
     provider: &mut SharedExpressionProvider<'_>,
     value: BackendValueId,
     action: &crate::codegen::model::LoweredCleanupInstruction,
     steps: &[super::super::exits::CleanupStep],
-    span: SourceSpan,
-    instructions: &mut Vec<BackendInstruction>,
-) {
-    emit_steps_when(provider, value, (action, steps), None, span, instructions);
-}
-
-/// Emits `steps` on `value`, each under the variant tests it carries and, when `produced` is
-/// given, only when that flag holds (REQ-CLEAN-0082).
-fn emit_steps_when(
-    provider: &mut SharedExpressionProvider<'_>,
-    value: BackendValueId,
-    (action, steps): (
-        &crate::codegen::model::LoweredCleanupInstruction,
-        &[super::super::exits::CleanupStep],
-    ),
-    produced: Option<BackendValueId>,
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) {
@@ -386,7 +305,7 @@ fn emit_steps_when(
             continue;
         }
         let operand = step.descriptor.operand(value);
-        if step.guards.is_empty() && produced.is_none() {
+        if step.guards.is_empty() {
             instructions.push(BackendInstruction::Cleanup {
                 action: action.clone(),
                 operand: Some(operand),
@@ -394,22 +313,14 @@ fn emit_steps_when(
             });
             continue;
         }
-        let condition = match (step.guards.is_empty(), produced) {
-            (true, Some(produced)) => produced,
-            (_, produced) => {
-                let guarded = guard_condition(
-                    provider,
-                    value,
-                    step.descriptor.layout,
-                    &step.guards,
-                    span,
-                    instructions,
-                );
-                produced.map_or(guarded, |produced| {
-                    both(provider, produced, guarded, span, instructions)
-                })
-            }
-        };
+        let condition = guard_condition(
+            provider,
+            value,
+            step.descriptor.layout,
+            &step.guards,
+            span,
+            instructions,
+        );
         instructions.push(BackendInstruction::CleanupWhen {
             condition,
             action: action.clone(),
@@ -462,28 +373,19 @@ fn guard_condition(
         });
         condition = Some(match condition {
             None => matched,
-            Some(previous) => both(provider, previous, matched, span, instructions),
+            Some(previous) => {
+                let both = provider.allocate_value(BackendValueType::Bool);
+                instructions.push(BackendInstruction::ScalarSelect {
+                    result: both,
+                    condition: previous,
+                    then_value: matched,
+                    else_value: previous,
+                    ty: BackendValueType::Bool,
+                    span,
+                });
+                both
+            }
         });
     }
     condition.expect("a guarded cleanup step has at least one guard")
-}
-
-/// `left && right` for two Boolean values that are already computed.
-fn both(
-    provider: &mut SharedExpressionProvider<'_>,
-    left: BackendValueId,
-    right: BackendValueId,
-    span: SourceSpan,
-    instructions: &mut Vec<BackendInstruction>,
-) -> BackendValueId {
-    let result = provider.allocate_value(BackendValueType::Bool);
-    instructions.push(BackendInstruction::ScalarSelect {
-        result,
-        condition: left,
-        then_value: right,
-        else_value: left,
-        ty: BackendValueType::Bool,
-        span,
-    });
-    result
 }

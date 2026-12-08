@@ -250,3 +250,20 @@ the arm discarded the payload without running its `Drop`, and a standard-library
 layouts, the drop contracts and the releases are keyed by the declaration of the
 program, whichever way the type is spelled. Programs that wrote the type without a
 qualifier are unchanged.
+
+### 2026-12-08: a drop flag for `abs` bindings was added and removed (bugs #202, #207)
+
+REQ-CLEAN-0024 was broken by the fix of bug #202 (ADR-0146 [B8]). To release
+a fresh buffer that an `abs` binding holds, that fix accepted an `if` or
+`case` whose branches make a fresh owner on some paths and yield a view on
+others, and kept a one-byte run-time flag that the fresh branches set and the
+release at the scope end tested: a drop flag. Bug #207 restores the rule from
+the model instead. The two paths leave the binding in different states, a new
+owner to release on one and nothing on the other, so the program is rejected
+with `E1061`, as every join that disagrees is, and the program writes the
+difference (for example an `erg` binding that owns the fresh buffer and an
+`abs` binding that views it or the other buffer). Code generation keeps no
+flag, and a codegen test lowers moves on every branch, moves on a path that
+returns, loop exits, an enum payload and held fresh owners and checks that
+every release is unconditional or tests only the variant tag of the value it
+releases (REQ-CLEAN-0024).

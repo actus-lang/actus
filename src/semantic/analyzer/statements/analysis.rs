@@ -227,7 +227,7 @@ impl Analyzer {
             binding_index,
             span,
         )?;
-        self.record_held_value(role, initializer, binding_index);
+        self.record_held_value(role, name, initializer, binding_index)?;
         self.record_owner_type_links(name, declared_type_name, initializer, span)?;
         self.register_unhandled_candidate(role, name, binding_index, initializer, span);
         Ok(())

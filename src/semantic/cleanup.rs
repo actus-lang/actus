@@ -38,12 +38,11 @@ pub enum CleanupAction {
     },
     /// Releases the fresh owner that the `abs` binding `binding_index` holds and nothing else
     /// owns (ADR-0146 [B8], BUG-0202). The binding stays a view and is never dropped; the owner
-    /// it observes is a temporary of the binding's scope. With `fresh_branches` empty the
-    /// binding's whole value is that owner. Otherwise the value is an `if` or `case` whose
-    /// branches at those spans produce the owner, and it is released only when one of them ran.
+    /// it observes is a temporary of the binding's scope. The binding's whole value is that
+    /// owner on every path (an `if` or `case` that makes it on some paths only is rejected,
+    /// BUG-0207), so the release is unconditional like every other step (REQ-CLEAN-0024).
     ReleaseHeldValue {
         binding_index: usize,
-        fresh_branches: Vec<SourceSpan>,
     },
 }
 
@@ -244,13 +243,8 @@ fn owner_releases(
                 },
                 _ => CleanupAction::DropBinding { binding_index: *index },
             });
-        } else if let Some((_, fresh_branches)) =
-            frame.held_values.iter().find(|(held, _)| held == index)
-        {
-            actions.push(CleanupAction::ReleaseHeldValue {
-                binding_index: *index,
-                fresh_branches: fresh_branches.clone(),
-            });
+        } else if frame.held_values.contains(index) {
+            actions.push(CleanupAction::ReleaseHeldValue { binding_index: *index });
         }
     }
     actions

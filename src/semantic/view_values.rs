@@ -8,7 +8,7 @@ use crate::ast::{Argument, Block, CaseBody, Expr, IfBranch, ReturnAccess, Role, 
 use crate::lexer::SourceSpan;
 
 use super::analyzer::Analyzer;
-use super::errors::{SemanticError, SemanticErrorKind};
+use super::errors::{BranchConstruct, SemanticError, SemanticErrorKind};
 use super::model::{Origin, OriginRoot};
 
 impl Analyzer {
@@ -126,41 +126,54 @@ impl Analyzer {
 
 impl Analyzer {
     /// REQ-CLEAN-0082, BUG-0202: an `abs` binding of a fresh owner (`abs view = ref Buffer[1];`,
-    /// `ref make()`) is the only participant that can reach that owner, so the owner is a
-    /// temporary of the binding's scope and is released once where the scope ends. When the
-    /// value is an `if` or `case` that mixes fresh owners with views, only the branches that
-    /// produce a fresh owner are recorded, so the release runs only when one of them ran; when
-    /// every branch produces one, the whole value is the owner.
+    /// `ref make()`, or an `if` or `case` whose every branch makes one) is the only participant
+    /// that can reach that owner, so the owner is a temporary of the binding's scope and is
+    /// released once where the scope ends.
+    ///
+    /// REQ-VIEW-0094, REQ-CLEAN-0024, BUG-0207: an `if` or `case` with a branch that makes a
+    /// fresh owner and another that yields a view would leave the binding holding an owner on
+    /// one path and nothing to release on the other, and only a hidden run-time flag could tell
+    /// the paths apart at the scope end. The branches must leave the same state, so it is
+    /// rejected with the `E1061` of branches that disagree.
     pub(in crate::semantic) fn record_held_value(
         &mut self,
         role: &Role,
+        name: &str,
         initializer: &Expr,
         binding_index: usize,
-    ) {
+    ) -> Result<(), SemanticError> {
         if *role != Role::Abs
             || !self
                 .binding_type_names
                 .get(&binding_index)
                 .is_some_and(|type_name| self.type_holds_resource(type_name))
         {
-            return;
+            return Ok(());
         }
+        let value = borrowed_value(initializer);
         let mut values = Vec::new();
-        branch_values(borrowed_value(initializer), &mut values);
+        branch_values(value, &mut values);
         let fresh = values
             .iter()
             .filter(|value| {
                 matches!(value, Expr::BufferLiteral { .. }) || self.is_fresh_owned_value(value)
             })
-            .map(|value| crate::parser::expression_span(value))
-            .collect::<Vec<_>>();
-        if fresh.is_empty() {
-            return;
+            .count();
+        if fresh == 0 {
+            return Ok(());
         }
-        let fresh_branches = if fresh.len() == values.len() { Vec::new() } else { fresh };
+        if fresh < values.len() {
+            let construct = match value {
+                Expr::Case { .. } => BranchConstruct::Case,
+                _ => BranchConstruct::If,
+            };
+            let kind = SemanticErrorKind::HeldBranchMismatch { name: name.to_owned(), construct };
+            return Err(SemanticError { kind, span: crate::parser::expression_span(value) });
+        }
         if let Some(frame) = self.scopes.last_mut() {
-            frame.held_values.push((binding_index, fresh_branches));
+            frame.held_values.push(binding_index);
         }
+        Ok(())
     }
 }
 

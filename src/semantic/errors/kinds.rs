@@ -458,6 +458,13 @@ pub enum SemanticErrorKind {
         expected: String,
         found: String,
     },
+    /// An `abs` binding of an `if` or `case` value with a branch that makes a fresh owner and
+    /// another that yields a view: the binding would hold an owner to release on one path and
+    /// nothing on the other (E1061, ADR-0146 [B8], BUG-0207).
+    HeldBranchMismatch {
+        name: String,
+        construct: super::BranchConstruct,
+    },
     InvalidMutation {
         name: String,
     },

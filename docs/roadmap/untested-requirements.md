@@ -15,7 +15,6 @@ rule on the list has a test. The list must be empty before Actus 1.0.
 - REQ-OWN-0027 — no test makes two branches disagree on the state of a moved field path and expects the rejected join.
 - REQ-DIAG-0001 — no test checks that the diagnostic of an escaping reference field names the field, the source origin and the blocking scope.
 - REQ-CG-0002 — no test shows that a backend refuses a representation that semantic analysis rejected as escaping.
-- REQ-CLEAN-0024 — no test or check shows that code generation emits no drop flag or other hidden run-time ownership state, for example by inspecting the generated code of a conditional move.
 - REQ-VIEW-0040 — no test rejects `case dat make()` or `f(x: abs make())` with `E1050` or `E1016`.
 - REQ-CLEAN-0045 — no test shows that the value of a nested `?` lives in its generated local until the end of the scope.
 - REQ-CLEAN-0052 — no test rejects a drop contract that takes ownership of its value again.

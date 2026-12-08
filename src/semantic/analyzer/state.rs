@@ -11,10 +11,9 @@ pub(crate) struct ScopeFrame {
     pub(crate) borrow_ids: Vec<usize>,
     pub(crate) declaration_indices: Vec<usize>,
     pub(crate) payload_cleanup: Vec<(usize, String, String, String)>,
-    /// The `abs` bindings of this scope that hold a fresh owner nothing else owns, each with
-    /// the spans of the branch values that produce it (none when the whole value is the owner).
-    /// REQ-CLEAN-0082
-    pub(crate) held_values: Vec<(usize, Vec<crate::lexer::SourceSpan>)>,
+    /// The `abs` bindings of this scope that hold a fresh owner nothing else owns: their whole
+    /// value is that owner on every path. REQ-CLEAN-0082, REQ-CLEAN-0024
+    pub(crate) held_values: Vec<usize>,
     /// Names declared in the closed branch scopes of an `if` directly inside
     /// this scope. They own nothing here any more (their branch released
     /// them) and may be declared again, but they still resolve for the type

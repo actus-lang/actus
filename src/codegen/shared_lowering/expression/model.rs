@@ -37,10 +37,6 @@ pub(crate) struct SharedExpressionProvider<'a> {
     /// The values of the temporaries the exit lists release, by the span of
     /// the expression that produced them, until they are released.
     pub(super) temporaries: Vec<(crate::lexer::SourceSpan, BackendValueId)>,
-    /// The one-byte slot of each `abs` binding whose held fresh owner is released only when the
-    /// branch that produced it ran: the branch sets it, the release tests and clears it
-    /// (REQ-CLEAN-0082). The slots are made in the entry block, so every exit sees them.
-    pub(super) held_flags: BTreeMap<usize, BackendValueId>,
     value_types: BTreeMap<BackendValueId, BackendValueType>,
     nominal_types: BTreeMap<BackendValueId, crate::ast::TypeName>,
     /// Integer values that only unsuffixed literals gave their type, such as
@@ -82,7 +78,6 @@ impl<'a> SharedExpressionProvider<'a> {
             aggregate_loan_parameters: parameter_state.aggregate_loan_parameters,
             locals: Vec::new(),
             temporaries: Vec::new(),
-            held_flags: BTreeMap::new(),
             scope_spans: Vec::new(),
             verb_name: verb.name.clone(),
             return_types,
@@ -172,20 +167,6 @@ impl<'a> SharedExpressionProvider<'a> {
                 result: *loaded,
                 address: *address,
                 ty: *ty,
-                span: crate::lexer::SourceSpan::new(0, 0),
-            })
-            .collect()
-    }
-
-    /// REQ-CLEAN-0082: the instructions of the entry block that make the cleared flag slot of
-    /// each held fresh owner whose release depends on the branch that produced it.
-    pub(in crate::codegen::shared_lowering) fn held_flag_slots(&self) -> Vec<BackendInstruction> {
-        self.held_flags
-            .values()
-            .map(|flag| BackendInstruction::AggregateConstruct {
-                result: *flag,
-                layout: super::cleanup::HELD_FLAG_LAYOUT,
-                fields: Vec::new(),
                 span: crate::lexer::SourceSpan::new(0, 0),
             })
             .collect()

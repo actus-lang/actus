@@ -327,7 +327,8 @@ fn type_semantic_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
         | SemanticErrorKind::ConditionTypeMismatch { .. } => {
             DiagnosticCode::GUARD_OR_CONDITION_TYPE_MISMATCH
         }
-        SemanticErrorKind::BranchStateMismatch { .. } => DiagnosticCode::BRANCH_STATE_MISMATCH,
+        SemanticErrorKind::BranchStateMismatch { .. }
+        | SemanticErrorKind::HeldBranchMismatch { .. } => DiagnosticCode::BRANCH_STATE_MISMATCH,
         SemanticErrorKind::DynamicRequiresAbs { .. } => DiagnosticCode::DYNAMIC_REQUIRES_ABS,
         SemanticErrorKind::UnknownDynamicRole { .. } => DiagnosticCode::UNKNOWN_DYNAMIC_ROLE,
         SemanticErrorKind::DynamicRoleMismatch { .. } => DiagnosticCode::DYNAMIC_ROLE_MISMATCH,
