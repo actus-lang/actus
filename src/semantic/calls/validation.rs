@@ -241,7 +241,7 @@ impl Analyzer {
         for (argument, parameter_index) in resolved_arguments.iter().zip(&parameter_indices) {
             self.validate_call_argument(callee, argument, *parameter_index, signature)?;
         }
-        self.validate_exclusive_aliases(&resolved_arguments, &parameter_indices, signature)?;
+        self.validate_argument_aliases(&resolved_arguments, &parameter_indices, signature)?;
         self.move_transferred_arguments(
             callee,
             &resolved_arguments,

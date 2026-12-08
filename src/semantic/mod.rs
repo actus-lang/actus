@@ -39,6 +39,7 @@ mod try_positions;
 mod types;
 mod view_values;
 mod volatile;
+mod written_names;
 
 pub use analyzer::analyze;
 pub(crate) use analyzer::analyze_resolved;

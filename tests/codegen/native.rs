@@ -335,3 +335,21 @@ fn no_back_end_builds_a_program_whose_view_escapes() {
         });
     }
 }
+
+/// REQ-VIEW-0097, BUG-0210
+#[test]
+fn no_back_end_builds_a_call_that_observes_and_hands_over_one_participant() {
+    // Built before the fix, this program read freed memory under valgrind.
+    let source = "verb f(abs a: Buffer, dat b: Buffer) -> Int { drop(b); return a[0]; } \
+                  verb main() -> Int { erg x: Buffer = Buffer[2]; x[0] = 5; \
+                  println(int: f(a: abs x, b: dat x)); return 0; }";
+    on_every_backend(|backend| {
+        let diagnostics = object_of("observed-handed-over", backend, source)
+            .expect_err("the call must be rejected before the back end");
+        assert!(diagnostics.contains("E1065"), "on {backend}: {diagnostics}");
+        assert!(
+            diagnostics.contains("observed with `abs` and handed over with `dat`"),
+            "{diagnostics}"
+        );
+    });
+}

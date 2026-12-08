@@ -262,7 +262,8 @@ fn ownership_call_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
         }
         SemanticErrorKind::ReservedIntrinsicName { .. }
         | SemanticErrorKind::ReservedDropName { .. } => DiagnosticCode::RESERVED_INTRINSIC_NAME,
-        SemanticErrorKind::ExclusiveLoanAlias { .. } => DiagnosticCode::EXCLUSIVE_LOAN_ALIAS,
+        SemanticErrorKind::ExclusiveLoanAlias { .. }
+        | SemanticErrorKind::ObservedAndHandedOver(..) => DiagnosticCode::EXCLUSIVE_LOAN_ALIAS,
         SemanticErrorKind::EscapingLoan { .. } => DiagnosticCode::ESCAPING_LOAN,
         SemanticErrorKind::ReenteredDropContract(..) => DiagnosticCode::REENTERED_DROP_CONTRACT,
         SemanticErrorKind::MustUseIgnored { .. } | SemanticErrorKind::UnhandledValueIgnored(_) => {

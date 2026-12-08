@@ -85,6 +85,7 @@ pub enum SemanticErrorKind {
     ExclusiveLoanAlias {
         name: String,
     },
+    ObservedAndHandedOver(String, String), // REQ-VIEW-0097: the participant, the handing-over role
     InvalidIntrinsicArgument {
         callee: String,
         parameter: String,
@@ -340,8 +341,7 @@ pub enum SemanticErrorKind {
         left: String,
         right: String,
     },
-    /// A call to a verb that returns nothing is used where a value is needed
-    /// (E1141).
+    /// A call to a verb that returns nothing is used where a value is needed (E1141).
     VoidValue {
         callee: String,
     },

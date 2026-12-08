@@ -7,13 +7,13 @@ use super::errors::{SemanticError, SemanticErrorKind};
 use super::history::{OwnershipCause, OwnershipEventKind, Transition, end_of};
 use super::model::ExclusiveLoan;
 use super::state::AccessState;
-use crate::ast::{Argument, Role};
+use crate::ast::{Argument, Expr, Role};
 
 type PendingExclusiveLoan = (usize, usize, String, usize, crate::lexer::SourceSpan);
 
 impl Analyzer {
     /// REQ-VIEW-0053: one root resource cannot receive overlapping loans in one call.
-    pub(super) fn validate_exclusive_aliases(
+    fn validate_exclusive_aliases(
         &self,
         arguments: &[Argument],
         parameter_indices: &[usize],
@@ -39,6 +39,63 @@ impl Analyzer {
                 });
             }
             roots.insert(root, (path, role_name(role).to_owned()));
+        }
+        Ok(())
+    }
+
+    /// The participants one call names twice: overlapping loans (REQ-VIEW-0053) and a participant
+    /// observed and handed over (REQ-VIEW-0097).
+    pub(super) fn validate_argument_aliases(
+        &self,
+        arguments: &[Argument],
+        parameter_indices: &[usize],
+        signature: &VerbSignature,
+    ) -> Result<(), SemanticError> {
+        self.validate_exclusive_aliases(arguments, parameter_indices, signature)?;
+        self.validate_observed_handover_aliases(arguments, parameter_indices, signature)
+    }
+
+    /// REQ-VIEW-0097: in one call, a participant that an `abs` argument observes is not also
+    /// handed over by an `erg` or `dat` argument, whatever the argument order. A field path
+    /// that does not overlap the observed one, and a scalar, which is a value, do not conflict.
+    fn validate_observed_handover_aliases(
+        &self,
+        arguments: &[Argument],
+        parameter_indices: &[usize],
+        signature: &VerbSignature,
+    ) -> Result<(), SemanticError> {
+        let mut seen: Vec<(usize, String, &Role)> = Vec::new();
+        for (argument, parameter_index) in arguments.iter().zip(parameter_indices) {
+            let role = &signature.params[*parameter_index].1;
+            if !matches!(role, Role::Abs | Role::Erg | Role::Dat) {
+                continue;
+            }
+            let Some(root) = self.root_binding_index(&argument.expression) else { continue };
+            if self
+                .expression_type_name(&argument.expression)
+                .is_some_and(|name| super::calls::shapes::is_scalar_name(&name))
+            {
+                continue;
+            }
+            let path = field_loan_path(&argument.expression).unwrap_or_default();
+            let conflict = seen.iter().find(|(other, other_path, other_role)| {
+                *other == root
+                    && (**other_role == Role::Abs) != (*role == Role::Abs)
+                    && (other_path.is_empty()
+                        || path.is_empty()
+                        || paths_overlap(other_path, &path))
+            });
+            if let Some((_, _, other_role)) = conflict {
+                let handed_over = if *role == Role::Abs { *other_role } else { role };
+                return Err(SemanticError {
+                    kind: SemanticErrorKind::ObservedAndHandedOver(
+                        self.model.bindings[root].name.clone(),
+                        if *handed_over == Role::Erg { "erg" } else { "dat" }.to_owned(),
+                    ),
+                    span: argument_span(argument),
+                });
+            }
+            seen.push((root, path, role));
         }
         Ok(())
     }
@@ -99,6 +156,7 @@ impl Analyzer {
             return Ok(None);
         }
         let Some(root) = self.root_binding_index(&argument.expression) else { return Ok(None) };
+        self.reject_loan_through_abs_field(&argument.expression, argument_span(argument))?;
         let field_path = field_loan_path(&argument.expression);
         let field_available = field_path.as_ref().is_some_and(|path| {
             !path.is_empty()
@@ -138,6 +196,27 @@ impl Analyzer {
             self.active_field_loans.push((root, field_path, self.scopes.len()));
         }
         Ok(Some((root, loan_id, owner, parameter_index, argument_span(argument))))
+    }
+}
+
+impl Analyzer {
+    /// REQ-VIEW-0014: an `abs` field only observes its source, so an exclusive loan of a place
+    /// whose path goes through an `abs` field would change what the holder may only read. The
+    /// loan is rejected with `E1095`, as an assignment through that field is.
+    fn reject_loan_through_abs_field(
+        &self,
+        place: &Expr,
+        span: crate::lexer::SourceSpan,
+    ) -> Result<(), SemanticError> {
+        match place {
+            Expr::FieldAccess { object, field, .. } => {
+                self.reject_loan_through_abs_field(object, span)?;
+                let Some(struct_name) = self.expression_struct_type(object) else { return Ok(()) };
+                self.ensure_struct_field_mutable(&struct_name, field, span)
+            }
+            Expr::Index { target, .. } => self.reject_loan_through_abs_field(target, span),
+            _ => Ok(()),
+        }
     }
 }
 

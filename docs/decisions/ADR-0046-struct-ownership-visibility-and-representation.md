@@ -366,3 +366,16 @@ and opaque public aggregates remain future design work.
 - ABI stability for unsupported or host-dependent aggregate layouts.
 - Editor-side struct ownership analysis.
 - A new ownership role or a replacement for `erg`, `abs`, `dat`, and `ins`.
+
+## 2026-12-08: an `ins` argument does not reach through an `abs` field (bug #209)
+
+A holder with an `abs` field observes the participant it was built from; the
+holder never becomes its owner and never acts on it. REQ-VIEW-0014 already
+rejected an `erg` or `dat` participant made from the field (E1010) and an
+assignment through it (E1095), but an `ins` argument whose place went through
+the field (`fill(held: ins holder.held)`) was accepted: the callee received an
+exclusive loan of a value the holder may only read, and wrote to a source that
+the holder keeps frozen. The loan is now rejected with E1095, the code of the
+assignment it is equivalent to, whatever the depth of the path: a field or an
+element under the `abs` field, or an `abs` field of a nested holder. The rule
+REQ-VIEW-0014 is unchanged; the analyzer now applies it to the `ins` role.

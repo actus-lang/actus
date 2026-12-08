@@ -279,3 +279,41 @@ fn a_generated_scalar_local_ends_with_its_call_scope_like_an_explicit_owner() {
         );
     }
 }
+
+/// REQ-OWN-0066, BUG-0211
+#[test]
+fn source_code_cannot_name_a_generated_scalar_local() {
+    let declarations = "verb read(abs value: u32) { println(int: value as Int); } \
+                        struct Box { v: u32, } ";
+    for (label, after) in [
+        ("returned", "return __actus_generated_0;"),
+        ("stored in an aggregate", "erg b = Box { v: __actus_generated_0, }; return b.v;"),
+        ("viewed after the call", "abs keep = ref __actus_generated_0; return n;"),
+        ("passed to another call", "read(value: abs __actus_generated_0); return n;"),
+    ] {
+        let source = format!(
+            "{declarations}verb f() -> u32 {{ erg n: u32 = 1u32; read(value: abs (n + 1u32)); {after} }}"
+        );
+        let error = analyze_source(&source).expect_err(label);
+        assert!(
+            matches!(&error, SemanticErrorKind::UndeclaredIdentifier { name } if name == "__actus_generated_0"),
+            "{label}: {error:?}"
+        );
+    }
+    let model = analyze_source(&format!(
+        "{declarations}verb f() -> u32 {{ erg __actus_generated_0: u32 = 5u32; \
+         read(value: abs (__actus_generated_0 + 1u32)); return __actus_generated_0; }}"
+    ))
+    .expect("a source binding keeps its own name");
+    let names: Vec<_> = model
+        .bindings
+        .iter()
+        .filter(|binding| binding.name.starts_with("__actus_generated_"))
+        .map(|binding| binding.name.as_str())
+        .collect();
+    assert_eq!(
+        names,
+        ["__actus_generated_0", "__actus_generated_1"],
+        "the generated local avoids it"
+    );
+}

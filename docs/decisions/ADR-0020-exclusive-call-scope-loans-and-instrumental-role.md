@@ -192,6 +192,27 @@ inside the argument, stays accepted, and so does a write to a field path
 that the loan does not cover. Bug #144 accepted a write in another argument
 because the loan started only after every argument had been analysed.
 
+### 2026-12-08: a participant is not observed and handed over in one call (bug #210)
+
+A call is one action. An `abs` argument names a participant the verb only
+observes: it stays with its owner, unchanged, for the whole action. An `erg`
+or `dat` argument names a participant the verb receives: it leaves its owner
+when the action starts, and the verb may release it before the action ends.
+When both arguments name the same participant, the verb holds a view of a
+value that it also owns, and it can release that value while the view is
+still read; the native C view of a `Path` (ADR-0040) is the same case at the
+ABI. Before this change the call was accepted and read freed memory. A
+participant has one role in one action, as a noun has one case in one
+sentence; the caller writes two calls, or a copy, to give it two.
+
+- [REQ-VIEW-0097] In one call, an `abs` argument and an `erg` or `dat`
+  argument may not name the same binding or overlapping field paths of it,
+  whatever the argument order. The call is rejected with E1065
+  (`ObservedAndHandedOver`), which names the participant and the role that
+  hands it over. Disjoint field paths and scalars, which are values
+  (ADR-0126), do not conflict, and the existing E1065, E1005 and E1016 cases
+  of this ADR are unchanged.
+
 ## Consequences
 
 Actus can express composable mutating helpers without ownership transfer or

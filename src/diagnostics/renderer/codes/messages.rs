@@ -244,6 +244,10 @@ fn ownership_loan_message(kind: &SemanticErrorKind) -> Option<String> {
         SemanticErrorKind::ExclusiveLoanAlias { name } => {
             format!("exclusive loan aliases resource `{name}` more than once")
         }
+        SemanticErrorKind::ObservedAndHandedOver(name, role) => format!(
+            "`{name}` is observed with `abs` and handed over with `{role}` in the same call; \
+             a participant cannot be both in one action"
+        ),
         _ => return None,
     })
 }

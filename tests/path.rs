@@ -139,3 +139,43 @@ fn a_path_component_is_a_view_whose_single_origin_is_the_abs_path_argument() {
         assert_eq!(std_outcome(&source), expected, "{label}");
     }
 }
+
+/// C bridges with the shapes of the `std::fs` path bridges: the runtime takes a native C view
+/// of the `abs` path for the call (ADR-0040) and writes or receives the other path.
+const PATH_BRIDGES: &str = "import path;\n\
+    \"\"\"Resolves `path` into `output`.\"\"\"\n\
+    unsafe extern \"C\" verb resolve_into(abs path: Path, ins output: Path) -> Int;\n\
+    \"\"\"Reads `path` and receives `output`.\"\"\"\n\
+    unsafe extern \"C\" verb take_path(abs path: Path, dat output: Path) -> Int;\n\
+    \"\"\"Receives `output` and reads `path`.\"\"\"\n\
+    unsafe extern \"C\" verb take_then_view(dat output: Path, abs path: Path) -> Int;\n";
+
+/// REQ-VIEW-0079, REQ-VIEW-0097, BUG-0210
+#[test]
+fn the_source_of_a_native_path_view_is_not_changed_or_handed_over_during_the_call() {
+    for (label, verb, expected) in [
+        (
+            "distinct paths",
+            "verb f(abs p: Path, erg q: Path) -> Int { erg a = resolve_into(path: abs p, output: ins q); return take_path(path: abs p, output: dat q); }",
+            "accepted",
+        ),
+        (
+            "the viewed path written by the call",
+            "verb f(erg p: Path) -> Int { return resolve_into(path: abs p, output: ins p); }",
+            "E1065",
+        ),
+        (
+            "the viewed path handed over by the call",
+            "verb f(erg p: Path) -> Int { return take_path(path: abs p, output: dat p); }",
+            "E1065",
+        ),
+        (
+            "the viewed path handed over first",
+            "verb f(erg p: Path) -> Int { return take_then_view(output: dat p, path: abs p); }",
+            "E1065",
+        ),
+    ] {
+        let source = format!("{PATH_BRIDGES}{verb}\nverb main() -> Int {{ return 0; }}\n");
+        assert_eq!(std_outcome(&source), expected, "{label}");
+    }
+}
