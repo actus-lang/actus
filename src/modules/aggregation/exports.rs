@@ -5,6 +5,7 @@ use crate::ast::{Program, TopLevelDecl};
 
 use super::super::resolver::ModuleResolver;
 use super::types::{ExportedSymbol, ModuleError, ModuleExports};
+use super::unit::ModuleUnit;
 use super::validation::{
     export_identity, target_scopes_are_disjoint, target_selector, validate_open_siblings,
 };
@@ -85,17 +86,64 @@ pub fn exported_declarations(
             parsed.extend(program.map(|program| (symbol.source.clone(), program)));
         }
         let found = parsed.get(&symbol.source).and_then(|program| {
-            program.declarations.iter().find(|declaration| {
-                declaration_is_open(declaration)
-                    && export_identity(declaration)
-                        .is_some_and(|(kind, name)| kind == symbol.kind && name == symbol.name)
-            })
+            export_position(program, &symbol).map(|index| &program.declarations[index])
         });
         if let Some(declaration) = found {
             declarations.push(ExportedDeclaration { symbol, declaration: declaration.clone() });
         }
     }
     Ok(declarations)
+}
+
+/// The declarations `unit` exports, as the plan that holds the unit annotated
+/// them: every type a signature names carries the identity it resolves to
+/// (ADR-0108). The export rules are the ones of [`exported_declarations`]; the
+/// declaration is found in the file as it was parsed and taken at the same
+/// place from the annotated program of that file, because annotation may
+/// respell the name of a type declaration but never adds, removes or moves a
+/// declaration.
+///
+/// REQ-PKG-0047, REQ-PKG-0048
+pub(crate) fn exported_annotated_declarations(
+    resolver: &ModuleResolver,
+    unit: &ModuleUnit,
+) -> Result<Vec<ExportedDeclaration>, ModuleError> {
+    let mut parsed: HashMap<PathBuf, Program> = HashMap::new();
+    let mut declarations = Vec::new();
+    for symbol in &unit.exports().symbols {
+        if !parsed.contains_key(&symbol.source) {
+            let (_, program) = parse_sources(resolver, [symbol.source.as_path()], &HashMap::new())?
+                .into_iter()
+                .next()
+                .expect("one source file gives one program");
+            parsed.insert(symbol.source.clone(), program);
+        }
+        let Some(index) = export_position(&parsed[&symbol.source], symbol) else { continue };
+        let annotated = unit
+            .sources()
+            .iter()
+            .find(|source| source.path() == symbol.source)
+            .and_then(|source| source.program().declarations.get(index))
+            .unwrap_or_else(|| {
+                panic!(
+                    "internal compiler error: the export `{}` of `{}` is not in its module unit",
+                    symbol.name,
+                    symbol.source.display()
+                )
+            });
+        declarations
+            .push(ExportedDeclaration { symbol: symbol.clone(), declaration: annotated.clone() });
+    }
+    Ok(declarations)
+}
+
+/// The place in `program` of the open declaration that `symbol` exports.
+fn export_position(program: &Program, symbol: &ExportedSymbol) -> Option<usize> {
+    program.declarations.iter().position(|declaration| {
+        declaration_is_open(declaration)
+            && export_identity(declaration)
+                .is_some_and(|(kind, name)| kind == symbol.kind && name == symbol.name)
+    })
 }
 
 fn exports_child_module_with_overlays(

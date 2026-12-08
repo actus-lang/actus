@@ -14,8 +14,9 @@ use std::process::Command;
 
 use actus::configuration::{RuntimeProfile, Version};
 use actus::integrity::sha256_checksum;
-use actus::package_interface::package_interface;
-use actus::publication::{GateRunner, PublishRequest, publish_package};
+use actus::publication::{
+    GateRunner, PublishRequest, publish_package, published_version_interface,
+};
 use actus::registry::RegistryContext;
 use publish_world::{FRAME, World, stderr, stdout};
 
@@ -33,7 +34,9 @@ fn a_new_package_is_prepared_as_the_index_line_the_owner_names_and_the_archive()
     assert!(publish.status.success(), "{}", stderr(&publish));
     let archive = fs::read(world.root.join("out/archives/work/wire/1.0.0.tar")).expect("archive");
     let checksum = sha256_checksum(&archive);
-    let interface = package_interface(&world.package_dir().join("src")).expect("interface");
+    let context = RegistryContext::new(Some(world.root.join("home")), true);
+    let interface = published_version_interface(&world.package_dir().join("Actus.toml"), &context)
+        .expect("interface");
     let expected = format!(
         "{{\"compiler\":\"{}\",\"dependencies\":[],\"effects\":[],\"interface\":\"{}\",\"name\":\"work/wire\",\"runtime\":\"core\",\"sha256\":\"{checksum}\",\"version\":\"1.0.0\",\"yanked\":false}}\n",
         env!("CARGO_PKG_VERSION"),

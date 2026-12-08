@@ -601,14 +601,34 @@ hash is part of the index line.
   other than `main.act`. Every exported verb, external verb, struct, pack,
   enum, role, `perform`, serialize and constant is part of it, with its full
   signature; a private declaration is not.
-- [REQ-PKG-0048] The interface has a canonical text: the line `actus-interface 1`
+- [REQ-PKG-0048] The interface has a canonical text: the line `actus-interface 2`
   and one line for each declaration, sorted by kind, module and name, written
-  in Actus vocabulary (`verb wire::archive(dat log: Buffer) -> Int
-  effects(filesystem)`: roles by name, types as written, `abs` in front of a
-  borrowed return type, effects sorted). Its hash is the `sha256` of that text,
-  `sha256:<64 hex digits>`. Neither the order of the declarations in the
-  sources, nor the files they are in, nor bodies, documents, constant values
-  or private declarations change the text.
+  in Actus vocabulary (`verb wire::archive(dat log: builtin::Buffer) ->
+  builtin::Int effects(filesystem)`: roles by name, every type that names a
+  declaration by its canonical identity (ADR-0108) in path form, with its type
+  arguments in the same form (`builtin::Result[builtin::Int, app::Error]`),
+  the role of a reference type and `abs` in front of a borrowed return type as
+  before, generic parameters by their declared name, effects sorted). The
+  identity is the one the compilation plan gives the declaration: the
+  package, the module of the package whose facade exports it, and the name.
+  The package is `builtin` for a compiler type, `std` for the standard
+  library, the identity namespace of the package's manifest for its own
+  declarations, and `<owner>/<name>` for a registry dependency, written with
+  the compatibility series of its resolved version (REQ-PKG-0086:
+  `work/codec@1::Header`); the key a
+  build gave a dependency, an alias, an import path and an open re-export are
+  no part of it. A `perform` is named by the identities of its role and its
+  target (`perform app::wire::Show for app::wire::Log`), without the module
+  that exports it. The interface is always read from the package's manifest,
+  so its own declarations are named by its package name. The types are read from the compilation plans of the package with every
+  dependency resolved, the way a project that imports the package loads it;
+  a type that resolves to no declaration stops the reading. Its hash is the
+  `sha256` of that text, `sha256:<64 hex digits>`. Neither the order of the
+  declarations in the sources, nor the files they are in, nor bodies,
+  documents, constant values, private declarations nor the spelling of a type
+  change the text. (Changed 2026-12-08; the text was `actus-interface 1` with
+  types as written. An index line keeps the hash it was published with: the
+  hash is recorded and never verified on read.)
 
 [R13, PKG] Publishing compares the interface with the highest earlier version
 of the same major version and requires the version step the change needs. It
@@ -643,11 +663,11 @@ requires is rejected with the list of changes.
   variant. The step of a whole change is the highest step of its changes, and
   patch when there is none.
 
-In phase 1 types are compared as they are written in the package's source,
-not by their canonical declaration identity: spelling the same type another
-way (`Buffer` and `io::Buffer`) counts as a change. The error is on the safe
-side: it can ask for a larger step than needed, never let a breaking change
-pass as a patch. A later phase compares canonical identities (ADR-0108).
+Types are compared by their canonical declaration identity (ADR-0108), not as
+they are written: spelling the same declaration another way (`Buffer` and
+`io::Buffer`) is no change, and a type that resolves to another declaration
+is. The argument and the rules of the resolution are in the section
+"2026-12-08: interfaces compare canonical identities".
 - [REQ-PKG-0050] Before 1.0.0 the steps shift one place: a change that needs a
   major step needs a minor step, and every other change a patch. A release is
   a patch, minor or major step by the numbers of its version, and it is
@@ -768,6 +788,82 @@ is added later.)
    `actus-lang/registry-index` on GitHub as the source of truth.
 6. Registry rules use a new area `PKG`; the effect rules [R14] and [R15] use
    `EFF`.
+
+## 2026-12-08: interfaces compare canonical identities
+
+Until this date the interface wrote every type as the package's source spells
+it, so `Buffer` and `io::Buffer` for one declaration were a change that needed
+a major step. The owner decided that the interface compares canonical
+declaration identities, resolved in full, the way a consumer builds the
+package.
+
+**The argument from the model.** The interface lists, for each public action,
+its participants with their roles and their types. A participant's type is the
+declaration its name resolves to, not the path the source writes to reach it:
+an import path, an alias, an opened module or a re-export of a facade are ways
+of naming, and the caller's participant is the same value of the same
+declaration whichever way the verb names it. So two spellings of one
+declaration are one participant type, and the caller writes nothing new and
+finds its participant in the same state after the call: no change. A type that
+resolves to another declaration, in another module or another package, is
+another participant type even when its name is the same: the caller's value
+of the old declaration no longer takes part, which is a major change, as
+before. The roles are untouched by this decision: a role is still written in
+front of each parameter and compared by name.
+
+**What a consumer would see.** The identity of a type depends on what its
+name resolves to, so the reading needs the dependencies of the version it
+reads, exactly those a consumer of that version would build with. A partial
+or local resolution could resolve a name to nothing or to another declaration,
+and the comparison would be wrong in either direction; comparing spellings
+again when the resolution fails would hide the failure. So there is no
+fallback.
+
+- [REQ-PKG-0084] The earlier version that the interface check reads is
+  resolved from the `Actus.toml` of its archive: the archive holds no
+  lockfile (REQ-PKG-0067), so its registry dependencies are resolved at
+  publication by the same resolver as `actus lock` (minimal version
+  selection) and fetched through the same `sha256`-verified cache as a build;
+  nothing is written next to the cached archive. With `--offline` only a
+  registry that is a directory is read and only cached archives are used, and
+  anything else fails with the offline message.
+- [REQ-PKG-0085] Both interfaces of the check are read with every dependency
+  resolved: the new version with the lockfile and the cache that the gate
+  `check --strict` has just built with (nothing is resolved or downloaded
+  again), the earlier version by REQ-PKG-0084. When a version, one of its
+  dependencies or one of its modules cannot be fetched, resolved or loaded,
+  the publication is refused at the gate `interface` with the package and the
+  version, and with the dependency when the failure is one; it never falls
+  back to comparing types as written.
+
+**The dependency's series is part of the participant type.** Two builds of
+one dependency in different compatibility series are different packages to a
+caller: a caret requirement never moves a build from codec 1 to codec 2, so a
+caller that holds a codec-1 `Header` cannot hand it over to a verb whose
+participant is a codec-2 `Header`, even when the declaration has the same name
+and the same module. A version inside the series is compatible by the rule of
+[R6], so the caller's participant still fits. A series change of a dependency
+whose types appear in no public signature changes no participant.
+
+- [REQ-PKG-0086] A type that comes from a dependency is written with the
+  compatibility series of the dependency version resolved for the build being
+  read: `<package>@<series>::<module>::<name>`, where the series is what a
+  caret requirement on that version keeps (REQ-PKG-0004): the major from
+  1.0.0 on (`work/codec@1::Header`), `major.minor` for 0.x (`@0.4`) and the
+  whole version for 0.0.x (`@0.0.3`). The version is the one the lockfile
+  names for the new version, the one the fresh resolution of REQ-PKG-0084
+  selects for the earlier version, and the manifest version of a path
+  dependency. `builtin`, `std` and the package's own types have no series. A
+  type of a dependency whose version is not known stops the reading. So a
+  release that moves a dependency to another series while a type of it is in
+  the interface is a major change; a move inside one series, and a series
+  change of a dependency whose types are not in the interface, are no change.
+
+Loading a project reads the effect set of each registry dependency
+(REQ-EFF-0003). An effect is declared by name and does not depend on what a
+type resolves to, so that read stays a parse of the exported declarations,
+without a compilation plan and without the network: `actus lock`, `build`
+and `check` need nothing new.
 
 ## Consequences
 

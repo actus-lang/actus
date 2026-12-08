@@ -920,10 +920,22 @@ The first version of a major version has nothing to compare with. Before 1.0.0
 the steps shift one place: a change that needs a major step needs a minor
 step, and every other change needs a patch.
 
-Types are compared as they are written in the package source. Spelling the same
-type another way (`Buffer` and `io::Buffer`) counts as a change. The check can
-ask for a larger step than needed. It never lets a breaking change pass as a
-patch.
+Types are compared by the declaration they name, not by the way the source
+writes them. Spelling the same type another way (`Buffer` and `io::Buffer`, an
+alias, or a facade that re-exports it) is no change. A type that names another
+declaration, in another module or another package, is a change even when its
+name is the same. A type from a dependency also carries the dependency's
+compatibility series: `work/codec@1::Header` for codec 1.x, `@0.4` for 0.4.x.
+Moving to codec 2 while one of its types is in your public signatures is a
+breaking change, because a caller's codec-1 value cannot take part where a
+codec-2 one is expected. Moving to codec 1.5, or to codec 2 when none of its
+types is public, is not. To see what each name resolves to, publishing loads both
+versions with all their dependencies, as a project that imports the package
+would: the new version with its `Actus.lock`, the earlier version by resolving
+the dependencies of its own `Actus.toml`. When a dependency of the earlier
+version cannot be found in the registry, or is not in the cache with
+`--offline`, the publication is refused at the gate `interface` and the
+message names the dependency.
 
 A role change needs a major version. Take `size` in version 1.0.0 of
 `work/wire`:

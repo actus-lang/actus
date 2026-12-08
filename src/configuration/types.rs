@@ -223,6 +223,11 @@ pub struct CompilerConfiguration {
     pub(super) package_name: String,
     pub(super) dependency_roots: BTreeMap<String, PathBuf>,
     pub(super) canonical_packages: BTreeMap<String, String>,
+    /// The version of each dependency package in the build, by its canonical
+    /// package (the key of `canonical_packages`' values): the locked or
+    /// resolved version of a registry package, the manifest version of a path
+    /// package.
+    pub(super) dependency_versions: BTreeMap<String, String>,
     pub(super) target: TargetSpec,
     pub(super) target_spec_hash: String,
     pub(super) lockfile_checksum: Option<String>,

@@ -9,9 +9,9 @@ use super::index_state::read_existing;
 use super::output::{Publication, write_output};
 use super::rules::{check_look_alike, check_manifest, check_version_is_new};
 use super::source::{Source, read_source};
+use super::version_interfaces::published_version_interface;
 use crate::configuration::publishable_manifest;
 use crate::package_identity::{PackageName, Version};
-use crate::package_interface::package_interface;
 use crate::packaging::create_package_archive;
 use crate::registry::RegistryContext;
 
@@ -80,8 +80,7 @@ pub fn publish_package(
     check_look_alike(&existing.owner_names, &package)?;
     refuse_output_inside(project, request.out)?;
     run_gates(gates, project)?;
-    let interface = package_interface(&manifest.source_root)
-        .map_err(|error| PublishError::new("interface", error.to_string()))?;
+    let interface = published_version_interface(request.manifest, request.context)?;
     check_interface(
         &existing,
         &package,
