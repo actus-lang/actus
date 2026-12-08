@@ -194,6 +194,15 @@ A module can also be imported by its own path:
 import wire::frames;
 ```
 
+Several items of one import share a block, and a module is followed by braces
+to select its declarations: `import { wire, wire::frames };` binds two
+namespaces, and `import { wire { Frame, size } };` brings `Frame` and `size`
+into the unqualified scope of the file; the exports of `wire` that it does not
+select are not reachable through it. An import
+path names modules only, so `import wire::size;` is `E1158`, and a selection
+can name only what the package exports, each name once (`E1159`). See
+[Imports and module namespaces](../modules/imports.md).
+
 The local name is the identity of the package in the build. Packages of two
 owners with the same `<name>` live in one project under two keys. The owner
 never appears in source:

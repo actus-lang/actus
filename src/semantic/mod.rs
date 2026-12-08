@@ -79,6 +79,7 @@ pub use model::{
     OriginRecord, OriginRoot, PackFieldContract, PackLayoutContract, ReachablePerformance,
     ReceiverCallFact, ReceiverCallTarget, SemanticModel, SerializationContract, VerbReceiverCall,
 };
+pub(crate) use name_suggestion::closest_name;
 pub use stack_limit::validate_stack_limit_backend_target;
 pub use state::{AccessState, OwnershipState, ResourceState};
 pub use target_filter::{filter_program_for_target, filter_program_for_target_checked};

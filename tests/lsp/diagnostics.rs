@@ -266,3 +266,42 @@ fn lsp_reports_a_cortex_m_stack_limit_as_unsupported_for_cranelift() {
     assert!(stdout.contains("cranelift"), "backend not named: {stdout}");
     let _ = fs::remove_dir_all(root);
 }
+
+/// The `publishDiagnostics` of `main` in a project with the module `local`.
+fn local_module_diagnostics(main: &str) -> String {
+    let root = temp_root();
+    fs::create_dir_all(root.join("src/local")).expect("create module directory");
+    fs::write(
+        root.join("Actus.toml"),
+        "[package]\nname = \"import-targets\"\nversion = \"0.1.0\"\nedition = \"alpha\"\n",
+    )
+    .expect("write manifest");
+    fs::write(root.join("src/local/local.act"), "open parts;\n").expect("write facade");
+    fs::write(root.join("src/local/parts.act"), "open verb four() -> Int { return 4; }\n")
+        .expect("write module file");
+    let entry = root.join("src/main.act");
+    fs::write(&entry, main).expect("write package entry");
+    let uri = file_uri(&entry);
+    let messages = [
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}),
+        json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":uri,"version":1,"text":main}}}),
+        json!({"jsonrpc":"2.0","id":2,"method":"shutdown","params":null}),
+        json!({"jsonrpc":"2.0","method":"exit","params":null}),
+    ];
+    let stdout = run_lsp(messages.to_vec());
+    let _ = fs::remove_dir_all(root);
+    stdout
+}
+
+/// REQ-MOD-0015, REQ-MOD-0018
+#[test]
+fn lsp_reports_imports_that_name_a_declaration_or_select_a_missing_one() {
+    let path = local_module_diagnostics("import local::four;\nverb main() -> Int { return 0; }\n");
+    assert!(path.contains("\"code\":\"E1158\""), "path through a verb: {path}");
+    assert!(path.contains("`four` is a verb that `local` exports, not a module"), "{path}");
+    assert!(!path.contains("E1108"), "{path}");
+    let selection =
+        local_module_diagnostics("import { local { fourr } };\nverb main() -> Int { return 0; }\n");
+    assert!(selection.contains("\"code\":\"E1159\""), "missing selection: {selection}");
+    assert!(selection.contains("did you mean `four`?"), "{selection}");
+}

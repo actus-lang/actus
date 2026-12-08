@@ -89,6 +89,12 @@ its declarations keep one canonical identity (ADR-0108) and one copy of their
 code. In a test plan, friendship granted to a child module extends to its
 owning unit.
 
+Amended on 2026-12-08 (below): a selection of a name that the child does not
+export is `E1159` (REQ-MOD-0018), and `cache::name` for a name it does not
+export stays `E1119`. A path segment that is not a child directory is `E1158`
+or `E1100`, and `E1108` is kept for a child directory that a facade does not
+open (REQ-MOD-0015, REQ-MOD-0016, REQ-MOD-0017).
+
 ### Declaration identity
 
 Canonical declaration identity (ADR-0108) keeps the owning unit's module
@@ -271,3 +277,57 @@ call instead of from the names of all roles.
   unit supplies is `E1119` with the not-inherited cause, whatever role
   declares a method of the same name: the module that calls the verb writes
   the import, as for every other unqualified spelling.
+
+## 2026-12-08: an import path names modules; a selection names exports
+
+Bug #214 and the import diagnostics. An import introduces the participants of
+the actions a file writes, by name. Its path reaches a module, the place where
+declarations live; its selection, `import { tools { one } };`, picks the
+declarations of that module that take part. The path and the selection
+answer two different questions, and only a module can answer the first.
+
+Two kinds of source named nothing that can take part. `import tools::one;`,
+where `one` is a verb that `tools` exports, wrote a declaration where the path
+needs a module; `import local::parts;`, where `parts.act` is a file of module
+`local`, wrote a file. Both were rejected, but as `E1108` (a facade bypass that
+did not happen) or `E1101` (a missing facade), so the message did not say what
+was meant. A selection that named a declaration the module does not export,
+`import { tools { nothing } };`, or one declaration twice,
+`import { tools { one, one } };`, was accepted without a word: the name took
+no part in anything, and the reader of the file was told that it did.
+
+No role or state of a participant changes. The rules decide only which names
+an import can introduce; the program is rejected when the import names
+something that cannot take part, and the diagnostic says what was meant.
+
+- [REQ-MOD-0015] Every segment of an import path after the module it starts
+  from names a child module directory of the module before it. A segment that
+  names a declaration that module exports is `E1158`; the message names the
+  kind of the declaration (verb, external verb, struct, enum, pack, role,
+  constant) and gives the two fixes, the selecting import
+  `import { tools { one } };` and the qualified spelling `tools::one`. A
+  segment that names a file of the module is `E1158` too; the message says
+  that the declarations of the file belong to the module and that the module
+  is what to import. This holds for a package, a module of the program and a
+  standard-library module alike.
+- [REQ-MOD-0016] A segment that names no child module, no file and no
+  exported declaration of the module before it is `E1100`, and the message
+  names the module and the segment: module `tools` has no child module or
+  declaration `nothing`.
+- [REQ-MOD-0017] A segment that names a child module directory that the facade
+  of its parent does not open with `open child;` stays `E1108`, including a
+  child opened with `open unit child;` only (ADR-0111). The message says that
+  the child exists, names the facade and gives the fix, `open child;` in that
+  facade.
+- [REQ-MOD-0018] A selection, in a plain or an `open` import, names only
+  declarations that the selected module exports. Another name is `E1159`,
+  whose message names the module and the name and, when exactly one exported
+  name is close to it, offers that name. This holds for a package, a module of
+  the program, a standard-library module and a child module of another unit;
+  the last was `E1119` before and is `E1159` now. In a test plan, a selection
+  from a friend module may name its private declarations, as before.
+- [REQ-MOD-0019] A selection that names one declaration twice is `E1159`.
+
+Every program that this section rejects with `E1158`, `E1100` or `E1108` was
+rejected before; only the code and the message change. The programs that
+REQ-MOD-0018 and REQ-MOD-0019 reject were accepted before.

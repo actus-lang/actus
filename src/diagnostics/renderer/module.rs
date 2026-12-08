@@ -1,7 +1,9 @@
 use crate::diagnostics::DiagnosticCode;
 use crate::lexer::SourceSpan;
 use crate::modules::ScopeViolation;
-use crate::modules::{ModuleError, ModuleResolutionError, PrivateCause};
+use crate::modules::{
+    ImportTargetCause, ImportTargetFailure, ModuleError, ModuleResolutionError, PrivateCause,
+};
 
 use crate::diagnostics::DiagnosticRelatedLocation;
 
@@ -9,7 +11,8 @@ use super::{Diagnostic, DiagnosticPhase, lex_diagnostic, parse_diagnostic, seman
 
 /// Converts a module, import, or facade failure into the shared diagnostic model.
 ///
-/// Resolution failures use the stable `E1100`–`E1108` module range. Test layout
+/// Resolution failures use the stable `E1100`–`E1108` module range; import paths
+/// and selections that name nothing use `E1100`, `E1158` and `E1159`. Test layout
 /// failures use `E1143` and `E1144`. Visibility
 /// failures use `E1109`; hierarchical scope failures use `E1119`; conflicting facade openings use `E1137`; configuration policy failures use `E1113`–`E1114`. Nested
 /// lexical, parser, and semantic failures retain their subsystem code while
@@ -41,6 +44,7 @@ pub fn module_diagnostic(error: &ModuleError) -> Diagnostic {
                 diagnostic.with_source_path(violation.path.display().to_string())
             }
         }
+        ModuleError::ImportTarget(failure) => import_target_diagnostic(failure),
         ModuleError::ConfigurationImport { .. }
         | ModuleError::ConfigurationRuntimeDeclaration { .. }
         | ModuleError::Read { .. }
@@ -155,6 +159,29 @@ fn visibility_code(error: &ModuleError) -> DiagnosticCode {
     }
 }
 
+/// An import path or selection that names nothing (ADR-0110, 2026-12-08): a
+/// path segment that is a declaration or a file is `E1158` (REQ-MOD-0015), one
+/// that names nothing is `E1100` (REQ-MOD-0016), and a selection of a name the
+/// module does not export, or of one name twice, is `E1159` (REQ-MOD-0018,
+/// REQ-MOD-0019).
+fn import_target_diagnostic(failure: &ImportTargetFailure) -> Diagnostic {
+    let code = match failure.cause {
+        ImportTargetCause::Declaration { .. } | ImportTargetCause::FileOfModule => {
+            DiagnosticCode::IMPORT_PATH_NOT_A_MODULE
+        }
+        ImportTargetCause::NoMember => DiagnosticCode::MODULE_PATH_UNRESOLVED,
+        ImportTargetCause::NotExported { .. } | ImportTargetCause::SelectedTwice => {
+            DiagnosticCode::IMPORT_SELECTION_NOT_EXPORTED
+        }
+    };
+    let diagnostic = module_error(code, failure.to_string(), failure.span);
+    if failure.path.as_os_str().is_empty() {
+        diagnostic
+    } else {
+        diagnostic.with_source_path(failure.path.display().to_string())
+    }
+}
+
 fn resolution_diagnostic(error: &ModuleResolutionError) -> Diagnostic {
     let (code, path) = match error {
         ModuleResolutionError::InvalidPath(_)
@@ -170,7 +197,8 @@ fn resolution_diagnostic(error: &ModuleResolutionError) -> Diagnostic {
         ModuleResolutionError::AmbiguousModule { directory, .. } => {
             (DiagnosticCode::MODULE_AMBIGUOUS_MODULE, Some(directory.display().to_string()))
         }
-        ModuleResolutionError::BypassesFacade { facade, .. } => {
+        ModuleResolutionError::BypassesFacade { facade, .. }
+        | ModuleResolutionError::UnopenedChild { facade, .. } => {
             (DiagnosticCode::MODULE_BYPASSES_FACADE, Some(facade.display().to_string()))
         }
         ModuleResolutionError::Io { path, .. } => {
