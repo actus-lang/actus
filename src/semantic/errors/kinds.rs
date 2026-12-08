@@ -102,6 +102,7 @@ pub enum SemanticErrorKind {
     },
     /// REQ-CLEAN-0052 (`E1157`): the type whose drop contract starts itself again, and where.
     ReenteredDropContract(String, String),
+    FreshOwnerInViewField(super::FreshViewOwner), // REQ-VIEW-0098 (`E1160`)
     MustUseIgnored {
         callee: String,
         reason: String,
@@ -486,8 +487,7 @@ pub enum SemanticErrorKind {
     /// An `abs` role written on a scalar type argument or enum payload.
     ScalarViewType(ScalarViewTypeError),
     ArenaHolder(ArenaHolderError),
-    /// A verb that violates a `realtime` guarantee.
-    Realtime(RealtimeError),
+    Realtime(RealtimeError), // A verb that violates a `realtime` guarantee.
     /// A role method whose contract differs from the role's declaration.
     RoleMethod(RoleMethodError),
     /// A constant declaration or a constant-evaluated expression that is

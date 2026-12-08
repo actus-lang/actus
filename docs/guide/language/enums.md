@@ -83,6 +83,11 @@ rejected with `E1147`; write `V(Int)`. Only the `abs` role is allowed on a
 payload: `ins`, `erg` and `dat` payloads are parse errors, because a payload is
 either a value or an `abs` view.
 
+An `abs` payload observes a value that another owner keeps, so its value
+cannot be a fresh owner: `Slot.Held(make())` or `Slot.Held(Buffer[2])` is
+rejected with `E1160`. Bind the value to an `erg` binding first and build
+`Slot.Held(buffer)`.
+
 ## Enums are moved, not copied
 
 An enum value is never duplicated implicitly (ADR-0124). A binding, an

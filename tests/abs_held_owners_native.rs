@@ -153,3 +153,24 @@ fn a_held_buffer_is_released_on_continue_break_and_return_in_a_loop() {
     );
     assert_clean_run("loop-exits", &source, "1\n1\n3\n1\n1\n1\n1\n3\n0\n");
 }
+
+/// A fresh owner that an `abs` field or payload would observe is bound to an `erg` binding
+/// first; the binding's scope releases it once and the holder only observes.
+/// REQ-VIEW-0098, BUG-0215
+#[test]
+fn a_fresh_buffer_bound_first_and_observed_by_an_abs_field_is_released_once() {
+    let source = format!(
+        "{VERBS}struct Held {{ abs b: Buffer, }} enum Slot {{ Kept(abs Buffer), Empty, }} \
+         struct Factory {{ size: Int, }} role Maker {{ verb produce(abs self: Self) -> Buffer; }} \
+         perform Maker for Factory {{ verb produce(abs self: Factory) -> Buffer {{ return Buffer[2]; }} }} \
+         verb main() -> Int {{ erg buffer = make(); erg held = Held {{ b: buffer, }}; \
+         println(int: buffer_length(buffer: abs held.b)); \
+         erg literal = Buffer[1]; erg slot = Slot.Kept(literal); \
+         case slot {{ Slot.Kept(view) => println(int: buffer_length(buffer: abs view)), \
+         Slot.Empty => println(int: 0), }}; \
+         erg factory = Factory {{ size: 2, }}; erg made = produce(self: abs factory); \
+         erg other = Held {{ b: made, }}; println(int: buffer_length(buffer: abs other.b)); \
+         return 0; }}\n"
+    );
+    assert_clean_run("bound-first-field", &source, "4\n1\n2\n");
+}

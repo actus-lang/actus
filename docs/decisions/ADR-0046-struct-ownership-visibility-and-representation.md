@@ -397,3 +397,55 @@ such and ends with its statement. The JSON diagnostic carries two related
 locations, "`local` is declared here" and "`local` ends here". The code stays
 E1018, the start of the message is unchanged, and a direct `return view` of an
 `abs` binding keeps its message.
+
+## 2026-12-08: a fresh owner is not the value of an `abs` field (bug #215)
+
+The participants of `erg held = Held { b: make() }` show why the program cannot
+be accepted. The verb `make` hands a new `Buffer` to its caller. The holder
+`held` takes part through its `abs` field `b`, which only observes a
+participant that another owner keeps (2.3, REQ-CLEAN-0020). No other
+participant receives the buffer: no binding owns it and no scope's exit list
+names it. The holder can be handed on with `dat`, so the buffer cannot belong
+to the scope that builds the holder either. The buffer therefore had no owner
+and leaked: valgrind reported 24 bytes, plus 3 indirect, definitely lost. The
+same happened with `Buffer[3]`, with `ref make()`, with an `if` that makes a
+buffer in a branch, and with an `abs` enum payload (`Slot.Kept(make())`).
+Releasing it from a hidden owner would be the hidden state that ADR-0125
+rejects.
+
+An `abs` binding differs (ADR-0146 [B8], REQ-CLEAN-0082): a binding has a
+scope, so the binding's scope owns a fresh value the binding observes and
+releases it at every exit. A field has no scope of its own.
+
+[REQ-VIEW-0098] A value that makes a fresh owner of a type that owns a resource
+is rejected as the value of an `abs` field of a struct literal or of an `abs`
+enum payload, with `E1160`. Such values are:
+
+- a buffer literal;
+- the owned result of a verb or a role method;
+- a struct literal or an enum constructor;
+- any of these written with `ref`.
+
+An `if` or `case` value is rejected when any branch makes a fresh owner, and
+so is a branch whose value is an `erg` or `dat` binding declared in that
+branch. A value whose branches all yield views is accepted.
+
+Whether a type owns a resource is judged by role: an `abs` field observes and
+owns nothing. A struct whose fields are all `abs`, or hold no resource, owns no
+resource, so `Outer { h: Held { b: ref a } }` is accepted. A pack holds only
+scalars and is not affected. A value with a `?` is not affected either: the
+statement is rewritten first, so a generated `erg` local owns the payload and
+the field observes that local. Inside a `return`, the check of the returned
+value runs first, so a returned holder of a temporary keeps its `E1018`
+(REQ-DIAG-0001).
+
+The fix is to bind the value to an `erg` binding first and let the field
+observe it: `erg buffer = make(); erg held = Held { b: buffer };`. When the
+holder should own the value, the field is declared `erg`.
+
+States, for `erg buffer = make(); erg held = Held { b: buffer };`:
+
+```text
+buffer = erg, Active + Frozen     released at the end of its scope
+held   = erg, Active              held.b observes buffer, releases nothing
+```

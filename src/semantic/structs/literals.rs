@@ -60,7 +60,7 @@ impl Analyzer {
     }
 
     /// REQ-COPY-0001, REQ-COPY-0002: a struct literal moves its sources and copies nothing
-    /// implicitly.
+    /// implicitly. REQ-VIEW-0098: an `abs` field never holds a fresh owner (`E1160`).
     fn validate_struct_initializer(
         &mut self,
         name: &str,
@@ -101,6 +101,8 @@ impl Analyzer {
             };
             self.consume_owned_source(&initializer.value, initializer.span, cause)?;
         } else if field.role == crate::ast::StructFieldRole::Abs {
+            let holder = format!("the `abs` field `{}` of `{name}`", initializer.name);
+            self.reject_fresh_owner_in_view(&expected, &initializer.value, holder)?;
             self.register_view_borrow(&initializer.value, initializer.span)?;
         }
         Ok(())

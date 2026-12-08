@@ -93,6 +93,10 @@ verb main() {
   difference, for example an `erg` binding that owns the fresh buffer and an
   `abs` binding that views either buffer, or one `abs` binding in each branch
   of an `if` statement.
+- An `abs` field or an `abs` payload differs from an `abs` binding: it has no
+  scope of its own that could own a fresh buffer, because the holder can be
+  handed on. A fresh buffer as its value is rejected with `E1160`; bind the
+  buffer to an `erg` binding first and let the field observe it.
 - The native form of a view is a header in the frame of whoever holds it; a
   verb that returns `-> abs Buffer` fills a header that its caller provides,
   so a view never allocates. A view outside its buffer traps when it is made,

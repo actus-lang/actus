@@ -152,6 +152,9 @@ release. Branches that mix fresh owners and views are rejected with `E1061`
 live owners at every exit must be known from the text (ADR-0125,
 REQ-CLEAN-0024). A value of a type that holds no resource releases nothing on
 any path, so its branches leave the same exit list and are not affected.
+An `abs` field or payload differs from a binding: it has no scope that could
+own a fresh value, so a fresh owner there is rejected (ADR-0046, 2026-12-08,
+REQ-VIEW-0098, `E1160`).
 
 States, for `abs view = ref if c { Buffer[2] } else { Buffer[1] }`:
 

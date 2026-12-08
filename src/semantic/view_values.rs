@@ -4,11 +4,11 @@
 //! origin, so it is held in the role `abs` alone: an owner position rejects it, and an `abs`
 //! binding of it keeps every origin frozen for as long as the binding lives.
 
-use crate::ast::{Argument, Block, CaseBody, Expr, IfBranch, ReturnAccess, Role, Stmt};
+use crate::ast::{Argument, Block, CaseBody, Expr, IfBranch, ReturnAccess, Role, Stmt, TypeName};
 use crate::lexer::SourceSpan;
 
 use super::analyzer::Analyzer;
-use super::errors::{BranchConstruct, SemanticError, SemanticErrorKind};
+use super::errors::{BranchConstruct, FreshViewOwner, SemanticError, SemanticErrorKind};
 use super::model::{Origin, OriginRoot};
 
 impl Analyzer {
@@ -177,6 +177,90 @@ impl Analyzer {
     }
 }
 
+impl Analyzer {
+    /// REQ-VIEW-0098, BUG-0215: an `abs` field of a struct literal, or an `abs` payload of an enum
+    /// value, only observes a participant that another owner keeps. A value that makes a fresh
+    /// owner there hands it to nobody: the holder observes it, no participant owns it, and the
+    /// holder can be handed on, so no scope's exit list could release it (ADR-0125). Such a value
+    /// is rejected with `E1160`, and so is an `if` or `case` with one branch that makes one. A
+    /// value of a type that owns no resource has nothing to release and is unaffected. Inside the
+    /// value of a `return` the error waits for the checks of the returned value, so a returned
+    /// holder of a temporary keeps its `E1018`.
+    pub(in crate::semantic) fn reject_fresh_owner_in_view(
+        &mut self,
+        view_type: &TypeName,
+        value: &Expr,
+        holder: String,
+    ) -> Result<(), SemanticError> {
+        let mut owned_type = view_type.clone();
+        owned_type.reference_role = None;
+        if !self.type_owns_released_resource(&owned_type) {
+            return Ok(());
+        }
+        let mut arms = Vec::new();
+        branch_arms(borrowed_value(value), None, &mut arms);
+        let fresh = arms.into_iter().find(|(value, block)| {
+            self.makes_fresh_owner(value) || block.is_some_and(|block| owner_made_in(block, value))
+        });
+        let Some((fresh, _)) = fresh else { return Ok(()) };
+        let owner = FreshViewOwner { holder, value: describe_fresh(fresh) };
+        let kind = SemanticErrorKind::FreshOwnerInViewField(owner);
+        let error = SemanticError { kind, span: crate::parser::expression_span(value) };
+        if self.returned_expression.is_some() {
+            self.deferred_fresh_view_field.get_or_insert(error);
+            return Ok(());
+        }
+        Err(error)
+    }
+
+    /// REQ-VIEW-0098: whether `value` makes a fresh owner: a buffer literal, a fresh owned value
+    /// (ADR-0129) or the result of a role method declared to return an owned value. `ref` and
+    /// parentheses are seen through. A `?` never reaches here: the statement is rewritten first,
+    /// so its payload is a generated `erg` local that owns it (`nested_tries`).
+    fn makes_fresh_owner(&self, value: &Expr) -> bool {
+        match value {
+            Expr::Borrow { expression, .. } | Expr::Grouping { expression, .. } => {
+                self.makes_fresh_owner(expression)
+            }
+            Expr::BufferLiteral { .. } => true,
+            Expr::Call { callee, arguments, span, .. }
+                if self.receiver_method_signature(callee, arguments, *span).is_some_and(
+                    |signature| signature.return_access == Some(ReturnAccess::Owned),
+                ) =>
+            {
+                true
+            }
+            other => self.is_fresh_owned_value(other),
+        }
+    }
+}
+
+/// REQ-VIEW-0098: whether `value`, the value of `block`, names an `erg` or `dat` owner that the
+/// block itself declares: the owner is made in the branch and leaves it only as its value, like a
+/// fresh owner.
+fn owner_made_in(block: &Block, value: &Expr) -> bool {
+    let Expr::Identifier { name, .. } = value else { return false };
+    block.statements.iter().any(|statement| {
+        matches!(statement, Stmt::OwnerDecl { role: Role::Erg | Role::Dat, name: declared, .. }
+            if declared == name)
+    })
+}
+
+/// How `E1160` names the value that makes a fresh owner.
+fn describe_fresh(value: &Expr) -> String {
+    match value {
+        Expr::Identifier { name, .. } => format!("the owner `{name}` made in a branch"),
+        Expr::Borrow { expression, .. } | Expr::Grouping { expression, .. } => {
+            describe_fresh(expression)
+        }
+        Expr::BufferLiteral { .. } => "the buffer literal".to_owned(),
+        Expr::StructLit { name, .. } => format!("the `{name}` literal"),
+        Expr::Constructor { variant, .. } => format!("the constructor `{variant}`"),
+        Expr::Call { callee, .. } => format!("the call to `{callee}`"),
+        _ => "this value".to_owned(),
+    }
+}
+
 /// The value a `ref` initializer borrows, through parentheses.
 fn borrowed_value(expression: &Expr) -> &Expr {
     match expression {
@@ -218,42 +302,53 @@ fn owner_roots(origin: Origin) -> Vec<usize> {
 /// Collects the values an expression yields: every branch value of an `if` or `case`, nested
 /// ones included, or the expression itself.
 fn branch_values<'a>(expression: &'a Expr, values: &mut Vec<&'a Expr>) {
+    let mut arms = Vec::new();
+    branch_arms(expression, None, &mut arms);
+    values.extend(arms.into_iter().map(|(value, _)| value));
+}
+
+/// Collects the values an expression yields, each with the block whose value it is, if any.
+fn branch_arms<'a>(
+    expression: &'a Expr,
+    block: Option<&'a Block>,
+    arms: &mut Vec<(&'a Expr, Option<&'a Block>)>,
+) {
     match expression {
-        Expr::Grouping { expression, .. } => branch_values(expression, values),
+        Expr::Grouping { expression, .. } => branch_arms(expression, block, arms),
         Expr::If { then_branch, else_branch, .. } => {
-            if_values(then_branch, else_branch.as_ref(), values);
+            if_arms(then_branch, else_branch.as_ref(), arms);
         }
         Expr::Case { branches, .. } => {
             for branch in branches {
                 match &branch.body {
-                    CaseBody::Expression(expression) => branch_values(expression, values),
-                    CaseBody::Block(block) => block_values(block, values),
+                    CaseBody::Expression(expression) => branch_arms(expression, None, arms),
+                    CaseBody::Block(block) => block_arms(block, arms),
                 }
             }
         }
-        other => values.push(other),
+        other => arms.push((other, block)),
     }
 }
 
-fn if_values<'a>(
+fn if_arms<'a>(
     then_branch: &'a Block,
     else_branch: Option<&'a IfBranch>,
-    values: &mut Vec<&'a Expr>,
+    arms: &mut Vec<(&'a Expr, Option<&'a Block>)>,
 ) {
-    block_values(then_branch, values);
+    block_arms(then_branch, arms);
     match else_branch {
-        Some(IfBranch::Block(block)) => block_values(block, values),
-        Some(IfBranch::ElseIf(nested)) => branch_values(nested, values),
+        Some(IfBranch::Block(block)) => block_arms(block, arms),
+        Some(IfBranch::ElseIf(nested)) => branch_arms(nested, None, arms),
         None => {}
     }
 }
 
 /// The value of a block is its last statement when that is an expression or an `if`.
-fn block_values<'a>(block: &'a Block, values: &mut Vec<&'a Expr>) {
+fn block_arms<'a>(block: &'a Block, arms: &mut Vec<(&'a Expr, Option<&'a Block>)>) {
     match block.statements.last() {
-        Some(Stmt::Expression { expression, .. }) => branch_values(expression, values),
+        Some(Stmt::Expression { expression, .. }) => branch_arms(expression, Some(block), arms),
         Some(Stmt::If { then_branch, else_branch, .. }) => {
-            if_values(then_branch, else_branch.as_ref(), values);
+            if_arms(then_branch, else_branch.as_ref(), arms);
         }
         _ => {}
     }

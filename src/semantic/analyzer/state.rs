@@ -127,6 +127,10 @@ pub(crate) struct Analyzer {
     /// The span of the expression of the `return` being analysed, so that a
     /// `return case` in a verb that returns nothing is known as one.
     pub(crate) returned_expression: Option<crate::lexer::SourceSpan>,
+    /// The first `E1160` found inside the expression of the `return` being analysed. It is
+    /// reported after the checks of the returned value, so that a returned holder of a temporary
+    /// keeps the `E1018` of a view that escapes (REQ-VIEW-0098).
+    pub(crate) deferred_fresh_view_field: Option<crate::semantic::SemanticError>,
     pub(crate) expression_value_consumed: bool,
     /// Set by a parent just before it visits the one child whose value is
     /// dropped: a statement expression, the inside of a grouping, or an arm
