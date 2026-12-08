@@ -98,8 +98,17 @@ rejected in every owner position exactly like a single view (`E1019`,
 one of those origins until the holder ends, whichever branch runs. A value
 with one branch that yields a view and another that yields a fresh owner
 (`Buffer[1]`) is a view as well, because it may refer to the buffer: it too
-can only be held in the role `abs`. A branch value that is a scalar is a
-value (ADR-0126) and makes nothing a view.
+is rejected in every owner position. An `abs` binding of it is rejected as
+well, with the `E1061` of branches that leave a binding in different states:
+on the path of the fresh branch the binding holds an owner that only it
+reaches and that its scope must release, on the path of the view branch it
+holds nothing to release, so the exit list at the end of its scope would
+depend on the branch taken. ADR-0125 rejects every such program instead of
+keeping a hidden run-time flag (REQ-CLEAN-0024): the program writes the
+difference, for example with an `erg` binding that owns the fresh buffer and
+an `abs` binding that views either it or the other buffer, or with one `abs`
+binding in each branch of an `if` statement. A branch value that is a scalar
+is a value (ADR-0126) and makes nothing a view.
 
 States, for `abs view = ref if c { raw_slice(buffer: abs a, ..) } else {
 raw_slice(buffer: abs b, ..) }`:
@@ -135,18 +144,29 @@ other participant can reach it. So the binding stays a view and is never
 dropped ([B1], REQ-CLEAN-0063), and the owner it observes is released exactly
 once where an owner declared in the binding's place would be: at the end of
 the binding's scope and on every `return`, `?`, `break` and `continue` that
-leaves it. When the value is an `if` or `case` ([B7]) whose branches mix fresh
-owners and views, the owner exists only when a branch that made it ran, so it
-is released only then; the buffer a view branch observes stays with its owner.
-When every branch makes a fresh owner, the whole value is the owner (bug
-#202).
+leaves it. When the value is an `if` or `case` ([B7]), every branch must make
+a fresh owner, and then the whole value is the owner on every path (bug
+#202), or every branch must yield a view, and then there is nothing to
+release. Branches that mix fresh owners and views are rejected with `E1061`
+([B7]): the release at the scope end would run on some paths only, and the
+live owners at every exit must be known from the text (ADR-0125,
+REQ-CLEAN-0024). A value of a type that holds no resource releases nothing on
+any path, so its branches leave the same exit list and are not affected.
 
-States, for `abs view = ref if c { sub(input: abs a) } else { Buffer[1] }`:
+States, for `abs view = ref if c { Buffer[2] } else { Buffer[1] }`:
+
+```text
+c true:   view = abs, observes fresh   fresh owner = Active  released at the end
+c false:  view = abs, observes fresh   fresh owner = Active  of the scope of view
+```
+
+States, for `abs view = ref if c { sub(input: abs a) } else { Buffer[1] }`,
+which is rejected:
 
 ```text
 c true:   view = abs, origin = a       a = Active + Frozen   nothing to release
-c false:  view = abs, observes fresh   fresh owner = Active  released at the end
-                                                             of the scope of view
+c false:  view = abs, observes fresh   fresh owner = Active  must be released
+                                                             -> E1061
 ```
 
 ## Steps
@@ -167,9 +187,11 @@ c false:  view = abs, observes fresh   fresh owner = Active  released at the end
   with a branch that yields a view, as an owner are rejected (bugs #199 and
   #201). Those could be built before and freed or leaked memory.
 - `raw_slice` can be built and run on both back ends (step 3).
-- A fresh buffer held by an `abs` binding, alone or in a branch of an `if` or
-  `case`, is released at the end of the binding's scope; it leaked before
-  (bug #202).
+- A fresh buffer held by an `abs` binding, alone or made by every branch of
+  an `if` or `case`, is released at the end of the binding's scope; it leaked
+  before (bug #202). An `abs` binding of an `if` or `case` that makes a fresh
+  buffer in one branch and yields a view in another is rejected with `E1061`
+  (bug #207).
 
 ## Implementation notes
 
@@ -188,11 +210,8 @@ c false:  view = abs, observes fresh   fresh owner = Active  released at the end
   address of the slot. A function declared `extern "C"` that returns
   `-> abs Buffer` returns the handle itself.
 - [B8]: the analyzer records each `abs` binding that holds a fresh owner in
-  the exit lists of its scope (`ReleaseHeldValue`), with the spans of the
-  branch values that make it when only some branches do. Code generation
-  keeps a one-byte flag for such a binding in the entry block, sets it where
-  one of those branch values is produced, and runs the release only when the
-  flag is set, clearing it again.
+  the exit lists of its scope (`ReleaseHeldValue`), and code generation runs
+  that release unconditionally, like every other step of an exit list.
 
 ## Decisions taken (2026-12-08)
 
@@ -205,3 +224,21 @@ c false:  view = abs, observes fresh   fresh owner = Active  released at the end
    returned view needs no allocation and no cleanup, as ADR-0021 requires of
    a view. This changes the native contract of every verb that returns
    `-> abs Buffer`: it no longer returns the buffer handle itself.
+
+## 2026-12-08: the drop flag of bug #202 is removed (bug #207)
+
+The first implementation of [B8] accepted an `abs` binding of an `if` or
+`case` that makes a fresh owner in some branches and yields a view in others,
+and released the owner under a one-byte run-time flag that the fresh branches
+set. That flag is the drop flag that ADR-0125 rejects (REQ-CLEAN-0024):
+state that no source line shows, deciding at run time whether a release runs.
+The participants make the argument: in the fresh branch the binding is the
+only participant that reaches a new owner, which its scope must release; in
+the view branch it observes a buffer that another owner keeps. The two paths
+leave the binding in different states, which ADR-0016 rejects for every
+binding at a join (`E1061`). Such a binding is now rejected with `E1061`, the
+flag and its slot are gone from code generation, and the exit-list action
+`ReleaseHeldValue` names only the binding, so a conditional release of a held
+value cannot be expressed. REQ-VIEW-0094 and REQ-CLEAN-0082 above are
+rewritten accordingly. `abs` bindings whose branches all make fresh owners,
+or all yield views, are unchanged.

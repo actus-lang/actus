@@ -60,6 +60,7 @@ fails the run is an `error`; strict mode makes every finding an error
 | `E1153` | Call `name(self: ROLE x, ...)` that more than one verb or role method takes: a verb and a role method, two roles that one type performs, or two roles that bound a generic receiver, each with that name; the message lists every candidate (REQ-TYPE-0012) |
 | `E1155` | Unqualified name that two modules offer; the use is reported and both modules are named (ADR-0141) |
 | `E1156` | Second `perform` of one role for one type, in one file or in two modules; the message names the role, the type and both places (REQ-TYPE-0028) |
+| `E1157` | Drop contract of a type whose releases end an owner of the same type, directly, inside a holder, through a verb it calls or through another drop contract; the message names the type and the place (REQ-CLEAN-0052) |
 | `E1090` | Cast between types that are not both integer types |
 | `E1091` | Integer literal in a cast is outside the range of the target type |
 | `E1116`–`E1118` | Dynamic role dispatch and constant declaration validation |

@@ -219,9 +219,30 @@ fn ownership_loan_message(kind: &SemanticErrorKind) -> Option<String> {
         SemanticErrorKind::BorrowedReturn { name } => {
             format!("borrow `{name}` cannot escape its scope")
         }
+        SemanticErrorKind::EscapingFieldView(escape) => {
+            let origin = &escape.origin;
+            let holder = if escape.field_path.is_empty() {
+                "the value".to_owned()
+            } else {
+                format!("field `{}`", escape.field_path)
+            };
+            let (viewed, end) = if escape.is_temporary() {
+                ("a temporary value".to_owned(), "its statement")
+            } else {
+                (format!("`{origin}`"), "the block that declares it")
+            };
+            format!(
+                "borrow `{origin}` cannot escape its scope: {holder} holds a view of {viewed}, \
+                 which ends with {end}"
+            )
+        }
         SemanticErrorKind::EscapingLoan { name } => {
             format!("exclusive loan `{name}` cannot escape its call scope")
         }
+        SemanticErrorKind::ReenteredDropContract(type_name, place) => format!(
+            "the drop contract of `{type_name}` creates an owner of `{type_name}` {place}; that \
+             owner's release runs the same drop contract again, so the cleanup never ends"
+        ),
         SemanticErrorKind::InvalidOwnerInitializer { name } => {
             format!("invalid owner initializer `{name}`")
         }
@@ -240,6 +261,10 @@ fn ownership_loan_message(kind: &SemanticErrorKind) -> Option<String> {
         SemanticErrorKind::ExclusiveLoanAlias { name } => {
             format!("exclusive loan aliases resource `{name}` more than once")
         }
+        SemanticErrorKind::ObservedAndHandedOver(name, role) => format!(
+            "`{name}` is observed with `abs` and handed over with `{role}` in the same call; \
+             a participant cannot be both in one action"
+        ),
         _ => return None,
     })
 }

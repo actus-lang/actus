@@ -8,7 +8,7 @@ use crate::ast::{Block, CaseBody, Expr, IfBranch, Role, Stmt, TypeName};
 use crate::lexer::SourceSpan;
 
 use crate::semantic::analyzer::{Analyzer, expression_span};
-use crate::semantic::errors::{SemanticError, SemanticErrorKind};
+use crate::semantic::errors::SemanticError;
 use crate::semantic::history::{OwnershipCause, OwnershipEventKind, Transition, end_of};
 use crate::semantic::model::{Origin, OriginRoot};
 use crate::semantic::origins::{combine, derive_from};
@@ -23,13 +23,15 @@ impl Analyzer {
     /// Views of `abs` parameters and views with no tracked source freeze
     /// nothing here.
     /// REQ-VIEW-0023: the sources of the views a value holds stay frozen for the scope of its
-    /// binding. REQ-VIEW-0024: a source of a deeper scope is rejected.
+    /// binding. REQ-VIEW-0024: a source of a deeper scope is rejected. REQ-DIAG-0001: the error
+    /// names the field, the origin and the scope that ends it.
     pub(in crate::semantic) fn hold_views_in_binding(
         &mut self,
         destination: usize,
         origins: &[Origin],
-        span: SourceSpan,
+        value: &Expr,
     ) -> Result<(), SemanticError> {
+        let span = expression_span(value);
         let destination_depth = self.binding_scope_depth.get(&destination).copied().unwrap_or(1);
         for owner in view_owner_indices(origins) {
             if owner == destination {
@@ -37,10 +39,7 @@ impl Analyzer {
             }
             let name = self.model.bindings[owner].name.clone();
             if self.binding_scope_depth.get(&owner).copied().unwrap_or(1) > destination_depth {
-                return Err(SemanticError {
-                    kind: SemanticErrorKind::BorrowedReturn { name },
-                    span,
-                });
+                return Err(self.escaping_field_view(value, Some(owner), span));
             }
             if self.owner_frozen_through(owner, destination_depth) {
                 continue;
@@ -84,7 +83,7 @@ impl Analyzer {
         if self.model.bindings[index].role == Role::Ins {
             self.reject_escaping_views(value)?;
         }
-        self.hold_views_in_binding(index, &origins, expression_span(value))?;
+        self.hold_views_in_binding(index, &origins, value)?;
         self.binding_held_views.entry(index).or_default().extend(origins);
         Ok(())
     }

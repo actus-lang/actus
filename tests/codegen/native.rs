@@ -309,3 +309,47 @@ fn arena_freestanding_contract_is_valid_on_macos() {
     assert_eq!(target.entry_contract(), actus::target::EntryContract::Freestanding);
     analyze(&program).expect("arena should be semantically valid for a freestanding target");
 }
+
+/// REQ-CG-0002
+#[test]
+fn no_back_end_builds_a_program_whose_view_escapes() {
+    let held = "struct Hv { abs b: Buffer, } ";
+    for (label, program) in [
+        (
+            "returned in a struct",
+            "verb f() -> Hv { erg buf: Buffer = Buffer[4]; return Hv { b: buf, }; } \
+             verb main() -> Int { erg h = f(); return buffer_length(buffer: abs h.b); }",
+        ),
+        (
+            "stored in an outer binding",
+            "verb main() -> Int { erg keep: Buffer = Buffer[1]; erg h = Hv { b: keep, }; \
+             { erg local: Buffer = Buffer[4]; h = Hv { b: local, }; } \
+             return buffer_length(buffer: abs h.b); }",
+        ),
+    ] {
+        let source = format!("{held}{program}");
+        on_every_backend(|backend| {
+            let diagnostics = object_of(label, backend, &source)
+                .expect_err("a program whose view escapes must not reach the back end");
+            assert!(diagnostics.contains("E1018"), "{label} on {backend}: {diagnostics}");
+        });
+    }
+}
+
+/// REQ-VIEW-0097, BUG-0210
+#[test]
+fn no_back_end_builds_a_call_that_observes_and_hands_over_one_participant() {
+    // Built before the fix, this program read freed memory under valgrind.
+    let source = "verb f(abs a: Buffer, dat b: Buffer) -> Int { drop(b); return a[0]; } \
+                  verb main() -> Int { erg x: Buffer = Buffer[2]; x[0] = 5; \
+                  println(int: f(a: abs x, b: dat x)); return 0; }";
+    on_every_backend(|backend| {
+        let diagnostics = object_of("observed-handed-over", backend, source)
+            .expect_err("the call must be rejected before the back end");
+        assert!(diagnostics.contains("E1065"), "on {backend}: {diagnostics}");
+        assert!(
+            diagnostics.contains("observed with `abs` and handed over with `dat`"),
+            "{diagnostics}"
+        );
+    });
+}

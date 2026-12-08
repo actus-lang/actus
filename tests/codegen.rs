@@ -14,3 +14,7 @@ mod native;
 mod program;
 #[path = "codegen/shared_lowering.rs"]
 mod shared_lowering;
+#[path = "codegen/static_cleanup.rs"]
+mod static_cleanup;
+#[path = "codegen/zero_on_drop.rs"]
+mod zero_on_drop;

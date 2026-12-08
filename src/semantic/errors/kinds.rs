@@ -85,6 +85,7 @@ pub enum SemanticErrorKind {
     ExclusiveLoanAlias {
         name: String,
     },
+    ObservedAndHandedOver(String, String), // REQ-VIEW-0097: the participant, the handing-over role
     InvalidIntrinsicArgument {
         callee: String,
         parameter: String,
@@ -95,9 +96,12 @@ pub enum SemanticErrorKind {
     BorrowedReturn {
         name: String,
     },
+    EscapingFieldView(Box<super::EscapingFieldView>), // REQ-DIAG-0001: a view in a field escapes
     EscapingLoan {
         name: String,
     },
+    /// REQ-CLEAN-0052 (`E1157`): the type whose drop contract starts itself again, and where.
+    ReenteredDropContract(String, String),
     MustUseIgnored {
         callee: String,
         reason: String,
@@ -317,8 +321,7 @@ pub enum SemanticErrorKind {
         ty: String,
         literal: String,
     },
-    /// `print(int:)` or `eprint(int:)` got an integer wider than the 64 bits the
-    /// runtime can print.
+    /// `print(int:)` or `eprint(int:)` got an integer wider than the 64 bits the runtime can print.
     PrintIntegerTooWide {
         callee: String,
         type_name: String,
@@ -338,8 +341,7 @@ pub enum SemanticErrorKind {
         left: String,
         right: String,
     },
-    /// A call to a verb that returns nothing is used where a value is needed
-    /// (E1141).
+    /// A call to a verb that returns nothing is used where a value is needed (E1141).
     VoidValue {
         callee: String,
     },
@@ -457,6 +459,13 @@ pub enum SemanticErrorKind {
         construct: super::BranchConstruct,
         expected: String,
         found: String,
+    },
+    /// An `abs` binding of an `if` or `case` value with a branch that makes a fresh owner and
+    /// another that yields a view: the binding would hold an owner to release on one path and
+    /// nothing on the other (E1061, ADR-0146 [B8], BUG-0207).
+    HeldBranchMismatch {
+        name: String,
+        construct: super::BranchConstruct,
     },
     InvalidMutation {
         name: String,

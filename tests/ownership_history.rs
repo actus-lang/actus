@@ -132,3 +132,80 @@ fn the_history_agrees_with_the_model_in_every_program_that_analyzes() {
     assert!(!standard_modules.is_empty(), "no standard library module analyzed");
     assert!(coverage.events > 100, "only {} events recorded", coverage.events);
 }
+
+/// Every line of the Rust files under `directory`, except the directories
+/// named in `skipped`, with its file and line number.
+fn source_lines(directory: &Path, skipped: &[&str], lines: &mut Vec<(String, String)>) {
+    let mut entries = fs::read_dir(directory)
+        .unwrap_or_else(|error| panic!("read {}: {error}", directory.display()))
+        .map(|entry| entry.expect("directory entry").path())
+        .collect::<Vec<_>>();
+    entries.sort();
+    for path in entries {
+        let name = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
+        if path.is_dir() {
+            if !skipped.contains(&name) {
+                source_lines(&path, skipped, lines);
+            }
+        } else if name.ends_with(".rs") {
+            let source = fs::read_to_string(&path).expect("read the source");
+            for (number, line) in source.lines().enumerate() {
+                lines.push((format!("{}:{}", path.display(), number + 1), line.to_owned()));
+            }
+        }
+    }
+}
+
+/// REQ-OWN-0075
+#[test]
+fn the_analysis_and_code_generation_never_read_the_history() {
+    // `history` records it and replays it; `facts` reads it for the tools after the analysis.
+    // The debug replay check `assert_history_agrees` of ADR-0128 runs on the finished model and
+    // decides nothing, so it is not a read this test looks for.
+    let mut lines = Vec::new();
+    source_lines(&repository("src/semantic"), &["history", "facts"], &mut lines);
+    source_lines(&repository("src/codegen"), &[], &mut lines);
+    assert!(lines.len() > 1000, "only {} lines scanned", lines.len());
+    let reads = [".history", "history_disagreements", "state_at(", ".events(", "event_count"];
+    let found: Vec<_> = lines
+        .iter()
+        .filter(|(_, line)| reads.iter().any(|read| line.contains(read)))
+        .map(|(place, line)| format!("{place}: {}", line.trim()))
+        .collect();
+    assert!(found.is_empty(), "the analysis or code generation reads the history: {found:#?}");
+}
+
+/// REQ-OWN-0075
+#[test]
+fn code_generation_from_the_model_is_the_same_without_the_history() {
+    let source = "verb take(dat bytes: Buffer) { drop(bytes); } \
+        verb inspect(abs bytes: Buffer) -> Int { return buffer_length(buffer: abs bytes); } \
+        verb main() -> Int { erg kept = Buffer[2]; erg count = 0; \
+        { abs view = ref kept; count += inspect(bytes: abs view); } \
+        erg moved = Buffer[3]; loop { count += 1; if count > 4 { take(bytes: dat moved); break; } } \
+        if count > 9 { return 1; } return count; }";
+    let (tokens, errors) = actus::lexer::scan(source);
+    assert!(errors.is_empty(), "unexpected lexer errors: {errors:?}");
+    let model = analyze(&actus::parser::parse(tokens).expect("source should parse"))
+        .expect("source should analyze");
+    assert!(model.history.event_count() > 5, "the program records a history");
+    let mut without = model.clone();
+    without.history = Default::default();
+    assert_eq!(without.history.event_count(), 0);
+    assert_eq!(
+        actus::codegen::lower_cleanup_plans(&model),
+        actus::codegen::lower_cleanup_plans(&without)
+    );
+    assert_eq!(
+        actus::codegen::lower_return_unwind_plans(&model),
+        actus::codegen::lower_return_unwind_plans(&without)
+    );
+    assert_eq!(
+        actus::codegen::lower_loop_unwind_plans(&model),
+        actus::codegen::lower_loop_unwind_plans(&without)
+    );
+    assert_eq!(
+        actus::codegen::lower_semantic_cleanup(&model),
+        actus::codegen::lower_semantic_cleanup(&without)
+    );
+}

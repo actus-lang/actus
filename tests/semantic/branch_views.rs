@@ -77,7 +77,7 @@ fn a_branch_view_is_not_returned_as_an_owned_value() {
     }
 }
 
-/// REQ-VIEW-0094, REQ-VIEW-0069, BUG-0201
+/// REQ-VIEW-0094, REQ-VIEW-0069, BUG-0201, BUG-0207
 #[test]
 fn an_abs_binding_of_a_branch_view_freezes_every_origin() {
     assert_each(&[
@@ -90,7 +90,8 @@ fn an_abs_binding_of_a_branch_view_freezes_every_origin() {
             "E1009",
         ),
         (
-            "abs view = ref if flag { FIRST } else { Buffer[1] }; drop(buffer); println(int: view[0]);",
+            "erg fresh = Buffer[1]; abs view = ref if flag { FIRST } else { sub(input: abs fresh) }; \
+             drop(buffer); println(int: view[0]);",
             "E1009",
         ),
         (
@@ -107,7 +108,7 @@ fn an_abs_binding_of_a_branch_view_freezes_every_origin() {
     ]);
 }
 
-/// REQ-VIEW-0094, REQ-VIEW-0071
+/// REQ-VIEW-0094, REQ-VIEW-0071, BUG-0207
 #[test]
 fn the_origins_of_a_branch_view_thaw_when_its_binding_ends() {
     assert_each(&[
@@ -117,8 +118,9 @@ fn the_origins_of_a_branch_view_thaw_when_its_binding_ends() {
             "accepted",
         ),
         (
-            "{ abs view = ref if flag { FIRST } else { Buffer[1] }; println(int: view[0]); } \
-             append(handle: ins buffer, byte: 1);",
+            "{ erg fresh = Buffer[1]; \
+             abs view = ref if flag { FIRST } else { sub(input: abs fresh) }; \
+             println(int: view[0]); } append(handle: ins buffer, byte: 1);",
             "accepted",
         ),
     ]);
@@ -139,4 +141,75 @@ fn a_branch_value_without_a_view_is_unchanged() {
          erg value = if flag {{ count }} else {{ 1 }}; return value; }} verb main() {{ }}"
     );
     assert_outcome("abs scalar", &scalar, "accepted");
+}
+
+/// The diagnostic that analysing `source` reports: its code, the byte offset it points at and
+/// its message.
+fn rejection(source: &str) -> (String, usize, String) {
+    let (tokens, errors) = actus::lexer::scan(source);
+    assert!(errors.is_empty(), "unexpected lexer errors: {errors:?}");
+    let program = actus::parser::parse(tokens).expect("the program should parse");
+    let error = actus::semantic::analyze(&program).expect_err("the program should be rejected");
+    let diagnostic = actus::diagnostics::semantic_diagnostic(&error);
+    (diagnostic.code().to_owned(), error.span.start, diagnostic.message().to_owned())
+}
+
+/// An `abs` binding of an `if` or `case` whose branches mix a fresh owner and a view would hold
+/// an owner on one path and none on the other, so the release at its scope end would depend on
+/// the path taken. It is rejected with `E1061` at the `if` or `case`, and the message says what
+/// each path leaves and how to write the difference.
+///
+/// REQ-VIEW-0094, REQ-CLEAN-0082, REQ-CLEAN-0024, BUG-0207
+#[test]
+fn an_abs_binding_of_a_fresh_owner_on_one_branch_and_a_view_on_another_is_rejected() {
+    let cases = [
+        ("abs view = ref if flag { FIRST } else { Buffer[1] };", "if flag"),
+        ("abs view = ref if flag { sub(input: abs buffer) } else { Buffer[1] };", "if flag"),
+        ("abs seen = ref buffer; abs view = ref if flag { seen } else { Buffer[1] };", "if flag"),
+        ("abs view = ref if flag { Buffer[1] } else if flag { Buffer[2] } else { SECOND };", "if"),
+        ("abs view = ref case flag { true => Buffer[5], false => FIRST, };", "case flag"),
+        ("abs view = ref (if flag { ref buffer } else { Buffer[1] });", "if flag"),
+    ];
+    for (body, construct) in cases {
+        let source = in_main(&format!("{body} println(int: view[0]);"));
+        let (code, start, message) = rejection(&source);
+        assert_eq!(code, "E1061", "{body}: {message}");
+        assert!(source[start..].starts_with(construct), "{body}: points at {}", &source[start..]);
+        let keyword = construct.split(' ').next().unwrap_or(construct);
+        for words in [
+            format!("the branches of this `{keyword}` leave `view` in different states"),
+            "a fresh value that only `view` holds".to_owned(),
+            "only observes a value another owner holds".to_owned(),
+            "write the difference".to_owned(),
+        ] {
+            assert!(message.contains(&words), "{body}: `{words}` is missing from: {message}");
+        }
+    }
+}
+
+/// An `abs` binding of an `if` or `case` whose branches all yield views, or all make fresh
+/// owners, leaves the same state on every path and is accepted; so is the program that writes
+/// the difference with two bindings.
+///
+/// REQ-VIEW-0094, REQ-CLEAN-0082, BUG-0207
+#[test]
+fn an_abs_binding_of_branches_that_agree_is_accepted() {
+    assert_each(&[
+        ("abs view = ref if flag { FIRST } else { SECOND }; println(int: view[0]);", "accepted"),
+        (
+            "abs view = ref case flag { true => Buffer[5], false => Buffer[1], }; \
+             println(int: view[0]);",
+            "accepted",
+        ),
+        (
+            "abs view = ref if flag { Buffer[2] } else if flag { Buffer[3] } else { Buffer[1] }; \
+             println(int: view[0]);",
+            "accepted",
+        ),
+        (
+            "abs fresh = ref Buffer[1]; abs view = ref if flag { FIRST } else { fresh }; \
+             println(int: view[0]);",
+            "accepted",
+        ),
+    ]);
 }

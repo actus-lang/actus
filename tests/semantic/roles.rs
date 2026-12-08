@@ -316,3 +316,87 @@ fn still_accepts_ins_parameters_and_call_site_ins_arguments() {
     )
     .expect("`ins` stays valid on parameters and at call sites");
 }
+
+/// The roles inferred for the calls of `read` in `source`, with the parameter they fill.
+fn inferred_read_roles(source: &str) -> Vec<(String, actus::ast::Role)> {
+    let model = analyze_source(source).unwrap_or_else(|error| panic!("{source}: {error:?}"));
+    model
+        .argument_roles
+        .iter()
+        .filter(|fact| fact.callee == "read" && fact.source == ArgumentRoleSource::Inferred)
+        .map(|fact| (fact.parameter.clone(), fact.role.clone()))
+        .collect()
+}
+
+const READ: &str = "verb read(abs value: Int) -> Int { return 0; } ";
+const READ_MAIN: &str =
+    "verb main() -> Int { erg source = 41; abs view = ref source; return read(value: view); } ";
+
+/// REQ-OWN-0064
+#[test]
+fn role_inference_gives_the_same_role_whatever_surrounds_the_call() {
+    let expected = vec![("value".to_owned(), actus::ast::Role::Abs)];
+    for (label, source) in [
+        ("signature first", format!("{READ}{READ_MAIN}")),
+        ("caller first", format!("{READ_MAIN}{READ}")),
+        (
+            "unrelated declarations",
+            format!(
+                "struct Unrelated {{ count: Int, }} enum Mode {{ On, Off, }} verb other(ins value: Int) {{ }} {READ}{READ_MAIN}"
+            ),
+        ),
+        (
+            "inside a branch",
+            format!(
+                "{READ}verb main() -> Int {{ erg source = 41; abs view = ref source; if true {{ return read(value: view); }} return 0; }}"
+            ),
+        ),
+        (
+            "inside a loop",
+            format!(
+                "{READ}verb main() -> Int {{ erg source = 41; abs view = ref source; loop {{ erg n: Int = read(value: view); break; }} return 0; }}"
+            ),
+        ),
+        (
+            "after other owners changed state",
+            format!(
+                "{READ}verb main() -> Int {{ erg data = Buffer[2]; drop(data); erg source = 41; abs view = ref source; return read(value: view); }}"
+            ),
+        ),
+    ] {
+        assert_eq!(inferred_read_roles(&source), expected, "{label}");
+    }
+    let source = format!("{READ}{READ_MAIN}");
+    let first = analyze_source(&source).expect("accepted").argument_roles;
+    let second = analyze_source(&source).expect("accepted").argument_roles;
+    assert_eq!(first, second, "two analyses of one program infer the same roles");
+}
+
+/// REQ-OWN-0064
+#[test]
+fn role_inference_changes_with_the_signature_the_binding_role_and_the_expression_shape() {
+    for (label, source, expected) in [
+        ("an abs binding for an abs parameter", format!("{READ}{READ_MAIN}"), "accepted"),
+        (
+            "the signature asks for ins",
+            "verb read(ins value: Int) -> Int { return 0; } verb main() -> Int { erg source = 41; abs view = ref source; return read(value: view); }".to_owned(),
+            "E1016",
+        ),
+        (
+            "the binding is an erg owner",
+            format!("{READ}verb main() -> Int {{ erg view = 41; return read(value: view); }}"),
+            "E1016",
+        ),
+        (
+            "the expression is grouped",
+            format!("{READ}verb main() -> Int {{ erg source = 41; abs view = ref source; return read(value: (view)); }}"),
+            "E1016",
+        ),
+    ] {
+        let found = match analyze_source(&source) {
+            Ok(_) => "accepted".to_owned(),
+            Err(error) => semantic_diagnostic(&error).code().to_owned(),
+        };
+        assert_eq!(found, expected, "{label}");
+    }
+}

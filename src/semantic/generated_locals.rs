@@ -47,6 +47,8 @@ pub(crate) fn normalize_program(program: &crate::ast::Program) -> crate::ast::Pr
     normalized
 }
 
+/// REQ-OWN-0066: every name the program writes, so that no generated local takes one of them
+/// and source code can never name a generated local.
 fn source_names(program: &crate::ast::Program) -> HashSet<String> {
     let mut names = HashSet::new();
     for declaration in &program.declarations {
@@ -54,41 +56,19 @@ fn source_names(program: &crate::ast::Program) -> HashSet<String> {
             TopLevelDecl::Verb(verb) => {
                 names.insert(verb.name.clone());
                 names.extend(verb.params.iter().map(|param| param.name.clone()));
-                collect_block_names(&verb.body, &mut names);
+                super::written_names::collect_written_names(&verb.body, &mut names);
             }
             TopLevelDecl::Perform(perform) => {
                 for method in &perform.methods {
                     names.insert(method.name.clone());
                     names.extend(method.params.iter().map(|param| param.name.clone()));
-                    collect_block_names(&method.body, &mut names);
+                    super::written_names::collect_written_names(&method.body, &mut names);
                 }
             }
             _ => {}
         }
     }
     names
-}
-
-fn collect_block_names(block: &Block, names: &mut HashSet<String>) {
-    for statement in &block.statements {
-        match statement {
-            Stmt::OwnerDecl { name, .. } => {
-                names.insert(name.clone());
-            }
-            Stmt::If { then_branch, else_branch, .. } => {
-                collect_block_names(then_branch, names);
-                if let Some(IfBranch::Block(block)) = else_branch {
-                    collect_block_names(block, names);
-                }
-            }
-            Stmt::Loop(block) | Stmt::Block(block) => collect_block_names(block, names),
-            Stmt::ForRange { binding, body, .. } | Stmt::ForArray { binding, body, .. } => {
-                names.insert(binding.name.clone());
-                collect_block_names(body, names);
-            }
-            _ => {}
-        }
-    }
 }
 
 fn signatures(program: &crate::ast::Program) -> SignatureMap {

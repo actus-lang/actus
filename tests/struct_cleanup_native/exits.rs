@@ -174,3 +174,30 @@ erg b: Buffer = take_buf(h: dat h); println(int: 9); return 5; }}"
     );
     assert_eq!(run_on_every_backend("returned-field", &source, "2\n9\n1\n", 5), BACKENDS_BUILT);
 }
+
+/// `for` loops whose bodies own a tracker and a buffer and leave by
+/// `continue`, by a `break` of a nested loop and of the outer loop, and by a
+/// `return` from inside a loop: each exit releases the owners of every scope
+/// it leaves, once, and the `return` also releases the verb's own owner.
+///
+/// REQ-CLEAN-0071
+#[test]
+fn a_for_loop_releases_its_body_owners_on_break_continue_and_return() {
+    let source = format!(
+        "{PRELUDE}verb walk() -> Int {{ erg outer: Tracker = Tracker {{ id: 100, }}; \
+for erg i in 0..6 {{ erg t: Tracker = Tracker {{ id: i, }}; erg b: Buffer = Buffer[1]; \
+if i == 1 {{ continue; }} for erg j in 0..3 {{ erg u: Tracker = Tracker {{ id: 10 + j, }}; \
+if j == 1 {{ break; }} println(int: 50); }} if i == 2 {{ break; }} }} \
+for erg k in 0..4 {{ erg w: Tracker = Tracker {{ id: 20 + k, }}; if k == 1 {{ return 7; }} }} \
+return 0; }} verb main() -> Int {{ erg r: Int = walk(); println(int: r); return 5; }}"
+    );
+    assert_eq!(
+        run_on_every_backend(
+            "for-exits",
+            &source,
+            "50\n10\n11\n0\n1\n50\n10\n11\n2\n20\n21\n100\n7\n",
+            5
+        ),
+        BACKENDS_BUILT
+    );
+}

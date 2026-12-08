@@ -190,3 +190,50 @@ erg holder = ViewCount { held: count, }; println(int: count); }";
             if struct_name == "ViewCount" && field == "held" && type_name == "Int"
     ));
 }
+
+/// REQ-VIEW-0014, BUG-0209
+#[test]
+fn an_abs_field_creates_no_erg_dat_or_ins_participant() {
+    let verbs = "verb take(dat held: Buffer) { drop(held); } verb fill(ins held: Buffer) { held[0] = 7; } \
+                 struct Bytes { erg data: Buffer, } struct ViewBytes { abs held: Bytes, } \
+                 verb fill_slot(ins slot: u8) { slot = 1u8; } ";
+    let holder = "erg holder = ViewBuffer { held: source, };";
+    for (label, declare, action, expected) in [
+        ("erg binding", holder, "erg other = holder.held;", "E1010"),
+        ("dat argument", holder, "take(held: dat holder.held);", "E1010"),
+        ("ins argument", holder, "fill(held: ins holder.held);", "E1095"),
+        (
+            "ins argument through a nested holder",
+            "erg outer = Outer { view: ViewBuffer { held: source, }, };",
+            "fill(held: ins outer.view.held);",
+            "E1095",
+        ),
+        (
+            "ins argument of a field under the abs field",
+            "erg bytes = Bytes { data: Buffer[2], }; erg holder = ViewBytes { held: bytes, };",
+            "fill(held: ins holder.held.data);",
+            "E1095",
+        ),
+        (
+            "ins argument of an element under the abs field",
+            holder,
+            "fill_slot(slot: ins holder.held[0]);",
+            "E1095",
+        ),
+        (
+            "ins argument of a field the binding owns",
+            "erg bytes = Bytes { data: Buffer[2], };",
+            "fill(held: ins bytes.data);",
+            "accepted",
+        ),
+    ] {
+        let source = format!("{PRELUDE}{verbs}verb main() {{ {BUFFER}{declare} {action} }}");
+        let (tokens, errors) = scan(&source);
+        assert!(errors.is_empty(), "unexpected lexer errors: {errors:?}");
+        let found = match analyze(&parse(tokens).expect("source should parse")) {
+            Ok(_) => "accepted".to_owned(),
+            Err(error) => actus::diagnostics::semantic_diagnostic(&error).code().to_owned(),
+        };
+        assert_eq!(found, expected, "{label}");
+    }
+}

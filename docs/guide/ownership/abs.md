@@ -77,16 +77,22 @@ verb main() {
   long as that binding lives. A view of a local or of two possible sources is
   rejected with `E1066`. The result of every verb declared `-> abs` follows
   the rules of this list, like a `raw_slice` result.
-- An `if` or `case` value with a branch that yields a view is a view too,
-  even when another branch yields a fresh buffer: hold it with `abs`, and
-  every buffer one of its branches views stays frozen while it lives.
+- An `if` or `case` value with a branch that yields a view is a view too:
+  hold it with `abs`, and every buffer one of its branches views stays frozen
+  while it lives.
 - An owner is never initialized from a `ref` borrow: `erg copy = ref packet;`
   is `E1019`. Take a view with `abs`, or transfer the owner with `dat`.
 - An `abs` binding of a fresh buffer (`abs scratch = ref Buffer[4];`, or the
   owned result of a call) is the only participant that observes it, so the
   buffer is released once at the end of the binding's scope, on every exit.
-  When the value is an `if` or `case` that yields a view in one branch and a
-  fresh buffer in another, the buffer is released only when its branch ran.
+  This holds for an `if` or `case` whose every branch makes a fresh buffer.
+  An `abs` binding of an `if` or `case` that makes a fresh buffer in one
+  branch and yields a view in another is rejected with `E1061`: the binding
+  would hold a buffer to release on one path and nothing on the other, and
+  Actus keeps no hidden flag to tell the paths apart (ADR-0125). Write the
+  difference, for example an `erg` binding that owns the fresh buffer and an
+  `abs` binding that views either buffer, or one `abs` binding in each branch
+  of an `if` statement.
 - The native form of a view is a header in the frame of whoever holds it; a
   verb that returns `-> abs Buffer` fills a header that its caller provides,
   so a view never allocates. A view outside its buffer traps when it is made,

@@ -101,7 +101,7 @@ fn a_returned_aggregate_cannot_hold_a_view_of_a_local() {
         let (source, result) = analyze_source(declarations);
         let error = result.expect_err(&format!("{label}: the view would dangle"));
         assert!(
-            matches!(&error.kind, SemanticErrorKind::BorrowedReturn { name } if name == culprit),
+            matches!(&error.kind, SemanticErrorKind::EscapingFieldView(escape) if escape.origin == culprit),
             "{label}: {:?}",
             error.kind
         );
@@ -128,7 +128,7 @@ fn an_ins_parameter_cannot_receive_a_view_of_a_local() {
         let (_, result) = analyze_source(declarations);
         let error = result.expect_err(&format!("{label}: the view would outlive the verb"));
         assert!(
-            matches!(&error.kind, SemanticErrorKind::BorrowedReturn { name } if name == "buf"),
+            matches!(&error.kind, SemanticErrorKind::EscapingFieldView(escape) if escape.origin == "buf"),
             "{label}: {:?}",
             error.kind
         );

@@ -1,8 +1,9 @@
 //! A fresh owner that an `abs` binding holds (ADR-0146 [B8], bug #202) is released once where
 //! the binding's scope ends, on every exit of it: `abs view = ref Buffer[1];` leaked it before.
-//! When the value is an `if` or `case` whose branches mix fresh owners and views, the owner is
-//! released only when a branch that made it ran, and the buffer a view branch observes is left
-//! to its owner. Each program runs on every back end that is built in, under valgrind when it is
+//! An `if` or `case` whose every branch makes a fresh owner is that owner on every path. A
+//! program that holds a fresh owner on one path and a view on another writes the difference (bug
+//! #207): one `abs` binding in each branch, or an `erg` binding that owns the fresh buffer and an
+//! `abs` binding that views it or the other buffer. Each program runs on every back end that is built in, under valgrind when it is
 //! installed, so a leak, a double free and a read of freed memory all fail.
 #![cfg(unix)]
 
@@ -107,38 +108,42 @@ fn an_if_whose_branches_all_make_a_buffer_releases_the_one_that_ran() {
     assert_clean_run("all-fresh", source, "2\n1\n");
 }
 
-/// REQ-CLEAN-0082, REQ-VIEW-0094, BUG-0202
+/// REQ-CLEAN-0082, REQ-VIEW-0094, BUG-0202, BUG-0207
 #[test]
-fn a_mixed_if_releases_only_when_the_fresh_branch_ran() {
+fn a_held_value_in_each_branch_is_released_when_its_branch_ran() {
     let source = format!(
         "{VERBS}verb pick(erg flag: Bool) {{ erg buffer = Buffer[3]; buffer[0] = 9; \
-         {{ abs view = ref if flag {{ sub(input: abs buffer) }} else {{ Buffer[1] }}; \
+         if flag {{ abs view = ref sub(input: abs buffer); \
          println(int: buffer_length(buffer: abs view)); }} \
+         else {{ abs view = ref Buffer[1]; println(int: buffer_length(buffer: abs view)); }} \
          println(int: buffer[0]); drop(buffer); }} \
          verb main() -> Int {{ pick(flag: true); pick(flag: false); return 0; }}\n"
     );
     assert_clean_run("mixed-if", &source, "3\n9\n1\n9\n");
 }
 
-/// REQ-CLEAN-0082, REQ-VIEW-0094, BUG-0202
+/// REQ-CLEAN-0082, REQ-VIEW-0094, BUG-0202, BUG-0207
 #[test]
-fn a_mixed_case_releases_only_when_a_fresh_arm_ran() {
+fn a_held_value_in_each_case_arm_is_released_when_its_arm_ran() {
     let source = format!(
-        "{VERBS}verb pick(erg mode: Int) {{ erg buffer = Buffer[3]; \
-         abs view = ref case mode {{ 0 => Buffer[5], 1 => sub(input: abs buffer), _ => make(), }}; \
-         println(int: buffer_length(buffer: abs view)); }} \
+        "{VERBS}verb pick(erg mode: Int) {{ erg buffer = Buffer[3]; case mode {{ \
+         0 => {{ abs view = ref Buffer[5]; println(int: buffer_length(buffer: abs view)); }}, \
+         1 => {{ abs view = ref sub(input: abs buffer); \
+         println(int: buffer_length(buffer: abs view)); }}, \
+         _ => {{ abs view = ref make(); println(int: buffer_length(buffer: abs view)); }}, }}; }} \
          verb main() -> Int {{ pick(mode: 0); pick(mode: 1); pick(mode: 2); return 0; }}\n"
     );
     assert_clean_run("mixed-case", &source, "5\n3\n4\n");
 }
 
-/// REQ-CLEAN-0082, REQ-CLEAN-0022, BUG-0202
+/// REQ-CLEAN-0082, REQ-CLEAN-0022, BUG-0202, BUG-0207
 #[test]
 fn a_held_buffer_is_released_on_continue_break_and_return_in_a_loop() {
     let source = format!(
         "{VERBS}verb run(erg stop: Int) -> Int {{ erg buffer = Buffer[3]; erg index = 0; \
-         loop {{ index = index + 1; \
-         abs view = ref if index % 2 == 0 {{ sub(input: abs buffer) }} else {{ Buffer[1] }}; \
+         loop {{ index = index + 1; erg fresh = Buffer[1]; \
+         abs view = ref if index % 2 == 0 {{ sub(input: abs buffer) }} \
+         else {{ sub(input: abs fresh) }}; \
          if index == stop {{ return buffer_length(buffer: abs view); }} \
          if index == 5 {{ break; }} \
          if index == 2 {{ continue; }} \

@@ -132,7 +132,9 @@ fn a_view_of_an_inner_binding_cannot_be_stored_in_an_outer_holder() {
          { erg local: Buffer = Buffer[4]; slot = Slot.Held(local); }",
     )
     .expect_err("the inner buffer ends before the outer holder");
-    assert!(matches!(error, SemanticErrorKind::BorrowedReturn { name } if name == "local"));
+    assert!(
+        matches!(error, SemanticErrorKind::EscapingFieldView(escape) if escape.origin == "local")
+    );
 }
 
 /// REQ-VIEW-0013
@@ -143,7 +145,9 @@ fn returning_a_holder_of_a_local_view_is_rejected() {
          return slot; }} verb main() {{}}"
     ))
     .expect_err("returning the holder returns a view of a local");
-    assert!(matches!(error, SemanticErrorKind::BorrowedReturn { name } if name == "local"));
+    assert!(
+        matches!(error, SemanticErrorKind::EscapingFieldView(escape) if escape.origin == "local")
+    );
 }
 
 /// REQ-VIEW-0018, REQ-VIEW-0026
@@ -157,7 +161,9 @@ fn a_case_variable_bound_from_a_view_payload_inherits_the_view() {
          return Hv {{ b: fallback, }}; }} verb main() {{}}"
     ))
     .expect_err("the case variable is a view of the local");
-    assert!(matches!(error, SemanticErrorKind::BorrowedReturn { name } if name == "local"));
+    assert!(
+        matches!(error, SemanticErrorKind::EscapingFieldView(escape) if escape.origin == "local")
+    );
 }
 
 #[test]

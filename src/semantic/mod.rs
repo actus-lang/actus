@@ -39,6 +39,7 @@ mod try_positions;
 mod types;
 mod view_values;
 mod volatile;
+mod written_names;
 
 pub use analyzer::analyze;
 pub(crate) use analyzer::analyze_resolved;
@@ -56,9 +57,9 @@ pub use cleanup::{
 pub(crate) use dotted_calls::{dotted_call_reached_analysis, report_dotted_calls};
 pub use errors::{
     ArenaHolderError, BranchConstruct, ConsoleFormRewrite, ConstantError, DottedCallRewrite,
-    DuplicatePerformance, LocalArenaEscape, PackLayoutError, RealtimeError, RoleMethodError,
-    ScalarViewTypeError, SemanticError, SemanticErrorKind, UnhandledCarrier, UnhandledValue,
-    UnusedBinding,
+    DuplicatePerformance, EscapingFieldView, LocalArenaEscape, PackLayoutError, RealtimeError,
+    RoleMethodError, ScalarViewTypeError, SemanticError, SemanticErrorKind, UnhandledCarrier,
+    UnhandledValue, UnusedBinding,
 };
 pub use facts::{
     BindingFact, DeclarationFact, FactsUnavailable, IndexedTypeFact, PackFact, PackFieldFact,

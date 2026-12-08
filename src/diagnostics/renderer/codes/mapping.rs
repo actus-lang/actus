@@ -253,7 +253,9 @@ fn ownership_call_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
         SemanticErrorKind::AmbiguousPositionalCall { .. } => {
             DiagnosticCode::AMBIGUOUS_POSITIONAL_CALL
         }
-        SemanticErrorKind::BorrowedReturn { .. } => DiagnosticCode::BORROWED_RETURN,
+        SemanticErrorKind::BorrowedReturn { .. } | SemanticErrorKind::EscapingFieldView(_) => {
+            DiagnosticCode::BORROWED_RETURN
+        }
         SemanticErrorKind::InvalidOwnerInitializer { .. } => {
             DiagnosticCode::INVALID_OWNER_INITIALIZER
         }
@@ -262,8 +264,10 @@ fn ownership_call_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
         }
         SemanticErrorKind::ReservedIntrinsicName { .. }
         | SemanticErrorKind::ReservedDropName { .. } => DiagnosticCode::RESERVED_INTRINSIC_NAME,
-        SemanticErrorKind::ExclusiveLoanAlias { .. } => DiagnosticCode::EXCLUSIVE_LOAN_ALIAS,
+        SemanticErrorKind::ExclusiveLoanAlias { .. }
+        | SemanticErrorKind::ObservedAndHandedOver(..) => DiagnosticCode::EXCLUSIVE_LOAN_ALIAS,
         SemanticErrorKind::EscapingLoan { .. } => DiagnosticCode::ESCAPING_LOAN,
+        SemanticErrorKind::ReenteredDropContract(..) => DiagnosticCode::REENTERED_DROP_CONTRACT,
         SemanticErrorKind::MustUseIgnored { .. } | SemanticErrorKind::UnhandledValueIgnored(_) => {
             DiagnosticCode::MUST_USE_IGNORED
         }
@@ -327,7 +331,8 @@ fn type_semantic_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
         | SemanticErrorKind::ConditionTypeMismatch { .. } => {
             DiagnosticCode::GUARD_OR_CONDITION_TYPE_MISMATCH
         }
-        SemanticErrorKind::BranchStateMismatch { .. } => DiagnosticCode::BRANCH_STATE_MISMATCH,
+        SemanticErrorKind::BranchStateMismatch { .. }
+        | SemanticErrorKind::HeldBranchMismatch { .. } => DiagnosticCode::BRANCH_STATE_MISMATCH,
         SemanticErrorKind::DynamicRequiresAbs { .. } => DiagnosticCode::DYNAMIC_REQUIRES_ABS,
         SemanticErrorKind::UnknownDynamicRole { .. } => DiagnosticCode::UNKNOWN_DYNAMIC_ROLE,
         SemanticErrorKind::DynamicRoleMismatch { .. } => DiagnosticCode::DYNAMIC_ROLE_MISMATCH,

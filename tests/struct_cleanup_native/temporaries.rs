@@ -99,3 +99,21 @@ erg no: Bool = false; erg second: Result[Int, Fail] = build(ok: no); report(r: d
         "6\n8\n3\n4\n3\n0\n",
     );
 }
+
+/// The tracker that a `?` nested in a field read yields lives in its
+/// generated local until the end of the verb's scope, like an owner: its
+/// `Drop` prints 8 after the statements that follow, also after an inner
+/// block, and before the caller reads the result.
+///
+/// REQ-CLEAN-0045
+#[test]
+fn the_value_of_a_nested_try_lives_until_the_end_of_its_scope() {
+    let verbs = "verb hold(erg ok: Bool) -> Result[Int, Fail] { erg n: Int = tracked(ok: ok)?.id; \
+println(int: 6); { println(int: 7); } return Result[Int, Fail].Ok(n + 1); } ";
+    check_temporaries(
+        "nested-try-scope",
+        verbs,
+        "erg yes: Bool = true; erg r: Result[Int, Fail] = hold(ok: yes); report(r: dat r);",
+        "6\n7\n8\n9\n",
+    );
+}

@@ -116,3 +116,54 @@ fn drops_a_partially_moved_owner_with_its_remaining_fields_only() {
             .expect_err("a dropped owner cannot be dropped again");
     assert!(matches!(error, SemanticErrorKind::DoubleDrop { .. }));
 }
+
+/// REQ-OWN-0027
+#[test]
+fn rejects_a_join_of_branches_that_leave_different_field_paths_moved() {
+    for (label, owner, branches, found) in [
+        (
+            "if, a different field in each branch",
+            CFG,
+            "if flag { sink(x: dat c.a); } else { sink(x: dat c.b); }",
+            "partly moved",
+        ),
+        ("if, a field in one branch only", CFG, "if flag { sink(x: dat c.a); }", "still owned"),
+        (
+            "case, a field in one arm only",
+            CFG,
+            "case flag { true => { sink(x: dat c.a); }, false => {}, };",
+            "still owned",
+        ),
+        (
+            "if, a nested field in one branch and its sibling in the other",
+            OUTER,
+            "if flag { sink(x: dat c.inner.a); } else { sink(x: dat c.inner.b); }",
+            "partly moved",
+        ),
+    ] {
+        let error = analyze_body(&format!("verb main(erg flag: Bool) {{ {owner} {branches} }}"))
+            .expect_err(label);
+        assert!(
+            matches!(&error, SemanticErrorKind::BranchStateMismatch { name, expected, found: other, .. }
+                if name == "c" && expected == "partly moved" && other == found),
+            "{label}: {error:?}"
+        );
+    }
+}
+
+/// REQ-OWN-0027
+#[test]
+fn joins_branches_that_move_the_same_field_path() {
+    let model = analyze_body(&format!(
+        "verb main(erg flag: Bool) {{ {CFG} \
+         if flag {{ sink(x: dat c.a); }} else {{ sink(x: dat c.a); }} }}"
+    ))
+    .expect("branches that agree on the moved path join");
+    let owner = model.bindings.iter().find(|binding| binding.name == "c").expect("owner");
+    assert_eq!(owner.ownership, OwnershipState::PartiallyMoved { fields: vec!["a".to_owned()] });
+    analyze_body(&format!(
+        "verb main(erg flag: Bool) {{ {CFG} \
+         if flag {{ sink(x: dat c.a); }} else {{ sink(x: dat c.a); }} sink(x: dat c.b); }}"
+    ))
+    .expect("the field that no branch moved stays usable after the join");
+}

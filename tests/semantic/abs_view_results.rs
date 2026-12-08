@@ -5,7 +5,7 @@
 
 use actus::lexer::scan;
 use actus::parser::parse;
-use actus::semantic::{SemanticErrorKind, analyze};
+use actus::semantic::{CleanupAction, SemanticErrorKind, analyze};
 
 use crate::explicit_receiver_parity::assert_outcome;
 
@@ -160,4 +160,40 @@ fn an_owner_is_not_initialized_from_a_borrow() {
         ("erg count = 1; erg other = ref count; println(int: other);", "E1019"),
         ("abs view = ref buffer; println(int: view[0]);", "accepted"),
     ]);
+}
+
+/// A view derived from a view in the caller borrows the same root owner, and the exit list of
+/// the scope ends both borrows and releases the owner once; neither view is released.
+///
+/// REQ-CLEAN-0064
+#[test]
+fn a_view_derived_from_a_view_ends_without_a_second_owned_drop() {
+    let model = analyze_main(
+        "abs outer = ref VIEW; abs inner = ref sub(input: abs outer); println(int: inner[0]);",
+    )
+    .expect("a view of a view is accepted");
+    let index = |name: &str| model.bindings.iter().position(|binding| binding.name == name);
+    let (buffer, outer, inner) = (index("buffer"), index("outer"), index("inner"));
+    assert!(outer.is_some() && inner.is_some(), "{:?}", model.bindings);
+    assert_eq!(model.borrows.len(), 2, "{:?}", model.borrows);
+    assert!(model.borrows.iter().all(|borrow| borrow.owner == "buffer"), "{:?}", model.borrows);
+    let actions = || model.cleanup_plans.iter().flat_map(|scope| &scope.actions);
+    let owned = |action: &CleanupAction| match action {
+        CleanupAction::DropBinding { binding_index }
+        | CleanupAction::DropRemainingFields { binding_index, .. }
+        | CleanupAction::ReleaseHeldValue { binding_index } => Some(*binding_index),
+        _ => None,
+    };
+    let released = actions().filter_map(owned).collect::<Vec<_>>();
+    assert_eq!(released.iter().filter(|index| Some(**index) == buffer).count(), 1, "{released:?}");
+    assert!(
+        released.iter().all(|index| Some(*index) != outer && Some(*index) != inner),
+        "{released:?}"
+    );
+    for borrow in &model.borrows {
+        let ended = actions().filter(|action| {
+            matches!(action, CleanupAction::EndBorrow { borrow_id } if *borrow_id == borrow.id)
+        });
+        assert_eq!(ended.count(), 1, "borrow {} ends once", borrow.id);
+    }
 }
