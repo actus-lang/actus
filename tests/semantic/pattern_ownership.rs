@@ -165,3 +165,24 @@ fn rejects_move_calls_inside_pattern_guards() {
         SemanticErrorKind::InvalidGuardAccess { name } if name == "consume"
     ));
 }
+
+/// REQ-OWN-0012
+#[test]
+fn a_failed_guard_leaves_the_subject_and_what_it_read_to_the_next_pattern() {
+    let model = analyze_source(
+        "enum Holder { Full(Buffer), Empty, } \
+         verb big(abs b: Buffer) -> Bool { return buffer_length(buffer: abs b) > 2; } \
+         verb consume(dat held: Buffer) { drop(held); } \
+         verb pick(dat h: Holder, erg extra: Buffer) { case dat h { \
+         Holder.Full(b) if big(b: abs b) => { drop(b); drop(extra); }, \
+         Holder.Full(b) if big(b: abs extra) => { consume(held: dat b); drop(extra); }, \
+         Holder.Full(b) => { consume(held: dat b); drop(extra); }, \
+         Holder.Empty => { drop(extra); }, }; }",
+    )
+    .expect("the pattern after a failed guard receives the payload and the owner the guard read");
+    for (name, state) in [("h", OwnershipState::Moved), ("extra", OwnershipState::Dropped)] {
+        let binding = model.bindings.iter().find(|binding| binding.name == name).unwrap();
+        assert_eq!(binding.ownership, state, "{name}");
+        assert_eq!(binding.access, actus::semantic::AccessState::Mutable, "{name}");
+    }
+}

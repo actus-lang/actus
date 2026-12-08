@@ -79,3 +79,63 @@ fn std_path_error_contract_names_storage_invariants() {
         assert!(source.contains(variant), "missing PathError variant {variant}");
     }
 }
+
+/// The diagnostic code of analysing `source` against the standard library, or `accepted`.
+fn std_outcome(source: &str) -> String {
+    let (tokens, errors) = actus::lexer::scan(source);
+    assert!(errors.is_empty(), "unexpected lexer errors: {errors:?}");
+    let program = actus::parser::parse(tokens).expect("source should parse");
+    let resolver =
+        ModuleResolver::new(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("library/std/src"));
+    match actus::modules::analyze_with_imports(&program, &resolver) {
+        Ok(_) => "accepted".to_owned(),
+        Err(error) => actus::diagnostics::module_diagnostic(&error).code().to_owned(),
+    }
+}
+
+/// A program that builds the path `/a` and runs `body` in the arm that holds it as `p`.
+fn with_path(body: &str) -> String {
+    format!(
+        "import path;\n\
+         verb raw_path() -> Buffer {{ erg raw = Buffer[0]; append(raw, 47); append(raw, 97); append(raw, 0); return raw; }}\n\
+         verb main() -> Int {{ erg r = path::path_from_posix(storage: dat raw_path()); \
+         return case dat r {{ Result.Ok(p) => {{ {body} }}, Result.Err(_) => 9, }}; }}\n"
+    )
+}
+
+/// REQ-VIEW-0078
+#[test]
+fn a_path_component_is_a_view_whose_single_origin_is_the_abs_path_argument() {
+    for (label, source, expected) in [
+        (
+            "returned through the abs path parameter",
+            "import path;\nverb name_of(abs p: Path) -> Option[abs PathComponent] { return path::file_name(self: abs p); }\nverb main() -> Int { return 0; }\n".to_owned(),
+            "accepted",
+        ),
+        (
+            "returned from a local path",
+            "import path;\nverb raw_path() -> Buffer { erg raw = Buffer[0]; append(raw, 0); return raw; }\n\
+             verb name_of() -> Option[abs PathComponent] { erg r = path::path_from_posix(storage: dat raw_path()); \
+             return case dat r { Result.Ok(p) => path::file_name(self: abs p), Result.Err(_) => Option[abs PathComponent].None, }; }\n\
+             verb main() -> Int { return 0; }\n".to_owned(),
+            "E1018",
+        ),
+        (
+            "the path dropped while the file name lives",
+            with_path("erg found = path::file_name(self: abs p); drop(p); return case dat found { Option.Some(c) => c.length, Option.None => 0, };"),
+            "E1009",
+        ),
+        (
+            "the path moved while the parent lives",
+            with_path("erg found = path::parent(self: abs p); erg q = p; return 0;"),
+            "E1011",
+        ),
+        (
+            "the path dropped after the component's scope",
+            with_path("erg n = 0; { erg found = path::file_name(self: abs p); n = case dat found { Option.Some(c) => c.length, Option.None => 0, }; } drop(p); return n;"),
+            "accepted",
+        ),
+    ] {
+        assert_eq!(std_outcome(&source), expected, "{label}");
+    }
+}

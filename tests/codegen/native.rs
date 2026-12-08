@@ -309,3 +309,29 @@ fn arena_freestanding_contract_is_valid_on_macos() {
     assert_eq!(target.entry_contract(), actus::target::EntryContract::Freestanding);
     analyze(&program).expect("arena should be semantically valid for a freestanding target");
 }
+
+/// REQ-CG-0002
+#[test]
+fn no_back_end_builds_a_program_whose_view_escapes() {
+    let held = "struct Hv { abs b: Buffer, } ";
+    for (label, program) in [
+        (
+            "returned in a struct",
+            "verb f() -> Hv { erg buf: Buffer = Buffer[4]; return Hv { b: buf, }; } \
+             verb main() -> Int { erg h = f(); return buffer_length(buffer: abs h.b); }",
+        ),
+        (
+            "stored in an outer binding",
+            "verb main() -> Int { erg keep: Buffer = Buffer[1]; erg h = Hv { b: keep, }; \
+             { erg local: Buffer = Buffer[4]; h = Hv { b: local, }; } \
+             return buffer_length(buffer: abs h.b); }",
+        ),
+    ] {
+        let source = format!("{held}{program}");
+        on_every_backend(|backend| {
+            let diagnostics = object_of(label, backend, &source)
+                .expect_err("a program whose view escapes must not reach the back end");
+            assert!(diagnostics.contains("E1018"), "{label} on {backend}: {diagnostics}");
+        });
+    }
+}
