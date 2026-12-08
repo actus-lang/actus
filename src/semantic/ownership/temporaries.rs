@@ -67,9 +67,12 @@ impl Analyzer {
     /// Records that the temporary `call` at `span`, when its type holds a
     /// resource, is released after the expression at `release_after`. An
     /// expression the analyzer visits twice is recorded once.
+    /// REQ-VIEW-0091, REQ-VIEW-0059, REQ-CLEAN-0063: an `abs` view (a `raw_slice` result, a verb's
+    /// `abs` result) owns nothing and is never released.
     fn record_temporary(&mut self, call: &Expr, span: SourceSpan, release_after: SourceSpan) {
         let Some(type_name) = self.resolved_type_name(call) else { return };
         if !self.type_holds_resource(&type_name)
+            || self.abs_view_result(call).is_some()
             || self.model.temporary_releases.iter().any(|temporary| temporary.span == span)
         {
             return;

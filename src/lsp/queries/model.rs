@@ -234,6 +234,10 @@ fn cleanup_action(action: &CleanupAction) -> Value {
             "kind":"dropPayloadField", "bindingIndex":binding_index,
             "enum":enum_name, "variant":variant, "field":field,
         }),
+        CleanupAction::ReleaseHeldValue { binding_index, fresh_branches } => json!({
+            "kind":"releaseHeldValue", "bindingIndex":binding_index,
+            "conditional":!fresh_branches.is_empty(),
+        }),
     }
 }
 

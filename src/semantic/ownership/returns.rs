@@ -33,7 +33,7 @@ impl Analyzer {
             return Ok(());
         }
         let returned_expression = unwrap_grouping(expression);
-        self.reject_move_out_of_view(returned_expression, expression_span(returned_expression))?;
+        self.reject_owned_view_return(returned_expression)?;
         let Expr::Identifier { name, span } = returned_expression else {
             // A returned field path (`return batch.index;`) leaves with the
             // value, so its owner releases only the fields it still holds.
@@ -56,6 +56,25 @@ impl Analyzer {
         self.move_returned_binding(name, *span)?;
         self.plan_return_unwind(statement_span);
         Ok(())
+    }
+
+    /// Rejects a view that an owned return would hand to the caller as an owner: a value read by
+    /// value through a view (REQ-VIEW-0037), and an `abs` view (`raw_slice`, a verb's `abs`
+    /// result, an `if` or `case` with a branch that yields one), which is rejected with the
+    /// `E1018` of a returned `abs` binding (REQ-VIEW-0091, REQ-VIEW-0059, REQ-VIEW-0094,
+    /// REQ-OWN-0055). A returned `ref` keeps its own `E1018` for a temporary borrow.
+    fn reject_owned_view_return(&self, returned: &Expr) -> Result<(), SemanticError> {
+        let span = expression_span(returned);
+        self.reject_move_out_of_view(returned, span)?;
+        if matches!(returned, Expr::Borrow { .. }) {
+            return Ok(());
+        }
+        match self.abs_view_result(returned) {
+            Some(name) => {
+                Err(SemanticError { kind: SemanticErrorKind::BorrowedReturn { name }, span })
+            }
+            None => Ok(()),
+        }
     }
 
     fn move_returned_binding(&mut self, name: &str, span: SourceSpan) -> Result<(), SemanticError> {

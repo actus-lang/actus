@@ -224,12 +224,15 @@ impl Analyzer {
         }
     }
 
-    /// REQ-VIEW-0056: an `ins` loan cannot initialize an owner.
+    /// REQ-VIEW-0056: an `ins` loan cannot initialize an owner. REQ-VIEW-0091, REQ-VIEW-0059,
+    /// REQ-VIEW-0094, REQ-OWN-0005: neither can an `abs` view (a `raw_slice` result, a verb's `abs`
+    /// result, an `if` or `case` with a branch that yields a view) or a `ref` borrow.
     fn validate_owner_source(
         &self,
         expression: &Expr,
         span: SourceSpan,
     ) -> Result<Option<(usize, String)>, SemanticError> {
+        self.reject_view_as_owner(expression, span)?;
         let Expr::Identifier { name, span: identifier_span } = expression else { return Ok(None) };
         if self.is_constant_name(name) || self.is_const_generic_parameter(name) {
             return Ok(None);

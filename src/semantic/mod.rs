@@ -37,6 +37,7 @@ mod structs;
 mod target_filter;
 mod try_positions;
 mod types;
+mod view_values;
 mod volatile;
 
 pub use analyzer::analyze;

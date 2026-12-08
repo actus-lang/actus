@@ -28,6 +28,11 @@ pub enum LoweredCleanupInstruction {
         binding_index: usize,
         name: String,
     },
+    /// Releases the fresh owner that the `abs` binding `binding_index` holds (REQ-CLEAN-0082).
+    ReleaseHeldValue {
+        binding_index: usize,
+        name: String,
+    },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -85,7 +90,8 @@ pub(super) fn cleanup_bridge_descriptor(
 ) -> Option<crate::codegen::BackendCleanupBridgeDescriptor> {
     let binding_index = match action {
         LoweredCleanupInstruction::DropBinding { binding_index, .. }
-        | LoweredCleanupInstruction::DropBindingFields { binding_index, .. } => *binding_index,
+        | LoweredCleanupInstruction::DropBindingFields { binding_index, .. }
+        | LoweredCleanupInstruction::ReleaseHeldValue { binding_index, .. } => *binding_index,
         LoweredCleanupInstruction::EndBorrow { .. }
         | LoweredCleanupInstruction::DropPayloadField { .. }
         | LoweredCleanupInstruction::ResetArena { .. } => return None,
@@ -168,7 +174,8 @@ fn validate_cleanup_action(
     match action {
         CleanupAction::EndBorrow { borrow_id } => validate_borrow(*borrow_id, model, state),
         CleanupAction::DropBinding { binding_index }
-        | CleanupAction::DropRemainingFields { binding_index, .. } => {
+        | CleanupAction::DropRemainingFields { binding_index, .. }
+        | CleanupAction::ReleaseHeldValue { binding_index, .. } => {
             validate_binding(*binding_index, model, &mut state.bindings)
         }
         CleanupAction::DropPayloadField { binding_index, field, .. } => {
@@ -262,6 +269,12 @@ fn lower_action(action: &CleanupAction, model: &SemanticModel) -> LoweredCleanup
             binding_index: *binding_index,
             name: model.bindings[*binding_index].name.clone(),
         },
+        CleanupAction::ReleaseHeldValue { binding_index, .. } => {
+            LoweredCleanupInstruction::ReleaseHeldValue {
+                binding_index: *binding_index,
+                name: model.bindings[*binding_index].name.clone(),
+            }
+        }
     }
 }
 

@@ -38,3 +38,62 @@ parser instead. Scalar fields read through a view are unchanged.
 
 An `abs` view cannot be used as an `erg` owner, a `dat` transfer, or an `ins`
 loan. If a callee needs one of those meanings, declare that contract explicitly.
+
+## A view of part of a buffer: `raw_slice`
+
+`raw_slice(buffer: abs b, start: s, length: n)` observes the bytes of `b` from
+`start` for `length` bytes. The buffer takes part in the role `abs`, and
+`start` and `length` are values. The result is not a new owner: it is a view of
+`b`, exactly like the result of a verb declared `-> abs Buffer` (ADR-0146,
+ADR-0021). Hold it in an `abs` binding, which takes it with `ref`:
+
+```actus
+verb main() {
+    erg packet = Buffer[8];
+    {
+        abs header = ref raw_slice(buffer: abs packet, start: 0, length: 4);
+        println(int: header[0]);
+        println(int: buffer_length(buffer: abs header));
+    }
+    append(handle: ins packet, byte: 1);
+    drop(packet);
+}
+```
+
+- The view is only read. An `erg` binding of it, storing it in an owner (an
+  assignment, an `erg` field, an owned payload) and returning it as an owned
+  value are rejected with `E1019`, or `E1018` for the return. `drop` of it is
+  `E1008`; passing it as `dat` is `E1010` and as `ins` is `E1016`; a write
+  through an index of it is `E1051`. Nothing releases a view: the buffer is
+  released by its owner.
+- While the view is alive the buffer is frozen: it cannot be changed, moved or
+  dropped (`E1011`, `E1009`, `E1016` for `append`). It thaws when the scope of
+  the last view of it ends, so `packet` above can grow and be dropped after the
+  inner block.
+- A view of a view (`raw_slice(buffer: abs header, ...)`) keeps the buffer as
+  its origin, so the buffer stays frozen for as long as either lives.
+- A verb returns such a view of its one `abs` parameter as `-> abs Buffer`;
+  the caller holds the result with `abs` and its own buffer is frozen for as
+  long as that binding lives. A view of a local or of two possible sources is
+  rejected with `E1066`. The result of every verb declared `-> abs` follows
+  the rules of this list, like a `raw_slice` result.
+- An `if` or `case` value with a branch that yields a view is a view too,
+  even when another branch yields a fresh buffer: hold it with `abs`, and
+  every buffer one of its branches views stays frozen while it lives.
+- An owner is never initialized from a `ref` borrow: `erg copy = ref packet;`
+  is `E1019`. Take a view with `abs`, or transfer the owner with `dat`.
+- An `abs` binding of a fresh buffer (`abs scratch = ref Buffer[4];`, or the
+  owned result of a call) is the only participant that observes it, so the
+  buffer is released once at the end of the binding's scope, on every exit.
+  When the value is an `if` or `case` that yields a view in one branch and a
+  fresh buffer in another, the buffer is released only when its branch ran.
+- The native form of a view is a header in the frame of whoever holds it; a
+  verb that returns `-> abs Buffer` fills a header that its caller provides,
+  so a view never allocates. A view outside its buffer traps when it is made,
+  with the message of `buffer[i]` outside the length.
+
+```actus
+verb head(abs input: Buffer) -> abs Buffer {
+    return raw_slice(buffer: abs input, start: 0, length: 1);
+}
+```

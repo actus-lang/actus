@@ -203,7 +203,7 @@ fn the_explicit_raw_slice_of_a_param_keeps_its_origin_and_of_a_local_has_none() 
 fn a_try_inside_the_explicit_raw_slice_cannot_return_early() {
     let source = "enum Fail { Bad, } verb cnt() -> Result[Int, Fail] { return Result[Int, Fail].Ok(1); } \
          verb run(abs input: Buffer) -> Result[Int, Fail] { \
-         erg h = raw_slice(buffer: abs input, start: cnt()?, length: 1); \
+         abs h = ref raw_slice(buffer: abs input, start: cnt()?, length: 1); \
          return Result[Int, Fail].Ok(1); } verb main() { }";
     assert_outcome("try in start", source, "E1016");
 }

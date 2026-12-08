@@ -22,6 +22,7 @@ impl Analyzer {
     /// value derived from a local owner has none. REQ-VIEW-0065: only `raw_slice` and a verb declared
     /// `-> abs` preserve the origin of their arguments. REQ-VIEW-0072: nested views keep the root origin.
     /// REQ-OWN-0081: the explicit `raw_slice(buffer: abs b, ..)` keeps the origin of `b`.
+    /// REQ-VIEW-0092: so an `abs` binding of it freezes `b`, and a view of it keeps `b` as its root.
     pub(super) fn origin_of(&self, expression: &Expr) -> Origin {
         match expression {
             Expr::Identifier { name, span } => self.binding_origin(name, *span),
@@ -32,8 +33,7 @@ impl Analyzer {
             Expr::FieldAccess { object, .. } => derive_from(self.origin_of(object)),
             Expr::Index { target, .. } => derive_from(self.origin_of(target)),
             Expr::Call { callee, arguments, .. } => {
-                if callee == "raw_slice"
-                    && !self.signatures.contains_key(callee)
+                if self.makes_raw_slice_view(callee)
                     && let Some(buffer) = arguments.first()
                 {
                     return derive_from(self.origin_of(&buffer.expression));
@@ -63,6 +63,12 @@ impl Analyzer {
         }
     }
 
+    /// Whether a call of `callee` is the intrinsic `raw_slice`, whose result is an `abs` view of
+    /// its buffer argument; a verb the program declares under that name is an ordinary call.
+    pub(super) fn makes_raw_slice_view(&self, callee: &str) -> bool {
+        callee == "raw_slice" && !self.signatures.contains_key(callee)
+    }
+
     pub(super) fn record_origin(&mut self, expression: &Expr) -> Origin {
         let origin = self.origin_of(expression);
         self.model
@@ -73,6 +79,7 @@ impl Analyzer {
 
     /// REQ-VIEW-0057, REQ-VIEW-0059: an `abs` return has exactly one non-scalar `abs` source parameter.
     /// REQ-VIEW-0061: two or more are rejected. REQ-VIEW-0064: an unknown, local or mixed origin is rejected.
+    /// REQ-VIEW-0093: a view made by `raw_slice` is returned under the same rule.
     pub(super) fn validate_abs_return(&self, expression: &Expr) -> Result<(), SemanticError> {
         if self.current_abs_origins.len() != 1 {
             return Err(abs_origin_error(

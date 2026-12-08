@@ -1,5 +1,7 @@
 #[path = "semantic/abs_field_views.rs"]
 mod abs_field_views;
+#[path = "semantic/abs_view_results.rs"]
+mod abs_view_results;
 #[path = "semantic/arena_cleanup.rs"]
 mod arena_cleanup;
 #[path = "semantic/arena_holders.rs"]
@@ -18,6 +20,8 @@ mod borrowing;
 mod branch_state_messages;
 #[path = "semantic/branch_value_types.rs"]
 mod branch_value_types;
+#[path = "semantic/branch_views.rs"]
+mod branch_views;
 #[path = "semantic/call_result_views.rs"]
 mod call_result_views;
 #[path = "semantic/case_arm_values.rs"]
@@ -124,6 +128,8 @@ mod pattern_messages;
 mod pattern_ownership;
 #[path = "semantic/place_replacements.rs"]
 mod place_replacements;
+#[path = "semantic/raw_slice_views.rs"]
+mod raw_slice_views;
 #[path = "semantic/reassignment.rs"]
 mod reassignment;
 #[path = "semantic/receiver_calls.rs"]

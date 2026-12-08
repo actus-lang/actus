@@ -97,6 +97,8 @@ Open follow-ups:
 - `raw_slice(buffer: abs b, start: s, length: n)` checks but has no native
   lowering on LLVM or Cranelift, so a program that uses it cannot be built
   (bug #161); it gets a lowering on both back ends and an execution test.
+  (Not done in 0.4.0; done after 0.7.0, ADR-0146, REQ-VIEW-0095, REQ-VIEW-0096,
+  REQ-CG-0021.)
 - The call graph of `meta bounded` and `meta stack_limit` is built before
   types are known, so a call `name(self: ROLE x)` whose name is both a verb
   with a `self` parameter and a role method gets an edge to each candidate

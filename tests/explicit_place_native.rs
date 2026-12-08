@@ -2,8 +2,8 @@
 //! (ADR-0134, REQ-OWN-0081), runs on every back end that is built in: the
 //! values are placed and read, and nothing leaks under valgrind.
 //!
-//! `raw_slice` has no native lowering, so it has no
-//! execution test here; its explicit form is covered by the semantic tests.
+//! The explicit form of `raw_slice(buffer: abs b, start: s, length: n)` runs
+//! in `tests/raw_slice_native.rs` (ADR-0146).
 #![cfg(unix)]
 
 use std::fs;

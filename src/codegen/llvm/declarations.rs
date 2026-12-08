@@ -100,6 +100,7 @@ pub(super) fn apply_freestanding_attribute(
     Ok(())
 }
 
+/// REQ-CG-0021: the return ABI of a function; a view return takes a header slot.
 fn return_abi(
     context: LLVMContextRef,
     return_value: &BackendReturn,
@@ -115,7 +116,13 @@ fn return_abi(
         || (!runtime_pointer_return
             && matches!(return_value.passing, BackendReturnMode::ReturnSlot { .. }));
     let value_type = llvm_type(context, return_value.ty)?;
+    // The slot of a view return holds the view's header, not the pointer to it.
+    let view_layout = match (return_value.ty, &return_value.passing) {
+        (BackendValueType::Pointer, BackendReturnMode::ReturnSlot { layout }) => Some(*layout),
+        _ => None,
+    };
     let slot_type = borrowed_layout
+        .or(view_layout)
         .map(|layout| llvm_type(context, BackendValueType::Aggregate { layout }))
         .transpose()?
         .unwrap_or(value_type);

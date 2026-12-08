@@ -165,6 +165,44 @@ pub unsafe extern "C" fn actus_buffer_byte_at(handle: BufferHandle, index: i32) 
     unsafe { buffer.data.add(index).read() }.into()
 }
 
+/// Builds the header of a view of `length` bytes of a buffer from `start` in
+/// the caller's slot `view` (ADR-0146): the data pointer advanced by `start`,
+/// the length `length` and the capacity `length`. The header owns none of its
+/// bytes, so no cleanup may free it or its bytes, and every read of a buffer
+/// (`actus_buffer_byte_at`, `actus_buffer_length`) reads the view through it
+/// unchanged. Returns the view's length, or `-1` when a pointer is null, the
+/// buffer is invalid, `start` or `length` is negative, or `start + length`
+/// exceeds the buffer's length; the slot is then left untouched.
+///
+/// REQ-VIEW-0095, REQ-VIEW-0096, REQ-CG-0021
+///
+/// # Safety
+///
+/// `view` must be null or point to writable storage of one `ActusBuffer`;
+/// `handle` must be null or point to a live buffer or view header.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn actus_buffer_view(
+    view: BufferHandle,
+    handle: BufferHandle,
+    start: i32,
+    length: i32,
+) -> i32 {
+    if view.is_null() || handle.is_null() || start < 0 || length < 0 {
+        return ABI_STATUS_FAILURE;
+    }
+    let buffer = unsafe { &*handle };
+    if buffer.length > buffer.capacity || (buffer.length > 0 && buffer.data.is_null()) {
+        return ABI_STATUS_FAILURE;
+    }
+    let (start, count) = (start as usize, length as usize);
+    if start.checked_add(count).is_none_or(|end| end > buffer.length) {
+        return ABI_STATUS_FAILURE;
+    }
+    let data = if count == 0 { buffer.data } else { unsafe { buffer.data.add(start) } };
+    unsafe { view.write(ActusBuffer { data, length: count, capacity: count }) };
+    length
+}
+
 /// Writes one byte into a valid buffer slot, returning zero on success.
 ///
 /// # Safety
