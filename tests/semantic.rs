@@ -88,6 +88,8 @@ mod float_negation;
 mod fresh_view_fields;
 #[path = "semantic/generics.rs"]
 mod generics;
+#[path = "semantic/held_fresh_owners.rs"]
+mod held_fresh_owners;
 #[path = "semantic/integer_comparisons.rs"]
 mod integer_comparisons;
 #[path = "semantic/integer_operands.rs"]

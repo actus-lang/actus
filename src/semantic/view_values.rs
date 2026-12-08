@@ -125,10 +125,11 @@ impl Analyzer {
 }
 
 impl Analyzer {
-    /// REQ-CLEAN-0082, BUG-0202: an `abs` binding of a fresh owner (`abs view = ref Buffer[1];`,
-    /// `ref make()`, or an `if` or `case` whose every branch makes one) is the only participant
-    /// that can reach that owner, so the owner is a temporary of the binding's scope and is
-    /// released once where the scope ends.
+    /// REQ-CLEAN-0082, BUG-0202, BUG-0216: an `abs` binding of a fresh owner (`abs view = ref
+    /// Buffer[1];`, `ref make()`, the owned result of a role method, or an `if` or `case` whose
+    /// every branch makes one, a branch that ends with an owner it declares included) is the only
+    /// participant that can reach that owner, so the owner is a temporary of the binding's scope
+    /// and is released once where the scope ends.
     ///
     /// REQ-VIEW-0094, REQ-CLEAN-0024, BUG-0207: an `if` or `case` with a branch that makes a
     /// fresh owner and another that yields a view would leave the binding holding an owner on
@@ -151,18 +152,14 @@ impl Analyzer {
             return Ok(());
         }
         let value = borrowed_value(initializer);
-        let mut values = Vec::new();
-        branch_values(value, &mut values);
-        let fresh = values
-            .iter()
-            .filter(|value| {
-                matches!(value, Expr::BufferLiteral { .. }) || self.is_fresh_owned_value(value)
-            })
-            .count();
+        let mut arms = Vec::new();
+        branch_arms(value, None, &mut arms);
+        let fresh = arms.iter().filter(|(value, block)| self.arm_makes_fresh_owner(value, *block));
+        let fresh = fresh.count();
         if fresh == 0 {
             return Ok(());
         }
-        if fresh < values.len() {
+        if fresh < arms.len() {
             let construct = match value {
                 Expr::Case { .. } => BranchConstruct::Case,
                 _ => BranchConstruct::If,
@@ -199,9 +196,8 @@ impl Analyzer {
         }
         let mut arms = Vec::new();
         branch_arms(borrowed_value(value), None, &mut arms);
-        let fresh = arms.into_iter().find(|(value, block)| {
-            self.makes_fresh_owner(value) || block.is_some_and(|block| owner_made_in(block, value))
-        });
+        let fresh =
+            arms.into_iter().find(|(value, block)| self.arm_makes_fresh_owner(value, *block));
         let Some((fresh, _)) = fresh else { return Ok(()) };
         let owner = FreshViewOwner { holder, value: describe_fresh(fresh) };
         let kind = SemanticErrorKind::FreshOwnerInViewField(owner);
@@ -211,6 +207,14 @@ impl Analyzer {
             return Ok(());
         }
         Err(error)
+    }
+
+    /// REQ-VIEW-0098, REQ-CLEAN-0082, BUG-0216: whether the value of one arm makes a fresh owner:
+    /// the value makes one (`makes_fresh_owner`), or it names an `erg` or `dat` owner that the
+    /// arm's `block` declares, which leaves the branch only as its value. An `abs` binding and an
+    /// `abs` field judge their value by this one definition.
+    fn arm_makes_fresh_owner(&self, value: &Expr, block: Option<&Block>) -> bool {
+        self.makes_fresh_owner(value) || block.is_some_and(|block| owner_made_in(block, value))
     }
 
     /// REQ-VIEW-0098: whether `value` makes a fresh owner: a buffer literal, a fresh owned value

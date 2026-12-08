@@ -245,3 +245,72 @@ flag and its slot are gone from code generation, and the exit-list action
 value cannot be expressed. REQ-VIEW-0094 and REQ-CLEAN-0082 above are
 rewritten accordingly. `abs` bindings whose branches all make fresh owners,
 or all yield views, are unchanged.
+
+## 2026-12-08: fresh owners that B8 did not see (bug #216)
+
+[B8] (REQ-CLEAN-0082) gives the fresh owner that an `abs` binding observes to
+the binding's scope, and [B7] (REQ-VIEW-0094) rejects with `E1061` an `abs`
+binding of an `if` or `case` whose branches mix fresh owners and views. Both
+rules depend on seeing which values make a fresh owner. Three such values
+were not seen, and each leaked under valgrind (24 bytes definitely lost):
+
+- `abs view = ref produce(self: abs factory);`, where the role method
+  `produce` returns an owned `Buffer`. The action `produce` hands a new
+  buffer to its caller exactly as the verb `make` does; `view` only observes
+  it, and no other participant receives it. B8 knew the owned result of a
+  verb but not of a role method, so nobody released the buffer.
+- `abs view = ref if c { erg t = make(); t } else { ref a };`. The owner `t`
+  is made in the branch and leaves it only as the branch's value, so the
+  branch makes a fresh owner, as REQ-VIEW-0098 already says for an `abs`
+  field. B8 saw `t` as a name, counted the branch as a view, and the value as
+  a whole as views only.
+- `abs view = ref if c { make_result()? } else { ref a };`. The rewrite of a
+  nested `?` (bugs #128, #130) keeps a conditional that is the whole value of
+  an `erg` binding and turns each arm with a `?` into a block that ends with
+  the payload's owner (`{ erg v = make_result()?; v }`). An `abs` binding
+  writes its value behind `ref`, so its conditional was not seen as the whole
+  value: it was moved into a generated `erg` owner, and `view` observed that
+  owner. On the path of `ref a` the generated owner held a view; B8 never saw
+  the branches.
+
+The decision: a fresh owner for B8 is the value that REQ-VIEW-0098 lists for
+an `abs` field (a buffer literal, the owned result of a verb or a role method,
+a struct literal or an enum constructor, written with or without `ref`), and
+a branch whose value is an `erg` or `dat` owner that the branch declares. The
+conditional behind the `ref` of an `abs` binding is the whole value of the
+binding: it is the value of the statement that REQ-CLEAN-0047 keeps in place,
+so the rewrite of `?` makes each arm a block of its own (REQ-CLEAN-0048) and
+the binding judges each arm. With these, the rules apply unchanged:
+
+- The first program is accepted, and the scope of `view` releases the buffer
+  at every exit (REQ-CLEAN-0082).
+- The second and third are rejected with the `E1061` of branches that leave
+  `view` in different states (REQ-VIEW-0094, REQ-CLEAN-0024), and so are the
+  same programs with a `case`, or with a role method's owned result as the
+  fresh branch.
+- An `if` or `case` whose branches all make fresh owners in these ways is
+  accepted and released once (`ref if c { produce(self: abs f) } else {
+  make() }` and `ref if c { erg t = make(); t } else { make() }` were
+  rejected with `E1061` before, as if one branch were a view). Such a value
+  with a `?` in an arm was accepted before and stays accepted.
+- An `abs` binding of an `if` whose branches all yield views and one of whose
+  arms holds a `?` (`ref if c { check()?; sub(input: abs a) } else {
+  sub(input: abs b) }`) is accepted like the same value without the `?`: it
+  was rejected with `E1019` before, because the generated `erg` owner of the
+  whole conditional cannot be initialized from a view. A mixed value with a
+  `?` that was rejected that way is now rejected with `E1061`, like the same
+  value without the `?`.
+
+States, for `abs view = ref if c { erg t = make(); t } else { ref a }`, which
+is rejected:
+
+```text
+c true:   t = Active, leaves the branch as its value    view observes it
+          -> the scope of view must release it
+c false:  a = Active + Frozen                           view observes a
+          -> nothing to release                         -> E1061
+```
+
+The fix the diagnostic asks for writes the owner before the choice:
+`erg made = make_result()?; abs view = ref if c { ref made } else { ref a };`
+The scope of `made` releases it, and `view` releases nothing.

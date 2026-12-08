@@ -83,9 +83,11 @@ verb main() {
 - An owner is never initialized from a `ref` borrow: `erg copy = ref packet;`
   is `E1019`. Take a view with `abs`, or transfer the owner with `dat`.
 - An `abs` binding of a fresh buffer (`abs scratch = ref Buffer[4];`, or the
-  owned result of a call) is the only participant that observes it, so the
-  buffer is released once at the end of the binding's scope, on every exit.
-  This holds for an `if` or `case` whose every branch makes a fresh buffer.
+  owned result of a verb or a role method) is the only participant that
+  observes it, so the buffer is released once at the end of the binding's
+  scope, on every exit. This holds for an `if` or `case` whose every branch
+  makes a fresh buffer; a branch that ends with an `erg` binding it declares
+  (`{ erg made = make(); made }`) makes one too.
   An `abs` binding of an `if` or `case` that makes a fresh buffer in one
   branch and yields a view in another is rejected with `E1061`: the binding
   would hold a buffer to release on one path and nothing on the other, and

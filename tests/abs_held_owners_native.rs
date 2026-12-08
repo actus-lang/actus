@@ -174,3 +174,65 @@ fn a_fresh_buffer_bound_first_and_observed_by_an_abs_field_is_released_once() {
     );
     assert_clean_run("bound-first-field", &source, "4\n1\n2\n");
 }
+
+/// A role whose method makes a fresh buffer, a factory that performs it, and verbs that make a
+/// buffer, may fail, or only check.
+const MAKERS: &str = "struct Factory { size: Int, } role Maker { verb produce(abs self: Self) -> Buffer; } \
+     perform Maker for Factory { verb produce(abs self: Factory) -> Buffer { return Buffer[2]; } } \
+     verb make_result() -> Result[Buffer, Int] { return Ok(Buffer[5]); } \
+     verb check() -> Result[Int, Int] { return Ok(1); } ";
+
+/// The owned result of a role method, held by an `abs` binding alone, through a generic
+/// receiver, or as one branch of an `if` whose branches all make fresh owners, is released once.
+/// REQ-CLEAN-0082, BUG-0216
+#[test]
+fn the_owned_result_of_a_role_method_held_by_an_abs_binding_is_released_once() {
+    let source = format!(
+        "{VERBS}{MAKERS}verb hold[T: Maker](abs maker: T) -> Int {{ \
+         abs view = ref produce(self: abs maker); return buffer_length(buffer: abs view); }} \
+         verb pick(erg flag: Bool) {{ erg factory = Factory {{ size: 1, }}; \
+         abs view = ref if flag {{ produce(self: abs factory) }} else {{ make() }}; \
+         println(int: buffer_length(buffer: abs view)); }} \
+         verb main() -> Int {{ erg factory = Factory {{ size: 1, }}; \
+         {{ abs view = ref produce(self: abs factory); \
+         println(int: buffer_length(buffer: abs view)); }} \
+         println(int: hold(maker: abs factory)); pick(flag: true); pick(flag: false); \
+         return 0; }}\n"
+    );
+    assert_clean_run("role-method", &source, "2\n2\n2\n4\n");
+}
+
+/// A branch that ends with an owner it declares makes a fresh owner, so an `if` whose branches
+/// all do is released once by the binding's scope.
+/// REQ-CLEAN-0082, BUG-0216
+#[test]
+fn an_owner_made_in_every_branch_and_held_by_an_abs_binding_is_released_once() {
+    let source = format!(
+        "{VERBS}verb pick(erg flag: Bool) {{ \
+         abs view = ref if flag {{ erg made = make(); made }} else {{ Buffer[1] }}; \
+         println(int: buffer_length(buffer: abs view)); }} \
+         verb main() -> Int {{ pick(flag: true); pick(flag: false); return 0; }}\n"
+    );
+    assert_clean_run("branch-owner", &source, "4\n1\n");
+}
+
+/// The programs that `E1061` asks for instead of a fresh owner beside a view: an `erg` binding
+/// owns the fresh buffer, made by a call or by a `?`, and the `abs` binding views it or the other
+/// buffer. A `?` in an arm whose branches all yield views leaves nothing to release.
+/// REQ-CLEAN-0082, REQ-VIEW-0094, BUG-0216
+#[test]
+fn a_fresh_buffer_bound_first_and_viewed_by_an_abs_binding_is_released_once() {
+    let source = format!(
+        "{VERBS}{MAKERS}verb pick(erg flag: Bool) -> Result[Int, Int] {{ erg buffer = Buffer[3]; \
+         erg made = make(); abs view = ref if flag {{ ref made }} else {{ ref buffer }}; \
+         println(int: buffer_length(buffer: abs view)); \
+         erg tried = make_result()?; abs seen = ref if flag {{ ref tried }} else {{ ref buffer }}; \
+         println(int: buffer_length(buffer: abs seen)); \
+         abs part = ref if flag {{ check()?; sub(input: abs made) }} else {{ sub(input: abs buffer) }}; \
+         return Ok(buffer_length(buffer: abs part)); }} \
+         verb main() -> Int {{ erg first = pick(flag: true); erg second = pick(flag: false); \
+         println(int: case first {{ Result.Ok(n) => n, Result.Err(e) => e, }}); \
+         println(int: case second {{ Result.Ok(n) => n, Result.Err(e) => e, }}); return 0; }}\n"
+    );
+    assert_clean_run("bound-first-view", &source, "4\n5\n3\n3\n4\n3\n");
+}

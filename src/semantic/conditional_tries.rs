@@ -33,9 +33,8 @@ pub(super) fn value_arms<'a>(
     fresh_name: &mut dyn FnMut() -> String,
 ) -> Vec<&'a mut Block> {
     let (root, linear) = match statement {
-        Stmt::OwnerDecl { initializer: value, .. } | Stmt::Assignment { value, .. } => {
-            (value, true)
-        }
+        Stmt::OwnerDecl { initializer: value, .. } => (observed_conditional(value), true),
+        Stmt::Assignment { value, .. } => (value, true),
         Stmt::Return { value: Some(value), .. } | Stmt::Expression { expression: value, .. } => {
             (value, false)
         }
@@ -46,6 +45,34 @@ pub(super) fn value_arms<'a>(
         conditional_arms(root, linear, fresh_name, &mut arms);
     }
     arms
+}
+
+/// REQ-CLEAN-0047, REQ-CLEAN-0082, BUG-0216: the conditional that an `abs` binding observes,
+/// written behind the `ref` of its initializer (`abs view = ref if c { load()? } else { .. }`),
+/// is the whole value of the binding like the conditional of an `erg` binding. Its arms stay
+/// where the program wrote them, so the binding judges what each arm leaves it holding (ADR-0146
+/// [B8]) instead of observing a generated `erg` owner of the whole conditional. Any other
+/// initializer is returned unchanged.
+pub(super) fn observed_conditional(initializer: &mut Expr) -> &mut Expr {
+    let observed = matches!(initializer, Expr::Borrow { expression, .. }
+        if matches!(ungrouped(expression), Expr::If { .. } | Expr::Case { .. }));
+    if !observed {
+        return initializer;
+    }
+    let Expr::Borrow { expression, .. } = initializer else { unreachable!("checked above") };
+    let mut inner = expression.as_mut();
+    while let Expr::Grouping { expression, .. } = inner {
+        inner = expression.as_mut();
+    }
+    inner
+}
+
+/// `expression` without the parentheses around it.
+fn ungrouped(mut expression: &Expr) -> &Expr {
+    while let Expr::Grouping { expression: inner, .. } = expression {
+        expression = inner;
+    }
+    expression
 }
 
 /// Collects the arm blocks of the conditional `root` into `arms`, preparing

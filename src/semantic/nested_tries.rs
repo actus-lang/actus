@@ -34,8 +34,8 @@ use crate::lexer::SourceSpan;
 /// Rewrites the nested `?`s of `statement` and returns the statements that
 /// must run before it. A conditional that is the whole value of the statement
 /// keeps its arms when the statement lowers them as blocks: the value of an
-/// `erg`, a `return` or an expression statement, and a `case` assigned to a
-/// place. The condition of an `if` (with an `else if` that holds a `?` turned
+/// `erg` binding or, behind its `ref`, of an `abs` binding (bug #216), of a
+/// `return` or an expression statement, and a `case` assigned to a place. The condition of an `if` (with an `else if` that holds a `?` turned
 /// into an `else` block first), the bounds of a `for`, its collection and the
 /// value of a compound assignment are evaluated before anything else of the
 /// statement, so every `?` in them is bound.
@@ -46,9 +46,12 @@ pub(super) fn hoist_statement(
     fresh_name: &mut dyn FnMut() -> String,
 ) -> Vec<Stmt> {
     match statement {
-        Stmt::OwnerDecl { initializer: value, .. }
-        | Stmt::Return { value: Some(value), .. }
-        | Stmt::Expression { expression: value, .. } => hoist(value, true, fresh_name),
+        Stmt::OwnerDecl { initializer: value, .. } => {
+            hoist(super::conditional_tries::observed_conditional(value), true, fresh_name)
+        }
+        Stmt::Return { value: Some(value), .. } | Stmt::Expression { expression: value, .. } => {
+            hoist(value, true, fresh_name)
+        }
         Stmt::Assignment { value, .. } => {
             let keep = matches!(value, Expr::Case { .. });
             hoist(value, keep, fresh_name)
