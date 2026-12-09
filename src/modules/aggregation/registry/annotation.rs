@@ -252,13 +252,16 @@ impl DeclarationRegistry {
     /// resolves the type its target spells, and turns the call into a
     /// constructor when that target names an enum type.
     fn annotate_dotted_call(&self, scope: Scope<'_>, expression: &mut crate::ast::Expr) {
-        let crate::ast::Expr::DottedCall { target, arguments, span, .. } = expression else {
+        let crate::ast::Expr::DottedCall { target, target_type, arguments, span, .. } = expression
+        else {
             unreachable!()
         };
-        let enum_type = receiver_type_name(target, *span).and_then(|mut type_name| {
-            self.resolve_scoped_type_name(scope, &mut type_name);
-            type_name.resolved.is_some().then_some(type_name)
-        });
+        let written = target_type.take();
+        let enum_type =
+            receiver_type_name(target, *span, written.as_ref()).and_then(|mut type_name| {
+                self.resolve_scoped_type_name(scope, &mut type_name);
+                type_name.resolved.is_some().then_some(type_name)
+            });
         self.annotate_expr(scope, target);
         for argument in arguments {
             self.annotate_expr(scope, &mut argument.expression);
@@ -309,8 +312,11 @@ impl DeclarationRegistry {
         let Expr::FieldAccess { object, resolved_type, span, .. } = expression else {
             unreachable!()
         };
+        // A type the parser carried is unresolved and only holds the source
+        // spans of a target that is a type application.
+        let written = resolved_type.take_if(|type_name| type_name.resolved.is_none());
         if resolved_type.is_none()
-            && let Some(mut type_name) = receiver_type_name(object, *span)
+            && let Some(mut type_name) = receiver_type_name(object, *span, written.as_ref())
         {
             self.resolve_scoped_type_name(scope, &mut type_name);
             if type_name.resolved.is_some() {
@@ -363,19 +369,36 @@ fn callee_base(callee: &str) -> Option<&str> {
     callee.split_once('[').map(|(base, _)| base)
 }
 
+/// The type that the target of a dotted call or a field access spells, at
+/// `span`. Its type arguments carry their own source spans: those of
+/// `written`, the type application as the parser read it, or the span of an
+/// index that spells the argument (BUG-0179).
 fn receiver_type_name(
     receiver: &Expr,
     span: crate::lexer::SourceSpan,
+    written: Option<&crate::ast::TypeName>,
 ) -> Option<crate::ast::TypeName> {
     match receiver {
-        Expr::Identifier { name, .. } => crate::ast::parse_type_name_with_mode(
-            name,
-            span,
-            crate::ast::TypeNameParseMode::Permissive,
-        ),
+        Expr::Identifier { name, .. } => {
+            let mut type_name = crate::ast::parse_type_name_with_mode(
+                name,
+                span,
+                crate::ast::TypeNameParseMode::Permissive,
+            )?;
+            if let Some(written) = written
+                && written.arguments.len() == type_name.arguments.len()
+            {
+                for (source, argument) in written.arguments.iter().zip(&mut type_name.arguments) {
+                    crate::ast::copy_source_spans(source, argument);
+                }
+            }
+            Some(type_name)
+        }
         Expr::Index { target, index, .. } => {
             let Expr::Identifier { name, .. } = target.as_ref() else { return None };
-            let Expr::Identifier { name: argument, .. } = index.as_ref() else { return None };
+            let Expr::Identifier { name: argument, span: argument_span } = index.as_ref() else {
+                return None;
+            };
             let mut type_name = crate::ast::parse_type_name_with_mode(
                 name,
                 span,
@@ -383,7 +406,7 @@ fn receiver_type_name(
             )?;
             let argument = crate::ast::parse_type_name_with_mode(
                 argument,
-                span,
+                *argument_span,
                 crate::ast::TypeNameParseMode::Permissive,
             )?;
             type_name.arguments.push(argument);

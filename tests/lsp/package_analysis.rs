@@ -176,6 +176,31 @@ fn a_name_only_a_plain_import_supplies_is_rejected_with_the_diagnostic_of_check(
     let _ = fs::remove_dir_all(&root);
 }
 
+/// BUG-0179, REQ-DIAG-0014, REQ-MOD-0002
+#[test]
+fn a_nested_type_argument_that_only_a_plain_import_supplies_is_ranged_at_its_spelling() {
+    let g = "import { a };\nverb ok() {\n    erg x = Result[Int, Option[Fault]].Ok(1);\n    drop(x);\n}\nopen verb via_b() -> Int { return 0; }\n";
+    let root = package(
+        "type-argument-span",
+        &[
+            ("src/main.act", "import { b };\nverb main() -> Int { return b::via_b(); }\n"),
+            ("src/a/a.act", "open fault;\n"),
+            ("src/a/fault.act", "open enum Fault { Bad, }\n"),
+            ("src/b/b.act", "open g;\n"),
+            ("src/b/g.act", g),
+        ],
+    );
+    let file = root.join("src/b/g.act");
+    let stdout = session(&[open(&file, 1, g)]);
+    let found = diagnostics_of(&stdout, &file);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0]["code"], "E1119", "{found:?}");
+    let range = &found[0]["range"];
+    assert_eq!(range["start"], json!({"line":2,"character":31}), "{found:?}");
+    assert_eq!(range["end"], json!({"line":2,"character":36}), "{found:?}");
+    let _ = fs::remove_dir_all(&root);
+}
+
 /// BUG-0180, REQ-DIAG-0014, REQ-COPY-0018
 #[test]
 fn an_abs_scalar_argument_that_is_a_constant_of_another_module_is_accepted() {

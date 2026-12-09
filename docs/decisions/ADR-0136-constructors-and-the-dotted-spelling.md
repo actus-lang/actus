@@ -177,3 +177,20 @@ annotated owner of another `Result` type whose scope has ended, such as
 the ended owner. No program changes from accepted to rejected. `Some` is not a
 contextual constructor, so `x = Option[Int].Some(5);` is written in full and
 was not affected.
+
+## 2026-12-09: the spans of a type argument in the dotted spelling (bug #179)
+
+In `Result[Int, Option[Fault]].Ok(1)` the parser recorded the target as the
+flattened spelling `Result[Int,Option[Fault]]` with the span of `Result`, so
+a diagnostic about `Fault` pointed at `Result`: `E1119` when only a plain
+import supplies `Fault` (REQ-MOD-0002 places it at the spelling) and `E1023`
+when no declaration does. The dotted call and the field access now also carry
+the type application as written, with the span of each type argument at every
+depth, and the type of the constructor keeps those spans (REQ-TYPE-0015). The
+same fix covers the other places where a type argument lost its span: the
+declared type of an owner and the generic arguments of a call are checked for
+`E1119` at their spelling, and `E1109` reports a private type written as a type
+argument of an owner's type, a cast or a generic call at that type. The type
+itself, outside any type argument, keeps the span it had. Only spans change; no
+program changes from accepted to rejected or back, and no code or message
+changes.
