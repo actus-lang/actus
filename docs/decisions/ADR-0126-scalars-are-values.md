@@ -244,3 +244,31 @@ with; a verb whose every instantiation was a scalar built before. No program in
 the standard library, the examples, the documentation or twin-e is affected.
 An element of type `T` moved out of an array the verb owns (`dat xs`) is not
 changed by this note.
+
+## 2026-12-09: an element of a type parameter moved out of an owned array (bug #257)
+
+```actus
+verb first[T](dat xs: Array[T, 2]) -> T { return xs[0]; }
+```
+
+`first` owns `xs` (`dat`), and the array owns its elements: it keeps them until
+it ends and then releases every one of them (REQ-OWN-0056). `return xs[0]`
+hands one element to the caller as a new owner, but moves of single elements
+are not tracked, so the array would release it again. For an element of a
+struct type that is `E1010`; for an element of type `T` the analyzer read the
+element as a value, so `check` accepted the verb, and `build` stopped with the
+internal error "semantic validation invariant violated" once `T` was a struct.
+The generic body is checked once, for every `T` (REQ-OWN-0037).
+
+[REQ-OWN-0087] Inside a generic verb an element of type `T`, and a plain field
+of type `T` of an element, taken by value out of an array that an owner holds
+is the `E1010` of a move out of an array element, as for an element of a struct
+type (REQ-OWN-0031, REQ-OWN-0032). An `abs` read of the element observes it,
+an assignment replaces it in place, and the whole array moves; all three stay
+accepted.
+
+Newly rejected: such a move in a generic verb, by a `return`, a binding, an
+assignment, a struct field, an enum payload or a `dat` argument, whatever `T`
+is instantiated with; a verb whose every instantiation was a scalar built
+before. No program in the standard library, the examples, the documentation or
+twin-e is affected.

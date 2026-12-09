@@ -221,3 +221,54 @@ fn an_element_of_type_parameter_type_is_not_read_by_value_through_a_view() {
     let output = run("check", "abs-observed", &observed);
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
 }
+
+/// An element of type `T`, or a plain field of type `T` of an element, is not moved out of an
+/// array the verb owns: the array keeps releasing its elements, so the move is the `E1010` of a
+/// move out of an array element, as for an element of a struct type, whatever `T` is
+/// instantiated with. Observing the element, replacing it in place and moving the whole array
+/// stay accepted.
+///
+/// REQ-OWN-0087, REQ-OWN-0037, REQ-OWN-0031, BUG-0257
+#[test]
+fn an_element_of_type_parameter_type_is_not_moved_out_of_an_owned_array() {
+    let owned = "erg xs: Array[S, 2] = Array[S, 2](); first[S](xs: dat xs);";
+    for (label, generic, call, path) in [
+        ("owned-return", "verb first[T](dat xs: Array[T, 2]) -> T { return xs[0]; }", "", "xs[0]"),
+        (
+            "owned-scalar-instance",
+            "verb first[T](dat xs: Array[T, 2]) -> T { return xs[0]; }",
+            "erg xs: Array[Int, 2] = Array[Int, 2](); println(int: first[Int](xs: dat xs));",
+            "xs[0]",
+        ),
+        ("owned-binding", "verb first[T](dat xs: Array[T, 2]) { erg a = xs[1]; }", "", "xs[1]"),
+        (
+            "owned-payload",
+            "verb first[T](dat xs: Array[T, 2]) { erg o = Option[T].Some(xs[0]); }",
+            "",
+            "xs[0]",
+        ),
+        (
+            "owned-argument",
+            "verb first[T](dat xs: Array[T, 2]) { take[T](t: dat xs[0]); }",
+            "",
+            "xs[0]",
+        ),
+        (
+            "owned-element-field",
+            "verb first[T](dat xs: Array[G[T], 2]) { erg a = xs[0].v; }",
+            "erg xs: Array[G[S], 2] = Array[G[S], 2](); first[S](xs: dat xs);",
+            "xs[0].v",
+        ),
+    ] {
+        let call = if call.is_empty() { owned } else { call };
+        let message = format!("cannot move `{path}` out of an array element");
+        assert_rejected(label, &program(generic, call), "E1010", &message);
+    }
+    let kept = program(
+        "verb first[T](dat xs: Array[T, 2], dat t: T) { look[T](t: abs xs[0]); xs[1] = t; \
+         take[Array[T, 2]](t: dat xs); }",
+        "erg xs: Array[S, 2] = Array[S, 2](); first[S](xs: dat xs, t: dat S { a: 1, });",
+    );
+    let output = run("check", "owned-kept", &kept);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+}

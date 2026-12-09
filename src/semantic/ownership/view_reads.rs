@@ -63,14 +63,15 @@ impl Analyzer {
     /// REQ-OWN-0031, REQ-OWN-0032: a by-value read of an array element is rejected in every
     /// position that stores or hands over a value (`E1010`). REQ-DIAG-0004: the message names the
     /// path and the fix. REQ-VIEW-0039: a scalar element is never judged. REQ-OWN-0056: the array
-    /// stays the owner of its elements, so none moves out of it.
+    /// stays the owner of its elements, so none moves out of it. REQ-OWN-0087, BUG-0257: an element
+    /// of a type parameter's type is judged like an aggregate.
     fn reject_move_out_of_element(
         &self,
         expression: &Expr,
         path: String,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        if !passes_through_element(expression) || !self.is_move_only_aggregate(expression) {
+        if !passes_through_element(expression) || !self.moves_as_owned_value(expression) {
             return Ok(());
         }
         let copyable = self
