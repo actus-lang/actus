@@ -453,3 +453,46 @@ States, for `erg buffer = make(); erg held = Held { b: buffer };`:
 buffer = erg, Active + Frozen     released at the end of its scope
 held   = erg, Active              held.b observes buffer, releases nothing
 ```
+
+## 2026-12-09: a field of type `Result` has a layout (bug #228)
+
+`struct H { erg r: Result[Int, Int], }` declares a holder whose `erg` field
+owns a `Result` participant. The holder is the owner that acts; the field is
+part of it (REQ-OWN-0020) and takes part in every action the holder takes part
+in: it is observed when the holder is passed `abs`, handed over with the holder
+when it is passed `dat`, and replaced by an assignment through the active
+holder (REQ-OWN-0021). Nothing in this is new to the model: a `Result` field is
+an `erg` field like an `Option` field or a field of a declared enum, and
+analysis already accepted it. Code generation did not: the neutral layout
+registry of section 5 had a layout for `Option[T]` and for every declared enum
+but none for `Result[T, E]`, so `erg h = H { r: Result[Int, Int].Ok(5) };`
+passed check and stopped the build with "aggregate `H` has no neutral layout",
+on both back ends. A `Result` held in an enum payload, in an `Option` or in
+another `Result` stopped the build the same way.
+
+[REQ-CG-0022] Every type that analysis accepts as a value stored by value has a
+neutral layout, whether it is a binding, a struct field, an array element or an
+enum payload. `Option[T]` and `Result[T, E]` are laid out like a declared enum:
+a 4-byte discriminant at offset 0, then the largest payload at its own
+alignment, the whole rounded up to the larger of 4 and that alignment. A layout
+is computed with the declarations whose layout is already being computed, so a
+struct that holds itself by value through an `Option` or a `Result` field has
+no layout and the build stops with an error instead of recursing without end.
+
+The program now builds, and the states are those of any `erg` field:
+
+```text
+erg h = H { r: Result[Int, Int].Ok(5) };   h = erg, Active   h.r holds Ok(5)
+h.r = Result[Int, Int].Err(3);             h.r's old payload is released first
+take(h: dat h);                            h = Moved, h.r handed over with h
+```
+
+A `Buffer` in the field's `Ok` is released once: when an assignment replaces
+it, when the holder is handed over, or at the end of the holder's scope
+(REQ-CLEAN-0017, REQ-CLEAN-0018). No program changes its check result.
+
+The note covers the qualified constructor, `Result[Int, Int].Ok(5)`. A
+contextual `Ok(5)` or `Err(2)` written as the value of a field or assigned to a
+field passes check, but the rewrite of REQ-CG-0015 does not yet give it the
+field's type, so it still stops code generation with "unit call `Ok` cannot
+produce a value". That gap belongs to the contextual constructors of ADR-0136.

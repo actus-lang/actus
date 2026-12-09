@@ -18,11 +18,16 @@ impl ProgramLayouts<'_> {
         })
     }
 
+    /// REQ-CG-0022: the layout of `Option[T]` with a payload stored by value.
+    /// `visiting` holds the declarations whose layout is being computed, so an
+    /// `Option` that holds the struct it is a field of has no layout instead of
+    /// an endless recursion.
     pub(super) fn generic_option_layout(
         &self,
         type_name: &TypeName,
+        visiting: &mut Vec<String>,
     ) -> Option<super::super::super::super::abi::BackendEnumLayout> {
-        let payload = self.payload_storage_layout(&type_name.arguments[0], &mut Vec::new())?;
+        let payload = self.payload_storage_layout(&type_name.arguments[0], visiting)?;
         let payload_offset = Self::align_up(4, payload.alignment)?;
         let alignment = 4u32.max(payload.alignment);
         Some(super::super::super::super::abi::BackendEnumLayout {
