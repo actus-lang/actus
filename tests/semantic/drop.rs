@@ -191,6 +191,24 @@ fn names_the_type_and_the_place_that_starts_the_contract_again() {
     }
 }
 
+/// A verb that the contract reaches and that discards the `Ok` payload of a `?` of the contract's
+/// own type releases that payload, so the contract runs itself again, as with `make();`. The
+/// type is not named `T`, so the type parameter of `Result` cannot be taken for it.
+///
+/// REQ-CLEAN-0052, REQ-CLEAN-0083, BUG-0221
+#[test]
+fn rejects_a_drop_contract_that_reaches_a_discarded_try_payload_of_its_own_type() {
+    let contract = "struct Node { id: Int, } \
+verb fresh() -> Result[Node, Int] { return Ok(Node { id: 2, }); } \
+verb helper() -> Result[Int, Int] { BODY return Ok(1); } \
+perform Drop for Node { verb drop(ins self: Node) { erg r = helper(); drop(r); } } \
+verb main() -> Int { erg n = Node { id: 1, }; return 0; }";
+    let error = analyze_source(&contract.replace("BODY", "fresh()?;"))
+        .expect_err("the payload is a `Node` that ends");
+    assert!(matches!(&error.kind, SemanticErrorKind::ReenteredDropContract(..)), "{error:?}");
+    analyze_source(&contract.replace("BODY", "")).expect("a helper that ends no `Node` is valid");
+}
+
 /// A contract that reads `self`, lends it with `abs` and `ins`, and owns values of other types
 /// ends no `T`, and is accepted.
 ///

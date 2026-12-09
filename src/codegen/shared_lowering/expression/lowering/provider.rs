@@ -148,6 +148,19 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
         cleanup::emit_return_exit(self, span, instructions)
     }
 
+    fn is_temporary(&self, span: SourceSpan) -> bool {
+        self.exits.is_some_and(|exits| exits.temporary(span).is_some())
+    }
+
+    fn release_temporary(
+        &mut self,
+        span: SourceSpan,
+        value: BackendValueId,
+        instructions: &mut Vec<BackendInstruction>,
+    ) {
+        cleanup::track_temporaries(self, span, value, instructions);
+    }
+
     fn emit_loop_cleanup(
         &mut self,
         span: SourceSpan,

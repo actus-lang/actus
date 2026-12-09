@@ -151,6 +151,23 @@ pub trait BackendExpressionProvider {
         Ok(())
     }
 
+    /// Whether the analyzer recorded the value of the expression at `span` as
+    /// a temporary that no binding receives (ADR-0125).
+    fn is_temporary(&self, _span: SourceSpan) -> bool {
+        false
+    }
+
+    /// Releases `value`, the temporary that the expression at `span` produced
+    /// and that this expression is also the last reader of, as the
+    /// analyzer's release of that temporary says (ADR-0125).
+    fn release_temporary(
+        &mut self,
+        _span: SourceSpan,
+        _value: BackendValueId,
+        _instructions: &mut Vec<BackendInstruction>,
+    ) {
+    }
+
     fn drop_binding(
         &mut self,
         _name: &str,

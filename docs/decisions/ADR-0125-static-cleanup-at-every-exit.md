@@ -140,7 +140,11 @@ that last reads it has been evaluated:
 - the result of a call that a statement discards (`make();`, also in a branch)
   is released at the end of that statement;
 - a call that a field or an element is read from (`pair().a.id`,
-  `filled()[0u32]`) is released after the outermost read of the path.
+  `filled()[0u32]`) is released after the outermost read of the path;
+- [REQ-CLEAN-0083] the `Ok` payload of a `?` that a statement discards
+  (`load()?;`, also in a loop, a nested block or the arm of a conditional
+  value) is released at the end of that statement, on the `Ok` path only: the
+  `Err` path hands the error on and has no payload to release.
 
 [REQ-CLEAN-0041] The analyzer records each temporary with the expression after
 which it is released; code generation keeps the temporary's value until then
@@ -322,3 +326,19 @@ value of the `else` block. The program above, the same with the `?` in a
 middle arm, and `erg x = if f { 1 } else if flag()? { 2 } else { 3 };` are
 accepted; each yields the value of the arm that ran, and a `?` returns early
 with the exit list planned for it.
+
+### 2026-12-09: the payload of a `?` statement was never released (bug #221)
+
+`load()?;` takes part in the verb as an action whose result no participant
+receives: on the `Ok` path the payload is a fresh owner that no binding takes,
+exactly as the result of `make();` is. The lowering of a `?` statement jumped
+on without releasing it, so an owned payload (a `Buffer`, a struct holding one,
+a type with a drop contract) leaked on both back ends, and a drop contract of
+the payload never ran. The analyzer now records that payload as a temporary of
+the statement (REQ-CLEAN-0083), and code generation releases it at the end of
+the statement on the `Ok` path, in a block, a loop and the arm of a conditional
+value alike. A payload that holds no resource (a scalar) is not a temporary
+and nothing changes for it. Because the payload is now released, a verb that
+a drop contract reaches and that discards a `?` payload of the contract's own
+type is rejected with `E1157` (REQ-CLEAN-0052), as the same verb is already
+rejected when it writes `make();` or `erg n = load()?;`.

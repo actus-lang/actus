@@ -1,7 +1,8 @@
 //! Values that an expression produces and no binding receives (ADR-0125, bug
-//! #128). A call result that a statement discards (`make();`) and a call that
-//! a field or an element is read from (`pair().a.id`, `make()[0u32]`) are
-//! temporaries: nothing owns them, so the analyzer records their release right
+//! #128). A call result that a statement discards (`make();`), the `Ok`
+//! payload of a `?` that a statement discards (`load()?;`, bug #221) and a
+//! call that a field or an element is read from (`pair().a.id`,
+//! `make()[0u32]`) are temporaries: nothing owns them, so the analyzer records their release right
 //! after the expression that last reads them, and code generation runs it.
 
 use crate::ast::Expr;
@@ -14,16 +15,17 @@ use crate::semantic::cleanup::TemporaryRelease;
 impl Analyzer {
     /// Records the release of the value of the expression statement
     /// `expression` at `statement_span` when the statement discards it: a
-    /// call written with its `;`. The tail of a block without `;` is the
-    /// block's value, which its receiver owns.
+    /// call, or the `Ok` payload of a `?`, written with its `;`. The tail of a
+    /// block without `;` is the block's value, which its receiver owns.
     /// REQ-CLEAN-0040, REQ-CLEAN-0041: a discarded call result is a temporary released at the end
     /// of its statement.
+    /// REQ-CLEAN-0083: so is the `Ok` payload of a `?` statement (`load()?;`).
     pub(in crate::semantic) fn release_discarded_value(
         &mut self,
         expression: &Expr,
         statement_span: SourceSpan,
     ) {
-        let Expr::Call { span, .. } = expression else { return };
+        let (Expr::Call { span, .. } | Expr::Try { span, .. }) = expression else { return };
         if statement_span.end == span.end {
             return;
         }
@@ -41,7 +43,7 @@ impl Analyzer {
     /// `expression` when it turns out to be the value of its block: the tail
     /// of an `if` branch or a `case` arm, which its receiver owns.
     pub(in crate::semantic) fn keep_tail_value(&mut self, expression: &Expr) {
-        let Expr::Call { span, .. } = expression else { return };
+        let (Expr::Call { span, .. } | Expr::Try { span, .. }) = expression else { return };
         self.model
             .temporary_releases
             .retain(|temporary| temporary.span != *span || temporary.release_after != *span);
