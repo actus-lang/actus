@@ -152,3 +152,24 @@ println(int: h.close + h.release); return 5; }}"
     );
     assert_eq!(run_on_every_backend("field-names", &source, "3\n", 5), BACKENDS_BUILT);
 }
+
+/// A drop contract and a method of another role call a generic verb on other types: the call
+/// is bound to its specialization in a performed method as in a verb, so the program builds,
+/// and the `dat` argument is released at the end of the specialization.
+///
+/// BUG-0230
+#[test]
+fn a_performed_method_calls_a_generic_verb() {
+    let source = format!(
+        "{PRELUDE}verb consume[T](dat x: T) {{ }} struct Node {{ id: Int, }} \
+role Speaker {{ verb speak(abs self: Self) -> Int; }} \
+perform Drop for Node {{ verb drop(ins self: Node) {{ println(int: self.id); \
+consume[Tracker](x: dat Tracker {{ id: self.id + 100, }}); \
+erg bytes: Buffer = Buffer[8]; consume[Buffer](x: dat bytes); }} }} \
+perform Speaker for Node {{ verb speak(abs self: Node) -> Int {{ \
+consume[Tracker](x: dat Tracker {{ id: self.id + 200, }}); return self.id + 10; }} }} \
+verb main() -> Int {{ erg n = Node {{ id: 1, }}; println(int: speak(self: abs n)); return 5; }}"
+    );
+    let ran = run_on_every_backend("performed-generic-call", &source, "201\n11\n1\n101\n", 5);
+    assert_eq!(ran, BACKENDS_BUILT);
+}
