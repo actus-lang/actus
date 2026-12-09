@@ -1,8 +1,8 @@
 //! Values that an expression produces and no binding receives (ADR-0125, bug
 //! #128). A call result that a statement discards (`make();`), the `Ok`
 //! payload of a `?` that a statement discards (`load()?;`, bug #221) and a
-//! call that a field or an element is read from (`pair().a.id`,
-//! `make()[0u32]`) are temporaries: nothing owns them, so the analyzer records their release right
+//! call or a struct literal that a field or an element is read from
+//! (`pair().a.id`, `make()[0u32]`, `W { b: buf, n: 3, }.n`) are temporaries: nothing owns them, so the analyzer records their release right
 //! after the expression that last reads them, and code generation runs it.
 
 use crate::ast::Expr;
@@ -49,6 +49,27 @@ impl Analyzer {
             .retain(|temporary| temporary.span != *span || temporary.release_after != *span);
     }
 
+    /// Analyses the value a field path starts from when no binding holds it:
+    /// a call result, a struct literal or any other expression (bug #252). It
+    /// takes part in the action like any value, so a call or a literal moves
+    /// what it receives, and its names and roles are checked. A path that
+    /// starts at a binding is checked by its field path instead, and one that
+    /// starts at an element by `ensure_indexed_path_readable`.
+    /// REQ-OWN-0006, REQ-COPY-0002, REQ-OWN-0039: the object of a field read moves its sources.
+    pub(in crate::semantic) fn visit_field_read_object(
+        &mut self,
+        object: &Expr,
+    ) -> Result<(), crate::semantic::errors::SemanticError> {
+        let mut base = object;
+        while let Expr::FieldAccess { object, .. } = base {
+            base = object;
+        }
+        if matches!(base, Expr::Identifier { .. } | Expr::Index { .. }) {
+            return Ok(());
+        }
+        self.visit_consumed_expression(base)
+    }
+
     /// Records the release of the call that the field or element read
     /// `expression` starts from, once the read is evaluated. Only the
     /// outermost read of a path releases it: the read of a value that would
@@ -62,7 +83,7 @@ impl Analyzer {
         {
             return;
         }
-        let Expr::Call { span, .. } = call else { return };
+        let (Expr::Call { span, .. } | Expr::StructLit { span, .. }) = call else { return };
         self.record_temporary(call, *span, expression_span(expression));
     }
 
@@ -83,8 +104,9 @@ impl Analyzer {
     }
 }
 
-/// The call a field or element path starts from (`pair()` in `pair().a.id`),
-/// or `None` when the path starts at a binding or anything else.
+/// The call or struct literal a field or element path starts from (`pair()`
+/// in `pair().a.id`), or `None` when the path starts at a binding or anything
+/// else.
 fn temporary_root(expression: &Expr) -> Option<&Expr> {
     let base = match expression {
         Expr::FieldAccess { object, .. } => object.as_ref(),
@@ -92,7 +114,7 @@ fn temporary_root(expression: &Expr) -> Option<&Expr> {
         _ => return None,
     };
     match base {
-        Expr::Call { .. } => Some(base),
+        Expr::Call { .. } | Expr::StructLit { .. } => Some(base),
         Expr::FieldAccess { .. } | Expr::Index { .. } => temporary_root(base),
         _ => None,
     }

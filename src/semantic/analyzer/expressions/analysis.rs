@@ -378,6 +378,7 @@ impl Analyzer {
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
         self.validate_field_access(object, field, span)?;
+        self.visit_field_read_object(object)?;
         self.ensure_indexed_path_readable(object)?;
         self.ensure_field_access_readable(object, field, span)
     }

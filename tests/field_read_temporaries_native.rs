@@ -1,0 +1,130 @@
+//! A field read of a value that no binding holds (`wrap(b: dat buf).n`, `W { b: buf, n: 3, }.n`)
+//! moves what the call or the literal receives, and the temporary is released once, right after
+//! the read (ADR-0125, REQ-CLEAN-0040). Before bug #252 was fixed the object of the read was never
+//! analysed: the source stayed usable after the call had handed it into the temporary, which was
+//! then released while the source was read and released again, and a literal temporary was never
+//! released. Each program prints what it reads, on every back end that is built in, natively and
+//! under valgrind when it is installed.
+#![cfg(unix)]
+
+use std::fs;
+use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+#[cfg(feature = "llvm")]
+const LLVM: Option<&str> = Some("llvm");
+#[cfg(not(feature = "llvm"))]
+const LLVM: Option<&str> = None;
+#[cfg(feature = "cranelift")]
+const CRANELIFT: Option<&str> = Some("cranelift");
+#[cfg(not(feature = "cranelift"))]
+const CRANELIFT: Option<&str> = None;
+
+/// A number no other call in this test process has used, so tests that run in parallel never
+/// share a temporary file.
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
+fn valgrind_installed() -> bool {
+    Command::new("valgrind").arg("--version").output().is_ok_and(|output| output.status.success())
+}
+
+/// Builds `source` on every back end that is built in, runs it and checks that it prints
+/// `expected` and exits with 0. When valgrind is installed the program runs under it as well,
+/// which exits with 99 on a definite leak or an invalid or uninitialised access; without it the
+/// test says that the valgrind run did not happen.
+fn assert_clean_run(label: &str, source: &str, expected: &str) {
+    let valgrind = valgrind_installed();
+    if !valgrind {
+        eprintln!("NOT RUN under valgrind: valgrind is not installed");
+    }
+    let mut ran = 0;
+    for backend in [LLVM, CRANELIFT].into_iter().flatten() {
+        let root = std::env::temp_dir()
+            .join(format!("actus-field-read-temporary-{label}-{backend}-{}", unique_suffix()));
+        let input = root.with_extension("act");
+        let binary = root.with_extension("bin");
+        fs::write(&input, source).expect("write fixture");
+        let build = Command::new(env!("CARGO_BIN_EXE_actus"))
+            .args(["build", input.to_str().unwrap(), "--backend", backend, "--emit", "exe", "-o"])
+            .arg(&binary)
+            .output()
+            .expect("start the build");
+        let _ = fs::remove_file(&input);
+        assert!(
+            build.status.success(),
+            "{label} on {backend}: {}",
+            String::from_utf8_lossy(&build.stderr)
+        );
+        let native = Command::new(&binary).output().expect("run the program");
+        assert_eq!(String::from_utf8_lossy(&native.stdout), expected, "{label} on {backend}");
+        assert_eq!(native.status.code(), Some(0), "{label} on {backend}");
+        if valgrind {
+            assert_valgrind_clean(label, backend, &binary, expected);
+        }
+        let _ = fs::remove_file(&binary);
+        ran += 1;
+    }
+    assert!(ran > 0, "no back end ran");
+}
+
+fn assert_valgrind_clean(label: &str, backend: &str, binary: &std::path::Path, expected: &str) {
+    let output = Command::new("valgrind")
+        .args([
+            "--error-exitcode=99",
+            "--leak-check=full",
+            "--errors-for-leak-kinds=definite",
+            "--track-origins=yes",
+        ])
+        .arg(binary)
+        .output()
+        .expect("start valgrind");
+    assert_eq!(String::from_utf8_lossy(&output.stdout), expected, "{label} on {backend}");
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{label} on {backend}: valgrind reports an error: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+/// The declarations of the programs: a value with a drop contract that prints its value, a
+/// holder of it and of a `Buffer`, and verbs that build a holder from what they receive.
+const TYPES: &str = "struct C { value: Int, }\n\
+     perform Drop for C { verb drop(ins self: C) { println(int: self.value); } }\n\
+     struct W { erg c: C, n: Int, }\n\
+     struct B { erg b: Buffer, n: Int, }\n\
+     verb wrap(dat c: C) -> W { return W { c: c, n: 3, }; }\n\
+     verb hold(dat b: Buffer) -> B { erg n = buffer_length(buffer: abs b); return B { b: b, n: n, }; }\n";
+
+/// A program whose `main` runs `body`.
+fn program(body: &str) -> String {
+    format!("{TYPES}verb main() -> Int {{ {body} return 0; }}\n")
+}
+
+/// The temporary of a field read is released once, after the read and before the next statement:
+/// the drop contract of the value it holds runs exactly once, before the value read is printed.
+///
+/// REQ-CLEAN-0040, REQ-CLEAN-0041, REQ-COPY-0002, BUG-0252
+#[test]
+fn the_temporary_of_a_field_read_is_released_once_after_the_read() {
+    for (label, body, expected) in [
+        ("literal", "erg n = W { c: C { value: 7, }, n: 3, }.n; println(int: n);", "7\n3\n"),
+        ("call", "erg n = wrap(c: dat C { value: 8, }).n; println(int: n);", "8\n3\n"),
+        (
+            "moved source",
+            "erg c = C { value: 9, }; erg n = W { c: c, n: 4, }.n; println(int: n);",
+            "9\n4\n",
+        ),
+        (
+            "buffer",
+            "erg buf = Buffer[4]; erg n = hold(b: dat buf).n; \
+             erg m = B { b: Buffer[2], n: 5, }.n; println(int: n + m);",
+            "9\n",
+        ),
+    ] {
+        assert_clean_run(label, &program(body), expected);
+    }
+}

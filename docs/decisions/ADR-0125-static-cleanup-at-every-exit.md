@@ -524,3 +524,38 @@ payload area, never more than the area holds; the rest of the area is left as
 it is.
 
 No program changes its check result.
+
+### 2026-12-09: the value a field read starts from took no part in the action (bug #252)
+
+A field read of a value that no binding holds, such as `wrap(b: dat buf).n`
+or `W { b: buf, n: 3, }.n`, was checked by its type and its field only. The
+call or the literal that the read starts from was never analysed, so the
+participants it names took no part in the action: `wrap` received `buf` in
+the role `dat`, but `buf` stayed Active for the analyzer and was read and
+released again after the temporary that held it had released it (a use after
+free and a double free under valgrind); a literal moved nothing, a name it
+used did not have to exist, and its temporary was never released.
+
+The read now analyses the value it starts from like any other value, with the
+rules that already hold for it: a `dat` or `erg` argument is handed over and
+its source is Moved after the call (REQ-OWN-0006, REQ-OWN-0039), and a struct
+literal takes its move-only sources into the new aggregate (REQ-COPY-0002).
+A struct literal read through a field is a temporary like a call read through
+a field, released once after the outermost read (REQ-CLEAN-0040,
+REQ-CLEAN-0041).
+
+States, for `erg buf = Buffer[4]; erg n = wrap(b: dat buf).n;`:
+
+```text
+before the statement:   buf = Active
+after the call:         buf = Moved        temporary W owns the buffer
+after the read of .n:   temporary released, n = 3
+```
+
+Newly rejected: a program that uses the source of such a call or literal
+again (`erg n = wrap(b: dat buf).n; drop(buf);` is `E1005`), and one whose
+call or literal names something that does not exist or passes an argument in
+a role the callee does not take. No such program is in the standard library,
+twin-e or the examples. A field read that the analysis could not type before
+it analysed the call, such as the result of the generic `place`, keeps its
+`E1031`.

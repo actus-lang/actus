@@ -82,6 +82,8 @@ mod explicit_receiver_parity_checks;
 mod explicit_receiver_parity_guards;
 #[path = "semantic/explicit_receiver_parity_views.rs"]
 mod explicit_receiver_parity_views;
+#[path = "semantic/field_read_objects.rs"]
+mod field_read_objects;
 #[path = "semantic/float_negation.rs"]
 mod float_negation;
 #[path = "semantic/fresh_view_fields.rs"]
