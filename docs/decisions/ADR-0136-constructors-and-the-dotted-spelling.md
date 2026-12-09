@@ -112,3 +112,21 @@ reverse.
 
 Rejected. One node for a value and for a rejected call keeps every reader
 deciding which one it holds, which is the second path this decision removes.
+
+## 2026-12-09: a contextual `Ok` or `Err` in the arm of an `if` value (bug #224)
+
+`return if c { Ok(5) } else { Err(2) };` was accepted by the analysis and
+failed in code generation on both back ends with the internal error "unit call
+`Ok` cannot produce a value". The normalization that builds a contextual `Ok`
+and `Err` as `Expr::Constructor` (REQ-TYPE-0015, REQ-CG-0015) passed the
+expected type into a `return`, an owner's initializer, a verb's argument and
+the arms of a `case` value, but not into the arms of an `if` value, into a
+value assigned to a binding, or into the arms of an `else if` statement, so an
+`Ok` there reached the back end as a call of a verb named `Ok`. The arm of an
+`if` value yields the value the whole `if` takes part with, so its `Ok` or
+`Err` is now built at the type that place expects, as in a `case` arm; a
+`return` inside such an arm, and in the arms of an `else if` statement, expects
+the verb's own return type; a value assigned to a binding is built at the
+binding's type. No program changes from accepted to rejected or back. A
+rejected payload in these places is now reported with `E1043`, the code that a
+mismatched payload in a `return` already had, instead of `E1025`.
