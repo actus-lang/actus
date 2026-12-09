@@ -223,3 +223,17 @@ REQ-CG-0011). The forms covered are an `if` value in an owner, an assignment,
 an operand, an `else if` chain and the arm of another conditional value.
 Newly built: these programs, which `check` already accepted. No program
 changes from accepted to rejected.
+
+## 2026-12-09: the guard of an arm of a `case` value (bug #239)
+
+`erg r = case n { 5 if false => 2, _ => 3, };` printed 2 on both back ends. A
+`case` value that a binding or an assignment receives, and so every `case`
+value this ADR hoists into a binding (an operand, an argument, the value of a
+branch of an `if`), was lowered arm by arm on its pattern alone: the guard of
+an arm was never evaluated, and the first arm whose pattern matched was taken.
+A `case` in a `return` or as a statement already honoured the guard. The arm of
+a `case` value now evaluates its guard after binding its payload, as a `case`
+statement does, and a failed guard goes on to the next arm (REQ-OWN-0012); the
+arm that is not taken takes no part in the action (REQ-CG-0009). No language
+rule changes and `check` is unchanged; only the generated code of a guarded arm
+of a `case` value changes.

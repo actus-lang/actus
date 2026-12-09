@@ -109,3 +109,65 @@ fn a_guard_compares_a_binding_with_a_variant_without_a_payload() {
         return 0; }\n";
     assert_clean_run("variant-guard", source, "1\n3\n");
 }
+
+/// REQ-OWN-0012, REQ-CG-0009, REQ-CG-0011, BUG-0239
+#[test]
+fn a_failed_guard_of_a_case_value_that_a_binding_or_an_assignment_receives_is_skipped() {
+    let source = "verb main() -> Int {\n\
+        erg n = 5;\n\
+        erg bound = case n { 5 if n > 9 => 2, _ => 3, };\n\
+        println(int: bound);\n\
+        erg assigned = 0;\n\
+        assigned = case n { 5 if false => 2, _ => 4, };\n\
+        println(int: assigned);\n\
+        return 0; }\n";
+    assert_clean_run("value-guard-owner", source, "3\n4\n");
+}
+
+/// REQ-OWN-0012, REQ-CG-0009, REQ-CG-0011, BUG-0239
+#[test]
+fn a_failed_guard_of_a_case_value_in_an_operand_an_argument_or_an_if_is_skipped() {
+    let source = "verb main() -> Int {\n\
+        erg n = 5;\n\
+        erg sum = 10 + case n { 5 if false => 2, _ => 5, };\n\
+        println(int: sum);\n\
+        println(int: case n { 5 if false => 2, _ => 6, });\n\
+        erg nested = if n > 1 { case n { 5 if false => 2, _ => 7, } } else { 0 };\n\
+        println(int: nested);\n\
+        return 0; }\n";
+    assert_clean_run("value-guard-positions", source, "15\n6\n7\n");
+}
+
+/// REQ-OWN-0012, REQ-CG-0009, BUG-0239
+#[test]
+fn a_failed_guard_of_a_case_value_over_an_enum_is_skipped_and_a_true_one_is_taken() {
+    let source = "enum Mode { Idle, Busy, }\n\
+        verb main() -> Int {\n\
+        erg m = Mode.Busy;\n\
+        erg skipped = case m { Mode.Busy if false => 2, _ => 8, };\n\
+        println(int: skipped);\n\
+        erg taken = case m { Mode.Busy if true => 9, _ => 1, };\n\
+        println(int: taken);\n\
+        return 0; }\n";
+    assert_clean_run("value-guard-enum", source, "8\n9\n");
+}
+
+/// REQ-OWN-0012, REQ-CG-0009, BUG-0239
+#[test]
+fn a_guard_of_a_case_value_reads_the_owned_payload_and_a_failed_one_releases_nothing() {
+    let source = "enum Holder { Full(Buffer), Empty, }\n\
+        verb big(abs b: Buffer) -> Bool { return buffer_length(buffer: abs b) > 2; }\n\
+        verb take(dat held: Buffer) -> Int { erg n = buffer_length(buffer: abs held); drop(held); return n; }\n\
+        verb size(dat h: Holder) -> Int {\n\
+        erg r = case dat h {\n\
+        Holder.Full(b) if big(b: abs b) => 100 + take(held: dat b),\n\
+        Holder.Full(b) => take(held: dat b),\n\
+        Holder.Empty => 0, };\n\
+        return r; }\n\
+        verb main() -> Int {\n\
+        println(int: size(h: Holder.Full(Buffer[1])));\n\
+        println(int: size(h: Holder.Full(Buffer[5])));\n\
+        println(int: size(h: Holder.Empty));\n\
+        return 0; }\n";
+    assert_clean_run("value-guard-payload", source, "1\n105\n0\n");
+}

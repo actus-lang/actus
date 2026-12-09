@@ -6,22 +6,18 @@ use super::super::super::{
     BackendBlock, BackendBlockId, BackendContractError, BackendEdgeArgument,
     BackendExpressionProvider, BackendInstruction, BackendValueId, BodyLowering,
 };
-use crate::ast::{Block, CaseBody, Expr, Pattern, Stmt};
+use crate::ast::{Block, Expr};
 use crate::codegen::BackendValueType;
 use crate::lexer::SourceSpan;
 
 use super::super::super::loops::CarriedBinding;
 use super::super::super::loops::carried::collect_case_branch_names;
+use super::arms::CaseValueArm;
 
 pub(super) struct CaseBranchValue {
     block: BackendBlockId,
     pub(super) value: BackendValueId,
     carried_values: Vec<BackendValueId>,
-}
-
-enum CaseBlockValue {
-    Value(BackendValueId),
-    Diverged,
 }
 
 pub(super) struct CaseOwnerBranches {
@@ -339,97 +335,17 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
             else_arguments: Vec::new(),
             span: branch.span,
         });
-        let (matched, branch_value) =
-            self.lower_case_value_branch(matched_id, branch, mode, subject_value, span)?;
-        Ok((matched, branch_value, following_id, else_id))
-    }
-
-    fn lower_case_value_branch(
-        &mut self,
-        id: BackendBlockId,
-        branch: &crate::ast::CaseBranch,
-        mode: crate::ast::CaseMode,
-        subject: super::super::super::BackendValueId,
-        span: SourceSpan,
-    ) -> Result<
-        (BackendBlock, Option<(BackendBlockId, super::super::super::BackendValueId)>),
-        BackendContractError,
-    > {
-        self.provider.enter_scope(branch.span);
-        let mut instructions = Vec::new();
-        let (mut current, mut parameters) = (id, Vec::new());
-        if let Pattern::Variant { variant, payload, .. } = &branch.pattern {
-            self.provider.bind_enum_variant_payload(
-                subject,
-                variant,
-                Some(payload),
+        let (matched, branch_value) = self.lower_case_value_branch(
+            CaseValueArm {
+                id: matched_id,
+                branch,
                 mode,
-                branch.span,
-                &mut instructions,
-            )?;
-        }
-        let value = match &branch.body {
-            CaseBody::Expression(expression) => {
-                self.provider.lower_expression(expression, &mut instructions)?
-            }
-            CaseBody::Block(block) => {
-                // A `?` statement of the arm splits it (bug #130): the arm
-                // continues, and hands its value over, in its last block.
-                let entry = std::mem::take(&mut instructions);
-                let (value, tail) = self.lower_case_value_block(id, branch, block, span, entry)?;
-                let CaseBlockValue::Value(value) = value else {
-                    return Ok((tail.into_block(), None));
-                };
-                (current, parameters, instructions) = (tail.id, tail.parameters, tail.instructions);
-                value
-            }
-        };
-        // The arm hands its value to the merge block here, which ends its scope.
-        self.provider.emit_scope_end(branch.span, &mut instructions);
-        self.provider.exit_scope(branch.span, &mut instructions)?;
-        self.provider.value_type(value).ok_or_else(|| unsupported(span, "case branch type"))?;
-        Ok((BackendBlock { parameters, id: current, instructions }, Some((current, value))))
-    }
-
-    /// Lowers the block arm of a `case` value: its statements, then its
-    /// value, or, for an arm that leaves with `return`, `break` or `continue`,
-    /// its statements only, as an arm that hands no value to the merge.
-    /// REQ-CG-0011, BUG-0226
-    fn lower_case_value_block(
-        &mut self,
-        id: BackendBlockId,
-        branch: &crate::ast::CaseBranch,
-        block: &Block,
-        span: SourceSpan,
-        instructions: Vec<BackendInstruction>,
-    ) -> Result<(CaseBlockValue, super::super::super::arm_tries::ArmTail), BackendContractError>
-    {
-        let Some(last) = block.statements.last() else {
-            return Err(unsupported(span, "case value block is empty"));
-        };
-        if super::super::super::value::arm_leaves(block) {
-            let mut tail =
-                self.lower_arm_statements(id, &block.statements, branch.span, instructions)?;
-            self.provider.exit_scope(branch.span, &mut tail.instructions)?;
-            return Ok((CaseBlockValue::Diverged, tail));
-        }
-        let prefix = &block.statements[..block.statements.len() - 1];
-        let mut tail = self.lower_arm_statements(id, prefix, branch.span, instructions)?;
-        if tail.diverged {
-            return Err(unsupported(span, "case value block returns before its value"));
-        }
-        let expression = match last {
-            Stmt::Expression { expression, .. } => expression.clone(),
-            Stmt::If { condition, then_branch, else_branch, span: if_span } => Expr::If {
-                condition: Box::new(condition.clone()),
-                then_branch: then_branch.clone(),
-                else_branch: else_branch.clone(),
-                span: *if_span,
+                subject: subject_value,
+                guard_failure: else_id,
             },
-            _ => return Err(unsupported(span, "case value block requires a tail expression")),
-        };
-        let value = self.provider.lower_expression(&expression, &mut tail.instructions)?;
-        Ok((CaseBlockValue::Value(value), tail))
+            span,
+        )?;
+        Ok((matched, branch_value, following_id, else_id))
     }
 }
 
