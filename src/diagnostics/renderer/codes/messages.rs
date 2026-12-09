@@ -136,8 +136,15 @@ fn ownership_argument_message(kind: &SemanticErrorKind) -> Option<String> {
     ownership_argument_core_message(kind).or_else(|| ownership_contract_message(kind))
 }
 
+/// REQ-DIAG-0023: a move out of a value field names the path, the struct and the declaration
+/// that would hand the field on.
 fn ownership_argument_core_message(kind: &SemanticErrorKind) -> Option<String> {
     Some(match kind {
+        SemanticErrorKind::MoveOutOfValueField(moved) => format!(
+            "`{}` is a value field of `{}`: it leaves only with the whole `{}`; declare it \
+             `erg {}: {}` to hand it on",
+            moved.path, moved.owner_type, moved.owner_type, moved.field, moved.field_type
+        ),
         SemanticErrorKind::UnknownParameter { callee, name } => {
             format!("unknown parameter `{name}` in call to `{callee}`")
         }

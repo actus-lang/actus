@@ -59,7 +59,7 @@ pub use errors::{
     ArenaHolderError, BranchConstruct, ConsoleFormRewrite, ConstantError, DottedCallRewrite,
     DuplicatePerformance, EscapingFieldView, FreshViewOwner, LocalArenaEscape, PackLayoutError,
     RealtimeError, RoleMethodError, ScalarViewTypeError, SemanticError, SemanticErrorKind,
-    UnhandledCarrier, UnhandledValue, UnusedBinding,
+    UnhandledCarrier, UnhandledValue, UnusedBinding, ValueFieldMove,
 };
 pub use facts::{
     BindingFact, DeclarationFact, FactsUnavailable, IndexedTypeFact, PackFact, PackFieldFact,

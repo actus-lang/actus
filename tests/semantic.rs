@@ -180,6 +180,8 @@ mod unhandled_results;
 mod unused_result_bindings;
 #[path = "semantic/unwritten_hand_over.rs"]
 mod unwritten_hand_over;
+#[path = "semantic/value_field_moves.rs"]
+mod value_field_moves;
 #[path = "semantic/view_lifetimes.rs"]
 mod view_lifetimes;
 #[path = "semantic/void_values.rs"]

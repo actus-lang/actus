@@ -218,6 +218,7 @@ fn ownership_binding_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
             DiagnosticCode::INVALID_DAT_ARGUMENT
         }
         SemanticErrorKind::MoveOutOfElement(..) => DiagnosticCode::INVALID_DAT_ARGUMENT,
+        SemanticErrorKind::MoveOutOfValueField(..) => DiagnosticCode::INVALID_DAT_ARGUMENT,
         SemanticErrorKind::MisplacedTry(_) => DiagnosticCode::INVALID_ARGUMENT_ROLE,
         SemanticErrorKind::ZeroOnDropFieldMove { .. } => DiagnosticCode::ZERO_ON_DROP_FIELD_MOVE,
         SemanticErrorKind::MoveFrozen { .. } | SemanticErrorKind::MutateFrozen { .. } => {

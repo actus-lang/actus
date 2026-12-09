@@ -634,3 +634,47 @@ an assignment releases no heap block of a value that owns no resource. A
 literal assigned to a field (`h.p = P { a: h.p.b, .. }`) and an enum or a
 `Result` rebuilt from the value it held were already built before they were
 stored. No program changes its check result.
+
+### 2026-12-09: a value field leaves only with its struct (bug #251)
+
+`x = P { p: x.q, q: x.p, };` swaps two fields of `x` through a literal of the
+owner. With `erg` fields it is accepted and every value is released once; with
+value fields (no role) it was rejected with `E1010` "invalid dat argument
+`q`", a message that names neither the path nor the reason, and no `dat` is
+written in the program.
+
+The participants decide it. The action is the assignment: `x` is the `erg`
+destination, the literal reads the old value of `x`, the old value is
+released, the new one is stored (REQ-CLEAN-0036, REQ-CG-0025). Reading `x.q`
+by value hands `x.q` on, and only a participant can be handed on. An `erg`
+field is declared as a sub-owner that can leave its struct (2.2,
+REQ-OWN-0022): while the literal runs `x` is partly moved, and the assignment
+makes it whole before anything reads it. A value field is declared as part of
+its struct, not as a participant of its own (2.1, REQ-OWN-0020): it moves only
+with the whole struct. The role that lets the field take part on its own is
+written at the field, so the swap of value fields stays rejected and the
+message says where to write the role.
+
+[REQ-OWN-0084] A struct, enum, pack, array or buffer is not read by value out
+of a value field on its own: not into a binding, an argument, a literal field
+or a return, and not by a literal assigned to the same owner. It is rejected
+with `E1010`. A scalar value field is read as a value (ADR-0126) and is not
+affected.
+
+[REQ-DIAG-0023] The message names the path that is read, the struct that
+declares the field and the declaration that would let the field be handed on:
+`` `x.q` is a value field of `P`: it leaves only with the whole `P`; declare it
+`erg q: I` to hand it on ``.
+
+States, for `struct P { erg p: I, erg q: I, }` and
+`x = P { p: x.q, q: x.p, };`:
+
+```text
+before the statement:        x = Active
+while the literal is built:  x = PartiallyMoved { p, q }
+after the assignment:        x = Active          nothing was left to release
+```
+
+No program changes its check result; only the message of a move out of a
+value field changes. An owner whose `erg` fields were moved out by earlier
+statements can now be assigned a whole value as well (ADR-0132, 2026-12-09).

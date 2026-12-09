@@ -48,9 +48,9 @@ pub enum SemanticErrorKind {
         loan: bool,
         copyable: bool,
     },
-    /// An aggregate read by value out of this array element (`true`: copy type).
-    MoveOutOfElement(String, bool),
-    MisplacedTry(String), // a `?` that cannot return early from this place (bug #130)
+    MoveOutOfElement(String, bool), // an aggregate read out of an element (`true`: copy type)
+    MoveOutOfValueField(super::ValueFieldMove), // REQ-OWN-0084 (`E1010`)
+    MisplacedTry(String),           // a `?` that cannot return early from this place (bug #130)
     ZeroOnDropFieldMove {
         owner: String,
         field: String,

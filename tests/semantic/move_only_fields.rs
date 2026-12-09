@@ -148,7 +148,7 @@ fn a_plain_field_cannot_move_a_resource_out_of_another_plain_field() {
         "{BUFFER}erg owner = PlainBuffer {{ held: source, }}; erg other = PlainBuffer {{ held: owner.held, }};"
     ))
     .expect_err("a plain field is not a movable place");
-    assert!(matches!(error, SemanticErrorKind::InvalidDatArgument { .. }), "{error:?}");
+    assert!(matches!(error, SemanticErrorKind::MoveOutOfValueField(..)), "{error:?}");
 }
 
 #[test]

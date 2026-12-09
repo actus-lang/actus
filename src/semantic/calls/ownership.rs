@@ -138,7 +138,7 @@ impl Analyzer {
         };
         let index = self.binding(name, object_span)?;
         self.reject_ins_dat_transfer(index, name, span)?;
-        self.validate_struct_field_move(object, field, span)?;
+        self.validate_struct_field_move(name, object, field, span)?;
         self.ensure_holder_field_movable(object, field, span)?;
         let field_path = format_field_path(object, field);
         self.apply_struct_field_move(index, name, field_path, span, cause)
@@ -232,8 +232,10 @@ impl Analyzer {
 
     /// REQ-COPY-0023: a field of a `meta zero_on_drop` owner is not passed to a `dat` parameter
     /// (`E1145`).
+    /// REQ-OWN-0084: a value field is part of its struct and leaves only with it (`E1010`).
     fn validate_struct_field_move(
         &self,
+        root: &str,
         object: &Expr,
         field: &str,
         span: SourceSpan,
@@ -266,13 +268,19 @@ impl Analyzer {
                 span,
             });
         }
-        if matches!(struct_field.role, crate::ast::StructFieldRole::Erg) {
-            return Ok(());
-        }
-        Err(SemanticError {
-            kind: SemanticErrorKind::InvalidDatArgument { name: field.to_owned() },
-            span,
-        })
+        let kind = match struct_field.role {
+            crate::ast::StructFieldRole::Erg => return Ok(()),
+            crate::ast::StructFieldRole::Value => {
+                SemanticErrorKind::MoveOutOfValueField(crate::semantic::ValueFieldMove {
+                    path: format!("{root}.{}", format_field_path(object, field)),
+                    owner_type: struct_name,
+                    field: field.to_owned(),
+                    field_type: struct_field.ty.to_string(),
+                })
+            }
+            _ => SemanticErrorKind::InvalidDatArgument { name: field.to_owned() },
+        };
+        Err(SemanticError { kind, span })
     }
 
     /// REQ-OWN-0053, REQ-OWN-0054: an `ins` loan is never transferred as a `dat` value.
