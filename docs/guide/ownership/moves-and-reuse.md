@@ -180,6 +180,14 @@ verb main() {
 }
 ```
 
+The order matters. A body that first gives `data` a new value and then moves
+it uses nothing while moved, but it still ends every iteration with `data`
+moved, while `data` was owned when the loop was entered. Whether `data` is
+owned after the loop then depends on how many iterations ran, so the loop is
+rejected with `E1061` at the move, and the message says that the loop leaves
+the value in two states. Moving first and assigning after, as above, keeps it
+owned at the end of every iteration.
+
 The state after a loop is the join of the states of every path that leaves it:
 each `break`, and for a `for` loop also its normal exit. So a value moved or
 dropped before the only `break` of a `loop` is moved after it and a later use is

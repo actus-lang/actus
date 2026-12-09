@@ -51,6 +51,10 @@ pub(crate) struct Analyzer {
     /// it at every `break` that targets it. The state after the loop is the
     /// join of these (ADR-0016).
     pub(crate) loop_break_ownership: Vec<Vec<Vec<crate::semantic::state::OwnershipState>>>,
+    /// For each enclosing loop, the names that its body assigns whole before
+    /// any other use, so a move of one of them is never used by the next
+    /// iteration: the loop only leaves it in two states (BUG-0246).
+    pub(crate) loop_assigned_first: Vec<HashSet<String>>,
     /// The span of the latest move or drop of each binding, for the diagnostic
     /// that reports a move carried into the next loop iteration.
     pub(crate) ownership_change_spans: HashMap<usize, SourceSpan>,

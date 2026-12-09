@@ -12,6 +12,10 @@ pub enum BranchConstruct {
     If,
     /// The `break` and normal exits of a loop.
     Loop,
+    /// The entry of a loop and the end of one of its iterations, both of
+    /// which lead to the start of an iteration and to the code after the
+    /// loop (REQ-OWN-0050, BUG-0246).
+    LoopIteration,
     /// The right operand of `&&` or `||`, which runs on one path only.
     ShortCircuit,
 }
@@ -23,6 +27,7 @@ impl BranchConstruct {
             Self::Case => "the branches of this `case`",
             Self::If => "the branches of this `if`",
             Self::Loop => "the paths that leave this loop",
+            Self::LoopIteration => "the entry and the iterations of this loop",
             Self::ShortCircuit => "the paths through this `&&` or `||`",
         }
     }

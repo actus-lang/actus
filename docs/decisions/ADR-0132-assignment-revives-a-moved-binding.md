@@ -77,6 +77,37 @@ and E1007.
 A whole assignment to a binding of which only some fields were moved is not
 part of this decision and keeps its current rule.
 
+## 2026-12-09: the diagnostic of a loop that assigns before it moves (bug #246)
+
+```actus
+for erg i in 0 .. 3 {
+    x = P { a: i + 10, };
+    y = x;
+}
+```
+
+`x` takes part in each iteration twice: it receives a new value, then it is
+handed over to `y`. No iteration reads `x` while it is moved, because each one
+gives it a value first. The loop is still rejected under REQ-OWN-0050: `x` is
+still owned when the loop is entered and moved at the end of every iteration,
+so the loop head and the code after the loop are a join of two paths that
+disagree. The first assignment has an old value to release and the later ones
+do not, and after the loop `x` is owned only if the body never ran. Telling the
+two apart needs a run-time flag, which ADR-0125 rules out.
+
+The rejection was reported as `E1005` "use of binding `x` moved in a previous
+loop iteration", which names a use that never happens. A binding that the body
+assigns whole, with a value that does not name it, in a top-level statement
+before any other statement names it, is now reported as that join: `E1061`
+"this loop leaves `x` in different states: still owned when the loop is
+entered, moved at the end of an iteration, so its state after the loop depends
+on how many iterations run and is not known from the text; give `x` a new value
+later in the body, after it is moved, or declare it inside the loop", at the
+move. A body that reads `x` first, assigns it only inside a branch or assigns
+it from itself keeps `E1005` with its message, since the next iteration does
+use the moved value. No program changes from accepted to rejected or back;
+only the code and the message of these rejected loops change.
+
 ## Consequences
 
 - `take(b: dat b); b = Buffer[2];` and `drop(b); b = Buffer[2];` compile,
