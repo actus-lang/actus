@@ -1,5 +1,5 @@
 struct Column {
-    erg axon_0: Int,
+    erg link_0: Int,
 }
 
 struct Fabric {
@@ -16,8 +16,8 @@ verb main() -> Int {
     };
     erg index: Usize = 0;
     if index == 0 {
-        fabric.columns[index].axon_0 = 1;
-        notify(value: fabric.columns[index].axon_0);
+        fabric.columns[index].link_0 = 1;
+        notify(value: fabric.columns[index].link_0);
     }
     return 0;
 }

@@ -82,8 +82,8 @@ fn hosted_region_scales_logical_capacity_with_one_resident_byte() {
 
 #[test]
 fn hosted_packed_region_scales_logical_capacity_with_one_resident_element() {
-    const DECLARATION: &str = "pack Minicolumn { erg storage: Array[u8, 64]; layout little; fields { erg marker: u8 at 0; abs _reserved_0: u128 at 8 = 0; abs _reserved_1: u128 at 136 = 0; abs _reserved_2: u128 at 264 = 0; abs _reserved_3: u120 at 392 = 0; } } ";
+    const DECLARATION: &str = "pack CacheRecord { erg storage: Array[u8, 64]; layout little; fields { erg marker: u8 at 0; abs _reserved_0: u128 at 8 = 0; abs _reserved_1: u128 at 136 = 0; abs _reserved_2: u128 at 264 = 0; abs _reserved_3: u120 at 392 = 0; } } ";
     for &(logical_length, label) in CASES {
-        run_case(logical_length, label, "Minicolumn", 64, DECLARATION);
+        run_case(logical_length, label, "CacheRecord", 64, DECLARATION);
     }
 }

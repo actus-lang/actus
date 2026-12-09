@@ -157,7 +157,7 @@ fn generic_region_facade_object_emits_size_of_with_concrete_element_type() {
 
 #[test]
 fn generic_region_lowers_an_imported_packed_element_type() {
-    let source = "import { open feature, open std::region };\n\"\"\"\ncontract:\npurpose:\n    Open a Minicolumn region with a very large logical length, read one element into a destination buffer, then close the region.\noutputs:\n    0 on success, 1 when the region cannot be opened, 2 when the read fails.\nownership:\n    The backing buffer is moved into the region; the destination is borrowed by the read.\nerrors:\n    region_open and region_read errors are mapped to the exit codes 1 and 2.\nside_effects:\n    Allocates region storage and closes the region.\n\"\"\"\nmeta effect(\"allocation\") verb main() -> Int { erg backing: Buffer = Buffer[64]; erg logical_length: u64 = 1048576u64; erg window_start: u64 = 0u64; erg window_count: u64 = 1u64; erg opened = region_open[Minicolumn](backing: dat backing, logical_length: erg logical_length, window_start: erg window_start, window_count: erg window_count); return case dat opened { Result.Err(_) => 1, Result.Ok(region) => { erg destination: Buffer = Buffer[64]; erg index: u64 = 0u64; erg read_result = region_read(region: abs region, index: erg index, destination: ins destination); drop(region_close(region: ins region)); return case dat read_result { Result.Err(_) => 2, Result.Ok(_) => 0, }; }, }; }\n";
+    let source = "import { open feature, open std::region };\n\"\"\"\ncontract:\npurpose:\n    Open a CacheRecord region with a very large logical length, read one element into a destination buffer, then close the region.\noutputs:\n    0 on success, 1 when the region cannot be opened, 2 when the read fails.\nownership:\n    The backing buffer is moved into the region; the destination is borrowed by the read.\nerrors:\n    region_open and region_read errors are mapped to the exit codes 1 and 2.\nside_effects:\n    Allocates region storage and closes the region.\n\"\"\"\nmeta effect(\"allocation\") verb main() -> Int { erg backing: Buffer = Buffer[64]; erg logical_length: u64 = 1048576u64; erg window_start: u64 = 0u64; erg window_count: u64 = 1u64; erg opened = region_open[CacheRecord](backing: dat backing, logical_length: erg logical_length, window_start: erg window_start, window_count: erg window_count); return case dat opened { Result.Err(_) => 1, Result.Ok(region) => { erg destination: Buffer = Buffer[64]; erg index: u64 = 0u64; erg read_result = region_read(region: abs region, index: erg index, destination: ins destination); drop(region_close(region: ins region)); return case dat read_result { Result.Err(_) => 2, Result.Ok(_) => 0, }; }, }; }\n";
     let (root, input, output) = project("generic-region-imported-pack", source);
     fs::create_dir_all(root.join("src/feature")).expect("create feature directory");
     fs::write(
@@ -169,8 +169,8 @@ open implementation;
     .expect("write feature facade");
     fs::write(
         root.join("src/feature/implementation.act"),
-        r#""""A packed minicolumn record of 64 bytes."""
-open pack Minicolumn {
+        r#""""A packed cache record record of 64 bytes."""
+open pack CacheRecord {
     """The 64-byte storage of the record."""
     erg storage: Array[u8, 64];
     layout little;
@@ -179,8 +179,8 @@ open pack Minicolumn {
         erg marker: u8 at 0;
         """The `threshold` field: `u8` at bit offset 8."""
         erg threshold: u8 at 8;
-        """The `myelination` field: `u8` at bit offset 16."""
-        erg myelination: u8 at 16;
+        """The `weight` field: `u8` at bit offset 16."""
+        erg weight: u8 at 16;
         """The `idle_ticks` field: `u8` at bit offset 24."""
         erg idle_ticks: u8 at 24;
         """The `flags` field: `u8` at bit offset 32."""
@@ -189,16 +189,16 @@ open pack Minicolumn {
         erg payload: u8 at 40;
         """The `layer_depth` field: `u16` at bit offset 48."""
         erg layer_depth: u16 at 48;
-        """The `coincidence_low` field: `u64` at bit offset 64."""
-        erg coincidence_low: u64 at 64;
-        """The `coincidence_high` field: `u64` at bit offset 128."""
-        erg coincidence_high: u64 at 128;
-        """The `axons` field: `Array[u32, 8]` at bit offset 192."""
-        erg axons: Array[u32, 8] at 192;
+        """The `mask_low` field: `u64` at bit offset 64."""
+        erg mask_low: u64 at 64;
+        """The `mask_high` field: `u64` at bit offset 128."""
+        erg mask_high: u64 at 128;
+        """The `links` field: `Array[u32, 8]` at bit offset 192."""
+        erg links: Array[u32, 8] at 192;
         """The `free_list_link` field: `u32` at bit offset 448."""
         erg free_list_link: u32 at 448;
-        """The `inhibitory_link` field: `u32` at bit offset 480."""
-        erg inhibitory_link: u32 at 480;
+        """The `secondary_link` field: `u32` at bit offset 480."""
+        erg secondary_link: u32 at 480;
     }
 }
 "#,
@@ -224,9 +224,9 @@ fn generic_region_lowers_all_packed_element_operations() {
 """
 contract:
 purpose:
-    Write one Minicolumn into a region, publish the write, then cancel the region, reporting which step failed.
+    Write one CacheRecord into a region, publish the write, then cancel the region, reporting which step failed.
 inputs:
-    region: exclusive ins loan of Region of Minicolumn values.
+    region: exclusive ins loan of Region of CacheRecord values.
 outputs:
     0 when write, publish and cancel all succeed, otherwise 1, 2 or 3 for the failing step.
 ownership:
@@ -236,7 +236,7 @@ errors:
 side_effects:
     Mutates the region by writing, publishing and canceling.
 """
-verb write_publish_cancel(ins region: Region[Minicolumn]) -> Int {
+verb write_publish_cancel(ins region: Region[CacheRecord]) -> Int {
     erg source: Buffer = Buffer[64];
     erg index: u64 = 0u64;
     erg written = region_write(region: ins region, index: erg index, source: abs source);
@@ -260,15 +260,15 @@ verb write_publish_cancel(ins region: Region[Minicolumn]) -> Int {
     };
 }
 
-"""Returns the Minicolumn region it was given, moving ownership from the parameter to the result so the test can check that a packed region survives a forwarding call."""
-verb forward_packed_region(dat region: Region[Minicolumn]) -> Region[Minicolumn] {
+"""Returns the CacheRecord region it was given, moving ownership from the parameter to the result so the test can check that a packed region survives a forwarding call."""
+verb forward_packed_region(dat region: Region[CacheRecord]) -> Region[CacheRecord] {
     return region;
 }
 
 """
 contract:
 purpose:
-    Open a Minicolumn region, forward it through forward_packed_region, run write_publish_cancel on it, then read an element back and close the region.
+    Open a CacheRecord region, forward it through forward_packed_region, run write_publish_cancel on it, then read an element back and close the region.
 outputs:
     0 on success, or a nonzero code identifying the failing step.
 ownership:
@@ -284,11 +284,11 @@ verb main() -> Int {
     erg logical_length: u64 = 1048576u64;
     erg window_start: u64 = 0u64;
     erg window_count: u64 = 1u64;
-    erg opened = region_open[Minicolumn](backing: dat backing, logical_length: erg logical_length, window_start: erg window_start, window_count: erg window_count);
+    erg opened = region_open[CacheRecord](backing: dat backing, logical_length: erg logical_length, window_start: erg window_start, window_count: erg window_count);
     return case dat opened {
         Result.Err(_) => 6,
         Result.Ok(region) => {
-            erg forwarded: Region[Minicolumn] = forward_packed_region(region: dat region);
+            erg forwarded: Region[CacheRecord] = forward_packed_region(region: dat region);
             erg write_status: Int = write_publish_cancel(region: ins forwarded);
             if write_status != 0 {
                 return write_status;
@@ -320,8 +320,8 @@ open implementation;
     .expect("write feature facade");
     fs::write(
         root.join("src/feature/implementation.act"),
-        r#""""A packed minicolumn record of 64 bytes."""
-open pack Minicolumn {
+        r#""""A packed cache record record of 64 bytes."""
+open pack CacheRecord {
     """The 64-byte storage of the record."""
     erg storage: Array[u8, 64];
     layout little;
@@ -330,8 +330,8 @@ open pack Minicolumn {
         erg marker: u8 at 0;
         """The `threshold` field: `u8` at bit offset 8."""
         erg threshold: u8 at 8;
-        """The `myelination` field: `u8` at bit offset 16."""
-        erg myelination: u8 at 16;
+        """The `weight` field: `u8` at bit offset 16."""
+        erg weight: u8 at 16;
         """The `idle_ticks` field: `u8` at bit offset 24."""
         erg idle_ticks: u8 at 24;
         """The `flags` field: `u8` at bit offset 32."""
@@ -340,16 +340,16 @@ open pack Minicolumn {
         erg payload: u8 at 40;
         """The `layer_depth` field: `u16` at bit offset 48."""
         erg layer_depth: u16 at 48;
-        """The `coincidence_low` field: `u64` at bit offset 64."""
-        erg coincidence_low: u64 at 64;
-        """The `coincidence_high` field: `u64` at bit offset 128."""
-        erg coincidence_high: u64 at 128;
-        """The `axons` field: `Array[u32, 8]` at bit offset 192."""
-        erg axons: Array[u32, 8] at 192;
+        """The `mask_low` field: `u64` at bit offset 64."""
+        erg mask_low: u64 at 64;
+        """The `mask_high` field: `u64` at bit offset 128."""
+        erg mask_high: u64 at 128;
+        """The `links` field: `Array[u32, 8]` at bit offset 192."""
+        erg links: Array[u32, 8] at 192;
         """The `free_list_link` field: `u32` at bit offset 448."""
         erg free_list_link: u32 at 448;
-        """The `inhibitory_link` field: `u32` at bit offset 480."""
-        erg inhibitory_link: u32 at 480;
+        """The `secondary_link` field: `u32` at bit offset 480."""
+        erg secondary_link: u32 at 480;
     }
 }
 "#,
@@ -382,8 +382,8 @@ open implementation;
     .expect("write feature facade");
     fs::write(
         root.join("src/feature/implementation.act"),
-        r#""""A packed minicolumn record of 64 bytes."""
-open pack Minicolumn {
+        r#""""A packed cache record record of 64 bytes."""
+open pack CacheRecord {
     """The 64-byte storage of the record."""
     erg storage: Array[u8, 64];
     layout little;
@@ -392,8 +392,8 @@ open pack Minicolumn {
         erg marker: u8 at 0;
         """The `threshold` field: `u8` at bit offset 8."""
         erg threshold: u8 at 8;
-        """The `myelination` field: `u8` at bit offset 16."""
-        erg myelination: u8 at 16;
+        """The `weight` field: `u8` at bit offset 16."""
+        erg weight: u8 at 16;
         """The `idle_ticks` field: `u8` at bit offset 24."""
         erg idle_ticks: u8 at 24;
         """The `flags` field: `u8` at bit offset 32."""
@@ -402,30 +402,30 @@ open pack Minicolumn {
         erg payload: u8 at 40;
         """The `layer_depth` field: `u16` at bit offset 48."""
         erg layer_depth: u16 at 48;
-        """The `coincidence_low` field: `u64` at bit offset 64."""
-        erg coincidence_low: u64 at 64;
-        """The `coincidence_high` field: `u64` at bit offset 128."""
-        erg coincidence_high: u64 at 128;
-        """The `axons` field: `Array[u32, 8]` at bit offset 192."""
-        erg axons: Array[u32, 8] at 192;
+        """The `mask_low` field: `u64` at bit offset 64."""
+        erg mask_low: u64 at 64;
+        """The `mask_high` field: `u64` at bit offset 128."""
+        erg mask_high: u64 at 128;
+        """The `links` field: `Array[u32, 8]` at bit offset 192."""
+        erg links: Array[u32, 8] at 192;
         """The `free_list_link` field: `u32` at bit offset 448."""
         erg free_list_link: u32 at 448;
-        """The `inhibitory_link` field: `u32` at bit offset 480."""
-        erg inhibitory_link: u32 at 480;
+        """The `secondary_link` field: `u32` at bit offset 480."""
+        erg secondary_link: u32 at 480;
     }
 }
 
-"""A fabric of N minicolumns."""
+"""A fabric of N cache records."""
 open struct Fabric[N: Usize] {
-    """The minicolumns of the fabric."""
-    erg columns: Array[Minicolumn, N],
+    """The cache records of the fabric."""
+    erg columns: Array[CacheRecord, N],
 }
 
-"""Set the marker of the first minicolumn to 41."""
+"""Set the marker of the first cache record to 41."""
 open verb write[N: Usize](ins fabric: Fabric[N]) { fabric.columns[0u32].marker = 41u8; }
 
-"""Build a fabric, set the marker of its first minicolumn through write, and return that marker."""
-open verb inspect[N: Usize]() -> u8 { erg fabric: Fabric[N] = Fabric[N] { columns: Array[Minicolumn, N](), }; write[N](fabric: ins fabric); return fabric.columns[0u32].marker; }
+"""Build a fabric, set the marker of its first cache record through write, and return that marker."""
+open verb inspect[N: Usize]() -> u8 { erg fabric: Fabric[N] = Fabric[N] { columns: Array[CacheRecord, N](), }; write[N](fabric: ins fabric); return fabric.columns[0u32].marker; }
 "#,
     )
     .expect("write pack-backed generic implementation");

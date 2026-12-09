@@ -1,10 +1,10 @@
 import {
-    open aie,
+    open app,
 };
 
 """
 Build two zeroed storages of different capacities, four and eight values, and
-return the sum of their `root` results through the opened `aie` facade. The
+return the sum of their `root` results through the opened `app` facade. The
 status shows that the same generic verb resolves for both capacities. It
 allocates nothing dynamically and has no side effects.
 """

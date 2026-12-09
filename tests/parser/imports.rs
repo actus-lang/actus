@@ -118,7 +118,7 @@ fn parses_qualified_call_and_type_names() {
 #[test]
 fn parses_qualified_type_names_inside_generic_arguments() {
     let source =
-        "verb main() -> Result[manifest::ManifestDescriptor, LogicalBrainError] { return 0; }";
+        "verb main() -> Result[manifest::ManifestDescriptor, LogicalStoreError] { return 0; }";
     let (tokens, errors) = scan(source);
     assert!(errors.is_empty(), "unexpected lexer errors: {errors:?}");
     parse(tokens).expect("qualified generic type names should parse");
@@ -126,7 +126,7 @@ fn parses_qualified_type_names_inside_generic_arguments() {
 
 #[test]
 fn parses_imported_qualified_type_names_inside_generic_arguments() {
-    let source = "import { open config, ie::persistence::manifest, ie::persistence::cache, }; verb main() -> Result[manifest::ManifestDescriptor, LogicalBrainError] { return 0; }";
+    let source = "import { open config, service::persistence::manifest, service::persistence::cache, }; verb main() -> Result[manifest::ManifestDescriptor, LogicalStoreError] { return 0; }";
     let (tokens, errors) = scan(source);
     assert!(errors.is_empty(), "unexpected lexer errors: {errors:?}");
     parse(tokens).expect("imported qualified generic type names should parse");
@@ -134,7 +134,7 @@ fn parses_imported_qualified_type_names_inside_generic_arguments() {
 
 #[test]
 fn parses_qualified_type_names_in_generic_result_constructors() {
-    let source = "verb main() -> Int { return Result[manifest::ManifestDescriptor, LogicalBrainError].Err(0); }";
+    let source = "verb main() -> Int { return Result[manifest::ManifestDescriptor, LogicalStoreError].Err(0); }";
     let (tokens, errors) = scan(source);
     assert!(errors.is_empty(), "unexpected lexer errors: {errors:?}");
     parse(tokens).expect("qualified generic result constructors should parse");

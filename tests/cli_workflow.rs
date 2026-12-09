@@ -327,16 +327,16 @@ fn check_validates_a_module_sibling_through_its_facade() {
 fn native_build_propagates_nested_generic_instances_through_an_imported_module() {
     let root =
         std::env::temp_dir().join(format!("actus-nested-generic-module-{}", unique_suffix()));
-    let module = root.join("src/aie");
+    let module = root.join("src/app");
     fs::create_dir_all(&module).expect("create module directory");
     fs::write(
         root.join("Actus.toml"),
         "[package]\nname = \"nested-generic-module\"\nversion = \"0.1.0\"\nedition = \"alpha\"\n",
     )
     .expect("write manifest");
-    fs::write(root.join("src/main.act"), "import { open aie };\n\"\"\"Entry point that builds a Storage of capacity 4 and returns the result of outer on it as Int.\"\"\"\nverb main() -> Int { erg storage: Storage[4] = Storage[4] { values: Array[u32, 4](), }; return outer(storage: ins storage) as Int; }\n")
+    fs::write(root.join("src/main.act"), "import { open app };\n\"\"\"Entry point that builds a Storage of capacity 4 and returns the result of outer on it as Int.\"\"\"\nverb main() -> Int { erg storage: Storage[4] = Storage[4] { values: Array[u32, 4](), }; return outer(storage: ins storage) as Int; }\n")
         .expect("write root source");
-    fs::write(module.join("aie.act"), "\"\"\"Re-export the engine module declarations for the fixture project.\"\"\" open engine;\n").expect("write module facade");
+    fs::write(module.join("app.act"), "\"\"\"Re-export the engine module declarations for the fixture project.\"\"\" open engine;\n").expect("write module facade");
     fs::write(
         module.join("engine.act"),
         "\"\"\"Fixed-capacity storage that holds N unsigned values for the fixture.\"\"\" open struct Storage[N: Usize] { \"\"\"The owned value array of the storage.\"\"\" erg values: Array[u32, N], } \"\"\"Borrow the storage through an exclusive ins loan and return its capacity N as an unsigned value.\"\"\" open verb inner[N: Usize](ins storage: Storage[N]) -> u32 { return N as u32; } \"\"\"Loan the storage through ins to inner and return the capacity value that inner reports.\"\"\" open verb outer[N: Usize](ins storage: Storage[N]) -> u32 { return inner(storage: ins storage); }\n",
@@ -358,7 +358,7 @@ fn native_build_propagates_nested_generic_instances_through_an_imported_module()
 #[test]
 fn native_build_propagates_nested_generics_through_a_child_facade() {
     let root = std::env::temp_dir().join(format!("actus-nested-generic-child-{}", unique_suffix()));
-    let child = root.join("src/aie/runtime");
+    let child = root.join("src/app/runtime");
     fs::create_dir_all(&child).expect("create child module directory");
     fs::write(
         root.join("Actus.toml"),
@@ -367,10 +367,10 @@ fn native_build_propagates_nested_generics_through_a_child_facade() {
     .expect("write manifest");
     fs::write(
         root.join("src/main.act"),
-        "import { open aie };\n\"\"\"Entry point that builds a Storage of capacity 4 and returns the result of outer on it as Int.\"\"\"\nverb main() -> Int { erg storage: Storage[4] = Storage[4] { values: Array[u32, 4](), }; return outer(storage: ins storage) as Int; }\n",
+        "import { open app };\n\"\"\"Entry point that builds a Storage of capacity 4 and returns the result of outer on it as Int.\"\"\"\nverb main() -> Int { erg storage: Storage[4] = Storage[4] { values: Array[u32, 4](), }; return outer(storage: ins storage) as Int; }\n",
     )
     .expect("write root source");
-    fs::write(root.join("src/aie/aie.act"), "\"\"\"Re-export the runtime module declarations for the fixture project.\"\"\" open runtime;\n").expect("write parent facade");
+    fs::write(root.join("src/app/app.act"), "\"\"\"Re-export the runtime module declarations for the fixture project.\"\"\" open runtime;\n").expect("write parent facade");
     fs::write(child.join("runtime.act"), "\"\"\"Re-export the engine module declarations for the fixture project.\"\"\" open engine;\n").expect("write child facade");
     fs::write(
         child.join("engine.act"),
