@@ -26,14 +26,17 @@ struct IfOwnerInput<'a> {
     arms: Vec<IfArm>,
     /// The scalars declared outside that a branch writes (REQ-CG-0010).
     carried: Vec<CarriedBinding>,
-    /// The condition blocks of `else if` arms, which produce no value.
-    tests: Vec<BackendBlock>,
+    /// The blocks that hand no value to the merge: the condition blocks of
+    /// `else if` arms and the arms that leave with `return`, `break` or
+    /// `continue`.
+    valueless: Vec<BackendBlock>,
 }
 
 impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
     /// Lowers `erg name = if ..` with real branches, and merges the state
-    /// that the taken branch leaves the scalars it writes in.
-    /// REQ-CG-0009, REQ-CG-0010
+    /// that the taken branch leaves the scalars it writes in. An arm that
+    /// leaves with `return`, `break` or `continue` hands no value to the merge.
+    /// REQ-CG-0009, REQ-CG-0010, REQ-CG-0011, BUG-0226
     pub(super) fn lower_if_owner_statement(
         &mut self,
         id: BackendBlockId,
@@ -55,16 +58,12 @@ impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
         let else_id = self.allocate_block();
         append_if_owner_branch(&mut instructions, condition, then_id, else_id, *span);
         let carried = self.if_value_carried(then_branch, else_branch.as_ref());
-        let mut arms = vec![self.lower_if_arm(then_id, then_branch, *span, &carried)?];
-        let mut tests = Vec::new();
-        let returning_else = self.lower_owner_else(
-            else_id,
-            else_branch.as_ref(),
-            *span,
-            &carried,
-            (&mut arms, &mut tests),
-        )?;
-        let input = IfOwnerInput {
+        let (mut arms, mut valueless) = (Vec::new(), Vec::new());
+        let lowered = (&mut arms, &mut valueless);
+        self.lower_owner_arm(then_id, then_branch, *span, &carried, lowered)?;
+        let lowered = (&mut arms, &mut valueless);
+        self.lower_owner_else(else_id, else_branch.as_ref(), *span, &carried, lowered)?;
+        self.finish_if_owner(IfOwnerInput {
             id,
             block,
             index,
@@ -76,96 +75,53 @@ impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
             instructions,
             arms,
             carried,
-            tests,
-        };
-        match returning_else {
-            Some(branch) => self.finish_if_owner_return(input, else_id, branch),
-            None => self.finish_if_owner(input),
-        }
+            valueless,
+        })
     }
 
-    /// Lowers the `else` of an owner `if` into `arms` and `tests`, or returns
-    /// the `else` block when it ends with `return` and so produces no value.
-    fn lower_owner_else<'a>(
+    /// Lowers the `else` of an owner `if` into `arms` and `valueless`.
+    fn lower_owner_else(
         &mut self,
         else_id: BackendBlockId,
-        else_branch: Option<&'a IfBranch>,
+        else_branch: Option<&IfBranch>,
         span: SourceSpan,
         carried: &[CarriedBinding],
-        (arms, tests): (&mut Vec<IfArm>, &mut Vec<BackendBlock>),
-    ) -> Result<Option<&'a Block>, BackendContractError> {
+        lowered: (&mut Vec<IfArm>, &mut Vec<BackendBlock>),
+    ) -> Result<(), BackendContractError> {
         match else_branch {
-            Some(IfBranch::Block(branch))
-                if matches!(branch.statements.last(), Some(Stmt::Return { .. })) =>
-            {
-                Ok(Some(branch))
-            }
             Some(IfBranch::Block(branch)) => {
-                arms.push(self.lower_if_arm(else_id, branch, span, carried)?);
-                Ok(None)
+                self.lower_owner_arm(else_id, branch, span, carried, lowered)
             }
             Some(IfBranch::ElseIf(nested)) => {
-                self.lower_else_if_arms(else_id, nested, carried, (arms, tests))?;
-                Ok(None)
+                self.lower_else_if_arms(else_id, nested, carried, lowered)
             }
             None => Err(unsupported(span, "value-producing if requires an else branch")),
         }
     }
 
-    /// Finishes an owner `if` whose only value arm is `then`; its `else`
-    /// branch, `else_branch` at block `else_id`, returns from the verb.
-    fn finish_if_owner_return(
+    /// Lowers one arm of an `if` value: into `arms` with the value it hands to
+    /// the merge, or, when it leaves with `return`, `break` or `continue`, into
+    /// `valueless`, from the state the scalars had before the conditional. The
+    /// arm that leaves takes no part in the value; its exit runs only when it
+    /// is taken.
+    /// REQ-CG-0009, REQ-CG-0011, BUG-0226
+    fn lower_owner_arm(
         &mut self,
-        input: IfOwnerInput<'_>,
-        else_id: BackendBlockId,
-        else_branch: &Block,
-    ) -> Result<BackendBlock, BackendContractError> {
-        let IfOwnerInput {
-            id,
-            block,
-            index,
-            name,
-            declared_type,
-            span,
-            fallthrough,
-            merge_id,
-            instructions,
-            arms,
-            carried,
-            ..
-        } = input;
-        let Some((mut then_block, then_value, then_state)) = arms.into_iter().next() else {
-            return Err(unsupported(span, "if owner has no value arm"));
-        };
-        let else_block = self.return_branch(else_id, else_branch, span)?;
-        let result_type = self
-            .provider
-            .value_type(then_value)
-            .ok_or_else(|| unsupported(span, "if branch result type is unavailable"))?;
-        let result = self.provider.allocate_value(result_type);
-        self.provider.copy_value_metadata(then_value, result);
-        let state_parameters = self.merge_state_parameters(&carried, span);
-        let mut merge_instructions = Vec::new();
-        self.provider.bind_owner(name, result, declared_type, span, &mut merge_instructions)?;
-        let continuation =
-            Block { statements: block.statements[index + 1..].to_vec(), span: block.span };
-        let mut continuation_block =
-            self.lower_block_in_scope(merge_id, &continuation, fallthrough)?;
-        continuation_block.parameters =
-            merge_parameters(result, result_type, state_parameters, span);
-        continuation_block.instructions.splice(0..0, merge_instructions);
-        let then_arguments = state_arguments(&carried, &then_state, span);
-        append_if_owner_jump(
-            &mut then_block,
-            merge_id,
-            (then_value, result_type),
-            then_arguments,
-            span,
-        );
-        self.blocks.push(continuation_block);
-        self.blocks.push(then_block);
-        self.blocks.push(else_block);
-        Ok(BackendBlock { parameters: Vec::new(), id, instructions })
+        id: BackendBlockId,
+        branch: &Block,
+        span: SourceSpan,
+        carried: &[CarriedBinding],
+        (arms, valueless): (&mut Vec<IfArm>, &mut Vec<BackendBlock>),
+    ) -> Result<(), BackendContractError> {
+        if arm_leaves(branch) {
+            let (block, _) = self.lower_arm_with_state(carried, |lowering| {
+                lowering.return_branch(id, branch, span)
+            })?;
+            valueless.push(block);
+        } else {
+            arms.push(self.lower_if_arm(id, branch, span, carried)?);
+        }
+        Ok(())
     }
 
     /// Integer branch values of different types: an unsuffixed literal takes
@@ -225,8 +181,11 @@ impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
             instructions,
             mut arms,
             carried,
-            tests,
+            valueless,
         } = input;
+        if arms.is_empty() {
+            return Err(unsupported(span, "if owner has no value arm"));
+        }
         let literal_typed = self.unify_integer_arms(&mut arms, span)?;
         let first_value = arms[0].1;
         let result_type = self
@@ -252,7 +211,7 @@ impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
             merge_parameters(result, result_type, state_parameters, span);
         continuation_block.instructions.splice(0..0, merge_instructions);
         self.blocks.push(continuation_block);
-        self.blocks.extend(tests);
+        self.blocks.extend(valueless);
         for (mut arm, value, state) in arms {
             let arguments = state_arguments(&carried, &state, span);
             append_if_owner_jump(&mut arm, merge_id, (value, result_type), arguments, span);
@@ -269,7 +228,7 @@ impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
         test_id: BackendBlockId,
         nested: &Expr,
         carried: &[CarriedBinding],
-        (arms, tests): (&mut Vec<IfArm>, &mut Vec<BackendBlock>),
+        (arms, valueless): (&mut Vec<IfArm>, &mut Vec<BackendBlock>),
     ) -> Result<(), BackendContractError> {
         let Expr::If { condition, then_branch, else_branch, span } = nested else {
             return Err(unsupported(crate::parser::expression_span(nested), "`else if` expected"));
@@ -279,18 +238,9 @@ impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
         let then_id = self.allocate_block();
         let next_id = self.allocate_block();
         append_if_owner_branch(&mut instructions, condition, then_id, next_id, *span);
-        tests.push(BackendBlock { parameters: Vec::new(), id: test_id, instructions });
-        arms.push(self.lower_if_arm(then_id, then_branch, *span, carried)?);
-        match else_branch {
-            Some(IfBranch::Block(block)) => {
-                arms.push(self.lower_if_arm(next_id, block, *span, carried)?);
-                Ok(())
-            }
-            Some(IfBranch::ElseIf(next)) => {
-                self.lower_else_if_arms(next_id, next, carried, (arms, tests))
-            }
-            None => Err(unsupported(*span, "value-producing if requires an else branch")),
-        }
+        valueless.push(BackendBlock { parameters: Vec::new(), id: test_id, instructions });
+        self.lower_owner_arm(then_id, then_branch, *span, carried, (arms, valueless))?;
+        self.lower_owner_else(next_id, else_branch.as_ref(), *span, carried, (arms, valueless))
     }
 
     /// Lowers one branch of an `if` value with the state it leaves the
@@ -414,6 +364,16 @@ impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
         }
         self.lower_block(id, &branch, None)
     }
+}
+
+/// Whether an arm leaves with `return`, `break` or `continue` as its last
+/// statement, so it never hands a value to the conditional it is an arm of.
+/// REQ-CG-0011, BUG-0226
+pub(super) fn arm_leaves(arm: &Block) -> bool {
+    matches!(
+        arm.statements.last(),
+        Some(Stmt::Return { .. } | Stmt::Break { .. } | Stmt::Continue { .. })
+    )
 }
 
 /// The parameters of the merge block: the value of the `if`, then the state

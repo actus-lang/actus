@@ -389,6 +389,10 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
         Ok((BackendBlock { parameters, id: current, instructions }, Some((current, value))))
     }
 
+    /// Lowers the block arm of a `case` value: its statements, then its
+    /// value, or, for an arm that leaves with `return`, `break` or `continue`,
+    /// its statements only, as an arm that hands no value to the merge.
+    /// REQ-CG-0011, BUG-0226
     fn lower_case_value_block(
         &mut self,
         id: BackendBlockId,
@@ -401,7 +405,7 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
         let Some(last) = block.statements.last() else {
             return Err(unsupported(span, "case value block is empty"));
         };
-        if matches!(last, Stmt::Return { .. }) {
+        if super::super::super::value::arm_leaves(block) {
             let mut tail =
                 self.lower_arm_statements(id, &block.statements, branch.span, instructions)?;
             self.provider.exit_scope(branch.span, &mut tail.instructions)?;

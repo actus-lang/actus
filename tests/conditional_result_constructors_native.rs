@@ -237,3 +237,133 @@ fn a_return_in_a_case_value_arm_of_any_place_returns_from_the_verb() {
         assert_clean_run(label, &program("i64", "Int", body), "107\n103\n");
     }
 }
+
+/// An arm of an `if` value that ends with `return` hands no value to the `if`: it returns from
+/// the verb, and the other arm's value reaches the place. As the then arm or an arm in the middle
+/// of an `else if` chain, after statements of its own, nested in another arm, and with the `if`
+/// in an owner, an assignment and an operand.
+///
+/// REQ-CG-0009, REQ-CG-0011, BUG-0226
+#[test]
+fn an_if_value_arm_that_returns_hands_no_value() {
+    for (label, body) in [
+        (
+            "then-returns",
+            "erg x: Result[u8, Int] = if c { return Ok(7); } else { Ok(3) }; \
+             return case x { Result.Ok(n) => Ok(n as i64), Result.Err(e) => Err(e), };",
+        ),
+        (
+            "statements-then-return",
+            "erg x = if c { erg y: i64 = 7; return Ok(y); } else { 3 }; return Ok(x as i64);",
+        ),
+        ("unannotated", "erg x = if c { return Ok(7); } else { 3 }; return Ok(x as i64);"),
+        (
+            "else-if-middle",
+            "erg x = if d { 3 } else if c { return Ok(7); } else { 4 }; return Ok(x as i64);",
+        ),
+        (
+            "else-if-first",
+            "erg x = if c { return Ok(7); } else if d { 3 } else { 4 }; return Ok(x as i64);",
+        ),
+        (
+            "nested",
+            "erg x = if d { 3 } else { if c { return Ok(7); } else { 4 } }; return Ok(x as i64);",
+        ),
+        ("assigned", "erg x: Int = 0; x = if c { return Ok(7); } else { 3 }; return Ok(x as i64);"),
+        ("operand", "erg x = 1 + if c { return Ok(7); } else { 2 }; return Ok(x as i64);"),
+    ] {
+        assert_clean_run(label, &program("i64", "Int", body), "107\n103\n");
+    }
+}
+
+/// An arm of an `if` value or a `case` value that ends with `break` or `continue` leaves the
+/// loop or goes to its next round and hands no value; the other arm's value reaches the owner.
+///
+/// REQ-CG-0009, REQ-CG-0011, BUG-0226
+#[test]
+fn a_conditional_value_arm_that_breaks_or_continues_hands_no_value() {
+    for (label, body, expected) in [
+        (
+            "if-break",
+            "erg n: Int = 0; loop { erg x = if c { break; } else { 3 }; n = x; break; } \
+             return Ok(n as i64);",
+            "100\n103\n",
+        ),
+        (
+            "if-break-else",
+            "erg n: Int = 0; loop { erg x = if d { 3 } else { break; }; n = x; break; } \
+             return Ok(n as i64);",
+            "100\n103\n",
+        ),
+        (
+            "if-break-assigned",
+            "erg x: Int = 0; loop { x = if c { break; } else { 3 }; break; } return Ok(x as i64);",
+            "100\n103\n",
+        ),
+        (
+            "if-continue",
+            "erg n: Int = 0; repeat erg i in 0 .. 3 { \
+             erg x = if i == 1 { continue; } else { i }; n += x; } return Ok(n as i64);",
+            "102\n102\n",
+        ),
+        (
+            "case-break",
+            "erg n: Int = 0; loop { erg x = case c { true => { break; }, false => 3, }; n = x; \
+             break; } return Ok(n as i64);",
+            "100\n103\n",
+        ),
+        (
+            "case-continue",
+            "erg n: Int = 0; repeat erg i in 0 .. 3 { \
+             erg x = case i { 1 => { continue; }, _ => i, }; n += x; } return Ok(n as i64);",
+            "102\n102\n",
+        ),
+    ] {
+        assert_clean_run(label, &program("i64", "Int", body), expected);
+    }
+}
+
+/// An arm that leaves releases the owners it declared and those of the loop it leaves, an owned
+/// payload of the other arm moves into the owner once, and a scalar that the arm wrote before it
+/// leaves has the value it wrote.
+///
+/// REQ-CG-0009, REQ-CG-0010, BUG-0226
+#[test]
+fn an_if_value_arm_that_leaves_releases_its_owners_and_keeps_its_state() {
+    for (label, body, expected) in [
+        (
+            "owned-return",
+            "erg b = Buffer[2]; erg x = if c { erg t = Buffer[4]; \
+             return Ok(buffer_length(buffer: abs t) as i64); } else { erg u = Buffer[1]; \
+             buffer_length(buffer: abs u) }; return Ok((x + buffer_length(buffer: abs b)) as i64);",
+            "104\n103\n",
+        ),
+        (
+            "owned-break",
+            "erg n: Int = 0; loop { erg t = Buffer[3]; erg x = if c { erg u = Buffer[4]; break; } \
+             else { buffer_length(buffer: abs t) }; n = x; break; } return Ok(n as i64);",
+            "100\n103\n",
+        ),
+        (
+            "owned-payload",
+            "erg r: Result[Buffer, Int] = if c { return Ok(9); } else { Ok(Buffer[5]) }; \
+             return case r { Result.Ok(b) => Ok(buffer_length(buffer: abs b) as i64), \
+             Result.Err(e) => Err(e), };",
+            "109\n105\n",
+        ),
+        (
+            "state-return",
+            "erg n: Int = 0; erg x = if c { n = 5; return Ok(n as i64); } else { n = 4; 3 }; \
+             return Ok((x + n) as i64);",
+            "105\n107\n",
+        ),
+        (
+            "state-break",
+            "erg n: Int = 0; erg m: Int = 0; loop { erg x = if c { n = 5; break; } \
+             else { n = 4; 3 }; m = x; break; } return Ok((m + n) as i64);",
+            "105\n107\n",
+        ),
+    ] {
+        assert_clean_run(label, &program("i64", "Int", body), expected);
+    }
+}
