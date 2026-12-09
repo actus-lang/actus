@@ -25,6 +25,18 @@ pub(in crate::modules::aggregation) fn validate_import_visibility(
     // name does (`dynamic R` parameters, bounds, `perform R for T`).
     let private_types = private_names(unit, &["struct", "pack", "enum", "role"]);
     let private_constants = private_names(unit, &["const"]);
+    let own_types = own_names(program, &["struct", "pack", "enum", "role"]);
+    let own_constants = own_names(program, &["const"]);
+    let context = expression_checks::VisibilityContext {
+        private_verbs: &private_verbs,
+        private_types: &private_types,
+        private_constants: &private_constants,
+        module_path,
+        namespace,
+        own_types: &own_types,
+        own_constants: &own_constants,
+        unit,
+    };
     for declaration in &program.declarations {
         let block = match declaration {
             TopLevelDecl::Verb(verb) => Some(&verb.body),
@@ -32,17 +44,9 @@ pub(in crate::modules::aggregation) fn validate_import_visibility(
             _ => None,
         };
         if let Some(block) = block {
-            expression_checks::check_block(
-                block,
-                &private_verbs,
-                &private_types,
-                &private_constants,
-                module_path,
-                namespace,
-                unit,
-            )?;
+            expression_checks::check_block(block, &context)?;
         }
-        check_signatures(declaration, &private_types, module_path, namespace, unit)?;
+        check_signatures(declaration, &context)?;
     }
     Ok(())
 }
@@ -50,16 +54,14 @@ pub(in crate::modules::aggregation) fn validate_import_visibility(
 /// Rejects private types and roles of the imported unit in the importer's
 /// declaration signatures: parameters, returns, fields, generic bounds and
 /// `perform` headers. A type written through the importer's namespace,
-/// `m::Secret`, is the type `Secret` of the unit (BUG-0247).
-/// REQ-MOD-0020
+/// `m::Secret`, is the type `Secret` of the unit (BUG-0247); an unqualified
+/// name of a type the importer declares itself is that type (BUG-0254).
+/// REQ-MOD-0020, REQ-MOD-0021
 fn check_signatures(
     declaration: &TopLevelDecl,
-    private: &HashSet<String>,
-    module_path: &str,
-    namespace: Option<&str>,
-    unit: &ModuleUnit,
+    context: &expression_checks::VisibilityContext<'_>,
 ) -> Result<(), ModuleError> {
-    let check = |ty: &TypeName| check_type_tree(ty, private, module_path, namespace, unit);
+    let check = |ty: &TypeName| check_type_tree(ty, context);
     let check_callable = |generics: &[GenericParam], params: &[Param], ret: Option<&ReturnType>| {
         generics.iter().try_for_each(|generic| check_generic(generic, &check))?;
         params.iter().try_for_each(|param| check(&param.ty))?;
@@ -88,8 +90,7 @@ fn check_signatures(
             })
         }
         TopLevelDecl::Perform(perform) => {
-            let role = unqualified(&perform.role_name, namespace);
-            reject_private(role, private, module_path, unit, perform.span)?;
+            check_imported_type(&perform.role_name, context, perform.span)?;
             check(&perform.target)?;
             perform.methods.iter().try_for_each(|method| {
                 check_callable(
@@ -112,15 +113,53 @@ fn check_generic(
 
 fn check_type_tree(
     ty: &TypeName,
-    private: &HashSet<String>,
-    module_path: &str,
-    namespace: Option<&str>,
-    unit: &ModuleUnit,
+    context: &expression_checks::VisibilityContext<'_>,
 ) -> Result<(), ModuleError> {
-    reject_private(unqualified(&ty.name, namespace), private, module_path, unit, ty.span)?;
-    ty.arguments
+    check_imported_type(&ty.name, context, ty.span)?;
+    ty.arguments.iter().try_for_each(|argument| check_type_tree(argument, context))
+}
+
+fn check_imported_type(
+    name: &str,
+    context: &expression_checks::VisibilityContext<'_>,
+    span: SourceSpan,
+) -> Result<(), ModuleError> {
+    let own = |name: &str| context.own_types.contains(name);
+    match imported_spelling(name, context.namespace, own) {
+        Some(name) => {
+            reject_private(name, context.private_types, context.module_path, context.unit, span)
+        }
+        None => Ok(()),
+    }
+}
+
+/// The name of a declaration of the imported unit that `name` may spell: the
+/// member of `namespace::member`, or `name` itself unless it is unqualified
+/// and `own` says the importer declares it. An importer's own declaration
+/// wins over a private one of the imported unit with the same name, so it is
+/// never reported as private (BUG-0254).
+/// REQ-MOD-0020, REQ-MOD-0021
+pub(super) fn imported_spelling<'a>(
+    name: &'a str,
+    namespace: Option<&str>,
+    own: impl Fn(&str) -> bool,
+) -> Option<&'a str> {
+    match name.rsplit_once("::") {
+        Some((qualifier, member)) if namespace == Some(qualifier) => Some(member),
+        None if own(name) => None,
+        _ => Some(name),
+    }
+}
+
+/// The names of the importer's own declarations of the given kinds.
+fn own_names(program: &Program, kinds: &[&str]) -> HashSet<String> {
+    program
+        .declarations
         .iter()
-        .try_for_each(|argument| check_type_tree(argument, private, module_path, namespace, unit))
+        .filter_map(|declaration| super::super::validation::export_identity(declaration))
+        .filter(|(declaration_kind, _)| kinds.contains(declaration_kind))
+        .map(|(_, name)| name)
+        .collect()
 }
 
 /// Strips the importer's own namespace from `namespace::member`, so that a

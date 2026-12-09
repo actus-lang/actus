@@ -196,3 +196,84 @@ fn a_qualified_open_type_stays_accepted() {
     fs::remove_dir_all(&root).expect("remove fixture");
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
 }
+
+/// Programs that declare a type of the name of a private type of `m` and
+/// write it unqualified. The name is the importer's own declaration, so each
+/// is accepted.
+const OWN_TYPES: &[(&str, &str)] = &[
+    (
+        "own-enum",
+        "import m;\nenum Secret { Mine, Other, }\n\
+         verb pick(abs s: Secret) -> Int { return case s { Secret.Mine => 1, Secret.Other => 2, }; }\n\
+         verb fresh() -> Secret { return Secret.Other; }\n\
+         verb main() {\n    erg x: Secret = Secret.Mine;\n    drop(x);\n    \
+         erg y = Option[Secret].None;\n    drop(y);\n    erg z = fresh();\n    \
+         println(int: pick(s: abs z));\n}\n",
+    ),
+    (
+        "own-struct",
+        "import m;\nstruct Hush { a: Int, }\nstruct Outer { inner: Hush, }\n\
+         verb main() {\n    erg h = Outer { inner: Hush { a: 1, }, };\n    println(int: h.inner.a);\n}\n",
+    ),
+    (
+        "own-role",
+        "import m;\nrole Quiet { verb q(abs self: Self) -> Int; }\nstruct W { a: Int, }\n\
+         perform Quiet for W { verb q(abs self: W) -> Int { return self.a; } }\n\
+         verb ask[T: Quiet](abs t: T) -> Int { return q(self: abs t); }\nverb main() {}\n",
+    ),
+];
+
+/// REQ-MOD-0021, BUG-0254
+#[test]
+fn an_own_type_wins_over_a_private_type_of_the_same_name() {
+    for (label, main) in OWN_TYPES {
+        let root = project(label, main);
+        let output = check(&root);
+        fs::remove_dir_all(&root).expect("remove fixture");
+        assert!(output.status.success(), "{label}: {}", String::from_utf8_lossy(&output.stderr));
+    }
+}
+
+/// REQ-MOD-0021, BUG-0254
+#[test]
+fn an_own_constant_wins_over_a_private_constant_of_the_same_name() {
+    let main = "import m;\nconst K: Int = 5;\nverb main() {\n    println(int: K);\n}\n";
+    let root = project("own-constant", main);
+    fs::write(root.join("src/m/f.act"), format!("{MODULE}const K: Int = 3;\n"))
+        .expect("write module");
+    let output = check(&root);
+    fs::remove_dir_all(&root).expect("remove fixture");
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+}
+
+/// A name that resolves to the private declaration stays private: written
+/// through the namespace next to an own type of that name, or unqualified
+/// without one.
+/// REQ-MOD-0020, REQ-MOD-0021, BUG-0254
+#[test]
+fn a_name_that_resolves_to_the_private_type_stays_private() {
+    for (label, main, location) in [
+        (
+            "qualified-beside-own",
+            "import m;\nenum Secret { Mine, }\nverb main() { erg x: m::Secret = Secret.Mine; }\n",
+            "3:15",
+        ),
+        (
+            "qualified-constructor-beside-own",
+            "import m;\nenum Secret { Mine, }\nverb main() { erg x = m::Secret.Hidden; drop(x); }\n",
+            "3:23",
+        ),
+        (
+            "unqualified-without-own",
+            "import m;\nverb main() { erg x = Secret.Hidden; drop(x); }\n",
+            "2:23",
+        ),
+    ] {
+        let line = first_error(label, main);
+        assert_eq!(
+            line,
+            format!("src/main.act: error[E1109] at {location}: {}", private("Secret")),
+            "{label}"
+        );
+    }
+}

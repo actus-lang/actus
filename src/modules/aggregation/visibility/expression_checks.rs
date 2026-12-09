@@ -5,35 +5,27 @@ use crate::ast::{Block, CaseBody, Expr, IfBranch, Stmt};
 use super::super::types::ModuleError;
 use super::super::unit::ModuleUnit;
 
-struct VisibilityContext<'a> {
-    private_verbs: &'a HashSet<String>,
-    private_types: &'a HashSet<String>,
-    private_constants: &'a HashSet<String>,
-    module_path: &'a str,
+pub(super) struct VisibilityContext<'a> {
+    pub(super) private_verbs: &'a HashSet<String>,
+    pub(super) private_types: &'a HashSet<String>,
+    pub(super) private_constants: &'a HashSet<String>,
+    pub(super) module_path: &'a str,
     /// The local namespace the importer binds for this module, so a
     /// qualified call `namespace::verb` is checked like an unqualified one.
-    namespace: Option<&'a str>,
-    unit: &'a ModuleUnit,
+    pub(super) namespace: Option<&'a str>,
+    /// The types and the constants the importer declares itself: an
+    /// unqualified name of one of them names that declaration, never a
+    /// private one of the imported unit (BUG-0254).
+    pub(super) own_types: &'a HashSet<String>,
+    pub(super) own_constants: &'a HashSet<String>,
+    pub(super) unit: &'a ModuleUnit,
 }
 
 pub(super) fn check_block(
     block: &Block,
-    private_verbs: &HashSet<String>,
-    private_types: &HashSet<String>,
-    private_constants: &HashSet<String>,
-    module_path: &str,
-    namespace: Option<&str>,
-    unit: &ModuleUnit,
+    context: &VisibilityContext<'_>,
 ) -> Result<(), ModuleError> {
-    let context = VisibilityContext {
-        private_verbs,
-        private_types,
-        private_constants,
-        module_path,
-        namespace,
-        unit,
-    };
-    check_block_with_context(block, &context)
+    check_block_with_context(block, context)
 }
 
 fn check_block_with_context(
@@ -45,13 +37,7 @@ fn check_block_with_context(
             Stmt::OwnerDecl { initializer, ty, resolved_type, span, .. } => {
                 match (resolved_type, ty) {
                     (Some(type_name), _) => check_type(type_name, context, *span)?,
-                    (None, Some(type_name)) => super::check_type_name(
-                        unqualified(type_name, context),
-                        context.private_types,
-                        context.module_path,
-                        context.unit,
-                        *span,
-                    )?,
+                    (None, Some(type_name)) => check_type_name(type_name, context, *span)?,
                     (None, None) => {}
                 }
                 check_expr_with_context(initializer, context)?;
@@ -112,13 +98,20 @@ fn check_expr_with_context(
         Expr::FieldAccess { .. } | Expr::Index { .. } => check_access(expression, context)?,
         Expr::Case { .. } => check_case(expression, context)?,
         Expr::If { .. } => check_if_expression(expression, context)?,
-        Expr::Identifier { name, span } => super::reject_private(
-            unqualified(name, context),
-            &context.private_types.union(context.private_constants).cloned().collect(),
-            context.module_path,
-            context.unit,
-            *span,
-        )?,
+        Expr::Identifier { name, span } => {
+            let own = |name: &str| {
+                context.own_types.contains(name) || context.own_constants.contains(name)
+            };
+            if let Some(name) = super::imported_spelling(name, context.namespace, own) {
+                super::reject_private(
+                    name,
+                    &context.private_types.union(context.private_constants).cloned().collect(),
+                    context.module_path,
+                    context.unit,
+                    *span,
+                )?;
+            }
+        }
         Expr::Integer { .. }
         | Expr::BoolLiteral { .. }
         | Expr::BufferLiteral { .. }
@@ -139,17 +132,33 @@ fn check_type(
     context: &VisibilityContext<'_>,
     span: crate::lexer::SourceSpan,
 ) -> Result<(), ModuleError> {
-    super::check_type_name(
-        unqualified(&type_name.name, context),
-        context.private_types,
-        context.module_path,
-        context.unit,
-        span,
-    )?;
+    check_type_name(&type_name.name, context, span)?;
     type_name
         .arguments
         .iter()
         .try_for_each(|argument| check_type(argument, context, written_span(argument, span)))
+}
+
+/// Rejects `name` written in a type position when it names a private type of
+/// the imported unit: through the importer's namespace, or unqualified when
+/// the importer declares no type of that name itself (BUG-0247, BUG-0254).
+/// REQ-MOD-0020, REQ-MOD-0021
+fn check_type_name(
+    name: &str,
+    context: &VisibilityContext<'_>,
+    span: crate::lexer::SourceSpan,
+) -> Result<(), ModuleError> {
+    let own = |name: &str| context.own_types.contains(name);
+    match super::imported_spelling(name, context.namespace, own) {
+        Some(name) => super::check_type_name(
+            name,
+            context.private_types,
+            context.module_path,
+            context.unit,
+            span,
+        ),
+        None => Ok(()),
+    }
 }
 
 /// Rejects a private type of the imported unit that `type_name` writes
@@ -232,8 +241,7 @@ fn check_struct_literal(
     context: &VisibilityContext<'_>,
 ) -> Result<(), ModuleError> {
     let Expr::StructLit { name, span, fields, .. } = expression else { unreachable!() };
-    let name = unqualified(name, context);
-    super::reject_private(name, context.private_types, context.module_path, context.unit, *span)?;
+    check_type_name(name, context, *span)?;
     for field in fields {
         check_expr_with_context(&field.value, context)?;
     }
@@ -327,13 +335,7 @@ fn check_pattern(
     context: &VisibilityContext<'_>,
 ) -> Result<(), ModuleError> {
     if let crate::ast::Pattern::Variant { enum_name, span, .. } = pattern {
-        super::reject_private(
-            unqualified(enum_name, context),
-            context.private_types,
-            context.module_path,
-            context.unit,
-            *span,
-        )?;
+        check_type_name(enum_name, context, *span)?;
     }
     Ok(())
 }
