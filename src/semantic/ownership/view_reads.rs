@@ -23,7 +23,8 @@ impl Analyzer {
     /// when the type of the path is a copy type.
     /// REQ-VIEW-0037: a struct, enum, pack, array or resource read by value through an `abs` view
     /// (`E1010`) or an `ins` loan (`E1082`) is rejected. REQ-DIAG-0003: the message names the path
-    /// and the fix. REQ-VIEW-0038: a scalar is not judged.
+    /// and the fix. REQ-VIEW-0038: a scalar is not judged. REQ-OWN-0083, BUG-0238: a field of a
+    /// type parameter's type is judged like an aggregate.
     pub(in crate::semantic) fn reject_move_out_of_view(
         &self,
         expression: &Expr,
@@ -36,7 +37,14 @@ impl Analyzer {
             Role::Ins => true,
             _ => return self.reject_move_out_of_element(expression, path, span),
         };
-        if !self.is_move_only_aggregate(expression) {
+        // A field whose type is a type parameter of the generic verb moves like an
+        // aggregate, so its read by value through the view is judged too.
+        let moves = if passes_through_element(expression) {
+            self.is_move_only_aggregate(expression)
+        } else {
+            self.moves_as_owned_value(expression)
+        };
+        if !moves {
             return Ok(());
         }
         let copyable = self

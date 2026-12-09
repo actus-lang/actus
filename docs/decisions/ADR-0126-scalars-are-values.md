@@ -177,3 +177,42 @@ guarded against.
 Rejected. An array is the largest aggregate in the language, and a hidden copy
 of it is both the data-flow defect ADR-0124 removes and a hidden cost. The
 written copy keeps every duplication visible.
+
+## 2026-12-09: a value of a type parameter in a plain field (bug #238)
+
+```actus
+verb g[T](dat t: T) { erg x = G[T] { v: t, n: 1, }; erg y = G[T] { v: t, n: 2, }; }
+verb h[T](dat x: G[T]) { erg a = x.v; }
+```
+
+`g` takes `t` as `dat` and is its owner. The struct literal hands `t` to the
+plain field `v` of `x`, so `x` holds it from then on and `t` holds nothing; the
+second literal has no participant left to take. REQ-OWN-0037 already says that
+a field initializer and an assignment move a value of type `T`, but the
+analyzer judged a plain field initializer and an assignment by the type of the
+value and knew only struct, enum, pack, array and resource types as types that
+move, so `t` stayed active. `h` owns `x` and takes its plain field `v` into a
+new owner `a`; a plain field is part of its struct and not an owner of its own
+(REQ-OWN-0020), so a struct-typed field in that place is `E1010`, but a field
+of type `T` was read as a value. Both
+programs passed `check`, and `build`, which analyzes each specialization again,
+stopped with the internal error "semantic validation invariant violated" once
+`T` was a struct.
+
+[REQ-OWN-0083] Inside a generic verb a plain field of type `T` is judged like a
+plain field of an aggregate type: an owning binding, an assignment, a
+`return`, a struct field, an enum payload and a `dat` argument that take it
+out of an owner are `E1010` (REQ-OWN-0020), and a read of it by value
+through an `abs` view or an `ins` loan is the `E1010` or `E1082` of a value
+read through a view (REQ-VIEW-0037). An `erg` field of type `T` moves out as
+any `erg` field does (REQ-OWN-0022), and an `abs` read of the field observes
+it. A const generic parameter is a number and is not judged.
+
+Newly rejected: a generic verb that places one value of type `T` in two plain
+struct fields, or assigns it to an owner, and uses it again is `E1005` at the
+second use, whatever `T` is instantiated with; a generic verb that takes a plain
+field of type `T` out of a generic struct is `E1010`. Both stopped `build` with
+an internal error when `T` was a struct, and built when every instantiation was
+a scalar. No program in the standard library, the examples or twin-e is
+affected. An element of type `T` read out of an array through a view is not
+changed by this note.

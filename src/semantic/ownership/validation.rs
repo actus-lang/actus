@@ -115,6 +115,8 @@ impl Analyzer {
     /// source is consumed as for an `erg` binding.
     /// REQ-OWN-0029: the source of a value stored into an owning slot moves, whether the type holds
     /// a resource or only plain data.
+    /// REQ-OWN-0083: a plain field of a type parameter's type is moved out like one of an aggregate
+    /// type, which is rejected.
     pub(in crate::semantic) fn consume_owned_source(
         &mut self,
         expression: &Expr,
@@ -124,7 +126,7 @@ impl Analyzer {
         self.reject_move_out_of_view(expression, span)?;
         if matches!(expression, Expr::FieldAccess { .. })
             && self.root_binding_index(expression).is_some()
-            && self.is_move_only_aggregate(expression)
+            && self.moves_as_owned_value(expression)
         {
             return self.move_dat_argument(expression, span, cause);
         }

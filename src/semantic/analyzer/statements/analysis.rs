@@ -132,14 +132,15 @@ impl Analyzer {
 
     /// Moves the source of a move-only value that an assignment stores into the owner
     /// `destination`. REQ-VIEW-0091, REQ-VIEW-0059, REQ-VIEW-0094, REQ-OWN-0005: an `abs` view or a
-    /// `ref` borrow is not such a source.
+    /// `ref` borrow is not such a source. REQ-OWN-0037, BUG-0238: a value of a type parameter's
+    /// type moves too.
     fn move_aggregate_assignment_source(
         &mut self,
         destination: &str,
         value: &Expr,
         span: SourceSpan,
     ) -> Result<(), super::super::errors::SemanticError> {
-        if !self.is_move_only_aggregate(value) {
+        if !self.moves_as_owned_value(value) {
             return Ok(());
         }
         self.reject_view_as_owner(value, span)?;
@@ -178,6 +179,18 @@ impl Analyzer {
             || self.struct_types.contains_key(head)
             || self.enum_types.contains_key(head)
             || self.pack_types.contains_key(head)
+    }
+
+    /// Whether `expression` moves when an owning place takes it: a move-only aggregate, or a
+    /// value whose type is a type parameter of the generic verb, which is checked once for the
+    /// worst case, an aggregate that holds a resource (ADR-0126).
+    /// REQ-OWN-0037, REQ-OWN-0029, REQ-OWN-0083, BUG-0238
+    pub(in crate::semantic) fn moves_as_owned_value(&self, expression: &Expr) -> bool {
+        self.is_move_only_aggregate(expression)
+            || self.expression_type_name(expression).is_some_and(|type_name| {
+                self.is_generic_parameter(&type_name)
+                    && !self.is_const_generic_parameter(&type_name)
+            })
     }
 
     /// A local binding cannot have the `ins` role: `ins` is an exclusive loan
