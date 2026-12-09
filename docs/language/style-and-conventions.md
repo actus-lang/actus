@@ -146,7 +146,9 @@ The following rules apply:
 - duplicate namespace names and alias collisions are compile errors;
 - module resolution is controlled by `Actus.toml` and the package graph;
 - imports must not depend on arbitrary unresolved filesystem paths;
-- circular imports must produce a deterministic diagnostic;
+- a cycle between import units (the top-level modules of a package and the
+  packages it depends on) produces a deterministic diagnostic (ADR-0150);
+  modules of one import unit may import each other;
 - only `open` declarations are visible across module boundaries.
 
 The module resolver and grouped import syntax are planned compiler features.
