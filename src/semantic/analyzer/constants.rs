@@ -51,20 +51,20 @@ impl Analyzer {
             let TopLevelDecl::Constant(constant) = declaration else { continue };
             self.validate_constant(constant)?;
         }
-        for name in self.constants.keys().cloned().collect::<Vec<_>>() {
-            if self.constant_has_cycle(&name, &mut Vec::new()) {
+        self.reject_constant_cycles(program)
+    }
+
+    /// Reports a cycle at the first declared constant that takes part in it, so the same program
+    /// always names the same constant (BUG-0260).
+    fn reject_constant_cycles(&self, program: &Program) -> Result<(), SemanticError> {
+        for declaration in &program.declarations {
+            let TopLevelDecl::Constant(constant) = declaration else { continue };
+            if self.constant_in_cycle(&constant.name) {
                 return Err(SemanticError {
-                    kind: SemanticErrorKind::Constant(ConstantError::Cycle { name: name.clone() }),
-                    span: program
-                        .declarations
-                        .iter()
-                        .find_map(|declaration| match declaration {
-                            TopLevelDecl::Constant(constant) if constant.name == name => {
-                                Some(constant.span)
-                            }
-                            _ => None,
-                        })
-                        .unwrap_or(crate::lexer::SourceSpan::new(0, 0)),
+                    kind: SemanticErrorKind::Constant(ConstantError::Cycle {
+                        name: constant.name.clone(),
+                    }),
+                    span: constant.span,
                 });
             }
         }
@@ -114,16 +114,23 @@ impl Analyzer {
         Ok(())
     }
 
-    fn constant_has_cycle(&self, name: &str, path: &mut Vec<String>) -> bool {
-        if path.iter().any(|entry| entry == name) {
-            return true;
+    /// Whether the initializer of `name` leads back to `name`. A constant that only uses a cycle of
+    /// other constants is not part of it.
+    fn constant_in_cycle(&self, name: &str) -> bool {
+        let mut pending = vec![name.to_owned()];
+        let mut visited = HashSet::new();
+        while let Some(current) = pending.pop() {
+            let Some(initializer) = self.constant_initializers.get(&current) else { continue };
+            for dependency in constant_dependencies(initializer, &self.constants) {
+                if dependency == name {
+                    return true;
+                }
+                if visited.insert(dependency.clone()) {
+                    pending.push(dependency);
+                }
+            }
         }
-        let Some(initializer) = self.constant_initializers.get(name) else { return false };
-        path.push(name.to_owned());
-        let dependencies = constant_dependencies(initializer, &self.constants);
-        let cycle = dependencies.iter().any(|dependency| self.constant_has_cycle(dependency, path));
-        path.pop();
-        cycle
+        false
     }
 }
 

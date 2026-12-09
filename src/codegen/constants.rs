@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::ops::Deref;
 
@@ -9,10 +10,11 @@ use crate::lexer::SourceSpan;
 
 /// The constants of a program and the names of its types. A name that is a declared type is a
 /// spelling (`left::Header`) and keeps its qualifier; any other qualifier is dropped from a type
-/// name.
+/// name. `expanding` holds the constants whose values are being inlined, outermost first.
 struct Inlining {
     values: HashMap<String, Expr>,
     declared: HashSet<String>,
+    expanding: RefCell<Vec<String>>,
 }
 
 impl Deref for Inlining {
@@ -50,7 +52,7 @@ pub(super) fn inline_constants(program: &mut Program) {
             _ => None,
         })
         .collect::<HashSet<_>>();
-    let constants = Inlining { values: constants, declared };
+    let constants = Inlining { values: constants, declared, expanding: RefCell::default() };
     for declaration in &mut program.declarations {
         inline_declaration_types(declaration, &constants);
         match declaration {
@@ -228,13 +230,19 @@ fn inline_place(place: &mut Place, constants: &Inlining) {
     }
 }
 
+/// Replaces each constant name with its value. A name met again inside its own value is a cycle
+/// (BUG-0260): it is left as written, so the inlining ends and the analysis of the declarations
+/// reports the cycle with E1118 instead of the compiler overflowing its stack.
 fn inline_expression(expression: &mut Expr, constants: &Inlining) {
     if let Expr::Identifier { name, span } = expression
+        && !constants.expanding.borrow().contains(name)
         && let Some(replacement) = constants.get(name)
     {
         let use_site = *span;
+        constants.expanding.borrow_mut().push(name.clone());
         *expression = replacement.clone();
         inline_expression(expression, constants);
+        constants.expanding.borrow_mut().pop();
         relocate_to_use_site(expression, use_site);
         return;
     }
