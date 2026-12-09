@@ -602,3 +602,35 @@ and a large struct, after a move into a binding, a field, a struct literal, an
 after `drop`, and inside every loop form together with the copy that the loop
 header makes of its carried values (REQ-CG-0023). No program changes its check
 result.
+
+### 2026-12-09: a struct literal reads its owner before it writes it (bug #245)
+
+```actus
+erg x = P { a: 1, b: 2, };
+x = P { a: x.b, b: x.a, };
+```
+
+The assignment is one action with one participant: `x`, the active owner
+(`erg`), is given a new value made from the value it holds. The fields the
+literal reads, `x.b` and `x.a`, are parts of the value `x` holds before the
+action; the new value replaces it only when the action ends (REQ-OWN-0026,
+REQ-CLEAN-0021). The program must print `2` and `1`. It printed `2` and `2` on
+both back ends: the literal was written field by field into the storage of
+`x`, so `b: x.a` read the field that `a: x.b` had already written. A nested
+field (`x = N { a: x.inner.b, inner: I { b: x.a, .. } }`) and an `Option` built
+from `x` before such an assignment were wrong the same way, and a large struct
+that owns a `Buffer` was released by the assignment before the new fields were
+written into the released heap block.
+
+[REQ-CG-0025] A struct literal assigned to a whole owner is built in storage of
+its own before the owner is written, so every field it reads, also a field of
+the owner itself, is read before any part of the owner changes. The owner then
+takes the new value, after the value it held was released as analysis planned.
+
+The owner takes the literal's storage, so the literal is not copied. Only a
+large struct (a heap block of its own) whose value owns nothing else keeps its
+block: the literal is copied into it and the literal's block is freed, because
+an assignment releases no heap block of a value that owns no resource. A
+literal assigned to a field (`h.p = P { a: h.p.b, .. }`) and an enum or a
+`Result` rebuilt from the value it held were already built before they were
+stored. No program changes its check result.
