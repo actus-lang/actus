@@ -42,21 +42,24 @@ pub(in crate::modules::aggregation) fn validate_import_visibility(
                 unit,
             )?;
         }
-        check_signatures(declaration, &private_types, module_path, unit)?;
+        check_signatures(declaration, &private_types, module_path, namespace, unit)?;
     }
     Ok(())
 }
 
 /// Rejects private types and roles of the imported unit in the importer's
 /// declaration signatures: parameters, returns, fields, generic bounds and
-/// `perform` headers.
+/// `perform` headers. A type written through the importer's namespace,
+/// `m::Secret`, is the type `Secret` of the unit (BUG-0247).
+/// REQ-MOD-0020
 fn check_signatures(
     declaration: &TopLevelDecl,
     private: &HashSet<String>,
     module_path: &str,
+    namespace: Option<&str>,
     unit: &ModuleUnit,
 ) -> Result<(), ModuleError> {
-    let check = |ty: &TypeName| check_type_tree(ty, private, module_path, unit);
+    let check = |ty: &TypeName| check_type_tree(ty, private, module_path, namespace, unit);
     let check_callable = |generics: &[GenericParam], params: &[Param], ret: Option<&ReturnType>| {
         generics.iter().try_for_each(|generic| check_generic(generic, &check))?;
         params.iter().try_for_each(|param| check(&param.ty))?;
@@ -85,7 +88,8 @@ fn check_signatures(
             })
         }
         TopLevelDecl::Perform(perform) => {
-            reject_private(&perform.role_name, private, module_path, unit, perform.span)?;
+            let role = unqualified(&perform.role_name, namespace);
+            reject_private(role, private, module_path, unit, perform.span)?;
             check(&perform.target)?;
             perform.methods.iter().try_for_each(|method| {
                 check_callable(
@@ -110,12 +114,25 @@ fn check_type_tree(
     ty: &TypeName,
     private: &HashSet<String>,
     module_path: &str,
+    namespace: Option<&str>,
     unit: &ModuleUnit,
 ) -> Result<(), ModuleError> {
-    reject_private(&ty.name, private, module_path, unit, ty.span)?;
+    reject_private(unqualified(&ty.name, namespace), private, module_path, unit, ty.span)?;
     ty.arguments
         .iter()
-        .try_for_each(|argument| check_type_tree(argument, private, module_path, unit))
+        .try_for_each(|argument| check_type_tree(argument, private, module_path, namespace, unit))
+}
+
+/// Strips the importer's own namespace from `namespace::member`, so that a
+/// qualified name is checked like the unqualified one and a private member
+/// is reported as private (E1109), with the same message (BUG-0247); any
+/// other qualifier is left for name resolution to report.
+/// REQ-MOD-0020
+pub(super) fn unqualified<'a>(name: &'a str, namespace: Option<&str>) -> &'a str {
+    match name.rsplit_once("::") {
+        Some((qualifier, member)) if namespace == Some(qualifier) => member,
+        _ => name,
+    }
 }
 
 fn private_names(unit: &ModuleUnit, kinds: &[&str]) -> HashSet<String> {

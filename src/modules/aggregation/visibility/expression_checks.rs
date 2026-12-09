@@ -46,7 +46,7 @@ fn check_block_with_context(
                 match (resolved_type, ty) {
                     (Some(type_name), _) => check_type(type_name, context, *span)?,
                     (None, Some(type_name)) => super::check_type_name(
-                        type_name,
+                        unqualified(type_name, context),
                         context.private_types,
                         context.module_path,
                         context.unit,
@@ -129,14 +129,16 @@ fn check_expr_with_context(
 /// Rejects a private type of the imported unit anywhere in `type_name`,
 /// including nested type arguments such as `Array[Private, 4]`. The type is
 /// reported at `span`; a type argument at its own span when it lies inside
-/// `span`, at every depth, and at `span` otherwise (BUG-0179).
+/// `span`, at every depth, and at `span` otherwise (BUG-0179). A type written
+/// through the importer's namespace is checked as its member (BUG-0247).
+/// REQ-MOD-0020
 fn check_type(
     type_name: &crate::ast::TypeName,
     context: &VisibilityContext<'_>,
     span: crate::lexer::SourceSpan,
 ) -> Result<(), ModuleError> {
     super::check_type_name(
-        &type_name.name,
+        unqualified(&type_name.name, context),
         context.private_types,
         context.module_path,
         context.unit,
@@ -146,6 +148,32 @@ fn check_type(
         .arguments
         .iter()
         .try_for_each(|argument| check_type(argument, context, written_span(argument, span)))
+}
+
+/// Rejects a private type of the imported unit that `type_name` writes
+/// through the importer's namespace, `m::Secret`, at every depth. The type
+/// arguments of a constructor target are checked only in that spelling: an
+/// unqualified name there was never checked and may name the importer's own
+/// type, so checking it would reject programs that are accepted today.
+/// REQ-MOD-0020
+fn check_qualified_type(
+    type_name: &crate::ast::TypeName,
+    context: &VisibilityContext<'_>,
+    span: crate::lexer::SourceSpan,
+) -> Result<(), ModuleError> {
+    let member = unqualified(&type_name.name, context);
+    if member != type_name.name {
+        super::check_type_name(
+            member,
+            context.private_types,
+            context.module_path,
+            context.unit,
+            span,
+        )?;
+    }
+    type_name.arguments.iter().try_for_each(|argument| {
+        check_qualified_type(argument, context, written_span(argument, span))
+    })
 }
 
 /// The span of `type_name` when the parser recorded it inside `span`, the
@@ -181,10 +209,7 @@ fn check_call(expression: &Expr, context: &VisibilityContext<'_>) -> Result<(), 
 /// Strips the importer's own namespace from `namespace::member`; any other
 /// qualifier is left for name resolution to report.
 fn unqualified<'a>(name: &'a str, context: &VisibilityContext<'_>) -> &'a str {
-    match name.rsplit_once("::") {
-        Some((namespace, member)) if context.namespace == Some(namespace) => member,
-        _ => name,
-    }
+    super::unqualified(name, context.namespace)
 }
 
 fn check_struct_literal(
@@ -192,6 +217,7 @@ fn check_struct_literal(
     context: &VisibilityContext<'_>,
 ) -> Result<(), ModuleError> {
     let Expr::StructLit { name, span, fields, .. } = expression else { unreachable!() };
+    let name = unqualified(name, context);
     super::reject_private(name, context.private_types, context.module_path, context.unit, *span)?;
     for field in fields {
         check_expr_with_context(&field.value, context)?;
@@ -215,7 +241,14 @@ fn check_dotted_call(
     expression: &Expr,
     context: &VisibilityContext<'_>,
 ) -> Result<(), ModuleError> {
-    let Expr::DottedCall { target, arguments, .. } = expression else { unreachable!() };
+    let Expr::DottedCall { target, target_type, arguments, span, .. } = expression else {
+        unreachable!()
+    };
+    // The type application of `Option[m::Secret].Some(1)`, with the span of
+    // each argument; its flattened spelling in `target` names no type.
+    if let Some(written) = target_type {
+        check_qualified_type(written, context, written_span(written, *span))?;
+    }
     check_expr_with_context(target, context)?;
     for argument in arguments {
         check_expr_with_context(&argument.expression, context)?;
@@ -240,6 +273,10 @@ fn check_access(expression: &Expr, context: &VisibilityContext<'_>) -> Result<()
         Expr::FieldAccess { object, .. } | Expr::Index { target: object, .. } => object,
         _ => unreachable!(),
     };
+    // The unresolved type application of `Option[m::Secret].None`.
+    if let Expr::FieldAccess { resolved_type: Some(written), span, .. } = expression {
+        check_qualified_type(written, context, written_span(written, *span))?;
+    }
     check_expr_with_context(object, context)?;
     if let Expr::Index { index, .. } = expression {
         check_expr_with_context(index, context)?;
@@ -276,7 +313,7 @@ fn check_pattern(
 ) -> Result<(), ModuleError> {
     if let crate::ast::Pattern::Variant { enum_name, span, .. } = pattern {
         super::reject_private(
-            enum_name,
+            unqualified(enum_name, context),
             context.private_types,
             context.module_path,
             context.unit,
