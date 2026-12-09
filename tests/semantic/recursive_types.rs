@@ -239,3 +239,78 @@ fn walks_type_arguments_across_modules() {
         }
     }
 }
+
+/// A fixed array holds its elements in place, so a struct or an enum that holds an array of
+/// itself, directly or through `Option`, `Result`, a generic type or another type, has no
+/// finite layout. Each entry is the source, the type the message names and the start of that
+/// type's declaration.
+///
+/// REQ-TYPE-0003
+#[test]
+fn rejects_a_type_that_holds_itself_through_an_array() {
+    let buf = "struct Buf[T, N: Usize] { items: Array[T, N], }";
+    for (source, name, declaration) in [
+        ("struct S { erg a: Array[S, 2], }".to_owned(), "S", "struct S"),
+        ("struct S { a: Array[S, 2], }".to_owned(), "S", "struct S"),
+        ("struct S { erg a: Array[Option[S], 2], }".to_owned(), "S", "struct S"),
+        ("struct S { erg a: Array[Array[S, 2], 2], }".to_owned(), "S", "struct S"),
+        ("enum L { Many(Array[L, 3]), Nil, }".to_owned(), "L", "enum L"),
+        ("enum L { Many { items: Array[L, 3], }, Nil, }".to_owned(), "L", "enum L"),
+        (format!("{buf} struct S {{ erg b: Buf[S, 2], }}"), "S", "struct S"),
+        (
+            "struct Buf[T] { items: Array[T, 4], } struct S { erg b: Buf[S], }".to_owned(),
+            "S",
+            "struct S",
+        ),
+        ("struct S { erg o: Option[Array[S, 2]], }".to_owned(), "S", "struct S"),
+        ("struct S { erg r: Result[Array[S, 2], Int], }".to_owned(), "S", "struct S"),
+        (
+            "struct Box[T] { item: T, } struct S { erg b: Box[Array[S, 2]], }".to_owned(),
+            "S",
+            "struct S",
+        ),
+        ("struct A { erg b: Array[B, 2], } struct B { erg a: A, }".to_owned(), "A", "struct A"),
+    ] {
+        let start = source.find(declaration).expect("the declaration is in the source");
+        assert_eq!(recursive_type(&source), (name.to_owned(), start), "{source}");
+    }
+}
+
+/// An array of views holds addresses, an `abs` field of an array type holds an address, and an
+/// array of a type that does not hold the declaration holds no value of it.
+///
+/// REQ-TYPE-0003
+#[test]
+fn accepts_an_array_that_holds_no_value_of_the_type() {
+    for source in [
+        "struct S { erg a: Array[abs S, 2], }",
+        "struct S { a: Array[Option[abs S], 2], }",
+        "struct S { erg b: Option[Array[abs S, 2]], }",
+        "struct S { abs a: Array[S, 2], }",
+        "struct Item { id: Int, } struct S { erg a: Array[Item, 4], }",
+        "struct Buf[T, N: Usize] { items: Array[T, N], } struct S { erg b: Buf[Int, 2], }",
+        "struct Holder[T, N: Usize] { abs items: Array[T, N], } struct S { erg h: Holder[S, 2], }",
+        "struct Buf[T] { items: Array[T, 4], } struct S { erg b: Buf[Option[abs S]], }",
+    ] {
+        analyze_source(source).unwrap_or_else(|error| panic!("{source}: {error:?}"));
+    }
+}
+
+/// An `abs` field or an `abs` payload that names a declaration closes a cycle through it, as it
+/// did before type arguments were walked: the view's own type is the edge, and only its type
+/// arguments are behind the address. So `W` holding an `Option[S]` and `S` viewing a `W` is a
+/// cycle, while `S` viewing an `Option[S]` is not.
+///
+/// REQ-TYPE-0003, BUG-0231
+#[test]
+fn keeps_rejecting_a_cycle_that_a_view_field_closes() {
+    for (source, name, declaration) in [
+        ("struct W { o: Option[S], } struct S { abs w: W, }", "S", "struct S"),
+        ("struct W { s: S, } struct S { abs w: W, }", "S", "struct S"),
+        ("struct S { abs o: S, }", "S", "struct S"),
+        ("enum L { Next(abs L), Nil, }", "L", "enum L"),
+    ] {
+        let start = source.find(declaration).expect("the declaration is in the source");
+        assert_eq!(recursive_type(source), (name.to_owned(), start), "{source}");
+    }
+}

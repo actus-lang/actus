@@ -3,9 +3,9 @@
 //!
 //! A declaration holds in place every field that is not a view and every payload that is not
 //! a view, and, of each generic type it holds in place, the type arguments whose parameters
-//! that type holds in place. `Option[S]` and `Result[S, E]` hold `S` in place; `Option[abs S]`
-//! and an `abs` field hold an address. A declaration that holds itself in place, directly or
-//! through other declarations, has no finite layout.
+//! that type holds in place. `Option[S]`, `Result[S, E]` and `Array[S, N]` hold `S` in place;
+//! `Option[abs S]`, `Array[abs S, N]` and an `abs` field hold an address. A declaration that
+//! holds itself in place, directly or through other declarations, has no finite layout.
 
 use std::collections::{HashMap, HashSet};
 
@@ -117,6 +117,15 @@ fn is_view(type_name: &TypeName) -> bool {
     matches!(type_name.reference_role, Some(Role::Abs | Role::Ins))
 }
 
+/// REQ-TYPE-0003: the element type of a fixed array `Array[T, N]`, which holds its `N`
+/// elements in place.
+fn array_element(type_name: &TypeName) -> Option<&TypeName> {
+    match type_name.arguments.as_slice() {
+        [element, _] if type_name.name == "Array" => Some(element),
+        _ => None,
+    }
+}
+
 impl LayoutWalk<'_> {
     /// Walks what the declaration `key` holds; returns the declaration at which a cycle closes.
     fn declaration(&mut self, key: &str) -> Option<String> {
@@ -152,14 +161,17 @@ impl LayoutWalk<'_> {
     }
 
     /// REQ-TYPE-0003, BUG-0231: walks a type held in place: the declaration it names, and each
-    /// type argument whose parameter that declaration holds in place. This is the walk of the
+    /// type argument whose parameter that declaration holds in place, or the element type of
+    /// a fixed array. This is the walk of the
     /// declaration with the arguments substituted for its parameters: `Option[S]` holds `S`,
     /// `Option[abs S]` holds an address.
     fn held_in_place(&mut self, type_name: &TypeName) -> Option<String> {
         if is_view(type_name) {
             return None;
         }
-        let key = self.analyzer.declaration_named_by(type_name)?;
+        let Some(key) = self.analyzer.declaration_named_by(type_name) else {
+            return array_element(type_name).and_then(|element| self.held_in_place(element));
+        };
         if let Some(cycle) = self.declaration(&key) {
             return Some(cycle);
         }
@@ -207,7 +219,12 @@ impl LayoutWalk<'_> {
             held[index] = true;
             return;
         }
-        let Some(key) = self.analyzer.declaration_named_by(type_name) else { return };
+        let Some(key) = self.analyzer.declaration_named_by(type_name) else {
+            if let Some(element) = array_element(type_name) {
+                self.mark_held_parameters(element, parameters, held);
+            }
+            return;
+        };
         let callee = self.held_parameters(&key);
         for (argument, _) in type_name.arguments.iter().zip(callee).filter(|(_, held)| *held) {
             self.mark_held_parameters(argument, parameters, held);

@@ -549,5 +549,12 @@ rejected now. Its type arguments are behind the address and are not walked, so
 names its own type directly should be accepted is a separate decision that
 this fix does not make.
 
-A fixed array `Array[S, N]` holds its elements in place as well, but the check
-does not look into it yet; that is not part of this fix.
+A fixed array `Array[T, N]` holds its `N` elements in place, so under
+REQ-TYPE-0003 its element type counts like a type argument held in place:
+`struct S { erg a: Array[S, 2], }`, `Array[Option[S], 2]`, an enum payload
+`Array[L, 3]`, a `struct Buf[T, N: Usize] { items: Array[T, N], }` used as
+`Buf[S, 2]`, and `Option[Array[S, 2]]`, `Result[Array[S, 2], Int]` or
+`Box[Array[S, 2]]` are rejected with `E1044`. An array of views,
+`Array[abs S, N]` or `Array[Option[abs S], N]`, holds addresses; an `abs`
+field of an array type holds an address; an array of a type that does not
+hold `S` holds no `S`. These stay accepted.

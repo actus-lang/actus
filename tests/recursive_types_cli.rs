@@ -135,3 +135,34 @@ fn checks_a_type_that_holds_itself_only_through_a_view() {
         assert!(output.status.success(), "{label}: {}", String::from_utf8_lossy(&output.stderr));
     }
 }
+
+/// `actus check` rejects a struct or an enum that holds an array of itself, and accepts an
+/// array of views of itself.
+///
+/// REQ-TYPE-0003
+#[test]
+fn rejects_a_type_that_holds_an_array_of_itself() {
+    for (label, declarations, position, name) in [
+        ("array", "struct S { erg a: Array[S, 2], }", "1:1", "S"),
+        (
+            "array-payload",
+            "struct Item { id: Int, }\nenum List { Many(Array[List, 3]), Nil, }",
+            "2:1",
+            "List",
+        ),
+        ("array-in-option", "struct S {\n    erg o: Option[Array[S, 2]],\n}", "1:1", "S"),
+    ] {
+        let output = check(label, declarations);
+        assert_eq!(output.status.code(), Some(1), "{label}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stderr),
+            format!(
+                "fixture.act: error[E1044] at {position}: recursive type `{name}` requires \
+indirection\nFor more information about an error, run `actus explain E1044`.\n"
+            ),
+            "{label}"
+        );
+    }
+    let output = check("array-of-views", "struct S { erg a: Array[abs S, 2], }");
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+}
