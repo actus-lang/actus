@@ -434,8 +434,8 @@ not print diagnostics itself and must redact path contents from default traces.
 6. Cranelift and LLVM expose equivalent public behavior and ABI layouts.
 7. Freestanding targets report unavailable filesystem capabilities through
    typed results without acquiring host filesystem symbols.
-8. Inference, impulse forwarding, realtime code, and other hot paths must not
-   perform synchronous filesystem I/O.
+8. Per-event update loops, realtime code, and other hot paths must not perform
+   synchronous filesystem I/O.
 
 ## Downstream application integration
 
@@ -444,7 +444,7 @@ may add:
 
 ```ini
 source=directory
-input_dir=./datasets/accepted/georgian-baseline
+input_dir=./datasets/accepted/baseline
 ```
 
 The application runner can discover regular input files, filter by extension,

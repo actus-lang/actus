@@ -530,7 +530,7 @@ specific behavior remains selected by the configured provider profile.
 
 This gate remains open until the same aggregate fixture passes semantic
 analysis, native linking, execution, cleanup, and zero-floating-point checks.
-The current Twin-e reproduction is a required external consumer fixture: a
+The current downstream application reproduction is a required external consumer fixture: a
 semantic or compile-only pass is insufficient when `region_open` rejects the
 aggregate at native execution.
 

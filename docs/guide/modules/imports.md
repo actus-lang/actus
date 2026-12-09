@@ -15,21 +15,21 @@ For nested application modules, keep the complete canonical path at the import
 site and use the final path segment as the local namespace:
 
 ```actus
-import ie::persistence::manifest;
-import ie::persistence::cache;
+import app::persistence::manifest;
+import app::persistence::cache;
 
 manifest::ManifestDescriptor;
-cache::ShardCache;
+cache::PageCache;
 ```
 
 If two imported paths end in the same module name, assign explicit namespace
 aliases:
 
 ```actus
-import ie::persistence::cache as persistence_cache;
+import app::persistence::cache as persistence_cache;
 import other::cache as other_cache;
 
-persistence_cache::ShardCache;
+persistence_cache::PageCache;
 other_cache::Cache;
 ```
 
@@ -161,8 +161,8 @@ import {
     parent::transport::format,
 };
 
-contract::TeachingFileError;
-direct::training_metrics_to_teaching(...);
+contract::ReportFileError;
+direct::run_metrics_to_report(...);
 format::file_record_length(...);
 ```
 

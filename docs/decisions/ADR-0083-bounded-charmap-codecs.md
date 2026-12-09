@@ -6,7 +6,7 @@
 
 ## Context
 
-Actus applications such as Twin-e need a compact, deterministic representation
+Some Actus applications need a compact, deterministic representation
 for a restricted alphabet while retaining UTF-8 at external boundaries. A
 language-specific byte map must not change the existing `String` ABI, hide
 allocation, or be confused with ASCII or Unicode.
@@ -59,7 +59,7 @@ hosted and future embedded consumers.
 
 Positive consequences:
 
-- Twin-e can use a compact Georgian representation without changing Actus's
+- An application can use a compact Georgian representation without changing Actus's
   existing string ABI.
 - UTF-8 interoperability remains explicit and lossless.
 - Codec errors are visible to callers and cannot silently corrupt text.

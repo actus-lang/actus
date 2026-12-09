@@ -8,7 +8,7 @@ facade-exported compile-time constant but native lowering cannot yet materialize
 the same value in a nested module or generic specialization.
 
 This phase is compiler-only. It must not add application-specific fixtures,
-neural-network code, tokenization code, or external project sources to the
+application-specific code, tokenization code, or external project sources to the
 Actus repository.
 
 ## Objective
@@ -152,7 +152,7 @@ source-level literal workarounds.
 - [x] Add focused compiler regressions rather than one opaque end-to-end test.
 - [x] Preserve the one-way lexer -> parser -> AST -> semantic -> codegen
       pipeline.
-- [x] Confirm no project-specific names, AIE logic, or external application
+- [x] Confirm no project-specific names, application logic, or external application
       sources were introduced.
 - [x] Run:
       `cargo fmt --all -- --check`
@@ -192,7 +192,7 @@ source-level literal workarounds.
 - `ACTUS_CODING_AGENT_GUIDE.md` already documents package configuration
   constants, nested facades, native lowering, and the required validation
   commands; no unsupported language behavior was added.
-- Phase 31 is complete; no AIE or external-project source was introduced.
+- Phase 31 is complete; no application or external-project source was introduced.
 
 ## Non-goals
 
@@ -200,7 +200,7 @@ source-level literal workarounds.
 - No new import syntax or alternate facade mechanism is introduced.
 - No constant is duplicated into a consumer module or hardcoded as an
   application workaround.
-- No AIE, tokenizer, encoder, or other external-project implementation is
+- No application-specific, tokenizer, encoder, or other external-project implementation is
   added to this phase.
 
 ## Completion criteria

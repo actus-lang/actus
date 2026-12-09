@@ -313,7 +313,7 @@ selector order:
 
 ```act
 struct Column {
-    erg axon_0: u32,
+    erg link_0: u32,
 }
 
 struct Fabric {
@@ -326,8 +326,8 @@ verb notify(erg value: u32) -> Void {
 
 verb update(erg fabric: Fabric, erg index: Usize, erg slot: u32) -> Void {
     if index == 0 {
-        fabric.columns[index].axon_0 = slot;
-        notify(value: fabric.columns[index].axon_0);
+        fabric.columns[index].link_0 = slot;
+        notify(value: fabric.columns[index].link_0);
     }
     return;
 }

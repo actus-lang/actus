@@ -114,7 +114,7 @@ Costs:
 
 This ADR does not introduce mutable globals, runtime dependency injection,
 implicit imports, wildcard exports, target-specific configuration syntax, or
-AIE-specific language constructs.
+application-specific language constructs.
 
 ## Contract fixtures
 

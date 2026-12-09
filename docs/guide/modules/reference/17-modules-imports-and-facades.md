@@ -54,7 +54,7 @@ module:
 
 ```act
 import {
-    teaching::contract {
+    reports::contract {
         AdapterEnvelope,
         validate_adapter_envelope,
     },
@@ -238,12 +238,12 @@ consumer imports and remain valid for every public child or sibling export.
 The public surface is transitive through canonical facades:
 
 ```text
-ie/ie.act                 open runtime;
-ie/runtime/runtime.act    open fabric;
-ie/runtime/fabric.act     open struct Fabric;
+app/app.act                open runtime;
+app/runtime/runtime.act    open fabric;
+app/runtime/fabric.act     open struct Fabric;
 ```
 
-An external `import ie;` can use the opened `Fabric` declaration through the
+An external `import app;` can use the opened `Fabric` declaration through the
 facade chain. It does not need a separate import for `fabric` or a separate
 import for each opened declaration. This applies equally to opened verbs,
 enums, structs, packs, constants, roles, performances, serializable

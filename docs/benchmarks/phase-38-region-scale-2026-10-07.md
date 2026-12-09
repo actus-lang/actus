@@ -3,7 +3,7 @@
 ## Scope
 
 This record measures the current Actus compiler's `Region[T]` implementation
-for a primitive `u8` element and a fully covered 64-byte packed `Minicolumn`
+for a primitive `u8` element and a fully covered 64-byte packed `CacheRecord`
 element. The logical lengths are 1 MiB, 1 GiB, and 1 TiB. Each case uses one
 resident element, so the measurement tests logical capacity independently from
 resident storage.
@@ -11,7 +11,7 @@ resident storage.
 The packed fixture is:
 
 ```act
-pack Minicolumn {
+pack CacheRecord {
     erg storage: Array[u8, 64];
     layout little;
     fields {
@@ -50,9 +50,9 @@ hardware performance.
 | `u8` | 1 MiB | 1 | 56,336 KiB | 76 ms | 5,775,568 | 0 |
 | `u8` | 1 GiB | 1 | 56,692 KiB | 79 ms | 5,775,568 | 0 |
 | `u8` | 1 TiB | 1 | 56,508 KiB | 78 ms | 5,775,568 | 0 |
-| `Minicolumn` | 1 MiB | 64 | 56,368 KiB | 77 ms | 5,775,584 | 0 |
-| `Minicolumn` | 1 GiB | 64 | 56,456 KiB | 67 ms | 5,775,584 | 0 |
-| `Minicolumn` | 1 TiB | 64 | 57,880 KiB | 65 ms | 5,775,584 | 0 |
+| `CacheRecord` | 1 MiB | 64 | 56,368 KiB | 77 ms | 5,775,584 | 0 |
+| `CacheRecord` | 1 GiB | 64 | 56,456 KiB | 67 ms | 5,775,584 | 0 |
+| `CacheRecord` | 1 TiB | 64 | 57,880 KiB | 65 ms | 5,775,584 | 0 |
 
 The test output also reported successful checked reads for every row. The
 resident window remained one element while logical capacity increased by six
@@ -67,8 +67,8 @@ was one in every fixture; the largest defined symbol was the entry function.
 | --- | ---: | ---: | ---: | ---: |
 | `u8` | 1 MiB | 1,576 | 1 | 136 bytes |
 | `u8` | 1 TiB | 1,568 | 1 | 128 bytes |
-| `Minicolumn` | 1 MiB | 1,592 | 1 | 144 bytes |
-| `Minicolumn` | 1 TiB | 1,584 | 1 | 136 bytes |
+| `CacheRecord` | 1 MiB | 1,592 | 1 | 144 bytes |
+| `CacheRecord` | 1 TiB | 1,584 | 1 | 136 bytes |
 
 ## Acceptance boundary
 

@@ -556,6 +556,6 @@ Newly rejected: a program that uses the source of such a call or literal
 again (`erg n = wrap(b: dat buf).n; drop(buf);` is `E1005`), and one whose
 call or literal names something that does not exist or passes an argument in
 a role the callee does not take. No such program is in the standard library,
-twin-e or the examples. A field read that the analysis could not type before
+the downstream application or the examples. A field read that the analysis could not type before
 it analysed the call, such as the result of the generic `place`, keeps its
 `E1031`.

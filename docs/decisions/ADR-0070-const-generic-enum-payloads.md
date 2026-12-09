@@ -55,6 +55,6 @@ The Actus compiler validation completed with `cargo test --all-targets
 --all-features`, `cargo clippy --all-targets --all-features -- -D warnings`,
 `cargo fmt --all -- --check`, the source-limit script, and `git diff --check`.
 The corrected compiler was installed with `cargo install --path . --force
---locked`. Twin-e retesting is a separate downstream check; the current
-working tree there has an unrelated in-progress observation serialization
-change that currently reports `E1027` at `tests/aie_observation.act:121`.
+--locked`. Retesting the downstream application is a separate check; its working tree
+had an unrelated in-progress serialization change that reported `E1027` in one
+of its own tests.

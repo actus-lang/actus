@@ -37,8 +37,8 @@ of a registry, but only on the local disk:
 
 What is missing is a registry that other machines can read: a published index,
 downloads, version requirements wider than one exact version, a way to publish
-without a shared disk, and a page where people find packages. Today twin-e is
-the only Actus project, so nothing breaks if the design starts clean and strict;
+without a shared disk, and a page where people find packages. Today one downstream
+application is the only Actus project, so nothing breaks if the design starts clean and strict;
 it must still be right for projects that come later, including safety-critical
 ones that build without network access.
 

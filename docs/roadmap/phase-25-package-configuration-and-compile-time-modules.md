@@ -14,8 +14,8 @@ src/
 │   ├── config.act       # reserved package configuration facade
 │   ├── values.act       # public compile-time values
 │   └── limits.act       # responsibility-specific values
-└── aie/
-    └── aie.act
+└── app/
+    └── app.act
 ```
 
 Application and library modules may consume the public configuration facade:
@@ -235,7 +235,7 @@ This phase does not:
 - add implicit imports or wildcard exports;
 - make configuration a general-purpose runtime module;
 - change ownership, borrowing, ABI, target, or standard-library semantics;
-- add AIE-specific syntax to the Actus language.
+- add application-specific syntax to the Actus language.
 
 ## Completion criteria
 

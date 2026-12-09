@@ -196,7 +196,7 @@ into the caller's byte buffer, so it does not construct or own a URI string.
 The universal core carries bounded bytes and generic message metadata. A
 consumer defines its own versioned payload schema, maximum size, ownership
 contract, error behavior, and compatibility policy. The core must not contain
-neural-engine, device, robotics, or UI-specific message definitions.
+application-engine, device, robotics, or UI-specific message definitions.
 
 ## Module boundary
 

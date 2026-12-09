@@ -32,5 +32,5 @@ git diff --check
 ```
 
 The implementation remains target-neutral. Phase 23 adds language and
-tooling capability; target profiles, protocol libraries, and AIE-specific
+tooling capability; target profiles, protocol libraries, and application-specific
 lowering are separate concerns and are not hidden in these gates.

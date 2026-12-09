@@ -20,7 +20,7 @@ case. A later discriminant read then operated on released memory and could
 reach the compiler-generated exhaustiveness trap (`ud2`) even though the source
 value was a valid `Some`, `Ok`, or `Err` state.
 
-This was reproduced with a compiler-only Actus fixture that uses no Twin-e
+This was reproduced with a compiler-only Actus fixture that uses no application
 module, persistence code, or filesystem API.
 
 The follow-up reproducer exposed a second failure at the semantic and native
@@ -97,7 +97,7 @@ The following native executable regressions cover the repaired path:
 
 The focused and application suites pass after the implementation. The full
 compiler checks, aggregate payload coverage, nested facade coverage, and
-Twin-e retest are recorded in the Phase 36 roadmap evidence. Existing semantic
+downstream application retest are recorded in the Phase 36 roadmap evidence. Existing semantic
 exhaustiveness validation and native trap regressions preserve fail-closed
 behavior for invalid enum states.
 
@@ -113,6 +113,6 @@ behavior for invalid enum states.
   value-producing case lowering were separated.
 - The full Actus suite passed, including 33 application tests, 101 array/native
   tests, 24 source-limit tests, and 25 standard-I/O tests.
-- The fixed compiler was installed and Twin-e `actus test --strict` passed with
-  27 tests; a strict Twin-e executable also passed native zero-float
-  verification.
+- The fixed compiler was installed and a downstream application's
+  `actus test --strict` passed with 27 tests; its strict executable also passed
+  native zero-float verification.

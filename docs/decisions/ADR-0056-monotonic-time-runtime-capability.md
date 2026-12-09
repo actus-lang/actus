@@ -187,7 +187,7 @@ Phase 28 must provide:
 - native dependency and symbol-resolution evidence;
 - zero-float IR evidence;
 - formatter, LSP, and test-runner parity evidence;
-- a general Actus benchmark example, independent of AIE or another product.
+- a general Actus benchmark example, independent of any particular application or product.
 
 ## Consequences
 
@@ -217,4 +217,4 @@ This ADR does not introduce:
 - raw platform clock structures in Actus source;
 - floating-point timing;
 - implicit hosted timing in freestanding targets;
-- AIE-specific or commercial-project-specific behavior.
+- application-specific or commercial-project-specific behavior.

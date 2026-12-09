@@ -38,7 +38,7 @@ The compiler never applied one rule to scalars. Today:
   scalar moved there was invisible (bug #129).
 
 A reader cannot tell from a scalar's type whether reading it is a move, and the
-standard library and twin-e use `copy(value: abs x)` where the type system
+standard library and the downstream application use `copy(value: abs x)` where the type system
 has no reason to ask for it.
 
 ## Decision
@@ -168,7 +168,7 @@ most airborne software, passes a scalar as a value for the same reason.
 ### Move every scalar everywhere
 
 Rejected. It is consistent, but every reuse of an `Int` in the standard
-library, the examples and twin-e would have to be written `copy(value: abs
+library, the examples and the downstream application would have to be written `copy(value: abs
 x)`, and the resource rule above already removes the only danger a scalar move
 guarded against.
 
@@ -213,8 +213,8 @@ struct fields, or assigns it to an owner, and uses it again is `E1005` at the
 second use, whatever `T` is instantiated with; a generic verb that takes a plain
 field of type `T` out of a generic struct is `E1010`. Both stopped `build` with
 an internal error when `T` was a struct, and built when every instantiation was
-a scalar. No program in the standard library, the examples or twin-e is
-affected. An element of type `T` read out of an array through a view is not
+a scalar. No program in the standard library, the examples or the downstream
+application is affected. An element of type `T` read out of an array through a view is not
 changed by this note.
 
 ## 2026-12-09: an element of a type parameter read through a view (bug #255)
@@ -241,7 +241,8 @@ no bound that makes `T` a copy type, and `copy` takes only a copy type
 
 Newly rejected: such a read in a generic verb, whatever `T` is instantiated
 with; a verb whose every instantiation was a scalar built before. No program in
-the standard library, the examples, the documentation or twin-e is affected.
+the standard library, the examples, the documentation or the downstream
+application is affected.
 An element of type `T` moved out of an array the verb owns (`dat xs`) is not
 changed by this note.
 
@@ -271,4 +272,4 @@ Newly rejected: such a move in a generic verb, by a `return`, a binding, an
 assignment, a struct field, an enum payload or a `dat` argument, whatever `T`
 is instantiated with; a verb whose every instantiation was a scalar built
 before. No program in the standard library, the examples, the documentation or
-twin-e is affected.
+the downstream application is affected.

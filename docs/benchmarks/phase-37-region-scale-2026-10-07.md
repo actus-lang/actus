@@ -62,7 +62,7 @@ and built with:
 
 ```text
 target/debug/actus check tests/fixtures/scalable_aggregate/aggregate_1048576.act --strict
-target/debug/actus build tests/fixtures/scalable_aggregate/aggregate_1048576.act --strict --emit exe -o /tmp/actus-scale-1048576.aie
+target/debug/actus build tests/fixtures/scalable_aggregate/aggregate_1048576.act --strict --emit exe -o /tmp/actus-scale-1048576.bin
 INLINE_SCALE executable_bytes=23830616
 ```
 

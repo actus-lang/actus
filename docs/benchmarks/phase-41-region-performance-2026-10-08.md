@@ -64,7 +64,7 @@ element while increasing logical length from 1 MiB through 1 TiB:
 
 ```text
 u8         resident=1  executable=5810296  status=0
-Minicolumn resident=64 executable=5810312  status=0
+CacheRecord resident=64 executable=5810312  status=0
 ```
 
 All six scale cases completed successfully. The executable size remained
@@ -103,9 +103,9 @@ The current revision was rerun with the documented command and one resident
 window. The complete captured output was:
 
 ```text
-REGION_SCALE element=Minicolumn logical_label=1MiB logical_bytes=1048576 resident_bytes=64 build_ms=70 executable_bytes=5810312 run_us=588 status=0
-REGION_SCALE element=Minicolumn logical_label=1GiB logical_bytes=1073741824 resident_bytes=64 build_ms=74 executable_bytes=5810312 run_us=668 status=0
-REGION_SCALE element=Minicolumn logical_label=1TiB logical_bytes=1099511627776 resident_bytes=64 build_ms=77 executable_bytes=5810312 run_us=811 status=0
+REGION_SCALE element=CacheRecord logical_label=1MiB logical_bytes=1048576 resident_bytes=64 build_ms=70 executable_bytes=5810312 run_us=588 status=0
+REGION_SCALE element=CacheRecord logical_label=1GiB logical_bytes=1073741824 resident_bytes=64 build_ms=74 executable_bytes=5810312 run_us=668 status=0
+REGION_SCALE element=CacheRecord logical_label=1TiB logical_bytes=1099511627776 resident_bytes=64 build_ms=77 executable_bytes=5810312 run_us=811 status=0
 REGION_SCALE element=u8 logical_label=1MiB logical_bytes=1048576 resident_bytes=1 build_ms=77 executable_bytes=5810296 run_us=573 status=0
 REGION_SCALE element=u8 logical_label=1GiB logical_bytes=1073741824 resident_bytes=1 build_ms=74 executable_bytes=5810296 run_us=635 status=0
 REGION_SCALE element=u8 logical_label=1TiB logical_bytes=1099511627776 resident_bytes=1 build_ms=70 executable_bytes=5810296 run_us=569 status=0
