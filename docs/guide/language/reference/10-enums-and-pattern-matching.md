@@ -54,13 +54,31 @@ needs one. A `_` that follows branches covering every value can never match
 and is rejected (`E1046`), and a missing `Bool` value is named in `E1045`
 (`missing: false`). A branch with a guard never counts toward coverage.
 
-A boolean guard may follow a pattern:
+A pattern is a variant, a literal or `_`; a bare name is not a pattern. A
+boolean guard may follow any pattern, and reads the subject itself or the
+names that a variant pattern binds:
 
-```act
-case value {
-    number if number > 0 => number,
-    _ => 0,
-};
+```actus compiles
+verb positive(abs value: Int) -> Int {
+    return case value {
+        _ if value > 0 => value,
+        _ => 0,
+    };
+}
+
+verb present(abs reading: Option[Int]) -> Int {
+    return case reading {
+        Option.Some(number) if number > 0 => number,
+        _ => 0,
+    };
+}
+
+verb main() -> Int {
+    erg reading: Option[Int] = Option[Int].Some(5);
+    println(int: positive(value: abs 3));
+    println(int: present(reading: abs reading));
+    return 0;
+}
 ```
 
 The branch body may be an expression or a block. Branches must satisfy the

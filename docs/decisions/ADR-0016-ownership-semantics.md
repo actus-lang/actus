@@ -218,6 +218,17 @@ a value of another type, `Shape.Circle(r) if r == Shape.Dot`, stays rejected,
 now with `E1025` instead of `E1031`. No program changes from accepted to
 rejected.
 
+## 2026-12-09: the pattern before a guard in the guide (bug #242)
+
+The language guide showed `number if number > 0 => number`, a bare name as the
+pattern of a guarded arm. That is not a pattern: the `Pattern` of
+REQ-PARSE-0001 is a variant (with the names its payload binds), a literal or
+`_`, as ADR-0013 lists them, and the parser rejects a bare name with `E0003`.
+The guide now writes `_ if value > 0 => value`, where the guard reads the
+subject itself, and `Option.Some(number) if number > 0 => number`, where it
+reads the name the variant binds. Only the guide changes; the grammar and
+every diagnostic are unchanged.
+
 ## Consequences
 
 The model keeps Actus simpler than a general lifetime calculus while making
