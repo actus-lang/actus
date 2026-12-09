@@ -472,3 +472,24 @@ the caller's return slot (REQ-CLEAN-0084). This also holds for a bridge to C,
 which receives a block of its own.
 
 No program changes its check result.
+
+### 2026-12-09: every arm of a large `if` or `case` value hands over a block (bug #249)
+
+```actus
+erg x = if c > 0 { L { a: 3, pad: Array[u8, 70000](), } } else { make(n: 4) };
+```
+
+`x` becomes the owner of the value of whichever arm runs. The literal arm
+hands its value over in a block of its own, the call arm in the caller's
+return slot, which has none. The merge owned a block only when every arm
+handed one over, so here it owned none, `x` copied the value into a new block,
+and the literal's block was never released on its path.
+
+[REQ-CG-0028] When one arm of an `if` or a `case` value of a large aggregate
+hands over a heap block, every arm does: an arm whose value has none, such as
+a call result in the caller's return slot, copies it into a new block at the
+end of the arm, and the merge owns the block on every path (REQ-CG-0026). Arms
+none of which hands over a block are left as they are, and the owner that
+takes the merge copies it once.
+
+No program changes its check result.

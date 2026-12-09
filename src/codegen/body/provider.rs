@@ -66,6 +66,18 @@ pub trait BackendExpressionProvider {
     /// the value of, owns that block, as at a loop's block parameter (REQ-CG-0026).
     fn remember_owned_heap_block(&mut self, _value: BackendValueId) {}
 
+    /// `value` in a heap block of its own: a large aggregate that owns no
+    /// block is copied into a new one, with the copy appended to
+    /// `instructions`; any other value is returned as it is (REQ-CG-0028).
+    fn own_heap_block(
+        &mut self,
+        value: BackendValueId,
+        _span: SourceSpan,
+        _instructions: &mut Vec<BackendInstruction>,
+    ) -> BackendValueId {
+        value
+    }
+
     /// Records that only unsuffixed literals gave `value` its integer type.
     fn mark_literal_typed(&mut self, _value: BackendValueId) {}
 

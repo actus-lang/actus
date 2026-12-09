@@ -324,3 +324,60 @@ fn a_dat_parameter_releases_the_block_it_is_handed() {
         assert_clean_run(label, &source, expected);
     }
 }
+
+/// An `if` or a `case` value whose arms are a literal and a call result hands its owner a block on
+/// every path: the arm whose value has no block copies it into one, so the block the literal arm
+/// handed over is released, whichever arm runs.
+///
+/// REQ-CG-0028, REQ-CG-0026, REQ-CLEAN-0084, BUG-0249
+#[test]
+fn an_if_or_case_value_with_mixed_arms_releases_each_block_once() {
+    for (label, body, expected) in [
+        (
+            "mixed-if-literal",
+            "erg c: Int = 1; erg x = if c > 0 { L { a: 3, pad: Array[u8, 70000](), } } \
+             else { make(n: 4) }; println(int: x.a);",
+            "3\n",
+        ),
+        (
+            "mixed-if-call",
+            "erg c: Int = 0; erg x = if c > 0 { L { a: 3, pad: Array[u8, 70000](), } } \
+             else { make(n: 4) }; println(int: x.a);",
+            "4\n",
+        ),
+        (
+            "mixed-else-if",
+            "erg c: Int = 2; erg x = if c == 1 { make(n: 1) } \
+             else if c == 2 { L { a: 7, pad: Array[u8, 70000](), } } else { make(n: 3) }; \
+             println(int: x.a);",
+            "7\n",
+        ),
+        (
+            "mixed-assigned",
+            "erg c: Int = 0; erg x = make(n: 1); \
+             x = if c > 0 { make(n: 5) } else { L { a: 6, pad: Array[u8, 70000](), } }; \
+             println(int: x.a);",
+            "6\n",
+        ),
+        (
+            "mixed-case-literal",
+            "erg c: Int = 1; erg x = case c { 1 => L { a: 8, pad: Array[u8, 70000](), }, \
+             _ => make(n: 2), }; println(int: x.a);",
+            "8\n",
+        ),
+        (
+            "mixed-case-call",
+            "erg c: Int = 2; erg x = case c { 1 => L { a: 8, pad: Array[u8, 70000](), }, \
+             _ => make(n: 2), }; println(int: x.a);",
+            "2\n",
+        ),
+        (
+            "mixed-in-loop",
+            "erg t: Int = 0; for erg i in 0 .. 3 { erg x = if i > 0 { make(n: i) } \
+             else { L { a: 20, pad: Array[u8, 70000](), } }; t += x.a; } println(int: t);",
+            "23\n",
+        ),
+    ] {
+        assert_clean_run(label, &program(body), expected);
+    }
+}

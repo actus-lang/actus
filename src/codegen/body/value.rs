@@ -195,8 +195,7 @@ impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
         if arms.iter().any(|(_, value, _)| self.provider.value_type(*value) != Some(result_type)) {
             return Err(unsupported(span, "if branches have different value types"));
         }
-        let arm_values = arms.iter().map(|(_, value, _)| *value).collect::<Vec<_>>();
-        let result = self.merge_value(&arm_values, result_type);
+        let result = self.merge_value(&mut arms, result_type, span);
         if literal_typed && matches!(result_type, BackendValueType::Integer { .. }) {
             self.provider.mark_literal_typed(result);
         }
@@ -419,14 +418,22 @@ fn append_if_owner_branch(
 }
 
 impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
-    /// The value at which the arms `arm_values` of an `if` value meet, with the
+    /// The value at which the arms `arms` of an `if` value meet, with the
     /// type metadata of the first arm. It owns the heap block of a large
-    /// aggregate when every arm hands it a block of its own (REQ-CG-0026).
+    /// aggregate when every arm hands it a block of its own, which every arm
+    /// does once one of them does (REQ-CG-0026, REQ-CG-0028).
     fn merge_value(
         &mut self,
-        arm_values: &[BackendValueId],
+        arms: &mut [IfArm],
         result_type: BackendValueType,
+        span: SourceSpan,
     ) -> BackendValueId {
+        hand_over_arm_blocks(
+            self.provider,
+            arms.iter_mut().map(|(arm, value, _)| (&mut arm.instructions, value)).collect(),
+            span,
+        );
+        let arm_values = arms.iter().map(|(_, value, _)| *value).collect::<Vec<_>>();
         let result = self.provider.allocate_value(result_type);
         if let Some(first) = arm_values.first() {
             self.provider.copy_value_metadata(*first, result);
@@ -435,5 +442,25 @@ impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
             self.provider.remember_owned_heap_block(result);
         }
         result
+    }
+}
+
+/// Gives every arm of an `if` or a `case` value a heap block of its own when
+/// one arm hands over a block: an arm whose large aggregate has none (a call
+/// result in the return slot, a parameter) copies it into a new block at the
+/// end of its arm, so the merge owns a block on every path and the block an
+/// arm handed over is never left behind. Arms none of which owns a block are
+/// left as they are: an owner that takes the merge copies it once.
+/// REQ-CG-0028, REQ-CG-0026
+pub(super) fn hand_over_arm_blocks<P: super::BackendExpressionProvider + ?Sized>(
+    provider: &mut P,
+    arms: Vec<(&mut Vec<BackendInstruction>, &mut BackendValueId)>,
+    span: SourceSpan,
+) {
+    if !arms.iter().any(|(_, value)| provider.owns_heap_block(**value)) {
+        return;
+    }
+    for (instructions, value) in arms {
+        *value = provider.own_heap_block(*value, span, instructions);
     }
 }
