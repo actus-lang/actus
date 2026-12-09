@@ -342,3 +342,22 @@ and nothing changes for it. Because the payload is now released, a verb that
 a drop contract reaches and that discards a `?` payload of the contract's own
 type is rejected with `E1157` (REQ-CLEAN-0052), as the same verb is already
 rejected when it writes `make();` or `erg n = load()?;`.
+
+### 2026-12-09: a type parameter was taken for the contract's type (bug #223)
+
+The release walk of REQ-CLEAN-0052 read the payloads of `Result[T, E]`, the
+fields of a generic struct and the payloads of a generic enum as they are
+declared, with their parameters, and compared types by spelling. A drop
+contract of a program type named `T` that ends a `Result[Int, Int]` was then
+rejected with `E1157`: the walk met the parameter `T` of `Result` and took it
+for the program's `T`. The same held for `E`, for the parameters of `Option`,
+and for a program type spelled like a parameter of a generic type of the
+program. The model decides what ends: the participant that ends inside the
+contract is a `Result[Int, Int]`, and the values its end releases are two
+`Int`s; no owner of `T` takes part. The walk now reads the parts of a generic
+type with its arguments in place of its parameters, a type parameter names no
+declaration, and types are compared by their canonical identity (ADR-0108,
+ADR-0141), so a `T` of another module is another type. Such contracts are
+accepted. A value whose type arguments hold the contract's own type, such as
+`Result[T, Int]`, `Option[T]` or `Box[T]`, still ends a `T` and is still
+rejected.

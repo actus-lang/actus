@@ -6,7 +6,10 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::ast::{EnumPayload, Program, StructFieldRole, TopLevelDecl, TypeName};
+use crate::ast::{
+    DeclarationId, EnumPayload, GenericParam, Program, Role, StructFieldRole, TopLevelDecl,
+    TypeName,
+};
 use crate::lexer::SourceSpan;
 
 use super::super::errors::{SemanticError, SemanticErrorKind};
@@ -14,7 +17,7 @@ use super::Analyzer;
 use super::call_names::CallNames;
 use super::graph::{CallGraph, call_graph, performance_node};
 use crate::semantic::analyzer::canonical_type_name;
-use crate::semantic::{CleanupAction, ReplacedPlace};
+use crate::semantic::{CleanupAction, ReplacedPlace, TypeSubstitution};
 
 /// An owner that ends inside a body: its type, where the body creates or
 /// receives it, and the binding that holds it, if a source binding does.
@@ -29,7 +32,7 @@ struct Releases<'a> {
     graph: CallGraph,
     /// The owners that end in each body, by call-graph node.
     bodies: HashMap<String, Vec<Release>>,
-    /// The node of the drop contract of each type that has one.
+    /// The node of the drop contract of each type that has one, by identity key.
     contracts: HashMap<String, String>,
     analyzer: &'a Analyzer,
 }
@@ -54,11 +57,14 @@ impl Analyzer {
         let releases = Releases {
             graph: call_graph(program, &names),
             bodies: self.body_releases(program),
-            contracts: contracts.iter().cloned().collect(),
+            contracts: contracts
+                .iter()
+                .map(|contract| (contract.key.clone(), contract.node.clone()))
+                .collect(),
             analyzer: self,
         };
-        for (target, node) in &contracts {
-            releases.check_contract(target, node)?;
+        for contract in &contracts {
+            releases.check_contract(contract)?;
         }
         Ok(())
     }
@@ -148,48 +154,102 @@ impl Analyzer {
 
     /// The types whose values the release of a value of `type_name` ends: the
     /// value, its owned fields, the payloads of its variants, its elements and
-    /// its type arguments, recursively (ADR-0125, "Cleanup of a value").
-    fn release_walk(&self, type_name: &TypeName, walked: &mut HashSet<String>) {
-        if !walked.insert(canonical_type_name(type_name)) {
+    /// its type arguments, recursively (ADR-0125, "Cleanup of a value"), by
+    /// identity key, each with the spelling a message shows. The fields and
+    /// payloads are read with the type's own arguments in place of its
+    /// parameters, and a type parameter names no declaration, so a parameter
+    /// spelled like a program type is never taken for it (ADR-0108, BUG-0223).
+    fn release_walk(&self, type_name: &TypeName, walked: &mut HashMap<String, String>) {
+        if walked.insert(identity_key(type_name), canonical_type_name(type_name)).is_some() {
             return;
         }
         for argument in &type_name.arguments {
             self.release_walk(argument, walked);
         }
-        if let Some(definition) = self.struct_types.get(&type_name.name) {
+        let declared = match type_name.resolved {
+            Some(_) => self.normalize_imported_type_name(type_name).name,
+            None => type_name.name.clone(),
+        };
+        // The definition is the one the type names only when their identities
+        // agree: a type parameter spelled like a program type names none.
+        let names = |identity: Option<DeclarationId>| match (identity, type_name.resolved) {
+            (Some(declaration), Some(named)) => declaration == named,
+            _ => true,
+        };
+        let structure = self.struct_types.get(&declared).filter(|found| names(found.identity));
+        if let Some(definition) = structure {
+            let substitution = argument_substitution(&definition.generic_parameters, type_name);
             for field in &definition.fields {
                 if matches!(field.role, StructFieldRole::Value | StructFieldRole::Erg) {
-                    self.release_walk(&field.ty, walked);
+                    self.release_walk(&substituted(substitution.as_ref(), &field.ty), walked);
                 }
             }
         }
-        let Some(definition) = self.enum_types.get(&type_name.name) else { return };
+        let enumeration = self.enum_types.get(&declared).filter(|found| names(found.identity));
+        let Some(definition) = enumeration else { return };
+        let substitution = argument_substitution(&definition.generic_parameters, type_name);
         for variant in &definition.variants {
-            match &variant.payload {
-                EnumPayload::Unit => {}
-                EnumPayload::Tuple(types) => {
-                    types.iter().for_each(|payload| self.release_walk(payload, walked));
-                }
-                EnumPayload::Struct(fields) => {
-                    fields.iter().for_each(|field| self.release_walk(&field.ty, walked));
-                }
+            let payloads: Vec<&TypeName> = match &variant.payload {
+                EnumPayload::Unit => Vec::new(),
+                EnumPayload::Tuple(types) => types.iter().collect(),
+                EnumPayload::Struct(fields) => fields.iter().map(|field| &field.ty).collect(),
+            };
+            for payload in payloads {
+                self.release_walk(&substituted(substitution.as_ref(), payload), walked);
             }
         }
     }
 }
 
+/// The substitution of the arguments of `type_name` for the `parameters` of
+/// its declaration; `None` when they do not pair up.
+fn argument_substitution(
+    parameters: &[GenericParam],
+    type_name: &TypeName,
+) -> Option<TypeSubstitution> {
+    TypeSubstitution::for_type(&type_name.name, parameters, &type_name.arguments, type_name.span)
+        .ok()
+}
+
+fn substituted(substitution: Option<&TypeSubstitution>, type_name: &TypeName) -> TypeName {
+    substitution.map_or_else(|| type_name.clone(), |substitution| substitution.apply(type_name))
+}
+
+/// REQ-CLEAN-0052, BUG-0223: the key under which the check compares types: the
+/// declaration each part names, by its canonical identity (ADR-0108, ADR-0141),
+/// with its reference role and its arguments. Two spellings of one declaration
+/// share a key, and two declarations that share a spelling do not.
+fn identity_key(type_name: &TypeName) -> String {
+    let role = match type_name.reference_role {
+        None => "",
+        Some(Role::Abs) => "abs ",
+        Some(Role::Ins) => "ins ",
+        Some(Role::Erg) => "erg ",
+        Some(Role::Dat) => "dat ",
+    };
+    let head = type_name
+        .resolved
+        .map_or_else(|| type_name.name.clone(), |identity| identity.canonical_key().to_owned());
+    if type_name.arguments.is_empty() {
+        return format!("{role}{head}");
+    }
+    let arguments = type_name.arguments.iter().map(identity_key).collect::<Vec<_>>();
+    format!("{role}{head}[{}]", arguments.join(","))
+}
+
 impl Releases<'_> {
-    /// Rejects the contract `node` of `target` when one of its releases, a
-    /// verb it calls or the contract of a value it releases ends a `target`.
-    fn check_contract(&self, target: &str, node: &str) -> Result<(), SemanticError> {
+    /// Rejects the drop contract `contract` when one of its releases, a verb
+    /// it calls or the contract of a value it releases ends a value of its type.
+    fn check_contract(&self, contract: &DropContract) -> Result<(), SemanticError> {
+        let (target, node) = (contract.key.as_str(), contract.node.as_str());
         let error = |span, place: String| SemanticError {
-            kind: SemanticErrorKind::ReenteredDropContract(target.to_owned(), place),
+            kind: SemanticErrorKind::ReenteredDropContract(contract.spelling.clone(), place),
             span,
         };
         let mut visited = HashSet::from([node.to_owned()]);
         for release in self.bodies.get(node).into_iter().flatten() {
             let walked = self.walk(&release.type_name);
-            if walked.contains(target) {
+            if walked.contains_key(target) {
                 return Err(error(release.span, holder_place(release, target)));
             }
             for (walked_type, contract) in self.contracts_of(&walked) {
@@ -215,7 +275,7 @@ impl Releases<'_> {
         }
         for release in self.bodies.get(node).into_iter().flatten() {
             let walked = self.walk(&release.type_name);
-            if walked.contains(target) {
+            if walked.contains_key(target) {
                 return true;
             }
             let contracts = self.contracts_of(&walked);
@@ -227,18 +287,19 @@ impl Releases<'_> {
         callees.into_iter().any(|(callee, _)| self.reaches(callee, target, visited))
     }
 
-    fn walk(&self, type_name: &TypeName) -> HashSet<String> {
-        let mut walked = HashSet::new();
+    fn walk(&self, type_name: &TypeName) -> HashMap<String, String> {
+        let mut walked = HashMap::new();
         self.analyzer.release_walk(type_name, &mut walked);
         walked
     }
 
-    /// The drop contracts that the release of the `walked` types runs.
-    fn contracts_of<'a>(&'a self, walked: &'a HashSet<String>) -> Vec<(&'a str, &'a str)> {
+    /// The drop contracts that the release of the `walked` types runs, as
+    /// (spelling, call-graph node).
+    fn contracts_of<'a>(&'a self, walked: &'a HashMap<String, String>) -> Vec<(&'a str, &'a str)> {
         let mut contracts = walked
             .iter()
-            .filter_map(|walked_type| {
-                self.contracts.get(walked_type).map(|node| (walked_type.as_str(), node.as_str()))
+            .filter_map(|(key, spelling)| {
+                self.contracts.get(key).map(|node| (spelling.as_str(), node.as_str()))
             })
             .collect::<Vec<_>>();
         contracts.sort_unstable();
@@ -246,9 +307,16 @@ impl Releases<'_> {
     }
 }
 
-/// The drop contracts the program performs, as (type, call-graph node), in
-/// declaration order.
-fn drop_contracts(program: &Program) -> Vec<(String, String)> {
+/// A drop contract the program performs: the identity key and the spelling of
+/// its type, and its call-graph node.
+struct DropContract {
+    key: String,
+    spelling: String,
+    node: String,
+}
+
+/// The drop contracts the program performs, in declaration order.
+fn drop_contracts(program: &Program) -> Vec<DropContract> {
     program
         .declarations
         .iter()
@@ -257,18 +325,22 @@ fn drop_contracts(program: &Program) -> Vec<(String, String)> {
                 if !perform.module_import
                     && perform.role_name.rsplit("::").next() == Some("Drop") =>
             {
-                let node = performance_node(perform, "drop");
-                Some((canonical_type_name(&perform.target), node))
+                Some(DropContract {
+                    key: identity_key(&perform.target),
+                    spelling: canonical_type_name(&perform.target),
+                    node: performance_node(perform, "drop"),
+                })
             }
             _ => None,
         })
         .collect()
 }
 
-/// How the message names the owner `release` that holds a `target`.
+/// How the message names the owner `release` that holds a value of the type
+/// whose identity key is `target`.
 fn holder_place(release: &Release, target: &str) -> String {
     let holder = canonical_type_name(&release.type_name);
-    match (&release.binding, holder == target) {
+    match (&release.binding, identity_key(&release.type_name) == target) {
         (Some(name), true) => format!("in `{name}`"),
         (Some(name), false) => format!("inside `{name}`, a `{holder}`"),
         (None, true) => "in a value that no binding receives".to_owned(),

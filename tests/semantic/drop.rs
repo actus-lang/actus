@@ -233,3 +233,156 @@ fn handing_self_on_stays_an_escaping_loan() {
         "{error:?}"
     );
 }
+
+/// A program type `NAME` with a drop contract that runs `BODY`; `EXTRA` declares what the body
+/// needs.
+const NAMED_CONTRACT: &str = "EXTRA struct NAME { id: Int, } \
+perform Drop for NAME { verb drop(ins self: NAME) { BODY } } \
+verb main() -> Int { erg owner = NAME { id: 1, }; return 0; }";
+
+fn named_contract(
+    name: &str,
+    body: &str,
+    extra: &str,
+) -> Result<actus::semantic::SemanticModel, actus::semantic::SemanticError> {
+    let source = NAMED_CONTRACT.replace("EXTRA", extra).replace("BODY", body);
+    analyze_source(&source.replace("NAME", name))
+}
+
+const HELPER: &str = "verb helper() -> Result[Int, Int] { return Ok(1); }";
+const PAIR: &str = "struct Pair[K, V] { k: K, v: V, }";
+const BOX: &str = "struct Box[U] { item: U, }";
+const CHOICE: &str = "enum Choice[U] { One(U), Two, }";
+
+/// A type parameter of `Result`, `Option` or a generic type of the program names no
+/// declaration: a value whose type arguments hold no owner of the contract's type ends none,
+/// even when the contract's type is spelled like the parameter, so the contract is accepted.
+///
+/// REQ-CLEAN-0052, BUG-0223
+#[test]
+fn accepts_a_drop_contract_of_a_type_spelled_like_a_type_parameter() {
+    for (name, body, extra) in [
+        ("T", "erg r = helper(); drop(r);", HELPER),
+        ("E", "erg r = helper(); drop(r);", HELPER),
+        ("T", "erg o: Option[Int] = Option[Int].Some(3); drop(o);", ""),
+        ("T", "erg r: Result[Option[Int], Int] = Ok(Option[Int].Some(1)); drop(r);", ""),
+        ("K", "erg p = Pair[Int, Int] { k: 1, v: 2, }; drop(p);", PAIR),
+        ("V", "erg p = Pair[Int, Int] { k: 1, v: 2, }; drop(p);", PAIR),
+        ("U", "erg b = Box[Int] { item: 3, }; drop(b);", BOX),
+        ("U", "erg c: Choice[Int] = Choice[Int].One(3); drop(c);", CHOICE),
+    ] {
+        named_contract(name, body, extra)
+            .unwrap_or_else(|error| panic!("{name}: {body}: {error:?}"));
+    }
+}
+
+/// A value whose type arguments hold an owner of the contract's type ends one, whatever the
+/// type is called, so the contract still runs itself again and is rejected.
+///
+/// REQ-CLEAN-0052, BUG-0223
+#[test]
+fn rejects_a_drop_contract_that_ends_its_own_type_through_a_type_argument() {
+    for (name, body, extra) in [
+        ("T", "erg r: Result[NAME, Int] = Ok(NAME { id: 2, }); drop(r);", ""),
+        ("E", "erg r: Result[Int, NAME] = Err(NAME { id: 2, }); drop(r);", ""),
+        ("T", "erg o: Option[NAME] = Option[NAME].Some(NAME { id: 2, }); drop(o);", ""),
+        (
+            "T",
+            "erg r: Result[Option[NAME], Int] = Ok(Option[NAME].Some(NAME { id: 2, })); drop(r);",
+            "",
+        ),
+        ("K", "erg p = Pair[Int, NAME] { k: 1, v: NAME { id: 2, }, }; drop(p);", PAIR),
+        ("U", "erg b = Box[NAME] { item: NAME { id: 2, }, }; drop(b);", BOX),
+        ("U", "erg c: Choice[NAME] = Choice[NAME].One(NAME { id: 2, }); drop(c);", CHOICE),
+        ("Node", "erg b = Box[NAME] { item: NAME { id: 2, }, }; drop(b);", BOX),
+    ] {
+        let error = named_contract(name, body, extra).expect_err(body);
+        assert!(
+            matches!(&error.kind, SemanticErrorKind::ReenteredDropContract(target, _) if target == name),
+            "{name}: {body}: {error:?}"
+        );
+    }
+}
+
+/// A temporary directory of modules, removed when the test ends.
+struct ModuleFixture(std::path::PathBuf);
+
+impl ModuleFixture {
+    fn new(files: &[(&str, &str)]) -> Self {
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let next = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let root =
+            std::env::temp_dir().join(format!("actus-drop-reentry-{}-{next}", std::process::id()));
+        for (relative, source) in files {
+            let path = root.join(relative);
+            std::fs::create_dir_all(path.parent().expect("parent")).expect("create directory");
+            std::fs::write(path, source).expect("write module");
+        }
+        Self(root)
+    }
+
+    fn analyze(&self, main: &str) -> Result<(), actus::modules::ModuleError> {
+        let (tokens, errors) = scan(main);
+        assert!(errors.is_empty(), "unexpected lexer errors: {errors:?}");
+        let program = parse(tokens).expect("source should parse");
+        actus::modules::analyze_with_imports(
+            &program,
+            &actus::modules::ModuleResolver::new(&self.0),
+        )
+        .map(|_| ())
+    }
+}
+
+impl Drop for ModuleFixture {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// A module `shapes` that declares its own `T`; `CONTRACT` is put in the module.
+const SHAPES_T: &str = "open struct T { id: Int, } \
+open verb make() -> T { return T { id: 1, }; } CONTRACT";
+
+/// A `T` of another module is another declaration: a contract of the program's own `T` that
+/// ends one, or a contract of the module's `T` that ends a `Result[Int, Int]`, is accepted; a
+/// contract that ends its own `T` through a type argument is rejected, in either module.
+///
+/// REQ-CLEAN-0052, BUG-0223
+#[test]
+fn compares_the_contract_type_by_identity_across_modules() {
+    let helper_contract = format!(
+        "{HELPER} perform Drop for T {{ verb drop(ins self: T) {{ erg r = helper(); drop(r); }} }}"
+    );
+    let own_contract = "perform Drop for T { verb drop(ins self: T) { \
+erg r: Result[T, Int] = Ok(T { id: 2, }); drop(r); } }";
+    let uses_shapes = "import shapes; verb main() -> Int { erg t: shapes::T = shapes::make(); \
+return 0; }";
+    let local_t = "import shapes; struct T { id: Int, } CONTRACT verb main() -> Int { \
+erg u = T { id: 2, }; erg t: shapes::T = shapes::make(); return 0; }";
+    let other_t = "perform Drop for T { verb drop(ins self: T) { \
+erg other: shapes::T = shapes::make(); } }";
+    for (label, module_contract, main, accepted) in [
+        (
+            "module contract, Result[Int, Int]",
+            helper_contract.as_str(),
+            uses_shapes.to_owned(),
+            true,
+        ),
+        ("main contract ends shapes::T", "", local_t.replace("CONTRACT", other_t), true),
+        ("module contract ends its own T", own_contract, uses_shapes.to_owned(), false),
+        ("main contract ends its own T", "", local_t.replace("CONTRACT", own_contract), false),
+    ] {
+        let fixture = ModuleFixture::new(&[
+            ("shapes/shapes.act", "open body;"),
+            ("shapes/body.act", &SHAPES_T.replace("CONTRACT", module_contract)),
+        ]);
+        match (fixture.analyze(&main), accepted) {
+            (Ok(()), true) => {}
+            (Err(actus::modules::ModuleError::Semantic(error)), false) => assert!(
+                matches!(&error.kind, SemanticErrorKind::ReenteredDropContract(..)),
+                "{label}: {error:?}"
+            ),
+            (result, _) => panic!("{label}: {result:?}"),
+        }
+    }
+}
