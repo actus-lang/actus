@@ -216,3 +216,31 @@ an internal error when `T` was a struct, and built when every instantiation was
 a scalar. No program in the standard library, the examples or twin-e is
 affected. An element of type `T` read out of an array through a view is not
 changed by this note.
+
+## 2026-12-09: an element of a type parameter read through a view (bug #255)
+
+```actus
+verb first[T](abs xs: Array[T, 2]) -> T { return xs[0]; }
+```
+
+`first` observes `xs` (`abs`): it does not own the array and must leave every
+element with its owner. `return xs[0]` hands an element to the caller as a new
+owner. For an element of a struct type that is `E1010`: the view is not an
+owner, so the value would be shared silently. For an element of type `T` the
+analyzer read the element as a value, so `check` accepted the verb, and
+`build` stopped with the internal error "semantic validation invariant
+violated" once `T` was a struct. The generic body is checked once, for every
+`T` (REQ-OWN-0037).
+
+[REQ-OWN-0086] Inside a generic verb an element of type `T`, and a plain field
+of type `T` of an element, read by value through an `abs` view is `E1010`, and
+through an `ins` loan `E1082`, as for an element of a struct type
+(REQ-VIEW-0037). The message offers no `copy(value: abs ..)`: the language has
+no bound that makes `T` a copy type, and `copy` takes only a copy type
+(REQ-COPY-0012). An `abs` read of the element observes it and stays accepted.
+
+Newly rejected: such a read in a generic verb, whatever `T` is instantiated
+with; a verb whose every instantiation was a scalar built before. No program in
+the standard library, the examples, the documentation or twin-e is affected.
+An element of type `T` moved out of an array the verb owns (`dat xs`) is not
+changed by this note.

@@ -160,3 +160,64 @@ fn a_type_parameter_value_is_still_moved_once_and_observed() {
         assert!(output.status.success(), "{label}: {}", String::from_utf8_lossy(&output.stderr));
     }
 }
+
+/// An element of type `T`, or a plain field of type `T` of an element, is not read by value
+/// through an `abs` view (`E1010`) or an `ins` loan (`E1082`), as for an element of a struct
+/// type, whatever `T` is instantiated with. `T` is not known to be a copy type, so the message
+/// offers no `copy(value: abs ..)`. Observing the element with `abs` stays accepted.
+///
+/// REQ-OWN-0086, REQ-OWN-0037, REQ-VIEW-0037, BUG-0255
+#[test]
+fn an_element_of_type_parameter_type_is_not_read_by_value_through_a_view() {
+    let viewed = "erg xs: Array[S, 2] = Array[S, 2](); erg s = first[S](xs: abs xs); \
+                  println(int: s.a);";
+    for (label, generic, call, code, message) in [
+        (
+            "abs-return",
+            "verb first[T](abs xs: Array[T, 2]) -> T { return xs[0]; }",
+            viewed,
+            "E1010",
+            "cannot read `xs[0]` by value through an `abs` view",
+        ),
+        (
+            "abs-scalar-instance",
+            "verb first[T](abs xs: Array[T, 2]) -> T { return xs[0]; }",
+            "erg xs: Array[Int, 2] = Array[Int, 2](); println(int: first[Int](xs: abs xs));",
+            "E1010",
+            "cannot read `xs[0]` by value through an `abs` view",
+        ),
+        (
+            "abs-binding",
+            "verb first[T](abs xs: Array[T, 2]) { erg a = xs[1]; }",
+            "erg xs: Array[S, 2] = Array[S, 2](); first[S](xs: abs xs);",
+            "E1010",
+            "cannot read `xs[1]` by value through an `abs` view",
+        ),
+        (
+            "abs-element-field",
+            "verb first[T](abs xs: Array[G[T], 2]) { erg a = xs[0].v; }",
+            "erg xs: Array[G[S], 2] = Array[G[S], 2](); first[S](xs: abs xs);",
+            "E1010",
+            "cannot read `xs[0].v` by value through an `abs` view",
+        ),
+        (
+            "ins-return",
+            "verb first[T](ins xs: Array[T, 2]) -> T { return xs[0]; }",
+            "erg xs: Array[S, 2] = Array[S, 2](); erg s = first[S](xs: ins xs); \
+             println(int: s.a);",
+            "E1082",
+            "cannot read `xs[0]` by value through an `ins` loan",
+        ),
+    ] {
+        let source = program(generic, call);
+        assert_rejected(label, &source, code, message);
+        let stderr = String::from_utf8_lossy(&run("check", label, &source).stderr).into_owned();
+        assert!(!stderr.contains("copy(value:"), "{label}: {stderr}");
+    }
+    let observed = program(
+        "verb first[T](abs xs: Array[T, 2]) { look[T](t: abs xs[0]); }",
+        "erg xs: Array[S, 2] = Array[S, 2](); first[S](xs: abs xs);",
+    );
+    let output = run("check", "abs-observed", &observed);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+}
