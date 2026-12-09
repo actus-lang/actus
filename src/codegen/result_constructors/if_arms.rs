@@ -52,10 +52,12 @@ fn normalize_arm(
     }
 }
 
-/// Normalizes an arm whose last statement is its value: that value at
-/// `expected`, an `if` statement in that place as an `if` value, and every
-/// other statement as a statement of the verb.
-fn normalize_value_block(
+/// Normalizes an arm whose last statement is its value, the arm of an `if`
+/// value or a `case` value: that value at `expected`, an `if` statement in
+/// that place as an `if` value, and every other statement as a statement of
+/// the verb, so a `return` in the arm expects the verb's own return type
+/// (BUG-0225).
+pub(super) fn normalize_value_block(
     block: &mut Block,
     expected: Option<&TypeName>,
     context: &Context<'_>,

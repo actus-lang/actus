@@ -102,3 +102,60 @@ fn the_arms_of_an_if_value_build_constructors_of_its_expected_type() {
     assert_eq!(arm_constructors(initializer), ["Result[Int, Int]", "Result[u8, Int]"]);
     assert_eq!(arm_constructors(returned), ["Result[Int, Int]"; 3]);
 }
+
+/// The verb `pick` of the bug #225 programs: an owner of `Result[u8, Int]` receives `VALUE`, a
+/// conditional value with an arm that returns from a verb returning `Result[i64, Int]`.
+fn returning_arm_program(value: &str) -> String {
+    format!(
+        "verb pick(erg c: Bool) -> Result[i64, Int] {{ erg x: Result[u8, Int] = {value}; \
+         return case x {{ Result.Ok(n) => Ok(n as i64), Result.Err(e) => Err(e), }}; }}"
+    )
+}
+
+/// `check` analyzes the normalized program: a `return` in the arm of a `case` value or an `if`
+/// value returns from the verb, so its `Ok` is built at the verb's return type and the program
+/// is accepted.
+/// REQ-TYPE-0015, REQ-CG-0015, BUG-0225
+#[test]
+fn a_return_in_a_conditional_value_arm_passes_the_check_of_the_normalized_program() {
+    for value in [
+        "case c { true => { return Ok(7); }, false => Ok(3), }",
+        "case c { true => { erg y = 4; return Err(y); }, false => Ok(3), }",
+        "if c { return Ok(7); } else { Ok(3) }",
+        "if c { Ok(3) } else { return Ok(7); }",
+    ] {
+        let program = normalized(&returning_arm_program(value));
+        let analysis = crate::semantic::analyze_resolved(&program);
+        assert!(analysis.is_ok(), "{value}: {:?}", analysis.err());
+    }
+}
+
+/// The `Ok` of a `return` in a block arm of a `case` value is built at the verb's return type,
+/// and the `Ok` that the other arm yields at the type of the `case`.
+/// REQ-TYPE-0015, REQ-CG-0015, BUG-0225
+#[test]
+fn a_return_in_a_case_arm_builds_a_constructor_of_the_verbs_type() {
+    let program =
+        normalized(&returning_arm_program("case c { true => { return Ok(7); }, false => Ok(3), }"));
+    let statements = &verb_named(&program, "pick").body.statements;
+    let Some(Stmt::OwnerDecl { initializer: Expr::Case { branches, .. }, .. }) = statements.first()
+    else {
+        panic!("`pick` binds a `case` value: {statements:?}")
+    };
+    let types = branches
+        .iter()
+        .filter_map(|branch| match &branch.body {
+            crate::ast::CaseBody::Block(block) => match block.statements.last() {
+                Some(Stmt::Return { value: Some(Expr::Constructor { enum_type, .. }), .. }) => {
+                    Some(enum_type.to_string())
+                }
+                _ => None,
+            },
+            crate::ast::CaseBody::Expression(expression) => match expression.as_ref() {
+                Expr::Constructor { enum_type, .. } => Some(enum_type.to_string()),
+                _ => None,
+            },
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(types, ["Result[i64, Int]", "Result[u8, Int]"]);
+}

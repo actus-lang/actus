@@ -189,3 +189,16 @@ tests/conditional_values_cli.rs cite.
   code generation".
 - **Reject every conditional value outside a binding.** It would reject forms
   that are correct today, such as `1 + if ...` with calls.
+
+## 2026-12-09: a `return` in an arm of a `case` value (bug #225)
+
+A `case` value with a block arm that returns, such as
+`erg x: Result[u8, Int] = case c { true => { return Ok(7); }, false => Ok(3), };`
+in a verb that returns `Result[i64, Int]`, was rejected by `check` with
+`E1026`: the `Ok` of the `return` was built at the type of the `case` instead
+of the verb's return type. A `return` leaves the verb whatever arm it stands
+in, so the arm takes no part in the value of the `case`, and its `return`
+hands the verb's result over. The normalization now builds it at the verb's
+return type (ADR-0136, REQ-TYPE-0015, REQ-CG-0015), so the conditional value
+is accepted in that position as REQ-CG-0011 says, and the lowering, which
+already treated such an arm as one that diverges, runs it on both back ends.

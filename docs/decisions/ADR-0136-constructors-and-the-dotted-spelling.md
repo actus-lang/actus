@@ -130,3 +130,21 @@ the verb's own return type; a value assigned to a binding is built at the
 binding's type. No program changes from accepted to rejected or back. A
 rejected payload in these places is now reported with `E1043`, the code that a
 mismatched payload in a `return` already had, instead of `E1025`.
+
+## 2026-12-09: a `return` in a block arm of a `case` value (bug #225)
+
+`erg x: Result[u8, Int] = case c { true => { return Ok(7); }, false => Ok(3), };`
+in a verb that returns `Result[i64, Int]` was rejected by `check` with `E1026`.
+`check` analyzes the normalized program, and the normalization passed the type
+the `case` is expected to be to every statement of a block arm, so the `Ok` of
+the `return` was built as a `Result[u8, Int]`. In the role model a `return`
+ends the verb's own action: whatever arm it stands in, the value it hands over
+is the verb's result, so it has the verb's return type. The block arm of a
+`case` value is now normalized like the arm of an `if` value: its value at the
+type of the `case`, every other statement, a `return` included, as a statement
+of the verb (REQ-TYPE-0015, REQ-CG-0015). The same arm with no expected type,
+`erg x = case c { true => { return Ok(7); }, false => 3, };`, built its `Ok`
+at no type and failed in code generation with "unit call `Ok` cannot produce a
+value"; it now builds. Newly accepted: a `return` with a contextual `Ok` or
+`Err` in a block arm of a `case` value whose expected type differs from the
+verb's return type. No program changes from accepted to rejected.

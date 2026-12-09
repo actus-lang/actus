@@ -174,3 +174,66 @@ fn a_return_in_an_else_if_statement_builds_its_ok_and_err() {
     let body = "if d { return Err(2); } else if c { return Ok(5); } return Err(9);";
     assert_clean_run("else-if-statement", &program("Int", "Int", body), "105\n2\n");
 }
+
+/// The program of bug #225: `pick` returns a `Result[i64, Int]`, and the owner `x` of a narrower
+/// `Result[u8, Int]` receives `VALUE`, whose arm may return from the verb.
+fn returning_arm_program(value: &str) -> String {
+    let body = format!(
+        "erg x: Result[u8, Int] = {value}; \
+         return case x {{ Result.Ok(n) => Ok(n as i64), Result.Err(e) => Err(e), }};"
+    );
+    program("i64", "Int", &body)
+}
+
+/// A `return` in a block arm of a `case` value returns from the verb, so its `Ok` or `Err` is
+/// built at the verb's own `Result`, not at the type of the `case`; the other arm's value
+/// reaches the owner. Nested in another `case` value and in an `if` value as well.
+///
+/// REQ-TYPE-0015, REQ-CG-0015, BUG-0225
+#[test]
+fn a_return_in_a_case_value_arm_returns_from_the_verb() {
+    for (label, value, expected) in [
+        ("case-ok", "case c { true => { return Ok(7); }, false => Ok(3), }", "107\n103\n"),
+        (
+            "case-err",
+            "case c { true => { erg y = 4; return Err(y); }, false => Ok(3), }",
+            "4\n103\n",
+        ),
+        (
+            "case-nested",
+            "case d { false => case c { true => { return Ok(7); }, false => Ok(1), }, \
+             true => Ok(3), }",
+            "107\n103\n",
+        ),
+        (
+            "case-in-if",
+            "if d { Ok(3) } else { erg y: Result[u8, Int] = \
+             case c { true => { return Ok(7); }, false => Ok(1), }; y }",
+            "107\n103\n",
+        ),
+    ] {
+        assert_clean_run(label, &returning_arm_program(value), expected);
+    }
+}
+
+/// A `return` in an arm of a `case` value that an unannotated owner receives, and of one that is
+/// assigned, builds its `Ok` at the verb's own `Result`.
+///
+/// REQ-TYPE-0015, REQ-CG-0015, BUG-0225
+#[test]
+fn a_return_in_a_case_value_arm_of_any_place_returns_from_the_verb() {
+    for (label, body) in [
+        (
+            "case-unannotated",
+            "erg x = case c { true => { return Ok(7); }, false => 3, }; return Ok(x as i64);",
+        ),
+        (
+            "case-assigned",
+            "erg x: Result[u8, Int] = Ok(0); \
+             x = case c { true => { return Ok(7); }, false => Ok(3), }; \
+             return case x { Result.Ok(n) => Ok(n as i64), Result.Err(e) => Err(e), };",
+        ),
+    ] {
+        assert_clean_run(label, &program("i64", "Int", body), "107\n103\n");
+    }
+}

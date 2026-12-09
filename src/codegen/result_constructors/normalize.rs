@@ -1,4 +1,4 @@
-use super::if_arms::{IfArms, normalize_if, normalize_if_statement};
+use super::if_arms::{IfArms, normalize_if, normalize_if_statement, normalize_value_block};
 use crate::ast::{
     Argument, ArgumentRoleResolution, Block, CaseBody, DispatchMode, Expr, Param, Program,
     ReturnAccess, ReturnType, Role, SerializeDecl, SerializeSection, Stmt, TopLevelDecl, TypeName,
@@ -402,6 +402,9 @@ fn rewrite_result_call(
     };
 }
 
+/// REQ-TYPE-0015, REQ-CG-0015, BUG-0225: the arms of a `case` value yield the
+/// value the `case` is expected to be, and a `return` among the statements of
+/// a block arm returns from the verb, so it expects the verb's own return type.
 fn normalize_case(
     expression: &mut Expr,
     expected: Option<&TypeName>,
@@ -415,7 +418,7 @@ fn normalize_case(
             CaseBody::Expression(expression) => {
                 normalize_expression(expression, expected, context, locals)
             }
-            CaseBody::Block(block) => normalize_block(block, expected, context, locals),
+            CaseBody::Block(block) => normalize_value_block(block, expected, context, locals),
         }
         if let Some(guard) = &mut branch.guard {
             normalize_expression(guard, None, context, locals);
