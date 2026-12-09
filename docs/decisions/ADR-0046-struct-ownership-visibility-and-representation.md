@@ -493,9 +493,8 @@ it, when the holder is handed over, or at the end of the holder's scope
 
 The note covers the qualified constructor, `Result[Int, Int].Ok(5)`. A
 contextual `Ok(5)` or `Err(2)` written as the value of a field or assigned to a
-field passes check, but the rewrite of REQ-CG-0015 does not yet give it the
-field's type, so it still stops code generation with "unit call `Ok` cannot
-produce a value". That gap belongs to the contextual constructors of ADR-0136.
+field takes the field's type through the rewrite of REQ-CG-0015 since bug #227
+(ADR-0136).
 
 ### 2026-12-09: a type parameter was taken for a recursive type (bug #232)
 
