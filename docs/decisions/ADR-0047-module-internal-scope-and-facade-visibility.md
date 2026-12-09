@@ -252,9 +252,9 @@ so the rule cannot depend on the spelling.
 export is rejected with `E1109`, with the same message, whether it is written
 unqualified or through the importer's namespace for that module (`m::Secret`,
 or `q::Secret` under `import m as q`), in every type position: the declared
-type of an owner, a parameter, a return type, a field, a variant payload, a
-generic bound, a type argument of a generic call, a cast target, a struct
-literal, a variant pattern and a `perform` header. A type argument of a
+type of an owner or of a loop binding, a parameter, a return type, a field, a
+variant payload, a generic bound, a type argument of a generic call, a cast
+target, a struct literal, a variant pattern and a `perform` header. A type argument of a
 constructor target is rejected with `E1109` when it is written through the
 importer's namespace. A qualifier that is not the importer's namespace for that
 module is left to name resolution.

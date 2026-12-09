@@ -70,12 +70,14 @@ fn check_block_with_context(
             Stmt::Loop(nested) | Stmt::Block(nested) => {
                 check_block_with_context(nested, context)?;
             }
-            Stmt::ForRange { start, end, body, .. } => {
+            Stmt::ForRange { binding, start, end, body, .. } => {
+                check_binding_type(binding, context)?;
                 check_expr_with_context(start, context)?;
                 check_expr_with_context(end, context)?;
                 check_block_with_context(body, context)?;
             }
-            Stmt::ForArray { collection, body, .. } => {
+            Stmt::ForArray { binding, collection, body, .. } => {
+                check_binding_type(binding, context)?;
                 check_expr_with_context(collection, context)?;
                 check_block_with_context(body, context)?;
             }
@@ -174,6 +176,19 @@ fn check_qualified_type(
     type_name.arguments.iter().try_for_each(|argument| {
         check_qualified_type(argument, context, written_span(argument, span))
     })
+}
+
+/// Rejects a private type in the declared type of a loop binding, at the
+/// spelling of the type and of each type argument (BUG-0243).
+/// REQ-MOD-0020
+fn check_binding_type(
+    binding: &crate::ast::ForBinding,
+    context: &VisibilityContext<'_>,
+) -> Result<(), ModuleError> {
+    binding
+        .written_type
+        .as_ref()
+        .map_or(Ok(()), |written| check_type(written, context, written.span))
 }
 
 /// The span of `type_name` when the parser recorded it inside `span`, the

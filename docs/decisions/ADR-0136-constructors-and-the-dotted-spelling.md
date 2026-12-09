@@ -217,3 +217,18 @@ generic argument may name a generic parameter of the calling verb, such as `T`
 in `give[Result[T, Int]](t: dat Ok(t))` inside a generic verb; the `T` of the
 callee is still bound by it, so the argument expects `Result[T, Int]`.
 Analysis already accepted these programs; no program changes its check result.
+
+## 2026-12-09: the span of a loop binding's type (bug #243)
+
+The declared type of a loop binding, `for erg i: Option[Fault] in 0 .. 3`, was
+kept only as its flattened spelling, so `E1119` about `Fault` pointed at the
+binding's role, `erg`, and the visibility check did not look at the type at
+all. The binding now also keeps the type as written, with the span of the type
+and of each type argument, as the declared type of an owner does since bug
+#179. `E1119` (REQ-MOD-0002) reports the type and each argument at its
+spelling, at every depth, in `for` over a range and over an array, and a
+private type of an imported module written in that type is `E1109`
+(REQ-MOD-0020) at its spelling, in both spellings, `Secret` and `m::Secret`.
+Before, that program was rejected with `E1025`, because a range binding of a
+type that is not an integer is a type mismatch; it is now rejected first with
+`E1109`. No program changes from accepted to rejected or back.

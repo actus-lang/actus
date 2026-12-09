@@ -202,3 +202,70 @@ fn a_private_generic_argument_of_a_call_is_reported_at_its_spelling() {
     assert!(stderr.contains("src/main.act: error[E1109] at 4:10:"), "{stderr}");
     fs::remove_dir_all(root).expect("remove fixture");
 }
+
+/// REQ-MOD-0002, BUG-0243
+#[test]
+fn a_type_argument_of_a_range_binding_is_reported_at_its_spelling() {
+    let g = g_with_body("verb each() {\n    for erg i: Option[Fault] in 0 .. 3 {\n    }\n}");
+    let root = plain_import_project("range-binding", &g);
+    let stderr = check_stderr(&root);
+    assert!(stderr.contains("src/b/g.act: error[E1119] at 3:23:"), "{stderr}");
+    assert!(stderr.contains(NOT_OPENED), "{stderr}");
+    fs::remove_dir_all(root).expect("remove fixture");
+}
+
+/// REQ-MOD-0002, BUG-0243
+#[test]
+fn the_type_of_a_range_binding_is_reported_at_its_spelling() {
+    let g = g_with_body("verb each() {\n    for erg i: Fault in 0 .. 3 {\n    }\n}");
+    let root = plain_import_project("range-binding-type", &g);
+    let stderr = check_stderr(&root);
+    assert!(stderr.contains("src/b/g.act: error[E1119] at 3:16:"), "{stderr}");
+    fs::remove_dir_all(root).expect("remove fixture");
+}
+
+/// REQ-MOD-0002, BUG-0243
+#[test]
+fn a_nested_type_argument_of_an_array_binding_is_reported_at_its_spelling() {
+    let g = g_with_body(
+        "verb each(abs xs: Array[Int, 2]) {\n    for abs i: Result[Int, Option[Fault]] in xs {\n    }\n}",
+    );
+    let root = plain_import_project("array-binding", &g);
+    let stderr = check_stderr(&root);
+    assert!(stderr.contains("src/b/g.act: error[E1119] at 3:35:"), "{stderr}");
+    fs::remove_dir_all(root).expect("remove fixture");
+}
+
+/// REQ-MOD-0020, BUG-0243
+#[test]
+fn a_private_type_argument_of_a_loop_binding_is_reported_at_its_spelling() {
+    for (label, spelling) in [("unqualified", "Secret"), ("qualified", "m::Secret")] {
+        let main = format!(
+            "import m;\nverb main() {{\n    for erg i: Option[{spelling}] in 0 .. 3 {{\n    }}\n}}\n"
+        );
+        let root = private_type_project(&format!("private-binding-{label}"), &main);
+        let stderr = check_stderr(&root);
+        assert!(stderr.contains("src/main.act: error[E1109] at 3:23:"), "{label}: {stderr}");
+        assert!(
+            stderr.contains("private declaration `Secret` from module `m`"),
+            "{label}: {stderr}"
+        );
+        fs::remove_dir_all(root).expect("remove fixture");
+    }
+}
+
+/// The JSON span of a loop binding's type argument covers only its name.
+/// REQ-MOD-0002, BUG-0243
+#[test]
+fn the_json_span_of_a_loop_binding_type_argument_covers_only_its_name() {
+    let g = g_with_body("verb each() {\n    for erg i: Option[Fault] in 0 .. 3 {\n    }\n}");
+    let root = plain_import_project("binding-json", &g);
+    let output = actus(&root, &["check", "--format", "json", "src/main.act"]);
+    assert!(!output.status.success(), "the fixture must be rejected");
+    let report: Value = serde_json::from_slice(&output.stdout).expect("JSON report");
+    let diagnostic = &report["diagnostics"][0];
+    assert_eq!(diagnostic["code"], "E1119", "{report}");
+    assert_eq!(diagnostic["start"], serde_json::json!({"line": 3, "column": 23}), "{report}");
+    assert_eq!(diagnostic["end"], serde_json::json!({"line": 3, "column": 28}), "{report}");
+    fs::remove_dir_all(root).expect("remove fixture");
+}
