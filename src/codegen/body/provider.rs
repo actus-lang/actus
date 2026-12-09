@@ -72,6 +72,13 @@ pub trait BackendExpressionProvider {
 
     fn set_binding_value(&mut self, _name: &str, _value: BackendValueId) {}
 
+    /// Whether `name` is an `ins` parameter that holds an aggregate on loan:
+    /// its value is the address of the caller's storage, which an assignment
+    /// writes through and a loop must not copy.
+    fn is_aggregate_loan(&self, _name: &str) -> bool {
+        false
+    }
+
     fn binding_value(&self, _name: &str) -> Option<BackendValueId> {
         None
     }

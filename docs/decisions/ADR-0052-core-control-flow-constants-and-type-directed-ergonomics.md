@@ -82,6 +82,34 @@ The native backend will lower each loop with an explicit loop-target frame:
 
 Nested case, if, and block scopes must resolve break and continue to the nearest active loop frame. Diverging branches must terminate their current Cranelift block before another block is selected. The code generator may not repair invalid semantic control flow or infer ownership after a branch.
 
+#### 2026-12-09: every participant a loop assigns is carried (bug #234)
+
+A loop repeats one action. An owner that the body assigns, or lends as `ins`,
+takes part in every iteration and leaves the loop active, holding the value of
+the last iteration that ran.
+
+[REQ-CG-0023] Every binding that the body of a loop assigns or lends as `ins`
+is carried through the loop's header, every `continue` and back edge, and every
+exit, by `break` or by the condition of a range, whatever its type. The
+loop-carried values of the header were only booleans, integers, structs and
+pointers: a `Result`, an `Option`, a declared enum and a float that the body
+assigned kept, after the loop, the value they had before it, on `loop`,
+`for`/`repeat` over a range and `for` over an array, on both back ends.
+
+An aggregate or an enum is passed between blocks as the address of its bytes,
+and the storage an instruction writes is the same on every iteration. The
+value the previous iteration built was therefore overwritten when the same
+instruction ran again, before the assignment released it: the new value was
+released and the old one leaked, and a `Buffer` it held was freed twice. The
+header now copies each carried aggregate and enum into storage that only the
+header writes, before the body or the exit receives it, in two stages when it
+copies more than one, because one owner may arrive holding the bytes another
+one is copied to (`y = x; x = ...;`). An `ins` loan of an aggregate is not
+copied: its storage is the caller's, and an assignment writes through it. A
+large aggregate, which owns a heap block of its own, and a niche `Option`,
+which is the pointer itself, are not copied either. Which programs are
+accepted does not change.
+
 ### Type-directed integer ergonomics without implicit conversion
 
 Typed literals remain explicit and are extended consistently across arithmetic, comparison, indexing, and assignment:

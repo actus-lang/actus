@@ -1,4 +1,5 @@
 use super::*;
+use crate::codegen::shared_lowering::aggregate_assignment::assign_aggregate_loan;
 
 impl BackendExpressionProvider for SharedExpressionProvider<'_> {
     fn lower_unit_call(
@@ -84,6 +85,10 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
 
     fn binding_value(&self, name: &str) -> Option<BackendValueId> {
         self.binding_value(name)
+    }
+
+    fn is_aggregate_loan(&self, name: &str) -> bool {
+        self.aggregate_loan_parameter(name).is_some()
     }
 
     fn snapshot_bindings(&self) -> std::collections::BTreeMap<String, BackendValueId> {
@@ -235,14 +240,7 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
         let value = self.materialize_aggregate_assignment(value, span, instructions)?;
         let value = state::retype_assigned_literal(self, name, value, instructions);
         if let Some((destination, layout)) = self.aggregate_loan_parameter(name) {
-            crate::codegen::shared_lowering::aggregate_assignment::assign_aggregate_loan(
-                self,
-                destination,
-                value,
-                layout,
-                span,
-                instructions,
-            )?;
+            assign_aggregate_loan(self, destination, value, layout, span, instructions)?;
             return Ok(());
         }
         cleanup::emit_replacement(self, span, instructions);
