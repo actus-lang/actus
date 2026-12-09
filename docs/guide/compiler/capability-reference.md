@@ -115,6 +115,7 @@ handle.
 ```act
 import { open std::region };
 
+meta effect("allocation")
 verb read_first(dat backing: Buffer) -> Result[Int, RegionError] {
     erg opened = region_open[u32](
         backing: dat backing,
@@ -123,8 +124,8 @@ verb read_first(dat backing: Buffer) -> Result[Int, RegionError] {
         window_count: 16u64
     );
     return case dat opened {
-        Err(error) => Err(error),
-        Ok(region) => {
+        Result.Err(error) => Err(error),
+        Result.Ok(region) => {
             erg destination: Buffer = Buffer[4];
             erg result = region_read[u32](
                 region: abs region,
@@ -132,7 +133,7 @@ verb read_first(dat backing: Buffer) -> Result[Int, RegionError] {
                 destination: ins destination
             );
             drop(region_close[u32](region: ins region));
-            result
+            return result;
         },
     };
 }
@@ -421,7 +422,7 @@ Use the ordinary checked indexing syntax for reads, writes, and compound
 updates:
 
 ```act
-abs value: u32 = example.links[index];
+erg value: u32 = example.links[index];
 example.links[index] = next_value;
 example.links[index] += 1u32;
 ```
@@ -447,7 +448,7 @@ verb snapshot(ins output: Buffer, abs record: Record) -> Int {
         if index >= 64 {
             break;
         }
-        append(output, record.storage[index]);
+        append(handle: ins output, byte: record.storage[index]);
         index += 1;
     }
     return index as Int;
@@ -503,7 +504,7 @@ duration of that call. It is generated in deterministic source order, receives
 internally and avoid collisions with source bindings. Formatter and LSP
 semantic declarations do not display the hidden local. The initializer may
 contain scalar literals, arithmetic, bitwise operations, comparisons, casts,
-grouping, and bounded scalar indexing. Calls, method calls, buffers,
+grouping, and bounded scalar indexing. Calls, buffers,
 aggregates, resources, mutation, borrows, conditional expressions, and
 ownership transfers remain explicit source forms.
 
@@ -520,15 +521,13 @@ and its object relocations contain no allocation reference. A prior move or
 borrow rule is still diagnosed by ordinary semantic analysis; normalization
 does not repair invalid ownership.
 
-When an imported generic verb named `copy` is visible, dispatch is determined
-by call shape and declaration provenance. A local module-scoped `copy`
-declaration has precedence. The one-argument scalar form
-`copy(value: abs scalar)` uses the compiler-checked scalar reuse intrinsic when
-no local declaration shadows it. The two-argument `reader`/`writer` form uses
-the imported generic standard-library verb. Generic specialization must occur
-only after this dispatch decision so unresolved parameters cannot reach native
-semantic reanalysis. This rule does not relax the explicit `abs` requirement
-or the supported scalar type set.
+`copy` is an intrinsic name (ADR-0134, REQ-TYPE-0014): a top-level verb
+named `copy` is rejected with `E1022`, so `copy(value: abs x)` always means
+the language's copy of a scalar or a `meta copy` value and never resolves to a
+declaration elsewhere. The standard library's reader-to-writer transfer is the
+generic verb `copy_stream[R: Reader, W: Writer](ins reader: R, ins writer: W)`
+of `std::io` (ADR-0059). The explicit `abs` requirement and the copy-type rule
+of `copy` are unchanged.
 
 Indexed selection remains bounded through `values[index]`. Constant indexes
 outside `0 <= index < N` produce `E1085`; computed indexes retain the native

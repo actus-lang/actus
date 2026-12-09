@@ -38,7 +38,7 @@ including:
 - target-provided low-level contracts.
 
 `core` must not provide filesystems, networking, console I/O, threads, or a
-heap allocator. `core` cannot depend on `alloc` or `std`.
+heap allocator. `core` cannot depend on `runtime` or `std`.
 
 ### Panic Hook Contract
 

@@ -1,6 +1,6 @@
 # ADR-0098: LLVM as the primary native backend
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-01
 - **Scope:** native backend selection, compiler distribution, target support,
   backend parity, CI, and artifact compatibility

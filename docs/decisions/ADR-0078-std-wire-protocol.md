@@ -1,6 +1,6 @@
 # ADR-0078: Actus `std::wire` Universal Binary Communication Protocol
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-10-07
 - Scope: Actus standard-library communication and bounded binary framing
 - Supersedes: ADR-0051

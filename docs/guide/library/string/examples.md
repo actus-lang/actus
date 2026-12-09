@@ -60,8 +60,8 @@ visible to `utf8_length` and `utf8_byte_at`.
 open verb length_of(abs source: String) -> Result[Int, StringError] {
     erg result = string_length(text: abs source);
     return case result {
-        Ok(length) => Ok(length),
-        Err(error) => Err(error),
+        Result.Ok(length) => Ok(length),
+        Result.Err(error) => Err(error),
     };
 }
 ```

@@ -15,7 +15,7 @@ open verb open_bytes(dat storage: Buffer)
         backing: dat storage,
         logical_length: 1024u64,
         window_start: 0u64,
-        window_count: 64u64,
+        window_count: 64u64
     );
 }
 ```

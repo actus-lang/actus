@@ -1,6 +1,6 @@
 # ADR-0052: Core Control Flow, Named Constants, and Type-Directed Ergonomics
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-10-01
 - Scope: Actus language core, semantic analysis, and native control-flow lowering
 

@@ -183,7 +183,8 @@ appropriate for declarations inside a canonical facade and for an explicit
 - Qualified lookup is deterministic and independent of declaration order in the
   consuming file.
 
-When migrating a consumer, change:
+When migrating a consumer, change the consumer-side `open`, which ADR-0087
+rejects for an external consumer:
 
 ```actus fragment
 open config;

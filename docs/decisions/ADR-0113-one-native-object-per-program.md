@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed. Supersedes levels 2 and 3 of ADR-0112.
+Accepted. Supersedes levels 2 and 3 of ADR-0112.
 
 ## Context
 

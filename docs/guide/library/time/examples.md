@@ -60,7 +60,7 @@ open verb periodic(abs start: Instant, abs period: Duration)
     timer_periodic(
         timer: ins timer,
         period: abs period,
-        policy: abs MissedTickPolicy.CatchUp,
+        policy: abs MissedTickPolicy.CatchUp
     )?;
     timer_arm_at(timer: ins timer, start: abs start, delay: abs period)?;
     return timer_poll_at(timer: ins timer, instant: abs start);

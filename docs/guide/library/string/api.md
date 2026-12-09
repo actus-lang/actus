@@ -44,7 +44,7 @@ UTF-8 byte length and is checked before the value is accepted or read.
 verb string_length(abs text: String) -> Result[Int, StringError];
 verb string_byte_at(
     abs text: String,
-    erg index: Int,
+    erg index: Int
 ) -> Result[Int, StringError];
 ```
 
@@ -56,12 +56,12 @@ return `OutOfBounds`.
 
 ```actus fragment
 verb utf8_from_buffer(
-    dat storage: Buffer,
+    dat storage: Buffer
 ) -> Result[Utf8Buffer, StringError];
 
 verb utf8_from_string(
     abs text: String,
-    dat storage: Buffer,
+    dat storage: Buffer
 ) -> Result[Utf8Buffer, StringError];
 ```
 
@@ -74,12 +74,12 @@ the same UTF-8 validation.
 
 ```actus fragment
 verb utf8_length(
-    abs text: Utf8Buffer,
+    abs text: Utf8Buffer
 ) -> Result[Int, StringError];
 
 verb utf8_byte_at(
     abs text: Utf8Buffer,
-    erg index: Int,
+    erg index: Int
 ) -> Result[Int, StringError];
 ```
 

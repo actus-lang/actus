@@ -1,6 +1,6 @@
 # ADR-0097: Explicit checked native representations
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-11-01
 - Scope: type metadata, native ABI validation, layout safety, diagnostics, and
   formatter/LSP preservation

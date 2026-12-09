@@ -108,14 +108,14 @@ verb timer_one_shot() -> Timer;
 verb timer_periodic(
     ins timer: Timer,
     abs period: Duration,
-    abs policy: MissedTickPolicy,
+    abs policy: MissedTickPolicy
 ) -> Result[Int, TimeError];
 verb timer_arm(ins timer: Timer, abs delay: Duration)
     -> Result[Int, TimeError];
 verb timer_arm_at(
     ins timer: Timer,
     abs start: Instant,
-    abs delay: Duration,
+    abs delay: Duration
 ) -> Result[Int, TimeError];
 verb timer_poll(ins timer: Timer) -> Result[TimerPoll, TimeError];
 verb timer_poll_at(ins timer: Timer, abs instant: Instant)

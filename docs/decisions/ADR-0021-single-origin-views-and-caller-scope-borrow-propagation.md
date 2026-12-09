@@ -175,7 +175,7 @@ The source owner cannot be destroyed while a returned view is live:
 
 ```actus
 abs view = sub_slice(input: abs buffer, start: 0, len: 10);
-drop(buffer); // rejected: the view still refers to buffer
+drop(buffer); # rejected: the view still refers to buffer
 ```
 
 [REQ-VIEW-0072] Nested views must preserve the same root origin.

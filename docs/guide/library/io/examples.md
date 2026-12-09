@@ -7,8 +7,8 @@ import { open std::io };
 
 verb main() -> Int {
     erg text = Buffer[0];
-    append(text, 72u8);
-    append(text, 105u8);
+    append(handle: ins text, byte: 72u8);
+    append(handle: ins text, byte: 105u8);
     print(buffer: abs text);
     println(buffer: abs text);
     return 0;
@@ -38,8 +38,8 @@ import { open std::io };
 
 verb round_trip() -> Result[Int, IoError] {
     erg input = Buffer[0];
-    append(input, 65u8);
-    append(input, 66u8);
+    append(handle: ins input, byte: 65u8);
+    append(handle: ins input, byte: 66u8);
 
     erg source = Cursor { buffer: input, position: 0, };
     erg output = Buffer[0];

@@ -1,6 +1,6 @@
 # ADR-0049: Conditional Expressions and Scalar Ergonomics
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-10-01
 - Scope: Actus conditional control flow, scalar expressions, typed literals,
   and compound assignment

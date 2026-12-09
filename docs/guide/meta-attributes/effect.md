@@ -56,7 +56,7 @@ Role methods may declare effects:
 ```actus
 role Writer {
     meta effect("filesystem")
-    verb write(abs self: File) -> Int;
+    verb write(abs self: Self) -> Int;
 }
 
 perform Writer for File {

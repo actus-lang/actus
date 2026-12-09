@@ -11,16 +11,20 @@ const WIRE_CRC_BYTES: u32 = 2u32;
 const WIRE_MAX_PAYLOAD_BYTES: u32 = 1024u32;
 const WIRE_MAX_FRAME_BYTES: u32 = 1038u32;
 
+meta copy
 pack WireHeader {
-    storage: Array[u8, 12],
-    magic_0: u8,
-    magic_1: u8,
-    version: u8,
-    flags: u8,
-    message_id: u8,
-    channel_id: u8,
-    sequence_num: u32,
-    payload_len: u16,
+    erg storage: Array[u8, 12];
+    layout little;
+    fields {
+        erg magic_0: u8 at 0;
+        erg magic_1: u8 at 8;
+        erg version: u8 at 16;
+        erg flags: u8 at 24;
+        erg message_id: u8 at 32;
+        erg channel_id: u8 at 40;
+        erg sequence_num: u32 at 48;
+        erg payload_len: u16 at 80;
+    }
 }
 ```
 

@@ -41,12 +41,12 @@ The source remains borrowed. The result is the provider's byte count.
 open verb publish(
     abs final_path: Path,
     dat staging_path: Path,
-    abs contents: Buffer,
+    abs contents: Buffer
 ) -> Result[Int, IoError] {
     return write_file_atomic(
         path: abs final_path,
         staging: dat staging_path,
-        contents: abs contents,
+        contents: abs contents
     );
 }
 ```

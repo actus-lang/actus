@@ -168,7 +168,7 @@ struct Holder {
 verb main() {
     erg data: Buffer = Buffer[4];
     erg holder = Holder { held: data, };
-    append(data, 1u8);
+    append(handle: ins data, byte: 1u8);
 }
 ```
 
@@ -232,7 +232,7 @@ verb measure(dat header: Header) -> Int {
 verb main() {
     erg data: Buffer = Buffer[4];
     println(int: measure(header: dat Header { bytes: data, }));
-    append(data, 1u8);
+    append(handle: ins data, byte: 1u8);
 }
 ```
 
@@ -288,7 +288,7 @@ struct Counter {
 
 perform Drop for Counter {
     verb drop(ins self: Counter) {
-        print(self.value);
+        print(int: self.value);
     }
 }
 ```
@@ -344,7 +344,7 @@ contract for a concrete struct:
 
 ```actus
 role Writer {
-    verb write(abs self: File) -> Int;
+    verb write(abs self: Self) -> Int;
 }
 
 struct File {

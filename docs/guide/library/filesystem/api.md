@@ -126,13 +126,13 @@ verb write_file(abs path: Path, abs contents: Buffer) -> Result[Int, IoError];
 verb write_file_atomic(
     abs path: Path,
     dat staging: Path,
-    abs contents: Buffer,
+    abs contents: Buffer
 ) -> Result[Int, IoError];
 verb sync_parent_directory(abs path: Path) -> Result[Int, IoError];
 verb write_file_atomic_synced(
     abs path: Path,
     dat staging: Path,
-    abs contents: Buffer,
+    abs contents: Buffer
 ) -> Result[Int, IoError];
 verb metadata_absent() -> Metadata;
 enum CoordinatedPublication { Published, Conflict }
@@ -140,7 +140,7 @@ verb publish_file_coordinated(
     abs lock_path: Path,
     abs staging: Path,
     abs destination: Path,
-    abs expected: Metadata,
+    abs expected: Metadata
 ) -> Result[CoordinatedPublication, IoError];
 ```
 

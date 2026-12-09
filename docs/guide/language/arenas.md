@@ -39,7 +39,7 @@ A placement can also store a fixed aggregate:
 verb array_example() -> Int {
     erg arena: Arena[256] = Arena[256]();
     erg values: Array[Int, 2] = place(arena: ins arena,
-        value: Array[Int, 2](),
+        value: Array[Int, 2]()
     );
     values[1] = 7;
     return values[1];

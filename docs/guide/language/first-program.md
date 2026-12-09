@@ -7,7 +7,7 @@ manifest, a source root, and an entry source file.
 
 A minimal source file is:
 
-```actus
+```actus compiles
 verb main() -> Int {
     return 0;
 }
@@ -20,7 +20,7 @@ to create the manifest and source layout.
 
 Actus uses explicit types and typed integer literals:
 
-```actus
+```actus compiles
 verb main() -> Int {
     erg answer: u32 = 42u32;
     return answer as Int;
@@ -54,13 +54,13 @@ Use `case` to handle the result:
 verb main() -> Int {
     erg result: Result[u32, ParseError] = parse_code(input: abs 7u32);
     case result {
-        Result[u32, ParseError].Ok(value) => {
+        Result.Ok(value) => {
             return value as Int;
         },
-        Result[u32, ParseError].Err(error) => {
+        Result.Err(error) => {
             return 1;
         },
-    }
+    };
 }
 ```
 

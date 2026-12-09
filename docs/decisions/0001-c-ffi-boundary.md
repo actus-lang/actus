@@ -1,5 +1,12 @@
 # ADR 0001: C FFI Boundary
 
+> Note (2026-12-09): two records carry the number 0001. This file,
+> `0001-c-ffi-boundary.md`, is the C FFI boundary decision (unsafe
+> `extern "C"` declarations). [ADR-0001-native-resource-abi.md](ADR-0001-native-resource-abi.md)
+> is the native resource handle and cleanup ABI decision. Both keep their file
+> names because other documents link to them; cite a record by its title or
+> file name when the number alone is ambiguous.
+
 ## Status
 
 Accepted for the Alpha compiler.

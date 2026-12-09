@@ -6,7 +6,7 @@ path where the contract permits restoration.
 
 ```actus
 verb fill(ins output: Buffer) -> Result[Int, BufferError] {
-    append(output: ins output, value: 0x2Au8)?;
+    append(handle: ins output, byte: 0x2Au8);
     return Result[Int, BufferError].Ok(1);
 }
 ```

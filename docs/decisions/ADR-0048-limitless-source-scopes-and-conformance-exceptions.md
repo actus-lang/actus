@@ -1,6 +1,6 @@
 # ADR-0048: Explicit Limitless Source Scopes and Conformance Exceptions
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-09-30
 - Scope: Actus metadata, source conformance limits, project configuration,
   diagnostics, and strict validation policy
