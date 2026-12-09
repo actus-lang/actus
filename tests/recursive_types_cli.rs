@@ -17,26 +17,20 @@ fn unique_suffix() -> String {
 /// The entry point every fixture ends with.
 const MAIN: &str = "\"\"\"Entry point that returns 0.\"\"\"\nverb main() -> Int { return 0; }\n";
 
-/// Writes `source` to a file named `fixture.act` in a fresh directory and runs `actus` with
-/// `arguments` and the file in that directory; returns the output.
-fn run_actus(label: &str, source: &str, arguments: &[&str]) -> Output {
+/// Writes `declarations` and the entry point to `fixture.act` in a fresh directory, runs
+/// `actus check` on it there and returns the output.
+fn check(label: &str, declarations: &str) -> Output {
     let root =
         std::env::temp_dir().join(format!("actus-recursive-types-{label}-{}", unique_suffix()));
     fs::create_dir_all(&root).expect("create fixture directory");
-    fs::write(root.join("fixture.act"), source).expect("write fixture");
+    fs::write(root.join("fixture.act"), format!("{declarations}\n{MAIN}")).expect("write fixture");
     let output = Command::new(env!("CARGO_BIN_EXE_actus"))
-        .args(arguments)
-        .arg("fixture.act")
+        .args(["check", "fixture.act"])
         .current_dir(&root)
         .output()
         .expect("start actus");
     let _ = fs::remove_dir_all(root);
     output
-}
-
-/// Runs `actus check` on `declarations` followed by the entry point.
-fn check(label: &str, declarations: &str) -> Output {
-    run_actus(label, &format!("{declarations}\n{MAIN}"), &["check"])
 }
 
 /// A struct or an enum spelled like a parameter of `Result` or of a generic type it holds is
@@ -99,5 +93,45 @@ fn names_the_same_type_of_a_cycle_in_every_process() {
 For more information about an error, run `actus explain E1044`.\n",
             "run {run}"
         );
+    }
+}
+
+/// `actus check` rejects a struct or an enum that holds itself through `Option`, `Result`,
+/// a generic struct or another type, and names the type at its declaration.
+///
+/// REQ-TYPE-0003, BUG-0231
+#[test]
+fn rejects_a_type_that_holds_itself_through_a_type_argument() {
+    for (label, declarations, position, name) in [
+        ("option", "struct S { erg o: Option[S], }", "1:1", "S"),
+        ("result", "struct S {\n    erg r: Result[S, Int],\n}", "1:1", "S"),
+        ("generic", "struct Box[T] { item: T, }\nstruct S { erg b: Box[S], }", "2:1", "S"),
+        ("payload", "enum List { Cons(Option[List]), Nil, }", "1:1", "List"),
+        ("mutual", "struct B { erg a: A, }\nstruct A { erg b: Option[B], }", "2:1", "A"),
+    ] {
+        let output = check(label, declarations);
+        assert_eq!(output.status.code(), Some(1), "{label}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stderr),
+            format!(
+                "fixture.act: error[E1044] at {position}: recursive type `{name}` requires \
+indirection\nFor more information about an error, run `actus explain E1044`.\n"
+            ),
+            "{label}"
+        );
+    }
+}
+
+/// `actus check` accepts a struct that holds itself only through a view.
+///
+/// REQ-TYPE-0003, BUG-0231
+#[test]
+fn checks_a_type_that_holds_itself_only_through_a_view() {
+    for (label, declarations) in [
+        ("option-view", "struct Node { value: Int, next: Option[abs Node], }"),
+        ("view-field", "struct Node { abs next: Option[Node], }"),
+    ] {
+        let output = check(label, declarations);
+        assert!(output.status.success(), "{label}: {}", String::from_utf8_lossy(&output.stderr));
     }
 }

@@ -88,7 +88,9 @@ verb main() -> Int {
 
 `Option[abs ListNode]` means that a link may be absent or may refer to another
 node. `ref` creates a view for inspection. The view is tied to the lifetime of
-the arena-backed value; it is not an independent owner.
+the arena-backed value; it is not an independent owner. A link written
+`Option[ListNode]`, without `abs`, would hold a whole node inside each node,
+so its size would be infinite; the compiler rejects it with `E1044`.
 
 The same pattern supports trees and graphs. For a tree, a node can contain two
 optional child references:

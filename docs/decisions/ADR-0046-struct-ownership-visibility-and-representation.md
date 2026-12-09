@@ -518,3 +518,36 @@ named one or the other from run to run, and the error pointed at the type the
 walk started from, not at the type it named. The types are now walked in the
 order of their names, and the message names the type at which the cycle closes
 and points at that type's declaration.
+
+### 2026-12-09: a type held through a type argument was not seen (bug #231)
+
+The same check never looked into type arguments, so `struct S { erg o:
+Option[S], }`, a field of type `Result[S, Int]`, a `Box[S]` of a
+`struct Box[T] { item: T, }`, an enum `L` with a payload `Option[L]`, and two
+types `A` and `B` where `A` holds an `Option[B]` and `B` holds an `A` were
+accepted, and code generation then failed on them. In the model a value of
+`S` is a participant whose owner (`erg`) holds every part of it; `Some(s)`
+holds a whole `S` as its part, which holds an `Option[S]` again, so no value
+of `S` is ever complete. REQ-TYPE-0003 rejects it: a definition must stay
+layout-finite.
+
+A type now holds in place each field and payload that is not a view, and, of
+each generic type it holds in place, every type argument whose parameter that
+type holds in place: the arguments are put in place of the parameters.
+`Option[T]` and `Result[T, E]` hold their parameters in place; a generic struct
+holds the parameter of an `erg` or plain field; a parameter that only an `abs`
+field or an `Option[abs T]` mentions is not held in place. A view takes no
+part in the size: `Option[abs S]` holds the address of an `S` that an arena
+owns and the link only observes (`examples/arena_tree.act`), and an `abs`
+field holds an address. Both stay accepted, as before.
+
+An `abs` or `ins` field, or a payload written `abs L`, that names a
+declaration still closes a cycle through it: `struct S { abs o: S, }` and
+`struct W { s: S, } struct S { abs w: W, }` were rejected before and are
+rejected now. Its type arguments are behind the address and are not walked, so
+`struct S { abs o: Option[S], }` stays accepted. Whether a view field that
+names its own type directly should be accepted is a separate decision that
+this fix does not make.
+
+A fixed array `Array[S, N]` holds its elements in place as well, but the check
+does not look into it yet; that is not part of this fix.

@@ -221,10 +221,10 @@ fn option_and_generic_enum_fields_release_their_buffers_once() {
 }
 
 /// A struct that holds itself by value through an `Option` or a `Result` field has no finite
-/// layout. Its layout is computed with the declarations already being laid out, so the build
-/// stops with an error instead of overflowing the compiler's stack.
+/// layout. The build stops with an error instead of overflowing the compiler's stack: since
+/// bug #231 the recursive-type check rejects it with `E1044` before any layout is computed.
 ///
-/// REQ-CG-0022, REQ-TYPE-0003, BUG-0228
+/// REQ-CG-0022, REQ-TYPE-0003, BUG-0228, BUG-0231
 #[test]
 fn a_struct_that_holds_itself_through_an_option_or_a_result_stops_the_build() {
     for (label, field, value) in [
@@ -249,6 +249,9 @@ fn a_struct_that_holds_itself_through_an_option_or_a_result_stops_the_build() {
         let _ = fs::remove_file(&binary);
         let stderr = String::from_utf8_lossy(&build.stderr);
         assert_eq!(build.status.code(), Some(1), "{label}: {stderr}");
-        assert!(stderr.contains("aggregate `S` has no neutral layout"), "{label}: {stderr}");
+        assert!(
+            stderr.contains("error[E1044]") && stderr.contains("recursive type `S`"),
+            "{label}: {stderr}"
+        );
     }
 }
