@@ -381,3 +381,63 @@ fn an_if_or_case_value_with_mixed_arms_releases_each_block_once() {
         assert_clean_run(label, &program(body), expected);
     }
 }
+
+/// Enums whose variants carry a large struct: alone, beside a field, and in a generic enum, and
+/// verbs that return one in a `Result` and in an `Option`. The variant `C` is larger than `A`.
+const ENUMS: &str = "enum E { A(L), B(Int), C { l: L, n: Int, }, }\n\
+     enum H[T] { Held(T), Empty, }\n\
+     verb ok(erg n: Int) -> Result[L, Int] { return Ok(L { a: n, pad: Array[u8, 70000](), }); }\n\
+     verb some(erg n: Int) -> Option[L] { erg x = make(n: n); return Option[L].Some(x); }\n";
+
+/// An enum constructor copies a large payload into the enum's own storage and releases the heap
+/// block the payload was in; it copies the payload's own size, not the size of the largest
+/// variant, so the block is never read past its end.
+///
+/// REQ-CG-0029, REQ-CG-0030, REQ-CLEAN-0084, BUG-0250
+#[test]
+fn an_enum_constructor_releases_the_block_of_its_payload() {
+    let read_a = "case e { E.A(l) => { println(int: l.a); }, _ => { println(int: 0); }, };";
+    for (label, body, expected) in [
+        ("enum-literal", format!("erg e = E.A(L {{ a: 1, pad: Array[u8, 70000](), }}); {read_a}"), "1\n"),
+        ("enum-binding", format!("erg x = make(n: 2); erg e = E.A(x); {read_a}"), "2\n"),
+        ("enum-call", format!("erg e = E.A(make(n: 3)); {read_a}"), "3\n"),
+        (
+            "enum-named-fields",
+            "erg e = E.C(l: L { a: 4, pad: Array[u8, 70000](), }, n: 1); \
+             case e { E.C { l: l, n: n } => { println(int: l.a + n); }, _ => { println(int: 0); }, };"
+                .to_owned(),
+            "5\n",
+        ),
+        (
+            "enum-result",
+            "erg r = ok(n: 6); case r { Result.Ok(l) => { println(int: l.a); }, \
+             Result.Err(n) => { println(int: n); }, };"
+                .to_owned(),
+            "6\n",
+        ),
+        (
+            "enum-option",
+            "erg o = some(n: 7); case o { Option.Some(l) => { println(int: l.a); }, \
+             Option.None => { println(int: 0); }, };"
+                .to_owned(),
+            "7\n",
+        ),
+        (
+            "enum-generic",
+            "erg g = H[L].Held(L { a: 8, pad: Array[u8, 70000](), }); \
+             case g { H.Held(l) => { println(int: l.a); }, H.Empty => { println(int: 0); }, };"
+                .to_owned(),
+            "8\n",
+        ),
+        (
+            "enum-loop",
+            format!(
+                "for erg i in 0 .. 3 {{ erg e = E.A(L {{ a: i, pad: Array[u8, 70000](), }}); {read_a} }}"
+            ),
+            "0\n1\n2\n",
+        ),
+    ] {
+        let source = program(&body).replacen("verb main()", &format!("{ENUMS}verb main()"), 1);
+        assert_clean_run(label, &source, expected);
+    }
+}

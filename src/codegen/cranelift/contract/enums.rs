@@ -112,9 +112,10 @@ fn lower_construct_payload(
     payload_type: &Option<BackendValueType>,
     values: &BTreeMap<BackendValueId, cranelift_codegen::ir::Value>,
 ) -> Result<(), BackendEmitError> {
-    let (Some(payload), Some(payload_type), Some(payload_layout)) =
-        (payload, payload_type, layout.payload)
-    else {
+    let (Some(payload), Some(payload_type)) = (payload, payload_type) else {
+        return Ok(());
+    };
+    let Some(payload_layout) = layout.copied_payload_layout(*payload_type) else {
         return Ok(());
     };
     let payload_value = values.get(payload).copied().ok_or_else(|| {

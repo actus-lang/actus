@@ -493,3 +493,34 @@ none of which hands over a block are left as they are, and the owner that
 takes the merge copies it once.
 
 No program changes its check result.
+
+### 2026-12-09: an enum constructor releases the block of a large payload (bug #250)
+
+```actus
+erg e = E.A(L { a: 1, pad: Array[u8, 70000](), });
+```
+
+The literal moves into the payload of `e`, and `e` is its owner from then on. An enum value keeps its
+payload in its own storage, so the constructor copies the bytes of the large
+struct there; the heap block the literal was in is left behind, and no owner
+releases it, because the participant now lives in `e`. Code generation now
+releases that block once the payload is copied, as a struct literal does for a
+large field (bug #127). The same holds for a binding moved into a variant, for
+`Option` and `Result` constructors and for every large field of a variant with
+named fields.
+
+The constructor also copied as many bytes as the payload area holds, which is
+the size of the largest payload of any variant. A payload of a smaller
+variant, such as `A(L)` beside `C { l: L, n: Int }`, was read past its end.
+
+[REQ-CG-0029] An enum constructor whose payload, or a field of whose payload,
+is a large aggregate in a heap block of its own releases that block once the
+bytes are in the enum's storage. A payload stored as an address (an `abs`
+view) and a value that owns no block, such as a call result in the caller's
+return slot, release nothing (REQ-CLEAN-0084).
+
+[REQ-CG-0030] An enum constructor copies the payload's own size into the
+payload area, never more than the area holds; the rest of the area is left as
+it is.
+
+No program changes its check result.
