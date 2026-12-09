@@ -211,22 +211,38 @@ fn server_info_names_the_compiler_and_its_version() {
     fs::remove_dir_all(&root).expect("remove the project");
 }
 
+/// REQ-CLI-0026, REQ-CLI-0030
 #[test]
-fn tools_list_has_four_read_only_tools_with_schemas() {
+fn tools_list_has_seven_tools_with_schemas_and_only_package_add_writes() {
     let root = project("tools-list", EMPTY_MAIN, &[]);
     let responses = run_initialized(&root, &[request(1, "tools/list", &json!({}))]);
     let tools = responses[0]["result"]["tools"].as_array().expect("tools");
     let names: Vec<&str> = tools.iter().map(|tool| tool["name"].as_str().expect("name")).collect();
-    assert_eq!(names, ["check", "explain", "binding_state", "signature"]);
+    assert_eq!(
+        names,
+        [
+            "check",
+            "explain",
+            "binding_state",
+            "signature",
+            "package_search",
+            "package_info",
+            "package_add"
+        ]
+    );
     for tool in tools {
         assert_eq!(tool["inputSchema"]["type"], "object", "{tool}");
         assert_eq!(tool["inputSchema"]["additionalProperties"], false, "{tool}");
         assert_eq!(tool["outputSchema"]["type"], "object", "{tool}");
         let annotations = &tool["annotations"];
-        assert_eq!(annotations["readOnlyHint"], true, "{tool}");
+        let reads_only = tool["name"] != "package_add";
+        assert_eq!(annotations["readOnlyHint"], reads_only, "{tool}");
         assert_eq!(annotations["destructiveHint"], false, "{tool}");
-        assert_eq!(annotations["idempotentHint"], true, "{tool}");
-        assert_eq!(annotations["openWorldHint"], false, "{tool}");
+        assert_eq!(annotations["idempotentHint"], reads_only, "{tool}");
+        // The package tools read the catalog of the registry over the network.
+        let reads_the_network =
+            tool["name"].as_str().is_some_and(|name| name.starts_with("package_"));
+        assert_eq!(annotations["openWorldHint"], reads_the_network, "{tool}");
     }
     fs::remove_dir_all(&root).expect("remove the project");
 }

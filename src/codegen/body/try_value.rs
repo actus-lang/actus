@@ -1,4 +1,5 @@
 use super::contract::unsupported;
+use super::try_exits::{exit_return, exit_return_error};
 use super::{
     BackendBlock, BackendBlockId, BackendBlockParameter, BackendContractError, BackendEdgeArgument,
     BackendExpressionProvider, BackendInstruction, BodyLowering,
@@ -37,23 +38,6 @@ struct TryExpressionContext<'a> {
     span: crate::lexer::SourceSpan,
     fallthrough: Option<BackendBlockId>,
     instructions: Vec<BackendInstruction>,
-}
-
-/// The instructions of a path that leaves the verb with `value` at a `?`:
-/// the cleanup the analyzer planned for the exit at `exit` (the `?` itself,
-/// or the `return` it is part of), the scalar loan write-backs, and the
-/// return (ADR-0125).
-pub(super) fn exit_return<P: BackendExpressionProvider>(
-    provider: &mut P,
-    value: super::BackendValueId,
-    exit: crate::lexer::SourceSpan,
-    span: crate::lexer::SourceSpan,
-) -> Result<Vec<BackendInstruction>, BackendContractError> {
-    let mut instructions = Vec::new();
-    provider.emit_return_cleanup(exit, &mut instructions)?;
-    provider.append_parameter_writebacks(&mut instructions);
-    instructions.push(BackendInstruction::Return { value: Some(value), span });
-    Ok(instructions)
 }
 
 struct TryTargetContext<'a> {
@@ -176,34 +160,48 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
         let ok_block = self.allocate_block();
         let error_block = self.allocate_block();
         let continuation = self.allocate_block();
+        let mut ok_instructions = self.release_discarded_try_payload(source, span)?;
+        ok_instructions.push(BackendInstruction::Jump {
+            target: continuation,
+            arguments: Vec::new(),
+            span,
+        });
         self.blocks.push(BackendBlock {
             parameters: Vec::new(),
             id: ok_block,
-            instructions: vec![BackendInstruction::Jump {
-                target: continuation,
-                arguments: Vec::new(),
-                span,
-            }],
+            instructions: ok_instructions,
         });
         self.blocks.push(BackendBlock {
             parameters: Vec::new(),
             id: error_block,
-            instructions: exit_return(self.provider, source, span, span)?,
+            instructions: exit_return_error(self.provider, source, span, span)?,
         });
         let continuation_block =
             Block { statements: block.statements[index + 1..].to_vec(), span: block.span };
         let continuation_block =
             self.lower_block_in_scope(continuation, &continuation_block, fallthrough)?;
         self.blocks.push(continuation_block);
-        instructions.push(BackendInstruction::Branch {
-            condition,
-            then_block: ok_block,
-            else_block: error_block,
-            then_arguments: Vec::new(),
-            else_arguments: Vec::new(),
-            span,
-        });
+        append_try_condition_branch(&mut instructions, condition, ok_block, error_block, span);
         Ok(BackendBlock { parameters: Vec::new(), id, instructions })
+    }
+
+    /// The instructions of the `Ok` path of the `?` statement at `span`
+    /// whose operand is `source`: the payload that no binding receives is
+    /// released when the analyzer recorded it as a temporary, and nothing
+    /// is done for a payload that holds no resource.
+    /// REQ-CLEAN-0083, BUG-0221: the `Ok` payload of a `?` statement is released at the end of the
+    /// statement.
+    pub(super) fn release_discarded_try_payload(
+        &mut self,
+        source: super::BackendValueId,
+        span: crate::lexer::SourceSpan,
+    ) -> Result<Vec<BackendInstruction>, BackendContractError> {
+        if !self.provider.is_temporary(span) {
+            return Ok(Vec::new());
+        }
+        let (mut instructions, payload, _) = self.lower_try_payload(source, span)?;
+        self.provider.release_temporary(span, payload, &mut instructions);
+        Ok(instructions)
     }
 
     pub(super) fn lower_try_return_statement(
@@ -250,7 +248,7 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
         self.blocks.push(BackendBlock {
             parameters: Vec::new(),
             id: error_block,
-            instructions: exit_return(self.provider, source, exit, span)?,
+            instructions: exit_return_error(self.provider, source, exit, span)?,
         });
         instructions.push(BackendInstruction::Branch {
             condition,
@@ -420,7 +418,7 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
         self.blocks.push(BackendBlock {
             parameters: Vec::new(),
             id: error_block,
-            instructions: exit_return(self.provider, source, span, span)?,
+            instructions: exit_return_error(self.provider, source, span, span)?,
         });
         Ok(())
     }

@@ -81,7 +81,7 @@ fn lower_expression_kind(
         Expr::Unary { .. } => provider.lower_unary(expression, instructions),
         Expr::Binary { .. } => provider.lower_binary(expression, instructions),
         Expr::If { .. } => lower_if_expression(provider, expression, instructions),
-        Expr::Call { .. } => super::arena::lower_call(provider, expression, instructions),
+        Expr::Call { .. } => lower_call_expression(provider, expression, instructions),
         Expr::DottedCall { span, .. } => Err(unsupported(*span, DOTTED_CALL_IN_CODEGEN)),
         Expr::Constructor { .. } => lower_constructor(provider, expression, instructions),
         Expr::StructLit { .. } | Expr::FieldAccess { .. } | Expr::Index { .. } => {
@@ -93,6 +93,18 @@ fn lower_expression_kind(
             "expression is outside the scalar shared lowering contract",
         )),
     }
+}
+
+/// A call: the intrinsic `raw_slice` (REQ-CG-0021), the explicit `place`, or any other call.
+fn lower_call_expression(
+    provider: &mut SharedExpressionProvider<'_>,
+    expression: &Expr,
+    instructions: &mut Vec<BackendInstruction>,
+) -> Result<BackendValueId, BackendContractError> {
+    if super::raw_slice::is_raw_slice_call(provider, expression) {
+        return super::raw_slice::lower_raw_slice(provider, expression, instructions);
+    }
+    super::arena::lower_call(provider, expression, instructions)
 }
 
 /// An `if` value that a select may compute. Only an `if` of literals and

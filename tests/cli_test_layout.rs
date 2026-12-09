@@ -84,18 +84,21 @@ fn module_tests_are_discovered_and_named_by_their_module_path() {
         "discovery",
         &[
             ("src/math/tests/first.act", "meta test\nverb accepts_header() -> Int { return 0; }\n"),
-            ("src/ie/ie.act", "open persistence;\n"),
-            ("src/ie/persistence/persistence.act", "open store;\n"),
-            ("src/ie/persistence/store.act", "open verb stored() -> Int { return 3; }\n"),
+            ("src/service/service.act", "open persistence;\n"),
+            ("src/service/persistence/persistence.act", "open store;\n"),
+            ("src/service/persistence/store.act", "open verb stored() -> Int { return 3; }\n"),
             (
-                "src/ie/persistence/tests/header.act",
+                "src/service/persistence/tests/header.act",
                 "meta test\nverb accepts_header() -> Int { return stored() - 3; }\n",
             ),
         ],
     );
     let stdout = passing(&root, &["test"]);
     assert!(stdout.contains("test math::accepts_header ... ok"), "stdout: {stdout}");
-    assert!(stdout.contains("test ie::persistence::accepts_header ... ok"), "stdout: {stdout}");
+    assert!(
+        stdout.contains("test service::persistence::accepts_header ... ok"),
+        "stdout: {stdout}"
+    );
     assert!(stdout.contains("2 passed; 0 failed"), "stdout: {stdout}");
 }
 

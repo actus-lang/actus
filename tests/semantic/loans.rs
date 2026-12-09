@@ -337,3 +337,124 @@ fn rejects_a_write_to_the_lent_field_path_in_another_argument() {
         "s",
     );
 }
+
+/// Verbs that observe one participant and receive another in the same call.
+const OBSERVE_AND_TAKE: &str = "struct Pair { erg a: Buffer, erg b: Buffer, } \
+     verb look_take(abs seen: Buffer, dat taken: Buffer) -> Int { drop(taken); return 0; } \
+     verb take_look(dat taken: Buffer, abs seen: Buffer) -> Int { drop(taken); return 0; } \
+     verb look_own(abs seen: Buffer, erg owned: Buffer) -> Int { drop(owned); return 0; } \
+     verb pair_take(abs seen: Pair, dat taken: Buffer) -> Int { drop(taken); return 0; } \
+     verb field_pair(abs seen: Buffer, dat taken: Pair) -> Int { drop(taken); return 0; } \
+     verb numbers(abs seen: Int, erg owned: Int) -> Int { return seen + owned; }";
+
+fn analyze_observing(
+    main_body: &str,
+) -> Result<actus::semantic::SemanticModel, actus::semantic::SemanticError> {
+    analyze_source(&format!(
+        "{OBSERVE_AND_TAKE} verb main() -> Int {{ erg x: Buffer = Buffer[2]; \
+         erg p = Pair {{ a: Buffer[1], b: Buffer[1], }}; {main_body} return 0; }}"
+    ))
+}
+
+/// REQ-VIEW-0097, REQ-VIEW-0079, BUG-0210
+#[test]
+fn rejects_a_participant_observed_and_handed_over_in_one_call() {
+    for (label, call, name, role) in [
+        ("abs then dat", "erg n = look_take(seen: abs x, taken: dat x);", "x", "dat"),
+        ("dat then abs", "erg n = take_look(taken: dat x, seen: abs x);", "x", "dat"),
+        ("abs then erg", "erg n = look_own(seen: abs x, owned: erg x);", "x", "erg"),
+        (
+            "whole observed, field handed over",
+            "erg n = pair_take(seen: abs p, taken: dat p.a);",
+            "p",
+            "dat",
+        ),
+        (
+            "field observed, whole handed over",
+            "erg n = field_pair(seen: abs p.a, taken: dat p);",
+            "p",
+            "dat",
+        ),
+        ("same field", "erg n = look_take(seen: abs p.a, taken: dat p.a);", "p", "dat"),
+    ] {
+        let error = analyze_observing(call).expect_err(label);
+        assert!(
+            matches!(&error.kind, SemanticErrorKind::ObservedAndHandedOver(found, by)
+                if found == name && by == role),
+            "{label}: {:?}",
+            error.kind
+        );
+        assert_eq!(actus::diagnostics::semantic_diagnostic(&error).code(), "E1065", "{label}");
+    }
+}
+
+/// REQ-VIEW-0097, BUG-0210
+#[test]
+fn accepts_disjoint_fields_other_participants_and_scalars_in_one_call() {
+    for (label, call) in [
+        ("disjoint fields", "erg n = look_take(seen: abs p.a, taken: dat p.b);"),
+        (
+            "other participants",
+            "erg y: Buffer = Buffer[1]; erg n = look_take(seen: abs x, taken: dat y);",
+        ),
+        ("scalars are values", "erg k: Int = 3; erg n = numbers(seen: abs k, owned: erg k);"),
+    ] {
+        analyze_observing(call).unwrap_or_else(|error| panic!("{label}: {:?}", error.kind));
+    }
+}
+
+/// Verbs that lend or view a whole `Pair` next to one of its fields.
+const WHOLE_AND_FIELD: &str = "struct Pair { erg a: Buffer, erg b: Buffer, } \
+     struct Rows { erg items: Array[Buffer, 2], erg name: Buffer, } \
+     verb ins_look(ins whole: Pair, abs seen: Buffer) -> Int { return 0; } \
+     verb look_ins(abs seen: Buffer, ins whole: Pair) -> Int { return 0; } \
+     verb ins_field(ins part: Buffer, abs whole: Pair) -> Int { return 0; } \
+     verb lend(ins whole: Pair, erg n: Int) -> Int { return 0; } \
+     verb lend_part(ins part: Buffer, erg n: Int) -> Int { return 0; } \
+     verb slot_and_name(ins slot: Buffer, abs name: Buffer) -> Int { return 0; } \
+     verb two_fields(ins a: Buffer, ins b: Buffer) -> Int { return 0; }";
+
+fn analyze_whole_and_field(
+    call: &str,
+) -> Result<actus::semantic::SemanticModel, actus::semantic::SemanticError> {
+    analyze_source(&format!(
+        "{WHOLE_AND_FIELD} verb main() -> Int {{ erg p = Pair {{ a: Buffer[1], b: Buffer[1], }}; \
+         erg r = Rows {{ items: Array[Buffer, 2](), name: Buffer[1], }}; erg n = {call}; return 0; }}"
+    ))
+}
+
+/// REQ-VIEW-0053, BUG-0213
+#[test]
+fn a_loan_of_the_whole_binding_overlaps_a_view_or_loan_of_its_field() {
+    for call in [
+        "ins_look(whole: ins p, seen: abs p.a)",
+        "look_ins(seen: abs p.a, whole: ins p)",
+        "ins_field(part: ins p.a, whole: abs p)",
+    ] {
+        assert_loan_alias(analyze_whole_and_field(call), "p");
+    }
+}
+
+/// REQ-VIEW-0046, BUG-0213
+#[test]
+fn a_write_to_a_field_or_the_whole_of_a_lent_binding_overlaps_the_loan() {
+    for call in [
+        "lend(whole: ins p, n: if true { p.a = Buffer[3]; 1 } else { 2 })",
+        "lend(whole: ins p, n: if true { append(p.a, 1u8); 1 } else { 2 })",
+        "lend_part(part: ins p.a, n: if true { p = Pair { a: Buffer[1], b: Buffer[1], }; 1 } else { 2 })",
+    ] {
+        assert_loan_alias(analyze_whole_and_field(call), "p");
+    }
+}
+
+/// REQ-VIEW-0046, REQ-VIEW-0053, BUG-0213
+#[test]
+fn disjoint_fields_and_element_places_still_do_not_overlap() {
+    for call in [
+        "two_fields(a: ins p.a, b: ins p.b)",
+        "lend_part(part: ins p.a, n: if true { p.b = Buffer[2]; 1 } else { 2 })",
+        "slot_and_name(slot: ins r.items[0], name: abs r.name)",
+    ] {
+        analyze_whole_and_field(call).unwrap_or_else(|error| panic!("{call}: {:?}", error.kind));
+    }
+}

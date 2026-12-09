@@ -39,7 +39,21 @@ impl Analyzer {
     /// source is a view like `ref source`; an `abs` binding is already a view,
     /// so it is passed on, and an `ins` loan cannot be stored (2.4).
     /// REQ-VIEW-0011, REQ-VIEW-0012: the source of an `abs` field is frozen while the holder lives.
+    /// REQ-VIEW-0094: so is every origin of the views of an `if` or `case` value it holds.
+    /// REQ-VIEW-0099: the holder is a temporary until a binding, a field or an element receives
+    /// it, so the borrows are recorded as the borrows of a temporary.
     pub(in crate::semantic) fn register_view_borrow(
+        &mut self,
+        source: &Expr,
+        span: SourceSpan,
+    ) -> Result<(), SemanticError> {
+        let mark = self.next_borrow_id;
+        let result = self.register_held_view_borrow(source, span);
+        self.temporary_view_borrows.extend(mark..self.next_borrow_id);
+        result
+    }
+
+    fn register_held_view_borrow(
         &mut self,
         source: &Expr,
         span: SourceSpan,
@@ -48,7 +62,10 @@ impl Analyzer {
             Expr::Borrow { expression, .. } => (true, expression.as_ref()),
             other => (false, other),
         };
-        let Some((name, _)) = borrow_base(source) else { return Ok(()) };
+        // An `if` or `case` value freezes the origins of the views its branches yield.
+        let Some((name, _)) = borrow_base(source) else {
+            return self.freeze_branch_view_origins(source, span);
+        };
         // A constant, a unit variant, or a fresh value has no binding to freeze.
         let Some(owner_index) = self.root_binding_index(source) else { return Ok(()) };
         match self.model.bindings[owner_index].role {
@@ -64,13 +81,16 @@ impl Analyzer {
         self.register_borrow_of(source, span)
     }
 
+    /// REQ-VIEW-0002: `ref x` freezes `x`. REQ-VIEW-0094: `ref` of an `if` or `case` value freezes
+    /// every origin of the views its branches yield.
     fn register_borrow_of(
         &mut self,
         expression: &Expr,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
+        // `ref` of an `if` or `case` freezes the origins of the views its branches yield.
         let Some((name, owner_span)) = borrow_base(expression) else {
-            return Ok(());
+            return self.freeze_branch_view_origins(expression, span);
         };
         let owner_index = self.binding(name, *owner_span)?;
         let arena_reference = self.binding_arena_provenance.contains_key(&owner_index);
@@ -156,6 +176,7 @@ impl Analyzer {
 
     /// REQ-VIEW-0066: the caller records the borrow of a returned view and freezes the source owner.
     /// REQ-OWN-0055: the returned view does not transfer ownership; the source owner stays active.
+    /// REQ-VIEW-0092: an `abs` binding of a view made by `raw_slice` freezes its buffer the same way.
     pub(super) fn register_origin_borrow(
         &mut self,
         origin: &Origin,

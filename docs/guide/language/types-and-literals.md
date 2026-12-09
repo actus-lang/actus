@@ -55,13 +55,13 @@ than assuming a value exists.
 
 ```actus
 case result {
-    Result[u32, DecodeError].Ok(value) => {
+    Result.Ok(value) => {
         return value as Int;
     },
-    Result[u32, DecodeError].Err(error) => {
+    Result.Err(error) => {
         return 1;
     },
-}
+};
 ```
 
 The `?` operator can propagate a compatible `Result` error from a verb whose

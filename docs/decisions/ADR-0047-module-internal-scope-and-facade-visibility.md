@@ -236,6 +236,64 @@ filter, `--module`, `--file`, `--exact`, and `--list`. `--mirror` validates the
 tests-to-source correspondence explicitly. Filters only select discovered
 tests; they never alter semantic visibility or production code generation.
 
+### 2026-12-09: a private type written through its module (bug #247)
+
+A file that imports module `m` without `open` writes the declarations of `m`
+through its namespace, `m::Secret`. When `Secret` is not exported, the
+qualified spelling was not recognised as the private type: the check compared
+`m::Secret` with the private name `Secret` and let it pass, and name
+resolution then reported an unknown type (`E1023`), or in some places an
+unrelated error: a cast target `E1090`, a pattern `E1048`, a role bound or a
+`perform` header `E1056`. The unqualified spelling `Secret` was reported as
+private (`E1109`). The participant is the same declaration in both spellings,
+so the rule cannot depend on the spelling.
+
+[REQ-MOD-0020] A struct, enum, pack or role that an imported module does not
+export is rejected with `E1109`, with the same message, whether it is written
+unqualified or through the importer's namespace for that module (`m::Secret`,
+or `q::Secret` under `import m as q`), in every type position: the declared
+type of an owner or of a loop binding, a parameter, a return type, a field, a
+variant payload, a generic bound, a type argument of a generic call, a cast
+target, a struct literal, a variant pattern and a `perform` header. A type argument of a
+constructor target is rejected with `E1109` when it is written through the
+importer's namespace. A qualifier that is not the importer's namespace for that
+module is left to name resolution.
+
+The code of these rejected programs changes to `E1109`; for the declared type
+of an owner the location moves from the type to the statement, where the
+unqualified spelling is reported. In the type arguments of a constructor
+target, `Option[m::Secret].None` and `Result[Int, m::Secret].Ok(1)`, only the
+qualified spelling is checked: the unqualified `Option[Secret].None` was never
+checked there and may name the importer's own `Secret`, so it keeps its
+current result. No program changes from accepted to rejected or back.
+
+### 2026-12-09: the importer's own declaration of a private name (bug #254)
+
+A file that declares `enum Secret` and imports a module `m` with a private
+`Secret` wrote `Secret.Mine` and was rejected with `E1109`: the check compared
+every unqualified name with the private names of `m`, without asking which
+declaration the name resolves to. A plain import binds only the namespace
+`m` (REQ-MOD-0001), so the unqualified `Secret` takes part in the action as the
+importer's own value of its own type; the private declaration of `m` never
+takes part.
+
+[REQ-MOD-0021] An unqualified name of a struct, enum, pack, role or constant
+that the importer declares itself names that declaration, and is never
+reported as a private declaration of an imported module (`E1109`), even when
+that module has a private declaration of the same name. A name written through
+the importer's namespace for the module, `m::Secret`, names the module's
+declaration and stays `E1109` under REQ-MOD-0020, as does an unqualified name
+that the importer does not declare.
+
+Newly accepted: a file that declares its own type or constant of the name of a
+private declaration of a module it imports, and uses it unqualified, in an
+expression (`Secret.Mine`, `Hush { a: 1, }`, `K`), a declared type, a
+parameter, a return type, a field, a variant payload, a variant pattern, a
+generic bound or a `perform` header. Such a file was rejected with `E1109`.
+Where the program is wrong for another reason, it now reports that reason: a
+cast `1 as Secret` is `E1090` and a range binding `for erg i: Secret in ..` is
+`E1025`. No program changes from accepted to rejected.
+
 ## Invariants
 
 1. A facade is the only external gateway to a directory module.

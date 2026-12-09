@@ -38,7 +38,8 @@ Open follow-ups:
   `packages.actus-lang.org` are set up outside the compiler.
 - The interface comparison compares types as they are written; it compares
   canonical declaration identities (ADR-0108) instead, so that spelling the
-  same type another way is no change.
+  same type another way is no change. (Done on 2026-12-08: ADR-0139, section
+  "2026-12-08: interfaces compare canonical identities".)
 - An archive over 16 MiB cannot be downloaded: a registry file is read into
   memory, with that size as its limit.
 - Git sources (rule R17 of ADR-0139): a pinned commit, in the root project
@@ -97,17 +98,22 @@ Open follow-ups:
 - `raw_slice(buffer: abs b, start: s, length: n)` checks but has no native
   lowering on LLVM or Cranelift, so a program that uses it cannot be built
   (bug #161); it gets a lowering on both back ends and an execution test.
+  (Not done in 0.4.0; done after 0.7.0, ADR-0146, REQ-VIEW-0095, REQ-VIEW-0096,
+  REQ-CG-0021.)
 - The call graph of `meta bounded` and `meta stack_limit` is built before
   types are known, so a call `name(self: ROLE x)` whose name is both a verb
   with a `self` parameter and a role method gets an edge to each candidate
   (bug #162). It is built after type resolution instead, with the resolved
   target of each call, so it holds exactly the edges the program can take.
+  (Done, ADR-0095, REQ-EFF-0004.)
 - The plain-import scope check (ADR-0110, REQ-MOD-0004) also runs before types
   are known, so it exempts an unqualified call that passes `self` whenever any
   role declares a method of that name. A free verb with a `self` parameter
   exported by a module imported without `open` can therefore still be called
   unqualified when its name equals a role method (bug #177). With the call
   graph of bug #162, the check uses the resolved callee of each call instead.
+  (Done, ADR-0110 of 2026-12-08, which decides the not-inherited check of
+  REQ-MOD-0005 the same way.)
 - Structured fixes for the remaining diagnostics that have none.
 - Unlabelled `print(x)` and `eprint(x)` stay `E1154` in the 0.3.x releases. When
   `E1154` is retired in 0.4.0 they move to `E1021` with the same fix, as the

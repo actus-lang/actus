@@ -233,8 +233,7 @@ impl Parser {
         span: SourceSpan,
     ) -> Result<Expr, ParseError> {
         if !type_arguments.is_empty() && self.check_simple(&TokenKind::Dot) {
-            let qualified_name = format_type_application(&name, &type_arguments);
-            return Ok(Expr::Identifier { name: qualified_name, span });
+            return self.parse_type_application_member(name, type_arguments, span);
         }
         let is_type_name = name
             .rsplit("::")
@@ -252,6 +251,25 @@ impl Parser {
             return Err(self.error_at_current("a struct literal after type arguments"));
         }
         Ok(Expr::Identifier { name, span })
+    }
+
+    /// `Option[Int].Some(1)` or `Option[Int].None`: the target is a type
+    /// application. Its flattened spelling is the target; the member keeps the
+    /// type as written, so that a diagnostic about a type argument points at
+    /// that argument (BUG-0179).
+    fn parse_type_application_member(
+        &mut self,
+        name: String,
+        type_arguments: Vec<crate::ast::TypeName>,
+        span: SourceSpan,
+    ) -> Result<Expr, ParseError> {
+        let target =
+            Expr::Identifier { name: format_type_application(&name, &type_arguments), span };
+        let written_span = SourceSpan::new(span.start, self.previous().span.end);
+        let written = crate::ast::TypeName::unresolved(name, type_arguments, None, written_span);
+        self.expect_simple(TokenKind::Dot, "`.`")?;
+        let field_token = self.take_identifier("field name after `.`")?;
+        self.parse_member_access(target, field_token, Some(written))
     }
 
     fn looks_like_struct_literal(&self) -> bool {
@@ -288,7 +306,7 @@ impl Parser {
                 break;
             }
             let field_token = self.take_identifier("field name after `.`")?;
-            expression = self.parse_member_access(expression, field_token)?;
+            expression = self.parse_member_access(expression, field_token, None)?;
         }
         Ok(expression)
     }
@@ -296,10 +314,12 @@ impl Parser {
     /// REQ-PARSE-0004: `target.name(arguments)` is a dotted call, the spelling as
     /// written; `target.name` is a field access. Whether the target names an enum
     /// type is not known here, so the registry resolves constructors afterwards.
+    /// `target_type` is the type a target that is a type application spells.
     fn parse_member_access(
         &mut self,
         expression: Expr,
         field_token: crate::lexer::Token,
+        target_type: Option<crate::ast::TypeName>,
     ) -> Result<Expr, ParseError> {
         let field = identifier_text(&field_token.kind);
         if self.match_simple(TokenKind::LeftParen) {
@@ -308,13 +328,19 @@ impl Parser {
             let end = self.expect_simple(TokenKind::RightParen, "`)`")?.span.end;
             return Ok(Expr::DottedCall {
                 target: Box::new(expression),
+                target_type,
                 name: field,
                 arguments,
                 span: SourceSpan::new(start, end),
             });
         }
         let span = SourceSpan::new(expression_span(&expression).start, field_token.span.end);
-        Ok(Expr::FieldAccess { object: Box::new(expression), field, resolved_type: None, span })
+        Ok(Expr::FieldAccess {
+            object: Box::new(expression),
+            field,
+            resolved_type: target_type,
+            span,
+        })
     }
 
     fn binary_operator(&self) -> Option<(BinaryOp, u8)> {

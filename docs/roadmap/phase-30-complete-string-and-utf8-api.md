@@ -6,7 +6,7 @@ Planned. Phase 29 established the production text boundary for borrowed
 `String`, owned `Utf8Buffer`, caller-owned `Buffer` storage, typed errors,
 native emission, formatter, LSP, and deterministic acceptance. Phase 30
 extends that boundary into a complete low-level text API without embedding an
-application-specific tokenizer, vocabulary, encoder, or neural engine.
+application-specific tokenizer, vocabulary, encoder, or application engine.
 
 ## Objective
 
@@ -28,7 +28,7 @@ UTF-8, truncate data, allocate behind an `abs` view, or expose a raw pointer.
 - Concatenation, encoding, case conversion, and formatting write into explicit
   caller-provided storage.
 - Application-specific tokenization, vocabularies, sparse encodings, and
-  neural processing remain outside the Actus standard library.
+  application-specific processing remain outside the Actus standard library.
 - Raw runtime providers remain private; public APIs expose `Result` values.
 
 ## Gate 30.0: Status, ABI, and error-contract hardening
@@ -190,7 +190,7 @@ UTF-8, truncate data, allocate behind an `abs` view, or expose a raw pointer.
 ## Non-goals
 
 - This phase does not implement tokenizers, vocabularies, sparse encoders, or
-  neural-network behavior.
+  application-specific behavior.
 - This phase does not add locale databases or full Unicode normalization.
 - This phase does not replace the existing null-terminated String ABI.
 - This phase does not hide allocation or provider requirements behind a simple

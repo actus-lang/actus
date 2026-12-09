@@ -69,6 +69,15 @@ impl CompilerConfiguration {
         &self.canonical_packages
     }
 
+    /// The version of each dependency package of the build, by its canonical
+    /// package: what the lockfile or a fresh resolution selected for a
+    /// registry package, the manifest version of a path package.
+    ///
+    /// REQ-PKG-0086
+    pub fn dependency_versions(&self) -> &std::collections::BTreeMap<String, String> {
+        &self.dependency_versions
+    }
+
     pub fn linker(&self) -> &OsStr {
         &self.linker
     }

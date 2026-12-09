@@ -10,7 +10,7 @@ open verb encode(abs header: WireHeader, abs payload: Buffer, ins output: Buffer
     return wire_frame_encode(
         header: abs header,
         payload: abs payload,
-        output: ins output,
+        output: ins output
     );
 }
 ```
@@ -25,7 +25,7 @@ open verb consume(ins parser: WireParser, abs chunk: Buffer, ins payload: Buffer
     erg result = wire_parser_feed(
         parser: ins parser,
         chunk: abs chunk,
-        payload_output: ins payload,
+        payload_output: ins payload
     );
     return result;
 }
@@ -42,7 +42,7 @@ open verb accept_frame(ins window: WireSequenceWindow, erg context: u32,
     return wire_sequence_accept(
         window: ins window,
         context_id: erg context,
-        sequence_num: erg sequence,
+        sequence_num: erg sequence
     );
 }
 ```
@@ -68,7 +68,7 @@ open verb accept_message(ins reassembly: WireReassembly, abs fragment: Buffer)
     -> Result[Int, WireError] {
     return wire_reassembly_accept(
         reassembly: ins reassembly,
-        fragment: abs fragment,
+        fragment: abs fragment
     );
 }
 ```

@@ -34,3 +34,5 @@ mod structs;
 mod temporaries;
 #[path = "struct_cleanup_native/try_positions.rs"]
 mod try_positions;
+#[path = "struct_cleanup_native/views.rs"]
+mod views;

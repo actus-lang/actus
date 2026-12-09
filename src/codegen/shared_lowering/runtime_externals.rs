@@ -15,6 +15,7 @@ pub(super) fn append_buffer_runtime_externals(
     append_buffer_length(externals)?;
     append_buffer_byte_at(externals)?;
     append_buffer_byte_set(externals)?;
+    append_buffer_view(externals)?;
     append_buffer_crc32(externals)?;
     append_buffer_crc32_matches(externals)?;
     append_buffer_validate_fixed_frame(externals)?;
@@ -69,6 +70,23 @@ fn append_buffer_byte_set(
         externals,
         crate::runtime::BUFFER_BYTE_SET_SYMBOL,
         vec![buffer_param("handle"), index_param(), byte_param("byte")],
+        int_type(),
+    )
+}
+
+/// REQ-CG-0021: `actus_buffer_view(view, buffer, start, length) -> i32` fills the header slot
+/// `view` that the frame holding the view provides.
+fn append_buffer_view(externals: &mut Vec<BackendExternal>) -> Result<(), BackendContractError> {
+    let int_param = |name: &str| BackendParameter {
+        name: name.to_owned(),
+        role: crate::ast::Role::Erg,
+        ty: int_type(),
+        passing: BackendPassingMode::Direct,
+    };
+    append_runtime_external(
+        externals,
+        crate::runtime::BUFFER_VIEW_SYMBOL,
+        vec![buffer_param("view"), buffer_param("buffer"), int_param("start"), int_param("length")],
         int_type(),
     )
 }

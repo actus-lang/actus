@@ -4,7 +4,7 @@ use crate::semantic::OwnershipCause;
 
 use super::analyzer::Analyzer;
 use super::errors::{SemanticError, SemanticErrorKind};
-use super::model::{ArgumentRoleFact, ArgumentRoleSource};
+use super::model::{ArgumentRoleFact, ArgumentRoleSource, ReceiverCallTarget};
 use super::shapes::{argument_span, integer_literal_takes_type};
 use super::state::OwnershipState;
 use super::{VerbSignature, shapes};
@@ -145,7 +145,12 @@ impl Analyzer {
                 span: argument_span(argument),
             });
         }
-        self.store_enum_payload(payload_type, &argument.expression, argument_span(argument))
+        self.store_enum_payload(
+            constructor,
+            payload_type,
+            &argument.expression,
+            argument_span(argument),
+        )
     }
 
     /// Moves every argument that a `dat` or `erg` parameter takes over.
@@ -215,15 +220,19 @@ impl Analyzer {
         Ok(())
     }
 
+    /// Analyses a call whose signature is known. `role_method` is the role
+    /// method the call resolved to (REQ-TYPE-0012), `None` for a call of a
+    /// verb.
     pub(in crate::semantic) fn visit_call_with_signature(
         &mut self,
         callee: &str,
         arguments: &[Argument],
         span: SourceSpan,
         signature: &VerbSignature,
+        role_method: Option<&ReceiverCallTarget>,
     ) -> Result<(), SemanticError> {
         self.reject_void_call_value(callee, signature, span)?;
-        self.validate_effects(callee, signature, span)?;
+        self.validate_effects(callee, signature, role_method, span)?;
         let discarded = self.discarded_expression;
         self.discarded_expression = false;
         let parameter_indices = self.bind_arguments(callee, signature, arguments, span)?;
@@ -237,7 +246,7 @@ impl Analyzer {
         for (argument, parameter_index) in resolved_arguments.iter().zip(&parameter_indices) {
             self.validate_call_argument(callee, argument, *parameter_index, signature)?;
         }
-        self.validate_exclusive_aliases(&resolved_arguments, &parameter_indices, signature)?;
+        self.validate_argument_aliases(&resolved_arguments, &parameter_indices, signature)?;
         self.move_transferred_arguments(
             callee,
             &resolved_arguments,

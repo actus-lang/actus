@@ -53,8 +53,8 @@ host process argument provider
 The API is hosted-only. Freestanding and embedded targets do not acquire a
 process model or host command-line state through this decision. Embedded
 configuration must use a target-specific boot/configuration provider, Flash,
-UART/USB, or `std::wire` boundary. Twin-e core code must not depend on
-`std::process`.
+UART/USB, or `std::wire` boundary. Application core code that must also
+run on such targets must not depend on `std::process`.
 
 ## Rejected alternatives
 

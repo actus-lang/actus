@@ -23,6 +23,7 @@ pub struct ModuleCompilationPlan {
     friend_modules: HashSet<String>,
     package_identity: String,
     pub(super) registry: Arc<super::super::registry::DeclarationRegistry>,
+    pub(super) role_dispatch_candidates: Vec<super::super::scope::RoleDispatchCandidate>,
 }
 
 impl ModuleCompilationPlan {
@@ -220,7 +221,7 @@ fn build_compilation_plan_with_overlays_and_scope_check(
         &friend_modules,
     )?;
     validate_symbol_collisions(&local_declarations, &units)?;
-    super::super::scope::validate_plan_scopes(&units)?;
+    let role_dispatch_candidates = super::super::scope::check_plan_scopes(&units)?;
     super::super::scope::validate_root_ambiguity(program, &units)?;
     let mut plan = ModuleCompilationPlan {
         local: Program {
@@ -235,6 +236,7 @@ fn build_compilation_plan_with_overlays_and_scope_check(
         friend_modules,
         package_identity: resolver.package_identity().identity().to_owned(),
         registry: Arc::new(DeclarationRegistry::default()),
+        role_dispatch_candidates,
     };
     super::annotation::annotate_plan(&mut plan, importer_module_path, resolver.session());
     Ok(plan)

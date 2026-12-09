@@ -53,6 +53,7 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
                     value,
                     ty,
                     nominal_type: self.provider.nominal_type(value),
+                    owns_heap_block: self.provider.owns_heap_block(value),
                 })
             })
             .collect()

@@ -157,3 +157,34 @@ fn an_archive_url_of_another_scheme_is_refused() {
     let error = reader.download("http://packages.example.com/a.tar").expect_err("refused");
     assert!(error.to_string().contains("starts with `https://` or `file://`"), "{error}");
 }
+
+/// REQ-PKG-0080, REQ-PKG-0015
+#[test]
+fn the_service_of_a_registry_is_an_optional_https_base_url() {
+    use super::config::RegistryConfig;
+    let parse = |text: &str| RegistryConfig::parse("https://r.test/config.json", text.as_bytes());
+    let dl = "\"dl\":\"https://r.test/{owner}/{name}/{version}.tar\"";
+    assert_eq!(parse(&format!("{{{dl}}}")).expect("no service").service(), None);
+    let with =
+        parse(&format!("{{{dl},\"compiler\":\"0.5.1\",\"service\":\"https://service.test/\"}}"));
+    assert_eq!(with.expect("service").service(), Some("https://service.test"));
+    for bad in ["http://service.test", "file:///x", "https://", "service.test"] {
+        let error = parse(&format!("{{{dl},\"service\":\"{bad}\"}}")).expect_err(bad);
+        assert!(error.to_string().contains("`service`"), "{error}");
+    }
+}
+
+/// REQ-PKG-0083, REQ-PKG-0015
+#[test]
+fn an_index_line_is_valid_with_or_without_a_description() {
+    use super::index_entry::IndexEntry;
+    let checksum = format!("sha256:{}", "a".repeat(64));
+    let line = |description: &str| {
+        format!(
+            "{{\"compiler\":\"0.6.1\",{description}\"name\":\"work/wire\",\"runtime\":\"core\",\"sha256\":\"{checksum}\",\"version\":\"1.0.0\"}}"
+        )
+    };
+    assert!(IndexEntry::parse(&line("")).is_ok());
+    let entry = IndexEntry::parse(&line("\"description\":\"Frames a wire.\",")).expect("accepted");
+    assert_eq!(entry.package.to_string(), "work/wire");
+}

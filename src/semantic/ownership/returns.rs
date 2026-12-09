@@ -27,13 +27,17 @@ impl Analyzer {
         let validated = self.validate_return_expression(expression);
         self.returned_arms = None;
         self.returned_expression = None;
+        let fresh_view_field = self.deferred_fresh_view_field.take();
         validated?;
+        if let Some(error) = fresh_view_field {
+            return Err(error);
+        }
         if self.current_return_access == Some(crate::ast::ReturnAccess::Abs) {
             self.plan_return_unwind(statement_span);
             return Ok(());
         }
         let returned_expression = unwrap_grouping(expression);
-        self.reject_move_out_of_view(returned_expression, expression_span(returned_expression))?;
+        self.reject_owned_view_return(returned_expression)?;
         let Expr::Identifier { name, span } = returned_expression else {
             // A returned field path (`return batch.index;`) leaves with the
             // value, so its owner releases only the fields it still holds.
@@ -56,6 +60,25 @@ impl Analyzer {
         self.move_returned_binding(name, *span)?;
         self.plan_return_unwind(statement_span);
         Ok(())
+    }
+
+    /// Rejects a view that an owned return would hand to the caller as an owner: a value read by
+    /// value through a view (REQ-VIEW-0037), and an `abs` view (`raw_slice`, a verb's `abs`
+    /// result, an `if` or `case` with a branch that yields one), which is rejected with the
+    /// `E1018` of a returned `abs` binding (REQ-VIEW-0091, REQ-VIEW-0059, REQ-VIEW-0094,
+    /// REQ-OWN-0055). A returned `ref` keeps its own `E1018` for a temporary borrow.
+    fn reject_owned_view_return(&self, returned: &Expr) -> Result<(), SemanticError> {
+        let span = expression_span(returned);
+        self.reject_move_out_of_view(returned, span)?;
+        if matches!(returned, Expr::Borrow { .. }) {
+            return Ok(());
+        }
+        match self.abs_view_result(returned) {
+            Some(name) => {
+                Err(SemanticError { kind: SemanticErrorKind::BorrowedReturn { name }, span })
+            }
+            None => Ok(()),
+        }
     }
 
     fn move_returned_binding(&mut self, name: &str, span: SourceSpan) -> Result<(), SemanticError> {
@@ -205,6 +228,9 @@ impl Analyzer {
         })
     }
 
+    /// Whether a branch of a returned `case` gives the verb's `Result` type. A branch that is a
+    /// block ending in `return` gives the case no value (ADR-0052): its `return` has checked its own
+    /// value, under the bindings of the branch (BUG-0258).
     fn case_branch_returns_result(
         &self,
         branch: &crate::ast::CaseBranch,
@@ -222,8 +248,8 @@ impl Analyzer {
             crate::ast::CaseBody::Block(block) => {
                 let Some(statement) = block.statements.last() else { return false };
                 let expression = match statement {
-                    crate::ast::Stmt::Expression { expression, .. }
-                    | crate::ast::Stmt::Return { value: Some(expression), .. } => expression,
+                    crate::ast::Stmt::Expression { expression, .. } => expression,
+                    crate::ast::Stmt::Return { .. } => return true,
                     _ => return false,
                 };
                 let found = self

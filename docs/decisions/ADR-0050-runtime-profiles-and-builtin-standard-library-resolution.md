@@ -1,6 +1,6 @@
 # ADR-0050: Runtime Profiles and Builtin Standard-Library Resolution
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-10-01
 - Scope: Actus package runtime selection and compiler-owned standard-library resolution
 

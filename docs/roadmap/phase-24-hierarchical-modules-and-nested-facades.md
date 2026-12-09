@@ -8,16 +8,16 @@ large implementations split by domain responsibility.
 The target shape is:
 
 ```text
-src/aie/
-├── aie.act                 # public parent facade
+src/app/
+├── app.act                 # public parent facade
 ├── layout/
 │   └── layout.act          # child facade
 ├── runtime/
 │   ├── runtime.act         # child facade
 │   ├── fabric.act
-│   ├── coincidence.act
-│   ├── forwarding.act
-│   ├── neurogenesis.act
+│   ├── matching.act
+│   ├── routing.act
+│   ├── growth.act
 │   └── decay.act
 └── persistence/
     └── persistence.act     # child facade
@@ -26,11 +26,11 @@ src/aie/
 External consumers import only the parent module:
 
 ```act
-import aie;
+import app;
 ```
 
 The parent facade explicitly controls which child declarations become part of
-the public `aie` namespace. A child module must not become independently
+the public `app` namespace. A child module must not become independently
 reachable merely because its directory exists.
 
 ## Architectural contract
@@ -224,7 +224,7 @@ This phase does not:
 - add implicit imports or wildcard filesystem exports;
 - allow direct child-module imports that bypass a parent facade;
 - change ownership, borrowing, cleanup, ABI, or generic semantics;
-- add CPU, MCU, operating-system, AIE, Wire, or Ustari-specific language
+- add CPU, MCU, operating-system, application-, Wire-, or Ustari-specific language
   constructs;
 - make every implementation file independently importable;
 - replace explicit facade visibility with directory-name conventions alone.

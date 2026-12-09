@@ -1,5 +1,9 @@
-use crate::ast::{BuiltinType, EnumPayload, Expr, PrimitiveType, Role, TypeName, primitive_type};
+use crate::ast::{
+    BuiltinType, EnumPayload, EnumVariant, Expr, PrimitiveType, Role, StructFieldRole, TypeName,
+    primitive_type,
+};
 
+use crate::semantic::TypeSubstitution;
 use crate::semantic::analyzer::Analyzer;
 
 /// Nesting depth at which a recursive declaration is assumed not to hold a
@@ -82,6 +86,53 @@ impl Analyzer {
             .is_some_and(|type_name| self.type_moves_on_store(type_name))
     }
 
+    /// REQ-VIEW-0098: whether a value of this type owns a resource that its own owner must release,
+    /// judged by the role of every field. An `abs` field observes a participant that another
+    /// owner keeps, so a struct whose fields are all `abs`, or hold no resource, owns nothing to
+    /// release; type arguments count only where a field or payload that is not a view holds them.
+    pub(in crate::semantic) fn type_owns_released_resource(&self, type_name: &TypeName) -> bool {
+        self.type_owns_released_resource_within(type_name, 0)
+    }
+
+    fn type_owns_released_resource_within(&self, type_name: &TypeName, depth: usize) -> bool {
+        let type_name = &self.normalize_imported_type_name(type_name);
+        if depth > RESOURCE_SEARCH_DEPTH
+            || matches!(type_name.reference_role, Some(Role::Abs | Role::Ins))
+        {
+            return false;
+        }
+        let name = type_name.name.as_str();
+        // A type parameter is judged for the worst case, a resource (ADR-0126).
+        if matches!(name, "Buffer" | "Arena")
+            || self.drop_types.contains(name)
+            || self.is_generic_parameter(name)
+        {
+            return true;
+        }
+        let (parameters, owned_types): (_, Vec<&TypeName>) =
+            if let Some(definition) = self.struct_types.get(name) {
+                let owned = definition.fields.iter().filter(|field| {
+                    !matches!(field.role, StructFieldRole::Abs | StructFieldRole::Ins)
+                });
+                (&definition.generic_parameters, owned.map(|field| &field.ty).collect())
+            } else if let Some(definition) = self.enum_types.get(name) {
+                (&definition.generic_parameters, enum_payload_types(&definition.variants))
+            } else {
+                return type_name
+                    .arguments
+                    .iter()
+                    .any(|argument| self.type_owns_released_resource_within(argument, depth + 1));
+            };
+        let Ok(substitution) =
+            TypeSubstitution::for_type(name, parameters, &type_name.arguments, type_name.span)
+        else {
+            return self.type_holds_resource(type_name);
+        };
+        owned_types.into_iter().any(|owned| {
+            self.type_owns_released_resource_within(&substitution.apply(owned), depth + 1)
+        })
+    }
+
     fn type_holds_resource_within(&self, type_name: &TypeName, depth: usize) -> bool {
         // A type named through an import alias (`path::Path`) is the declaration
         // it names, so a resource is recognised however it is spelled: a value
@@ -121,4 +172,16 @@ impl Analyzer {
             }
         })
     }
+}
+
+/// The types every payload of the variants holds.
+fn enum_payload_types(variants: &[EnumVariant]) -> Vec<&TypeName> {
+    variants
+        .iter()
+        .flat_map(|variant| match &variant.payload {
+            EnumPayload::Unit => Vec::new(),
+            EnumPayload::Tuple(types) => types.iter().collect(),
+            EnumPayload::Struct(fields) => fields.iter().map(|field| &field.ty).collect(),
+        })
+        .collect()
 }

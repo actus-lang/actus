@@ -2,7 +2,10 @@
 //! by an explicit `drop`, and partially after a field was moved out; a
 //! value's own `Drop` runs before its fields, which run in reverse order.
 
-use super::harness::{CFG, DEEP, DUO, GUARDED, HOLDER, NEST, PAIR, check};
+use super::harness::{
+    BACKENDS_BUILT, CFG, DEEP, DUO, GUARDED, HOLDER, NEST, PAIR, PRELUDE, check,
+    run_on_every_backend,
+};
 
 /// REQ-CLEAN-0018
 #[test]
@@ -131,4 +134,42 @@ fn a_partially_moved_owner_with_a_drop_contract_skips_its_own_drop() {
 #[test]
 fn an_owner_runs_its_own_drop_before_its_fields_in_reverse_order() {
     check("drop-order", &format!("{DUO} {PAIR} println(int: 9);"), "9\n2\n1\n0\n2\n1\n");
+}
+
+/// A struct whose fields are named like cleanup verbs, next to free verbs of the same names that
+/// take the struct, has no destructor: only a `perform Drop` declares one. Its buffer field is
+/// still released once, and none of the verbs runs.
+///
+/// REQ-CLEAN-0010
+#[test]
+fn a_field_named_like_a_cleanup_verb_declares_no_destructor() {
+    let source = format!(
+        "{PRELUDE}struct Handle {{ close: Int, release: Int, erg free: Buffer, }} \
+verb close(ins self: Handle) {{ println(int: 91); }} \
+verb release(ins self: Handle) {{ println(int: 92); }} \
+verb main() -> Int {{ erg h: Handle = Handle {{ close: 1, release: 2, free: Buffer[1], }}; \
+println(int: h.close + h.release); return 5; }}"
+    );
+    assert_eq!(run_on_every_backend("field-names", &source, "3\n", 5), BACKENDS_BUILT);
+}
+
+/// A drop contract and a method of another role call a generic verb on other types: the call
+/// is bound to its specialization in a performed method as in a verb, so the program builds,
+/// and the `dat` argument is released at the end of the specialization.
+///
+/// BUG-0230
+#[test]
+fn a_performed_method_calls_a_generic_verb() {
+    let source = format!(
+        "{PRELUDE}verb consume[T](dat x: T) {{ }} struct Node {{ id: Int, }} \
+role Speaker {{ verb speak(abs self: Self) -> Int; }} \
+perform Drop for Node {{ verb drop(ins self: Node) {{ println(int: self.id); \
+consume[Tracker](x: dat Tracker {{ id: self.id + 100, }}); \
+erg bytes: Buffer = Buffer[8]; consume[Buffer](x: dat bytes); }} }} \
+perform Speaker for Node {{ verb speak(abs self: Node) -> Int {{ \
+consume[Tracker](x: dat Tracker {{ id: self.id + 200, }}); return self.id + 10; }} }} \
+verb main() -> Int {{ erg n = Node {{ id: 1, }}; println(int: speak(self: abs n)); return 5; }}"
+    );
+    let ran = run_on_every_backend("performed-generic-call", &source, "201\n11\n1\n101\n", 5);
+    assert_eq!(ran, BACKENDS_BUILT);
 }

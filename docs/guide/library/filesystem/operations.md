@@ -219,5 +219,6 @@ production API.
 ## Hot-path boundary
 
 All operations in this page can block and can mutate external state. Keep them
-behind explicit save, commit, or service calls. Inference, propagation,
-neurogenesis, and other hot paths must not call these verbs synchronously.
+behind explicit save, commit, or service calls. Per-event update loops,
+real-time control steps, and other hot paths must not call these verbs
+synchronously.

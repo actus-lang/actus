@@ -205,6 +205,7 @@ fn ownership_binding_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
         SemanticErrorKind::ShadowedBinding { .. } => DiagnosticCode::SHADOWED_BINDING,
         SemanticErrorKind::UndeclaredIdentifier { .. } => DiagnosticCode::UNDECLARED_IDENTIFIER,
         SemanticErrorKind::InvalidBorrowTarget { .. } => DiagnosticCode::INVALID_BORROW_TARGET,
+        SemanticErrorKind::FreshOwnerInViewField(_) => DiagnosticCode::FRESH_OWNER_IN_VIEW_FIELD,
         SemanticErrorKind::UseAfterMove { .. }
         | SemanticErrorKind::MovedInPreviousIteration { .. } => DiagnosticCode::USE_AFTER_MOVE,
         SemanticErrorKind::UseAfterDrop { .. } => DiagnosticCode::USE_AFTER_DROP,
@@ -217,6 +218,7 @@ fn ownership_binding_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
             DiagnosticCode::INVALID_DAT_ARGUMENT
         }
         SemanticErrorKind::MoveOutOfElement(..) => DiagnosticCode::INVALID_DAT_ARGUMENT,
+        SemanticErrorKind::MoveOutOfValueField(..) => DiagnosticCode::INVALID_DAT_ARGUMENT,
         SemanticErrorKind::MisplacedTry(_) => DiagnosticCode::INVALID_ARGUMENT_ROLE,
         SemanticErrorKind::ZeroOnDropFieldMove { .. } => DiagnosticCode::ZERO_ON_DROP_FIELD_MOVE,
         SemanticErrorKind::MoveFrozen { .. } | SemanticErrorKind::MutateFrozen { .. } => {
@@ -253,7 +255,9 @@ fn ownership_call_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
         SemanticErrorKind::AmbiguousPositionalCall { .. } => {
             DiagnosticCode::AMBIGUOUS_POSITIONAL_CALL
         }
-        SemanticErrorKind::BorrowedReturn { .. } => DiagnosticCode::BORROWED_RETURN,
+        SemanticErrorKind::BorrowedReturn { .. } | SemanticErrorKind::EscapingFieldView(_) => {
+            DiagnosticCode::BORROWED_RETURN
+        }
         SemanticErrorKind::InvalidOwnerInitializer { .. } => {
             DiagnosticCode::INVALID_OWNER_INITIALIZER
         }
@@ -262,8 +266,10 @@ fn ownership_call_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
         }
         SemanticErrorKind::ReservedIntrinsicName { .. }
         | SemanticErrorKind::ReservedDropName { .. } => DiagnosticCode::RESERVED_INTRINSIC_NAME,
-        SemanticErrorKind::ExclusiveLoanAlias { .. } => DiagnosticCode::EXCLUSIVE_LOAN_ALIAS,
+        SemanticErrorKind::ExclusiveLoanAlias { .. }
+        | SemanticErrorKind::ObservedAndHandedOver(..) => DiagnosticCode::EXCLUSIVE_LOAN_ALIAS,
         SemanticErrorKind::EscapingLoan { .. } => DiagnosticCode::ESCAPING_LOAN,
+        SemanticErrorKind::ReenteredDropContract(..) => DiagnosticCode::REENTERED_DROP_CONTRACT,
         SemanticErrorKind::MustUseIgnored { .. } | SemanticErrorKind::UnhandledValueIgnored(_) => {
             DiagnosticCode::MUST_USE_IGNORED
         }
@@ -327,7 +333,8 @@ fn type_semantic_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
         | SemanticErrorKind::ConditionTypeMismatch { .. } => {
             DiagnosticCode::GUARD_OR_CONDITION_TYPE_MISMATCH
         }
-        SemanticErrorKind::BranchStateMismatch { .. } => DiagnosticCode::BRANCH_STATE_MISMATCH,
+        SemanticErrorKind::BranchStateMismatch { .. }
+        | SemanticErrorKind::HeldBranchMismatch { .. } => DiagnosticCode::BRANCH_STATE_MISMATCH,
         SemanticErrorKind::DynamicRequiresAbs { .. } => DiagnosticCode::DYNAMIC_REQUIRES_ABS,
         SemanticErrorKind::UnknownDynamicRole { .. } => DiagnosticCode::UNKNOWN_DYNAMIC_ROLE,
         SemanticErrorKind::DynamicRoleMismatch { .. } => DiagnosticCode::DYNAMIC_ROLE_MISMATCH,

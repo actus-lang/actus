@@ -1,5 +1,7 @@
 #[path = "semantic/abs_field_views.rs"]
 mod abs_field_views;
+#[path = "semantic/abs_view_results.rs"]
+mod abs_view_results;
 #[path = "semantic/arena_cleanup.rs"]
 mod arena_cleanup;
 #[path = "semantic/arena_holders.rs"]
@@ -14,14 +16,20 @@ mod arrays;
 mod bool_coverage;
 #[path = "semantic/borrowing.rs"]
 mod borrowing;
+#[path = "semantic/branch_local_views.rs"]
+mod branch_local_views;
 #[path = "semantic/branch_state_messages.rs"]
 mod branch_state_messages;
 #[path = "semantic/branch_value_types.rs"]
 mod branch_value_types;
+#[path = "semantic/branch_views.rs"]
+mod branch_views;
 #[path = "semantic/call_result_views.rs"]
 mod call_result_views;
 #[path = "semantic/case_arm_values.rs"]
 mod case_arm_values;
+#[path = "semantic/case_branch_returns.rs"]
+mod case_branch_returns;
 #[path = "semantic/case_literal_arms.rs"]
 mod case_literal_arms;
 #[path = "semantic/case_view_scope.rs"]
@@ -78,10 +86,16 @@ mod explicit_receiver_parity_checks;
 mod explicit_receiver_parity_guards;
 #[path = "semantic/explicit_receiver_parity_views.rs"]
 mod explicit_receiver_parity_views;
+#[path = "semantic/field_read_objects.rs"]
+mod field_read_objects;
 #[path = "semantic/float_negation.rs"]
 mod float_negation;
+#[path = "semantic/fresh_view_fields.rs"]
+mod fresh_view_fields;
 #[path = "semantic/generics.rs"]
 mod generics;
+#[path = "semantic/held_fresh_owners.rs"]
+mod held_fresh_owners;
 #[path = "semantic/integer_comparisons.rs"]
 mod integer_comparisons;
 #[path = "semantic/integer_operands.rs"]
@@ -124,12 +138,24 @@ mod pattern_messages;
 mod pattern_ownership;
 #[path = "semantic/place_replacements.rs"]
 mod place_replacements;
+#[path = "semantic/raw_slice_views.rs"]
+mod raw_slice_views;
+#[path = "semantic/realtime_recursion.rs"]
+mod realtime_recursion;
 #[path = "semantic/reassignment.rs"]
 mod reassignment;
+#[path = "semantic/receiver_call_recursion.rs"]
+mod receiver_call_recursion;
 #[path = "semantic/receiver_calls.rs"]
 mod receiver_calls;
+#[path = "semantic/recursive_types.rs"]
+mod recursive_types;
+#[path = "semantic/ref_branch_views.rs"]
+mod ref_branch_views;
 #[path = "semantic/repr.rs"]
 mod repr;
+#[path = "semantic/resolved_call_budget.rs"]
+mod resolved_call_budget;
 #[path = "semantic/roles.rs"]
 mod roles;
 #[path = "semantic/scalar_values.rs"]
@@ -146,6 +172,10 @@ mod structs;
 mod suite;
 #[path = "semantic/temporaries.rs"]
 mod temporaries;
+#[path = "semantic/temporary_holder_views.rs"]
+mod temporary_holder_views;
+#[path = "semantic/try_arm_fields.rs"]
+mod try_arm_fields;
 #[path = "semantic/try_positions.rs"]
 mod try_positions;
 #[path = "semantic/type_error_locations.rs"]
@@ -156,6 +186,8 @@ mod unhandled_results;
 mod unused_result_bindings;
 #[path = "semantic/unwritten_hand_over.rs"]
 mod unwritten_hand_over;
+#[path = "semantic/value_field_moves.rs"]
+mod value_field_moves;
 #[path = "semantic/view_lifetimes.rs"]
 mod view_lifetimes;
 #[path = "semantic/void_values.rs"]

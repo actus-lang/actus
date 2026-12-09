@@ -1,4 +1,5 @@
-//! The closest declared name to a misspelled one, for rename fixes.
+//! The closest declared name to a misspelled one, for rename fixes and for
+//! the suggestion of an import selection (REQ-MOD-0018).
 
 /// The one declared name that `wrong` was most likely meant to be, or `None`
 /// when no name is close or when two names are equally close.
@@ -10,7 +11,7 @@
 /// one distinct candidate, because a rename that guesses between two names
 /// could change the program's meaning. A candidate equal to `wrong` is never
 /// offered.
-pub(in crate::semantic) fn closest_name<'a>(
+pub(crate) fn closest_name<'a>(
     wrong: &str,
     candidates: impl IntoIterator<Item = &'a str>,
 ) -> Option<String> {

@@ -174,9 +174,13 @@ impl Collector {
 
     fn statement(&mut self, statement: &Stmt) {
         match statement {
-            Stmt::OwnerDecl { ty, initializer, span, .. } => {
-                if let Some(ty) = ty {
-                    self.spelling(ty, *span);
+            Stmt::OwnerDecl { ty, resolved_type, initializer, span, .. } => {
+                // The type the parser carried has the spans of the type and of
+                // its arguments; the spelling has only the statement's.
+                match (resolved_type, ty) {
+                    (Some(written), _) => self.type_name(written),
+                    (None, Some(ty)) => self.spelling(ty, *span),
+                    (None, None) => {}
                 }
                 self.expr(initializer);
             }
@@ -209,9 +213,14 @@ impl Collector {
         }
     }
 
+    /// The type of a loop binding, at the spans of the type and of its
+    /// arguments as written; the spelling alone has only the binding's span
+    /// (REQ-MOD-0002, BUG-0243).
     fn binding_type(&mut self, binding: &crate::ast::ForBinding) {
-        if let Some(ty) = &binding.ty {
-            self.spelling(ty, binding.span);
+        match (&binding.written_type, &binding.ty) {
+            (Some(written), _) => self.type_name(written),
+            (None, Some(ty)) => self.spelling(ty, binding.span),
+            (None, None) => {}
         }
     }
 
@@ -246,7 +255,9 @@ impl Collector {
             Expr::Identifier { name, span } => self.spelling(name, *span),
             Expr::Call { callee, generic_arguments, arguments, span, .. } => {
                 let first = self.references.len();
-                self.spelling(callee, *span);
+                // The generic arguments are recorded at their own spans below.
+                let verb = callee.split_once('[').map_or(callee.as_str(), |(verb, _)| verb);
+                self.spelling(verb, *span);
                 let receiver_call =
                     arguments.iter().any(|argument| argument.name.as_deref() == Some("self"));
                 self.references[first..]
@@ -264,9 +275,12 @@ impl Collector {
                 self.type_name(target);
                 self.expr(expression);
             }
-            Expr::DottedCall { target, arguments, .. } => {
-                self.expr(target);
+            Expr::DottedCall { target, target_type, arguments, .. } => {
+                self.target(target, target_type.as_ref());
                 arguments.iter().for_each(|argument| self.expr(&argument.expression));
+            }
+            Expr::FieldAccess { object, resolved_type, .. } => {
+                self.target(object, resolved_type.as_ref())
             }
             Expr::Case { subject, branches, .. } => self.case(subject, branches),
             Expr::If { condition, then_branch, else_branch, .. } => {
@@ -282,13 +296,22 @@ impl Collector {
             | Expr::Grouping { expression: inner, .. }
             | Expr::Unary { expression: inner, .. }
             | Expr::Borrow { expression: inner, .. }
-            | Expr::Try { expression: inner, .. }
-            | Expr::FieldAccess { object: inner, .. } => self.expr(inner),
+            | Expr::Try { expression: inner, .. } => self.expr(inner),
             Expr::Binary { left, right, .. } | Expr::Index { target: left, index: right, .. } => {
                 self.expr(left);
                 self.expr(right);
             }
             _ => {}
+        }
+    }
+
+    /// The target of a dotted call or a field access. A type application
+    /// that the parser carried is recorded at the spans of the type and its
+    /// arguments, not at the target's flattened spelling (BUG-0179).
+    fn target(&mut self, target: &Expr, written: Option<&TypeName>) {
+        match written {
+            Some(written) => self.type_name(written),
+            None => self.expr(target),
         }
     }
 

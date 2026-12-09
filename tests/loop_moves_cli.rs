@@ -124,3 +124,90 @@ fn check_rejects_a_move_before_a_break_of_a_for_loop() {
     assert!(!output.status.success(), "must be rejected");
     assert!(stderr.contains("E1061"), "{stderr}");
 }
+
+/// The program of bug #246: `x` is assigned before it is moved in every
+/// iteration, so no iteration uses it while moved.
+const ASSIGNED_THEN_MOVED: &str = "struct P { a: Int, }
+verb main() -> Int {
+    erg x = P { a: 1, };
+    erg y = P { a: 0, };
+    for erg i in 0 .. 3 {
+        x = P { a: i + 10, };
+        y = x;
+    }
+    println(int: y.a);
+    return 0;
+}
+";
+
+/// REQ-OWN-0050, BUG-0246
+#[test]
+fn check_names_the_loop_join_when_the_body_assigns_before_it_moves() {
+    let output = actus("assigned-first", &["check"], ASSIGNED_THEN_MOVED);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{stderr}");
+    let expected = "error[E1061] at 7:9: this loop leaves `x` in different states: still owned \
+                    when the loop is entered, moved at the end of an iteration, so its state \
+                    after the loop depends on how many iterations run and is not known from the \
+                    text; give `x` a new value later in the body, after it is moved, or declare \
+                    it inside the loop";
+    assert!(stderr.contains(expected), "{stderr}");
+    assert!(!stderr.contains("E1005"), "{stderr}");
+}
+
+/// REQ-OWN-0050, BUG-0246
+#[test]
+fn check_names_the_loop_join_for_a_drop_after_the_assignment() {
+    let source = "struct P { a: Int, }\nverb main() {\n    erg x = P { a: 1, };\n    \
+                  erg n: Int = 0;\n    loop {\n        if n > 2 { break; }\n        \
+                  x = P { a: n, };\n        drop(x);\n        n += 1;\n    }\n}\n";
+    let output = actus("assigned-first-drop", &["check"], source);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{stderr}");
+    assert!(stderr.contains("error[E1061] at 8:9:"), "{stderr}");
+    assert!(stderr.contains("dropped at the end of an iteration"), "{stderr}");
+    assert!(stderr.contains("after it is dropped, or declare it inside the loop"), "{stderr}");
+}
+
+/// A body that reads the moved value before it assigns it, or assigns it on
+/// one branch only, does use it while moved: the use keeps E1005.
+/// REQ-OWN-0050, BUG-0246
+#[test]
+fn check_keeps_the_use_after_move_when_the_body_uses_before_it_assigns() {
+    for (label, body, location) in [
+        ("read-first", "println(int: x.a); x = P { a: i, }; y = x;", "5:63"),
+        ("assigned-in-branch", "if i > 0 { x = P { a: i, }; } y = x;", "5:57"),
+        ("assigned-from-itself", "x = P { a: x.a + 1, }; y = x;", "5:50"),
+    ] {
+        let source = format!(
+            "struct P {{ a: Int, }}\nverb main() -> Int {{\n    erg x = P {{ a: 1, }};\n    \
+             erg y = P {{ a: 0, }};\n    for erg i in 0 .. 3 {{ {body} }}\n    \
+             println(int: y.a);\n    return 0;\n}}\n"
+        );
+        let output = actus(label, &["check"], &source);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "{label}: {stderr}");
+        let expected = format!(
+            "error[E1005] at {location}: use of binding `x` moved in a previous loop iteration"
+        );
+        assert!(stderr.contains(&expected), "{label}: {stderr}");
+    }
+}
+
+/// The two forms the new message names are accepted.
+/// REQ-OWN-0050, BUG-0246
+#[test]
+fn check_accepts_the_fixes_that_the_loop_join_message_names() {
+    for (label, body) in [
+        ("assign-after-move", "y = x; x = P { a: i + 10, };"),
+        ("declare-inside", "erg z = P { a: i + 10, }; y = z;"),
+    ] {
+        let source = format!(
+            "struct P {{ a: Int, }}\nverb main() -> Int {{\n    erg x = P {{ a: 1, }};\n    \
+             erg y = P {{ a: 0, }};\n    for erg i in 0 .. 3 {{ {body} }}\n    \
+             println(int: y.a);\n    println(int: x.a);\n    return 0;\n}}\n"
+        );
+        let output = actus(label, &["check"], &source);
+        assert!(output.status.success(), "{label}: {}", String::from_utf8_lossy(&output.stderr));
+    }
+}

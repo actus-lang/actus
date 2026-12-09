@@ -35,7 +35,7 @@ impl Analyzer {
         self.visit_expression_with_expected(end, Some(&type_name))?;
         self.enter_scope(body.span);
         self.loop_boundaries.push(self.scopes.len() - 1);
-        self.enter_loop_ownership();
+        self.enter_loop_ownership(body);
         let binding_type = self.resolve_binding_type(Some(&type_name), start, span)?;
         self.bind(Role::Erg, binding.name.clone(), binding_type, binding.span)?;
         let index = self.binding(&binding.name, binding.span)?;

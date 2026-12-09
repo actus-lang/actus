@@ -1,5 +1,5 @@
 //! The value checks of the optional `[package]` keys `minimum_compiler` (ADR-0139
-//! rule R11) and `repository` (ADR-0142 rule O8).
+//! rule R11), `repository` (ADR-0142 rule O8) and `description` (ADR-0144 rule S1).
 
 use super::ConfigurationError;
 use super::manifest::ActusManifest;
@@ -48,6 +48,31 @@ pub(super) fn validate_repository(manifest: &ActusManifest) -> Result<(), Config
         "`repository` is `{text}`, but it must be exactly `{FORM}`: an account of ASCII letters, digits and single hyphens (at most 39 characters), a repository of ASCII letters, digits, `.`, `_` and `-`, and no trailing `/`, `.git`, query or fragment"
     ))
     .at_key("package.repository"))
+}
+
+/// The longest `description`, in characters.
+const DESCRIPTION_LIMIT: usize = 200;
+
+/// `description`, when the manifest has one, is 1 to 200 characters on one line
+/// without control characters (`E1800`, at the value).
+///
+/// REQ-PKG-0082
+pub(super) fn validate_description(manifest: &ActusManifest) -> Result<(), ConfigurationError> {
+    let Some(text) = manifest.package.description.as_deref() else { return Ok(()) };
+    let length = text.chars().count();
+    let problem = if length == 0 {
+        "it is empty"
+    } else if length > DESCRIPTION_LIMIT {
+        "it is longer than 200 characters"
+    } else if text.chars().any(char::is_control) {
+        "it holds a control character or a line break"
+    } else {
+        return Ok(());
+    };
+    Err(ConfigurationError::new(format!(
+        "`description` must be one line of 1 to {DESCRIPTION_LIMIT} characters without control characters, but {problem}"
+    ))
+    .at_key("package.description"))
 }
 
 fn is_repository_url(text: &str) -> bool {

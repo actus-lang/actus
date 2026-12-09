@@ -62,7 +62,7 @@ byte position:
 ```actus
 erg position = file_seek_current(
     self: ins file,
-    offset: abs relative_offset,
+    offset: abs relative_offset
 )?;
 ```
 

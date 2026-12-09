@@ -38,4 +38,4 @@ attempts best-effort cleanup for early exits, but Drop cannot report an error,
 so callers requiring cleanup diagnostics must use the explicit cleanup verbs.
 
 Temporary creation is blocking filesystem work and must remain outside
-inference, impulse forwarding, neurogenesis, and other realtime paths.
+per-event update loops, real-time control steps, and other realtime paths.

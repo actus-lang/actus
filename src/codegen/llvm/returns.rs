@@ -63,13 +63,51 @@ fn emit_present_return(
     if declaration.borrowed_view_return {
         return emit_borrowed_view_return(context, builder, declaration, slot, value);
     }
+    let source = return_slot_source(context, builder, declaration, value, function)?;
+    copy_into_return_slot(context, builder, declaration, slot, source)?;
+    unsafe { LLVMBuildRetVoid(builder) };
+    Ok(())
+}
+
+/// Returns the owned large aggregate `value_id`: copies it into the caller's
+/// return slot, then releases the heap block it was in with `release`, which
+/// the verb no longer owns (REQ-CLEAN-0084, BUG-0236).
+pub(super) fn emit_owned_heap_return(
+    context: &super::instruction::InstructionContext<'_>,
+    value_id: BackendValueId,
+    release: crate::codegen::BackendCleanupOperand,
+) -> Result<(), BackendEmitError> {
+    let source = context.values.get(&value_id).copied().ok_or_else(|| {
+        BackendEmitError(format!("LLVM return value {} is unavailable", value_id.0))
+    })?;
+    let slot = unsafe { llvm_sys::core::LLVMGetParam(context.declaration.value, 0) };
+    copy_into_return_slot(context.context, context.builder, context.declaration, slot, source)?;
+    super::cleanup::emit_cleanup(
+        context.context,
+        context.builder,
+        context.pointer_width,
+        &crate::codegen::returned_block_action(),
+        Some(release),
+        context.declarations,
+        context.values,
+    )?;
+    unsafe { LLVMBuildRetVoid(context.builder) };
+    Ok(())
+}
+
+fn copy_into_return_slot(
+    context: LLVMContextRef,
+    builder: LLVMBuilderRef,
+    declaration: FunctionDeclaration,
+    slot: LLVMValueRef,
+    source: LLVMValueRef,
+) -> Result<(), BackendEmitError> {
     let size = declaration
         .runtime_return_size
         .ok_or_else(|| BackendEmitError("LLVM return slot has no known storage size".to_owned()))?;
     let alignment = declaration
         .return_alignment
         .ok_or_else(|| BackendEmitError("LLVM return slot has no known alignment".to_owned()))?;
-    let source = return_slot_source(context, builder, declaration, value, function)?;
     let copied = unsafe {
         LLVMBuildMemMove(
             builder,
@@ -83,7 +121,6 @@ fn emit_present_return(
     if copied.is_null() {
         return Err(BackendEmitError("LLVM failed to copy return slot".to_owned()));
     }
-    unsafe { LLVMBuildRetVoid(builder) };
     Ok(())
 }
 

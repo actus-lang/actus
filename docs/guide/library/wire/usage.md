@@ -11,7 +11,7 @@ open verb send_frame(abs header: WireHeader, abs payload: Buffer,
     return wire_frame_encode(
         header: abs header,
         payload: abs payload,
-        output: ins output,
+        output: ins output
     );
 }
 ```
@@ -35,7 +35,7 @@ open verb feed(ins parser: WireParser, abs chunk: Buffer, ins payload: Buffer)
     return wire_parser_feed(
         parser: ins parser,
         chunk: abs chunk,
-        payload_output: ins payload,
+        payload_output: ins payload
     );
 }
 ```

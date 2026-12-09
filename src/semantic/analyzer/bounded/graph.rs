@@ -8,7 +8,7 @@ use super::Analyzer;
 use super::call_edges::{CallContext, block_calls, role_key};
 use super::call_names::CallNames;
 
-type CallGraph = HashMap<String, Vec<(String, SourceSpan)>>;
+pub(super) type CallGraph = HashMap<String, Vec<(String, SourceSpan)>>;
 
 /// Whether the performance node `perform::Role::Target::method` implements
 /// `target`, which is `method` or `Role::method` (text after `@method::`).
@@ -23,6 +23,59 @@ fn performs_method(node: &str, target: &str) -> bool {
 }
 
 impl Analyzer {
+    /// REQ-EFF-0004, REQ-EFF-0005: the `meta bounded`, `meta stack_limit` and
+    /// `meta realtime` contracts on the call graph of a program in which no
+    /// call `name(self: ROLE x, ...)` names both a verb and a role method and
+    /// no performed method makes such a call. Each call then has one target
+    /// before types are resolved, so the graph is the one the program can take
+    /// and the contracts are checked before the verbs are analysed.
+    pub(in crate::semantic::analyzer) fn validate_call_graph_before_types(
+        &self,
+        program: &Program,
+    ) -> Result<(), SemanticError> {
+        let names = CallNames::new(program);
+        if needs_resolved_types(program, &names) {
+            return Ok(());
+        }
+        self.validate_call_graph(program, &names)
+    }
+
+    /// REQ-EFF-0004, REQ-EFF-0005, BUG-0162, BUG-0205: the same contracts on
+    /// the call graph of every other program, once the verbs are analysed:
+    /// each call has an edge to the verb or the role method it resolved to
+    /// (REQ-TYPE-0012) and to nothing else.
+    pub(in crate::semantic::analyzer) fn validate_call_graph_after_types(
+        &self,
+        program: &Program,
+    ) -> Result<(), SemanticError> {
+        let names = CallNames::resolved(
+            program,
+            &self.model.receiver_calls,
+            &self.model.verb_receiver_calls,
+        );
+        if !needs_resolved_types(program, &names) {
+            return Ok(());
+        }
+        self.validate_call_graph(program, &names)
+    }
+
+    /// A call that collides and that no analysis resolved keeps an edge to each
+    /// candidate, and a diagnostic reached through it names both (BUG-0162).
+    fn validate_call_graph(
+        &self,
+        program: &Program,
+        names: &CallNames,
+    ) -> Result<(), SemanticError> {
+        self.validate_bounded_recursion_checked(program, names)
+            .and_then(|()| self.validate_stack_limit_recursion_checked(program, names))
+            .and_then(|()| self.validate_stack_limit_native_claims_checked(program, names))
+            .and_then(|()| self.validate_stack_limit_dynamic_dispatch_checked(program, names))
+            .and_then(|()| {
+                validate_recursion_from(program, names, is_realtime, realtime_recursion_error)
+            })
+            .map_err(|error| names.name_candidates(error))
+    }
+
     /// BUG-0162: a diagnostic reached through a call whose name collides
     /// names both candidates.
     pub(crate) fn validate_bounded_recursion(
@@ -39,24 +92,7 @@ impl Analyzer {
         program: &Program,
         names: &CallNames,
     ) -> Result<(), SemanticError> {
-        let graph = call_graph(program, names);
-        for declaration in &program.declarations {
-            match declaration {
-                TopLevelDecl::Verb(verb) if is_bounded(&verb.metadata) => {
-                    visit_graph(&verb.name, &graph, &mut HashSet::new(), recursion_error)?;
-                }
-                TopLevelDecl::Perform(perform) if !perform.module_import => {
-                    for method in &perform.methods {
-                        if is_bounded(&method.metadata) {
-                            let node = performance_node(perform, &method.name);
-                            visit_graph(&node, &graph, &mut HashSet::new(), recursion_error)?;
-                        }
-                    }
-                }
-                _ => {}
-            }
-        }
-        Ok(())
+        validate_recursion_from(program, names, is_bounded, recursion_error)
     }
 
     /// BUG-0162: a diagnostic reached through a call whose name collides
@@ -75,34 +111,7 @@ impl Analyzer {
         program: &Program,
         names: &CallNames,
     ) -> Result<(), SemanticError> {
-        let graph = call_graph(program, names);
-        for declaration in &program.declarations {
-            match declaration {
-                TopLevelDecl::Verb(verb) if is_stack_limited(&verb.metadata) => {
-                    visit_graph(
-                        &verb.name,
-                        &graph,
-                        &mut HashSet::new(),
-                        stack_limit_recursion_error,
-                    )?;
-                }
-                TopLevelDecl::Perform(perform) if !perform.module_import => {
-                    for method in &perform.methods {
-                        if is_stack_limited(&method.metadata) {
-                            let node = performance_node(perform, &method.name);
-                            visit_graph(
-                                &node,
-                                &graph,
-                                &mut HashSet::new(),
-                                stack_limit_recursion_error,
-                            )?;
-                        }
-                    }
-                }
-                _ => {}
-            }
-        }
-        Ok(())
+        validate_recursion_from(program, names, is_stack_limited, stack_limit_recursion_error)
     }
 
     /// BUG-0162: a diagnostic reached through a call whose name collides
@@ -169,23 +178,61 @@ fn is_stack_limited(metadata: &[crate::ast::MetaAttribute]) -> bool {
     metadata.iter().any(|attribute| matches!(attribute, crate::ast::MetaAttribute::StackLimit(_)))
 }
 
+fn is_realtime(metadata: &[crate::ast::MetaAttribute]) -> bool {
+    metadata.iter().any(|attribute| matches!(attribute, crate::ast::MetaAttribute::Realtime))
+}
+
 fn stack_limit_roots(program: &Program) -> Vec<String> {
+    contract_roots(program, is_stack_limited)
+}
+
+/// The graph nodes of the verbs and the performed methods whose metadata
+/// declares a contract, in declaration order.
+fn contract_roots(
+    program: &Program,
+    declares: fn(&[crate::ast::MetaAttribute]) -> bool,
+) -> Vec<String> {
     program
         .declarations
         .iter()
         .flat_map(|declaration| match declaration {
-            TopLevelDecl::Verb(verb) if is_stack_limited(&verb.metadata) => {
-                vec![verb.name.clone()]
-            }
+            TopLevelDecl::Verb(verb) if declares(&verb.metadata) => vec![verb.name.clone()],
             TopLevelDecl::Perform(perform) if !perform.module_import => perform
                 .methods
                 .iter()
-                .filter(|method| is_stack_limited(&method.metadata))
+                .filter(|method| declares(&method.metadata))
                 .map(|method| performance_node(perform, &method.name))
                 .collect(),
             _ => Vec::new(),
         })
         .collect()
+}
+
+/// A recursive call path reachable from a verb or a performed method that
+/// declares the contract is refused with `error`.
+fn validate_recursion_from(
+    program: &Program,
+    names: &CallNames,
+    declares: fn(&[crate::ast::MetaAttribute]) -> bool,
+    error: fn(SourceSpan) -> SemanticError,
+) -> Result<(), SemanticError> {
+    let graph = call_graph(program, names);
+    for root in contract_roots(program, declares) {
+        visit_graph(&root, &graph, &mut HashSet::new(), error)?;
+    }
+    Ok(())
+}
+
+/// REQ-EFF-0004, BUG-0205: whether the graph of `program` needs the resolved
+/// types: a call `name(self: ROLE x, ...)` names both a verb and a role
+/// method, or a performed method makes such a call, whose target only the
+/// type of `x` tells.
+fn needs_resolved_types(program: &Program, names: &CallNames) -> bool {
+    names.has_collisions()
+        || unresolved_call_graph(program, &CallNames::new(program))
+            .values()
+            .flatten()
+            .any(|(callee, _)| callee.starts_with("perform::"))
 }
 
 fn external_stack_claims(program: &Program) -> (HashMap<String, bool>, HashMap<String, bool>) {
@@ -244,7 +291,7 @@ pub(crate) fn called_names(program: &Program) -> std::collections::BTreeSet<Stri
         .collect()
 }
 
-fn call_graph(program: &Program, names: &CallNames) -> CallGraph {
+pub(super) fn call_graph(program: &Program, names: &CallNames) -> CallGraph {
     resolve_method_edges(unresolved_call_graph(program, names))
 }
 
@@ -266,7 +313,32 @@ fn unresolved_call_graph(program: &Program, names: &CallNames) -> CallGraph {
             _ => {}
         }
     }
+    resolve_performed_edges(graph)
+}
+
+/// REQ-EFF-0004, BUG-0205: a `@performed::Type::method` target, a call that
+/// the analysis resolved to the method performed for `Type`, becomes the edge
+/// to that performance node.
+fn resolve_performed_edges(graph: CallGraph) -> CallGraph {
+    let performance_nodes =
+        graph.keys().filter(|name| name.starts_with("perform::")).cloned().collect::<Vec<_>>();
     graph
+        .into_iter()
+        .map(|(caller, calls)| {
+            let calls = calls
+                .into_iter()
+                .flat_map(|(callee, span)| match callee.strip_prefix("@performed::") {
+                    Some(target) => performance_nodes
+                        .iter()
+                        .filter(|node| node.ends_with(&format!("::{target}")))
+                        .map(|node| (node.clone(), span))
+                        .collect::<Vec<_>>(),
+                    None => vec![(callee, span)],
+                })
+                .collect();
+            (caller, calls)
+        })
+        .collect()
 }
 
 fn resolve_method_edges(graph: CallGraph) -> CallGraph {
@@ -322,7 +394,7 @@ fn visit_dynamic_targets(
     Ok(())
 }
 
-fn performance_node(perform: &crate::ast::PerformDecl, method: &str) -> String {
+pub(super) fn performance_node(perform: &crate::ast::PerformDecl, method: &str) -> String {
     format!("perform::{}::{}::{method}", role_key(&perform.role_name), perform.target.name)
 }
 
@@ -364,4 +436,13 @@ fn recursion_error(span: SourceSpan) -> SemanticError {
 
 fn stack_limit_recursion_error(span: SourceSpan) -> SemanticError {
     SemanticError { kind: SemanticErrorKind::StackLimitRecursion, span }
+}
+
+/// REQ-EFF-0005, BUG-0206: a realtime verb or performed method reaches a
+/// recursive call path, refused with the realtime recursion diagnostic.
+fn realtime_recursion_error(span: SourceSpan) -> SemanticError {
+    SemanticError {
+        kind: SemanticErrorKind::Realtime(super::super::errors::RealtimeError::UnboundedRecursion),
+        span,
+    }
 }

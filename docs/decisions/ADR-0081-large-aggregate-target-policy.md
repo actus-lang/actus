@@ -1,8 +1,15 @@
 # ADR-0081: Target Policy for Large Aggregate Storage
 
-- Status: Accepted
+- Status: Superseded by ADR-0147
 - Date: 2026-10-14
 - Scope: Backend-neutral aggregate lowering and native target contracts
+
+> **2026-12-09: superseded by ADR-0147.** A by-value participant lives in its
+> owner's frame or the caller's return slot at every size and on every target,
+> and `actus check` rejects a by-value type of 64 KiB or more with `E1161` on
+> every target. The hosted heap block and the build-time freestanding rejection
+> below are replaced. This record is kept as history; its text below is
+> unchanged.
 
 ## Context
 

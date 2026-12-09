@@ -105,3 +105,60 @@ unknown-bound and over-budget negatives; direct and mutual recursion tests;
 imported, generic, dynamic, and native boundary tests; formatter and LSP
 coverage; stable diagnostics; and proof that no runtime counter or ownership
 behavior is introduced.
+
+## 2026-12-08: each call has the edge of the callee it resolves to
+
+Bug #162. A call `name(self: ROLE x, ...)` is one action, and the participant
+in the `self` role decides which verb performs it: the verb or role method
+whose `self` parameter takes the type of `x` (REQ-TYPE-0012). The call graph of
+this contract and of `meta stack_limit` (ADR-0103) was built before types are
+known, so when a verb with a `self` parameter and a role method share `name`,
+the call got an edge to each. A contract was then rejected for a recursion or
+an unclaimed native call that only the other candidate reaches, an action the
+program never performs. The participants, their roles and their states do not
+change; the graph only follows the action the call performs.
+
+- [REQ-EFF-0004] The call graph of `meta bounded` and of `meta stack_limit`
+  has, for each call, an edge to the verb or role method the call resolves to
+  (REQ-TYPE-0012) and to no other declaration of the same name. A program with
+  a call `name(self: ROLE x, ...)` whose name is both a verb that takes `self`
+  and a role method has its graph contracts checked after its verbs are
+  analysed, with the resolved target of each call; every other program has the
+  same graph before types are known and is checked before, as until now.
+  The direct-recursion check of `meta bounded` and of `meta realtime`
+  (ADR-0094) reads the same resolved target: a call is a recursion of the verb
+  being analysed only when it takes that verb itself, or, in a performed
+  method, the method that the same `perform` target performs or a role method
+  of a generic or `dynamic` receiver, which may dispatch to it. A call that
+  takes a verb or a role method of another declaration of the same name is a
+  call of another verb, with the rules of every such call. Inside a performed
+  method, a call `name(self: ROLE x, ...)` has the edge of the method
+  performed for the type of `x`, which is the method of the same `perform`
+  only when `x` has its type; a call through a generic or `dynamic` receiver
+  has an edge to every method that may answer it. The budget of a call is
+  the contract of the declaration it resolves to: the role method that it
+  takes, or the verb.
+
+Bug #203. The same name decided the direct-recursion check: a bounded or
+realtime verb `seek` that hands `b` to the role method `seek` of `B` was
+refused as calling itself, although the participant in the `self` role sends
+the action to another declaration and the verb is never re-entered.
+
+Bug #204. The budget of a call was read from the verb of the callee's name:
+a call that took a role method cost the contract of a verb of that name, or
+one call of depth one when no verb had the name, whatever the method itself
+declares. The action the call performs is the method's, so its cost is.
+
+Bug #205. Inside a performed method, every call `name(self: ROLE x, ...)` had
+an edge to the method of the same `perform`, even when `x` has another type
+and the action is performed by that type's method. A method of `B` that hands
+a `C` to `seek` was refused as calling itself. Such a program has its graph
+contracts checked after its verbs are analysed, as for a call whose name
+collides.
+
+The standalone check of an imported unit before its declarations are lowered
+(the library entry point `analyze_with_imports` and its target variants,
+which do not analyse the unit's bodies) has no resolved types: there such a
+call keeps an edge to each candidate, as does a call that the analysis does
+not reach, and a diagnostic reached through it names both. `actus check`,
+`build` and `test` analyse every unit with types.

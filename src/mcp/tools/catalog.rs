@@ -2,7 +2,7 @@
 
 use serde_json::Value;
 
-use super::{binding_state, check, explain, signature};
+use super::{binding_state, check, explain, package_add, package_info, package_search, signature};
 
 /// The descriptions of every tool, in the order `tools/list` returns them.
 pub(in crate::mcp) fn tool_descriptors() -> Vec<Value> {
@@ -11,5 +11,8 @@ pub(in crate::mcp) fn tool_descriptors() -> Vec<Value> {
         explain::descriptor(),
         binding_state::descriptor(),
         signature::descriptor(),
+        package_search::descriptor(),
+        package_info::descriptor(),
+        package_add::descriptor(),
     ]
 }

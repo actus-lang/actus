@@ -123,3 +123,41 @@ fn rejects_owner_move_and_drop_while_a_returned_view_is_live() {
     .expect_err("a frozen source cannot be dropped");
     assert!(matches!(dropped.kind, SemanticErrorKind::DropFrozen { .. }));
 }
+
+/// A verb whose receiver is `abs` and which returns a view of it (`-> abs`),
+/// and one with the same receiver that returns a new owner.
+const PACKET_VERBS: &str = "struct Packet { erg data: Buffer, } \
+verb data_view(abs self: Packet) -> abs Buffer { return self.data; } \
+verb data_copy(abs self: Packet) -> Buffer { erg out: Buffer = Buffer[1]; out[0] = self.data[0]; return out; } ";
+
+/// REQ-VIEW-0065
+#[test]
+fn a_verb_on_an_abs_receiver_preserves_its_origin_only_when_declared_to_return_abs() {
+    let returned = |callee: &str| {
+        analyze_source(&format!(
+            "{PACKET_VERBS}verb outer(abs input: Packet) -> abs Buffer {{ return {callee}(self: abs input); }}"
+        ))
+    };
+    returned("data_view").expect("a verb declared `-> abs` returns a view of its receiver");
+    let error = returned("data_copy")
+        .expect_err("a verb not declared `-> abs` does not return a view of its `abs` receiver");
+    assert!(
+        matches!(&error.kind, SemanticErrorKind::InvalidAbsReturnOrigin { reason } if reason.contains("no abs parameter")),
+        "{error:?}"
+    );
+}
+
+/// REQ-VIEW-0065
+#[test]
+fn only_a_view_returned_by_a_verb_declared_to_return_abs_freezes_the_receiver_owner() {
+    let dropped_while_held = |callee: &str| {
+        analyze_source(&format!(
+            "{PACKET_VERBS}verb main() -> Int {{ erg p = Packet {{ data: Buffer[2], }}; \
+             abs v = ref {callee}(self: abs p); drop(p); return v[0]; }}"
+        ))
+    };
+    dropped_while_held("data_copy")
+        .expect("the result of a verb not declared `-> abs` has no origin in `p`");
+    let error = dropped_while_held("data_view").expect_err("a view of `p` freezes it");
+    assert!(matches!(error.kind, SemanticErrorKind::DropFrozen { .. }), "{error:?}");
+}

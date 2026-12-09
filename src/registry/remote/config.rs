@@ -12,19 +12,22 @@ const TEMPLATE_PLACEHOLDERS: [&str; 3] = ["{owner}", "{name}", "{version}"];
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RegistryConfig {
     download_template: String,
+    service: Option<String>,
 }
 
 #[derive(Deserialize)]
 struct RawConfig {
     dl: String,
+    service: Option<String>,
 }
 
 impl RegistryConfig {
     /// Reads `config.json`. `dl` is the required download template: an
     /// `https://` or `file://` URL that holds `{owner}`, `{name}` and
-    /// `{version}`. Other fields are ignored.
+    /// `{version}`. The optional `service` is an `https://` base URL (REQ-PKG-0080).
+    /// Other fields are ignored.
     ///
-    /// REQ-PKG-0012, REQ-PKG-0015
+    /// REQ-PKG-0012, REQ-PKG-0015, REQ-PKG-0080
     pub(super) fn parse(url: &str, bytes: &[u8]) -> Result<Self, IndexError> {
         let raw: RawConfig = serde_json::from_slice(bytes)
             .map_err(|error| IndexError::new(url, format!("not a valid config.json: {error}")))?;
@@ -44,7 +47,17 @@ impl RegistryConfig {
                 format!("`dl` is `{template}`; a download template holds {missing}"),
             ));
         }
-        Ok(Self { download_template: template })
+        let service = raw.service.map(|service| parse_service(url, &service)).transpose()?;
+        Ok(Self { download_template: template, service })
+    }
+
+    /// The base URL of the registry's service (`service` of `config.json`,
+    /// ADR-0143), without a trailing slash; `None` for a registry that has no
+    /// service and cannot be signed in to or published to directly.
+    ///
+    /// REQ-PKG-0080
+    pub fn service(&self) -> Option<&str> {
+        self.service.as_deref()
     }
 
     /// The download template, for example
@@ -62,4 +75,15 @@ impl RegistryConfig {
             .replace("{name}", package.name())
             .replace("{version}", &version.to_string())
     }
+}
+
+fn parse_service(config_url: &str, service: &str) -> Result<String, IndexError> {
+    let location = service.strip_prefix("https://").unwrap_or_default();
+    if location.is_empty() || location.chars().any(char::is_whitespace) {
+        return Err(IndexError::new(
+            config_url,
+            format!("`service` is `{service}`; a service base URL starts with `https://`"),
+        ));
+    }
+    Ok(service.trim_end_matches('/').to_owned())
 }

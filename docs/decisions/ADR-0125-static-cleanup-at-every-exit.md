@@ -140,7 +140,11 @@ that last reads it has been evaluated:
 - the result of a call that a statement discards (`make();`, also in a branch)
   is released at the end of that statement;
 - a call that a field or an element is read from (`pair().a.id`,
-  `filled()[0u32]`) is released after the outermost read of the path.
+  `filled()[0u32]`) is released after the outermost read of the path;
+- [REQ-CLEAN-0083] the `Ok` payload of a `?` that a statement discards
+  (`load()?;`, also in a loop, a nested block or the arm of a conditional
+  value) is released at the end of that statement, on the `Ok` path only: the
+  `Err` path hands the error on and has no payload to release.
 
 [REQ-CLEAN-0041] The analyzer records each temporary with the expression after
 which it is released; code generation keeps the temporary's value until then
@@ -191,7 +195,10 @@ other, so every `?` is a statement of the arm.
 
 [REQ-CLEAN-0049] An `else if` whose condition or arms hold a `?` becomes an
 `else` block holding the inner `if`, so its condition is evaluated, and its `?`
-returns, only when the earlier conditions failed.
+returns, only when the earlier conditions failed. In a conditional whose value
+an owner receives, only a `?` in the condition splits the chain, and the inner
+`if` is then the value of the `else` block; a `?` in an arm stays in its arm
+(bug #219, below).
 
 [REQ-CLEAN-0050] The lowering splits an arm at each `?` statement: the `Err`
 path returns with the exit list of that `?`, which releases the owners of the
@@ -214,9 +221,84 @@ internal error.
 
 [REQ-CLEAN-0052] A drop contract receives its value through `ins self` and
 must not take ownership of it again: a contract that builds or passes on an
-owner of the same type would run itself without end.
+owner of the same type would run itself without end. The same holds through
+every release the contract starts: it is rejected with `E1157` when the
+release walk of an owner that ends inside it, or inside a verb it reaches on
+the resolved call graph, or inside the drop contract of such an owner's
+parts, holds a value of the contract's own type, as the value itself, an
+owned field, an enum payload, an array element or a type argument.
 
 A contract releases the resources it is responsible for in place.
+
+### 2026-12-08: a drop contract that starts itself again is rejected (bug #208)
+
+REQ-CLEAN-0052 had no check, so a drop contract that built an owner of its own
+type was accepted and never finished. The model says why it must be rejected.
+The drop contract of `T` is the last action of an owner of `T`: the owner takes
+part only as `ins self`, lent to the action, and is gone when the action ends.
+A new owner of `T` whose end lies inside that action has the same last action
+waiting at its own end, so the action starts itself again before it ends, and
+the ending never ends. Which participant carries the new `T` does not change
+this: a local `erg` owner, a temporary or a discarded call result, a value
+handed on with `dat` to a verb whose parameter is released at its end, a copy
+built from the fields of `self`, a struct, enum or array that holds a `T`, or
+an owner of another type whose own drop contract makes a `T`. Each of them ends
+inside the action that is ending `T`.
+
+The analyzer therefore follows every release a drop contract starts: the exit
+lists, explicit drops, replaced values and temporaries of its body, of every
+verb it reaches on the resolved call graph (REQ-TYPE-0012), and of the drop
+contracts of the values those releases end. When the release walk of one of
+them (the section "Cleanup of a value" above) holds a `T`, the program is rejected with
+`E1157` at the place in the contract that creates or receives that owner, and
+the message names `T` and that place. Lending is not a release: a verb that the
+contract passes `self` or a field of it with `ins` or `abs`, such as the
+standard library's `file_close(self: ins self)`, releases nothing of `T` and
+stays valid. Handing `self` itself on with `dat` is still `E1082`, because that
+is the loan escaping its call. A contract that reads `self` and owns values of
+other types is unchanged. A contract that would start itself again only on
+some values, for example behind an `if` on a field of `self`, is rejected as
+well: whether an ending ends follows from the text, not from the values, for
+the same reason that drop flags are rejected below.
+
+### 2026-12-09: a generic verb on the path of a drop contract (bugs #229, #230)
+
+The walk of REQ-CLEAN-0052 entered a generic verb as it is declared, with
+its type parameters, and did not enter at all a generic verb whose call
+writes its type arguments (`consume[Node](...)`). A drop contract of `Node`
+that writes `consume[Node](x: dat Node { id: 2, });`, where
+`verb consume[T](dat x: T) { }`, was therefore accepted by `actus check`.
+The model decides. The new `Node` takes part in the action `consume` as
+`dat`: it is handed over, and `consume` releases its `dat` participant at
+its end. So an owner of `Node` ends inside the action that is ending a
+`Node`, exactly as when the contract hands it to `verb sink(dat t: Node)`.
+That the verb calls its participant's type `T` does not change which
+participant it is or what happens to it.
+
+The walk now enters a generic verb with the type arguments of the call that
+reaches it, read through the caller's own type arguments when the caller is
+generic too, and compares the released types after substitution. These
+programs are rejected with `E1157`: the contract hands a new `Node` to a
+generic verb that releases it, with the type argument written or inferred,
+directly or through a verb it calls (`again` in the message); the generic
+verb hands it on to another generic verb or keeps it in a `Box[T]` that it
+releases; the contract hands a `Box[Node]` to one; and the contract calls,
+with its type arguments written, a generic verb whose body ends a `Node`
+(`spawn[Int](x: abs 1)`), which the inferred spelling `spawn(x: abs 1)`
+already was. Lending is not a release: `look[Node](x: abs self)` and
+`mend[Node](x: ins self)` stay valid, and so does handing a generic verb an
+owner of another type. A generic verb that calls itself with its argument
+wrapped (`grow[Box[T]]` inside `grow[T]`) is entered once more from inside
+itself and no further: each further round releases the values of the round
+before it wrapped in the same declarations, so it ends no declaration that
+the first two rounds do not, and the search ends.
+
+None of these programs ran. Code generation bound the generic calls of
+verbs to their specializations but not those of performed methods, so a
+drop contract or another role method that called a generic verb stopped
+the build with an internal error (bug #230). It now binds them in performed
+methods as in verbs, so a drop contract that hands a generic verb an owner
+of another type builds and runs, and its argument is released once.
 
 ### Rejected alternative: drop flags
 
@@ -250,3 +332,230 @@ the arm discarded the payload without running its `Drop`, and a standard-library
 layouts, the drop contracts and the releases are keyed by the declaration of the
 program, whichever way the type is spelled. Programs that wrote the type without a
 qualifier are unchanged.
+
+### 2026-12-08: a drop flag for `abs` bindings was added and removed (bugs #202, #207)
+
+REQ-CLEAN-0024 was broken by the fix of bug #202 (ADR-0146 [B8]). To release
+a fresh buffer that an `abs` binding holds, that fix accepted an `if` or
+`case` whose branches make a fresh owner on some paths and yield a view on
+others, and kept a one-byte run-time flag that the fresh branches set and the
+release at the scope end tested: a drop flag. Bug #207 restores the rule from
+the model instead. The two paths leave the binding in different states, a new
+owner to release on one and nothing on the other, so the program is rejected
+with `E1061`, as every join that disagrees is, and the program writes the
+difference (for example an `erg` binding that owns the fresh buffer and an
+`abs` binding that views it or the other buffer). Code generation keeps no
+flag, and a codegen test lowers moves on every branch, moves on a path that
+returns, loop exits, an enum payload and held fresh owners and checks that
+every release is unconditional or tests only the variant tag of the value it
+releases (REQ-CLEAN-0024).
+
+### 2026-12-08: the value of an `else if` chain with a `?` (bug #219)
+
+`erg x = if f { 1 } else if g { 2 } else { check()? };` was rejected with
+`E1025` ("expected `Int`, found `Void`"). REQ-CLEAN-0049 turned the `else if`
+into an `else` block that held the inner `if` as a statement, and a block that
+ends with a statement yields nothing. Only a `?` in the condition of the
+`else if` needs the split: it must run after the earlier conditions failed. A
+`?` in an arm already runs only when its arm is taken, and the arms of an
+`else if` chain are prepared one by one like the arms of any conditional value
+(REQ-CLEAN-0048). So, for a conditional whose value an owner receives, the
+chain is split only for a `?` in a condition, and the inner `if` is then the
+value of the `else` block. The program above, the same with the `?` in a
+middle arm, and `erg x = if f { 1 } else if flag()? { 2 } else { 3 };` are
+accepted; each yields the value of the arm that ran, and a `?` returns early
+with the exit list planned for it.
+
+### 2026-12-09: the payload of a `?` statement was never released (bug #221)
+
+`load()?;` takes part in the verb as an action whose result no participant
+receives: on the `Ok` path the payload is a fresh owner that no binding takes,
+exactly as the result of `make();` is. The lowering of a `?` statement jumped
+on without releasing it, so an owned payload (a `Buffer`, a struct holding one,
+a type with a drop contract) leaked on both back ends, and a drop contract of
+the payload never ran. The analyzer now records that payload as a temporary of
+the statement (REQ-CLEAN-0083), and code generation releases it at the end of
+the statement on the `Ok` path, in a block, a loop and the arm of a conditional
+value alike. A payload that holds no resource (a scalar) is not a temporary
+and nothing changes for it. Because the payload is now released, a verb that
+a drop contract reaches and that discards a `?` payload of the contract's own
+type is rejected with `E1157` (REQ-CLEAN-0052), as the same verb is already
+rejected when it writes `make();` or `erg n = load()?;`.
+
+### 2026-12-09: a type parameter was taken for the contract's type (bug #223)
+
+The release walk of REQ-CLEAN-0052 read the payloads of `Result[T, E]`, the
+fields of a generic struct and the payloads of a generic enum as they are
+declared, with their parameters, and compared types by spelling. A drop
+contract of a program type named `T` that ends a `Result[Int, Int]` was then
+rejected with `E1157`: the walk met the parameter `T` of `Result` and took it
+for the program's `T`. The same held for `E`, for the parameters of `Option`,
+and for a program type spelled like a parameter of a generic type of the
+program. The model decides what ends: the participant that ends inside the
+contract is a `Result[Int, Int]`, and the values its end releases are two
+`Int`s; no owner of `T` takes part. The walk now reads the parts of a generic
+type with its arguments in place of its parameters, a type parameter names no
+declaration, and types are compared by their canonical identity (ADR-0108,
+ADR-0141), so a `T` of another module is another type. Such contracts are
+accepted. A value whose type arguments hold the contract's own type, such as
+`Result[T, Int]`, `Option[T]` or `Box[T]`, still ends a `T` and is still
+rejected.
+
+### 2026-12-09: the heap block of a large aggregate is released once (bug #236)
+
+```actus
+erg x = L { a: 1, pad: Array[u8, 70000](), };
+x = make(n: 2);
+```
+
+`x` is the active owner (`erg`) of a large aggregate, which code generation
+keeps in a heap block of its own (REQ-CLEAN-0031). The assignment gives `x` a
+new value; the value `x` held takes part in no later action, so it ends at the
+assignment (REQ-CLEAN-0021). Analysis plans that release only for a value that
+holds a resource, and a plain large aggregate holds none, so the old block
+leaked. The block is a fact of the representation, not of the model, and the
+release that the model asks for is the end of the old value: code generation
+now runs it. Three more places lost a block the same way. A verb that returns
+a large aggregate copied it into its caller's return slot and never released
+the block it copied from: the participant was handed over, but its storage
+stayed behind. A call result lived in the caller's return slot, which the next
+call overwrites, and a block parameter of a loop, an `if` or a `case` that
+carried an owner's value did not know that the value owned a block, so the
+owner was never released after the loop or the branches.
+
+[REQ-CLEAN-0084] The heap block of a large aggregate is released exactly once:
+by the end of the scope of the owner that holds it, by an assignment that gives
+a new value to an owner that holds its value, or by the `return` that hands the
+value to the caller once the value is in the caller's return slot. An owner
+whose value was moved or dropped holds no block, and an assignment to it
+releases nothing (REQ-CLEAN-0055).
+
+[REQ-CG-0026] Every owner of a large aggregate holds a heap block of its own.
+A value that has none, such as a call result in the caller's return slot, a
+parameter, or the merge of arms that do not all hand over a block, is copied
+into a new block when an owner takes it. A block parameter of a loop, an `if`
+or a `case` that carries an owner's value owns the block when the value before
+it owned one, and the merge of an `if` or a `case` value owns the block when
+every arm hands over one.
+
+The literal of bug #245 that was copied into the old block of an owner that
+holds its value is now given to the owner like any other value, and the old
+block is released. No program changes its check result.
+
+Known limits, reported separately: a `dat` parameter of a large aggregate is
+never released by the verb that receives it, and the arms of an `if` or a
+`case` value that do not all hand over a block (a literal in one arm, a call in
+another) leak the blocks of the arms that had one.
+
+### 2026-12-09: a `dat` parameter of a large aggregate owns its block (bug #248)
+
+```actus
+verb eat(dat l: L) { println(int: l.a); }
+eat(l: dat x);
+```
+
+`eat` takes `l` as `dat`: the caller hands the participant over, and from the
+call on `eat` is its owner. The caller's `x` is moved and releases nothing, so
+the end of `l` at the exits of `eat` is the only place left to release the
+value. Code generation passed a large aggregate as a pointer to storage that
+the callee did not know it owned, and the block leaked. Code generation now
+hands the callee a block of its own and treats the parameter as the owner of
+that block.
+
+[REQ-CG-0027] A `dat` argument of a large aggregate is handed to the callee in
+a heap block of its own. The block of an owner, a literal or a `dat` parameter
+goes over as it is; a value that has none, such as a call result in the
+caller's return slot, is copied into a new block first. The `dat` parameter
+owns that block (REQ-CG-0026): the exits of the callee release it, a move
+hands it on, and a `return` of the parameter releases it once the value is in
+the caller's return slot (REQ-CLEAN-0084). This also holds for a bridge to C,
+which receives a block of its own.
+
+No program changes its check result.
+
+### 2026-12-09: every arm of a large `if` or `case` value hands over a block (bug #249)
+
+```actus
+erg x = if c > 0 { L { a: 3, pad: Array[u8, 70000](), } } else { make(n: 4) };
+```
+
+`x` becomes the owner of the value of whichever arm runs. The literal arm
+hands its value over in a block of its own, the call arm in the caller's
+return slot, which has none. The merge owned a block only when every arm
+handed one over, so here it owned none, `x` copied the value into a new block,
+and the literal's block was never released on its path.
+
+[REQ-CG-0028] When one arm of an `if` or a `case` value of a large aggregate
+hands over a heap block, every arm does: an arm whose value has none, such as
+a call result in the caller's return slot, copies it into a new block at the
+end of the arm, and the merge owns the block on every path (REQ-CG-0026). Arms
+none of which hands over a block are left as they are, and the owner that
+takes the merge copies it once.
+
+No program changes its check result.
+
+### 2026-12-09: an enum constructor releases the block of a large payload (bug #250)
+
+```actus
+erg e = E.A(L { a: 1, pad: Array[u8, 70000](), });
+```
+
+The literal moves into the payload of `e`, and `e` is its owner from then on. An enum value keeps its
+payload in its own storage, so the constructor copies the bytes of the large
+struct there; the heap block the literal was in is left behind, and no owner
+releases it, because the participant now lives in `e`. Code generation now
+releases that block once the payload is copied, as a struct literal does for a
+large field (bug #127). The same holds for a binding moved into a variant, for
+`Option` and `Result` constructors and for every large field of a variant with
+named fields.
+
+The constructor also copied as many bytes as the payload area holds, which is
+the size of the largest payload of any variant. A payload of a smaller
+variant, such as `A(L)` beside `C { l: L, n: Int }`, was read past its end.
+
+[REQ-CG-0029] An enum constructor whose payload, or a field of whose payload,
+is a large aggregate in a heap block of its own releases that block once the
+bytes are in the enum's storage. A payload stored as an address (an `abs`
+view) and a value that owns no block, such as a call result in the caller's
+return slot, release nothing (REQ-CLEAN-0084).
+
+[REQ-CG-0030] An enum constructor copies the payload's own size into the
+payload area, never more than the area holds; the rest of the area is left as
+it is.
+
+No program changes its check result.
+
+### 2026-12-09: the value a field read starts from took no part in the action (bug #252)
+
+A field read of a value that no binding holds, such as `wrap(b: dat buf).n`
+or `W { b: buf, n: 3, }.n`, was checked by its type and its field only. The
+call or the literal that the read starts from was never analysed, so the
+participants it names took no part in the action: `wrap` received `buf` in
+the role `dat`, but `buf` stayed Active for the analyzer and was read and
+released again after the temporary that held it had released it (a use after
+free and a double free under valgrind); a literal moved nothing, a name it
+used did not have to exist, and its temporary was never released.
+
+The read now analyses the value it starts from like any other value, with the
+rules that already hold for it: a `dat` or `erg` argument is handed over and
+its source is Moved after the call (REQ-OWN-0006, REQ-OWN-0039), and a struct
+literal takes its move-only sources into the new aggregate (REQ-COPY-0002).
+A struct literal read through a field is a temporary like a call read through
+a field, released once after the outermost read (REQ-CLEAN-0040,
+REQ-CLEAN-0041).
+
+States, for `erg buf = Buffer[4]; erg n = wrap(b: dat buf).n;`:
+
+```text
+before the statement:   buf = Active
+after the call:         buf = Moved        temporary W owns the buffer
+after the read of .n:   temporary released, n = 3
+```
+
+Newly rejected: a program that uses the source of such a call or literal
+again (`erg n = wrap(b: dat buf).n; drop(buf);` is `E1005`), and one whose
+call or literal names something that does not exist or passes an argument in
+a role the callee does not take. No such program is in the standard library,
+the downstream application or the examples. A field read that the analysis could not type before
+it analysed the call, such as the result of the generic `place`, keeps its
+`E1031`.

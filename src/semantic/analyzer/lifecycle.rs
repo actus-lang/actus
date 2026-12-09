@@ -115,11 +115,10 @@ impl Analyzer {
         self.register_declarations(program)?;
         self.collect_dynamic_roles(program);
         self.validate_method_declarations(program)?;
-        self.validate_bounded_recursion(program)?;
-        self.validate_stack_limit_recursion(program)?;
-        self.validate_stack_limit_native_claims(program)?;
-        self.validate_stack_limit_dynamic_dispatch(program)?;
+        self.validate_call_graph_before_types(program)?;
         self.analyze_verbs(program)?;
+        self.validate_call_graph_after_types(program)?;
+        self.validate_drop_contract_reentry(program)?;
         let model = self.finalize_model();
         #[cfg(debug_assertions)]
         model.assert_history_agrees();

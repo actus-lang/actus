@@ -114,6 +114,7 @@ fn construct_name(construct: crate::semantic::BranchConstruct) -> &'static str {
         BranchConstruct::Case => "case",
         BranchConstruct::If => "if",
         BranchConstruct::Loop => "loop",
+        BranchConstruct::LoopIteration => "loopIteration",
         BranchConstruct::ShortCircuit => "shortCircuit",
     }
 }

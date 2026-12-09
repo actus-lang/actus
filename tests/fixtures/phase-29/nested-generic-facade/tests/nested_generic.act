@@ -1,5 +1,5 @@
 import {
-    open aie,
+    open app,
 };
 
 meta test

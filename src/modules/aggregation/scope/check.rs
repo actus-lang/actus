@@ -10,6 +10,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::ast::{ImportDecl, TopLevelDecl};
+use crate::semantic::SemanticModel;
 
 use super::super::types::{ModuleError, ModuleExports, OutOfScopeReference, ScopeViolation};
 use super::super::unit::{ModuleSource, ModuleUnit};
@@ -24,9 +25,39 @@ type UnitExports<'a> = HashMap<&'a str, &'a ModuleExports>;
 /// resolved by the role of the receiver and not by an import.
 type RoleMethodNames<'a> = HashSet<&'a str>;
 
+/// An unqualified call `name(self: ROLE x, ...)` that a plain import of
+/// another unit, or an import written in another module of the unit, would put
+/// out of scope, while a role of the plan declares a method `name`. Only the resolved types tell which one the call names: a
+/// role dispatch is in scope (REQ-MOD-0004), the verb of the import is not.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct RoleDispatchCandidate {
+    /// The module path of the unit whose program holds the call.
+    unit: String,
+    /// What is reported when the call resolves to the verb.
+    violation: OutOfScopeReference,
+}
+
+/// What the check decided about one spelling.
+enum Decision {
+    InScope,
+    /// REQ-MOD-0004: in scope only as a role dispatch; the violation stands
+    /// when the call resolves to a verb.
+    UnlessRoleDispatch(ScopeViolation),
+}
+
 /// Hierarchical module scope (ADR-0110) of every unit, checked once the
-/// plan holds the exports of every unit an import may name.
+/// plan holds the exports of every unit an import may name. A call whose
+/// scope depends on its resolved callee is checked when the plan is analysed
+/// ([`check_role_dispatches`]).
 pub(crate) fn validate_plan_scopes(units: &[ModuleUnit]) -> Result<(), ModuleError> {
+    check_plan_scopes(units).map(|_| ())
+}
+
+/// [`validate_plan_scopes`], keeping the calls that are in scope only if
+/// they resolve to a role method.
+pub(crate) fn check_plan_scopes(
+    units: &[ModuleUnit],
+) -> Result<Vec<RoleDispatchCandidate>, ModuleError> {
     let exports = units
         .iter()
         .map(|unit| (unit.identity().module_path(), unit.exports()))
@@ -40,7 +71,32 @@ pub(crate) fn validate_plan_scopes(units: &[ModuleUnit]) -> Result<(), ModuleErr
         })
         .flat_map(|role| role.methods.iter().map(|method| method.name.as_str()))
         .collect::<RoleMethodNames<'_>>();
-    units.iter().try_for_each(|unit| validate_unit_scope(unit, units, &exports, &role_methods))
+    let mut candidates = Vec::new();
+    for unit in units {
+        candidates.extend(validate_unit_scope(unit, units, &exports, &role_methods)?);
+    }
+    Ok(candidates)
+}
+
+/// REQ-MOD-0004, REQ-MOD-0002, REQ-MOD-0005, BUG-0177: a call
+/// `name(self: ROLE x, ...)` that the analysis of `unit` resolved to the plain
+/// verb `name` names the verb that only a plain import, or an import of
+/// another module, supplies, so its violation stands; a call that resolved to
+/// a role method is a role dispatch and stays in scope.
+pub(crate) fn check_role_dispatches(
+    candidates: &[RoleDispatchCandidate],
+    unit: &str,
+    model: &SemanticModel,
+) -> Result<(), ModuleError> {
+    let names_verb = |candidate: &&RoleDispatchCandidate| {
+        candidate.unit == unit
+            && model.verb_receiver_calls.iter().any(|call| {
+                call.span == candidate.violation.span && call.callee == candidate.violation.symbol
+            })
+    };
+    candidates.iter().find(names_verb).map_or(Ok(()), |candidate| {
+        Err(ModuleError::OutOfScopeReference(Box::new(candidate.violation.clone())))
+    })
 }
 
 fn validate_unit_scope(
@@ -48,24 +104,35 @@ fn validate_unit_scope(
     units: &[ModuleUnit],
     unit_exports: &UnitExports<'_>,
     role_methods: &RoleMethodNames<'_>,
-) -> Result<(), ModuleError> {
+) -> Result<Vec<RoleDispatchCandidate>, ModuleError> {
     let tree = ModuleTree::of_unit(unit);
+    let mut candidates = Vec::new();
     for source in unit.sources() {
         let Some(module_path) = source_module(&tree, source) else { continue };
         let checker = Checker { tree: &tree, module_path, unit, units, unit_exports, role_methods };
         for reference in program_references(source.program()) {
-            checker.check(&reference).map_err(|reason| {
-                ModuleError::OutOfScopeReference(Box::new(OutOfScopeReference {
-                    module: module_path.to_owned(),
-                    symbol: reference.path.clone(),
-                    reason,
-                    path: source.path().to_owned(),
-                    span: reference.span,
-                }))
-            })?;
+            let out_of_scope = |reason| OutOfScopeReference {
+                module: module_path.to_owned(),
+                symbol: reference.path.clone(),
+                reason,
+                path: source.path().to_owned(),
+                span: reference.span,
+            };
+            match checker.check(&reference) {
+                Ok(Decision::InScope) => {}
+                Ok(Decision::UnlessRoleDispatch(reason)) => {
+                    candidates.push(RoleDispatchCandidate {
+                        unit: unit.identity().module_path().to_owned(),
+                        violation: out_of_scope(reason),
+                    });
+                }
+                Err(reason) => {
+                    return Err(ModuleError::OutOfScopeReference(Box::new(out_of_scope(reason))));
+                }
+            }
         }
     }
-    Ok(())
+    Ok(candidates)
 }
 
 fn source_module<'a>(tree: &'a ModuleTree, source: &'a ModuleSource) -> Option<&'a str> {
@@ -88,20 +155,20 @@ struct Checker<'a> {
 }
 
 impl Checker<'_> {
-    fn check(&self, reference: &Reference) -> Result<(), ScopeViolation> {
+    fn check(&self, reference: &Reference) -> Result<Decision, ScopeViolation> {
         match reference.path.split_once("::") {
             None => self.check_name(&reference.path, reference.receiver_call),
-            Some((head, rest)) => self.check_qualified(head, rest),
+            Some((head, rest)) => self.check_qualified(head, rest).map(|()| Decision::InScope),
         }
     }
 
     /// An unqualified name; one that only an import of another module
     /// supplies is `E1119` (REQ-MOD-0005).
-    fn check_name(&self, name: &str, receiver_call: bool) -> Result<(), ScopeViolation> {
+    fn check_name(&self, name: &str, receiver_call: bool) -> Result<Decision, ScopeViolation> {
         self.check_unambiguous(name)?;
         if let Some(owner) = self.tree.owner(name) {
             if self.sees_unqualified(owner, name) || self.opens_import_of(name) {
-                return Ok(());
+                return Ok(Decision::InScope);
             }
             return Err(self.unqualified_violation(owner));
         }
@@ -110,15 +177,19 @@ impl Checker<'_> {
         let mut imported_by = None;
         for (module_path, import) in suppliers {
             if module_path == self.module_path {
-                return Ok(());
+                return Ok(Decision::InScope);
             }
             imported_by.get_or_insert((module_path, import));
         }
         match imported_by {
             Some((imported_by, import)) => Err(not_inherited(imported_by, import)),
             None => {
-                self.check_plain_import_opens_nothing(name, receiver_call)?;
-                self.check_plain_import_not_inherited(name, receiver_call)
+                let opens_nothing = self.check_plain_import_opens_nothing(name, receiver_call)?;
+                let not_inherited = self.check_plain_import_not_inherited(name, receiver_call)?;
+                Ok(match opens_nothing {
+                    Decision::InScope => not_inherited,
+                    deferred => deferred,
+                })
             }
         }
     }
@@ -160,15 +231,13 @@ impl Checker<'_> {
     /// import of this module supplies but that another module of the unit
     /// imports from a unit that exports it is `E1119` at the spelling; the
     /// import is written in the referencing module. A call that passes `self`
-    /// to a role method is a role dispatch (REQ-MOD-0004).
+    /// to the name of a role method may be a role dispatch (REQ-MOD-0004): it
+    /// is decided by the callee the call resolves to (BUG-0177).
     fn check_plain_import_not_inherited(
         &self,
         name: &str,
         receiver_call: bool,
-    ) -> Result<(), ScopeViolation> {
-        if receiver_call && self.role_methods.contains(name) {
-            return Ok(());
-        }
+    ) -> Result<Decision, ScopeViolation> {
         let exporting = self.unit_imports().find(|(_, import)| {
             !self.tree.contains(&import.path)
                 && self
@@ -176,7 +245,12 @@ impl Checker<'_> {
                     .get(import.path.as_str())
                     .is_some_and(|exports| exports.symbols.iter().any(|symbol| symbol.name == name))
         });
-        exporting.map_or(Ok(()), |(imported_by, import)| Err(not_inherited(imported_by, import)))
+        let Some((imported_by, import)) = exporting else { return Ok(Decision::InScope) };
+        let violation = not_inherited(imported_by, import);
+        if receiver_call && self.role_methods.contains(name) {
+            return Ok(Decision::UnlessRoleDispatch(violation));
+        }
+        Err(violation)
     }
 
     /// REQ-MOD-0001, REQ-MOD-0002: a plain `import { a };` binds the
@@ -184,16 +258,14 @@ impl Checker<'_> {
     /// declaration of the unit and no `open` or selecting import supplies, but
     /// that another unit exports through a plain import written in this
     /// module, is out of scope; `a::name` or `import { open a }` bring it in.
-    /// A call that passes `self` to the name of a role method is a role
-    /// dispatch and names no declaration of the import (REQ-MOD-0004).
+    /// A call that passes `self` to the name of a role method may be a role
+    /// dispatch, which names no declaration of the import (REQ-MOD-0004): it
+    /// is decided by the callee the call resolves to (BUG-0177).
     fn check_plain_import_opens_nothing(
         &self,
         name: &str,
         receiver_call: bool,
-    ) -> Result<(), ScopeViolation> {
-        if receiver_call && self.role_methods.contains(name) {
-            return Ok(());
-        }
+    ) -> Result<Decision, ScopeViolation> {
         let exporting = self.own_imports().find(|import| {
             !self.tree.contains(&import.path)
                 && self
@@ -201,12 +273,15 @@ impl Checker<'_> {
                     .get(import.path.as_str())
                     .is_some_and(|exports| exports.symbols.iter().any(|symbol| symbol.name == name))
         });
-        exporting.map_or(Ok(()), |import| {
-            Err(ScopeViolation::PlainImportOpensNothing {
-                binding: binding(import).to_owned(),
-                module: import.path.clone(),
-            })
-        })
+        let Some(import) = exporting else { return Ok(Decision::InScope) };
+        let violation = ScopeViolation::PlainImportOpensNothing {
+            binding: binding(import).to_owned(),
+            module: import.path.clone(),
+        };
+        if receiver_call && self.role_methods.contains(name) {
+            return Ok(Decision::UnlessRoleDispatch(violation));
+        }
+        Err(violation)
     }
 
     /// A qualified spelling; a binding that only another module's import
@@ -228,7 +303,7 @@ impl Checker<'_> {
             };
         }
         if self.tree.owner(head).is_some() {
-            return self.check_name(head, false);
+            return self.check_name(head, false).map(|_| ());
         }
         match self.unit_imports().find(|(_, import)| binding(import) == head) {
             Some((imported_by, import)) => Err(not_inherited(imported_by, import)),

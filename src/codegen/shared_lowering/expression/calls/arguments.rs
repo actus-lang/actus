@@ -91,6 +91,13 @@ pub(super) fn lower_arguments_for(
     Ok(LoweredArguments { values, writebacks })
 }
 
+/// Lowers one argument as its parameter's passing mode takes it. A `dat`
+/// argument of a large aggregate goes over in a heap block of its own, which
+/// the callee owns as the owner of its parameter and releases at its exits:
+/// the block of an owner, a literal or a `dat` parameter is handed over as it
+/// is, and a value that has none (a call result in the return slot) is copied
+/// into a new block.
+/// REQ-CG-0027, REQ-CLEAN-0084
 fn lower_argument(
     provider: &mut SharedExpressionProvider<'_>,
     argument: &Argument,
@@ -110,12 +117,20 @@ fn lower_argument(
         )?;
         return Ok((value, None));
     }
+    if let Some(BackendPassingMode::OwnershipTransfer { .. }) = mode {
+        let value = provider.lower_expression(&argument.expression, instructions)?;
+        let value = super::super::heap_blocks::own_large_value(provider, value, span, instructions);
+        return Ok((value, None));
+    }
     let Some(BackendPassingMode::ExclusiveScalarLoan { ty }) = mode else {
         return Ok((provider.lower_expression(&argument.expression, instructions)?, None));
     };
     loan::lower_scalar_loan_argument(provider, argument, *ty, span, instructions)
 }
 
+/// The integer argument `value` at the type `expected` of its parameter: an unsuffixed literal
+/// that fits is written at that type, any other integer is cast to it.
+/// REQ-TYPE-0029, BUG-0222: a literal argument is not cut to the default width.
 fn coerce_call_argument(
     provider: &mut SharedExpressionProvider<'_>,
     value: BackendValueId,
@@ -123,20 +138,25 @@ fn coerce_call_argument(
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> BackendValueId {
-    let Some(BackendValueType::Integer { .. }) = expected else { return value };
+    let Some(target_type @ BackendValueType::Integer { .. }) = expected else { return value };
     let Some(source_type @ BackendValueType::Integer { .. }) = provider.value_type(value) else {
         return value;
     };
-    if Some(source_type) == expected {
+    if source_type == target_type {
+        return value;
+    }
+    let value =
+        super::super::state::retype_integer_literal(provider, value, target_type, instructions);
+    if provider.value_type(value) == expected {
         return value;
     }
     let converted = provider.allocate();
-    provider.remember_value(converted, expected.expect("integer expected"));
+    provider.remember_value(converted, target_type);
     instructions.push(BackendInstruction::IntegerCast {
         result: converted,
         source: value,
         source_type,
-        target_type: expected.expect("integer expected"),
+        target_type,
         span,
     });
     converted

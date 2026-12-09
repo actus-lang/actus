@@ -16,7 +16,6 @@ pub(super) struct CaseBranchesInput<'a> {
 pub(super) struct CaseBranchInput<'a> {
     pub(super) subject: &'a Expr,
     pub(super) branch: &'a crate::ast::CaseBranch,
-    pub(super) is_last: bool,
     pub(super) blocks: CaseBranchBlocks,
     pub(super) mode: CaseMode,
     pub(super) span: SourceSpan,

@@ -125,6 +125,16 @@ pub struct ReceiverCallFact {
     pub parameters: Vec<String>,
 }
 
+/// A call `name(self: ROLE x, ...)` that resolved to the plain verb `name`,
+/// whose `self` parameter takes the type of `x` (REQ-TYPE-0012), and not to a
+/// role method of the same name. The module scope check reads it
+/// (REQ-MOD-0004).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct VerbReceiverCall {
+    pub span: SourceSpan,
+    pub callee: String,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ExplicitDrop {
     pub binding_index: usize,
@@ -221,6 +231,11 @@ pub struct SemanticModel {
     /// Assignments to a live owner: the value the owner held is released
     /// before the new one is stored (ADR-0125). `span` is the assignment's.
     pub replacement_drops: Vec<ExplicitDrop>,
+    /// The spans of the assignments to an owner whose value was moved or
+    /// dropped before them (ADR-0046, REQ-CG-0024). The owner holds no value
+    /// there, and the storage it had may hold the value it moved to another
+    /// owner, so code generation builds the new value in storage of its own.
+    pub reviving_assignments: Vec<crate::lexer::SourceSpan>,
     /// Assignments to a field or an array element that hold an owned value:
     /// the value is released before the new one is stored (ADR-0125).
     pub place_replacements: Vec<super::cleanup::PlaceReplacement>,
@@ -244,4 +259,7 @@ pub struct SemanticModel {
     /// The calls that resolved to a role method by the type of their `self`
     /// argument (REQ-TYPE-0012).
     pub receiver_calls: Vec<ReceiverCallFact>,
+    /// The calls `name(self: ROLE x, ...)` that resolved to a plain verb by
+    /// the type of their `self` argument (REQ-TYPE-0012).
+    pub verb_receiver_calls: Vec<VerbReceiverCall>,
 }

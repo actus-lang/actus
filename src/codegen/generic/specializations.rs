@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use crate::ast::TopLevelDecl;
 
-/// One generic verb reached through two bindings (`ie::train` and the
+/// One generic verb reached through two bindings (`app::train` and the
 /// unqualified `train`, or the unit's own definition and an alias of it)
 /// specializes to one instance name. Declaration names are unique in a
 /// program (`E1110`), so these are the same instance: the unit's own

@@ -127,3 +127,31 @@ their ABI-aware canonical names, and external symbol bindings are scoped by
 module namespace. This changes internal cache and symbol-planning behavior
 only; Actus source syntax, public facade imports, ownership annotations,
 serialized formats, and native ABI contracts remain source-compatible.
+
+## 2026-12-09: the type arguments of a generic call name types (bug #241)
+
+`pass[Option[Missing]]();` was accepted when `pass[T]` never used `T`: the
+explicit type arguments of a call were checked against the bounds of the
+verb's parameters, but a type written there was resolved only where the
+signature used it. An unknown type took part in nothing and was never
+reported, although the same spelling is `E1023` in an owner's type, a
+parameter or a constructor.
+
+No participant, role or state changes. A type argument is not a participant of
+the call: it says which type the verb's action is instantiated at, so the type
+it writes must exist, like a type written anywhere else.
+
+- [REQ-TYPE-0030] Every type written as an explicit type argument of a generic
+  call is resolved like any other type reference, whether or not the verb's
+  signature uses the parameter it binds. An unknown type there, at any depth
+  (`pass[Missing]()`, `pass[Option[Missing]]()`,
+  `pass[Result[Int, Option[Missing]]]()`), is `E1023` at its own spelling. A
+  const argument stays a value and is checked against its parameter as before.
+
+Newly rejected: a generic call whose explicit type argument names a type that
+does not exist, or that the calling module cannot see, at any depth, such as
+`pass[Option[Missing]]();` and `pass[Option[m::Secret]]();` for a private enum
+`Secret` of module `m` imported as a namespace (`E1023`, unknown type
+`Secret`, as in every other type position). The unqualified
+`pass[Option[Secret]]();` was already rejected with `E1109`. No program in the
+tests, examples, documentation, standard library or downstream application changes.

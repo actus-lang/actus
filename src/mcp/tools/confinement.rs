@@ -1,9 +1,10 @@
 //! The directory the tools may read below.
 //!
-//! The server's root is the directory it was started in, canonical. Every path
-//! a call names (the `path` of a tool and each unsaved file) is resolved
-//! against the root, canonicalized so that `..` and symbolic links are
-//! followed, and must lie inside the root afterwards. A path that does not is
+//! The server's root is the directory of `--root` or the one it was started
+//! in, canonical (REQ-CLI-0024). Every path a call names (the `path` of a tool
+//! and each unsaved file) is resolved against the root, canonicalized so that
+//! `..` and symbolic links are followed, and must lie inside the root
+//! afterwards. A path that does not is
 //! refused before anything is read or analyzed for that call. Resolving only
 //! asks the file system where a path leads; it reads no file content.
 

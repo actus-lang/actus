@@ -50,7 +50,7 @@ impl Analyzer {
             Expr::Try { .. } => "? expression".to_owned(),
             Expr::If { .. } => "if expression".to_owned(),
             Expr::Case { .. } => "case expression".to_owned(),
-            Expr::Call { callee, .. } => self.describe_call(callee),
+            Expr::Call { callee, .. } => self.describe_call(expression, callee),
             Expr::StringLiteral { .. } => "string literal".to_owned(),
             Expr::BufferLiteral { .. } => "buffer literal".to_owned(),
             Expr::Binary { .. } | Expr::Unary { .. } | Expr::Cast { .. } => {
@@ -60,11 +60,9 @@ impl Analyzer {
         }
     }
 
-    fn describe_call(&self, callee: &str) -> String {
-        let view = self
-            .call_signature_name(callee)
-            .and_then(|name| self.signatures.get(&name))
-            .is_some_and(|signature| signature.return_access == Some(ReturnAccess::Abs));
-        if view { format!("abs result of {callee}") } else { format!("call to {callee}") }
+    /// REQ-VIEW-0091, REQ-VIEW-0059: the result of `raw_slice` and of a verb or role method
+    /// declared `-> abs` is named as the `abs` result it is.
+    fn describe_call(&self, expression: &Expr, callee: &str) -> String {
+        self.abs_view_result(expression).unwrap_or_else(|| format!("call to {callee}"))
     }
 }

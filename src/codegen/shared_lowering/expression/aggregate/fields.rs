@@ -93,41 +93,25 @@ pub(super) fn lower_field_assignment(
     store_field_value(provider, base, &type_name, field, value, span, instructions)
 }
 
-/// Assigns a struct literal to the whole owner `name` that holds a resource:
-/// every field value is evaluated first, then the value the owner held is
-/// released, then the new fields are stored (ADR-0125), so a field value
-/// that reads the old value (`p = Pair { a: f(t: abs p.a), ... }`) reads it
-/// before it is released, as any other assignment does.
-pub(super) fn assign_struct_literal_owner(
+/// Assigns the struct literal `value` to the whole owner `name`. The literal
+/// is built in storage of its own first, so every field it reads, also a
+/// field of the owner itself (`x = P { a: x.b, b: x.a, }`), is read before
+/// anything is written (REQ-CG-0025, BUG-0245). The owner then takes that
+/// storage, and the value it held is released as the analyzer planned
+/// (ADR-0125). An owner whose value was moved or dropped holds nothing, so
+/// the storage it had is never written (REQ-CG-0024, BUG-0235).
+pub(super) fn assign_struct_literal(
     provider: &mut SharedExpressionProvider<'_>,
     name: &str,
-    fields: &[crate::ast::StructFieldInit],
+    value: &Expr,
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<(), BackendContractError> {
-    let mut values = Vec::with_capacity(fields.len());
-    for field in fields {
-        values.push(provider.lower_expression(&field.value, instructions)?);
+    if !matches!(value, Expr::StructLit { .. }) {
+        return Err(unsupported(span, "aggregate assignment requires a struct literal"));
     }
-    super::super::cleanup::emit_replacement(provider, span, instructions);
-    let base = provider
-        .lower_expression(&Expr::Identifier { name: name.to_owned(), span }, instructions)?;
-    let type_name = provider
-        .nominal_type(base)
-        .cloned()
-        .ok_or_else(|| unsupported(span, "aggregate assignment has no nominal type"))?;
-    for (field, value) in fields.iter().zip(values) {
-        store_field_value(
-            provider,
-            base,
-            &type_name,
-            &field.name,
-            value,
-            field.span,
-            instructions,
-        )?;
-    }
-    Ok(())
+    let literal = provider.lower_expression(value, instructions)?;
+    provider.assign_owner(name, literal, span, instructions)
 }
 
 /// Stores the lowered `value` into the field `field` of `base`, a value of

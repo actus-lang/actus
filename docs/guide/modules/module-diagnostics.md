@@ -4,7 +4,11 @@ Common module errors include:
 
 - a directory without its canonical facade;
 - a facade that names a missing sibling;
-- an import that bypasses a parent facade;
+- an import of a child module that its parent facade does not open (`E1108`);
+- an import path that names a declaration or a file instead of a module
+  (`E1158`), or a name the module does not have (`E1100`);
+- a selection of a name the module does not export, or of one name twice
+  (`E1159`);
 - an unknown or private declaration in an external signature;
 - duplicate declarations or exports;
 - a source root or package path that does not match the manifest.

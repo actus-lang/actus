@@ -97,10 +97,24 @@ impl<P: super::super::BackendExpressionProvider> BodyLowering<'_, P> {
             }
         }
         for (binding, value) in carried.iter().zip(exit_values) {
-            self.provider.set_binding_value(&binding.name, *value);
-            if let Some(type_name) = &binding.nominal_type {
-                self.provider.remember_nominal_type(*value, type_name.clone());
-            }
+            self.bind_carried_value(binding, *value);
+        }
+    }
+
+    /// Binds the carried `binding` to `value`, a block parameter of the loop,
+    /// with the type name and the heap block ownership of its value before
+    /// the loop.
+    pub(in crate::codegen::body) fn bind_carried_value(
+        &mut self,
+        binding: &super::CarriedBinding,
+        value: BackendValueId,
+    ) {
+        self.provider.set_binding_value(&binding.name, value);
+        if let Some(type_name) = &binding.nominal_type {
+            self.provider.remember_nominal_type(value, type_name.clone());
+        }
+        if binding.owns_heap_block {
+            self.provider.remember_owned_heap_block(value);
         }
     }
 
@@ -124,6 +138,18 @@ impl<P: super::super::BackendExpressionProvider> BodyLowering<'_, P> {
             .iter()
             .map(|binding| self.provider.allocate_value(binding.ty))
             .collect::<Vec<_>>();
+        let storage = self.copy_carried_storage(carried, &header_values, span);
+        let mut instructions = storage.instructions;
+        instructions.push(BackendInstruction::Jump {
+            target: body_id,
+            arguments: storage
+                .values
+                .iter()
+                .zip(carried)
+                .map(|(value, binding)| BackendEdgeArgument { value: *value, ty: binding.ty, span })
+                .collect(),
+            span,
+        });
         let header = BackendBlock {
             parameters: header_values
                 .iter()
@@ -135,19 +161,7 @@ impl<P: super::super::BackendExpressionProvider> BodyLowering<'_, P> {
                 })
                 .collect(),
             id: header_id,
-            instructions: vec![BackendInstruction::Jump {
-                target: body_id,
-                arguments: header_values
-                    .iter()
-                    .zip(carried)
-                    .map(|(value, binding)| BackendEdgeArgument {
-                        value: *value,
-                        ty: binding.ty,
-                        span,
-                    })
-                    .collect(),
-                span,
-            }],
+            instructions,
         };
         LoopState { header_id, body_id, continuation_id, header, body_values, exit_values }
     }
@@ -173,10 +187,7 @@ impl<P: super::super::BackendExpressionProvider> BodyLowering<'_, P> {
         });
         self.provider.enter_loop();
         for (binding, value) in carried.iter().zip(body_values) {
-            self.provider.set_binding_value(&binding.name, *value);
-            if let Some(type_name) = &binding.nominal_type {
-                self.provider.remember_nominal_type(*value, type_name.clone());
-            }
+            self.bind_carried_value(binding, *value);
         }
         self.provider.enter_scope(span);
         self.open_scopes.push((span, Some(header_id)));

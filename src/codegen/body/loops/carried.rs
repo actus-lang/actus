@@ -6,14 +6,13 @@ use super::super::contract::unsupported;
 use crate::ast::{Argument, Block, CaseBody, Expr, IfBranch, Place, Role, Stmt};
 use crate::lexer::SourceSpan;
 
+/// Whether a binding of type `ty` that a loop body assigns or lends as `ins`
+/// is carried through the loop's header, back edges and exit. Every value
+/// type is: a float, an enum, a `Result`, an `Option` and a niche `Option`
+/// left out here kept the value they had before the loop (bug #234).
+/// REQ-CG-0023
 pub(in crate::codegen::body) fn is_loop_carried_type(ty: BackendValueType) -> bool {
-    matches!(
-        ty,
-        BackendValueType::Bool
-            | BackendValueType::Integer { .. }
-            | BackendValueType::Aggregate { .. }
-            | BackendValueType::Pointer
-    )
+    !matches!(ty, BackendValueType::Unit)
 }
 
 /// The backend type of a range binding declared as `name`; `u32` without

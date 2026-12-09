@@ -81,7 +81,8 @@ fn resolve_action(
     provider: &impl BackendCleanupProvider,
 ) -> Result<Vec<super::BackendCleanupResolvedDescriptor>, BackendContractError> {
     let descriptors = match action {
-        LoweredCleanupInstruction::DropBinding { binding_index, .. } => {
+        LoweredCleanupInstruction::DropBinding { binding_index, .. }
+        | LoweredCleanupInstruction::ReleaseHeldValue { binding_index, .. } => {
             resolve_binding(*binding_index, model, provider)?
         }
         LoweredCleanupInstruction::DropBindingFields { binding_index, moved_fields, .. } => {

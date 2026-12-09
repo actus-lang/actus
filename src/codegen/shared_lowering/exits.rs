@@ -91,6 +91,7 @@ pub(crate) struct VerbExits {
     loops: Vec<(SourceSpan, LoopExitKind, Vec<ScopeRelease>)>,
     drops: Vec<(SourceSpan, OwnerRelease)>,
     replacements: Vec<(SourceSpan, OwnerRelease)>,
+    revivals: Vec<SourceSpan>,
     places: Vec<(SourceSpan, PlaceRelease)>,
     temporaries: Vec<(SourceSpan, SourceSpan, PlaceRelease)>,
 }
@@ -126,6 +127,12 @@ impl VerbExits {
     /// What the assignment at `span` releases before it stores a new value.
     pub(crate) fn replacement(&self, span: SourceSpan) -> Option<&OwnerRelease> {
         self.replacements.iter().find(|(at, _)| *at == span).map(|(_, owner)| owner)
+    }
+
+    /// Whether the assignment at `span` gives a value to an owner whose value
+    /// was moved or dropped before it (REQ-CG-0024).
+    pub(crate) fn revives(&self, span: SourceSpan) -> bool {
+        self.revivals.contains(&span)
     }
 
     /// What the assignment to a field or an element at `span` releases
@@ -184,6 +191,7 @@ impl CleanupSchedule {
                 drops: resolver.drops(&model.explicit_drops[record.drops.clone()])?,
                 replacements: resolver
                     .drops(&model.replacement_drops[record.replacements.clone()])?,
+                revivals: model.reviving_assignments[record.revivals.clone()].to_vec(),
                 places: resolver.places(&model.place_replacements[record.places.clone()])?,
                 temporaries: resolver
                     .temporaries(&model.temporary_releases[record.temporaries.clone()])?,
@@ -323,6 +331,14 @@ impl Resolver<'_, '_> {
     fn action(&self, action: &CleanupAction) -> Result<Option<OwnerRelease>, BackendContractError> {
         let (binding_index, steps, action) = match action {
             CleanupAction::EndBorrow { .. } | CleanupAction::ResetArena { .. } => return Ok(None),
+            CleanupAction::ReleaseHeldValue { binding_index } => {
+                let steps = self.owner_steps(*binding_index, &[])?;
+                let action = LoweredCleanupInstruction::ReleaseHeldValue {
+                    binding_index: *binding_index,
+                    name: self.name(*binding_index)?,
+                };
+                (*binding_index, steps, action)
+            }
             CleanupAction::DropBinding { binding_index } => {
                 let steps = self.owner_steps(*binding_index, &[])?;
                 let action = LoweredCleanupInstruction::DropBinding {

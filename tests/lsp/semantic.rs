@@ -692,8 +692,11 @@ fn lsp_rejects_private_child_imports() {
         json!({"jsonrpc":"2.0","method":"exit","params":null}),
     ];
     let stdout = run_lsp(messages.to_vec());
-    assert!(stdout.contains("E1101"), "private child diagnostic missing: {stdout}");
-    assert!(stdout.contains("math::api"), "private child path missing: {stdout}");
+    assert!(stdout.contains("E1158"), "private child diagnostic missing: {stdout}");
+    assert!(
+        stdout.contains("`api` is a file of module `math`"),
+        "private child path missing: {stdout}"
+    );
     let _ = fs::remove_dir_all(root);
 }
 

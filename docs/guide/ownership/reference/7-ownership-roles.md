@@ -10,7 +10,7 @@ This page preserves the complete technical detail for this source section. The s
 
 ```act
 erg packet: Buffer = Buffer[128];
-append(packet, 0x42);
+append(handle: ins packet, byte: 0x42);
 ```
 
 An `erg` binding may be read, mutated, borrowed, passed by explicit role,
@@ -48,7 +48,7 @@ abs view = ref packet;
 
 `dat` transfers ownership into the callee:
 
-```act
+```act fragment
 verb consume(dat packet: Buffer) -> Int {
     erg size = length(packet);
     drop(packet);
@@ -68,15 +68,15 @@ cleanup.
 `ins` temporarily gives a callee exclusive mutation access while the caller
 retains ownership after the call:
 
-```act
+```act fragment
 verb append_marker(ins packet: Buffer) -> Result[Int, IoError] {
-    append(packet, 0x7f);
+    append(handle: ins packet, byte: 0x7f);
     return Result[Int, IoError].Ok(1);
 }
 
 erg packet = Buffer[16];
 append_marker(packet: ins packet)?;
-append(packet, 0x01);
+append(handle: ins packet, byte: 0x01);
 ```
 
 During the call the source owner is suspended. It cannot be read, moved,

@@ -8,7 +8,7 @@ Precedence, from tightest to loosest:
 
 | Level | Operators |
 |---:|---|
-| 1 | postfix `.field`, `.method()`, `[index]`, `?` |
+| 1 | postfix `.field`, `[index]`, `?` |
 | 2 | unary `!`, `~`, `-`, `-%` |
 | 3 | `as` |
 | 4 | `*`, `/`, `%` |

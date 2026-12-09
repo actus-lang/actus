@@ -449,7 +449,8 @@ fn scalar_external(
     })
 }
 
-fn lower_external_signature(
+/// REQ-CG-0021: an external declaration's signature; a C function returns a view directly.
+pub(super) fn lower_external_signature(
     external: &ExternalVerbDecl,
     layouts: &impl BackendLayoutProvider,
 ) -> Result<BackendSignature, BackendContractError> {
@@ -460,7 +461,17 @@ fn lower_external_signature(
         .iter()
         .map(|parameter| lower_parameter(parameter, layouts))
         .collect::<Result<Vec<_>, _>>()?;
-    let return_value = lower_return(external.return_type.as_ref(), layouts)?;
+    let mut return_value = lower_return(external.return_type.as_ref(), layouts)?;
+    // A C function that returns `-> abs Buffer` returns the handle itself; only a verb of an
+    // Actus unit fills the header slot of its caller. A declaration written as
+    // `extern "C"` names no provider unit, also where another module imports it.
+    let c_function = !external.module_import || external.provider_namespace.is_none();
+    if c_function
+        && return_value.role == Some(crate::ast::Role::Abs)
+        && return_value.ty == BackendValueType::Pointer
+    {
+        return_value.passing = crate::codegen::BackendReturnMode::Direct;
+    }
     Ok(BackendSignature { symbol, parameters, return_value })
 }
 

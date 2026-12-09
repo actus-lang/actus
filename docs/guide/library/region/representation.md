@@ -13,7 +13,7 @@ dynamically laid-out elements are rejected before native emission.
 
 ## Opening a region
 
-```actus
+```actus fragment
 open verb region_open[T](
     dat backing: Buffer,
     erg logical_length: u64,

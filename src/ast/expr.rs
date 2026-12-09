@@ -76,6 +76,11 @@ pub enum Expr {
     /// the analysis or code generation.
     DottedCall {
         target: Box<Expr>,
+        /// The type the target spells when it is a type application, such as
+        /// `Option[Int]` in `Option[Int].Some(1)`: unresolved, as written,
+        /// with the source spans of the type and of each of its arguments,
+        /// which the target's flattened spelling does not keep (BUG-0179).
+        target_type: Option<TypeName>,
         name: String,
         arguments: Vec<Argument>,
         span: SourceSpan,
@@ -106,6 +111,10 @@ pub enum Expr {
     FieldAccess {
         object: Box<Expr>,
         field: String,
+        /// The enum type the object names once resolved. Before resolution it
+        /// carries the type an object that is a type application spells,
+        /// unresolved and with the source spans of its arguments, as the type
+        /// of an owner does (BUG-0179).
         resolved_type: Option<TypeName>,
         span: SourceSpan,
     },

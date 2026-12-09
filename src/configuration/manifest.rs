@@ -52,6 +52,9 @@ pub(crate) struct PackageManifest {
     /// The source repository of the package, `https://github.com/<account>/<repository>`
     /// (ADR-0142 rule O8). Optional; `actus publish --package` requires it.
     pub(crate) repository: Option<String>,
+    /// One line that says what the package is for (ADR-0144 rule S1). Optional;
+    /// `actus publish --package` writes it to the index line.
+    pub(crate) description: Option<String>,
     /// The removed `[package] dependencies` key: naming it is an error that
     /// shows where dependencies are declared.
     #[serde(rename = "dependencies")]
@@ -313,6 +316,7 @@ fn validate_package(
     validate_package_kind(manifest)?;
     super::package_keys::validate_minimum_compiler(manifest)?;
     super::package_keys::validate_repository(manifest)?;
+    super::package_keys::validate_description(manifest)?;
     if manifest.package.source_root.as_deref().is_some_and(|value| value.trim().is_empty()) {
         return Err(ConfigurationError::new(
             "Actus.toml package.source_root must not be empty".to_owned(),

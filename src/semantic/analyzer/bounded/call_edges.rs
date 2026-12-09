@@ -30,12 +30,23 @@ impl<'a> CallContext<'a> {
         Self { performance_prefix, dynamic_roles, names }
     }
 
-    /// The call target of `receiver.method()`: the role when the receiver is a
-    /// `dynamic` parameter, so another role's method of the same name is not
-    /// mistaken for it.
-    fn method_target(&self, receiver: &Expr, method: &str) -> String {
+    /// The call target of `method(self: ROLE receiver, ...)`: the role when
+    /// the receiver is a `dynamic` parameter, so another role's method of the
+    /// same name is not mistaken for it.
+    ///
+    /// REQ-EFF-0004, BUG-0205: inside a performed method, a call that the
+    /// analysis resolved takes the method of the type it resolved to (a
+    /// `@performed::Type::method` target), or, for a generic or `dynamic`
+    /// receiver, every method that may answer it. Only a call that no analysis
+    /// resolved keeps the method of the same `perform`.
+    fn method_target(&self, receiver: &Expr, method: &str, span: SourceSpan) -> String {
         if let Some(prefix) = self.performance_prefix {
-            return format!("{prefix}::{method}");
+            if let Some(type_name) = self.names.performed_type(method, span) {
+                return format!("@performed::{type_name}::{method}");
+            }
+            if !self.names.is_resolved(method, span) {
+                return format!("{prefix}::{method}");
+            }
         }
         match receiver {
             Expr::Identifier { name, .. } if self.dynamic_roles.contains_key(name.as_str()) => {
@@ -100,7 +111,7 @@ fn conditional_calls(
 fn expression_calls(expression: &Expr, context: &CallContext<'_>) -> Vec<(String, SourceSpan)> {
     match expression {
         Expr::Call { callee, arguments, span, .. } => {
-            match explicit_receiver(callee, arguments, context) {
+            match explicit_receiver(callee, arguments, *span, context) {
                 Some(receiver) => {
                     explicit_receiver_calls(receiver, callee, &arguments[1..], *span, context)
                 }
@@ -136,17 +147,23 @@ fn expression_calls(expression: &Expr, context: &CallContext<'_>) -> Vec<(String
     }
 }
 
-/// BUG-0162, ADR-0095, ADR-0103: the receiver of a call
+/// BUG-0162, ADR-0095, ADR-0103, REQ-EFF-0004: the receiver of a call
 /// `name(self: ROLE x, ...)` that can be a role method, so the call gets the
 /// edges of the role method that `x` takes (a role method of a `perform`, of a
 /// generic bound or of a `dynamic` receiver). A call of a plain verb that takes
-/// `self`, or of a qualified or generic callee, is an ordinary call.
+/// `self`, of a name that collides when the call resolved to the verb, or of a
+/// qualified or generic callee, is an ordinary call.
 fn explicit_receiver<'e>(
     callee: &str,
     arguments: &'e [crate::ast::Argument],
+    span: SourceSpan,
     context: &CallContext<'_>,
 ) -> Option<&'e Expr> {
-    if callee.contains("::") || callee.contains('[') || context.names.self_verbs.contains(callee) {
+    if callee.contains("::")
+        || callee.contains('[')
+        || context.names.self_verbs.contains(callee)
+        || context.names.takes_verb(callee, span)
+    {
         return None;
     }
     arguments
@@ -155,9 +172,10 @@ fn explicit_receiver<'e>(
         .map(|argument| &argument.expression)
 }
 
-/// BUG-0162: the edges of a call `name(self: ROLE x, ...)` that can be a role
-/// method: those of the role method that `x` takes, and the verb `name` as well
-/// when a verb that takes `self` has that name.
+/// BUG-0162, REQ-EFF-0004: the edges of a call `name(self: ROLE x, ...)` that
+/// can be a role method: those of the role method that `x` takes, and, when
+/// no analysis resolved the call, the verb `name` as well when a verb that
+/// takes `self` has that name.
 fn explicit_receiver_calls(
     receiver: &Expr,
     callee: &str,
@@ -166,7 +184,7 @@ fn explicit_receiver_calls(
     context: &CallContext<'_>,
 ) -> Vec<(String, SourceSpan)> {
     let mut calls = method_expression_calls(receiver, callee, arguments, span, context);
-    if context.names.collides(callee) {
+    if context.names.takes_either(callee, span) {
         calls.insert(0, (callee.to_owned(), span));
         context.names.note_collision(callee, span);
     }
@@ -193,7 +211,7 @@ fn method_expression_calls(
     span: SourceSpan,
     context: &CallContext<'_>,
 ) -> Vec<(String, SourceSpan)> {
-    let callee = context.method_target(receiver, method);
+    let callee = context.method_target(receiver, method, span);
     std::iter::once((callee, span))
         .chain(expression_calls(receiver, context))
         .chain(

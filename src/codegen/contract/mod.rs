@@ -18,7 +18,7 @@ pub use checks::{RuntimeCheckReporting, runtime_check};
 pub use cleanup::{
     BackendCleanupArgument, BackendCleanupBridge, BackendCleanupBridgeDescriptor,
     BackendCleanupField, BackendCleanupOperand, BackendCleanupProvider,
-    BackendCleanupResolvedDescriptor, BackendCleanupResult,
+    BackendCleanupResolvedDescriptor, BackendCleanupResult, returned_block_action,
 };
 pub use errors::{BackendContractError, BackendTargetContext, BackendUnsupportedOperation};
 pub use flow::{BackendBlockParameter, BackendEdgeArgument, validate_edge_arguments};

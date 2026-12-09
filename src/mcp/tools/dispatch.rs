@@ -8,7 +8,7 @@ use crate::mcp::protocol::RpcError;
 
 use super::outcome::ToolOutcome;
 use super::tool_context::ToolContext;
-use super::{binding_state, check, explain, signature};
+use super::{binding_state, check, explain, package_add, package_info, package_search, signature};
 
 /// The `result` of a `tools/call` request with `params`. An unknown tool and
 /// arguments that do not match the tool's schema are protocol errors; every
@@ -24,6 +24,9 @@ pub(in crate::mcp) fn call_tool(context: &ToolContext, params: &Value) -> Result
         explain::NAME => explain::call,
         binding_state::NAME => binding_state::call,
         signature::NAME => signature::call,
+        package_search::NAME => package_search::call,
+        package_info::NAME => package_info::call,
+        package_add::NAME => package_add::call,
         _ => return Err(RpcError::invalid_params(format!("unknown tool `{name}`"))),
     };
     // An analysis that stops unexpectedly must not end the session.

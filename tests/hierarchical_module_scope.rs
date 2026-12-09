@@ -411,6 +411,14 @@ fn selecting_import_brings_the_selected_name_into_the_unqualified_scope() {
 fn selecting_import_of_another_name_opens_nothing_else() {
     let root =
         plain_import_project("selecting-other", &via_b("import { a { other } };", "seven()"));
+    // `a` exports `other` too, so the selection names one of its exports.
+    fs::write(
+        root.join("src/a/f.act"),
+        format!(
+            "{SEVEN_VERB}\"\"\"Returns the Int constant 8 and cannot fail.\"\"\" open verb other() -> Int {{ return 8; }}\n"
+        ),
+    )
+    .expect("write the second export of a");
     assert_scope_error(
         &root,
         "`seven` is exported by module `a`, which module `b` imports without `open`",
@@ -495,6 +503,136 @@ fn plain_import_does_not_affect_a_role_method_call() {
     let root = project("plain-import-role", &sources);
     assert_eq!(check_build_run(&root), Some(7));
     fs::remove_dir_all(root).expect("remove plain-import-role fixture");
+}
+
+/// A role `Speaker` with the method `say`, performed for `Voice`, and a free
+/// verb `say` whose `self` takes a `Note`, which performs no role.
+const SPEAKER: &str = "\"\"\"Role of the values that report an Int.\"\"\" open role Speaker {\n    \"\"\"Reports the held Int: reads the receiver only and cannot fail.\"\"\"\n    verb say(abs self: Self) -> Int;\n}\n\"\"\"Holder of one Int for the role fixture.\"\"\" open struct Voice { \"\"\"The held value.\"\"\" erg held: Int, }\n\"\"\"Holder of one Int that performs no role.\"\"\" open struct Note { \"\"\"The held value.\"\"\" erg held: Int, }\n\"\"\"Reports the held Int of a Voice.\"\"\" open perform Speaker for Voice {\n    \"\"\"Returns the held Int: reads the receiver only and cannot fail.\"\"\"\n    verb say(abs self: Voice) -> Int { return self.held; }\n}\n\"\"\"Free verb that shares the role method name: returns the held Int of a Note plus one, reads the receiver only and cannot fail.\"\"\" open verb say(abs self: Note) -> Int { return self.held + 1; }\n";
+
+/// A unit `a` that exports a role `Speaker` with the method `say`, performed
+/// for `Voice`, and a free verb `say` whose `self` takes a `Note`; the unit `b`
+/// imports `a` without `open` and its verb `via_b` is `body`.
+fn role_and_self_verb_project(name: &str, body: &str) -> PathBuf {
+    project(
+        name,
+        &[
+            ("main.act", MAIN_VIA_B),
+            (
+                "a/a.act",
+                "\"\"\"Re-export the speaker module declarations for the fixture project.\"\"\" open speaker;\n",
+            ),
+            ("a/speaker.act", SPEAKER),
+            (
+                "b/b.act",
+                "\"\"\"Re-export the g module declarations for the fixture project.\"\"\" open g;\n",
+            ),
+            (
+                "b/g.act",
+                &format!(
+                    "import {{ a }};\n\"\"\"Returns the Int that `say` reports: takes no input and cannot fail.\"\"\" open verb via_b() -> Int {{ {body} }}\n"
+                ),
+            ),
+        ],
+    )
+}
+
+/// A call that passes `self` and resolves to a free verb is not a role
+/// dispatch, even when a role declares a method of the same name: a plain
+/// import does not bring the verb into the unqualified scope.
+///
+/// REQ-MOD-0004, REQ-MOD-0002, BUG-0177
+#[test]
+fn plain_import_rejects_a_free_verb_call_that_shares_a_role_method_name() {
+    let root = role_and_self_verb_project(
+        "plain-import-self-verb",
+        "erg note: a::Note = a::Note { held: 7, }; return say(self: abs note);",
+    );
+    assert_scope_error(
+        &root,
+        "`say` is exported by module `a`, which module `b` imports without `open`; a plain import binds only the namespace `a`, so write `a::say` or import it with `import { open a }`",
+    );
+    fs::remove_dir_all(root).expect("remove plain-import-self-verb fixture");
+}
+
+/// The same name next to the free verb: the call whose receiver performs the
+/// role resolves to the role method and stays a role dispatch.
+///
+/// REQ-MOD-0004, BUG-0177
+#[test]
+fn plain_import_keeps_a_role_method_call_next_to_a_free_verb_of_its_name() {
+    let root = role_and_self_verb_project(
+        "plain-import-role-next-to-verb",
+        "erg voice: a::Voice = a::Voice { held: 7, }; return say(self: abs voice);",
+    );
+    assert_eq!(check_build_run(&root), Some(7));
+    fs::remove_dir_all(root).expect("remove plain-import-role-next-to-verb fixture");
+}
+
+/// A unit `a` that exports [`SPEAKER`]; the module `p` imports `a` in its file
+/// `h.act` and makes a `Note` and a `Voice`, and its child module `p::c`, which
+/// writes no import, has the verb `via_c` with `body`.
+fn inherited_role_and_self_verb_project(name: &str, body: &str) -> PathBuf {
+    project(
+        name,
+        &[
+            (
+                "main.act",
+                "import { p, p::c };\n\"\"\"Entry point that exits with the value that module p::c computes.\"\"\"\nverb main() -> Int { return c::via_c(); }\n",
+            ),
+            (
+                "a/a.act",
+                "\"\"\"Re-export the speaker module declarations for the fixture project.\"\"\" open speaker;\n",
+            ),
+            ("a/speaker.act", SPEAKER),
+            (
+                "p/p.act",
+                "\"\"\"Re-export the h module declarations for the fixture project.\"\"\" open h;\n\"\"\"Re-export the child module declarations for the fixture project.\"\"\" open c;\n",
+            ),
+            (
+                "p/h.act",
+                "import { a };\n\"\"\"Returns a Note that holds 7: takes no input and cannot fail.\"\"\" open verb make_note() -> a::Note { return a::Note { held: 7, }; }\n\"\"\"Returns a Voice that holds 7: takes no input and cannot fail.\"\"\" open verb make_voice() -> a::Voice { return a::Voice { held: 7, }; }\n",
+            ),
+            (
+                "p/c/c.act",
+                "\"\"\"Re-export the f module declarations for the fixture project.\"\"\" open f;\n",
+            ),
+            (
+                "p/c/f.act",
+                &format!(
+                    "\"\"\"Returns the Int that `say` reports: takes no input and cannot fail.\"\"\" open verb via_c() -> Int {{ {body} }}\n"
+                ),
+            ),
+        ],
+    )
+}
+
+/// A call that passes `self` and resolves to a free verb that only an import
+/// of the parent module supplies names that verb, even when a role declares a
+/// method of the same name: imports are not inherited.
+///
+/// REQ-MOD-0005, REQ-MOD-0004, BUG-0177
+#[test]
+fn an_inherited_import_rejects_a_free_verb_call_that_shares_a_role_method_name() {
+    let root = inherited_role_and_self_verb_project(
+        "inherited-self-verb",
+        "erg note = make_note(); return say(self: abs note);",
+    );
+    assert_scope_error(&root, "`say` is imported by module `p`, not by `p::c`");
+    fs::remove_dir_all(root).expect("remove inherited-self-verb fixture");
+}
+
+/// The same name with a receiver that performs the role: the call resolves to
+/// the role method and stays a role dispatch, which needs no import.
+///
+/// REQ-MOD-0005, REQ-MOD-0004, BUG-0177
+#[test]
+fn an_inherited_import_keeps_a_role_method_call_next_to_a_free_verb_of_its_name() {
+    let root = inherited_role_and_self_verb_project(
+        "inherited-role-next-to-verb",
+        "erg voice = make_voice(); return say(self: abs voice);",
+    );
+    assert_eq!(check_build_run(&root), Some(7));
+    fs::remove_dir_all(root).expect("remove inherited-role-next-to-verb fixture");
 }
 
 /// A package on the std runtime whose module `p` imports `parent_import` in

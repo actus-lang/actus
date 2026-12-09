@@ -11,16 +11,20 @@ const WIRE_CRC_BYTES: u32 = 2u32;
 const WIRE_MAX_PAYLOAD_BYTES: u32 = 1024u32;
 const WIRE_MAX_FRAME_BYTES: u32 = 1038u32;
 
+meta copy
 pack WireHeader {
-    storage: Array[u8, 12],
-    magic_0: u8,
-    magic_1: u8,
-    version: u8,
-    flags: u8,
-    message_id: u8,
-    channel_id: u8,
-    sequence_num: u32,
-    payload_len: u16,
+    erg storage: Array[u8, 12];
+    layout little;
+    fields {
+        erg magic_0: u8 at 0;
+        erg magic_1: u8 at 8;
+        erg version: u8 at 16;
+        erg flags: u8 at 24;
+        erg message_id: u8 at 32;
+        erg channel_id: u8 at 40;
+        erg sequence_num: u32 at 48;
+        erg payload_len: u16 at 80;
+    }
 }
 ```
 
@@ -62,7 +66,7 @@ enum WireError {
 
 ## Checksum and frame codec
 
-```actus
+```actus fragment
 verb wire_crc16_ccitt(abs input: Buffer, erg start: u32, erg end: u32)
     -> Result[u16, WireError];
 verb wire_header_encode(abs header: WireHeader, ins output: Buffer)
@@ -80,7 +84,7 @@ validates header fields, payload bounds, and checksum before copying payload.
 
 ## Incremental parser
 
-```actus
+```actus fragment
 enum WireParserStatus { Searching, Collecting, Ready }
 struct WireParser { storage: Buffer, filled: u32, expected_length: u32,
     state: u8, last_consumed: u32, header: WireHeader }
@@ -98,7 +102,7 @@ feed. A ready parser retains one validated frame until reset.
 
 ## Sequence and fragments
 
-```actus
+```actus fragment
 struct WireSequenceWindow {
     initialized: Bool,
     context_id: u32,

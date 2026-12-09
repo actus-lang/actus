@@ -7,12 +7,13 @@
 ## Implementation status
 
 Gates 0 through 5 are implemented. Gate 6 is implemented for the current
-eligible view representation, `abs Buffer`: its native value is the existing
-`BufferHandle` pointer, so returning a view is a pointer return with no copy
-and no owned cleanup. The handle points to the runtime's `ActusBuffer`, which
-contains the data pointer, length, and capacity. A future dedicated `Slice`
-type may define a separate pointer-and-length ABI; it is not part of this
-implementation.
+eligible view representation, `abs Buffer`. Its native value is a pointer to
+a header, the runtime's `ActusBuffer`, which contains the data pointer,
+length, and capacity. Since ADR-0146 (REQ-CG-0021) a verb that returns
+`-> abs Buffer` fills a header slot that its caller passes instead of
+returning the caller's handle, so a view made inside the verb by `raw_slice`
+can be returned as well; returning the `abs` parameter unchanged copies its
+header into the slot. Neither needs an allocation or an owned cleanup.
 
 Gate 7 is complete for the implemented `abs Buffer` contract. Native
 execution, semantic rejection, cleanup planning, and source-limit checks are
@@ -174,7 +175,7 @@ The source owner cannot be destroyed while a returned view is live:
 
 ```actus
 abs view = sub_slice(input: abs buffer, start: 0, len: 10);
-drop(buffer); // rejected: the view still refers to buffer
+drop(buffer); # rejected: the view still refers to buffer
 ```
 
 [REQ-VIEW-0072] Nested views must preserve the same root origin.

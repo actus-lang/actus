@@ -8,6 +8,8 @@ mod compilation_unit;
 mod facade;
 #[path = "modules/identity.rs"]
 mod identity;
+#[path = "modules/import_targets.rs"]
+mod import_targets;
 #[path = "modules/imports.rs"]
 mod imports;
 #[path = "modules/imports_build.rs"]

@@ -17,7 +17,7 @@ erg payload_length: u16 = frame.payload_length;
 
 Use `""" ... """` for documentation attached to a declaration:
 
-```actus
+```actus fragment
 """
 Reads one bounded frame from the caller-owned input storage.
 

@@ -80,6 +80,9 @@ pub enum ModuleError {
         span: SourceSpan,
     },
     OutOfScopeReference(Box<OutOfScopeReference>),
+    /// An import path segment or selected name that names nothing that can
+    /// take part (ADR-0110, 2026-12-08).
+    ImportTarget(Box<super::import_target::ImportTargetFailure>),
     Semantic(Box<crate::semantic::SemanticError>),
 }
 
@@ -200,6 +203,7 @@ impl Display for ModuleError {
                 write_conflict(formatter, module, name)
             }
             Self::OutOfScopeReference(violation) => Display::fmt(violation, formatter),
+            Self::ImportTarget(failure) => Display::fmt(failure, formatter),
             Self::Semantic(error) => write!(
                 formatter,
                 "module semantic error at {}..{}",

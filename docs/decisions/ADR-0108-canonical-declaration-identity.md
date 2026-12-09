@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed
+Accepted.
 
 ## Context
 
@@ -216,6 +216,30 @@ its spelling's last segment in generic code generation and object emission.
 - Internal specialized names and non-public identity keys may change.
 - `extern "C"` names and public native ABI symbols remain unchanged.
 - Resolution no longer repeats the same canonical lookup within one session.
+
+## 2026-12-08: the module path of an identity is the unit's
+
+This note amends the Decision above, whose text names "the declaration's
+module path relative to that package's source root"; the code has always
+done what follows, and the text now says it.
+
+The module path in a declaration identity is the path of the module unit that
+holds the declaring file: the top-level module whose facade exports the
+declaration, together with the child modules that facade opens, which are
+part of the same unit (ADR-0110, ADR-0111). A declaration in
+`parts/frames/frames.act`, opened by the facade of `parts`, is
+`app::parts::Frame`. A dependency is one unit, reached through its root facade
+`lib.act` (ADR-0140): every declaration it exports has the module path of that
+unit, so a struct `Header` in `frames/header/header.act` of `work/codec` is
+`work/codec::Header` in every build that uses the package.
+
+This is safe because one unit cannot export two declarations of one name: the
+facade that would export both is refused with the collision diagnostic
+("struct `Header` would collide between modules ..."), and a child module that
+the facade does not open cannot be imported past it ("bypasses parent
+facade"). So one identity names one declaration in every build. Moving a
+declaration between files behind the same facade does not change its
+identity.
 
 ## Compatibility
 

@@ -71,9 +71,10 @@ impl IndexEntry {
     /// `sha256`, `compiler` and `runtime` are required; `dependencies`,
     /// `effects`, `interface` and `yanked` default to none, none, absent and
     /// false. Fields this compiler does not know are ignored, so the index can
-    /// grow.
+    /// grow; the optional `description` (ADR-0144) is one of them: a line with
+    /// it and a line without it are both valid.
     ///
-    /// REQ-PKG-0014, REQ-PKG-0015
+    /// REQ-PKG-0014, REQ-PKG-0015, REQ-PKG-0083
     pub(super) fn parse(line: &str) -> Result<Self, String> {
         let raw: RawEntry = serde_json::from_str(line).map_err(|error| error.to_string())?;
         let package = PackageName::parse(&raw.name)?;

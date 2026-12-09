@@ -75,9 +75,7 @@ pub(crate) fn lower_program_to_backend_module_for_target_with_context(
     module_path: &str,
 ) -> Result<BackendModule, BackendContractError> {
     let layouts = ProgramLayouts::new(program, namespace, package, module_path);
-    let analysis_program = performance_context
-        .map(|(_, context)| crate::modules::program_with_performance_context(program, context))
-        .unwrap_or_else(|| program.clone());
+    let analysis_program = contextual_analysis_program(program, performance_context);
     let semantic = crate::semantic::analyze_resolved(&analysis_program).map_err(|error| {
         let diagnostic = crate::diagnostics::semantic_diagnostic(&error);
         unsupported(
@@ -114,6 +112,24 @@ pub(crate) fn lower_program_to_backend_module_for_target_with_context(
     }
     module.validate()?;
     Ok(module)
+}
+
+/// The unit's program with the declarations of the root it is analyzed with. A performance of the
+/// root keeps the namespace of the root, which defines its symbol: when a generic verb of this unit
+/// is specialized for a root type, its release of a `dat` value runs the drop contract the root
+/// defines, not a symbol of this unit that no object defines (BUG-0261, REQ-CLEAN-0012).
+fn contextual_analysis_program(
+    program: &Program,
+    performance_context: Option<(&str, &Program)>,
+) -> Program {
+    let Some((context_namespace, context)) = performance_context else { return program.clone() };
+    let mut context = context.clone();
+    for declaration in &mut context.declarations {
+        if let TopLevelDecl::Perform(perform) = declaration {
+            perform.module_import_namespace.get_or_insert_with(|| context_namespace.to_owned());
+        }
+    }
+    crate::modules::program_with_performance_context(program, &context)
 }
 
 fn reject_floating_point_on_freestanding(

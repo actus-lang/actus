@@ -38,7 +38,7 @@ impl DeclarationRegistry {
         expression: &mut Expr,
         enum_type: Option<TypeName>,
     ) {
-        let Expr::DottedCall { target, name, arguments, span } = expression else { return };
+        let Expr::DottedCall { target, name, arguments, span, .. } = expression else { return };
         let Some(enum_type) = enum_type else { return };
         if !self.names_an_enum(target) {
             return;

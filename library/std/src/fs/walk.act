@@ -3,8 +3,8 @@
 This module is a separate traversal API; `read_dir` remains a one-directory
 iterator. A `Walker` owns the native traversal state and emits one owned
 `WalkEvent` at a time, so callers do not need an unbounded array of paths.
-Traversal is blocking hosted-filesystem I/O and must not be placed in inference,
-impulse forwarding, neurogenesis, or another realtime path.
+Traversal is blocking hosted-filesystem I/O and must not be placed in a
+per-event update loop, a real-time control step, or another realtime path.
 """
 import {
     io,

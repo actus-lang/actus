@@ -7,11 +7,11 @@ generic calls. A semantically valid enum value must preserve its discriminant
 and payload ABI from the callee through every generic specialization and into
 the caller's `case` expression.
 
-The phase is driven by a reproducible Twin-e failure: strict checking and the
-existing test interpreter accept resident neurogenesis, but a strict native
+The phase is driven by a reproducible downstream application failure: strict checking and the
+existing test interpreter accept a resident update path, but a strict native
 executable reaches compiler-generated `ud2` in a valid `Option` or `Result`
 branch. The fix belongs in Actus native lowering and must remain independent of
-Twin-e-specific names or layouts.
+application-specific names or layouts.
 
 ## Scope and invariants
 
@@ -36,7 +36,7 @@ Twin-e-specific names or layouts.
 - [x] Add a matching `Result[T, E]` fixture covering both `Ok` and `Err` paths.
 - [x] Reproduce the failure as an executable test, recording the exact exit
       status and generated native failure location.
-- [x] Confirm the failure is independent of Twin-e modules, persistence, and
+- [x] Confirm the failure is independent of the downstream application modules, persistence, and
       filesystem APIs.
 - [x] Preserve a regression fixture that fails before the implementation fix.
 
@@ -83,7 +83,7 @@ Twin-e-specific names or layouts.
 - [x] Run `scripts/check_source_limits.sh` and `git diff --check`.
 - [x] Update the ADR, roadmap evidence, and relevant native-lowering
       documentation with exact commands and results.
-- [x] Install and verify the fixed compiler in the Twin-e environment, then
+- [x] Install and verify the fixed compiler in the downstream application environment, then
       rerun the resident probe and confirm the original native path completes.
 - [x] Add aggregate-payload coverage, explicit invalid-discriminant assertions,
       and close the phase after those final acceptance items.
@@ -99,10 +99,10 @@ Twin-e-specific names or layouts.
 - `scripts/check_source_limits.sh` and `git diff --check` passed.
 - The fixed compiler was installed with `cargo install --path . --force
   --locked`.
-- Twin-e `actus test --strict` passed with 18 tests.
-- Twin-e `benchmarks/aie_resident_api_probe.act` built in strict mode, passed
+- Downstream application `actus test --strict` passed with 18 tests.
+- Downstream application `benchmarks/resident_api_probe.act` built in strict mode, passed
   zero-float native IR verification, and exited successfully after printing
-  `AIE_RESIDENT_PROBE complete`.
+  `RESIDENT_PROBE complete`.
 - `nested_generic_result_preserves_aggregate_payload_ownership_natively` and
   `nested_facade_generic_result_preserves_aggregate_payload_natively` both
   passed with exit code 41.
@@ -131,7 +131,7 @@ layout and ABI.
       for a valid nested `Option`/`Result` chain.
 - [x] Verify that the fix preserves discriminant width, payload address,
       ownership cleanup, and the existing invalid-discriminant trap path.
-- [x] Run the full compiler quality suite and the Twin-e strict regression
+- [x] Run the full compiler quality suite and the downstream application strict regression
       suite with the repaired compiler.
 - [x] Update ADR-0069 and this roadmap with exact commands, diagnostics, and
       current commit evidence.
@@ -140,11 +140,11 @@ Current evidence:
 
 - Compiler `cargo check --all-targets --all-features`: passed.
 - Compiler application suite: 33 passed.
-- Twin-e strict suite with rebuilt compiler: 27 passed.
+- Downstream application strict suite with rebuilt compiler: 27 passed.
 - Full Actus suite: passed across all targets and features.
 - Clippy with `-D warnings`: passed.
 - Source-limit script and `git diff --check`: passed.
-- Installed compiler strict Twin-e executable: passed with no floating-point
+- Installed compiler strict downstream application executable: passed with no floating-point
   instructions in generated native IR.
 - The loop-target failure was repaired by preserving loop targets through
   nested short-circuit operation lowering and case branch tails.
@@ -169,9 +169,9 @@ the language: a bounded const-generic array used as the payload of
 - [x] Add a native executable regression that constructs, forwards, matches,
       and indexes a const-generic array payload.
 - [x] Run the complete Actus quality suite and reinstall the compiler before
-      retesting Twin-e.
+      retesting the downstream application.
 - [x] Record the installed compiler evidence and close the gate only after
-      Twin-e strict validation remains green.
+      downstream application strict validation remains green.
 
 The implementation and contract are recorded in ADR-0070.
 
@@ -187,20 +187,20 @@ Gate 36.7 compiler evidence:
 - Installed binary SHA-256: `f33ea7dba571b8704a377d832d4d690a4a621f6802a90b1760f9b2688a284ead`.
 - Installed compiler digest after the final native aggregate fix:
   `f8f3a659e3b8a589018a833559ead567b2ad5dd0742192b656c1bf5d69dc0430`.
-- Twin-e `actus test --strict`: 34 passed, 0 failed.
+- Downstream application `actus test --strict`: 34 passed, 0 failed.
 
 ### Gate 36.8 — Classify the downstream native trap before changing lowering
 
-This gate records the native failure first reported by Twin-e's hardware-neutral
+This gate records the native failure first reported by the downstream application's hardware-neutral
 action routing. The initial assumption was an enum-valued `Result` lowering
-defect. A strict disposable Twin-e executable reproduced the failure, but the
+defect. A strict disposable downstream application executable reproduced the failure, but the
 native backtrace and disassembly localized it to the application expression
 `observation_key(...) as u32` inside `observation_token_id`. The `u64` hash is
 not bounded to `u32`; Actus's checked cast intentionally emits `ud2` when the
 value does not fit. The compiler must not be changed to suppress that valid
 overflow trap.
 
-- [x] Reproduce the failure in a disposable Twin-e copy without modifying
+- [x] Reproduce the failure in a disposable downstream application copy without modifying
       either repository.
 - [x] Confirm strict native build and zero-float verification before execution.
 - [x] Capture the native result: exit status `132` (`SIGILL`) and backtrace in
@@ -210,17 +210,17 @@ overflow trap.
 - [x] Rule out a compiler enum-discriminant defect with direct
       `Result[Enum, Enum]`, nested-facade, and enum-field compiler fixtures.
 - [x] Record that no Actus compiler implementation change is justified by this
-      reproduction; the required fix belongs to Twin-e's token identity design.
-- [x] Update Twin-e so observation token identity remains bounded without an
+      reproduction; the required fix belongs to the downstream application's token identity design.
+- [x] Update the downstream application so observation token identity remains bounded without an
       unchecked cast, then rerun its strict action-routing tests.
 - [x] Reinstall this compiler only after the downstream fix and record the
       compiler digest and complete validation results.
 
 Gate 36.8 evidence:
 
-- Disposable Twin-e direct mapping probe: exit `41`.
-- Disposable Twin-e ActionEvent validation probe: exit `2`.
-- Disposable Twin-e full route probe: strict build passed with zero-float
+- Disposable downstream application direct mapping probe: exit `41`.
+- Disposable downstream application ActionEvent validation probe: exit `2`.
+- Disposable downstream application full route probe: strict build passed with zero-float
   verification, then exited `132`.
 - GDB backtrace stopped in `verb_observation_token_id` after calling
   `verb_observation_key`.
@@ -230,17 +230,17 @@ Gate 36.8 evidence:
   change was made for this report.
 
 The downstream bounded identity fix and the installed compiler regression
-suite are now complete; the strict Twin-e suite passes with 34 tests.
+suite are now complete; the strict downstream application suite passes with 34 tests.
 
 ### Gate 36.9 — Native lowering of const-generic aggregate parameters
 
-This gate tracks a separate native backend limitation exposed by Twin-e's
+This gate tracks a separate native backend limitation exposed by the downstream application's
 host scale validation. A valid source fixture using concrete calls to
-`CorticalFabric[64]`, `CorticalFabric[256]`, and `CorticalFabric[1024]` passes
+`Fabric[64]`, `Fabric[256]`, and `Fabric[1024]` passes
 strict semantic checking, but executable emission currently fails with:
 
 ```text
-native backend cannot lower parameter `fabric` of type `CorticalFabric`
+native backend cannot lower parameter `fabric` of type `Fabric`
 ```
 
 The compiler must support this composition as a first-class native contract;
@@ -253,7 +253,7 @@ duplicated size-specific implementations merely to avoid the limitation.
 - [x] Trace the specialized aggregate's layout, parameter ABI, ownership role,
       and native declaration from const-generic resolution through Cranelift
       lowering.
-- [x] Lower concrete `CorticalFabric[N]` parameters without erasing the
+- [x] Lower concrete `Fabric[N]` parameters without erasing the
       const argument, changing the aggregate layout, or weakening ownership
       validation.
 - [x] Add accepted native execution regressions for at least three distinct
@@ -265,7 +265,7 @@ duplicated size-specific implementations merely to avoid the limitation.
       nested generic calls share the same specialized parameter ABI.
 - [x] Run the complete compiler quality suite and record native execution,
       source-limit, and `git diff --check` evidence.
-- [x] Reinstall the compiler and rerun Twin-e's scale fixture without a
+- [x] Reinstall the compiler and rerun the downstream application's scale fixture without a
       source-level duplication workaround; record the exact compiler digest and
       scale output in the downstream roadmap.
 
@@ -282,14 +282,14 @@ Gate 36.9 evidence:
 - The corrected compiler was installed with `cargo install --path . --force
   --locked`; installed binary SHA-256 is
   `f8f3a659e3b8a589018a833559ead567b2ad5dd0742192b656c1bf5d69dc0430`.
-- Twin-e's original generic scale fixture builds and runs with strict native
+- The downstream application's original generic scale fixture builds and runs with strict native
   IR verification and no source-level size-specific workaround:
   `Fabric[64]` 453231 ns, `Fabric[256]` 458686 ns, and `Fabric[1024]`
   459999 ns for 1000 wavefront steps on the documented host.
-- Twin-e `actus test --strict`: 34 passed, 0 failed.
+- Downstream application `actus test --strict`: 34 passed, 0 failed.
 
 Gate 36.9 is complete for the hosted native contract. Embedded target
-measurements remain governed by Twin-e Phase 5.6 and are not inferred from
+measurements remain governed by the downstream application's own Phase 5.6 and are not inferred from
 this host evidence.
 
 ## Definition of done

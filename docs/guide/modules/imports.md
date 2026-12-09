@@ -5,7 +5,7 @@ private sibling or bypasses a parent facade. The preferred form binds a module
 namespace explicitly, so the owner of each symbol remains visible at the call
 site:
 
-```actus
+```actus fragment
 import config;
 
 config::MAX_VALUE;
@@ -14,22 +14,22 @@ config::MAX_VALUE;
 For nested application modules, keep the complete canonical path at the import
 site and use the final path segment as the local namespace:
 
-```actus
-import ie::persistence::manifest;
-import ie::persistence::cache;
+```actus fragment
+import app::persistence::manifest;
+import app::persistence::cache;
 
 manifest::ManifestDescriptor;
-cache::ShardCache;
+cache::PageCache;
 ```
 
 If two imported paths end in the same module name, assign explicit namespace
 aliases:
 
-```actus
-import ie::persistence::cache as persistence_cache;
+```actus fragment
+import app::persistence::cache as persistence_cache;
 import other::cache as other_cache;
 
-persistence_cache::ShardCache;
+persistence_cache::PageCache;
 other_cache::Cache;
 ```
 
@@ -38,7 +38,7 @@ other_cache::Cache;
 The compiler accepts one import item or a unified import block. A plain import
 binds the final module segment as a local namespace:
 
-```actus
+```actus fragment
 import driver::i2c;
 
 i2c::write(...);
@@ -47,7 +47,7 @@ i2c::write(...);
 Grouped imports are equivalent to separate namespace bindings and are useful
 when several child modules come from one parent:
 
-```actus
+```actus fragment
 import driver::{i2c, uart};
 
 i2c::write(...);
@@ -57,7 +57,7 @@ uart::send(...);
 An `as` clause aliases a module or namespace binding. It cannot rename an
 individual verb, type, constant, enum variant, or field:
 
-```actus
+```actus fragment
 import telemetry::uart as telem_uart;
 
 telem_uart::send(...);
@@ -72,13 +72,41 @@ import {
     driver::{i2c, uart},
     telemetry::uart as telem_uart,
     open sensors::imu,
-    open config::{MAX_SPEED, MIN_VOLTAGE},
+    config { MAX_SPEED, MIN_VOLTAGE },
 };
 ```
 
 `driver::{i2c, uart}` creates the local namespace bindings `i2c` and `uart`.
+Every name inside `::{...}` is a module, like every other segment of a path.
 The alias applies only to the imported namespace. Grouped items are checked
 independently, including their local names and source spans.
+
+## Selecting declarations
+
+A path names modules only. A declaration of a module is picked with braces
+after the module, not with another `::` segment:
+
+```actus fragment
+import { greeting { hello } };
+
+hello(name: abs visitor);
+```
+
+The selecting import brings `hello` into the unqualified scope of the file;
+`greeting::hello(...)` also works. The exports of `greeting` that it does not
+select are not reachable through this import at all: neither `wave(...)` nor
+`greeting::wave(...)` names a declaration. Select every declaration the file
+uses, or import the module with a plain `import greeting;` and qualify. A
+selection can name only what the
+module exports, and each name once; `import { greeting { helo } };` is
+`E1159`, and the message offers `hello` when it is the one close name.
+
+Writing the declaration as a path segment, `import greeting::hello;`, is
+`E1158`: the message says that `hello` is a verb of `greeting`, not a module,
+and gives the selecting import above. A file of a module is not a module
+either: when `greeting` keeps `hello` in `greeting/words.act`,
+`import greeting::words;` is `E1158` too, because the declarations of the file
+belong to `greeting`. A segment that names nothing in the module is `E1100`.
 
 ## `import` and `open` scopes
 
@@ -109,7 +137,7 @@ canonical import path when it depends on a sibling module. Do not use a
 standalone `open sibling;` as a consumer import. Keep that form only in the
 canonical parent facade when the sibling is intentionally re-exported:
 
-```actus
+```actus fragment
 import parent::child;
 
 child::validate(...);
@@ -126,15 +154,15 @@ import other::child as other_child;
 For example, a consumer that uses declarations owned by three nested modules
 declares those namespaces explicitly:
 
-```actus
+```actus fragment
 import {
     parent::contract,
     parent::pipelines::direct,
     parent::transport::format,
 };
 
-contract::TeachingFileError;
-direct::training_metrics_to_teaching(...);
+contract::ReportFileError;
+direct::run_metrics_to_report(...);
 format::file_record_length(...);
 ```
 
@@ -155,16 +183,17 @@ appropriate for declarations inside a canonical facade and for an explicit
 - Qualified lookup is deterministic and independent of declaration order in the
   consuming file.
 
-When migrating a consumer, change:
+When migrating a consumer, change the consumer-side `open`, which ADR-0087
+rejects for an external consumer:
 
-```actus
+```actus fragment
 open config;
 MAX_SPEED;
 ```
 
 to a canonical namespace import:
 
-```actus
+```actus fragment
 import parent::child;
 child::MAX_SPEED;
 ```
@@ -172,7 +201,7 @@ child::MAX_SPEED;
 If a consumer intentionally needs selected unqualified declarations, use the
 explicit grouped form only at that boundary:
 
-```actus
+```actus fragment
 import { open parent::child };
 MAX_SPEED;
 ```

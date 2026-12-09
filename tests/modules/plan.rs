@@ -128,26 +128,25 @@ fn rejects_duplicate_local_import_bindings_before_module_resolution() {
 #[test]
 fn nested_sibling_facade_preserves_transitive_public_verbs_in_object_plan() {
     let fixture = Fixture::new();
-    fixture.write("aie/aie.act", "open runtime; open resident;");
-    fixture.write("aie/runtime/runtime.act", "open api;");
-    fixture
-        .write("aie/runtime/api.act", "open verb allocate_column_index() -> u32 { return 1u32; }");
+    fixture.write("app/app.act", "open runtime; open resident;");
+    fixture.write("app/runtime/runtime.act", "open api;");
+    fixture.write("app/runtime/api.act", "open verb allocate_slot_index() -> u32 { return 1u32; }");
     fixture.write(
-        "aie/resident.act",
-        "open runtime; open verb resident_step() -> u32 { return allocate_column_index(); }",
+        "app/resident.act",
+        "open runtime; open verb resident_step() -> u32 { return allocate_slot_index(); }",
     );
     let (tokens, errors) =
-        scan("import aie; verb main() -> Int { return aie::allocate_column_index() as Int; }");
+        scan("import app; verb main() -> Int { return app::allocate_slot_index() as Int; }");
     assert!(errors.is_empty());
     let program = parse(tokens).unwrap();
 
     let plan = build_compilation_plan(&program, &ModuleResolver::new(&fixture.0)).unwrap();
     assert!(plan.caller().declarations.iter().any(|declaration| {
-        matches!(declaration, actus::ast::TopLevelDecl::ExternalVerb(verb) if verb.name == "aie::allocate_column_index")
+        matches!(declaration, actus::ast::TopLevelDecl::ExternalVerb(verb) if verb.name == "app::allocate_slot_index")
     }));
     let object_plan = plan.object_plan().unwrap();
     assert!(
-        object_plan.units()[1].exported_verbs().iter().any(|name| name == "allocate_column_index")
+        object_plan.units()[1].exported_verbs().iter().any(|name| name == "allocate_slot_index")
     );
 }
 
@@ -352,8 +351,8 @@ fn object_metadata_lists_only_facade_exported_verbs() {
 #[test]
 fn object_metadata_keeps_private_verbs_for_transitive_friend_dependencies() {
     let fixture = Fixture::new();
-    fixture.write("runner/runner.act", "open teaching;");
-    fixture.write("runner/teaching.act", "import shared;");
+    fixture.write("runner/runner.act", "open reports;");
+    fixture.write("runner/reports.act", "import shared;");
     fixture.write("shared/shared.act", "verb private_helper() -> Int { return 1; }");
     let (tokens, errors) =
         scan("import { open runner }; meta test\nverb main() -> Int { return 0; }");

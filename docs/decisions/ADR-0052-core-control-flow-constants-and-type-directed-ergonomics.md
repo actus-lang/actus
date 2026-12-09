@@ -1,6 +1,6 @@
 # ADR-0052: Core Control Flow, Named Constants, and Type-Directed Ergonomics
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-10-01
 - Scope: Actus language core, semantic analysis, and native control-flow lowering
 
@@ -82,6 +82,61 @@ The native backend will lower each loop with an explicit loop-target frame:
 
 Nested case, if, and block scopes must resolve break and continue to the nearest active loop frame. Diverging branches must terminate their current Cranelift block before another block is selected. The code generator may not repair invalid semantic control flow or infer ownership after a branch.
 
+#### 2026-12-09: every participant a loop assigns is carried (bug #234)
+
+A loop repeats one action. An owner that the body assigns, or lends as `ins`,
+takes part in every iteration and leaves the loop active, holding the value of
+the last iteration that ran.
+
+[REQ-CG-0023] Every binding that the body of a loop assigns or lends as `ins`
+is carried through the loop's header, every `continue` and back edge, and every
+exit, by `break` or by the condition of a range, whatever its type. The
+loop-carried values of the header were only booleans, integers, structs and
+pointers: a `Result`, an `Option`, a declared enum and a float that the body
+assigned kept, after the loop, the value they had before it, on `loop`,
+`for`/`repeat` over a range and `for` over an array, on both back ends.
+
+An aggregate or an enum is passed between blocks as the address of its bytes,
+and the storage an instruction writes is the same on every iteration. The
+value the previous iteration built was therefore overwritten when the same
+instruction ran again, before the assignment released it: the new value was
+released and the old one leaked, and a `Buffer` it held was freed twice. The
+header now copies each carried aggregate and enum into storage that only the
+header writes, before the body or the exit receives it, in two stages when it
+copies more than one, because one owner may arrive holding the bytes another
+one is copied to (`y = x; x = ...;`). An `ins` loan of an aggregate is not
+copied: its storage is the caller's, and an assignment writes through it. A
+large aggregate, which owns a heap block of its own, and a niche `Option`,
+which is the pointer itself, are not copied either. Which programs are
+accepted does not change.
+
+#### 2026-12-09: large values across iterations (bugs #244, #237)
+
+```actus
+for erg i in 0 .. 3 { erg y = x; x = make(n: i + 10); t += y.a; }
+```
+
+Each iteration is one action on `x` and `y`: `y` takes the value of `x` (`x`
+is moved), then `x` is given a new value. The value `y` owns takes no part in
+the assignment, so `y.a` reads what `x` held before it, and the program must
+print 22. With a struct of 64 KiB or more it printed 24 on both back ends. The
+header copy of REQ-CG-0023 left large values out, on the ground that a large
+value has a heap block of its own. Two kinds of large value did not:
+
+- A call result lived in the caller's return slot, which the call overwrote on
+  the next iteration, so `y` read the new value. Since bug #236 an owner that
+  takes a large call result copies it into a heap block of its own
+  (REQ-CG-0026, ADR-0125), so every iteration's value has its own block and
+  the header still does not copy large aggregates.
+- An enum lives in its constructor's frame slot whatever its size, so an enum
+  whose payload is 64 KiB or more, a declared enum, an `Option` or a
+  `Result`, read the next iteration's value the same way (bug #237). The header
+  now copies every enum it carries, and the copy of an enum stays in the verb's
+  frame like the enum itself (`AggregateCopy` with `frame`), so it allocates no
+  heap block that nothing would release.
+
+No program changes its check result.
+
 ### Type-directed integer ergonomics without implicit conversion
 
 Typed literals remain explicit and are extended consistently across arithmetic, comparison, indexing, and assignment:
@@ -91,9 +146,24 @@ erg index: u32 = 0u32;
 index += 1u32;
 ~~~
 
-An unsuffixed integer literal may receive its type from a declared destination or a checked operator context when the value fits. A suffixed literal has the declared primitive type and is checked at compile time. Binary operations still require compatible operand types; u32 is not implicitly converted to Int, and a conversion still requires expr as Type.
+[REQ-TYPE-0029] An unsuffixed integer literal may receive its type from a declared destination or a checked operator context when the value fits. A suffixed literal has the declared primitive type and is checked at compile time. Binary operations still require compatible operand types; u32 is not implicitly converted to Int, and a conversion still requires expr as Type.
 
 The analyzer must preserve one evaluation of every assignable place. Native compound assignment must calculate the address once, load once, perform the typed operation, and store once. This rule applies equally to identifiers, fields, arrays, and buffers.
+
+#### 2026-12-09: the literal is written at the destination's type (bug #222)
+
+A declared destination is a place a value takes part in at a declared type: an
+owner with a type, the payload of a `Result`, an `Option` or an enum variant,
+a struct field, a value that is returned and an argument. Code generation gave
+an unsuffixed literal the type `Int` and only then cast it to the destination.
+In the payload of `Result[i64, Int]` it stored the four bytes of an `Int` into
+an eight-byte payload: Cranelift left the upper bytes uninitialised, both back
+ends read `Ok(-5)` back as a large positive value, and `as Int` then failed. A
+literal beyond the range of `Int` (`5000000000` into a `u64` field, a return
+value or an argument) was cut to 32 bits before the cast. The analyzer already
+gave the literal the destination's type; code generation now writes it at that
+type when it fits, and casts only a value that is not a literal. Which programs
+are accepted does not change.
 
 ### Facade-aware public type resolution
 

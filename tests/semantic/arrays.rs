@@ -205,3 +205,42 @@ fn rejects_returning_an_arena_derived_indexed_element() {
     .expect_err("arena-derived indexed values must not escape their arena");
     assert!(matches!(error.kind, SemanticErrorKind::ArenaReferenceEscape { .. }));
 }
+
+/// REQ-OWN-0057
+#[test]
+fn a_dat_argument_moves_the_whole_array_out_of_the_caller() {
+    let verbs = "verb take(dat xs: Array[Buffer, 2]) { drop(xs); } \
+                 verb take_ints(dat xs: Array[Int, 2]) -> Int { return xs[0]; } ";
+    let model = analyze_source(&format!(
+        "{verbs}verb main() {{ erg xs: Array[Buffer, 2] = Array[Buffer, 2](); take(xs: dat xs); }}"
+    ))
+    .expect("an array can be handed over");
+    let caller = model
+        .bindings
+        .iter()
+        .position(|binding| binding.name == "xs" && binding.role == actus::ast::Role::Erg)
+        .expect("the caller's array");
+    assert_eq!(model.bindings[caller].ownership, actus::semantic::OwnershipState::Moved);
+    assert!(
+        model.cleanup_plans.iter().flat_map(|plan| &plan.actions).all(|action| !matches!(
+            action,
+            actus::semantic::CleanupAction::DropBinding { binding_index } if *binding_index == caller
+        )),
+        "the caller no longer releases the array"
+    );
+    let buffers = "erg xs: Array[Buffer, 2] = Array[Buffer, 2](); take(xs: dat xs);";
+    let ints = "erg xs: Array[Int, 2] = Array[Int, 2](); erg first: Int = take_ints(xs: dat xs);";
+    for (label, handed_over, after) in [
+        ("read an element", buffers, "erg n: Int = buffer_length(buffer: abs xs[0]);"),
+        ("drop the array", buffers, "drop(xs);"),
+        ("hand it over again", buffers, "take(xs: dat xs);"),
+        ("read a scalar element", ints, "erg n: Int = xs[1];"),
+    ] {
+        let error = analyze_source(&format!("{verbs}verb main() {{ {handed_over} {after} }}"))
+            .expect_err(label);
+        assert!(
+            matches!(&error.kind, SemanticErrorKind::UseAfterMove { name } if name == "xs"),
+            "{label}: {error:?}"
+        );
+    }
+}

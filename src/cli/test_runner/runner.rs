@@ -7,7 +7,7 @@ use super::super::reporting::ExplainHint;
 use crate::session::CompilationSession;
 
 use super::failure::TestFailure;
-use super::{collection, execution, layout};
+use super::{collection, execution, file_selection, layout};
 
 #[derive(Clone)]
 pub(in crate::cli) struct TestOptions {
@@ -54,23 +54,44 @@ fn run_test_command(options: &TestOptions, hint: &ExplainHint) -> i32 {
     // One session for the complete test run (ADR-0109): layout discovery and
     // every collection worker share source provenance and parse results.
     let session = CompilationSession::new();
-    let directories =
-        match layout::discover_test_directories(hint, &configuration, options, &session) {
-            Ok(directories) => directories,
-            Err(error) => {
-                report_failure(&error, hint);
-                return 1;
-            }
+    let (directories, options) =
+        match discover_test_directories(hint, &configuration, options, &session) {
+            Ok(discovered) => discovered,
+            Err(status) => return status,
         };
     let tests =
-        match collection::collect_tests(hint, directories, &configuration, options, &session) {
+        match collection::collect_tests(hint, directories, &configuration, &options, &session) {
             Ok(tests) => tests,
             Err(error) => {
                 report_failure(&error, hint);
                 return 1;
             }
         };
-    execution::run_tests(hint, tests, &configuration, options)
+    execution::run_tests(hint, tests, &configuration, &options)
+}
+
+/// The test directories of the project and the options with `--file` checked
+/// against their files, or the exit status after the failure is printed: 1
+/// for a project whose tests cannot be found, 2 for a `--file` that selects
+/// no test file (REQ-CLI-0032).
+fn discover_test_directories(
+    hint: &ExplainHint,
+    configuration: &CompilerConfiguration,
+    options: &TestOptions,
+    session: &CompilationSession,
+) -> Result<(Vec<layout::TestDirectory>, TestOptions), i32> {
+    let directories = layout::discover_test_directories(hint, configuration, options, session)
+        .map_err(|error| {
+            report_failure(&error, hint);
+            1
+        })?;
+    let options = file_selection::select_test_file(options, configuration, &directories).map_err(
+        |error| {
+            errln!("error: {error}");
+            2
+        },
+    )?;
+    Ok((directories, options))
 }
 
 fn parse_test_options(mut arguments: impl Iterator<Item = String>) -> Result<TestOptions, String> {
@@ -172,9 +193,17 @@ fn load_test_configuration(
 }
 
 /// Prints a failure of the test run before its summary, and records its code.
+/// A failure that renders a diagnostic is printed as `actus check` prints that
+/// diagnostic, once and with nothing in front of it; any other failure is an
+/// `error:` line.
+///
+/// REQ-CLI-0031
 fn report_failure(error: &TestFailure, hint: &ExplainHint) {
-    if let Some(code) = error.code() {
-        hint.note_code(code);
+    match error.code() {
+        Some(code) => {
+            hint.note_code(code);
+            errln!("{error}");
+        }
+        None => errln!("error: {error}"),
     }
-    errln!("error: {error}");
 }

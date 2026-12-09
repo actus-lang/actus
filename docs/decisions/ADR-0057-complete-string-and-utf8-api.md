@@ -39,7 +39,7 @@ Extend `std::string` through explicit, typed, caller-buffer-backed contracts.
    provide the declared contract or receive a deterministic unavailable-provider
    diagnostic.
 9. The API remains integer-only and must pass the repository zero-float audit.
-10. Tokenization, vocabulary, sparse encoding, and neural processing remain
+10. Tokenization, vocabulary, sparse encoding, and application-specific processing remain
     application-level responsibilities.
 
 ## API shape
@@ -68,7 +68,7 @@ embedded and freestanding consumers.
 Rejected. Raw pointers bypass ownership, UTF-8 validation, and typed failure
 handling.
 
-### Put tokenizer and neural encoding in `std::string`
+### Put tokenizer and application encoding in `std::string`
 
 Rejected. Those are application-domain policies, not general text-storage
 contracts.

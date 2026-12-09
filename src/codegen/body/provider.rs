@@ -57,6 +57,27 @@ pub trait BackendExpressionProvider {
 
     fn copy_value_metadata(&mut self, _source: BackendValueId, _target: BackendValueId) {}
 
+    /// Whether `value` is a large aggregate that owns its heap block (REQ-CG-0026).
+    fn owns_heap_block(&self, _value: BackendValueId) -> bool {
+        false
+    }
+
+    /// Records that `value`, which carries a block owned by the binding it is
+    /// the value of, owns that block, as at a loop's block parameter (REQ-CG-0026).
+    fn remember_owned_heap_block(&mut self, _value: BackendValueId) {}
+
+    /// `value` in a heap block of its own: a large aggregate that owns no
+    /// block is copied into a new one, with the copy appended to
+    /// `instructions`; any other value is returned as it is (REQ-CG-0028).
+    fn own_heap_block(
+        &mut self,
+        value: BackendValueId,
+        _span: SourceSpan,
+        _instructions: &mut Vec<BackendInstruction>,
+    ) -> BackendValueId {
+        value
+    }
+
     /// Records that only unsuffixed literals gave `value` its integer type.
     fn mark_literal_typed(&mut self, _value: BackendValueId) {}
 
@@ -71,6 +92,13 @@ pub trait BackendExpressionProvider {
     }
 
     fn set_binding_value(&mut self, _name: &str, _value: BackendValueId) {}
+
+    /// Whether `name` is an `ins` parameter that holds an aggregate on loan:
+    /// its value is the address of the caller's storage, which an assignment
+    /// writes through and a loop must not copy.
+    fn is_aggregate_loan(&self, _name: &str) -> bool {
+        false
+    }
 
     fn binding_value(&self, _name: &str) -> Option<BackendValueId> {
         None
@@ -149,6 +177,23 @@ pub trait BackendExpressionProvider {
         _instructions: &mut Vec<BackendInstruction>,
     ) -> Result<(), BackendContractError> {
         Ok(())
+    }
+
+    /// Whether the analyzer recorded the value of the expression at `span` as
+    /// a temporary that no binding receives (ADR-0125).
+    fn is_temporary(&self, _span: SourceSpan) -> bool {
+        false
+    }
+
+    /// Releases `value`, the temporary that the expression at `span` produced
+    /// and that this expression is also the last reader of, as the
+    /// analyzer's release of that temporary says (ADR-0125).
+    fn release_temporary(
+        &mut self,
+        _span: SourceSpan,
+        _value: BackendValueId,
+        _instructions: &mut Vec<BackendInstruction>,
+    ) {
     }
 
     fn drop_binding(
@@ -269,6 +314,18 @@ pub trait BackendExpressionProvider {
         _instructions: &mut Vec<BackendInstruction>,
     ) -> Result<BackendValueId, BackendContractError> {
         Ok(value)
+    }
+
+    /// The `Err` value that a `?` whose operand is `source` returns from the
+    /// verb, in the layout of the verb's own `Result` (BUG-0220). A provider
+    /// without that layout returns `source` as it is.
+    fn lower_try_error_value(
+        &mut self,
+        source: BackendValueId,
+        _span: SourceSpan,
+        _instructions: &mut Vec<BackendInstruction>,
+    ) -> Result<BackendValueId, BackendContractError> {
+        Ok(source)
     }
 
     fn coerce_value_to_type(

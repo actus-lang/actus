@@ -57,6 +57,16 @@ The type of an `abs` field must be one that can be viewed. A scalar (`Int`,
 `abs held: Int` is rejected with `E1147`; declare a plain field (`held: Int`),
 which copies the value.
 
+An `abs` field observes a value that another owner keeps, so its value cannot
+be a fresh owner: `Held { b: make() }`, `Held { b: Buffer[3] }`, or an `if` or
+`case` with a branch that makes a new buffer (a branch whose value is a `?`
+included), is rejected with `E1160`. No
+participant would own that buffer, so nothing would release it. Bind the value
+to an `erg` binding first and let the field observe it:
+`erg buffer = make(); erg held = Held { b: buffer };`. A value of a type that
+owns no resource, such as a struct of plain fields or one whose fields are all
+`abs`, is accepted.
+
 ## Mutation, views, and field moves
 
 An `erg` owner can mutate its fields. An `abs` view can read fields but cannot
@@ -158,7 +168,7 @@ struct Holder {
 verb main() {
     erg data: Buffer = Buffer[4];
     erg holder = Holder { held: data, };
-    append(data, 1u8);
+    append(handle: ins data, byte: 1u8);
 }
 ```
 
@@ -202,6 +212,27 @@ verb main() {
     erg data: Buffer = Buffer[4];
     erg header = open_header(source: abs data);
     drop(data);
+}
+```
+
+A holder that no binding, field or element receives is a temporary, and its
+views end with it: after the call that takes it with `dat` or `erg`, when that
+call returns nothing that can hold a view, or at the end of the statement that
+discards it. The source can change after that:
+
+```actus
+struct Header {
+    abs bytes: Buffer,
+}
+
+verb measure(dat header: Header) -> Int {
+    return buffer_length(buffer: abs header.bytes);
+}
+
+verb main() {
+    erg data: Buffer = Buffer[4];
+    println(int: measure(header: dat Header { bytes: data, }));
+    append(handle: ins data, byte: 1u8);
 }
 ```
 
@@ -257,7 +288,7 @@ struct Counter {
 
 perform Drop for Counter {
     verb drop(ins self: Counter) {
-        print(self.value);
+        print(int: self.value);
     }
 }
 ```
@@ -313,7 +344,7 @@ contract for a concrete struct:
 
 ```actus
 role Writer {
-    verb write(abs self: File) -> Int;
+    verb write(abs self: Self) -> Int;
 }
 
 struct File {

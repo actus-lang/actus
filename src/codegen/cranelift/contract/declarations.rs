@@ -59,6 +59,24 @@ pub(super) fn declare_functions(
     Ok(declarations)
 }
 
+/// The value a return slot receives: an aggregate, region or enum of the slot's layout, or the
+/// header of a view (REQ-CG-0021), which a verb that returns `-> abs Buffer` copies into it.
+fn check_return_slot_type(
+    return_value: &crate::codegen::BackendReturn,
+    layout: crate::codegen::BackendLayout,
+) -> Result<(), BackendEmitError> {
+    let view_return = return_value.ty == BackendValueType::Pointer
+        && return_value.role == Some(crate::ast::Role::Abs);
+    if view_return
+        || matches!(return_value.ty, BackendValueType::Aggregate { layout: value_layout } | BackendValueType::Region { layout: value_layout } | BackendValueType::Enum { layout: crate::codegen::BackendEnumLayout { layout: value_layout, .. } } if value_layout == layout)
+    {
+        return Ok(());
+    }
+    Err(BackendEmitError(
+        "Cranelift return slot layout does not match the aggregate return type".to_owned(),
+    ))
+}
+
 pub(super) fn signature(
     module: &ObjectModule,
     parameters: &[crate::codegen::BackendParameter],
@@ -105,13 +123,7 @@ pub(super) fn signature(
                 signature.params.insert(0, AbiParam::new(module.isa().pointer_type()));
                 return Ok(signature);
             }
-            if !matches!(return_value.ty, BackendValueType::Aggregate { layout: value_layout } | BackendValueType::Region { layout: value_layout } | BackendValueType::Enum { layout: crate::codegen::BackendEnumLayout { layout: value_layout, .. } } if value_layout == *layout)
-            {
-                return Err(BackendEmitError(
-                    "Cranelift return slot layout does not match the aggregate return type"
-                        .to_owned(),
-                ));
-            }
+            check_return_slot_type(return_value, *layout)?;
             signature.params.insert(0, AbiParam::new(module.isa().pointer_type()));
         }
     }

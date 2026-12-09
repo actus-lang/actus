@@ -1,6 +1,6 @@
 # ADR-0046: Struct Ownership, Visibility, and Representation
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-09-29
 - Scope: Alpha struct field visibility, ownership, moves, references, layout,
   cleanup, and public ABI
@@ -133,7 +133,9 @@ or generic instance with an `abs` field or payload at any depth, such as
 `Option[abs Buffer]`) borrows every non-scalar argument passed to one of its
 `abs` parameters exactly as `Holder { view: source }` would: the source is
 frozen until the end of the block that receives the result, with the same
-diagnostics for a later drop, move or mutation.
+diagnostics for a later drop, move or mutation; a result that no binding,
+field or element receives is a temporary, and its views end with it
+(REQ-VIEW-0099).
 
 [REQ-VIEW-0021] The caller does not track which parameter the result views, so
 all of them are frozen; a result that cannot hold a view freezes nothing.
@@ -145,7 +147,9 @@ holder `first` that its argument is read from, as a direct construction does.
 value. When a value that holds views is stored in a binding, whether declared
 with it, assigned to it, or stored in a field or an element of it, every source
 of those views is frozen until the end of the scope of that binding, with the
-same diagnostics as a direct construction.
+same diagnostics as a direct construction. A value that no binding, field or
+element holds is a temporary, and the place that holds its views is the
+temporary itself (REQ-VIEW-0099).
 
 [REQ-VIEW-0024] A source declared in a scope deeper than the binding's would be
 released before the binding, so storing a view of it there is rejected
@@ -366,3 +370,371 @@ and opaque public aggregates remain future design work.
 - ABI stability for unsupported or host-dependent aggregate layouts.
 - Editor-side struct ownership analysis.
 - A new ownership role or a replacement for `erg`, `abs`, `dat`, and `ins`.
+
+## 2026-12-08: an `ins` argument does not reach through an `abs` field (bug #209)
+
+A holder with an `abs` field observes the participant it was built from; the
+holder never becomes its owner and never acts on it. REQ-VIEW-0014 already
+rejected an `erg` or `dat` participant made from the field (E1010) and an
+assignment through it (E1095), but an `ins` argument whose place went through
+the field (`fill(held: ins holder.held)`) was accepted: the callee received an
+exclusive loan of a value the holder may only read, and wrote to a source that
+the holder keeps frozen. The loan is now rejected with E1095, the code of the
+assignment it is equivalent to, whatever the depth of the path: a field or an
+element under the `abs` field, or an `abs` field of a nested holder. The rule
+REQ-VIEW-0014 is unchanged; the analyzer now applies it to the `ins` role.
+
+## 2026-12-08: the escaping-view diagnostic names the field and the scope (bug #212)
+
+A value whose field holds a view takes part in an action that would carry the
+view past the participant it observes: a return, a store through an `ins`
+parameter or a store in a place that lives longer. REQ-DIAG-0001 asks the
+diagnostic to name the three things the reader needs to see that: the field
+that holds the view, the participant the view observes, and the scope that
+ends that participant. E1018 named only the participant. The error now has its
+own kind, `EscapingFieldView`, with the field path inside the escaping value
+(`b`, `inner.b`, or the variant of an enum payload such as `Some`), the origin,
+where the origin is declared and where its block ends. The message reads
+`borrow `local` cannot escape its scope: field `b` holds a view of `local`,
+which ends with the block that declares it`, and a temporary value is named as
+such and ends with its statement. The JSON diagnostic carries two related
+locations, "`local` is declared here" and "`local` ends here". The code stays
+E1018, the start of the message is unchanged, and a direct `return view` of an
+`abs` binding keeps its message.
+
+## 2026-12-08: a fresh owner is not the value of an `abs` field (bug #215)
+
+The participants of `erg held = Held { b: make() }` show why the program cannot
+be accepted. The verb `make` hands a new `Buffer` to its caller. The holder
+`held` takes part through its `abs` field `b`, which only observes a
+participant that another owner keeps (2.3, REQ-CLEAN-0020). No other
+participant receives the buffer: no binding owns it and no scope's exit list
+names it. The holder can be handed on with `dat`, so the buffer cannot belong
+to the scope that builds the holder either. The buffer therefore had no owner
+and leaked: valgrind reported 24 bytes, plus 3 indirect, definitely lost. The
+same happened with `Buffer[3]`, with `ref make()`, with an `if` that makes a
+buffer in a branch, and with an `abs` enum payload (`Slot.Kept(make())`).
+Releasing it from a hidden owner would be the hidden state that ADR-0125
+rejects.
+
+An `abs` binding differs (ADR-0146 [B8], REQ-CLEAN-0082): a binding has a
+scope, so the binding's scope owns a fresh value the binding observes and
+releases it at every exit. A field has no scope of its own.
+
+[REQ-VIEW-0098] A value that makes a fresh owner of a type that owns a resource
+is rejected as the value of an `abs` field of a struct literal or of an `abs`
+enum payload, with `E1160`. Such values are:
+
+- a buffer literal;
+- the owned result of a verb or a role method;
+- a struct literal or an enum constructor;
+- any of these written with `ref`.
+
+An `if` or `case` value is rejected when any branch makes a fresh owner, and
+so is a branch whose value is an `erg` or `dat` binding declared in that
+branch. A value whose branches all yield views is accepted.
+
+Whether a type owns a resource is judged by role: an `abs` field observes and
+owns nothing. A struct whose fields are all `abs`, or hold no resource, owns no
+resource, so `Outer { h: Held { b: ref a } }` is accepted. A pack holds only
+scalars and is not affected. A `?` that is the whole value of the field
+(`Held { b: make_result()? }`) is not affected either: the statement is
+rewritten first, so a generated `erg` local owns the payload and the field
+observes that local. A `?` that is the value of an arm of an `if` or `case`
+makes that arm fresh (ADR-0146, 2026-12-08, bug #217): `Held { b: if c {
+make_result()? } else { make() } }` is rejected like the same value without the
+`?`. Inside a `return`, the check of the returned
+value runs first, so a returned holder of a temporary keeps its `E1018`
+(REQ-DIAG-0001).
+
+The fix is to bind the value to an `erg` binding first and let the field
+observe it: `erg buffer = make(); erg held = Held { b: buffer };`. When the
+holder should own the value, the field is declared `erg`.
+
+States, for `erg buffer = make(); erg held = Held { b: buffer };`:
+
+```text
+buffer = erg, Active + Frozen     released at the end of its scope
+held   = erg, Active              held.b observes buffer, releases nothing
+```
+
+## 2026-12-09: a field of type `Result` has a layout (bug #228)
+
+`struct H { erg r: Result[Int, Int], }` declares a holder whose `erg` field
+owns a `Result` participant. The holder is the owner that acts; the field is
+part of it (REQ-OWN-0020) and takes part in every action the holder takes part
+in: it is observed when the holder is passed `abs`, handed over with the holder
+when it is passed `dat`, and replaced by an assignment through the active
+holder (REQ-OWN-0021). Nothing in this is new to the model: a `Result` field is
+an `erg` field like an `Option` field or a field of a declared enum, and
+analysis already accepted it. Code generation did not: the neutral layout
+registry of section 5 had a layout for `Option[T]` and for every declared enum
+but none for `Result[T, E]`, so `erg h = H { r: Result[Int, Int].Ok(5) };`
+passed check and stopped the build with "aggregate `H` has no neutral layout",
+on both back ends. A `Result` held in an enum payload, in an `Option` or in
+another `Result` stopped the build the same way.
+
+[REQ-CG-0022] Every type that analysis accepts as a value stored by value has a
+neutral layout, whether it is a binding, a struct field, an array element or an
+enum payload. `Option[T]` and `Result[T, E]` are laid out like a declared enum:
+a 4-byte discriminant at offset 0, then the largest payload at its own
+alignment, the whole rounded up to the larger of 4 and that alignment. A layout
+is computed with the declarations whose layout is already being computed, so a
+struct that holds itself by value through an `Option` or a `Result` field has
+no layout and the build stops with an error instead of recursing without end.
+
+The program now builds, and the states are those of any `erg` field:
+
+```text
+erg h = H { r: Result[Int, Int].Ok(5) };   h = erg, Active   h.r holds Ok(5)
+h.r = Result[Int, Int].Err(3);             h.r's old payload is released first
+take(h: dat h);                            h = Moved, h.r handed over with h
+```
+
+A `Buffer` in the field's `Ok` is released once: when an assignment replaces
+it, when the holder is handed over, or at the end of the holder's scope
+(REQ-CLEAN-0017, REQ-CLEAN-0018). No program changes its check result.
+
+The note covers the qualified constructor, `Result[Int, Int].Ok(5)`. A
+contextual `Ok(5)` or `Err(2)` written as the value of a field or assigned to a
+field takes the field's type through the rewrite of REQ-CG-0015 since bug #227
+(ADR-0136).
+
+### 2026-12-09: a type parameter was taken for a recursive type (bug #232)
+
+The check of REQ-TYPE-0003 (`E1044`) built its graph of which declaration
+holds which from the spelling of each field and payload type, and it read the
+payloads of `Result[T, E]`, `Option[T]` and of the generic structs and enums of
+the program as they are declared, with their parameters. A struct named `T` or
+`E` that holds a `Result[Int, Int]`, an enum named `E` with a
+`Result[Int, Int]` payload, or a struct `S` that holds a `Box[Int]` of a
+`struct Box[S]` was then rejected as recursive: the walk met the parameter and
+took it for the program type spelled like it. The model decides what a value
+holds: a `T` that holds a `Result[Int, Int]` holds two `Int`s at most, and no
+`T` takes part in it. A type parameter now names no declaration, and the type a
+field or payload names is found by its canonical identity (ADR-0108,
+ADR-0141), so a type of another module is never confused with a type of the
+program that shares its spelling.
+
+The graph was also walked in the order of a hash table, so a cycle of two types
+named one or the other from run to run, and the error pointed at the type the
+walk started from, not at the type it named. The types are now walked in the
+order of their names, and the message names the type at which the cycle closes
+and points at that type's declaration.
+
+### 2026-12-09: a type held through a type argument was not seen (bug #231)
+
+The same check never looked into type arguments, so `struct S { erg o:
+Option[S], }`, a field of type `Result[S, Int]`, a `Box[S]` of a
+`struct Box[T] { item: T, }`, an enum `L` with a payload `Option[L]`, and two
+types `A` and `B` where `A` holds an `Option[B]` and `B` holds an `A` were
+accepted, and code generation then failed on them. In the model a value of
+`S` is a participant whose owner (`erg`) holds every part of it; `Some(s)`
+holds a whole `S` as its part, which holds an `Option[S]` again, so no value
+of `S` is ever complete. REQ-TYPE-0003 rejects it: a definition must stay
+layout-finite.
+
+A type now holds in place each field and payload that is not a view, and, of
+each generic type it holds in place, every type argument whose parameter that
+type holds in place: the arguments are put in place of the parameters.
+`Option[T]` and `Result[T, E]` hold their parameters in place; a generic struct
+holds the parameter of an `erg` or plain field; a parameter that only an `abs`
+field or an `Option[abs T]` mentions is not held in place. A view takes no
+part in the size: `Option[abs S]` holds the address of an `S` that an arena
+owns and the link only observes (`examples/arena_tree.act`), and an `abs`
+field holds an address. Both stay accepted, as before.
+
+An `abs` or `ins` field, or a payload written `abs L`, that names a
+declaration still closes a cycle through it: `struct S { abs o: S, }` and
+`struct W { s: S, } struct S { abs w: W, }` were rejected before and are
+rejected now. Its type arguments are behind the address and are not walked, so
+`struct S { abs o: Option[S], }` stays accepted. Whether a view field that
+names its own type directly should be accepted is a separate decision that
+this fix does not make.
+
+A fixed array `Array[T, N]` holds its `N` elements in place, so under
+REQ-TYPE-0003 its element type counts like a type argument held in place:
+`struct S { erg a: Array[S, 2], }`, `Array[Option[S], 2]`, an enum payload
+`Array[L, 3]`, a `struct Buf[T, N: Usize] { items: Array[T, N], }` used as
+`Buf[S, 2]`, and `Option[Array[S, 2]]`, `Result[Array[S, 2], Int]` or
+`Box[Array[S, 2]]` are rejected with `E1044`. An array of views,
+`Array[abs S, N]` or `Array[Option[abs S], N]`, holds addresses; an `abs`
+field of an array type holds an address; an array of a type that does not
+hold `S` holds no `S`. These stay accepted.
+
+### 2026-12-09: an assignment to a moved owner never reaches the value it moved (bug #235)
+
+```actus
+erg x = P { a: 1, };
+erg y = x;
+x = P { a: 2, };
+```
+
+`erg y = x;` hands the value of `x` to `y` (REQ-OWN-0024): `y` is the active
+owner of `P { a: 1 }` and `x` is moved. `x = P { a: 2, };` gives `x` a new
+value and makes it active again (REQ-OWN-0049); it releases nothing, because
+`x` holds nothing (REQ-CLEAN-0055). The value `y` owns takes no part in this
+action, so it must stay `P { a: 1 }`. It did not: `y.a` read 2 on both back
+ends.
+
+A move of a struct shares its storage instead of copying it, which is right as
+long as only one active owner uses that storage, and a moved owner never uses
+it again until it is assigned. The assignment of a struct literal to a whole
+owner wrote the new fields into the owner's storage, one by one, also when the
+owner was moved; that storage was the storage of `y`. A large struct, whose
+storage is a heap block of its own, was released twice, by `y` and by `x`, and
+after `drop(x)` the literal was written into the block the drop had released.
+An assignment from a call, another binding, an `if` or a `case` value, or a
+constructor already gave the owner the storage of the new value; only the
+struct literal was written in place.
+
+[REQ-CG-0024] An assignment to an owner whose value was moved or dropped
+builds the new value in storage of its own and gives the owner that storage;
+it never writes into the storage the owner had, which may belong to the owner
+its value moved to or may have been released. An assignment to an owner that
+holds its value may still write the new value into the owner's own storage,
+after the old value's owned fields are released (REQ-CLEAN-0021).
+
+Analysis records the span of every assignment to a moved or dropped owner in
+`SemanticModel::reviving_assignments`, and code generation builds a struct
+literal assigned at such a span like the value of a declaration. A move keeps
+sharing the storage, so no move copies a value; only the owner that receives a
+new value gets new storage. Every kind of struct is covered: a plain struct, a
+generic struct, a struct that owns a `Buffer` (released once, by its new owner)
+and a large struct, after a move into a binding, a field, a struct literal, an
+`Option`, a `Result`, an enum payload, an array element or a `dat` parameter,
+after `drop`, and inside every loop form together with the copy that the loop
+header makes of its carried values (REQ-CG-0023). No program changes its check
+result.
+
+### 2026-12-09: a struct literal reads its owner before it writes it (bug #245)
+
+```actus
+erg x = P { a: 1, b: 2, };
+x = P { a: x.b, b: x.a, };
+```
+
+The assignment is one action with one participant: `x`, the active owner
+(`erg`), is given a new value made from the value it holds. The fields the
+literal reads, `x.b` and `x.a`, are parts of the value `x` holds before the
+action; the new value replaces it only when the action ends (REQ-OWN-0026,
+REQ-CLEAN-0021). The program must print `2` and `1`. It printed `2` and `2` on
+both back ends: the literal was written field by field into the storage of
+`x`, so `b: x.a` read the field that `a: x.b` had already written. A nested
+field (`x = N { a: x.inner.b, inner: I { b: x.a, .. } }`) and an `Option` built
+from `x` before such an assignment were wrong the same way, and a large struct
+that owns a `Buffer` was released by the assignment before the new fields were
+written into the released heap block.
+
+[REQ-CG-0025] A struct literal assigned to a whole owner is built in storage of
+its own before the owner is written, so every field it reads, also a field of
+the owner itself, is read before any part of the owner changes. The owner then
+takes the new value, after the value it held was released as analysis planned.
+
+The owner takes the literal's storage, so the literal is not copied. Only a
+large struct (a heap block of its own) whose value owns nothing else keeps its
+block: the literal is copied into it and the literal's block is freed, because
+an assignment releases no heap block of a value that owns no resource. A
+literal assigned to a field (`h.p = P { a: h.p.b, .. }`) and an enum or a
+`Result` rebuilt from the value it held were already built before they were
+stored. No program changes its check result.
+
+### 2026-12-09: a value field leaves only with its struct (bug #251)
+
+`x = P { p: x.q, q: x.p, };` swaps two fields of `x` through a literal of the
+owner. With `erg` fields it is accepted and every value is released once; with
+value fields (no role) it was rejected with `E1010` "invalid dat argument
+`q`", a message that names neither the path nor the reason, and no `dat` is
+written in the program.
+
+The participants decide it. The action is the assignment: `x` is the `erg`
+destination, the literal reads the old value of `x`, the old value is
+released, the new one is stored (REQ-CLEAN-0036, REQ-CG-0025). Reading `x.q`
+by value hands `x.q` on, and only a participant can be handed on. An `erg`
+field is declared as a sub-owner that can leave its struct (2.2,
+REQ-OWN-0022): while the literal runs `x` is partly moved, and the assignment
+makes it whole before anything reads it. A value field is declared as part of
+its struct, not as a participant of its own (2.1, REQ-OWN-0020): it moves only
+with the whole struct. The role that lets the field take part on its own is
+written at the field, so the swap of value fields stays rejected and the
+message says where to write the role.
+
+[REQ-OWN-0084] A struct, enum, pack, array or buffer is not read by value out
+of a value field on its own: not into a binding, an argument, a literal field
+or a return, and not by a literal assigned to the same owner. It is rejected
+with `E1010`. A scalar value field is read as a value (ADR-0126) and is not
+affected.
+
+[REQ-DIAG-0023] The message names the path that is read, the struct that
+declares the field and the declaration that would let the field be handed on:
+`` `x.q` is a value field of `P`: it leaves only with the whole `P`; declare it
+`erg q: I` to hand it on ``.
+
+States, for `struct P { erg p: I, erg q: I, }` and
+`x = P { p: x.q, q: x.p, };`:
+
+```text
+before the statement:        x = Active
+while the literal is built:  x = PartiallyMoved { p, q }
+after the assignment:        x = Active          nothing was left to release
+```
+
+No program changes its check result; only the message of a move out of a
+value field changes. An owner whose `erg` fields were moved out by earlier
+statements can now be assigned a whole value as well (ADR-0132, 2026-12-09).
+
+### 2026-12-09: a view held by a temporary ends with the temporary (bug #101)
+
+`len(v: dat V { b: a, }); append(a, 1u8);` was rejected with `E1016`: the
+`abs` field of the literal froze `a` until the end of the block, although the
+literal was handed to `len` and nothing observed `a` after the call. The same
+held for an enum payload (`count(s: dat S.Held(a))`), a call result that can
+hold a view (`len(v: dat wrap(b: abs a))`) and a literal that a statement
+discards (`V { b: a, };`).
+
+The participants decide where the view ends. The literal makes a new
+participant, a holder that observes `a` in the role `abs`. It is handed to
+`len` in the role `dat`: from then on `len` owns it and releases it at its
+own exits (REQ-OWN-0039). `len` returns an `Int`, which cannot hold a view
+(REQ-VIEW-0021), and a view cannot leave `len` through its `dat` parameter
+(REQ-VIEW-0013). After the call no participant observes `a`, so `a` is
+mutable again. A holder that a statement discards is released at the end of
+that statement (REQ-CLEAN-0040), and its view ends there. The end stays where
+the text shows it, at the call or at the `;`, so no last-use analysis and no
+run-time state is needed.
+
+[REQ-VIEW-0099] A view held by a temporary, a struct literal, an enum
+constructor or a call result that no binding, field or element receives, ends
+when the temporary ends: after the call it is handed to with `dat` or `erg`,
+when that call's result cannot hold a view, or at the end of the statement
+that discards it. A temporary whose views another value receives, a call
+result that can hold them, a binding, a field or an element, keeps its
+sources frozen as long as that holder lives (REQ-VIEW-0020, REQ-VIEW-0023).
+
+States, for `println(int: len(v: dat V { b: a, })); append(a, 1u8);`:
+
+```text
+before the statement:     a = Active + Mutable
+while len runs:           a = Active + Frozen     the holder observes a, len owns it
+after the call to len:    a = Active + Mutable    the holder was released by len
+append(a, 1u8):           accepted
+```
+
+Newly accepted:
+
+- `println(int: len(v: dat V { b: a, })); append(a, 1u8);`
+- `erg n = len(v: dat V { b: a, }); drop(a);`
+- `V { b: a, }; append(a, 1u8);`
+- `println(int: count(s: dat S.Held(a))); append(a, 1u8);`
+- `println(int: len(v: dat wrap(b: abs a))); append(a, 1u8);`
+- the first of these in the body of a loop;
+- `if len(v: dat V { b: a, }) > 0 { append(a, 1u8); }`
+- `println(int: len(v: dat V { b: a, }) + grow(b: ins a));`
+
+Still rejected: a holder bound to a binding (`erg h = V { b: a, };`), stored
+in a field (`o.v = Option[V].Some(V { b: a, });`) or received from a call
+(`erg h = wrap(b: abs a);`) keeps `a` frozen to the end of the block, also
+after the binding is handed on (`len(v: dat h);`); a holder and a loan of its
+source in the same call (`both(v: dat V { b: a, }, x: ins a)`, `E1016`); a
+literal that views and moves the same source (`V2 { b: a, c: a, }`, `E1011`);
+and a binding declared before an `if` that takes a view in a branch.

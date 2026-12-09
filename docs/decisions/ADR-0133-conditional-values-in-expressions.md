@@ -189,3 +189,63 @@ tests/conditional_values_cli.rs cite.
   code generation".
 - **Reject every conditional value outside a binding.** It would reject forms
   that are correct today, such as `1 + if ...` with calls.
+
+## 2026-12-09: a `return` in an arm of a `case` value (bug #225)
+
+A `case` value with a block arm that returns, such as
+`erg x: Result[u8, Int] = case c { true => { return Ok(7); }, false => Ok(3), };`
+in a verb that returns `Result[i64, Int]`, was rejected by `check` with
+`E1026`: the `Ok` of the `return` was built at the type of the `case` instead
+of the verb's return type. A `return` leaves the verb whatever arm it stands
+in, so the arm takes no part in the value of the `case`, and its `return`
+hands the verb's result over. The normalization now builds it at the verb's
+return type (ADR-0136, REQ-TYPE-0015, REQ-CG-0015), so the conditional value
+is accepted in that position as REQ-CG-0011 says, and the lowering, which
+already treated such an arm as one that diverges, runs it on both back ends.
+
+## 2026-12-09: an arm of a conditional value that leaves (bug #226)
+
+`erg x: Result[u8, Int] = if c { return Ok(7); } else { Ok(3) };` passed
+`check` and stopped code generation with "if value branch requires a tail
+expression" on both back ends. The lowering of an `if` value accepted an arm
+without a value only as the `else` arm of an owner and only when it ended with
+`return`; the `then` arm, an arm of an `else if` chain, and an arm that ended
+with `break` or `continue` were lowered as arms with a value. The `case` value
+had the same gap for an arm that ends with `break` or `continue`, with "case
+value block requires a tail expression". In the role model the arm that leaves
+the verb or the loop is an alternative that does not take part in the value:
+when it is taken, its exit acts and the conditional hands nothing over; when
+it is not taken, it runs nothing (REQ-CG-0009). Every arm of an `if` value or a
+`case` value whose last statement is `return`, `break` or `continue` is now
+lowered as such an exit, from the state the scalars had before the
+conditional, and only the other arms meet at the merge (REQ-CG-0010,
+REQ-CG-0011). The forms covered are an `if` value in an owner, an assignment,
+an operand, an `else if` chain and the arm of another conditional value.
+Newly built: these programs, which `check` already accepted. No program
+changes from accepted to rejected.
+
+## 2026-12-09: the guard of an arm of a `case` value (bug #239)
+
+`erg r = case n { 5 if false => 2, _ => 3, };` printed 2 on both back ends. A
+`case` value that a binding or an assignment receives, and so every `case`
+value this ADR hoists into a binding (an operand, an argument, the value of a
+branch of an `if`), was lowered arm by arm on its pattern alone: the guard of
+an arm was never evaluated, and the first arm whose pattern matched was taken.
+A `case` in a `return` or as a statement already honoured the guard. The arm of
+a `case` value now evaluates its guard after binding its payload, as a `case`
+statement does, and a failed guard goes on to the next arm (REQ-OWN-0012); the
+arm that is not taken takes no part in the action (REQ-CG-0009). No language
+rule changes and `check` is unchanged; only the generated code of a guarded arm
+of a `case` value changes.
+
+## 2026-12-09: a guarded wildcard arm that is not the last (bug #240)
+
+`case m { _ if m != busy => 1, _ => 2, }` passed `check` and stopped code
+generation on both back ends with "enum case payload or pattern has no neutral
+lowering contract yet". Code generation matched a wildcard only as the last
+arm; a wildcard that stands before other arms has a guard, and was not lowered
+at all, in a `case` value, a `case` statement, a `return` or a loop. A wildcard
+now matches every subject wherever it stands, and its guard decides whether
+the arm is taken (REQ-PARSE-0001, REQ-OWN-0012), for an integer, an enum with
+or without payloads, an `Option` and a `Result` subject alike. Newly built:
+these programs, which `check` already accepted. No language rule changes.

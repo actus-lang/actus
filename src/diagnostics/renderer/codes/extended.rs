@@ -279,6 +279,13 @@ fn guard_semantic_message(kind: &SemanticErrorKind) -> Option<String> {
                 construct.paths()
             )
         }
+        SemanticErrorKind::HeldBranchMismatch { name, construct } => format!(
+            "{} leave `{name}` in different states: on one path it holds a fresh value that only \
+             `{name}` holds and that its scope releases, on another it only observes a value \
+             another owner holds; write the difference, for example an `erg` binding that owns \
+             the fresh value and an `abs` binding for the view",
+            construct.paths()
+        ),
         _ => return None,
     };
     Some(message)

@@ -32,8 +32,8 @@ failure.
 ### Two places for tests
 
 1. **Module tests** live in a `tests` directory inside the module's directory,
-   next to its facade: `src/ie/persistence/tests/*.act` tests the module
-   `ie::persistence` (`src/ie/persistence/persistence.act`).
+   next to its facade: `src/app/persistence/tests/*.act` tests the module
+   `app::persistence` (`src/app/persistence/persistence.act`).
 2. **Project tests** live in `tests/` at the project root. They test the
    program from outside.
 
@@ -135,11 +135,12 @@ finished. `ACTUS_TEST_KEEP_ARTIFACTS=1` keeps all of it and
 
 ### Names and filters
 
-A test is named by its directory and verb: `ie::persistence::accepts_header`
+A test is named by its directory and verb: `app::persistence::accepts_header`
 for a module test and `tests::accepts_header` for a project test. Names are
 unique because a directory has one namespace. `FILTER`, `--module`, `--file`,
-`--exact` and `--list` keep their meaning; `--module ie::persistence` selects
-that module's tests, and `--file` matches the test file's path.
+`--exact` and `--list` keep their meaning; `--module app::persistence` selects
+that module's tests, and `--file` matches the test file's path. A `--file`
+that selects no test file is an error (2026-12-09, REQ-CLI-0032 in ADR-0127).
 
 ## Consequences
 

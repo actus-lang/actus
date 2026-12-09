@@ -112,3 +112,123 @@ reverse.
 
 Rejected. One node for a value and for a rejected call keeps every reader
 deciding which one it holds, which is the second path this decision removes.
+
+## 2026-12-09: a contextual `Ok` or `Err` in the arm of an `if` value (bug #224)
+
+`return if c { Ok(5) } else { Err(2) };` was accepted by the analysis and
+failed in code generation on both back ends with the internal error "unit call
+`Ok` cannot produce a value". The normalization that builds a contextual `Ok`
+and `Err` as `Expr::Constructor` (REQ-TYPE-0015, REQ-CG-0015) passed the
+expected type into a `return`, an owner's initializer, a verb's argument and
+the arms of a `case` value, but not into the arms of an `if` value, into a
+value assigned to a binding, or into the arms of an `else if` statement, so an
+`Ok` there reached the back end as a call of a verb named `Ok`. The arm of an
+`if` value yields the value the whole `if` takes part with, so its `Ok` or
+`Err` is now built at the type that place expects, as in a `case` arm; a
+`return` inside such an arm, and in the arms of an `else if` statement, expects
+the verb's own return type; a value assigned to a binding is built at the
+binding's type. No program changes from accepted to rejected or back. A
+rejected payload in these places is now reported with `E1043`, the code that a
+mismatched payload in a `return` already had, instead of `E1025`.
+
+## 2026-12-09: a `return` in a block arm of a `case` value (bug #225)
+
+`erg x: Result[u8, Int] = case c { true => { return Ok(7); }, false => Ok(3), };`
+in a verb that returns `Result[i64, Int]` was rejected by `check` with `E1026`.
+`check` analyzes the normalized program, and the normalization passed the type
+the `case` is expected to be to every statement of a block arm, so the `Ok` of
+the `return` was built as a `Result[u8, Int]`. In the role model a `return`
+ends the verb's own action: whatever arm it stands in, the value it hands over
+is the verb's result, so it has the verb's return type. The block arm of a
+`case` value is now normalized like the arm of an `if` value: its value at the
+type of the `case`, every other statement, a `return` included, as a statement
+of the verb (REQ-TYPE-0015, REQ-CG-0015). The same arm with no expected type,
+`erg x = case c { true => { return Ok(7); }, false => 3, };`, built its `Ok`
+at no type and failed in code generation with "unit call `Ok` cannot produce a
+value"; it now builds. Newly accepted: a `return` with a contextual `Ok` or
+`Err` in a block arm of a `case` value whose expected type differs from the
+verb's return type. No program changes from accepted to rejected.
+
+## 2026-12-09: an `Ok` or `Err` assigned to a binding without a declared type (bug #227)
+
+`erg x = pick(c: true); x = Ok(5);` passed `check` and stopped code generation
+with the internal error "unit call `Ok` cannot produce a value". The
+normalization knew the type of a binding only from its annotation, so the
+assigned `Ok` had no expected type and stayed a call. In the role model the
+owner `x` is the participant that receives the value of its initializer; the
+verb it calls declares what it hands over, so that return type is the owner's
+type, and a value later assigned to the owner is built at it. The
+normalization now gives an owner without an annotation the type its
+initializer settles before analysis: the return type of the verb, the generic
+verb (with its generic arguments written or inferred from the types of its
+arguments) or the role method it calls, the type of another binding, a field,
+a struct literal, a constructor, or the first arm of a conditional value whose
+type is settled. A value assigned to a field, and the value of a field in a
+struct literal, are built at the field's declared type, with the generic
+arguments of the struct in place of its parameters, as in
+`G[Int] { r: Ok(1) }` for `struct G[T] { erg r: Result[T, Int], }`
+(REQ-TYPE-0015, REQ-CG-0015). A type that the declarations do not settle is not used, and the
+binding keeps what the normalization knew before.
+
+Newly accepted: an owner without an annotation that reuses the name of an
+annotated owner of another `Result` type whose scope has ended, such as
+`if c { erg x: Result[u8, Int] = Ok(1); drop(x); } erg x = pick(c: true); x = Ok(5);`.
+`check` rejected it with `E1027`, because the normalization kept the type of
+the ended owner. No program changes from accepted to rejected. `Some` is not a
+contextual constructor, so `x = Option[Int].Some(5);` is written in full and
+was not affected.
+
+## 2026-12-09: the spans of a type argument in the dotted spelling (bug #179)
+
+In `Result[Int, Option[Fault]].Ok(1)` the parser recorded the target as the
+flattened spelling `Result[Int,Option[Fault]]` with the span of `Result`, so
+a diagnostic about `Fault` pointed at `Result`: `E1119` when only a plain
+import supplies `Fault` (REQ-MOD-0002 places it at the spelling) and `E1023`
+when no declaration does. The dotted call and the field access now also carry
+the type application as written, with the span of each type argument at every
+depth, and the type of the constructor keeps those spans (REQ-TYPE-0015). The
+same fix covers the other places where a type argument lost its span: the
+declared type of an owner and the generic arguments of a call are checked for
+`E1119` at their spelling, and `E1109` reports a private type written as a type
+argument of an owner's type, a cast or a generic call at that type. The type
+itself, outside any type argument, keeps the span it had. Only spans change; no
+program changes from accepted to rejected or back, and no code or message
+changes.
+
+## 2026-12-09: an argument of a generic verb takes its instantiated type (bug #238)
+
+```actus
+verb give[T](dat t: T) -> T { return t; }
+erg r = give[Result[Int, Int]](t: dat Ok(5));
+```
+
+The call hands `Ok(5)` to `give` as `dat t`, and the call's generic argument
+says what `t` is: a `Result[Int, Int]`. The normalization that builds a
+contextual `Ok` and `Err` as `Expr::Constructor` (REQ-CG-0015) looked the
+parameters of a call up by the callee's name, which for a call with generic
+arguments is the name after the type application (`give[Result[Int, Int]]`),
+found none, and passed no expected type, so the `Ok` reached code generation as
+a call of a verb named `Ok` and failed with "unit call `Ok` cannot produce a
+value". The normalization now gives each argument the type of its parameter
+with the call's generic arguments in place of the generic parameters or,
+without them, with the types the other arguments settle; a parameter whose type
+still names an unbound generic parameter has no expected type, as before. A
+generic argument may name a generic parameter of the calling verb, such as `T`
+in `give[Result[T, Int]](t: dat Ok(t))` inside a generic verb; the `T` of the
+callee is still bound by it, so the argument expects `Result[T, Int]`.
+Analysis already accepted these programs; no program changes its check result.
+
+## 2026-12-09: the span of a loop binding's type (bug #243)
+
+The declared type of a loop binding, `for erg i: Option[Fault] in 0 .. 3`, was
+kept only as its flattened spelling, so `E1119` about `Fault` pointed at the
+binding's role, `erg`, and the visibility check did not look at the type at
+all. The binding now also keeps the type as written, with the span of the type
+and of each type argument, as the declared type of an owner does since bug
+#179. `E1119` (REQ-MOD-0002) reports the type and each argument at its
+spelling, at every depth, in `for` over a range and over an array, and a
+private type of an imported module written in that type is `E1109`
+(REQ-MOD-0020) at its spelling, in both spellings, `Secret` and `m::Secret`.
+Before, that program was rejected with `E1025`, because a range binding of a
+type that is not an integer is a type mismatch; it is now rejected first with
+`E1109`. No program changes from accepted to rejected or back.

@@ -6,6 +6,7 @@ mod resources;
 mod returns;
 mod temporaries;
 mod validation;
+mod view_field_paths;
 mod view_lifetimes;
 mod view_reads;
 

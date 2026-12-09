@@ -45,19 +45,19 @@ paths bypassing `config/config.act` remain invalid.
 ## Public interface
 
 ```act
-// src/config/config.act
+# src/config/config.act
 open values;
 open limits;
 ```
 
 ```act
-// src/config/values.act
+# src/config/values.act
 open const DEFAULT_THRESHOLD: u8 = 30u8;
-open const BRAIN_VERSION: u16 = 1u16;
+open const FORMAT_VERSION: u16 = 1u16;
 ```
 
 ```act
-// package source
+# package source
 import config;
 
 verb threshold() -> u8 {
@@ -114,7 +114,7 @@ Costs:
 
 This ADR does not introduce mutable globals, runtime dependency injection,
 implicit imports, wildcard exports, target-specific configuration syntax, or
-AIE-specific language constructs.
+application-specific language constructs.
 
 ## Contract fixtures
 

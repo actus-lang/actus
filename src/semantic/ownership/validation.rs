@@ -115,6 +115,8 @@ impl Analyzer {
     /// source is consumed as for an `erg` binding.
     /// REQ-OWN-0029: the source of a value stored into an owning slot moves, whether the type holds
     /// a resource or only plain data.
+    /// REQ-OWN-0083: a plain field of a type parameter's type is moved out like one of an aggregate
+    /// type, which is rejected.
     pub(in crate::semantic) fn consume_owned_source(
         &mut self,
         expression: &Expr,
@@ -124,7 +126,7 @@ impl Analyzer {
         self.reject_move_out_of_view(expression, span)?;
         if matches!(expression, Expr::FieldAccess { .. })
             && self.root_binding_index(expression).is_some()
-            && self.is_move_only_aggregate(expression)
+            && self.moves_as_owned_value(expression)
         {
             return self.move_dat_argument(expression, span, cause);
         }
@@ -182,7 +184,10 @@ impl Analyzer {
     /// nothing: the assignment records no release and only revives it.
     /// REQ-OWN-0049: the assignment makes a moved or dropped binding active again.
     /// REQ-CLEAN-0055: such an assignment releases nothing.
+    /// REQ-CLEAN-0085: one to a partly moved owner releases the fields it still owns.
     /// REQ-CLEAN-0068: an arena binding keeps its provenance and the arena it replaces is released.
+    /// REQ-CG-0024: the assignment to a moved or dropped owner is recorded, so that code
+    /// generation builds the new value in storage of its own.
     pub(in crate::semantic) fn replace_owned_value(&mut self, index: usize, span: SourceSpan) {
         let binding = &self.model.bindings[index];
         if !matches!(binding.role, Role::Erg | Role::Dat) {
@@ -200,6 +205,9 @@ impl Analyzer {
         };
         let released = moved_fields.filter(|_| holds_resource);
         let was_owned = matches!(binding.ownership, OwnershipState::Active);
+        if matches!(binding.ownership, OwnershipState::Moved | OwnershipState::Dropped) {
+            self.model.reviving_assignments.push(span);
+        }
         if let Some(moved_fields) = released {
             self.model.replacement_drops.push(crate::semantic::model::ExplicitDrop {
                 binding_index: index,
@@ -224,12 +232,15 @@ impl Analyzer {
         }
     }
 
-    /// REQ-VIEW-0056: an `ins` loan cannot initialize an owner.
+    /// REQ-VIEW-0056: an `ins` loan cannot initialize an owner. REQ-VIEW-0091, REQ-VIEW-0059,
+    /// REQ-VIEW-0094, REQ-OWN-0005: neither can an `abs` view (a `raw_slice` result, a verb's `abs`
+    /// result, an `if` or `case` with a branch that yields a view) or a `ref` borrow.
     fn validate_owner_source(
         &self,
         expression: &Expr,
         span: SourceSpan,
     ) -> Result<Option<(usize, String)>, SemanticError> {
+        self.reject_view_as_owner(expression, span)?;
         let Expr::Identifier { name, span: identifier_span } = expression else { return Ok(None) };
         if self.is_constant_name(name) || self.is_const_generic_parameter(name) {
             return Ok(None);
@@ -310,13 +321,12 @@ impl Analyzer {
     }
 
     /// Checks that a whole assignment to the binding `index` is allowed. A
-    /// binding whose value was moved or dropped passes the ownership check,
-    /// because the assignment reads nothing and gives the binding a new
-    /// value; every other check is the one of a live binding: not `abs`, not
-    /// frozen. A partially moved binding is still rejected (ADR-0132 leaves
-    /// that rule unchanged). Only `visit_assignment` calls it, so every other
+    /// binding whose value was moved, moved in part or dropped passes the
+    /// ownership check, because the assignment reads nothing and gives the
+    /// binding a new value; every other check is the one of a live binding:
+    /// not `abs`, not frozen. Only `visit_assignment` calls it, so every other
     /// write to a moved binding stays rejected by `ensure_mutable`.
-    /// REQ-OWN-0049: a moved or dropped binding can be assigned like a live one.
+    /// REQ-OWN-0049: a moved, partly moved or dropped binding can be assigned like a live one.
     /// REQ-VIEW-0047: a frozen binding is still rejected.
     pub(in crate::semantic) fn ensure_assignable(
         &self,
@@ -326,7 +336,7 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         if !matches!(
             self.model.bindings[index].ownership,
-            OwnershipState::Moved | OwnershipState::Dropped
+            OwnershipState::Moved | OwnershipState::PartiallyMoved { .. } | OwnershipState::Dropped
         ) {
             self.ensure_readable(index, name, span)?;
         }

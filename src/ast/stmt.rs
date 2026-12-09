@@ -15,6 +15,10 @@ pub struct ForBinding {
     pub role: Role,
     pub name: String,
     pub ty: Option<String>,
+    /// The type `ty` spells, as written: unresolved, with the source spans of
+    /// the type and of each of its arguments, which the spelling does not keep,
+    /// so that a diagnostic about a type argument points at it (BUG-0243).
+    pub written_type: Option<super::decl::TypeName>,
     pub span: SourceSpan,
 }
 

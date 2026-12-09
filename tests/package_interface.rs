@@ -10,8 +10,10 @@ use actus::configuration::Version;
 use actus::integrity::sha256_checksum;
 use actus::package_interface::{
     ChangeKind, InterfaceChange, PackageInterface, VersionStep, change_step, compare_interfaces,
-    package_interface, release_step, required_step,
+    release_step, required_step,
 };
+use actus::publication::published_version_interface;
+use actus::registry::RegistryContext;
 
 /// An edit of the text of a source file.
 type Edit = fn(&str) -> String;
@@ -29,6 +31,12 @@ impl Package {
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
+        fs::create_dir_all(&root).expect("create the package");
+        fs::write(
+            root.join("Actus.toml"),
+            "[package]\nname = \"figures\"\nversion = \"1.0.0\"\nkind = \"library\"\n",
+        )
+        .expect("write the manifest");
         for (relative, text) in files {
             let path = root.join(relative);
             fs::create_dir_all(path.parent().expect("parent")).expect("create directory");
@@ -38,7 +46,11 @@ impl Package {
     }
 
     fn interface(&self) -> PackageInterface {
-        package_interface(&self.root.join("src")).unwrap_or_else(|error| panic!("{error}"))
+        published_version_interface(
+            &self.root.join("Actus.toml"),
+            &RegistryContext::new(None, true),
+        )
+        .unwrap_or_else(|error| panic!("{error}"))
     }
 }
 
@@ -103,14 +115,14 @@ fn kinds(changes: &[InterfaceChange]) -> Vec<ChangeKind> {
 #[test]
 fn the_interface_text_has_one_line_for_every_kind_of_public_declaration() {
     let text = shapes(|text| text.to_owned()).interface().text();
-    let expected = "actus-interface 1\n\
-        const shapes::LIMIT: Int\n\
-        enum shapes::Shape { Dot, Line(Int), Box { width: Int, height: Int } }\n\
-        perform shapes::Sink for Point { verb put(ins self: Point, dat value: Int) -> Int effects(filesystem); verb size(abs self: Point) -> Int }\n\
-        role shapes::Sink { verb put(ins self: Point, dat value: Int) -> Int effects(filesystem); verb size(abs self: Point) -> Int }\n\
-        struct shapes::Point { erg x: Int, erg y: Int }\n\
-        verb shapes::archive(dat log: Buffer, abs name: String) -> Int effects(blocking, filesystem)\n\
-        verb shapes::area(abs shape: Shape) -> Int\n";
+    let expected = "actus-interface 2\n\
+        const shapes::LIMIT: builtin::Int\n\
+        enum shapes::Shape { Dot, Line(builtin::Int), Box { width: builtin::Int, height: builtin::Int } }\n\
+        perform figures::shapes::Sink for figures::shapes::Point { verb put(ins self: figures::shapes::Point, dat value: builtin::Int) -> builtin::Int effects(filesystem); verb size(abs self: figures::shapes::Point) -> builtin::Int }\n\
+        role shapes::Sink { verb put(ins self: figures::shapes::Point, dat value: builtin::Int) -> builtin::Int effects(filesystem); verb size(abs self: figures::shapes::Point) -> builtin::Int }\n\
+        struct shapes::Point { erg x: builtin::Int, erg y: builtin::Int }\n\
+        verb shapes::archive(dat log: builtin::Buffer, abs name: builtin::String) -> builtin::Int effects(blocking, filesystem)\n\
+        verb shapes::area(abs shape: figures::shapes::Shape) -> builtin::Int\n";
     assert_eq!(text, expected, "a private verb is not part of the interface");
 }
 
@@ -121,7 +133,7 @@ fn the_hash_is_the_sha256_of_the_text_and_is_stable() {
     assert_eq!(interface.hash(), sha256_checksum(interface.text().as_bytes()));
     assert_eq!(
         interface.hash(),
-        "sha256:e0620e0fbd6171adc7c9ac1083013fcc2bf81534fae236585b538556d03605c1"
+        "sha256:dade0f4bd849eb40249e0035d94390f6d94fdac90a52a9a373a5d8af6575eb35"
     );
     assert_eq!(interface.hash(), shapes(|text| text.to_owned()).interface().hash());
 }
@@ -169,8 +181,8 @@ fn modules_that_are_files_and_directories_are_both_part_of_the_interface() {
         ("src/main.act", "open verb main() -> Int { return 0; }\n"),
     ]);
     let text = package.interface().text();
-    assert!(text.contains("verb codec::encode(abs value: Int) -> Int"), "{text}");
-    assert!(text.contains("verb wire::frame(abs value: Int) -> Int"), "{text}");
+    assert!(text.contains("verb codec::encode(abs value: builtin::Int) -> builtin::Int"), "{text}");
+    assert!(text.contains("verb wire::frame(abs value: builtin::Int) -> builtin::Int"), "{text}");
     assert!(!text.contains("main"), "the entry file is not a module: {text}");
 }
 
@@ -178,9 +190,13 @@ fn modules_that_are_files_and_directories_are_both_part_of_the_interface() {
 #[test]
 fn a_module_that_cannot_be_read_names_itself() {
     let package = Package::new(&[("src/broken/broken.act", "open verb nothing( {\n")]);
-    let error = package_interface(&package.root.join("src")).expect_err("a syntax error");
-    assert_eq!(error.module, "broken");
-    assert!(error.to_string().starts_with("module `broken`: "), "{error}");
+    let error = published_version_interface(
+        &package.root.join("Actus.toml"),
+        &RegistryContext::new(None, true),
+    )
+    .expect_err("a syntax error");
+    assert_eq!(error.gate(), "interface");
+    assert!(error.to_string().contains(": module `broken`: "), "{error}");
 }
 
 /// REQ-PKG-0049

@@ -13,7 +13,7 @@ Nested call parsing and typed branch joins remain Gates 23.4 and 23.5.
 ## Current inventory
 
 The parser already consumes selector chains such as
-`fabric.columns[source_idx].axon_0` as nested expression nodes. Assignment
+`fabric.columns[source_idx].link_0` as nested expression nodes. Assignment
 conversion currently has three statement variants (`Assignment`,
 `FieldAssignment`, and `IndexAssignment`) and a separate recursive
 `CompoundAssignmentTarget`. This duplicates place classification across the

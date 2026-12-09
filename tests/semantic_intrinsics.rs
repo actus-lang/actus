@@ -1,5 +1,5 @@
 use actus::ast::{
-    BuiltinType, IntrinsicKind, PrimitiveType, RegistryStatus, lookup_builtin_type,
+    BuiltinType, IntrinsicKind, PrimitiveType, RegistryStatus, Role, lookup_builtin_type,
     lookup_call_intrinsic, lookup_intrinsic, primitive_type,
 };
 use actus::lexer::scan;
@@ -13,6 +13,36 @@ fn analyze_source(
     assert!(errors.is_empty(), "unexpected lexer errors: {errors:?}");
     let program = parse(tokens).expect("source should parse");
     analyze(&program)
+}
+
+/// Every parameter of the intrinsic table has a role entry, the role that a
+/// call writes for it or none for a scalar value.
+///
+/// BUG-0259
+#[test]
+fn intrinsic_registry_gives_every_parameter_its_role() {
+    let names = [
+        "append",
+        "buffer_length",
+        "crc32",
+        "crc32_matches",
+        "validate_fixed_frame",
+        "copy",
+        "print",
+        "eprint",
+        "println",
+        "eprintln",
+        "flush",
+        "drop",
+        "size_of",
+        "align_of",
+    ];
+    for name in names {
+        let spec = lookup_intrinsic(name).expect("intrinsic").spec();
+        assert_eq!(spec.roles.len(), spec.parameters.len(), "{name}");
+    }
+    assert_eq!(IntrinsicKind::Append.spec().roles, &[Some(Role::Ins), None]);
+    assert_eq!(IntrinsicKind::Copy.spec().roles, &[Some(Role::Abs)]);
 }
 
 #[test]

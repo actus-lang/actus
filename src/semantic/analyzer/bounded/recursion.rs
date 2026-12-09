@@ -167,8 +167,8 @@ impl Analyzer {
     /// a payload or not.
     fn bounded_expr_cost(&self, expression: &Expr) -> Result<Cost, SemanticError> {
         let cost = match expression {
-            Expr::Call { callee, arguments, .. } => {
-                call_cost(self, callee, arguments_cost(self, arguments)?)
+            Expr::Call { callee, arguments, span, .. } => {
+                call_cost(self, callee, *span, arguments_cost(self, arguments)?)
             }
             Expr::Constructor { arguments, .. } => arguments_cost(self, arguments)?,
             Expr::If { condition, then_branch, else_branch, .. } => {
@@ -286,8 +286,14 @@ fn arguments_cost(
     })
 }
 
-fn call_cost(analyzer: &Analyzer, callee: &str, arguments: Cost) -> Cost {
-    let Some(signature) = signature_for_call(analyzer, callee) else {
+/// REQ-EFF-0004, BUG-0204: the cost of a call is the contract of the
+/// declaration it resolved to: the role method that a call `name(self: ROLE x,
+/// ...)` takes (REQ-TYPE-0012), otherwise the verb of that name. A call that
+/// names no declaration (an intrinsic) costs one call of depth one.
+fn call_cost(analyzer: &Analyzer, callee: &str, span: SourceSpan, arguments: Cost) -> Cost {
+    let role_method =
+        analyzer.receiver_call_signatures.get(&(span.start, span.end, callee.to_owned()));
+    let Some(signature) = role_method.or_else(|| signature_for_call(analyzer, callee)) else {
         return Cost {
             calls: arguments.calls.saturating_add(1),
             call_depth: arguments.call_depth.saturating_add(1),

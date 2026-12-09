@@ -470,3 +470,29 @@ fn two_structs_of_one_spelled_name_have_their_own_layouts() {
     assert_eq!(layout("left::Header"), Some(BackendLayout { size: 4, alignment: 4 }));
     assert_eq!(layout("right::Header"), Some(BackendLayout { size: 8, alignment: 4 }));
 }
+
+/// REQ-CG-0021
+#[test]
+fn a_view_return_fills_a_slot_of_the_caller_unless_a_c_function_returns_it() {
+    let source = "verb head(abs input: Buffer) -> abs Buffer { return input; } \
+                  unsafe extern \"C\" verb view_of(abs input: Buffer) -> abs Buffer;";
+    let program = parse(scan(source).0).expect("view return fixture should parse");
+    let layouts = ProgramLayouts::new(&program, "test", "test", "root");
+    let crate::ast::TopLevelDecl::Verb(verb) = &program.declarations[0] else { panic!() };
+    let crate::ast::TopLevelDecl::ExternalVerb(c) = &program.declarations[1] else { panic!() };
+    let slot = BackendReturnMode::ReturnSlot { layout: BackendLayout { size: 24, alignment: 8 } };
+    let verb = super::super::signature::lower_verb_signature("test", verb, &layouts).unwrap();
+    assert_eq!(
+        (verb.return_value.ty, verb.return_value.passing),
+        (BackendValueType::Pointer, slot.clone())
+    );
+    let imported_c = crate::ast::ExternalVerbDecl { module_import: true, ..c.clone() };
+    let provider = Some("actus_mod_4_views".to_owned());
+    let imported_verb =
+        crate::ast::ExternalVerbDecl { provider_namespace: provider, ..imported_c.clone() };
+    let direct = BackendReturnMode::Direct;
+    for (external, expected) in [(c, &direct), (&imported_c, &direct), (&imported_verb, &slot)] {
+        let lowered = super::declarations::lower_external_signature(external, &layouts).unwrap();
+        assert_eq!(&lowered.return_value.passing, expected, "{:?}", external.provider_namespace);
+    }
+}

@@ -63,7 +63,7 @@ implicit exception or sentinel-value path represents a Region failure.
 
 ## Read and write
 
-```actus
+```actus fragment
 open verb region_read[T](
     abs region: Region[T],
     erg index: u64,
@@ -85,7 +85,7 @@ resident element and makes the region dirty until publish or cancel.
 
 ## Bounded range access
 
-```actus
+```actus fragment
 open verb region_read_range[T](
     abs region: Region[T],
     erg start_index: u64,
@@ -118,7 +118,7 @@ boundary, copying follows memmove semantics.
 
 ## Lifecycle
 
-```actus
+```actus fragment
 open verb region_publish[T](ins region: Region[T]) -> Result[u64, RegionError];
 open verb region_cancel[T](ins region: Region[T]) -> Result[Int, RegionError];
 open verb region_close[T](ins region: Region[T]) -> Result[Int, RegionError];
@@ -161,7 +161,7 @@ unknown cleanup without dereferencing an invalid pointer.
 
 ## Window inspection and remapping
 
-```actus
+```actus fragment
 open verb region_logical_length[T](abs region: Region[T]) -> Result[u64, RegionError];
 open verb region_window_start[T](abs region: Region[T]) -> Result[u64, RegionError];
 open verb region_window_count[T](abs region: Region[T]) -> Result[u64, RegionError];

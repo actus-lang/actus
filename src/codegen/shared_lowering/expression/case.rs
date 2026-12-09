@@ -108,6 +108,76 @@ fn bind_enum_field(
     provider.bind_owner(binding, result, None, span, instructions)
 }
 
+/// BUG-0220: the `Err` value that a `?` returns from the verb, in the layout of
+/// `return_type`, the verb's own `Result`. The `Result` that `source` holds may have another `Ok`
+/// type, and so another size and another offset of the `Err` payload: its payload is then moved
+/// out of `source` once and into a new `Err` of the verb's layout, which leaves `source` holding
+/// nothing to release. A `source` of the verb's own layout is returned as it is.
+pub(super) fn lower_try_error_value(
+    provider: &mut SharedExpressionProvider<'_>,
+    source: BackendValueId,
+    return_type: Option<BackendValueType>,
+    span: SourceSpan,
+    instructions: &mut Vec<BackendInstruction>,
+) -> Result<BackendValueId, BackendContractError> {
+    let Some(BackendValueType::Enum { layout }) = return_type else { return Ok(source) };
+    if provider.value_type(source) == return_type {
+        return Ok(source);
+    }
+    let payload = try_error_payload(provider, source, span, instructions)?;
+    let result = provider.allocate();
+    provider.remember_value(result, BackendValueType::Enum { layout });
+    if let Some((_, payload_type)) = payload {
+        provider.remember_enum_payload(result, 1, payload_type);
+    }
+    instructions.push(BackendInstruction::EnumConstruct {
+        result,
+        discriminant: 1,
+        payload: payload.map(|(value, _)| value),
+        layout,
+        payload_type: payload.map(|(_, payload_type)| payload_type),
+        span,
+    });
+    Ok(result)
+}
+
+/// Moves the `Err` payload out of the `Result` that `source` holds, with its type; `None` for an
+/// `Err` that carries no value (`Void`).
+fn try_error_payload(
+    provider: &mut SharedExpressionProvider<'_>,
+    source: BackendValueId,
+    span: SourceSpan,
+    instructions: &mut Vec<BackendInstruction>,
+) -> Result<Option<(BackendValueId, BackendValueType)>, BackendContractError> {
+    let layout = neutral_enum_layout(provider, source, span)?;
+    let fields = provider
+        .nominal_type(source)
+        .and_then(|type_name| provider.enum_variant_payload_fields(type_name, "Err"))
+        .ok_or_else(|| unsupported(span, "try Err payload fields"))?;
+    let field = match fields.as_slice() {
+        [] => return Ok(None),
+        [field] if field.ty.name == "Void" => return Ok(None),
+        [field] => field,
+        _ => return Err(unsupported(span, "try Err payload shape")),
+    };
+    let payload_type = provider
+        .backend_value_type(&field.ty)
+        .ok_or_else(|| unsupported(span, "try Err payload type"))?;
+    let payload = provider.allocate();
+    provider.remember_value(payload, payload_type);
+    provider.remember_nominal_type(payload, field.ty.clone());
+    instructions.push(BackendInstruction::EnumPayloadBinding {
+        result: payload,
+        subject: source,
+        layout,
+        payload_type,
+        payload_offset: field.offset,
+        mode: BackendCaseMode::Dat,
+        span,
+    });
+    Ok(Some((payload, payload_type)))
+}
+
 fn enum_case_discriminant(
     provider: &SharedExpressionProvider<'_>,
     subject: BackendValueId,

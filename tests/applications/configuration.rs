@@ -94,7 +94,7 @@ open values;
     fs::write(
         root.join("src/config/values.act"),
         r#""""The magic number that the worker module reads."""
-open const BRAIN_MAGIC: u32 = 42u32;
+open const FORMAT_MAGIC: u32 = 42u32;
 "#,
     )
     .expect("write configuration values");
@@ -111,7 +111,7 @@ open api;
         r#"import { open config };
 
 """Return the configured magic number as an integer."""
-open verb read_magic() -> Int { return BRAIN_MAGIC as Int; }
+open verb read_magic() -> Int { return FORMAT_MAGIC as Int; }
 "#,
     )
     .expect("write worker implementation");
@@ -124,7 +124,7 @@ open verb read_magic() -> Int { return BRAIN_MAGIC as Int; }
 
 #[test]
 fn nested_imported_module_can_lower_a_configuration_constant() {
-    let source = "import { open aie };\n\"\"\"Entry point that returns the result of read_magic, which lowers a configuration constant inside the imported worker module.\"\"\"\nverb main() -> Int { return read_magic(); }\n";
+    let source = "import { open app };\n\"\"\"Entry point that returns the result of read_magic, which lowers a configuration constant inside the imported worker module.\"\"\"\nverb main() -> Int { return read_magic(); }\n";
     let (root, input, output) = project("config-nested-imported-module", source);
     fs::create_dir_all(root.join("src/config")).expect("create configuration directory");
     fs::write(
@@ -137,31 +137,31 @@ open values;
     fs::write(
         root.join("src/config/values.act"),
         r#""""The magic number that the worker module reads."""
-open const BRAIN_MAGIC: u32 = 42u32;
+open const FORMAT_MAGIC: u32 = 42u32;
 "#,
     )
     .expect("write configuration values");
-    fs::create_dir_all(root.join("src/aie/persistence")).expect("create nested module");
+    fs::create_dir_all(root.join("src/app/persistence")).expect("create nested module");
     fs::write(
-        root.join("src/aie/aie.act"),
+        root.join("src/app/app.act"),
         r#""""Re-export the persistence module."""
 open persistence;
 "#,
     )
-    .expect("write aie facade");
+    .expect("write app facade");
     fs::write(
-        root.join("src/aie/persistence/persistence.act"),
+        root.join("src/app/persistence/persistence.act"),
         r#""""Re-export the serialization declarations."""
 open serialization;
 "#,
     )
     .expect("write persistence facade");
     fs::write(
-        root.join("src/aie/persistence/serialization.act"),
+        root.join("src/app/persistence/serialization.act"),
         r#"import { open config };
 
 """Return the configured magic number as an integer."""
-open verb read_magic() -> Int { return BRAIN_MAGIC as Int; }
+open verb read_magic() -> Int { return FORMAT_MAGIC as Int; }
 "#,
     )
     .expect("write serialization implementation");

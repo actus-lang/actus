@@ -20,7 +20,7 @@ and `remaining_bytes` are preferable.
 
 Actus documentation strings use triple double quotes:
 
-```act
+```act fragment
 """Encode one bounded frame without allocating a second payload buffer."""
 verb encode_frame(abs payload: Buffer) -> Result[Int, EncodeError] {
     ...
@@ -40,8 +40,11 @@ the implementation does now, not what a future design may promise.
 Actus uses `#` for ordinary source comments. Comment-only lines and inline
 `#` comments are ignored by the source-size conformance metric. Triple-quoted
 `""" ... """` blocks are documentation strings, not ordinary comments; they
-remain part of the measured source and must be preserved for documentation
-validation. Rust source keeps its normal `//` and `/* ... */` comment rules.
+must be preserved for documentation validation, but they are not counted by
+the source-size metric either, single-line or multi-line, so a complete
+docstring never pushes a file or verb over its limit. Code on the same line as
+a closing `"""` still counts (ADR-0048). Rust source keeps its normal `//` and
+`/* ... */` comment rules.
 
 #### Structured verb contracts
 
@@ -50,7 +53,7 @@ string may begin with the exact marker `contract:`. The compiler stores the
 following named sections as documentation metadata and exposes them to the
 formatter, semantic model, hover, completion, and signature-help tools:
 
-```act
+```act fragment
 """
 contract:
 purpose:
@@ -124,7 +127,7 @@ complete AST, stores its UTF-8 bytes with a trailing null byte in a module-local
 existing String ABI and `std::io` text bridge remain unchanged.
 
 The collector traverses string-bearing expressions in declarations, returns,
-assignments, compound assignments, calls, method calls, field access, indexes,
+assignments, compound assignments, calls, field access, indexes,
 casts, aggregates, loops, nested blocks, `if` blocks, `else if` branches, and
 all `case` forms including subjects, guards, expression bodies, and block
 bodies. An agent must not add a special-case collector for a project or domain

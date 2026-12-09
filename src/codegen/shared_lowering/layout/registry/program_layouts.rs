@@ -136,6 +136,10 @@ impl<'program> ProgramLayouts<'program> {
         self.normalize_type_name(type_name).canonical_lookup_key()
     }
 
+    /// REQ-CG-0022, BUG-0228: the neutral layout of every type that analysis
+    /// accepts as a value: a scalar, a handle, an array, a struct, a pack, a
+    /// declared enum, `Option[T]` and `Result[T, E]`, so a struct field, an
+    /// array element or an enum payload of any of them is stored by value.
     pub(super) fn type_layout(
         &self,
         type_name: &TypeName,
@@ -171,7 +175,10 @@ impl<'program> ProgramLayouts<'program> {
             return self.array_layout(type_name, visiting);
         }
         if type_name.name == "Option" && type_name.arguments.len() == 1 {
-            return self.enum_layout_for(type_name).map(|layout| layout.layout);
+            return self.generic_option_layout(type_name, visiting).map(|layout| layout.layout);
+        }
+        if type_name.name == "Result" && type_name.arguments.len() == 2 {
+            return self.stored_result_layout(type_name, visiting);
         }
         if self
             .structs
@@ -187,6 +194,21 @@ impl<'program> ProgramLayouts<'program> {
             return self.type_layout(pack.storage.type_name(), visiting);
         }
         self.struct_layout(&type_name.name, visiting)
+    }
+
+    /// REQ-CG-0022, BUG-0228: a `Result` stored by value in a field, an element
+    /// or a payload has a layout only when both of its payloads have one, so a
+    /// payload that holds the struct being laid out leaves that struct without
+    /// a layout instead of a layout too small for the payload.
+    fn stored_result_layout(
+        &self,
+        type_name: &TypeName,
+        visiting: &mut Vec<String>,
+    ) -> Option<BackendLayout> {
+        for argument in type_name.arguments.iter().filter(|argument| argument.name != "Void") {
+            self.payload_storage_layout(argument, visiting)?;
+        }
+        self.result_layout(type_name, visiting).map(|layout| layout.layout)
     }
 
     fn struct_layout(&self, name: &str, visiting: &mut Vec<String>) -> Option<BackendLayout> {

@@ -11,6 +11,9 @@ pub(crate) struct ScopeFrame {
     pub(crate) borrow_ids: Vec<usize>,
     pub(crate) declaration_indices: Vec<usize>,
     pub(crate) payload_cleanup: Vec<(usize, String, String, String)>,
+    /// The `abs` bindings of this scope that hold a fresh owner nothing else owns: their whole
+    /// value is that owner on every path. REQ-CLEAN-0082, REQ-CLEAN-0024
+    pub(crate) held_values: Vec<usize>,
     /// Names declared in the closed branch scopes of an `if` directly inside
     /// this scope. They own nothing here any more (their branch released
     /// them) and may be declared again, but they still resolve for the type
@@ -48,6 +51,10 @@ pub(crate) struct Analyzer {
     /// it at every `break` that targets it. The state after the loop is the
     /// join of these (ADR-0016).
     pub(crate) loop_break_ownership: Vec<Vec<Vec<crate::semantic::state::OwnershipState>>>,
+    /// For each enclosing loop, the names that its body assigns whole before
+    /// any other use, so a move of one of them is never used by the next
+    /// iteration: the loop only leaves it in two states (BUG-0246).
+    pub(crate) loop_assigned_first: Vec<HashSet<String>>,
     /// The span of the latest move or drop of each binding, for the diagnostic
     /// that reports a move carried into the next loop iteration.
     pub(crate) ownership_change_spans: HashMap<usize, SourceSpan>,
@@ -68,6 +75,12 @@ pub(crate) struct Analyzer {
     /// binding that holds it, which is not always the scope that stored it
     /// (ADR-0046 2.3). A branch join gives them back after it.
     pub(crate) holder_borrow_ids: HashSet<usize>,
+    /// The borrows that a view held by a temporary takes on its source: a
+    /// struct literal, an enum constructor or a call result that holds a view.
+    /// They end after a call that consumes the temporary or at the end of a
+    /// statement that discards it (REQ-VIEW-0099); otherwise, like any view,
+    /// at the end of the block, which covers every binding that receives it.
+    pub(crate) temporary_view_borrows: HashSet<usize>,
     pub(crate) struct_types: HashMap<String, StructDef>,
     pub(crate) pack_types: HashMap<String, crate::ast::PackDecl>,
     pub(crate) enum_types: HashMap<String, EnumDef>,
@@ -124,6 +137,10 @@ pub(crate) struct Analyzer {
     /// The span of the expression of the `return` being analysed, so that a
     /// `return case` in a verb that returns nothing is known as one.
     pub(crate) returned_expression: Option<crate::lexer::SourceSpan>,
+    /// The first `E1160` found inside the expression of the `return` being analysed. It is
+    /// reported after the checks of the returned value, so that a returned holder of a temporary
+    /// keeps the `E1018` of a view that escapes (REQ-VIEW-0098).
+    pub(crate) deferred_fresh_view_field: Option<crate::semantic::SemanticError>,
     pub(crate) expression_value_consumed: bool,
     /// Set by a parent just before it visits the one child whose value is
     /// dropped: a statement expression, the inside of a grouping, or an arm
@@ -140,6 +157,17 @@ pub(crate) struct Analyzer {
     pub(crate) current_realtime: bool,
     pub(crate) current_bounded: Option<crate::ast::BoundedContract>,
     pub(crate) current_verb_name: Option<String>,
+    /// The canonical target type of the `perform` whose method is being
+    /// analysed; `None` while a plain verb is analysed. The direct-recursion
+    /// checks read it to tell the method from a verb of the same name
+    /// (REQ-EFF-0004).
+    pub(crate) current_performance_target: Option<String>,
+    /// The signature of the role method that each call `name(self: ROLE x,
+    /// ...)` resolved to, by the span and the name of the call, so the bounded
+    /// budget costs the call by the contract of that method and not by its
+    /// name (REQ-EFF-0004, BUG-0204).
+    pub(crate) receiver_call_signatures:
+        HashMap<(usize, usize, String), super::super::calls::VerbSignature>,
     /// Every binding that a name resolved to since the verb began (REQ-TYPE-0023). A binding is
     /// used when its name is mentioned anywhere in its scope, whatever the role or the path.
     pub(crate) used_bindings: std::cell::RefCell<HashSet<usize>>,

@@ -171,7 +171,7 @@ fn else_if_statement_branches_ending_in_calls_have_no_value() {
 #[test]
 fn preserves_path_payload_state_across_dat_result_case_branches() {
     analyze_source(
-        "enum Failure { Missing, } struct Config { erg brain_path: Buffer, } verb consume_path(dat path: Buffer) { drop(path); } verb inspect_case(erg result: Result[Config, Failure]) -> Int { return case dat result { Result.Ok(command) => { consume_path(path: dat command.brain_path); return 0; }, Result.Err(_) => 1, }; }",
+        "enum Failure { Missing, } struct Config { erg store_path: Buffer, } verb consume_path(dat path: Buffer) { drop(path); } verb inspect_case(erg result: Result[Config, Failure]) -> Int { return case dat result { Result.Ok(command) => { consume_path(path: dat command.store_path); return 0; }, Result.Err(_) => 1, }; }",
     )
     .expect("a moved aggregate field must not corrupt the enclosing case join state");
 }

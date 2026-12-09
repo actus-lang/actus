@@ -32,7 +32,7 @@ case status {
     Status.Count(value) => {
         return value as Int;
     },
-}
+};
 ```
 
 Patterns must be exhaustive unless the language form explicitly permits a
@@ -82,6 +82,11 @@ fixed-width integer or a float) is a value and has no view, so `V(abs Int)` is
 rejected with `E1147`; write `V(Int)`. Only the `abs` role is allowed on a
 payload: `ins`, `erg` and `dat` payloads are parse errors, because a payload is
 either a value or an `abs` view.
+
+An `abs` payload observes a value that another owner keeps, so its value
+cannot be a fresh owner: `Slot.Held(make())` or `Slot.Held(Buffer[2])` is
+rejected with `E1160`. Bind the value to an `erg` binding first and build
+`Slot.Held(buffer)`.
 
 ## Enums are moved, not copied
 
@@ -136,13 +141,13 @@ for every path.
 
 ```actus
 case maybe_value {
-    Option[u32].Some(value) => {
+    Option.Some(value) => {
         return value as Int;
     },
-    Option[u32].None => {
+    Option.None => {
         return 0;
     },
-}
+};
 ```
 
 A result branch can propagate a compatible error with `?` from nested calls.

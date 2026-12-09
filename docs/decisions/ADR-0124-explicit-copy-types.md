@@ -186,8 +186,8 @@ every read of it is a copy, and `copy(value: abs x)` is optional for it.
   `copy(...)`, and every such type that can be duplicated says so at its
   declaration.
 - Code that relied on a silent copy no longer compiles and reports the use
-  after move (`E1005`) at the later use. The test fixtures that did so and
-  twin-e change to write the copy. The standard library's wire header, a pack,
+  after move (`E1005`) at the later use. The test fixtures and the downstream
+  application that did so change to write the copy. The standard library's wire header, a pack,
   is declared `meta copy` and its four implicit copies (the two returns of
   `wire_header_decode` and `wire_decode_frame_with_header`, the header that the
   parser stores and the header that `wire_parser_header` returns) are written
@@ -198,7 +198,7 @@ every read of it is a copy, and `copy(value: abs x)` is optional for it.
   Two compiler tests that copied a plain struct out of an array element
   (`Point`, and the large `Fabric` with its `Cell`) declare those types
   `meta copy` and write `copy(value: abs ...)`; the standard library, the
-  examples and twin-e did not rely on it.
+  examples and the downstream application did not rely on it.
 - `E1146` is added to the diagnostic catalog.
 - ADR-0059 item 1 ("an explicit copy or clone operation for values whose type
   is declared safe to duplicate") is completed for structs, enums and packs.
@@ -208,7 +208,7 @@ every read of it is a copy, and `copy(value: abs x)` is optional for it.
 The move rule of REQ-COPY-0008 and REQ-OWN-0029 was decided from the name of
 a type as it is written. `type_moves_on_store` and `is_move_only_aggregate`
 looked the written name up in the maps of structs, enums and packs, so a type
-written with a qualifier (`io::IoError`, `ie::TrainingMetrics`) was not found and
+written with a qualifier (`io::IoError`, `stats::RunMetrics`) was not found and
 was stored without moving: a payload taken from an `abs` view into a new value
 was accepted, while the same value written `IoError` (opened) was `E1019`
 (`E1011` when its source was frozen). Both spellings name one declaration and
@@ -216,7 +216,7 @@ the rule holds for every spelling: they now decide by the declaration they
 name. A copy is written, `copy(value: abs error)`, and needs the type to be
 `meta copy` (REQ-COPY-0009, REQ-COPY-0012). `IoError` of the standard library
 is declared `meta copy` because its callers hold it through `abs` views. The
-standard library did not rely on the hole. twin-e relied on it at two sites,
+standard library did not rely on the hole. A downstream application relied on it at two sites,
 which now write the copy. No program that the rule accepted rightly changes.
 
 ## Alternatives considered

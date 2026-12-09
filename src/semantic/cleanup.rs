@@ -1,7 +1,7 @@
 use crate::ast::{BuiltinType, PrimitiveType, Role, TypeName, primitive_type};
 use crate::lexer::SourceSpan;
 
-use super::analyzer::Analyzer;
+use super::analyzer::{Analyzer, ScopeFrame};
 use super::model::Binding;
 use super::state::OwnershipState;
 
@@ -36,6 +36,14 @@ pub enum CleanupAction {
     ResetArena {
         binding_index: usize,
     },
+    /// Releases the fresh owner that the `abs` binding `binding_index` holds and nothing else
+    /// owns (ADR-0146 [B8], BUG-0202). The binding stays a view and is never dropped; the owner
+    /// it observes is a temporary of the binding's scope. The binding's whole value is that
+    /// owner on every path (an `if` or `case` that makes it on some paths only is rejected,
+    /// BUG-0207), so the release is unconditional like every other step (REQ-CLEAN-0024).
+    ReleaseHeldValue {
+        binding_index: usize,
+    },
 }
 
 /// Where the exit lists of one analysed verb body lie in the model (ADR-0125).
@@ -59,6 +67,8 @@ pub struct VerbCleanup {
     pub drops: std::ops::Range<usize>,
     /// Assignments that release the value an owner held, in `replacement_drops`.
     pub replacements: std::ops::Range<usize>,
+    /// Assignments to an owner that held no value, in `reviving_assignments`.
+    pub revivals: std::ops::Range<usize>,
     /// Assignments to a field or an element that release the value the place
     /// held, in `place_replacements`.
     pub places: std::ops::Range<usize>,
@@ -172,21 +182,21 @@ fn is_live_owner(binding: &Binding, type_name: Option<&TypeName>) -> bool {
 /// REQ-CLEAN-0061, REQ-CLEAN-0063: a view only ends its borrow; its owner is dropped once.
 /// REQ-CLEAN-0053: a scalar binding is a value and is never released, so the plan lists no action
 /// for it; tools and back ends see only real releases.
+/// REQ-CLEAN-0082: the fresh owner an `abs` binding holds is released where an owner declared
+/// in the binding's place would be, once, at every exit of its scope.
 pub(super) fn plan_scope_cleanup(
     depth: usize,
-    span: SourceSpan,
-    binding_indices: &[usize],
-    borrow_ids: &[usize],
-    payload_cleanup: &[(usize, String, String, String)],
+    frame: &ScopeFrame,
     bindings: &[Binding],
     binding_type_names: &std::collections::HashMap<usize, TypeName>,
 ) -> ScopeCleanup {
-    let mut actions = borrow_ids
+    let mut actions = frame
+        .borrow_ids
         .iter()
         .rev()
         .map(|borrow_id| CleanupAction::EndBorrow { borrow_id: *borrow_id })
         .collect::<Vec<_>>();
-    actions.extend(payload_cleanup.iter().rev().map(
+    actions.extend(frame.payload_cleanup.iter().rev().map(
         |(binding_index, enum_name, variant, field)| CleanupAction::DropPayloadField {
             binding_index: *binding_index,
             enum_name: enum_name.clone(),
@@ -199,19 +209,14 @@ pub(super) fn plan_scope_cleanup(
     // someone else, so neither a drop nor an arena reset is planned for them.
     // The state is the one at this exit (ADR-0125): a partially moved owner
     // releases the fields it still owns here, whatever happens to it later.
-    let live_owners = binding_indices
+    let live_owners = frame
+        .declaration_indices
         .iter()
         .rev()
         .copied()
         .filter(|index| is_live_owner(&bindings[*index], binding_type_names.get(index)))
         .collect::<Vec<_>>();
-    actions.extend(live_owners.iter().map(|index| match &bindings[*index].ownership {
-        OwnershipState::PartiallyMoved { fields } => CleanupAction::DropRemainingFields {
-            binding_index: *index,
-            moved_fields: fields.clone(),
-        },
-        _ => CleanupAction::DropBinding { binding_index: *index },
-    }));
+    actions.extend(owner_releases(frame, &live_owners, bindings));
     actions.extend(
         live_owners
             .iter()
@@ -220,7 +225,31 @@ pub(super) fn plan_scope_cleanup(
             })
             .map(|index| CleanupAction::ResetArena { binding_index: *index }),
     );
-    ScopeCleanup { depth, span, actions }
+    ScopeCleanup { depth, span: frame.span, actions }
+}
+
+/// The releases of the owners of `frame`, last declared first: each live owner, and in the
+/// place of an `abs` binding the fresh owner it holds (REQ-CLEAN-0082).
+fn owner_releases(
+    frame: &ScopeFrame,
+    live_owners: &[usize],
+    bindings: &[Binding],
+) -> Vec<CleanupAction> {
+    let mut actions = Vec::new();
+    for index in frame.declaration_indices.iter().rev() {
+        if live_owners.contains(index) {
+            actions.push(match &bindings[*index].ownership {
+                OwnershipState::PartiallyMoved { fields } => CleanupAction::DropRemainingFields {
+                    binding_index: *index,
+                    moved_fields: fields.clone(),
+                },
+                _ => CleanupAction::DropBinding { binding_index: *index },
+            });
+        } else if frame.held_values.contains(index) {
+            actions.push(CleanupAction::ReleaseHeldValue { binding_index: *index });
+        }
+    }
+    actions
 }
 
 impl Analyzer {
@@ -235,6 +264,7 @@ impl Analyzer {
             loops: model.loop_unwind_plans.len()..model.loop_unwind_plans.len(),
             drops: model.explicit_drops.len()..model.explicit_drops.len(),
             replacements: model.replacement_drops.len()..model.replacement_drops.len(),
+            revivals: model.reviving_assignments.len()..model.reviving_assignments.len(),
             places: model.place_replacements.len()..model.place_replacements.len(),
             temporaries: model.temporary_releases.len()..model.temporary_releases.len(),
         };
@@ -245,6 +275,7 @@ impl Analyzer {
     /// analysed, so that it covers every exit list the body produced.
     pub(super) fn end_verb_cleanup(&mut self) {
         let temporaries = self.model.temporary_releases.len();
+        let revivals = self.model.reviving_assignments.len();
         let (scopes, returns, loops, drops, replacements, places) = (
             self.model.cleanup_plans.len(),
             self.model.return_unwind_plans.len(),
@@ -261,6 +292,7 @@ impl Analyzer {
             record.replacements.end = replacements;
             record.places.end = places;
             record.temporaries.end = temporaries;
+            record.revivals.end = revivals;
         }
     }
 
@@ -274,15 +306,7 @@ impl Analyzer {
             .enumerate()
             .rev()
             .map(|(index, frame)| {
-                plan_scope_cleanup(
-                    index + 1,
-                    frame.span,
-                    &frame.declaration_indices,
-                    &frame.borrow_ids,
-                    &frame.payload_cleanup,
-                    &self.model.bindings,
-                    &self.binding_type_names,
-                )
+                plan_scope_cleanup(index + 1, frame, &self.model.bindings, &self.binding_type_names)
             })
             .collect();
         self.model.return_unwind_plans.push(UnwindPlan { span, scopes: plans });
@@ -313,10 +337,7 @@ impl Analyzer {
             .map(|(offset, frame)| {
                 plan_scope_cleanup(
                     boundary + offset + 1,
-                    frame.span,
-                    &frame.declaration_indices,
-                    &frame.borrow_ids,
-                    &frame.payload_cleanup,
+                    frame,
                     &self.model.bindings,
                     &self.binding_type_names,
                 )

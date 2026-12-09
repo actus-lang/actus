@@ -31,42 +31,70 @@ pub(crate) fn owning_unit_path<'a>(resolver: &ModuleResolver, module_path: &'a s
         .unwrap_or(module_path)
 }
 
-/// Every facade from `owner` down to `module_path` opens the next directory.
+/// Every facade from `owner` down to `module_path` opens the next directory,
+/// and every segment names a child module directory: a segment that is a
+/// file or a declaration is `E1158`, one that names nothing `E1100`, and a
+/// child that the facade does not open `E1108`.
+///
+/// REQ-MOD-0015, REQ-MOD-0016, REQ-MOD-0017
 fn reject_unopened_child(
     context: &ImportContext<'_>,
     owner: &str,
     module_path: &str,
+    span: crate::lexer::SourceSpan,
 ) -> Result<(), ModuleError> {
     let mut parent = owner.to_owned();
     for segment in module_path[owner.len() + 2..].split("::") {
         let resolved =
             context.resolver.resolve_for_aggregation(&parent).map_err(ModuleError::Resolution)?;
+        let is_child = resolved
+            .children()
+            .iter()
+            .any(|child| child.module_path().rsplit("::").next() == Some(segment));
+        if !is_child {
+            return Err(super::import_targets::not_a_child_module(
+                context, &resolved, segment, span,
+            ));
+        }
         let facade = resolved.facade();
-        let source = match context.overlays.get(facade) {
-            Some(source) => source.clone(),
-            None => crate::session::read_source_file(context.resolver.session(), facade).map_err(
-                |error| ModuleError::Read { path: facade.to_owned(), message: error.to_string() },
-            )?,
-        };
-        let program = crate::session::parse_source(context.resolver.session(), facade, &source)
-            .program()
-            .map_err(|error| ModuleError::frontend(facade, error))?;
-        let opened = program.declarations.iter().any(|declaration| {
-            // A child opened with `open unit` stays inside its unit (ADR-0111).
-            matches!(declaration, TopLevelDecl::OpenSibling(open) if open.name == segment && !open.unit)
+        let program = facade_program(context, facade)?;
+        let openings = program.declarations.iter().filter_map(|declaration| match declaration {
+            TopLevelDecl::OpenSibling(open) if open.name == segment => Some(open.unit),
+            _ => None,
         });
+        let (mut opened, mut unit_only) = (false, false);
+        for unit in openings {
+            // A child opened with `open unit` stays inside its unit (ADR-0111).
+            opened |= !unit;
+            unit_only |= unit;
+        }
         if !opened {
             return Err(ModuleError::Resolution(
-                crate::modules::ModuleResolutionError::BypassesFacade {
-                    module: module_path.to_owned(),
+                crate::modules::ModuleResolutionError::UnopenedChild {
+                    module: format!("{parent}::{segment}"),
                     parent,
+                    child: segment.to_owned(),
                     facade: facade.to_owned(),
+                    unit_only,
                 },
             ));
         }
         parent = format!("{parent}::{segment}");
     }
     Ok(())
+}
+
+/// The parsed facade program, from the editor overlay when there is one.
+fn facade_program(context: &ImportContext<'_>, facade: &Path) -> Result<Program, ModuleError> {
+    let source = match context.overlays.get(facade) {
+        Some(source) => source.clone(),
+        None => crate::session::read_source_file(context.resolver.session(), facade).map_err(
+            |error| ModuleError::Read { path: facade.to_owned(), message: error.to_string() },
+        )?,
+    };
+    crate::session::parse_source(context.resolver.session(), facade, &source)
+        .program()
+        .map_err(|error| ModuleError::frontend(facade, error))
 }
 
 /// Binds the root program's imports of other units' child modules
@@ -121,23 +149,17 @@ pub(crate) fn bind_child_imports(
         let path = qualify(&import.path);
         let owner = owning_unit_path(context.resolver, &path);
         if owner == path {
+            super::import_targets::reject_unit_selection(context, import, &path)?;
             continue;
         }
-        reject_unopened_child(context, owner, &path)?;
-        let exports = super::super::exports::exports_module_with_overlays(
-            context.resolver,
-            &path,
-            context.overlays,
-        )?
-        .symbols
-        .into_iter()
-        .map(|symbol| symbol.name)
-        .collect::<BTreeSet<_>>();
+        reject_unopened_child(context, owner, &path, import.span)?;
+        let exports = super::import_targets::export_names(context, &path)?;
         let friend = context.friends.contains(&path);
-        if !friend && let Some(name) = import.selected.iter().find(|name| !exports.contains(*name))
-        {
-            return Err(not_exported(context, name, &path, import.span));
-        }
+        super::import_targets::reject_invalid_selection(
+            context,
+            import,
+            (!friend).then_some(&exports),
+        )?;
         let name = binding(import).to_owned();
         let selected = if import.is_open {
             exports.iter().cloned().collect()

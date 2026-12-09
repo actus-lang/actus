@@ -47,7 +47,7 @@ Another package never reads `lib.act`. It imports the modules by their names.
 
 Create a library with `actus new <name> --lib`, or with `actus init --lib` in
 the current directory. (`--no-git` leaves out the git repository that
-`actus new` otherwise creates.)
+`actus new` otherwise creates.) The options may come before or after the name.
 
 ```text
 $ actus new wire --lib --no-git
@@ -193,6 +193,15 @@ A module can also be imported by its own path:
 ```actus
 import wire::frames;
 ```
+
+Several items of one import share a block, and a module is followed by braces
+to select its declarations: `import { wire, wire::frames };` binds two
+namespaces, and `import { wire { Frame, size } };` brings `Frame` and `size`
+into the unqualified scope of the file; the exports of `wire` that it does not
+select are not reachable through it. An import
+path names modules only, so `import wire::size;` is `E1158`, and a selection
+can name only what the package exports, each name once (`E1159`). See
+[Imports and module namespaces](../modules/imports.md).
 
 The local name is the identity of the package in the build. Packages of two
 owners with the same `<name>` live in one project under two keys. The owner
@@ -687,25 +696,144 @@ to import. Set `kind = "library"`, and make `src/lib.act` open the modules the
 package exports.
 
 ```text
-actus publish --package <owner>/<name> [--to <registry>] [--out <dir>] [--offline] [path]
+actus publish --package <owner>/<name> [--to <registry>] [--no-wait] [path]
+actus publish --package <owner>/<name> [--to <registry>] --out <dir> [--offline] [path]
 ```
 
-`actus publish --package` uploads nothing. It runs the gates and writes the
-files that a pull request to the index repository contains. Phase 1 publishes
-by that pull request. The form without `--package` is the local registry of the
-earlier phase and is unchanged.
+`actus publish --package` runs the gates and then either sends the publication
+to the registry's service (without `--out`, see
+[Publishing with one command](#publishing-with-one-command)) or writes the
+files that a pull request to the index repository contains and sends nothing
+(with `--out`, see [The output directory](#the-output-directory)). The form
+without `--package` is the local registry of the earlier phase and is
+unchanged.
 
 - `--to` is a registry base URL (`https://` or `file://`), or the name of an
   entry of `[registries]`. Without it, the default registry is used.
-- `--out` is the output directory. The default is
-  `target/actus-publish/<owner>-<name>/<version>` of the package. It may not be
-  inside the package, except below `target`.
-- `--offline` reads only a registry that is a directory, such as a checkout of
+- `--out` is the output directory. Nothing is sent. It may not be inside the
+  package, except below `target`.
+- `--no-wait` returns once the service accepted the publication, instead of
+  waiting for the outcome. It cannot be combined with `--out`.
+- `--offline` refuses to send, because publishing needs the network. With
+  `--out` it reads only a registry that is a directory, such as a checkout of
   the index repository.
 - `minimum_compiler` in `[package]` is the lowest compiler version that builds
   the package. It is written to the index line as `compiler`. Without it the
   line records the version of the compiler that publishes. See
   [Compiler versions](#compiler-versions).
+
+### Signing in
+
+```text
+actus login [--registry <name or URL>]
+actus logout [--registry <name or URL>]
+```
+
+Publishing to a registry's service needs a sign-in, once per machine. `actus
+login` asks the service for the client id of its GitHub App and starts the
+GitHub device flow. It prints two lines: a code, and the address
+`https://github.com/login/device`. Open the address in a browser and enter the
+code; `actus login` waits until you confirm it (it asks GitHub again every few
+seconds and stops when the code expires, or when you deny it) and then prints
+`signed in to <registry> as <login>`.
+
+`actus` sends the GitHub token it received once to the service, which answers
+with a registry token of its own. Only the registry token is kept, in
+`credentials.toml` of the Actus home directory (`ACTUS_HOME`, otherwise
+`~/.actus`). The file is readable by you only and has one table per registry,
+keyed by the registry URL, with `token`, `login`, `account_id` and `expires_at`.
+The GitHub token is never written. A registry token expires after 90 days; then
+`actus publish` asks you to run `actus login` again.
+
+`--registry` is a registry base URL, or a name of `[registries]` in the
+`Actus.toml` of the current directory; without it the default registry is used.
+A registry whose `config.json` has no `service` field cannot be signed in to.
+
+`actus logout` revokes the registry token at the service and removes it from
+`credentials.toml`, then prints `signed out of <registry>`. When the service
+cannot be reached, it says so and removes the local entry anyway.
+
+`actus whoami [--registry <name or URL>]` shows whom the stored sign-in belongs
+to and until when it is valid, without the network:
+
+```text
+magradze (github:42) on https://packages.actus-lang.org, valid until 2027-03-07
+```
+
+An expired sign-in prints `expired on <date>` in place of `valid until <date>`.
+Without a stored sign-in for the registry the command prints `not signed in to
+<registry>` and exits with status 1, so a script can test it. It reads
+`credentials.toml` alone and never prints the token.
+
+`curl` sends these requests, as it does for reading a registry. Tokens are
+handed to `curl` in files that only you can read and that are removed
+afterwards, so they never appear on a command line or in the process list.
+
+### Publishing with one command
+
+```text
+$ actus publish --package work/wire
+accepted work/wire 1.1.1: publication 7, https://github.com/actus-lang/registry-index/pull/7
+published work/wire 1.1.1: https://packages.actus-lang.org/work/wire/1.1.1.tar
+```
+
+Without `--out`, `actus publish --package` runs the gates exactly as before and
+then sends the publication to the service of the registry (the `service` field
+of its `config.json`) with the registry token of `actus login`: the index line
+and the provenance record. The archive is not sent, because the registry builds
+its own from the commit. The service opens a pull request to the index
+repository, the check builds the package again, and the pull request merges
+itself when the check passes.
+
+`actus publish` then asks the service every 5 seconds, for at most 20 minutes,
+and prints the outcome:
+
+- `published <owner>/<name> <version>: <url>` and exit status 0: the archive
+  answers at its download URL.
+- `refused <owner>/<name> <version>` followed by one line `<code>: <message>`
+  for each finding of the check, and exit status 1.
+- `still running (<state>): <url>` and exit status 1, when 20 minutes have
+  passed. `<url>` is the pull request; the publication may still finish.
+
+With `--no-wait` the command returns with exit status 0 once the service has
+accepted the publication and has printed its number and the address of the pull
+request.
+
+The service can also refuse at once, for example when the version is already in
+the index or the signed-in account is not the owner. The error carries the
+code and the message of the service. A registry without `service` cannot be
+published to directly; `actus publish` says so and points to `--out`. Without a
+sign-in, or with an expired one, it asks you to run `actus login`.
+
+### From GitHub Actions
+
+A workflow publishes without a stored secret. The step
+`actus-lang/registry/actions/publish` asks GitHub for an OpenID Connect token
+for the repository the workflow runs in, and sends the publication with it
+instead of a registry token. The service accepts the token only when the
+repository and its owner are the source binding and the owner account of the
+package. The workflow needs the permission `id-token: write`. See the
+repository `actus-lang/registry` for the action and its inputs.
+
+### The description
+
+A package may say in one line what it is for:
+
+```toml
+[package]
+name = "wire"
+version = "1.2.0"
+kind = "library"
+description = "Frames and unframes messages on a byte wire."
+repository = "https://github.com/work/wire"
+```
+
+`description` is a string of 1 to 200 characters on one line, without control
+characters; any other value is `E1800` at the value. The key is optional for
+every command, and a package without it can still be published. `actus publish
+--package` writes it to the index line as the key `description` when the
+manifest has it, and leaves the key out when it does not. The description
+belongs to a version; the catalog shows the one of the newest version.
 
 ### The repository and the commit
 
@@ -801,10 +929,22 @@ The first version of a major version has nothing to compare with. Before 1.0.0
 the steps shift one place: a change that needs a major step needs a minor
 step, and every other change needs a patch.
 
-Types are compared as they are written in the package source. Spelling the same
-type another way (`Buffer` and `io::Buffer`) counts as a change. The check can
-ask for a larger step than needed. It never lets a breaking change pass as a
-patch.
+Types are compared by the declaration they name, not by the way the source
+writes them. Spelling the same type another way (`Buffer` and `io::Buffer`, an
+alias, or a facade that re-exports it) is no change. A type that names another
+declaration, in another module or another package, is a change even when its
+name is the same. A type from a dependency also carries the dependency's
+compatibility series: `work/codec@1::Header` for codec 1.x, `@0.4` for 0.4.x.
+Moving to codec 2 while one of its types is in your public signatures is a
+breaking change, because a caller's codec-1 value cannot take part where a
+codec-2 one is expected. Moving to codec 1.5, or to codec 2 when none of its
+types is public, is not. To see what each name resolves to, publishing loads both
+versions with all their dependencies, as a project that imports the package
+would: the new version with its `Actus.lock`, the earlier version by resolving
+the dependencies of its own `Actus.toml`. When a dependency of the earlier
+version cannot be found in the registry, or is not in the cache with
+`--offline`, the publication is refused at the gate `interface` and the
+message names the dependency.
 
 A role change needs a major version. Take `size` in version 1.0.0 of
 `work/wire`:
@@ -844,7 +984,7 @@ open verb size(dat frame: Frame) -> Int {
 Publishing this as 1.1.1 is refused:
 
 ```text
-$ actus publish --package work/wire --to file:///work/registry
+$ actus publish --package work/wire --to file:///work/registry --out out
 error: publication refused at the gate `interface`: work/wire 1.1.1 changes the interface of 1.1.0 and needs a major step; a breaking change needs a new major version. The changes:
   verb frames::size: parameter `frame` was `abs` and is `dat`
 ```
@@ -860,11 +1000,13 @@ error: publication refused at the gate `interface`: work/wire 1.0.2 changes the 
 
 ### The output directory
 
-When every gate passes, the command prints the checksums and the index line,
-and lists the files it wrote:
+With `--out <dir>`, nothing is sent. This is the way to publish to a registry
+that has no service, and to look at a publication before sending it. When every
+gate passes, the command prints the checksums and the index line, and lists the
+files it wrote:
 
 ```text
-$ actus publish --package work/wire --to file:///work/registry
+$ actus publish --package work/wire --to file:///work/registry --out target/actus-publish/work-wire/1.1.1
 prepared work/wire 1.1.1 for the index
 archive checksum: sha256:869ff7c262c3735d512798f1b262ed39b8783c900df3fb0eea277ce91fcfaa80
 interface hash: sha256:2da86871bf23a09d58c03c1991f7e020b80e70aa342df7725d31965f854c409e
@@ -937,6 +1079,79 @@ refused by every command that reads its manifest (`check`, `build`, `run`,
 /work/app6/Actus.toml: error[E1800] at 6:20: the package `app` needs actus >= 9.0.0; this is actus 0.3.0
 ```
 
+## Finding a package
+
+A registry can publish a catalog, `search.json`, next to `config.json`. It
+lists every package that has a version that is not yanked, with the
+description of its newest version. Two commands read it:
+
+```text
+actus search <word>... [--registry <name or URL>]
+actus info <owner>/<name> [--registry <name or URL>]
+```
+
+`actus search` prints one package per line, the name, the version and the
+description, best match first:
+
+```text
+work/json 1.0.0  Parses JSON text into a tree.
+work/tree 0.3.0  A JSON-like tree.
+```
+
+A package matches when every word occurs, without regard to case, in its name
+or its description. A package whose name holds more of the words is listed
+before one that matches only in its description. Without a match the command
+prints `no package of <registry> matches` and exits with status 0.
+
+`actus info` prints the catalog entry of one package, one fact per line: `name`,
+`description` (when the package has one), `version` (the newest), `other
+versions`, `runtime`, `effects`, `repository` (when it has one) and the line
+`add: actus add <owner>/<name>`. A name that the catalog does not hold is an
+error.
+
+`--registry` is as for `actus login`: a base URL, or a name of `[registries]`
+in the `Actus.toml` of the current directory; without it the default registry
+is used. A registry without `search.json` is an error that names the file, and
+a catalog of a format version that this compiler does not know is refused.
+`--offline` is refused, because the catalog is read from the registry.
+
+The description is text that the package author wrote. The commands show it
+as it is, with control characters replaced by spaces, and never act on it. The
+catalog is a convenience: `actus add` and `actus lock` never read it, so a
+missing or old catalog never changes what a build resolves. The agent server
+(`actus mcp`) offers the same two reads as the tools `package_search` and
+`package_info`; see [Using Actus with an agent](agent-protocol.md).
+
+## Yanking a version
+
+A published version is never changed or deleted. An owner can still say that a
+version should not be chosen any more, because it has a bug or was published
+by mistake: the version is yanked.
+
+```text
+actus yank <owner>/<name>@<version> [--undo] [--reason <text>] [--registry <name or URL>] [--no-wait]
+```
+
+The command needs the sign-in of `actus login` and refuses `--offline`. It
+sends the request to the service of the registry, which opens a pull request
+that changes the `yanked` flag of that one line of the index. The command
+prints `accepted yank of <owner>/<name> <version>` with the address of the pull
+request and waits for the outcome as `actus publish` does: `yanked <owner>/<name>
+<version>` once the pull request is merged, `refused` with one line per finding
+(exit 1), or `still running` with the address after 20 minutes (exit 1).
+`--no-wait` returns once the request is accepted.
+
+`--undo` takes a yank back (`unyanked`). `--reason <text>`, at most 500
+characters, is written into the body of the pull request for the record and
+nowhere else; the index line gets no new key. Only a person signed in with
+`actus login` can yank: the owner of the package, or for a package of an
+organisation a publisher that the organisation lists. The tools of `actus mcp`
+never yank, and a workflow token of trusted publishing cannot. A registry
+without a `service` cannot be yanked through the command.
+
+A yanked version is not selected by a new `actus lock` or `actus add`. A
+lockfile that names it still builds, and its archive stays where it is.
+
 ## The layout of a registry
 
 A registry is a base URL that serves static files. A mirror or an air-gapped
@@ -944,10 +1159,15 @@ registry is a copy of these files.
 
 ```text
 config.json
+search.json
 index/<owner>/<name>
 owners/<owner>
 <archives, at the path the dl template names>
 ```
+
+`search.json` is the catalog that `actus search` and `actus info` read (see
+[Finding a package](#finding-a-package)); a registry without it works for every
+other command.
 
 `config.json` is a JSON object with one required field, `dl`: the download
 template of archives. It is an `https://` or `file://` URL that holds `{owner}`,
@@ -968,6 +1188,7 @@ version. A reader skips blank lines. The fields are:
 | `compiler` | The lowest compiler version that builds the package. Required. |
 | `runtime` | `core`, `freestanding` or `std`. Required. |
 | `dependencies` | A list of `{name, package, requirement, registry}`. Optional. |
+| `description` | One line that says what the package is for (`description` of `[package]`). Optional. |
 | `effects` | The effect set of the public interface. Optional. |
 | `interface` | The interface hash. Optional. |
 | `yanked` | `true` for a version that new resolutions skip. Optional, default `false`. |

@@ -1,6 +1,6 @@
 # ADR-0078: Actus `std::wire` Universal Binary Communication Protocol
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-10-07
 - Scope: Actus standard-library communication and bounded binary framing
 - Supersedes: ADR-0051
@@ -196,7 +196,7 @@ into the caller's byte buffer, so it does not construct or own a URI string.
 The universal core carries bounded bytes and generic message metadata. A
 consumer defines its own versioned payload schema, maximum size, ownership
 contract, error behavior, and compatibility policy. The core must not contain
-neural-engine, device, robotics, or UI-specific message definitions.
+application-engine, device, robotics, or UI-specific message definitions.
 
 ## Module boundary
 

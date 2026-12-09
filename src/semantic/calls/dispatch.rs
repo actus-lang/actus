@@ -1,4 +1,4 @@
-use crate::ast::{Argument, TypeName};
+use crate::ast::{Argument, Expr, TypeName};
 use crate::lexer::SourceSpan;
 
 use super::analyzer::Analyzer;
@@ -6,6 +6,22 @@ use super::errors::{SemanticError, SemanticErrorKind};
 use super::signatures;
 
 impl Analyzer {
+    /// Analyses the call `expression`, then ends the views of the temporaries
+    /// that it consumed when its result cannot hold them (REQ-VIEW-0099).
+    pub(in crate::semantic) fn visit_call_expression(
+        &mut self,
+        expression: &Expr,
+    ) -> Result<(), SemanticError> {
+        let Expr::Call { callee, resolved_type, generic_arguments, arguments, span } = expression
+        else {
+            unreachable!("the call visitor received an expression that is not a call")
+        };
+        let mark = self.next_borrow_id;
+        self.visit_call(callee, arguments, resolved_type.as_ref(), generic_arguments, *span)?;
+        self.end_views_of_consumed_temporaries(expression, mark);
+        Ok(())
+    }
+
     pub(in crate::semantic) fn visit_call(
         &mut self,
         callee: &str,
@@ -117,7 +133,7 @@ impl Analyzer {
                 span: type_name.span,
             });
         }
-        self.visit_call_with_signature(&lookup_name, arguments, span, &signature)
+        self.visit_call_with_signature(&lookup_name, arguments, span, &signature, None)
     }
 
     fn visit_scalar_copy_call(

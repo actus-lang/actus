@@ -134,3 +134,21 @@ IR metadata may identify generated locals for compiler diagnostics and tests.
 - [x] Add native no-allocation evidence that distinguishes emitted runtime declarations from executed calls.
 - [x] Preserve constant-qualified scalar `abs` arguments across native constant inlining.
 - [x] Update the implementation guide after behavior is shipped.
+
+## 2026-12-08: source code cannot name a generated local (bug #211)
+
+A generated local is not a participant of the program: it holds the value of
+one `abs` argument for one call and has no name the reader wrote. Its name was
+chosen to differ only from the bindings the source declared, so a source that
+wrote `__actus_generated_0` after such a call, without declaring it, read the
+generated local: it could return it, store it in an aggregate or view it after
+the call, against REQ-OWN-0066. The name of a generated local now differs from
+every name the verb bodies of the program write, declared or only read,
+assigned, dropped or passed. A name written in source therefore always means a
+binding the source declared, or no binding (E1003). No identifier prefix is
+reserved, and a program that declares a binding with such a name keeps it.
+
+Two other forms were considered. A name no identifier can spell would change
+the name the generated local carries in the semantic model, and a block around
+the call cannot hold a declaration whose initializer is the call, whose binding
+must stay visible after it.

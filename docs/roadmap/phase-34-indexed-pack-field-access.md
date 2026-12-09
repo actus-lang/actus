@@ -6,15 +6,15 @@ Phase 34 adds a safe, layout-aware way to access repeated fields inside a
 packed value by index. The motivating form is:
 
 ```act
-fabric.columns[source_idx].axons[index]
+fabric.columns[source_idx].links[index]
 ```
 
-where `axons` is a repeated packed field with a fixed element type and a
+where `links` is a repeated packed field with a fixed element type and a
 compile-time element count. The feature must make repeated fixed-slot code
 readable without changing the packed byte layout, ownership model, native ABI,
 or bounds guarantees.
 
-This phase is a language and compiler capability. It must not contain AIE,
+This phase is a language and compiler capability. It must not contain application-specific,
 robotics, tokenizer, or other application-specific vocabulary. Any example
 used in compiler tests must be generic and reusable.
 
@@ -48,7 +48,7 @@ The final spelling must be confirmed by the design gate. The initial candidate i
 
 ```act
 pack Example {
-    erg axons: Array[u32, 8] at 192;
+    erg links: Array[u32, 8] at 192;
     layout little;
 }
 ```
@@ -62,8 +62,8 @@ pack's declared bounds.
 The indexed expression must work for both immutable and mutable access:
 
 ```act
-abs value: u32 = example.axons[index];
-example.axons[index] = next_value;
+abs value: u32 = example.links[index];
+example.links[index] = next_value;
 ```
 
 The exact role syntax for indexed places must follow the existing Actus role
@@ -141,19 +141,19 @@ compile time.
 - [x] Treat canonical sub-facades inside a package facade as public API
       boundaries when they are opened by the parent facade.
 - [x] Propagate only declarations marked `open` through every canonical facade
-      layer, including `aie -> persistence -> shard` style chains.
+      layer, including `app -> persistence -> store` style chains.
 - [x] Keep private declarations unavailable through the parent facade and
       reject direct sibling bypasses.
 - [x] Accepted semantic and native regression tests cover public declarations
       reached through multiple nested facade layers.
 - [x] Rejected visibility tests prove that unexported nested declarations
       cannot be called through the package facade.
-- [x] Preserve the existing simple `import aie;` consumer syntax; named-import
+- [x] Preserve the existing simple `import app;` consumer syntax; named-import
       syntax is not required for this gate.
 
 Evidence: the compiler facade suites and the full `cargo test --all --locked`
 suite pass. The installed release compiler was rebuilt from this branch and
-verified against Twin-e's `aie_persistence_scale` executable build; the build
+verified against the downstream application's `persistence_scale` executable build; the build
 completed in strict mode and native IR contained no floating-point
 instructions. Public operations belong in the canonical sub-facade; private
 implementation helpers remain behind that boundary.
@@ -192,7 +192,7 @@ explicit migration and byte-layout compatibility policy.
 Evidence: the generic-instance cache key now includes the caller identity and
 call-site span. The native regression
 `tests/arrays_cli.rs::preserves_same_const_generic_instance_at_multiple_call_sites`
-passes, as do the nested-facade plan and test-runner regressions. Twin-e's
+passes, as do the nested-facade plan and test-runner regressions. The downstream application's
 strict test run passes with 18 tests and 0 failures using the compiler built
 from this branch.
 

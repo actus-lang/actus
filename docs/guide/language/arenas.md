@@ -39,7 +39,7 @@ A placement can also store a fixed aggregate:
 verb array_example() -> Int {
     erg arena: Arena[256] = Arena[256]();
     erg values: Array[Int, 2] = place(arena: ins arena,
-        value: Array[Int, 2](),
+        value: Array[Int, 2]()
     );
     values[1] = 7;
     return values[1];
@@ -88,7 +88,9 @@ verb main() -> Int {
 
 `Option[abs ListNode]` means that a link may be absent or may refer to another
 node. `ref` creates a view for inspection. The view is tied to the lifetime of
-the arena-backed value; it is not an independent owner.
+the arena-backed value; it is not an independent owner. A link written
+`Option[ListNode]`, without `abs`, would hold a whole node inside each node,
+so its size would be infinite; the compiler rejects it with `E1044`.
 
 The same pattern supports trees and graphs. For a tree, a node can contain two
 optional child references:

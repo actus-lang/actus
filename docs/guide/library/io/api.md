@@ -105,7 +105,7 @@ the caller can reject a short write as an I/O failure.
 
 `Cursor` is an in-memory stream:
 
-```actus
+```actus fragment
 open struct Cursor {
     erg buffer: Buffer,
     erg position: Int,
@@ -155,7 +155,7 @@ storage. The adapter is cleaned up as one aggregate.
 
 ## `copy_stream`
 
-```actus
+```actus fragment
 open verb copy_stream[R: Reader, W: Writer](
     ins reader: R,
     ins writer: W

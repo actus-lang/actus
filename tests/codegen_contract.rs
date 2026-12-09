@@ -1383,6 +1383,7 @@ fn reports_range_loop_as_a_typed_neutral_contract_gap() {
                 role: Role::Erg,
                 name: "index".to_owned(),
                 ty: Some("u32".to_owned()),
+                written_type: None,
                 span,
             },
             start: Expr::Integer { value: "0".to_owned(), suffix: Some("u32".to_owned()), span },

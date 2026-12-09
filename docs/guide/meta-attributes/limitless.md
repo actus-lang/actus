@@ -19,7 +19,7 @@ verb generated_decoder() -> Int {
 
 File scope:
 
-```actus
+```actus fragment
 meta limitless("file")
 """Reviewed generated compatibility surface."""
 ```

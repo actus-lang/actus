@@ -69,9 +69,7 @@ impl Analyzer {
             }
             Expr::Borrow { expression, .. } => self.visit_consumed_expression(expression),
             Expr::Try { expression, span } => self.visit_try_expression(expression, *span),
-            Expr::Call { callee, resolved_type, generic_arguments, arguments, span } => {
-                self.visit_call(callee, arguments, resolved_type.as_ref(), generic_arguments, *span)
-            }
+            Expr::Call { .. } => self.visit_call_expression(expression),
             Expr::DottedCall { .. } => crate::semantic::dotted_call_reached_analysis(),
             Expr::Constructor { enum_type, variant, arguments, span } => {
                 self.validate_enum_constructor(enum_type, variant, arguments, *span)
@@ -378,6 +376,7 @@ impl Analyzer {
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
         self.validate_field_access(object, field, span)?;
+        self.visit_field_read_object(object)?;
         self.ensure_indexed_path_readable(object)?;
         self.ensure_field_access_readable(object, field, span)
     }

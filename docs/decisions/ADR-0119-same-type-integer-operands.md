@@ -15,7 +15,7 @@ type of the left operand.
 ```actus
 erg a: u8 = 250u8;
 erg b: u32 = 100000u32;
-erg c = a + b;      // accepted, and computed as u8
+erg c = a + b;      # accepted, and computed as u8
 ```
 
 This hides two kinds of mistake. The result is narrowed or widened to the left

@@ -37,6 +37,11 @@ impl GenericInstanceCache {
         self.entries.entry(key).or_insert(instance);
     }
 
+    /// The instances recorded so far, in key order.
+    pub(in crate::semantic) fn instances(&self) -> impl Iterator<Item = &GenericInstance> {
+        self.entries.values()
+    }
+
     pub(in crate::semantic) fn into_instances(self) -> Vec<GenericInstance> {
         self.entries.into_values().collect()
     }

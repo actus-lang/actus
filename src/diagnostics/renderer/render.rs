@@ -52,6 +52,36 @@ pub fn semantic_diagnostic(error: &SemanticError) -> Diagnostic {
                 "first performance is here",
             ))
         }
+        // A view in a field escapes (E1018): where its origin begins and where it ends.
+        crate::semantic::SemanticErrorKind::EscapingFieldView(escape) => {
+            let (origin, made) = if escape.is_temporary() {
+                ("the temporary value".to_owned(), "is made")
+            } else {
+                (format!("`{}`", escape.origin), "is declared")
+            };
+            diagnostic
+                .with_related_location(DiagnosticRelatedLocation::new(
+                    None,
+                    escape.origin_span,
+                    format!("{origin} {made} here"),
+                ))
+                .with_related_location(DiagnosticRelatedLocation::new(
+                    None,
+                    escape.scope_end,
+                    format!("{origin} ends here"),
+                ))
+        }
+        // A drop contract that starts itself again (E1157): what it does instead.
+        crate::semantic::SemanticErrorKind::ReenteredDropContract(type_name, _) => diagnostic
+            .with_suggestion(format!(
+                "release what the contract is responsible for in place, through `self`; do not \
+                 build, copy or hand on another `{type_name}`"
+            )),
+        // A fresh owner in an `abs` field or payload (E1160): the owner it needs.
+        crate::semantic::SemanticErrorKind::FreshOwnerInViewField(_) => diagnostic.with_suggestion(
+            "bind the value to an `erg` binding first and let the holder observe that \
+                 binding, for example `erg buffer = make(); erg held = Held { b: buffer };`",
+        ),
         _ => diagnostic,
     }
 }

@@ -54,5 +54,5 @@ pointer or dynamic allocation is introduced by this change.
 Native regressions cover a pack-backed aggregate passed through `ins` at
 `Fabric[64]`, `Fabric[256]`, and `Fabric[1024]`, the same aggregate through an
 `abs` parameter, and the same composition through a nested facade. The full
-compiler quality suite, source-limit checks, and downstream Twin-e strict
-scale benchmark are required before closing the associated Phase 36 gate.
+compiler quality suite, source-limit checks, and the downstream application's
+strict scale benchmark are required before closing the associated Phase 36 gate.

@@ -1,4 +1,4 @@
-# Phase 29: Neural Text Pipeline and Generic Facade Linking
+# Phase 29: Application Text Pipeline and Generic Facade Linking
 
 ## Status
 
@@ -9,28 +9,28 @@ coverage, native evidence, and documentation are present in the repository.
 ## Objective
 
 Make Actus capable of serving production systems that need safe text and
-binary boundaries without embedding a particular neural application into the
+binary boundaries without embedding a particular application into the
 compiler or standard library. The phase begins with a compiler correctness
 fix: instantiated generic calls that cross nested module facades must be
 discovered and emitted by native dependency collection. It then establishes
 the hosted String/UTF-8 ownership boundary and the tooling/runtime contracts
 that external applications can build on.
 
-Tokenizer, vocabulary, sparse encoding, neural storage, training, and recall
+Tokenizer, vocabulary, sparse encoding, application storage, training, and recall
 belong to external application projects. They are not Actus compiler or
 standard-library responsibilities and are intentionally excluded from this
 phase.
 
 ## Architectural boundaries
 
-- External applications own tokenizer, vocabulary, encoding, neural
+- External applications own tokenizer, vocabulary, encoding, application
   propagation, and learning policy. Those modules must consume the typed
   Actus text/buffer APIs rather than require compiler-specific hooks.
 - Actus owns only the language, standard-library, runtime, ABI, ownership, and
   module-resolution contracts needed by those external applications.
 - Compiler module facades remain the only public gateway. Private helpers may
   be emitted as native dependencies but must not become source-visible API.
-- Application fixtures and neural data are external project contracts, not
+- Application fixtures and application data are external project contracts, not
   compiler implementation logic.
 
 ## Gate 29.0: Baseline and failure reproduction
@@ -51,7 +51,7 @@ phase.
 ### Gate 29.0 evidence
 
 - Checked-in fixture: `tests/fixtures/phase-29/nested-generic-facade/`.
-- The fixture contains `main -> aie facade -> runtime facade -> implementation`
+- The fixture contains `main -> app facade -> runtime facade -> implementation`
   and a generic `root[N]` that calls two generic helpers, including a nested
   `second[N] -> first[N]` call.
 - `actus check --strict` succeeds; native object emission succeeds; native
@@ -300,7 +300,7 @@ phase.
 - [x] Native object and executable builds pass with no undefined specialized
       facade symbols.
 - [x] The generic consumer example executes successfully without
-      application-specific neural structures.
+      application-specific data structures.
 - [x] Zero-float, allocation, determinism, visibility, source-limit, and
       documentation checks pass at the Actus boundary.
 - [x] The final API and evidence are reviewed against every earlier gate; no
@@ -387,8 +387,8 @@ phase.
 - This phase does not promise human-level intelligence, semantic truth, or
   general language understanding.
 - This phase does not implement tokenizers, vocabularies, sparse encoders,
-  neural engines, training, or recall APIs.
-- This phase does not expose application-specific neural hardware layout as a
+  application engines, training, or recall APIs.
+- This phase does not expose application-specific hardware layout as a
   general Actus API.
 - This phase does not add a desktop UI, hosted product integration, or a
   commercial application.
@@ -401,5 +401,5 @@ Phase 29 is complete only when nested generic calls through module facades are
 correctly specialized and linked without manual concrete calls, String/UTF-8
 boundaries are typed and tested, external consumers have a documented and
 verified integration boundary, and all compiler/tooling/native/resource gates
-have direct evidence. Application tokenization, encoding, and neural behavior
+have direct evidence. Application tokenization, encoding, and application behavior
 are validated in their own repositories.

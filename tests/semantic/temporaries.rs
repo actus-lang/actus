@@ -33,6 +33,24 @@ fn a_discarded_call_that_holds_a_resource_is_a_temporary() {
     );
 }
 
+/// The `Ok` payload of a `?` statement is a temporary when it holds a resource; a scalar payload
+/// and a payload that a binding receives are not.
+///
+/// REQ-CLEAN-0083, REQ-CLEAN-0041, BUG-0221
+#[test]
+fn the_payload_of_a_discarded_try_that_holds_a_resource_is_a_temporary() {
+    let model = analyzed(
+        "verb counted() -> Result[Int, Fail] { return Result[Int, Fail].Ok(1); } \
+verb run() -> Result[Int, Fail] { tracked()?; counted()?; erg kept: Tracker = tracked()?; \
+return Result[Int, Fail].Ok(kept.id); }",
+    );
+    let [temporary] = model.temporary_releases.as_slice() else {
+        panic!("one temporary: {:?}", model.temporary_releases)
+    };
+    assert_eq!(temporary.type_name.name, "Tracker");
+    assert_eq!(temporary.span, temporary.release_after);
+}
+
 /// REQ-CLEAN-0040, REQ-CLEAN-0041
 #[test]
 fn a_call_read_through_a_field_is_released_after_the_outermost_read() {
@@ -73,4 +91,45 @@ erg p: Pair = Pair { a: track(id: one), b: tracked()?, }; return Result[Int, Fai
         })
     };
     assert!(model.return_unwind_plans.iter().any(releases), "{:?}", model.return_unwind_plans);
+}
+
+/// The diagnostic code of analysing `source`, or `accepted`.
+fn outcome(source: &str) -> String {
+    let (tokens, errors) = scan(source);
+    assert!(errors.is_empty(), "unexpected lexer errors: {errors:?}");
+    match analyze(&parse(tokens).expect("source should parse")) {
+        Ok(_) => "accepted".to_owned(),
+        Err(error) => actus::diagnostics::semantic_diagnostic(&error).code().to_owned(),
+    }
+}
+
+/// REQ-VIEW-0040
+#[test]
+fn a_case_on_a_call_and_a_view_of_a_call_are_rejected() {
+    let verbs = "enum Holder { Full(Buffer), Empty, } \
+                 verb make() -> Holder { return Holder.Full(Buffer[2]); } \
+                 verb fresh() -> Buffer { return Buffer[2]; } \
+                 verb look(abs b: Buffer) -> Int { return 1; } ";
+    for (label, body, expected) in [
+        (
+            "case dat on a call",
+            "case dat make() { Holder.Full(b) => { drop(b); }, Holder.Empty => {}, };",
+            "E1050",
+        ),
+        (
+            "case abs on a call",
+            "case abs make() { Holder.Full(b) => 1, Holder.Empty => 0, };",
+            "E1050",
+        ),
+        ("abs view of a call", "erg n: Int = look(b: abs fresh());", "E1016"),
+        (
+            "case dat on a binding",
+            "erg h = make(); case dat h { Holder.Full(b) => { drop(b); }, Holder.Empty => {}, };",
+            "accepted",
+        ),
+        ("abs view of a binding", "erg b = fresh(); erg n: Int = look(b: abs b);", "accepted"),
+    ] {
+        let source = format!("{verbs}verb main() {{ {body} }}");
+        assert_eq!(outcome(&source), expected, "{label}");
+    }
 }

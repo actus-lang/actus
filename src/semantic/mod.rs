@@ -37,7 +37,9 @@ mod structs;
 mod target_filter;
 mod try_positions;
 mod types;
+mod view_values;
 mod volatile;
+mod written_names;
 
 pub use analyzer::analyze;
 pub(crate) use analyzer::analyze_resolved;
@@ -55,9 +57,9 @@ pub use cleanup::{
 pub(crate) use dotted_calls::{dotted_call_reached_analysis, report_dotted_calls};
 pub use errors::{
     ArenaHolderError, BranchConstruct, ConsoleFormRewrite, ConstantError, DottedCallRewrite,
-    DuplicatePerformance, LocalArenaEscape, PackLayoutError, RealtimeError, RoleMethodError,
-    ScalarViewTypeError, SemanticError, SemanticErrorKind, UnhandledCarrier, UnhandledValue,
-    UnusedBinding,
+    DuplicatePerformance, EscapingFieldView, FreshViewOwner, LocalArenaEscape, PackLayoutError,
+    RealtimeError, RoleMethodError, ScalarViewTypeError, SemanticError, SemanticErrorKind,
+    UnhandledCarrier, UnhandledValue, UnusedBinding, ValueFieldMove,
 };
 pub use facts::{
     BindingFact, DeclarationFact, FactsUnavailable, IndexedTypeFact, PackFact, PackFieldFact,
@@ -75,8 +77,9 @@ pub use model::{
     ArgumentRoleFact, ArgumentRoleSource, Binding, BorrowRecord, ConditionalFact, DynamicRoleType,
     ExclusiveLoan, ExplicitDrop, FatPointerLayout, GenericInstance, LiteralFact, Origin,
     OriginRecord, OriginRoot, PackFieldContract, PackLayoutContract, ReachablePerformance,
-    ReceiverCallFact, ReceiverCallTarget, SemanticModel, SerializationContract,
+    ReceiverCallFact, ReceiverCallTarget, SemanticModel, SerializationContract, VerbReceiverCall,
 };
+pub(crate) use name_suggestion::closest_name;
 pub use stack_limit::validate_stack_limit_backend_target;
 pub use state::{AccessState, OwnershipState, ResourceState};
 pub use target_filter::{filter_program_for_target, filter_program_for_target_checked};

@@ -61,6 +61,29 @@ impl BackendEnumLayout {
         }
         Ok(())
     }
+
+    /// The bytes an enum constructor copies into the payload area from a
+    /// payload of `payload_type`: the payload's own size, never more than the
+    /// area holds. The area is as large as the largest payload of any variant,
+    /// so a smaller payload, such as a large aggregate in a heap block of its
+    /// own, must not be read past its end.
+    /// REQ-CG-0030
+    pub fn copied_payload_layout(
+        self,
+        payload_type: super::super::contract::BackendValueType,
+    ) -> Option<BackendLayout> {
+        let area = self.payload?;
+        let own = match payload_type {
+            super::super::contract::BackendValueType::Aggregate { layout }
+            | super::super::contract::BackendValueType::Region { layout } => layout,
+            super::super::contract::BackendValueType::Enum { layout } => layout.layout,
+            _ => area,
+        };
+        Some(BackendLayout {
+            size: own.size.min(area.size),
+            alignment: own.alignment.min(area.alignment),
+        })
+    }
 }
 
 pub(crate) fn validate_failure(failure: &BackendFailure) -> Result<(), BackendContractError> {

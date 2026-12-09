@@ -419,7 +419,7 @@ fn parses_bounded_array_types_and_indexed_assignments() {
 #[test]
 fn parses_nested_field_and_index_place_chains() {
     let program = parse_source(
-        "verb main() { erg fabric = value(); fabric.columns[0].axon_0 = 1; fabric.columns[0].axon_0 += 1; fabric.columns[0][1].axon_0 = 2; }",
+        "verb main() { erg fabric = value(); fabric.columns[0].link_0 = 1; fabric.columns[0].link_0 += 1; fabric.columns[0][1].link_0 = 2; }",
     );
     let TopLevelDecl::Verb(verb) = &program.declarations[0] else {
         panic!("expected verb");
@@ -428,7 +428,7 @@ fn parses_nested_field_and_index_place_chains() {
     assert!(matches!(
         &verb.body.statements[1],
         Stmt::Assignment { target: Place::Field { object, field, .. }, .. }
-            if field == "axon_0"
+            if field == "link_0"
                 && matches!(object.as_ref(), Place::Index { target, .. }
                     if matches!(target.as_ref(), Place::Field { field, .. } if field == "columns"))
     ));
@@ -437,14 +437,14 @@ fn parses_nested_field_and_index_place_chains() {
         Stmt::CompoundAssignment {
             target: Place::Field { object, field, .. }, ..
         }
-            if field == "axon_0"
+            if field == "link_0"
                 && matches!(object.as_ref(), Place::Index { target, .. }
                     if matches!(target.as_ref(), Place::Field { field, .. } if field == "columns"))
     ));
     assert!(matches!(
         &verb.body.statements[3],
         Stmt::Assignment { target: Place::Field { object, field, .. }, .. }
-            if field == "axon_0"
+            if field == "link_0"
                 && matches!(object.as_ref(), Place::Index { target, .. }
                     if matches!(target.as_ref(), Place::Index { target, .. }
                         if matches!(target.as_ref(), Place::Field { field, .. } if field == "columns")))

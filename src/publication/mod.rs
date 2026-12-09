@@ -16,7 +16,9 @@ mod output;
 mod publish;
 mod rules;
 mod source;
+mod version_interfaces;
 
 pub use error::PublishError;
 pub use gates::{GateRunner, ProcessGates};
 pub use publish::{PublishReport, PublishRequest, publish_package};
+pub use version_interfaces::published_version_interface;

@@ -6,22 +6,18 @@ use super::super::super::{
     BackendBlock, BackendBlockId, BackendContractError, BackendEdgeArgument,
     BackendExpressionProvider, BackendInstruction, BackendValueId, BodyLowering,
 };
-use crate::ast::{Block, CaseBody, Expr, Pattern, Stmt};
+use crate::ast::{Block, Expr};
 use crate::codegen::BackendValueType;
 use crate::lexer::SourceSpan;
 
 use super::super::super::loops::CarriedBinding;
 use super::super::super::loops::carried::collect_case_branch_names;
+use super::arms::CaseValueArm;
 
 pub(super) struct CaseBranchValue {
     block: BackendBlockId,
     pub(super) value: BackendValueId,
     carried_values: Vec<BackendValueId>,
-}
-
-enum CaseBlockValue {
-    Value(BackendValueId),
-    Diverged,
 }
 
 pub(super) struct CaseOwnerBranches {
@@ -52,7 +48,7 @@ struct CaseOwnerContinuationInput<'a> {
     fallthrough: Option<BackendBlockId>,
     merge_id: BackendBlockId,
     result_type: BackendValueType,
-    branch_values: &'a [CaseBranchValue],
+    branch_values: &'a mut [CaseBranchValue],
     carried: &'a [CarriedBinding],
     span: SourceSpan,
 }
@@ -108,7 +104,7 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
         let initial_values = self.case_owner_initial_values(&carried);
         let CaseOwnerBranches {
             merge_id,
-            branch_values,
+            mut branch_values,
             current_id,
             entry_instructions,
             mut instructions,
@@ -132,7 +128,7 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
                 fallthrough,
                 merge_id,
                 result_type,
-                branch_values: &branch_values,
+                branch_values: &mut branch_values,
                 carried: &carried,
                 span,
             })?;
@@ -174,9 +170,15 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
             carried,
             span,
         } = input;
+        self.hand_over_case_arm_blocks(branch_values, span);
         let result = self.provider.allocate_value(result_type);
         if let Some(source) = branch_values.first().map(|branch| branch.value) {
             self.provider.copy_value_metadata(source, result);
+        }
+        // The merge owns the heap block of a large aggregate when every arm
+        // hands it a block of its own.
+        if branch_values.iter().all(|branch| self.provider.owns_heap_block(branch.value)) {
+            self.provider.remember_owned_heap_block(result);
         }
         // Only unsuffixed literals gave the branch values their integer type.
         if self.are_literal_values(branch_values)
@@ -189,10 +191,7 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
             .map(|binding| self.provider.allocate_value(binding.ty))
             .collect::<Vec<_>>();
         for (binding, value) in carried.iter().zip(&carried_values) {
-            self.provider.set_binding_value(&binding.name, *value);
-            if let Some(type_name) = &binding.nominal_type {
-                self.provider.remember_nominal_type(*value, type_name.clone());
-            }
+            self.bind_carried_value(binding, *value);
         }
         let mut merge_instructions = Vec::new();
         self.provider.bind_owner(name, result, declared_type, span, &mut merge_instructions)?;
@@ -327,7 +326,7 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
         let is_last = index + 1 == branch_count;
         let following_id = (!is_last).then(|| self.allocate_block());
         let (subject_value, condition) =
-            super::super::lower_case_condition(self, subject, branch, is_last, instructions)?;
+            super::super::lower_case_condition(self, subject, branch, instructions)?;
         let else_id = following_id.unwrap_or_else(|| self.allocate_block());
         instructions.push(BackendInstruction::Branch {
             condition,
@@ -337,93 +336,17 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
             else_arguments: Vec::new(),
             span: branch.span,
         });
-        let (matched, branch_value) =
-            self.lower_case_value_branch(matched_id, branch, mode, subject_value, span)?;
-        Ok((matched, branch_value, following_id, else_id))
-    }
-
-    fn lower_case_value_branch(
-        &mut self,
-        id: BackendBlockId,
-        branch: &crate::ast::CaseBranch,
-        mode: crate::ast::CaseMode,
-        subject: super::super::super::BackendValueId,
-        span: SourceSpan,
-    ) -> Result<
-        (BackendBlock, Option<(BackendBlockId, super::super::super::BackendValueId)>),
-        BackendContractError,
-    > {
-        self.provider.enter_scope(branch.span);
-        let mut instructions = Vec::new();
-        let (mut current, mut parameters) = (id, Vec::new());
-        if let Pattern::Variant { variant, payload, .. } = &branch.pattern {
-            self.provider.bind_enum_variant_payload(
-                subject,
-                variant,
-                Some(payload),
+        let (matched, branch_value) = self.lower_case_value_branch(
+            CaseValueArm {
+                id: matched_id,
+                branch,
                 mode,
-                branch.span,
-                &mut instructions,
-            )?;
-        }
-        let value = match &branch.body {
-            CaseBody::Expression(expression) => {
-                self.provider.lower_expression(expression, &mut instructions)?
-            }
-            CaseBody::Block(block) => {
-                // A `?` statement of the arm splits it (bug #130): the arm
-                // continues, and hands its value over, in its last block.
-                let entry = std::mem::take(&mut instructions);
-                let (value, tail) = self.lower_case_value_block(id, branch, block, span, entry)?;
-                let CaseBlockValue::Value(value) = value else {
-                    return Ok((tail.into_block(), None));
-                };
-                (current, parameters, instructions) = (tail.id, tail.parameters, tail.instructions);
-                value
-            }
-        };
-        // The arm hands its value to the merge block here, which ends its scope.
-        self.provider.emit_scope_end(branch.span, &mut instructions);
-        self.provider.exit_scope(branch.span, &mut instructions)?;
-        self.provider.value_type(value).ok_or_else(|| unsupported(span, "case branch type"))?;
-        Ok((BackendBlock { parameters, id: current, instructions }, Some((current, value))))
-    }
-
-    fn lower_case_value_block(
-        &mut self,
-        id: BackendBlockId,
-        branch: &crate::ast::CaseBranch,
-        block: &Block,
-        span: SourceSpan,
-        instructions: Vec<BackendInstruction>,
-    ) -> Result<(CaseBlockValue, super::super::super::arm_tries::ArmTail), BackendContractError>
-    {
-        let Some(last) = block.statements.last() else {
-            return Err(unsupported(span, "case value block is empty"));
-        };
-        if matches!(last, Stmt::Return { .. }) {
-            let mut tail =
-                self.lower_arm_statements(id, &block.statements, branch.span, instructions)?;
-            self.provider.exit_scope(branch.span, &mut tail.instructions)?;
-            return Ok((CaseBlockValue::Diverged, tail));
-        }
-        let prefix = &block.statements[..block.statements.len() - 1];
-        let mut tail = self.lower_arm_statements(id, prefix, branch.span, instructions)?;
-        if tail.diverged {
-            return Err(unsupported(span, "case value block returns before its value"));
-        }
-        let expression = match last {
-            Stmt::Expression { expression, .. } => expression.clone(),
-            Stmt::If { condition, then_branch, else_branch, span: if_span } => Expr::If {
-                condition: Box::new(condition.clone()),
-                then_branch: then_branch.clone(),
-                else_branch: else_branch.clone(),
-                span: *if_span,
+                subject: subject_value,
+                guard_failure: else_id,
             },
-            _ => return Err(unsupported(span, "case value block requires a tail expression")),
-        };
-        let value = self.provider.lower_expression(&expression, &mut tail.instructions)?;
-        Ok((CaseBlockValue::Value(value), tail))
+            span,
+        )?;
+        Ok((matched, branch_value, following_id, else_id))
     }
 }
 
@@ -448,8 +371,28 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
                     value,
                     ty,
                     nominal_type: self.provider.nominal_type(value),
+                    owns_heap_block: self.provider.owns_heap_block(value),
                 })
             })
             .collect::<Vec<_>>()
+    }
+
+    /// Gives every branch of a `case` value a heap block of its own when one
+    /// branch hands over a block; the copy runs at the end of the branch's
+    /// block, before its jump to the merge.
+    /// REQ-CG-0028
+    fn hand_over_case_arm_blocks(
+        &mut self,
+        branch_values: &mut [CaseBranchValue],
+        span: SourceSpan,
+    ) {
+        let mut branches = branch_values.iter_mut().collect::<Vec<_>>();
+        let mut arms = Vec::with_capacity(branches.len());
+        for block in &mut self.blocks {
+            if let Some(index) = branches.iter().position(|branch| branch.block == block.id) {
+                arms.push((&mut block.instructions, &mut branches.swap_remove(index).value));
+            }
+        }
+        super::super::super::value::hand_over_arm_blocks(self.provider, arms, span);
     }
 }

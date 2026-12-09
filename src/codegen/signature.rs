@@ -220,6 +220,9 @@ pub(crate) fn lower_return(
             passing: BackendReturnMode::Direct,
         });
     };
+    if let Some(view) = view_return(return_type, layouts) {
+        return Ok(view);
+    }
     let (ty, layout) = lower_type(&return_type.ty, layouts)?;
     let niche_payload_layout = if matches!(ty, BackendValueType::NichePointerOption { .. }) {
         return_type.ty.arguments.first().and_then(|payload| layouts.layout_for(payload))
@@ -248,6 +251,34 @@ pub(crate) fn lower_return(
         });
     }
     Ok(BackendReturn { role, ty, passing })
+}
+
+/// REQ-CG-0021: the header of a buffer view, the runtime's `ActusBuffer` (a data pointer, a
+/// length and a capacity), is three words of the target's pointer width.
+pub(crate) fn view_header_layout(
+    layouts: &(impl BackendLayoutProvider + ?Sized),
+) -> Option<BackendLayout> {
+    let span = crate::lexer::SourceSpan::new(0, 0);
+    let word = layouts.layout_for(&TypeName::builtin("Buffer", Vec::new(), None, span))?;
+    Some(BackendLayout { size: word.size * 3, alignment: word.alignment })
+}
+
+/// REQ-CG-0021: a verb that returns `-> abs Buffer` fills a header slot that its caller passes,
+/// so a view needs neither an allocation nor a cleanup (ADR-0146). The callee copies the header
+/// of the view it returns into the slot, the header of its `abs` parameter when it returns the
+/// parameter unchanged, and the caller's value is the address of the slot.
+fn view_return(
+    return_type: &ReturnType,
+    layouts: &impl BackendLayoutProvider,
+) -> Option<BackendReturn> {
+    if return_type.access != ReturnAccess::Abs || return_type.ty.name != "Buffer" {
+        return None;
+    }
+    Some(BackendReturn {
+        role: Some(Role::Abs),
+        ty: BackendValueType::Pointer,
+        passing: BackendReturnMode::ReturnSlot { layout: view_header_layout(layouts)? },
+    })
 }
 
 fn lower_type(

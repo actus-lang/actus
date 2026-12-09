@@ -38,7 +38,7 @@ The compiler never applied one rule to scalars. Today:
   scalar moved there was invisible (bug #129).
 
 A reader cannot tell from a scalar's type whether reading it is a move, and the
-standard library and twin-e use `copy(value: abs x)` where the type system
+standard library and the downstream application use `copy(value: abs x)` where the type system
 has no reason to ask for it.
 
 ## Decision
@@ -168,7 +168,7 @@ most airborne software, passes a scalar as a value for the same reason.
 ### Move every scalar everywhere
 
 Rejected. It is consistent, but every reuse of an `Int` in the standard
-library, the examples and twin-e would have to be written `copy(value: abs
+library, the examples and the downstream application would have to be written `copy(value: abs
 x)`, and the resource rule above already removes the only danger a scalar move
 guarded against.
 
@@ -177,3 +177,99 @@ guarded against.
 Rejected. An array is the largest aggregate in the language, and a hidden copy
 of it is both the data-flow defect ADR-0124 removes and a hidden cost. The
 written copy keeps every duplication visible.
+
+## 2026-12-09: a value of a type parameter in a plain field (bug #238)
+
+```actus
+verb g[T](dat t: T) { erg x = G[T] { v: t, n: 1, }; erg y = G[T] { v: t, n: 2, }; }
+verb h[T](dat x: G[T]) { erg a = x.v; }
+```
+
+`g` takes `t` as `dat` and is its owner. The struct literal hands `t` to the
+plain field `v` of `x`, so `x` holds it from then on and `t` holds nothing; the
+second literal has no participant left to take. REQ-OWN-0037 already says that
+a field initializer and an assignment move a value of type `T`, but the
+analyzer judged a plain field initializer and an assignment by the type of the
+value and knew only struct, enum, pack, array and resource types as types that
+move, so `t` stayed active. `h` owns `x` and takes its plain field `v` into a
+new owner `a`; a plain field is part of its struct and not an owner of its own
+(REQ-OWN-0020), so a struct-typed field in that place is `E1010`, but a field
+of type `T` was read as a value. Both
+programs passed `check`, and `build`, which analyzes each specialization again,
+stopped with the internal error "semantic validation invariant violated" once
+`T` was a struct.
+
+[REQ-OWN-0083] Inside a generic verb a plain field of type `T` is judged like a
+plain field of an aggregate type: an owning binding, an assignment, a
+`return`, a struct field, an enum payload and a `dat` argument that take it
+out of an owner are `E1010` (REQ-OWN-0020), and a read of it by value
+through an `abs` view or an `ins` loan is the `E1010` or `E1082` of a value
+read through a view (REQ-VIEW-0037). An `erg` field of type `T` moves out as
+any `erg` field does (REQ-OWN-0022), and an `abs` read of the field observes
+it. A const generic parameter is a number and is not judged.
+
+Newly rejected: a generic verb that places one value of type `T` in two plain
+struct fields, or assigns it to an owner, and uses it again is `E1005` at the
+second use, whatever `T` is instantiated with; a generic verb that takes a plain
+field of type `T` out of a generic struct is `E1010`. Both stopped `build` with
+an internal error when `T` was a struct, and built when every instantiation was
+a scalar. No program in the standard library, the examples or the downstream
+application is affected. An element of type `T` read out of an array through a view is not
+changed by this note.
+
+## 2026-12-09: an element of a type parameter read through a view (bug #255)
+
+```actus
+verb first[T](abs xs: Array[T, 2]) -> T { return xs[0]; }
+```
+
+`first` observes `xs` (`abs`): it does not own the array and must leave every
+element with its owner. `return xs[0]` hands an element to the caller as a new
+owner. For an element of a struct type that is `E1010`: the view is not an
+owner, so the value would be shared silently. For an element of type `T` the
+analyzer read the element as a value, so `check` accepted the verb, and
+`build` stopped with the internal error "semantic validation invariant
+violated" once `T` was a struct. The generic body is checked once, for every
+`T` (REQ-OWN-0037).
+
+[REQ-OWN-0086] Inside a generic verb an element of type `T`, and a plain field
+of type `T` of an element, read by value through an `abs` view is `E1010`, and
+through an `ins` loan `E1082`, as for an element of a struct type
+(REQ-VIEW-0037). The message offers no `copy(value: abs ..)`: the language has
+no bound that makes `T` a copy type, and `copy` takes only a copy type
+(REQ-COPY-0012). An `abs` read of the element observes it and stays accepted.
+
+Newly rejected: such a read in a generic verb, whatever `T` is instantiated
+with; a verb whose every instantiation was a scalar built before. No program in
+the standard library, the examples, the documentation or the downstream
+application is affected.
+An element of type `T` moved out of an array the verb owns (`dat xs`) is not
+changed by this note.
+
+## 2026-12-09: an element of a type parameter moved out of an owned array (bug #257)
+
+```actus
+verb first[T](dat xs: Array[T, 2]) -> T { return xs[0]; }
+```
+
+`first` owns `xs` (`dat`), and the array owns its elements: it keeps them until
+it ends and then releases every one of them (REQ-OWN-0056). `return xs[0]`
+hands one element to the caller as a new owner, but moves of single elements
+are not tracked, so the array would release it again. For an element of a
+struct type that is `E1010`; for an element of type `T` the analyzer read the
+element as a value, so `check` accepted the verb, and `build` stopped with the
+internal error "semantic validation invariant violated" once `T` was a struct.
+The generic body is checked once, for every `T` (REQ-OWN-0037).
+
+[REQ-OWN-0087] Inside a generic verb an element of type `T`, and a plain field
+of type `T` of an element, taken by value out of an array that an owner holds
+is the `E1010` of a move out of an array element, as for an element of a struct
+type (REQ-OWN-0031, REQ-OWN-0032). An `abs` read of the element observes it,
+an assignment replaces it in place, and the whole array moves; all three stay
+accepted.
+
+Newly rejected: such a move in a generic verb, by a `return`, a binding, an
+assignment, a struct field, an enum payload or a `dat` argument, whatever `T`
+is instantiated with; a verb whose every instantiation was a scalar built
+before. No program in the standard library, the examples, the documentation or
+the downstream application is affected.

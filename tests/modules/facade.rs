@@ -48,14 +48,14 @@ fn facade_reexports_open_sibling_symbols() {
 #[test]
 fn facade_reexports_open_child_module_symbols() {
     let fixture = Fixture::new();
-    fixture.write("aie/aie.act", "open runtime;");
-    fixture.write("aie/runtime/runtime.act", "open api;");
+    fixture.write("app/app.act", "open runtime;");
+    fixture.write("app/runtime/runtime.act", "open api;");
     fixture.write(
-        "aie/runtime/api.act",
+        "app/runtime/api.act",
         "open verb start() -> Int { return private_helper(); } verb private_helper() -> Int { return 7; }",
     );
 
-    let exports = exports_module(&ModuleResolver::new(&fixture.root), "aie")
+    let exports = exports_module(&ModuleResolver::new(&fixture.root), "app")
         .expect("parent facade should aggregate child exports");
 
     assert!(exports.contains("verb", "start"));
@@ -65,14 +65,14 @@ fn facade_reexports_open_child_module_symbols() {
 #[test]
 fn facade_reexports_open_sibling_facade_symbols() {
     let fixture = Fixture::new();
-    fixture.write("aie/aie.act", "open runtime;");
-    fixture.write("aie/runtime.act", "open api;");
+    fixture.write("app/app.act", "open runtime;");
+    fixture.write("app/runtime.act", "open api;");
     fixture.write(
-        "aie/api.act",
+        "app/api.act",
         "open verb start() -> Int { return 7; } verb private_helper() -> Int { return 0; }",
     );
 
-    let exports = exports_module(&ModuleResolver::new(&fixture.root), "aie")
+    let exports = exports_module(&ModuleResolver::new(&fixture.root), "app")
         .expect("nested sibling facade exports should resolve");
 
     assert!(exports.contains("verb", "start"));
@@ -82,11 +82,11 @@ fn facade_reexports_open_sibling_facade_symbols() {
 #[test]
 fn closed_child_module_is_not_reexported_by_parent_facade() {
     let fixture = Fixture::new();
-    fixture.write("aie/aie.act", "");
-    fixture.write("aie/runtime/runtime.act", "open api;");
-    fixture.write("aie/runtime/api.act", "open verb start() -> Int { return 7; }");
+    fixture.write("app/app.act", "");
+    fixture.write("app/runtime/runtime.act", "open api;");
+    fixture.write("app/runtime/api.act", "open verb start() -> Int { return 7; }");
 
-    let exports = exports_module(&ModuleResolver::new(&fixture.root), "aie")
+    let exports = exports_module(&ModuleResolver::new(&fixture.root), "app")
         .expect("parent facade should resolve without opening the child");
 
     assert!(!exports.contains("verb", "start"));
@@ -95,37 +95,37 @@ fn closed_child_module_is_not_reexported_by_parent_facade() {
 #[test]
 fn rejects_duplicate_exports_from_two_child_siblings() {
     let fixture = Fixture::new();
-    fixture.write("aie/aie.act", "open runtime;");
-    fixture.write("aie/runtime/runtime.act", "open first; open second;");
-    fixture.write("aie/runtime/first.act", "open verb start() -> Int { return 1; }");
-    fixture.write("aie/runtime/second.act", "open verb start() -> Int { return 2; }");
+    fixture.write("app/app.act", "open runtime;");
+    fixture.write("app/runtime/runtime.act", "open first; open second;");
+    fixture.write("app/runtime/first.act", "open verb start() -> Int { return 1; }");
+    fixture.write("app/runtime/second.act", "open verb start() -> Int { return 2; }");
 
-    let error = exports_module(&ModuleResolver::new(&fixture.root), "aie")
+    let error = exports_module(&ModuleResolver::new(&fixture.root), "app")
         .expect_err("duplicate child exports must be rejected");
     let ModuleError::SymbolCollision { symbol, first_module, second_module } = error else {
         panic!("expected child export collision");
     };
     assert_eq!(symbol, "verb `start`");
-    assert_eq!(first_module, "aie::runtime");
-    assert_eq!(second_module, "aie::runtime");
+    assert_eq!(first_module, "app::runtime");
+    assert_eq!(second_module, "app::runtime");
 }
 
 #[test]
 fn rejects_parent_child_export_collision() {
     let fixture = Fixture::new();
-    fixture.write("aie/aie.act", "open api; open runtime;");
-    fixture.write("aie/api.act", "open verb start() -> Int { return 1; }");
-    fixture.write("aie/runtime/runtime.act", "open api;");
-    fixture.write("aie/runtime/api.act", "open verb start() -> Int { return 2; }");
+    fixture.write("app/app.act", "open api; open runtime;");
+    fixture.write("app/api.act", "open verb start() -> Int { return 1; }");
+    fixture.write("app/runtime/runtime.act", "open api;");
+    fixture.write("app/runtime/api.act", "open verb start() -> Int { return 2; }");
 
-    let error = exports_module(&ModuleResolver::new(&fixture.root), "aie")
+    let error = exports_module(&ModuleResolver::new(&fixture.root), "app")
         .expect_err("parent and child export collisions must be rejected");
     let ModuleError::SymbolCollision { symbol, first_module, second_module } = error else {
         panic!("expected parent-child export collision");
     };
     assert_eq!(symbol, "verb `start`");
-    assert_eq!(first_module, "aie");
-    assert_eq!(second_module, "aie::runtime");
+    assert_eq!(first_module, "app");
+    assert_eq!(second_module, "app::runtime");
 }
 
 #[test]

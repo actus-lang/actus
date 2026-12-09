@@ -22,7 +22,7 @@ use super::manifest;
 use super::registry_requirements::registry_requirements_with_effects;
 use crate::package_identity::PackageName;
 use crate::package_identity::Version;
-use crate::package_interface::package_interface;
+use crate::package_interface::package_effect_set;
 use crate::registry::{
     AllowedEffects, ArchiveRequest, PackageFetcher, RegistryContext, RegistryReader,
     RootRequirement,
@@ -107,31 +107,72 @@ fn attach_packages(
     if lock.registry_packages.is_empty() || lock.validate_against_manifest(manifest_path).is_err() {
         return Ok(());
     }
-    let cache_root = context.cache_root().map(Path::to_path_buf).ok_or_else(|| {
-        ConfigurationError::new(
-            "cannot find the package cache: set ACTUS_HOME or HOME to say where registry packages are cached",
-        )
-    })?;
     let parsed = manifest::read(manifest_path)?;
     let manifest_directory = manifest_path.parent().unwrap_or_else(|| Path::new("."));
     let fetcher = PackageSource {
-        fetcher: PackageFetcher::new(cache_root, offline),
+        fetcher: PackageFetcher::new(cache_root(context)?, offline),
         vendor: parsed.vendor.map(|vendor| manifest_directory.join(vendor.directory)),
     };
+    attach_locked(graph, &lock, &fetcher, (&requirements, &allowed))
+}
+
+/// Adds the registry packages of `lock`, a lockfile that `actus lock` would
+/// write for the manifest at `manifest_path` and that is not on disk, to
+/// `graph`. This is how the earlier version of a package is loaded at
+/// publication: its archive holds no lockfile (REQ-PKG-0067), so its
+/// dependencies were resolved just now, and they are fetched through the cache
+/// as for any build, downloaded unless the context is offline. A vendor
+/// directory of the archived manifest is not read: a consumer of a package
+/// never reads it either.
+///
+/// REQ-PKG-0084
+pub(super) fn attach_resolved(
+    manifest_path: &Path,
+    graph: &mut DependencyGraph,
+    lock: &ActusLock,
+    context: &RegistryContext,
+) -> Result<(), ConfigurationError> {
+    let (requirements, allowed) = registry_requirements_with_effects(manifest_path)?;
+    if requirements.is_empty() {
+        return Ok(());
+    }
+    let fetcher = PackageSource {
+        fetcher: PackageFetcher::new(cache_root(context)?, context.offline()),
+        vendor: None,
+    };
+    attach_locked(graph, lock, &fetcher, (&requirements, &allowed))
+}
+
+fn cache_root(context: &RegistryContext) -> Result<PathBuf, ConfigurationError> {
+    context.cache_root().map(Path::to_path_buf).ok_or_else(|| {
+        ConfigurationError::new(
+            "cannot find the package cache: set ACTUS_HOME or HOME to say where registry packages are cached",
+        )
+    })
+}
+
+/// Fetches every package of `lock` that the requirements reach, checks their
+/// effects and adds them to `graph`.
+fn attach_locked(
+    graph: &mut DependencyGraph,
+    lock: &ActusLock,
+    fetcher: &PackageSource,
+    (requirements, allowed): (&[RootRequirement], &AllowedEffects),
+) -> Result<(), ConfigurationError> {
     let mut claims = path_claims(graph);
     let mut fetched: BTreeMap<Identity, Fetched> = BTreeMap::new();
     let mut queue: VecDeque<Identity> = VecDeque::new();
-    for requirement in &requirements {
+    for requirement in requirements {
         let identity = (normalize(&requirement.registry_url), requirement.package.to_string());
         let mut prefix = vec!["root".to_owned()];
         prefix.extend(requirement.via.iter().cloned());
         let local = &requirement.local_name;
-        reach(&lock, &fetcher, &identity, local, &prefix, &mut fetched, &mut claims)?;
+        reach(lock, fetcher, &identity, local, &prefix, &mut fetched, &mut claims)?;
         queue.push_back(identity);
     }
-    follow_edges(&lock, &fetcher, queue, &mut fetched, &mut claims)?;
-    check_allowed_effects(&requirements, &allowed, &fetched)?;
-    add_to_graph(graph, &lock, &fetched, &claims)
+    follow_edges(lock, fetcher, queue, &mut fetched, &mut claims)?;
+    check_allowed_effects(requirements, allowed, &fetched)?;
+    add_to_graph(graph, lock, &fetched, &claims)
 }
 
 /// The local names that path dependencies already claim.
@@ -200,10 +241,12 @@ fn reach(
     claim(claims, local_name, &package.source_root, &package.label, path)
 }
 
-/// The effects the package performs, read from the interface of its sources.
-/// They must be the ones the index line claimed, which the lockfile records:
-/// an index that claims fewer effects than the package performs is wrong, and
-/// a build does not trust it.
+/// The effects the package performs, read from the exported declarations of
+/// its sources. They must be the ones the index line claimed, which the
+/// lockfile records: an index that claims fewer effects than the package
+/// performs is wrong, and a build does not trust it. The effects are read
+/// without a compilation plan, so loading a project resolves no type: an
+/// effect is declared by name.
 ///
 /// REQ-EFF-0003
 fn checked_effects(
@@ -211,11 +254,10 @@ fn checked_effects(
     label: &str,
     claimed: &[String],
 ) -> Result<Vec<String>, ConfigurationError> {
-    let interface = package_interface(source_root).map_err(|error| {
+    let effects = package_effect_set(source_root).map_err(|error| {
         ConfigurationError::new(format!("cannot read the interface of {label}: {error}"))
     })?;
-    let performed =
-        interface.effect_set().iter().map(|effect| effect.name().to_owned()).collect::<Vec<_>>();
+    let performed = effects.iter().map(|effect| effect.name().to_owned()).collect::<Vec<_>>();
     let mut claimed = claimed.to_vec();
     claimed.sort();
     if performed != claimed {
@@ -329,10 +371,7 @@ fn fetch_source_root(
 
 /// The canonical source root of the extracted package in `directory`, which
 /// holds its `Actus.toml`. `label` names the package in the messages.
-pub(crate) fn package_source_root(
-    directory: &Path,
-    label: &str,
-) -> Result<PathBuf, ConfigurationError> {
+fn package_source_root(directory: &Path, label: &str) -> Result<PathBuf, ConfigurationError> {
     let Some(manifest_path) = manifest::manifest_in_directory(directory) else {
         return Err(ConfigurationError::new(format!("the archive of {label} holds no Actus.toml")));
     };

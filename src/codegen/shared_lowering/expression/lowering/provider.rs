@@ -1,4 +1,5 @@
 use super::*;
+use crate::codegen::shared_lowering::aggregate_assignment::assign_aggregate_loan;
 
 impl BackendExpressionProvider for SharedExpressionProvider<'_> {
     fn lower_unit_call(
@@ -64,6 +65,25 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
         state::copy_value_metadata(self, source, target);
     }
 
+    fn owns_heap_block(&self, value: BackendValueId) -> bool {
+        self.is_heap_owned_aggregate(value)
+    }
+
+    fn remember_owned_heap_block(&mut self, value: BackendValueId) {
+        if let Some(BackendValueType::Aggregate { layout }) = self.value_type(value) {
+            self.remember_heap_owned_aggregate(value, layout);
+        }
+    }
+
+    fn own_heap_block(
+        &mut self,
+        value: BackendValueId,
+        span: SourceSpan,
+        instructions: &mut Vec<BackendInstruction>,
+    ) -> BackendValueId {
+        heap_blocks::own_large_value(self, value, span, instructions)
+    }
+
     fn mark_literal_typed(&mut self, value: BackendValueId) {
         self.literal_typed.insert(value);
     }
@@ -84,6 +104,10 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
 
     fn binding_value(&self, name: &str) -> Option<BackendValueId> {
         self.binding_value(name)
+    }
+
+    fn is_aggregate_loan(&self, name: &str) -> bool {
+        self.aggregate_loan_parameter(name).is_some()
     }
 
     fn snapshot_bindings(&self) -> std::collections::BTreeMap<String, BackendValueId> {
@@ -148,6 +172,19 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
         cleanup::emit_return_exit(self, span, instructions)
     }
 
+    fn is_temporary(&self, span: SourceSpan) -> bool {
+        self.exits.is_some_and(|exits| exits.temporary(span).is_some())
+    }
+
+    fn release_temporary(
+        &mut self,
+        span: SourceSpan,
+        value: BackendValueId,
+        instructions: &mut Vec<BackendInstruction>,
+    ) {
+        cleanup::track_temporaries(self, span, value, instructions);
+    }
+
     fn emit_loop_cleanup(
         &mut self,
         span: SourceSpan,
@@ -178,28 +215,7 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
         instructions: &mut Vec<BackendInstruction>,
     ) -> Result<(), BackendContractError> {
         let value = state::coerce_owner_value(self, value, declared_type, span, instructions)?;
-        let value = if self.is_aggregate_place(value) {
-            let BackendValueType::Aggregate { layout } = self
-                .value_type(value)
-                .ok_or_else(|| unsupported(span, "aggregate owner value has no layout"))?
-            else {
-                return Err(unsupported(span, "aggregate owner value has an invalid type"));
-            };
-            let copy = self.allocate_value(BackendValueType::Aggregate { layout });
-            if let Some(type_name) = self.nominal_type(value).cloned() {
-                self.remember_nominal_type(copy, type_name);
-            }
-            instructions.push(BackendInstruction::AggregateCopy {
-                result: copy,
-                source: value,
-                layout,
-                span,
-            });
-            self.remember_heap_owned_aggregate(copy, layout);
-            copy
-        } else {
-            value
-        };
+        let value = self.materialize_aggregate_assignment(value, span, instructions)?;
         if let Some(declared_type) = self.nominal_type(value).cloned()
             && self.layouts.layout_for(&declared_type).is_some()
         {
@@ -222,17 +238,12 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
         let value = self.materialize_aggregate_assignment(value, span, instructions)?;
         let value = state::retype_assigned_literal(self, name, value, instructions);
         if let Some((destination, layout)) = self.aggregate_loan_parameter(name) {
-            crate::codegen::shared_lowering::aggregate_assignment::assign_aggregate_loan(
-                self,
-                destination,
-                value,
-                layout,
-                span,
-                instructions,
-            )?;
+            assign_aggregate_loan(self, destination, value, layout, span, instructions)?;
             return Ok(());
         }
+        let value = heap_blocks::own_large_value(self, value, span, instructions);
         cleanup::emit_replacement(self, span, instructions);
+        heap_blocks::release_replaced_block(self, name, span, instructions);
         if self.locals.is_empty() {
             return Err(unsupported(span, "scalar assignment has no active lexical scope"));
         }
@@ -271,24 +282,7 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
         span: SourceSpan,
         instructions: &mut Vec<BackendInstruction>,
     ) -> Result<(), BackendContractError> {
-        let Expr::StructLit { fields, .. } = value else {
-            return Err(unsupported(span, "aggregate assignment requires a struct literal"));
-        };
-        if self.exits.and_then(|exits| exits.replacement(span)).is_some() {
-            return aggregate::assign_struct_literal_owner(self, name, fields, span, instructions);
-        }
-        let object = Expr::Identifier { name: name.to_owned(), span };
-        for field in fields {
-            aggregate::lower_field_assignment(
-                self,
-                &object,
-                &field.name,
-                &field.value,
-                field.span,
-                instructions,
-            )?;
-        }
-        Ok(())
+        aggregate::assign_struct_literal(self, name, value, span, instructions)
     }
 
     fn lower_integer_binary(
@@ -354,7 +348,18 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
         instructions: &mut Vec<BackendInstruction>,
     ) -> Result<BackendValueId, BackendContractError> {
         let return_type = self.return_types.get(&self.verb_name).copied().flatten();
-        state::coerce_value_to_type(self, value, return_type, span, instructions)
+        let value = state::coerce_value_to_type(self, value, return_type, span, instructions)?;
+        heap_blocks::returned_value(self, value, span, instructions)
+    }
+
+    fn lower_try_error_value(
+        &mut self,
+        source: BackendValueId,
+        span: SourceSpan,
+        instructions: &mut Vec<BackendInstruction>,
+    ) -> Result<BackendValueId, BackendContractError> {
+        let return_type = self.return_types.get(&self.verb_name).copied().flatten();
+        case::lower_try_error_value(self, source, return_type, span, instructions)
     }
 
     fn coerce_value_to_type(

@@ -191,7 +191,7 @@ This phase does not:
 - change Actus ownership, borrowing, generic syntax, or facade visibility;
 - introduce a new runtime linker or dynamic loading model;
 - replace semantic analysis with codegen-time inference;
-- add AIE-specific syntax or special-case module names;
+- add application-specific syntax or special-case module names;
 - change the package configuration contract defined by Phase 25.
 
 ## Completion criteria

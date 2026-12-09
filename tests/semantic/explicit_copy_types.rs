@@ -101,7 +101,7 @@ fn a_returned_struct_moves_its_source() {
 fn a_struct_read_from_a_plain_field_cannot_be_moved_out() {
     let body = "erg holder = Holder { held: Inner { number: 1, }, }; erg other = holder.held;";
     let error = analyze_main(body).expect_err("a plain field is not a movable place");
-    assert!(matches!(&error, SemanticErrorKind::InvalidDatArgument { .. }), "{error:?}");
+    assert!(matches!(&error, SemanticErrorKind::MoveOutOfValueField(..)), "{error:?}");
 }
 
 /// REQ-OWN-0030

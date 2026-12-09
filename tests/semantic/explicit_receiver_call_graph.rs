@@ -83,10 +83,10 @@ fn diagnostic(source: &str) -> (String, String) {
     }
 }
 
-const BOTH_CANDIDATES: &str =
-    "`seek(self: ...)` may call the verb `seek` or the role method `Seek::seek`";
-
-/// BUG-0162
+/// The call takes the role method, which calls itself: the recursion is
+/// reported with no other candidate named.
+///
+/// REQ-EFF-0004, BUG-0162
 #[test]
 fn a_colliding_call_through_the_role_method_makes_a_bounded_recursion() {
     let source = format!(
@@ -97,12 +97,16 @@ fn a_colliding_call_through_the_role_method_makes_a_bounded_recursion() {
     );
     let (code, message) = diagnostic(&source);
     assert_eq!(code, "E1130");
-    assert!(message.contains(BOTH_CANDIDATES), "{message}");
+    assert!(!message.contains("may call"), "{message}");
 }
 
-/// BUG-0162
+/// The call takes the role method `Seek::seek`, which declares no bounded
+/// contract, so the bounded verb is refused for that callee, not for a
+/// recursion through the verb `seek`.
+///
+/// REQ-EFF-0004, BUG-0162
 #[test]
-fn a_colliding_call_through_the_plain_verb_makes_a_bounded_recursion() {
+fn a_colliding_call_that_takes_an_unbounded_role_method_is_refused_as_unbounded() {
     let source = format!(
         "{SEEK}perform Seek for B {{ verb seek(abs self: B) -> Int {{ return 2; }} }} \
          meta bounded(max_call_depth: 8u32) verb seek(abs self: A, abs b: B) -> Int {{ \
@@ -110,7 +114,7 @@ fn a_colliding_call_through_the_plain_verb_makes_a_bounded_recursion() {
     );
     let (code, message) = diagnostic(&source);
     assert_eq!(code, "E1130");
-    assert!(message.contains(BOTH_CANDIDATES), "{message}");
+    assert!(message.contains("callee `seek` declares no bounded contract"), "{message}");
 }
 
 /// BUG-0162
@@ -125,15 +129,104 @@ fn a_colliding_call_that_recurses_on_neither_path_is_accepted() {
     assert_eq!(diagnostic(&source).0, "accepted");
 }
 
-/// BUG-0162
+/// The call takes the role method `Seek::seek`, which does not call the verb
+/// `seek`, so the `stack_limit` verb has no recursive path.
+///
+/// REQ-EFF-0004, BUG-0162
 #[test]
-fn a_colliding_call_makes_a_stack_limit_recursion_naming_both_candidates() {
+fn a_colliding_call_that_takes_the_role_method_is_not_a_stack_limit_recursion() {
     let source = format!(
         "{SEEK}perform Seek for B {{ verb seek(abs self: B) -> Int {{ return 2; }} }} \
          meta stack_limit(bytes: 256u32) verb seek(abs self: A, abs b: B) -> Int {{ \
          return seek(self: abs b); }} verb main() -> Int {{ return 0; }}"
     );
+    assert_eq!(diagnostic(&source), ("accepted".to_owned(), String::new()));
+}
+
+/// A verb `probe` that takes `self: A` and a role method `probe` performed for
+/// `B`: the call `probe(self: abs x)` takes the one whose `self` takes the
+/// type of `x` (REQ-TYPE-0012), and the call graph holds that edge alone.
+const PROBE: &str = "struct A { v: Int, } struct B { v: Int, } \
+role Probe { verb probe(abs self: B) -> Int; } ";
+
+/// The call takes the role method, so the recursion of the verb
+/// `probe` is not on a path of the `stack_limit` root.
+///
+/// REQ-EFF-0004, BUG-0162
+#[test]
+fn a_stack_limit_root_does_not_reach_a_verb_its_call_does_not_take() {
+    let source = format!(
+        "{PROBE}perform Probe for B {{ verb probe(abs self: B) -> Int {{ return 2; }} }} \
+         verb probe(abs self: A) -> Int {{ return probe(self: abs self); }} \
+         meta stack_limit(bytes: 256u32) verb run(abs b: B) -> Int {{ \
+         return probe(self: abs b); }} verb main() -> Int {{ return 0; }}"
+    );
+    assert_eq!(diagnostic(&source), ("accepted".to_owned(), String::new()));
+}
+
+/// The call takes the role method, so the recursion of the verb
+/// `probe` is not on a path of the `bounded` root.
+///
+/// REQ-EFF-0004, BUG-0162, BUG-0204
+#[test]
+fn a_bounded_root_does_not_reach_a_verb_its_call_does_not_take() {
+    let source = format!(
+        "{PROBE}perform Probe for B {{ meta bounded(max_call_depth: 4u32) \
+         verb probe(abs self: B) -> Int {{ return 2; }} }} \
+         verb probe(abs self: A) -> Int {{ return probe(self: abs self); }} \
+         meta bounded(max_call_depth: 5u32) verb run(abs b: B) -> Int {{ \
+         return probe(self: abs b); }} verb main() -> Int {{ return 0; }}"
+    );
+    assert_eq!(diagnostic(&source), ("accepted".to_owned(), String::new()));
+}
+
+/// The call takes the role method, so the native verb that only the
+/// verb `probe` calls needs no `stack_limit` claim.
+///
+/// REQ-EFF-0004, BUG-0162
+#[test]
+fn a_stack_limit_root_does_not_reach_a_native_call_its_call_does_not_take() {
+    let source = format!(
+        "{PROBE}perform Probe for B {{ verb probe(abs self: B) -> Int {{ return 2; }} }} \
+         unsafe extern \"C\" verb native() -> Int; \
+         verb probe(abs self: A) -> Int {{ return native(); }} \
+         meta stack_limit(bytes: 256u32) verb run(abs b: B) -> Int {{ \
+         return probe(self: abs b); }} verb main() -> Int {{ return 0; }}"
+    );
+    assert_eq!(diagnostic(&source), ("accepted".to_owned(), String::new()));
+}
+
+/// The call takes the verb, whose recursion is reported as the
+/// recursion of the verb, with no other candidate named.
+///
+/// REQ-EFF-0004, BUG-0162
+#[test]
+fn a_call_that_takes_the_verb_reaches_the_recursion_of_the_verb() {
+    let source = format!(
+        "{PROBE}perform Probe for B {{ verb probe(abs self: B) -> Int {{ return 2; }} }} \
+         verb probe(abs self: A) -> Int {{ return probe(self: abs self); }} \
+         meta stack_limit(bytes: 256u32) verb run(abs a: A) -> Int {{ \
+         return probe(self: abs a); }} verb main() -> Int {{ return 0; }}"
+    );
     let (code, message) = diagnostic(&source);
     assert_eq!(code, "E1858");
-    assert!(message.contains(BOTH_CANDIDATES), "{message}");
+    assert!(!message.contains("may call"), "{message}");
+}
+
+/// The call takes the role method, whose recursion is reported as
+/// the recursion of the role method, with no other candidate named.
+///
+/// REQ-EFF-0004, BUG-0162
+#[test]
+fn a_call_that_takes_the_role_method_reaches_the_recursion_of_the_role_method() {
+    let source = format!(
+        "{PROBE}perform Probe for B {{ verb probe(abs self: B) -> Int {{ \
+         return probe(self: abs self); }} }} \
+         verb probe(abs self: A) -> Int {{ return 1; }} \
+         meta stack_limit(bytes: 256u32) verb run(abs b: B) -> Int {{ \
+         return probe(self: abs b); }} verb main() -> Int {{ return 0; }}"
+    );
+    let (code, message) = diagnostic(&source);
+    assert_eq!(code, "E1858");
+    assert!(!message.contains("may call"), "{message}");
 }

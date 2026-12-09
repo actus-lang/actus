@@ -85,7 +85,7 @@ fn print_next_steps(path: &Path, include_directory_change: bool, kind: PackageKi
 /// The options of `new` and `init`, before or after the project name that `new`
 /// takes; `init` takes no name, and a second name is an unexpected argument.
 ///
-/// BUG-0188
+/// REQ-CLI-0033, BUG-0188
 fn parse_options(
     mut arguments: impl Iterator<Item = String>,
     create_path: bool,

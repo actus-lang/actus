@@ -3,7 +3,7 @@ use std::fs;
 
 #[test]
 fn nested_snapshot_module_can_lower_facade_constants_in_struct_and_predicate() {
-    let source = "import { open aie };\n\"\"\"Entry point that returns the result of snapshot_is_valid as the process exit status.\"\"\"\nverb main() -> Int { return snapshot_is_valid(); }\n";
+    let source = "import { open app };\n\"\"\"Entry point that returns the result of snapshot_is_valid as the process exit status.\"\"\"\nverb main() -> Int { return snapshot_is_valid(); }\n";
     let (root, input, output) = project("config-snapshot-module", source);
     fs::create_dir_all(root.join("src/config")).expect("create configuration directory");
     fs::write(
@@ -16,27 +16,27 @@ open values;
     fs::write(
         root.join("src/config/values.act"),
         r#""""The magic number that the worker module reads."""
-open const BRAIN_MAGIC: u32 = 42u32;
+open const FORMAT_MAGIC: u32 = 42u32;
 "#,
     )
     .expect("write configuration values");
-    fs::create_dir_all(root.join("src/aie/persistence")).expect("create nested module");
+    fs::create_dir_all(root.join("src/app/persistence")).expect("create nested module");
     fs::write(
-        root.join("src/aie/aie.act"),
+        root.join("src/app/app.act"),
         r#""""Re-export the persistence module."""
 open persistence;
 "#,
     )
-    .expect("write aie facade");
+    .expect("write app facade");
     fs::write(
-        root.join("src/aie/persistence/persistence.act"),
+        root.join("src/app/persistence/persistence.act"),
         r#""""Re-export the serialization declarations."""
 open serialization;
 "#,
     )
     .expect("write persistence facade");
     fs::write(
-        root.join("src/aie/persistence/serialization.act"),
+        root.join("src/app/persistence/serialization.act"),
         r#"import { open config };
 
 """A snapshot that records the configured magic number."""
@@ -48,9 +48,9 @@ open struct Snapshot {
 """Return 42 when a snapshot records the configured magic number."""
 open verb snapshot_is_valid() -> Int {
     erg snapshot = Snapshot {
-        magic: BRAIN_MAGIC,
+        magic: FORMAT_MAGIC,
     };
-    return case snapshot.magic == BRAIN_MAGIC {
+    return case snapshot.magic == FORMAT_MAGIC {
         true => 42,
         _ => snapshot.magic as Int,
     };

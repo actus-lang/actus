@@ -48,9 +48,9 @@ pub enum SemanticErrorKind {
         loan: bool,
         copyable: bool,
     },
-    /// An aggregate read by value out of this array element (`true`: copy type).
-    MoveOutOfElement(String, bool),
-    MisplacedTry(String), // a `?` that cannot return early from this place (bug #130)
+    MoveOutOfElement(String, bool), // an aggregate read out of an element (`true`: copy type)
+    MoveOutOfValueField(super::ValueFieldMove), // REQ-OWN-0084 (`E1010`)
+    MisplacedTry(String),           // a `?` that cannot return early from this place (bug #130)
     ZeroOnDropFieldMove {
         owner: String,
         field: String,
@@ -85,6 +85,7 @@ pub enum SemanticErrorKind {
     ExclusiveLoanAlias {
         name: String,
     },
+    ObservedAndHandedOver(String, String), // REQ-VIEW-0097: the participant, the handing-over role
     InvalidIntrinsicArgument {
         callee: String,
         parameter: String,
@@ -95,9 +96,13 @@ pub enum SemanticErrorKind {
     BorrowedReturn {
         name: String,
     },
+    EscapingFieldView(Box<super::EscapingFieldView>), // REQ-DIAG-0001: a view in a field escapes
     EscapingLoan {
         name: String,
     },
+    /// REQ-CLEAN-0052 (`E1157`): the type whose drop contract starts itself again, and where.
+    ReenteredDropContract(String, String),
+    FreshOwnerInViewField(super::FreshViewOwner), // REQ-VIEW-0098 (`E1160`)
     MustUseIgnored {
         callee: String,
         reason: String,
@@ -317,8 +322,7 @@ pub enum SemanticErrorKind {
         ty: String,
         literal: String,
     },
-    /// `print(int:)` or `eprint(int:)` got an integer wider than the 64 bits the
-    /// runtime can print.
+    /// `print(int:)` or `eprint(int:)` got an integer wider than the 64 bits the runtime can print.
     PrintIntegerTooWide {
         callee: String,
         type_name: String,
@@ -338,8 +342,7 @@ pub enum SemanticErrorKind {
         left: String,
         right: String,
     },
-    /// A call to a verb that returns nothing is used where a value is needed
-    /// (E1141).
+    /// A call to a verb that returns nothing is used where a value is needed (E1141).
     VoidValue {
         callee: String,
     },
@@ -458,6 +461,13 @@ pub enum SemanticErrorKind {
         expected: String,
         found: String,
     },
+    /// An `abs` binding of an `if` or `case` value with a branch that makes a fresh owner and
+    /// another that yields a view: the binding would hold an owner to release on one path and
+    /// nothing on the other (E1061, ADR-0146 [B8], BUG-0207).
+    HeldBranchMismatch {
+        name: String,
+        construct: super::BranchConstruct,
+    },
     InvalidMutation {
         name: String,
     },
@@ -477,8 +487,7 @@ pub enum SemanticErrorKind {
     /// An `abs` role written on a scalar type argument or enum payload.
     ScalarViewType(ScalarViewTypeError),
     ArenaHolder(ArenaHolderError),
-    /// A verb that violates a `realtime` guarantee.
-    Realtime(RealtimeError),
+    Realtime(RealtimeError), // A verb that violates a `realtime` guarantee.
     /// A role method whose contract differs from the role's declaration.
     RoleMethod(RoleMethodError),
     /// A constant declaration or a constant-evaluated expression that is

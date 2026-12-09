@@ -17,8 +17,8 @@ A `meta test` verb applies to a verb declaration and lives in one of two
 places (ADR-0121):
 
 - **Module tests** live in the `tests` directory next to the module facade.
-  `src/ie/persistence/tests/*.act` tests the module `ie::persistence`
-  (`src/ie/persistence/persistence.act`). The files are compiled as part of the
+  `src/app/persistence/tests/*.act` tests the module `app::persistence`
+  (`src/app/persistence/persistence.act`). The files are compiled as part of the
   module, so a module test sees the module's private declarations and the
   `open` declarations of its submodules and imports. It does not see a
   submodule's private declarations (`E1119`); the submodule's own `tests`
@@ -42,7 +42,7 @@ the module `tests` directory the test belongs in. The `--mirror` option no
 longer exists.
 
 A test is named `<module path>::<verb>` for a module test
-(`ie::persistence::accepts_header`) and `tests::<verb>` for a project test.
+(`app::persistence::accepts_header`) and `tests::<verb>` for a project test.
 
 ## Runtime and safety contract
 
@@ -62,8 +62,8 @@ Tests can be selected by name, module, or source file:
 
 ```sh
 actus test persistence --strict
-actus test --module ie::runtime --strict
-actus test --file ie/runtime/tests/cursor.act --strict
+actus test --module app::runtime --strict
+actus test --file app/runtime/tests/cursor.act --strict
 actus test --list
 ```
 

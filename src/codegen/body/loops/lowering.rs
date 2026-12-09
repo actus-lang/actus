@@ -14,6 +14,7 @@ use crate::lexer::SourceSpan;
 
 use super::range_setup::{RangeBodyInput, RangeSetup};
 use super::state::{CarriedBinding, LoopValues};
+use super::storage::HeaderStorage;
 
 pub(in crate::codegen::body) struct ForArrayInput<'a> {
     id: BackendBlockId,
@@ -138,7 +139,8 @@ impl<P: super::super::BackendExpressionProvider> BodyLowering<'_, P> {
         let entry = self.provider.snapshot_bindings();
         let RangeSetup { index_type, end_value, carried, ids, blocks, instructions } =
             self.prepare_range_loop(binding, start, end, body, span, instructions)?;
-        let header = header_block(blocks, &ids, end_value, index_type, &carried, span);
+        let storage = self.copy_carried_storage(&carried, &ids.header_carried, span);
+        let header = header_block(blocks, &ids, end_value, index_type, &carried, storage, span);
         let nested_block_start = self.blocks.len();
         let body = self.lower_range_body(RangeBodyInput {
             body_id: blocks.body,
@@ -204,6 +206,9 @@ impl<P: super::super::BackendExpressionProvider> BodyLowering<'_, P> {
         }
     }
 
+    /// The bindings that `body` assigns or lends as `ins`, with their values
+    /// before the loop; the loop carries each of them to its exit.
+    /// REQ-CG-0023
     pub(in crate::codegen::body) fn collect_carried_bindings(
         &mut self,
         body: &Block,
@@ -228,6 +233,7 @@ impl<P: super::super::BackendExpressionProvider> BodyLowering<'_, P> {
                     value,
                     ty,
                     nominal_type: self.provider.nominal_type(value),
+                    owns_heap_block: self.provider.owns_heap_block(value),
                 }))
             })
             .collect()
@@ -307,10 +313,7 @@ impl<P: super::super::BackendExpressionProvider> BodyLowering<'_, P> {
         values: &[super::super::super::BackendValueId],
     ) {
         for (binding, value) in carried.iter().zip(values) {
-            self.provider.set_binding_value(&binding.name, *value);
-            if let Some(type_name) = &binding.nominal_type {
-                self.provider.remember_nominal_type(*value, type_name.clone());
-            }
+            self.bind_carried_value(binding, *value);
         }
     }
 
@@ -371,60 +374,49 @@ fn body_parameters(
         .collect()
 }
 
+/// The header of a range loop: it copies the carried aggregates and enums
+/// into its own storage and passes them to the body or, once the index has
+/// reached the end, to the exit.
+/// REQ-CG-0023
 fn header_block(
     blocks: LoopBlocks,
     ids: &LoopValues,
     end_value: super::super::super::BackendValueId,
     index_type: BackendValueType,
     carried: &[CarriedBinding],
+    storage: HeaderStorage,
     span: SourceSpan,
 ) -> BackendBlock {
-    let then_arguments =
-        std::iter::once(BackendEdgeArgument { value: ids.header, ty: index_type, span })
-            .chain(ids.header_carried.iter().zip(carried).map(|(value, binding)| {
-                BackendEdgeArgument { value: *value, ty: binding.ty, span }
-            }))
-            .collect();
-    let else_arguments = ids
-        .header_carried
-        .iter()
-        .zip(carried)
-        .map(|(value, binding)| BackendEdgeArgument { value: *value, ty: binding.ty, span })
-        .collect();
-    BackendBlock {
-        id: blocks.header,
-        parameters: std::iter::once(BackendBlockParameter {
-            value: ids.header,
-            ty: index_type,
+    let HeaderStorage { mut instructions, values } = storage;
+    let carried_arguments = || {
+        values.iter().zip(carried).map(|(value, binding)| BackendEdgeArgument {
+            value: *value,
+            ty: binding.ty,
             span,
         })
-        .chain(
-            ids.header_carried.iter().zip(carried).map(|(value, binding)| BackendBlockParameter {
-                value: *value,
-                ty: binding.ty,
-                span,
-            }),
-        )
-        .collect(),
-        instructions: vec![
-            BackendInstruction::IntegerCompare {
-                result: ids.condition,
-                operation: BackendIntegerCompareOp::LessThan,
-                left: ids.header,
-                right: end_value,
-                signed: index_type_signed(index_type),
-                span,
-            },
-            BackendInstruction::Branch {
-                condition: ids.condition,
-                then_block: blocks.body,
-                else_block: blocks.continuation,
-                then_arguments,
-                else_arguments,
-                span,
-            },
-        ],
-    }
+    };
+    let index = BackendEdgeArgument { value: ids.header, ty: index_type, span };
+    instructions.push(BackendInstruction::IntegerCompare {
+        result: ids.condition,
+        operation: BackendIntegerCompareOp::LessThan,
+        left: ids.header,
+        right: end_value,
+        signed: index_type_signed(index_type),
+        span,
+    });
+    instructions.push(BackendInstruction::Branch {
+        condition: ids.condition,
+        then_block: blocks.body,
+        else_block: blocks.continuation,
+        then_arguments: std::iter::once(index).chain(carried_arguments()).collect(),
+        else_arguments: carried_arguments().collect(),
+        span,
+    });
+    let parameters = std::iter::once((ids.header, index_type))
+        .chain(ids.header_carried.iter().zip(carried).map(|(value, binding)| (*value, binding.ty)))
+        .map(|(value, ty)| BackendBlockParameter { value, ty, span })
+        .collect();
+    BackendBlock { id: blocks.header, parameters, instructions }
 }
 
 fn increment_block(

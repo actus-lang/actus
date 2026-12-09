@@ -148,7 +148,7 @@ Costs and risks:
 
 This ADR does not introduce runtime global variables, mutable configuration,
 new import syntax, a second facade system, or application-specific constants.
-It does not change any external project or embed AIE-specific behavior in the
+It does not change any external project or embed application-specific behavior in the
 Actus compiler.
 
 ## Implementation evidence

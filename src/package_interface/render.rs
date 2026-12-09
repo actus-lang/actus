@@ -1,5 +1,5 @@
 //! The canonical lines of the interface text, in the vocabulary of Actus
-//! source: roles by name, types as written.
+//! source: roles by name, types by their canonical identity.
 
 use super::model::{
     FieldSignature, InterfaceItem, ItemShape, MethodSignature, ParamSignature, VariantSignature,
@@ -10,7 +10,7 @@ use super::model::{
 ///
 /// REQ-PKG-0048
 pub(super) fn item_line(item: &InterfaceItem) -> String {
-    let qualified = format!("{}::{}", item.module, item.name);
+    let qualified = item.qualified_name();
     match &item.shape {
         ItemShape::Constant { ty } => format!("const {qualified}: {ty}"),
         ItemShape::Verb(signature) => {
