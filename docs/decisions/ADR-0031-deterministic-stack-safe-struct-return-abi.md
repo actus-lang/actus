@@ -79,3 +79,14 @@ when cleanup or control flow is expressed with a block body.
 - [x] Add dedicated compiler-level ABI layout tests for nested aggregate returns.
 - [x] Cover wide integers, floating-point values, and zero-sized `Void` return
   conventions in native tests.
+
+## 2026-12-09: superseded on enum storage by ADR-0147
+
+The statement above that enum values remain pointer-backed and that an enum
+constructor copies a struct payload into an enum allocation no longer
+describes the compiler. ADR-0147 decides one enum ABI: a declared enum, `Option[T]` and
+`Result[T, E]` are stored by value in the frame of their owner or in the
+caller's return slot, `Option[abs T]` and `Option[ins T]` are one nullable
+pointer, and a C function behind an `unsafe extern "C"` verb writes an enum
+result into a caller-provided slot. `actus_enum_allocate` and
+`actus_enum_drop` are removed. The text above is kept as history.
