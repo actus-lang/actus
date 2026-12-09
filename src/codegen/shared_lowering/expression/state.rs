@@ -209,6 +209,9 @@ fn coerce_integer_literal(
     Some(value)
 }
 
+/// `value` at the integer type `target_type`: an unsuffixed literal that fits is written at that
+/// type, any other integer is cast to it, and a value of another kind is left as it is.
+/// REQ-TYPE-0029, BUG-0222: a literal is not cut to the default width before it is widened.
 pub(super) fn coerce_value_to_type(
     provider: &mut SharedExpressionProvider<'_>,
     value: BackendValueId,
@@ -227,6 +230,11 @@ pub(super) fn coerce_value_to_type(
         || !matches!(target_type, BackendValueType::Integer { .. })
     {
         return Ok(value);
+    }
+    if let Some(retyped) =
+        coerce_integer_literal(provider, value, source_type, target_type, instructions)
+    {
+        return Ok(retyped);
     }
     let converted = provider.allocate();
     provider.remember_value(converted, target_type);

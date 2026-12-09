@@ -91,9 +91,24 @@ erg index: u32 = 0u32;
 index += 1u32;
 ~~~
 
-An unsuffixed integer literal may receive its type from a declared destination or a checked operator context when the value fits. A suffixed literal has the declared primitive type and is checked at compile time. Binary operations still require compatible operand types; u32 is not implicitly converted to Int, and a conversion still requires expr as Type.
+[REQ-TYPE-0029] An unsuffixed integer literal may receive its type from a declared destination or a checked operator context when the value fits. A suffixed literal has the declared primitive type and is checked at compile time. Binary operations still require compatible operand types; u32 is not implicitly converted to Int, and a conversion still requires expr as Type.
 
 The analyzer must preserve one evaluation of every assignable place. Native compound assignment must calculate the address once, load once, perform the typed operation, and store once. This rule applies equally to identifiers, fields, arrays, and buffers.
+
+#### 2026-12-09: the literal is written at the destination's type (bug #222)
+
+A declared destination is a place a value takes part in at a declared type: an
+owner with a type, the payload of a `Result`, an `Option` or an enum variant,
+a struct field, a value that is returned and an argument. Code generation gave
+an unsuffixed literal the type `Int` and only then cast it to the destination.
+In the payload of `Result[i64, Int]` it stored the four bytes of an `Int` into
+an eight-byte payload: Cranelift left the upper bytes uninitialised, both back
+ends read `Ok(-5)` back as a large positive value, and `as Int` then failed. A
+literal beyond the range of `Int` (`5000000000` into a `u64` field, a return
+value or an argument) was cut to 32 bits before the cast. The analyzer already
+gave the literal the destination's type; code generation now writes it at that
+type when it fits, and casts only a value that is not a literal. Which programs
+are accepted does not change.
 
 ### Facade-aware public type resolution
 
