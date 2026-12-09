@@ -102,7 +102,7 @@ impl<'a> SharedExpressionProvider<'a> {
             literal_typed: std::collections::BTreeSet::new(),
             array_big_endian: BTreeMap::new(),
             aggregate_places: std::collections::BTreeSet::new(),
-            heap_owned_aggregate_values: std::collections::BTreeSet::new(),
+            heap_owned_aggregate_values: parameter_state.heap_owned_parameters,
             enum_payload_types: parameter_state.enum_payload_types,
             next_value: parameter_state.next_value,
             loop_depth: 0,

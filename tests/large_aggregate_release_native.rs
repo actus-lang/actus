@@ -278,3 +278,49 @@ fn an_owner_assigned_in_a_branch_releases_each_block_once() {
         assert_clean_run(label, &program(body), expected);
     }
 }
+
+/// Verbs that take a large struct, a large array or a generic value as a `dat` participant.
+const DAT_VERBS: &str = "verb eat(dat l: L) { println(int: l.a); }\n\
+     verb forward(dat l: L) { eat(l: dat l); }\n\
+     verb keep(dat l: L) { erg y = l; println(int: y.a); }\n\
+     verb hand_back(dat l: L) -> L { return l; }\n\
+     verb early(dat l: L, erg c: Int) { if c > 0 { return; } println(int: l.a); }\n\
+     verb eat_array(dat a: Array[u8, 70000]) { println(int: a[0] as Int); }\n\
+     verb eat_any[T](dat t: T) { }\n";
+
+/// A verb releases the block of a large aggregate it takes as a `dat` participant at its exits,
+/// or hands it on; the caller hands over the block its owner holds, or a block of its own for a
+/// value that has none, such as a call result.
+///
+/// REQ-CG-0027, REQ-CLEAN-0084, BUG-0248
+#[test]
+fn a_dat_parameter_releases_the_block_it_is_handed() {
+    for (label, body, expected) in [
+        ("dat-binding", "erg x = make(n: 1); eat(l: dat x);", "1\n"),
+        ("dat-call", "eat(l: dat make(n: 2));", "2\n"),
+        ("dat-literal", "eat(l: dat L { a: 3, pad: Array[u8, 70000](), });", "3\n"),
+        ("dat-forward", "erg x = make(n: 4); forward(l: dat x);", "4\n"),
+        ("dat-moved", "erg x = make(n: 5); keep(l: dat x);", "5\n"),
+        (
+            "dat-returned",
+            "erg x = make(n: 6); erg r = hand_back(l: dat x); println(int: r.a);",
+            "6\n",
+        ),
+        (
+            "dat-early-return",
+            "erg x = make(n: 7); early(l: dat x, c: 1); erg y = make(n: 8); \
+             early(l: dat y, c: 0);",
+            "8\n",
+        ),
+        ("dat-loop", "for erg i in 0 .. 3 { eat(l: dat make(n: i)); }", "0\n1\n2\n"),
+        (
+            "dat-array",
+            "erg a: Array[u8, 70000] = Array[u8, 70000](); a[0] = 9; eat_array(a: dat a);",
+            "9\n",
+        ),
+        ("dat-generic", "erg x = make(n: 10); eat_any[L](t: dat x); println(int: 10);", "10\n"),
+    ] {
+        let source = program(body).replacen("verb main()", &format!("{DAT_VERBS}verb main()"), 1);
+        assert_clean_run(label, &source, expected);
+    }
+}

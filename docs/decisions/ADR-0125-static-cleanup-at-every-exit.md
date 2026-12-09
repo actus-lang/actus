@@ -446,3 +446,29 @@ Known limits, reported separately: a `dat` parameter of a large aggregate is
 never released by the verb that receives it, and the arms of an `if` or a
 `case` value that do not all hand over a block (a literal in one arm, a call in
 another) leak the blocks of the arms that had one.
+
+### 2026-12-09: a `dat` parameter of a large aggregate owns its block (bug #248)
+
+```actus
+verb eat(dat l: L) { println(int: l.a); }
+eat(l: dat x);
+```
+
+`eat` takes `l` as `dat`: the caller hands the participant over, and from the
+call on `eat` is its owner. The caller's `x` is moved and releases nothing, so
+the end of `l` at the exits of `eat` is the only place left to release the
+value. Code generation passed a large aggregate as a pointer to storage that
+the callee did not know it owned, and the block leaked. Code generation now
+hands the callee a block of its own and treats the parameter as the owner of
+that block.
+
+[REQ-CG-0027] A `dat` argument of a large aggregate is handed to the callee in
+a heap block of its own. The block of an owner, a literal or a `dat` parameter
+goes over as it is; a value that has none, such as a call result in the
+caller's return slot, is copied into a new block first. The `dat` parameter
+owns that block (REQ-CG-0026): the exits of the callee release it, a move
+hands it on, and a `return` of the parameter releases it once the value is in
+the caller's return slot (REQ-CLEAN-0084). This also holds for a bridge to C,
+which receives a block of its own.
+
+No program changes its check result.
