@@ -5,7 +5,7 @@ private sibling or bypasses a parent facade. The preferred form binds a module
 namespace explicitly, so the owner of each symbol remains visible at the call
 site:
 
-```actus
+```actus fragment
 import config;
 
 config::MAX_VALUE;
@@ -14,7 +14,7 @@ config::MAX_VALUE;
 For nested application modules, keep the complete canonical path at the import
 site and use the final path segment as the local namespace:
 
-```actus
+```actus fragment
 import app::persistence::manifest;
 import app::persistence::cache;
 
@@ -25,7 +25,7 @@ cache::PageCache;
 If two imported paths end in the same module name, assign explicit namespace
 aliases:
 
-```actus
+```actus fragment
 import app::persistence::cache as persistence_cache;
 import other::cache as other_cache;
 
@@ -38,7 +38,7 @@ other_cache::Cache;
 The compiler accepts one import item or a unified import block. A plain import
 binds the final module segment as a local namespace:
 
-```actus
+```actus fragment
 import driver::i2c;
 
 i2c::write(...);
@@ -47,7 +47,7 @@ i2c::write(...);
 Grouped imports are equivalent to separate namespace bindings and are useful
 when several child modules come from one parent:
 
-```actus
+```actus fragment
 import driver::{i2c, uart};
 
 i2c::write(...);
@@ -57,7 +57,7 @@ uart::send(...);
 An `as` clause aliases a module or namespace binding. It cannot rename an
 individual verb, type, constant, enum variant, or field:
 
-```actus
+```actus fragment
 import telemetry::uart as telem_uart;
 
 telem_uart::send(...);
@@ -86,7 +86,7 @@ independently, including their local names and source spans.
 A path names modules only. A declaration of a module is picked with braces
 after the module, not with another `::` segment:
 
-```actus
+```actus fragment
 import { greeting { hello } };
 
 hello(name: abs visitor);
@@ -137,7 +137,7 @@ canonical import path when it depends on a sibling module. Do not use a
 standalone `open sibling;` as a consumer import. Keep that form only in the
 canonical parent facade when the sibling is intentionally re-exported:
 
-```actus
+```actus fragment
 import parent::child;
 
 child::validate(...);
@@ -154,7 +154,7 @@ import other::child as other_child;
 For example, a consumer that uses declarations owned by three nested modules
 declares those namespaces explicitly:
 
-```actus
+```actus fragment
 import {
     parent::contract,
     parent::pipelines::direct,
@@ -185,14 +185,14 @@ appropriate for declarations inside a canonical facade and for an explicit
 
 When migrating a consumer, change:
 
-```actus
+```actus fragment
 open config;
 MAX_SPEED;
 ```
 
 to a canonical namespace import:
 
-```actus
+```actus fragment
 import parent::child;
 child::MAX_SPEED;
 ```
@@ -200,7 +200,7 @@ child::MAX_SPEED;
 If a consumer intentionally needs selected unqualified declarations, use the
 explicit grouped form only at that boundary:
 
-```actus
+```actus fragment
 import { open parent::child };
 MAX_SPEED;
 ```

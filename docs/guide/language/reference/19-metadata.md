@@ -8,7 +8,7 @@ Metadata is written with `meta` and is compiler-facing, not a runtime value.
 
 ### Tests
 
-```act
+```act fragment
 meta test
 verb buffer_contract() -> Int {
     ...
@@ -41,7 +41,7 @@ the actual source structure and are not increased merely by adding comments.
 The recommended default is to keep source files and verbs within the project
 limits. If a carefully justified exception is needed:
 
-```act
+```act fragment
 meta limitless("verb")
 verb generated_protocol_decoder() -> Result[Int, DecodeError] {
     ...
@@ -50,7 +50,7 @@ verb generated_protocol_decoder() -> Result[Int, DecodeError] {
 
 At file scope:
 
-```act
+```act fragment
 meta limitless("file")
 """Generated compatibility surface; reviewed as one boundary."""
 ```

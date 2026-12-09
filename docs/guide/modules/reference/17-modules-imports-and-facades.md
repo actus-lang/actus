@@ -10,7 +10,7 @@ Use extensionless canonical module paths. A plain import creates a local
 namespace binding; it does not inject the facade's declarations into the
 consumer's unqualified scope:
 
-```act
+```act fragment
 import std::io;
 import std::fs;
 import std::path;
@@ -41,7 +41,7 @@ open std::io;
 An entry without `open` keeps namespace-only behavior, including inside the
 unified block:
 
-```act
+```act fragment
 import {
     std::io,
 };

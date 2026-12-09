@@ -4,7 +4,7 @@
 
 These parameters are borrowed:
 
-```actus
+```actus fragment
 abs text: String
 abs text: Utf8Buffer
 ```
@@ -17,7 +17,7 @@ to the caller after return.
 
 Constructors take the destination as `dat storage: Buffer`:
 
-```actus
+```actus fragment
 utf8_from_buffer(storage: dat storage)
 utf8_from_string(text: abs source, storage: dat storage)
 ```

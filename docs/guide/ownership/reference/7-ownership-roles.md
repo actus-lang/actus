@@ -48,7 +48,7 @@ abs view = ref packet;
 
 `dat` transfers ownership into the callee:
 
-```act
+```act fragment
 verb consume(dat packet: Buffer) -> Int {
     erg size = length(packet);
     drop(packet);
@@ -68,7 +68,7 @@ cleanup.
 `ins` temporarily gives a callee exclusive mutation access while the caller
 retains ownership after the call:
 
-```act
+```act fragment
 verb append_marker(ins packet: Buffer) -> Result[Int, IoError] {
     append(packet, 0x7f);
     return Result[Int, IoError].Ok(1);

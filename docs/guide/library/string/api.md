@@ -40,7 +40,7 @@ UTF-8 byte length and is checked before the value is accepted or read.
 
 ## Borrowed access
 
-```actus
+```actus fragment
 verb string_length(abs text: String) -> Result[Int, StringError];
 verb string_byte_at(
     abs text: String,
@@ -54,7 +54,7 @@ return `OutOfBounds`.
 
 ## Construction
 
-```actus
+```actus fragment
 verb utf8_from_buffer(
     dat storage: Buffer,
 ) -> Result[Utf8Buffer, StringError];
@@ -72,7 +72,7 @@ the same UTF-8 validation.
 
 ## Owned access
 
-```actus
+```actus fragment
 verb utf8_length(
     abs text: Utf8Buffer,
 ) -> Result[Int, StringError];

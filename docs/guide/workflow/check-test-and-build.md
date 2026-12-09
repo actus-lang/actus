@@ -377,7 +377,7 @@ are not free-form labels:
 
 For example, a test may select exactly one of these values:
 
-```actus
+```actus fragment
 meta fault("short_write")
 ```
 

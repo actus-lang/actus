@@ -20,7 +20,7 @@ and `remaining_bytes` are preferable.
 
 Actus documentation strings use triple double quotes:
 
-```act
+```act fragment
 """Encode one bounded frame without allocating a second payload buffer."""
 verb encode_frame(abs payload: Buffer) -> Result[Int, EncodeError] {
     ...
@@ -50,7 +50,7 @@ string may begin with the exact marker `contract:`. The compiler stores the
 following named sections as documentation metadata and exposes them to the
 formatter, semantic model, hover, completion, and signature-help tools:
 
-```act
+```act fragment
 """
 contract:
 purpose:

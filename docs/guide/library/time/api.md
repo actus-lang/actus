@@ -36,7 +36,7 @@ enum TimeError {
 
 ## Clock and elapsed time
 
-```actus
+```actus fragment
 verb monotonic_nanos() -> u64;
 verb now() -> Instant;
 verb instant_ticks(abs instant: Instant) -> u64;
@@ -49,7 +49,7 @@ The clock has no wall-clock meaning. `duration_since` rejects reversed order.
 
 ## Duration construction and conversion
 
-```actus
+```actus fragment
 verb duration_nanos(erg nanos: u64) -> Duration;
 verb duration_as_nanos(abs duration: Duration) -> u64;
 verb duration_value(abs duration: Duration) -> Result[u64, TimeError];
@@ -74,7 +74,7 @@ Conversions to larger units require exact divisibility and return
 
 ## Deadlines, delay, and sleep
 
-```actus
+```actus fragment
 verb deadline_after(abs start: Instant, abs duration: Duration)
     -> Result[Deadline, TimeError];
 verb deadline_from_now(abs duration: Duration) -> Result[Deadline, TimeError];
@@ -103,7 +103,7 @@ struct Timer {
 }
 ```
 
-```actus
+```actus fragment
 verb timer_one_shot() -> Timer;
 verb timer_periodic(
     ins timer: Timer,

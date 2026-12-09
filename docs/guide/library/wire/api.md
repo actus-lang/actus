@@ -62,7 +62,7 @@ enum WireError {
 
 ## Checksum and frame codec
 
-```actus
+```actus fragment
 verb wire_crc16_ccitt(abs input: Buffer, erg start: u32, erg end: u32)
     -> Result[u16, WireError];
 verb wire_header_encode(abs header: WireHeader, ins output: Buffer)
@@ -80,7 +80,7 @@ validates header fields, payload bounds, and checksum before copying payload.
 
 ## Incremental parser
 
-```actus
+```actus fragment
 enum WireParserStatus { Searching, Collecting, Ready }
 struct WireParser { storage: Buffer, filled: u32, expected_length: u32,
     state: u8, last_consumed: u32, header: WireHeader }
@@ -98,7 +98,7 @@ feed. A ready parser retains one validated frame until reset.
 
 ## Sequence and fragments
 
-```actus
+```actus fragment
 struct WireSequenceWindow {
     initialized: Bool,
     context_id: u32,

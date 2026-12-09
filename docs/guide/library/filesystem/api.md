@@ -72,7 +72,7 @@ The signed payload is a byte offset from the selected origin.
 
 ## File lifecycle verbs
 
-```actus
+```actus fragment
 verb file_open(abs path: Path) -> Result[File, IoError];
 verb file_create(abs path: Path) -> Result[File, IoError];
 verb file_read(ins self: File, ins buffer: Buffer) -> Result[Int, IoError];
@@ -91,7 +91,7 @@ success. Seek and metadata return the resulting position or copied facts.
 
 ## Metadata and options
 
-```actus
+```actus fragment
 verb metadata(abs path: Path) -> Result[Metadata, IoError];
 verb symlink_metadata(abs path: Path) -> Result[Metadata, IoError];
 verb options_new() -> OpenOptions;
@@ -110,7 +110,7 @@ explicit; no host default is silently selected by the builder chain.
 
 ## Path operations
 
-```actus
+```actus fragment
 verb remove_file(abs path: Path) -> Result[Int, IoError];
 verb canonicalize(abs path: Path) -> Result[Path, IoError];
 verb same_file(abs left: Path, abs right: Path) -> Result[Bool, IoError];
@@ -199,7 +199,7 @@ uses overwrite enabled and metadata preservation disabled.
 
 ## Temporary resources
 
-```actus
+```actus fragment
 enum TemporaryError {
     Failed,
     InvalidPrefix,

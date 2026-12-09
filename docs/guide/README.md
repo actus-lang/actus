@@ -122,6 +122,28 @@ Actus-specific terms are defined in ordinary language before their detailed
 rules are introduced. Links point to the focused page for the complete
 contract.
 
+### How the examples are checked
+
+Every code block of this handbook whose language is `actus` is checked by
+the compiler's own test suite (`tests/guide_examples.rs`, ADR-0123); a block
+whose language is `act` is read the same way. The words after the language
+on the opening line say how the block is checked:
+
+- `compiles`: the block is a complete program and passes `actus check`.
+- `fails=E####`: the block is a complete program and `actus check` reports
+  `E####` as its first error, inside the block.
+- `fragment`: the block is a piece of a program, such as a list of
+  signatures, a use site with `...` in place of arguments, or one attribute
+  shown on its own. It is shown, not checked.
+- no word: the block must parse, either as a source file or as the statements
+  of a verb body.
+
+The other markers of the diagnostic catalog apply unchanged: `file=` names
+the project file a block is written to, so several blocks under one heading
+form one project; `strict`, `llvm`, `,build` and `,test` select the command,
+as described in ADR-0123. Mark a block `fragment` only when it cannot be a
+whole program; prefer a block that parses.
+
 ## Source and implementation references
 
 - [Guide migration map](source-map.md)

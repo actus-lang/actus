@@ -5,14 +5,14 @@ platform primitives. The registry is closed and target-aware. It is not a
 documentation string and it does not grant a verb permission to perform an
 operation.
 
-```actus
+```actus fragment
 meta capability("posix.cloexec")
 open verb open_secure(...) -> Result[File, IoError] { ... }
 ```
 
 Distinct requirements may be grouped in one declaration:
 
-```actus
+```actus fragment
 meta capability("windows.file_identity", "windows.replace_file")
 open verb publish(...) -> Result[Int, IoError] { ... }
 ```
