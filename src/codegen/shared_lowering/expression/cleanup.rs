@@ -207,10 +207,26 @@ pub(super) fn release_moved_storage(
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) {
-    if !provider.is_heap_owned_aggregate(value) {
-        return;
+    if release_heap_block(provider, value, span, instructions) {
+        provider.forget_heap_owned_aggregate(value);
     }
-    let Some(BackendValueType::Aggregate { layout }) = provider.value_type(value) else { return };
+}
+
+/// Frees the heap block of the large aggregate `value`, when it owns one, and
+/// says whether it did. The lowering still knows `value` as the owner of its
+/// block: another path through the verb may hold it (REQ-CLEAN-0084).
+pub(super) fn release_heap_block(
+    provider: &mut SharedExpressionProvider<'_>,
+    value: BackendValueId,
+    span: SourceSpan,
+    instructions: &mut Vec<BackendInstruction>,
+) -> bool {
+    if !provider.is_heap_owned_aggregate(value) {
+        return false;
+    }
+    let Some(BackendValueType::Aggregate { layout }) = provider.value_type(value) else {
+        return false;
+    };
     let descriptor = super::super::super::BackendCleanupResolvedDescriptor {
         descriptor: super::super::super::BackendCleanupBridgeDescriptor {
             bridge: super::super::super::BackendCleanupBridge::AggregateDrop {
@@ -232,7 +248,7 @@ pub(super) fn release_moved_storage(
         operand: Some(descriptor.operand(value)),
         span,
     });
-    provider.forget_heap_owned_aggregate(value);
+    true
 }
 
 fn emit_scope_release(

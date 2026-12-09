@@ -174,3 +174,42 @@ pub(super) fn validate_cleanup_operand(
     }
     Ok(())
 }
+
+impl super::BackendReturn {
+    /// The release of the heap block that an owned large aggregate `value` is
+    /// returned from. The shared lowering gives such a value a block of its own
+    /// (ADR-0046); the back end copies the value into the caller's return slot,
+    /// then releases the block with this operand before it returns, because no
+    /// owner of the verb releases a value it hands over. `None` for any other
+    /// return, a view (`-> abs T`) among them.
+    /// REQ-CLEAN-0084, BUG-0236
+    pub fn returned_block_release(&self, value: BackendValueId) -> Option<BackendCleanupOperand> {
+        let super::BackendValueType::Aggregate { layout } = self.ty else { return None };
+        let owned = matches!(self.role, Some(crate::ast::Role::Erg));
+        let slot = matches!(self.passing, super::BackendReturnMode::ReturnSlot { .. });
+        if !owned || !slot || layout.size < crate::codegen::LARGE_AGGREGATE_THRESHOLD {
+            return None;
+        }
+        Some(BackendCleanupOperand {
+            value,
+            layout,
+            field: None,
+            bridge: BackendCleanupBridge::AggregateDrop {
+                size: layout.size,
+                alignment: layout.alignment,
+            },
+            argument: BackendCleanupArgument::Value,
+            result: BackendCleanupResult::Ignored,
+            performance_symbol: None,
+        })
+    }
+}
+
+/// The action that names the release of a returned block: it belongs to no
+/// binding of the verb.
+pub fn returned_block_action() -> LoweredCleanupInstruction {
+    LoweredCleanupInstruction::DropBinding {
+        binding_index: usize::MAX,
+        name: "returned storage".to_owned(),
+    }
+}

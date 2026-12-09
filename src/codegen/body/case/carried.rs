@@ -50,7 +50,7 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
             },
         )?;
         for (binding, value) in carried.iter().zip(&continuation_values) {
-            self.provider.set_binding_value(&binding.name, *value);
+            self.bind_carried_value(binding, *value);
         }
         self.remember_case_nominal_types(&continuation_values, continuation_nominal_types);
         Ok((

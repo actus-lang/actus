@@ -161,10 +161,7 @@ impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
             .iter()
             .map(|binding| {
                 let value = self.provider.allocate_value(binding.ty);
-                self.provider.set_binding_value(&binding.name, value);
-                if let Some(type_name) = &binding.nominal_type {
-                    self.provider.remember_nominal_type(value, type_name.clone());
-                }
+                self.bind_carried_value(binding, value);
                 BackendBlockParameter { value, ty: binding.ty, span }
             })
             .collect()
@@ -339,6 +336,7 @@ impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
                     value,
                     ty,
                     nominal_type: self.provider.nominal_type(value),
+                    owns_heap_block: self.provider.owns_heap_block(value),
                 })
             })
             .collect())

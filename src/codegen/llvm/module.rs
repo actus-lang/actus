@@ -211,6 +211,13 @@ fn declare_backend_functions(
 fn cleanup_bridges(module: &BackendModule) -> Vec<BackendCleanupBridge> {
     let mut bridges = Vec::new();
     for function in &module.functions {
+        // A verb that returns an owned large aggregate releases the block it
+        // returns from.
+        if let Some(release) = function.return_value.returned_block_release(BackendValueId(0))
+            && !bridges.contains(&release.bridge)
+        {
+            bridges.push(release.bridge);
+        }
         for block in &function.blocks {
             for instruction in &block.instructions {
                 let Some(operand) = instruction.cleanup_operand() else {

@@ -272,6 +272,11 @@ fn lower_termination(
     state: &mut LoweringState<'_>,
 ) -> Result<(), BackendEmitError> {
     match instruction {
+        BackendInstruction::Return { value: Some(value), .. }
+            if let Some(release) = state.function.return_value.returned_block_release(*value) =>
+        {
+            returns::lower_owned_heap_return(module, builder, *value, release, state)
+        }
         BackendInstruction::Return { .. } => returns::lower_return(
             module,
             builder,

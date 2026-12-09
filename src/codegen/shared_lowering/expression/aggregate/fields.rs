@@ -111,41 +111,7 @@ pub(super) fn assign_struct_literal(
         return Err(unsupported(span, "aggregate assignment requires a struct literal"));
     }
     let literal = provider.lower_expression(value, instructions)?;
-    let keeps_block = provider.is_heap_owned_aggregate(literal)
-        && provider.aggregate_loan_parameter(name).is_none()
-        && provider
-            .exits
-            .is_some_and(|exits| !exits.revives(span) && exits.replacement(span).is_none());
-    if !keeps_block {
-        return provider.assign_owner(name, literal, span, instructions);
-    }
-    copy_into_owner_block(provider, name, literal, span, instructions)
-}
-
-/// Copies the large `literal` into the heap block of the owner `name`, which
-/// holds a value that owns nothing else, and frees the literal's own block:
-/// the owner keeps the block it has, which its scope releases.
-fn copy_into_owner_block(
-    provider: &mut SharedExpressionProvider<'_>,
-    name: &str,
-    literal: BackendValueId,
-    span: SourceSpan,
-    instructions: &mut Vec<BackendInstruction>,
-) -> Result<(), BackendContractError> {
-    let Some(BackendValueType::Aggregate { layout }) = provider.value_type(literal) else {
-        return Err(unsupported(span, "aggregate assignment value has no layout"));
-    };
-    let destination = provider
-        .lower_expression(&Expr::Identifier { name: name.to_owned(), span }, instructions)?;
-    instructions.push(BackendInstruction::MemoryCopy {
-        destination,
-        source: literal,
-        size: layout.size,
-        alignment: layout.alignment,
-        span,
-    });
-    super::super::cleanup::release_moved_storage(provider, literal, span, instructions);
-    Ok(())
+    provider.assign_owner(name, literal, span, instructions)
 }
 
 /// Stores the lowered `value` into the field `field` of `base`, a value of

@@ -19,4 +19,8 @@ pub(crate) struct CarriedBinding {
     pub(crate) value: BackendValueId,
     pub(crate) ty: BackendValueType,
     pub(crate) nominal_type: Option<crate::ast::TypeName>,
+    /// Whether the value before the loop owns a heap block. The binding then
+    /// holds a block of its own on every edge, and each block parameter that
+    /// carries it owns that block (REQ-CG-0026, BUG-0236).
+    pub(crate) owns_heap_block: bool,
 }

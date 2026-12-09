@@ -182,11 +182,20 @@ fn lower_copy_call(
     Ok(copy)
 }
 
+/// Records what the result of a call of `callee` is. A large aggregate result
+/// lives in the caller's return slot, which the next execution of the call
+/// overwrites, so it is a place an owner copies into a heap block of its own
+/// when it takes the value (REQ-CG-0026, BUG-0244).
 pub(super) fn remember_return_metadata(
     provider: &mut SharedExpressionProvider<'_>,
     result: BackendValueId,
     callee: &str,
 ) {
+    if let Some(BackendValueType::Aggregate { layout }) = provider.value_type(result)
+        && layout.size >= crate::codegen::LARGE_AGGREGATE_THRESHOLD
+    {
+        provider.remember_aggregate_place(result);
+    }
     let metadata_key = callee
         .rsplit_once("::")
         .and_then(|(_, member)| {

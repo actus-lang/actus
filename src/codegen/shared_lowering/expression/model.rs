@@ -19,6 +19,8 @@ pub(crate) struct SharedExpressionProvider<'a> {
     /// The source span of each open lexical scope, innermost last.
     pub(super) scope_spans: Vec<crate::lexer::SourceSpan>,
     pub(super) verb_name: String,
+    /// Whether the verb returns a value as its owner, not a view (`-> abs T`).
+    pub(super) returns_owned_value: bool,
     pub(super) return_types: &'a BTreeMap<String, Option<BackendValueType>>,
     pub(super) return_nominal_types: &'a BTreeMap<String, Option<crate::ast::TypeName>>,
     pub(super) return_payload_types: &'a BTreeMap<String, [Option<BackendValueType>; 2]>,
@@ -80,6 +82,10 @@ impl<'a> SharedExpressionProvider<'a> {
             temporaries: Vec::new(),
             scope_spans: Vec::new(),
             verb_name: verb.name.clone(),
+            returns_owned_value: verb
+                .return_type
+                .as_ref()
+                .is_some_and(|ty| ty.access == crate::ast::ReturnAccess::Owned),
             return_types,
             return_nominal_types,
             return_payload_types,

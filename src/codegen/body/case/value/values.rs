@@ -178,6 +178,11 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
         if let Some(source) = branch_values.first().map(|branch| branch.value) {
             self.provider.copy_value_metadata(source, result);
         }
+        // The merge owns the heap block of a large aggregate when every arm
+        // hands it a block of its own.
+        if branch_values.iter().all(|branch| self.provider.owns_heap_block(branch.value)) {
+            self.provider.remember_owned_heap_block(result);
+        }
         // Only unsuffixed literals gave the branch values their integer type.
         if self.are_literal_values(branch_values)
             && matches!(result_type, BackendValueType::Integer { .. })
@@ -189,10 +194,7 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
             .map(|binding| self.provider.allocate_value(binding.ty))
             .collect::<Vec<_>>();
         for (binding, value) in carried.iter().zip(&carried_values) {
-            self.provider.set_binding_value(&binding.name, *value);
-            if let Some(type_name) = &binding.nominal_type {
-                self.provider.remember_nominal_type(*value, type_name.clone());
-            }
+            self.bind_carried_value(binding, *value);
         }
         let mut merge_instructions = Vec::new();
         self.provider.bind_owner(name, result, declared_type, span, &mut merge_instructions)?;
@@ -452,6 +454,7 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
                     value,
                     ty,
                     nominal_type: self.provider.nominal_type(value),
+                    owns_heap_block: self.provider.owns_heap_block(value),
                 })
             })
             .collect::<Vec<_>>()

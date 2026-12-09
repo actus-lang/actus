@@ -400,3 +400,49 @@ ADR-0141), so a `T` of another module is another type. Such contracts are
 accepted. A value whose type arguments hold the contract's own type, such as
 `Result[T, Int]`, `Option[T]` or `Box[T]`, still ends a `T` and is still
 rejected.
+
+### 2026-12-09: the heap block of a large aggregate is released once (bug #236)
+
+```actus
+erg x = L { a: 1, pad: Array[u8, 70000](), };
+x = make(n: 2);
+```
+
+`x` is the active owner (`erg`) of a large aggregate, which code generation
+keeps in a heap block of its own (REQ-CLEAN-0031). The assignment gives `x` a
+new value; the value `x` held takes part in no later action, so it ends at the
+assignment (REQ-CLEAN-0021). Analysis plans that release only for a value that
+holds a resource, and a plain large aggregate holds none, so the old block
+leaked. The block is a fact of the representation, not of the model, and the
+release that the model asks for is the end of the old value: code generation
+now runs it. Three more places lost a block the same way. A verb that returns
+a large aggregate copied it into its caller's return slot and never released
+the block it copied from: the participant was handed over, but its storage
+stayed behind. A call result lived in the caller's return slot, which the next
+call overwrites, and a block parameter of a loop, an `if` or a `case` that
+carried an owner's value did not know that the value owned a block, so the
+owner was never released after the loop or the branches.
+
+[REQ-CLEAN-0084] The heap block of a large aggregate is released exactly once:
+by the end of the scope of the owner that holds it, by an assignment that gives
+a new value to an owner that holds its value, or by the `return` that hands the
+value to the caller once the value is in the caller's return slot. An owner
+whose value was moved or dropped holds no block, and an assignment to it
+releases nothing (REQ-CLEAN-0055).
+
+[REQ-CG-0026] Every owner of a large aggregate holds a heap block of its own.
+A value that has none, such as a call result in the caller's return slot, a
+parameter, or the merge of arms that do not all hand over a block, is copied
+into a new block when an owner takes it. A block parameter of a loop, an `if`
+or a `case` that carries an owner's value owns the block when the value before
+it owned one, and the merge of an `if` or a `case` value owns the block when
+every arm hands over one.
+
+The literal of bug #245 that was copied into the old block of an owner that
+holds its value is now given to the owner like any other value, and the old
+block is released. No program changes its check result.
+
+Known limits, reported separately: a `dat` parameter of a large aggregate is
+never released by the verb that receives it, and the arms of an `if` or a
+`case` value that do not all hand over a block (a literal in one arm, a call in
+another) leak the blocks of the arms that had one.

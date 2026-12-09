@@ -195,8 +195,8 @@ impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
         if arms.iter().any(|(_, value, _)| self.provider.value_type(*value) != Some(result_type)) {
             return Err(unsupported(span, "if branches have different value types"));
         }
-        let result = self.provider.allocate_value(result_type);
-        self.provider.copy_value_metadata(first_value, result);
+        let arm_values = arms.iter().map(|(_, value, _)| *value).collect::<Vec<_>>();
+        let result = self.merge_value(&arm_values, result_type);
         if literal_typed && matches!(result_type, BackendValueType::Integer { .. }) {
             self.provider.mark_literal_typed(result);
         }
@@ -416,4 +416,24 @@ fn append_if_owner_branch(
         else_arguments: Vec::new(),
         span,
     });
+}
+
+impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
+    /// The value at which the arms `arm_values` of an `if` value meet, with the
+    /// type metadata of the first arm. It owns the heap block of a large
+    /// aggregate when every arm hands it a block of its own (REQ-CG-0026).
+    fn merge_value(
+        &mut self,
+        arm_values: &[BackendValueId],
+        result_type: BackendValueType,
+    ) -> BackendValueId {
+        let result = self.provider.allocate_value(result_type);
+        if let Some(first) = arm_values.first() {
+            self.provider.copy_value_metadata(*first, result);
+        }
+        if arm_values.iter().all(|value| self.provider.owns_heap_block(*value)) {
+            self.provider.remember_owned_heap_block(result);
+        }
+        result
+    }
 }
