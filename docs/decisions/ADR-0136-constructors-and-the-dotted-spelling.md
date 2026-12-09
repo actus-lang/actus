@@ -148,3 +148,32 @@ at no type and failed in code generation with "unit call `Ok` cannot produce a
 value"; it now builds. Newly accepted: a `return` with a contextual `Ok` or
 `Err` in a block arm of a `case` value whose expected type differs from the
 verb's return type. No program changes from accepted to rejected.
+
+## 2026-12-09: an `Ok` or `Err` assigned to a binding without a declared type (bug #227)
+
+`erg x = pick(c: true); x = Ok(5);` passed `check` and stopped code generation
+with the internal error "unit call `Ok` cannot produce a value". The
+normalization knew the type of a binding only from its annotation, so the
+assigned `Ok` had no expected type and stayed a call. In the role model the
+owner `x` is the participant that receives the value of its initializer; the
+verb it calls declares what it hands over, so that return type is the owner's
+type, and a value later assigned to the owner is built at it. The
+normalization now gives an owner without an annotation the type its
+initializer settles before analysis: the return type of the verb, the generic
+verb (with its generic arguments written or inferred from the types of its
+arguments) or the role method it calls, the type of another binding, a field,
+a struct literal, a constructor, or the first arm of a conditional value whose
+type is settled. A value assigned to a field, and the value of a field in a
+struct literal, are built at the field's declared type, with the generic
+arguments of the struct in place of its parameters, as in
+`G[Int] { r: Ok(1) }` for `struct G[T] { erg r: Result[T, Int], }`
+(REQ-TYPE-0015, REQ-CG-0015). A type that the declarations do not settle is not used, and the
+binding keeps what the normalization knew before.
+
+Newly accepted: an owner without an annotation that reuses the name of an
+annotated owner of another `Result` type whose scope has ended, such as
+`if c { erg x: Result[u8, Int] = Ok(1); drop(x); } erg x = pick(c: true); x = Ok(5);`.
+`check` rejected it with `E1027`, because the normalization kept the type of
+the ended owner. No program changes from accepted to rejected. `Some` is not a
+contextual constructor, so `x = Option[Int].Some(5);` is written in full and
+was not affected.

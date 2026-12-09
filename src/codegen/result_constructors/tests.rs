@@ -159,3 +159,75 @@ fn a_return_in_a_case_arm_builds_a_constructor_of_the_verbs_type() {
         .collect::<Vec<_>>();
     assert_eq!(types, ["Result[i64, Int]", "Result[u8, Int]"]);
 }
+
+/// The types of the constructors that the assignments of the verb `main` of `program` assign.
+fn assigned_constructors(program: &Program) -> Vec<String> {
+    verb_named(program, "main")
+        .body
+        .statements
+        .iter()
+        .filter_map(|statement| match statement {
+            Stmt::Assignment { value: Expr::Constructor { enum_type, .. }, .. } => {
+                Some(enum_type.to_string())
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+const PICK: &str = "verb pick(erg c: Bool) -> Result[Int, Int] { if c { return Ok(1); } \
+    return Err(2); } ";
+
+/// A binding without a declared type has the return type of the verb, the generic verb or the
+/// role method that its initializer calls, so an `Ok` or `Err` assigned to it later is built at
+/// that type, and `check` accepts the normalized program.
+/// REQ-TYPE-0015, REQ-CG-0015, BUG-0227
+#[test]
+fn a_value_assigned_to_an_unannotated_binding_is_built_at_the_type_of_its_initializer() {
+    let source = format!(
+        "{PICK} verb wrap[T](erg item: T) -> Result[T, Int] {{ return Ok(item); }} \
+         struct Holder {{ n: Int, }} \
+         role Loader {{ verb load(abs self: Holder) -> Result[Int, Int]; }} \
+         perform Loader for Holder {{ \
+         verb load(abs self: Holder) -> Result[Int, Int] {{ return Ok(self.n); }} }} \
+         verb main() -> Int {{ erg a = pick(c: true); a = Ok(5); \
+         erg b = wrap(item: 1); b = Ok(5); erg d = wrap[Int](item: 1); d = Err(3); \
+         erg h = Holder {{ n: 1 }}; erg e = load(self: abs h); e = Ok(5); \
+         erg f = if true {{ pick(c: true) }} else {{ pick(c: false) }}; f = Err(4); \
+         drop(a); drop(b); drop(d); drop(e); drop(f); return 0; }}"
+    );
+    let program = normalized(&source);
+    assert_eq!(assigned_constructors(&program), ["Result[Int, Int]"; 5]);
+    let analysis = crate::semantic::analyze_resolved(&program);
+    assert!(analysis.is_ok(), "{:?}", analysis.err());
+}
+
+/// A value assigned to a field, and the value of a field in a struct literal, are built at the
+/// field's declared type, with the generic arguments of the struct in place of its parameters.
+/// REQ-TYPE-0015, REQ-CG-0015, BUG-0227
+#[test]
+fn a_value_assigned_to_a_field_is_built_at_the_type_of_the_field() {
+    let program = normalized(
+        "struct H { erg r: Result[Int, Int], } struct G[T] { erg r: Result[T, Int], } \
+         verb main() -> Int { erg h = H { r: Err(1) }; h.r = Ok(5); \
+         erg g = G[u8] { r: Ok(1) }; g.r = Err(2); return 0; }",
+    );
+    assert_eq!(assigned_constructors(&program), ["Result[Int, Int]", "Result[u8, Int]"]);
+    let literal_fields = verb_named(&program, "main")
+        .body
+        .statements
+        .iter()
+        .filter_map(|statement| match statement {
+            Stmt::OwnerDecl { initializer: Expr::StructLit { fields, .. }, .. } => {
+                match &fields[0].value {
+                    Expr::Constructor { enum_type, .. } => Some(enum_type.to_string()),
+                    other => panic!("the field holds a constructor: {other:?}"),
+                }
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(literal_fields, ["Result[Int, Int]", "Result[u8, Int]"]);
+    let analysis = crate::semantic::analyze_resolved(&program);
+    assert!(analysis.is_ok(), "{:?}", analysis.err());
+}

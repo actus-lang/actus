@@ -1,4 +1,5 @@
 mod if_arms;
+mod known_types;
 mod normalize;
 mod spans;
 

@@ -1,4 +1,5 @@
 use super::if_arms::{IfArms, normalize_if, normalize_if_statement, normalize_value_block};
+use super::known_types::KnownTypes;
 use crate::ast::{
     Argument, ArgumentRoleResolution, Block, CaseBody, DispatchMode, Expr, Param, Program,
     ReturnAccess, ReturnType, Role, SerializeDecl, SerializeSection, Stmt, TopLevelDecl, TypeName,
@@ -17,13 +18,13 @@ pub(crate) fn normalize_program(program: &Program) -> Program {
     super::super::serialization::append_generated_serialization_encoders(&mut normalized);
     super::super::serialization::append_generated_serialization_decoders(&mut normalized);
     super::super::serialization::append_generated_serialization_migrations(&mut normalized);
-    let signatures = collect_signatures(&normalized);
+    let known = KnownTypes::collect(&normalized);
     for declaration in &mut normalized.declarations {
         match declaration {
-            TopLevelDecl::Verb(verb) => normalize_verb(verb, &signatures),
+            TopLevelDecl::Verb(verb) => normalize_verb(verb, &known),
             TopLevelDecl::Perform(perform) => {
                 for method in &mut perform.methods {
-                    normalize_verb(method, &signatures);
+                    normalize_verb(method, &known);
                 }
             }
             _ => {}
@@ -139,51 +140,24 @@ fn integer_argument(name: &str, value: u16, span: SourceSpan) -> Argument {
 fn identifier(name: &str, span: SourceSpan) -> Expr {
     Expr::Identifier { name: name.to_owned(), span }
 }
-/// What every expression of one verb body is normalized against: the
-/// parameters of the verbs of the program, and the return type of the verb,
-/// which a `return` inside the arm of a conditional value expects whatever the
-/// arm's own value is (BUG-0224).
+/// What every expression of one verb body is normalized against: the types
+/// that the declarations of the program give (BUG-0227), and the return type
+/// of the verb, which a `return` inside the arm of a conditional value expects
+/// whatever the arm's own value is (BUG-0224).
 pub(super) struct Context<'a> {
-    signatures: &'a HashMap<String, Vec<(String, TypeName)>>,
+    known: &'a KnownTypes,
     pub(super) return_type: Option<&'a TypeName>,
 }
 
-fn normalize_verb(
-    verb: &mut crate::ast::VerbDecl,
-    signatures: &HashMap<String, Vec<(String, TypeName)>>,
-) {
+fn normalize_verb(verb: &mut crate::ast::VerbDecl, known: &KnownTypes) {
     let return_type = verb.return_type.as_ref().map(|return_type| return_type.ty.clone());
-    let context = Context { signatures, return_type: return_type.as_ref() };
+    let context = Context { known, return_type: return_type.as_ref() };
     let mut locals = verb
         .params
         .iter()
         .map(|parameter| (parameter.name.clone(), parameter.ty.clone()))
         .collect();
     normalize_block(&mut verb.body, return_type.as_ref(), &context, &mut locals);
-}
-
-fn collect_signatures(program: &Program) -> HashMap<String, Vec<(String, TypeName)>> {
-    program
-        .declarations
-        .iter()
-        .filter_map(|declaration| match declaration {
-            TopLevelDecl::Verb(verb) => Some((
-                verb.name.clone(),
-                verb.params
-                    .iter()
-                    .map(|parameter| (parameter.name.clone(), parameter.ty.clone()))
-                    .collect(),
-            )),
-            TopLevelDecl::ExternalVerb(verb) => Some((
-                verb.name.clone(),
-                verb.params
-                    .iter()
-                    .map(|parameter| (parameter.name.clone(), parameter.ty.clone()))
-                    .collect(),
-            )),
-            _ => None,
-        })
-        .collect()
 }
 
 pub(super) fn normalize_block(
@@ -210,11 +184,8 @@ pub(super) fn normalize_statement(
         Stmt::Assignment { target, value, .. } => {
             let mut target_expression = target.to_expr();
             normalize_expression(&mut target_expression, None, context, locals);
-            // A value assigned to a binding is expected at the binding's type.
-            let expected = match &target_expression {
-                Expr::Identifier { name, .. } => locals.get(name).cloned(),
-                _ => None,
-            };
+            // A value assigned to a binding or a field is expected at its type.
+            let expected = context.known.expression_type(&target_expression, locals);
             normalize_expression(value, expected.as_ref(), context, locals);
         }
         Stmt::CompoundAssignment { target, value, .. } => {
@@ -255,6 +226,11 @@ pub(super) fn normalize_statement(
     }
 }
 
+/// REQ-TYPE-0015, REQ-CG-0015, BUG-0227: an owner has its declared type, or,
+/// without one, the type its initializer gives: the return type of the verb or
+/// role method it calls, the type of a binding, a field, a struct literal or a
+/// constructor, or of a conditional value. A value later assigned to it is
+/// built at that type.
 fn normalize_owner_declaration(
     name: &str,
     declared_type: Option<&TypeName>,
@@ -262,10 +238,11 @@ fn normalize_owner_declaration(
     context: &Context<'_>,
     locals: &mut HashMap<String, TypeName>,
 ) {
-    let expected = declared_type.cloned();
-    normalize_expression(initializer, expected.as_ref(), context, locals);
-    if let Some(expected) = expected {
-        locals.insert(name.to_owned(), expected);
+    normalize_expression(initializer, declared_type, context, locals);
+    let owner_type =
+        declared_type.cloned().or_else(|| context.known.expression_type(initializer, locals));
+    if let Some(owner_type) = owner_type {
+        locals.insert(name.to_owned(), owner_type);
     }
 }
 
@@ -306,7 +283,7 @@ pub(super) fn normalize_expression(
                 locals,
             );
         }
-        Expr::StructLit { fields, .. } => normalize_struct_fields(fields, context, locals),
+        Expr::StructLit { .. } => normalize_struct_fields(expression, context, locals),
         Expr::FieldAccess { object, .. } => {
             normalize_expression(object, None, context, locals);
         }
@@ -348,13 +325,20 @@ fn normalize_binary(
     normalize_expression(right, None, context, locals);
 }
 
+/// REQ-TYPE-0015, REQ-CG-0015, BUG-0227: the value of a field of a struct
+/// literal is expected at the field's declared type.
 fn normalize_struct_fields(
-    fields: &mut [crate::ast::StructFieldInit],
+    literal: &mut Expr,
     context: &Context<'_>,
     locals: &mut HashMap<String, TypeName>,
 ) {
+    let literal_type = context.known.expression_type(literal, locals);
+    let Expr::StructLit { fields, .. } = literal else { return };
     for field in fields {
-        normalize_expression(&mut field.value, None, context, locals);
+        let expected = literal_type
+            .as_ref()
+            .and_then(|literal_type| context.known.field_type(literal_type, &field.name));
+        normalize_expression(&mut field.value, expected.as_ref(), context, locals);
     }
 }
 
@@ -432,7 +416,7 @@ fn normalize_arguments(
     context: &Context<'_>,
     locals: &mut HashMap<String, TypeName>,
 ) {
-    let Some(parameters) = context.signatures.get(callee) else {
+    let Some(parameters) = context.known.parameters(callee) else {
         for argument in arguments {
             normalize_expression(&mut argument.expression, None, context, locals);
         }

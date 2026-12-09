@@ -3,7 +3,9 @@
 //! `Ok` or `Err` that an arm yields reached code generation as a call of a verb named `Ok` and
 //! failed with the internal error "unit call `Ok` cannot produce a value", on both back ends and
 //! at every payload width (bug #224). The same held for a value assigned to a binding and for a
-//! `return` in an `else if` statement. Each program prints the value the caller receives, on
+//! `return` in an `else if` statement. Bugs #225 to #227 are the `return` in a `case` value arm,
+//! the arm of a conditional value that leaves, and the value assigned to a binding without a
+//! declared type. Each program prints the value the caller receives, on
 //! every back end that is built in, under valgrind when it is installed, so a wrong value, a
 //! read of uninitialised memory, a leak and a double release of an owned payload all fail.
 #![cfg(unix)]
@@ -366,4 +368,120 @@ fn an_if_value_arm_that_leaves_releases_its_owners_and_keeps_its_state() {
     ] {
         assert_clean_run(label, &program("i64", "Int", body), expected);
     }
+}
+
+/// A program whose `main` runs `BODY` after `pick(c)` and a `show` of what it is given.
+fn assignment_program(declarations: &str, body: &str) -> String {
+    format!(
+        "verb show(dat r: Result[Int, Int]) {{ \
+         println(int: case r {{ Result.Ok(n) => 100 + n, Result.Err(e) => e, }}); }} \
+         verb pick(erg c: Bool) -> Result[Int, Int] {{ if c {{ return Ok(1); }} return Err(2); }} \
+         {declarations} verb main() -> Int {{ erg c = true; {body} return 0; }}\n"
+    )
+}
+
+/// An `Ok` or `Err` assigned to a binding without a declared type is built at the type its
+/// initializer gives: the return type of the verb it calls, of a generic verb with its generic
+/// argument inferred or written, of a role method, of a conditional value of calls, and of
+/// another binding.
+///
+/// REQ-TYPE-0015, REQ-CG-0015, BUG-0227
+#[test]
+fn an_ok_or_err_assigned_to_an_unannotated_binding_is_built_at_its_initializers_type() {
+    let wrap = "verb wrap[T](erg item: T) -> Result[T, Int] { return Ok(item); }";
+    let loader = "struct Holder { n: Int, } \
+         role Loader { verb load(abs self: Holder) -> Result[Int, Int]; } \
+         perform Loader for Holder { \
+         verb load(abs self: Holder) -> Result[Int, Int] { return Ok(self.n); } }";
+    for (label, declarations, body, expected) in [
+        (
+            "call",
+            "",
+            "erg x = pick(c: true); x = Ok(5); show(r: dat x); \
+             erg y = pick(c: true); y = Err(3); show(r: dat y);",
+            "105\n3\n",
+        ),
+        ("generic-inferred", wrap, "erg x = wrap(item: 1); x = Ok(5); show(r: dat x);", "105\n"),
+        ("generic-written", wrap, "erg x = wrap[Int](item: 1); x = Err(3); show(r: dat x);", "3\n"),
+        (
+            "method",
+            loader,
+            "erg h = Holder { n: 1 }; erg x = load(self: abs h); x = Ok(5); show(r: dat x);",
+            "105\n",
+        ),
+        (
+            "if-value",
+            "",
+            "erg x = if c { pick(c: true) } else { pick(c: false) }; x = Ok(5); show(r: dat x);",
+            "105\n",
+        ),
+        ("binding", "", "erg x = pick(c: true); erg y = x; y = Err(4); show(r: dat y);", "4\n"),
+    ] {
+        assert_clean_run(label, &assignment_program(declarations, body), expected);
+    }
+}
+
+/// A binding without a declared type that reuses the name of a binding of another `Result` type
+/// in a scope that has ended has the type of its own initializer, so a value assigned to it is
+/// built at that type. `check` rejected this program with `E1027`.
+///
+/// REQ-TYPE-0015, REQ-CG-0015, BUG-0227
+#[test]
+fn an_unannotated_binding_does_not_take_the_type_of_an_ended_binding_of_its_name() {
+    let body = "if c { erg x: Result[u8, Int] = Ok(1); drop(x); } \
+         erg x = pick(c: true); x = Ok(5); show(r: dat x);";
+    assert_clean_run("ended-scope", &assignment_program("", body), "105\n");
+}
+
+/// An `Ok` or `Err` written as the value of a `Result` field in a struct literal, or assigned
+/// to such a field, is built at the field's declared type: of a plain and a generic struct, in a
+/// nested field, through an `ins` parameter, in a holder a call returns, and with an owned
+/// payload that the assignment replaces. Needs the layout of a `Result` field (bug #228,
+/// fix-228); without it the build stops at "aggregate `H` has no neutral layout".
+///
+/// REQ-TYPE-0015, REQ-CG-0015, BUG-0227
+#[test]
+fn an_ok_or_err_in_a_result_field_is_built_at_the_fields_type() {
+    let holders = "struct H { erg r: Result[Int, Int], } struct G[T] { erg r: Result[T, Int], } \
+         struct Outer { erg inner: H, } verb set(ins h: H) { h.r = Ok(6); } \
+         verb make() -> H { return H { r: Err(1) }; }";
+    for (label, body, expected) in [
+        ("literal", "erg h = H { r: Ok(5) }; show(r: abs h.r);", "105\n"),
+        ("assigned", "erg h = H { r: Err(1) }; h.r = Ok(2); show(r: abs h.r);", "102\n"),
+        (
+            "generic",
+            "erg g = G[Int] { r: Err(8) }; show(r: abs g.r); g.r = Ok(7); \
+             show(r: abs g.r);",
+            "8\n107\n",
+        ),
+        (
+            "nested",
+            "erg o = Outer { inner: H { r: Err(1) } }; o.inner.r = Ok(9); \
+             show(r: abs o.inner.r);",
+            "109\n",
+        ),
+        ("ins-parameter", "erg h = H { r: Err(1) }; set(h: ins h); show(r: abs h.r);", "106\n"),
+        ("returned-holder", "erg h = make(); h.r = Ok(3); show(r: abs h.r);", "103\n"),
+    ] {
+        let source = format!(
+            "verb show(abs r: Result[Int, Int]) {{ \
+             println(int: case r {{ Result.Ok(n) => 100 + n, Result.Err(e) => e, }}); }} \
+             {holders} verb main() -> Int {{ {body} return 0; }}\n"
+        );
+        assert_clean_run(label, &source, expected);
+    }
+}
+
+/// An owned payload written into a `Result` field moves into the holder once, and the payload
+/// an assignment replaces is released. Needs fix-228, as above.
+///
+/// REQ-TYPE-0015, REQ-CG-0015, BUG-0227
+#[test]
+fn an_owned_payload_assigned_to_a_result_field_replaces_the_old_one() {
+    let source = "struct B { erg r: Result[Buffer, Int], } \
+         verb size(abs r: Result[Buffer, Int]) { println(int: case r { \
+         Result.Ok(b) => 100 + buffer_length(buffer: abs b), Result.Err(e) => e, }); } \
+         verb main() -> Int { erg h = B { r: Ok(Buffer[3]) }; size(r: abs h.r); \
+         h.r = Ok(Buffer[5]); size(r: abs h.r); h.r = Err(2); size(r: abs h.r); return 0; }\n";
+    assert_clean_run("owned-field", source, "103\n105\n2\n");
 }
