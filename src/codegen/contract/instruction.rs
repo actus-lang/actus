@@ -276,6 +276,10 @@ pub enum BackendInstruction {
         result: super::BackendValueId,
         source: super::BackendValueId,
         layout: super::BackendLayout,
+        /// The copy is kept in the verb's frame whatever its size, as an enum
+        /// value is. Otherwise a copy of 64 KiB or more is given a heap block
+        /// of its own (REQ-CLEAN-0031).
+        frame: bool,
         span: SourceSpan,
     },
     AggregateFieldLoad {

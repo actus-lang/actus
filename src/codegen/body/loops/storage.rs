@@ -23,15 +23,19 @@ pub(super) struct HeaderStorage {
 
 /// The layout of the bytes that a carried value of type `ty` points to, when
 /// the value is the address of stack storage that an instruction reuses on
-/// every iteration. A large aggregate lives in a heap block of its own and a
-/// niche `Option` is the pointer itself, so neither is copied.
+/// every iteration. An enum is such storage whatever its size (bug #237). A
+/// large aggregate that an owner holds has a heap block of its own
+/// (REQ-CG-0026) and a niche `Option` is the pointer itself, so neither is
+/// copied.
+/// REQ-CG-0023, BUG-0237
 fn reused_storage_layout(ty: BackendValueType) -> Option<BackendLayout> {
-    let layout = match ty {
-        BackendValueType::Aggregate { layout } => layout,
-        BackendValueType::Enum { layout } if !layout.niche_pointer => layout.layout,
-        _ => return None,
-    };
-    (layout.size < LARGE_AGGREGATE_THRESHOLD).then_some(layout)
+    match ty {
+        BackendValueType::Aggregate { layout } => {
+            (layout.size < LARGE_AGGREGATE_THRESHOLD).then_some(layout)
+        }
+        BackendValueType::Enum { layout } if !layout.niche_pointer => Some(layout.layout),
+        _ => None,
+    }
 }
 
 impl<P: super::super::BackendExpressionProvider> BodyLowering<'_, P> {
@@ -90,7 +94,14 @@ impl<P: super::super::BackendExpressionProvider> BodyLowering<'_, P> {
         if let Some(type_name) = &binding.nominal_type {
             self.provider.remember_nominal_type(result, type_name.clone());
         }
-        instructions.push(BackendInstruction::AggregateCopy { result, source, layout, span });
+        let frame = matches!(binding.ty, BackendValueType::Enum { .. });
+        instructions.push(BackendInstruction::AggregateCopy {
+            result,
+            source,
+            layout,
+            frame,
+            span,
+        });
         result
     }
 }

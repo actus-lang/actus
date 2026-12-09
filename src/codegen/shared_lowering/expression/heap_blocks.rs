@@ -40,6 +40,7 @@ pub(super) fn own_large_value(
         result: copy,
         source: value,
         layout,
+        frame: false,
         span,
     });
     provider.remember_heap_owned_aggregate(copy, layout);

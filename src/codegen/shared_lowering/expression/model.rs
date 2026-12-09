@@ -159,6 +159,7 @@ impl<'a> SharedExpressionProvider<'a> {
             result: copy,
             source: value,
             layout,
+            frame: false,
             span,
         });
         self.remember_heap_owned_aggregate(copy, layout);

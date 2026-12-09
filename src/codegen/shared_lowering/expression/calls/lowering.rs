@@ -177,7 +177,13 @@ fn lower_copy_call(
     if let Some(type_name) = provider.nominal_type(source).cloned() {
         provider.remember_nominal_type(copy, type_name);
     }
-    instructions.push(BackendInstruction::AggregateCopy { result: copy, source, layout, span });
+    instructions.push(BackendInstruction::AggregateCopy {
+        result: copy,
+        source,
+        layout,
+        frame: false,
+        span,
+    });
     provider.remember_heap_owned_aggregate(copy, layout);
     Ok(copy)
 }

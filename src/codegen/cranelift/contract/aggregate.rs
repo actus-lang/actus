@@ -36,13 +36,18 @@ pub(super) fn lower_aggregate_copy(
     declarations: &BTreeMap<String, Declaration>,
     values: &mut BTreeMap<BackendValueId, cranelift_codegen::ir::Value>,
 ) -> Result<(), BackendEmitError> {
-    let BackendInstruction::AggregateCopy { result, source, layout, .. } = instruction else {
+    let BackendInstruction::AggregateCopy { result, source, layout, frame, .. } = instruction
+    else {
         return Err(BackendEmitError("Cranelift aggregate copy expected".to_owned()));
     };
     let source = values.get(source).copied().ok_or_else(|| {
         BackendEmitError(format!("Cranelift aggregate copy source {} is unavailable", source.0))
     })?;
-    let destination = allocate_aggregate(module, builder, *layout, declarations)?;
+    let destination = if *frame {
+        frame_slot(module, builder, *layout)?
+    } else {
+        allocate_aggregate(module, builder, *layout, declarations)?
+    };
     let alignment = u8::try_from(layout.alignment)
         .map_err(|_| BackendEmitError("Cranelift aggregate alignment exceeds u8".to_owned()))?;
     builder.emit_small_memory_copy(
@@ -77,15 +82,24 @@ fn allocate_aggregate(
         let call = builder.ins().call(reference, &[size, alignment]);
         Ok(builder.inst_results(call)[0])
     } else {
-        let alignment = u8::try_from(layout.alignment)
-            .map_err(|_| BackendEmitError("Cranelift aggregate alignment exceeds u8".to_owned()))?;
-        let slot = builder.func.create_sized_stack_slot(cranelift_codegen::ir::StackSlotData::new(
-            cranelift_codegen::ir::StackSlotKind::ExplicitSlot,
-            layout.size,
-            alignment.trailing_zeros() as u8,
-        ));
-        Ok(builder.ins().stack_addr(module.isa().pointer_type(), slot, 0))
+        frame_slot(module, builder, layout)
     }
+}
+
+/// A slot of the verb's frame for a value of `layout`.
+fn frame_slot(
+    module: &ObjectModule,
+    builder: &mut FunctionBuilder<'_>,
+    layout: crate::codegen::BackendLayout,
+) -> Result<cranelift_codegen::ir::Value, BackendEmitError> {
+    let alignment = u8::try_from(layout.alignment)
+        .map_err(|_| BackendEmitError("Cranelift aggregate alignment exceeds u8".to_owned()))?;
+    let slot = builder.func.create_sized_stack_slot(cranelift_codegen::ir::StackSlotData::new(
+        cranelift_codegen::ir::StackSlotKind::ExplicitSlot,
+        layout.size,
+        alignment.trailing_zeros() as u8,
+    ));
+    Ok(builder.ins().stack_addr(module.isa().pointer_type(), slot, 0))
 }
 
 fn store_aggregate_field(
