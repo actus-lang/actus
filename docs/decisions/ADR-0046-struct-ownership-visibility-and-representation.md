@@ -557,3 +557,48 @@ REQ-TYPE-0003 its element type counts like a type argument held in place:
 `Array[abs S, N]` or `Array[Option[abs S], N]`, holds addresses; an `abs`
 field of an array type holds an address; an array of a type that does not
 hold `S` holds no `S`. These stay accepted.
+
+### 2026-12-09: an assignment to a moved owner never reaches the value it moved (bug #235)
+
+```actus
+erg x = P { a: 1, };
+erg y = x;
+x = P { a: 2, };
+```
+
+`erg y = x;` hands the value of `x` to `y` (REQ-OWN-0024): `y` is the active
+owner of `P { a: 1 }` and `x` is moved. `x = P { a: 2, };` gives `x` a new
+value and makes it active again (REQ-OWN-0049); it releases nothing, because
+`x` holds nothing (REQ-CLEAN-0055). The value `y` owns takes no part in this
+action, so it must stay `P { a: 1 }`. It did not: `y.a` read 2 on both back
+ends.
+
+A move of a struct shares its storage instead of copying it, which is right as
+long as only one active owner uses that storage, and a moved owner never uses
+it again until it is assigned. The assignment of a struct literal to a whole
+owner wrote the new fields into the owner's storage, one by one, also when the
+owner was moved; that storage was the storage of `y`. A large struct, whose
+storage is a heap block of its own, was released twice, by `y` and by `x`, and
+after `drop(x)` the literal was written into the block the drop had released.
+An assignment from a call, another binding, an `if` or a `case` value, or a
+constructor already gave the owner the storage of the new value; only the
+struct literal was written in place.
+
+[REQ-CG-0024] An assignment to an owner whose value was moved or dropped
+builds the new value in storage of its own and gives the owner that storage;
+it never writes into the storage the owner had, which may belong to the owner
+its value moved to or may have been released. An assignment to an owner that
+holds its value may still write the new value into the owner's own storage,
+after the old value's owned fields are released (REQ-CLEAN-0021).
+
+Analysis records the span of every assignment to a moved or dropped owner in
+`SemanticModel::reviving_assignments`, and code generation builds a struct
+literal assigned at such a span like the value of a declaration. A move keeps
+sharing the storage, so no move copies a value; only the owner that receives a
+new value gets new storage. Every kind of struct is covered: a plain struct, a
+generic struct, a struct that owns a `Buffer` (released once, by its new owner)
+and a large struct, after a move into a binding, a field, a struct literal, an
+`Option`, a `Result`, an enum payload, an array element or a `dat` parameter,
+after `drop`, and inside every loop form together with the copy that the loop
+header makes of its carried values (REQ-CG-0023). No program changes its check
+result.

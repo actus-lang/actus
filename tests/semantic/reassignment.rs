@@ -211,3 +211,25 @@ fn a_whole_assignment_to_a_partially_moved_binding_keeps_its_rule() {
     .expect_err("partially moved");
     assert!(matches!(error, SemanticErrorKind::UseAfterMove { .. }), "{error:?}");
 }
+
+/// The model names each assignment that gives a value to an owner whose value was moved or
+/// dropped, and no assignment to an owner that holds its value: code generation builds the
+/// value of the first kind in storage of its own (ADR-0046).
+/// REQ-CG-0024, REQ-OWN-0049, BUG-0235
+#[test]
+fn the_model_names_each_assignment_that_revives_an_owner() {
+    for (body, revivals) in [
+        ("erg h = Holder { held: Buffer[1], }; erg o = h; h = Holder { held: Buffer[2], };", 1),
+        ("erg h = Holder { held: Buffer[1], }; drop(h); h = Holder { held: Buffer[2], };", 1),
+        ("erg h = Holder { held: Buffer[1], }; h = Holder { held: Buffer[2], };", 0),
+        (
+            "erg h = Holder { held: Buffer[1], }; erg o = h; h = Holder { held: Buffer[2], }; \
+             h = Holder { held: Buffer[3], };",
+            1,
+        ),
+        ("erg b: Buffer = Buffer[1]; erg r = take(b: dat b); b = Buffer[2];", 1),
+    ] {
+        let model = analyze_main(body).unwrap_or_else(|error| panic!("{body}: {error:?}"));
+        assert_eq!(model.reviving_assignments.len(), revivals, "{body}");
+    }
+}

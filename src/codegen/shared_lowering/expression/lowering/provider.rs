@@ -282,24 +282,7 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
         span: SourceSpan,
         instructions: &mut Vec<BackendInstruction>,
     ) -> Result<(), BackendContractError> {
-        let Expr::StructLit { fields, .. } = value else {
-            return Err(unsupported(span, "aggregate assignment requires a struct literal"));
-        };
-        if self.exits.and_then(|exits| exits.replacement(span)).is_some() {
-            return aggregate::assign_struct_literal_owner(self, name, fields, span, instructions);
-        }
-        let object = Expr::Identifier { name: name.to_owned(), span };
-        for field in fields {
-            aggregate::lower_field_assignment(
-                self,
-                &object,
-                &field.name,
-                &field.value,
-                field.span,
-                instructions,
-            )?;
-        }
-        Ok(())
+        aggregate::assign_struct_literal(self, name, value, span, instructions)
     }
 
     fn lower_integer_binary(

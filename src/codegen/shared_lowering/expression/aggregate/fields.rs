@@ -93,12 +93,49 @@ pub(super) fn lower_field_assignment(
     store_field_value(provider, base, &type_name, field, value, span, instructions)
 }
 
+/// Assigns the struct literal `value` to the whole owner `name`. An owner
+/// that holds its value takes the new fields in its own storage. An owner
+/// whose value was moved or dropped holds nothing: its storage may be the
+/// storage of the owner its value moved to, or a released heap block, so the
+/// literal is built in storage of its own and the owner takes it
+/// (REQ-CG-0024, BUG-0235).
+pub(super) fn assign_struct_literal(
+    provider: &mut SharedExpressionProvider<'_>,
+    name: &str,
+    value: &Expr,
+    span: SourceSpan,
+    instructions: &mut Vec<BackendInstruction>,
+) -> Result<(), BackendContractError> {
+    let Expr::StructLit { fields, .. } = value else {
+        return Err(unsupported(span, "aggregate assignment requires a struct literal"));
+    };
+    if provider.exits.is_some_and(|exits| exits.revives(span)) {
+        let value = provider.lower_expression(value, instructions)?;
+        return provider.assign_owner(name, value, span, instructions);
+    }
+    if provider.exits.and_then(|exits| exits.replacement(span)).is_some() {
+        return assign_struct_literal_owner(provider, name, fields, span, instructions);
+    }
+    let object = Expr::Identifier { name: name.to_owned(), span };
+    for field in fields {
+        lower_field_assignment(
+            provider,
+            &object,
+            &field.name,
+            &field.value,
+            field.span,
+            instructions,
+        )?;
+    }
+    Ok(())
+}
+
 /// Assigns a struct literal to the whole owner `name` that holds a resource:
 /// every field value is evaluated first, then the value the owner held is
 /// released, then the new fields are stored (ADR-0125), so a field value
 /// that reads the old value (`p = Pair { a: f(t: abs p.a), ... }`) reads it
 /// before it is released, as any other assignment does.
-pub(super) fn assign_struct_literal_owner(
+fn assign_struct_literal_owner(
     provider: &mut SharedExpressionProvider<'_>,
     name: &str,
     fields: &[crate::ast::StructFieldInit],
