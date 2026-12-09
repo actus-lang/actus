@@ -12,9 +12,11 @@ the implementation can be measured against:
   holds it (ADR-0016, and E1011 and E1079 since the arena fix), even when it
   is never read again. A program that stops using a view and then mutates,
   moves or drops its owner in the same block is rejected although it is safe.
-- **Branches do not keep their own state.** A view declared inside an `if`
-  or `case` branch is rejected by the branch join with E1061 (bug #78), so a
-  view cannot be written in a conditional block at all.
+- **Branches did not keep their own state.** A view declared inside an `if`
+  or `case` branch was rejected by the branch join with E1061 (bug #78). This
+  is fixed: since ADR-0125 (PR #156) each branch is a scope of its own, and
+  ADR-0016 (REQ-OWN-0085) states that a binding declared in a branch, and the
+  view it holds, end with the branch and take no part in the join.
 - **An `abs` return has one origin.** ADR-0021 requires a returned view to
   come from exactly one `abs` parameter (E1018, E1066). A verb that returns a
   view into whichever of two inputs it selects cannot be written.
@@ -35,11 +37,12 @@ the implementation can be measured against:
    instead of written, the ADR keeps it visible: the roles stay written at
    every declaration and call; every E1011 and E1079 names the last use that
    keeps the view live; and the language server shows where each view ends.
-2. **Branch-aware state.** Each branch of an `if` or `case` is analysed with
-   its own ownership and view state, and the states are joined at the end of
-   the construct. A view declared and used inside one branch is valid
-   (closes #78), and E1061 reports a real disagreement between branches in
-   words, naming the binding and the two states.
+2. **Branch-aware state.** Done. Each branch of an `if` or `case` is analysed
+   with its own ownership and view state, and the states are joined at the end
+   of the construct. A view declared and used inside one branch is valid
+   (#78, closed by ADR-0125 and REQ-OWN-0085), and E1061 reports a real
+   disagreement between branches in words, naming the binding and the two
+   states.
 3. **Views with more than one origin.** A verb can return a view whose origin
    is one of several `abs` parameters, written in the signature so the caller
    sees it, for example `-> abs (left | right) Buffer`. The caller keeps all
@@ -63,7 +66,8 @@ the implementation can be measured against:
 - The rejected-but-safe programs listed in the ADRs of goals 1 to 3 compile,
   and every existing rejection that protects a real hazard still fails with
   its code; each change has semantic and CLI tests seen failing once.
-- #78 is closed, and the E1061 message names the binding and the states.
+- [x] #78 is closed, and the E1061 message names the binding and the states.
+  (Evidence: ADR-0016 REQ-OWN-0085, `tests/semantic/branch_local_views.rs`.)
 - The formal model covers every ownership ADR in force, its soundness proof
   is checked in CI, and the comparison test of goal 5 runs in CI with no
   known disagreement.

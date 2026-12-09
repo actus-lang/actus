@@ -278,3 +278,166 @@ fn an_owner_assigned_in_a_branch_releases_each_block_once() {
         assert_clean_run(label, &program(body), expected);
     }
 }
+
+/// Verbs that take a large struct, a large array or a generic value as a `dat` participant.
+const DAT_VERBS: &str = "verb eat(dat l: L) { println(int: l.a); }\n\
+     verb forward(dat l: L) { eat(l: dat l); }\n\
+     verb keep(dat l: L) { erg y = l; println(int: y.a); }\n\
+     verb hand_back(dat l: L) -> L { return l; }\n\
+     verb early(dat l: L, erg c: Int) { if c > 0 { return; } println(int: l.a); }\n\
+     verb eat_array(dat a: Array[u8, 70000]) { println(int: a[0] as Int); }\n\
+     verb eat_any[T](dat t: T) { }\n";
+
+/// A verb releases the block of a large aggregate it takes as a `dat` participant at its exits,
+/// or hands it on; the caller hands over the block its owner holds, or a block of its own for a
+/// value that has none, such as a call result.
+///
+/// REQ-CG-0027, REQ-CLEAN-0084, BUG-0248
+#[test]
+fn a_dat_parameter_releases_the_block_it_is_handed() {
+    for (label, body, expected) in [
+        ("dat-binding", "erg x = make(n: 1); eat(l: dat x);", "1\n"),
+        ("dat-call", "eat(l: dat make(n: 2));", "2\n"),
+        ("dat-literal", "eat(l: dat L { a: 3, pad: Array[u8, 70000](), });", "3\n"),
+        ("dat-forward", "erg x = make(n: 4); forward(l: dat x);", "4\n"),
+        ("dat-moved", "erg x = make(n: 5); keep(l: dat x);", "5\n"),
+        (
+            "dat-returned",
+            "erg x = make(n: 6); erg r = hand_back(l: dat x); println(int: r.a);",
+            "6\n",
+        ),
+        (
+            "dat-early-return",
+            "erg x = make(n: 7); early(l: dat x, c: 1); erg y = make(n: 8); \
+             early(l: dat y, c: 0);",
+            "8\n",
+        ),
+        ("dat-loop", "for erg i in 0 .. 3 { eat(l: dat make(n: i)); }", "0\n1\n2\n"),
+        (
+            "dat-array",
+            "erg a: Array[u8, 70000] = Array[u8, 70000](); a[0] = 9; eat_array(a: dat a);",
+            "9\n",
+        ),
+        ("dat-generic", "erg x = make(n: 10); eat_any[L](t: dat x); println(int: 10);", "10\n"),
+    ] {
+        let source = program(body).replacen("verb main()", &format!("{DAT_VERBS}verb main()"), 1);
+        assert_clean_run(label, &source, expected);
+    }
+}
+
+/// An `if` or a `case` value whose arms are a literal and a call result hands its owner a block on
+/// every path: the arm whose value has no block copies it into one, so the block the literal arm
+/// handed over is released, whichever arm runs.
+///
+/// REQ-CG-0028, REQ-CG-0026, REQ-CLEAN-0084, BUG-0249
+#[test]
+fn an_if_or_case_value_with_mixed_arms_releases_each_block_once() {
+    for (label, body, expected) in [
+        (
+            "mixed-if-literal",
+            "erg c: Int = 1; erg x = if c > 0 { L { a: 3, pad: Array[u8, 70000](), } } \
+             else { make(n: 4) }; println(int: x.a);",
+            "3\n",
+        ),
+        (
+            "mixed-if-call",
+            "erg c: Int = 0; erg x = if c > 0 { L { a: 3, pad: Array[u8, 70000](), } } \
+             else { make(n: 4) }; println(int: x.a);",
+            "4\n",
+        ),
+        (
+            "mixed-else-if",
+            "erg c: Int = 2; erg x = if c == 1 { make(n: 1) } \
+             else if c == 2 { L { a: 7, pad: Array[u8, 70000](), } } else { make(n: 3) }; \
+             println(int: x.a);",
+            "7\n",
+        ),
+        (
+            "mixed-assigned",
+            "erg c: Int = 0; erg x = make(n: 1); \
+             x = if c > 0 { make(n: 5) } else { L { a: 6, pad: Array[u8, 70000](), } }; \
+             println(int: x.a);",
+            "6\n",
+        ),
+        (
+            "mixed-case-literal",
+            "erg c: Int = 1; erg x = case c { 1 => L { a: 8, pad: Array[u8, 70000](), }, \
+             _ => make(n: 2), }; println(int: x.a);",
+            "8\n",
+        ),
+        (
+            "mixed-case-call",
+            "erg c: Int = 2; erg x = case c { 1 => L { a: 8, pad: Array[u8, 70000](), }, \
+             _ => make(n: 2), }; println(int: x.a);",
+            "2\n",
+        ),
+        (
+            "mixed-in-loop",
+            "erg t: Int = 0; for erg i in 0 .. 3 { erg x = if i > 0 { make(n: i) } \
+             else { L { a: 20, pad: Array[u8, 70000](), } }; t += x.a; } println(int: t);",
+            "23\n",
+        ),
+    ] {
+        assert_clean_run(label, &program(body), expected);
+    }
+}
+
+/// Enums whose variants carry a large struct: alone, beside a field, and in a generic enum, and
+/// verbs that return one in a `Result` and in an `Option`. The variant `C` is larger than `A`.
+const ENUMS: &str = "enum E { A(L), B(Int), C { l: L, n: Int, }, }\n\
+     enum H[T] { Held(T), Empty, }\n\
+     verb ok(erg n: Int) -> Result[L, Int] { return Ok(L { a: n, pad: Array[u8, 70000](), }); }\n\
+     verb some(erg n: Int) -> Option[L] { erg x = make(n: n); return Option[L].Some(x); }\n";
+
+/// An enum constructor copies a large payload into the enum's own storage and releases the heap
+/// block the payload was in; it copies the payload's own size, not the size of the largest
+/// variant, so the block is never read past its end.
+///
+/// REQ-CG-0029, REQ-CG-0030, REQ-CLEAN-0084, BUG-0250
+#[test]
+fn an_enum_constructor_releases_the_block_of_its_payload() {
+    let read_a = "case e { E.A(l) => { println(int: l.a); }, _ => { println(int: 0); }, };";
+    for (label, body, expected) in [
+        ("enum-literal", format!("erg e = E.A(L {{ a: 1, pad: Array[u8, 70000](), }}); {read_a}"), "1\n"),
+        ("enum-binding", format!("erg x = make(n: 2); erg e = E.A(x); {read_a}"), "2\n"),
+        ("enum-call", format!("erg e = E.A(make(n: 3)); {read_a}"), "3\n"),
+        (
+            "enum-named-fields",
+            "erg e = E.C(l: L { a: 4, pad: Array[u8, 70000](), }, n: 1); \
+             case e { E.C { l: l, n: n } => { println(int: l.a + n); }, _ => { println(int: 0); }, };"
+                .to_owned(),
+            "5\n",
+        ),
+        (
+            "enum-result",
+            "erg r = ok(n: 6); case r { Result.Ok(l) => { println(int: l.a); }, \
+             Result.Err(n) => { println(int: n); }, };"
+                .to_owned(),
+            "6\n",
+        ),
+        (
+            "enum-option",
+            "erg o = some(n: 7); case o { Option.Some(l) => { println(int: l.a); }, \
+             Option.None => { println(int: 0); }, };"
+                .to_owned(),
+            "7\n",
+        ),
+        (
+            "enum-generic",
+            "erg g = H[L].Held(L { a: 8, pad: Array[u8, 70000](), }); \
+             case g { H.Held(l) => { println(int: l.a); }, H.Empty => { println(int: 0); }, };"
+                .to_owned(),
+            "8\n",
+        ),
+        (
+            "enum-loop",
+            format!(
+                "for erg i in 0 .. 3 {{ erg e = E.A(L {{ a: i, pad: Array[u8, 70000](), }}); {read_a} }}"
+            ),
+            "0\n1\n2\n",
+        ),
+    ] {
+        let source = program(&body).replacen("verb main()", &format!("{ENUMS}verb main()"), 1);
+        assert_clean_run(label, &source, expected);
+    }
+}

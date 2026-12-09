@@ -13,7 +13,8 @@ pub(super) fn collect_written_names(block: &Block, names: &mut HashSet<String>) 
     }
 }
 
-fn statement_names(statement: &Stmt, names: &mut HashSet<String>) {
+/// Adds to `names` every name written in `statement`, at every depth.
+pub(super) fn statement_names(statement: &Stmt, names: &mut HashSet<String>) {
     match statement {
         Stmt::OwnerDecl { name, initializer, .. } => {
             names.insert(name.clone());
@@ -57,7 +58,8 @@ fn if_branch_names(branch: Option<&IfBranch>, names: &mut HashSet<String>) {
     }
 }
 
-fn expression_names(expression: &Expr, names: &mut HashSet<String>) {
+/// Adds to `names` every name written in `expression`, at every depth.
+pub(super) fn expression_names(expression: &Expr, names: &mut HashSet<String>) {
     match expression {
         Expr::Identifier { name, .. } => {
             names.insert(name.clone());

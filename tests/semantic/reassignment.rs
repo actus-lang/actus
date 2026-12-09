@@ -200,16 +200,17 @@ fn a_frozen_binding_is_still_rejected() {
     assert!(matches!(error, SemanticErrorKind::MutateFrozen { .. }), "{error:?}");
 }
 
-/// ADR-0132 leaves the whole assignment to a partially moved binding as it
-/// was: it is rejected as a use of a moved binding.
+/// A whole assignment to a partially moved binding gives it a new value and makes it whole
+/// again (ADR-0132, 2026-12-09); before bug #251 it was rejected as a use of a moved binding.
+///
+/// REQ-OWN-0049, REQ-CLEAN-0085, BUG-0251
 #[test]
-fn a_whole_assignment_to_a_partially_moved_binding_keeps_its_rule() {
-    let error = analyze_main(
+fn a_whole_assignment_to_a_partially_moved_binding_makes_it_whole() {
+    analyze_main(
         "erg h: Holder2 = Holder2 { a: Buffer[1], b: Buffer[1], }; erg r = take(b: dat h.a); \
          h = Holder2 { a: Buffer[2], b: Buffer[2], };",
     )
-    .expect_err("partially moved");
-    assert!(matches!(error, SemanticErrorKind::UseAfterMove { .. }), "{error:?}");
+    .expect("partially moved");
 }
 
 /// The model names each assignment that gives a value to an owner whose value was moved or

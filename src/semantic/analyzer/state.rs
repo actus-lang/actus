@@ -51,6 +51,10 @@ pub(crate) struct Analyzer {
     /// it at every `break` that targets it. The state after the loop is the
     /// join of these (ADR-0016).
     pub(crate) loop_break_ownership: Vec<Vec<Vec<crate::semantic::state::OwnershipState>>>,
+    /// For each enclosing loop, the names that its body assigns whole before
+    /// any other use, so a move of one of them is never used by the next
+    /// iteration: the loop only leaves it in two states (BUG-0246).
+    pub(crate) loop_assigned_first: Vec<HashSet<String>>,
     /// The span of the latest move or drop of each binding, for the diagnostic
     /// that reports a move carried into the next loop iteration.
     pub(crate) ownership_change_spans: HashMap<usize, SourceSpan>,
@@ -71,6 +75,12 @@ pub(crate) struct Analyzer {
     /// binding that holds it, which is not always the scope that stored it
     /// (ADR-0046 2.3). A branch join gives them back after it.
     pub(crate) holder_borrow_ids: HashSet<usize>,
+    /// The borrows that a view held by a temporary takes on its source: a
+    /// struct literal, an enum constructor or a call result that holds a view.
+    /// They end after a call that consumes the temporary or at the end of a
+    /// statement that discards it (REQ-VIEW-0099); otherwise, like any view,
+    /// at the end of the block, which covers every binding that receives it.
+    pub(crate) temporary_view_borrows: HashSet<usize>,
     pub(crate) struct_types: HashMap<String, StructDef>,
     pub(crate) pack_types: HashMap<String, crate::ast::PackDecl>,
     pub(crate) enum_types: HashMap<String, EnumDef>,

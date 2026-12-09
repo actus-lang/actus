@@ -113,6 +113,31 @@ once: at the end of its scope, or at an explicit `drop(config)`, which releases
 only the fields that were not moved. The moved fields belong to their new
 owners and are never released a second time.
 
+An assignment gives a partially moved owner a whole new value: it releases the
+fields the owner still owns, once, and stores the new value, so the owner is
+whole again (ADR-0132). Two `erg` fields can be swapped in steps or with one
+literal of the owner:
+
+```actus
+struct Pair {
+    erg left: Buffer,
+    erg right: Buffer,
+}
+
+verb main() {
+    erg pair: Pair = Pair { left: Buffer[1], right: Buffer[2], };
+    erg left = pair.left;
+    erg right = pair.right;
+    pair = Pair { left: right, right: left, };
+    pair = Pair { left: pair.right, right: pair.left, };
+    print(buffer_length(buffer: abs pair.left));
+}
+```
+
+Only an `erg` field can be moved out. A field without a role is a value field,
+part of its struct: it leaves only with the whole struct, and a move out of it
+is `E1010`, whose message names the field and says to declare it `erg`.
+
 ## Moves inside a loop
 
 A loop body runs again, so a value that is declared before the loop and moved or
@@ -179,6 +204,14 @@ verb main() {
     }
 }
 ```
+
+The order matters. A body that first gives `data` a new value and then moves
+it uses nothing while moved, but it still ends every iteration with `data`
+moved, while `data` was owned when the loop was entered. Whether `data` is
+owned after the loop then depends on how many iterations ran, so the loop is
+rejected with `E1061` at the move, and the message says that the loop leaves
+the value in two states. Moving first and assigning after, as above, keeps it
+owned at the end of every iteration.
 
 The state after a loop is the join of the states of every path that leaves it:
 each `break`, and for a `for` loop also its normal exit. So a value moved or

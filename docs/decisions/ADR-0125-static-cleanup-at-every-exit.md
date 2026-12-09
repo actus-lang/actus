@@ -446,3 +446,116 @@ Known limits, reported separately: a `dat` parameter of a large aggregate is
 never released by the verb that receives it, and the arms of an `if` or a
 `case` value that do not all hand over a block (a literal in one arm, a call in
 another) leak the blocks of the arms that had one.
+
+### 2026-12-09: a `dat` parameter of a large aggregate owns its block (bug #248)
+
+```actus
+verb eat(dat l: L) { println(int: l.a); }
+eat(l: dat x);
+```
+
+`eat` takes `l` as `dat`: the caller hands the participant over, and from the
+call on `eat` is its owner. The caller's `x` is moved and releases nothing, so
+the end of `l` at the exits of `eat` is the only place left to release the
+value. Code generation passed a large aggregate as a pointer to storage that
+the callee did not know it owned, and the block leaked. Code generation now
+hands the callee a block of its own and treats the parameter as the owner of
+that block.
+
+[REQ-CG-0027] A `dat` argument of a large aggregate is handed to the callee in
+a heap block of its own. The block of an owner, a literal or a `dat` parameter
+goes over as it is; a value that has none, such as a call result in the
+caller's return slot, is copied into a new block first. The `dat` parameter
+owns that block (REQ-CG-0026): the exits of the callee release it, a move
+hands it on, and a `return` of the parameter releases it once the value is in
+the caller's return slot (REQ-CLEAN-0084). This also holds for a bridge to C,
+which receives a block of its own.
+
+No program changes its check result.
+
+### 2026-12-09: every arm of a large `if` or `case` value hands over a block (bug #249)
+
+```actus
+erg x = if c > 0 { L { a: 3, pad: Array[u8, 70000](), } } else { make(n: 4) };
+```
+
+`x` becomes the owner of the value of whichever arm runs. The literal arm
+hands its value over in a block of its own, the call arm in the caller's
+return slot, which has none. The merge owned a block only when every arm
+handed one over, so here it owned none, `x` copied the value into a new block,
+and the literal's block was never released on its path.
+
+[REQ-CG-0028] When one arm of an `if` or a `case` value of a large aggregate
+hands over a heap block, every arm does: an arm whose value has none, such as
+a call result in the caller's return slot, copies it into a new block at the
+end of the arm, and the merge owns the block on every path (REQ-CG-0026). Arms
+none of which hands over a block are left as they are, and the owner that
+takes the merge copies it once.
+
+No program changes its check result.
+
+### 2026-12-09: an enum constructor releases the block of a large payload (bug #250)
+
+```actus
+erg e = E.A(L { a: 1, pad: Array[u8, 70000](), });
+```
+
+The literal moves into the payload of `e`, and `e` is its owner from then on. An enum value keeps its
+payload in its own storage, so the constructor copies the bytes of the large
+struct there; the heap block the literal was in is left behind, and no owner
+releases it, because the participant now lives in `e`. Code generation now
+releases that block once the payload is copied, as a struct literal does for a
+large field (bug #127). The same holds for a binding moved into a variant, for
+`Option` and `Result` constructors and for every large field of a variant with
+named fields.
+
+The constructor also copied as many bytes as the payload area holds, which is
+the size of the largest payload of any variant. A payload of a smaller
+variant, such as `A(L)` beside `C { l: L, n: Int }`, was read past its end.
+
+[REQ-CG-0029] An enum constructor whose payload, or a field of whose payload,
+is a large aggregate in a heap block of its own releases that block once the
+bytes are in the enum's storage. A payload stored as an address (an `abs`
+view) and a value that owns no block, such as a call result in the caller's
+return slot, release nothing (REQ-CLEAN-0084).
+
+[REQ-CG-0030] An enum constructor copies the payload's own size into the
+payload area, never more than the area holds; the rest of the area is left as
+it is.
+
+No program changes its check result.
+
+### 2026-12-09: the value a field read starts from took no part in the action (bug #252)
+
+A field read of a value that no binding holds, such as `wrap(b: dat buf).n`
+or `W { b: buf, n: 3, }.n`, was checked by its type and its field only. The
+call or the literal that the read starts from was never analysed, so the
+participants it names took no part in the action: `wrap` received `buf` in
+the role `dat`, but `buf` stayed Active for the analyzer and was read and
+released again after the temporary that held it had released it (a use after
+free and a double free under valgrind); a literal moved nothing, a name it
+used did not have to exist, and its temporary was never released.
+
+The read now analyses the value it starts from like any other value, with the
+rules that already hold for it: a `dat` or `erg` argument is handed over and
+its source is Moved after the call (REQ-OWN-0006, REQ-OWN-0039), and a struct
+literal takes its move-only sources into the new aggregate (REQ-COPY-0002).
+A struct literal read through a field is a temporary like a call read through
+a field, released once after the outermost read (REQ-CLEAN-0040,
+REQ-CLEAN-0041).
+
+States, for `erg buf = Buffer[4]; erg n = wrap(b: dat buf).n;`:
+
+```text
+before the statement:   buf = Active
+after the call:         buf = Moved        temporary W owns the buffer
+after the read of .n:   temporary released, n = 3
+```
+
+Newly rejected: a program that uses the source of such a call or literal
+again (`erg n = wrap(b: dat buf).n; drop(buf);` is `E1005`), and one whose
+call or literal names something that does not exist or passes an argument in
+a role the callee does not take. No such program is in the standard library,
+twin-e or the examples. A field read that the analysis could not type before
+it analysed the call, such as the result of the generic `place`, keeps its
+`E1031`.

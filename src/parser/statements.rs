@@ -138,17 +138,16 @@ impl Parser {
         };
         let name_token = self.take_identifier("loop binding name")?;
         let name = identifier_text(&name_token.kind);
-        let ty = if self.match_simple(TokenKind::Colon) {
-            Some(format_type_name(&self.parse_type_name()?))
-        } else {
-            None
-        };
+        let written_type =
+            if self.match_simple(TokenKind::Colon) { Some(self.parse_type_name()?) } else { None };
+        let ty = written_type.as_ref().map(format_type_name);
         self.expect_simple(TokenKind::In, "`in`")?;
         let range_start = self.parse_expression()?;
         let binding = ForBinding {
             role,
             name,
             ty,
+            written_type,
             span: SourceSpan::new(role_token.span.start, name_token.span.end),
         };
         if self.match_simple(TokenKind::DotDot) {

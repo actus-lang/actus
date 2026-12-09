@@ -18,6 +18,9 @@ pub(super) struct ProviderParameterState {
     /// The parameters that are `abs dynamic` role objects, with their role
     /// (REQ-CG-0012).
     pub(super) dynamic_objects: BTreeMap<BackendValueId, String>,
+    /// The `dat` parameters of a large aggregate, which own the heap block
+    /// their caller handed over (REQ-CG-0027).
+    pub(super) heap_owned_parameters: std::collections::BTreeSet<BackendValueId>,
     pub(super) next_value: u32,
 }
 
@@ -61,8 +64,10 @@ pub(super) fn initialize(
         );
     }
     let dynamic_objects = dynamic_parameters(verb);
+    let heap_owned_parameters = transferred_large_parameters(verb, layouts);
     ProviderParameterState {
         dynamic_objects,
+        heap_owned_parameters,
         parameters,
         scalar_loan_parameters,
         aggregate_loan_parameters,
@@ -85,6 +90,32 @@ fn dynamic_parameters(verb: &VerbDecl) -> BTreeMap<BackendValueId, String> {
                 super::super::dynamic_dispatch::plain_role(&parameter.ty.name).to_owned(),
             )
         })
+        .collect()
+}
+
+/// The `dat` parameters of `verb` that take a large aggregate. The caller
+/// hands each one over in a heap block of its own, which the verb owns as the
+/// owner of the parameter: its exits release it, a move hands it on and a
+/// `return` releases it once the value is in the caller's return slot.
+/// REQ-CG-0027, REQ-CLEAN-0084
+fn transferred_large_parameters(
+    verb: &VerbDecl,
+    layouts: &impl super::super::super::BackendLayoutProvider,
+) -> std::collections::BTreeSet<BackendValueId> {
+    verb.params
+        .iter()
+        .enumerate()
+        .filter(|(_, parameter)| {
+            let Ok(lowered) = crate::codegen::lower_parameter(parameter, layouts) else {
+                return false;
+            };
+            matches!(
+                (lowered.ty, lowered.passing),
+                (BackendValueType::Aggregate { .. }, BackendPassingMode::OwnershipTransfer { layout })
+                    if layout.size >= crate::codegen::LARGE_AGGREGATE_THRESHOLD
+            )
+        })
+        .map(|(index, _)| BackendValueId(index as u32))
         .collect()
 }
 

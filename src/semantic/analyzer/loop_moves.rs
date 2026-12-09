@@ -1,4 +1,6 @@
-use crate::ast::{Block, CaseBody, Expr, IfBranch, Stmt};
+use std::collections::HashSet;
+
+use crate::ast::{Block, CaseBody, Expr, IfBranch, Place, Stmt};
 use crate::lexer::SourceSpan;
 
 use super::super::errors::{BranchConstruct, SemanticError, SemanticErrorKind, describe_ownership};
@@ -7,11 +9,13 @@ use super::Analyzer;
 
 impl Analyzer {
     /// Records the ownership of every binding declared before a loop, so the
-    /// back edges of its body can be compared against it (ADR-0016).
-    pub(in crate::semantic::analyzer) fn enter_loop_ownership(&mut self) {
+    /// back edges of its body can be compared against it (ADR-0016), and
+    /// the names that `body` assigns whole before any other use.
+    pub(in crate::semantic::analyzer) fn enter_loop_ownership(&mut self, body: &Block) {
         let entry = self.model.bindings.iter().map(|binding| binding.ownership.clone()).collect();
         self.loop_entry_ownership.push(entry);
         self.loop_break_ownership.push(Vec::new());
+        self.loop_assigned_first.push(assigned_before_any_use(body));
     }
 
     /// Records the ownership of the bindings declared before the innermost
@@ -99,6 +103,7 @@ impl Analyzer {
             }
         });
         let entry = self.loop_entry_ownership.pop().unwrap_or_default();
+        self.loop_assigned_first.pop();
         result.and_then(|()| self.join_loop_exits(entry, normal_exit, body.span))
     }
 
@@ -110,7 +115,9 @@ impl Analyzer {
     /// declared inside the body are new in every iteration and are not
     /// compared; a path that leaves the loop never reaches this check.
     /// REQ-OWN-0015: a `continue` goes to the back edge, so the state there is compared with the
-    /// state at the loop entry.
+    /// state at the loop entry. REQ-OWN-0050: a binding that the body assigns whole before any
+    /// use is not used while moved; it is reported as the join of the loop entry and the back
+    /// edge (E1061), not as a use (BUG-0246).
     pub(in crate::semantic::analyzer) fn reject_moves_into_next_iteration(
         &self,
     ) -> Result<(), SemanticError> {
@@ -121,16 +128,52 @@ impl Analyzer {
                 && binding.ownership != *before
                 && let Some(&span) = self.ownership_change_spans.get(&index)
             {
-                return Err(SemanticError {
-                    kind: SemanticErrorKind::MovedInPreviousIteration {
-                        name: binding.name.clone(),
-                    },
-                    span,
-                });
+                let name = binding.name.clone();
+                let assigned_first = self
+                    .loop_assigned_first
+                    .last()
+                    .is_some_and(|names| names.contains(&binding.name));
+                let kind = if assigned_first {
+                    SemanticErrorKind::BranchStateMismatch {
+                        name,
+                        construct: BranchConstruct::LoopIteration,
+                        expected: describe_ownership(before).to_owned(),
+                        found: describe_ownership(&binding.ownership).to_owned(),
+                    }
+                } else {
+                    SemanticErrorKind::MovedInPreviousIteration { name }
+                };
+                return Err(SemanticError { kind, span });
             }
         }
         Ok(())
     }
+}
+
+/// The names that `body` assigns whole, with a value that does not name them,
+/// before any other statement of the body names them. A move of such a binding
+/// is never used by the next iteration, which gives it a new value first; the
+/// loop is still rejected, because the binding is live when the loop is
+/// entered and moved at the end of an iteration (REQ-OWN-0050), but the
+/// diagnostic names that join instead of a use (BUG-0246). Only the top-level
+/// statements are read: an assignment inside a branch may not run, so a name
+/// first written there is not in the set.
+fn assigned_before_any_use(body: &Block) -> HashSet<String> {
+    let mut named = HashSet::new();
+    let mut assigned = HashSet::new();
+    for statement in &body.statements {
+        if let Stmt::Assignment { target: Place::Binding { name, .. }, value, .. } = statement
+            && !named.contains(name)
+        {
+            let mut value_names = HashSet::new();
+            crate::semantic::written_names::expression_names(value, &mut value_names);
+            if !value_names.contains(name) {
+                assigned.insert(name.clone());
+            }
+        }
+        crate::semantic::written_names::statement_names(statement, &mut named);
+    }
+    assigned
 }
 
 fn block_ends_iteration(block: &Block) -> bool {

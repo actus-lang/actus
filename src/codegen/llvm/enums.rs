@@ -108,9 +108,11 @@ pub(super) fn emit_enum_construct(
     }
     let (_enum_type, temporary) =
         initialize_enum_constructor(context, builder, layout, *discriminant)?;
-    if let (Some(payload), Some(payload_type), Some(payload_layout)) =
-        (payload, payload_type, layout.payload)
-    {
+    if let (Some(payload), Some(payload_type), Some(payload_layout)) = (
+        payload,
+        payload_type,
+        payload_type.and_then(|payload_type| layout.copied_payload_layout(payload_type)),
+    ) {
         let payload_value = values.get(payload).copied().ok_or_else(|| {
             BackendEmitError(format!("LLVM enum payload {} is unavailable", payload.0))
         })?;

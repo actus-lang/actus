@@ -213,9 +213,14 @@ impl Collector {
         }
     }
 
+    /// The type of a loop binding, at the spans of the type and of its
+    /// arguments as written; the spelling alone has only the binding's span
+    /// (REQ-MOD-0002, BUG-0243).
     fn binding_type(&mut self, binding: &crate::ast::ForBinding) {
-        if let Some(ty) = &binding.ty {
-            self.spelling(ty, binding.span);
+        match (&binding.written_type, &binding.ty) {
+            (Some(written), _) => self.type_name(written),
+            (None, Some(ty)) => self.spelling(ty, binding.span),
+            (None, None) => {}
         }
     }
 

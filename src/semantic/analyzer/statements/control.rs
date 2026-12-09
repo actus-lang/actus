@@ -19,7 +19,7 @@ impl Analyzer {
         }
         self.enter_scope(block.span);
         self.loop_boundaries.push(self.scopes.len() - 1);
-        self.enter_loop_ownership();
+        self.enter_loop_ownership(block);
         let result = self.visit_block(block);
         let result = self.leave_loop_ownership(block, false, result);
         self.loop_boundaries.pop();

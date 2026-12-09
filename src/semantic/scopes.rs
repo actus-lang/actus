@@ -71,6 +71,7 @@ impl Analyzer {
     /// They stay resolvable from the enclosing scope, as they were before
     /// branches had scopes of their own, for the type queries that judge the
     /// `if` value after its branches closed; they own nothing there.
+    /// REQ-OWN-0085: a binding declared in the branch ends here, and so does every view it holds.
     pub(super) fn leave_branch_scope(&mut self) {
         let names = {
             let frame = self.scopes.last().expect("branch scope cannot be empty");

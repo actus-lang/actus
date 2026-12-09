@@ -348,15 +348,15 @@ fn normalize_call(
     context: &Context<'_>,
     locals: &mut HashMap<String, TypeName>,
 ) {
-    let Expr::Call { callee, arguments, .. } = expression else { return };
+    let Expr::Call { callee, generic_arguments, arguments, .. } = expression else { return };
     let Some(result_type) =
         expected.filter(|type_name| type_name.name == "Result" && type_name.arguments.len() == 2)
     else {
-        normalize_arguments(callee, arguments, context, locals);
+        normalize_arguments((callee, generic_arguments), arguments, context, locals);
         return;
     };
     if !matches!(callee.as_str(), "Ok" | "Err") || arguments.len() != 1 {
-        normalize_arguments(callee, arguments, context, locals);
+        normalize_arguments((callee, generic_arguments), arguments, context, locals);
         return;
     }
     rewrite_result_call(expression, result_type, context, locals);
@@ -410,13 +410,19 @@ fn normalize_case(
     }
 }
 
+/// Normalizes the arguments of a call of `callee` with its generic arguments, each with the
+/// type its parameter takes in this call: a `dat T` parameter of `take[Result[Int, Int]]`
+/// expects a `Result[Int, Int]`, so an `Ok(1)` passed to it is a constructor of that type.
+/// REQ-CG-0015, BUG-0238
 fn normalize_arguments(
-    callee: &str,
+    (callee, generic_arguments): (&str, &[TypeName]),
     arguments: &mut [Argument],
     context: &Context<'_>,
     locals: &mut HashMap<String, TypeName>,
 ) {
-    let Some(parameters) = context.known.parameters(callee) else {
+    let Some(parameters) =
+        context.known.call_parameters(callee, generic_arguments, arguments, locals)
+    else {
         for argument in arguments {
             normalize_expression(&mut argument.expression, None, context, locals);
         }
@@ -430,7 +436,7 @@ fn normalize_arguments(
             .or_else(|| parameters.get(index));
         normalize_expression(
             &mut argument.expression,
-            parameter.map(|(_, type_name)| type_name),
+            parameter.and_then(|(_, type_name)| type_name.as_ref()),
             context,
             locals,
         );

@@ -1,4 +1,4 @@
-use crate::semantic::{RealtimeError, RoleMethodError, SemanticErrorKind};
+use crate::semantic::{BranchConstruct, RealtimeError, RoleMethodError, SemanticErrorKind};
 
 use super::extended;
 
@@ -24,7 +24,30 @@ pub(crate) fn semantic_message(kind: &SemanticErrorKind) -> String {
 }
 
 fn ownership_semantic_message(kind: &SemanticErrorKind) -> Option<String> {
-    ownership_core_message(kind).or_else(|| ownership_call_message(kind))
+    ownership_core_message(kind)
+        .or_else(|| ownership_call_message(kind))
+        .or_else(|| loop_iteration_message(kind))
+}
+
+/// E1061 for a binding that a loop body assigns before any use and then moves
+/// or drops: no iteration uses the moved value, but the loop entry and the end
+/// of an iteration leave the binding in two states (REQ-OWN-0050, BUG-0246).
+fn loop_iteration_message(kind: &SemanticErrorKind) -> Option<String> {
+    let SemanticErrorKind::BranchStateMismatch {
+        name,
+        construct: BranchConstruct::LoopIteration,
+        expected,
+        found,
+    } = kind
+    else {
+        return None;
+    };
+    Some(format!(
+        "this loop leaves `{name}` in different states: {expected} when the loop is entered, \
+         {found} at the end of an iteration, so its state after the loop depends on how many \
+         iterations run and is not known from the text; give `{name}` a new value later in the \
+         body, after it is {found}, or declare it inside the loop"
+    ))
 }
 
 fn ownership_core_message(kind: &SemanticErrorKind) -> Option<String> {
@@ -113,8 +136,15 @@ fn ownership_argument_message(kind: &SemanticErrorKind) -> Option<String> {
     ownership_argument_core_message(kind).or_else(|| ownership_contract_message(kind))
 }
 
+/// REQ-DIAG-0023: a move out of a value field names the path, the struct and the declaration
+/// that would hand the field on.
 fn ownership_argument_core_message(kind: &SemanticErrorKind) -> Option<String> {
     Some(match kind {
+        SemanticErrorKind::MoveOutOfValueField(moved) => format!(
+            "`{}` is a value field of `{}`: it leaves only with the whole `{}`; declare it \
+             `erg {}: {}` to hand it on",
+            moved.path, moved.owner_type, moved.owner_type, moved.field, moved.field_type
+        ),
         SemanticErrorKind::UnknownParameter { callee, name } => {
             format!("unknown parameter `{name}` in call to `{callee}`")
         }

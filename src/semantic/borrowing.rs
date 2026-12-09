@@ -40,7 +40,20 @@ impl Analyzer {
     /// so it is passed on, and an `ins` loan cannot be stored (2.4).
     /// REQ-VIEW-0011, REQ-VIEW-0012: the source of an `abs` field is frozen while the holder lives.
     /// REQ-VIEW-0094: so is every origin of the views of an `if` or `case` value it holds.
+    /// REQ-VIEW-0099: the holder is a temporary until a binding, a field or an element receives
+    /// it, so the borrows are recorded as the borrows of a temporary.
     pub(in crate::semantic) fn register_view_borrow(
+        &mut self,
+        source: &Expr,
+        span: SourceSpan,
+    ) -> Result<(), SemanticError> {
+        let mark = self.next_borrow_id;
+        let result = self.register_held_view_borrow(source, span);
+        self.temporary_view_borrows.extend(mark..self.next_borrow_id);
+        result
+    }
+
+    fn register_held_view_borrow(
         &mut self,
         source: &Expr,
         span: SourceSpan,

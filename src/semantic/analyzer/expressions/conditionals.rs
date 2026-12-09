@@ -54,6 +54,7 @@ impl Analyzer {
     /// Analyses both branches of an `if` from the same starting state and
     /// joins their states. The value of a returned `if` leaves through each
     /// branch, so such a branch takes no part in the join (ADR-0125).
+    /// REQ-OWN-0085: only the bindings declared before the `if` take part in the join.
     fn visit_if_branches(
         &mut self,
         expression: &Expr,

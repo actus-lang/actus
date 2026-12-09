@@ -218,6 +218,17 @@ a value of another type, `Shape.Circle(r) if r == Shape.Dot`, stays rejected,
 now with `E1025` instead of `E1031`. No program changes from accepted to
 rejected.
 
+## 2026-12-09: the pattern before a guard in the guide (bug #242)
+
+The language guide showed `number if number > 0 => number`, a bare name as the
+pattern of a guarded arm. That is not a pattern: the `Pattern` of
+REQ-PARSE-0001 is a variant (with the names its payload binds), a literal or
+`_`, as ADR-0013 lists them, and the parser rejects a bare name with `E0003`.
+The guide now writes `_ if value > 0 => value`, where the guard reads the
+subject itself, and `Option.Some(number) if number > 0 => number`, where it
+reads the name the variant binds. Only the guide changes; the grammar and
+every diagnostic are unchanged.
+
 ## Consequences
 
 The model keeps Actus simpler than a general lifetime calculus while making
@@ -225,3 +236,44 @@ ownership and access states independently checkable. It supports deterministic
 cleanup and embedded-oriented owner-centric mutation. APIs that require a
 mutable view into a subrange must first demonstrate semantic pressure before
 Actus adds another borrowing mechanism.
+## 2026-12-09: a binding declared in a branch takes no part in the join (bug #78)
+
+Bug #78 reported that a view declared inside a branch of an `if` or a `case`
+was rejected by the join with `E1061`, so a view could not be written in a
+conditional block. The join compared every binding it knew, and a view taken
+in one branch left its owner frozen on that path only. Since ADR-0125 (PR
+#156) each branch is a scope of its own (REQ-CLEAN-0003): the bindings it
+declares end where it ends, and the join compares only the bindings declared
+before the `if`. The bug is closed by that change; the rule was not written
+down.
+
+The participants make the argument. A view declared in a branch is a
+participant of that branch only: it observes its owner in the role `abs`, the
+owner is Active + Frozen while it lives, and its scope ends with the branch.
+Before the join the owner is Active + Mutable again on every path, so the
+paths agree. Nothing needs to be released for the view (REQ-CLEAN-0063), and a
+fresh owner that an `abs` binding of the branch holds is released at the
+branch's own exit (REQ-CLEAN-0082), so no exit list depends on the path and no
+drop flag is needed (REQ-CLEAN-0024).
+
+[REQ-OWN-0085] A binding declared in a branch of an `if`, an arm of a `case`
+or the body of a loop ends with that block and takes no part in the join of
+the paths; a view it holds ends there too, and the owner the view observed is
+no longer frozen by it after the block. A branch that leaves with `return`,
+`break` or `continue` takes no part in the join either (REQ-CLEAN-0025).
+
+States, for `if c { abs v = ref a; ... } append(a, 1u8);`:
+
+```text
+before the if:              a = Active + Mutable
+inside the branch:          a = Active + Frozen     v = abs, origin a
+after the branch:           a = Active + Mutable    v ended with the branch
+on the path that skips it:  a = Active + Mutable
+```
+
+What stays rejected: a change of the owner inside the branch while the view is
+live (REQ-VIEW-0069, `E1009`, `E1011`), a holder declared before the `if` that
+takes a view in a branch, which keeps the owner frozen after the join as long
+as the holder lives (REQ-VIEW-0023), and an `abs` binding whose branches mix a
+fresh owner and a view (REQ-VIEW-0094, `E1061`). No program changes its check
+result.

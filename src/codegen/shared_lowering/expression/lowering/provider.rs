@@ -75,6 +75,15 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
         }
     }
 
+    fn own_heap_block(
+        &mut self,
+        value: BackendValueId,
+        span: SourceSpan,
+        instructions: &mut Vec<BackendInstruction>,
+    ) -> BackendValueId {
+        heap_blocks::own_large_value(self, value, span, instructions)
+    }
+
     fn mark_literal_typed(&mut self, value: BackendValueId) {
         self.literal_typed.insert(value);
     }

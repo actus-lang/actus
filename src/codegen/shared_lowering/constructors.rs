@@ -98,6 +98,7 @@ fn lower_regular_option_constructor(
         payload_type,
         span,
     });
+    provider.release_stored_payload(payload, payload_type, span, instructions);
     Ok(result)
 }
 
@@ -246,6 +247,7 @@ pub(super) fn lower_result_constructor_payload(
         payload_type: Some(payload_type),
         span,
     });
+    provider.release_stored_payload(Some(payload), Some(payload_type), span, instructions);
     Ok(result)
 }
 

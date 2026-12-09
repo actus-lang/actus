@@ -396,7 +396,7 @@ struct Box[U] { item: U, } verb consume[T](dat x: T) { } \
 verb pass[T](dat x: T) { consume[T](x: dat x); } \
 verb boxed[T](dat x: T) { erg b = Box[T] { item: x, }; } \
 verb grow[T](dat x: T, abs depth: Int) { if depth > 0 { \
-grow[Box[T]](x: dat Box[T] { item: x, }, depth: abs depth - 1); } } \
+grow[Box[T]](x: dat Box[T] { item: x, }, depth: abs depth - 1); } else { consume[T](x: dat x); } } \
 verb spawn[T](abs x: T) { erg n = Node { id: 3, }; } \
 verb again(abs id: Int) { consume[Node](x: dat Node { id: id, }); } \
 verb look[T](abs x: T) { } verb mend[T](ins x: T) { } \

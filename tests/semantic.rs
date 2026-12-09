@@ -16,6 +16,8 @@ mod arrays;
 mod bool_coverage;
 #[path = "semantic/borrowing.rs"]
 mod borrowing;
+#[path = "semantic/branch_local_views.rs"]
+mod branch_local_views;
 #[path = "semantic/branch_state_messages.rs"]
 mod branch_state_messages;
 #[path = "semantic/branch_value_types.rs"]
@@ -82,6 +84,8 @@ mod explicit_receiver_parity_checks;
 mod explicit_receiver_parity_guards;
 #[path = "semantic/explicit_receiver_parity_views.rs"]
 mod explicit_receiver_parity_views;
+#[path = "semantic/field_read_objects.rs"]
+mod field_read_objects;
 #[path = "semantic/float_negation.rs"]
 mod float_negation;
 #[path = "semantic/fresh_view_fields.rs"]
@@ -166,6 +170,8 @@ mod structs;
 mod suite;
 #[path = "semantic/temporaries.rs"]
 mod temporaries;
+#[path = "semantic/temporary_holder_views.rs"]
+mod temporary_holder_views;
 #[path = "semantic/try_arm_fields.rs"]
 mod try_arm_fields;
 #[path = "semantic/try_positions.rs"]
@@ -178,6 +184,8 @@ mod unhandled_results;
 mod unused_result_bindings;
 #[path = "semantic/unwritten_hand_over.rs"]
 mod unwritten_hand_over;
+#[path = "semantic/value_field_moves.rs"]
+mod value_field_moves;
 #[path = "semantic/view_lifetimes.rs"]
 mod view_lifetimes;
 #[path = "semantic/void_values.rs"]

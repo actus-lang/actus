@@ -59,6 +59,7 @@ pub(super) fn lower_named_enum_constructor(
         payload_type,
         span,
     });
+    provider.release_stored_payload(payload, payload_type, span, instructions);
     Ok(result)
 }
 
@@ -140,16 +141,33 @@ fn lower_named_enum_payload(
             ty,
         });
     }
+    Ok(Some(construct_named_payload(provider, payload_layout, lowered_fields, span, instructions)))
+}
+
+/// Builds the payload of a variant with named fields from `fields`, and
+/// releases the heap block of each large field once its bytes are in the
+/// payload, which moved them (REQ-CG-0029).
+fn construct_named_payload(
+    provider: &mut SharedExpressionProvider<'_>,
+    payload_layout: crate::codegen::BackendLayout,
+    fields: Vec<BackendAggregateField>,
+    span: SourceSpan,
+    instructions: &mut Vec<BackendInstruction>,
+) -> BackendValueId {
     let result = provider.allocate();
     provider.remember_value(result, BackendValueType::Aggregate { layout: payload_layout });
+    let moved = fields.iter().map(|field| (Some(field.value), Some(field.ty))).collect::<Vec<_>>();
     instructions.push(BackendInstruction::AggregateConstruct {
         result,
         layout: payload_layout,
-        fields: lowered_fields,
+        fields,
         span,
     });
+    for (value, ty) in moved {
+        provider.release_stored_payload(value, ty, span, instructions);
+    }
     provider.remember_heap_owned_aggregate(result, payload_layout);
-    Ok(Some(result))
+    result
 }
 
 fn field_argument<'a>(

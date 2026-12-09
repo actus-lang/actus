@@ -91,6 +91,13 @@ pub(super) fn lower_arguments_for(
     Ok(LoweredArguments { values, writebacks })
 }
 
+/// Lowers one argument as its parameter's passing mode takes it. A `dat`
+/// argument of a large aggregate goes over in a heap block of its own, which
+/// the callee owns as the owner of its parameter and releases at its exits:
+/// the block of an owner, a literal or a `dat` parameter is handed over as it
+/// is, and a value that has none (a call result in the return slot) is copied
+/// into a new block.
+/// REQ-CG-0027, REQ-CLEAN-0084
 fn lower_argument(
     provider: &mut SharedExpressionProvider<'_>,
     argument: &Argument,
@@ -108,6 +115,11 @@ fn lower_argument(
             span,
             instructions,
         )?;
+        return Ok((value, None));
+    }
+    if let Some(BackendPassingMode::OwnershipTransfer { .. }) = mode {
+        let value = provider.lower_expression(&argument.expression, instructions)?;
+        let value = super::super::heap_blocks::own_large_value(provider, value, span, instructions);
         return Ok((value, None));
     }
     let Some(BackendPassingMode::ExclusiveScalarLoan { ty }) = mode else {

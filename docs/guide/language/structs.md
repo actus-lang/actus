@@ -215,6 +215,27 @@ verb main() {
 }
 ```
 
+A holder that no binding, field or element receives is a temporary, and its
+views end with it: after the call that takes it with `dat` or `erg`, when that
+call returns nothing that can hold a view, or at the end of the statement that
+discards it. The source can change after that:
+
+```actus
+struct Header {
+    abs bytes: Buffer,
+}
+
+verb measure(dat header: Header) -> Int {
+    return buffer_length(buffer: abs header.bytes);
+}
+
+verb main() {
+    erg data: Buffer = Buffer[4];
+    println(int: measure(header: dat Header { bytes: data, }));
+    append(data, 1u8);
+}
+```
+
 A struct that holds a view can leave a verb, by `return` or through a field of
 an `ins` parameter, only when every view in it comes from an `abs` parameter of
 that verb. A view of a local, of an owned parameter or of a temporary would

@@ -95,8 +95,13 @@ fn a_private_type_named_through_its_module_in_a_generic_call_is_rejected() {
         ("m/f.act", "open verb f() -> Int { return 1; }\nenum Secret { Hidden, }\n"),
     ];
     let stderr = rejected("private", &sources);
-    assert!(stderr.contains("src/main.act: error[E1023] at 5:17:"), "{stderr}");
-    assert!(stderr.contains("unknown type `Secret`"), "{stderr}");
+    assert!(stderr.contains("src/main.act: error[E1109] at 5:17:"), "{stderr}");
+    assert!(
+        stderr.contains(
+            "private declaration `Secret` from module `m` is not exported by facade `src/m/m.act`"
+        ),
+        "{stderr}"
+    );
 }
 
 /// REQ-TYPE-0030, BUG-0241

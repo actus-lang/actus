@@ -61,6 +61,8 @@ impl Analyzer {
 
     /// REQ-COPY-0001, REQ-COPY-0002: a struct literal moves its sources and copies nothing
     /// implicitly. REQ-VIEW-0098: an `abs` field never holds a fresh owner (`E1160`).
+    /// REQ-OWN-0037, BUG-0238: a plain field that receives a value of a type parameter's type
+    /// moves it.
     fn validate_struct_initializer(
         &mut self,
         name: &str,
@@ -93,7 +95,7 @@ impl Analyzer {
         // behind as a second owner of the same store (ADR-0030).
         let owning = field.role == crate::ast::StructFieldRole::Erg
             || (field.role == crate::ast::StructFieldRole::Value
-                && self.is_move_only_aggregate(&initializer.value));
+                && self.moves_as_owned_value(&initializer.value));
         if owning {
             let cause = OwnershipCause::FieldInitializer {
                 struct_name: name.to_owned(),

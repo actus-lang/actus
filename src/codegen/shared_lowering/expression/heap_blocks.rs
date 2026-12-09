@@ -82,3 +82,23 @@ pub(super) fn returned_value(
     }
     Ok(own_large_value(provider, value, span, instructions))
 }
+
+impl SharedExpressionProvider<'_> {
+    /// Releases the heap block of the large aggregate `payload` once an enum
+    /// constructor has copied it into the enum's own storage: the payload
+    /// moved into the enum, and only the block that held it is left. A view
+    /// payload, stored as an address, and a value that owns no block are left
+    /// alone.
+    /// REQ-CG-0029, REQ-CLEAN-0084
+    pub(in crate::codegen::shared_lowering) fn release_stored_payload(
+        &mut self,
+        payload: Option<BackendValueId>,
+        payload_type: Option<BackendValueType>,
+        span: SourceSpan,
+        instructions: &mut Vec<BackendInstruction>,
+    ) {
+        if let (Some(payload), Some(BackendValueType::Aggregate { .. })) = (payload, payload_type) {
+            super::cleanup::release_moved_storage(self, payload, span, instructions);
+        }
+    }
+}

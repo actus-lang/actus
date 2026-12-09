@@ -48,7 +48,7 @@ struct CaseOwnerContinuationInput<'a> {
     fallthrough: Option<BackendBlockId>,
     merge_id: BackendBlockId,
     result_type: BackendValueType,
-    branch_values: &'a [CaseBranchValue],
+    branch_values: &'a mut [CaseBranchValue],
     carried: &'a [CarriedBinding],
     span: SourceSpan,
 }
@@ -104,7 +104,7 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
         let initial_values = self.case_owner_initial_values(&carried);
         let CaseOwnerBranches {
             merge_id,
-            branch_values,
+            mut branch_values,
             current_id,
             entry_instructions,
             mut instructions,
@@ -128,7 +128,7 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
                 fallthrough,
                 merge_id,
                 result_type,
-                branch_values: &branch_values,
+                branch_values: &mut branch_values,
                 carried: &carried,
                 span,
             })?;
@@ -170,6 +170,7 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
             carried,
             span,
         } = input;
+        self.hand_over_case_arm_blocks(branch_values, span);
         let result = self.provider.allocate_value(result_type);
         if let Some(source) = branch_values.first().map(|branch| branch.value) {
             self.provider.copy_value_metadata(source, result);
@@ -374,5 +375,24 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
                 })
             })
             .collect::<Vec<_>>()
+    }
+
+    /// Gives every branch of a `case` value a heap block of its own when one
+    /// branch hands over a block; the copy runs at the end of the branch's
+    /// block, before its jump to the merge.
+    /// REQ-CG-0028
+    fn hand_over_case_arm_blocks(
+        &mut self,
+        branch_values: &mut [CaseBranchValue],
+        span: SourceSpan,
+    ) {
+        let mut branches = branch_values.iter_mut().collect::<Vec<_>>();
+        let mut arms = Vec::with_capacity(branches.len());
+        for block in &mut self.blocks {
+            if let Some(index) = branches.iter().position(|branch| branch.block == block.id) {
+                arms.push((&mut block.instructions, &mut branches.swap_remove(index).value));
+            }
+        }
+        super::super::super::value::hand_over_arm_blocks(self.provider, arms, span);
     }
 }
