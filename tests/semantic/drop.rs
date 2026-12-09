@@ -386,3 +386,69 @@ erg other: shapes::T = shapes::make(); } }";
         }
     }
 }
+
+/// `Node` has a drop contract that runs `BODY`. `consume` releases the `T` it receives, `pass`
+/// hands it on to `consume`, `boxed` puts it in a `Box[T]` that it releases, `grow` hands it on
+/// to itself inside a `Box[T]`, `spawn` makes and releases a `Node` whatever its `T`, `again`
+/// hands a new `Node` to `consume`, and `look` and `mend` borrow their `T`.
+const GENERIC_REENTRY: &str = "struct Node { id: Int, } struct Tag { n: Int, } \
+struct Box[U] { item: U, } verb consume[T](dat x: T) { } \
+verb pass[T](dat x: T) { consume[T](x: dat x); } \
+verb boxed[T](dat x: T) { erg b = Box[T] { item: x, }; } \
+verb grow[T](dat x: T, abs depth: Int) { if depth > 0 { \
+grow[Box[T]](x: dat Box[T] { item: x, }, depth: abs depth - 1); } } \
+verb spawn[T](abs x: T) { erg n = Node { id: 3, }; } \
+verb again(abs id: Int) { consume[Node](x: dat Node { id: id, }); } \
+verb look[T](abs x: T) { } verb mend[T](ins x: T) { } \
+perform Drop for Node { verb drop(ins self: Node) { BODY } } \
+verb main() -> Int { erg n = Node { id: 1, }; return 0; }";
+
+/// A drop contract that hands an owner of its own type to a generic verb, directly or through a
+/// verb it calls, with the type argument written or inferred, runs itself again when the generic
+/// verb releases it: the walk enters the generic verb with the type arguments of the call.
+///
+/// REQ-CLEAN-0052, BUG-0229
+#[test]
+fn rejects_a_drop_contract_that_hands_its_own_type_to_a_generic_verb() {
+    for (body, callee) in [
+        ("consume[Node](x: dat Node { id: 2, });", "consume"),
+        ("consume(x: dat Node { id: 2, });", "consume"),
+        ("again(id: abs self.id);", "again"),
+        ("pass[Node](x: dat Node { id: 2, });", "pass"),
+        ("boxed[Node](x: dat Node { id: 2, });", "boxed"),
+        ("grow[Node](x: dat Node { id: 2, }, depth: abs 2);", "grow"),
+        ("consume[Box[Node]](x: dat Box[Node] { item: Node { id: 2, }, });", "consume"),
+        ("spawn[Int](x: abs 1);", "spawn"),
+    ] {
+        let source = GENERIC_REENTRY.replace("BODY", body);
+        let error = analyze_source(&source).expect_err(body);
+        let message = actus::diagnostics::render_semantic_error(&source, &error);
+        assert!(message.contains("error[E1157]"), "{body}: {message}");
+        assert!(
+            message.contains(&format!(
+                "the drop contract of `Node` creates an owner of `Node` through `{callee}`; \
+that owner's release runs the same drop contract again, so the cleanup never ends"
+            )),
+            "{body}: {message}"
+        );
+    }
+}
+
+/// Lending `self` to a generic verb with `abs` or `ins`, and handing a generic verb an owner of
+/// another type, releases no `Node`, so the contract is accepted; the search of a generic verb
+/// that calls itself with its argument wrapped in a `Box` ends.
+///
+/// REQ-CLEAN-0052, BUG-0229
+#[test]
+fn accepts_a_drop_contract_that_lends_self_to_a_generic_verb() {
+    for body in [
+        "look[Node](x: abs self); mend[Node](x: ins self);",
+        "look(x: abs self); mend(x: ins self);",
+        "consume[Tag](x: dat Tag { n: self.id, }); pass[Tag](x: dat Tag { n: 1, });",
+        "boxed[Tag](x: dat Tag { n: 2, }); consume[Box[Tag]](x: dat Box[Tag] { item: Tag { n: 3, }, });",
+        "grow[Tag](x: dat Tag { n: 1, }, depth: abs 2);",
+    ] {
+        analyze_source(&GENERIC_REENTRY.replace("BODY", body))
+            .unwrap_or_else(|error| panic!("{body}: {error:?}"));
+    }
+}

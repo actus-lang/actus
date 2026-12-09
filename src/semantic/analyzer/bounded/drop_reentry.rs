@@ -2,7 +2,8 @@
 //! and an owner of the same type that ends inside that action starts it again
 //! (ADR-0125). The check follows every release the contract starts: those of
 //! its own body, of the verbs it reaches on the resolved call graph and of the
-//! drop contracts of the values those releases end.
+//! drop contracts of the values those releases end. A generic verb is entered
+//! with the type arguments of the call that reaches it (BUG-0229).
 
 use std::collections::{HashMap, HashSet};
 
@@ -27,6 +28,10 @@ struct Release {
     binding: Option<String>,
 }
 
+/// The type arguments of each call of a generic verb, by the generic verb
+/// whose body makes the call (none outside one), the callee and the call span.
+type GenericCalls = HashMap<(Option<String>, String, usize, usize), Vec<TypeName>>;
+
 /// What the search needs to know about the program.
 struct Releases<'a> {
     graph: CallGraph,
@@ -34,7 +39,44 @@ struct Releases<'a> {
     bodies: HashMap<String, Vec<Release>>,
     /// The node of the drop contract of each type that has one, by identity key.
     contracts: HashMap<String, String>,
+    /// The type parameters of each generic verb, by call-graph node.
+    generics: HashMap<String, Vec<GenericParam>>,
+    calls: GenericCalls,
     analyzer: &'a Analyzer,
+}
+
+/// The bodies one search for a contract has entered, by node and type
+/// arguments, and how many times each node is entered on the current path.
+struct Search {
+    entered: HashSet<String>,
+    active: HashMap<String, usize>,
+}
+
+impl Search {
+    fn starting_at(start: &Frame) -> Self {
+        Self { entered: HashSet::from([start.key()]), active: HashMap::new() }
+    }
+}
+
+/// A body the search enters: its call-graph node and, for a generic verb, the
+/// type arguments of the call that entered it and their substitution.
+struct Frame {
+    node: String,
+    arguments: Vec<TypeName>,
+    substitution: Option<TypeSubstitution>,
+}
+
+impl Frame {
+    fn plain(node: &str) -> Self {
+        Self { node: node.to_owned(), arguments: Vec::new(), substitution: None }
+    }
+
+    /// The node with its type arguments: a generic verb entered with other
+    /// arguments is another body to search.
+    fn key(&self) -> String {
+        let arguments = self.arguments.iter().map(identity_key).collect::<Vec<_>>();
+        format!("{}[{}]", self.node, arguments.join(","))
+    }
 }
 
 impl Analyzer {
@@ -61,12 +103,27 @@ impl Analyzer {
                 .iter()
                 .map(|contract| (contract.key.clone(), contract.node.clone()))
                 .collect(),
+            generics: generic_verbs(program),
+            calls: self.generic_calls(),
             analyzer: self,
         };
         for contract in &contracts {
             releases.check_contract(contract)?;
         }
         Ok(())
+    }
+
+    /// REQ-CLEAN-0052, BUG-0229: the type arguments of every call of a generic
+    /// verb that the analysis resolved.
+    fn generic_calls(&self) -> GenericCalls {
+        self.generic_instances
+            .instances()
+            .map(|instance| {
+                let span = instance.call_span;
+                let key = (instance.caller.clone(), instance.name.clone(), span.start, span.end);
+                (key, instance.arguments.clone())
+            })
+            .collect()
     }
 
     /// The owners that end in each verb and performed method of `program`.
@@ -211,6 +268,20 @@ fn argument_substitution(
         .ok()
 }
 
+/// The type parameters of each generic verb of `program`, by name.
+fn generic_verbs(program: &Program) -> HashMap<String, Vec<GenericParam>> {
+    program
+        .declarations
+        .iter()
+        .filter_map(|declaration| match declaration {
+            TopLevelDecl::Verb(verb) if !verb.generic_parameters.is_empty() => {
+                Some((verb.name.clone(), verb.generic_parameters.clone()))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
 fn substituted(substitution: Option<&TypeSubstitution>, type_name: &TypeName) -> TypeName {
     substitution.map_or_else(|| type_name.clone(), |substitution| substitution.apply(type_name))
 }
@@ -246,45 +317,95 @@ impl Releases<'_> {
             kind: SemanticErrorKind::ReenteredDropContract(contract.spelling.clone(), place),
             span,
         };
-        let mut visited = HashSet::from([node.to_owned()]);
+        let start = Frame::plain(node);
+        let mut visited = Search::starting_at(&start);
         for release in self.bodies.get(node).into_iter().flatten() {
             let walked = self.walk(&release.type_name);
             if walked.contains_key(target) {
                 return Err(error(release.span, holder_place(release, target)));
             }
             for (walked_type, contract) in self.contracts_of(&walked) {
-                if self.reaches(contract, target, &mut visited) {
+                if self.reaches(Frame::plain(contract), target, &mut visited) {
                     let place = format!("through the drop contract of `{walked_type}`");
                     return Err(error(release.span, place));
                 }
             }
         }
-        for (callee, span) in self.graph.get(node).into_iter().flatten() {
+        for (callee, span) in self.callees(&start) {
+            let name = callee_name(&callee.node);
             if self.reaches(callee, target, &mut visited) {
-                return Err(error(*span, format!("through `{}`", callee_name(callee))));
+                return Err(error(span, format!("through `{name}`")));
             }
         }
         Ok(())
     }
 
-    /// Whether the body `node`, a verb it calls or the contract of a value it
-    /// releases ends a value of `target`.
-    fn reaches(&self, node: &str, target: &str, visited: &mut HashSet<String>) -> bool {
-        if !visited.insert(node.to_owned()) {
+    /// Whether the body of `frame`, a verb it calls or the contract of a value
+    /// it releases ends a value of `target`. A generic verb that calls itself
+    /// with other type arguments (`grow[Box[T]]` inside `grow[T]`) is entered
+    /// once more from inside itself and no further: each further round
+    /// releases the types of the round before it wrapped in the same
+    /// declarations, so it ends no declaration that two rounds do not.
+    fn reaches(&self, frame: Frame, target: &str, visited: &mut Search) -> bool {
+        let rounds = visited.active.get(&frame.node).copied().unwrap_or(0);
+        if rounds >= 2 || !visited.entered.insert(frame.key()) {
             return false;
         }
-        for release in self.bodies.get(node).into_iter().flatten() {
-            let walked = self.walk(&release.type_name);
+        visited.active.insert(frame.node.clone(), rounds + 1);
+        let found = self.body_reaches(&frame, target, visited);
+        visited.active.insert(frame.node.clone(), rounds);
+        found
+    }
+
+    /// Whether a release of the body of `frame`, the contract of a value it
+    /// releases or a verb it calls ends a value of `target`.
+    fn body_reaches(&self, frame: &Frame, target: &str, visited: &mut Search) -> bool {
+        for release in self.bodies.get(&frame.node).into_iter().flatten() {
+            let walked = self.walk(&substituted(frame.substitution.as_ref(), &release.type_name));
             if walked.contains_key(target) {
                 return true;
             }
             let contracts = self.contracts_of(&walked);
-            if contracts.into_iter().any(|(_, contract)| self.reaches(contract, target, visited)) {
+            if contracts
+                .into_iter()
+                .any(|(_, contract)| self.reaches(Frame::plain(contract), target, visited))
+            {
                 return true;
             }
         }
-        let callees = self.graph.get(node).into_iter().flatten();
+        let callees = self.callees(frame);
         callees.into_iter().any(|(callee, _)| self.reaches(callee, target, visited))
+    }
+
+    /// The bodies that `frame` calls, each with the place of the call.
+    fn callees(&self, frame: &Frame) -> Vec<(Frame, SourceSpan)> {
+        let calls = self.graph.get(&frame.node).into_iter().flatten();
+        calls.map(|(callee, span)| (self.entered(frame, callee, *span), *span)).collect()
+    }
+
+    /// REQ-CLEAN-0052, BUG-0229: the body of `callee`, called at `span` from
+    /// `frame`. A generic verb, also one called with its type arguments written
+    /// (`consume[Node](...)`), is entered with the type arguments of the call,
+    /// read in the substitution of `frame`, so that a `dat` parameter of type
+    /// `T` called with `T` as the contract's type ends an owner of that type;
+    /// any other body is entered as it is.
+    fn entered(&self, frame: &Frame, callee: &str, span: SourceSpan) -> Frame {
+        let callee = match callee.split_once('[') {
+            Some((verb, _)) if self.generics.contains_key(verb) => verb,
+            _ => callee,
+        };
+        let owner = self.generics.contains_key(&frame.node).then(|| frame.node.clone());
+        let key = (owner, callee.to_owned(), span.start, span.end);
+        let (Some(parameters), Some(arguments)) = (self.generics.get(callee), self.calls.get(&key))
+        else {
+            return Frame::plain(callee);
+        };
+        let arguments = arguments
+            .iter()
+            .map(|argument| substituted(frame.substitution.as_ref(), argument))
+            .collect::<Vec<_>>();
+        let substitution = TypeSubstitution::for_type(callee, parameters, &arguments, span).ok();
+        Frame { node: callee.to_owned(), arguments, substitution }
     }
 
     fn walk(&self, type_name: &TypeName) -> HashMap<String, String> {
