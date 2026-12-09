@@ -10,10 +10,17 @@ impl Analyzer {
     /// REQ-TYPE-0019: a discard belongs to the expression of an expression statement, so the
     /// statements of a block never inherit the enclosing statement's discard; each statement
     /// that discards a value sets it again for its own expression.
+    /// REQ-VIEW-0099: a view held by a value that an expression statement discards ends with it.
     pub(crate) fn visit_block(&mut self, block: &Block) -> Result<(), SemanticError> {
         let discarded = std::mem::replace(&mut self.discarded_expression, false);
-        let result =
-            block.statements.iter().try_for_each(|statement| self.visit_statement(statement));
+        let result = block.statements.iter().try_for_each(|statement| {
+            let mark = self.next_borrow_id;
+            self.visit_statement(statement)?;
+            if let Stmt::Expression { span, .. } = statement {
+                self.end_temporary_view_borrows(mark, *span);
+            }
+            Ok(())
+        });
         self.discarded_expression = discarded;
         result
     }

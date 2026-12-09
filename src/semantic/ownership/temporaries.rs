@@ -11,6 +11,8 @@ use crate::lexer::SourceSpan;
 use crate::semantic::analyzer::Analyzer;
 use crate::semantic::calls::shapes::expression_span;
 use crate::semantic::cleanup::TemporaryRelease;
+use crate::semantic::history::{OwnershipCause, OwnershipEventKind, Transition, end_of};
+use crate::semantic::state::AccessState;
 
 impl Analyzer {
     /// Records the release of the value of the expression statement
@@ -117,5 +119,74 @@ fn temporary_root(expression: &Expr) -> Option<&Expr> {
         Expr::Call { .. } | Expr::StructLit { .. } => Some(base),
         Expr::FieldAccess { .. } | Expr::Index { .. } => temporary_root(base),
         _ => None,
+    }
+}
+
+impl Analyzer {
+    /// Ends the views of the temporaries that the call `call` took, when the
+    /// call's result cannot hold a view: the callee received them with `dat`
+    /// or `erg` and released them at its exits, so no participant observes
+    /// their sources after the call. `mark` is `next_borrow_id` before the
+    /// call was analysed.
+    /// REQ-VIEW-0099: a view held by a temporary ends after the call it is handed to.
+    pub(in crate::semantic) fn end_views_of_consumed_temporaries(
+        &mut self,
+        call: &Expr,
+        mark: usize,
+    ) {
+        let keeps_views =
+            self.resolved_type_name(call).is_none_or(|type_name| self.type_holds_view(&type_name))
+                || self.abs_view_result(call).is_some();
+        if !keeps_views {
+            self.end_temporary_view_borrows(mark, expression_span(call));
+        }
+    }
+
+    /// Ends every borrow that a temporary took since `mark` and that no
+    /// receiver kept, at the end of `span`: the end of a call that consumed
+    /// the temporary, or of the statement that discarded it. The source is
+    /// mutable again unless another active borrow still holds it.
+    /// REQ-VIEW-0099: a view held by a temporary ends when the temporary ends.
+    pub(in crate::semantic) fn end_temporary_view_borrows(
+        &mut self,
+        mark: usize,
+        span: SourceSpan,
+    ) {
+        let mut ended = self
+            .temporary_view_borrows
+            .iter()
+            .copied()
+            .filter(|id| *id >= mark)
+            .collect::<Vec<_>>();
+        ended.sort_unstable();
+        for borrow_id in ended {
+            self.temporary_view_borrows.remove(&borrow_id);
+            self.release_temporary_borrow(borrow_id, span);
+        }
+    }
+
+    fn release_temporary_borrow(&mut self, borrow_id: usize, span: SourceSpan) {
+        if !self.active_borrow_ids.remove(&borrow_id) {
+            return;
+        }
+        for frame in &mut self.scopes {
+            frame.borrow_ids.retain(|id| *id != borrow_id);
+        }
+        let Some(owner) = self.borrow_owner_indices.get(&borrow_id).copied() else { return };
+        let still_borrowed = self
+            .active_borrow_ids
+            .iter()
+            .any(|other| self.borrow_owner_indices.get(other) == Some(&owner));
+        if !still_borrowed {
+            self.model.record_access(
+                owner,
+                AccessState::Mutable,
+                Transition::new(
+                    OwnershipEventKind::Released,
+                    OwnershipCause::ViewEnded { borrow_id },
+                    end_of(span),
+                ),
+            );
+        }
     }
 }

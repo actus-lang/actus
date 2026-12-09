@@ -133,7 +133,9 @@ or generic instance with an `abs` field or payload at any depth, such as
 `Option[abs Buffer]`) borrows every non-scalar argument passed to one of its
 `abs` parameters exactly as `Holder { view: source }` would: the source is
 frozen until the end of the block that receives the result, with the same
-diagnostics for a later drop, move or mutation.
+diagnostics for a later drop, move or mutation; a result that no binding,
+field or element receives is a temporary, and its views end with it
+(REQ-VIEW-0099).
 
 [REQ-VIEW-0021] The caller does not track which parameter the result views, so
 all of them are frozen; a result that cannot hold a view freezes nothing.
@@ -145,7 +147,9 @@ holder `first` that its argument is read from, as a direct construction does.
 value. When a value that holds views is stored in a binding, whether declared
 with it, assigned to it, or stored in a field or an element of it, every source
 of those views is frozen until the end of the scope of that binding, with the
-same diagnostics as a direct construction.
+same diagnostics as a direct construction. A value that no binding, field or
+element holds is a temporary, and the place that holds its views is the
+temporary itself (REQ-VIEW-0099).
 
 [REQ-VIEW-0024] A source declared in a scope deeper than the binding's would be
 released before the binding, so storing a view of it there is rejected
@@ -678,3 +682,59 @@ after the assignment:        x = Active          nothing was left to release
 No program changes its check result; only the message of a move out of a
 value field changes. An owner whose `erg` fields were moved out by earlier
 statements can now be assigned a whole value as well (ADR-0132, 2026-12-09).
+
+### 2026-12-09: a view held by a temporary ends with the temporary (bug #101)
+
+`len(v: dat V { b: a, }); append(a, 1u8);` was rejected with `E1016`: the
+`abs` field of the literal froze `a` until the end of the block, although the
+literal was handed to `len` and nothing observed `a` after the call. The same
+held for an enum payload (`count(s: dat S.Held(a))`), a call result that can
+hold a view (`len(v: dat wrap(b: abs a))`) and a literal that a statement
+discards (`V { b: a, };`).
+
+The participants decide where the view ends. The literal makes a new
+participant, a holder that observes `a` in the role `abs`. It is handed to
+`len` in the role `dat`: from then on `len` owns it and releases it at its
+own exits (REQ-OWN-0039). `len` returns an `Int`, which cannot hold a view
+(REQ-VIEW-0021), and a view cannot leave `len` through its `dat` parameter
+(REQ-VIEW-0013). After the call no participant observes `a`, so `a` is
+mutable again. A holder that a statement discards is released at the end of
+that statement (REQ-CLEAN-0040), and its view ends there. The end stays where
+the text shows it, at the call or at the `;`, so no last-use analysis and no
+run-time state is needed.
+
+[REQ-VIEW-0099] A view held by a temporary, a struct literal, an enum
+constructor or a call result that no binding, field or element receives, ends
+when the temporary ends: after the call it is handed to with `dat` or `erg`,
+when that call's result cannot hold a view, or at the end of the statement
+that discards it. A temporary whose views another value receives, a call
+result that can hold them, a binding, a field or an element, keeps its
+sources frozen as long as that holder lives (REQ-VIEW-0020, REQ-VIEW-0023).
+
+States, for `println(int: len(v: dat V { b: a, })); append(a, 1u8);`:
+
+```text
+before the statement:     a = Active + Mutable
+while len runs:           a = Active + Frozen     the holder observes a, len owns it
+after the call to len:    a = Active + Mutable    the holder was released by len
+append(a, 1u8):           accepted
+```
+
+Newly accepted:
+
+- `println(int: len(v: dat V { b: a, })); append(a, 1u8);`
+- `erg n = len(v: dat V { b: a, }); drop(a);`
+- `V { b: a, }; append(a, 1u8);`
+- `println(int: count(s: dat S.Held(a))); append(a, 1u8);`
+- `println(int: len(v: dat wrap(b: abs a))); append(a, 1u8);`
+- the first of these in the body of a loop;
+- `if len(v: dat V { b: a, }) > 0 { append(a, 1u8); }`
+- `println(int: len(v: dat V { b: a, }) + grow(b: ins a));`
+
+Still rejected: a holder bound to a binding (`erg h = V { b: a, };`), stored
+in a field (`o.v = Option[V].Some(V { b: a, });`) or received from a call
+(`erg h = wrap(b: abs a);`) keeps `a` frozen to the end of the block, also
+after the binding is handed on (`len(v: dat h);`); a holder and a loan of its
+source in the same call (`both(v: dat V { b: a, }, x: ins a)`, `E1016`); a
+literal that views and moves the same source (`V2 { b: a, c: a, }`, `E1011`);
+and a binding declared before an `if` that takes a view in a branch.

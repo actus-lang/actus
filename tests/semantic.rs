@@ -170,6 +170,8 @@ mod structs;
 mod suite;
 #[path = "semantic/temporaries.rs"]
 mod temporaries;
+#[path = "semantic/temporary_holder_views.rs"]
+mod temporary_holder_views;
 #[path = "semantic/try_arm_fields.rs"]
 mod try_arm_fields;
 #[path = "semantic/try_positions.rs"]
