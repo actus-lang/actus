@@ -91,3 +91,21 @@ fn a_failed_guard_leaves_the_payload_and_what_it_read_to_the_next_pattern() {
         return 0; }\n";
     assert_clean_run("failed-guard", source, "1\n200\n100\n0\n");
 }
+
+/// REQ-VIEW-0008, REQ-OWN-0011, BUG-0166
+#[test]
+fn a_guard_compares_a_binding_with_a_variant_without_a_payload() {
+    let source = "enum Mode { Idle, Busy, }\n\
+        enum Shape { Circle(Int), Dot, }\n\
+        verb area(abs s: Shape, abs m: Mode) -> Int { return case s {\n\
+        Shape.Circle(r) if m == Mode.Idle => 1,\n\
+        Shape.Circle(r) if m != Mode.Busy() => 2,\n\
+        Shape.Circle(r) => 3,\n\
+        Shape.Dot => 4, }; }\n\
+        verb main() -> Int {\n\
+        erg s = Shape.Circle(5); erg idle = Mode.Idle; erg busy = Mode.Busy;\n\
+        println(int: area(s: abs s, m: abs idle));\n\
+        println(int: area(s: abs s, m: abs busy));\n\
+        return 0; }\n";
+    assert_clean_run("variant-guard", source, "1\n3\n");
+}

@@ -192,6 +192,32 @@ unless the assigned expression consumed it, and makes the owner live again.
 
 The exits that release owners follow ADR-0125.
 
+## 2026-12-09: a variant without a payload in a guard (bug #166)
+
+A guard that compared a binding with a variant without a payload,
+`Shape.Circle(r) if m == Mode.Idle => 1`, was rejected with `E1031`
+"unknown field `Idle` on struct `<non-struct>`", and so was `Mode.Idle()`.
+The rejection was left over from the time `Mode.Idle` was read as a field
+access; the guard rules never forbade it.
+
+The guard decides whether an arm applies, and its participants are the ones it
+reads. `m` takes part as `abs`: it is observed for the moment of the test and
+stays active. `Mode.Idle` is no participant at all: a constructor is not an
+action and has no roles (ADR-0136), and a variant without a payload holds
+nothing, so it names a value the way a literal does. Nothing is moved, frozen
+or changed, so REQ-VIEW-0008 and REQ-OWN-0011 hold, and the comparison is
+`Bool` (REQ-TYPE-0001) because `==` and `!=` compare payload-free enums. A
+variant with a payload in a guard takes its payload over and stays `E1062`; a
+guard that is only a variant, `_ if Mode.Idle`, is not `Bool` and is `E1063`.
+
+Newly accepted: a guard that writes a variant without a payload, with or
+without `()`, such as `Shape.Circle(r) if m == Mode.Idle => 1`,
+`Shape.Circle(r) if m == Mode.Idle() => 1` and
+`Shape.Circle(r) if m != Mode.Busy => 1`. A guard that compares a variant with
+a value of another type, `Shape.Circle(r) if r == Shape.Dot`, stays rejected,
+now with `E1025` instead of `E1031`. No program changes from accepted to
+rejected.
+
 ## Consequences
 
 The model keeps Actus simpler than a general lifetime calculus while making
