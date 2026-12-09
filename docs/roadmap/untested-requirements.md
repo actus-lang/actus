@@ -15,5 +15,10 @@ rule on the list has a test. The list must be empty before Actus 1.0.
 - REQ-STD-0018 — implementation pending (ADR-0147).
 - REQ-STD-0019 — implementation pending (ADR-0147).
 - REQ-TYPE-0031 — implementation pending (ADR-0147).
+- REQ-CLEAN-0086 — implementation pending (ADR-0149).
+- REQ-DIAG-0026 — implementation pending (ADR-0149).
+- REQ-EFF-0006 — implementation pending (ADR-0149).
+- REQ-MOD-0022 — implementation pending (ADR-0149).
+- REQ-MOD-0023 — implementation pending (ADR-0149).
 
 Rules without an identifier yet: none from ADR-0029; it is superseded by ADR-0134, whose rules REQ-OWN-0079, REQ-OWN-0080 and REQ-DIAG-0013 are covered by tests.
