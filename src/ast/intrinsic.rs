@@ -19,10 +19,15 @@ pub enum IntrinsicKind {
     AlignOf,
 }
 
+/// The parameters of an intrinsic as a call writes them: `parameters` are the labels, and
+/// `roles[i]` is the role the call writes for the participant of `parameters[i]`, or `None` for a
+/// scalar value, which carries no role (ADR-0126). The checker binds the labels and the editor shows
+/// the signature from this table (BUG-0259).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct IntrinsicSpec {
     pub name: &'static str,
     pub parameters: &'static [&'static str],
+    pub roles: &'static [Option<Role>],
     pub status: RegistryStatus,
 }
 
@@ -32,41 +37,32 @@ impl IntrinsicKind {
             Self::Append => IntrinsicSpec {
                 name: "append",
                 parameters: &["handle", "byte"],
+                roles: &[Some(Role::Ins), None],
                 status: RegistryStatus::Active,
             },
             Self::BufferLength => IntrinsicSpec {
                 name: "buffer_length",
                 parameters: &["buffer"],
+                roles: &[Some(Role::Abs)],
                 status: RegistryStatus::Active,
             },
             Self::Crc32 => IntrinsicSpec {
                 name: "crc32",
                 parameters: &["buffer", "start", "end"],
+                roles: &[Some(Role::Abs), None, None],
                 status: RegistryStatus::Active,
             },
             Self::Crc32Matches => IntrinsicSpec {
                 name: "crc32_matches",
                 parameters: &["buffer", "start", "end", "expected"],
+                roles: &[Some(Role::Abs), None, None, None],
                 status: RegistryStatus::Active,
             },
-            Self::ValidateFixedFrame => IntrinsicSpec {
-                name: "validate_fixed_frame",
-                parameters: &[
-                    "buffer",
-                    "little",
-                    "version_offset",
-                    "expected_version",
-                    "payload_offset",
-                    "payload_length",
-                    "checksum_start",
-                    "checksum_end",
-                    "checksum_offset",
-                ],
-                status: RegistryStatus::Active,
-            },
+            Self::ValidateFixedFrame => VALIDATE_FIXED_FRAME,
             Self::Copy => IntrinsicSpec {
                 name: "copy",
                 parameters: &["value"],
+                roles: &[Some(Role::Abs)],
                 status: RegistryStatus::Active,
             },
             Self::Print => output_spec("print"),
@@ -77,6 +73,7 @@ impl IntrinsicKind {
             Self::Drop => IntrinsicSpec {
                 name: "drop",
                 parameters: &["binding"],
+                roles: &[None],
                 status: RegistryStatus::Active,
             },
             Self::SizeOf => no_argument_spec("size_of"),
@@ -85,12 +82,31 @@ impl IntrinsicKind {
     }
 }
 
+const VALIDATE_FIXED_FRAME: IntrinsicSpec = IntrinsicSpec {
+    name: "validate_fixed_frame",
+    parameters: &[
+        "buffer",
+        "little",
+        "version_offset",
+        "expected_version",
+        "payload_offset",
+        "payload_length",
+        "checksum_start",
+        "checksum_end",
+        "checksum_offset",
+    ],
+    roles: &[Some(Role::Abs), None, None, None, None, None, None, None, None],
+    status: RegistryStatus::Active,
+};
+
+/// The value an output intrinsic writes is a scalar, a `String` or a `Buffer`; its label names
+/// which, and the call writes no role.
 const fn output_spec(name: &'static str) -> IntrinsicSpec {
-    IntrinsicSpec { name, parameters: &["value"], status: RegistryStatus::Active }
+    IntrinsicSpec { name, parameters: &["value"], roles: &[None], status: RegistryStatus::Active }
 }
 
 const fn no_argument_spec(name: &'static str) -> IntrinsicSpec {
-    IntrinsicSpec { name, parameters: &[], status: RegistryStatus::Active }
+    IntrinsicSpec { name, parameters: &[], roles: &[], status: RegistryStatus::Active }
 }
 
 pub fn lookup_intrinsic(name: &str) -> Option<IntrinsicKind> {
@@ -154,4 +170,4 @@ pub fn explicit_discard_operand(expression: &crate::ast::Expr) -> Option<&crate:
     }
 }
 
-use super::RegistryStatus;
+use super::{RegistryStatus, Role};

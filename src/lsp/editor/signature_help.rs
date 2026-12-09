@@ -2,11 +2,12 @@ use std::io::{self, Write};
 
 use serde_json::{Value, json};
 
-use crate::ast::{GenericParam, Param, Role, TopLevelDecl, TypeName};
+use crate::ast::{GenericParam, IntrinsicKind, Param, TopLevelDecl, TypeName};
 use crate::lexer::{Token, TokenKind, scan};
 use crate::parser::parse;
 
 use super::cancellation::CancellationToken;
+use super::completion::role_name;
 use super::definition::PackageKnowledge;
 use super::documents::DocumentStore;
 use super::hover::contract_documentation;
@@ -154,25 +155,52 @@ fn find_signatures(source: &str, name: &str, target: &TargetSpec) -> Option<Vec<
 fn intrinsic_signatures(name: &str) -> Option<Vec<Value>> {
     match name {
         "print" | "println" | "eprint" | "eprintln" => Some(labelled_print_signatures(name)),
-        "append" => Some(vec![signature_value(
-            "append(ins buffer: Buffer, abs byte: u8) -> Void",
-            "Appends one byte in place.",
-            &[
-                ("ins buffer".to_owned(), "Buffer".to_owned()),
-                ("abs byte".to_owned(), "u8".to_owned()),
-            ],
+        "append" => Some(vec![intrinsic_signature(
+            IntrinsicKind::Append,
+            &["Buffer", "u8"],
+            " -> Int",
+            "Appends one byte to the buffer in place; the value is 1 when the byte was appended and 0 when it was not.",
         )]),
-        "copy" => Some(vec![signature_value(
-            "copy(abs value: scalar) -> scalar",
+        "copy" => Some(vec![intrinsic_signature(
+            IntrinsicKind::Copy,
+            &["scalar"],
+            " -> scalar",
             "Explicitly reuses an integer or boolean scalar or a `meta copy` struct, enum or pack.",
-            &[("abs value".to_owned(), "scalar".to_owned())],
         )]),
         _ => None,
     }
 }
 
+/// The signature of an intrinsic with the labels and roles of the table that the checker binds its
+/// arguments by (BUG-0259); `types` holds the type each parameter accepts, in the order of the
+/// table, and a scalar value is written without a role.
+fn intrinsic_signature(
+    kind: IntrinsicKind,
+    types: &[&str],
+    output: &str,
+    documentation: &str,
+) -> Value {
+    let spec = kind.spec();
+    let parameters = spec
+        .parameters
+        .iter()
+        .zip(spec.roles)
+        .zip(types)
+        .map(|((name, role), ty)| {
+            let role = role.as_ref().map_or(String::new(), |role| format!("{} ", role_name(role)));
+            (format!("{role}{name}: {ty}"), (*ty).to_owned())
+        })
+        .collect::<Vec<_>>();
+    let labels = parameters.iter().map(|(label, _)| label.as_str()).collect::<Vec<_>>();
+    signature_value(
+        &format!("{}({}){output}", spec.name, labels.join(", ")),
+        documentation,
+        &parameters,
+    )
+}
+
+/// REQ-STD-0003: a console call has no value, so its signatures show none.
 fn labelled_print_signatures(name: &str) -> Vec<Value> {
-    let output = "Result[Int, IoError]";
     let mut signatures = Vec::new();
     for (label, ty) in [
         ("string", "String"),
@@ -182,14 +210,14 @@ fn labelled_print_signatures(name: &str) -> Vec<Value> {
         ("buffer", "Buffer"),
     ] {
         signatures.push(signature_value(
-            &format!("{name}({label}: {ty}) -> {output}"),
+            &format!("{name}({label}: {ty})"),
             "Writes one typed value through the standard output channel.",
             &[(format!("{label}: {ty}"), ty.to_owned())],
         ));
     }
     for (label, ty) in [("int", "Int"), ("bool", "Bool")] {
         signatures.push(signature_value(
-            &format!("{name}(format: String, {label}: {ty}) -> {output}"),
+            &format!("{name}(format: String, {label}: {ty})"),
             "Writes one formatted integer or boolean value.",
             &[
                 ("format: String".to_owned(), "String".to_owned()),
@@ -235,12 +263,7 @@ fn generic_parameter_label(parameter: &GenericParam) -> String {
 }
 
 fn parameter_label(parameter: &Param) -> (String, String) {
-    let role = match parameter.role {
-        Role::Erg => "erg",
-        Role::Abs => "abs",
-        Role::Dat => "dat",
-        Role::Ins => "ins",
-    };
+    let role = role_name(&parameter.role);
     let ty = type_label(&parameter.ty);
     (format!("{role} {}: {ty}", parameter.name), format!("{}: {ty}", parameter.name))
 }
