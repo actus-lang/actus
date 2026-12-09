@@ -83,9 +83,29 @@ impl KnownTypes {
         }
     }
 
-    /// The parameters of the verb `callee`, by name and type.
-    pub(super) fn parameters(&self, callee: &str) -> Option<&[(String, TypeName)]> {
-        self.verbs.get(callee).map(|signature| signature.parameters.as_slice())
+    /// The parameters of the verb that a call of `callee` calls, by name, with the type each
+    /// takes in this call: a generic parameter is bound by the call's explicit generic arguments
+    /// or, without them, by the types of its arguments. A parameter whose type still names an
+    /// unbound generic parameter has no known type.
+    /// REQ-CG-0015, BUG-0238
+    pub(super) fn call_parameters(
+        &self,
+        callee: &str,
+        generic_arguments: &[TypeName],
+        arguments: &[Argument],
+        locals: &HashMap<String, TypeName>,
+    ) -> Option<Vec<(String, Option<TypeName>)>> {
+        let signature = self.verbs.get(verb_name(callee, generic_arguments))?;
+        let bindings = self.generic_bindings(signature, generic_arguments, arguments, locals);
+        Some(
+            signature
+                .parameters
+                .iter()
+                .map(|(name, declared)| {
+                    (name.clone(), settled(declared, &bindings, &signature.generic_parameters))
+                })
+                .collect(),
+        )
     }
 
     /// The type of `expression` where the declarations settle it: a binding that `locals`
@@ -176,12 +196,7 @@ impl KnownTypes {
         arguments: &[Argument],
         locals: &HashMap<String, TypeName>,
     ) -> Option<TypeName> {
-        let verb = if generic_arguments.is_empty() {
-            callee
-        } else {
-            callee.split_once('[').map_or(callee, |(verb, _)| verb)
-        };
-        if let Some(signature) = self.verbs.get(verb) {
+        if let Some(signature) = self.verbs.get(verb_name(callee, generic_arguments)) {
             return self.signature_return(signature, generic_arguments, arguments, locals);
         }
         let methods = self.methods.get(callee)?;
@@ -207,6 +222,19 @@ impl KnownTypes {
         locals: &HashMap<String, TypeName>,
     ) -> Option<TypeName> {
         let returned = signature.return_type.as_ref()?;
+        let bindings = self.generic_bindings(signature, generic_arguments, arguments, locals);
+        settled(returned, &bindings, &signature.generic_parameters)
+    }
+
+    /// The types that a call binds the generic parameters of `signature` to: its explicit
+    /// generic arguments or, without them, the types of its arguments where they are known.
+    fn generic_bindings(
+        &self,
+        signature: &Signature,
+        generic_arguments: &[TypeName],
+        arguments: &[Argument],
+        locals: &HashMap<String, TypeName>,
+    ) -> HashMap<String, TypeName> {
         let mut bindings = signature
             .generic_parameters
             .iter()
@@ -226,7 +254,17 @@ impl KnownTypes {
                 }
             }
         }
-        settled(returned, &bindings, &signature.generic_parameters)
+        bindings
+    }
+}
+
+/// The verb a call of `callee` names: the parser names a call with generic arguments after the
+/// type application, `wrap[Int]`, so the verb is the name before the brackets.
+fn verb_name<'a>(callee: &'a str, generic_arguments: &[TypeName]) -> &'a str {
+    if generic_arguments.is_empty() {
+        callee
+    } else {
+        callee.split_once('[').map_or(callee, |(verb, _)| verb)
     }
 }
 
@@ -251,14 +289,19 @@ fn unify(
 }
 
 /// `declared` with `bindings` in place of the generic parameters they bind, or `None` while a
-/// generic parameter in it stays unbound.
+/// generic parameter in it stays unbound. A bound parameter may be bound to a type that names a
+/// generic parameter of the caller of the same name, `T` in `take[Result[T, Int]]`.
 fn settled(
     declared: &TypeName,
     bindings: &HashMap<String, TypeName>,
     generic_parameters: &[String],
 ) -> Option<TypeName> {
-    let substituted = substitute(declared, bindings);
-    (!mentions(&substituted, generic_parameters)).then_some(substituted)
+    let unbound = generic_parameters
+        .iter()
+        .filter(|parameter| !bindings.contains_key(*parameter))
+        .cloned()
+        .collect::<Vec<_>>();
+    (!mentions(declared, &unbound)).then(|| substitute(declared, bindings))
 }
 
 fn substitute(type_name: &TypeName, bindings: &HashMap<String, TypeName>) -> TypeName {

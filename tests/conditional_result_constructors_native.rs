@@ -485,3 +485,32 @@ fn an_owned_payload_assigned_to_a_result_field_replaces_the_old_one() {
          h.r = Ok(Buffer[5]); size(r: abs h.r); h.r = Err(2); size(r: abs h.r); return 0; }\n";
     assert_clean_run("owned-field", source, "103\n105\n2\n");
 }
+
+/// An `Ok` or `Err` passed to a parameter of a generic verb whose type is a generic parameter is
+/// built at the type the call gives that parameter: by its explicit generic arguments, from
+/// another argument, and inside another generic verb. It reached code generation as a call of a
+/// verb named `Ok` and failed with "unit call `Ok` cannot produce a value" (bug #238).
+///
+/// REQ-TYPE-0015, REQ-CG-0015, BUG-0238
+#[test]
+fn an_ok_or_err_passed_to_a_generic_parameter_is_built_at_its_instantiated_type() {
+    let verbs = "verb show(dat r: Result[Int, Int]) { \
+         println(int: case r { Result.Ok(n) => 100 + n, Result.Err(e) => e, }); } \
+         verb give[T](dat t: T) -> T { return t; } \
+         verb first[T](dat a: T, dat b: T) -> T { return a; } \
+         verb wrap[T](dat t: T) -> Result[T, Int] { return give[Result[T, Int]](t: dat Ok(t)); } ";
+    for (label, body, expected) in [
+        ("explicit-ok", "erg r = give[Result[Int, Int]](t: dat Ok(5)); show(r: dat r);", "105\n"),
+        ("explicit-err", "erg r = give[Result[Int, Int]](t: dat Err(2)); show(r: dat r);", "2\n"),
+        (
+            "inferred",
+            "erg x: Result[Int, Int] = Err(3); erg r = first(a: dat x, b: dat Ok(4)); \
+             show(r: dat r);",
+            "3\n",
+        ),
+        ("nested-generic", "erg r = wrap[Int](t: dat 6); show(r: dat r);", "106\n"),
+    ] {
+        let source = format!("{verbs}verb main() -> Int {{ {body} return 0; }}\n");
+        assert_clean_run(label, &source, expected);
+    }
+}

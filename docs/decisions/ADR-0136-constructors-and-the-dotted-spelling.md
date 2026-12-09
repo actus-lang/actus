@@ -194,3 +194,26 @@ argument of an owner's type, a cast or a generic call at that type. The type
 itself, outside any type argument, keeps the span it had. Only spans change; no
 program changes from accepted to rejected or back, and no code or message
 changes.
+
+## 2026-12-09: an argument of a generic verb takes its instantiated type (bug #238)
+
+```actus
+verb give[T](dat t: T) -> T { return t; }
+erg r = give[Result[Int, Int]](t: dat Ok(5));
+```
+
+The call hands `Ok(5)` to `give` as `dat t`, and the call's generic argument
+says what `t` is: a `Result[Int, Int]`. The normalization that builds a
+contextual `Ok` and `Err` as `Expr::Constructor` (REQ-CG-0015) looked the
+parameters of a call up by the callee's name, which for a call with generic
+arguments is the name after the type application (`give[Result[Int, Int]]`),
+found none, and passed no expected type, so the `Ok` reached code generation as
+a call of a verb named `Ok` and failed with "unit call `Ok` cannot produce a
+value". The normalization now gives each argument the type of its parameter
+with the call's generic arguments in place of the generic parameters or,
+without them, with the types the other arguments settle; a parameter whose type
+still names an unbound generic parameter has no expected type, as before. A
+generic argument may name a generic parameter of the calling verb, such as `T`
+in `give[Result[T, Int]](t: dat Ok(t))` inside a generic verb; the `T` of the
+callee is still bound by it, so the argument expects `Result[T, Int]`.
+Analysis already accepted these programs; no program changes its check result.
