@@ -188,14 +188,13 @@ fn lower_carried_case_branch<P: BackendExpressionProvider>(
     for (name, value) in input.initial_values {
         lowering.provider.set_binding_value(name, *value);
     }
-    let (is_last, blocks) = lowering.prepare_case_branch(input.index, input.branch_count)?;
+    let blocks = lowering.prepare_case_branch(input.index, input.branch_count)?;
     let branch_start = lowering.blocks.len();
     let (following_id, else_block) = super::lower_case_branch(
         lowering,
         CaseBranchInput {
             subject: input.subject,
             branch: input.branch,
-            is_last,
             blocks,
             mode: input.mode,
             span: input.span,

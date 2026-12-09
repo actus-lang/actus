@@ -237,3 +237,15 @@ statement does, and a failed guard goes on to the next arm (REQ-OWN-0012); the
 arm that is not taken takes no part in the action (REQ-CG-0009). No language
 rule changes and `check` is unchanged; only the generated code of a guarded arm
 of a `case` value changes.
+
+## 2026-12-09: a guarded wildcard arm that is not the last (bug #240)
+
+`case m { _ if m != busy => 1, _ => 2, }` passed `check` and stopped code
+generation on both back ends with "enum case payload or pattern has no neutral
+lowering contract yet". Code generation matched a wildcard only as the last
+arm; a wildcard that stands before other arms has a guard, and was not lowered
+at all, in a `case` value, a `case` statement, a `return` or a loop. A wildcard
+now matches every subject wherever it stands, and its guard decides whether
+the arm is taken (REQ-PARSE-0001, REQ-OWN-0012), for an integer, an enum with
+or without payloads, an `Option` and a `Result` subject alike. Newly built:
+these programs, which `check` already accepted. No language rule changes.

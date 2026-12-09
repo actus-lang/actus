@@ -325,7 +325,7 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
         let is_last = index + 1 == branch_count;
         let following_id = (!is_last).then(|| self.allocate_block());
         let (subject_value, condition) =
-            super::super::lower_case_condition(self, subject, branch, is_last, instructions)?;
+            super::super::lower_case_condition(self, subject, branch, instructions)?;
         let else_id = following_id.unwrap_or_else(|| self.allocate_block());
         instructions.push(BackendInstruction::Branch {
             condition,

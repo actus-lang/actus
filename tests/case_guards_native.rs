@@ -171,3 +171,104 @@ fn a_guard_of_a_case_value_reads_the_owned_payload_and_a_failed_one_releases_not
         return 0; }\n";
     assert_clean_run("value-guard-payload", source, "1\n105\n0\n");
 }
+
+/// REQ-PARSE-0001, REQ-OWN-0012, BUG-0240
+#[test]
+fn a_guarded_wildcard_over_an_enum_builds_in_value_and_statement_positions() {
+    let source = "enum Mode { Idle, Busy, }\n\
+        verb main() {\n\
+        erg m = Mode.Busy;\n\
+        erg busy = Mode.Busy;\n\
+        erg r = case m { _ if m != busy => 1, _ => 2, };\n\
+        println(int: r);\n\
+        case m { _ if m == busy => { println(int: 3); }, _ => { println(int: 4); }, };\n\
+        }\n";
+    assert_clean_run("enum-wildcard", source, "2\n3\n");
+}
+
+/// REQ-PARSE-0001, REQ-OWN-0012, BUG-0240
+#[test]
+fn a_guarded_wildcard_returned_or_in_a_loop_statement_builds_and_runs() {
+    let source = "enum Mode { Idle, Busy, }\n\
+        verb kind(abs m: Mode, abs busy: Mode) -> Int {\n\
+        return case m { _ if m == busy => 1, _ => 2, };\n\
+        }\n\
+        verb main() -> Int {\n\
+        erg busy = Mode.Busy;\n\
+        erg idle = Mode.Idle;\n\
+        println(int: kind(m: abs busy, busy: abs busy));\n\
+        println(int: kind(m: abs idle, busy: abs busy));\n\
+        erg total = 0;\n\
+        for erg i in 0..4 {\n\
+        case i { _ if i > 1 => { total = total + 10; }, _ => { total = total + 1; }, };\n\
+        }\n\
+        println(int: total);\n\
+        return 0;\n\
+        }\n";
+    assert_clean_run("loop-wildcard", source, "1\n2\n22\n");
+}
+
+/// REQ-PARSE-0001, REQ-OWN-0012, BUG-0240
+#[test]
+fn a_guarded_wildcard_over_an_integer_case_value_builds_and_runs() {
+    let source = "verb main() {\n\
+        erg n = 5;\n\
+        erg r = case n { _ if n > 3 => 1, _ => 2, };\n\
+        println(int: r);\n\
+        }\n";
+    assert_clean_run("int-wildcard", source, "1\n");
+}
+
+/// REQ-PARSE-0001, REQ-OWN-0012, BUG-0240
+#[test]
+fn a_guarded_wildcard_over_option_and_result_subjects_builds_and_runs() {
+    let source = "verb half(abs n: Int) -> Option[Int] { if n > 0 { return Option[Int].Some(n); } return Option[Int].None; }\n\
+        verb ok(abs n: Int) -> Result[Int, Int] { if n > 0 { return Ok(n); } return Err(n); }\n\
+        verb main() -> Int {\n\
+        erg big = 5;\n\
+        erg o = half(n: abs big);\n\
+        erg a = case o { _ if big > 9 => 1, Option.Some(x) => x, Option.None => 0, };\n\
+        println(int: a);\n\
+        erg zero = 0;\n\
+        erg q = ok(n: abs zero);\n\
+        erg b = case q { _ if big > 1 => 2, Result.Ok(x) => x, Result.Err(e) => e, };\n\
+        println(int: b);\n\
+        case o { _ if big > 1 => { println(int: 3); }, _ => { println(int: 4); }, };\n\
+        return 0;\n\
+        }\n";
+    assert_clean_run("option-wildcard", source, "5\n2\n3\n");
+}
+
+/// REQ-PARSE-0001, REQ-OWN-0012, BUG-0240
+#[test]
+fn a_guarded_wildcard_over_an_owned_payload_releases_the_subject_once() {
+    let source = "enum Holder { Full(Buffer), Empty, }\n\
+        verb take(dat held: Buffer) -> Int { erg n = buffer_length(buffer: abs held); drop(held); return n; }\n\
+        verb size(dat h: Holder, abs skip: Bool) -> Int {\n\
+        return case dat h {\n\
+        _ if skip => 7,\n\
+        Holder.Full(b) => take(held: dat b),\n\
+        Holder.Empty => 0,\n\
+        };\n\
+        }\n\
+        verb peek(abs h: Holder, abs skip: Bool) -> Int {\n\
+        erg r = case h {\n\
+        _ if skip => 8,\n\
+        Holder.Full(b) => buffer_length(buffer: abs b),\n\
+        Holder.Empty => 0,\n\
+        };\n\
+        return r;\n\
+        }\n\
+        verb main() -> Int {\n\
+        erg yes = true;\n\
+        erg no = false;\n\
+        println(int: size(h: Holder.Full(Buffer[3]), skip: abs yes));\n\
+        println(int: size(h: Holder.Full(Buffer[4]), skip: abs no));\n\
+        erg kept = Holder.Full(Buffer[5]);\n\
+        println(int: peek(h: abs kept, skip: abs yes));\n\
+        println(int: peek(h: abs kept, skip: abs no));\n\
+        drop(kept);\n\
+        return 0;\n\
+        }\n";
+    assert_clean_run("payload-wildcard", source, "7\n4\n8\n5\n");
+}
