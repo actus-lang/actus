@@ -273,3 +273,24 @@ fn a_live_region_view_prevents_remap_publication_cancellation_and_close() {
         "a second loan while the first is live"
     );
 }
+
+/// The region example of the guide returns the read of a branch's own binding
+/// from a `case`, as a returned `case` and as a statement `case`.
+///
+/// BUG-0258
+#[test]
+fn a_case_branch_returns_the_read_of_its_own_binding() {
+    let read_first = |case: &str, end: &str| {
+        format!(
+            "meta effect(\"allocation\") verb read_first(dat backing: Buffer) -> Result[Int, RegionError] {{ \
+             erg opened = region_open[u32](backing: dat backing, logical_length: 1048576u64, \
+             window_start: 0u64, window_count: 16u64); \
+             {case} dat opened {{ Result.Err(error) => {{ return Err(error); }}, \
+             Result.Ok(region) => {{ erg destination: Buffer = Buffer[4]; \
+             erg result = region_read[u32](region: abs region, index: 0u64, destination: ins destination); \
+             drop(region_close[u32](region: ins region)); return result; }}, }}{end} }}"
+        )
+    };
+    assert_eq!(region_outcome(&read_first("return case", ";")), "accepted", "returned case");
+    assert_eq!(region_outcome(&read_first("case", ";")), "accepted", "statement case");
+}

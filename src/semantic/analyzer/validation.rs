@@ -101,6 +101,7 @@ fn statement_guarantees_return(statement: &Stmt) -> bool {
         Stmt::Return { .. } => true,
         Stmt::Loop(block) => loop_guarantees_return(block),
         Stmt::Block(block) => block_guarantees_return(block),
+        Stmt::Expression { expression, .. } => case_guarantees_return(expression),
         Stmt::If { then_branch, else_branch, .. } => {
             block_guarantees_return(then_branch)
                 && else_branch.as_ref().is_some_and(|branch| match branch {
@@ -112,6 +113,17 @@ fn statement_guarantees_return(statement: &Stmt) -> bool {
         }
         _ => false,
     }
+}
+
+/// A `case` covers every value of its subject, so a statement `case` whose every branch is a block
+/// that returns returns on every path (ADR-0052, BUG-0258).
+fn case_guarantees_return(expression: &Expr) -> bool {
+    let Expr::Case { branches, .. } = expression else { return false };
+    !branches.is_empty()
+        && branches.iter().all(|branch| match &branch.body {
+            crate::ast::CaseBody::Block(block) => block_guarantees_return(block),
+            crate::ast::CaseBody::Expression(_) => false,
+        })
 }
 
 fn loop_guarantees_return(block: &Block) -> bool {
