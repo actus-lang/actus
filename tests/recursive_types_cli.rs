@@ -1,0 +1,103 @@
+//! `actus check` and `actus build` on structs and enums that do or do not hold a value of
+//! their own type (E1044).
+#![cfg(unix)]
+
+use std::fs;
+use std::process::{Command, Output};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// The process id and a counter unique in this test process, so that tests
+/// running in parallel never share a temporary file, even with the same label
+/// (bug #149).
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
+/// The entry point every fixture ends with.
+const MAIN: &str = "\"\"\"Entry point that returns 0.\"\"\"\nverb main() -> Int { return 0; }\n";
+
+/// Writes `source` to a file named `fixture.act` in a fresh directory and runs `actus` with
+/// `arguments` and the file in that directory; returns the output.
+fn run_actus(label: &str, source: &str, arguments: &[&str]) -> Output {
+    let root =
+        std::env::temp_dir().join(format!("actus-recursive-types-{label}-{}", unique_suffix()));
+    fs::create_dir_all(&root).expect("create fixture directory");
+    fs::write(root.join("fixture.act"), source).expect("write fixture");
+    let output = Command::new(env!("CARGO_BIN_EXE_actus"))
+        .args(arguments)
+        .arg("fixture.act")
+        .current_dir(&root)
+        .output()
+        .expect("start actus");
+    let _ = fs::remove_dir_all(root);
+    output
+}
+
+/// Runs `actus check` on `declarations` followed by the entry point.
+fn check(label: &str, declarations: &str) -> Output {
+    run_actus(label, &format!("{declarations}\n{MAIN}"), &["check"])
+}
+
+/// A struct or an enum spelled like a parameter of `Result` or of a generic type it holds is
+/// checked; the parameter is not taken for the type.
+///
+/// REQ-TYPE-0003, BUG-0232
+#[test]
+fn checks_a_type_spelled_like_a_type_parameter_of_a_type_it_holds() {
+    for (label, declarations) in [
+        ("struct-t", "struct T { erg r: Result[Int, Int], }"),
+        ("enum-e", "enum E { V(Result[Int, Int]), W, }"),
+        ("generic-s", "struct Box[S] { item: S, }\nstruct S { erg b: Box[Int], }"),
+    ] {
+        let output = check(label, declarations);
+        assert!(output.status.success(), "{label}: {}", String::from_utf8_lossy(&output.stderr));
+        assert_eq!(String::from_utf8_lossy(&output.stdout), "checked `fixture.act` successfully\n");
+    }
+}
+
+/// A program whose struct is named like the parameter of the generic struct it holds is built
+/// and runs.
+///
+/// REQ-TYPE-0003, BUG-0232
+#[test]
+fn builds_and_runs_a_struct_named_like_a_parameter_of_its_field_type() {
+    let source = "struct Box[S] { item: S, }
+struct S { erg b: Box[Int], }
+\"\"\"Entry point that returns the item of the box a struct named S holds, 42.\"\"\"
+verb main() -> Int {
+    erg s = S { b: Box[Int] { item: 42, }, };
+    return s.b.item;
+}
+";
+    let root = std::env::temp_dir().join(format!("actus-recursive-types-run-{}", unique_suffix()));
+    fs::create_dir_all(&root).expect("create fixture directory");
+    fs::write(root.join("fixture.act"), source).expect("write fixture");
+    let build = Command::new(env!("CARGO_BIN_EXE_actus"))
+        .args(["build", "fixture.act", "--emit", "exe", "-o", "fixture.bin"])
+        .current_dir(&root)
+        .output()
+        .expect("start actus");
+    assert!(build.status.success(), "{}", String::from_utf8_lossy(&build.stderr));
+    let status = Command::new(root.join("fixture.bin")).status().expect("run the program");
+    let _ = fs::remove_dir_all(root);
+    assert_eq!(status.code(), Some(42));
+}
+
+/// Every run of `actus check` on a cycle of two types names the same type, at its declaration.
+///
+/// REQ-TYPE-0003, BUG-0232
+#[test]
+fn names_the_same_type_of_a_cycle_in_every_process() {
+    let declarations = "struct Start { erg a: A, }\nstruct B { erg a: A, }\nstruct A { erg b: B, }";
+    for run in 0..8 {
+        let output = check("cycle", declarations);
+        assert_eq!(output.status.code(), Some(1), "run {run}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stderr),
+            "fixture.act: error[E1044] at 3:1: recursive type `A` requires indirection\n\
+For more information about an error, run `actus explain E1044`.\n",
+            "run {run}"
+        );
+    }
+}

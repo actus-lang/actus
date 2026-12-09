@@ -1,7 +1,8 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 
 use crate::ast::{
-    EnumDef, EnumPayload, Program, StructDef, TopLevelDecl, builtin_enum_definitions,
+    DeclarationId, EnumDef, EnumPayload, Program, StructDef, TopLevelDecl, TypeName,
+    builtin_enum_definitions,
 };
 use crate::lexer::SourceSpan;
 
@@ -75,22 +76,24 @@ impl Analyzer {
     }
 
     /// REQ-TYPE-0003, REQ-OWN-0028: a recursive definition without indirection is rejected.
+    /// The types are walked in the order of their names and the message names the type at
+    /// which the cycle closes, so one program always reports the same type (BUG-0232).
     pub(in crate::semantic) fn validate_recursive_types(&self) -> Result<(), SemanticError> {
         let graph = self.type_dependency_graph();
         let mut visited = HashSet::new();
         for name in graph.keys() {
             if let Some(cycle) = find_cycle(name, &graph, &mut Vec::new(), &mut visited) {
                 return Err(SemanticError {
+                    span: self.type_span(&cycle),
                     kind: SemanticErrorKind::RecursiveType { name: cycle },
-                    span: self.type_span(name),
                 });
             }
         }
         Ok(())
     }
 
-    fn type_dependency_graph(&self) -> HashMap<String, Vec<String>> {
-        let mut graph = HashMap::new();
+    fn type_dependency_graph(&self) -> BTreeMap<String, Vec<String>> {
+        let mut graph = BTreeMap::new();
         for (name, definition) in &self.struct_types {
             graph.insert(name.clone(), struct_dependencies(definition, self));
         }
@@ -107,14 +110,31 @@ impl Analyzer {
             .or_else(|| self.enum_types.get(name).map(|definition| definition.span))
             .unwrap_or(SourceSpan::new(0, 0))
     }
+
+    /// REQ-TYPE-0003, BUG-0232: the key of the struct or enum that `type_name` names, compared
+    /// by canonical identity (ADR-0108, ADR-0141). A type parameter names no declaration, so a
+    /// parameter spelled like a program type, such as the `T` and `E` of `Result[T, E]`, is
+    /// never taken for that type, and a type of another module is found by its declared key.
+    pub(in crate::semantic) fn declaration_named_by(&self, type_name: &TypeName) -> Option<String> {
+        let declared = match type_name.resolved {
+            Some(_) => {
+                let head = TypeName { arguments: Vec::new(), ..type_name.clone() };
+                self.normalize_imported_type_name(&head).name
+            }
+            None => type_name.name.clone(),
+        };
+        let names = |identity: Option<DeclarationId>| match (identity, type_name.resolved) {
+            (Some(declaration), Some(named)) => declaration == named,
+            _ => true,
+        };
+        let structure = self.struct_types.get(&declared).is_some_and(|found| names(found.identity));
+        let enumeration = self.enum_types.get(&declared).is_some_and(|found| names(found.identity));
+        (structure || enumeration).then_some(declared)
+    }
 }
 
 fn struct_dependencies(definition: &StructDef, analyzer: &Analyzer) -> Vec<String> {
-    definition
-        .fields
-        .iter()
-        .filter_map(|field| named_dependency(&field.ty.name, analyzer))
-        .collect()
+    definition.fields.iter().filter_map(|field| analyzer.declaration_named_by(&field.ty)).collect()
 }
 
 fn enum_dependencies(definition: &EnumDef, analyzer: &Analyzer) -> Vec<String> {
@@ -125,24 +145,18 @@ fn enum_dependencies(definition: &EnumDef, analyzer: &Analyzer) -> Vec<String> {
             EnumPayload::Unit => Vec::new(),
             EnumPayload::Tuple(types) => types
                 .iter()
-                .filter_map(|type_name| named_dependency(&type_name.name, analyzer))
+                .filter_map(|type_name| analyzer.declaration_named_by(type_name))
                 .collect(),
-            EnumPayload::Struct(fields) => fields
-                .iter()
-                .filter_map(|field| named_dependency(&field.ty.name, analyzer))
-                .collect(),
+            EnumPayload::Struct(fields) => {
+                fields.iter().filter_map(|field| analyzer.declaration_named_by(&field.ty)).collect()
+            }
         })
         .collect()
 }
 
-fn named_dependency(name: &str, analyzer: &Analyzer) -> Option<String> {
-    (analyzer.struct_types.contains_key(name) || analyzer.enum_types.contains_key(name))
-        .then(|| name.to_owned())
-}
-
 fn find_cycle(
     name: &str,
-    graph: &HashMap<String, Vec<String>>,
+    graph: &BTreeMap<String, Vec<String>>,
     path: &mut Vec<String>,
     visited: &mut HashSet<String>,
 ) -> Option<String> {

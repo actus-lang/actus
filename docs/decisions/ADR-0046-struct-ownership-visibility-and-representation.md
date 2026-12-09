@@ -496,3 +496,25 @@ contextual `Ok(5)` or `Err(2)` written as the value of a field or assigned to a
 field passes check, but the rewrite of REQ-CG-0015 does not yet give it the
 field's type, so it still stops code generation with "unit call `Ok` cannot
 produce a value". That gap belongs to the contextual constructors of ADR-0136.
+
+### 2026-12-09: a type parameter was taken for a recursive type (bug #232)
+
+The check of REQ-TYPE-0003 (`E1044`) built its graph of which declaration
+holds which from the spelling of each field and payload type, and it read the
+payloads of `Result[T, E]`, `Option[T]` and of the generic structs and enums of
+the program as they are declared, with their parameters. A struct named `T` or
+`E` that holds a `Result[Int, Int]`, an enum named `E` with a
+`Result[Int, Int]` payload, or a struct `S` that holds a `Box[Int]` of a
+`struct Box[S]` was then rejected as recursive: the walk met the parameter and
+took it for the program type spelled like it. The model decides what a value
+holds: a `T` that holds a `Result[Int, Int]` holds two `Int`s at most, and no
+`T` takes part in it. A type parameter now names no declaration, and the type a
+field or payload names is found by its canonical identity (ADR-0108,
+ADR-0141), so a type of another module is never confused with a type of the
+program that shares its spelling.
+
+The graph was also walked in the order of a hash table, so a cycle of two types
+named one or the other from run to run, and the error pointed at the type the
+walk started from, not at the type it named. The types are now walked in the
+order of their names, and the message names the type at which the cycle closes
+and points at that type's declaration.
