@@ -27,6 +27,10 @@ impl Analyzer {
                 ));
             }
             self.validate_type_arguments(&signature.generic_parameters, explicit_arguments)?;
+            self.validate_explicit_type_arguments(
+                &signature.generic_parameters,
+                explicit_arguments,
+            )?;
             signature
                 .generic_parameters
                 .iter()
@@ -42,6 +46,24 @@ impl Analyzer {
         let specialized = self.specialize_signature(name, signature, bindings, span)?;
         self.record_specialized_signature_instances(&specialized)?;
         Ok(specialized)
+    }
+
+    /// REQ-TYPE-0030, BUG-0241: a type written as a type argument of a
+    /// generic call names a type, like a type written anywhere else. An
+    /// unknown one is `E1023` at its spelling, at every depth
+    /// (`g[Option[Missing]]()`), even when the verb's signature never uses the
+    /// parameter it binds. A const argument is a value and is checked by
+    /// [`Self::validate_type_arguments`].
+    fn validate_explicit_type_arguments(
+        &self,
+        parameters: &[GenericParam],
+        arguments: &[TypeName],
+    ) -> Result<(), SemanticError> {
+        parameters
+            .iter()
+            .zip(arguments)
+            .filter(|(parameter, _)| !matches!(parameter.kind, GenericParamKind::Const { .. }))
+            .try_for_each(|(_, argument)| self.resolve_type_reference(argument).map(|_| ()))
     }
 
     fn record_generic_call_instance(
