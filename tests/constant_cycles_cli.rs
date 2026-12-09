@@ -32,7 +32,9 @@ fn project(name: &str, sources: &[(&str, &str)]) -> PathBuf {
         fs::create_dir_all(path.parent().expect("parent")).expect("create directory");
         fs::write(path, source).expect("write source");
     }
-    root
+    // The compiler prints the resolved path; on macOS the temporary directory
+    // is behind a symbolic link (`/var` -> `/private/var`).
+    fs::canonicalize(&root).expect("resolve fixture path")
 }
 
 /// Checks the project and returns the first line of the rejection, with paths
