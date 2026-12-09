@@ -1,3 +1,5 @@
+use super::if_arms::{IfArms, normalize_if, normalize_if_statement, normalize_value_block};
+use super::known_types::KnownTypes;
 use crate::ast::{
     Argument, ArgumentRoleResolution, Block, CaseBody, DispatchMode, Expr, Param, Program,
     ReturnAccess, ReturnType, Role, SerializeDecl, SerializeSection, Stmt, TopLevelDecl, TypeName,
@@ -16,13 +18,13 @@ pub(crate) fn normalize_program(program: &Program) -> Program {
     super::super::serialization::append_generated_serialization_encoders(&mut normalized);
     super::super::serialization::append_generated_serialization_decoders(&mut normalized);
     super::super::serialization::append_generated_serialization_migrations(&mut normalized);
-    let signatures = collect_signatures(&normalized);
+    let known = KnownTypes::collect(&normalized);
     for declaration in &mut normalized.declarations {
         match declaration {
-            TopLevelDecl::Verb(verb) => normalize_verb(verb, &signatures),
+            TopLevelDecl::Verb(verb) => normalize_verb(verb, &known),
             TopLevelDecl::Perform(perform) => {
                 for method in &mut perform.methods {
-                    normalize_verb(method, &signatures);
+                    normalize_verb(method, &known);
                 }
             }
             _ => {}
@@ -138,102 +140,84 @@ fn integer_argument(name: &str, value: u16, span: SourceSpan) -> Argument {
 fn identifier(name: &str, span: SourceSpan) -> Expr {
     Expr::Identifier { name: name.to_owned(), span }
 }
-fn normalize_verb(
-    verb: &mut crate::ast::VerbDecl,
-    signatures: &HashMap<String, Vec<(String, TypeName)>>,
-) {
+/// What every expression of one verb body is normalized against: the types
+/// that the declarations of the program give (BUG-0227), and the return type
+/// of the verb, which a `return` inside the arm of a conditional value expects
+/// whatever the arm's own value is (BUG-0224).
+pub(super) struct Context<'a> {
+    known: &'a KnownTypes,
+    pub(super) return_type: Option<&'a TypeName>,
+}
+
+fn normalize_verb(verb: &mut crate::ast::VerbDecl, known: &KnownTypes) {
     let return_type = verb.return_type.as_ref().map(|return_type| return_type.ty.clone());
+    let context = Context { known, return_type: return_type.as_ref() };
     let mut locals = verb
         .params
         .iter()
         .map(|parameter| (parameter.name.clone(), parameter.ty.clone()))
         .collect();
-    normalize_block(&mut verb.body, return_type.as_ref(), signatures, &mut locals);
+    normalize_block(&mut verb.body, return_type.as_ref(), &context, &mut locals);
 }
 
-fn collect_signatures(program: &Program) -> HashMap<String, Vec<(String, TypeName)>> {
-    program
-        .declarations
-        .iter()
-        .filter_map(|declaration| match declaration {
-            TopLevelDecl::Verb(verb) => Some((
-                verb.name.clone(),
-                verb.params
-                    .iter()
-                    .map(|parameter| (parameter.name.clone(), parameter.ty.clone()))
-                    .collect(),
-            )),
-            TopLevelDecl::ExternalVerb(verb) => Some((
-                verb.name.clone(),
-                verb.params
-                    .iter()
-                    .map(|parameter| (parameter.name.clone(), parameter.ty.clone()))
-                    .collect(),
-            )),
-            _ => None,
-        })
-        .collect()
-}
-
-fn normalize_block(
+pub(super) fn normalize_block(
     block: &mut Block,
     expected: Option<&TypeName>,
-    signatures: &HashMap<String, Vec<(String, TypeName)>>,
+    context: &Context<'_>,
     locals: &mut HashMap<String, TypeName>,
 ) {
     for statement in &mut block.statements {
-        normalize_statement(statement, expected, signatures, locals);
+        normalize_statement(statement, expected, context, locals);
     }
 }
 
-fn normalize_statement(
+pub(super) fn normalize_statement(
     statement: &mut Stmt,
     return_type: Option<&TypeName>,
-    signatures: &HashMap<String, Vec<(String, TypeName)>>,
+    context: &Context<'_>,
     locals: &mut HashMap<String, TypeName>,
 ) {
     match statement {
-        Stmt::OwnerDecl { name, resolved_type, initializer, .. } => normalize_owner_declaration(
-            name,
-            resolved_type.as_ref(),
-            initializer,
-            signatures,
-            locals,
-        ),
+        Stmt::OwnerDecl { name, resolved_type, initializer, .. } => {
+            normalize_owner_declaration(name, resolved_type.as_ref(), initializer, context, locals)
+        }
         Stmt::Assignment { target, value, .. } => {
             let mut target_expression = target.to_expr();
-            normalize_expression(&mut target_expression, None, signatures, locals);
-            normalize_expression(value, None, signatures, locals);
+            normalize_expression(&mut target_expression, None, context, locals);
+            // A value assigned to a binding or a field is expected at its type.
+            let expected = context.known.expression_type(&target_expression, locals);
+            normalize_expression(value, expected.as_ref(), context, locals);
         }
         Stmt::CompoundAssignment { target, value, .. } => {
             let mut target_expression = target.to_expr();
-            normalize_expression(&mut target_expression, None, signatures, locals);
-            normalize_expression(value, None, signatures, locals);
+            normalize_expression(&mut target_expression, None, context, locals);
+            normalize_expression(value, None, context, locals);
         }
         Stmt::Expression { expression, .. } => {
-            normalize_expression(expression, return_type, signatures, locals);
+            normalize_expression(expression, return_type, context, locals);
         }
-        Stmt::If { condition, then_branch, else_branch, .. } => {
-            normalize_expression(condition, None, signatures, locals);
-            normalize_block(then_branch, return_type, signatures, locals);
-            if let Some(crate::ast::IfBranch::Block(block)) = else_branch {
-                normalize_block(block, return_type, signatures, locals);
-            }
-        }
+        Stmt::If { condition, then_branch, else_branch, .. } => normalize_if_statement(
+            condition,
+            then_branch,
+            else_branch,
+            return_type,
+            context,
+            locals,
+        ),
         Stmt::Return { value: Some(expression), .. } => {
-            normalize_expression(expression, return_type, signatures, locals);
+            normalize_expression(expression, return_type, context, locals);
         }
         Stmt::Block(nested) | Stmt::Loop(nested) => {
-            normalize_block(nested, return_type, signatures, locals);
+            normalize_block(nested, return_type, context, locals);
         }
         Stmt::ForRange { start, end, body, .. } => {
-            normalize_expression(start, None, signatures, locals);
-            normalize_expression(end, None, signatures, locals);
-            normalize_block(body, return_type, signatures, locals);
+            normalize_expression(start, None, context, locals);
+            normalize_expression(end, None, context, locals);
+            normalize_block(body, return_type, context, locals);
         }
         Stmt::ForArray { collection, body, .. } => {
-            normalize_expression(collection, None, signatures, locals);
-            normalize_block(body, return_type, signatures, locals);
+            normalize_expression(collection, None, context, locals);
+            normalize_block(body, return_type, context, locals);
         }
         Stmt::Return { value: None, .. }
         | Stmt::Break { .. }
@@ -242,34 +226,40 @@ fn normalize_statement(
     }
 }
 
+/// REQ-TYPE-0015, REQ-CG-0015, BUG-0227: an owner has its declared type, or,
+/// without one, the type its initializer gives: the return type of the verb or
+/// role method it calls, the type of a binding, a field, a struct literal or a
+/// constructor, or of a conditional value. A value later assigned to it is
+/// built at that type.
 fn normalize_owner_declaration(
     name: &str,
     declared_type: Option<&TypeName>,
     initializer: &mut Expr,
-    signatures: &HashMap<String, Vec<(String, TypeName)>>,
+    context: &Context<'_>,
     locals: &mut HashMap<String, TypeName>,
 ) {
-    let expected = declared_type.cloned();
-    normalize_expression(initializer, expected.as_ref(), signatures, locals);
-    if let Some(expected) = expected {
-        locals.insert(name.to_owned(), expected);
+    normalize_expression(initializer, declared_type, context, locals);
+    let owner_type =
+        declared_type.cloned().or_else(|| context.known.expression_type(initializer, locals));
+    if let Some(owner_type) = owner_type {
+        locals.insert(name.to_owned(), owner_type);
     }
 }
 
-fn normalize_expression(
+pub(super) fn normalize_expression(
     expression: &mut Expr,
     expected: Option<&TypeName>,
-    signatures: &HashMap<String, Vec<(String, TypeName)>>,
+    context: &Context<'_>,
     locals: &mut HashMap<String, TypeName>,
 ) {
     match expression {
-        Expr::Call { .. } => normalize_call(expression, expected, signatures, locals),
+        Expr::Call { .. } => normalize_call(expression, expected, context, locals),
         Expr::DottedCall { target, arguments, .. } => {
-            normalize_dotted_call(target, arguments, signatures, locals)
+            normalize_dotted_call(target, arguments, context, locals)
         }
         Expr::Constructor { arguments, .. } => {
             for argument in arguments {
-                normalize_expression(&mut argument.expression, None, signatures, locals);
+                normalize_expression(&mut argument.expression, None, context, locals);
             }
         }
         Expr::Grouping { expression, .. }
@@ -277,20 +267,29 @@ fn normalize_expression(
         | Expr::Borrow { expression, .. }
         | Expr::Unary { expression, .. }
         | Expr::Try { expression, .. } => {
-            normalize_expression(expression, expected, signatures, locals);
+            normalize_expression(expression, expected, context, locals);
         }
         Expr::Binary { left, right, .. } => {
-            normalize_binary(left, right, signatures, locals);
+            normalize_binary(left, right, context, locals);
         }
-        Expr::Case { .. } => normalize_case(expression, expected, signatures, locals),
-        Expr::If { .. } => {}
-        Expr::StructLit { fields, .. } => normalize_struct_fields(fields, signatures, locals),
+        Expr::Case { .. } => normalize_case(expression, expected, context, locals),
+        Expr::If { condition, then_branch, else_branch, .. } => {
+            normalize_if(
+                condition,
+                then_branch,
+                else_branch,
+                IfArms::Value(expected),
+                context,
+                locals,
+            );
+        }
+        Expr::StructLit { .. } => normalize_struct_fields(expression, context, locals),
         Expr::FieldAccess { object, .. } => {
-            normalize_expression(object, None, signatures, locals);
+            normalize_expression(object, None, context, locals);
         }
         Expr::Index { target, index, .. } => {
-            normalize_expression(target, None, signatures, locals);
-            normalize_expression(index, None, signatures, locals);
+            normalize_expression(target, None, context, locals);
+            normalize_expression(index, None, context, locals);
         }
         Expr::Identifier { .. }
         | Expr::Integer { .. }
@@ -307,59 +306,66 @@ fn normalize_expression(
 fn normalize_dotted_call(
     target: &mut Expr,
     arguments: &mut [Argument],
-    signatures: &HashMap<String, Vec<(String, TypeName)>>,
+    context: &Context<'_>,
     locals: &mut HashMap<String, TypeName>,
 ) {
-    normalize_expression(target, None, signatures, locals);
+    normalize_expression(target, None, context, locals);
     for argument in arguments {
-        normalize_expression(&mut argument.expression, None, signatures, locals);
+        normalize_expression(&mut argument.expression, None, context, locals);
     }
 }
 
 fn normalize_binary(
     left: &mut Expr,
     right: &mut Expr,
-    signatures: &HashMap<String, Vec<(String, TypeName)>>,
+    context: &Context<'_>,
     locals: &mut HashMap<String, TypeName>,
 ) {
-    normalize_expression(left, None, signatures, locals);
-    normalize_expression(right, None, signatures, locals);
+    normalize_expression(left, None, context, locals);
+    normalize_expression(right, None, context, locals);
 }
 
+/// REQ-TYPE-0015, REQ-CG-0015, BUG-0227: the value of a field of a struct
+/// literal is expected at the field's declared type.
 fn normalize_struct_fields(
-    fields: &mut [crate::ast::StructFieldInit],
-    signatures: &HashMap<String, Vec<(String, TypeName)>>,
+    literal: &mut Expr,
+    context: &Context<'_>,
     locals: &mut HashMap<String, TypeName>,
 ) {
+    let literal_type = context.known.expression_type(literal, locals);
+    let Expr::StructLit { fields, .. } = literal else { return };
     for field in fields {
-        normalize_expression(&mut field.value, None, signatures, locals);
+        let expected = literal_type
+            .as_ref()
+            .and_then(|literal_type| context.known.field_type(literal_type, &field.name));
+        normalize_expression(&mut field.value, expected.as_ref(), context, locals);
     }
 }
 
 fn normalize_call(
     expression: &mut Expr,
     expected: Option<&TypeName>,
-    signatures: &HashMap<String, Vec<(String, TypeName)>>,
+    context: &Context<'_>,
     locals: &mut HashMap<String, TypeName>,
 ) {
     let Expr::Call { callee, arguments, .. } = expression else { return };
     let Some(result_type) =
         expected.filter(|type_name| type_name.name == "Result" && type_name.arguments.len() == 2)
     else {
-        normalize_arguments(callee, arguments, signatures, locals);
+        normalize_arguments(callee, arguments, context, locals);
         return;
     };
     if !matches!(callee.as_str(), "Ok" | "Err") || arguments.len() != 1 {
-        normalize_arguments(callee, arguments, signatures, locals);
+        normalize_arguments(callee, arguments, context, locals);
         return;
     }
-    rewrite_result_call(expression, result_type, signatures, locals);
+    rewrite_result_call(expression, result_type, context, locals);
 }
 
 fn rewrite_result_call(
     expression: &mut Expr,
     result_type: &TypeName,
-    signatures: &HashMap<String, Vec<(String, TypeName)>>,
+    context: &Context<'_>,
     locals: &mut HashMap<String, TypeName>,
 ) {
     let Expr::Call { callee, arguments, span, .. } = expression else { return };
@@ -367,7 +373,7 @@ fn rewrite_result_call(
     normalize_expression(
         &mut arguments[0].expression,
         result_type.arguments.get(payload_index),
-        signatures,
+        context,
         locals,
     );
     let variant = callee.clone();
@@ -380,23 +386,26 @@ fn rewrite_result_call(
     };
 }
 
+/// REQ-TYPE-0015, REQ-CG-0015, BUG-0225: the arms of a `case` value yield the
+/// value the `case` is expected to be, and a `return` among the statements of
+/// a block arm returns from the verb, so it expects the verb's own return type.
 fn normalize_case(
     expression: &mut Expr,
     expected: Option<&TypeName>,
-    signatures: &HashMap<String, Vec<(String, TypeName)>>,
+    context: &Context<'_>,
     locals: &mut HashMap<String, TypeName>,
 ) {
     let Expr::Case { subject, branches, .. } = expression else { return };
-    normalize_expression(subject, None, signatures, locals);
+    normalize_expression(subject, None, context, locals);
     for branch in branches {
         match &mut branch.body {
             CaseBody::Expression(expression) => {
-                normalize_expression(expression, expected, signatures, locals)
+                normalize_expression(expression, expected, context, locals)
             }
-            CaseBody::Block(block) => normalize_block(block, expected, signatures, locals),
+            CaseBody::Block(block) => normalize_value_block(block, expected, context, locals),
         }
         if let Some(guard) = &mut branch.guard {
-            normalize_expression(guard, None, signatures, locals);
+            normalize_expression(guard, None, context, locals);
         }
     }
 }
@@ -404,12 +413,12 @@ fn normalize_case(
 fn normalize_arguments(
     callee: &str,
     arguments: &mut [Argument],
-    signatures: &HashMap<String, Vec<(String, TypeName)>>,
+    context: &Context<'_>,
     locals: &mut HashMap<String, TypeName>,
 ) {
-    let Some(parameters) = signatures.get(callee) else {
+    let Some(parameters) = context.known.parameters(callee) else {
         for argument in arguments {
-            normalize_expression(&mut argument.expression, None, signatures, locals);
+            normalize_expression(&mut argument.expression, None, context, locals);
         }
         return;
     };
@@ -422,7 +431,7 @@ fn normalize_arguments(
         normalize_expression(
             &mut argument.expression,
             parameter.map(|(_, type_name)| type_name),
-            signatures,
+            context,
             locals,
         );
     }

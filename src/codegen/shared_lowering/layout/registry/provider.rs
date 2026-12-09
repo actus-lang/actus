@@ -15,10 +15,10 @@ impl BackendLayoutProvider for ProgramLayouts<'_> {
             return Some(layout);
         }
         if type_name.name == "Option" && type_name.arguments.len() == 1 {
-            return self.generic_option_layout(type_name);
+            return self.generic_option_layout(type_name, &mut Vec::new());
         }
         if type_name.name == "Result" && type_name.arguments.len() == 2 {
-            return self.result_layout(type_name);
+            return self.result_layout(type_name, &mut Vec::new());
         }
         self.named_enum_layout(type_name, &mut Vec::new())
     }
@@ -270,15 +270,20 @@ impl ProgramLayouts<'_> {
         })
     }
 
-    fn result_layout(
+    /// REQ-CG-0022, BUG-0228: the layout of `Result[T, E]`, a 4-byte
+    /// discriminant and the larger payload at its alignment. `visiting` holds
+    /// the declarations whose layout is being computed, so a payload that holds
+    /// the struct being laid out ends the recursion.
+    pub(super) fn result_layout(
         &self,
         type_name: &TypeName,
+        visiting: &mut Vec<String>,
     ) -> Option<super::super::super::super::abi::BackendEnumLayout> {
         let payload = type_name
             .arguments
             .iter()
             .filter(|argument| argument.name != "Void")
-            .filter_map(|argument| self.payload_storage_layout(argument, &mut Vec::new()))
+            .filter_map(|argument| self.payload_storage_layout(argument, visiting))
             .max_by_key(|layout| (layout.size, layout.alignment));
         let payload_offset = match payload.as_ref() {
             Some(layout) => Self::align_up(4, layout.alignment)?,

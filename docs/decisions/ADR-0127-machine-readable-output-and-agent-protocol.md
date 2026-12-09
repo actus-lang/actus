@@ -318,3 +318,56 @@ is shown with its module (REQ-DIAG-0020). Signature help and member completion
 follow the module a name is written after (REQ-DIAG-0021, REQ-DIAG-0022), and a
 configuration failure is published on its file (REQ-DIAG-0016, REQ-DIAG-0017).
 The MCP tools already answered by identity and are unchanged.
+
+## 2026-12-09: `actus test` prints a diagnostic as `check` prints it
+
+No language rule changes. When a test file did not check, `actus test` put
+`error:` in front of the rendered diagnostic, so the line read
+`error: ./tests/x.act: error[E1069] at 3:31: unknown verb ...`, and a module
+whose test files did not load added `cannot load module <path>:` as well
+(BUG-0185). The diagnostic already names its file, its code and its position;
+the text in front of it only repeated that an error happened.
+
+- [REQ-CLI-0031] When `actus test` stops before it runs a test because a file
+  does not check (it does not parse, its module or test directory does not
+  load, its test layout is wrong, or it fails analysis), it prints each
+  diagnostic once, in the form `actus check` prints it for the same path:
+  `<path>: error[<code>] at <line>:<column>: <message>`, with nothing in front.
+  A failure that is not a diagnostic keeps the form `error: <message>`. The
+  closing `actus explain` hint and the exit status 1 are unchanged.
+  `actus test` has no `--format json`, so there is no JSON form to keep in
+  step.
+
+## 2026-12-09: a `--file` of `actus test` that selects nothing is an error
+
+No language rule changes. `actus test --file <path>` with a path that does not
+exist, or that is not a test file of the project, selected no test and still
+reported `test result: ok. 0 passed`, so a mistyped path looked like a passing
+run (BUG-0186). `--file` stays a substring filter on the path of a test file
+from the project root (ADR-0121).
+
+- [REQ-CLI-0032] `actus test --file <path>` selects at least one test file of
+  the project, or the command stops before it builds anything, prints
+  `` error: `--file <path>` selects no test: <reason> `` on standard error and
+  exits with status 2, as for any other argument that is refused
+  (REQ-CLI-0024). The reason is that `<path>` does not exist, that it is
+  outside the project, or that it is not a test file of the project. A
+  `<path>` that exists inside the project, written from the project root, with
+  `./` or as an absolute path, is matched as its path from the project root,
+  so all three spellings select the same test file. The positional filter and
+  `--module` still select from the test files that `--file` selects, and may
+  leave no test.
+
+## 2026-12-09: `actus new` and `actus init` take their options in any order
+
+No language rule changes. `actus new --lib geo` was refused as an unknown
+option while `actus new geo --lib` worked (BUG-0188). The parser was fixed
+with the library packages of 0.4.0 (ADR-0140) without a rule; this note gives
+it one.
+
+- [REQ-CLI-0033] `actus new <name>` takes its options (`--lib`,
+  `--runtime <profile>`, `--vcs <kind>`, `--no-git`) before or after `<name>`,
+  and an option with a value keeps its value next to it; `actus init` takes the
+  same options in any order and no name. An unknown option, a second name (a
+  name for `init`) or a missing name for `new` is an error on standard error
+  with exit status 2, and no project is created.

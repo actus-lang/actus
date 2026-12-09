@@ -160,14 +160,16 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
         let ok_block = self.allocate_block();
         let error_block = self.allocate_block();
         let continuation = self.allocate_block();
+        let mut ok_instructions = self.release_discarded_try_payload(source, span)?;
+        ok_instructions.push(BackendInstruction::Jump {
+            target: continuation,
+            arguments: Vec::new(),
+            span,
+        });
         self.blocks.push(BackendBlock {
             parameters: Vec::new(),
             id: ok_block,
-            instructions: vec![BackendInstruction::Jump {
-                target: continuation,
-                arguments: Vec::new(),
-                span,
-            }],
+            instructions: ok_instructions,
         });
         self.blocks.push(BackendBlock {
             parameters: Vec::new(),
@@ -179,15 +181,27 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
         let continuation_block =
             self.lower_block_in_scope(continuation, &continuation_block, fallthrough)?;
         self.blocks.push(continuation_block);
-        instructions.push(BackendInstruction::Branch {
-            condition,
-            then_block: ok_block,
-            else_block: error_block,
-            then_arguments: Vec::new(),
-            else_arguments: Vec::new(),
-            span,
-        });
+        append_try_condition_branch(&mut instructions, condition, ok_block, error_block, span);
         Ok(BackendBlock { parameters: Vec::new(), id, instructions })
+    }
+
+    /// The instructions of the `Ok` path of the `?` statement at `span`
+    /// whose operand is `source`: the payload that no binding receives is
+    /// released when the analyzer recorded it as a temporary, and nothing
+    /// is done for a payload that holds no resource.
+    /// REQ-CLEAN-0083, BUG-0221: the `Ok` payload of a `?` statement is released at the end of the
+    /// statement.
+    pub(super) fn release_discarded_try_payload(
+        &mut self,
+        source: super::BackendValueId,
+        span: crate::lexer::SourceSpan,
+    ) -> Result<Vec<BackendInstruction>, BackendContractError> {
+        if !self.provider.is_temporary(span) {
+            return Ok(Vec::new());
+        }
+        let (mut instructions, payload, _) = self.lower_try_payload(source, span)?;
+        self.provider.release_temporary(span, payload, &mut instructions);
+        Ok(instructions)
     }
 
     pub(super) fn lower_try_return_statement(

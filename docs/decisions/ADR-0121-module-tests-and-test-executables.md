@@ -139,7 +139,8 @@ A test is named by its directory and verb: `ie::persistence::accepts_header`
 for a module test and `tests::accepts_header` for a project test. Names are
 unique because a directory has one namespace. `FILTER`, `--module`, `--file`,
 `--exact` and `--list` keep their meaning; `--module ie::persistence` selects
-that module's tests, and `--file` matches the test file's path.
+that module's tests, and `--file` matches the test file's path. A `--file`
+that selects no test file is an error (2026-12-09, REQ-CLI-0032 in ADR-0127).
 
 ## Consequences
 

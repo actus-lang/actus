@@ -70,7 +70,9 @@ fn lower_regular_option_constructor(
     let (discriminant, payload) = match method {
         "None" if arguments.is_empty() => (1, None),
         "Some" if arguments.len() == 1 => {
-            (0, Some(provider.lower_expression(&arguments[0].expression, instructions)?))
+            let payload = provider.lower_expression(&arguments[0].expression, instructions)?;
+            let declared = option_type.arguments.first();
+            (0, Some(coerce_payload(provider, payload, declared, span, instructions)?))
         }
         _ => return Err(unsupported(span, "invalid Option constructor")),
     };
@@ -179,10 +181,9 @@ fn lower_result_constructor(
         return construct_result_unit(provider, result_type, discriminant, span, instructions);
     }
     let payload = provider.lower_expression(&argument.expression, instructions)?;
-    let declared_view = result_type
-        .arguments
-        .get(discriminant as usize)
-        .is_some_and(|declared| declared.reference_role.is_some());
+    let declared = result_type.arguments.get(discriminant as usize);
+    let payload = coerce_payload(provider, payload, declared, span, instructions)?;
+    let declared_view = declared.is_some_and(|declared| declared.reference_role.is_some());
     let payload_type = if declared_view {
         BackendValueType::Pointer
     } else {
@@ -199,6 +200,21 @@ fn lower_result_constructor(
         span,
         instructions,
     )
+}
+
+/// The payload `value` at the declared payload type `declared` of its variant: an integer is
+/// widened or narrowed to it, and an unsuffixed integer literal that fits is written at that type
+/// (ADR-0052), so the whole payload slot holds the value. Any other payload is left as it is.
+/// REQ-TYPE-0029, BUG-0222: a literal payload takes the declared width of the payload.
+pub(super) fn coerce_payload(
+    provider: &mut SharedExpressionProvider<'_>,
+    value: BackendValueId,
+    declared: Option<&TypeName>,
+    span: SourceSpan,
+    instructions: &mut Vec<BackendInstruction>,
+) -> Result<BackendValueId, BackendContractError> {
+    let target = declared.and_then(|declared| provider.backend_value_type(declared));
+    provider.coerce_value_to_type(value, target, span, instructions)
 }
 
 pub(super) fn lower_result_constructor_payload(

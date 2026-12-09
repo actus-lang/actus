@@ -1,4 +1,5 @@
 use super::*;
+use crate::codegen::shared_lowering::aggregate_assignment::assign_aggregate_loan;
 
 impl BackendExpressionProvider for SharedExpressionProvider<'_> {
     fn lower_unit_call(
@@ -86,6 +87,10 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
         self.binding_value(name)
     }
 
+    fn is_aggregate_loan(&self, name: &str) -> bool {
+        self.aggregate_loan_parameter(name).is_some()
+    }
+
     fn snapshot_bindings(&self) -> std::collections::BTreeMap<String, BackendValueId> {
         state::snapshot_bindings(self)
     }
@@ -146,6 +151,19 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
         instructions: &mut Vec<BackendInstruction>,
     ) -> Result<(), BackendContractError> {
         cleanup::emit_return_exit(self, span, instructions)
+    }
+
+    fn is_temporary(&self, span: SourceSpan) -> bool {
+        self.exits.is_some_and(|exits| exits.temporary(span).is_some())
+    }
+
+    fn release_temporary(
+        &mut self,
+        span: SourceSpan,
+        value: BackendValueId,
+        instructions: &mut Vec<BackendInstruction>,
+    ) {
+        cleanup::track_temporaries(self, span, value, instructions);
     }
 
     fn emit_loop_cleanup(
@@ -222,14 +240,7 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
         let value = self.materialize_aggregate_assignment(value, span, instructions)?;
         let value = state::retype_assigned_literal(self, name, value, instructions);
         if let Some((destination, layout)) = self.aggregate_loan_parameter(name) {
-            crate::codegen::shared_lowering::aggregate_assignment::assign_aggregate_loan(
-                self,
-                destination,
-                value,
-                layout,
-                span,
-                instructions,
-            )?;
+            assign_aggregate_loan(self, destination, value, layout, span, instructions)?;
             return Ok(());
         }
         cleanup::emit_replacement(self, span, instructions);

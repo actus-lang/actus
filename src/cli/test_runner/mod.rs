@@ -3,6 +3,7 @@ mod dispatcher;
 mod executable;
 mod execution;
 mod failure;
+mod file_selection;
 mod layout;
 mod output;
 mod process;

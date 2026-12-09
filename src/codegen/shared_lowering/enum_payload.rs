@@ -5,6 +5,7 @@ use super::super::{
     BackendAggregateField, BackendContractError, BackendEnumLayout, BackendExpressionProvider,
     BackendInstruction, BackendValueId, BackendValueType,
 };
+use super::constructors::coerce_payload;
 use super::errors::unsupported;
 use super::expression::SharedExpressionProvider;
 
@@ -115,7 +116,10 @@ fn lower_named_enum_payload(
         let [argument] = arguments else {
             return Err(unsupported(span, "named enum constructors require exactly one payload"));
         };
-        return Ok(Some(provider.lower_expression(&argument.expression, instructions)?));
+        let value = provider.lower_expression(&argument.expression, instructions)?;
+        let declared = fields.first().map(|field| &field.ty);
+        let value = coerce_payload(provider, value, declared, span, instructions)?;
+        return Ok(Some(value));
     }
     let payload_layout = layout
         .payload

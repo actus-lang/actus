@@ -72,6 +72,13 @@ pub trait BackendExpressionProvider {
 
     fn set_binding_value(&mut self, _name: &str, _value: BackendValueId) {}
 
+    /// Whether `name` is an `ins` parameter that holds an aggregate on loan:
+    /// its value is the address of the caller's storage, which an assignment
+    /// writes through and a loop must not copy.
+    fn is_aggregate_loan(&self, _name: &str) -> bool {
+        false
+    }
+
     fn binding_value(&self, _name: &str) -> Option<BackendValueId> {
         None
     }
@@ -149,6 +156,23 @@ pub trait BackendExpressionProvider {
         _instructions: &mut Vec<BackendInstruction>,
     ) -> Result<(), BackendContractError> {
         Ok(())
+    }
+
+    /// Whether the analyzer recorded the value of the expression at `span` as
+    /// a temporary that no binding receives (ADR-0125).
+    fn is_temporary(&self, _span: SourceSpan) -> bool {
+        false
+    }
+
+    /// Releases `value`, the temporary that the expression at `span` produced
+    /// and that this expression is also the last reader of, as the
+    /// analyzer's release of that temporary says (ADR-0125).
+    fn release_temporary(
+        &mut self,
+        _span: SourceSpan,
+        _value: BackendValueId,
+        _instructions: &mut Vec<BackendInstruction>,
+    ) {
     }
 
     fn drop_binding(

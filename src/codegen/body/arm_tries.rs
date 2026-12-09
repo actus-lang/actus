@@ -149,9 +149,11 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
     /// `expression` produces: the `Err` path returns it from the verb after the
     /// cleanup planned for the `?` at `span`, and the `Ok` path enters a new
     /// block that receives the payload and binds it to `owner` when there is
-    /// one; `tail` then continues in that block.
+    /// one, or releases it there when there is none; `tail` then continues in
+    /// that block.
     /// REQ-CLEAN-0050, BUG-0218: the payload the new block receives keeps the nominal type of the
     /// payload, so the owner it is bound to is released by that type.
+    /// REQ-CLEAN-0083, BUG-0221: the payload of a `?` statement of the arm is released.
     fn split_arm_try(
         &mut self,
         tail: &mut ArmTail,
@@ -169,7 +171,7 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
         let ok_block = self.allocate_block();
         let error_block = self.allocate_block();
         let next = self.allocate_block();
-        let mut ok_instructions = Vec::new();
+        let mut ok_instructions;
         let mut parameters = Vec::new();
         let mut arguments = Vec::new();
         let mut instructions = Vec::new();
@@ -183,6 +185,8 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
             parameters.push(BackendBlockParameter { value: received, ty: payload_type, span });
             arguments.push(BackendEdgeArgument { value: payload, ty: payload_type, span });
             self.provider.bind_owner(name, received, declared_type, span, &mut instructions)?;
+        } else {
+            ok_instructions = self.release_discarded_try_payload(source, span)?;
         }
         ok_instructions.push(BackendInstruction::Jump { target: next, arguments, span });
         self.blocks.push(BackendBlock {

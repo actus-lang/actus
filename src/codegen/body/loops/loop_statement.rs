@@ -124,6 +124,18 @@ impl<P: super::super::BackendExpressionProvider> BodyLowering<'_, P> {
             .iter()
             .map(|binding| self.provider.allocate_value(binding.ty))
             .collect::<Vec<_>>();
+        let storage = self.copy_carried_storage(carried, &header_values, span);
+        let mut instructions = storage.instructions;
+        instructions.push(BackendInstruction::Jump {
+            target: body_id,
+            arguments: storage
+                .values
+                .iter()
+                .zip(carried)
+                .map(|(value, binding)| BackendEdgeArgument { value: *value, ty: binding.ty, span })
+                .collect(),
+            span,
+        });
         let header = BackendBlock {
             parameters: header_values
                 .iter()
@@ -135,19 +147,7 @@ impl<P: super::super::BackendExpressionProvider> BodyLowering<'_, P> {
                 })
                 .collect(),
             id: header_id,
-            instructions: vec![BackendInstruction::Jump {
-                target: body_id,
-                arguments: header_values
-                    .iter()
-                    .zip(carried)
-                    .map(|(value, binding)| BackendEdgeArgument {
-                        value: *value,
-                        ty: binding.ty,
-                        span,
-                    })
-                    .collect(),
-                span,
-            }],
+            instructions,
         };
         LoopState { header_id, body_id, continuation_id, header, body_values, exit_values }
     }

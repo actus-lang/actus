@@ -1,6 +1,8 @@
 use std::collections::HashMap;
 
-use crate::ast::{ExternalVerbDecl, Program, TopLevelDecl, TypeIdentity, TypeName, VerbDecl};
+use crate::ast::{
+    ExternalVerbDecl, PerformDecl, Program, TopLevelDecl, TypeIdentity, TypeName, VerbDecl,
+};
 use crate::semantic::{GenericInstance, TypeSubstitution};
 
 use super::type_names::canonical_type_name;
@@ -33,31 +35,52 @@ pub(crate) fn specialize_program(
                 }
             }
             TopLevelDecl::Verb(verb) => {
-                let substitution = TypeSubstitution::for_type(
-                    &verb.name,
-                    &[],
-                    &[],
-                    crate::lexer::SourceSpan::new(0, 0),
-                )
-                .map_err(|error| {
-                    BackendEmitError(format!(
-                        "call specialization failed: {}",
-                        crate::diagnostics::render_unlocated_semantic_error(&error)
-                    ))
-                })?;
-                let substitution = substitution
-                    .with_call_bindings(&call_bindings)
-                    .with_call_site_bindings(&call_site_bindings);
-                declarations.push(TopLevelDecl::Verb(VerbDecl {
-                    body: specialize_block(&verb.body, &substitution),
-                    ..verb.clone()
-                }));
+                let calls = (&call_bindings, &call_site_bindings);
+                declarations.push(TopLevelDecl::Verb(specialize_calls_in(verb, calls)?));
+            }
+            TopLevelDecl::Perform(perform) if !perform.module_import => {
+                let calls = (&call_bindings, &call_site_bindings);
+                let methods = perform
+                    .methods
+                    .iter()
+                    .map(|method| match method.generic_parameters.is_empty() {
+                        true => specialize_calls_in(method, calls),
+                        false => Ok(method.clone()),
+                    })
+                    .collect::<Result<_, _>>()?;
+                declarations
+                    .push(TopLevelDecl::Perform(PerformDecl { methods, ..perform.clone() }));
             }
             other => declarations.push(other.clone()),
         }
     }
     let declarations = super::specializations::unique_instances(declarations, &external_instances);
     Ok(Program { file_metadata: program.file_metadata.clone(), declarations })
+}
+
+/// The bindings of the generic calls of a body to their specializations: by
+/// callee name, and by callee name and call span.
+type CallBindings<'a> = (&'a HashMap<String, String>, &'a HashMap<(String, usize, usize), String>);
+
+/// BUG-0230: the non-generic verb or performed method `verb`
+/// with each generic call of its body bound to the specialization it calls.
+/// A performed method, such as a drop contract, calls a specialization like
+/// any verb does.
+fn specialize_calls_in(
+    verb: &VerbDecl,
+    (call_bindings, call_site_bindings): CallBindings<'_>,
+) -> Result<VerbDecl, BackendEmitError> {
+    let substitution =
+        TypeSubstitution::for_type(&verb.name, &[], &[], crate::lexer::SourceSpan::new(0, 0))
+            .map_err(|error| {
+                BackendEmitError(format!(
+                    "call specialization failed: {}",
+                    crate::diagnostics::render_unlocated_semantic_error(&error)
+                ))
+            })?
+            .with_call_bindings(call_bindings)
+            .with_call_site_bindings(call_site_bindings);
+    Ok(VerbDecl { body: specialize_block(&verb.body, &substitution), ..verb.clone() })
 }
 
 pub(crate) fn expand_generic_instances(

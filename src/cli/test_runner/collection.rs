@@ -233,9 +233,9 @@ fn compile_directory(
         TestScope::Module(module_path) => {
             let paths = files.iter().map(|file| file.path.clone()).collect();
             let resolver = resolver.clone().with_module_tests(module_path, paths);
-            let unit = load_module_unit(&resolver, module_path).map_err(|error| {
-                fail(error).prefixed(&format!("cannot load module `{module_path}`: "))
-            })?;
+            // The diagnostic names the files of the module, so nothing is put
+            // in front of it.
+            let unit = load_module_unit(&resolver, module_path).map_err(fail)?;
             validate_plan_scopes(std::slice::from_ref(&unit)).map_err(fail)?;
             let mut program = unit.implementation().clone();
             remove_internal_module_imports(&mut program, module_path);
@@ -418,7 +418,14 @@ fn raw_test_matches(name: &str, module: &str, relative_path: &Path, options: &Te
         && options
             .file
             .as_deref()
-            .is_none_or(|file| matches(file, &relative_path.to_string_lossy()))
+            .is_none_or(|file| file_matches(file, relative_path, options.exact))
+}
+
+/// True when `--file <file>` selects the test file at `relative_path`, its
+/// path relative to the project root: by substring, or exactly with `--exact`.
+pub(super) fn file_matches(file: &str, relative_path: &Path, exact: bool) -> bool {
+    let candidate = relative_path.to_string_lossy();
+    if exact { candidate == file } else { candidate.contains(file) }
 }
 
 fn test_names(program: &Program) -> Vec<String> {

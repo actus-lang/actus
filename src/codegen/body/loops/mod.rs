@@ -3,6 +3,7 @@ mod loop_statement;
 mod lowering;
 mod range_setup;
 mod state;
+mod storage;
 
 use super::BackendBlockId;
 use state::LoopValues;

@@ -140,7 +140,11 @@ that last reads it has been evaluated:
 - the result of a call that a statement discards (`make();`, also in a branch)
   is released at the end of that statement;
 - a call that a field or an element is read from (`pair().a.id`,
-  `filled()[0u32]`) is released after the outermost read of the path.
+  `filled()[0u32]`) is released after the outermost read of the path;
+- [REQ-CLEAN-0083] the `Ok` payload of a `?` that a statement discards
+  (`load()?;`, also in a loop, a nested block or the arm of a conditional
+  value) is released at the end of that statement, on the `Ok` path only: the
+  `Err` path hands the error on and has no payload to release.
 
 [REQ-CLEAN-0041] The analyzer records each temporary with the expression after
 which it is released; code generation keeps the temporary's value until then
@@ -257,6 +261,45 @@ some values, for example behind an `if` on a field of `self`, is rejected as
 well: whether an ending ends follows from the text, not from the values, for
 the same reason that drop flags are rejected below.
 
+### 2026-12-09: a generic verb on the path of a drop contract (bugs #229, #230)
+
+The walk of REQ-CLEAN-0052 entered a generic verb as it is declared, with
+its type parameters, and did not enter at all a generic verb whose call
+writes its type arguments (`consume[Node](...)`). A drop contract of `Node`
+that writes `consume[Node](x: dat Node { id: 2, });`, where
+`verb consume[T](dat x: T) { }`, was therefore accepted by `actus check`.
+The model decides. The new `Node` takes part in the action `consume` as
+`dat`: it is handed over, and `consume` releases its `dat` participant at
+its end. So an owner of `Node` ends inside the action that is ending a
+`Node`, exactly as when the contract hands it to `verb sink(dat t: Node)`.
+That the verb calls its participant's type `T` does not change which
+participant it is or what happens to it.
+
+The walk now enters a generic verb with the type arguments of the call that
+reaches it, read through the caller's own type arguments when the caller is
+generic too, and compares the released types after substitution. These
+programs are rejected with `E1157`: the contract hands a new `Node` to a
+generic verb that releases it, with the type argument written or inferred,
+directly or through a verb it calls (`again` in the message); the generic
+verb hands it on to another generic verb or keeps it in a `Box[T]` that it
+releases; the contract hands a `Box[Node]` to one; and the contract calls,
+with its type arguments written, a generic verb whose body ends a `Node`
+(`spawn[Int](x: abs 1)`), which the inferred spelling `spawn(x: abs 1)`
+already was. Lending is not a release: `look[Node](x: abs self)` and
+`mend[Node](x: ins self)` stay valid, and so does handing a generic verb an
+owner of another type. A generic verb that calls itself with its argument
+wrapped (`grow[Box[T]]` inside `grow[T]`) is entered once more from inside
+itself and no further: each further round releases the values of the round
+before it wrapped in the same declarations, so it ends no declaration that
+the first two rounds do not, and the search ends.
+
+None of these programs ran. Code generation bound the generic calls of
+verbs to their specializations but not those of performed methods, so a
+drop contract or another role method that called a generic verb stopped
+the build with an internal error (bug #230). It now binds them in performed
+methods as in verbs, so a drop contract that hands a generic verb an owner
+of another type builds and runs, and its argument is released once.
+
 ### Rejected alternative: drop flags
 
 A run-time flag per value would accept programs that move a value on some
@@ -322,3 +365,38 @@ value of the `else` block. The program above, the same with the `?` in a
 middle arm, and `erg x = if f { 1 } else if flag()? { 2 } else { 3 };` are
 accepted; each yields the value of the arm that ran, and a `?` returns early
 with the exit list planned for it.
+
+### 2026-12-09: the payload of a `?` statement was never released (bug #221)
+
+`load()?;` takes part in the verb as an action whose result no participant
+receives: on the `Ok` path the payload is a fresh owner that no binding takes,
+exactly as the result of `make();` is. The lowering of a `?` statement jumped
+on without releasing it, so an owned payload (a `Buffer`, a struct holding one,
+a type with a drop contract) leaked on both back ends, and a drop contract of
+the payload never ran. The analyzer now records that payload as a temporary of
+the statement (REQ-CLEAN-0083), and code generation releases it at the end of
+the statement on the `Ok` path, in a block, a loop and the arm of a conditional
+value alike. A payload that holds no resource (a scalar) is not a temporary
+and nothing changes for it. Because the payload is now released, a verb that
+a drop contract reaches and that discards a `?` payload of the contract's own
+type is rejected with `E1157` (REQ-CLEAN-0052), as the same verb is already
+rejected when it writes `make();` or `erg n = load()?;`.
+
+### 2026-12-09: a type parameter was taken for the contract's type (bug #223)
+
+The release walk of REQ-CLEAN-0052 read the payloads of `Result[T, E]`, the
+fields of a generic struct and the payloads of a generic enum as they are
+declared, with their parameters, and compared types by spelling. A drop
+contract of a program type named `T` that ends a `Result[Int, Int]` was then
+rejected with `E1157`: the walk met the parameter `T` of `Result` and took it
+for the program's `T`. The same held for `E`, for the parameters of `Option`,
+and for a program type spelled like a parameter of a generic type of the
+program. The model decides what ends: the participant that ends inside the
+contract is a `Result[Int, Int]`, and the values its end releases are two
+`Int`s; no owner of `T` takes part. The walk now reads the parts of a generic
+type with its arguments in place of its parameters, a type parameter names no
+declaration, and types are compared by their canonical identity (ADR-0108,
+ADR-0141), so a `T` of another module is another type. Such contracts are
+accepted. A value whose type arguments hold the contract's own type, such as
+`Result[T, Int]`, `Option[T]` or `Box[T]`, still ends a `T` and is still
+rejected.

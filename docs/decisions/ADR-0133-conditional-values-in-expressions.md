@@ -189,3 +189,37 @@ tests/conditional_values_cli.rs cite.
   code generation".
 - **Reject every conditional value outside a binding.** It would reject forms
   that are correct today, such as `1 + if ...` with calls.
+
+## 2026-12-09: a `return` in an arm of a `case` value (bug #225)
+
+A `case` value with a block arm that returns, such as
+`erg x: Result[u8, Int] = case c { true => { return Ok(7); }, false => Ok(3), };`
+in a verb that returns `Result[i64, Int]`, was rejected by `check` with
+`E1026`: the `Ok` of the `return` was built at the type of the `case` instead
+of the verb's return type. A `return` leaves the verb whatever arm it stands
+in, so the arm takes no part in the value of the `case`, and its `return`
+hands the verb's result over. The normalization now builds it at the verb's
+return type (ADR-0136, REQ-TYPE-0015, REQ-CG-0015), so the conditional value
+is accepted in that position as REQ-CG-0011 says, and the lowering, which
+already treated such an arm as one that diverges, runs it on both back ends.
+
+## 2026-12-09: an arm of a conditional value that leaves (bug #226)
+
+`erg x: Result[u8, Int] = if c { return Ok(7); } else { Ok(3) };` passed
+`check` and stopped code generation with "if value branch requires a tail
+expression" on both back ends. The lowering of an `if` value accepted an arm
+without a value only as the `else` arm of an owner and only when it ended with
+`return`; the `then` arm, an arm of an `else if` chain, and an arm that ended
+with `break` or `continue` were lowered as arms with a value. The `case` value
+had the same gap for an arm that ends with `break` or `continue`, with "case
+value block requires a tail expression". In the role model the arm that leaves
+the verb or the loop is an alternative that does not take part in the value:
+when it is taken, its exit acts and the conditional hands nothing over; when
+it is not taken, it runs nothing (REQ-CG-0009). Every arm of an `if` value or a
+`case` value whose last statement is `return`, `break` or `continue` is now
+lowered as such an exit, from the state the scalars had before the
+conditional, and only the other arms meet at the merge (REQ-CG-0010,
+REQ-CG-0011). The forms covered are an `if` value in an owner, an assignment,
+an operand, an `else if` chain and the arm of another conditional value.
+Newly built: these programs, which `check` already accepted. No program
+changes from accepted to rejected.

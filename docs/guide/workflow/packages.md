@@ -47,7 +47,7 @@ Another package never reads `lib.act`. It imports the modules by their names.
 
 Create a library with `actus new <name> --lib`, or with `actus init --lib` in
 the current directory. (`--no-git` leaves out the git repository that
-`actus new` otherwise creates.)
+`actus new` otherwise creates.) The options may come before or after the name.
 
 ```text
 $ actus new wire --lib --no-git

@@ -112,3 +112,68 @@ reverse.
 
 Rejected. One node for a value and for a rejected call keeps every reader
 deciding which one it holds, which is the second path this decision removes.
+
+## 2026-12-09: a contextual `Ok` or `Err` in the arm of an `if` value (bug #224)
+
+`return if c { Ok(5) } else { Err(2) };` was accepted by the analysis and
+failed in code generation on both back ends with the internal error "unit call
+`Ok` cannot produce a value". The normalization that builds a contextual `Ok`
+and `Err` as `Expr::Constructor` (REQ-TYPE-0015, REQ-CG-0015) passed the
+expected type into a `return`, an owner's initializer, a verb's argument and
+the arms of a `case` value, but not into the arms of an `if` value, into a
+value assigned to a binding, or into the arms of an `else if` statement, so an
+`Ok` there reached the back end as a call of a verb named `Ok`. The arm of an
+`if` value yields the value the whole `if` takes part with, so its `Ok` or
+`Err` is now built at the type that place expects, as in a `case` arm; a
+`return` inside such an arm, and in the arms of an `else if` statement, expects
+the verb's own return type; a value assigned to a binding is built at the
+binding's type. No program changes from accepted to rejected or back. A
+rejected payload in these places is now reported with `E1043`, the code that a
+mismatched payload in a `return` already had, instead of `E1025`.
+
+## 2026-12-09: a `return` in a block arm of a `case` value (bug #225)
+
+`erg x: Result[u8, Int] = case c { true => { return Ok(7); }, false => Ok(3), };`
+in a verb that returns `Result[i64, Int]` was rejected by `check` with `E1026`.
+`check` analyzes the normalized program, and the normalization passed the type
+the `case` is expected to be to every statement of a block arm, so the `Ok` of
+the `return` was built as a `Result[u8, Int]`. In the role model a `return`
+ends the verb's own action: whatever arm it stands in, the value it hands over
+is the verb's result, so it has the verb's return type. The block arm of a
+`case` value is now normalized like the arm of an `if` value: its value at the
+type of the `case`, every other statement, a `return` included, as a statement
+of the verb (REQ-TYPE-0015, REQ-CG-0015). The same arm with no expected type,
+`erg x = case c { true => { return Ok(7); }, false => 3, };`, built its `Ok`
+at no type and failed in code generation with "unit call `Ok` cannot produce a
+value"; it now builds. Newly accepted: a `return` with a contextual `Ok` or
+`Err` in a block arm of a `case` value whose expected type differs from the
+verb's return type. No program changes from accepted to rejected.
+
+## 2026-12-09: an `Ok` or `Err` assigned to a binding without a declared type (bug #227)
+
+`erg x = pick(c: true); x = Ok(5);` passed `check` and stopped code generation
+with the internal error "unit call `Ok` cannot produce a value". The
+normalization knew the type of a binding only from its annotation, so the
+assigned `Ok` had no expected type and stayed a call. In the role model the
+owner `x` is the participant that receives the value of its initializer; the
+verb it calls declares what it hands over, so that return type is the owner's
+type, and a value later assigned to the owner is built at it. The
+normalization now gives an owner without an annotation the type its
+initializer settles before analysis: the return type of the verb, the generic
+verb (with its generic arguments written or inferred from the types of its
+arguments) or the role method it calls, the type of another binding, a field,
+a struct literal, a constructor, or the first arm of a conditional value whose
+type is settled. A value assigned to a field, and the value of a field in a
+struct literal, are built at the field's declared type, with the generic
+arguments of the struct in place of its parameters, as in
+`G[Int] { r: Ok(1) }` for `struct G[T] { erg r: Result[T, Int], }`
+(REQ-TYPE-0015, REQ-CG-0015). A type that the declarations do not settle is not used, and the
+binding keeps what the normalization knew before.
+
+Newly accepted: an owner without an annotation that reuses the name of an
+annotated owner of another `Result` type whose scope has ended, such as
+`if c { erg x: Result[u8, Int] = Ok(1); drop(x); } erg x = pick(c: true); x = Ok(5);`.
+`check` rejected it with `E1027`, because the normalization kept the type of
+the ended owner. No program changes from accepted to rejected. `Some` is not a
+contextual constructor, so `x = Option[Int].Some(5);` is written in full and
+was not affected.

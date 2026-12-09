@@ -453,3 +453,107 @@ States, for `erg buffer = make(); erg held = Held { b: buffer };`:
 buffer = erg, Active + Frozen     released at the end of its scope
 held   = erg, Active              held.b observes buffer, releases nothing
 ```
+
+## 2026-12-09: a field of type `Result` has a layout (bug #228)
+
+`struct H { erg r: Result[Int, Int], }` declares a holder whose `erg` field
+owns a `Result` participant. The holder is the owner that acts; the field is
+part of it (REQ-OWN-0020) and takes part in every action the holder takes part
+in: it is observed when the holder is passed `abs`, handed over with the holder
+when it is passed `dat`, and replaced by an assignment through the active
+holder (REQ-OWN-0021). Nothing in this is new to the model: a `Result` field is
+an `erg` field like an `Option` field or a field of a declared enum, and
+analysis already accepted it. Code generation did not: the neutral layout
+registry of section 5 had a layout for `Option[T]` and for every declared enum
+but none for `Result[T, E]`, so `erg h = H { r: Result[Int, Int].Ok(5) };`
+passed check and stopped the build with "aggregate `H` has no neutral layout",
+on both back ends. A `Result` held in an enum payload, in an `Option` or in
+another `Result` stopped the build the same way.
+
+[REQ-CG-0022] Every type that analysis accepts as a value stored by value has a
+neutral layout, whether it is a binding, a struct field, an array element or an
+enum payload. `Option[T]` and `Result[T, E]` are laid out like a declared enum:
+a 4-byte discriminant at offset 0, then the largest payload at its own
+alignment, the whole rounded up to the larger of 4 and that alignment. A layout
+is computed with the declarations whose layout is already being computed, so a
+struct that holds itself by value through an `Option` or a `Result` field has
+no layout and the build stops with an error instead of recursing without end.
+
+The program now builds, and the states are those of any `erg` field:
+
+```text
+erg h = H { r: Result[Int, Int].Ok(5) };   h = erg, Active   h.r holds Ok(5)
+h.r = Result[Int, Int].Err(3);             h.r's old payload is released first
+take(h: dat h);                            h = Moved, h.r handed over with h
+```
+
+A `Buffer` in the field's `Ok` is released once: when an assignment replaces
+it, when the holder is handed over, or at the end of the holder's scope
+(REQ-CLEAN-0017, REQ-CLEAN-0018). No program changes its check result.
+
+The note covers the qualified constructor, `Result[Int, Int].Ok(5)`. A
+contextual `Ok(5)` or `Err(2)` written as the value of a field or assigned to a
+field takes the field's type through the rewrite of REQ-CG-0015 since bug #227
+(ADR-0136).
+
+### 2026-12-09: a type parameter was taken for a recursive type (bug #232)
+
+The check of REQ-TYPE-0003 (`E1044`) built its graph of which declaration
+holds which from the spelling of each field and payload type, and it read the
+payloads of `Result[T, E]`, `Option[T]` and of the generic structs and enums of
+the program as they are declared, with their parameters. A struct named `T` or
+`E` that holds a `Result[Int, Int]`, an enum named `E` with a
+`Result[Int, Int]` payload, or a struct `S` that holds a `Box[Int]` of a
+`struct Box[S]` was then rejected as recursive: the walk met the parameter and
+took it for the program type spelled like it. The model decides what a value
+holds: a `T` that holds a `Result[Int, Int]` holds two `Int`s at most, and no
+`T` takes part in it. A type parameter now names no declaration, and the type a
+field or payload names is found by its canonical identity (ADR-0108,
+ADR-0141), so a type of another module is never confused with a type of the
+program that shares its spelling.
+
+The graph was also walked in the order of a hash table, so a cycle of two types
+named one or the other from run to run, and the error pointed at the type the
+walk started from, not at the type it named. The types are now walked in the
+order of their names, and the message names the type at which the cycle closes
+and points at that type's declaration.
+
+### 2026-12-09: a type held through a type argument was not seen (bug #231)
+
+The same check never looked into type arguments, so `struct S { erg o:
+Option[S], }`, a field of type `Result[S, Int]`, a `Box[S]` of a
+`struct Box[T] { item: T, }`, an enum `L` with a payload `Option[L]`, and two
+types `A` and `B` where `A` holds an `Option[B]` and `B` holds an `A` were
+accepted, and code generation then failed on them. In the model a value of
+`S` is a participant whose owner (`erg`) holds every part of it; `Some(s)`
+holds a whole `S` as its part, which holds an `Option[S]` again, so no value
+of `S` is ever complete. REQ-TYPE-0003 rejects it: a definition must stay
+layout-finite.
+
+A type now holds in place each field and payload that is not a view, and, of
+each generic type it holds in place, every type argument whose parameter that
+type holds in place: the arguments are put in place of the parameters.
+`Option[T]` and `Result[T, E]` hold their parameters in place; a generic struct
+holds the parameter of an `erg` or plain field; a parameter that only an `abs`
+field or an `Option[abs T]` mentions is not held in place. A view takes no
+part in the size: `Option[abs S]` holds the address of an `S` that an arena
+owns and the link only observes (`examples/arena_tree.act`), and an `abs`
+field holds an address. Both stay accepted, as before.
+
+An `abs` or `ins` field, or a payload written `abs L`, that names a
+declaration still closes a cycle through it: `struct S { abs o: S, }` and
+`struct W { s: S, } struct S { abs w: W, }` were rejected before and are
+rejected now. Its type arguments are behind the address and are not walked, so
+`struct S { abs o: Option[S], }` stays accepted. Whether a view field that
+names its own type directly should be accepted is a separate decision that
+this fix does not make.
+
+A fixed array `Array[T, N]` holds its `N` elements in place, so under
+REQ-TYPE-0003 its element type counts like a type argument held in place:
+`struct S { erg a: Array[S, 2], }`, `Array[Option[S], 2]`, an enum payload
+`Array[L, 3]`, a `struct Buf[T, N: Usize] { items: Array[T, N], }` used as
+`Buf[S, 2]`, and `Option[Array[S, 2]]`, `Result[Array[S, 2], Int]` or
+`Box[Array[S, 2]]` are rejected with `E1044`. An array of views,
+`Array[abs S, N]` or `Array[Option[abs S], N]`, holds addresses; an `abs`
+field of an array type holds an address; an array of a type that does not
+hold `S` holds no `S`. These stay accepted.
