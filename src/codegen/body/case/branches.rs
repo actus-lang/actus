@@ -70,13 +70,12 @@ fn lower_case_branches<P: BackendExpressionProvider>(
     let mut current_id = id;
     let mut entry_instructions = None;
     for (index, branch) in branches.iter().enumerate() {
-        let (is_last, branch_blocks) = lowering.prepare_case_branch(index, branches.len())?;
+        let branch_blocks = lowering.prepare_case_branch(index, branches.len())?;
         let (following_id, else_block) = lower_case_branch(
             lowering,
             CaseBranchInput {
                 subject,
                 branch,
-                is_last,
                 blocks: branch_blocks,
                 mode,
                 span,
@@ -120,15 +119,13 @@ pub(super) fn lower_case_branch<P: BackendExpressionProvider>(
     let CaseBranchInput {
         subject,
         branch,
-        is_last,
         blocks: (matched_id, following_id, else_block),
         mode,
         span,
         fallthrough,
         preserve_loop_bindings,
     } = input;
-    let (subject_value, matched) =
-        lower_case_condition(lowering, subject, branch, is_last, instructions)?;
+    let (subject_value, matched) = lower_case_condition(lowering, subject, branch, instructions)?;
     instructions.push(BackendInstruction::Branch {
         condition: matched,
         then_block: matched_id,
@@ -158,9 +155,8 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
         &mut self,
         index: usize,
         branch_count: usize,
-    ) -> Result<(bool, CaseBranchBlocks), BackendContractError> {
-        let is_last = index + 1 == branch_count;
-        Ok((is_last, self.allocate_case_branch_blocks(is_last)))
+    ) -> Result<CaseBranchBlocks, BackendContractError> {
+        Ok(self.allocate_case_branch_blocks(index + 1 == branch_count))
     }
 
     fn finish_case_branch(
@@ -334,11 +330,14 @@ fn lower_guarded_case_branch<P: BackendExpressionProvider>(
     lowering.blocks.push(body);
     Ok(BackendBlock { parameters: Vec::new(), id, instructions: guard_instructions })
 }
+/// The subject of a `case` and whether the pattern of `branch` matches it. A
+/// wildcard matches every value wherever it stands: one that is not the last
+/// arm has a guard, which the arm's body block decides (REQ-OWN-0012,
+/// BUG-0240).
 pub(in crate::codegen::body) fn lower_case_condition<P: BackendExpressionProvider>(
     lowering: &mut BodyLowering<'_, P>,
     subject: &Expr,
     branch: &crate::ast::CaseBranch,
-    is_last: bool,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<(BackendValueId, BackendValueId), BackendContractError> {
     match &branch.pattern {
@@ -352,7 +351,7 @@ pub(in crate::codegen::body) fn lower_case_condition<P: BackendExpressionProvide
             )?;
             Ok((subject_value, condition))
         }
-        Pattern::Wildcard { .. } if is_last => {
+        Pattern::Wildcard { .. } => {
             let subject_value = lowering.provider.lower_expression(subject, instructions)?;
             let condition = lowering.provider.lower_expression(
                 &Expr::BoolLiteral { value: true, span: branch.span },
@@ -379,7 +378,6 @@ pub(in crate::codegen::body) fn lower_case_condition<P: BackendExpressionProvide
             });
             Ok((subject_value, condition))
         }
-        _ => Err(unsupported(branch.span, "enum case payload or pattern")),
     }
 }
 

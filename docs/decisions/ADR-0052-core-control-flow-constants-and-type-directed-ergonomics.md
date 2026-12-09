@@ -110,6 +110,33 @@ large aggregate, which owns a heap block of its own, and a niche `Option`,
 which is the pointer itself, are not copied either. Which programs are
 accepted does not change.
 
+#### 2026-12-09: large values across iterations (bugs #244, #237)
+
+```actus
+for erg i in 0 .. 3 { erg y = x; x = make(n: i + 10); t += y.a; }
+```
+
+Each iteration is one action on `x` and `y`: `y` takes the value of `x` (`x`
+is moved), then `x` is given a new value. The value `y` owns takes no part in
+the assignment, so `y.a` reads what `x` held before it, and the program must
+print 22. With a struct of 64 KiB or more it printed 24 on both back ends. The
+header copy of REQ-CG-0023 left large values out, on the ground that a large
+value has a heap block of its own. Two kinds of large value did not:
+
+- A call result lived in the caller's return slot, which the call overwrote on
+  the next iteration, so `y` read the new value. Since bug #236 an owner that
+  takes a large call result copies it into a heap block of its own
+  (REQ-CG-0026, ADR-0125), so every iteration's value has its own block and
+  the header still does not copy large aggregates.
+- An enum lives in its constructor's frame slot whatever its size, so an enum
+  whose payload is 64 KiB or more, a declared enum, an `Option` or a
+  `Result`, read the next iteration's value the same way (bug #237). The header
+  now copies every enum it carries, and the copy of an enum stays in the verb's
+  frame like the enum itself (`AggregateCopy` with `frame`), so it allocates no
+  heap block that nothing would release.
+
+No program changes its check result.
+
 ### Type-directed integer ergonomics without implicit conversion
 
 Typed literals remain explicit and are extended consistently across arithmetic, comparison, indexing, and assignment:

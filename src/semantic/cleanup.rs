@@ -67,6 +67,8 @@ pub struct VerbCleanup {
     pub drops: std::ops::Range<usize>,
     /// Assignments that release the value an owner held, in `replacement_drops`.
     pub replacements: std::ops::Range<usize>,
+    /// Assignments to an owner that held no value, in `reviving_assignments`.
+    pub revivals: std::ops::Range<usize>,
     /// Assignments to a field or an element that release the value the place
     /// held, in `place_replacements`.
     pub places: std::ops::Range<usize>,
@@ -262,6 +264,7 @@ impl Analyzer {
             loops: model.loop_unwind_plans.len()..model.loop_unwind_plans.len(),
             drops: model.explicit_drops.len()..model.explicit_drops.len(),
             replacements: model.replacement_drops.len()..model.replacement_drops.len(),
+            revivals: model.reviving_assignments.len()..model.reviving_assignments.len(),
             places: model.place_replacements.len()..model.place_replacements.len(),
             temporaries: model.temporary_releases.len()..model.temporary_releases.len(),
         };
@@ -272,6 +275,7 @@ impl Analyzer {
     /// analysed, so that it covers every exit list the body produced.
     pub(super) fn end_verb_cleanup(&mut self) {
         let temporaries = self.model.temporary_releases.len();
+        let revivals = self.model.reviving_assignments.len();
         let (scopes, returns, loops, drops, replacements, places) = (
             self.model.cleanup_plans.len(),
             self.model.return_unwind_plans.len(),
@@ -288,6 +292,7 @@ impl Analyzer {
             record.replacements.end = replacements;
             record.places.end = places;
             record.temporaries.end = temporaries;
+            record.revivals.end = revivals;
         }
     }
 

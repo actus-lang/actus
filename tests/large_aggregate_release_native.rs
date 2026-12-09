@@ -1,0 +1,280 @@
+//! The heap block of a large aggregate (64 KiB or more) is released exactly once (ADR-0125,
+//! REQ-CLEAN-0084): by the scope that ends its owner, by an assignment that replaces the value of
+//! an owner that holds it, or by the return that hands it to the caller. Every owner holds a block
+//! of its own (REQ-CG-0026). The old block leaked on every reassignment, a verb leaked the block it
+//! returned from, and a block parameter of a loop, an `if` or a `case` lost track of the block it
+//! carried, so its owner was never released (bug #236). Each program prints what it reads, on
+//! every back end that is built in, natively and under valgrind when it is installed, so a leak, a
+//! double release and a read of freed memory all fail.
+#![cfg(unix)]
+
+use std::fs;
+use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+#[cfg(feature = "llvm")]
+const LLVM: Option<&str> = Some("llvm");
+#[cfg(not(feature = "llvm"))]
+const LLVM: Option<&str> = None;
+#[cfg(feature = "cranelift")]
+const CRANELIFT: Option<&str> = Some("cranelift");
+#[cfg(not(feature = "cranelift"))]
+const CRANELIFT: Option<&str> = None;
+
+/// A number no other call in this test process has used, so tests that run in parallel never
+/// share a temporary file.
+fn unique_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
+fn valgrind_installed() -> bool {
+    Command::new("valgrind").arg("--version").output().is_ok_and(|output| output.status.success())
+}
+
+/// Builds `source` on every back end that is built in, runs it and checks that it prints
+/// `expected` and exits with 0. When valgrind is installed the program runs under it as well,
+/// which exits with 99 on a definite leak or an invalid or uninitialised access; without it the
+/// test says that the valgrind run did not happen.
+fn assert_clean_run(label: &str, source: &str, expected: &str) {
+    let valgrind = valgrind_installed();
+    if !valgrind {
+        eprintln!("NOT RUN under valgrind: valgrind is not installed");
+    }
+    let mut ran = 0;
+    for backend in [LLVM, CRANELIFT].into_iter().flatten() {
+        let root = std::env::temp_dir()
+            .join(format!("actus-large-release-{label}-{backend}-{}", unique_suffix()));
+        let input = root.with_extension("act");
+        let binary = root.with_extension("bin");
+        fs::write(&input, source).expect("write fixture");
+        let build = Command::new(env!("CARGO_BIN_EXE_actus"))
+            .args(["build", input.to_str().unwrap(), "--backend", backend, "--emit", "exe", "-o"])
+            .arg(&binary)
+            .output()
+            .expect("start the build");
+        let _ = fs::remove_file(&input);
+        assert!(
+            build.status.success(),
+            "{label} on {backend}: {}",
+            String::from_utf8_lossy(&build.stderr)
+        );
+        let native = Command::new(&binary).output().expect("run the program");
+        assert_eq!(String::from_utf8_lossy(&native.stdout), expected, "{label} on {backend}");
+        assert_eq!(native.status.code(), Some(0), "{label} on {backend}");
+        if valgrind {
+            assert_valgrind_clean(label, backend, &binary, expected);
+        }
+        let _ = fs::remove_file(&binary);
+        ran += 1;
+    }
+    assert!(ran > 0, "no back end ran");
+}
+
+fn assert_valgrind_clean(label: &str, backend: &str, binary: &std::path::Path, expected: &str) {
+    let output = Command::new("valgrind")
+        .args([
+            "--error-exitcode=99",
+            "--leak-check=full",
+            "--errors-for-leak-kinds=definite",
+            "--track-origins=yes",
+        ])
+        .arg(binary)
+        .output()
+        .expect("start valgrind");
+    assert_eq!(String::from_utf8_lossy(&output.stdout), expected, "{label} on {backend}");
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{label} on {backend}: valgrind reports an error: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+/// A large struct, a generic one, and a verb that returns a large struct.
+const TYPES: &str = "struct L { a: Int, pad: Array[u8, 70000], }\n\
+     struct G[T] { a: T, pad: Array[u8, 70000], }\n\
+     verb make(erg n: Int) -> L { return L { a: n, pad: Array[u8, 70000](), }; }\n\
+     verb make_array(erg n: u8) -> Array[u8, 70000] { erg a: Array[u8, 70000] = \
+     Array[u8, 70000](); a[0] = n; return a; }\n";
+
+/// A program whose `main` runs `body`.
+fn program(body: &str) -> String {
+    format!("{TYPES}verb main() -> Int {{ {body} return 0; }}\n")
+}
+
+/// The block an owner held is released when a literal, a call result or another binding's value
+/// replaces it, for a struct, an array and a generic struct.
+///
+/// REQ-CLEAN-0084, REQ-CLEAN-0021, REQ-CG-0026, BUG-0236
+#[test]
+fn an_assignment_releases_the_block_it_replaces() {
+    for (label, body, expected) in [
+        (
+            "struct-literal",
+            "erg x = L { a: 1, pad: Array[u8, 70000](), }; \
+             x = L { a: 2, pad: Array[u8, 70000](), }; println(int: x.a);",
+            "2\n",
+        ),
+        (
+            "struct-call",
+            "erg x = L { a: 1, pad: Array[u8, 70000](), }; x = make(n: 2); println(int: x.a);",
+            "2\n",
+        ),
+        (
+            "struct-binding",
+            "erg x = make(n: 1); erg z = L { a: 2, pad: Array[u8, 70000](), }; x = z; \
+             println(int: x.a);",
+            "2\n",
+        ),
+        (
+            "array-constructor",
+            "erg x: Array[u8, 70000] = Array[u8, 70000](); x[0] = 1; x = Array[u8, 70000](); \
+             println(int: x[0] as Int);",
+            "0\n",
+        ),
+        (
+            "array-call",
+            "erg x: Array[u8, 70000] = Array[u8, 70000](); x = make_array(n: 3); \
+             println(int: x[0] as Int);",
+            "3\n",
+        ),
+        (
+            "array-binding",
+            "erg x: Array[u8, 70000] = Array[u8, 70000](); \
+             erg z: Array[u8, 70000] = Array[u8, 70000](); z[0] = 2; x = z; \
+             println(int: x[0] as Int);",
+            "2\n",
+        ),
+        (
+            "generic-literal",
+            "erg x = G[Int] { a: 1, pad: Array[u8, 70000](), }; \
+             x = G[Int] { a: 2, pad: Array[u8, 70000](), }; println(int: x.a);",
+            "2\n",
+        ),
+        (
+            "generic-binding",
+            "erg x = G[Int] { a: 1, pad: Array[u8, 70000](), }; \
+             erg z = G[Int] { a: 2, pad: Array[u8, 70000](), }; x = z; println(int: x.a);",
+            "2\n",
+        ),
+    ] {
+        assert_clean_run(label, &program(body), expected);
+    }
+}
+
+/// A verb releases the block of the large value it returns once the value is in the caller's
+/// return slot, and the caller's owner releases its own block.
+///
+/// REQ-CLEAN-0084, REQ-CG-0026, BUG-0236
+#[test]
+fn a_returned_large_value_is_released_once() {
+    for (label, body, expected) in [
+        ("declared", "erg x = make(n: 1); println(int: x.a);", "1\n"),
+        ("read", "println(int: make(n: 4).a);", "4\n"),
+        ("array", "erg x = make_array(n: 5); println(int: x[0] as Int);", "5\n"),
+    ] {
+        assert_clean_run(label, &program(body), expected);
+    }
+}
+
+/// An owner assigned in a loop keeps a block of its own on every iteration: each block is
+/// released once, by the next assignment, by an owner it moved to, or after the loop.
+///
+/// REQ-CLEAN-0084, REQ-CG-0026, REQ-CG-0023, BUG-0236
+#[test]
+fn an_owner_assigned_in_a_loop_releases_each_block_once() {
+    for (label, body, expected) in [
+        (
+            "literal",
+            "erg x = L { a: 1, pad: Array[u8, 70000](), }; \
+             for erg i in 0 .. 3 { x = L { a: i, pad: Array[u8, 70000](), }; } println(int: x.a);",
+            "2\n",
+        ),
+        (
+            "call",
+            "erg x = make(n: 1); for erg i in 0 .. 3 { x = make(n: i); } println(int: x.a);",
+            "2\n",
+        ),
+        (
+            "binding",
+            "erg x = make(n: 1); for erg i in 0 .. 3 { \
+             erg z = L { a: i, pad: Array[u8, 70000](), }; x = z; } println(int: x.a);",
+            "2\n",
+        ),
+        (
+            "array",
+            "erg x: Array[u8, 70000] = Array[u8, 70000](); \
+             for erg i in 0 .. 3 { x = Array[u8, 70000](); x[0] = i as u8; } \
+             println(int: x[0] as Int);",
+            "2\n",
+        ),
+        (
+            "generic",
+            "erg x = G[Int] { a: 1, pad: Array[u8, 70000](), }; \
+             for erg i in 0 .. 3 { x = G[Int] { a: i, pad: Array[u8, 70000](), }; } \
+             println(int: x.a);",
+            "2\n",
+        ),
+        (
+            "moved-in-body",
+            "erg x = L { a: 1, pad: Array[u8, 70000](), }; erg t: Int = 0; \
+             for erg i in 0 .. 3 { erg y = x; x = L { a: i + 10, pad: Array[u8, 70000](), }; \
+             t += y.a; } println(int: t); println(int: x.a);",
+            "22\n12\n",
+        ),
+        (
+            "loop-break",
+            "erg x = make(n: 1); erg n: Int = 0; \
+             loop { x = make(n: n + 5); n += 1; if n > 2 { break; } } println(int: x.a);",
+            "7\n",
+        ),
+    ] {
+        assert_clean_run(label, &program(body), expected);
+    }
+}
+
+/// An owner assigned in a branch of an `if` or a `case` keeps a block of its own after the
+/// branches meet, and an `if` or a `case` value whose arms are literals hands its block over.
+///
+/// REQ-CLEAN-0084, REQ-CG-0026, BUG-0236
+#[test]
+fn an_owner_assigned_in_a_branch_releases_each_block_once() {
+    for (label, body, expected) in [
+        (
+            "if",
+            "erg c: Int = 1; erg x = L { a: 1, pad: Array[u8, 70000](), }; \
+             if c > 0 { x = L { a: 2, pad: Array[u8, 70000](), }; } println(int: x.a);",
+            "2\n",
+        ),
+        (
+            "if-else",
+            "erg c: Int = 0; erg x = L { a: 1, pad: Array[u8, 70000](), }; \
+             if c > 0 { x = L { a: 2, pad: Array[u8, 70000](), }; } \
+             else { x = make(n: 3); } println(int: x.a);",
+            "3\n",
+        ),
+        (
+            "case",
+            "erg c: Int = 2; erg x = L { a: 1, pad: Array[u8, 70000](), }; \
+             case c { 1 => { x = L { a: 2, pad: Array[u8, 70000](), }; }, \
+             _ => { x = make(n: 5); }, }; println(int: x.a);",
+            "5\n",
+        ),
+        (
+            "if-value",
+            "erg c: Int = 1; erg x = make(n: 0); \
+             x = if c > 0 { L { a: 1, pad: Array[u8, 70000](), } } \
+             else { L { a: 2, pad: Array[u8, 70000](), } }; println(int: x.a);",
+            "1\n",
+        ),
+        (
+            "case-value",
+            "erg c: Int = 2; erg x = case c { 1 => L { a: 2, pad: Array[u8, 70000](), }, \
+             _ => L { a: 5, pad: Array[u8, 70000](), }, }; println(int: x.a);",
+            "5\n",
+        ),
+    ] {
+        assert_clean_run(label, &program(body), expected);
+    }
+}

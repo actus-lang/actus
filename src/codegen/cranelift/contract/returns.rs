@@ -79,6 +79,47 @@ fn lower_return_slot(
     {
         return lower_niche_return_slot(module, builder, source, destination, payload_layout);
     }
+    copy_into_return_slot(module, builder, destination, source, layout)?;
+    builder.ins().return_(&[]);
+    Ok(())
+}
+
+/// Returns the owned large aggregate `value`: copies it into the caller's
+/// return slot, then releases the heap block it was in with `release`, which
+/// the verb no longer owns (REQ-CLEAN-0084, BUG-0236).
+pub(super) fn lower_owned_heap_return(
+    module: &mut ObjectModule,
+    builder: &mut FunctionBuilder<'_>,
+    value: BackendValueId,
+    release: crate::codegen::BackendCleanupOperand,
+    state: &super::dispatch::LoweringState<'_>,
+) -> Result<(), BackendEmitError> {
+    let source = state.values.get(&value).copied().ok_or_else(|| {
+        BackendEmitError(format!("Cranelift return-slot value {} is unavailable", value.0))
+    })?;
+    let destination = state
+        .return_slot
+        .ok_or_else(|| BackendEmitError("Cranelift return slot is unavailable".to_owned()))?;
+    copy_into_return_slot(module, builder, destination, source, release.layout)?;
+    super::cleanup::lower_cleanup(
+        module,
+        builder,
+        &crate::codegen::returned_block_action(),
+        Some(release),
+        state.declarations,
+        state.values,
+    )?;
+    builder.ins().return_(&[]);
+    Ok(())
+}
+
+fn copy_into_return_slot(
+    module: &ObjectModule,
+    builder: &mut FunctionBuilder<'_>,
+    destination: cranelift_codegen::ir::Value,
+    source: cranelift_codegen::ir::Value,
+    layout: crate::codegen::BackendLayout,
+) -> Result<(), BackendEmitError> {
     let alignment = u8::try_from(layout.alignment)
         .map_err(|_| BackendEmitError("Cranelift return-slot alignment exceeds u8".to_owned()))?;
     builder.emit_small_memory_copy(
@@ -91,7 +132,6 @@ fn lower_return_slot(
         false,
         MemFlagsData::new(),
     );
-    builder.ins().return_(&[]);
     Ok(())
 }
 

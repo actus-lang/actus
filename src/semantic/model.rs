@@ -231,6 +231,11 @@ pub struct SemanticModel {
     /// Assignments to a live owner: the value the owner held is released
     /// before the new one is stored (ADR-0125). `span` is the assignment's.
     pub replacement_drops: Vec<ExplicitDrop>,
+    /// The spans of the assignments to an owner whose value was moved or
+    /// dropped before them (ADR-0046, REQ-CG-0024). The owner holds no value
+    /// there, and the storage it had may hold the value it moved to another
+    /// owner, so code generation builds the new value in storage of its own.
+    pub reviving_assignments: Vec<crate::lexer::SourceSpan>,
     /// Assignments to a field or an array element that hold an owned value:
     /// the value is released before the new one is stored (ADR-0125).
     pub place_replacements: Vec<super::cleanup::PlaceReplacement>,

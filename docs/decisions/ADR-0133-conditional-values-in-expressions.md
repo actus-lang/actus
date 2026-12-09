@@ -223,3 +223,29 @@ REQ-CG-0011). The forms covered are an `if` value in an owner, an assignment,
 an operand, an `else if` chain and the arm of another conditional value.
 Newly built: these programs, which `check` already accepted. No program
 changes from accepted to rejected.
+
+## 2026-12-09: the guard of an arm of a `case` value (bug #239)
+
+`erg r = case n { 5 if false => 2, _ => 3, };` printed 2 on both back ends. A
+`case` value that a binding or an assignment receives, and so every `case`
+value this ADR hoists into a binding (an operand, an argument, the value of a
+branch of an `if`), was lowered arm by arm on its pattern alone: the guard of
+an arm was never evaluated, and the first arm whose pattern matched was taken.
+A `case` in a `return` or as a statement already honoured the guard. The arm of
+a `case` value now evaluates its guard after binding its payload, as a `case`
+statement does, and a failed guard goes on to the next arm (REQ-OWN-0012); the
+arm that is not taken takes no part in the action (REQ-CG-0009). No language
+rule changes and `check` is unchanged; only the generated code of a guarded arm
+of a `case` value changes.
+
+## 2026-12-09: a guarded wildcard arm that is not the last (bug #240)
+
+`case m { _ if m != busy => 1, _ => 2, }` passed `check` and stopped code
+generation on both back ends with "enum case payload or pattern has no neutral
+lowering contract yet". Code generation matched a wildcard only as the last
+arm; a wildcard that stands before other arms has a guard, and was not lowered
+at all, in a `case` value, a `case` statement, a `return` or a loop. A wildcard
+now matches every subject wherever it stands, and its guard decides whether
+the arm is taken (REQ-PARSE-0001, REQ-OWN-0012), for an integer, an enum with
+or without payloads, an `Option` and a `Result` subject alike. Newly built:
+these programs, which `check` already accepted. No language rule changes.

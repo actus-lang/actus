@@ -97,10 +97,24 @@ impl<P: super::super::BackendExpressionProvider> BodyLowering<'_, P> {
             }
         }
         for (binding, value) in carried.iter().zip(exit_values) {
-            self.provider.set_binding_value(&binding.name, *value);
-            if let Some(type_name) = &binding.nominal_type {
-                self.provider.remember_nominal_type(*value, type_name.clone());
-            }
+            self.bind_carried_value(binding, *value);
+        }
+    }
+
+    /// Binds the carried `binding` to `value`, a block parameter of the loop,
+    /// with the type name and the heap block ownership of its value before
+    /// the loop.
+    pub(in crate::codegen::body) fn bind_carried_value(
+        &mut self,
+        binding: &super::CarriedBinding,
+        value: BackendValueId,
+    ) {
+        self.provider.set_binding_value(&binding.name, value);
+        if let Some(type_name) = &binding.nominal_type {
+            self.provider.remember_nominal_type(value, type_name.clone());
+        }
+        if binding.owns_heap_block {
+            self.provider.remember_owned_heap_block(value);
         }
     }
 
@@ -173,10 +187,7 @@ impl<P: super::super::BackendExpressionProvider> BodyLowering<'_, P> {
         });
         self.provider.enter_loop();
         for (binding, value) in carried.iter().zip(body_values) {
-            self.provider.set_binding_value(&binding.name, *value);
-            if let Some(type_name) = &binding.nominal_type {
-                self.provider.remember_nominal_type(*value, type_name.clone());
-            }
+            self.bind_carried_value(binding, *value);
         }
         self.provider.enter_scope(span);
         self.open_scopes.push((span, Some(header_id)));

@@ -183,6 +183,8 @@ impl Analyzer {
     /// REQ-OWN-0049: the assignment makes a moved or dropped binding active again.
     /// REQ-CLEAN-0055: such an assignment releases nothing.
     /// REQ-CLEAN-0068: an arena binding keeps its provenance and the arena it replaces is released.
+    /// REQ-CG-0024: the assignment to a moved or dropped owner is recorded, so that code
+    /// generation builds the new value in storage of its own.
     pub(in crate::semantic) fn replace_owned_value(&mut self, index: usize, span: SourceSpan) {
         let binding = &self.model.bindings[index];
         if !matches!(binding.role, Role::Erg | Role::Dat) {
@@ -200,6 +202,9 @@ impl Analyzer {
         };
         let released = moved_fields.filter(|_| holds_resource);
         let was_owned = matches!(binding.ownership, OwnershipState::Active);
+        if matches!(binding.ownership, OwnershipState::Moved | OwnershipState::Dropped) {
+            self.model.reviving_assignments.push(span);
+        }
         if let Some(moved_fields) = released {
             self.model.replacement_drops.push(crate::semantic::model::ExplicitDrop {
                 binding_index: index,

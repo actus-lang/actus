@@ -152,6 +152,12 @@ fn emit_terminal_instruction(
     instruction: &BackendInstruction,
 ) -> Result<bool, BackendEmitError> {
     match instruction {
+        BackendInstruction::Return { value: Some(value), .. }
+            if let Some(release) = context.function.return_value.returned_block_release(*value) =>
+        {
+            super::returns::emit_owned_heap_return(context, *value, release)?;
+            Ok(true)
+        }
         BackendInstruction::Return { value, .. } => {
             emit_return(
                 context.context,

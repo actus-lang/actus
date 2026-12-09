@@ -57,6 +57,15 @@ pub trait BackendExpressionProvider {
 
     fn copy_value_metadata(&mut self, _source: BackendValueId, _target: BackendValueId) {}
 
+    /// Whether `value` is a large aggregate that owns its heap block (REQ-CG-0026).
+    fn owns_heap_block(&self, _value: BackendValueId) -> bool {
+        false
+    }
+
+    /// Records that `value`, which carries a block owned by the binding it is
+    /// the value of, owns that block, as at a loop's block parameter (REQ-CG-0026).
+    fn remember_owned_heap_block(&mut self, _value: BackendValueId) {}
+
     /// Records that only unsuffixed literals gave `value` its integer type.
     fn mark_literal_typed(&mut self, _value: BackendValueId) {}
 

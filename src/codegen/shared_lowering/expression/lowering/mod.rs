@@ -4,7 +4,7 @@ use super::super::super::{
 };
 use super::super::errors::{expression_span, unsupported};
 use super::SharedExpressionProvider;
-use super::{aggregate, array_ops, calls, case, cleanup, dispatch, state};
+use super::{aggregate, array_ops, calls, case, cleanup, dispatch, heap_blocks, state};
 use crate::ast::{CaseMode, Expr, UnaryOp, VariantPayload};
 use crate::lexer::SourceSpan;
 use crate::semantic::LoopExitKind;

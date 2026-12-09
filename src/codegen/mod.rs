@@ -38,7 +38,8 @@ pub use contract::{
     BackendLayout, BackendModule, BackendParameter, BackendPassingMode, BackendReturn,
     BackendReturnMode, BackendTargetContext, BackendUnsupportedOperation, BackendValueId,
     BackendValueType, RuntimeCheckReporting, lower_semantic_cleanup,
-    lower_semantic_cleanup_with_provider, runtime_check, validate_edge_arguments,
+    lower_semantic_cleanup_with_provider, returned_block_action, runtime_check,
+    validate_edge_arguments,
 };
 
 pub use linker::{LinkerPlan, NativeLinkError, link_object, link_objects};

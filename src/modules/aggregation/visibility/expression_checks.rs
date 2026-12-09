@@ -127,7 +127,9 @@ fn check_expr_with_context(
 }
 
 /// Rejects a private type of the imported unit anywhere in `type_name`,
-/// including nested type arguments such as `Array[Private, 4]`.
+/// including nested type arguments such as `Array[Private, 4]`. The type is
+/// reported at `span`; a type argument at its own span when it lies inside
+/// `span`, at every depth, and at `span` otherwise (BUG-0179).
 fn check_type(
     type_name: &crate::ast::TypeName,
     context: &VisibilityContext<'_>,
@@ -140,7 +142,20 @@ fn check_type(
         context.unit,
         span,
     )?;
-    type_name.arguments.iter().try_for_each(|argument| check_type(argument, context, span))
+    type_name
+        .arguments
+        .iter()
+        .try_for_each(|argument| check_type(argument, context, written_span(argument, span)))
+}
+
+/// The span of `type_name` when the parser recorded it inside `span`, the
+/// span of the expression or statement that writes it; `span` otherwise.
+fn written_span(
+    type_name: &crate::ast::TypeName,
+    span: crate::lexer::SourceSpan,
+) -> crate::lexer::SourceSpan {
+    let inside = span.start <= type_name.span.start && type_name.span.end <= span.end;
+    if inside { type_name.span } else { span }
 }
 
 fn check_call(expression: &Expr, context: &VisibilityContext<'_>) -> Result<(), ModuleError> {
@@ -151,7 +166,10 @@ fn check_call(expression: &Expr, context: &VisibilityContext<'_>) -> Result<(), 
     let verb = callee.split_once('[').map_or(callee.as_str(), |(verb, _)| verb);
     let verb = unqualified(verb, context);
     super::reject_private(verb, context.private_verbs, context.module_path, context.unit, *span)?;
-    for type_name in generic_arguments.iter().chain(resolved_type) {
+    for type_name in generic_arguments {
+        check_type(type_name, context, written_span(type_name, *span))?;
+    }
+    if let Some(type_name) = resolved_type {
         check_type(type_name, context, *span)?;
     }
     for argument in arguments {

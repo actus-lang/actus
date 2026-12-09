@@ -9,6 +9,7 @@ mod cast;
 mod cleanup;
 mod compare;
 mod dispatch;
+mod heap_blocks;
 mod layout;
 mod literals;
 mod lowering;

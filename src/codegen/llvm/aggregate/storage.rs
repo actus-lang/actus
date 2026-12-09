@@ -39,7 +39,8 @@ pub(super) fn emit_aggregate_copy(
     declarations: &BTreeMap<String, FunctionDeclaration>,
     values: &mut BTreeMap<BackendValueId, LLVMValueRef>,
 ) -> Result<bool, BackendEmitError> {
-    let BackendInstruction::AggregateCopy { result, source, layout, .. } = instruction else {
+    let BackendInstruction::AggregateCopy { result, source, layout, frame, .. } = instruction
+    else {
         return Err(BackendEmitError("LLVM aggregate copy expected".to_owned()));
     };
     let source = values.get(source).copied().ok_or_else(|| {
@@ -47,8 +48,11 @@ pub(super) fn emit_aggregate_copy(
     })?;
     let aggregate_type =
         super::super::values::llvm_type(context, BackendValueType::Aggregate { layout: *layout })?;
-    let destination =
-        allocate_aggregate_storage(context, builder, *layout, aggregate_type, declarations)?;
+    let destination = if *frame {
+        frame_storage(builder, *layout, aggregate_type)?
+    } else {
+        allocate_aggregate_storage(context, builder, *layout, aggregate_type, declarations)?
+    };
     if destination.is_null() {
         return Err(BackendEmitError("LLVM failed to allocate aggregate copy".to_owned()));
     }
@@ -64,6 +68,18 @@ pub(super) fn emit_aggregate_copy(
     Ok(false)
 }
 
+/// A slot of the verb's frame for a value of `layout`.
+fn frame_storage(
+    builder: LLVMBuilderRef,
+    layout: crate::codegen::BackendLayout,
+    aggregate_type: LLVMTypeRef,
+) -> Result<LLVMValueRef, BackendEmitError> {
+    let address =
+        crate::codegen::llvm::memory::entry_slot(builder, aggregate_type, c"aggregate.construct")?;
+    unsafe { LLVMSetAlignment(address, layout.alignment) };
+    Ok(address)
+}
+
 fn allocate_aggregate_storage(
     context: LLVMContextRef,
     builder: LLVMBuilderRef,
@@ -72,13 +88,7 @@ fn allocate_aggregate_storage(
     declarations: &BTreeMap<String, FunctionDeclaration>,
 ) -> Result<LLVMValueRef, BackendEmitError> {
     if layout.size < crate::codegen::LARGE_AGGREGATE_THRESHOLD {
-        let address = crate::codegen::llvm::memory::entry_slot(
-            builder,
-            aggregate_type,
-            c"aggregate.construct",
-        )?;
-        unsafe { LLVMSetAlignment(address, layout.alignment) };
-        return Ok(address);
+        return frame_storage(builder, layout, aggregate_type);
     }
     let declaration = declarations
         .get(crate::runtime::AGGREGATE_ALLOCATE_SYMBOL)
