@@ -418,7 +418,14 @@ fn raw_test_matches(name: &str, module: &str, relative_path: &Path, options: &Te
         && options
             .file
             .as_deref()
-            .is_none_or(|file| matches(file, &relative_path.to_string_lossy()))
+            .is_none_or(|file| file_matches(file, relative_path, options.exact))
+}
+
+/// True when `--file <file>` selects the test file at `relative_path`, its
+/// path relative to the project root: by substring, or exactly with `--exact`.
+pub(super) fn file_matches(file: &str, relative_path: &Path, exact: bool) -> bool {
+    let candidate = relative_path.to_string_lossy();
+    if exact { candidate == file } else { candidate.contains(file) }
 }
 
 fn test_names(program: &Program) -> Vec<String> {

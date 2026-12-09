@@ -337,3 +337,23 @@ the text in front of it only repeated that an error happened.
   closing `actus explain` hint and the exit status 1 are unchanged.
   `actus test` has no `--format json`, so there is no JSON form to keep in
   step.
+
+## 2026-12-09: a `--file` of `actus test` that selects nothing is an error
+
+No language rule changes. `actus test --file <path>` with a path that does not
+exist, or that is not a test file of the project, selected no test and still
+reported `test result: ok. 0 passed`, so a mistyped path looked like a passing
+run (BUG-0186). `--file` stays a substring filter on the path of a test file
+from the project root (ADR-0121).
+
+- [REQ-CLI-0032] `actus test --file <path>` selects at least one test file of
+  the project, or the command stops before it builds anything, prints
+  `` error: `--file <path>` selects no test: <reason> `` on standard error and
+  exits with status 2, as for any other argument that is refused
+  (REQ-CLI-0024). The reason is that `<path>` does not exist, that it is
+  outside the project, or that it is not a test file of the project. A
+  `<path>` that exists inside the project, written from the project root, with
+  `./` or as an absolute path, is matched as its path from the project root,
+  so all three spellings select the same test file. The positional filter and
+  `--module` still select from the test files that `--file` selects, and may
+  leave no test.

@@ -291,6 +291,19 @@ The positional filter, `--module`, and `--file` are substring filters by
 default. Add `--exact` when the value must match exactly. `--list` discovers
 and prints the selected canonical test identities without executing them.
 
+`--file` matches the path of a test file from the project root. A file or
+directory of the project may also be written with `./` or as an absolute path.
+A `--file` value that selects no test file stops the run before anything is
+built, with exit status 2 and a message that names the value and says why:
+
+```text
+error: `--file tests/nosuch.act` selects no test: `tests/nosuch.act` does not exist
+```
+
+The other reasons are that the path is outside the project, or that it is a
+file of the project that is not a test file (test files are the `.act` files
+of `tests/` and of the `tests` directory of a module).
+
 ## Test build profiles
 
 Without an option `actus test` builds with the manifest's `[build] profile`,
