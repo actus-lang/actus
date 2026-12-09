@@ -318,3 +318,22 @@ is shown with its module (REQ-DIAG-0020). Signature help and member completion
 follow the module a name is written after (REQ-DIAG-0021, REQ-DIAG-0022), and a
 configuration failure is published on its file (REQ-DIAG-0016, REQ-DIAG-0017).
 The MCP tools already answered by identity and are unchanged.
+
+## 2026-12-09: `actus test` prints a diagnostic as `check` prints it
+
+No language rule changes. When a test file did not check, `actus test` put
+`error:` in front of the rendered diagnostic, so the line read
+`error: ./tests/x.act: error[E1069] at 3:31: unknown verb ...`, and a module
+whose test files did not load added `cannot load module <path>:` as well
+(BUG-0185). The diagnostic already names its file, its code and its position;
+the text in front of it only repeated that an error happened.
+
+- [REQ-CLI-0031] When `actus test` stops before it runs a test because a file
+  does not check (it does not parse, its module or test directory does not
+  load, its test layout is wrong, or it fails analysis), it prints each
+  diagnostic once, in the form `actus check` prints it for the same path:
+  `<path>: error[<code>] at <line>:<column>: <message>`, with nothing in front.
+  A failure that is not a diagnostic keeps the form `error: <message>`. The
+  closing `actus explain` hint and the exit status 1 are unchanged.
+  `actus test` has no `--format json`, so there is no JSON form to keep in
+  step.

@@ -172,9 +172,17 @@ fn load_test_configuration(
 }
 
 /// Prints a failure of the test run before its summary, and records its code.
+/// A failure that renders a diagnostic is printed as `actus check` prints that
+/// diagnostic, once and with nothing in front of it; any other failure is an
+/// `error:` line.
+///
+/// REQ-CLI-0031
 fn report_failure(error: &TestFailure, hint: &ExplainHint) {
-    if let Some(code) = error.code() {
-        hint.note_code(code);
+    match error.code() {
+        Some(code) => {
+            hint.note_code(code);
+            errln!("{error}");
+        }
+        None => errln!("error: {error}"),
     }
-    errln!("error: {error}");
 }

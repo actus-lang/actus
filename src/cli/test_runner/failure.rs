@@ -2,7 +2,9 @@
 //!
 //! A failure that renders a diagnostic carries the diagnostic's code beside
 //! the line, so the closing `actus explain` hint can name it without reading
-//! the rendered text. Every other failure has no code.
+//! the rendered text, and the line is printed as it is, the way `actus check`
+//! prints the diagnostic. Every other failure has no code and is printed
+//! behind `error:`.
 
 use std::fmt;
 
@@ -28,11 +30,6 @@ impl TestFailure {
     /// The same failure with `suffix` after its line.
     pub(super) fn suffixed(self, suffix: &str) -> Self {
         Self { message: format!("{}{suffix}", self.message), code: self.code }
-    }
-
-    /// The same failure with `prefix` in front of its line.
-    pub(super) fn prefixed(self, prefix: &str) -> Self {
-        Self { message: format!("{prefix}{}", self.message), code: self.code }
     }
 }
 

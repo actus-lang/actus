@@ -233,9 +233,9 @@ fn compile_directory(
         TestScope::Module(module_path) => {
             let paths = files.iter().map(|file| file.path.clone()).collect();
             let resolver = resolver.clone().with_module_tests(module_path, paths);
-            let unit = load_module_unit(&resolver, module_path).map_err(|error| {
-                fail(error).prefixed(&format!("cannot load module `{module_path}`: "))
-            })?;
+            // The diagnostic names the files of the module, so nothing is put
+            // in front of it.
+            let unit = load_module_unit(&resolver, module_path).map_err(fail)?;
             validate_plan_scopes(std::slice::from_ref(&unit)).map_err(fail)?;
             let mut program = unit.implementation().clone();
             remove_internal_module_imports(&mut program, module_path);
