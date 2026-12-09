@@ -127,6 +127,6 @@ the side effect is visible to the caller.
 
 ## Hot-path rule
 
-Do not call filesystem verbs from inference, impulse forwarding, neurogenesis,
-coincidence evaluation, or another latency-sensitive path. Use an explicit
+Do not call filesystem verbs from a per-event update loop, a real-time control
+step, or another latency-sensitive path. Use an explicit
 save/commit boundary or a separately scheduled background worker.

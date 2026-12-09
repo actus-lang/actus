@@ -7,14 +7,14 @@ callers that omit a callee's declared effect.
 
 The canonical form groups all effects declared by one verb:
 
-```actus
+```actus fragment
 meta effect("filesystem", "blocking")
 open verb load_manifest(abs path: Path) -> Result[Manifest, IoError] { ... }
 ```
 
 The one-effect form remains valid for compatibility:
 
-```actus
+```actus fragment
 meta effect("filesystem")
 ```
 
@@ -56,7 +56,7 @@ Role methods may declare effects:
 ```actus
 role Writer {
     meta effect("filesystem")
-    verb write(abs self: File) -> Int;
+    verb write(abs self: Self) -> Int;
 }
 
 perform Writer for File {

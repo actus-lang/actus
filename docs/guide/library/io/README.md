@@ -18,8 +18,8 @@ import { open std::io };
 
 verb main() -> Int {
     erg message = Buffer[0];
-    append(message, 72u8);
-    append(message, 105u8);
+    append(handle: ins message, byte: 72u8);
+    append(handle: ins message, byte: 105u8);
     print(buffer: abs message);
     flush();
     return 0;

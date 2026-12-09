@@ -747,7 +747,7 @@ verb main() -> Int {
 - Today: accepted, exit 2 (the two `Header` were merged into one type).
 - Proposed: rejected by the ordinary type mismatch (`wire_work::Header` where
   `wire_home::Header` is expected). This is the one accepted program that
-  changes meaning (D12). The repository, std and twin-e contain no such
+  changes meaning (D12). The repository, std and the downstream application contain no such
   program (see Impact).
 
 ### P8. Path dependencies (projects `s7`, `s8`, `s10`, `s11`)
@@ -839,12 +839,12 @@ passes `check --strict` today; this is the form the repository migrates to.
 - `library/std`: 553 top-level declarations; the 7 names declared in more than
   one file are `extern "C"` declarations with equal contracts or
   target-scoped duplicates, and stay valid (D6). No source change.
-- twin-e (read-only, `~/Projects/twin-e`): 293 `.act` files, one manifest with
+- The downstream application (read-only): 293 `.act` files, one manifest with
   no `[dependencies]`; std is imported as `std::<module>` (61 `open std::io`,
   37 `open std::path`, 24 `open std::fs`, 20 `open std::time`, 4
   `open std::region`, 2 `open std::wire`, 2 `open std::string`, plus 4 plain
   `import std::...`); 1258 top-level declarations, **no duplicate name** and no
-  `extern "C"`. Nothing in twin-e changes outcome or needs migration.
+  `extern "C"`. Nothing in it changes outcome or needs migration.
 - Tests with a path dependency: 17 inline lines in 11 files (`actus_dependencies.rs`
   4, `registry_resolution.rs` 3, `dependency_manifest.rs` 3, `cli_fix.rs`,
   `gate6_console.rs`, `cli_lockfile_policy.rs`, `lockfile_sha256.rs`,

@@ -1,5 +1,10 @@
 # ADR-0001: Native Resource Handle and Cleanup ABI
 
+> Note (2026-12-09): two records carry the number 0001. This file is the
+> native resource handle and cleanup ABI decision;
+> [0001-c-ffi-boundary.md](0001-c-ffi-boundary.md) is the C FFI boundary
+> decision.
+
 - Status: Accepted for Alpha implementation
 - Date: 2026-09-21
 

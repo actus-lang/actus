@@ -59,7 +59,7 @@ struct File {
 }
 
 role Writer {
-    verb write(abs self: File) -> Int;
+    verb write(abs self: Self) -> Int;
 }
 ```
 
@@ -82,7 +82,7 @@ struct File {
 }
 
 role Writer {
-    verb write(abs self: File) -> Int;
+    verb write(abs self: Self) -> Int;
 }
 
 perform Writer for File {
@@ -113,7 +113,7 @@ The receiver role determines what happens to the caller's value:
 
 ```actus
 role Consumer {
-    verb consume(dat self: File);
+    verb consume(dat self: Self);
 }
 
 perform Consumer for File {
@@ -140,7 +140,7 @@ an exclusive receiver:
 ```actus
 perform Drop for File {
     verb drop(ins self: File) {
-        print(self.value);
+        print(int: self.value);
     }
 }
 ```
@@ -175,7 +175,7 @@ the program needs to carry a role value whose concrete type is selected at
 runtime:
 
 ```actus
-verb send(dynamic writer: Writer) -> Int {
+verb send(abs writer: dynamic Writer) -> Int {
     return write(self: abs writer);
 }
 ```
@@ -194,7 +194,7 @@ facade; it does not change ownership or dispatch:
 
 ```actus
 open role Reader {
-    verb read(ins self: Input, ins buffer: Buffer) -> Result[Int, IoError];
+    verb read(ins self: Self, ins buffer: Buffer) -> Result[Int, IoError];
 }
 ```
 

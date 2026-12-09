@@ -1,12 +1,12 @@
-# Phase 27: Native Strings and Readable AIE Output
+# Phase 27: Native Strings and Readable Application Output
 
 Phase 27 makes native Actus string literals reliable in every expression and
 control-flow position, then uses that capability to replace opaque integer
-event codes in the AIE demonstration with deterministic, human-readable
+event codes in the application demonstration with deterministic, human-readable
 output.
 
 The phase is intentionally narrow. It does not redesign the String ABI, add a
-new runtime bridge, or introduce AIE-specific compiler behavior. The existing
+new runtime bridge, or introduce application-specific compiler behavior. The existing
 `DataDescription` string storage and `lower_string()` symbol lookup remain the
 canonical implementation.
 
@@ -29,7 +29,7 @@ control flow.
 
 - String data collection and string lowering use the same literal identity.
 - Collection recursively traverses the complete AST; it does not special-case
-  AIE modules or source file names.
+  application modules or source file names.
 - `case` subjects, guards, expression bodies, and block bodies are collected.
 - `if` block and `else if` branches are collected recursively.
 - Repeated identical literals produce one deterministic data symbol.
@@ -38,7 +38,7 @@ control flow.
 - The existing String representation and ABI remain unchanged.
 - Missing native string data is a compiler error with the originating literal
   context, never a silent empty or invalid pointer.
-- Readable AIE demo output is an application-level consumer of this compiler
+- Readable application demo output is an application-level consumer of this compiler
   capability, not a compiler special case.
 
 ## Gate 27.0: String lowering contract audit
@@ -47,7 +47,7 @@ control flow.
       `lower_string()` symbol contract.
 - [x] Identify every AST visitor used by native string data collection.
 - [x] Define literal deduplication and deterministic symbol naming rules.
-- [x] Define the exact stdout contract for the updated AIE demonstration.
+- [x] Define the exact stdout contract for the updated application demonstration.
 
 Gate 27.0 audit result: `Expr::StringLiteral` is lowered as a pointer to a
 module-local `DataDescription` containing the UTF-8 bytes plus a trailing null
@@ -145,7 +145,7 @@ and confirms deduplication and deterministic distinct data symbols.
   ```
 
 - [x] Preserve deterministic exit code `0` for the successful example.
-- [x] Keep the example independent from AIE, domain-specific compiler logic,
+- [x] Keep the example independent from any application, domain-specific compiler logic,
       and private runtime behavior.
 - [x] Add exact-output acceptance evidence for the example.
 
@@ -155,7 +155,7 @@ package using the public `std::io` facade. Its executable exercises a selected
 then emits the documented two-line stdout contract and exits with code `0`.
 `tests/examples_cli.rs::native_strings_example_builds_and_emits_readable_control_flow_events`
 performs strict executable build, execution, exact stdout comparison, and
-empty stderr verification. No AIE-specific source, event code, or compiler
+empty stderr verification. No application-specific source, event code, or compiler
 special case is involved.
 
 ## Gate 27.5: Tooling, documentation, and completion
@@ -180,7 +180,7 @@ The full repository validation passed: `cargo fmt --all -- --check`,
 source-limit checks, architecture/documentation checks, and `git diff --check`.
 The test suite includes LSP behavior, object emission, executable execution,
 exact stdout, deterministic string symbols, and the general readable-string
-example. No AIE-specific artifact or compiler behavior is part of this phase.
+example. No application-specific artifact or compiler behavior is part of this phase.
 
 ## Non-goals
 

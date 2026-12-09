@@ -140,17 +140,17 @@ verb mask(erg input: u8) -> u8 {
 ## Rejected examples
 
 ```actus
-// Signed and unsigned values are not implicitly converted.
+# Signed and unsigned values are not implicitly converted.
 verb invalid(erg left: i8, erg right: u8) -> Bool {
     return left < right;
 }
 
-// Operands of an arithmetic or bitwise operator have one integer type.
+# Operands of an arithmetic or bitwise operator have one integer type.
 verb invalid_sum(erg small: u8, erg wide: u32) -> u32 {
     return small + wide;
 }
 
-// The semantic analyzer rejects a statically known zero divisor.
+# The semantic analyzer rejects a statically known zero divisor.
 verb invalid_remainder() -> Int {
     return 7 % 0;
 }

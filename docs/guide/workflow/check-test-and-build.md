@@ -281,9 +281,9 @@ suite does not need to run in full:
 
 ```sh
 actus test persistence
-actus test --module ie::runtime
-actus test --file ie/runtime/tests/cursor.act
-actus test persistence --module ie::runtime --exact
+actus test --module app::runtime
+actus test --file app/runtime/tests/cursor.act
+actus test persistence --module app::runtime --exact
 actus test --list
 ```
 
@@ -329,11 +329,11 @@ header names a profile other than `debug`:
 `running 12 tests (release) (0 filtered)`. See ADR-0122.
 
 Tests live in two places. A module's tests are the `.act` files of the `tests`
-directory next to its facade (`src/ie/runtime/tests/*.act` tests `ie::runtime`);
+directory next to its facade (`src/app/runtime/tests/*.act` tests `app::runtime`);
 they are compiled as part of the module and see its private declarations. The
 project's tests are the `.act` files directly in `tests/`; they see only the
 `open` declarations that facades export. A test is reported as
-`<module path>::<verb>` or `tests::<verb>`, and `--module ie::runtime` selects
+`<module path>::<verb>` or `tests::<verb>`, and `--module app::runtime` selects
 the tests of one module. All files of one `tests` directory share one namespace,
 so they can share helpers; a duplicate name is an error that names both files.
 
@@ -377,7 +377,7 @@ are not free-form labels:
 
 For example, a test may select exactly one of these values:
 
-```actus
+```actus fragment
 meta fault("short_write")
 ```
 

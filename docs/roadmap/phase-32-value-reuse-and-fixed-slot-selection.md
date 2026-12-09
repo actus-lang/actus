@@ -125,11 +125,11 @@ passes object emission, executable emission, and execution.
 - [x] Pass the existing standard-library `io::copy` tests and value reuse tests.
 - [x] Record the diagnostic and dispatch rule in the language and coding
       guides.
-- [x] Close the phase only after the full compiler and twin-e evidence passes.
+- [x] Close the phase only after the full compiler and the downstream application evidence passes.
 
 Gate 32.8 evidence so far: full `cargo test` passes, including 22 application
 tests, 25 standard-IO tests, 73 native array tests, 192 semantic tests, and
-the new nested-facade regression. The remaining twin-e command now reaches a
+the new nested-facade regression. The remaining downstream application command now reaches a
 real source ownership diagnostic in `history_contains`; it no longer fails
 with unresolved generic parameter `W`.
 
@@ -140,10 +140,10 @@ with unresolved generic parameter `W`.
 - [x] Preserve field and member types across the second semantic analysis.
 - [x] Add a nested-facade regression using an imported aggregate and a generic
       call graph.
-- [x] Pass twin-e context and generation native acceptance after the fix.
+- [x] Pass the downstream application context and generation native acceptance after the fix.
 
 Gate 32.9 evidence: native reanalysis preserves imported aggregate field types;
-the nested-facade generic regression passes; `twin-e` strict tests pass 16/16;
+the nested-facade generic regression passes; the downstream application's strict tests pass 16/16;
 the context ambiguity benchmark reports `contexts=2 successors=2 isolated=1`;
 the generation benchmark reports EOS completion and loop-guard behavior; and
 all generated native IR reports no floating-point instructions.
@@ -153,4 +153,4 @@ all generated native IR reports no floating-point instructions.
 Phase 32 is complete. Explicit value reuse is visible in source, unsupported
 copying remains rejected, fixed-slot selection is bounded and layout-safe, the
 intrinsic/imported-generic collision is resolved, imported aggregate field
-types survive native reanalysis, and the compiler plus twin-e evidence passes.
+types survive native reanalysis, and the compiler plus the downstream application evidence passes.

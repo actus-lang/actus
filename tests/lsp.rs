@@ -7,6 +7,8 @@ mod lsp_diagnostics;
 mod lsp_identity_resolution;
 #[path = "lsp/imported_diagnostics.rs"]
 mod lsp_imported_diagnostics;
+#[path = "lsp/intrinsic_signatures.rs"]
+mod lsp_intrinsic_signatures;
 #[path = "lsp/library_analysis.rs"]
 mod lsp_library_analysis;
 #[path = "lsp/manifest_failure.rs"]

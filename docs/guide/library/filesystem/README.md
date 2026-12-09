@@ -17,8 +17,8 @@ when unqualified access is intentional.
 
 Filesystem calls are external side effects. They belong at an explicit
 application, persistence, or service boundary. Do not put synchronous file
-access in inference, impulse forwarding, parsing, or another latency-critical
-hot path.
+access in parsing, a per-event update loop, or another latency-critical hot
+path.
 
 ## Reading order
 

@@ -75,8 +75,8 @@ preserve both branches:
 ```actus
 erg length_result = string_length(text: abs text);
 return case length_result {
-    Ok(length) => Ok(length),
-    Err(error) => Err(error),
+    Result.Ok(length) => Ok(length),
+    Result.Err(error) => Err(error),
 };
 ```
 
@@ -91,6 +91,7 @@ normalization, case conversion, grapheme segmentation, or locale behavior.
 
 ## Choosing output APIs
 
-Pass `String` to text-oriented `std::io` operations. Pass a `Buffer` to byte
-output operations such as `printb` or `printlnb`. A buffer that happens to
+Pass a `String` to the text form of the console calls, `print(string: ...)`
+and `println(string: ...)`. Pass a `Buffer` to the byte form,
+`print(buffer: ...)` and `println(buffer: ...)`. A buffer that happens to
 contain printable bytes is still not automatically a `String`.

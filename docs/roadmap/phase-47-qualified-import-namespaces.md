@@ -5,7 +5,7 @@
 Complete. This phase introduces explicit module-qualified name lookup while
 preserving the existing `open` form during migration. It applies only to the
 Actus compiler, standard library, formatter, and language tooling; it does not
-contain application-specific Twin-e behavior.
+contain downstream application-specific behavior.
 
 ## Objective
 
@@ -245,9 +245,9 @@ The supported forms are:
 
 ```text
 actus test FILTER
-actus test --module ie::runtime
-actus test --file ie/runtime/training/auxiliary/cursor.act
-actus test FILTER --module ie --file ie/runtime --exact
+actus test --module app::runtime
+actus test --file app/runtime/storage/cursor.act
+actus test FILTER --module app --file app/runtime --exact
 actus test --list
 actus test --mirror --strict
 ```
@@ -268,8 +268,8 @@ import {
     parent::transport::format,
 };
 
-contract::TeachingFileError;
-direct::training_metrics_to_teaching(...);
+contract::ReportFileError;
+direct::run_metrics_to_report(...);
 format::file_record_length(...);
 ```
 

@@ -144,16 +144,16 @@ fn lsp_accepts_statement_conditionals_and_type_directed_integer_indexing() {
 #[test]
 fn lsp_analyzes_nested_child_documents_through_the_outer_facade() {
     let root = temp_root();
-    let child = root.join("src/aie/runtime");
+    let child = root.join("src/app/runtime");
     fs::create_dir_all(&child).expect("create nested module directory");
     fs::write(
         root.join("Actus.toml"),
         "[package]\nname = \"nested-lsp\"\nversion = \"0.1.0\"\nedition = \"alpha\"\n",
     )
     .expect("write manifest");
-    fs::write(root.join("src/main.act"), "import aie;\nverb main() -> Int { return 0; }\n")
+    fs::write(root.join("src/main.act"), "import app;\nverb main() -> Int { return 0; }\n")
         .expect("write package entry");
-    fs::write(root.join("src/aie/aie.act"), "open runtime;\n").expect("write parent facade");
+    fs::write(root.join("src/app/app.act"), "open runtime;\n").expect("write parent facade");
     fs::write(child.join("runtime.act"), "open engine;\n").expect("write child facade");
     let engine = child.join("engine.act");
     let source = "open verb runtime_value() -> Int { return 42; }\n";

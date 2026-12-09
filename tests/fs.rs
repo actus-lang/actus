@@ -470,7 +470,7 @@ fn std_fs_atomic_write_removes_staging_after_failed_publication() {
 #[test]
 fn std_fs_round_trips_a_large_position_independent_payload() {
     let root = std::env::temp_dir().join(format!("actus-fs-large-payload-{}", unique_suffix()));
-    let data_path = root.join("large.brain");
+    let data_path = root.join("large.bin");
     let path = path_literal(&data_path);
     let source = format!(
         "import io; import fs; verb fill(ins buffer: Buffer) {{ erg index: u32 = 0u32; loop {{ if index >= 4096u32 {{ break; }} append(buffer, 65u8); index += 1u32; }} }} meta effect(\"filesystem\", \"blocking\") verb main() -> Int {{ erg path = Buffer[0]; {path} erg contents = Buffer[0]; erg capacity: Int = 4116; erg reserved = reserve(buffer: ins contents, capacity: erg capacity); case dat reserved {{ Result.Ok(_) => {{}}, Result.Err(_) => {{ return 3; }}, }}; fill(buffer: ins contents); erg written = write_file(path: abs path, contents: abs contents); return case dat written {{ Result.Ok(count) => case count {{ 4096 => 0, _ => 1, }}, Result.Err(_) => 2, }}; }}"

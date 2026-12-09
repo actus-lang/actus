@@ -44,7 +44,7 @@ should use the constructors rather than directly assembling metadata.
 
 ## Construction
 
-```actus
+```actus fragment
 open verb path_from_posix(dat storage: Buffer) -> Result[Path, PathError];
 open verb path_from_windows_utf16(dat storage: Buffer) -> Result[Path, PathError];
 open verb path_from_ascii(dat storage: Buffer) -> Result[Path, PathError];
@@ -60,7 +60,7 @@ conversion function.
 
 ## Component access
 
-```actus
+```actus fragment
 open struct PathComponent {
     abs source: Path,
     erg offset: Int,
@@ -87,7 +87,7 @@ components in path order and returns `None` at the end.
 
 ## Predicates
 
-```actus
+```actus fragment
 open verb is_absolute(abs self: Path) -> Bool;
 open verb is_relative(abs self: Path) -> Bool;
 open verb has_root(abs self: Path) -> Bool;
@@ -100,7 +100,7 @@ raw byte prefix matching: `/usr/bin` starts with `/usr`, but not `/us`.
 
 ## Platform classification
 
-```actus
+```actus fragment
 open enum PosixRoot {
     Relative,
     Absolute,
@@ -126,7 +126,7 @@ as separators and distinguishes `C:foo`, `C:\foo`, and UNC roots such as
 
 ## Normalization and builders
 
-```actus
+```actus fragment
 open verb normalize(dat self: Path) -> Result[Path, PathError];
 open verb join(dat self: Path, abs other: Path) -> Result[Path, PathError];
 open verb push(ins self: Path, abs other: Path) -> Result[Int, PathError];

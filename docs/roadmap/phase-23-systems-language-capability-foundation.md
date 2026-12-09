@@ -3,7 +3,7 @@
 This phase closes compiler capabilities that are required before Actus can
 reliably express large low-level systems workloads such as bounded protocol
 engines, embedded kernels, register-oriented runtimes, and discrete inference
-components. It is a language/compiler phase only. It does not add an AIE
+components. It is a language/compiler phase only. It does not add an application
 application, a protocol library, a target-specific CPU dialect, or a source-
 level workaround for a missing compiler feature.
 
@@ -33,7 +33,7 @@ production-shaped systems code:
 
    ```act
    if condition {
-       fabric.columns[source_idx].axon_0 = slot;
+       fabric.columns[source_idx].link_0 = slot;
        notify(value: slot);
    }
    ```
@@ -54,7 +54,7 @@ minimization task rather than a confirmed compiler defect.
 - [x] Identify the responsible lexer, parser, AST, semantic, codegen,
       formatter, LSP, and test modules before implementation.
 - [x] Confirm the solution remains target-neutral and does not add an
-      application-specific AIE lowering path.
+      application-specific lowering path.
 - [x] Confirm all new implementation files remain below the repository hard
       size limit and are split by responsibility.
 - [x] Add a capability evidence index naming each test and command that closes
@@ -72,8 +72,8 @@ without turning that value into runtime mutable state.
 Required declaration shape:
 
 ```act
-struct CorticalFabric[N: Usize] {
-    erg columns: Array[Minicolumn, N],
+struct Fabric[N: Usize] {
+    erg columns: Array[CacheRecord, N],
     erg active_count: Usize,
 }
 ```
@@ -203,7 +203,7 @@ Required work:
 The following must be a normal compiler path, not an application exception:
 
 ```act
-fabric.columns[source_idx].axon_0 = slot;
+fabric.columns[source_idx].link_0 = slot;
 ```
 
 The implementation and acceptance evidence are recorded in [Gate 23.3
@@ -335,14 +335,14 @@ unsigned scalar as its storage representation. An array-backed storage field
 such as:
 
 ```act
-open pack Minicolumn {
+open pack CacheRecord {
     erg storage: Array[u8, 64];
     layout little;
     fields {
         erg charge: u8 at 0;
         erg threshold: u8 at 8;
-        erg coincidence_low: u64 at 64;
-        erg inhibitory_link: u32 at 480;
+        erg mask_low: u64 at 64;
+        erg secondary_link: u32 at 480;
     }
 }
 ```
@@ -488,7 +488,7 @@ respectively; repository quality checks are required before the gate commit.
 
 ### Gate 23.14: Packed-storage systems readiness acceptance
 
-- [x] Replace the current experimental `Minicolumn` storage blocker with a
+- [x] Replace the current experimental `CacheRecord` storage blocker with a
       real accepted fixture using `Array[u8, 64]` and the complete 512-bit
       field map.
 - [x] Make `actus check --strict`, `actus test --strict`, `actus fmt --check`,
@@ -505,8 +505,8 @@ respectively; repository quality checks are required before the gate commit.
       target profile, expected outputs, and the closing compiler revision.
 
 Gate 23.14 evidence: `examples/phase23_readiness/src/main.act` is the
-accepted `Array[u8, 64]`/512-bit `Minicolumn` fixture with all declared fields
-from `charge` through `inhibitory_link`. The package acceptance test
+accepted `Array[u8, 64]`/512-bit `CacheRecord` fixture with all declared fields
+from `charge` through `secondary_link`. The package acceptance test
 `phase23_readiness_package_passes_strict_and_native_acceptance` in
 `tests/examples_cli.rs` runs `actus check --strict`, `actus test --strict`,
 and `actus fmt --check`, builds and executes the host target
@@ -523,7 +523,7 @@ existing invalid Buffer-owner fixture. The final compiler, formatter, LSP,
 source-limit, documentation, and repository test checks are required before
 the gate commit.
 
-No gate in this extension may be closed by changing the AIE source to use a
+No gate in this extension may be closed by changing the downstream application source to use a
 different representation. The compiler capability itself must be implemented,
 tested, and documented first.
 
@@ -555,7 +555,7 @@ hardware records.
 - [x] Reject incomplete, recursive, unsupported, or otherwise non-layout pack
       element types with deterministic diagnostics. Bounds, overflow, and
       invalid element layout must be checked before native lowering.
-- [x] Add accepted fixtures covering `Array[Minicolumn, 64]`, indexed field
+- [x] Add accepted fixtures covering `Array[CacheRecord, 64]`, indexed field
       reads/writes, nested calls, aggregate initialization, ownership joins,
       serialization, and native execution.
 - [x] Add rejected fixtures for unknown pack registration, invalid pack
@@ -595,7 +595,7 @@ access could lose fixed-width index types while lowering nested places. The
 gate closes those gaps in the compiler and proves the complete package path.
 
 - [x] Compile package tests through the package facade and complete sibling
-      module graph so declarations such as `CorticalFabric` are visible to
+      module graph so declarations such as `Fabric` are visible to
       `actus test --strict`.
 - [x] Keep fixed-width index types such as `u32` intact through semantic
       expression typing, native indexed access, nested calls, and compound
@@ -626,7 +626,7 @@ Gate 23.16 evidence:
   `tests/arrays_cli.rs`, and `tests/structs_cli.rs`, including nested typed
   joins, fixed-width indexes, pack-array access, ownership merges, and
   cleanup regressions.
-- External readiness validation: the four `tests/aie.act` package tests pass
+- External readiness validation: the four `tests/app.act` package tests pass
   through `actus test`, `actus check --strict` passes, the native object and
   executable are emitted for `x86_64-unknown-linux-gnu`, and the executable
   exits with status `0`.
@@ -804,20 +804,20 @@ its concrete value.
 - [x] Add native regression coverage for `choose[N: Usize]` using
       `N as u32` in a guarded branch and verify the concrete `choose[4]`
       result.
-- [x] Verify the external AIE acceptance package with the installed compiler:
+- [x] Verify the external application acceptance package with the installed compiler:
       strict checking and all ten native tests pass.
 - [x] Run the complete compiler quality checks, including formatting, source
       limits, documentation, clippy, full tests, and diff validation.
 
 Gate 23.23 evidence is provided by
 `accepts_const_generic_values_in_case_guards` in `tests/arrays_cli.rs` and
-the external AIE strict test run, which completed with `10 passed; 0 failed`.
+the external application strict test run, which completed with `10 passed; 0 failed`.
 
 ## Non-goals
 
 This phase does not:
 
-- implement an AIE, Wire, Ustari, operating system, or neural runtime;
+- implement an application engine, Wire, Ustari, operating system, or application runtime;
 - add CPU names or microcontroller families to the Actus language syntax;
 - introduce implicit numeric conversions;
 - weaken ownership, bounds, cleanup, or ABI validation;

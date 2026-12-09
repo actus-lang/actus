@@ -66,8 +66,13 @@ Repository transition is permitted only when all conditions below are met.
 
 ### Standard Library and Build Profiles
 
-- `core`, `alloc`, and `std` exist as separate library layers.
-- Their dependency direction is enforced as `core -> alloc -> std`.
+- `core`, `runtime`, and `std` exist as separate library layers.
+- Their dependency direction is enforced as `core -> runtime -> std`.
+
+  Note (2026-12-09): this item first named the layers `core -> alloc -> std`.
+  The layers are the ones of ADR-0007, `core -> runtime -> std`; allocation is
+  a capability of the selected `runtime`, not a layer of its own. ADR-0007
+  supersedes this checklist on the names of the layers.
 - Freestanding and hosted profiles are implemented and tested.
 - Standard-library implementations are not embedded in the compiler binary.
 

@@ -32,7 +32,7 @@ case status {
     Status.Count(value) => {
         return value as Int;
     },
-}
+};
 ```
 
 Patterns must be exhaustive unless the language form explicitly permits a
@@ -141,13 +141,13 @@ for every path.
 
 ```actus
 case maybe_value {
-    Option[u32].Some(value) => {
+    Option.Some(value) => {
         return value as Int;
     },
-    Option[u32].None => {
+    Option.None => {
         return 0;
     },
-}
+};
 ```
 
 A result branch can propagate a compatible error with `?` from nested calls.

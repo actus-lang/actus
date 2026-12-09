@@ -32,7 +32,7 @@ provider.
 
 The public API does not promise non-blocking execution or a fixed latency.
 Providers may wait on storage. Applications must place calls at explicit
-boundaries and must not use them as part of deterministic impulse evaluation
+boundaries and must not use them as part of deterministic per-event evaluation
 or another real-time hot path.
 
 ## Verification boundary

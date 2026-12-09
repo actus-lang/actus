@@ -11,7 +11,7 @@ capacity and is used for protocol frames, file data, streams, and raw I/O.
 
 ```act
 erg buffer: Buffer = Buffer[128];
-append(buffer, 0x42u8);
+append(handle: ins buffer, byte: 0x42u8);
 erg length = buffer_length(buffer: abs buffer)?;
 ```
 

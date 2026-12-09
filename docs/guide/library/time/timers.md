@@ -37,7 +37,7 @@ erg timer: Timer = timer_one_shot();
 timer_periodic(
     timer: ins timer,
     period: abs period,
-    policy: abs MissedTickPolicy.CatchUp,
+    policy: abs MissedTickPolicy.CatchUp
 )?;
 ```
 

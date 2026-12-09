@@ -103,7 +103,7 @@ verb release(dat held: Buffer) {
 verb main() {
     erg config: Config = Config { first: Buffer[4], second: Buffer[4], };
     release(held: dat config.first);
-    print(buffer_length(buffer: abs config.second));
+    print(int: buffer_length(buffer: abs config.second));
     release(held: dat config.second);
 }
 ```
@@ -130,7 +130,7 @@ verb main() {
     erg right = pair.right;
     pair = Pair { left: right, right: left, };
     pair = Pair { left: pair.right, right: pair.left, };
-    print(buffer_length(buffer: abs pair.left));
+    print(int: buffer_length(buffer: abs pair.left));
 }
 ```
 
@@ -237,7 +237,7 @@ verb main() {
             break;
         }
     }
-    append(data, 1u8);
+    append(handle: ins data, byte: 1u8);
 }
 ```
 

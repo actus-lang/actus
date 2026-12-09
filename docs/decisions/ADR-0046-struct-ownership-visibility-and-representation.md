@@ -1,6 +1,6 @@
 # ADR-0046: Struct Ownership, Visibility, and Representation
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-09-29
 - Scope: Alpha struct field visibility, ownership, moves, references, layout,
   cleanup, and public ABI

@@ -338,10 +338,10 @@ fn rejects_qualified_call_through_an_unimported_namespace() {
 #[test]
 fn resolves_public_child_declarations_through_the_parent_facade() {
     let fixture = Fixture::new();
-    fixture.write("aie/aie.act", "open runtime;");
-    fixture.write("aie/runtime/runtime.act", "open api;");
-    fixture.write("aie/runtime/api.act", "open verb start() -> Int { return 7; }");
-    let program = parse_source("import { open aie }; verb main() -> Int { return start(); }");
+    fixture.write("app/app.act", "open runtime;");
+    fixture.write("app/runtime/runtime.act", "open api;");
+    fixture.write("app/runtime/api.act", "open verb start() -> Int { return 7; }");
+    let program = parse_source("import { open app }; verb main() -> Int { return start(); }");
 
     analyze_with_imports(&program, &ModuleResolver::new(&fixture.root))
         .expect("child exports should be visible through the parent facade");
@@ -350,13 +350,13 @@ fn resolves_public_child_declarations_through_the_parent_facade() {
 #[test]
 fn accepts_equality_for_a_unit_enum_reexported_through_a_facade() {
     let fixture = Fixture::new();
-    fixture.write("teaching/teaching.act", "open contract;");
+    fixture.write("reports/reports.act", "open contract;");
     fixture.write(
-        "teaching/contract.act",
-        "open enum TeachingMode { Direct, Replay, } open verb accepts(erg mode: TeachingMode) -> Bool { return mode == TeachingMode.Direct; }",
+        "reports/contract.act",
+        "open enum ReportMode { Direct, Replay, } open verb accepts(erg mode: ReportMode) -> Bool { return mode == ReportMode.Direct; }",
     );
     let program = parse_source(
-        "import { open teaching }; verb main() -> Bool { erg mode = TeachingMode.Direct; return accepts(mode: erg mode); }",
+        "import { open reports }; verb main() -> Bool { erg mode = ReportMode.Direct; return accepts(mode: erg mode); }",
     );
 
     analyze_with_imports(&program, &ModuleResolver::new(&fixture.root))
@@ -366,19 +366,19 @@ fn accepts_equality_for_a_unit_enum_reexported_through_a_facade() {
 #[test]
 fn deduplicates_identical_type_reexports_through_nested_open_facades() {
     let fixture = Fixture::new();
-    fixture.write("ie/ie.act", "open resident;");
+    fixture.write("service/service.act", "open resident;");
     fixture.write(
-        "ie/resident.act",
+        "service/resident.act",
         "open enum ResidentError { Missing, } open verb status() -> ResidentError { return ResidentError.Missing; }",
     );
-    fixture.write("runner/runner.act", "open startup; open teaching;");
+    fixture.write("runner/runner.act", "open startup; open reports;");
     fixture.write(
         "runner/startup.act",
-        "import { open ie }; open verb startup() -> ResidentError { return status(); }",
+        "import { open service }; open verb startup() -> ResidentError { return status(); }",
     );
     fixture.write(
-        "runner/teaching.act",
-        "import { open ie }; open verb teaching() -> ResidentError { return status(); }",
+        "runner/reports.act",
+        "import { open service }; open verb reports() -> ResidentError { return status(); }",
     );
 
     let program = parse_source("import { open runner }; verb main() -> Int { return 0; }");
@@ -425,9 +425,9 @@ fn resolves_a_configuration_facade_with_compile_time_siblings() {
 #[test]
 fn rejects_imports_inside_the_configuration_subtree() {
     let fixture = Fixture::new();
-    fixture.write("config/config.act", "import aie; open values;");
+    fixture.write("config/config.act", "import app; open values;");
     fixture.write("config/values.act", "open const LIMIT: u8 = 30u8;");
-    fixture.write("aie/aie.act", "");
+    fixture.write("app/app.act", "");
 
     let error = parse_module(&ModuleResolver::new(&fixture.root), "config")
         .expect_err("configuration sources must not import modules");
@@ -605,8 +605,8 @@ fn resolves_qualified_types_in_a_standard_facade_signature() {
 fn rejects_imports_inside_nested_configuration_sources() {
     let fixture = Fixture::new();
     fixture.write("config/config.act", "open policy;");
-    fixture.write("config/policy/policy.act", "import aie;");
-    fixture.write("aie/aie.act", "");
+    fixture.write("config/policy/policy.act", "import app;");
+    fixture.write("app/app.act", "");
 
     let error = parse_module(&ModuleResolver::new(&fixture.root), "config")
         .expect_err("nested configuration sources must not import modules");

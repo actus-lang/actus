@@ -154,4 +154,4 @@ does not exist, or that the calling module cannot see, at any depth, such as
 `Secret` of module `m` imported as a namespace (`E1023`, unknown type
 `Secret`, as in every other type position). The unqualified
 `pass[Option[Secret]]();` was already rejected with `E1109`. No program in the
-tests, examples, documentation, standard library or twin-e changes.
+tests, examples, documentation, standard library or downstream application changes.

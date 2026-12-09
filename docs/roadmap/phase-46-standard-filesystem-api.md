@@ -37,7 +37,7 @@ capabilities rather than silently carried forward.
 - [x] Define the hosted-filesystem target contract and the behavior of builds
       that do not provide a filesystem capability.
 - [x] Define whether filesystem verbs are blocking and document that they are
-      forbidden in inference, impulse forwarding, and other realtime hot paths.
+      forbidden in per-event update loops and other realtime hot paths.
 - [x] Define the distinction between a lexical `Path`, an opened filesystem
       handle, and a canonicalized filesystem location.
 - [x] Define that filesystem paths and handles are never serialized into Actus

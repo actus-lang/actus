@@ -13,7 +13,7 @@ struct Cursor {
 }
 
 open role Reader {
-    verb read(ins self: Cursor, ins buffer: Buffer) -> Result[Int, IoError];
+    verb read(ins self: Self, ins buffer: Buffer) -> Result[Int, IoError];
 }
 ```
 
@@ -21,7 +21,7 @@ A concrete type implements the contract with `perform`:
 
 ```act
 perform Reader for Cursor {
-    open verb read(ins self: Cursor, ins buffer: Buffer) -> Result[Int, IoError] {
+    verb read(ins self: Cursor, ins buffer: Buffer) -> Result[Int, IoError] {
         return Result[Int, IoError].Ok(0);
     }
 }

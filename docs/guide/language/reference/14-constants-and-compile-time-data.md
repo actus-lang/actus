@@ -9,7 +9,7 @@ Named constants are compile-time values:
 ```act
 const MAX_FRAME: u16 = 1024u16;
 const HEADER_SIZE: u8 = 8u8;
-const DATA_MASK: u32 = 0x00ff_ffffu32;
+const DATA_MASK: u32 = 0x00ffffffu32;
 ```
 
 Constants are intended for protocol masks, limits, widths, layout values, and

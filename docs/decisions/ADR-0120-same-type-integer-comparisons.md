@@ -17,8 +17,8 @@ erg a: u8 = 200u8;
 erg b: u32 = 100000u32;
 erg c: Int = 5;
 erg d: i64 = 5i64;
-erg x = a < b;      // u8 against u32
-erg y = c == d;     // Int against i64
+erg x = a < b;      # u8 against u32
+erg y = c == d;     # Int against i64
 ```
 
 That contradicts the language rule that there is no implicit numeric

@@ -144,7 +144,8 @@ fn scan_body(text: &str) -> Result<(Vec<String>, Vec<Block>, bool), String> {
 }
 
 /// Reads the info string of an opening fence; `None` for other languages.
-fn parse_info(info: &str, section: &str, line: usize) -> Result<Option<Block>, String> {
+/// The guide check (`tests/guide_examples.rs`) reads its marked blocks with it.
+pub fn parse_info(info: &str, section: &str, line: usize) -> Result<Option<Block>, String> {
     let mut words = info.split_whitespace();
     let language = words.next().unwrap_or_default();
     if language != "actus" && language != "toml" {

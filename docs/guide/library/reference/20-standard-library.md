@@ -44,7 +44,8 @@ The public I/O facade includes:
 - `read_byte() -> Result[Int, IoError]`;
 - `Cursor` and cursor read/write/seek/flush operations;
 - buffered reader and writer types and operations;
-- `copy` for reader-to-writer transfer.
+- `copy_stream` for reader-to-writer transfer (the name `copy` is the
+  language's copy intrinsic, ADR-0134).
 
 Console output is not declared by `std::io`. `print`, `println`, `eprint`,
 `eprintln` and `flush` are the compiler's console calls (ADR-0084): each takes
@@ -60,7 +61,7 @@ to `print(buffer: ...)` or a `Buffer` to `print(string: ...)`.
 `Result.Ok(count)` is the number of bytes processed, not merely a boolean
 success flag. EOF is a typed result condition where the API defines it.
 
-### 20.3 `std::string`
+### 20.2 `std::string`
 
 `std::string` is hosted-only until a freestanding target supplies the same
 checked provider contract. It contains `StringError` for null, invalid UTF-8,
@@ -77,7 +78,7 @@ Use `print(string: ...)` and `println(string: ...)` for `String` and
 `print(buffer: ...)` and `println(buffer: ...)` for raw `Buffer` bytes; these
 representations must not be confused.
 
-### 20.2 `std::time`
+### 20.3 `std::time`
 
 Use `std::time` for elapsed-time measurement and explicit monotonic deadlines:
 
@@ -104,7 +105,7 @@ hardware precision. A fixed-workload benchmark must document target, runtime,
 optimization, workload, and scheduling conditions. The general executable
 example is `examples/monotonic_time/`.
 
-### 20.3 `std::fs`
+### 20.4 `std::fs`
 
 The filesystem facade includes:
 
@@ -126,7 +127,7 @@ must preserve the documented owner and cleanup behavior.
 staging file, renames it to the final destination, and removes staging on
 failure. Manifest publication and directory durability remain caller policy.
 
-### 20.4 `std::path`
+### 20.5 `std::path`
 
 The path facade includes:
 

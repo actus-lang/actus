@@ -18,7 +18,7 @@ for the first systems workloads.
 - `tests/fixtures/rejected_buffer_owner.act`: a negative ownership fixture
   that must reject dropping an `abs Buffer` with `E1008`.
 
-No AIE, protocol, operating-system, or target-specific lowering is included.
+No application-specific, protocol, operating-system, or target-specific lowering is included.
 The package uses the ordinary parser, semantic analyzer, generic layout,
 ownership, native lowering, linker, formatter, and LSP paths.
 
@@ -70,7 +70,7 @@ semantic-token response.
 
 ## Boundary
 
-This gate proves compiler capability, not a production neural engine,
+This gate proves compiler capability, not a production application engine,
 communication protocol, kernel, or hardware port. The fixture is intentionally
 bounded and application-neutral; advanced workloads remain separate projects
 that must provide their own domain-level evidence.

@@ -228,6 +228,9 @@ impl Analyzer {
         })
     }
 
+    /// Whether a branch of a returned `case` gives the verb's `Result` type. A branch that is a
+    /// block ending in `return` gives the case no value (ADR-0052): its `return` has checked its own
+    /// value, under the bindings of the branch (BUG-0258).
     fn case_branch_returns_result(
         &self,
         branch: &crate::ast::CaseBranch,
@@ -245,8 +248,8 @@ impl Analyzer {
             crate::ast::CaseBody::Block(block) => {
                 let Some(statement) = block.statements.last() else { return false };
                 let expression = match statement {
-                    crate::ast::Stmt::Expression { expression, .. }
-                    | crate::ast::Stmt::Return { value: Some(expression), .. } => expression,
+                    crate::ast::Stmt::Expression { expression, .. } => expression,
+                    crate::ast::Stmt::Return { .. } => return true,
                     _ => return false,
                 };
                 let found = self

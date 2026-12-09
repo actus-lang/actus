@@ -155,3 +155,13 @@ The native migration regression uses an independent reference frame: version
 `2`, payload byte `7`, and the little-endian IEEE CRC32 bytes
 `DF 98 A1 62`. The executable must produce those exact eight bytes, including
 the unchanged trailing byte, before the byte-compatibility gate can close.
+
+## 2026-12-09: superseded on enum storage by ADR-0147
+
+The statement above that the native representation of an owned enum is an
+allocation no longer describes the compiler. ADR-0147 decides one enum ABI: a declared enum, `Option[T]` and
+`Result[T, E]` are stored by value in the frame of their owner or in the
+caller's return slot, `Option[abs T]` and `Option[ins T]` are one nullable
+pointer, and a C function behind an `unsafe extern "C"` verb writes an enum
+result into a caller-provided slot. `actus_enum_allocate` and
+`actus_enum_drop` are removed. The text above is kept as history.

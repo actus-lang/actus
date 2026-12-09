@@ -135,7 +135,7 @@ Gate 37.1 evidence, 2026-10-07:
 - Manual commands for the 1,048,576-element case were:
   `actus check tests/fixtures/scalable_aggregate/aggregate_1048576.act
   --strict` and `actus build tests/fixtures/scalable_aggregate/aggregate_1048576.act
-  --strict --emit exe -o /tmp/actus-scale-1048576.aie`.
+  --strict --emit exe -o /tmp/actus-scale-1048576.bin`.
 - Executable sizes were 5,586,296 bytes at 64, 5,606,776 bytes at 1,024,
   7,171,448 bytes at 65,536, and 30,981,496 bytes at 1,048,576 elements.
 - The 1,048,576-element executable ran with exit code 42.

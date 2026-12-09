@@ -45,12 +45,12 @@ implicitly copying a resource-bearing aggregate.
 
 ```act
 role Writer {
-    write(abs bytes: Buffer) -> Result[Int, IoError];
+    verb write(ins self: Self, abs bytes: Buffer) -> Result[Int, IoError];
 }
 
 perform Writer for DeviceWriter {
-    open verb write(abs bytes: Buffer) -> Result[Int, IoError] {
-        ...
+    verb write(ins self: DeviceWriter, abs bytes: Buffer) -> Result[Int, IoError] {
+        return Result[Int, IoError].Ok(buffer_length(bytes));
     }
 }
 ```

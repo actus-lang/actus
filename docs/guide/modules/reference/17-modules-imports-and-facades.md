@@ -10,7 +10,7 @@ Use extensionless canonical module paths. A plain import creates a local
 namespace binding; it does not inject the facade's declarations into the
 consumer's unqualified scope:
 
-```act
+```act fragment
 import std::io;
 import std::fs;
 import std::path;
@@ -31,17 +31,15 @@ import {
 };
 ```
 
-This is equivalent to the legacy form:
-
-```act
-import std::io;
-open std::io;
-```
+A consumer opens a module only this way. A standalone `open std::io;` after
+`import std::io;` is not valid for an external consumer (ADR-0087): `open`
+written as a declaration of its own belongs to a facade, where `open name;`
+re-exports a sibling of that facade.
 
 An entry without `open` keeps namespace-only behavior, including inside the
 unified block:
 
-```act
+```act fragment
 import {
     std::io,
 };
@@ -54,7 +52,7 @@ module:
 
 ```act
 import {
-    teaching::contract {
+    reports::contract {
         AdapterEnvelope,
         validate_adapter_envelope,
     },
@@ -117,10 +115,10 @@ Declarations without
 package uses source-level configuration:
 
 ```act
-// src/config/config.act
+# src/config/config.act
 open values;
 
-// src/config/values.act
+# src/config/values.act
 open const DEFAULT_THRESHOLD: u8 = 30u8;
 ```
 
@@ -238,12 +236,12 @@ consumer imports and remain valid for every public child or sibling export.
 The public surface is transitive through canonical facades:
 
 ```text
-ie/ie.act                 open runtime;
-ie/runtime/runtime.act    open fabric;
-ie/runtime/fabric.act     open struct Fabric;
+app/app.act                open runtime;
+app/runtime/runtime.act    open fabric;
+app/runtime/fabric.act     open struct Fabric;
 ```
 
-An external `import ie;` can use the opened `Fabric` declaration through the
+An external `import app;` can use the opened `Fabric` declaration through the
 facade chain. It does not need a separate import for `fabric` or a separate
 import for each opened declaration. This applies equally to opened verbs,
 enums, structs, packs, constants, roles, performances, serializable
@@ -266,9 +264,16 @@ must contain a matching `<directory>/<directory>.act` facade. Child siblings
 share internal scope, while only declarations explicitly opened through the
 facade chain are public.
 
-Valid application code uses `import control;`. Direct child paths such as
-`import control::runtime;`, implementation paths such as
-`import control::runtime::safety;`, and facade filenames as import segments
-are invalid because they bypass the parent-controlled API. Keep the hierarchy
-target-neutral and responsibility-oriented; filesystem enumeration must never
-silently widen the public namespace.
+Application code usually imports the parent, `import control;`. It may also
+import an opened child directly, `import control::runtime;`, when every facade
+from `control` down to `runtime` opens the next directory (ADR-0110). The
+import binds to the owning unit `control` under the name `runtime`, and only the
+child's exports are reachable through it; the child is not loaded as a second
+unit, so its declarations keep one identity. A child directory that a facade
+does not open is rejected with `E1108`, a path segment that is not a child
+directory with `E1158` or `E1100`, and a name the child does not export with
+`E1119` (`runtime::name`) or `E1159` (a selection). Implementation files such
+as `import control::runtime::safety;` and facade filenames such as
+`import control::runtime::runtime;` are not modules and cannot be imported.
+Keep the hierarchy target-neutral and responsibility-oriented; filesystem
+enumeration must never silently widen the public namespace.

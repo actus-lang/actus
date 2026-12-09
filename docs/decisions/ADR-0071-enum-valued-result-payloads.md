@@ -6,7 +6,7 @@
 
 ## Context
 
-Twin-e's sensor-to-action boundary initially appeared to expose a native enum
+A downstream application's sensor-to-action boundary initially appeared to expose a native enum
 lowering defect. The Actus compiler accepted the source and the strict native
 build passed, but the executable terminated while deriving an observation token
 identity.
@@ -20,11 +20,11 @@ fixtures pass independently, so the application must define a bounded token
 identity before narrowing. Invalid numeric conversions remain fail-closed.
 
 No compiler fixture is accepted as evidence for an enum bug from this incident.
-The downstream fix belongs in Twin-e and must preserve the compiler's checked
+The downstream fix belongs in that application and must preserve the compiler's checked
 conversion contract.
 
 ## Acceptance evidence
 
 The investigation is closed as a compiler false positive. The downstream
-action-routing tests remain open until Twin-e uses a bounded token identity and
+action-routing tests remain open until the application uses a bounded token identity and
 passes strict native execution.

@@ -33,24 +33,36 @@ An unmarked declaration is private to its source/module boundary. `open` does
 not mean “global”; the canonical facade still has to re-export a sibling
 declaration.
 
-### 8.3 Method-like calls
+### 8.3 The receiver is an ordinary argument
 
-The compiler supports method-like calls for role/performance and aggregate
-operations where the receiver contract exists. The current language also
-allows ordinary verbs with a named receiver parameter. Do not invent a
-separate `self` keyword; `self` is not a special receiver keyword.
+A verb, a role method and an intrinsic are called in one form,
+`verb(name: ROLE value, ...)` (ADR-0134). The receiver is the participant of
+the `self` parameter and is written like every other argument, with its role:
+
+```act
+erg written = write(self: ins writer, buffer: abs bytes)?;
+```
+
+The method spelling `writer.write(...)` does not call a verb; it is rejected
+with `E1152`, and `actus check --format json` offers the rewrite to
+`write(self: ins writer, ...)`. A call `name(self: ROLE x, ...)` resolves to
+the verb or role method named `name` whose `self` parameter takes the type of
+`x`. `self` is an ordinary parameter name, not a special receiver keyword, and
+the dot keeps reading fields and naming enum variants (`Mode.Idle`).
 
 ### 8.4 Static and dynamic dispatch
 
-Static dispatch is the default. A parameter may specify dynamic role dispatch
-where a role contract supports it:
+Static dispatch is the default. A generic parameter bounded by a role is
+resolved at compile time:
 
 ```act
 verb write_all[Target: Writer](ins target: Target, abs bytes: Buffer) -> Result[Int, IoError] {
-    return write(target: ins target, buffer: abs bytes);
+    return write(self: ins target, buffer: abs bytes);
 }
 ```
 
-The exact runtime dispatch form must follow existing role/perform and standard
-library examples. Dynamic dispatch is an explicit ABI/runtime boundary, not a
-reason to put backend-specific vtables in the AST.
+A dynamic role value is written as the type of an `abs` parameter,
+`abs writer: dynamic Writer` (ADR-0017); it is only observed, and any other
+role on a dynamic parameter is rejected with `E1089`. Dynamic dispatch is an
+explicit ABI/runtime boundary, not a reason to put backend-specific vtables in
+the AST.

@@ -201,6 +201,27 @@ For more information about an error, run `actus explain E1140`.
 The line names the first code of the report. It is not printed for the
 machine-readable diagnostics of the language server.
 
+### 2026-12-09: every Actus block of the guide is checked
+
+The handbook under `docs/guide` teaches the language with the same kind of
+examples as the catalog, and nothing checked them: an audit found guide
+examples that no longer parse or that use removed forms. The catalog's
+markers are reused for the guide, with one more for a block that is a piece
+of a program, so one set of words says how any Actus example is verified.
+
+- [REQ-DIAG-0024] Every fenced block of `docs/guide/**/*.md` whose language is
+  `actus` (or `act`, read as `actus`) is checked by the compiler's test suite.
+  A block marked `compiles` or `fails=E####` is verified as a catalog block of
+  that marker, with the markers `file=`, `strict`, `llvm`, `,build` and
+  `,test` of this ADR. A block marked `fragment` is not checked. A block with
+  no marker must parse, as a source file or else as the statements of a verb
+  body. A marker the check does not know, or `fragment` with another marker,
+  fails the check.
+
+The marker `fragment` is for a block that cannot be a whole program: a list of
+signatures, a use site with `...` in place of arguments, or one attribute on
+its own. The guide's README describes the markers for writers.
+
 ### The website
 
 The website builds one page per code and an index grouped by the existing

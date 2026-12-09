@@ -6,7 +6,7 @@ Planned. This phase starts only after the remaining Phase 44 backend-boundary
 gates have been closed or explicitly deferred with evidence. It is limited to
 aggregate ownership semantics that must remain identical in LLVM and Cranelift.
 
-This phase applies only to the Actus compiler. It does not include Twin-e,
+This phase applies only to the Actus compiler. It does not include the downstream application,
 application behavior, benchmark tuning, or a new language syntax.
 
 ## Objective
@@ -161,7 +161,7 @@ semantic exception may be introduced in this phase.
 - No change to `erg`, `abs`, `dat`, or `ins` semantics.
 - No change to serialized formats, Region descriptors, or public C ABI.
 - No backend-specific workaround for a shared semantic failure.
-- No changes to Twin-e or any external project.
+- No changes to the downstream application or any external project.
 
 ## Exit criteria
 

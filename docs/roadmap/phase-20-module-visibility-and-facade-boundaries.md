@@ -115,6 +115,8 @@ this unit the semantic scope boundary.
 - [deferred] Reject cyclic import graphs as part of importer-facing interface
       resolution in Gate 20.3; sibling internal scope does not recursively
       import modules and therefore has no internal sibling cycle to resolve.
+      (2026-12-09: decided by ADR-0150 at the level of import units;
+      implemented after ADR-0149.)
 
 ### Gate 20.2 evidence
 

@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed
+Accepted.
 
 ## Context
 
@@ -26,9 +26,9 @@ between "this directory module" and "everyone".
 A facade may open a sibling file or child directory for its unit only:
 
 ```act
-// src/pkg/store/shard/shard.act
-open fixed;          // public: reachable from other units
-open unit codec;     // unit-scoped: reachable only inside unit `pkg`
+# src/pkg/store/shard/shard.act
+open fixed;          # public: reachable from other units
+open unit codec;     # unit-scoped: reachable only inside unit `pkg`
 ```
 
 `unit` is a contextual word. It is a modifier only between `open` and a

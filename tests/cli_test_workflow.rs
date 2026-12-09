@@ -366,23 +366,23 @@ fn test_compiles_meta_tests_against_their_complete_sibling_module() {
         "meta test\nverb unused() -> Int { return 0; }\n",
     );
     fs::remove_file(root.join("tests/placeholder.act")).expect("remove placeholder test");
-    fs::create_dir_all(root.join("src/aie/tests")).expect("create module directory");
-    fs::write(root.join("src/aie/aie.act"), "open fabric; open engine;\n")
+    fs::create_dir_all(root.join("src/app/tests")).expect("create module directory");
+    fs::write(root.join("src/app/app.act"), "open fabric; open engine;\n")
         .expect("write module facade");
-    fs::write(root.join("src/aie/fabric.act"), "open struct CorticalFabric { marker: Int, }\n")
+    fs::write(root.join("src/app/fabric.act"), "open struct Fabric { marker: Int, }\n")
         .expect("write sibling type");
-    fs::write(root.join("src/aie/engine.act"), "open verb tick() -> Int { return 0; }\n")
+    fs::write(root.join("src/app/engine.act"), "open verb tick() -> Int { return 0; }\n")
         .expect("write sibling verb");
     fs::write(
-        root.join("src/aie/tests/engine.act"),
-        "meta test\nverb sees_sibling_type() -> Int {\n    erg fabric: CorticalFabric = CorticalFabric { marker: 0 };\n    return fabric.marker;\n}\n",
+        root.join("src/app/tests/engine.act"),
+        "meta test\nverb sees_sibling_type() -> Int {\n    erg fabric: Fabric = Fabric { marker: 0 };\n    return fabric.marker;\n}\n",
     )
     .expect("write module test");
 
     let output = run_test_command(&root);
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(output.status.success(), "stdout: {stdout}");
-    assert!(stdout.contains("aie::sees_sibling_type ... ok"), "stdout: {stdout}");
+    assert!(stdout.contains("app::sees_sibling_type ... ok"), "stdout: {stdout}");
     assert!(stdout.contains("1 passed; 0 failed"), "stdout: {stdout}");
     let _ = fs::remove_dir_all(root);
 }
@@ -485,21 +485,21 @@ fn test_native_runner_keeps_transitive_sibling_facade_dependencies() {
     let root = create_test_project(
         "runner-transitive-sibling-facade",
         "transitive.act",
-        "import { open aie }; meta test\nverb smoke() -> Int { return allocate_column_index() as Int - 1; }\n",
+        "import { open app }; meta test\nverb smoke() -> Int { return allocate_slot_index() as Int - 1; }\n",
     );
-    fs::create_dir_all(root.join("src/aie/runtime")).expect("create runtime directory");
-    fs::write(root.join("src/aie/aie.act"), "open runtime; open resident;\n")
+    fs::create_dir_all(root.join("src/app/runtime")).expect("create runtime directory");
+    fs::write(root.join("src/app/app.act"), "open runtime; open resident;\n")
         .expect("write parent facade");
-    fs::write(root.join("src/aie/runtime/runtime.act"), "open api;\n")
+    fs::write(root.join("src/app/runtime/runtime.act"), "open api;\n")
         .expect("write runtime facade");
     fs::write(
-        root.join("src/aie/runtime/api.act"),
-        "open verb allocate_column_index() -> u32 { return 1u32; }\n",
+        root.join("src/app/runtime/api.act"),
+        "open verb allocate_slot_index() -> u32 { return 1u32; }\n",
     )
     .expect("write runtime implementation");
     fs::write(
-        root.join("src/aie/resident.act"),
-        "open runtime; open verb resident_step() -> u32 { return allocate_column_index(); }\n",
+        root.join("src/app/resident.act"),
+        "open runtime; open verb resident_step() -> u32 { return allocate_slot_index(); }\n",
     )
     .expect("write sibling facade implementation");
 
@@ -517,11 +517,11 @@ fn file_limitless_metadata_does_not_change_nested_native_dependency_roots() {
     let root = create_test_project(
         "runner-limitless-roots",
         "nested.act",
-        "meta limitless(\"file\")\nimport { open aie };\nmeta test\nverb forwards_through_nested_facade() -> Int { return step() - 42; }\n",
+        "meta limitless(\"file\")\nimport { open app };\nmeta test\nverb forwards_through_nested_facade() -> Int { return step() - 42; }\n",
     );
-    let forwarding = root.join("src/aie/runtime");
+    let forwarding = root.join("src/app/runtime");
     fs::create_dir_all(&forwarding).expect("create nested runtime directory");
-    fs::write(root.join("src/aie/aie.act"), "open runtime;\n").expect("write root facade");
+    fs::write(root.join("src/app/app.act"), "open runtime;\n").expect("write root facade");
     fs::write(forwarding.join("runtime.act"), "open forwarding;\n").expect("write child facade");
     fs::write(
         forwarding.join("forwarding.act"),
@@ -543,11 +543,11 @@ fn test_specializes_nested_generic_facade_dependencies() {
     let root = create_test_project(
         "runner-generic-closure",
         "nested_generic.act",
-        "import { open aie };\nmeta test\nverb nested_generic() -> Int {\n    erg storage: Storage[4] = Storage[4] { values: Array[u32, 4]() };\n    return outer(storage: ins storage) as Int - 4;\n}\n",
+        "import { open app };\nmeta test\nverb nested_generic() -> Int {\n    erg storage: Storage[4] = Storage[4] { values: Array[u32, 4]() };\n    return outer(storage: ins storage) as Int - 4;\n}\n",
     );
-    let api = root.join("src/aie/runtime");
+    let api = root.join("src/app/runtime");
     fs::create_dir_all(&api).expect("create nested generic module");
-    fs::write(root.join("src/aie/aie.act"), "open runtime;\n").expect("write root facade");
+    fs::write(root.join("src/app/app.act"), "open runtime;\n").expect("write root facade");
     fs::write(api.join("runtime.act"), "open api;\n").expect("write child facade");
     fs::write(
         api.join("api.act"),

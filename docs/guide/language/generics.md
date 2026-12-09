@@ -140,7 +140,7 @@ struct Input {
 }
 
 role Reader {
-    verb read(abs self: Input, ins buffer: Buffer) -> Int;
+    verb read(abs self: Self, ins buffer: Buffer) -> Int;
 }
 
 struct Adapter[Source: Reader] {
@@ -158,7 +158,7 @@ required role. Multiple bounds use `+`:
 
 ```actus
 role Serializable {
-    verb encode(abs self: Input) -> Int;
+    verb encode(abs self: Self) -> Int;
 }
 
 verb encode[T: Reader + Serializable](abs value: T) -> Int {

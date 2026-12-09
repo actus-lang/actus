@@ -99,7 +99,7 @@ complete.
 - [x] Add native execution tests for first/last buffer bytes, buffer traps,
       aggregate `ins` mutation, and checked `u8` assignment.
 - [x] Run the complete quality matrix and record terminal evidence before
-      advancing to the Twin-E learning example.
+      advancing to a downstream learning example.
 
 ## Gate 8: Checked Primitive Casts and Unsigned Indexing
 

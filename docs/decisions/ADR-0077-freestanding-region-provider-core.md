@@ -200,3 +200,14 @@ result slab. Its ARM object links with the provider ARM object through
 symbols and has no unresolved `actus_*` symbols. This is target-support link
 evidence only. The complete Actus-generated application image and board-specific
 allocator policy remain separate follow-up work.
+
+## 2026-12-09: superseded on enum storage by ADR-0147
+
+The `actus_enum_allocate` and `actus_enum_drop` symbols and the fixed result
+slab of the target support package described above are removed: Region
+bridges write their results into a caller-provided slot. ADR-0147 decides one enum ABI: a declared enum, `Option[T]` and
+`Result[T, E]` are stored by value in the frame of their owner or in the
+caller's return slot, `Option[abs T]` and `Option[ins T]` are one nullable
+pointer, and a C function behind an `unsafe extern "C"` verb writes an enum
+result into a caller-provided slot. `actus_enum_allocate` and
+`actus_enum_drop` are removed. The text above is kept as history.

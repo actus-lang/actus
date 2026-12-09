@@ -26,7 +26,7 @@ Actus adopts `role` and `perform` as its contract vocabulary.
 
 ```act
 role Writer {
-    verb write(abs self, abs bytes: Buffer): Int;
+    verb write(abs self: Self, abs bytes: Buffer) -> Int;
 }
 ```
 
@@ -39,7 +39,7 @@ contract and follows the same ownership rules as ordinary calls.
 
 ```act
 perform Writer for File {
-    verb write(erg self, abs bytes: Buffer): Int {
+    verb write(abs self: File, abs bytes: Buffer) -> Int {
         return 0;
     }
 }
@@ -77,8 +77,8 @@ silently won.
 Generic constraints use role requirements:
 
 ```act
-verb emit[T: Writer](dat item: T): Int {
-    return item.write(bytes: Buffer[0]);
+verb emit[T: Writer](abs item: T, abs bytes: Buffer) -> Int {
+    return write(self: abs item, bytes: abs bytes);
 }
 ```
 
@@ -92,8 +92,8 @@ Runtime polymorphism uses the complete `dynamic` keyword and is separate from
 [ADR-0017](ADR-0017-dynamic-role-abi-and-cross-unit-metadata.md):
 
 ```act
-verb send(abs writer: dynamic Writer, abs bytes: Buffer): Int {
-    return writer.write(bytes: bytes);
+verb send(abs writer: dynamic Writer, abs bytes: Buffer) -> Int {
+    return write(self: abs writer, bytes: abs bytes);
 }
 ```
 
@@ -108,6 +108,25 @@ requires the named role to exist, and requires every concrete argument type to
 have a matching `perform Role for Type`. Dynamic arguments cannot transfer or
 mutate ownership through the role object. `dynamic` is not an alias for
 `perform`, and a role cannot become dynamic accidentally.
+
+### 2026-12-09: the examples use the receiver form the parser accepts
+
+The examples above first wrote the receiver without a type (`abs self`), the
+return type after `:` and the call with a dot (`item.write(...)`); the parser
+rejects all three (`E0003`), and ADR-0134 removed the dot call (`E1152`). They
+are rewritten in the current forms, and the decision is unchanged.
+
+In the action `write`, the participant `self` is the value that performs the
+role. In a `role` declaration that value is any type that performs the role,
+so the receiver is written `self: Self`, with its role (`abs self: Self`); this
+is the canonical form in a role declaration. In a `perform Role for Type`
+block the receiver is written with the concrete type, `abs self: File`, and
+keeps the role the role declaration gives it: a performance of `abs self` that
+took `erg self`, as the first example did, would change what the action does
+to the participant. A call names the receiver like every other participant,
+`write(self: abs item, bytes: abs bytes)`. The compiler still accepts a
+concrete type in a role declaration; making that a diagnostic is separate
+work, and its requirement identifier is assigned with it.
 
 ## Static and Dynamic Dispatch Boundary
 

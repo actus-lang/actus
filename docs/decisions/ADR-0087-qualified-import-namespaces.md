@@ -74,11 +74,11 @@ Consumers must keep the complete canonical module path in the import and use
 the final path segment as the local namespace:
 
 ```actus
-import ie::persistence::manifest;
-import ie::persistence::cache;
+import app::persistence::manifest;
+import app::persistence::cache;
 
 manifest::ManifestDescriptor;
-cache::ShardCache;
+cache::PageCache;
 ```
 
 The full path documents ownership while the short local namespace keeps use
@@ -86,7 +86,7 @@ sites readable. If two imports share a final segment, they must use explicit
 namespace aliases:
 
 ```actus
-import ie::persistence::cache as persistence_cache;
+import app::persistence::cache as persistence_cache;
 import other::cache as other_cache;
 ```
 
@@ -105,8 +105,8 @@ import {
     parent::transport::format,
 };
 
-contract::TeachingFileError;
-direct::training_metrics_to_teaching(...);
+contract::ReportFileError;
+direct::run_metrics_to_report(...);
 format::file_record_length(...);
 ```
 

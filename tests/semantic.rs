@@ -28,6 +28,8 @@ mod branch_views;
 mod call_result_views;
 #[path = "semantic/case_arm_values.rs"]
 mod case_arm_values;
+#[path = "semantic/case_branch_returns.rs"]
+mod case_branch_returns;
 #[path = "semantic/case_literal_arms.rs"]
 mod case_literal_arms;
 #[path = "semantic/case_view_scope.rs"]

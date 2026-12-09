@@ -6,7 +6,7 @@ durations inside the language without relying on host shell utilities,
 wall-clock time, or source-level workarounds.
 
 This phase is a compiler and standard-runtime capability phase. It does not
-implement an AIE engine, define a benchmark suite for a separate application,
+implement an application engine, define a benchmark suite for a separate application,
 or introduce domain-specific timing behavior. External systems may consume
 the API after this phase is complete.
 
@@ -593,7 +593,7 @@ following semantic rules are fixed:
 
 This phase does not:
 
-- implement an AIE or any other application engine;
+- implement an application engine of any kind;
 - define a global benchmark methodology for a separate project;
 - provide wall-clock, calendar, or timezone APIs; those belong to a separate
   civil-time capability;

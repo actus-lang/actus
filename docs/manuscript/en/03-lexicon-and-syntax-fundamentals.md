@@ -307,7 +307,7 @@ The general action form is:
 
 ```actus
 verb name(role parameter: Type) -> ReturnType {
-    // statements
+    # statements
 }
 ```
 

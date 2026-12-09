@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed. Level 1 is implemented; ADR-0113 supersedes levels 2 and 3
+Accepted. Level 1 is implemented; ADR-0113 supersedes levels 2 and 3
 and the test-plan exception.
 
 ## Context
