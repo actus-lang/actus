@@ -18,6 +18,10 @@ actus init --lib
 `--lib` creates a library (`kind = "library"`, root `src/lib.act`, no `main`
 verb); `actus run` and `actus build` refuse a library (`E1807`).
 Both select the hosted `std` runtime profile unless `--runtime core` is given.
+The options of `new` may come before or after the name (`actus new --lib
+my_library` and `actus new my_library --lib` are the same command), and those
+of `init` in any order; an unknown option or a second name is a usage error
+with exit status 2, and no project is created.
 Neither command should be assumed to compile or publish code.
 
 ### Validate and build

@@ -357,3 +357,17 @@ from the project root (ADR-0121).
   so all three spellings select the same test file. The positional filter and
   `--module` still select from the test files that `--file` selects, and may
   leave no test.
+
+## 2026-12-09: `actus new` and `actus init` take their options in any order
+
+No language rule changes. `actus new --lib geo` was refused as an unknown
+option while `actus new geo --lib` worked (BUG-0188). The parser was fixed
+with the library packages of 0.4.0 (ADR-0140) without a rule; this note gives
+it one.
+
+- [REQ-CLI-0033] `actus new <name>` takes its options (`--lib`,
+  `--runtime <profile>`, `--vcs <kind>`, `--no-git`) before or after `<name>`,
+  and an option with a value keeps its value next to it; `actus init` takes the
+  same options in any order and no name. An unknown option, a second name (a
+  name for `init`) or a missing name for `new` is an error on standard error
+  with exit status 2, and no project is created.
