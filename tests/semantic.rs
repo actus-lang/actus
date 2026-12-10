@@ -168,6 +168,8 @@ mod roles;
 mod scalar_values;
 #[path = "semantic/scalar_view_arguments.rs"]
 mod scalar_view_arguments;
+#[path = "semantic/scalar_view_values.rs"]
+mod scalar_view_values;
 #[path = "semantic/stack_limit.rs"]
 mod stack_limit;
 #[path = "semantic/state.rs"]

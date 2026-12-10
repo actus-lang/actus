@@ -232,7 +232,9 @@ impl Analyzer {
         }
     }
 
-    /// REQ-VIEW-0056: an `ins` loan cannot initialize an owner. REQ-VIEW-0091, REQ-VIEW-0059,
+    /// REQ-VIEW-0056: an `ins` loan cannot initialize an owner. REQ-COPY-0031: an `abs` or `ins`
+    /// binding of a scalar type is a value and initializes an owner with a copy (BUG-0268).
+    /// REQ-VIEW-0091, REQ-VIEW-0059,
     /// REQ-VIEW-0094, REQ-OWN-0005: neither can an `abs` view (a `raw_slice` result, a verb's `abs`
     /// result, an `if` or `case` with a branch that yields a view) or a `ref` borrow.
     fn validate_owner_source(
@@ -246,13 +248,13 @@ impl Analyzer {
             return Ok(None);
         }
         let index = self.binding(name, *identifier_span)?;
-        if self.model.bindings[index].role == Role::Ins {
+        if self.model.bindings[index].role == Role::Ins && !self.binding_is_scalar(index) {
             return Err(SemanticError {
                 kind: SemanticErrorKind::EscapingLoan { name: name.clone() },
                 span,
             });
         }
-        if self.model.bindings[index].role == Role::Abs {
+        if self.model.bindings[index].role == Role::Abs && !self.binding_is_scalar(index) {
             return Err(SemanticError {
                 kind: SemanticErrorKind::InvalidOwnerInitializer { name: name.clone() },
                 span,

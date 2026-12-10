@@ -59,6 +59,8 @@ impl Analyzer {
         self.move_dat_binding(name, *identifier_span, span, cause)
     }
 
+    /// REQ-COPY-0031: an `abs` or `ins` binding of a scalar type given to a `dat` parameter is a
+    /// value; the callee gets a copy and the caller's binding is unchanged (BUG-0268).
     fn move_dat_binding(
         &mut self,
         name: &str,
@@ -68,7 +70,7 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         let index = self.binding(name, identifier_span)?;
         self.reject_ins_dat_transfer(index, name, span)?;
-        if self.model.bindings[index].role == Role::Abs {
+        if self.model.bindings[index].role == Role::Abs && !self.binding_is_scalar(index) {
             return Err(SemanticError {
                 kind: SemanticErrorKind::InvalidDatArgument { name: name.to_owned() },
                 span,
@@ -284,13 +286,14 @@ impl Analyzer {
     }
 
     /// REQ-OWN-0053, REQ-OWN-0054: an `ins` loan is never transferred as a `dat` value.
+    /// REQ-COPY-0031: a scalar `ins` binding is a value, and a `dat` parameter gets its copy.
     fn reject_ins_dat_transfer(
         &self,
         index: usize,
         name: &str,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        if self.model.bindings[index].role != Role::Ins {
+        if self.model.bindings[index].role != Role::Ins || self.binding_is_scalar(index) {
             return Ok(());
         }
         Err(SemanticError { kind: SemanticErrorKind::EscapingLoan { name: name.to_owned() }, span })

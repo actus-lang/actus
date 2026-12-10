@@ -286,3 +286,47 @@ follow this decision:
   three written roles reads it (REQ-COPY-0028);
 - `ins` stays written (REQ-COPY-0029);
 - a string literal given to `abs String` needs no role (REQ-COPY-0030).
+
+## 2026-12-10: a scalar view or loan is read as a value (bug #268)
+
+```actus
+verb n(abs value: Int) -> Int { return value; }
+```
+
+`value` is a number, not a participant: before the action the caller's binding
+holds a word, the action reads a copy of it, and after the action the caller's
+binding is unchanged (REQ-COPY-0019). The analyzer judged the binding by its
+role alone and never looked at its type, in three places:
+
+- `return value;` was `E1018` "borrow `value` cannot escape its scope";
+- `erg y = value;` was `E1019`;
+- `g(v: value)` for a `dat v: Int` parameter was `E1010`.
+
+The same three checks rejected an `ins` binding of a scalar with `E1082`,
+although the loan of a scalar returns to the caller when the call ends and
+reading it copies the word.
+
+[REQ-COPY-0031] A read by value of an `abs` or `ins` binding of a scalar type
+is a copy of its word and is accepted wherever a scalar owner is:
+
+- a `return`;
+- the initializer of an owning binding;
+- a `dat` argument.
+
+This covers an `abs` or `ins` parameter and a local `abs y = ref x` of a
+scalar. The caller's binding is unchanged; an `ins` parameter keeps writing
+through to the caller's binding.
+
+A binding of a type parameter `T` is not a scalar (REQ-OWN-0037), and a view
+or loan of a struct, an enum, an array, a `Buffer` or a `String` stays
+rejected as before.
+
+Newly accepted:
+
+- `return value`, `erg y = value` and a `dat` argument for `abs value: Int`
+  and `ins value: Int` (any scalar type);
+- `return y` for `abs y = ref x` with `x: Int`.
+
+No program that compiled before stops compiling. The example of
+`docs/language/diagnostics/E1019.md`, an `erg` binding of an `abs Int`, now
+compiles and uses an `abs Buffer` instead.
