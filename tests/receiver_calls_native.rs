@@ -61,9 +61,9 @@ fn run_on_every_backend(label: &str, source: &str) -> Vec<(String, String, Optio
 
 const DECLARATIONS: &str = "struct File { value: Int, } \
 role Counter { verb bump(ins self: Self) -> Int; } \
-role Reader { verb peek(abs self: File) -> Int; } \
-role Eater { verb eat(dat self: File) -> Int; } \
-role Writer { verb write(abs self: File) -> Int; } \
+role Reader { verb peek(abs self: Self) -> Int; } \
+role Eater { verb eat(dat self: Self) -> Int; } \
+role Writer { verb write(abs self: Self) -> Int; } \
 perform Counter for File { verb bump(ins self: File) -> Int { self.value = self.value + 1; return self.value; } } \
 perform Reader for File { verb peek(abs self: File) -> Int { return self.value + 100; } } \
 perform Eater for File { verb eat(dat self: File) -> Int { return self.value + 200; } } \
@@ -150,7 +150,7 @@ fn explicit_call_through_a_dynamic_role_runs_on_every_backend() {
 
 const ADDER: &str = "struct A { n: Int, } \
 role Adder { verb add(abs self: Self, ins total: Int); verb sum(abs self: Self, ins total: Int) -> Int; } \
-role DynamicAdder { verb dyn_add(abs self: A, ins total: Int); verb dyn_sum(abs self: A, ins total: Int) -> Int; } \
+role DynamicAdder { verb dyn_add(abs self: Self, ins total: Int); verb dyn_sum(abs self: Self, ins total: Int) -> Int; } \
 perform Adder for A { \
 verb add(abs self: A, ins total: Int) { total += self.n; } \
 verb sum(abs self: A, ins total: Int) -> Int { total += self.n; return self.n + 1; } } \

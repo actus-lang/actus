@@ -176,7 +176,7 @@ fn rejects_a_top_level_verb_named_place_with_a_self_parameter() {
 #[test]
 fn accepts_a_method_named_copy_inside_a_role_and_perform_pair() {
     analyze_source(&with_node(
-        "role Duplicate { verb copy(abs self: Node) -> Int; } perform Duplicate for Node { verb copy(abs self: Node) -> Int { return self.value; } } verb main() { }",
+        "role Duplicate { verb copy(abs self: Self) -> Int; } perform Duplicate for Node { verb copy(abs self: Node) -> Int { return self.value; } } verb main() { }",
     ))
     .expect("a method inside a perform block may carry the name `copy`");
 }
@@ -185,7 +185,7 @@ fn accepts_a_method_named_copy_inside_a_role_and_perform_pair() {
 #[test]
 fn accepts_a_method_named_place_inside_a_role_and_perform_pair() {
     analyze_source(&with_node(
-        "role Placer { verb place(ins self: Node); } perform Placer for Node { verb place(ins self: Node) { } } verb main() { }",
+        "role Placer { verb place(ins self: Self); } perform Placer for Node { verb place(ins self: Node) { } } verb main() { }",
     ))
     .expect("a method inside a perform block may carry the name `place`");
 }
@@ -217,7 +217,7 @@ fn rejects_a_top_level_verb_named_print_with_a_self_parameter() {
 fn accepts_a_method_named_like_a_console_call_inside_a_role_and_perform_pair() {
     for name in ["print", "eprint", "println", "eprintln", "flush"] {
         analyze_source(&with_node(&format!(
-            "role Show {{ verb {name}(ins self: Node); }} perform Show for Node {{ verb {name}(ins self: Node) {{ }} }} verb main() {{ }}"
+            "role Show {{ verb {name}(ins self: Self); }} perform Show for Node {{ verb {name}(ins self: Node) {{ }} }} verb main() {{ }}"
         )))
         .unwrap_or_else(|error| panic!("a method named `{name}` must be accepted: {error:?}"));
     }

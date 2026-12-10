@@ -339,12 +339,12 @@ fn bounded_contract_proves_ranges_and_call_budgets() {
     .expect("generic specializations must preserve bounded contracts");
 
     analyze_source(
-        "struct File { value: Int, } role Writer { meta bounded(max_iterations: 0u32) verb write(abs self: File) -> Int; } perform Writer for File { meta bounded(max_iterations: 0u32) verb write(abs self: File) -> Int { return self.value; } } meta bounded(max_calls: 1u32, max_call_depth: 1u32) verb send(abs writer: dynamic Writer) -> Int { return write(self: abs writer); }",
+        "struct File { value: Int, } role Writer { meta bounded(max_iterations: 0u32) verb write(abs self: Self) -> Int; } perform Writer for File { meta bounded(max_iterations: 0u32) verb write(abs self: File) -> Int { return self.value; } } meta bounded(max_calls: 1u32, max_call_depth: 1u32) verb send(abs writer: dynamic Writer) -> Int { return write(self: abs writer); }",
     )
     .expect("dynamic method boundaries must preserve bounded role contracts");
 
     let dynamic_recursive_error = expect_semantic_error(
-        "struct File { value: Int, } role Writer { meta bounded(max_iterations: 0u32) verb first(abs self: File) -> Int; meta bounded(max_iterations: 0u32) verb second(abs self: File) -> Int; } perform Writer for File { meta bounded(max_iterations: 0u32) verb first(abs self: File) -> Int { return second(self: abs self); } meta bounded(max_iterations: 0u32) verb second(abs self: File) -> Int { return first(self: abs self); } }",
+        "struct File { value: Int, } role Writer { meta bounded(max_iterations: 0u32) verb first(abs self: Self) -> Int; meta bounded(max_iterations: 0u32) verb second(abs self: Self) -> Int; } perform Writer for File { meta bounded(max_iterations: 0u32) verb first(abs self: File) -> Int { return second(self: abs self); } meta bounded(max_iterations: 0u32) verb second(abs self: File) -> Int { return first(self: abs self); } }",
     );
     assert!(matches!(
         dynamic_recursive_error.kind,
@@ -518,7 +518,7 @@ fn return_and_generic_rules_have_positive_and_negative_fixtures() {
     let missing_return = expect_semantic_error("verb answer() -> Int { erg result = 42; }");
     assert!(matches!(missing_return.kind, SemanticErrorKind::MissingReturnValue));
 
-    analyze_source("role Reader { verb read(abs self: Int); } struct Box[T: Reader] { item: T, }")
+    analyze_source("role Reader { verb read(abs self: Self); } struct Box[T: Reader] { item: T, }")
         .expect("declared generic bound should pass");
     let bad_arity =
         expect_semantic_error("struct Box[T] { item: T, } verb main(erg item: Box[Int, Bool]) { }");
@@ -527,7 +527,7 @@ fn return_and_generic_rules_have_positive_and_negative_fixtures() {
     );
 
     let bad_bound = expect_semantic_error(
-        "role Reader { verb read(abs self: Int); } struct Other { value: Int, } struct Box[T: Reader] { item: T, } verb main(erg item: Box[Other]) { }",
+        "role Reader { verb read(abs self: Self); } struct Other { value: Int, } struct Box[T: Reader] { item: T, } verb main(erg item: Box[Other]) { }",
     );
     assert!(matches!(bad_bound.kind, SemanticErrorKind::GenericConstraintMismatch { .. }));
 }

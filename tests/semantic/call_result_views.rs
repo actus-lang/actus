@@ -8,7 +8,7 @@ use actus::parser::parse;
 use actus::semantic::{SemanticErrorKind, analyze};
 
 const PRELUDE: &str = "struct Hv { abs b: Buffer, } struct Outer { erg inner: Hv, } \
-struct Src { erg data: Buffer, } role Viewer { verb view_with(abs self: Src, abs extra: Buffer) -> Hv; } \
+struct Src { erg data: Buffer, } role Viewer { verb view_with(abs self: Self, abs extra: Buffer) -> Hv; } \
 perform Viewer for Src { verb view_with(abs self: Src, abs extra: Buffer) -> Hv { return Hv { b: extra, }; } } \
 verb make(abs src: Buffer) -> Hv { return Hv { b: src, }; } \
 verb wrap(abs src: Buffer) -> Outer { return Outer { inner: Hv { b: src, }, }; } \

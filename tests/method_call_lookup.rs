@@ -21,7 +21,7 @@ const CURSOR: &str = "open struct Cursor { position: Int, }
 open verb seek(ins self: Cursor, erg offset: Int) -> Int { return self.position + offset; }
 ";
 const FILE: &str = "open struct File { descriptor: Int, }
-open role Seeker { verb seek(ins self: File, dat from: Int) -> Int; }
+open role Seeker { verb seek(ins self: Self, dat from: Int) -> Int; }
 open perform Seeker for File { verb seek(ins self: File, dat from: Int) -> Int { return self.descriptor * 10 + from; } }
 ";
 
@@ -79,7 +79,7 @@ verb main() -> Int {
 }
 ";
     let file = "open struct File { descriptor: Int, }
-open role Seeker { verb seek(abs self: File, dat from: Int) -> Int; }
+open role Seeker { verb seek(abs self: Self, dat from: Int) -> Int; }
 open perform Seeker for File { verb seek(abs self: File, dat from: Int) -> Int { return self.descriptor * 10 + from; } }
 ";
     let (code, stderr) = run("dynamic", main, CURSOR, file);

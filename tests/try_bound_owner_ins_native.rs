@@ -63,7 +63,7 @@ fn assert_runs(label: &str, source: &str, expected_output: &str, expected_status
 }
 
 const PRELUDE: &str = "enum Fail { Bad, } struct Rd { n: Int, } \
-role Reader { verb read(ins self: Rd, ins buffer: Buffer) -> Int; } \
+role Reader { verb read(ins self: Self, ins buffer: Buffer) -> Int; } \
 perform Reader for Rd { verb read(ins self: Rd, ins buffer: Buffer) -> Int { \
 self.n = self.n + 1; return buffer_length(buffer: abs buffer) + self.n; } } \
 verb touch(ins buffer: Buffer) -> Int { return buffer_length(buffer: abs buffer); } \

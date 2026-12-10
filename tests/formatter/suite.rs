@@ -151,7 +151,7 @@ fn preserves_stack_limit_metadata_idempotently() {
 #[test]
 fn preserves_role_method_effect_metadata_idempotently() {
     let formatted =
-        format_source("role Writer { meta effect(\"filesystem\") verb write(abs self: Int); }");
+        format_source("role Writer { meta effect(\"filesystem\") verb write(abs self: Self); }");
     assert!(formatted.contains("meta effect(\"filesystem\")"));
     assert_eq!(format_source(&formatted), formatted);
 }

@@ -11,7 +11,7 @@ fn parse_source(source: &str) -> actus::ast::Program {
 #[test]
 fn parses_abs_returns_on_verbs_role_methods_and_external_verbs() {
     let program = parse_source(
-        "verb view(abs source: Buffer) -> abs Slice { return source; } role Reader { verb view(abs self: Buffer) -> abs Slice; } unsafe extern \"C\" verb c_view(abs source: Buffer) -> abs Slice;",
+        "verb view(abs source: Buffer) -> abs Slice { return source; } role Reader { verb view(abs self: Self) -> abs Slice; } unsafe extern \"C\" verb c_view(abs source: Buffer) -> abs Slice;",
     );
     let TopLevelDecl::Verb(verb) = &program.declarations[0] else { panic!("expected verb") };
     assert_eq!(verb.return_type.as_ref().unwrap().access, ReturnAccess::Abs);

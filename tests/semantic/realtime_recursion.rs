@@ -54,7 +54,7 @@ fn a_realtime_verb_whose_calls_reach_no_cycle_is_accepted() {
 #[test]
 fn a_realtime_role_method_in_a_cycle_of_role_methods_is_rejected() {
     let source = "struct S { v: Int, } \
-         role Step { verb first(abs self: S) -> Int; verb second(abs self: S) -> Int; } \
+         role Step { verb first(abs self: Self) -> Int; verb second(abs self: Self) -> Int; } \
          perform Step for S { meta realtime verb first(abs self: S) -> Int { \
          return second(self: abs self); } \
          verb second(abs self: S) -> Int { return first(self: abs self); } } \

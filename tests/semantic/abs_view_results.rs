@@ -12,7 +12,7 @@ use crate::explicit_receiver_parity::assert_outcome;
 const PRELUDE: &str = "struct Owned { erg b: Buffer, } struct Pair { erg data: Buffer, } \
 verb sub(abs input: Buffer) -> abs Buffer { return input; } \
 verb same(abs pair: Pair) -> abs Pair { return pair; } \
-role Viewer { verb head(abs self: Pair) -> abs Buffer; } \
+role Viewer { verb head(abs self: Self) -> abs Buffer; } \
 perform Viewer for Pair { verb head(abs self: Pair) -> abs Buffer { return self.data; } } \
 verb eat(dat b: Buffer) {} verb fill(ins b: Buffer) {} ";
 

@@ -185,7 +185,7 @@ open handles satisfy this same operation through static performance dispatch.
 open role MetadataProvider {
     """Inspect an ins file handle and return metadata facts or typed failure."""
     meta effect("filesystem", "blocking")
-    verb metadata(ins self: File) -> Result[Metadata, io::IoError];
+    verb metadata(ins self: Self) -> Result[Metadata, io::IoError];
 }
 
 """Drop an incomplete metadata value before returning `IoError.Failed`."""

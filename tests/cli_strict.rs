@@ -112,7 +112,7 @@ fn strict_build_rejects_declaration_contract_violations_without_artifact() {
         ("empty_enum", "enum Nothing { } verb main() -> Int { return 0; }\n"),
         (
             "incomplete",
-            "struct File { value: Int, } role Writer { verb write(abs self: File) -> Int; verb flush(abs self: File); } perform Writer for File { verb write(abs self: File) -> Int { return 0; } } verb main() -> Int { return 0; }\n",
+            "struct File { value: Int, } role Writer { verb write(abs self: Self) -> Int; verb flush(abs self: Self); } perform Writer for File { verb write(abs self: File) -> Int { return 0; } } verb main() -> Int { return 0; }\n",
         ),
     ];
 

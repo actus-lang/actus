@@ -8,7 +8,7 @@
 /// `B`: the call `seek(self: abs b)` takes the role method, the call
 /// `seek(self: abs self, ...)` takes the verb.
 const SEEK: &str = "struct A { v: Int, } struct B { v: Int, } \
-role Seek { verb seek(abs self: B) -> Int; } ";
+role Seek { verb seek(abs self: Self) -> Int; } ";
 
 /// The code and the message that analysing `source` reports.
 fn diagnostic(source: &str) -> (String, String) {

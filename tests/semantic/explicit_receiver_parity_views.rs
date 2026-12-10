@@ -7,8 +7,8 @@
 use crate::explicit_receiver_parity::assert_outcome;
 
 const VIEWS: &str = "struct Hv { abs b: Buffer, } struct Src { erg data: Buffer, } \
-role Viewer { verb view_with(abs self: Src, abs extra: Buffer) -> Hv; \
-verb head(abs self: Src) -> abs Buffer; } \
+role Viewer { verb view_with(abs self: Self, abs extra: Buffer) -> Hv; \
+verb head(abs self: Self) -> abs Buffer; } \
 perform Viewer for Src { \
 verb view_with(abs self: Src, abs extra: Buffer) -> Hv { return Hv { b: extra, }; } \
 verb head(abs self: Src) -> abs Buffer { \

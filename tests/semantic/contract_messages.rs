@@ -15,7 +15,7 @@ fn semantic_error(source: &str) -> (String, String) {
 }
 
 const FILE_ROLE: &str =
-    "struct File { value: Int, } role Writer { verb write(abs self: File) -> Int; } ";
+    "struct File { value: Int, } role Writer { verb write(abs self: Self) -> Int; } ";
 
 #[test]
 fn an_added_effect_is_listed_against_a_role_that_allows_none() {
@@ -32,7 +32,7 @@ fn an_added_effect_is_listed_against_a_role_that_allows_none() {
 
 #[test]
 fn several_effects_are_listed_one_by_one() {
-    let source = "struct File { value: Int, } role Writer { meta effect(\"filesystem\") verb write(abs self: File) -> Int; } perform Writer for File { meta effect(\"filesystem\") meta effect(\"network\") verb write(abs self: File) -> Int { return self.value; } } verb main() { }";
+    let source = "struct File { value: Int, } role Writer { meta effect(\"filesystem\") verb write(abs self: Self) -> Int; } perform Writer for File { meta effect(\"filesystem\") meta effect(\"network\") verb write(abs self: File) -> Int { return self.value; } } verb main() { }";
     let (code, message) = semantic_error(source);
     assert_eq!(code, "E1122");
     assert_eq!(

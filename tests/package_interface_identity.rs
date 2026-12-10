@@ -135,6 +135,28 @@ fn two_types_of_one_name_in_two_modules_of_a_dependency_are_never_one_identity()
     }
 }
 
+/// The receiver of a role declaration, written `self: Self` (ADR-0014), is
+/// any type that performs the role and names no declaration, so the interface
+/// writes it as `Self` and a publication of the package is not refused.
+///
+/// REQ-PKG-0048
+#[test]
+fn the_receiver_of_a_role_declaration_is_written_self() {
+    let wire = WIRE.replace(
+        "open role Show {\n    verb show(abs self: Log) -> Int;",
+        "open role Show {\n    verb show(abs self: Self) -> Int;",
+    );
+    assert_ne!(wire, WIRE, "the fixture names the receiver");
+    let interface = greeting(&wire).interface("greeting").unwrap_or_else(|error| panic!("{error}"));
+    assert!(
+        interface
+            .text()
+            .contains("role wire::Show { verb show(abs self: Self) -> builtin::Int }\n"),
+        "{}",
+        interface.text()
+    );
+}
+
 /// REQ-EFF-0001, REQ-EFF-0003
 #[test]
 fn the_effect_set_read_without_a_plan_is_the_effect_set_of_the_interface() {

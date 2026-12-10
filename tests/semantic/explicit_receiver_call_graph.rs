@@ -7,7 +7,7 @@
 use crate::explicit_receiver_parity::assert_outcome;
 
 const STEPS: &str = "struct S { v: Int, } \
-role Step { verb first(abs self: S) -> Int; verb second(abs self: S) -> Int; } ";
+role Step { verb first(abs self: Self) -> Int; verb second(abs self: Self) -> Int; } ";
 
 /// The ADR-0095 contract is checked in the explicit form.
 /// BUG-0162
@@ -42,8 +42,8 @@ fn stack_limit_mutual_recursion_between_role_methods_is_rejected() {
 #[test]
 fn stack_limit_rejects_an_open_dynamic_dispatch_set_in_the_explicit_form() {
     let source = "struct File { value: Int, } \
-         role Writer { verb write(abs self: File) -> Int; } \
-         role Logger { verb write(abs self: File) -> Int; } \
+         role Writer { verb write(abs self: Self) -> Int; } \
+         role Logger { verb write(abs self: Self) -> Int; } \
          perform Logger for File { verb write(abs self: File) -> Int { return self.value; } } \
          meta stack_limit(bytes: 256u32) verb send(abs writer: dynamic Writer) -> Int { \
          return write(self: abs writer); } verb main() -> Int { return 0; }";
@@ -67,7 +67,7 @@ fn stack_limit_sees_a_native_claim_reached_through_a_role_method() {
 /// A verb `seek` that takes `self` and a role method `seek` of another type:
 /// the call `seek(self: abs b)` can take either.
 const SEEK: &str = "struct A { v: Int, } struct B { v: Int, } \
-role Seek { verb seek(abs self: B) -> Int; } ";
+role Seek { verb seek(abs self: Self) -> Int; } ";
 
 /// The code and the message that analysing `source` reports.
 fn diagnostic(source: &str) -> (String, String) {
@@ -147,7 +147,7 @@ fn a_colliding_call_that_takes_the_role_method_is_not_a_stack_limit_recursion() 
 /// `B`: the call `probe(self: abs x)` takes the one whose `self` takes the
 /// type of `x` (REQ-TYPE-0012), and the call graph holds that edge alone.
 const PROBE: &str = "struct A { v: Int, } struct B { v: Int, } \
-role Probe { verb probe(abs self: B) -> Int; } ";
+role Probe { verb probe(abs self: Self) -> Int; } ";
 
 /// The call takes the role method, so the recursion of the verb
 /// `probe` is not on a path of the `stack_limit` root.

@@ -251,7 +251,7 @@ fn keeps_imported_performance_bodies_in_their_module_scope() {
     fixture.write("shared/shared.act", "open api;");
     fixture.write(
         "shared/api.act",
-        "open struct File { value: Int, } open role Writer { verb write(abs self: File) -> Int; } open verb helper(abs value: Int) -> Int { return value; } open perform Writer for File { verb write(abs self: File) -> Int { return helper(value: abs self.value); } }",
+        "open struct File { value: Int, } open role Writer { verb write(abs self: Self) -> Int; } open verb helper(abs value: Int) -> Int { return value; } open perform Writer for File { verb write(abs self: File) -> Int { return helper(value: abs self.value); } }",
     );
     let program = parse_source("import shared; verb main() -> Int { return 0; }");
 
@@ -746,7 +746,7 @@ fn rejects_private_roles_in_exported_generic_bounds() {
     fixture.write("api/api.act", "open surface;");
     fixture.write(
         "api/surface.act",
-        "role HiddenRole { verb inspect(abs self: Int); } open verb expose[T: HiddenRole](erg value: T) -> Int { return 0; }",
+        "role HiddenRole { verb inspect(abs self: Self); } open verb expose[T: HiddenRole](erg value: T) -> Int { return 0; }",
     );
 
     let error = load_module_unit(&ModuleResolver::new(&fixture.root), "api")

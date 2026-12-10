@@ -46,7 +46,7 @@ fn check_project(name: &str, sources: &[(&str, &str)]) -> Output {
 }
 
 const LIB: &str = "open struct T { n: Int, }\n\
-open role Op { verb val(abs self: T) -> Int; }\n\
+open role Op { verb val(abs self: Self) -> Int; }\n\
 open perform Op for T { verb val(abs self: T) -> Int { return self.n; } }\n\
 open verb pub_get(abs self: T) -> Int { return self.n; }\n\
 verb secret_get(abs self: T) -> Int { return self.n; }\n";
