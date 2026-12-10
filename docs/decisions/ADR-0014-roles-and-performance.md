@@ -128,6 +128,24 @@ to the participant. A call names the receiver like every other participant,
 concrete type in a role declaration; making that a diagnostic is separate
 work, and its requirement identifier is assigned with it.
 
+### 2026-12-10: a type written as the receiver of a role declaration is rejected (bug #262)
+
+The action a role declares has one participant `self` that performs it, and
+which type that is, is decided by each `perform`, not by the role. A role that
+wrote `abs self: File` named one performer in the declaration of an action
+every performer shares, and a `perform Writer for Socket` then performed an
+action whose receiver was declared a `File`. Only `Self` says "the value that
+performs this role"; the role stays on the receiver as before.
+
+[REQ-TYPE-0032] The receiver `self` of a method of a `role` declaration is
+written `self: Self`, with its role (`abs self: Self`, `ins self: Self`). A
+type written there instead (`abs self: File`) is rejected with `E1163`, and the
+message names the role, the method, the type written and the fix `self: Self`.
+A `perform Role for Type` block writes the receiver with the type it is for, as
+before. The standard library roles `fs::MetadataProvider` and `fs::Seeker`, the
+examples, the tests and the diagnostic pages were moved to `self: Self` first;
+every program that wrote a type there is now rejected.
+
 ## Static and Dynamic Dispatch Boundary
 
 | Property | `perform Role for Type` | `abs dynamic Role` |
