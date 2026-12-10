@@ -210,10 +210,11 @@ fn a_dynamic_method_returns_a_struct_and_a_result() {
     );
 }
 
-/// REQ-CG-0012, REQ-CG-0013, REQ-TYPE-0013, BUG-0156
+/// REQ-CG-0012, REQ-CG-0013, REQ-TYPE-0013, BUG-0156, REQ-OWN-0089
 #[test]
 fn a_dynamic_object_is_passed_on_to_another_verb_that_takes_one() {
-    for (form, pass) in [("plain", "who: who"), ("abs", "who: abs who")] {
+    // The view is a participant and writes its role (ADR-0151).
+    for (form, pass) in [("abs", "who: abs who")] {
         let helpers = format!(
             "verb inner(abs who: dynamic Speaker) -> Int {{ return speak(self: abs who); }} \
              verb outer(abs who: dynamic Speaker) -> Int {{ return inner({pass}) + 1000; }} "

@@ -182,7 +182,7 @@ fn freestanding_region_objects_have_compatible_backend_runtime_symbols() {
     write_freestanding_region_fixture(&llvm_root, "llvm");
     let cranelift_symbols = freestanding_undefined_symbols(&build_region_object(&cranelift_root));
     let llvm_symbols = freestanding_undefined_symbols(&build_region_object(&llvm_root));
-    let optional_cleanup = ["actus_buffer_drop", "actus_enum_drop"];
+    let optional_cleanup = ["actus_buffer_drop"];
     let mut cranelift_semantic = cranelift_symbols
         .iter()
         .filter(|symbol| {
@@ -482,8 +482,8 @@ meta effect("allocation", "volatile")
 verb main() -> Int {
     erg backing: Buffer = Buffer[2];
     erg source: Buffer = Buffer[0];
-    append(source, 41u8);
-    append(source, 42u8);
+    append(ins source, 41u8);
+    append(ins source, 42u8);
     erg logical_length: u64 = 2u64;
     erg window_start: u64 = 0u64;
     erg window_count: u64 = 2u64;
@@ -1096,7 +1096,6 @@ verb boot(erg backing: Buffer, erg destination: Buffer, erg source: Buffer) -> I
         undefined,
         [
             "actus_buffer_drop",
-            "actus_enum_drop",
             "actus_region_cancel",
             "actus_region_close",
             "actus_region_drop",
@@ -1181,7 +1180,7 @@ fn freestanding_region_object_scales_logical_capacity_with_bounded_output() {
         undefined.retain(|symbol| !defined.iter().any(|defined_symbol| defined_symbol == symbol));
         undefined.sort();
         undefined.dedup();
-        assert_eq!(undefined, ["actus_enum_drop", "actus_region_drop", "actus_region_open"]);
+        assert_eq!(undefined, ["actus_region_drop", "actus_region_open"]);
         let _ = fs::remove_dir_all(root);
     }
 

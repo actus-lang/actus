@@ -1,6 +1,9 @@
 # Ownership roles
 
-Roles appear both in declarations and, when needed, at call sites.
+Roles appear in declarations and at call sites. At a call, a participant
+writes its role and a value does not (ADR-0151): a binding of a buffer, a
+string, a struct or any other non-scalar type writes the role the parameter
+declares, and a scalar needs none for `abs`, `erg` or `dat`.
 
 ```actus
 verb inspect(abs value: u32) -> Bool {
@@ -22,10 +25,13 @@ count = update(value: erg count);
 inspect(value: abs count);
 ```
 
-For simple scalar calls, some static calls can infer a compatible `abs` or
-`ins` role from the binding. Use an explicit role when the ownership intent
-should be visible or when the call is generic, external, dynamic, aggregate,
-or otherwise outside inference.
+A scalar is a value, so `inspect(value: count)` and `update(value: count)`
+mean the same as the calls above: each reads the number and leaves `count` as
+it was. The roles written above are accepted and only read it too. `ins` is
+different: it lends the caller's binding for an update in place, so it is
+written for a scalar as well, except that an `ins` binding passed on to an
+`ins` parameter is inferred. A participant always writes its role, also a view
+passed on and a value of a type parameter.
 
 Roles do not mean mutability alone. `erg` owns and may mutate; `ins` lends
 exclusive mutation temporarily; `abs` views without ownership; `dat` transfers

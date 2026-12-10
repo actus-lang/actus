@@ -472,8 +472,8 @@ const WRITES_MARKER: &str = r#"import {
 meta effect("filesystem", "blocking")
 verb marker_status() -> Int {
     erg raw: Buffer = Buffer[0];
-    append(raw, 102u8);
-    append(raw, 0u8);
+    append(ins raw, 102u8);
+    append(ins raw, 0u8);
     erg made = path::path_from_ascii(storage: dat raw);
     return case dat made {
         Result.Err(_) => 1,
@@ -492,7 +492,7 @@ verb marker_status() -> Int {
                 return 2;
             }
             erg payload: Buffer = Buffer[0];
-            append(payload, 120u8);
+            append(ins payload, 120u8);
             erg written = fs::write_file(path: abs target, contents: abs payload);
             drop(target);
             drop(payload);

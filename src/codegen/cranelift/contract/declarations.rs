@@ -4,9 +4,7 @@ use cranelift_codegen::ir::{AbiParam, Type, types};
 use cranelift_module::{Linkage, Module};
 use cranelift_object::ObjectModule;
 
-use super::super::aggregate::{
-    Declaration, declaration, direct_aggregate_types, runtime_declaration,
-};
+use super::super::aggregate::{Declaration, declaration, direct_aggregate_types};
 use super::super::numeric::integer_carrier_type;
 use crate::codegen::BackendEmitError;
 use crate::codegen::{BackendModule, BackendPassingMode, BackendValueType};
@@ -18,19 +16,13 @@ pub(super) fn declare_functions(
 ) -> Result<BTreeMap<String, Declaration>, BackendEmitError> {
     let mut declarations = BTreeMap::new();
     for external in &backend_module.externals {
-        let signature = signature(
-            module,
-            &external.parameters,
-            &external.return_value,
-            false,
-            external.runtime_pointer_return,
-        )?;
+        let signature = signature(module, &external.parameters, &external.return_value, false)?;
         let id = module
             .declare_function(external.symbol.as_str(), Linkage::Import, &signature)
             .map_err(|error| BackendEmitError(error.to_string()))?;
         declarations.insert(
             external.symbol.as_str().to_owned(),
-            runtime_declaration(module, id, external)?,
+            declaration(module, id, &external.parameters, &external.return_value)?,
         );
     }
     for function in &backend_module.functions {
@@ -39,7 +31,6 @@ pub(super) fn declare_functions(
             &function.parameters,
             &function.return_value,
             function.hosted_entry_return,
-            false,
         )?;
         let id = module
             .declare_function(
@@ -77,12 +68,16 @@ fn check_return_slot_type(
     ))
 }
 
+/// The native signature of a function, an Actus verb or a C function alike: an
+/// aggregate or enum return takes a slot of the caller as the hidden first
+/// parameter and returns nothing.
+///
+/// REQ-CG-0032, REQ-FFI-0001
 pub(super) fn signature(
     module: &ObjectModule,
     parameters: &[crate::codegen::BackendParameter],
     return_value: &crate::codegen::BackendReturn,
     hosted_entry_return: bool,
-    runtime_pointer_return: bool,
 ) -> Result<cranelift_codegen::ir::Signature, BackendEmitError> {
     let mut signature = module.make_signature();
     for parameter in parameters {
@@ -101,15 +96,6 @@ pub(super) fn signature(
         crate::codegen::BackendReturnMode::DirectAggregate { abi } => {
             for ty in direct_aggregate_types(module, abi, false)? {
                 signature.returns.push(AbiParam::new(ty));
-            }
-        }
-        crate::codegen::BackendReturnMode::ReturnSlot { .. } if runtime_pointer_return => {
-            signature.returns.push(AbiParam::new(module.isa().pointer_type()));
-            if matches!(
-                return_value.ty,
-                crate::codegen::BackendValueType::NichePointerOption { .. }
-            ) {
-                signature.params.insert(0, AbiParam::new(module.isa().pointer_type()));
             }
         }
         crate::codegen::BackendReturnMode::ReturnSlot { layout } => {

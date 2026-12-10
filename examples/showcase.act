@@ -38,10 +38,10 @@ verb main() -> Int {
         observe_scalar(view: view);
     }
     erg buffer: Buffer = Buffer[4];
-    append(handle: buffer, byte: 7);
+    append(handle: ins buffer, byte: 7);
     {
         abs view = ref buffer;
-        observe_buffer(view: view);
+        observe_buffer(view: abs view);
     }
     loop {
         value = value + 1;

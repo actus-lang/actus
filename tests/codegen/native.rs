@@ -90,7 +90,7 @@ fn generated_scalar_locals_have_no_allocation_relocations() {
 
 #[test]
 fn lowers_constant_abs_scalar_arguments_before_native_inlining() {
-    let source = r#"const VERSION: u16 = 7u16; verb append_u16(ins output: Buffer, abs value: u16) { append(output, value as u8); } verb main() -> Int { erg output: Buffer = Buffer[0]; append_u16(output: ins output, value: abs VERSION); return 0; }"#;
+    let source = r#"const VERSION: u16 = 7u16; verb append_u16(ins output: Buffer, abs value: u16) { append(ins output, value as u8); } verb main() -> Int { erg output: Buffer = Buffer[0]; append_u16(output: ins output, value: abs VERSION); return 0; }"#;
     on_every_backend(|backend| {
         verified_object("constant-abs", backend, source);
     });

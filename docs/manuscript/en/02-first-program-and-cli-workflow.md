@@ -208,14 +208,14 @@ The same source file can make a temporary mutation explicit at the call site:
 
 ```actus
 verb append_marker(ins buffer: Buffer) -> Int {
-    append(buffer, 41);
+    append(ins buffer, 41);
     return 0;
 }
 
 verb main() -> Int {
     erg buffer = Buffer[4];
     append_marker(buffer: ins buffer);
-    append(buffer, 1);
+    append(ins buffer, 1);
     return 0;
 }
 ```

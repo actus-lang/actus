@@ -100,7 +100,7 @@ fn codegen_accepts_buffer_allocation_and_explicit_drop() {
 
 #[test]
 fn codegen_accepts_buffer_append_calls() {
-    let source = r#"verb main() -> Int { erg buffer: Buffer = Buffer[4]; append(buffer, 42); drop(buffer); return 42; }"#;
+    let source = r#"verb main() -> Int { erg buffer: Buffer = Buffer[4]; append(ins buffer, 42); drop(buffer); return 42; }"#;
     on_every_backend(|backend| {
         let object = object_of_valid("codegen_accepts_buffer_append_", backend, source);
         assert_native_object(&object);

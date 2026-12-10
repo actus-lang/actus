@@ -2,9 +2,7 @@
 
 use super::super::super::types::ActusBuffer;
 use super::super::descriptor::{RegionDescriptor, RegionError};
-use super::access::{REGION_STORE, error_result, result_u64, validate_descriptor};
-
-const RESULT_U64_SIZE: usize = 16;
+use super::access::{REGION_STORE, validate_descriptor, write_u64_result};
 
 fn buffer_slice<'buffer>(buffer: *const ActusBuffer) -> Result<&'buffer [u8], RegionError> {
     let buffer = unsafe { buffer.as_ref() }.ok_or(RegionError::InvalidHandle)?;
@@ -52,46 +50,51 @@ fn write_range(
 
 /// Reads a bounded resident Region range into caller-provided storage.
 ///
+/// The `Result[u64, RegionError]` is written into the caller's slot `output`.
+///
+/// REQ-FFI-0001
+///
 /// # Safety
 ///
-/// `region` and `destination` must be pointers to descriptors and buffers
-/// owned by the generated Actus call frame. The buffers must remain valid for
-/// the duration of this call.
+/// `output` must point to a writable slot of that layout. `region` and
+/// `destination` must be pointers to descriptors and buffers owned by the
+/// generated Actus call frame. The buffers must remain valid for the duration
+/// of this call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn actus_region_read_range(
+    output: *mut u8,
     region: *const u8,
     start_index: u64,
     element_count: u64,
     destination: *mut ActusBuffer,
-) -> *mut u8 {
-    match validate_descriptor(region)
-        .and_then(|descriptor| read_range(descriptor, start_index, element_count, destination))
-    {
-        Ok(count) => result_u64(count),
-        Err(error) => error_result(RESULT_U64_SIZE, error),
-    }
+) {
+    let outcome = validate_descriptor(region)
+        .and_then(|descriptor| read_range(descriptor, start_index, element_count, destination));
+    write_u64_result(output, outcome);
 }
 
 /// Writes a bounded resident Region range from caller-provided storage.
 ///
+/// The `Result[u64, RegionError]` is written into the caller's slot `output`.
+///
+/// REQ-FFI-0001
+///
 /// # Safety
 ///
-/// `region` and `source` must be pointers to descriptors and buffers owned by
-/// the generated Actus call frame. The buffers must remain valid for the
-/// duration of this call.
+/// `output` must point to a writable slot of that layout. `region` and `source`
+/// must be pointers to descriptors and buffers owned by the generated Actus
+/// call frame. The buffers must remain valid for the duration of this call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn actus_region_write_range(
+    output: *mut u8,
     region: *mut u8,
     start_index: u64,
     element_count: u64,
     source: *const ActusBuffer,
-) -> *mut u8 {
+) {
     if validate_descriptor(region).is_err() {
-        return error_result(RESULT_U64_SIZE, RegionError::InvalidDescriptor);
+        return write_u64_result(output, Err(RegionError::InvalidDescriptor));
     }
     let descriptor = unsafe { &mut *region.cast::<RegionDescriptor>() };
-    match write_range(descriptor, start_index, element_count, source) {
-        Ok(count) => result_u64(count),
-        Err(error) => error_result(RESULT_U64_SIZE, error),
-    }
+    write_u64_result(output, write_range(descriptor, start_index, element_count, source));
 }

@@ -16,7 +16,7 @@ fn analyze_source(
 #[test]
 fn dat_owner_can_create_a_temporary_abs_view() {
     let model = analyze_source(
-        "verb inspect_view(abs view: Buffer) { } verb inspect(dat buffer: Buffer) { { abs view = ref buffer; inspect_view(view); } drop(buffer); }",
+        "verb inspect_view(abs view: Buffer) { } verb inspect(dat buffer: Buffer) { { abs view = ref buffer; inspect_view(abs view); } drop(buffer); }",
     )
     .expect("a dat owner should support temporary abs access");
 

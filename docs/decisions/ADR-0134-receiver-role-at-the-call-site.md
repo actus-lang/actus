@@ -206,3 +206,18 @@ value.
 ### Keep the method form for `abs` receivers only
 
 Rejected. A read is a role like any other; the model writes it.
+
+### 2026-12-10: a participant writes its role at an intrinsic too (ADR-0151)
+
+REQ-OWN-0088 compared a written role with the declared one, but let an
+argument written without a role through: `buffer_length(buffer: data)`,
+`append(handle: data, byte: 1u8)` and `println(string: t)` were accepted, while
+a verb with the same parameters asked for the role. ADR-0151 removes the
+difference:
+
+- a participant given to an intrinsic writes the declared role, and is
+  rejected with `E1016` without it (REQ-OWN-0090);
+- a scalar is a value and writes none (REQ-COPY-0028).
+
+The sentence "An argument written without a role keeps the checks of each
+intrinsic" of REQ-OWN-0088 now holds for scalars only.

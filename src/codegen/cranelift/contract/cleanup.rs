@@ -49,16 +49,6 @@ fn collect_cleanup_bridges(backend_module: &BackendModule) -> Vec<BackendCleanup
             }
         }
     }
-    // The enum release bridge is referenced only by the call of an
-    // external that returns a runtime pointer; a `Region` release alone does
-    // not use it.
-    if backend_module.externals.iter().any(|external| external.runtime_pointer_return) {
-        let enum_drop = BackendCleanupBridge::EnumDrop { size: 0 };
-        if !bridges.contains(&enum_drop) {
-            bridges.push(enum_drop);
-        }
-    }
-
     bridges
 }
 
@@ -94,10 +84,8 @@ fn declare_aggregate_allocator(
             parameter_types: vec![Vec::new(), Vec::new()],
             return_fragments: 1,
             return_slot: None,
-            runtime_pointer_return: false,
             niche_pointer_return: false,
             borrowed_view_return: false,
-            runtime_result_layout: None,
         },
     );
     Ok(())
@@ -131,10 +119,8 @@ fn declare_cleanup_bridge(
             parameter_fragments,
             return_fragments,
             return_slot: None,
-            runtime_pointer_return: false,
             niche_pointer_return: false,
             borrowed_view_return: false,
-            runtime_result_layout: None,
         },
     );
     Ok(())
@@ -146,10 +132,6 @@ fn append_bridge_parameters(
     pointer_type: cranelift_codegen::ir::Type,
 ) -> Vec<usize> {
     match bridge {
-        BackendCleanupBridge::EnumDrop { .. } => {
-            signature.params.push(AbiParam::new(pointer_type));
-            vec![1, 1]
-        }
         BackendCleanupBridge::AggregateDrop { .. } => {
             signature.params.push(AbiParam::new(pointer_type));
             signature.params.push(AbiParam::new(pointer_type));
@@ -221,9 +203,7 @@ pub(super) fn lower_cleanup(
     })?;
     let reference = module.declare_func_in_func(declaration.id, builder.func);
     let mut arguments = vec![argument];
-    if let BackendCleanupBridge::EnumDrop { size } = operand.bridge {
-        arguments.push(builder.ins().iconst(module.isa().pointer_type(), i64::from(size)));
-    } else if let BackendCleanupBridge::AggregateDrop { size, alignment } = operand.bridge {
+    if let BackendCleanupBridge::AggregateDrop { size, alignment } = operand.bridge {
         arguments.push(builder.ins().iconst(module.isa().pointer_type(), i64::from(size)));
         arguments.push(builder.ins().iconst(module.isa().pointer_type(), i64::from(alignment)));
     } else if let BackendCleanupBridge::SecureZero { size } = operand.bridge {
@@ -237,7 +217,6 @@ fn bridge_symbol(bridge: BackendCleanupBridge) -> &'static str {
     match bridge {
         BackendCleanupBridge::BufferDrop => crate::runtime::BUFFER_DROP_SYMBOL,
         BackendCleanupBridge::RegionDrop => crate::runtime::REGION_DROP_SYMBOL,
-        BackendCleanupBridge::EnumDrop { .. } => crate::runtime::ENUM_DROP_SYMBOL,
         BackendCleanupBridge::AggregateDrop { .. } => crate::runtime::AGGREGATE_DROP_SYMBOL,
         BackendCleanupBridge::SecureZero { .. } => crate::runtime::SECURE_ZERO_SYMBOL,
         BackendCleanupBridge::PerformanceDrop => "",

@@ -77,7 +77,7 @@ fn build_and_run_on_each_backend(
 #[cfg(unix)]
 fn every_label(verb: &str) -> String {
     format!(
-        "verb main() {{ erg bytes = Buffer[0]; append(bytes, 65); append(bytes, 66); erg text: String = \"s\"; \
+        "verb main() {{ erg bytes = Buffer[0]; append(ins bytes, 65); append(ins bytes, 66); erg text: String = \"s\"; \
          {verb}(string: abs text); {verb}(int: 42); {verb}(buffer: abs bytes); {verb}(byte: 200u8); \
          {verb}(bool: true); {verb}(format: \"n={{}}\", int: 5); {verb}(format: \"f={{}}\", bool: false); }}\n"
     )
@@ -110,7 +110,7 @@ fn eprintln_writes_every_label_and_a_newline_to_stderr() {
 #[cfg(unix)]
 #[test]
 fn println_of_a_buffer_writes_the_bytes_of_the_buffer_and_one_newline() {
-    let source = "verb main() { erg empty = Buffer[0]; erg line = Buffer[0]; append(line, 10); println(buffer: abs empty); println(buffer: abs line); }\n";
+    let source = "verb main() { erg empty = Buffer[0]; erg line = Buffer[0]; append(ins line, 10); println(buffer: abs empty); println(buffer: abs line); }\n";
     for (backend, run) in build_and_run_on_each_backend("println-buffer", source) {
         assert_eq!(run.stdout, b"\n\n\n", "{backend} stdout");
     }
@@ -138,7 +138,7 @@ const REPLACED_FORMS: [(&str, &str, &[u8], &[u8]); 9] = [
 fn each_replaced_form_and_its_fix_write_the_same_bytes() {
     for (old, new, stdout, stderr) in REPLACED_FORMS {
         let source = format!(
-            "verb main() {{ erg bytes = Buffer[0]; append(bytes, 65); append(bytes, 66); erg text: String = \"t\"; {new}; }}\n"
+            "verb main() {{ erg bytes = Buffer[0]; append(ins bytes, 65); append(ins bytes, 66); erg text: String = \"t\"; {new}; }}\n"
         );
         for (backend, run) in build_and_run_on_each_backend("fixed-form", &source) {
             assert_eq!(run.stdout, stdout, "{old} -> {new}: {backend} stdout");
@@ -164,7 +164,7 @@ const UNLABELLED_FORMS: [(&str, &str, &[u8], &[u8]); 4] = [
 fn each_fixed_unlabelled_print_writes_the_bytes_the_unlabelled_call_wrote() {
     for (old, new, stdout, stderr) in UNLABELLED_FORMS {
         let source = format!(
-            "verb main() {{ erg bytes = Buffer[0]; append(bytes, 65); append(bytes, 66); {new}; }}\n"
+            "verb main() {{ erg bytes = Buffer[0]; append(ins bytes, 65); append(ins bytes, 66); {new}; }}\n"
         );
         for (backend, run) in build_and_run_on_each_backend("unlabelled", &source) {
             assert_eq!(run.stdout, stdout, "{old} -> {new}: {backend} stdout");
@@ -191,7 +191,7 @@ const UNLABELLED_LINE_FORMS: [(&str, &str, &[u8], &[u8]); 6] = [
 fn each_fixed_unlabelled_println_writes_its_value_and_a_newline() {
     for (old, new, stdout, stderr) in UNLABELLED_LINE_FORMS {
         let source = format!(
-            "verb main() {{ erg bytes = Buffer[0]; append(bytes, 65); append(bytes, 66); erg text: String = \"t\"; {new}; }}\n"
+            "verb main() {{ erg bytes = Buffer[0]; append(ins bytes, 65); append(ins bytes, 66); erg text: String = \"t\"; {new}; }}\n"
         );
         for (backend, run) in build_and_run_on_each_backend("unlabelled-line", &source) {
             assert_eq!(run.stdout, stdout, "{old} -> {new}: {backend} stdout");
@@ -225,7 +225,7 @@ const PRINT_LABELS: [(&str, &[u8]); 15] = [
 #[cfg(unix)]
 fn print_program(call: &str) -> String {
     format!(
-        "verb main() {{ erg bytes = Buffer[0]; append(bytes, 65); append(bytes, 66); erg text: String = \"s\"; erg big: i64 = 9000000000i64; erg wide: u64 = 18000000000000000000u64; {call}; }}\n"
+        "verb main() {{ erg bytes = Buffer[0]; append(ins bytes, 65); append(ins bytes, 66); erg text: String = \"s\"; erg big: i64 = 9000000000i64; erg wide: u64 = 18000000000000000000u64; {call}; }}\n"
     )
 }
 
@@ -329,7 +329,7 @@ fn bytes_that_arrive_before_the_kill(
 #[cfg(unix)]
 #[test]
 fn a_println_of_a_buffer_reaches_a_pipe_before_the_process_is_killed() {
-    let source = "verb main() { erg bytes = Buffer[0]; append(bytes, 65); append(bytes, 66); println(buffer: abs bytes); loop { } }\n";
+    let source = "verb main() { erg bytes = Buffer[0]; append(ins bytes, 65); append(ins bytes, 66); println(buffer: abs bytes); loop { } }\n";
     for (backend, arrived) in bytes_that_arrive_before_the_kill("pipe-killed", source, 3) {
         assert_eq!(arrived, b"AB\n", "{backend}");
     }

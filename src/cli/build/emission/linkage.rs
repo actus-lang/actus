@@ -60,8 +60,7 @@ fn merge_external(
     other: BackendExternal,
 ) -> Result<BackendExternal, BackendEmitError> {
     let same_return = known.return_value.ty == other.return_value.ty
-        && known.return_value.passing == other.return_value.passing
-        && known.runtime_pointer_return == other.runtime_pointer_return;
+        && known.return_value.passing == other.return_value.passing;
     let same_parameters = known.parameters.len() == other.parameters.len()
         && known
             .parameters
@@ -134,7 +133,6 @@ mod tests {
                 },
             ],
             return_value: BackendReturn { role: None, ty: int, passing: BackendReturnMode::Direct },
-            runtime_pointer_return: false,
         }
     }
 

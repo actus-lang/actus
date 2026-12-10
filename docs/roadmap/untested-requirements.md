@@ -9,9 +9,7 @@ rule on the list has a test. The list must be empty before Actus 1.0.
 
 - REQ-CG-0014 — gated by the implementation gate of ADR-0017: cross-unit dynamic linking is disabled, so no program can pass a dynamic object across an Actus unit boundary; the rule becomes testable when the gate opens.
 - REQ-CG-0031 — implementation pending (ADR-0147).
-- REQ-CG-0032 — implementation pending (ADR-0147).
 - REQ-DIAG-0025 — implementation pending (ADR-0147).
-- REQ-FFI-0001 — implementation pending (ADR-0147).
 - REQ-STD-0018 — implementation pending (ADR-0147).
 - REQ-STD-0019 — implementation pending (ADR-0147).
 - REQ-TYPE-0031 — implementation pending (ADR-0147).

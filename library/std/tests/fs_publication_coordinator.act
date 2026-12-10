@@ -7,32 +7,32 @@ import {
 
 verb coordinator_path(erg suffix: u8) -> Result[path::Path, path::PathError] {
     erg raw: Buffer = Buffer[0];
-    append(raw, 97u8);
-    append(raw, 99u8);
-    append(raw, 116u8);
-    append(raw, 117u8);
-    append(raw, 115u8);
-    append(raw, 45u8);
-    append(raw, 99u8);
-    append(raw, 111u8);
-    append(raw, 111u8);
-    append(raw, 114u8);
-    append(raw, 100u8);
-    append(raw, 45u8);
-    append(raw, suffix);
-    append(raw, 0u8);
+    append(ins raw, 97u8);
+    append(ins raw, 99u8);
+    append(ins raw, 116u8);
+    append(ins raw, 117u8);
+    append(ins raw, 115u8);
+    append(ins raw, 45u8);
+    append(ins raw, 99u8);
+    append(ins raw, 111u8);
+    append(ins raw, 111u8);
+    append(ins raw, 114u8);
+    append(ins raw, 100u8);
+    append(ins raw, 45u8);
+    append(ins raw, suffix);
+    append(ins raw, 0u8);
     return path::path_from_ascii(storage: dat raw);
 }
 
 verb payload(erg value: u8) -> Buffer {
     erg output = Buffer[0];
-    append(output, value);
+    append(ins output, value);
     return output;
 }
 
 verb payload_pair(erg value: u8) -> Buffer {
     erg output = payload(value: erg value);
-    append(output, value);
+    append(ins output, value);
     return output;
 }
 

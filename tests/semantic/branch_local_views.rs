@@ -32,26 +32,26 @@ fn outcome(body: &str) -> String {
 #[test]
 fn a_view_declared_in_a_branch_ends_with_the_branch() {
     for (label, body) in [
-        ("if", "if c { abs v = ref a; println(int: len(b: abs v)); } append(a, 1u8);"),
+        ("if", "if c { abs v = ref a; println(int: len(b: abs v)); } append(ins a, 1u8);"),
         (
             "if else",
             "if c { abs v = ref a; println(int: len(b: abs v)); } else { println(int: 0); } \
-             append(a, 1u8);",
+             append(ins a, 1u8);",
         ),
         (
             "else if",
             "if c { println(int: 0); } else if m == 1 { abs v = ref a; println(int: len(b: abs v)); } \
-             append(a, 1u8);",
+             append(ins a, 1u8);",
         ),
         (
             "case arm",
             "case m { 1 => { abs v = ref a; println(int: len(b: abs v)); }, \
-             _ => { println(int: 0); }, }; append(a, 1u8);",
+             _ => { println(int: 0); }, }; append(ins a, 1u8);",
         ),
         (
             "views in both branches",
             "if c { abs v = ref a; println(int: len(b: abs v)); } \
-             else { abs w = ref b; println(int: len(b: abs w)); } append(a, 1u8); append(b, 1u8);",
+             else { abs w = ref b; println(int: len(b: abs w)); } append(ins a, 1u8); append(ins b, 1u8);",
         ),
         (
             "view of a field",
@@ -64,21 +64,24 @@ fn a_view_declared_in_a_branch_ends_with_the_branch() {
         ),
         (
             "abs result",
-            "if c { abs v = ref first(a: abs a); println(int: len(b: abs v)); } append(a, 1u8);",
+            "if c { abs v = ref first(a: abs a); println(int: len(b: abs v)); } append(ins a, 1u8);",
         ),
-        ("holder", "if c { erg h = V { b: a, }; println(int: len(b: abs h.b)); } append(a, 1u8);"),
+        (
+            "holder",
+            "if c { erg h = V { b: a, }; println(int: len(b: abs h.b)); } append(ins a, 1u8);",
+        ),
         (
             "fresh owner",
-            "if c { abs v = ref Buffer[3]; println(int: len(b: abs v)); } append(a, 1u8);",
+            "if c { abs v = ref Buffer[3]; println(int: len(b: abs v)); } append(ins a, 1u8);",
         ),
         (
             "branch value view",
             "if c { abs v = ref if c { ref a } else { ref b }; println(int: len(b: abs v)); } \
-             append(a, 1u8); append(b, 1u8);",
+             append(ins a, 1u8); append(ins b, 1u8);",
         ),
         (
             "loop body",
-            "for erg i in 0 .. 2 { abs v = ref a; println(int: len(b: abs v)); } append(a, 1u8);",
+            "for erg i in 0 .. 2 { abs v = ref a; println(int: len(b: abs v)); } append(ins a, 1u8);",
         ),
     ] {
         assert_eq!(outcome(body), "accepted", "{label}");
@@ -92,16 +95,16 @@ fn a_view_declared_in_a_branch_ends_with_the_branch() {
 #[test]
 fn a_branch_that_leaves_with_its_view_live_takes_no_part_in_the_join() {
     for (label, body) in [
-        ("return", "if c { abs v = ref a; return len(b: abs v); } append(a, 1u8);"),
+        ("return", "if c { abs v = ref a; return len(b: abs v); } append(ins a, 1u8);"),
         (
             "break",
             "for erg i in 0 .. 3 { if i == 1 { abs v = ref a; println(int: len(b: abs v)); break; } } \
-             append(a, 1u8);",
+             append(ins a, 1u8);",
         ),
         (
             "continue",
             "for erg i in 0 .. 3 { if i == 1 { abs v = ref a; println(int: len(b: abs v)); continue; } \
-             append(a, 1u8); }",
+             append(ins a, 1u8); }",
         ),
     ] {
         assert_eq!(outcome(body), "accepted", "{label}");
@@ -123,7 +126,7 @@ fn a_view_that_outlives_its_branch_still_freezes_its_owner() {
         ),
         (
             "outer holder",
-            "erg h = V { b: b, }; if c { h = V { b: a, }; } append(a, 1u8); \
+            "erg h = V { b: b, }; if c { h = V { b: a, }; } append(ins a, 1u8); \
              println(int: len(b: abs h.b));",
             "E1016",
         ),

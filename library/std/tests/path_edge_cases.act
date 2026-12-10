@@ -32,37 +32,37 @@ verb path_edge_cases_make_windows(dat raw: Buffer) -> Path {
 
 verb hidden_path() -> Path {
     erg raw = Buffer[0];
-    append(raw, 46);
-    append(raw, 101);
-    append(raw, 110);
-    append(raw, 118);
-    append(raw, 0);
+    append(ins raw, 46);
+    append(ins raw, 101);
+    append(ins raw, 110);
+    append(ins raw, 118);
+    append(ins raw, 0);
     return path_edge_cases_make_posix(raw: dat raw);
 }
 
 verb root_path() -> Path {
     erg raw = Buffer[0];
-    append(raw, 47);
-    append(raw, 0);
+    append(ins raw, 47);
+    append(ins raw, 0);
     return path_edge_cases_make_posix(raw: dat raw);
 }
 
 verb windows_root_path() -> Path {
     erg raw = Buffer[0];
-    append(raw, 67);
-    append(raw, 0);
-    append(raw, 58);
-    append(raw, 0);
-    append(raw, 92);
-    append(raw, 0);
-    append(raw, 102);
-    append(raw, 0);
-    append(raw, 111);
-    append(raw, 0);
-    append(raw, 111);
-    append(raw, 0);
-    append(raw, 0);
-    append(raw, 0);
+    append(ins raw, 67);
+    append(ins raw, 0);
+    append(ins raw, 58);
+    append(ins raw, 0);
+    append(ins raw, 92);
+    append(ins raw, 0);
+    append(ins raw, 102);
+    append(ins raw, 0);
+    append(ins raw, 111);
+    append(ins raw, 0);
+    append(ins raw, 111);
+    append(ins raw, 0);
+    append(ins raw, 0);
+    append(ins raw, 0);
     return path_edge_cases_make_windows(raw: dat raw);
 }
 
@@ -120,10 +120,10 @@ verb verify_windows_root(abs windows: Path) -> Int {
 meta test
 verb path_rejects_embedded_null_and_accepts_empty() -> Int {
     erg invalid = Buffer[0];
-    append(invalid, 97);
-    append(invalid, 0);
-    append(invalid, 98);
-    append(invalid, 0);
+    append(ins invalid, 97);
+    append(ins invalid, 0);
+    append(ins invalid, 98);
+    append(ins invalid, 0);
     erg invalid_result = path_from_posix(storage: dat invalid);
     case dat invalid_result {
         Result.Ok(_) => {
@@ -137,7 +137,7 @@ verb path_rejects_embedded_null_and_accepts_empty() -> Int {
         },
     };
     erg empty = Buffer[0];
-    append(empty, 0);
+    append(ins empty, 0);
     erg empty_result = path_from_posix(storage: dat empty);
     return case dat empty_result {
         Result.Ok(_) => 0,
@@ -161,15 +161,15 @@ verb path_edge_cases_and_windows_roots() -> Int {
 meta test
 verb relative_parent_components_remain_lexical() -> Int {
     erg raw = Buffer[0];
-    append(raw, 46u8);
-    append(raw, 46u8);
-    append(raw, 47u8);
-    append(raw, 99u8);
-    append(raw, 104u8);
-    append(raw, 105u8);
-    append(raw, 108u8);
-    append(raw, 100u8);
-    append(raw, 0u8);
+    append(ins raw, 46u8);
+    append(ins raw, 46u8);
+    append(ins raw, 47u8);
+    append(ins raw, 99u8);
+    append(ins raw, 104u8);
+    append(ins raw, 105u8);
+    append(ins raw, 108u8);
+    append(ins raw, 100u8);
+    append(ins raw, 0u8);
     erg result = path_from_posix(storage: dat raw);
     return case dat result {
         Result.Err(_) => 1,

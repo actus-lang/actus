@@ -21,8 +21,7 @@ pub(super) struct FunctionDeclaration {
     pub(super) return_type: LLVMTypeRef,
     pub(super) parameter_count: usize,
     pub(super) return_slot: bool,
-    pub(super) runtime_pointer_return: bool,
-    pub(super) runtime_return_size: Option<u32>,
+    pub(super) return_size: Option<u32>,
     pub(super) return_alignment: Option<u32>,
     pub(super) borrowed_view_return: bool,
     pub(super) returns_void: bool,
@@ -44,10 +43,9 @@ pub(super) fn declare_function(
     symbol: &str,
     parameters: &[BackendParameter],
     return_value: &BackendReturn,
-    runtime_pointer_return: bool,
     hosted_entry_return: bool,
 ) -> Result<FunctionDeclaration, BackendEmitError> {
-    let abi = return_abi(context, return_value, runtime_pointer_return, hosted_entry_return)?;
+    let abi = return_abi(context, return_value, hosted_entry_return)?;
     let mut parameter_types = parameters
         .iter()
         .map(|parameter| parameter_type(context, parameter))
@@ -76,8 +74,7 @@ pub(super) fn declare_function(
         return_type: abi.slot_type,
         parameter_count: parameters.len(),
         return_slot: abi.return_slot,
-        runtime_pointer_return,
-        runtime_return_size: abi.size,
+        return_size: abi.size,
         return_alignment: abi.alignment,
         borrowed_view_return: abi.borrowed_view_return,
         returns_void: abi.returns_void,
@@ -100,11 +97,14 @@ pub(super) fn apply_freestanding_attribute(
     Ok(())
 }
 
-/// REQ-CG-0021: the return ABI of a function; a view return takes a header slot.
+/// The return ABI of a function, an Actus verb or a C function alike: a view
+/// return takes a header slot (REQ-CG-0021), and an aggregate or enum return
+/// takes a slot of the caller and returns `void` (REQ-FFI-0001).
+///
+/// REQ-CG-0021, REQ-CG-0032, REQ-FFI-0001
 fn return_abi(
     context: LLVMContextRef,
     return_value: &BackendReturn,
-    runtime_pointer_return: bool,
     hosted_entry_return: bool,
 ) -> Result<ReturnAbi, BackendEmitError> {
     let borrowed_layout = match return_value.ty {
@@ -112,9 +112,8 @@ fn return_abi(
         _ => None,
     };
     let borrowed = borrowed_layout.is_some();
-    let return_slot = borrowed
-        || (!runtime_pointer_return
-            && matches!(return_value.passing, BackendReturnMode::ReturnSlot { .. }));
+    let return_slot =
+        borrowed || matches!(return_value.passing, BackendReturnMode::ReturnSlot { .. });
     let value_type = llvm_type(context, return_value.ty)?;
     // The slot of a view return holds the view's header, not the pointer to it.
     let view_layout = match (return_value.ty, &return_value.passing) {
@@ -132,8 +131,6 @@ fn return_abi(
         unsafe { LLVMPointerTypeInContext(context, 0) }
     } else if return_slot {
         unsafe { LLVMVoidTypeInContext(context) }
-    } else if runtime_pointer_return {
-        unsafe { LLVMPointerTypeInContext(context, 0) }
     } else {
         value_type
     };
@@ -163,7 +160,7 @@ pub(super) fn declare_cleanup_bridge(
     pointer_width: u8,
 ) -> Result<FunctionDeclaration, BackendEmitError> {
     let (symbol, parameters, return_value) = cleanup_signature(bridge, pointer_width);
-    declare_function(context, module, symbol, &parameters, &return_value, false, false)
+    declare_function(context, module, symbol, &parameters, &return_value, false)
 }
 
 fn cleanup_signature(
@@ -183,9 +180,6 @@ fn cleanup_signature(
                 passing: BackendReturnMode::Direct,
             },
         ),
-        BackendCleanupBridge::EnumDrop { .. } => {
-            cleanup_drop_signature(crate::runtime::ENUM_DROP_SYMBOL, pointer_width, false)
-        }
         BackendCleanupBridge::AggregateDrop { .. } => {
             cleanup_drop_signature(crate::runtime::AGGREGATE_DROP_SYMBOL, pointer_width, true)
         }

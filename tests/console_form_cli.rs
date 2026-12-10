@@ -42,7 +42,7 @@ fn project(name: &str, main: &str) -> PathBuf {
 /// The program with `body` as the body of `verb main`, with an `io` import in the form `import`.
 fn program(import: &str, body: &str) -> String {
     format!(
-        "{import}\n\nverb main() -> Int {{\n    erg text: String = \"t\";\n    erg bytes = Buffer[0];\n    append(bytes, 65);\n{body}\n    return 0;\n}}\n"
+        "{import}\n\nverb main() -> Int {{\n    erg text: String = \"t\";\n    erg bytes = Buffer[0];\n    append(ins bytes, 65);\n{body}\n    return 0;\n}}\n"
     )
 }
 
@@ -215,18 +215,24 @@ fn first_diagnostic(source: &str) -> Value {
     diagnostics(&root).into_iter().next().expect("a diagnostic")
 }
 
-/// REQ-STD-0017, BUG-0197
+/// REQ-STD-0017, BUG-0197, REQ-DIAG-0028
 #[test]
 fn an_unlabelled_print_or_eprint_is_e1021_and_names_the_labelled_call() {
     let forms = [
-        ("print(abs text);", "`print` names the kind of its value: write `println(string: x)`"),
+        ("print(abs text);", "`print` names the kind of its value: write `println(string: abs x)`"),
         ("print(4);", "`print` names the kind of its value: write `println(int: x)`"),
         ("print(true);", "`print` names the kind of its value: write `println(bool: x)`"),
-        ("print(abs bytes);", "`print` names the kind of its value: write `print(buffer: x)`"),
-        ("eprint(abs text);", "`eprint` names the kind of its value: write `eprintln(string: x)`"),
+        ("print(abs bytes);", "`print` names the kind of its value: write `print(buffer: abs x)`"),
+        (
+            "eprint(abs text);",
+            "`eprint` names the kind of its value: write `eprintln(string: abs x)`",
+        ),
         ("eprint(4);", "`eprint` names the kind of its value: write `eprintln(int: x)`"),
         ("eprint(true);", "`eprint` names the kind of its value: write `eprintln(bool: x)`"),
-        ("eprint(abs bytes);", "`eprint` names the kind of its value: write `eprint(buffer: x)`"),
+        (
+            "eprint(abs bytes);",
+            "`eprint` names the kind of its value: write `eprint(buffer: abs x)`",
+        ),
     ];
     for (written, message) in forms {
         let first = first_diagnostic(&program("", &format!("    {written}")));

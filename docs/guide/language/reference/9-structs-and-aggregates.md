@@ -50,7 +50,7 @@ role Writer {
 
 perform Writer for DeviceWriter {
     verb write(ins self: DeviceWriter, abs bytes: Buffer) -> Result[Int, IoError] {
-        return Result[Int, IoError].Ok(buffer_length(bytes));
+        return Result[Int, IoError].Ok(buffer_length(abs bytes));
     }
 }
 ```

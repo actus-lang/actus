@@ -520,7 +520,7 @@ verb copy_entry_storage(abs source: Buffer) -> Result[Buffer, io::IoError] {
             break;
         }
         erg byte = actus_buffer_byte_at(storage: abs source, index: erg index);
-        append(output, byte as u8);
+        append(ins output, byte as u8);
         index += 1;
     }
     return Ok(output);

@@ -119,7 +119,7 @@ fn valgrind_installed() -> bool {
 fn file_source(ty: &str) -> String {
     let bytes = "/dev/null"
         .bytes()
-        .map(|byte| format!("append(raw, {byte});"))
+        .map(|byte| format!("append(ins raw, {byte});"))
         .collect::<Vec<_>>()
         .join(" ");
     format!(
@@ -131,7 +131,7 @@ fn file_source(ty: &str) -> String {
          return case dat result {{ Result.Ok(value) => value, Result.Err(_) => fallback, }};\n}}\n\n\
          \"\"\"Opens a file and discards it with a wildcard arm.\"\"\"\n\
          meta effect(\"filesystem\", \"blocking\")\nverb main() -> Int {{\n    \
-         erg raw = Buffer[0];\n    {bytes} append(raw, 0);\n    erg path = make_path(raw: dat raw);\n    \
+         erg raw = Buffer[0];\n    {bytes} append(ins raw, 0);\n    erg path = make_path(raw: dat raw);\n    \
          erg opened: Result[{ty}, IoError] = file_open(path: abs path);\n    \
          return case dat opened {{\n        Result.Ok(_) => 0,\n        Result.Err(_) => 1,\n    }};\n}}\n"
     )

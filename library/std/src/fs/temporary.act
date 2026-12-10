@@ -75,8 +75,8 @@ typed `TemporaryError.Failed` variant before any host resource exists.
 """
 open verb temporary_output_path() -> Result[path_module::Path, TemporaryError] {
     erg raw: Buffer = Buffer[0];
-    append(raw, 46u8);
-    append(raw, 0u8);
+    append(ins raw, 46u8);
+    append(ins raw, 0u8);
     erg created = path_module::path_from_ascii(storage: dat raw);
     return case dat created {
         Result.Err(_) => Result[path_module::Path, TemporaryError].Err(TemporaryError.Failed),

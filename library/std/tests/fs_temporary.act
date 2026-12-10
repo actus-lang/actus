@@ -6,46 +6,46 @@ import {
 
 verb fs_temporary_current_directory() -> Result[path::Path, path::PathError] {
     erg raw: Buffer = Buffer[0];
-    append(raw, 46u8);
-    append(raw, 0u8);
+    append(ins raw, 46u8);
+    append(ins raw, 0u8);
     return path::path_from_ascii(storage: dat raw);
 }
 
 verb file_prefix() -> Buffer {
     erg prefix: Buffer = Buffer[0];
-    append(prefix, 97u8);
-    append(prefix, 99u8);
-    append(prefix, 116u8);
-    append(prefix, 117u8);
-    append(prefix, 115u8);
-    append(prefix, 45u8);
-    append(prefix, 103u8);
-    append(prefix, 49u8);
-    append(prefix, 49u8);
-    append(prefix, 45u8);
-    append(prefix, 102u8);
-    append(prefix, 105u8);
-    append(prefix, 108u8);
-    append(prefix, 101u8);
+    append(ins prefix, 97u8);
+    append(ins prefix, 99u8);
+    append(ins prefix, 116u8);
+    append(ins prefix, 117u8);
+    append(ins prefix, 115u8);
+    append(ins prefix, 45u8);
+    append(ins prefix, 103u8);
+    append(ins prefix, 49u8);
+    append(ins prefix, 49u8);
+    append(ins prefix, 45u8);
+    append(ins prefix, 102u8);
+    append(ins prefix, 105u8);
+    append(ins prefix, 108u8);
+    append(ins prefix, 101u8);
     return prefix;
 }
 
 verb directory_prefix() -> Buffer {
     erg prefix: Buffer = Buffer[0];
-    append(prefix, 97u8);
-    append(prefix, 99u8);
-    append(prefix, 116u8);
-    append(prefix, 117u8);
-    append(prefix, 115u8);
-    append(prefix, 45u8);
-    append(prefix, 103u8);
-    append(prefix, 49u8);
-    append(prefix, 49u8);
-    append(prefix, 45u8);
-    append(prefix, 100u8);
-    append(prefix, 105u8);
-    append(prefix, 114u8);
-    append(prefix, 101u8);
+    append(ins prefix, 97u8);
+    append(ins prefix, 99u8);
+    append(ins prefix, 116u8);
+    append(ins prefix, 117u8);
+    append(ins prefix, 115u8);
+    append(ins prefix, 45u8);
+    append(ins prefix, 103u8);
+    append(ins prefix, 49u8);
+    append(ins prefix, 49u8);
+    append(ins prefix, 45u8);
+    append(ins prefix, 100u8);
+    append(ins prefix, 105u8);
+    append(ins prefix, 114u8);
+    append(ins prefix, 101u8);
     return prefix;
 }
 
@@ -137,7 +137,7 @@ verb temporary_prefix_is_validated() -> Int {
         Result.Err(_) => 1,
         Result.Ok(root) => {
             erg invalid: Buffer = Buffer[0];
-            append(invalid, 47u8);
+            append(ins invalid, 47u8);
             erg created = fs::temporary_file_open(root: abs root, prefix: abs invalid);
             return case dat created {
                 Result.Err(error) => case dat error {

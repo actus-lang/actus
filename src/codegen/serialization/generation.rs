@@ -198,6 +198,8 @@ fn generated_decoder(
     }
 }
 
+/// REQ-OWN-0090: the generated intrinsic call writes the role of its buffer, as a written
+/// call does.
 fn decoder_prefix(
     source_type: &str,
     source_identity: Option<&crate::ast::DeclarationIdentity>,
@@ -213,7 +215,7 @@ fn decoder_prefix(
             callee: "buffer_length".to_owned(),
             resolved_type: None,
             generic_arguments: Vec::new(),
-            arguments: vec![inferred_argument(identifier("input", span))],
+            arguments: vec![argument(None, Role::Abs, identifier("input", span))],
             span,
         },
         span,
@@ -358,13 +360,15 @@ fn append_decoder_assignments(statements: &mut Vec<Stmt>, capacity: u64, span: S
     }
 }
 
+/// REQ-OWN-0090: the generated intrinsic call writes the role of its buffer, as a written
+/// call does.
 fn append_guard(index: u64, span: SourceSpan) -> Stmt {
     let call = Expr::Call {
         callee: "append".to_owned(),
         resolved_type: None,
         generic_arguments: Vec::new(),
         arguments: vec![
-            inferred_argument(identifier("output", span)),
+            argument(None, Role::Ins, identifier("output", span)),
             inferred_argument(storage_byte(index, span)),
         ],
         span,

@@ -358,10 +358,13 @@ impl Analyzer {
         }
     }
 
-    /// REQ-VIEW-0083: an omitted `abs` role is inferred for a readable `abs` binding only.
+    /// REQ-VIEW-0083: an omitted `abs` role is inferred for a readable `abs` binding of a scalar
+    /// type only. REQ-OWN-0061, REQ-OWN-0089: a view of a participant is never inferred; it
+    /// writes its role (ADR-0151).
     fn infer_abs_argument(&self, argument: &Argument) -> bool {
         matches!(argument.expression, crate::ast::Expr::Identifier { .. })
             && self.is_borrow_argument(&argument.expression)
+            && self.is_scalar_argument(&argument.expression)
     }
 
     /// REQ-VIEW-0084: an omitted `ins` role is inferred for an active, mutable `ins` binding only.
@@ -422,6 +425,10 @@ impl Analyzer {
         signature: &VerbSignature,
         role: &Role,
     ) -> Result<(), SemanticError> {
+        let parameter = &signature.params[parameter_index].0;
+        if self.is_value_argument_or_written(callee, parameter, role, argument)? {
+            return Ok(());
+        }
         if !call_role_matches(role, argument) {
             return Err(invalid_call_role(callee, parameter_index, argument, signature));
         }

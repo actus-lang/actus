@@ -200,8 +200,8 @@ or retained. Partial output is dropped on failure.
 meta effect("filesystem", "blocking")
 open verb canonicalize(abs path: path_module::Path) -> Result[path_module::Path, io::IoError] {
     erg raw: Buffer = Buffer[0];
-    append(raw, 46u8);
-    append(raw, 0u8);
+    append(ins raw, 46u8);
+    append(ins raw, 0u8);
     erg placeholder = path_module::path_from_ascii(storage: dat raw);
     return case dat placeholder {
         Result.Err(_) => Err(io::IoError.Failed),

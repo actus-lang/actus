@@ -11,7 +11,7 @@ const PRELUDE: &str = "enum Slot { Held(abs Buffer), Empty, } \
 struct Frame { erg slot: Slot, } \
 verb consume(dat held: Buffer) {} \
 verb length_of(abs slot: Slot) -> Int { \
-    return case slot { Slot.Held(inner) => buffer_length(inner), Slot.Empty => 0, }; } ";
+    return case slot { Slot.Held(inner) => buffer_length(abs inner), Slot.Empty => 0, }; } ";
 
 fn analyze_program(source: &str) -> Result<(), SemanticErrorKind> {
     let (tokens, errors) = scan(source);

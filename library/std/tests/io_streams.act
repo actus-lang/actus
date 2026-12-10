@@ -6,8 +6,8 @@ meta test
 meta effect("filesystem", "blocking")
 verb copy_transfers_cursor_streams() -> Int {
     erg input_bytes = Buffer[0];
-    append(input_bytes, 65);
-    append(input_bytes, 66);
+    append(ins input_bytes, 65);
+    append(ins input_bytes, 66);
     erg reader: Cursor = Cursor {
         buffer: input_bytes,
         position: 0,
@@ -47,7 +47,7 @@ meta test
 meta effect("filesystem", "blocking")
 verb buffered_reader_refills_cursor_storage() -> Int {
     erg input_bytes = Buffer[0];
-    append(input_bytes, 65);
+    append(ins input_bytes, 65);
     erg source = cursor(dat input_bytes);
     erg storage = Buffer[1];
     erg reader = buffered_reader(dat source, dat storage);
@@ -77,8 +77,8 @@ verb buffered_writer_flushes_cursor_storage() -> Int {
     };
     erg writer = buffered_writer(dat target, dat storage);
     erg input = Buffer[0];
-    append(input, 65);
-    append(input, 66);
+    append(ins input, 65);
+    append(ins input, 66);
     erg written = buffered_write(writer: ins writer, input: abs input);
     case dat written {
         Result.Ok(count) => case count {
@@ -168,7 +168,7 @@ verb buffer_utilities_preserve_reusable_storage() -> Int {
         },
     };
     erg source = Buffer[0];
-    append(source, 65);
+    append(ins source, 65);
     erg status = append_and_clear_buffer(storage: ins storage, source: abs source);
     return case status {
         0 => 0,

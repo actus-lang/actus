@@ -97,7 +97,7 @@ fn std_outcome(source: &str) -> String {
 fn with_path(body: &str) -> String {
     format!(
         "import path;\n\
-         verb raw_path() -> Buffer {{ erg raw = Buffer[0]; append(raw, 47); append(raw, 97); append(raw, 0); return raw; }}\n\
+         verb raw_path() -> Buffer {{ erg raw = Buffer[0]; append(ins raw, 47); append(ins raw, 97); append(ins raw, 0); return raw; }}\n\
          verb main() -> Int {{ erg r = path::path_from_posix(storage: dat raw_path()); \
          return case dat r {{ Result.Ok(p) => {{ {body} }}, Result.Err(_) => 9, }}; }}\n"
     )
@@ -114,7 +114,7 @@ fn a_path_component_is_a_view_whose_single_origin_is_the_abs_path_argument() {
         ),
         (
             "returned from a local path",
-            "import path;\nverb raw_path() -> Buffer { erg raw = Buffer[0]; append(raw, 0); return raw; }\n\
+            "import path;\nverb raw_path() -> Buffer { erg raw = Buffer[0]; append(ins raw, 0); return raw; }\n\
              verb name_of() -> Option[abs PathComponent] { erg r = path::path_from_posix(storage: dat raw_path()); \
              return case dat r { Result.Ok(p) => path::file_name(self: abs p), Result.Err(_) => Option[abs PathComponent].None, }; }\n\
              verb main() -> Int { return 0; }\n".to_owned(),

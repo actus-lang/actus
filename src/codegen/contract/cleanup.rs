@@ -8,7 +8,6 @@ use super::{BackendContractError, BackendLayout, BackendValueId};
 pub enum BackendCleanupBridge {
     BufferDrop,
     RegionDrop,
-    EnumDrop { size: u32 },
     AggregateDrop { size: u32, alignment: u32 },
     SecureZero { size: u32 },
     PerformanceDrop,
@@ -152,8 +151,7 @@ pub(super) fn validate_cleanup_operand(
     {
         return Err(BackendContractError::InvalidCleanupOperand);
     }
-    if matches!(operand.bridge, BackendCleanupBridge::EnumDrop { size: 0 })
-        || matches!(operand.bridge, BackendCleanupBridge::AggregateDrop { size: 0, .. })
+    if matches!(operand.bridge, BackendCleanupBridge::AggregateDrop { size: 0, .. })
         || matches!(operand.bridge, BackendCleanupBridge::SecureZero { size: 0 })
     {
         return Err(BackendContractError::InvalidCleanupOperand);

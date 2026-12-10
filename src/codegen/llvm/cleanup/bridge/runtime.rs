@@ -52,7 +52,6 @@ fn append_bridge_arguments(
     arguments: &mut Vec<LLVMValueRef>,
 ) -> Result<(), BackendEmitError> {
     let (size, alignment) = match bridge {
-        BackendCleanupBridge::EnumDrop { size } => (Some(size), None),
         BackendCleanupBridge::AggregateDrop { size, alignment } => (Some(size), Some(alignment)),
         BackendCleanupBridge::SecureZero { size } => (Some(size), None),
         _ => (None, None),
@@ -85,7 +84,6 @@ fn bridge_symbol(bridge: BackendCleanupBridge) -> &'static str {
     match bridge {
         BackendCleanupBridge::BufferDrop => crate::runtime::BUFFER_DROP_SYMBOL,
         BackendCleanupBridge::RegionDrop => crate::runtime::REGION_DROP_SYMBOL,
-        BackendCleanupBridge::EnumDrop { .. } => crate::runtime::ENUM_DROP_SYMBOL,
         BackendCleanupBridge::AggregateDrop { .. } => crate::runtime::AGGREGATE_DROP_SYMBOL,
         BackendCleanupBridge::SecureZero { .. } => crate::runtime::SECURE_ZERO_SYMBOL,
         BackendCleanupBridge::PerformanceDrop => "",

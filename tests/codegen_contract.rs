@@ -677,10 +677,17 @@ fn rejects_cleanup_field_outside_the_declared_layout() {
 }
 
 #[test]
-fn rejects_cleanup_bridge_with_zero_enum_extent() {
+fn rejects_cleanup_bridge_with_zero_secure_zero_extent() {
     let layout = BackendLayout { size: 8, alignment: 8 };
+    // The operand names a defined parameter, so the zero extent is the only
+    // fault the validation can find.
     let function = unit_function(
-        Vec::new(),
+        vec![BackendParameter {
+            name: "value".to_owned(),
+            role: Role::Erg,
+            ty: BackendValueType::Pointer,
+            passing: BackendPassingMode::Direct,
+        }],
         vec![BackendBlock {
             parameters: Vec::new(),
             id: BackendBlockId(0),
@@ -693,7 +700,7 @@ fn rejects_cleanup_bridge_with_zero_enum_extent() {
                     value: BackendValueId(0),
                     layout,
                     field: None,
-                    bridge: actus::codegen::BackendCleanupBridge::EnumDrop { size: 0 },
+                    bridge: actus::codegen::BackendCleanupBridge::SecureZero { size: 0 },
                     performance_symbol: None,
                     argument: actus::codegen::BackendCleanupArgument::Address,
                     result: actus::codegen::BackendCleanupResult::Ignored,
@@ -1098,7 +1105,6 @@ fn validates_functions_and_external_symbols_as_one_neutral_module() {
                 ty: BackendValueType::Unit,
                 passing: BackendReturnMode::Direct,
             },
-            runtime_pointer_return: false,
         }],
         functions: vec![unit_function(
             Vec::new(),

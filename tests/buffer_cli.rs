@@ -48,7 +48,7 @@ fn build_and_run_with_backend(source: &str, artifact: &str, backend: Option<&str
 #[cfg(unix)]
 #[test]
 fn links_buffer_runtime_operations() {
-    let source = "verb main() -> Int { erg buffer: Buffer = Buffer[4]; append(buffer, 42); drop(buffer); return 42; }\n";
+    let source = "verb main() -> Int { erg buffer: Buffer = Buffer[4]; append(ins buffer, 42); drop(buffer); return 42; }\n";
     assert_eq!(build_and_run(source, "buffer"), 42);
 }
 
@@ -62,14 +62,14 @@ fn drops_buffer_on_return_unwind() {
 #[cfg(unix)]
 #[test]
 fn transfers_buffer_return_ownership() {
-    let source = "verb create() -> Buffer { erg buffer: Buffer = Buffer[4]; return buffer; } verb main() -> Int { erg buffer: Buffer = create(); append(buffer, 42); return 42; }\n";
+    let source = "verb create() -> Buffer { erg buffer: Buffer = Buffer[4]; return buffer; } verb main() -> Int { erg buffer: Buffer = create(); append(ins buffer, 42); return 42; }\n";
     assert_eq!(build_and_run(source, "buffer-return-owner"), 42);
 }
 
 #[cfg(unix)]
 #[test]
 fn transfers_and_appends_a_large_buffer_without_native_fault() {
-    let source = "verb fill(ins buffer: Buffer) { erg index: u32 = 0u32; loop { if index >= 4096u32 { break; } append(buffer, 65u8); index += 1u32; } } verb create() -> Buffer { erg buffer: Buffer = Buffer[4116]; fill(buffer: ins buffer); return buffer; } verb main() -> Int { erg buffer: Buffer = create(); return buffer[4116u32] as Int; }\n";
+    let source = "verb fill(ins buffer: Buffer) { erg index: u32 = 0u32; loop { if index >= 4096u32 { break; } append(ins buffer, 65u8); index += 1u32; } } verb create() -> Buffer { erg buffer: Buffer = Buffer[4116]; fill(buffer: ins buffer); return buffer; } verb main() -> Int { erg buffer: Buffer = create(); return buffer[4116u32] as Int; }\n";
     assert_eq!(build_and_run(source, "buffer-large-return-owner"), 65);
 }
 
@@ -83,27 +83,27 @@ fn transfers_dat_buffer_without_duplicate_cleanup() {
 #[cfg(unix)]
 #[test]
 fn executes_exclusive_buffer_mutation_and_reuses_the_caller_owner() {
-    let source = "verb append_one(ins buffer: Buffer) -> Int { append(buffer, 1); return 0; } verb main() -> Int { erg buffer: Buffer = Buffer[4]; append_one(buffer: ins buffer); append(buffer, 41); return 42; }\n";
+    let source = "verb append_one(ins buffer: Buffer) -> Int { append(ins buffer, 1); return 0; } verb main() -> Int { erg buffer: Buffer = Buffer[4]; append_one(buffer: ins buffer); append(ins buffer, 41); return 42; }\n";
     assert_eq!(build_and_run(source, "buffer-ins"), 42);
 }
 
 #[cfg(unix)]
 #[test]
 fn restores_an_ins_buffer_after_a_typed_failure_return() {
-    let source = "enum IoError { Failed, } verb fail_after_mutation(ins buffer: Buffer) -> Result[Int, IoError] { append(buffer, 7); return Result[Int, IoError].Err(IoError.Failed); } verb main() -> Int { erg buffer: Buffer = Buffer[4]; erg result = fail_after_mutation(buffer: ins buffer); append(buffer, 35); return case dat result { Result.Err(_) => 42, Result.Ok(_) => 1, }; }\n";
+    let source = "enum IoError { Failed, } verb fail_after_mutation(ins buffer: Buffer) -> Result[Int, IoError] { append(ins buffer, 7); return Result[Int, IoError].Err(IoError.Failed); } verb main() -> Int { erg buffer: Buffer = Buffer[4]; erg result = fail_after_mutation(buffer: ins buffer); append(ins buffer, 35); return case dat result { Result.Err(_) => 42, Result.Ok(_) => 1, }; }\n";
     assert_eq!(build_and_run(source, "buffer-ins-failure"), 42);
 }
 
 #[cfg(unix)]
 #[test]
 fn returns_and_reuses_a_zero_copy_abs_buffer_view() {
-    let source = "verb identity(abs input: Buffer) -> abs Buffer { return input; } verb main() -> Int { erg buffer: Buffer = Buffer[4]; { abs view = ref identity(input: abs buffer); } append(buffer, 41); return 42; }\n";
+    let source = "verb identity(abs input: Buffer) -> abs Buffer { return input; } verb main() -> Int { erg buffer: Buffer = Buffer[4]; { abs view = ref identity(input: abs buffer); } append(ins buffer, 41); return 42; }\n";
     assert_eq!(build_and_run(source, "buffer-abs-view"), 42);
 }
 
 #[cfg(all(unix, feature = "llvm"))]
 #[test]
 fn llvm_returns_and_reuses_a_zero_copy_abs_buffer_view() {
-    let source = "verb identity(abs input: Buffer) -> abs Buffer { return input; } verb main() -> Int { erg buffer: Buffer = Buffer[4]; { abs view = ref identity(input: abs buffer); } append(buffer, 41); return 42; }\n";
+    let source = "verb identity(abs input: Buffer) -> abs Buffer { return input; } verb main() -> Int { erg buffer: Buffer = Buffer[4]; { abs view = ref identity(input: abs buffer); } append(ins buffer, 41); return 42; }\n";
     assert_eq!(build_and_run_with_backend(source, "buffer-abs-view-llvm", Some("llvm")), 42);
 }

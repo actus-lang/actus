@@ -19,9 +19,9 @@ verb main() -> Int {
     erg buffer = Buffer[4];
     {
         abs view = ref identity(input: abs buffer);
-        inspect(input: view);
+        inspect(input: abs view);
     }
-    append(buffer, 41);
+    append(ins buffer, 41);
     println(int: 42);
     return 42;
 }

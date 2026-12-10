@@ -203,14 +203,14 @@ fn infers_ins_role_only_for_an_ins_binding_and_resumes_it() {
     ));
 }
 
-/// REQ-OWN-0060, REQ-OWN-0063, REQ-VIEW-0083, REQ-VIEW-0084
+/// REQ-OWN-0060, REQ-OWN-0063, REQ-VIEW-0083, REQ-VIEW-0084, REQ-COPY-0028
 #[test]
 fn rejects_inference_for_mutable_and_owned_bindings() {
     let mutable = analyze_source(
         "verb read(abs value: Int) { } verb main() { erg value = 1; read(value: value); }",
     )
-    .expect_err("an erg binding must not be inferred as abs");
-    assert!(matches!(mutable.kind, SemanticErrorKind::InvalidArgumentRole { .. }));
+    .expect("a scalar is a value that `abs` reads without a role");
+    assert!(mutable.argument_roles.is_empty(), "an erg binding is not inferred as abs");
 
     let owned = analyze_source(
         "verb update(ins value: Int) { } verb main() { erg value = 1; update(value: value); }",
@@ -243,8 +243,8 @@ fn rejects_inference_for_buffers_and_external_calls() {
     let dat = analyze_source(
         "verb inspect(abs value: Int) { } verb main(dat value: Int) { inspect(value: value); }",
     )
-    .expect_err("dat bindings must not be inferred as abs");
-    assert!(matches!(dat.kind, SemanticErrorKind::InvalidArgumentRole { .. }));
+    .expect("a scalar is a value that `abs` reads without a role (REQ-COPY-0028)");
+    assert!(dat.argument_roles.is_empty(), "dat bindings are not inferred as abs");
 }
 
 /// REQ-VIEW-0083
@@ -372,7 +372,7 @@ fn role_inference_gives_the_same_role_whatever_surrounds_the_call() {
     assert_eq!(first, second, "two analyses of one program infer the same roles");
 }
 
-/// REQ-OWN-0064
+/// REQ-OWN-0064, REQ-COPY-0028
 #[test]
 fn role_inference_changes_with_the_signature_the_binding_role_and_the_expression_shape() {
     for (label, source, expected) in [
@@ -385,12 +385,12 @@ fn role_inference_changes_with_the_signature_the_binding_role_and_the_expression
         (
             "the binding is an erg owner",
             format!("{READ}verb main() -> Int {{ erg view = 41; return read(value: view); }}"),
-            "E1016",
+            "accepted",
         ),
         (
             "the expression is grouped",
             format!("{READ}verb main() -> Int {{ erg source = 41; abs view = ref source; return read(value: (view)); }}"),
-            "E1016",
+            "accepted",
         ),
     ] {
         let found = match analyze_source(&source) {

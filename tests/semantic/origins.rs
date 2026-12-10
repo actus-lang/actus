@@ -73,7 +73,7 @@ fn rejects_local_temporary_and_unknown_view_calls() {
 #[test]
 fn rejects_multiple_origins_from_an_abs_return_call() {
     let error = analyze_source(
-        "extern \"C\" verb combine(abs left: Buffer, abs right: Buffer) -> abs Buffer; verb outer(abs input: Buffer, abs other: Buffer) -> abs Buffer { return combine(left: input, right: other); }",
+        "extern \"C\" verb combine(abs left: Buffer, abs right: Buffer) -> abs Buffer; verb outer(abs input: Buffer, abs other: Buffer) -> abs Buffer { return combine(left: abs input, right: abs other); }",
     )
     .expect_err("multiple view roots must not be returned");
     assert!(matches!(error.kind, SemanticErrorKind::InvalidAbsReturnOrigin { .. }));

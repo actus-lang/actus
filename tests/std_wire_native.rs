@@ -151,9 +151,9 @@ errors:
 """
 verb crc_status() -> Int {
     erg crc_input: Buffer = Buffer[0];
-    append(crc_input, 1u8);
-    append(crc_input, 2u8);
-    append(crc_input, 3u8);
+    append(ins crc_input, 1u8);
+    append(ins crc_input, 2u8);
+    append(ins crc_input, 3u8);
     erg start: u32 = 0u32;
     erg end: u32 = 3u32;
     erg checksum = wire_crc16_ccitt(input: abs crc_input, start: erg start, end: erg end);
@@ -182,9 +182,9 @@ verb header_status() -> Int {
     header.sequence_num = 287454020u32;
     header.payload_len = 3u16;
     erg payload: Buffer = Buffer[0];
-    append(payload, 7u8);
-    append(payload, 8u8);
-    append(payload, 9u8);
+    append(ins payload, 7u8);
+    append(ins payload, 8u8);
+    append(ins payload, 9u8);
     if capacity_status(header: abs header, payload: abs payload) != 0 {
         return 5;
     }
@@ -229,9 +229,9 @@ errors:
 """
 verb frame_status(dat header: WireHeader) -> Int {
     erg payload: Buffer = Buffer[0];
-    append(payload, 7u8);
-    append(payload, 8u8);
-    append(payload, 9u8);
+    append(ins payload, 7u8);
+    append(ins payload, 8u8);
+    append(ins payload, 9u8);
     erg encoded = Buffer[17];
     erg encoded_result = wire_frame_encode(header: abs header, payload: abs payload, output: ins encoded);
     return case dat encoded_result {
@@ -538,10 +538,10 @@ verb deterministic_status() -> Int {
     header.version = WIRE_VERSION;
     header.payload_len = 4u16;
     erg payload: Buffer = Buffer[0];
-    append(payload, 3u8);
-    append(payload, 1u8);
-    append(payload, 4u8);
-    append(payload, 1u8);
+    append(ins payload, 3u8);
+    append(ins payload, 1u8);
+    append(ins payload, 4u8);
+    append(ins payload, 1u8);
     erg first = Buffer[18];
     erg second = Buffer[18];
     if deterministic_encode_status(header: abs header, payload: abs payload, output: ins first) != 0 {
@@ -741,9 +741,9 @@ errors:
 """
 verb feed_chunks(abs encoded: Buffer) -> Int {
     erg first: Buffer = Buffer[0];
-    for erg index: u32 in 0u32 .. 5u32 { append(first, encoded[index]); }
+    for erg index: u32 in 0u32 .. 5u32 { append(ins first, encoded[index]); }
     erg second: Buffer = Buffer[0];
-    for erg index: u32 in 5u32 .. 17u32 { append(second, encoded[index]); }
+    for erg index: u32 in 5u32 .. 17u32 { append(ins second, encoded[index]); }
     erg parser = wire_parser_empty();
     erg payload: Buffer = Buffer[3];
     payload[0] = 91u8; payload[1] = 92u8; payload[2] = 93u8;
@@ -774,7 +774,7 @@ errors:
 """
 verb parser_noise_status() -> Int {
     erg noise: Buffer = Buffer[0];
-    append(noise, 0u8); append(noise, 1u8); append(noise, 2u8); append(noise, 3u8);
+    append(ins noise, 0u8); append(ins noise, 1u8); append(ins noise, 2u8); append(ins noise, 3u8);
     erg parser = wire_parser_empty();
     erg output: Buffer = Buffer[3];
     erg result = wire_parser_feed(parser: ins parser, chunk: abs noise, payload_output: ins output);
@@ -918,7 +918,7 @@ verb main() -> Int {
     header.sequence_num = 287454020u32;
     header.payload_len = 3u16;
     erg payload: Buffer = Buffer[0];
-    append(payload, 7u8); append(payload, 8u8); append(payload, 9u8);
+    append(ins payload, 7u8); append(ins payload, 8u8); append(ins payload, 9u8);
     erg encoded = Buffer[17];
     erg result = wire_frame_encode(header: abs header, payload: abs payload, output: ins encoded);
     return case dat result { Result.Err(_) => 6, Result.Ok(_) => if parser_noise_status() == 0 && parser_magic_resync_status(encoded: abs encoded) == 0 && parser_rejection_status(encoded: ins encoded) == 0 { feed_chunks(encoded: abs encoded) } else { 7 }, };

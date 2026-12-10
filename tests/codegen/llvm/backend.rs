@@ -86,5 +86,6 @@ mod contracts;
 mod ir;
 mod objects;
 mod regressions;
+mod result_slot;
 mod runtime;
 mod stack_contracts;

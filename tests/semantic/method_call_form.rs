@@ -194,16 +194,20 @@ fn the_receiver_of_an_erg_parameter_is_written_with_its_role() {
     analyze_source(&written).expect("the written role is the same rule as for every argument");
 }
 
-/// REQ-OWN-0080
+/// REQ-OWN-0080, REQ-OWN-0089
 #[test]
-fn the_receiver_of_an_ins_parameter_is_written_and_an_abs_view_is_inferred() {
+fn the_receiver_of_an_ins_parameter_and_an_abs_view_are_written() {
     let omitted =
         format!("{VERBS}verb main() -> Int {{ erg c = C {{ n: 1, }}; return bump(self: c); }}");
     assert_eq!(code_of(&omitted), "E1016");
     let view = format!(
         "{VERBS}verb main() -> Int {{ erg c = C {{ n: 1, }}; abs view = ref c; return peek(self: view); }}"
     );
-    analyze_source(&view).expect("an abs view binding is inferred, as for every argument");
+    assert_eq!(code_of(&view), "E1016", "a view of a participant is not inferred");
+    let written = format!(
+        "{VERBS}verb main() -> Int {{ erg c = C {{ n: 1, }}; abs view = ref c; return peek(self: abs view); }}"
+    );
+    analyze_source(&written).expect("an abs view writes its role, as every participant");
     let owner =
         format!("{VERBS}verb main() -> Int {{ erg c = C {{ n: 1, }}; return peek(self: c); }}");
     assert_eq!(code_of(&owner), "E1016");

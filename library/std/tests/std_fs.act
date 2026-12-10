@@ -6,7 +6,7 @@ import {
 
 verb std_fs_empty_path() -> Path {
     erg raw = Buffer[0];
-    append(raw, 0);
+    append(ins raw, 0);
     erg result = path_from_ascii(storage: dat raw);
     return case dat result {
         Result.Ok(value) => value,

@@ -51,7 +51,7 @@ fn a_plain_field_moves_every_move_only_source_like_an_erg_field() {
             BUFFER,
             "PlainBuffer { held: source, }",
             "OwnedBuffer { held: source, }",
-            "append(source, 1u8);",
+            "append(ins source, 1u8);",
         ),
         (
             "buffer drop",
@@ -124,7 +124,7 @@ fn a_plain_field_rejects_a_source_that_cannot_be_moved() {
 #[test]
 fn a_plain_field_moves_the_erg_field_it_is_built_from() {
     for (label, declare, plain, reuse) in [
-        ("buffer", BUFFER, "PlainBuffer { held: owner.held, }", "append(owner.held, 1u8);"),
+        ("buffer", BUFFER, "PlainBuffer { held: owner.held, }", "append(ins owner.held, 1u8);"),
         ("struct", STRUCT, "PlainStruct { held: owner.held, }", "println(int: owner.held.number);"),
     ] {
         let owner = if label == "buffer" {

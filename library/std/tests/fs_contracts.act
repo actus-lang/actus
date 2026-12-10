@@ -20,7 +20,7 @@ verb fs_contracts_make_posix(dat raw: Buffer) -> Path {
 
 verb fs_contracts_empty_path() -> Path {
     erg raw = Buffer[0];
-    append(raw, 0);
+    append(ins raw, 0);
     return fs_contracts_make_posix(raw: dat raw);
 }
 
@@ -118,44 +118,44 @@ verb read_to_string_propagates_empty_path_error() -> Int {
 
 verb library_path_prefix() -> Buffer {
     erg raw_path = Buffer[0];
-    append(raw_path, 97);
-    append(raw_path, 99);
-    append(raw_path, 116);
-    append(raw_path, 117);
-    append(raw_path, 115);
-    append(raw_path, 95);
-    append(raw_path, 109);
-    append(raw_path, 105);
-    append(raw_path, 115);
-    append(raw_path, 115);
-    append(raw_path, 105);
-    append(raw_path, 110);
-    append(raw_path, 103);
-    append(raw_path, 95);
-    append(raw_path, 112);
-    append(raw_path, 97);
-    append(raw_path, 114);
-    append(raw_path, 121);
-    append(raw_path, 95);
+    append(ins raw_path, 97);
+    append(ins raw_path, 99);
+    append(ins raw_path, 116);
+    append(ins raw_path, 117);
+    append(ins raw_path, 115);
+    append(ins raw_path, 95);
+    append(ins raw_path, 109);
+    append(ins raw_path, 105);
+    append(ins raw_path, 115);
+    append(ins raw_path, 115);
+    append(ins raw_path, 105);
+    append(ins raw_path, 110);
+    append(ins raw_path, 103);
+    append(ins raw_path, 95);
+    append(ins raw_path, 112);
+    append(ins raw_path, 97);
+    append(ins raw_path, 114);
+    append(ins raw_path, 121);
+    append(ins raw_path, 95);
     return raw_path;
 }
 
 verb fs_contracts_missing_parent_path() -> Path {
     erg raw_path = library_path_prefix();
-    append(raw_path, 109);
-    append(raw_path, 105);
-    append(raw_path, 115);
-    append(raw_path, 115);
-    append(raw_path, 105);
-    append(raw_path, 110);
-    append(raw_path, 103);
-    append(raw_path, 47);
-    append(raw_path, 97);
-    append(raw_path, 99);
-    append(raw_path, 116);
-    append(raw_path, 117);
-    append(raw_path, 115);
-    append(raw_path, 0);
+    append(ins raw_path, 109);
+    append(ins raw_path, 105);
+    append(ins raw_path, 115);
+    append(ins raw_path, 115);
+    append(ins raw_path, 105);
+    append(ins raw_path, 110);
+    append(ins raw_path, 103);
+    append(ins raw_path, 47);
+    append(ins raw_path, 97);
+    append(ins raw_path, 99);
+    append(ins raw_path, 116);
+    append(ins raw_path, 117);
+    append(ins raw_path, 115);
+    append(ins raw_path, 0);
     return fs_contracts_make_posix(raw: dat raw_path);
 }
 
@@ -192,33 +192,33 @@ verb open_options_cover_all_modes() -> Int {
 
 verb round_trip_file_path() -> Path {
     erg raw_path = library_path_prefix();
-    append(raw_path, 114);
-    append(raw_path, 111);
-    append(raw_path, 117);
-    append(raw_path, 110);
-    append(raw_path, 100);
-    append(raw_path, 114);
-    append(raw_path, 105);
-    append(raw_path, 112);
-    append(raw_path, 46);
-    append(raw_path, 98);
-    append(raw_path, 105);
-    append(raw_path, 110);
-    append(raw_path, 0);
+    append(ins raw_path, 114);
+    append(ins raw_path, 111);
+    append(ins raw_path, 117);
+    append(ins raw_path, 110);
+    append(ins raw_path, 100);
+    append(ins raw_path, 114);
+    append(ins raw_path, 105);
+    append(ins raw_path, 112);
+    append(ins raw_path, 46);
+    append(ins raw_path, 98);
+    append(ins raw_path, 105);
+    append(ins raw_path, 110);
+    append(ins raw_path, 0);
     return fs_contracts_make_posix(raw: dat raw_path);
 }
 
 verb round_trip_copy_path() -> Path {
     erg raw_copy_path = library_path_prefix();
-    append(raw_copy_path, 99);
-    append(raw_copy_path, 111);
-    append(raw_copy_path, 112);
-    append(raw_copy_path, 121);
-    append(raw_copy_path, 46);
-    append(raw_copy_path, 98);
-    append(raw_copy_path, 105);
-    append(raw_copy_path, 110);
-    append(raw_copy_path, 0);
+    append(ins raw_copy_path, 99);
+    append(ins raw_copy_path, 111);
+    append(ins raw_copy_path, 112);
+    append(ins raw_copy_path, 121);
+    append(ins raw_copy_path, 46);
+    append(ins raw_copy_path, 98);
+    append(ins raw_copy_path, 105);
+    append(ins raw_copy_path, 110);
+    append(ins raw_copy_path, 0);
     return fs_contracts_make_posix(raw: dat raw_copy_path);
 }
 
@@ -226,8 +226,8 @@ meta effect("filesystem", "blocking")
 verb write_round_trip_file(abs path: Path) -> Int {
     drop(remove_file(path: abs path));
     erg contents = Buffer[0];
-    append(contents, 65);
-    append(contents, 66);
+    append(ins contents, 65);
+    append(ins contents, 66);
     erg written = write_file(path: abs path, contents: abs contents);
     case dat written {
         Result.Ok(count) => case count {

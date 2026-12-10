@@ -245,7 +245,7 @@ fn lsp_understands_the_phase23_readiness_source_without_overlay_drift() {
 #[test]
 fn lsp_exposes_gate_7_and_gate_8_indexing_and_casts() {
     let uri = "file:///tmp/actus-lsp-gate8.act";
-    let source = "verb main() -> Int { erg values: Array[u8, 2] = Array[u8, 2](); erg index: Usize = 0; erg bytes: Buffer = Buffer[0]; append(bytes, 41); erg byte_index: u8 = 0; return (values[index] as Int) + (bytes[byte_index] as Int); }\n";
+    let source = "verb main() -> Int { erg values: Array[u8, 2] = Array[u8, 2](); erg index: Usize = 0; erg bytes: Buffer = Buffer[0]; append(ins bytes, 41); erg byte_index: u8 = 0; return (values[index] as Int) + (bytes[byte_index] as Int); }\n";
     let messages = [
         json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}),
         json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":uri,"version":1,"text":source}}}),
@@ -287,7 +287,7 @@ fn lsp_exposes_pack_registers_in_hover_completion_and_tokens() {
 #[test]
 fn lsp_exposes_adr44_operators_and_length_aware_buffer_hover() {
     let uri = "file:///tmp/actus-lsp-adr44.act";
-    let source = "verb main() -> Bool { erg left: u8 = 1; erg right: u8 = 2; erg text = Buffer[1]; append(text, 65); print(text); return left < right && left != 0; }\n";
+    let source = "verb main() -> Bool { erg left: u8 = 1; erg right: u8 = 2; erg text = Buffer[1]; append(ins text, 65); print(text); return left < right && left != 0; }\n";
     let operator_position = position_after(source, "<");
     let print_position = position_after(source, "print");
     let messages = [

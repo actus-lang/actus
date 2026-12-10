@@ -251,8 +251,8 @@ errors:
 """
 verb walk_path_placeholder() -> Result[path_module::Path, io::IoError] {
     erg raw: Buffer = Buffer[0];
-    append(raw, 46u8);
-    append(raw, 0u8);
+    append(ins raw, 46u8);
+    append(ins raw, 0u8);
     erg result = path_module::path_from_ascii(storage: dat raw);
     return case dat result {
         Result.Err(_) => Err(io::IoError.InvalidInput),

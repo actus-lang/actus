@@ -73,9 +73,6 @@ impl Analyzer {
         span: SourceSpan,
     ) -> Result<bool, SemanticError> {
         let arguments = self.bind_intrinsic_arguments(callee, arguments, span)?;
-        for argument in &arguments {
-            self.visit_expression(&argument.expression)?;
-        }
         let handle = &arguments[0].expression;
         let parameters = IntrinsicKind::Append.spec().parameters;
         if !self.is_owner_argument(handle)
@@ -101,9 +98,6 @@ impl Analyzer {
         span: SourceSpan,
     ) -> Result<bool, SemanticError> {
         let arguments = self.bind_intrinsic_arguments(callee, arguments, span)?;
-        for argument in &arguments {
-            self.visit_expression(&argument.expression)?;
-        }
         let buffer = &arguments[0].expression;
         if self.expression_type(buffer) != Some(crate::ast::BuiltinType::Buffer)
             || !self.is_readable_owner(buffer)
@@ -188,9 +182,6 @@ impl Analyzer {
         span: SourceSpan,
     ) -> Result<bool, SemanticError> {
         let arguments = self.bind_intrinsic_arguments(callee, arguments, span)?;
-        for argument in &arguments {
-            self.visit_expression(&argument.expression)?;
-        }
         let buffer = &arguments[0].expression;
         if self.expression_type(buffer) != Some(crate::ast::BuiltinType::Buffer)
             || !self.is_readable_owner(buffer)
@@ -224,9 +215,6 @@ impl Analyzer {
         span: SourceSpan,
     ) -> Result<bool, SemanticError> {
         let arguments = self.bind_intrinsic_arguments(callee, arguments, span)?;
-        for argument in &arguments {
-            self.visit_expression(&argument.expression)?;
-        }
         let buffer = &arguments[0].expression;
         if self.expression_type(buffer) != Some(crate::ast::BuiltinType::Buffer)
             || !self.is_readable_owner(buffer)
@@ -258,9 +246,6 @@ impl Analyzer {
         span: SourceSpan,
     ) -> Result<bool, SemanticError> {
         let arguments = self.bind_intrinsic_arguments(callee, arguments, span)?;
-        for argument in &arguments {
-            self.visit_expression(&argument.expression)?;
-        }
         let buffer = &arguments[0].expression;
         if self.expression_type(buffer) != Some(crate::ast::BuiltinType::Buffer)
             || !self.is_readable_owner(buffer)
@@ -295,7 +280,7 @@ impl Analyzer {
     /// (REQ-DIAG-0002).
     /// REQ-COPY-0015, REQ-COPY-0024, REQ-COPY-0025: a pack that is not `meta copy` is rejected and
     /// an array is a copy type when its elements are. REQ-COPY-0020, REQ-COPY-0021, REQ-COPY-0022:
-    /// the copy of a scalar is an owned value.
+    /// the copy of a scalar is an owned value. REQ-COPY-0028: a scalar needs no `abs` to be copied.
     fn validate_copy(
         &mut self,
         arguments: &[Argument],
@@ -304,8 +289,10 @@ impl Analyzer {
     ) -> Result<bool, SemanticError> {
         let arguments = self.bind_intrinsic_arguments(callee, arguments, span)?;
         let argument = arguments[0];
-        self.visit_expression(&argument.expression)?;
-        if argument.role != Some(Role::Abs) || !self.is_readable_owner(&argument.expression) {
+        let scalar_value = self.scalar_value_fits(Some(&Role::Abs), argument);
+        if !scalar_value
+            && (argument.role != Some(Role::Abs) || !self.is_readable_owner(&argument.expression))
+        {
             return Err(SemanticError {
                 kind: SemanticErrorKind::InvalidArgumentRole {
                     callee: callee.to_owned(),

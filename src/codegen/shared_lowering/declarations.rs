@@ -303,7 +303,6 @@ pub(crate) fn build_backend_externals(
         if let Some(existing) = unique.get(&lowered.symbol) {
             if !compatible_external_signature(existing, &lowered)
                 || existing.return_value != lowered.return_value
-                || existing.runtime_pointer_return != lowered.runtime_pointer_return
             {
                 return Err(BackendContractError::InvalidExternalSymbol);
             }
@@ -329,7 +328,6 @@ fn performance_external(
             .map_err(|_| BackendContractError::InvalidExternalSymbol)?,
         parameters: signature.parameters.clone(),
         return_value: signature.return_value.clone(),
-        runtime_pointer_return: false,
     })
 }
 fn scalar_declarations(
@@ -434,22 +432,21 @@ fn scalar_external(
     let symbol = symbols.get(&external.name).cloned().ok_or_else(|| {
         unsupported(external.span, format!("external symbol `{}` is unavailable", external.name))
     })?;
-    let runtime_pointer_return = (external.unsafe_boundary
-        && !external.module_import
-        && matches!(
-            external.return_type.as_ref().map(|return_type| return_type.ty.name.as_str()),
-            Some("Result" | "Array" | "Pack" | "Struct" | "Region")
-        ))
-        || matches!(signature.return_value.ty, BackendValueType::NichePointerOption { .. });
     Ok(BackendExternal {
         symbol,
         parameters: signature.parameters,
         return_value: signature.return_value,
-        runtime_pointer_return,
     })
 }
 
-/// REQ-CG-0021: an external declaration's signature; a C function returns a view directly.
+/// An external declaration's signature. A C function returns a view directly
+/// (REQ-CG-0021) and a handle such as `Region` directly. An enum, `Option`,
+/// `Result`, array, pack or struct it returns is a participant handed to the
+/// caller: the caller lends a slot of the REQ-CG-0022 layout as the hidden
+/// first argument, the C function writes the value there and returns nothing,
+/// so no enum value is held in a block that no owner names.
+///
+/// REQ-CG-0021, REQ-CG-0032, REQ-FFI-0001
 pub(super) fn lower_external_signature(
     external: &ExternalVerbDecl,
     layouts: &impl BackendLayoutProvider,

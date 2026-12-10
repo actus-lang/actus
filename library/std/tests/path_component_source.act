@@ -4,11 +4,11 @@ import {
 
 verb source_path() -> Path {
     erg raw: Buffer = Buffer[0];
-    append(raw, 97u8);
-    append(raw, 46u8);
-    append(raw, 103u8);
-    append(raw, 122u8);
-    append(raw, 0u8);
+    append(ins raw, 97u8);
+    append(ins raw, 46u8);
+    append(ins raw, 103u8);
+    append(ins raw, 122u8);
+    append(ins raw, 0u8);
     erg result = path_from_posix(storage: dat raw);
     return case dat result {
         Result.Ok(path) => path,

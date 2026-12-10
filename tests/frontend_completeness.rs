@@ -584,7 +584,7 @@ fn value_producing_conditionals_still_require_matching_branches() {
 #[test]
 fn conditional_branches_must_join_ownership_state() {
     let mismatch = expect_semantic_error(
-        "verb main() { erg bytes = Buffer[1]; if 1 < 2 { drop(bytes); } else { append(bytes, 1); }; }",
+        "verb main() { erg bytes = Buffer[1]; if 1 < 2 { drop(bytes); } else { append(ins bytes, 1); }; }",
     );
     assert!(
         matches!(mismatch.kind, SemanticErrorKind::BranchStateMismatch { ref name, .. } if name == "bytes")

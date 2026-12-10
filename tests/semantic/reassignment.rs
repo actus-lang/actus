@@ -142,7 +142,7 @@ fn a_read_or_a_compound_assignment_after_a_move_is_still_rejected() {
 #[test]
 fn every_other_write_to_a_moved_binding_is_still_rejected() {
     for body in [
-        "erg b: Buffer = Buffer[1]; drop(b); append(b, 1u8);",
+        "erg b: Buffer = Buffer[1]; drop(b); append(ins b, 1u8);",
         "erg b: Buffer = Buffer[1]; erg r = take(b: dat b); fill(b: ins b);",
         "erg h: Holder = Holder { held: Buffer[1], }; drop(h); h.held = Buffer[2];",
     ] {

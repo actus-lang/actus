@@ -13,8 +13,8 @@ verb len(dat v: V) -> Int { return buffer_length(buffer: abs v.b); } \
 verb count(dat s: S) -> Int { return case s { S.Held(b) => buffer_length(buffer: abs b), \
 S.Empty => 0, }; } \
 verb wrap(abs b: Buffer) -> V { return V { b: b, }; } \
-verb grow(ins b: Buffer) -> Int { append(b, 1u8); return buffer_length(buffer: abs b); } \
-verb both(dat v: V, ins x: Buffer) -> Int { append(x, 1u8); return buffer_length(buffer: abs v.b); } ";
+verb grow(ins b: Buffer) -> Int { append(ins b, 1u8); return buffer_length(buffer: abs b); } \
+verb both(dat v: V, ins x: Buffer) -> Int { append(ins x, 1u8); return buffer_length(buffer: abs v.b); } ";
 
 /// The code of analysing `body` in `main`, or `accepted`.
 fn outcome(body: &str) -> String {
@@ -36,16 +36,16 @@ fn outcome(body: &str) -> String {
 #[test]
 fn the_view_of_a_temporary_ends_with_the_temporary() {
     for (label, body) in [
-        ("dat literal", "println(int: len(v: dat V { b: a, })); append(a, 1u8);"),
+        ("dat literal", "println(int: len(v: dat V { b: a, })); append(ins a, 1u8);"),
         ("drop after", "erg n = len(v: dat V { b: a, }); drop(a); println(int: n);"),
-        ("discarded literal", "V { b: a, }; append(a, 1u8);"),
-        ("enum payload", "println(int: count(s: dat S.Held(a))); append(a, 1u8);"),
-        ("call result", "println(int: len(v: dat wrap(b: abs a))); append(a, 1u8);"),
+        ("discarded literal", "V { b: a, }; append(ins a, 1u8);"),
+        ("enum payload", "println(int: count(s: dat S.Held(a))); append(ins a, 1u8);"),
+        ("call result", "println(int: len(v: dat wrap(b: abs a))); append(ins a, 1u8);"),
         (
             "loop body",
-            "for erg i in 0 .. 3 { println(int: len(v: dat V { b: a, })); append(a, 1u8); }",
+            "for erg i in 0 .. 3 { println(int: len(v: dat V { b: a, })); append(ins a, 1u8); }",
         ),
-        ("if condition", "if len(v: dat V { b: a, }) > 0 { append(a, 1u8); }"),
+        ("if condition", "if len(v: dat V { b: a, }) > 0 { append(ins a, 1u8); }"),
         ("same statement", "println(int: len(v: dat V { b: a, }) + grow(b: ins a));"),
     ] {
         assert_eq!(outcome(body), "accepted", "{label}");
@@ -59,23 +59,27 @@ fn the_view_of_a_temporary_ends_with_the_temporary() {
 #[test]
 fn a_view_that_a_holder_receives_keeps_its_source_frozen() {
     for (label, body, code) in [
-        ("binding", "erg h = V { b: a, }; append(a, 1u8); println(int: len(v: dat h));", "E1016"),
         (
-            "field",
-            "erg o = O { v: Option[V].None, }; o.v = Option[V].Some(V { b: a, }); append(a, 1u8);",
+            "binding",
+            "erg h = V { b: a, }; append(ins a, 1u8); println(int: len(v: dat h));",
             "E1016",
         ),
-        ("call result binding", "erg h = wrap(b: abs a); append(a, 1u8);", "E1016"),
+        (
+            "field",
+            "erg o = O { v: Option[V].None, }; o.v = Option[V].Some(V { b: a, }); append(ins a, 1u8);",
+            "E1016",
+        ),
+        ("call result binding", "erg h = wrap(b: abs a); append(ins a, 1u8);", "E1016"),
         ("same call", "println(int: both(v: dat V { b: a, }, x: ins a));", "E1016"),
         ("same literal", "erg h = V2 { b: a, c: a, };", "E1011"),
         (
             "moved holder",
-            "erg h = V { b: a, }; println(int: len(v: dat h)); append(a, 1u8);",
+            "erg h = V { b: a, }; println(int: len(v: dat h)); append(ins a, 1u8);",
             "E1016",
         ),
         (
             "outer binding",
-            "erg d = Buffer[1]; erg h = V { b: d, }; if c { h = V { b: a, }; } append(a, 1u8);",
+            "erg d = Buffer[1]; erg h = V { b: d, }; if c { h = V { b: a, }; } append(ins a, 1u8);",
             "E1016",
         ),
     ] {

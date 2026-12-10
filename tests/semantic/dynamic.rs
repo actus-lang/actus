@@ -96,7 +96,7 @@ fn accepts_passing_a_dynamic_object_on_to_a_parameter_of_the_same_role() {
     let source = format!(
         "{WRITER_SOURCE}
          verb inner(abs writer: dynamic Writer) -> Int {{ return 0; }}
-         verb outer(abs writer: dynamic Writer) -> Int {{ return inner(writer: writer); }}"
+         verb outer(abs writer: dynamic Writer) -> Int {{ return inner(writer: abs writer); }}"
     );
     analyze_source(&source).expect("a dynamic object of the role is a dynamic object of the role");
 }
@@ -111,7 +111,7 @@ fn rejects_passing_a_dynamic_object_to_a_parameter_of_another_role() {
              verb read(abs self: File) -> Int {{ return self.value; }}
          }}
          verb inner(abs reader: dynamic Reader) -> Int {{ return 0; }}
-         verb outer(abs writer: dynamic Writer) -> Int {{ return inner(reader: writer); }}"
+         verb outer(abs writer: dynamic Writer) -> Int {{ return inner(reader: abs writer); }}"
     );
     let error = analyze_source(&source).expect_err("a Writer object is not a Reader object");
     assert!(matches!(

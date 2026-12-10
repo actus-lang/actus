@@ -216,13 +216,13 @@ fn assigns_deterministic_loan_ids_and_resumes_each_call_once() {
     }));
 }
 
-const LENDING_PRELUDE: &str = "verb update(ins slot: Buffer, erg n: Int) { append(slot, 7u8); } \
-     verb update_late(erg n: Int, ins slot: Buffer) { append(slot, 7u8); } \
-     verb bump(ins b: Buffer) -> Int { append(b, 1u8); return 1; } \
+const LENDING_PRELUDE: &str = "verb update(ins slot: Buffer, erg n: Int) { append(ins slot, 7u8); } \
+     verb update_late(erg n: Int, ins slot: Buffer) { append(ins slot, 7u8); } \
+     verb bump(ins b: Buffer) -> Int { append(ins b, 1u8); return 1; } \
      verb peek(abs b: Buffer) -> Int { return 1; } \
      verb take(dat b: Buffer) -> Int { return 1; } \
      struct Pair { erg a: Buffer, erg b: Buffer, } \
-     verb touch(ins slot: Buffer, erg n: Int) { append(slot, 7u8); } ";
+     verb touch(ins slot: Buffer, erg n: Int) { append(ins slot, 7u8); } ";
 
 fn analyze_lending(
     main_body: &str,
@@ -269,7 +269,7 @@ fn rejects_assignment_to_the_lent_owner_in_an_earlier_argument() {
 fn rejects_mutation_of_the_lent_owner_in_another_argument() {
     assert_loan_alias(
         analyze_lending(
-            "erg value: Buffer = Buffer[1]; update(slot: ins value, n: if true { append(value, 1u8); 1 } else { 2 });",
+            "erg value: Buffer = Buffer[1]; update(slot: ins value, n: if true { append(ins value, 1u8); 1 } else { 2 });",
         ),
         "value",
     );
@@ -440,7 +440,7 @@ fn a_loan_of_the_whole_binding_overlaps_a_view_or_loan_of_its_field() {
 fn a_write_to_a_field_or_the_whole_of_a_lent_binding_overlaps_the_loan() {
     for call in [
         "lend(whole: ins p, n: if true { p.a = Buffer[3]; 1 } else { 2 })",
-        "lend(whole: ins p, n: if true { append(p.a, 1u8); 1 } else { 2 })",
+        "lend(whole: ins p, n: if true { append(ins p.a, 1u8); 1 } else { 2 })",
         "lend_part(part: ins p.a, n: if true { p = Pair { a: Buffer[1], b: Buffer[1], }; 1 } else { 2 })",
     ] {
         assert_loan_alias(analyze_whole_and_field(call), "p");

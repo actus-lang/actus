@@ -18,7 +18,7 @@ fn analyze_source(
 #[test]
 fn tracks_parameters_and_nested_borrow_records() {
     let model = analyze_source(
-        "verb inspect_buffer(erg buffer: Buffer) { { abs view = ref buffer; { abs nested = ref buffer; inspect(nested); } inspect(view); } }",
+        "verb inspect_buffer(erg buffer: Buffer) { { abs view = ref buffer; { abs nested = ref buffer; inspect(abs nested); } inspect(abs view); } }",
     )
     .expect("source should pass semantic analysis");
 
@@ -296,7 +296,7 @@ fn rejects_mutation_while_an_owner_is_frozen() {
 #[test]
 fn passes_shared_borrows_to_known_nested_calls() {
     analyze_source(
-        "verb inspect_view(abs view: Buffer) { inspect(view); } verb caller(erg buffer: Buffer) { abs view = ref buffer; inspect_view(view); }",
+        "verb inspect_view(abs view: Buffer) { inspect(abs view); } verb caller(erg buffer: Buffer) { abs view = ref buffer; inspect_view(abs view); }",
     )
     .expect("an active shared borrow should pass to an abs parameter");
 }
@@ -333,7 +333,7 @@ fn plans_lifo_cleanup_and_skips_moved_bindings() {
 #[test]
 fn plans_borrow_end_before_outer_owner_drop() {
     let model = analyze_source(
-        "verb cleanup(erg buffer: Buffer) { { abs view = ref buffer; inspect(view); } }",
+        "verb cleanup(erg buffer: Buffer) { { abs view = ref buffer; inspect(abs view); } }",
     )
     .expect("nested cleanup plans should be generated");
     assert_eq!(model.cleanup_plans[0].actions, vec![CleanupAction::EndBorrow { borrow_id: 0 }]);

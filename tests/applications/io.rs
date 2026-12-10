@@ -66,23 +66,23 @@ meta capability("filesystem.create_exclusive")
 meta effect("filesystem", "blocking", "entropy")
 verb main() -> Int {
     erg raw: Buffer = Buffer[0];
-    append(raw, 46u8);
-    append(raw, 0u8);
+    append(ins raw, 46u8);
+    append(ins raw, 0u8);
     erg root_result = path_from_ascii(storage: dat raw);
     return case dat root_result {
         Result.Err(_) => 1,
         Result.Ok(root) => {
             erg prefix: Buffer = Buffer[0];
-            append(prefix, 97u8);
-            append(prefix, 99u8);
-            append(prefix, 116u8);
-            append(prefix, 117u8);
-            append(prefix, 115u8);
-            append(prefix, 45u8);
-            append(prefix, 100u8);
-            append(prefix, 114u8);
-            append(prefix, 111u8);
-            append(prefix, 112u8);
+            append(ins prefix, 97u8);
+            append(ins prefix, 99u8);
+            append(ins prefix, 116u8);
+            append(ins prefix, 117u8);
+            append(ins prefix, 115u8);
+            append(ins prefix, 45u8);
+            append(ins prefix, 100u8);
+            append(ins prefix, 114u8);
+            append(ins prefix, 111u8);
+            append(ins prefix, 112u8);
             erg created = temporary_file_open(root: abs root, prefix: abs prefix);
             return case dat created {
                 Result.Err(_) => 2,

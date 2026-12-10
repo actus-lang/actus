@@ -181,8 +181,6 @@ pub const WRITE_BUFFER_STDOUT_SYMBOL: &str = "actus_write_buffer_stdout";
 pub const BUFFER_RESERVE_SYMBOL: &str = "actus_buffer_reserve";
 pub const BUFFERED_WRITE_STDOUT_SYMBOL: &str = "actus_buffered_write_stdout";
 pub const FLUSH_BUFFERED_STDOUT_SYMBOL: &str = "actus_flush_buffered_stdout";
-pub const ENUM_ALLOCATE_SYMBOL: &str = "actus_enum_allocate";
-pub const ENUM_DROP_SYMBOL: &str = "actus_enum_drop";
 /// Stable runtime symbols used for compiler-managed large aggregate storage.
 pub const AGGREGATE_ALLOCATE_SYMBOL: &str = "actus_aggregate_allocate";
 pub const AGGREGATE_DROP_SYMBOL: &str = "actus_aggregate_drop";

@@ -27,3 +27,49 @@ Rules for an external bridge:
 
 The standard library uses this pattern: private `unsafe extern "C"` bridges,
 public typed wrappers, and facade-controlled exports.
+
+### Returned values: the caller's result slot
+
+The value a foreign verb returns is a participant handed to the caller, and the
+caller is its owner from the start (ADR-0147, REQ-FFI-0001). How it crosses the
+C boundary depends on its type:
+
+| Return type | C signature |
+| --- | --- |
+| scalar (`Int`, `u8` to `u64`, `Bool`, floats) | returned directly |
+| handle (`Buffer`, `Region[T]`, `String`) | one pointer, returned directly |
+| `-> abs Buffer` view | the view's handle, returned directly |
+| `Option[abs T]`, `Option[ins T]` | one pointer, null for `None` |
+| declared enum, `Option[T]`, `Result[T, E]`, array, pack, struct | written into the caller's slot; returns `void` |
+
+For the last row the caller lends a slot of the value's layout and passes its
+address as a hidden first argument. The C function writes the value there and
+returns nothing, so no block is allocated between the two sides and the C side
+never releases anything. The layout of an enum, `Option[T]` and `Result[T, E]`
+is REQ-CG-0022: a `u32` tag at offset 0 (`Ok` and `Some` are 0, `Err` and
+`None` are 1, a declared enum counts its variants in order), and the payload of
+every variant at one offset, the alignment of the largest payload and never
+below 4. The slot is as large as that offset plus the largest payload, rounded
+up to the alignment. The C function writes the tag and the payload of the
+variant it returns and no byte outside the slot.
+
+```act
+enum Fault { Odd, Negative, }
+unsafe extern "C" verb checked_half(erg value: Int) -> Result[Int, Fault];
+```
+
+```c
+#include <stdint.h>
+
+/* Result[Int, Fault]: tag at 0, payload at 4, an 8-byte slot. */
+void checked_half(void *result, int32_t value) {
+    uint32_t *words = result;
+    if (value < 0) { words[0] = 1; words[1] = 1; }      /* Err(Fault.Negative) */
+    else if (value % 2) { words[0] = 1; words[1] = 0; } /* Err(Fault.Odd) */
+    else { words[0] = 0; words[1] = (uint32_t)(value / 2); } /* Ok(value / 2) */
+}
+```
+
+The runtime bridges of `std::region` and `std::volatile` follow the same
+contract, on hosted and freestanding targets: a checked region or volatile read
+allocates nothing, and a freestanding target provides no result storage.

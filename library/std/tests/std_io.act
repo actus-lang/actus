@@ -5,7 +5,7 @@ import {
 meta test
 verb cursor_reads_owned_bytes_through_reader() -> Int {
     erg source = Buffer[0];
-    append(source, 65);
+    append(ins source, 65);
     erg cursor = cursor(dat source);
     erg destination = Buffer[1];
     erg result = read(self: ins cursor, buffer: ins destination);
@@ -38,7 +38,7 @@ verb cursor_writes_through_writer() -> Int {
     erg destination = Buffer[1];
     erg cursor = cursor(dat destination);
     erg source = Buffer[0];
-    append(source, 66);
+    append(ins source, 66);
     erg result = write(self: ins cursor, buffer: abs source);
     return case dat result {
         Result.Ok(count) => case count {
@@ -77,7 +77,7 @@ verb direct_cursor_verbs_match_stream_contracts() -> Int {
     erg bytes = Buffer[1];
     erg cursor = cursor(dat bytes);
     erg source = Buffer[0];
-    append(source, 67);
+    append(ins source, 67);
     erg written = cursor_write(self: ins cursor, buffer: abs source);
     case dat written {
         Result.Ok(count) => case count {

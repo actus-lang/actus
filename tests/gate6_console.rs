@@ -64,7 +64,7 @@ fn write_console_project(root: &Path) {
     let _ = actus::configuration::ActusLock::sync(&root.join("Actus.toml"));
     fs::write(
         root.join("src/main.act"),
-        "import { open std::io }; verb main() -> Int { erg text = Buffer[0]; append(text, 79); append(text, 75); println(buffer: abs text); eprintln(buffer: abs text); return 9; }\n",
+        "import { open std::io }; verb main() -> Int { erg text = Buffer[0]; append(ins text, 79); append(ins text, 75); println(buffer: abs text); eprintln(buffer: abs text); return 9; }\n",
     )
     .expect("write console application");
 }

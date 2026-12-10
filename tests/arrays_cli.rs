@@ -136,7 +136,7 @@ fn checks_generated_serialization_verbs_before_emission() {
 fn executes_generated_serialization_decoder_natively() {
     let status = run_array_fixture(
         "generated-serialization-decoder",
-        "pack FramePack { erg storage: Array[u8, 8]; layout little; fields { erg word_0: u8 at 0; erg word_1: u8 at 8; erg word_2: u8 at 16; erg word_3: u8 at 24; erg word_4: u8 at 32; erg word_5: u8 at 40; erg word_6: u8 at 48; erg word_7: u8 at 56; } } serialize Frame from FramePack { layout little; version u16 at 0; payload bytes at 2 length 1; checksum crc32 over 0 .. 3 at 3; } verb main() -> Int { erg input = Buffer[0]; append(input, 1u8); append(input, 0u8); append(input, 7u8); append(input, 134u8); append(input, 38u8); append(input, 231u8); append(input, 96u8); append(input, 43u8); erg version: u16 = 1u16; erg result = frame_decode(input: abs input, expected_version: abs version); return case dat result { Result.Ok(value) => value.storage[0] as Int + value.storage[7] as Int, Result.Err(_) => 99, }; }",
+        "pack FramePack { erg storage: Array[u8, 8]; layout little; fields { erg word_0: u8 at 0; erg word_1: u8 at 8; erg word_2: u8 at 16; erg word_3: u8 at 24; erg word_4: u8 at 32; erg word_5: u8 at 40; erg word_6: u8 at 48; erg word_7: u8 at 56; } } serialize Frame from FramePack { layout little; version u16 at 0; payload bytes at 2 length 1; checksum crc32 over 0 .. 3 at 3; } verb main() -> Int { erg input = Buffer[0]; append(ins input, 1u8); append(ins input, 0u8); append(ins input, 7u8); append(ins input, 134u8); append(ins input, 38u8); append(ins input, 231u8); append(ins input, 96u8); append(ins input, 43u8); erg version: u16 = 1u16; erg result = frame_decode(input: abs input, expected_version: abs version); return case dat result { Result.Ok(value) => value.storage[0] as Int + value.storage[7] as Int, Result.Err(_) => 99, }; }",
     );
     assert_eq!(status.code(), Some(44));
 }
@@ -156,7 +156,7 @@ fn rejects_short_input_in_generated_serialization_decoder() {
 fn rejects_invalid_version_in_generated_serialization_decoder() {
     let status = run_array_fixture(
         "generated-serialization-decoder-invalid-version",
-        "pack FramePack { erg storage: Array[u8, 8]; layout little; fields { erg word_0: u8 at 0; erg word_1: u8 at 8; erg word_2: u8 at 16; erg word_3: u8 at 24; erg word_4: u8 at 32; erg word_5: u8 at 40; erg word_6: u8 at 48; erg word_7: u8 at 56; } } serialize Frame from FramePack { layout little; version u16 at 0; payload bytes at 2 length 1; checksum crc32 over 0 .. 3 at 3; } verb main() -> Int { erg input = Buffer[0]; append(input, 1u8); append(input, 0u8); append(input, 7u8); append(input, 134u8); append(input, 38u8); append(input, 231u8); append(input, 96u8); append(input, 43u8); erg version: u16 = 2u16; erg result = frame_decode(input: abs input, expected_version: abs version); return case dat result { Result.Ok(_) => 1, Result.Err(_) => 0, }; }",
+        "pack FramePack { erg storage: Array[u8, 8]; layout little; fields { erg word_0: u8 at 0; erg word_1: u8 at 8; erg word_2: u8 at 16; erg word_3: u8 at 24; erg word_4: u8 at 32; erg word_5: u8 at 40; erg word_6: u8 at 48; erg word_7: u8 at 56; } } serialize Frame from FramePack { layout little; version u16 at 0; payload bytes at 2 length 1; checksum crc32 over 0 .. 3 at 3; } verb main() -> Int { erg input = Buffer[0]; append(ins input, 1u8); append(ins input, 0u8); append(ins input, 7u8); append(ins input, 134u8); append(ins input, 38u8); append(ins input, 231u8); append(ins input, 96u8); append(ins input, 43u8); erg version: u16 = 2u16; erg result = frame_decode(input: abs input, expected_version: abs version); return case dat result { Result.Ok(_) => 1, Result.Err(_) => 0, }; }",
     );
     assert_eq!(status.code(), Some(0));
 }
@@ -166,7 +166,7 @@ fn rejects_invalid_version_in_generated_serialization_decoder() {
 fn rejects_invalid_checksum_in_generated_serialization_decoder() {
     let status = run_array_fixture(
         "generated-serialization-decoder-invalid-checksum",
-        "pack FramePack { erg storage: Array[u8, 8]; layout little; fields { erg word_0: u8 at 0; erg word_1: u8 at 8; erg word_2: u8 at 16; erg word_3: u8 at 24; erg word_4: u8 at 32; erg word_5: u8 at 40; erg word_6: u8 at 48; erg word_7: u8 at 56; } } serialize Frame from FramePack { layout little; version u16 at 0; payload bytes at 2 length 1; checksum crc32 over 0 .. 3 at 3; } verb main() -> Int { erg input = Buffer[0]; append(input, 1u8); append(input, 0u8); append(input, 7u8); append(input, 134u8); append(input, 38u8); append(input, 231u8); append(input, 97u8); append(input, 43u8); erg version: u16 = 1u16; erg result = frame_decode(input: abs input, expected_version: abs version); return case dat result { Result.Ok(_) => 1, Result.Err(_) => 0, }; }",
+        "pack FramePack { erg storage: Array[u8, 8]; layout little; fields { erg word_0: u8 at 0; erg word_1: u8 at 8; erg word_2: u8 at 16; erg word_3: u8 at 24; erg word_4: u8 at 32; erg word_5: u8 at 40; erg word_6: u8 at 48; erg word_7: u8 at 56; } } serialize Frame from FramePack { layout little; version u16 at 0; payload bytes at 2 length 1; checksum crc32 over 0 .. 3 at 3; } verb main() -> Int { erg input = Buffer[0]; append(ins input, 1u8); append(ins input, 0u8); append(ins input, 7u8); append(ins input, 134u8); append(ins input, 38u8); append(ins input, 231u8); append(ins input, 97u8); append(ins input, 43u8); erg version: u16 = 1u16; erg result = frame_decode(input: abs input, expected_version: abs version); return case dat result { Result.Ok(_) => 1, Result.Err(_) => 0, }; }",
     );
     assert_eq!(status.code(), Some(0));
 }
@@ -176,7 +176,7 @@ fn rejects_invalid_checksum_in_generated_serialization_decoder() {
 fn executes_generated_serialization_migration_natively() {
     let status = run_array_fixture(
         "generated-serialization-migration",
-        "pack FramePack { erg storage: Array[u8, 8]; layout little; fields { erg word_0: u8 at 0; erg word_1: u8 at 8; erg word_2: u8 at 16; erg word_3: u8 at 24; erg word_4: u8 at 32; erg word_5: u8 at 40; erg word_6: u8 at 48; erg word_7: u8 at 56; } } serialize Frame from FramePack { layout little; version u16 at 0; payload bytes at 2 length 1; checksum crc32 over 0 .. 3 at 3; } verb main() -> Int { erg input = Buffer[0]; append(input, 1u8); append(input, 0u8); append(input, 7u8); append(input, 134u8); append(input, 38u8); append(input, 231u8); append(input, 96u8); append(input, 43u8); erg output = Buffer[0]; erg from_version: u16 = 1u16; erg to_version: u16 = 2u16; erg result = frame_migrate(input: abs input, from_version: abs from_version, to_version: abs to_version, output: ins output); return case dat result { Result.Ok(_) => output[0] as Int + output[7] as Int, Result.Err(_) => 99, }; }",
+        "pack FramePack { erg storage: Array[u8, 8]; layout little; fields { erg word_0: u8 at 0; erg word_1: u8 at 8; erg word_2: u8 at 16; erg word_3: u8 at 24; erg word_4: u8 at 32; erg word_5: u8 at 40; erg word_6: u8 at 48; erg word_7: u8 at 56; } } serialize Frame from FramePack { layout little; version u16 at 0; payload bytes at 2 length 1; checksum crc32 over 0 .. 3 at 3; } verb main() -> Int { erg input = Buffer[0]; append(ins input, 1u8); append(ins input, 0u8); append(ins input, 7u8); append(ins input, 134u8); append(ins input, 38u8); append(ins input, 231u8); append(ins input, 96u8); append(ins input, 43u8); erg output = Buffer[0]; erg from_version: u16 = 1u16; erg to_version: u16 = 2u16; erg result = frame_migrate(input: abs input, from_version: abs from_version, to_version: abs to_version, output: ins output); return case dat result { Result.Ok(_) => output[0] as Int + output[7] as Int, Result.Err(_) => 99, }; }",
     );
     assert_eq!(status.code(), Some(45));
 }
@@ -186,7 +186,7 @@ fn executes_generated_serialization_migration_natively() {
 fn matches_reference_bytes_after_generated_serialization_migration() {
     let status = run_array_fixture(
         "generated-serialization-migration-reference-bytes",
-        "pack FramePack { erg storage: Array[u8, 8]; layout little; fields { erg word_0: u8 at 0; erg word_1: u8 at 8; erg word_2: u8 at 16; erg word_3: u8 at 24; erg word_4: u8 at 32; erg word_5: u8 at 40; erg word_6: u8 at 48; erg word_7: u8 at 56; } } serialize Frame from FramePack { layout little; version u16 at 0; payload bytes at 2 length 1; checksum crc32 over 0 .. 3 at 3; } verb main() -> Int { erg input = Buffer[0]; append(input, 1u8); append(input, 0u8); append(input, 7u8); append(input, 134u8); append(input, 38u8); append(input, 231u8); append(input, 96u8); append(input, 43u8); erg output = Buffer[0]; erg from_version: u16 = 1u16; erg to_version: u16 = 2u16; erg result = frame_migrate(input: abs input, from_version: abs from_version, to_version: abs to_version, output: ins output); return case dat result { Result.Ok(count) => if count == 8u32 && output[0] == 2u8 && output[1] == 0u8 && output[2] == 7u8 && output[3] == 223u8 && output[4] == 152u8 && output[5] == 161u8 && output[6] == 98u8 && output[7] == 43u8 { 0 } else { 1 }, Result.Err(_) => 2, }; }",
+        "pack FramePack { erg storage: Array[u8, 8]; layout little; fields { erg word_0: u8 at 0; erg word_1: u8 at 8; erg word_2: u8 at 16; erg word_3: u8 at 24; erg word_4: u8 at 32; erg word_5: u8 at 40; erg word_6: u8 at 48; erg word_7: u8 at 56; } } serialize Frame from FramePack { layout little; version u16 at 0; payload bytes at 2 length 1; checksum crc32 over 0 .. 3 at 3; } verb main() -> Int { erg input = Buffer[0]; append(ins input, 1u8); append(ins input, 0u8); append(ins input, 7u8); append(ins input, 134u8); append(ins input, 38u8); append(ins input, 231u8); append(ins input, 96u8); append(ins input, 43u8); erg output = Buffer[0]; erg from_version: u16 = 1u16; erg to_version: u16 = 2u16; erg result = frame_migrate(input: abs input, from_version: abs from_version, to_version: abs to_version, output: ins output); return case dat result { Result.Ok(count) => if count == 8u32 && output[0] == 2u8 && output[1] == 0u8 && output[2] == 7u8 && output[3] == 223u8 && output[4] == 152u8 && output[5] == 161u8 && output[6] == 98u8 && output[7] == 43u8 { 0 } else { 1 }, Result.Err(_) => 2, }; }",
     );
     assert_eq!(status.code(), Some(0));
 }
@@ -383,7 +383,7 @@ fn lowers_unaligned_multi_byte_pack_fields_natively() {
 fn snapshots_array_backed_pack_bytes_through_buffer() {
     let status = run_array_fixture(
         "array-backed-pack-snapshot",
-        "pack Frame { erg storage: Array[u8, 2]; layout little; fields { erg marker: u8 at 0; erg tail: u8 at 8; } } verb snapshot(ins output: Buffer, abs frame: Frame) { append(output, frame.storage[0]); append(output, frame.storage[1]); } verb main() -> Int { erg frame = Frame { storage: Array[u8, 2](), }; frame.marker = 41u8; erg output = Buffer[0]; snapshot(output: ins output, frame: abs frame); return output[0] as Int + 1; }",
+        "pack Frame { erg storage: Array[u8, 2]; layout little; fields { erg marker: u8 at 0; erg tail: u8 at 8; } } verb snapshot(ins output: Buffer, abs frame: Frame) { append(ins output, frame.storage[0]); append(ins output, frame.storage[1]); } verb main() -> Int { erg frame = Frame { storage: Array[u8, 2](), }; frame.marker = 41u8; erg output = Buffer[0]; snapshot(output: ins output, frame: abs frame); return output[0] as Int + 1; }",
     );
     assert_eq!(status.code(), Some(42));
 }
@@ -393,7 +393,7 @@ fn snapshots_array_backed_pack_bytes_through_buffer() {
 fn restores_array_backed_pack_bytes_from_buffer() {
     let status = run_array_fixture(
         "array-backed-pack-restore",
-        "pack Frame { erg storage: Array[u8, 2]; layout little; fields { erg marker: u8 at 0; erg tail: u8 at 8; } } verb snapshot(ins output: Buffer, abs frame: Frame) { append(output, frame.storage[0]); append(output, frame.storage[1]); } verb restore(ins frame: Frame, abs input: Buffer) { frame.storage[0] = input[0]; frame.storage[1] = input[1]; } verb main() -> Int { erg source = Frame { storage: Array[u8, 2](), }; source.marker = 41u8; source.tail = 1u8; erg output = Buffer[0]; snapshot(output: ins output, frame: abs source); erg target = Frame { storage: Array[u8, 2](), }; restore(frame: ins target, input: abs output); return target.marker as Int + target.tail as Int; }",
+        "pack Frame { erg storage: Array[u8, 2]; layout little; fields { erg marker: u8 at 0; erg tail: u8 at 8; } } verb snapshot(ins output: Buffer, abs frame: Frame) { append(ins output, frame.storage[0]); append(ins output, frame.storage[1]); } verb restore(ins frame: Frame, abs input: Buffer) { frame.storage[0] = input[0]; frame.storage[1] = input[1]; } verb main() -> Int { erg source = Frame { storage: Array[u8, 2](), }; source.marker = 41u8; source.tail = 1u8; erg output = Buffer[0]; snapshot(output: ins output, frame: abs source); erg target = Frame { storage: Array[u8, 2](), }; restore(frame: ins target, input: abs output); return target.marker as Int + target.tail as Int; }",
     );
     assert_eq!(status.code(), Some(42));
 }
@@ -723,7 +723,7 @@ fn executes_typed_case_branch_with_a_returning_branch() {
 fn executes_calls_across_nested_statement_blocks() {
     let status = run_array_fixture(
         "nested-call-statements",
-        "verb append_one(ins bytes: Buffer) { append(bytes, 1u8); } verb worker() -> Int { erg bytes = Buffer[0]; if true { { append_one(bytes: ins bytes); } } return bytes[0] as Int + 41; } verb main() -> Int { return worker(); }",
+        "verb append_one(ins bytes: Buffer) { append(ins bytes, 1u8); } verb worker() -> Int { erg bytes = Buffer[0]; if true { { append_one(bytes: ins bytes); } } return bytes[0] as Int + 41; } verb main() -> Int { return worker(); }",
     );
     assert_eq!(status.code(), Some(42));
 }
@@ -783,7 +783,7 @@ fn executes_index_compound_assignment_with_one_address_calculation() {
 fn executes_buffer_index_compound_assignment() {
     let status = run_array_fixture(
         "compound-buffer-assignment",
-        "verb main() -> Int { erg bytes: Buffer = Buffer[0]; append(bytes, 5u8); bytes[0u8] += 37u8; return bytes[0u8] as Int; }",
+        "verb main() -> Int { erg bytes: Buffer = Buffer[0]; append(ins bytes, 5u8); bytes[0u8] += 37u8; return bytes[0u8] as Int; }",
     );
     assert_eq!(status.code(), Some(42));
 }
@@ -793,7 +793,7 @@ fn executes_buffer_index_compound_assignment() {
 fn reads_first_and_last_buffer_bytes_with_dynamic_indexing() {
     let status = run_array_fixture(
         "buffer-index",
-        "verb main() -> Int { erg bytes: Buffer = Buffer[0]; append(bytes, 20); append(bytes, 22); erg first = bytes[0]; erg last = bytes[1]; return first + last; }",
+        "verb main() -> Int { erg bytes: Buffer = Buffer[0]; append(ins bytes, 20); append(ins bytes, 22); erg first = bytes[0]; erg last = bytes[1]; return first + last; }",
     );
     assert_eq!(status.code(), Some(42));
 }
@@ -895,7 +895,7 @@ fn lowers_logical_not_as_a_bool_value() {
 fn restores_an_ins_buffer_when_short_circuit_skips_the_rhs() {
     let status = run_array_fixture(
         "adr44-short-circuit-ins-skip",
-        "verb touch(ins bytes: Buffer) -> Bool { append(bytes, 7); return 1 < 2; } verb main() -> Int { erg bytes: Buffer = Buffer[0]; erg skipped = (1 > 2) && touch(bytes: ins bytes); append(bytes, 42); return bytes[0]; }",
+        "verb touch(ins bytes: Buffer) -> Bool { append(ins bytes, 7); return 1 < 2; } verb main() -> Int { erg bytes: Buffer = Buffer[0]; erg skipped = (1 > 2) && touch(bytes: ins bytes); append(ins bytes, 42); return bytes[0]; }",
     );
     assert_eq!(status.code(), Some(42));
 }
@@ -905,7 +905,7 @@ fn restores_an_ins_buffer_when_short_circuit_skips_the_rhs() {
 fn restores_an_ins_buffer_when_short_circuit_evaluates_the_rhs() {
     let status = run_array_fixture(
         "adr44-short-circuit-ins-run",
-        "verb touch(ins bytes: Buffer) -> Bool { append(bytes, 7); return 1 < 2; } verb main() -> Int { erg bytes: Buffer = Buffer[0]; erg evaluated = (1 < 2) && touch(bytes: ins bytes); return bytes[0]; }",
+        "verb touch(ins bytes: Buffer) -> Bool { append(ins bytes, 7); return 1 < 2; } verb main() -> Int { erg bytes: Buffer = Buffer[0]; erg evaluated = (1 < 2) && touch(bytes: ins bytes); return bytes[0]; }",
     );
     assert_eq!(status.code(), Some(7));
 }
@@ -936,7 +936,7 @@ fn preserves_drop_cleanup_inside_an_evaluated_short_circuit_rhs() {
 fn accepts_u8_and_u32_dynamic_indices() {
     let status = run_array_fixture(
         "unsigned-indices",
-        "verb main() -> Int { erg values: Array[u8, 4] = Array[u8, 4](); values[1] = 20; erg array_index: u32 = 1; erg bytes: Buffer = Buffer[0]; append(bytes, 22); erg buffer_index: u8 = 0; return values[array_index] + bytes[buffer_index]; }",
+        "verb main() -> Int { erg values: Array[u8, 4] = Array[u8, 4](); values[1] = 20; erg array_index: u32 = 1; erg bytes: Buffer = Buffer[0]; append(ins bytes, 22); erg buffer_index: u8 = 0; return values[array_index] + bytes[buffer_index]; }",
     );
     assert_eq!(status.code(), Some(42));
 }
@@ -999,9 +999,9 @@ fn traps_a_cast_of_a_constant_that_was_widened_first() {
 fn reports_a_buffer_index_past_the_end() {
     assert_check_failure(
         "buffer-index-bounds",
-        "verb main() -> Int { erg bytes: Buffer = Buffer[0]; append(bytes, 42); return bytes[1]; }",
+        "verb main() -> Int { erg bytes: Buffer = Buffer[0]; append(ins bytes, 42); return bytes[1]; }",
         "index out of bounds",
-        79,
+        83,
     );
 }
 

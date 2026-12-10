@@ -103,7 +103,7 @@ fn copy_into_return_slot(
     source: LLVMValueRef,
 ) -> Result<(), BackendEmitError> {
     let size = declaration
-        .runtime_return_size
+        .return_size
         .ok_or_else(|| BackendEmitError("LLVM return slot has no known storage size".to_owned()))?;
     let alignment = declaration
         .return_alignment
@@ -152,7 +152,7 @@ fn emit_borrowed_view_return(
     unsafe { LLVMBuildRet(builder, null) };
     unsafe { LLVMPositionBuilderAtEnd(builder, some_block) };
     let size = declaration
-        .runtime_return_size
+        .return_size
         .ok_or_else(|| BackendEmitError("borrowed view return has no payload size".to_owned()))?;
     let alignment = declaration.return_alignment.ok_or_else(|| {
         BackendEmitError("borrowed view return has no payload alignment".to_owned())
