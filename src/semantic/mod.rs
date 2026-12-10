@@ -15,6 +15,7 @@ mod fix_suggestions;
 mod generated_locals;
 mod generics;
 mod history;
+mod intrinsic_arguments;
 mod intrinsics;
 mod loans;
 mod methods;

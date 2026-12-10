@@ -1,8 +1,9 @@
-use crate::ast::{Argument, BuiltinType, Expr, PrimitiveType, primitive_type};
+use crate::ast::{Argument, BuiltinType, Expr, PrimitiveType, Role, primitive_type};
 use crate::lexer::SourceSpan;
 
 use super::analyzer::{Analyzer, expression_span};
 use super::errors::{SemanticError, SemanticErrorKind};
+use super::intrinsic_arguments::check_written_intrinsic_role;
 
 impl Analyzer {
     /// REQ-STD-0004: `print`, `eprint`, `println` and `eprintln` check the label against the
@@ -38,6 +39,7 @@ impl Analyzer {
             });
         }
         self.visit_expression(&argument.expression)?;
+        self.check_written_output_role(callee, argument)?;
         if label == Some("byte") {
             // `byte:` takes a `u8` value; only a bare integer literal is
             // accepted without that type.
@@ -130,6 +132,8 @@ impl Analyzer {
         }
         self.visit_expression(&format.expression)?;
         self.visit_expression(&value.expression)?;
+        self.check_written_output_role(callee, format)?;
+        self.check_written_output_role(callee, value)?;
         self.validate_default_integer_literal(&value.expression)?;
         if self.expression_type(&format.expression) != Some(BuiltinType::String) {
             return Err(invalid_print_argument(callee, "format", &format.expression));
@@ -145,6 +149,28 @@ impl Analyzer {
             )
         })?;
         validate_print_type(callee, value.name.as_deref(), value_type, &value.expression)
+    }
+}
+
+impl Analyzer {
+    /// REQ-OWN-0088: the role written for the value of a console call (BUG-0265). A `String` or a
+    /// `Buffer` it writes (`string:`, `buffer:`, `format:`, or an unlabelled one) is a participant
+    /// the call only observes, so a written role is `abs`; a scalar is a value and carries no role
+    /// (ADR-0126), so only `ins` is refused for it.
+    fn check_written_output_role(
+        &self,
+        callee: &str,
+        argument: &Argument,
+    ) -> Result<(), SemanticError> {
+        let label = argument.name.as_deref();
+        let observed = matches!(label, Some("string" | "buffer" | "format"))
+            || matches!(label, None | Some("value"))
+                && matches!(
+                    self.expression_type(&argument.expression),
+                    Some(BuiltinType::String | BuiltinType::Buffer)
+                );
+        let declared = observed.then_some(Role::Abs);
+        check_written_intrinsic_role(callee, label.unwrap_or("value"), declared.as_ref(), argument)
     }
 }
 

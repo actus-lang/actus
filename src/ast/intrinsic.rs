@@ -100,7 +100,8 @@ const VALIDATE_FIXED_FRAME: IntrinsicSpec = IntrinsicSpec {
 };
 
 /// The value an output intrinsic writes is a scalar, a `String` or a `Buffer`; its label names
-/// which, and the call writes no role.
+/// which. A scalar carries no role, and a `String` or `Buffer` is only observed, so a role written
+/// for it is `abs` (REQ-OWN-0088).
 const fn output_spec(name: &'static str) -> IntrinsicSpec {
     IntrinsicSpec { name, parameters: &["value"], roles: &[None], status: RegistryStatus::Active }
 }
