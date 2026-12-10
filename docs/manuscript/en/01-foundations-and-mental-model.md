@@ -198,7 +198,7 @@ The parameter declares the requirement:
 
 ```actus
 verb append_marker(ins buffer: Buffer) -> Int {
-    append(buffer, 41);
+    append(ins buffer, 41);
     return 0;
 }
 ```
@@ -209,7 +209,7 @@ The call site makes the mutation visible:
 verb main() -> Int {
     erg buffer = Buffer[4];
     append_marker(buffer: ins buffer);
-    append(buffer, 1);
+    append(ins buffer, 1);
     return 0;
 }
 ```

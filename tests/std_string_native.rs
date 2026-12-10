@@ -66,7 +66,7 @@ errors:
 """
 verb owned_utf8_code() -> Int {
     erg storage = Buffer[0];
-    append(storage, 65);
+    append(ins storage, 65);
     erg source: String = "AB";
     erg result = utf8_from_string(text: abs source, storage: dat storage);
     return case dat result {
@@ -87,9 +87,9 @@ errors:
 """
 verb embedded_nul_code() -> Int {
     erg storage = Buffer[0];
-    append(storage, 65);
-    append(storage, 0);
-    append(storage, 66);
+    append(ins storage, 65);
+    append(ins storage, 0);
+    append(ins storage, 66);
     erg result = utf8_from_buffer(storage: dat storage);
     return case dat result {
         Result.Ok(value) => {
@@ -201,7 +201,7 @@ verb main() -> Int {
     erg text: String = "abc";
     erg text_result = string_length(text: abs text);
     erg buffer = Buffer[0];
-    append(buffer, 65);
+    append(ins buffer, 65);
     erg buffer_result = buffer_size(buffer: abs buffer);
     return case text_result {
         Result.Ok(text_length) => case buffer_result {

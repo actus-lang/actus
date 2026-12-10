@@ -45,10 +45,10 @@ other side effects.
 """
 verb main() -> Int {
     erg storage = Buffer[0];
-    append(storage, 65);
-    append(storage, 99);
-    append(storage, 116);
-    append(storage, 117);
-    append(storage, 115);
+    append(ins storage, 65);
+    append(ins storage, 99);
+    append(ins storage, 116);
+    append(ins storage, 117);
+    append(ins storage, 115);
     return inspect_text(storage: dat storage);
 }

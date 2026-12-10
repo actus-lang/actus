@@ -38,7 +38,7 @@ fn check_rejects_use_of_a_source_that_an_erg_parameter_took() {
     for (label, body, code) in [
         (
             "buffer-append",
-            "erg buf: Buffer = Buffer[4]; hold_buffer(held: erg buf); append(buf, 1u8);",
+            "erg buf: Buffer = Buffer[4]; hold_buffer(held: erg buf); append(ins buf, 1u8);",
             "E1005",
         ),
         (
@@ -98,7 +98,7 @@ fn check_accepts_scalars_and_owners_nobody_reads_again() {
 #[test]
 fn executes_a_buffer_given_to_an_erg_parameter_without_a_double_free() {
     let source = "verb hold(erg held: Buffer) -> Int { return held[4u32] as Int; } \
-verb main() -> Int { erg buf: Buffer = Buffer[4]; append(buf, 42u8); return hold(held: erg buf); }";
+verb main() -> Int { erg buf: Buffer = Buffer[4]; append(ins buf, 42u8); return hold(held: erg buf); }";
     let root = std::env::temp_dir().join(format!("actus-erg-argument-run-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");

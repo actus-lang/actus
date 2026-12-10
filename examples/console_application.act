@@ -32,8 +32,8 @@ verb main() -> Int {
         Result.Err(error) => case dat error {
             IoError.EndOfStream => {
                 erg message = Buffer[0];
-                append(message, 69);
-                append(message, 79);
+                append(ins message, 69);
+                append(ins message, 79);
                 eprintln(buffer: abs message);
                 return 2;
             },

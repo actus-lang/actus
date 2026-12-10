@@ -20,52 +20,52 @@ verb fs_errors_make_posix(dat raw: Buffer) -> Path {
 
 verb fs_errors_file_path() -> Path {
     erg raw = Buffer[0];
-    append(raw, 97);
-    append(raw, 99);
-    append(raw, 116);
-    append(raw, 117);
-    append(raw, 115);
-    append(raw, 95);
-    append(raw, 103);
-    append(raw, 97);
-    append(raw, 116);
-    append(raw, 101);
-    append(raw, 54);
-    append(raw, 95);
-    append(raw, 99);
-    append(raw, 111);
-    append(raw, 110);
-    append(raw, 116);
-    append(raw, 114);
-    append(raw, 97);
-    append(raw, 99);
-    append(raw, 116);
-    append(raw, 46);
-    append(raw, 98);
-    append(raw, 105);
-    append(raw, 110);
-    append(raw, 0);
+    append(ins raw, 97);
+    append(ins raw, 99);
+    append(ins raw, 116);
+    append(ins raw, 117);
+    append(ins raw, 115);
+    append(ins raw, 95);
+    append(ins raw, 103);
+    append(ins raw, 97);
+    append(ins raw, 116);
+    append(ins raw, 101);
+    append(ins raw, 54);
+    append(ins raw, 95);
+    append(ins raw, 99);
+    append(ins raw, 111);
+    append(ins raw, 110);
+    append(ins raw, 116);
+    append(ins raw, 114);
+    append(ins raw, 97);
+    append(ins raw, 99);
+    append(ins raw, 116);
+    append(ins raw, 46);
+    append(ins raw, 98);
+    append(ins raw, 105);
+    append(ins raw, 110);
+    append(ins raw, 0);
     return fs_errors_make_posix(raw: dat raw);
 }
 
 verb directory_path() -> Path {
     erg raw = Buffer[0];
-    append(raw, 97);
-    append(raw, 99);
-    append(raw, 116);
-    append(raw, 117);
-    append(raw, 115);
-    append(raw, 95);
-    append(raw, 103);
-    append(raw, 97);
-    append(raw, 116);
-    append(raw, 101);
-    append(raw, 54);
-    append(raw, 95);
-    append(raw, 100);
-    append(raw, 105);
-    append(raw, 114);
-    append(raw, 0);
+    append(ins raw, 97);
+    append(ins raw, 99);
+    append(ins raw, 116);
+    append(ins raw, 117);
+    append(ins raw, 115);
+    append(ins raw, 95);
+    append(ins raw, 103);
+    append(ins raw, 97);
+    append(ins raw, 116);
+    append(ins raw, 101);
+    append(ins raw, 54);
+    append(ins raw, 95);
+    append(ins raw, 100);
+    append(ins raw, 105);
+    append(ins raw, 114);
+    append(ins raw, 0);
     return fs_errors_make_posix(raw: dat raw);
 }
 
@@ -77,8 +77,8 @@ verb prepare_file(abs path: Path) -> Int {
         Result.Err(_) => {},
     };
     erg contents = Buffer[0];
-    append(contents, 65);
-    append(contents, 66);
+    append(ins contents, 65);
+    append(ins contents, 66);
     erg written = write_file(path: abs path, contents: abs contents);
     case dat written {
         Result.Ok(count) => case count {
@@ -176,7 +176,7 @@ verb write_invalid_file(abs path: Path) -> Int {
         Result.Err(_) => {},
     };
     erg invalid = Buffer[0];
-    append(invalid, 255);
+    append(ins invalid, 255);
     erg written = write_file(path: abs path, contents: abs invalid);
     case dat written {
         Result.Ok(_) => {},
@@ -228,22 +228,22 @@ verb invalid_text_returns_typed_error() -> Int {
 
 verb directory_child_path() -> Path {
     erg child_raw = Buffer[0];
-    append(child_raw, 97);
-    append(child_raw, 99);
-    append(child_raw, 116);
-    append(child_raw, 117);
-    append(child_raw, 115);
-    append(child_raw, 95);
-    append(child_raw, 99);
-    append(child_raw, 104);
-    append(child_raw, 105);
-    append(child_raw, 108);
-    append(child_raw, 100);
-    append(child_raw, 46);
-    append(child_raw, 98);
-    append(child_raw, 105);
-    append(child_raw, 110);
-    append(child_raw, 0);
+    append(ins child_raw, 97);
+    append(ins child_raw, 99);
+    append(ins child_raw, 116);
+    append(ins child_raw, 117);
+    append(ins child_raw, 115);
+    append(ins child_raw, 95);
+    append(ins child_raw, 99);
+    append(ins child_raw, 104);
+    append(ins child_raw, 105);
+    append(ins child_raw, 108);
+    append(ins child_raw, 100);
+    append(ins child_raw, 46);
+    append(ins child_raw, 98);
+    append(ins child_raw, 105);
+    append(ins child_raw, 110);
+    append(ins child_raw, 0);
     return fs_errors_make_posix(raw: dat child_raw);
 }
 

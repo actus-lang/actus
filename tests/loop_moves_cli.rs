@@ -92,7 +92,7 @@ fn check_accepts_moves_that_leave_the_loop_or_belong_to_the_body() {
         ("declared-inside", "for erg i in 0..3 { erg y: Buffer = Buffer[4]; eat(packet: dat y); }"),
         (
             "declared-inside-nested",
-            "for erg i in 0..3 { erg y: Buffer = Buffer[4]; for erg j in 0..3 { append(y, 1u8); } drop(y); }",
+            "for erg i in 0..3 { erg y: Buffer = Buffer[4]; for erg j in 0..3 { append(ins y, 1u8); } drop(y); }",
         ),
     ] {
         let output = actus(label, &["check"], &format!("{PRELUDE}verb main() {{ {body} }}"));

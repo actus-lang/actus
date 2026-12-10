@@ -286,7 +286,7 @@ field:
 
 ```actus
 verb append_marker(ins buffer: Buffer) -> Int {
-    append(buffer, 41);
+    append(ins buffer, 41);
     return 0;
 }
 

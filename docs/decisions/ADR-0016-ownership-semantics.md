@@ -262,7 +262,7 @@ the paths; a view it holds ends there too, and the owner the view observed is
 no longer frozen by it after the block. A branch that leaves with `return`,
 `break` or `continue` takes no part in the join either (REQ-CLEAN-0025).
 
-States, for `if c { abs v = ref a; ... } append(a, 1u8);`:
+States, for `if c { abs v = ref a; ... } append(ins a, 1u8);`:
 
 ```text
 before the if:              a = Active + Mutable

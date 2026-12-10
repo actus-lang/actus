@@ -18,37 +18,37 @@ verb path_builders_make_posix(dat raw: Buffer) -> Path {
 
 verb base_path() -> Path {
     erg raw = Buffer[0];
-    append(raw, 97);
-    append(raw, 47);
-    append(raw, 98);
-    append(raw, 0);
+    append(ins raw, 97);
+    append(ins raw, 47);
+    append(ins raw, 98);
+    append(ins raw, 0);
     return path_builders_make_posix(raw: dat raw);
 }
 
 verb child_path() -> Path {
     erg raw = Buffer[0];
-    append(raw, 99);
-    append(raw, 0);
+    append(ins raw, 99);
+    append(ins raw, 0);
     return path_builders_make_posix(raw: dat raw);
 }
 
 verb extension_path() -> Path {
     erg raw = Buffer[0];
-    append(raw, 108);
-    append(raw, 111);
-    append(raw, 103);
-    append(raw, 0);
+    append(ins raw, 108);
+    append(ins raw, 111);
+    append(ins raw, 103);
+    append(ins raw, 0);
     return path_builders_make_posix(raw: dat raw);
 }
 
 verb name_path() -> Path {
     erg raw = Buffer[0];
-    append(raw, 102);
-    append(raw, 105);
-    append(raw, 110);
-    append(raw, 97);
-    append(raw, 108);
-    append(raw, 0);
+    append(ins raw, 102);
+    append(ins raw, 105);
+    append(ins raw, 110);
+    append(ins raw, 97);
+    append(ins raw, 108);
+    append(ins raw, 0);
     return path_builders_make_posix(raw: dat raw);
 }
 

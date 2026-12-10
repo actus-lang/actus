@@ -7,8 +7,8 @@ import {
 
 verb fs_directory_current_directory() -> Result[Path, PathError] {
     erg raw: Buffer = Buffer[0];
-    append(raw, 46u8);
-    append(raw, 0u8);
+    append(ins raw, 46u8);
+    append(ins raw, 0u8);
     return path_from_ascii(storage: dat raw);
 }
 
@@ -35,14 +35,14 @@ verb close_directory_entry(
 meta effect("filesystem", "blocking")
 verb create_marker_file(erg name: u8) -> Int {
     erg raw: Buffer = Buffer[0];
-    append(raw, name);
-    append(raw, 0u8);
+    append(ins raw, name);
+    append(ins raw, 0u8);
     erg made = path_from_ascii(storage: dat raw);
     return case dat made {
         Result.Err(_) => 1,
         Result.Ok(target) => {
             erg payload: Buffer = Buffer[0];
-            append(payload, 120u8);
+            append(ins payload, 120u8);
             erg written = write_file(path: abs target, contents: abs payload);
             drop(target);
             drop(payload);
@@ -135,9 +135,9 @@ meta test
 meta effect("filesystem", "blocking")
 verb lexicographic_directory_iteration_is_bounded() -> Int {
     erg names = Buffer[0];
-    append(names, 99u8);
-    append(names, 97u8);
-    append(names, 98u8);
+    append(ins names, 99u8);
+    append(ins names, 97u8);
+    append(ins names, 98u8);
     erg index: Int = 0;
     loop {
         if index >= 3 {
@@ -177,10 +177,10 @@ verb lexicographic_directory_iteration_is_bounded() -> Int {
 
 verb missing_directory_path() -> Result[Path, PathError] {
     erg raw: Buffer = Buffer[0];
-    append(raw, 47u8);
-    append(raw, 120u8);
-    append(raw, 121u8);
-    append(raw, 0u8);
+    append(ins raw, 47u8);
+    append(ins raw, 120u8);
+    append(ins raw, 121u8);
+    append(ins raw, 0u8);
     return path_from_posix(storage: dat raw);
 }
 

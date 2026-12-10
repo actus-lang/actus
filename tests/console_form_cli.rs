@@ -42,7 +42,7 @@ fn project(name: &str, main: &str) -> PathBuf {
 /// The program with `body` as the body of `verb main`, with an `io` import in the form `import`.
 fn program(import: &str, body: &str) -> String {
     format!(
-        "{import}\n\nverb main() -> Int {{\n    erg text: String = \"t\";\n    erg bytes = Buffer[0];\n    append(bytes, 65);\n{body}\n    return 0;\n}}\n"
+        "{import}\n\nverb main() -> Int {{\n    erg text: String = \"t\";\n    erg bytes = Buffer[0];\n    append(ins bytes, 65);\n{body}\n    return 0;\n}}\n"
     )
 }
 

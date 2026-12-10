@@ -76,7 +76,7 @@ fn the_value_of_a_branch_moves_out_before_the_branch_releases_its_owners() {
 #[test]
 fn an_assignment_releases_the_replaced_value_unless_the_value_consumed_it() {
     let model = analyze_main(
-        "erg b: Buffer = Buffer[1]; b = Buffer[2]; b = grow(packet: dat b); append(b, 1u8);",
+        "erg b: Buffer = Buffer[1]; b = Buffer[2]; b = grow(packet: dat b); append(ins b, 1u8);",
     )
     .expect("an owner given back its consumed value is live again");
     let owner = binding(&model, "b");

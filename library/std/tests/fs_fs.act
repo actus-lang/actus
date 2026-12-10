@@ -6,37 +6,37 @@ import {
 
 verb fs_fs_current_directory() -> Result[path::Path, path::PathError] {
     erg raw: Buffer = Buffer[0];
-    append(raw, 46u8);
-    append(raw, 0u8);
+    append(ins raw, 46u8);
+    append(ins raw, 0u8);
     return path::path_from_ascii(storage: dat raw);
 }
 
 verb missing_metadata_path() -> Result[path::Path, path::PathError] {
     erg raw: Buffer = Buffer[0];
-    append(raw, 47u8);
-    append(raw, 97u8);
-    append(raw, 99u8);
-    append(raw, 116u8);
-    append(raw, 117u8);
-    append(raw, 115u8);
-    append(raw, 45u8);
-    append(raw, 109u8);
-    append(raw, 105u8);
-    append(raw, 115u8);
-    append(raw, 115u8);
-    append(raw, 105u8);
-    append(raw, 110u8);
-    append(raw, 103u8);
-    append(raw, 45u8);
-    append(raw, 109u8);
-    append(raw, 101u8);
-    append(raw, 116u8);
-    append(raw, 97u8);
-    append(raw, 100u8);
-    append(raw, 97u8);
-    append(raw, 116u8);
-    append(raw, 97u8);
-    append(raw, 0u8);
+    append(ins raw, 47u8);
+    append(ins raw, 97u8);
+    append(ins raw, 99u8);
+    append(ins raw, 116u8);
+    append(ins raw, 117u8);
+    append(ins raw, 115u8);
+    append(ins raw, 45u8);
+    append(ins raw, 109u8);
+    append(ins raw, 105u8);
+    append(ins raw, 115u8);
+    append(ins raw, 115u8);
+    append(ins raw, 105u8);
+    append(ins raw, 110u8);
+    append(ins raw, 103u8);
+    append(ins raw, 45u8);
+    append(ins raw, 109u8);
+    append(ins raw, 101u8);
+    append(ins raw, 116u8);
+    append(ins raw, 97u8);
+    append(ins raw, 100u8);
+    append(ins raw, 97u8);
+    append(ins raw, 116u8);
+    append(ins raw, 97u8);
+    append(ins raw, 0u8);
     return path::path_from_ascii(storage: dat raw);
 }
 

@@ -20,7 +20,7 @@ never decided:
 
 - **What the result is.** `check` treats the result as a value of type
   `Buffer` with no role of its own. So it accepts `erg view = raw_slice(...)`
-  and then `drop(view)`, `append(view, …)`, `view[0] = …`, `eat(b: dat view)`,
+  and then `drop(view)`, `append(ins view, …)`, `view[0] = …`, `eat(b: dat view)`,
   and a verb that returns the result as an owned `-> Buffer`. It also leaves
   the buffer free to change or be dropped while the result is still used. A
   build of any of these would free memory twice, grow storage the view points

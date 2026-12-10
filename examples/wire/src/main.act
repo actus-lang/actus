@@ -34,9 +34,9 @@ verb encode_frame(ins encoded: Buffer) -> Int {
     header.sequence_num = 42u32;
     header.payload_len = 3u16;
     erg payload: Buffer = Buffer[0];
-    append(payload, 65u8);
-    append(payload, 66u8);
-    append(payload, 67u8);
+    append(ins payload, 65u8);
+    append(ins payload, 66u8);
+    append(ins payload, 67u8);
     erg encoded_result = wire_frame_encode(
         header: abs header,
         payload: abs payload,

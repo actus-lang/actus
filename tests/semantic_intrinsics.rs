@@ -234,7 +234,7 @@ fn validates_print_arguments() {
     analyze_source("verb main() { println(int: 42); }").expect("integer output should be valid");
     analyze_source("verb main() { println(string: \"text\"); }")
         .expect("string output should use the same print intrinsic");
-    analyze_source("verb main() { erg text = \"text\"; println(string: text); }")
+    analyze_source("verb main() { erg text = \"text\"; println(string: abs text); }")
         .expect("string bindings should use the same print intrinsic");
 }
 
@@ -812,7 +812,7 @@ fn accepts_registered_collection_types() {
 
 #[test]
 fn validates_intrinsic_argument_types() {
-    let handle_error = analyze_source("verb main() { erg value = 1; append(value, 2); }")
+    let handle_error = analyze_source("verb main() { erg value = 1; append(ins value, 2); }")
         .expect_err("append handle must be Buffer");
     assert!(matches!(
         handle_error.kind,
@@ -823,7 +823,7 @@ fn validates_intrinsic_argument_types() {
 
 #[test]
 fn infers_buffer_type_from_buffer_literal() {
-    analyze_source("verb main() { erg buffer = Buffer[4]; append(buffer, 1); drop(buffer); }")
+    analyze_source("verb main() { erg buffer = Buffer[4]; append(ins buffer, 1); drop(buffer); }")
         .expect("Buffer literal should infer a Buffer owner");
 }
 
@@ -985,7 +985,7 @@ fn rejects_non_integer_buffer_lengths() {
 #[test]
 fn rejects_borrow_as_append_handle() {
     let error = analyze_source(
-        "verb main() { erg buffer: Buffer = Buffer[4]; { abs view = ref buffer; append(view, 1); } }",
+        "verb main() { erg buffer: Buffer = Buffer[4]; { abs view = ref buffer; append(ins view, 1); } }",
     )
     .expect_err("append must require an exclusive owner");
     assert!(

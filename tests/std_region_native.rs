@@ -482,8 +482,8 @@ meta effect("allocation", "volatile")
 verb main() -> Int {
     erg backing: Buffer = Buffer[2];
     erg source: Buffer = Buffer[0];
-    append(source, 41u8);
-    append(source, 42u8);
+    append(ins source, 41u8);
+    append(ins source, 42u8);
     erg logical_length: u64 = 2u64;
     erg window_start: u64 = 0u64;
     erg window_count: u64 = 2u64;

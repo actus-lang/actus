@@ -685,7 +685,7 @@ statements can now be assigned a whole value as well (ADR-0132, 2026-12-09).
 
 ### 2026-12-09: a view held by a temporary ends with the temporary (bug #101)
 
-`len(v: dat V { b: a, }); append(a, 1u8);` was rejected with `E1016`: the
+`len(v: dat V { b: a, }); append(ins a, 1u8);` was rejected with `E1016`: the
 `abs` field of the literal froze `a` until the end of the block, although the
 literal was handed to `len` and nothing observed `a` after the call. The same
 held for an enum payload (`count(s: dat S.Held(a))`), a call result that can
@@ -711,24 +711,24 @@ that discards it. A temporary whose views another value receives, a call
 result that can hold them, a binding, a field or an element, keeps its
 sources frozen as long as that holder lives (REQ-VIEW-0020, REQ-VIEW-0023).
 
-States, for `println(int: len(v: dat V { b: a, })); append(a, 1u8);`:
+States, for `println(int: len(v: dat V { b: a, })); append(ins a, 1u8);`:
 
 ```text
 before the statement:     a = Active + Mutable
 while len runs:           a = Active + Frozen     the holder observes a, len owns it
 after the call to len:    a = Active + Mutable    the holder was released by len
-append(a, 1u8):           accepted
+append(ins a, 1u8):           accepted
 ```
 
 Newly accepted:
 
-- `println(int: len(v: dat V { b: a, })); append(a, 1u8);`
+- `println(int: len(v: dat V { b: a, })); append(ins a, 1u8);`
 - `erg n = len(v: dat V { b: a, }); drop(a);`
-- `V { b: a, }; append(a, 1u8);`
-- `println(int: count(s: dat S.Held(a))); append(a, 1u8);`
-- `println(int: len(v: dat wrap(b: abs a))); append(a, 1u8);`
+- `V { b: a, }; append(ins a, 1u8);`
+- `println(int: count(s: dat S.Held(a))); append(ins a, 1u8);`
+- `println(int: len(v: dat wrap(b: abs a))); append(ins a, 1u8);`
 - the first of these in the body of a loop;
-- `if len(v: dat V { b: a, }) > 0 { append(a, 1u8); }`
+- `if len(v: dat V { b: a, }) > 0 { append(ins a, 1u8); }`
 - `println(int: len(v: dat V { b: a, }) + grow(b: ins a));`
 
 Still rejected: a holder bound to a binding (`erg h = V { b: a, };`), stored

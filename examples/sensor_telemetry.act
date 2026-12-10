@@ -46,12 +46,12 @@ verb main() -> Int {
     erg temperature: f32 = 21.5;
     erg pressure: f64 = 1013.25;
     erg frame = Buffer[16];
-    append(frame, 7);
-    append(frame, 128);
-    append(frame, 239);
-    append(frame, 190);
-    append(frame, 173);
-    append(frame, 222);
+    append(ins frame, 7);
+    append(ins frame, 128);
+    append(ins frame, 239);
+    append(ins frame, 190);
+    append(ins frame, 173);
+    append(ins frame, 222);
     erg result = process_frame(frame: abs frame);
     return case dat result {
         Result.Ok(_) => 0,

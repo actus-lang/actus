@@ -32,34 +32,34 @@ verb path_platform_make_windows(dat raw: Buffer) -> Path {
 
 verb posix_bin_path() -> Path {
     erg raw = Buffer[0];
-    append(raw, 47);
-    append(raw, 117);
-    append(raw, 115);
-    append(raw, 114);
-    append(raw, 47);
-    append(raw, 98);
-    append(raw, 105);
-    append(raw, 110);
-    append(raw, 0);
+    append(ins raw, 47);
+    append(ins raw, 117);
+    append(ins raw, 115);
+    append(ins raw, 114);
+    append(ins raw, 47);
+    append(ins raw, 98);
+    append(ins raw, 105);
+    append(ins raw, 110);
+    append(ins raw, 0);
     return path_platform_make_posix(raw: dat raw);
 }
 
 verb posix_usr_path() -> Path {
     erg raw = Buffer[0];
-    append(raw, 47);
-    append(raw, 117);
-    append(raw, 115);
-    append(raw, 114);
-    append(raw, 0);
+    append(ins raw, 47);
+    append(ins raw, 117);
+    append(ins raw, 115);
+    append(ins raw, 114);
+    append(ins raw, 0);
     return path_platform_make_posix(raw: dat raw);
 }
 
 verb posix_us_path() -> Path {
     erg raw = Buffer[0];
-    append(raw, 47);
-    append(raw, 117);
-    append(raw, 115);
-    append(raw, 0);
+    append(ins raw, 47);
+    append(ins raw, 117);
+    append(ins raw, 115);
+    append(ins raw, 0);
     return path_platform_make_posix(raw: dat raw);
 }
 
@@ -94,37 +94,37 @@ verb component_predicates_respect_boundaries() -> Int {
 
 verb drive_relative_path() -> Path {
     erg raw = Buffer[0];
-    append(raw, 67);
-    append(raw, 0);
-    append(raw, 58);
-    append(raw, 0);
-    append(raw, 102);
-    append(raw, 0);
-    append(raw, 111);
-    append(raw, 0);
-    append(raw, 111);
-    append(raw, 0);
-    append(raw, 0);
-    append(raw, 0);
+    append(ins raw, 67);
+    append(ins raw, 0);
+    append(ins raw, 58);
+    append(ins raw, 0);
+    append(ins raw, 102);
+    append(ins raw, 0);
+    append(ins raw, 111);
+    append(ins raw, 0);
+    append(ins raw, 111);
+    append(ins raw, 0);
+    append(ins raw, 0);
+    append(ins raw, 0);
     return path_platform_make_windows(raw: dat raw);
 }
 
 verb mixed_separator_path() -> Path {
     erg raw = Buffer[0];
-    append(raw, 67);
-    append(raw, 0);
-    append(raw, 58);
-    append(raw, 0);
-    append(raw, 92);
-    append(raw, 0);
-    append(raw, 97);
-    append(raw, 0);
-    append(raw, 47);
-    append(raw, 0);
-    append(raw, 98);
-    append(raw, 0);
-    append(raw, 0);
-    append(raw, 0);
+    append(ins raw, 67);
+    append(ins raw, 0);
+    append(ins raw, 58);
+    append(ins raw, 0);
+    append(ins raw, 92);
+    append(ins raw, 0);
+    append(ins raw, 97);
+    append(ins raw, 0);
+    append(ins raw, 47);
+    append(ins raw, 0);
+    append(ins raw, 98);
+    append(ins raw, 0);
+    append(ins raw, 0);
+    append(ins raw, 0);
     return path_platform_make_windows(raw: dat raw);
 }
 
@@ -169,60 +169,60 @@ verb windows_drive_forms_and_mixed_separators() -> Int {
 
 verb unc_path() -> Path {
     erg raw = Buffer[0];
-    append(raw, 92);
-    append(raw, 0);
-    append(raw, 92);
-    append(raw, 0);
-    append(raw, 115);
-    append(raw, 0);
-    append(raw, 104);
-    append(raw, 0);
-    append(raw, 97);
-    append(raw, 0);
-    append(raw, 114);
-    append(raw, 0);
-    append(raw, 101);
-    append(raw, 0);
-    append(raw, 0);
-    append(raw, 0);
+    append(ins raw, 92);
+    append(ins raw, 0);
+    append(ins raw, 92);
+    append(ins raw, 0);
+    append(ins raw, 115);
+    append(ins raw, 0);
+    append(ins raw, 104);
+    append(ins raw, 0);
+    append(ins raw, 97);
+    append(ins raw, 0);
+    append(ins raw, 114);
+    append(ins raw, 0);
+    append(ins raw, 101);
+    append(ins raw, 0);
+    append(ins raw, 0);
+    append(ins raw, 0);
     return path_platform_make_windows(raw: dat raw);
 }
 
 verb windows_absolute_prefix() -> Buffer {
     erg raw = Buffer[0];
-    append(raw, 67);
-    append(raw, 0);
-    append(raw, 58);
-    append(raw, 0);
-    append(raw, 92);
-    append(raw, 0);
+    append(ins raw, 67);
+    append(ins raw, 0);
+    append(ins raw, 58);
+    append(ins raw, 0);
+    append(ins raw, 92);
+    append(ins raw, 0);
     return raw;
 }
 
 verb normalized_windows_path() -> Path {
     erg raw = windows_absolute_prefix();
-    append(raw, 97);
-    append(raw, 0);
-    append(raw, 92);
-    append(raw, 0);
-    append(raw, 46);
-    append(raw, 0);
-    append(raw, 92);
-    append(raw, 0);
-    append(raw, 98);
-    append(raw, 0);
-    append(raw, 92);
-    append(raw, 0);
-    append(raw, 46);
-    append(raw, 0);
-    append(raw, 46);
-    append(raw, 0);
-    append(raw, 92);
-    append(raw, 0);
-    append(raw, 99);
-    append(raw, 0);
-    append(raw, 0);
-    append(raw, 0);
+    append(ins raw, 97);
+    append(ins raw, 0);
+    append(ins raw, 92);
+    append(ins raw, 0);
+    append(ins raw, 46);
+    append(ins raw, 0);
+    append(ins raw, 92);
+    append(ins raw, 0);
+    append(ins raw, 98);
+    append(ins raw, 0);
+    append(ins raw, 92);
+    append(ins raw, 0);
+    append(ins raw, 46);
+    append(ins raw, 0);
+    append(ins raw, 46);
+    append(ins raw, 0);
+    append(ins raw, 92);
+    append(ins raw, 0);
+    append(ins raw, 99);
+    append(ins raw, 0);
+    append(ins raw, 0);
+    append(ins raw, 0);
     return path_platform_make_windows(raw: dat raw);
 }
 
@@ -256,10 +256,10 @@ verb windows_unc_and_normalization_preserve_units() -> Int {
 meta test
 verb invalid_utf16_and_non_utf8_posix_are_distinct() -> Int {
     erg invalid_raw = Buffer[0];
-    append(invalid_raw, 255);
-    append(invalid_raw, 216);
-    append(invalid_raw, 0);
-    append(invalid_raw, 0);
+    append(ins invalid_raw, 255);
+    append(ins invalid_raw, 216);
+    append(ins invalid_raw, 0);
+    append(ins invalid_raw, 0);
     erg invalid = path_from_windows_utf16(storage: dat invalid_raw);
     case dat invalid {
         Result.Ok(_) => {
@@ -273,8 +273,8 @@ verb invalid_utf16_and_non_utf8_posix_are_distinct() -> Int {
         },
     };
     erg raw = Buffer[0];
-    append(raw, 255);
-    append(raw, 0);
+    append(ins raw, 255);
+    append(ins raw, 0);
     erg valid = path_from_posix(storage: dat raw);
     return case dat valid {
         Result.Ok(path) => case path.length {
@@ -289,14 +289,14 @@ meta target("windows")
 meta test
 verb windows_reserved_name_remains_lexical() -> Int {
     erg raw = Buffer[0];
-    append(raw, 67u8);
-    append(raw, 0u8);
-    append(raw, 79u8);
-    append(raw, 0u8);
-    append(raw, 78u8);
-    append(raw, 0u8);
-    append(raw, 0u8);
-    append(raw, 0u8);
+    append(ins raw, 67u8);
+    append(ins raw, 0u8);
+    append(ins raw, 79u8);
+    append(ins raw, 0u8);
+    append(ins raw, 78u8);
+    append(ins raw, 0u8);
+    append(ins raw, 0u8);
+    append(ins raw, 0u8);
     erg result = path_from_windows_utf16(storage: dat raw);
     return case dat result {
         Result.Err(_) => 1,

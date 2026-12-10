@@ -168,10 +168,10 @@ fn path_literal(path: &Path) -> String {
     let mut source = path
         .to_string_lossy()
         .bytes()
-        .map(|byte| format!("append(raw, {});", byte))
+        .map(|byte| format!("append(ins raw, {});", byte))
         .collect::<Vec<_>>()
         .join(" ");
-    source.push_str(" append(raw, 0);");
+    source.push_str(" append(ins raw, 0);");
     source.push_str(" erg path = make_path(raw: dat raw);");
     source
 }
@@ -182,10 +182,10 @@ fn path_literal(path: &Path) -> String {
         .as_os_str()
         .encode_wide()
         .flat_map(u16::to_ne_bytes)
-        .map(|byte| format!("append(raw, {});", byte))
+        .map(|byte| format!("append(ins raw, {});", byte))
         .collect::<Vec<_>>()
         .join(" ");
-    source.push_str(" append(raw, 0); append(raw, 0);");
+    source.push_str(" append(ins raw, 0); append(ins raw, 0);");
     source.push_str(" erg path = make_path(raw: dat raw);");
     source
 }
@@ -322,7 +322,7 @@ fn std_fs_api_builds_with_reader_writer_and_drop_contracts() {
     let data_path = root.join("roundtrip.bin");
     let path = path_literal(&data_path);
     let source = format!(
-        "import io; import fs; meta effect(\"filesystem\", \"blocking\") verb round_trip() -> Result[Int, IoError] {{ erg path = Buffer[0]; {path} erg payload = Buffer[0]; append(payload, 65); append(payload, 66); erg created_result = file_create(path: abs path); case dat created_result {{ Result.Ok(created) => {{ erg file: File = created; write(self: ins file, buffer: abs payload)?; flush(self: ins file)?; }}, Result.Err(_) => {{ return Result[Int, IoError].Ok(0); }}, }}; erg reopened_result = file_open(path: abs path); case dat reopened_result {{ Result.Ok(reopened) => {{ erg file: File = reopened; erg destination = Buffer[128]; erg read_result = read(self: ins file, buffer: ins destination); return case dat read_result {{ Result.Ok(count) => Result[Int, IoError].Ok(count), Result.Err(_) => Result[Int, IoError].Ok(0), }}; }}, Result.Err(_) => {{ return Result[Int, IoError].Ok(0); }}, }}; return Result[Int, IoError].Ok(0); }} meta effect(\"filesystem\", \"blocking\") verb main() -> Int {{ erg outcome = round_trip(); case dat outcome {{ Result.Ok(_) => {{}}, Result.Err(_) => {{ return 1; }}, }}; return 0; }}"
+        "import io; import fs; meta effect(\"filesystem\", \"blocking\") verb round_trip() -> Result[Int, IoError] {{ erg path = Buffer[0]; {path} erg payload = Buffer[0]; append(ins payload, 65); append(ins payload, 66); erg created_result = file_create(path: abs path); case dat created_result {{ Result.Ok(created) => {{ erg file: File = created; write(self: ins file, buffer: abs payload)?; flush(self: ins file)?; }}, Result.Err(_) => {{ return Result[Int, IoError].Ok(0); }}, }}; erg reopened_result = file_open(path: abs path); case dat reopened_result {{ Result.Ok(reopened) => {{ erg file: File = reopened; erg destination = Buffer[128]; erg read_result = read(self: ins file, buffer: ins destination); return case dat read_result {{ Result.Ok(count) => Result[Int, IoError].Ok(count), Result.Err(_) => Result[Int, IoError].Ok(0), }}; }}, Result.Err(_) => {{ return Result[Int, IoError].Ok(0); }}, }}; return Result[Int, IoError].Ok(0); }} meta effect(\"filesystem\", \"blocking\") verb main() -> Int {{ erg outcome = round_trip(); case dat outcome {{ Result.Ok(_) => {{}}, Result.Err(_) => {{ return 1; }}, }}; return 0; }}"
     );
     let input = source_root.join("main.act");
     fs::write(&input, prepare_source(&source)).expect("write Actus fixture");
@@ -352,7 +352,7 @@ fn std_fs_seek_reads_from_start_after_writing() {
     let data_path = root.join("seek.bin");
     let path = path_literal(&data_path);
     let source = format!(
-        "import io; import fs; meta effect(\"filesystem\", \"blocking\") verb seek_round_trip() -> Result[Int, IoError] {{ erg path = Buffer[0]; {path} erg payload = Buffer[0]; append(payload, 65); append(payload, 66); erg created = file_create(path: abs path); case dat created {{ Result.Ok(value) => {{ erg file: File = value; erg written = write(self: ins file, buffer: abs payload); case dat written {{ Result.Ok(_) => 0, Result.Err(error) => {{ return Result[Int, IoError].Err(error); }}, }}; erg origin = SeekFrom.Start(0); erg moved = seek(self: ins file, from: dat origin); case dat moved {{ Result.Ok(_) => 0, Result.Err(error) => {{ return Result[Int, IoError].Err(error); }}, }}; erg destination = Buffer[0]; erg capacity = 2; reserve(buffer: ins destination, capacity: capacity)?; erg result = read(self: ins file, buffer: ins destination); case dat result {{ Result.Ok(count) => {{ return Result[Int, IoError].Ok(count); }}, Result.Err(error) => {{ return Result[Int, IoError].Err(error); }}, }}; }}, Result.Err(error) => {{ return Result[Int, IoError].Err(error); }}, }}; return Result[Int, IoError].Err(IoError.Failed); }} meta effect(\"filesystem\", \"blocking\") verb main() -> Int {{ erg result = seek_round_trip(); return case dat result {{ Result.Ok(count) => case count {{ 2 => 0, _ => 1, }}, Result.Err(_) => 99, }}; }}"
+        "import io; import fs; meta effect(\"filesystem\", \"blocking\") verb seek_round_trip() -> Result[Int, IoError] {{ erg path = Buffer[0]; {path} erg payload = Buffer[0]; append(ins payload, 65); append(ins payload, 66); erg created = file_create(path: abs path); case dat created {{ Result.Ok(value) => {{ erg file: File = value; erg written = write(self: ins file, buffer: abs payload); case dat written {{ Result.Ok(_) => 0, Result.Err(error) => {{ return Result[Int, IoError].Err(error); }}, }}; erg origin = SeekFrom.Start(0); erg moved = seek(self: ins file, from: dat origin); case dat moved {{ Result.Ok(_) => 0, Result.Err(error) => {{ return Result[Int, IoError].Err(error); }}, }}; erg destination = Buffer[0]; erg capacity = 2; reserve(buffer: ins destination, capacity: capacity)?; erg result = read(self: ins file, buffer: ins destination); case dat result {{ Result.Ok(count) => {{ return Result[Int, IoError].Ok(count); }}, Result.Err(error) => {{ return Result[Int, IoError].Err(error); }}, }}; }}, Result.Err(error) => {{ return Result[Int, IoError].Err(error); }}, }}; return Result[Int, IoError].Err(IoError.Failed); }} meta effect(\"filesystem\", \"blocking\") verb main() -> Int {{ erg result = seek_round_trip(); return case dat result {{ Result.Ok(count) => case count {{ 2 => 0, _ => 1, }}, Result.Err(_) => 99, }}; }}"
     );
     let (input, output) = write_fixture(&root, "main.act", &source);
     build_and_run(&input, &output);
@@ -366,7 +366,7 @@ fn std_fs_open_options_append_preserves_existing_bytes() {
     let data_path = root.join("append.bin");
     let path = path_literal(&data_path);
     let source = format!(
-        "import io; import fs; meta effect(\"filesystem\", \"blocking\") verb append_round_trip() -> Result[Int, IoError] {{ erg path = Buffer[0]; {path} erg first = Buffer[0]; append(first, 65); erg created = file_create(path: abs path); case dat created {{ Result.Ok(value) => {{ erg file: File = value; erg written = write(self: ins file, buffer: abs first); case dat written {{ Result.Ok(_) => 0, Result.Err(error) => {{ return Result[Int, IoError].Err(error); }}, }}; }}, Result.Err(error) => {{ return Result[Int, IoError].Err(error); }}, }}; erg empty = options_new(); erg writable = options_write(dat empty); erg appendable = options_append(dat writable); erg opened = options_open(options: dat appendable, path: abs path); case dat opened {{ Result.Ok(value) => {{ erg file: File = value; erg second = Buffer[0]; append(second, 66); erg written = write(self: ins file, buffer: abs second); case dat written {{ Result.Ok(_) => 0, Result.Err(error) => {{ return Result[Int, IoError].Err(error); }}, }}; }}, Result.Err(error) => {{ return Result[Int, IoError].Err(error); }}, }}; return Ok(2); }} meta effect(\"filesystem\", \"blocking\") verb main() -> Int {{ erg result = append_round_trip(); return case dat result {{ Result.Ok(count) => case count {{ 2 => 0, _ => 1, }}, Result.Err(_) => 1, }}; }}"
+        "import io; import fs; meta effect(\"filesystem\", \"blocking\") verb append_round_trip() -> Result[Int, IoError] {{ erg path = Buffer[0]; {path} erg first = Buffer[0]; append(ins first, 65); erg created = file_create(path: abs path); case dat created {{ Result.Ok(value) => {{ erg file: File = value; erg written = write(self: ins file, buffer: abs first); case dat written {{ Result.Ok(_) => 0, Result.Err(error) => {{ return Result[Int, IoError].Err(error); }}, }}; }}, Result.Err(error) => {{ return Result[Int, IoError].Err(error); }}, }}; erg empty = options_new(); erg writable = options_write(dat empty); erg appendable = options_append(dat writable); erg opened = options_open(options: dat appendable, path: abs path); case dat opened {{ Result.Ok(value) => {{ erg file: File = value; erg second = Buffer[0]; append(ins second, 66); erg written = write(self: ins file, buffer: abs second); case dat written {{ Result.Ok(_) => 0, Result.Err(error) => {{ return Result[Int, IoError].Err(error); }}, }}; }}, Result.Err(error) => {{ return Result[Int, IoError].Err(error); }}, }}; return Ok(2); }} meta effect(\"filesystem\", \"blocking\") verb main() -> Int {{ erg result = append_round_trip(); return case dat result {{ Result.Ok(count) => case count {{ 2 => 0, _ => 1, }}, Result.Err(_) => 1, }}; }}"
     );
     let (input, output) = write_fixture(&root, "main.act", &source);
     build_and_run(&input, &output);
@@ -424,7 +424,7 @@ fn std_fs_one_shot_write_and_read_to_string_execute_natively() {
     let data_path = root.join("one-shot.bin");
     let path = path_literal(&data_path);
     let source = format!(
-        "import io; import fs; meta effect(\"filesystem\", \"blocking\") verb main() -> Int {{ erg path = Buffer[0]; {path} erg contents = Buffer[0]; append(contents, 88); append(contents, 89); erg written = write_file(path: abs path, contents: abs contents); return case dat written {{ Result.Ok(_) => {{ erg loaded = read_to_string(path: abs path); return case dat loaded {{ Result.Ok(_) => 0, Result.Err(_) => 2, }}; }}, Result.Err(_) => 1, }}; }}"
+        "import io; import fs; meta effect(\"filesystem\", \"blocking\") verb main() -> Int {{ erg path = Buffer[0]; {path} erg contents = Buffer[0]; append(ins contents, 88); append(ins contents, 89); erg written = write_file(path: abs path, contents: abs contents); return case dat written {{ Result.Ok(_) => {{ erg loaded = read_to_string(path: abs path); return case dat loaded {{ Result.Ok(_) => 0, Result.Err(_) => 2, }}; }}, Result.Err(_) => 1, }}; }}"
     );
     let (input, output) = write_fixture(&root, "main.act", &source);
     build_and_run(&input, &output);
@@ -440,7 +440,7 @@ fn std_fs_atomic_write_publishes_after_staging_flush() {
     let data_literal = path_literal_for(&data_path, "data");
     let staging_literal = path_literal_for(&staging_path, "staging");
     let source = format!(
-        "import io; import fs; meta effect(\"filesystem\", \"blocking\") verb main() -> Int {{ erg data_raw = Buffer[0]; {data_literal} erg staging_raw = Buffer[0]; {staging_literal} erg contents = Buffer[0]; append(contents, 65); append(contents, 66); erg result = write_file_atomic(path: abs data, staging: dat staging, contents: abs contents); return case dat result {{ Result.Ok(count) => case count {{ 2 => 0, _ => 1, }}, Result.Err(_) => 2, }}; }}"
+        "import io; import fs; meta effect(\"filesystem\", \"blocking\") verb main() -> Int {{ erg data_raw = Buffer[0]; {data_literal} erg staging_raw = Buffer[0]; {staging_literal} erg contents = Buffer[0]; append(ins contents, 65); append(ins contents, 66); erg result = write_file_atomic(path: abs data, staging: dat staging, contents: abs contents); return case dat result {{ Result.Ok(count) => case count {{ 2 => 0, _ => 1, }}, Result.Err(_) => 2, }}; }}"
     );
     let (input, output) = write_fixture(&root, "main.act", &source);
     build_and_run(&input, &output);
@@ -458,7 +458,7 @@ fn std_fs_atomic_write_removes_staging_after_failed_publication() {
     let data_literal = path_literal_for(&data_path, "data");
     let staging_literal = path_literal_for(&staging_path, "staging");
     let source = format!(
-        "import io; import fs; meta effect(\"filesystem\", \"blocking\") verb main() -> Int {{ erg data_raw = Buffer[0]; {data_literal} erg staging_raw = Buffer[0]; {staging_literal} erg contents = Buffer[0]; append(contents, 65); erg result = write_file_atomic(path: abs data, staging: dat staging, contents: abs contents); return case dat result {{ Result.Ok(_) => 1, Result.Err(_) => 0, }}; }}"
+        "import io; import fs; meta effect(\"filesystem\", \"blocking\") verb main() -> Int {{ erg data_raw = Buffer[0]; {data_literal} erg staging_raw = Buffer[0]; {staging_literal} erg contents = Buffer[0]; append(ins contents, 65); erg result = write_file_atomic(path: abs data, staging: dat staging, contents: abs contents); return case dat result {{ Result.Ok(_) => 1, Result.Err(_) => 0, }}; }}"
     );
     let (input, output) = write_fixture(&root, "main.act", &source);
     build_and_run(&input, &output);
@@ -473,7 +473,7 @@ fn std_fs_round_trips_a_large_position_independent_payload() {
     let data_path = root.join("large.bin");
     let path = path_literal(&data_path);
     let source = format!(
-        "import io; import fs; verb fill(ins buffer: Buffer) {{ erg index: u32 = 0u32; loop {{ if index >= 4096u32 {{ break; }} append(buffer, 65u8); index += 1u32; }} }} meta effect(\"filesystem\", \"blocking\") verb main() -> Int {{ erg path = Buffer[0]; {path} erg contents = Buffer[0]; erg capacity: Int = 4116; erg reserved = reserve(buffer: ins contents, capacity: erg capacity); case dat reserved {{ Result.Ok(_) => {{}}, Result.Err(_) => {{ return 3; }}, }}; fill(buffer: ins contents); erg written = write_file(path: abs path, contents: abs contents); return case dat written {{ Result.Ok(count) => case count {{ 4096 => 0, _ => 1, }}, Result.Err(_) => 2, }}; }}"
+        "import io; import fs; verb fill(ins buffer: Buffer) {{ erg index: u32 = 0u32; loop {{ if index >= 4096u32 {{ break; }} append(ins buffer, 65u8); index += 1u32; }} }} meta effect(\"filesystem\", \"blocking\") verb main() -> Int {{ erg path = Buffer[0]; {path} erg contents = Buffer[0]; erg capacity: Int = 4116; erg reserved = reserve(buffer: ins contents, capacity: erg capacity); case dat reserved {{ Result.Ok(_) => {{}}, Result.Err(_) => {{ return 3; }}, }}; fill(buffer: ins contents); erg written = write_file(path: abs path, contents: abs contents); return case dat written {{ Result.Ok(count) => case count {{ 4096 => 0, _ => 1, }}, Result.Err(_) => 2, }}; }}"
     );
     let (input, output) = write_fixture(&root, "main.act", &source);
     build_and_run(&input, &output);
@@ -487,7 +487,7 @@ fn std_fs_read_to_bytes_and_rejects_invalid_utf8() {
     let data_path = root.join("bytes.bin");
     let path = path_literal(&data_path);
     let source = format!(
-        "import io; import fs; meta effect(\"filesystem\", \"blocking\") verb main() -> Int {{ erg path = Buffer[0]; {path} erg contents = Buffer[0]; append(contents, 255); erg written = write_file(path: abs path, contents: abs contents); case dat written {{ Result.Ok(_) => {{}}, Result.Err(_) => {{ return 2; }}, }}; erg bytes = read_to_bytes(path: abs path); case dat bytes {{ Result.Ok(_) => {{ erg text = read_to_string(path: abs path); return case dat text {{ Result.Err(_) => 0, Result.Ok(_) => 1, }}; }}, Result.Err(_) => {{ return 1; }}, }}; return 1; }}"
+        "import io; import fs; meta effect(\"filesystem\", \"blocking\") verb main() -> Int {{ erg path = Buffer[0]; {path} erg contents = Buffer[0]; append(ins contents, 255); erg written = write_file(path: abs path, contents: abs contents); case dat written {{ Result.Ok(_) => {{}}, Result.Err(_) => {{ return 2; }}, }}; erg bytes = read_to_bytes(path: abs path); case dat bytes {{ Result.Ok(_) => {{ erg text = read_to_string(path: abs path); return case dat text {{ Result.Err(_) => 0, Result.Ok(_) => 1, }}; }}, Result.Err(_) => {{ return 1; }}, }}; return 1; }}"
     );
     let (input, output) = write_fixture(&root, "main.act", &source);
     build_and_run(&input, &output);

@@ -111,7 +111,7 @@ fn a_value_declared_inside_the_loop_is_new_in_every_iteration() {
         ("for range", "for erg i in 0..3 { erg y: Buffer = Buffer[4]; drop(y); }"),
         (
             "nested",
-            "for erg i in 0..3 { erg y: Buffer = Buffer[4]; for erg j in 0..3 { append(y, 1u8); } drop(y); }",
+            "for erg i in 0..3 { erg y: Buffer = Buffer[4]; for erg j in 0..3 { append(ins y, 1u8); } drop(y); }",
         ),
     ] {
         let (_, result) = analyze_main(body);
@@ -124,7 +124,7 @@ fn a_value_declared_inside_the_loop_is_new_in_every_iteration() {
 #[test]
 fn a_loop_may_read_and_borrow_an_outer_value_without_moving_it() {
     let (_, result) = analyze_main(&format!(
-        "{SOURCE}loop {{ if n > 2 {{ break; }} append(x, 1u8); n += 1; }} drop(x);"
+        "{SOURCE}loop {{ if n > 2 {{ break; }} append(ins x, 1u8); n += 1; }} drop(x);"
     ));
     if let Err(error) = result {
         panic!("a read is not a move: {:?}", error.kind);

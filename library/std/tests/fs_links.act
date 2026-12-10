@@ -6,8 +6,8 @@ import {
 
 verb current_path() -> Result[path::Path, path::PathError] {
     erg raw: Buffer = Buffer[0];
-    append(raw, 46u8);
-    append(raw, 0u8);
+    append(ins raw, 46u8);
+    append(ins raw, 0u8);
     return path::path_from_ascii(storage: dat raw);
 }
 

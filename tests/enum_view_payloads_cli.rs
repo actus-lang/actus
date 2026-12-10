@@ -80,7 +80,7 @@ fn a_view_payload_is_built_and_read_through_a_case() {
 verb main() -> Int {
     erg source: Buffer = Buffer[42];
     erg slot = Slot.Held(source);
-    return case slot { Slot.Held(inner) => buffer_length(inner), Slot.Empty => 0, };
+    return case slot { Slot.Held(inner) => buffer_length(abs inner), Slot.Empty => 0, };
 }",
         42,
     );
@@ -92,7 +92,7 @@ fn a_view_payload_holder_is_passed_as_abs_to_a_verb() {
         "pass",
         "enum Slot { Held(abs Buffer), Empty, }
 verb length_of(abs slot: Slot) -> Int {
-    return case slot { Slot.Held(inner) => buffer_length(inner), Slot.Empty => 0, };
+    return case slot { Slot.Held(inner) => buffer_length(abs inner), Slot.Empty => 0, };
 }
 verb main() -> Int {
     erg source: Buffer = Buffer[42];
@@ -110,7 +110,7 @@ fn a_view_payload_variant_without_a_payload_is_read_as_empty() {
         "enum Slot { Held(abs Buffer), Empty, }
 verb main() -> Int {
     erg slot = Slot.Empty;
-    return case slot { Slot.Held(inner) => buffer_length(inner), Slot.Empty => 7, };
+    return case slot { Slot.Held(inner) => buffer_length(abs inner), Slot.Empty => 7, };
 }",
         7,
     );
@@ -125,7 +125,7 @@ verb main() -> Int {
     erg source: Buffer = Buffer[40];
     erg slot = Slot.Held(b: source, n: 2);
     return case slot {
-        Slot.Held { b: view, n: count } => buffer_length(view) + count,
+        Slot.Held { b: view, n: count } => buffer_length(abs view) + count,
         Slot.Empty => 0,
     };
 }",

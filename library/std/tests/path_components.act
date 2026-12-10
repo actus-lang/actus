@@ -18,26 +18,26 @@ verb path_components_make_posix(dat raw: Buffer) -> Path {
 
 verb component_path() -> Path {
     erg raw = Buffer[0];
-    append(raw, 47);
-    append(raw, 117);
-    append(raw, 115);
-    append(raw, 114);
-    append(raw, 47);
-    append(raw, 97);
-    append(raw, 114);
-    append(raw, 99);
-    append(raw, 104);
-    append(raw, 105);
-    append(raw, 118);
-    append(raw, 101);
-    append(raw, 46);
-    append(raw, 116);
-    append(raw, 97);
-    append(raw, 114);
-    append(raw, 46);
-    append(raw, 103);
-    append(raw, 122);
-    append(raw, 0);
+    append(ins raw, 47);
+    append(ins raw, 117);
+    append(ins raw, 115);
+    append(ins raw, 114);
+    append(ins raw, 47);
+    append(ins raw, 97);
+    append(ins raw, 114);
+    append(ins raw, 99);
+    append(ins raw, 104);
+    append(ins raw, 105);
+    append(ins raw, 118);
+    append(ins raw, 101);
+    append(ins raw, 46);
+    append(ins raw, 116);
+    append(ins raw, 97);
+    append(ins raw, 114);
+    append(ins raw, 46);
+    append(ins raw, 103);
+    append(ins raw, 122);
+    append(ins raw, 0);
     return path_components_make_posix(raw: dat raw);
 }
 

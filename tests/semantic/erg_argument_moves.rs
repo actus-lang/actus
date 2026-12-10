@@ -32,7 +32,7 @@ const OWNER: &str = "erg source = HoldBuffer { held: Buffer[4], }; ";
 #[test]
 fn an_erg_parameter_moves_every_move_only_argument() {
     for (label, declare, call, reuse) in [
-        ("buffer", BUFFER, "hold_buffer(held: erg source);", "append(source, 1u8);"),
+        ("buffer", BUFFER, "hold_buffer(held: erg source);", "append(ins source, 1u8);"),
         ("buffer drop", BUFFER, "hold_buffer(held: erg source);", "drop(source);"),
         ("buffer positional", BUFFER, "hold_buffer(erg source);", "drop(source);"),
         ("buffer explicit role", BUFFER, "hold_buffer(held: erg source);", "drop(source);"),
@@ -64,15 +64,17 @@ fn an_erg_parameter_moves_every_move_only_argument() {
 
 #[test]
 fn an_erg_parameter_agrees_with_a_dat_parameter() {
-    let erg = analyze_main(&format!("{BUFFER}hold_buffer(held: erg source); append(source, 1u8);"));
-    let dat = analyze_main(&format!("{BUFFER}take_buffer(held: dat source); append(source, 1u8);"));
+    let erg =
+        analyze_main(&format!("{BUFFER}hold_buffer(held: erg source); append(ins source, 1u8);"));
+    let dat =
+        analyze_main(&format!("{BUFFER}take_buffer(held: dat source); append(ins source, 1u8);"));
     assert_eq!(erg.expect_err("erg"), dat.expect_err("dat"));
 }
 
 #[test]
 fn an_erg_parameter_moves_the_erg_field_it_is_given() {
     let error = analyze_main(&format!(
-        "{BUFFER}erg owner = HoldBuffer {{ held: source, }}; hold_buffer(held: erg owner.held); append(owner.held, 1u8);"
+        "{BUFFER}erg owner = HoldBuffer {{ held: source, }}; hold_buffer(held: erg owner.held); append(ins owner.held, 1u8);"
     ))
     .expect_err("the source field must be moved");
     assert!(matches!(error, SemanticErrorKind::UseAfterMove { .. }), "{error:?}");

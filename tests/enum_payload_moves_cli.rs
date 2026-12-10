@@ -47,7 +47,7 @@ fn check_rejects_use_of_a_source_that_a_payload_took() {
         ),
         (
             "option-buffer",
-            "erg buffer: Buffer = Buffer[4]; erg held = Option[Buffer].Some(buffer); append(buffer, 1u8);",
+            "erg buffer: Buffer = Buffer[4]; erg held = Option[Buffer].Some(buffer); append(ins buffer, 1u8);",
             "E1005",
         ),
         (
@@ -116,7 +116,7 @@ fn executes_an_arena_and_a_buffer_moved_into_payloads() {
         ),
         (
             "buffer",
-            "verb main() -> Int { erg source: Buffer = Buffer[4]; append(source, 42u8); erg held: Option[Buffer] = Option[Buffer].Some(source); return case dat held { Option.Some(inner) => inner[4u32] as Int, Option.None => 1, }; }",
+            "verb main() -> Int { erg source: Buffer = Buffer[4]; append(ins source, 42u8); erg held: Option[Buffer] = Option[Buffer].Some(source); return case dat held { Option.Some(inner) => inner[4u32] as Int, Option.None => 1, }; }",
             42,
         ),
     ] {

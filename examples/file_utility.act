@@ -24,23 +24,23 @@ side_effects:
 """
 verb utility_path() -> Result[Path, PathError] {
     erg raw = Buffer[0];
-    append(raw, 46);
-    append(raw, 47);
-    append(raw, 97);
-    append(raw, 99);
-    append(raw, 116);
-    append(raw, 117);
-    append(raw, 115);
-    append(raw, 95);
-    append(raw, 112);
-    append(raw, 49);
-    append(raw, 57);
-    append(raw, 50);
-    append(raw, 46);
-    append(raw, 98);
-    append(raw, 105);
-    append(raw, 110);
-    append(raw, 0);
+    append(ins raw, 46);
+    append(ins raw, 47);
+    append(ins raw, 97);
+    append(ins raw, 99);
+    append(ins raw, 116);
+    append(ins raw, 117);
+    append(ins raw, 115);
+    append(ins raw, 95);
+    append(ins raw, 112);
+    append(ins raw, 49);
+    append(ins raw, 57);
+    append(ins raw, 50);
+    append(ins raw, 46);
+    append(ins raw, 98);
+    append(ins raw, 105);
+    append(ins raw, 110);
+    append(ins raw, 0);
     erg parsed = path_from_ascii(storage: dat raw);
     return case dat parsed {
         Result.Err(error) => Result[Path, PathError].Err(error),
@@ -172,9 +172,9 @@ meta effect("filesystem", "blocking")
 verb main() -> Int {
     erg path_result = utility_path();
     erg payload = Buffer[0];
-    append(payload, 65);
-    append(payload, 67);
-    append(payload, 84);
+    append(ins payload, 65);
+    append(ins payload, 67);
+    append(ins payload, 84);
     return case dat path_result {
         Result.Err(_) => 10,
         Result.Ok(path) => {

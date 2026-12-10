@@ -36,13 +36,13 @@ fn a_payload_moves_every_move_only_source_into_the_enum_value() {
             "erg again = place(arena: ins source, value: Node { value: 1, });",
         ),
         ("option arena drop", ARENA, "Option[Arena[64]].Some(source)", "drop(source);"),
-        ("option buffer", BUFFER, "Option[Buffer].Some(source)", "append(source, 1u8);"),
+        ("option buffer", BUFFER, "Option[Buffer].Some(source)", "append(ins source, 1u8);"),
         ("option struct", STRUCT, "Option[Inner].Some(source)", "println(int: source.number);"),
         ("option array", ARRAY, "Option[Array[Buffer, 2]].Some(source)", "drop(source);"),
         ("option enum", WRAPPED, "Option[Option[Buffer]].Some(source)", "drop(source);"),
         ("result ok arena", ARENA, "Result[Arena[64], Int].Ok(source)", "drop(source);"),
         ("result err arena", ARENA, "Result[Int, Arena[64]].Err(source)", "drop(source);"),
-        ("result ok buffer", BUFFER, "Result[Buffer, Int].Ok(source)", "append(source, 1u8);"),
+        ("result ok buffer", BUFFER, "Result[Buffer, Int].Ok(source)", "append(ins source, 1u8);"),
         ("user arena", ARENA, "Mine.Arena(source)", "drop(source);"),
         ("user buffer", BUFFER, "Mine.Buffer(source)", "drop(source);"),
         ("user array", ARRAY, "Mine.Array(source)", "drop(source);"),
@@ -84,7 +84,7 @@ fn a_payload_moves_the_erg_field_it_is_built_from() {
         ("result", "Result[Buffer, Int].Ok(owner.held)"),
     ] {
         let error = analyze_main(&format!(
-            "{BUFFER}erg owner = HoldBuffer {{ held: source, }}; erg holder = {construct}; append(owner.held, 1u8);"
+            "{BUFFER}erg owner = HoldBuffer {{ held: source, }}; erg holder = {construct}; append(ins owner.held, 1u8);"
         ))
         .expect_err(label);
         assert!(

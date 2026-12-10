@@ -93,8 +93,7 @@ fn lowers_unit_return_case_calls_without_a_value_result() {
 
 #[test]
 fn lowers_string_literal_to_a_pointer_instruction() {
-    let source =
-        "verb main() -> Int { erg text = \"Actus print works\"; println(string: text); return 0; }";
+    let source = "verb main() -> Int { erg text = \"Actus print works\"; println(string: abs text); return 0; }";
     let (tokens, errors) = actus::lexer::scan(source);
     assert!(errors.is_empty(), "string literal fixture should lex: {errors:?}");
     let program = actus::parser::parse(tokens).expect("string literal fixture should parse");

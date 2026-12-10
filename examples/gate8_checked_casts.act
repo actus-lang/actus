@@ -11,7 +11,7 @@ verb main() -> Int {
     erg array_index: u32 = 0;
     erg usize_index: Usize = 1;
     erg buffer: Buffer = Buffer[0];
-    append(buffer, 2);
+    append(ins buffer, 2);
     erg buffer_index: u8 = 0;
     erg first = values[array_index] as Int;
     erg second = values[usize_index] as Int;

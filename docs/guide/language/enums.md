@@ -58,7 +58,7 @@ enum Slot {
 
 verb length_of(abs slot: Slot) -> Int {
     return case slot {
-        Slot.Held(inner) => buffer_length(inner),
+        Slot.Held(inner) => buffer_length(abs inner),
         Slot.Empty => 0,
     };
 }

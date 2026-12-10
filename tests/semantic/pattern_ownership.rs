@@ -71,7 +71,7 @@ fn ignores_terminal_dat_move_branches_when_joining_case_state() {
 #[test]
 fn still_rejects_use_after_dat_move_before_case_return() {
     let error = analyze_source(
-        "enum Failure { Failed, } verb consume(dat payload: Buffer) -> Int { return 0; } verb inspect(erg payload: Buffer, erg result: Result[Int, Failure]) -> Int { return case dat result { Result.Ok(_) => { consume(payload: dat payload); append(payload, 1u8); return 0; }, Result.Err(_) => { return 1; }, }; }",
+        "enum Failure { Failed, } verb consume(dat payload: Buffer) -> Int { return 0; } verb inspect(erg payload: Buffer, erg result: Result[Int, Failure]) -> Int { return case dat result { Result.Ok(_) => { consume(payload: dat payload); append(ins payload, 1u8); return 0; }, Result.Err(_) => { return 1; }, }; }",
     )
     .expect_err("a moved binding must remain unavailable before return");
     assert!(matches!(error.kind, SemanticErrorKind::UseAfterMove { name } if name == "payload"));

@@ -5,7 +5,7 @@ import {
 meta test
 verb strict_positive_ownership_contract() -> Int {
     erg source = Buffer[0];
-    append(source, 65);
+    append(ins source, 65);
     erg writer_storage = Buffer[0];
     erg writer = cursor(dat writer_storage);
     erg written = write(self: ins writer, buffer: abs source);

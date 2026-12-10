@@ -49,7 +49,7 @@ verb storage_score() -> Int {
     values[1] = 9;
     erg array_index: u32 = 1;
     erg bytes: Buffer = Buffer[0];
-    append(bytes, 4);
+    append(ins bytes, 4);
     erg buffer_index: u8 = 0;
     erg register = StatusRegister {
         storage: 0,

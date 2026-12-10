@@ -6,18 +6,18 @@ import {
 
 verb publication_path(erg suffix: u8) -> Result[path::Path, path::PathError] {
     erg raw: Buffer = Buffer[0];
-    append(raw, 97u8);
-    append(raw, 99u8);
-    append(raw, 116u8);
-    append(raw, 117u8);
-    append(raw, 115u8);
-    append(raw, 45u8);
-    append(raw, 112u8);
-    append(raw, 117u8);
-    append(raw, 98u8);
-    append(raw, 45u8);
-    append(raw, suffix);
-    append(raw, 0u8);
+    append(ins raw, 97u8);
+    append(ins raw, 99u8);
+    append(ins raw, 116u8);
+    append(ins raw, 117u8);
+    append(ins raw, 115u8);
+    append(ins raw, 45u8);
+    append(ins raw, 112u8);
+    append(ins raw, 117u8);
+    append(ins raw, 98u8);
+    append(ins raw, 45u8);
+    append(ins raw, suffix);
+    append(ins raw, 0u8);
     return path::path_from_ascii(storage: dat raw);
 }
 
@@ -37,7 +37,7 @@ verb atomic_publication_replaces_staging_file() -> Int {
                     drop(fs::remove_file(path: abs destination));
                     drop(fs::remove_file(path: abs staging));
                     erg payload = Buffer[0];
-                    append(payload, 65u8);
+                    append(ins payload, 65u8);
                     erg published = fs::write_file_atomic(
                         path: abs destination,
                         staging: dat staging,
@@ -87,7 +87,7 @@ verb atomic_publication_syncs_parent_directory() -> Int {
                     drop(fs::remove_file(path: abs destination));
                     drop(fs::remove_file(path: abs staging));
                     erg payload = Buffer[0];
-                    append(payload, 66u8);
+                    append(ins payload, 66u8);
                     erg published = fs::write_file_atomic_synced(
                         path: abs destination,
                         staging: dat staging,
@@ -123,7 +123,7 @@ verb atomic_publication_syncs_parent_directory() -> Int {
 meta effect("filesystem", "blocking")
 verb write_replace_fixture(abs path: path::Path, abs value: u8) -> Bool {
     erg payload = Buffer[0];
-    append(payload, value);
+    append(ins payload, value);
     erg written = fs::write_file(path: abs path, contents: abs payload);
     return case dat written {
         Result.Err(_) => false,
@@ -205,28 +205,28 @@ verb atomic_replace_replaces_existing_destination() -> Int {
 
 verb fs_publication_missing_parent_path(erg suffix: u8) -> Result[path::Path, path::PathError] {
     erg raw: Buffer = Buffer[0];
-    append(raw, 97u8);
-    append(raw, 99u8);
-    append(raw, 116u8);
-    append(raw, 117u8);
-    append(raw, 115u8);
-    append(raw, 45u8);
-    append(raw, 109u8);
-    append(raw, 105u8);
-    append(raw, 115u8);
-    append(raw, 115u8);
-    append(raw, 105u8);
-    append(raw, 110u8);
-    append(raw, 103u8);
-    append(raw, 45u8);
-    append(raw, suffix);
-    append(raw, 47u8);
-    append(raw, 102u8);
-    append(raw, 105u8);
-    append(raw, 110u8);
-    append(raw, 97u8);
-    append(raw, 108u8);
-    append(raw, 0u8);
+    append(ins raw, 97u8);
+    append(ins raw, 99u8);
+    append(ins raw, 116u8);
+    append(ins raw, 117u8);
+    append(ins raw, 115u8);
+    append(ins raw, 45u8);
+    append(ins raw, 109u8);
+    append(ins raw, 105u8);
+    append(ins raw, 115u8);
+    append(ins raw, 115u8);
+    append(ins raw, 105u8);
+    append(ins raw, 110u8);
+    append(ins raw, 103u8);
+    append(ins raw, 45u8);
+    append(ins raw, suffix);
+    append(ins raw, 47u8);
+    append(ins raw, 102u8);
+    append(ins raw, 105u8);
+    append(ins raw, 110u8);
+    append(ins raw, 97u8);
+    append(ins raw, 108u8);
+    append(ins raw, 0u8);
     return path::path_from_ascii(storage: dat raw);
 }
 
@@ -278,7 +278,7 @@ verb atomic_publication_cleans_failed_rename() -> Int {
                         Result.Err(_) => 3,
                         Result.Ok(staging_check) => {
                             erg payload = Buffer[0];
-                            append(payload, 70u8);
+                            append(ins payload, 70u8);
                             drop(fs::remove_file(path: abs staging));
                             erg published = fs::write_file_atomic(
                                 path: abs destination,
@@ -323,7 +323,7 @@ verb atomic_publication_replaces_stale_staging() -> Int {
                 Result.Ok(staging) => {
                     drop(fs::remove_file(path: abs destination));
                     erg stale = Buffer[0];
-                    append(stale, 83u8);
+                    append(ins stale, 83u8);
                     erg stale_write = fs::write_file(path: abs staging, contents: abs stale);
                     return case dat stale_write {
                         Result.Err(_) => {
@@ -332,7 +332,7 @@ verb atomic_publication_replaces_stale_staging() -> Int {
                         },
                         Result.Ok(_) => {
                             erg fresh = Buffer[0];
-                            append(fresh, 78u8);
+                            append(ins fresh, 78u8);
                             erg published = fs::write_file_atomic(
                                 path: abs destination,
                                 staging: dat staging,
@@ -375,7 +375,7 @@ verb injected_parent_sync_failure_reports_published_file() -> Int {
                     drop(fs::remove_file(path: abs destination));
                     drop(fs::remove_file(path: abs staging));
                     erg payload = Buffer[0];
-                    append(payload, 78u8);
+                    append(ins payload, 78u8);
                     erg published = fs::write_file_atomic_synced(
                         path: abs destination,
                         staging: dat staging,
@@ -417,7 +417,7 @@ verb interrupted_publication_is_expected_signal() -> Int {
                 Result.Err(_) => 2,
                 Result.Ok(staging) => {
                     erg payload = Buffer[0];
-                    append(payload, 73u8);
+                    append(ins payload, 73u8);
                     erg published = fs::write_file_atomic(
                         path: abs destination,
                         staging: dat staging,

@@ -40,7 +40,7 @@ fn a_standard_library_verb_that_writes_through_a_role_links_and_writes() {
     let bytes = target
         .to_string_lossy()
         .bytes()
-        .map(|byte| format!("append(raw, {byte});"))
+        .map(|byte| format!("append(ins raw, {byte});"))
         .collect::<Vec<_>>()
         .join(" ");
     let source = format!(
@@ -52,8 +52,8 @@ fn a_standard_library_verb_that_writes_through_a_role_links_and_writes() {
          return case dat result {{ Result.Ok(value) => value, Result.Err(_) => fallback, }};\n}}\n\n\
          \"\"\"Writes one byte to a file through the writer role of the standard library.\"\"\"\n\
          meta effect(\"filesystem\", \"blocking\")\nverb main() -> Int {{\n    \
-         erg raw = Buffer[0];\n    {bytes} append(raw, 0);\n    erg path = make_path(raw: dat raw);\n    \
-         erg contents = Buffer[0];\n    append(contents, 65);\n    \
+         erg raw = Buffer[0];\n    {bytes} append(ins raw, 0);\n    erg path = make_path(raw: dat raw);\n    \
+         erg contents = Buffer[0];\n    append(ins contents, 65);\n    \
          erg written = write_and_flush(path: abs path, contents: abs contents);\n    \
          return case dat written {{\n        Result.Ok(_) => 0,\n        Result.Err(_) => 1,\n    }};\n}}\n"
     );

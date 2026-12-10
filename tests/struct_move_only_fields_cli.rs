@@ -41,7 +41,7 @@ fn check_rejects_use_of_a_source_that_a_plain_field_took() {
         ),
         (
             "buffer-append",
-            "erg buffer: Buffer = Buffer[4]; erg holder = PlainBuffer { held: buffer, }; append(buffer, 1u8);",
+            "erg buffer: Buffer = Buffer[4]; erg holder = PlainBuffer { held: buffer, }; append(ins buffer, 1u8);",
         ),
         (
             "struct-read",

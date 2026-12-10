@@ -1,6 +1,6 @@
 """Exclusive call-scope loans keep one Buffer owner while helpers mutate it."""
 verb write_marker(ins target: Buffer) -> Int {
-    append(target, 7);
+    append(ins target, 7);
     return 0;
 }
 
@@ -10,7 +10,7 @@ exclusive `ins` loan for both calls. The caller keeps ownership of the buffer an
 """
 verb enrich(ins target: Buffer) -> Int {
     write_marker(target: ins target);
-    append(target, 35);
+    append(ins target, 35);
     return 0;
 }
 
@@ -22,7 +22,7 @@ verb main() -> Int {
     erg buffer: Buffer = Buffer[8];
     enrich(target: ins buffer);
     """The caller still owns the same buffer after both loans complete."""
-    append(buffer, 0);
+    append(ins buffer, 0);
     println(int: 42);
     return 42;
 }

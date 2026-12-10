@@ -49,7 +49,7 @@ verb snapshot(ins output: Buffer, abs column: CacheRecord) -> Int {
         if index >= 64 {
             break;
         }
-        append(output, column.storage[index]);
+        append(ins output, column.storage[index]);
         index += 1;
     }
     return index as Int;

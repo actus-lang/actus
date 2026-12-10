@@ -49,8 +49,8 @@ view and return the sum, 42. The buffer is owned by this verb and is allocated h
 """
 verb exercise_buffer_indexing() -> Int {
     erg bytes: Buffer = Buffer[0];
-    append(bytes, 17);
-    append(bytes, 25);
+    append(ins bytes, 17);
+    append(ins bytes, 25);
     return inspect_buffer(bytes: abs bytes);
 }
 

@@ -4,6 +4,6 @@ side effect is the output.
 """
 verb main() -> Int {
     erg text = "Actus print works";
-    println(string: text);
+    println(string: abs text);
     return 0;
 }

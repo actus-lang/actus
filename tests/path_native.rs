@@ -74,15 +74,15 @@ import path;
 
 verb main() -> Int {
     erg raw = Buffer[0];
-    append(raw, 47);
-    append(raw, 97);
-    append(raw, 98);
-    append(raw, 99);
-    append(raw, 46);
-    append(raw, 116);
-    append(raw, 120);
-    append(raw, 116);
-    append(raw, 0);
+    append(ins raw, 47);
+    append(ins raw, 97);
+    append(ins raw, 98);
+    append(ins raw, 99);
+    append(ins raw, 46);
+    append(ins raw, 116);
+    append(ins raw, 120);
+    append(ins raw, 116);
+    append(ins raw, 0);
     erg result = path::path_from_posix(storage: dat raw);
     return case dat result {
         Result.Err(_) => 1,

@@ -6,30 +6,30 @@ import {
 
 verb copy_source_path() -> Path {
     erg raw = Buffer[0];
-    append(raw, 46u8);
-    append(raw, 47u8);
-    append(raw, 97u8);
-    append(raw, 99u8);
-    append(raw, 116u8);
-    append(raw, 117u8);
-    append(raw, 115u8);
-    append(raw, 45u8);
-    append(raw, 99u8);
-    append(raw, 111u8);
-    append(raw, 112u8);
-    append(raw, 121u8);
-    append(raw, 45u8);
-    append(raw, 115u8);
-    append(raw, 111u8);
-    append(raw, 117u8);
-    append(raw, 114u8);
-    append(raw, 99u8);
-    append(raw, 101u8);
-    append(raw, 46u8);
-    append(raw, 98u8);
-    append(raw, 105u8);
-    append(raw, 110u8);
-    append(raw, 0u8);
+    append(ins raw, 46u8);
+    append(ins raw, 47u8);
+    append(ins raw, 97u8);
+    append(ins raw, 99u8);
+    append(ins raw, 116u8);
+    append(ins raw, 117u8);
+    append(ins raw, 115u8);
+    append(ins raw, 45u8);
+    append(ins raw, 99u8);
+    append(ins raw, 111u8);
+    append(ins raw, 112u8);
+    append(ins raw, 121u8);
+    append(ins raw, 45u8);
+    append(ins raw, 115u8);
+    append(ins raw, 111u8);
+    append(ins raw, 117u8);
+    append(ins raw, 114u8);
+    append(ins raw, 99u8);
+    append(ins raw, 101u8);
+    append(ins raw, 46u8);
+    append(ins raw, 98u8);
+    append(ins raw, 105u8);
+    append(ins raw, 110u8);
+    append(ins raw, 0u8);
     erg result = path_from_ascii(storage: dat raw);
     return case dat result {
         Result.Ok(value) => value,
@@ -45,28 +45,28 @@ verb copy_source_path() -> Path {
 
 verb copy_destination_path() -> Path {
     erg raw = Buffer[0];
-    append(raw, 46u8);
-    append(raw, 47u8);
-    append(raw, 97u8);
-    append(raw, 99u8);
-    append(raw, 116u8);
-    append(raw, 117u8);
-    append(raw, 115u8);
-    append(raw, 45u8);
-    append(raw, 99u8);
-    append(raw, 111u8);
-    append(raw, 112u8);
-    append(raw, 121u8);
-    append(raw, 45u8);
-    append(raw, 100u8);
-    append(raw, 101u8);
-    append(raw, 115u8);
-    append(raw, 116u8);
-    append(raw, 46u8);
-    append(raw, 98u8);
-    append(raw, 105u8);
-    append(raw, 110u8);
-    append(raw, 0u8);
+    append(ins raw, 46u8);
+    append(ins raw, 47u8);
+    append(ins raw, 97u8);
+    append(ins raw, 99u8);
+    append(ins raw, 116u8);
+    append(ins raw, 117u8);
+    append(ins raw, 115u8);
+    append(ins raw, 45u8);
+    append(ins raw, 99u8);
+    append(ins raw, 111u8);
+    append(ins raw, 112u8);
+    append(ins raw, 121u8);
+    append(ins raw, 45u8);
+    append(ins raw, 100u8);
+    append(ins raw, 101u8);
+    append(ins raw, 115u8);
+    append(ins raw, 116u8);
+    append(ins raw, 46u8);
+    append(ins raw, 98u8);
+    append(ins raw, 105u8);
+    append(ins raw, 110u8);
+    append(ins raw, 0u8);
     erg result = path_from_ascii(storage: dat raw);
     return case dat result {
         Result.Ok(value) => value,
@@ -83,8 +83,8 @@ verb copy_destination_path() -> Path {
 meta effect("filesystem", "blocking")
 verb write_copy_fixture(abs path: Path, abs first: u8, abs second: u8) -> Int {
     erg contents = Buffer[0];
-    append(contents, first);
-    append(contents, second);
+    append(ins contents, first);
+    append(ins contents, second);
     erg written = write_file(path: abs path, contents: abs contents);
     return case dat written {
         Result.Ok(count) => {
