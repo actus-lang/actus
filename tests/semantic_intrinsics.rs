@@ -175,18 +175,27 @@ fn accepts_bounded_for_ranges_and_rejects_non_integer_bindings() {
         .expect_err("range bounds must use the declared integer type");
 }
 
-/// REQ-COPY-0006
+/// REQ-COPY-0006, REQ-OWN-0090
 #[test]
 fn rejects_copy_without_an_explicit_read_only_role() {
     let error = analyze_source(
-        "verb main() { erg value: u32 = 41u32; erg repeated: u32 = copy(value: value); }",
+        "meta copy struct Pair { left: u32, } verb main() { erg value = Pair { left: 41u32, }; erg repeated = copy(value: value); }",
     )
-    .expect_err("copy must require an explicit abs view");
+    .expect_err("copy of a participant must require an explicit abs view");
     assert!(matches!(
         error.kind,
         SemanticErrorKind::InvalidArgumentRole { callee, parameter }
             if callee == "copy" && parameter == "value"
     ));
+}
+
+/// REQ-COPY-0028
+#[test]
+fn copies_a_scalar_without_a_role() {
+    analyze_source(
+        "verb main() { erg value: u32 = 41u32; erg repeated: u32 = copy(value: value); erg again = value; }",
+    )
+    .expect("a scalar is a value and is copied without a role");
 }
 
 /// REQ-COPY-0004, REQ-COPY-0007

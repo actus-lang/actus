@@ -3,6 +3,7 @@ mod dispatch;
 mod effects;
 mod fresh_values;
 mod ownership;
+mod participants;
 mod paths;
 pub(in crate::semantic) mod shapes;
 mod signatures;

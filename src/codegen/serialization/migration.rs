@@ -86,6 +86,8 @@ fn generated_migration(contract: &SerializeDecl, capacity: u64, span: SourceSpan
     }
 }
 
+/// REQ-OWN-0090: the generated intrinsic call writes the role of its buffer, as a written
+/// call does.
 fn buffer_length_guard(capacity: u64, span: SourceSpan) -> Stmt {
     Stmt::If {
         condition: Expr::Binary {
@@ -93,7 +95,7 @@ fn buffer_length_guard(capacity: u64, span: SourceSpan) -> Stmt {
                 callee: "buffer_length".to_owned(),
                 resolved_type: None,
                 generic_arguments: Vec::new(),
-                arguments: vec![inferred(identifier("input", span))],
+                arguments: vec![argument(None, Role::Abs, identifier("input", span))],
                 span,
             }),
             operator: BinaryOp::LessThan,
@@ -106,6 +108,8 @@ fn buffer_length_guard(capacity: u64, span: SourceSpan) -> Stmt {
     }
 }
 
+/// REQ-OWN-0090: the generated intrinsic call writes the role of its buffer, as a written
+/// call does.
 fn empty_output_guard(span: SourceSpan) -> Stmt {
     Stmt::If {
         condition: Expr::Binary {
@@ -113,7 +117,7 @@ fn empty_output_guard(span: SourceSpan) -> Stmt {
                 callee: "buffer_length".to_owned(),
                 resolved_type: None,
                 generic_arguments: Vec::new(),
-                arguments: vec![inferred(identifier("output", span))],
+                arguments: vec![argument(None, Role::Abs, identifier("output", span))],
                 span,
             }),
             operator: BinaryOp::NotEquals,
@@ -165,6 +169,8 @@ fn checksum_guard(contract: &SerializeDecl, span: SourceSpan) -> Stmt {
     }
 }
 
+/// REQ-OWN-0090: the generated intrinsic call writes the role of its buffer, as a written
+/// call does.
 fn append_copy_guards(statements: &mut Vec<Stmt>, capacity: u64, span: SourceSpan) {
     for index in 0..capacity {
         let append = Expr::Call {
@@ -172,7 +178,7 @@ fn append_copy_guards(statements: &mut Vec<Stmt>, capacity: u64, span: SourceSpa
             resolved_type: None,
             generic_arguments: Vec::new(),
             arguments: vec![
-                inferred(identifier("output", span)),
+                argument(None, Role::Ins, identifier("output", span)),
                 inferred(input_byte(index, span)),
             ],
             span,

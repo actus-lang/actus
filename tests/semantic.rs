@@ -132,6 +132,8 @@ mod owned_temporaries;
 mod packs;
 #[path = "semantic/partial_field_moves.rs"]
 mod partial_field_moves;
+#[path = "semantic/participant_roles.rs"]
+mod participant_roles;
 #[path = "semantic/pattern_literals.rs"]
 mod pattern_literals;
 #[path = "semantic/pattern_messages.rs"]

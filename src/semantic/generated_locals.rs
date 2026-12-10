@@ -419,7 +419,8 @@ mod tests {
         assert!(
             matches!(arguments[0].expression, Expr::Call { ref callee, .. } if callee == "make")
         );
-        assert!(crate::semantic::analyze(&program).is_err());
+        // A scalar call result is a value that `abs` reads (ADR-0151).
+        assert!(crate::semantic::analyze(&program).is_ok());
     }
 
     #[test]

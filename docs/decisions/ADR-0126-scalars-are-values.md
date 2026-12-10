@@ -273,3 +273,16 @@ assignment, a struct field, an enum payload or a `dat` argument, whatever `T`
 is instantiated with; a verb whose every instantiation was a scalar built
 before. No program in the standard library, the examples, the documentation or
 the downstream application is affected.
+
+## 2026-12-10: a scalar argument writes no role (ADR-0151)
+
+REQ-COPY-0019 says that a scalar stays usable after `abs`, `erg` and `dat`,
+but a call of a verb still asked a scalar for its role: `n(value: v)` and
+`n(value: 5)` for `abs value: Int` were `E1016`, and `n(value: dat 5)` was
+`E1016` although it only reads the value. ADR-0151 makes the argument rule
+follow this decision:
+
+- a scalar argument needs no role for `abs`, `erg` or `dat`, and any of the
+  three written roles reads it (REQ-COPY-0028);
+- `ins` stays written (REQ-COPY-0029);
+- a string literal given to `abs String` needs no role (REQ-COPY-0030).

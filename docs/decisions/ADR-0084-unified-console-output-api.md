@@ -223,3 +223,11 @@ can receive a console call.
 
 `E1154` was retired in 0.5.0 (bug #197, REQ-STD-0007) with the forms it reported;
 its number stays in the registry's retired list (ADR-0123).
+
+## 2026-12-10: the fix of an unlabelled call writes the role (ADR-0151)
+
+A `String` or `Buffer` binding written by a console call is a participant the
+call observes, and it writes `abs` (REQ-OWN-0090). For such a value, the
+message and the fix of `E1021` now write the labelled call with the role:
+`println(string: abs x)`, `print(buffer: abs x)` (REQ-DIAG-0028). A role that
+is already written is kept.

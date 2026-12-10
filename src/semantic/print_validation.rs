@@ -3,7 +3,6 @@ use crate::lexer::SourceSpan;
 
 use super::analyzer::{Analyzer, expression_span};
 use super::errors::{SemanticError, SemanticErrorKind};
-use super::intrinsic_arguments::check_written_intrinsic_role;
 
 impl Analyzer {
     /// REQ-STD-0004: `print`, `eprint`, `println` and `eprintln` check the label against the
@@ -156,7 +155,8 @@ impl Analyzer {
     /// REQ-OWN-0088: the role written for the value of a console call (BUG-0265). A `String` or a
     /// `Buffer` it writes (`string:`, `buffer:`, `format:`, or an unlabelled one) is a participant
     /// the call only observes, so a written role is `abs`; a scalar is a value and carries no role
-    /// (ADR-0126), so only `ins` is refused for it.
+    /// (ADR-0126), so only `ins` is refused for it. REQ-OWN-0090: a `String` or `Buffer` binding
+    /// written with a label is a participant and writes `abs`.
     fn check_written_output_role(
         &self,
         callee: &str,
@@ -170,7 +170,13 @@ impl Analyzer {
                     Some(BuiltinType::String | BuiltinType::Buffer)
                 );
         let declared = observed.then_some(Role::Abs);
-        check_written_intrinsic_role(callee, label.unwrap_or("value"), declared.as_ref(), argument)
+        let parameter = label.unwrap_or("value");
+        self.check_written_intrinsic_role(callee, parameter, declared.as_ref(), argument)?;
+        // An unlabelled value is `E1021` first, whose fix names the label.
+        if observed && label.is_some() {
+            self.reject_unwritten_participant_role(callee, parameter, argument)?;
+        }
+        Ok(())
     }
 }
 

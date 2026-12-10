@@ -8,10 +8,12 @@ use super::errors::{SemanticError, SemanticErrorKind};
 
 impl Analyzer {
     /// Binds the arguments of an intrinsic call to the parameters of its table, in parameter
-    /// order, and checks the role written for each against the role the table declares
-    /// (REQ-OWN-0088).
+    /// order, checks the role written for each against the role the table declares
+    /// (REQ-OWN-0088), analyses each argument, and then requires the role of every participant
+    /// given without one (REQ-OWN-0090), so that an error of the argument itself, such as a use
+    /// after a move, keeps its place.
     pub(super) fn bind_intrinsic_arguments<'a>(
-        &self,
+        &mut self,
         callee: &str,
         arguments: &'a [Argument],
         span: SourceSpan,
@@ -27,7 +29,15 @@ impl Analyzer {
             arguments.iter().collect()
         };
         for ((argument, parameter), role) in bound.iter().zip(spec.parameters).zip(spec.roles) {
-            check_written_intrinsic_role(callee, parameter, role.as_ref(), argument)?;
+            self.check_written_intrinsic_role(callee, parameter, role.as_ref(), argument)?;
+        }
+        for argument in &bound {
+            self.visit_expression(&argument.expression)?;
+        }
+        for ((argument, parameter), role) in bound.iter().zip(spec.parameters).zip(spec.roles) {
+            if role.is_some() && !self.scalar_value_fits(role.as_ref(), argument) {
+                self.reject_unwritten_participant_role(callee, parameter, argument)?;
+            }
         }
         Ok(bound)
     }
@@ -112,34 +122,42 @@ impl Analyzer {
             span,
         })
     }
-}
 
-/// REQ-OWN-0088: an intrinsic is a verb, and the role written at its call is the role the
-/// intrinsic table declares for the parameter (BUG-0265), checked as for a user verb (E1016). A
-/// participant offered in another role, such as a buffer written `ins` or `dat` where the
-/// intrinsic only observes it (`abs`), is rejected. A parameter without a role takes a scalar,
-/// which is a value (ADR-0126): written without a role, or as `abs`, `erg` or `dat`, it is a read
-/// of the value (REQ-COPY-0018); `ins` would ask the intrinsic to update the caller's binding in
-/// place, which no intrinsic does. An unwritten role keeps the checks of each intrinsic.
-pub(super) fn check_written_intrinsic_role(
-    callee: &str,
-    parameter: &str,
-    declared: Option<&Role>,
-    argument: &Argument,
-) -> Result<(), SemanticError> {
-    let fits = match (argument.role.as_ref(), declared) {
-        (None, _) => true,
-        (Some(written), Some(declared)) => written == declared,
-        (Some(written), None) => *written != Role::Ins,
-    };
-    if fits {
-        return Ok(());
+    /// REQ-OWN-0088: an intrinsic is a verb, and the role written at its call is the role the
+    /// intrinsic table declares for the parameter (BUG-0265), checked as for a user verb (E1016). A
+    /// participant offered in another role, such as a buffer written `ins` or `dat` where the
+    /// intrinsic only observes it (`abs`), is rejected. A parameter without a role takes a scalar,
+    /// which is a value (ADR-0126): written without a role, or as `abs`, `erg` or `dat`, it is a read
+    /// of the value (REQ-COPY-0018); `ins` would ask the intrinsic to update the caller's binding in
+    /// place, which no intrinsic does. REQ-COPY-0028: a scalar given to a parameter that observes
+    /// it, such as the value of `copy`, is a value too, and `abs`, `erg` or `dat` written for it
+    /// reads it.
+    pub(super) fn check_written_intrinsic_role(
+        &self,
+        callee: &str,
+        parameter: &str,
+        declared: Option<&Role>,
+        argument: &Argument,
+    ) -> Result<(), SemanticError> {
+        if self.scalar_value_fits(declared, argument)
+            || Self::observed_string_literal_fits(declared, argument)
+        {
+            return Ok(());
+        }
+        let fits = match (argument.role.as_ref(), declared) {
+            (None, _) => true,
+            (Some(written), Some(declared)) => written == declared,
+            (Some(written), None) => *written != Role::Ins,
+        };
+        if fits {
+            return Ok(());
+        }
+        Err(SemanticError {
+            kind: SemanticErrorKind::InvalidArgumentRole {
+                callee: callee.to_owned(),
+                parameter: parameter.to_owned(),
+            },
+            span: expression_span(&argument.expression),
+        })
     }
-    Err(SemanticError {
-        kind: SemanticErrorKind::InvalidArgumentRole {
-            callee: callee.to_owned(),
-            parameter: parameter.to_owned(),
-        },
-        span: expression_span(&argument.expression),
-    })
 }

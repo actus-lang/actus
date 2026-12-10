@@ -24,7 +24,8 @@ one safe result.
 resolved parameter role is `abs` or `ins`:
 
 1. [REQ-VIEW-0083] An omitted role for an `abs` parameter is inferred only when the expression
-   is a readable `abs` binding and passes the existing read-only validation.
+   is a readable `abs` binding of a scalar type and passes the existing read-only validation
+   (changed on 2026-12-10 by ADR-0151; see the note below).
 2. [REQ-VIEW-0084] An omitted role for an `ins` parameter is inferred only when the expression
    is an `ins` binding with an active mutable ownership state and passes the
    existing exclusive-loan validation.
@@ -46,6 +47,22 @@ The AST keeps the parsed role and role span. Semantic analysis creates a
 resolved argument view for validation and records whether each call argument
 was explicit or inferred in the semantic model. Native lowering consumes the
 resolved call contract and does not perform role inference itself.
+
+### 2026-12-10: a view of a participant is not inferred (ADR-0151)
+
+REQ-VIEW-0083 inferred an omitted `abs` for a readable `abs` binding of any
+type, against REQ-OWN-0061, which never infers for buffers and aggregates. A
+view of a buffer passed on to a local verb, `relay(b: b)`, compiled without its
+role.
+
+REQ-VIEW-0083 is changed: an omitted `abs` is inferred only for a readable
+`abs` binding of a scalar type. A view of a participant writes its role
+(REQ-OWN-0089).
+
+A scalar needs no role at all now (REQ-COPY-0028), so the inference only records
+the resolved role for a scalar view. The rule "Scalar `abs` calls compile with
+the role omitted" of the acceptance evidence holds for every scalar argument,
+not only for an `abs` binding.
 
 ## Source and tooling contract
 

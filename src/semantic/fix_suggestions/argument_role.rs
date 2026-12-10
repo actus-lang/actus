@@ -17,7 +17,8 @@ use super::suggestion::{SuggestedEdit, SuggestedFix, SuggestionApplicability};
 /// offered as an owner. Changing who owns a value changes the program, so the
 /// fix is `Review`, except for an omitted `erg` or `dat`: the compiler already
 /// executes that role, so writing it changes nothing but the source and the
-/// fix is `Safe` (REQ-OWN-0078).
+/// fix is `Safe` (REQ-OWN-0078). An omitted `abs` is `Safe` for the same reason
+/// (REQ-OWN-0089, REQ-DIAG-0028).
 pub(super) fn use_declared_role(
     error_span: SourceSpan,
     callee: &str,
@@ -25,12 +26,10 @@ pub(super) fn use_declared_role(
     programs: &[&Program],
     tokens: &FileTokens,
 ) -> Option<SuggestedFix> {
-    let declared = find_verb(programs, callee)?
-        .params
-        .iter()
-        .find(|candidate| candidate.name == parameter)?
-        .role
-        .clone();
+    let Some(verb) = find_verb(programs, callee) else {
+        return use_intrinsic_role(error_span, callee, parameter, tokens);
+    };
+    let declared = verb.params.iter().find(|candidate| candidate.name == parameter)?.role.clone();
     let value = tokens.starting_at(error_span.start)?;
     let (root, last) = argument_path(tokens, value)?;
     if !matches!(tokens.kind(last + 1)?, TokenKind::Comma | TokenKind::RightParen) {
@@ -52,12 +51,59 @@ pub(super) fn use_declared_role(
         None if matches!(declared, Role::Dat | Role::Erg) => {
             (insertion(tokens, value, keyword)?, SuggestionApplicability::Safe)
         }
+        // A participant given to an `abs` parameter writes its role; the call observed it
+        // before the rule, so writing `abs` changes only the source.
+        None if declared == Role::Abs => {
+            (insertion(tokens, value, keyword)?, SuggestionApplicability::Safe)
+        }
         None if plain && declared == Role::Ins => {
             (insertion(tokens, value, keyword)?, SuggestionApplicability::Review)
         }
         _ => return None,
     };
     Some(SuggestedFix { title: format!("use `{keyword}`"), applicability, edits: vec![edit] })
+}
+
+/// The fix that writes the role an intrinsic declares for a participant the
+/// call gave without one (ADR-0151): the intrinsic table's role, and `abs` for
+/// the `String` or `Buffer` a console call writes. The intrinsic already
+/// executed that role, so writing it changes nothing but the source and the
+/// fix is `Safe` (REQ-OWN-0090, REQ-DIAG-0028).
+fn use_intrinsic_role(
+    error_span: SourceSpan,
+    callee: &str,
+    parameter: &str,
+    tokens: &FileTokens,
+) -> Option<SuggestedFix> {
+    use crate::ast::IntrinsicKind;
+    let kind = crate::ast::lookup_call_intrinsic(callee)?;
+    let declared = if matches!(
+        kind,
+        IntrinsicKind::Print
+            | IntrinsicKind::Eprint
+            | IntrinsicKind::Println
+            | IntrinsicKind::Eprintln
+    ) {
+        Role::Abs
+    } else {
+        let spec = kind.spec();
+        let index = spec.parameters.iter().position(|name| *name == parameter)?;
+        spec.roles.get(index)?.clone()?
+    };
+    let value = tokens.starting_at(error_span.start)?;
+    let (_, last) = argument_path(tokens, value)?;
+    if !matches!(tokens.kind(last + 1)?, TokenKind::Comma | TokenKind::RightParen) {
+        return None;
+    }
+    if written_role(tokens, value.checked_sub(1)?).is_some() {
+        return None;
+    }
+    let keyword = keyword(&declared);
+    Some(SuggestedFix {
+        title: format!("use `{keyword}`"),
+        applicability: SuggestionApplicability::Safe,
+        edits: vec![insertion(tokens, value, keyword)?],
+    })
 }
 
 /// The edit that writes `keyword` and a space in front of token `value`.
