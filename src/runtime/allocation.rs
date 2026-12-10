@@ -4,29 +4,6 @@ use super::contract::ABI_STATUS_FAILURE;
 use super::types::{ActusBuffer, BufferHandle, restore_buffer};
 
 #[unsafe(no_mangle)]
-pub extern "C" fn actus_enum_allocate(size: usize) -> *mut u8 {
-    let Ok(layout) = std::alloc::Layout::from_size_align(size, 8) else {
-        return std::ptr::null_mut();
-    };
-    unsafe { std::alloc::alloc_zeroed(layout) }
-}
-
-/// Releases storage returned by [`actus_enum_allocate`].
-///
-/// # Safety
-///
-/// `pointer` must be null or a live allocation returned by
-/// [`actus_enum_allocate`] with the same `size`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn actus_enum_drop(pointer: *mut u8, size: usize) {
-    if pointer.is_null() {
-        return;
-    }
-    let Ok(layout) = std::alloc::Layout::from_size_align(size, 8) else { return };
-    unsafe { std::alloc::dealloc(pointer, layout) };
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn actus_aggregate_allocate(size: usize, alignment: usize) -> *mut u8 {
     let Ok(layout) = std::alloc::Layout::from_size_align(size, alignment) else {
         return std::ptr::null_mut();

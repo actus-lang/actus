@@ -6,11 +6,11 @@ native provider. Actus code cannot construct it from an integer, inspect the
 native pointer, or perform pointer arithmetic. Each read supplies the concrete
 target size and alignment to the runtime, and the runtime validates the
 provider descriptor, checked offset, bounds, and alignment before executing
-one native volatile load. The addressed object is never allocated; the typed
-`Result` representation uses the runtime's standard enum-result allocation
-boundary and carries the `volatile` effect. Stores additionally require a
-distinct writable descriptor, an exclusive `ins` loan, and the
-`volatile.write` capability.
+one native volatile load. The addressed object is never allocated, and the
+runtime writes the typed `Result` into the caller's frame, so a read or a store
+allocates nothing; each operation carries the `volatile` effect. Stores
+additionally require a distinct writable descriptor, an exclusive `ins` loan,
+and the `volatile.write` capability.
 """
 meta effect("volatile")
 unsafe extern "C" verb actus_volatile_read_u8[T](
@@ -156,8 +156,8 @@ the device and must not be removed, merged, or replaced by an ordinary memory
 load. It performs no pointer arithmetic in Actus, no allocation for the
 addressed object, no ownership transfer, and no write. Invalid descriptors or
 layout, overflow, out-of-bounds offsets, and misalignment return a typed
-`VolatileError` without issuing a load; allocation failure while constructing
-the standard `Result` value is also reported through that error type.
+`VolatileError` without issuing a load. The runtime writes the `Result` into
+the caller's frame and allocates nothing for it.
 """
 meta effect("volatile")
 open verb volatile_read_u8[T, OFFSET: Usize](
@@ -307,8 +307,8 @@ bounds, and final access alignment before issuing exactly one volatile store.
 The call is device-observable, requires `volatile.write`, and cannot fall back
 to an ordinary store or retain the address after the `ins` loan ends. Invalid
 permission, layout, bounds, offset, or alignment returns `Err` with
-`VolatileError` and performs no store; Result allocation failure is reported
-through the same typed error.
+`VolatileError` and performs no store. The `Result` is written into the
+caller's frame without an allocation.
 """
 meta effect("volatile")
 meta capability("volatile.write")
@@ -335,8 +335,8 @@ integer-to-address conversion, pointer arithmetic, serialization, or hidden
 cleanup. The current contract guarantees device ordering only, requires the
 `volatile` effect plus `volatile.write`, and fails closed before any store when
 permission, layout, bounds, offset, or alignment validation fails. Such a
-failure returns `Err(VolatileError)` without writing; Result allocation failure
-is also returned through the typed error.
+failure returns `Err(VolatileError)` without writing. The `Result` is written
+into the caller's frame without an allocation.
 """
 meta effect("volatile")
 meta capability("volatile.write")

@@ -1,20 +1,18 @@
 use std::collections::BTreeMap;
 use std::ffi::CString;
 
-use llvm_sys::core::{LLVMBuildCall2, LLVMBuildMemMove, LLVMConstInt, LLVMSetAlignment};
+use llvm_sys::core::LLVMBuildCall2;
 use llvm_sys::prelude::{LLVMBuilderRef, LLVMValueRef};
 
 use super::super::{BackendEmitError, BackendValueId};
 use super::declarations::FunctionDeclaration;
 
-struct CallResultContext<'a> {
-    context: llvm_sys::prelude::LLVMContextRef,
-    builder: LLVMBuilderRef,
-    declarations: &'a BTreeMap<String, FunctionDeclaration>,
-}
-
+/// Calls `callee`. A callee that returns an aggregate or an enum, an Actus
+/// verb or a C function alike, writes it into a slot of this frame passed as
+/// the hidden first argument, and the result is the address of that slot.
+///
+/// REQ-CG-0032, REQ-FFI-0001
 pub(super) fn emit_call(
-    context: llvm_sys::prelude::LLVMContextRef,
     builder: LLVMBuilderRef,
     callee: &str,
     argument_ids: &[BackendValueId],
@@ -30,20 +28,12 @@ pub(super) fn emit_call(
     let mut arguments = collect_arguments(callee, argument_ids, values)?;
     let return_slot = prepare_return_slot(builder, declaration, result, &mut arguments)?;
     let call = build_call(builder, declaration, result, &mut arguments)?;
-    record_call_result(
-        CallResultContext { context, builder, declarations },
-        declaration,
-        result,
-        return_slot,
-        call,
-        values,
-    )
+    record_call_result(declaration, result, return_slot, call, values)
 }
 
 /// REQ-CG-0012: calls `function` with the ABI of the declaration of `callee`,
 /// whose receiver is `data`, followed by the lowered `argument_ids`.
 pub(super) fn emit_indirect_call(
-    context: llvm_sys::prelude::LLVMContextRef,
     builder: LLVMBuilderRef,
     (callee, function, data): (&str, LLVMValueRef, LLVMValueRef),
     argument_ids: &[BackendValueId],
@@ -61,14 +51,7 @@ pub(super) fn emit_indirect_call(
     let return_slot = prepare_return_slot(builder, declaration, result, &mut arguments)?;
     let indirect = FunctionDeclaration { value: function, ..declaration };
     let call = build_call(builder, indirect, result, &mut arguments)?;
-    record_call_result(
-        CallResultContext { context, builder, declarations },
-        declaration,
-        result,
-        return_slot,
-        call,
-        values,
-    )
+    record_call_result(declaration, result, return_slot, call, values)
 }
 
 fn validate_argument_count(
@@ -147,7 +130,6 @@ fn build_call(
 }
 
 fn record_call_result(
-    result_context: CallResultContext<'_>,
     declaration: FunctionDeclaration,
     result: Option<BackendValueId>,
     return_slot: Option<LLVMValueRef>,
@@ -159,10 +141,6 @@ fn record_call_result(
         values.insert(result, call);
         return Ok(());
     }
-    if declaration.runtime_pointer_return {
-        record_runtime_pointer_result(&result_context, declaration, result, call, values)?;
-        return Ok(());
-    }
     if let Some(slot) = return_slot {
         values.insert(result, slot);
     } else if declaration.returns_void {
@@ -171,96 +149,4 @@ fn record_call_result(
         values.insert(result, call);
     }
     Ok(())
-}
-
-fn record_runtime_pointer_result(
-    result_context: &CallResultContext<'_>,
-    declaration: FunctionDeclaration,
-    result: BackendValueId,
-    call: LLVMValueRef,
-    values: &mut BTreeMap<BackendValueId, LLVMValueRef>,
-) -> Result<(), BackendEmitError> {
-    let (size, alignment) = runtime_result_layout(declaration)?;
-    let value = allocate_runtime_result(result_context, declaration, result)?;
-    copy_runtime_result(result_context, value, call, size, alignment)?;
-    release_runtime_result(result_context, call, size)?;
-    values.insert(result, value);
-    Ok(())
-}
-
-fn runtime_result_layout(declaration: FunctionDeclaration) -> Result<(u32, u32), BackendEmitError> {
-    let size = declaration.runtime_return_size.ok_or_else(|| {
-        BackendEmitError("LLVM runtime result has no known storage size".to_owned())
-    })?;
-    let alignment = declaration
-        .return_alignment
-        .ok_or_else(|| BackendEmitError("LLVM runtime result has no known alignment".to_owned()))?;
-    Ok((size, alignment))
-}
-
-fn allocate_runtime_result(
-    result_context: &CallResultContext<'_>,
-    declaration: FunctionDeclaration,
-    result: BackendValueId,
-) -> Result<LLVMValueRef, BackendEmitError> {
-    let slot_name = CString::new(format!("runtime.result{}", result.0))
-        .map_err(|_| BackendEmitError("LLVM runtime result name contains NUL".to_owned()))?;
-    crate::codegen::llvm::memory::entry_slot(
-        result_context.builder,
-        declaration.return_type,
-        &slot_name,
-    )
-}
-
-fn copy_runtime_result(
-    result_context: &CallResultContext<'_>,
-    value: LLVMValueRef,
-    call: LLVMValueRef,
-    size: u32,
-    alignment: u32,
-) -> Result<(), BackendEmitError> {
-    unsafe { LLVMSetAlignment(value, alignment) };
-    let copied = unsafe {
-        LLVMBuildMemMove(
-            result_context.builder,
-            value,
-            alignment,
-            call,
-            alignment,
-            LLVMConstInt(
-                llvm_sys::core::LLVMInt64TypeInContext(result_context.context),
-                u64::from(size),
-                0,
-            ),
-        )
-    };
-    (!copied.is_null())
-        .then_some(())
-        .ok_or_else(|| BackendEmitError("LLVM failed to copy runtime result".to_owned()))
-}
-
-fn release_runtime_result(
-    result_context: &CallResultContext<'_>,
-    call: LLVMValueRef,
-    size: u32,
-) -> Result<(), BackendEmitError> {
-    let enum_drop =
-        result_context.declarations.get(crate::runtime::ENUM_DROP_SYMBOL).copied().ok_or_else(
-            || BackendEmitError("LLVM runtime result cleanup bridge is unavailable".to_owned()),
-        )?;
-    let integer_type = unsafe { llvm_sys::core::LLVMInt64TypeInContext(result_context.context) };
-    let mut arguments = [call, unsafe { LLVMConstInt(integer_type, u64::from(size), 0) }];
-    let cleanup = unsafe {
-        LLVMBuildCall2(
-            result_context.builder,
-            enum_drop.function_type,
-            enum_drop.value,
-            arguments.as_mut_ptr(),
-            arguments.len() as u32,
-            c"".as_ptr(),
-        )
-    };
-    (!cleanup.is_null())
-        .then_some(())
-        .ok_or_else(|| BackendEmitError("LLVM failed to release runtime result".to_owned()))
 }

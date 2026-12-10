@@ -133,7 +133,6 @@ fn emit_dynamic_instruction(
             })?;
             let (data, function) = super::dynamic::load_target(&emission, record, *slot)?;
             emit_indirect_call(
-                context.context,
                 context.builder,
                 (callee.as_str(), function, data),
                 arguments,
@@ -171,7 +170,6 @@ fn emit_terminal_instruction(
         }
         BackendInstruction::Call { callee, arguments, result, .. } => {
             emit_call(
-                context.context,
                 context.builder,
                 callee.as_str(),
                 arguments,

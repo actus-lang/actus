@@ -91,7 +91,6 @@ fn llvm_zero_float_policy_rejects_generated_float_ir() {
                 ty: BackendValueType::Integer { signed: true, width: 32 },
                 passing: BackendReturnMode::Direct,
             },
-            runtime_pointer_return: false,
         }],
         functions: Vec::new(),
         ..Default::default()

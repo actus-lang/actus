@@ -143,11 +143,19 @@ stored like any by-value participant (REQ-CG-0031). `Option[abs T]` and
 in a block that no owner names.
 
 [REQ-FFI-0001] The C function behind an `unsafe extern "C"` verb that returns
-an enum, an array, a pack, a struct or a `Region` writes its result into a
-result slot that the caller provides, passed as a hidden first argument as for
-a returned struct (ADR-0031), and returns nothing else. The runtime symbols
-`actus_enum_allocate` and `actus_enum_drop` are removed, and so is the result
-slab of the freestanding target support (ADR-0077).
+an aggregate (a declared enum, `Option[T]`, `Result[T, E]`, an array, a pack or
+a struct) writes its result into a result slot that the caller provides,
+passed as a hidden first argument as for a returned struct (ADR-0031), and
+returns nothing else. A handle, such as `Region[T]`, is one pointer and is
+returned directly. The runtime symbols `actus_enum_allocate` and
+`actus_enum_drop` are removed, and so is the result slab of the freestanding
+target support (ADR-0077).
+
+2026-12-10, amendment of REQ-FFI-0001: the first text also sent a returned
+`Region` through the slot. A `Region[T]` is a handle, one pointer, like
+`Buffer`; returning it directly hands the same participant to the caller
+without a second storage, so handles return directly and aggregates through
+the caller's slot. No standard-library bridge returns a bare `Region`.
 
 ### What this retires
 

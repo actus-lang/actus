@@ -31,7 +31,6 @@ fn emit_runtime_status_bridge(
             ty: return_type,
             passing: BackendReturnMode::Direct,
         },
-        runtime_pointer_return: false,
     };
     let function = BackendFunction {
         symbol: SymbolIdentity::new("runtime_test", SymbolKind::Verb, "call_status")

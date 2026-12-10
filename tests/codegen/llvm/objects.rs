@@ -613,7 +613,6 @@ module asm ".syntax unified\0A.cpu cortex-m7\0A.thumb\0A.section .text.Reset_Han
                 ty: integer,
                 passing: BackendReturnMode::Direct,
             },
-            runtime_pointer_return: false,
         }],
         functions: vec![BackendFunction {
             symbol: SymbolIdentity::new("arm", SymbolKind::Verb, "boot")
@@ -1346,7 +1345,7 @@ fn compares_llvm_and_cranelift_on_runtime_cleanup_order_fixture() {
     let shim_source = root.join("entry.c");
     fs::write(
         &shim_source,
-        "#include <stdint.h>\nstatic int order; static int status; static void *expected_buffer; static void *expected_region; static void *expected_enum; static uint64_t expected_enum_size; void actus_buffer_drop(void *value) { if (value == expected_buffer) order = order * 10 + 1; else order = -1; } int32_t actus_region_drop(void *value) { if (value == expected_region) { order = order * 10 + 2; status = 0; } else { order = -1; status = -1; } return status; } void actus_enum_drop(void *value, uint64_t size) { if (value == expected_enum && size == expected_enum_size) order = order * 10 + 3; else order = -1; } extern void test__verb_cleanup(void *, void *, void *); int main(void) { uint64_t buffer = 1; uint64_t region = 2; uint64_t enum_value[2] = { 3, 4 }; expected_buffer = &buffer; expected_region = &region; expected_enum = enum_value; expected_enum_size = sizeof(enum_value); test__verb_cleanup(&buffer, &region, enum_value); return order == 123 && status == 0 ? 0 : 1; }\n",
+        "#include <stdint.h>\nstatic int order; static int status; static void *expected_buffer; static void *expected_region; static void *expected_secret; static uint64_t expected_secret_size; void actus_buffer_drop(void *value) { if (value == expected_buffer) order = order * 10 + 1; else order = -1; } int32_t actus_region_drop(void *value) { if (value == expected_region) { order = order * 10 + 2; status = 0; } else { order = -1; status = -1; } return status; } void actus_secure_zero(void *value, uint64_t size) { if (value == expected_secret && size == expected_secret_size) order = order * 10 + 3; else order = -1; } extern void test__verb_cleanup(void *, void *, void *); int main(void) { uint64_t buffer = 1; uint64_t region = 2; uint64_t secret[2] = { 3, 4 }; expected_buffer = &buffer; expected_region = &region; expected_secret = secret; expected_secret_size = sizeof(secret); test__verb_cleanup(&buffer, &region, secret); return order == 123 && status == 0 ? 0 : 1; }\n",
     )
     .expect("cleanup parity entry shim should be written");
     let shim_object = root.join("entry.o");
@@ -1383,9 +1382,9 @@ fn compares_llvm_and_cranelift_on_runtime_cleanup_order_fixture() {
         field: None,
         performance_symbol: None,
     };
-    let enum_descriptor = BackendCleanupResolvedDescriptor {
+    let secret_descriptor = BackendCleanupResolvedDescriptor {
         descriptor: actus::codegen::BackendCleanupBridgeDescriptor {
-            bridge: BackendCleanupBridge::EnumDrop { size: 16 },
+            bridge: BackendCleanupBridge::SecureZero { size: 16 },
             argument: BackendCleanupArgument::Address,
             result: BackendCleanupResult::Ignored,
         },
@@ -1395,13 +1394,13 @@ fn compares_llvm_and_cranelift_on_runtime_cleanup_order_fixture() {
     };
     buffer_descriptor.validate().expect("buffer descriptor should validate");
     region_descriptor.validate().expect("region descriptor should validate");
-    enum_descriptor.validate().expect("enum descriptor should validate");
+    secret_descriptor.validate().expect("secret descriptor should validate");
     let module = BackendModule {
         externals: Vec::new(),
         functions: vec![BackendFunction {
             symbol,
             hosted_entry_return: false,
-            parameters: vec![parameter("buffer"), parameter("region"), parameter("enum_value")],
+            parameters: vec![parameter("buffer"), parameter("region"), parameter("secret")],
             return_value: BackendReturn {
                 role: None,
                 ty: BackendValueType::Unit,
@@ -1431,9 +1430,9 @@ fn compares_llvm_and_cranelift_on_runtime_cleanup_order_fixture() {
                     BackendInstruction::Cleanup {
                         action: LoweredCleanupInstruction::DropBinding {
                             binding_index: 2,
-                            name: "enum_value".to_owned(),
+                            name: "secret".to_owned(),
                         },
-                        operand: Some(enum_descriptor.operand(BackendValueId(2))),
+                        operand: Some(secret_descriptor.operand(BackendValueId(2))),
                         span: actus::lexer::SourceSpan::new(2, 3),
                     },
                     BackendInstruction::Return {

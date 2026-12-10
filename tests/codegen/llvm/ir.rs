@@ -447,7 +447,6 @@ fn declares_and_calls_a_neutral_external_runtime_symbol() {
             ty: BackendValueType::Unit,
             passing: BackendReturnMode::Direct,
         },
-        runtime_pointer_return: false,
     };
     let function = BackendFunction {
         symbol: SymbolIdentity::new("test", SymbolKind::Verb, "runtime_call")
@@ -760,9 +759,9 @@ fn emits_region_runtime_cleanup_bridge_call() {
 }
 
 #[test]
-fn emits_target_width_enum_runtime_cleanup_bridge_call() {
+fn emits_target_width_sized_runtime_cleanup_bridge_call() {
     let symbol =
-        SymbolIdentity::new("test", SymbolKind::Verb, "enum_cleanup").expect("valid symbol");
+        SymbolIdentity::new("test", SymbolKind::Verb, "sized_cleanup").expect("valid symbol");
     let function = BackendFunction {
         symbol,
         hosted_entry_return: false,
@@ -792,7 +791,7 @@ fn emits_target_width_enum_runtime_cleanup_bridge_call() {
                         layout: BackendLayout { size: 24, alignment: 8 },
                         field: None,
                         performance_symbol: None,
-                        bridge: BackendCleanupBridge::EnumDrop { size: 24 },
+                        bridge: BackendCleanupBridge::SecureZero { size: 24 },
                         argument: BackendCleanupArgument::Address,
                         result: BackendCleanupResult::Ignored,
                     }),
@@ -812,9 +811,9 @@ fn emits_target_width_enum_runtime_cleanup_bridge_call() {
         functions: vec![function],
         ..Default::default()
     })
-    .expect("enum cleanup bridge should lower to an LLVM call");
-    assert!(ir.contains("declare void @actus_enum_drop(ptr, i64)"));
-    assert!(ir.contains("call void @actus_enum_drop(ptr %0, i64 24)"));
+    .expect("sized cleanup bridge should lower to an LLVM call");
+    assert!(ir.contains("declare void @actus_secure_zero(ptr, i64)"));
+    assert!(ir.contains("call void @actus_secure_zero(ptr %0, i64 24)"));
 }
 
 #[test]

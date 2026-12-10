@@ -62,14 +62,7 @@ fn declare_module_functions(
     let mut declarations = BTreeMap::new();
     declare_external_functions(context, module, backend_module, &mut declarations)?;
     let bridges = cleanup_bridges(backend_module);
-    declare_cleanup_functions(
-        context,
-        module,
-        backend_module,
-        &bridges,
-        pointer_width,
-        &mut declarations,
-    )?;
+    declare_cleanup_functions(context, module, &bridges, pointer_width, &mut declarations)?;
     declare_aggregate_allocator_if_needed(
         context,
         module,
@@ -94,7 +87,6 @@ fn declare_external_functions(
             external.symbol.as_str(),
             &external.parameters,
             &external.return_value,
-            external.runtime_pointer_return,
             false,
         )?;
         declarations.insert(external.symbol.as_str().to_owned(), declaration);
@@ -105,23 +97,10 @@ fn declare_external_functions(
 fn declare_cleanup_functions(
     context: LLVMContextRef,
     module: LLVMModuleRef,
-    backend_module: &BackendModule,
     bridges: &[BackendCleanupBridge],
     pointer_width: u8,
     declarations: &mut BTreeMap<String, FunctionDeclaration>,
 ) -> Result<(), BackendEmitError> {
-    if (backend_module.externals.iter().any(|external| external.runtime_pointer_return)
-        || bridges.iter().any(|bridge| matches!(bridge, BackendCleanupBridge::RegionDrop)))
-        && !declarations.contains_key(crate::runtime::ENUM_DROP_SYMBOL)
-    {
-        let declaration = declare_cleanup_bridge(
-            context,
-            module,
-            BackendCleanupBridge::EnumDrop { size: 0 },
-            pointer_width,
-        )?;
-        declarations.insert(crate::runtime::ENUM_DROP_SYMBOL.to_owned(), declaration);
-    }
     for bridge in bridges {
         let symbol = cleanup_bridge_symbol(*bridge);
         if declarations.contains_key(symbol) {
@@ -169,7 +148,6 @@ fn declare_aggregate_allocator_if_needed(
         &parameters,
         &return_value,
         false,
-        false,
     )?;
     declarations.insert(crate::runtime::AGGREGATE_ALLOCATE_SYMBOL.to_owned(), declaration);
     Ok(())
@@ -200,7 +178,6 @@ fn declare_backend_functions(
             function.symbol.as_str(),
             &function.parameters,
             &function.return_value,
-            false,
             function.hosted_entry_return,
         )?;
         declarations.insert(function.symbol.as_str().to_owned(), declaration);
@@ -239,7 +216,6 @@ fn cleanup_bridge_symbol(bridge: BackendCleanupBridge) -> &'static str {
     match bridge {
         BackendCleanupBridge::BufferDrop => crate::runtime::BUFFER_DROP_SYMBOL,
         BackendCleanupBridge::RegionDrop => crate::runtime::REGION_DROP_SYMBOL,
-        BackendCleanupBridge::EnumDrop { .. } => crate::runtime::ENUM_DROP_SYMBOL,
         BackendCleanupBridge::AggregateDrop { .. } => crate::runtime::AGGREGATE_DROP_SYMBOL,
         BackendCleanupBridge::SecureZero { .. } => crate::runtime::SECURE_ZERO_SYMBOL,
         BackendCleanupBridge::PerformanceDrop => "",

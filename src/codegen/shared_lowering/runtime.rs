@@ -42,7 +42,6 @@ fn append_print_externals(
                 ty: BackendValueType::Integer { signed: true, width: 32 },
                 passing: super::BackendReturnMode::Direct,
             },
-            runtime_pointer_return: false,
         });
     }
     Ok(())
@@ -163,7 +162,6 @@ fn append_flush_external(
             ty: BackendValueType::Integer { signed: true, width: 32 },
             passing: BackendReturnMode::Direct,
         },
-        runtime_pointer_return: false,
     });
     Ok(())
 }
@@ -201,7 +199,6 @@ fn append_format_externals(
                 ty: BackendValueType::Integer { signed: true, width: 32 },
                 passing: BackendReturnMode::Direct,
             },
-            runtime_pointer_return: false,
         });
     }
     Ok(())
@@ -247,7 +244,6 @@ pub(crate) fn append_performance_externals(
         {
             if existing.parameters != external.parameters
                 || existing.return_value != external.return_value
-                || existing.runtime_pointer_return != external.runtime_pointer_return
             {
                 return Err(BackendContractError::InvalidExternalSymbol);
             }
@@ -300,7 +296,6 @@ pub(crate) fn append_buffer_drop_external(
             ty: BackendValueType::Unit,
             passing: BackendReturnMode::Direct,
         },
-        runtime_pointer_return: false,
     });
     Ok(())
 }
@@ -320,6 +315,5 @@ fn buffer_allocate_external() -> Result<BackendExternal, BackendContractError> {
             ty: BackendValueType::Pointer,
             passing: super::BackendReturnMode::Direct,
         },
-        runtime_pointer_return: false,
     })
 }

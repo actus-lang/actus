@@ -18,10 +18,8 @@ pub(super) struct Declaration {
     pub(super) parameter_types: Vec<Vec<Type>>,
     pub(super) return_fragments: usize,
     pub(super) return_slot: Option<crate::codegen::BackendLayout>,
-    pub(super) runtime_pointer_return: bool,
     pub(super) niche_pointer_return: bool,
     pub(super) borrowed_view_return: bool,
-    pub(super) runtime_result_layout: Option<crate::codegen::BackendLayout>,
 }
 
 type NativeValue = cranelift_codegen::ir::Value;
@@ -54,9 +52,8 @@ pub(super) fn declaration(
             .iter()
             .map(|parameter| super::contract::parameter_types(module, parameter))
             .collect::<Result<_, _>>()?,
-        return_fragments: return_fragment_count(return_value, false)?,
+        return_fragments: return_fragment_count(return_value)?,
         return_slot,
-        runtime_pointer_return: false,
         niche_pointer_return: matches!(
             return_value.ty,
             BackendValueType::NichePointerOption { .. }
@@ -65,30 +62,7 @@ pub(super) fn declaration(
             return_value.ty,
             BackendValueType::NichePointerOption { payload_layout: Some(_), .. }
         ),
-        runtime_result_layout: None,
     })
-}
-
-pub(super) fn runtime_declaration(
-    module: &ObjectModule,
-    id: cranelift_module::FuncId,
-    external: &crate::codegen::BackendExternal,
-) -> Result<Declaration, BackendEmitError> {
-    let mut declaration = declaration(module, id, &external.parameters, &external.return_value)?;
-    declaration.runtime_pointer_return = external.runtime_pointer_return;
-    if external.runtime_pointer_return {
-        let caller_owned_return_slot =
-            matches!(external.return_value.ty, BackendValueType::NichePointerOption { .. });
-        if !caller_owned_return_slot {
-            declaration.return_slot = None;
-        }
-        declaration.return_fragments = 1;
-        declaration.runtime_result_layout = match external.return_value.passing {
-            crate::codegen::BackendReturnMode::ReturnSlot { layout } => Some(layout),
-            _ => None,
-        };
-    }
-    Ok(declaration)
 }
 
 fn parameter_fragment_count(
@@ -105,7 +79,6 @@ fn parameter_fragment_count(
 
 fn return_fragment_count(
     return_value: &crate::codegen::BackendReturn,
-    runtime_pointer_return: bool,
 ) -> Result<usize, BackendEmitError> {
     match &return_value.passing {
         crate::codegen::BackendReturnMode::DirectAggregate { abi } => {
@@ -115,16 +88,18 @@ fn return_fragment_count(
         crate::codegen::BackendReturnMode::Direct => {
             Ok(usize::from(!matches!(return_value.ty, BackendValueType::Unit)))
         }
-        crate::codegen::BackendReturnMode::ReturnSlot { .. } => Ok(usize::from(
-            runtime_pointer_return
-                || matches!(
-                    return_value.ty,
-                    BackendValueType::NichePointerOption { payload_layout: Some(_), .. }
-                ),
-        )),
+        crate::codegen::BackendReturnMode::ReturnSlot { .. } => Ok(usize::from(matches!(
+            return_value.ty,
+            BackendValueType::NichePointerOption { payload_layout: Some(_), .. }
+        ))),
     }
 }
 
+/// Calls a function. A callee that returns an aggregate or an enum, an Actus
+/// verb or a C function alike, writes it into a slot of this frame passed as
+/// the hidden first argument, and the result is the address of that slot.
+///
+/// REQ-CG-0032, REQ-FFI-0001
 pub(super) fn lower_call(
     module: &mut ObjectModule,
     builder: &mut FunctionBuilder<'_>,
@@ -157,11 +132,6 @@ pub(super) fn lower_call(
         function_return_slot,
     )?;
     let call = builder.ins().call(reference, &native_arguments);
-    if declaration.runtime_pointer_return {
-        let result = RuntimeResult { call, result: *result, declaration };
-        record_runtime_pointer_result(module, builder, result, declarations, values)?;
-        return Ok(());
-    }
     record_call_results(builder, call, result, return_slot, declaration, values, aggregate_values)?;
     Ok(())
 }
@@ -198,61 +168,6 @@ pub(super) fn prepare_call_arguments(
     arguments.push(address);
     arguments.extend(native_arguments);
     Ok((Some(address), arguments))
-}
-
-struct RuntimeResult<'a> {
-    call: cranelift_codegen::ir::Inst,
-    result: Option<BackendValueId>,
-    declaration: &'a Declaration,
-}
-
-/// Copies a runtime-allocated result into a stack slot and releases the
-/// runtime allocation, as the LLVM backend does.
-fn record_runtime_pointer_result(
-    module: &mut ObjectModule,
-    builder: &mut FunctionBuilder<'_>,
-    runtime: RuntimeResult<'_>,
-    declarations: &BTreeMap<String, Declaration>,
-    values: &mut BTreeMap<BackendValueId, cranelift_codegen::ir::Value>,
-) -> Result<(), BackendEmitError> {
-    let RuntimeResult { call, result, declaration } = runtime;
-    let result = result.ok_or_else(|| {
-        BackendEmitError("Cranelift runtime-pointer call requires a result value".to_owned())
-    })?;
-    let raw =
-        builder.inst_results(call).first().copied().ok_or_else(|| {
-            BackendEmitError("Cranelift runtime result is unavailable".to_owned())
-        })?;
-    if declaration.niche_pointer_return {
-        values.insert(result, raw);
-        return Ok(());
-    }
-    let layout = declaration.runtime_result_layout.ok_or_else(|| {
-        BackendEmitError("Cranelift runtime-pointer result layout is unavailable".to_owned())
-    })?;
-    let slot = create_return_slot(builder, layout)?;
-    let address = builder.ins().stack_addr(module.isa().pointer_type(), slot, 0);
-    let alignment = u8::try_from(layout.alignment).map_err(|_| {
-        BackendEmitError("Cranelift runtime result alignment exceeds u8".to_owned())
-    })?;
-    builder.emit_small_memory_copy(
-        module.isa().frontend_config(),
-        address,
-        raw,
-        u64::from(layout.size),
-        alignment,
-        alignment,
-        false,
-        cranelift_codegen::ir::MemFlagsData::new(),
-    );
-    let enum_drop = declarations.get(crate::runtime::ENUM_DROP_SYMBOL).ok_or_else(|| {
-        BackendEmitError("Cranelift runtime result cleanup bridge is unavailable".to_owned())
-    })?;
-    let enum_drop = module.declare_func_in_func(enum_drop.id, builder.func);
-    let size = builder.ins().iconst(cranelift_codegen::ir::types::I64, i64::from(layout.size));
-    builder.ins().call(enum_drop, &[raw, size]);
-    values.insert(result, address);
-    Ok(())
 }
 
 fn create_return_slot(

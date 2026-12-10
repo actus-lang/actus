@@ -2,8 +2,8 @@
 Typed failures for explicit volatile memory reads and writes.
 
 The error set covers descriptor provenance, target-layout agreement, checked
-offset arithmetic, bounds, alignment, supported width, and runtime allocation
-failure. Native status values are never exposed through the public facade.
+offset arithmetic, bounds, alignment, and supported width. Native status values
+are never exposed through the public facade.
 """
 open enum VolatileError {
     """The opaque descriptor is null, has an invalid marker, or violates its layout contract."""
@@ -20,6 +20,10 @@ open enum VolatileError {
     TypeMismatch,
     """The requested read width is not implemented by the target runtime."""
     UnsupportedWidth,
-    """The runtime could not allocate the typed Result value."""
+    """
+    Kept for source compatibility. The runtime writes every typed `Result`
+    into the caller's frame and allocates nothing for it, so no operation
+    returns this variant.
+    """
     AllocationFailure,
 }

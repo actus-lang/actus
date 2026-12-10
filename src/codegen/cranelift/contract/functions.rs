@@ -31,7 +31,6 @@ pub(super) fn define_function(
         &function.parameters,
         &function.return_value,
         function.hosted_entry_return,
-        false,
     )?;
     let mut function_context = FunctionBuilderContext::new();
     lower_function_body(

@@ -203,7 +203,6 @@ fn append_runtime_external(
             ty: return_type,
             passing: BackendReturnMode::Direct,
         },
-        runtime_pointer_return: false,
     });
     Ok(())
 }
