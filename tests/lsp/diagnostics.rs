@@ -55,7 +55,7 @@ fn lsp_reports_metadata_contract_diagnostics() {
 #[test]
 fn lsp_accepts_effect_contracts_without_erasing_metadata() {
     let uri = "file:///tmp/actus-lsp-effect-metadata.act";
-    let source = "role Writer { meta effect(\"filesystem\") verb write(abs self: Int); }\nmeta effect(\"network\") extern \"C\" verb host() -> Int;\n";
+    let source = "role Writer { meta effect(\"filesystem\") verb write(abs self: Self); }\nmeta effect(\"network\") extern \"C\" verb host() -> Int;\n";
     let messages = [
         json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}),
         json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":uri,"version":1,"text":source}}}),

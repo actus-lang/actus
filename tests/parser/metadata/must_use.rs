@@ -28,7 +28,7 @@ fn must_use_requires_a_return_value() {
 #[test]
 fn parses_must_use_metadata_on_role_methods() {
     let program = parse_source(
-        "role Writer { meta must_use(\"inspect the write result\") verb write(abs self: Int) -> Int; }",
+        "role Writer { meta must_use(\"inspect the write result\") verb write(abs self: Self) -> Int; }",
     );
     let TopLevelDecl::Role(role) = &program.declarations[0] else { panic!("expected role") };
     assert!(
@@ -61,7 +61,7 @@ fn parses_realtime_metadata_and_rejects_duplicates() {
 
 #[test]
 fn parses_realtime_metadata_on_role_methods() {
-    let program = parse_source("role Clock { meta realtime verb tick(abs self: Int) -> Int; }");
+    let program = parse_source("role Clock { meta realtime verb tick(abs self: Self) -> Int; }");
     let TopLevelDecl::Role(role) = &program.declarations[0] else { panic!("expected role") };
     assert!(role.methods[0].metadata.contains(&MetaAttribute::Realtime));
 }

@@ -5,7 +5,7 @@ use actus::parser::parse;
 #[test]
 fn parses_role_method_contracts_with_receiver_roles() {
     let (tokens, errors) =
-        scan("role Writer { verb write(abs self: File, dat bytes: Buffer) -> Int; }");
+        scan("role Writer { verb write(abs self: Self, dat bytes: Buffer) -> Int; }");
     assert!(errors.is_empty(), "unexpected lexer errors: {errors:?}");
     let program = parse(tokens).expect("role declaration should parse");
 
@@ -19,7 +19,7 @@ fn parses_role_method_contracts_with_receiver_roles() {
 #[test]
 fn parses_performance_for_a_target_type() {
     let (tokens, errors) = scan(
-        "role Writer { verb write(abs self: File) -> Int; } perform Writer for File { verb write(abs self: File) -> Int { return 0; } }",
+        "role Writer { verb write(abs self: Self) -> Int; } perform Writer for File { verb write(abs self: File) -> Int { return 0; } }",
     );
     assert!(errors.is_empty(), "unexpected lexer errors: {errors:?}");
     let program = parse(tokens).expect("performance declaration should parse");
@@ -35,7 +35,7 @@ fn parses_performance_for_a_target_type() {
 #[test]
 fn parses_qualified_performance_role_names() {
     let (tokens, errors) = scan(
-        "role Reader { verb read(ins self: File) -> Int; } perform io::Reader for File { verb read(ins self: File) -> Int { return 0; } }",
+        "role Reader { verb read(ins self: Self) -> Int; } perform io::Reader for File { verb read(ins self: File) -> Int { return 0; } }",
     );
     assert!(errors.is_empty(), "unexpected lexer errors: {errors:?}");
     let program = parse(tokens).expect("qualified performance role should parse");
@@ -49,7 +49,7 @@ fn parses_qualified_performance_role_names() {
 #[test]
 fn parses_dynamic_dispatch_parameter_type() {
     let (tokens, errors) = scan(
-        "role Writer { verb write(abs self: File) -> Int; } \
+        "role Writer { verb write(abs self: Self) -> Int; } \
          verb send(abs writer: dynamic Writer, abs bytes: Buffer) -> Int { return 0; }",
     );
     assert!(errors.is_empty(), "unexpected lexer errors: {errors:?}");

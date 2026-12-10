@@ -26,7 +26,7 @@ fn accepted() -> (String, String) {
 /// A verb `seek` that takes `self: A` and a role method `seek` performed for
 /// `B`.
 const SEEK: &str = "struct A { v: Int, } struct B { v: Int, } \
-role Seek { verb seek(abs self: B) -> Int; } ";
+role Seek { verb seek(abs self: Self) -> Int; } ";
 
 /// The call takes the role method of depth 4, which fits the depth 8 of the
 /// verb; the verb's own depth is not the cost of the call.
@@ -43,7 +43,7 @@ fn a_call_of_a_role_method_of_the_verbs_name_costs_the_methods_depth() {
     assert_eq!(diagnostic(&source), accepted());
 }
 
-const STEP: &str = "struct S { v: Int, } role Step { verb first(abs self: S) -> Int; } \
+const STEP: &str = "struct S { v: Int, } role Step { verb first(abs self: Self) -> Int; } \
 perform Step for S { meta bounded(max_call_depth: 8u32) \
 verb first(abs self: S) -> Int { return 1; } } ";
 

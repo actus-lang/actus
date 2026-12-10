@@ -176,6 +176,14 @@ impl TypeNames<'_> {
     ///
     /// REQ-PKG-0048
     fn canonical_type(&self, ty: &TypeName) -> Result<String, Unresolved> {
+        // `Self` in a role declaration is the receiver of whatever type performs the role
+        // (ADR-0014); it names no declaration and is written as it is.
+        let declared = ty.resolved.is_some_and(|identity| {
+            !matches!(identity.identity(), DeclarationIdentity::Unknown { .. })
+        });
+        if ty.name == "Self" && ty.arguments.is_empty() && !declared {
+            return Ok("Self".to_owned());
+        }
         let unresolved = || format!("the type `{ty}` resolves to no declaration");
         let identity = ty.resolved.ok_or_else(unresolved)?;
         let name = match identity.identity() {

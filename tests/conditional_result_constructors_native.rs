@@ -390,7 +390,7 @@ fn assignment_program(declarations: &str, body: &str) -> String {
 fn an_ok_or_err_assigned_to_an_unannotated_binding_is_built_at_its_initializers_type() {
     let wrap = "verb wrap[T](erg item: T) -> Result[T, Int] { return Ok(item); }";
     let loader = "struct Holder { n: Int, } \
-         role Loader { verb load(abs self: Holder) -> Result[Int, Int]; } \
+         role Loader { verb load(abs self: Self) -> Result[Int, Int]; } \
          perform Loader for Holder { \
          verb load(abs self: Holder) -> Result[Int, Int] { return Ok(self.n); } }";
     for (label, declarations, body, expected) in [

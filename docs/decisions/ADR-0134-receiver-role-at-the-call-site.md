@@ -129,6 +129,38 @@ yet: it is implemented in release 0.4.0 (docs/roadmap/release-0.4.0.md). Like
 the other editor decisions (ADR-0019), this behaviour carries no requirement
 identifier.
 
+### 2026-12-10: an intrinsic call checks the written role (bug #265)
+
+REQ-OWN-0079 calls an intrinsic in the one form, and the intrinsic table
+declares the role of each of its parameters (bug #259). The call did not
+compare the written role with the declared one: `buffer_length(buffer: ins
+data)` and `buffer_length(buffer: dat data)` were accepted, while a verb with
+the signature `abs buffer: Buffer` rejects both with `E1016`.
+
+`buffer_length` observes the buffer: before the action `data` is active with
+its owner, during it the action only reads it, and after it `data` is active
+with its owner and unchanged. Written `ins`, the caller lends a participant
+for an update the action never makes; written `dat`, the caller hands over a
+participant that the action neither receives nor releases, so the call reads
+as a move while `data` stays active and is still released by its owner. The
+case ending names a role the verb does not take, and a reader of the call
+learns a wrong state of the participant after the action.
+
+- [REQ-OWN-0088] A role written for an argument of an intrinsic is the role
+  the intrinsic table declares for its parameter, as at the call of a verb
+  (REQ-VIEW-0048); any other written role is rejected with `E1016`, which
+  names the parameter and the intrinsic. `buffer_length`, `crc32`,
+  `crc32_matches`, `validate_fixed_frame` and `copy` observe their buffer or
+  value (`abs`), and `append` is lent its buffer (`ins`). A console call
+  (`print`, `eprint`, `println`, `eprintln`) observes the `String` or `Buffer`
+  it writes (`abs`). A parameter without a role takes a scalar, which is a
+  value (ADR-0126): written without a role, or as `abs`, `erg` or `dat`, it is
+  a read of the value (REQ-COPY-0018) and stays accepted; `ins` would ask the
+  intrinsic to update the caller's binding, which no intrinsic does, and is
+  rejected. An argument written without a role keeps the checks of each
+  intrinsic, and `flush`, `size_of`, `align_of` and the statement `drop` take
+  no argument with a role.
+
 ## Migration
 
 - Actus sources: `actus fix` (ADR-0135) applies the safe fix of E1152 over a

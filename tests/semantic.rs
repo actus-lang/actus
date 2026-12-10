@@ -100,6 +100,8 @@ mod held_fresh_owners;
 mod integer_comparisons;
 #[path = "semantic/integer_operands.rs"]
 mod integer_operands;
+#[path = "semantic/intrinsic_roles.rs"]
+mod intrinsic_roles;
 #[path = "semantic/literal_contexts.rs"]
 mod literal_contexts;
 #[path = "semantic/literal_range.rs"]
@@ -156,6 +158,8 @@ mod ref_branch_views;
 mod repr;
 #[path = "semantic/resolved_call_budget.rs"]
 mod resolved_call_budget;
+#[path = "semantic/role_receivers.rs"]
+mod role_receivers;
 #[path = "semantic/roles.rs"]
 mod roles;
 #[path = "semantic/scalar_values.rs"]

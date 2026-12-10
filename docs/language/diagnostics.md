@@ -64,6 +64,7 @@ fails the run is an `error`; strict mode makes every finding an error
 | `E1158` | Import path segment that names a declaration or a file of the module before it, not a child module; the message names the kind and gives the selecting import or the qualified spelling (REQ-MOD-0015) |
 | `E1159` | Import selection that names a declaration the module does not export, with a close exported name when there is one, or one declaration twice (REQ-MOD-0018, REQ-MOD-0019) |
 | `E1160` | Value that makes a fresh owner (a buffer literal, an owned call result, a literal that owns a resource, or an `if` or `case` with a branch that makes one) written as an `abs` field of a struct literal or an `abs` enum payload; the holder only observes, so no participant would own it. Bind it to an `erg` binding first (REQ-VIEW-0098) |
+| `E1163` | Receiver of a role declaration written with a type (`abs self: File`) instead of `self: Self`; the receiver of a role is any type that performs it, and a `perform` writes the type (REQ-TYPE-0032) |
 | `E1090` | Cast between types that are not both integer types |
 | `E1091` | Integer literal in a cast is outside the range of the target type |
 | `E1116`–`E1118` | Dynamic role dispatch and constant declaration validation |

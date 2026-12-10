@@ -85,6 +85,8 @@ impl Analyzer {
         Ok(())
     }
 
+    /// REQ-TYPE-0032: the receiver `self` of a role declaration is written `self: Self`; a type
+    /// written there is rejected with `E1163`. A `perform` writes the type it is for.
     fn validate_role_parameter(
         &mut self,
         role: &RoleDecl,
@@ -101,6 +103,16 @@ impl Analyzer {
                     role: role.name.clone(),
                     method: method.name.clone(),
                 },
+                parameter.span,
+            ));
+        }
+        if parameter.name == "self" && parameter.ty.name != "Self" {
+            return Err(role_error(
+                SemanticErrorKind::RoleMethod(RoleMethodError::ConcreteReceiver {
+                    role: role.name.clone(),
+                    method: method.name.clone(),
+                    found: parameter.ty.to_string(),
+                }),
                 parameter.span,
             ));
         }

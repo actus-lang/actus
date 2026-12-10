@@ -1,7 +1,7 @@
 use crate::explicit_receiver_parity::assert_outcome;
 
 const GUARDS: &str = "enum Shape { Circle(Int), Dot, } struct F { v: Int, } \
-role Rd { verb add(abs self: F, erg n: Int) -> Int; verb bump(ins self: F) -> Int; } \
+role Rd { verb add(abs self: Self, erg n: Int) -> Int; verb bump(ins self: Self) -> Int; } \
 perform Rd for F { verb add(abs self: F, erg n: Int) -> Int { return self.v + n; } \
 verb bump(ins self: F) -> Int { self.v = self.v + 1; return self.v; } } ";
 
@@ -24,7 +24,7 @@ fn a_guard_cannot_call_a_role_method_with_a_non_abs_parameter() {
 #[test]
 fn a_guard_can_call_a_role_method_with_only_abs_parameters() {
     let source = "enum Shape { Circle(Int), Dot, } struct F { v: Int, } \
-role Rd { verb get(abs self: F) -> Int; } \
+role Rd { verb get(abs self: Self) -> Int; } \
 perform Rd for F { verb get(abs self: F) -> Int { return self.v; } } \
 verb area(abs s: Shape, abs f: F) -> Int { return case s { \
 Shape.Circle(r) if get(self: abs f) > 0 => 1, Shape.Circle(r) => 2, Shape.Dot => 3, }; } \

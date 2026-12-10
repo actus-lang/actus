@@ -61,9 +61,9 @@ fn assert_runs(label: &str, source: &str, expected_output: &str, expected_status
 }
 
 const OPS: &str = "enum Fail { Bad, } struct C { n: Int, } struct W { erg inner: C, } \
-role Ops { verb bump(ins self: C) -> Int; verb get(abs self: C) -> Int; \
-verb eat(dat self: C) -> Int; verb add(ins self: C, erg k: Int) -> Int; \
-verb tryget(abs self: C) -> Result[Int, Fail]; } \
+role Ops { verb bump(ins self: Self) -> Int; verb get(abs self: Self) -> Int; \
+verb eat(dat self: Self) -> Int; verb add(ins self: Self, erg k: Int) -> Int; \
+verb tryget(abs self: Self) -> Result[Int, Fail]; } \
 perform Ops for C { \
 verb bump(ins self: C) -> Int { self.n = self.n + 1; return self.n; } \
 verb get(abs self: C) -> Int { return self.n; } \

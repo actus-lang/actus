@@ -215,7 +215,17 @@ fn ownership_contract_message(kind: &SemanticErrorKind) -> Option<String> {
         SemanticErrorKind::BoundedBudgetExceeded { dimension, limit, required } => {
             bounded_budget_message(dimension, *limit, required)
         }
-        SemanticErrorKind::RoleMethod(RoleMethodError::MustUseMismatch { role, method, .. }) => {
+        _ => return role_contract_message(kind),
+    })
+}
+
+/// The contract of a role method: what its implementation preserves from the role's declaration,
+/// and the receiver the declaration writes (REQ-TYPE-0032).
+fn role_contract_message(kind: &SemanticErrorKind) -> Option<String> {
+    Some(match kind {
+        SemanticErrorKind::RoleMethod(RoleMethodError::MustUseMismatch {
+            role, method, ..
+        }) => {
             format!("role method `{role}::{method}` must preserve its must-use contract")
         }
         SemanticErrorKind::RoleMethod(RoleMethodError::RealtimeMismatch { role, method }) => {
@@ -223,6 +233,16 @@ fn ownership_contract_message(kind: &SemanticErrorKind) -> Option<String> {
         }
         SemanticErrorKind::RoleMethod(RoleMethodError::DeterministicMismatch { role, method }) => {
             format!("role method `{role}::{method}` must preserve its deterministic contract")
+        }
+        SemanticErrorKind::RoleMethod(RoleMethodError::ConcreteReceiver {
+            role,
+            method,
+            found,
+        }) => {
+            format!(
+                "the receiver of method `{method}` in role `{role}` is written `self: {found}`; \
+                 in a role declaration the receiver is any type that performs the role: write `self: Self`"
+            )
         }
         _ => return None,
     })

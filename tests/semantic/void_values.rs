@@ -4,7 +4,7 @@ use actus::lexer::scan;
 use actus::parser::parse;
 use actus::semantic::analyze;
 
-const PRELUDE: &str = "verb greet() { println(string: \"hi\"); } verb explicit() -> Void { } verb sink(erg v: Int) { } verb take(erg v: Int) -> Int { return v; } struct Pair { x: Int, } role Logger { verb note(abs self: Pair); } perform Logger for Pair { verb note(abs self: Pair) { } } ";
+const PRELUDE: &str = "verb greet() { println(string: \"hi\"); } verb explicit() -> Void { } verb sink(erg v: Int) { } verb take(erg v: Int) -> Int { return v; } struct Pair { x: Int, } role Logger { verb note(abs self: Self); } perform Logger for Pair { verb note(abs self: Pair) { } } ";
 
 fn analyze_with_prelude(body: &str) -> (String, Result<(), actus::semantic::SemanticError>) {
     let source = format!("{PRELUDE}{body}");

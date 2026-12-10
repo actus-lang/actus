@@ -365,6 +365,9 @@ fn role_semantic_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
             DiagnosticCode::ROLE_METHOD_DETERMINISTIC_MISMATCH
         }
         SemanticErrorKind::InvalidRoleReceiver { .. } => DiagnosticCode::INVALID_ROLE_RECEIVER,
+        SemanticErrorKind::RoleMethod(RoleMethodError::ConcreteReceiver { .. }) => {
+            DiagnosticCode::CONCRETE_ROLE_RECEIVER
+        }
         _ => return None,
     })
 }

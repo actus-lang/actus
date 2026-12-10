@@ -177,27 +177,27 @@ fn rejects_applied_role_bounds() {
 
 #[test]
 fn accepts_multiple_symbolic_bounds() {
-    analyze_source("role Writer { verb write(abs self: Int); } role Serializable { verb encode(abs self: Int); } verb write[T: Writer + Serializable](erg item: T) { }")
+    analyze_source("role Writer { verb write(abs self: Self); } role Serializable { verb encode(abs self: Self); } verb write[T: Writer + Serializable](erg item: T) { }")
         .expect("declared role bounds should resolve");
 }
 
 #[test]
 fn accepts_generic_role_bound_for_a_performed_type() {
-    analyze_source("struct File { value: Int, } role Writer { verb write(abs self: File); } perform Writer for File { verb write(abs self: File) { } } struct Box[T: Writer] { item: T, } verb main(erg item: Box[File]) { }")
+    analyze_source("struct File { value: Int, } role Writer { verb write(abs self: Self); } perform Writer for File { verb write(abs self: File) { } } struct Box[T: Writer] { item: T, } verb main(erg item: Box[File]) { }")
         .expect("a performed type should satisfy a role bound");
 }
 
 #[test]
 fn resolves_static_reader_method_calls_through_a_generic_bound() {
     analyze_source(
-        "enum IoError { Failed, } struct Input { state: Int, } role Reader { verb read(abs self: Input, ins buffer: Buffer) -> Result[Int, IoError]; } perform Reader for Input { verb read(abs self: Input, ins buffer: Buffer) -> Result[Int, IoError] { return Result[Int, IoError].Ok(0); } } struct Adapter[Source: Reader] { erg source: Source, erg buffer: Buffer, } verb refill[Source: Reader](ins adapter: Adapter[Source]) -> Result[Int, IoError] { return read(self: abs adapter.source, buffer: ins adapter.buffer); }",
+        "enum IoError { Failed, } struct Input { state: Int, } role Reader { verb read(abs self: Self, ins buffer: Buffer) -> Result[Int, IoError]; } perform Reader for Input { verb read(abs self: Input, ins buffer: Buffer) -> Result[Int, IoError] { return Result[Int, IoError].Ok(0); } } struct Adapter[Source: Reader] { erg source: Source, erg buffer: Buffer, } verb refill[Source: Reader](ins adapter: Adapter[Source]) -> Result[Int, IoError] { return read(self: abs adapter.source, buffer: ins adapter.buffer); }",
     )
     .expect("generic Reader calls should resolve to a static role contract");
 }
 
 #[test]
 fn generic_role_bound_calls_preserve_effects() {
-    let source = "struct Input { state: Int, } role Reader { meta effect(\"filesystem\") verb read(abs self: Input); } perform Reader for Input { meta effect(\"filesystem\") verb read(abs self: Input) { } } struct Adapter[Source: Reader] { erg source: Source, } verb refill[Source: Reader](ins adapter: Adapter[Source]) { read(self: abs adapter.source); }";
+    let source = "struct Input { state: Int, } role Reader { meta effect(\"filesystem\") verb read(abs self: Self); } perform Reader for Input { meta effect(\"filesystem\") verb read(abs self: Input) { } } struct Adapter[Source: Reader] { erg source: Source, } verb refill[Source: Reader](ins adapter: Adapter[Source]) { read(self: abs adapter.source); }";
     let error = analyze_source(source).expect_err("generic callers must declare role effects");
     assert!(matches!(
         error.kind,
@@ -215,7 +215,7 @@ fn generic_role_bound_calls_preserve_effects() {
 #[test]
 fn rejects_non_reader_type_in_generic_stream_adapter() {
     let error = analyze_source(
-        "struct Input { state: Int, } struct Other { state: Int, } role Reader { verb read(abs self: Input, ins buffer: Buffer); } struct Adapter[Source: Reader] { erg source: Source, erg buffer: Buffer, } verb main(erg adapter: Adapter[Other]) { }",
+        "struct Input { state: Int, } struct Other { state: Int, } role Reader { verb read(abs self: Self, ins buffer: Buffer); } struct Adapter[Source: Reader] { erg source: Source, erg buffer: Buffer, } verb main(erg adapter: Adapter[Other]) { }",
     )
     .expect_err("an adapter must reject a type without the required Reader performance");
     assert!(matches!(
@@ -228,7 +228,7 @@ fn rejects_non_reader_type_in_generic_stream_adapter() {
 #[test]
 fn rejects_non_writer_type_in_generic_stream_adapter() {
     let error = analyze_source(
-        "struct Output { state: Int, } struct Other { state: Int, } role Writer { verb write(abs self: Output, abs buffer: Buffer) -> Int; verb flush(abs self: Output) -> Int; } struct Adapter[Target: Writer] { erg target: Target, erg buffer: Buffer, } verb main(erg adapter: Adapter[Other]) { }",
+        "struct Output { state: Int, } struct Other { state: Int, } role Writer { verb write(abs self: Self, abs buffer: Buffer) -> Int; verb flush(abs self: Self) -> Int; } struct Adapter[Target: Writer] { erg target: Target, erg buffer: Buffer, } verb main(erg adapter: Adapter[Other]) { }",
     )
     .expect_err("an adapter must reject a type without the required Writer performance");
     assert!(matches!(
@@ -240,7 +240,7 @@ fn rejects_non_writer_type_in_generic_stream_adapter() {
 
 #[test]
 fn rejects_generic_role_bound_without_a_performance() {
-    let error = analyze_source("struct File { value: Int, } role Writer { verb write(abs self: File); } struct Box[T: Writer] { item: T, } verb main(erg item: Box[File]) { }")
+    let error = analyze_source("struct File { value: Int, } role Writer { verb write(abs self: Self); } struct Box[T: Writer] { item: T, } verb main(erg item: Box[File]) { }")
         .expect_err("a type without a performance must fail its role bound");
     assert!(
         matches!(error.kind, SemanticErrorKind::GenericConstraintMismatch { parameter, constraint, argument } if parameter == "T" && constraint == "Writer" && argument == "File")

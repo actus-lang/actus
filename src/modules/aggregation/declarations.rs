@@ -88,10 +88,7 @@ pub(super) fn append_public_declarations(
     append_unit_imports(target, unit, module_path, appended_symbols);
     for declaration in &unit.implementation().declarations {
         let Some((kind, name)) = export_identity(declaration) else { continue };
-        if !unit.exports().contains(kind, &name) {
-            continue;
-        }
-        if !selected.is_empty() && !selected.iter().any(|item| item == &name) {
+        if !reaches_importer(declaration, kind, &name, unit, selected) {
             continue;
         }
         let symbol_namespace =
@@ -112,6 +109,29 @@ pub(super) fn append_public_declarations(
         {
             target.push(imported);
         }
+    }
+}
+
+/// Whether the importer receives `declaration`: an exported declaration it
+/// selected, or the drop contract of an exported type it selected. A drop
+/// contract is the last action of every owner of its type, so it reaches every
+/// importer that can hold an owner, whether or not its `perform` is `open`
+/// (REQ-CLEAN-0087).
+fn reaches_importer(
+    declaration: &TopLevelDecl,
+    kind: &str,
+    name: &str,
+    unit: &ModuleUnit,
+    selected: &[String],
+) -> bool {
+    let is_selected = |name: &str| selected.is_empty() || selected.iter().any(|item| item == name);
+    match declaration {
+        TopLevelDecl::Perform(perform) if perform.role_name == "Drop" => {
+            let target = perform.target.name.as_str();
+            ["struct", "enum", "pack"].iter().any(|kind| unit.exports().contains(kind, target))
+                && is_selected(target)
+        }
+        _ => unit.exports().contains(kind, name) && is_selected(name),
     }
 }
 

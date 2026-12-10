@@ -50,6 +50,15 @@ the verb or role method named `name` whose `self` parameter takes the type of
 `x`. `self` is an ordinary parameter name, not a special receiver keyword, and
 the dot keeps reading fields and naming enum variants (`Mode.Idle`).
 
+An intrinsic checks the written role like any verb (REQ-OWN-0088):
+`buffer_length`, `crc32`, `crc32_matches`, `validate_fixed_frame` and `copy`
+observe their buffer or value (`buffer: abs data`), `append` is lent its buffer
+(`handle: ins data`), and a console call observes the `String` or `Buffer` it
+writes (`string: abs text`). Another written role, such as
+`buffer_length(buffer: dat data)`, is rejected with `E1016`. A scalar argument
+is a value and needs no role (`println(int: count)`); writing `ins` for it is
+rejected, because no intrinsic updates the caller's binding.
+
 ### 8.4 Static and dynamic dispatch
 
 Static dispatch is the default. A generic parameter bounded by a role is

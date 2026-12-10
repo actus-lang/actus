@@ -1,6 +1,7 @@
 //! Role-method contract errors: a method that implements a role but whose
 //! signature, effects, capabilities, realtime, determinism or `must_use`
-//! contract differs from the role's declaration.
+//! contract differs from the role's declaration, and a role's declaration of a
+//! method whose receiver names a type instead of `Self`.
 
 /// Semantic errors raised when a role method does not match the contract that
 /// its role declares.
@@ -35,5 +36,12 @@ pub enum RoleMethodError {
         method: String,
         expected: Option<String>,
         found: Option<String>,
+    },
+    /// REQ-TYPE-0032 (`E1163`): the receiver of a role declaration is written with a type, not
+    /// `Self`; `found` is the type written.
+    ConcreteReceiver {
+        role: String,
+        method: String,
+        found: String,
     },
 }

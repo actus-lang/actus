@@ -23,7 +23,7 @@ fn return_paths_have_positive_and_negative_evidence() {
 
 #[test]
 fn generic_bounds_and_instantiations_have_positive_and_negative_evidence() {
-    analyze_source("role Reader { verb read(abs self: Int); } struct Box[T: Reader] { item: T, }")
+    analyze_source("role Reader { verb read(abs self: Self); } struct Box[T: Reader] { item: T, }")
         .expect("declared generic bounds should pass");
     let error =
         analyze_source("struct Box[T] { item: T, } verb main(erg item: Box[Int, Bool]) { }")

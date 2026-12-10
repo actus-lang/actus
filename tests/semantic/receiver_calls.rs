@@ -16,9 +16,9 @@ struct C { n: Int, } \
 perform Counter for C { verb bump(ins self: C) -> Int { self.n = self.n + 1; return self.n; } } ";
 
 const FILE: &str = "struct File { value: Int, } \
-role Reader { verb peek(abs self: File) -> Int; } \
-role Eater { verb eat(dat self: File) -> Int; } \
-role Writer { verb write(abs self: File) -> Int; } \
+role Reader { verb peek(abs self: Self) -> Int; } \
+role Eater { verb eat(dat self: Self) -> Int; } \
+role Writer { verb write(abs self: Self) -> Int; } \
 perform Reader for File { verb peek(abs self: File) -> Int { return self.value; } } \
 perform Eater for File { verb eat(dat self: File) -> Int { return self.value; } } \
 perform Writer for File { verb write(abs self: File) -> Int { return self.value; } } ";
@@ -177,7 +177,7 @@ fn rejects_a_call_that_a_plain_verb_and_a_role_method_both_take() {
 #[test]
 fn rejects_a_call_that_two_performed_roles_both_take() {
     let source = "struct C { n: Int, } \
-        role Left { verb ping(abs self: C) -> Int; } role Right { verb ping(abs self: C) -> Int; } \
+        role Left { verb ping(abs self: Self) -> Int; } role Right { verb ping(abs self: Self) -> Int; } \
         perform Left for C { verb ping(abs self: C) -> Int { return 1; } } \
         perform Right for C { verb ping(abs self: C) -> Int { return 2; } } \
         verb main() -> Int { erg c = C { n: 1, }; return ping(self: abs c); }";

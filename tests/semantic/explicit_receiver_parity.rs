@@ -28,9 +28,9 @@ pub fn assert_outcome(label: &str, source: &str, expected: &str) {
 }
 
 const OPS: &str = "struct File { value: Int, } \
-role Ops { verb peek(abs self: File) -> Int; verb eat(dat self: File) -> Int; \
-verb bump(ins self: File) -> Int; verb reset(ins self: File); \
-verb mix(ins self: File, ins other: File) -> Int; } \
+role Ops { verb peek(abs self: Self) -> Int; verb eat(dat self: Self) -> Int; \
+verb bump(ins self: Self) -> Int; verb reset(ins self: Self); \
+verb mix(ins self: Self, ins other: File) -> Int; } \
 perform Ops for File { \
 verb peek(abs self: File) -> Int { return self.value; } \
 verb eat(dat self: File) -> Int { return self.value; } \

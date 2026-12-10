@@ -13,7 +13,7 @@ fn analyze_source(
 
 const WRITER_SOURCE: &str = "
     struct File { value: Int, }
-    role Writer { verb write(abs self: File) -> Int; }
+    role Writer { verb write(abs self: Self) -> Int; }
     perform Writer for File {
         verb write(abs self: File) -> Int { return self.value; }
     }
@@ -39,7 +39,7 @@ fn accepts_dynamic_abs_parameter_for_a_performed_type() {
 
 #[test]
 fn dynamic_role_calls_propagate_the_role_effect_contract() {
-    let source = "struct File { value: Int, } role Writer { meta effect(\"filesystem\") verb write(abs self: File) -> Int; } perform Writer for File { meta effect(\"filesystem\") verb write(abs self: File) -> Int { return self.value; } } verb send(abs writer: dynamic Writer) -> Int { return write(self: abs writer); }";
+    let source = "struct File { value: Int, } role Writer { meta effect(\"filesystem\") verb write(abs self: Self) -> Int; } perform Writer for File { meta effect(\"filesystem\") verb write(abs self: File) -> Int { return self.value; } } verb send(abs writer: dynamic Writer) -> Int { return write(self: abs writer); }";
     let error = analyze_source(source).expect_err("dynamic callers must declare role effects");
     assert!(matches!(
         error.kind,
@@ -106,7 +106,7 @@ fn accepts_passing_a_dynamic_object_on_to_a_parameter_of_the_same_role() {
 fn rejects_passing_a_dynamic_object_to_a_parameter_of_another_role() {
     let source = format!(
         "{WRITER_SOURCE}
-         role Reader {{ verb read(abs self: File) -> Int; }}
+         role Reader {{ verb read(abs self: Self) -> Int; }}
          perform Reader for File {{
              verb read(abs self: File) -> Int {{ return self.value; }}
          }}

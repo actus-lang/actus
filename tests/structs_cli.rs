@@ -144,7 +144,7 @@ fn executes_monomorphized_generic_struct() {
 #[test]
 fn executes_static_performance_dispatch() {
     build_and_run(
-        "struct File { value: Int, } role Writer { verb write(abs self: File) -> Int; } perform Writer for File { verb write(abs self: File) -> Int { return self.value + 1; } } verb main() -> Int { erg source = File { value: 41, }; abs file = ref source; return write(self: abs file); }\n",
+        "struct File { value: Int, } role Writer { verb write(abs self: Self) -> Int; } perform Writer for File { verb write(abs self: File) -> Int { return self.value + 1; } } verb main() -> Int { erg source = File { value: 41, }; abs file = ref source; return write(self: abs file); }\n",
         "static-performance-dispatch",
         42,
     );
@@ -164,7 +164,7 @@ fn executes_direct_dat_method_dispatch() {
 #[test]
 fn executes_dynamic_performance_dispatch() {
     build_and_run(
-        "struct File { value: Int, } role Writer { verb write(abs self: File) -> Int; } perform Writer for File { verb write(abs self: File) -> Int { return self.value + 1; } } verb send(abs writer: dynamic Writer) -> Int { return write(self: abs writer); } verb main() -> Int { erg file = File { value: 41, }; return send(writer: ref file); }\n",
+        "struct File { value: Int, } role Writer { verb write(abs self: Self) -> Int; } perform Writer for File { verb write(abs self: File) -> Int { return self.value + 1; } } verb send(abs writer: dynamic Writer) -> Int { return write(self: abs writer); } verb main() -> Int { erg file = File { value: 41, }; return send(writer: ref file); }\n",
         "dynamic-performance-dispatch",
         42,
     );

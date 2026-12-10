@@ -559,3 +559,36 @@ a role the callee does not take. No such program is in the standard library,
 the downstream application or the examples. A field read that the analysis could not type before
 it analysed the call, such as the result of the generic `place`, keeps its
 `E1031`.
+
+### 2026-12-10: a drop contract runs wherever an owner of its type ends (bug #266)
+
+A module that declared `open struct Node` and performed `Drop for Node`
+without `open` ran the contract for owners that ended inside the module and
+not for owners that ended in an importer. The importer's owner was released
+without its last action, with no diagnostic and no output.
+
+The action is the end of an owner's scope. Its one participant is the owner
+(`erg`); the drop contract performs its last action and receives the value in
+role `ins`, lent and never taken again (REQ-CLEAN-0052). `open` decides what an
+importer can name. The importer never names the contract: the cleanup walk
+calls it. So visibility has nothing to decide here, and the same value must not
+end in two ways depending on the module that holds its binding.
+
+[REQ-CLEAN-0087] A drop contract runs at the end of every owner of its type,
+in every unit of the compilation plan, whether or not its `perform` is `open`.
+An importer that receives an exported type, by importing the module or by
+selecting the type, receives its drop contract with it; `open` on a
+`perform Drop` decides only whether an importer can name it.
+
+States, for `erg node = types::Node { value: 2 };` in the importer:
+
+```text
+before the end of the scope:   node = Active
+the contract runs:             node lent as ins self, prints 2
+after:                         node = Ended, storage released
+```
+
+No program is newly accepted or rejected. A program whose importer held an
+owner of such a type now runs the contract where it was skipped. Every drop
+contract of the standard library is `open`; no example or test relied on the
+skipped contract.

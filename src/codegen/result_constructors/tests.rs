@@ -187,7 +187,7 @@ fn a_value_assigned_to_an_unannotated_binding_is_built_at_the_type_of_its_initia
     let source = format!(
         "{PICK} verb wrap[T](erg item: T) -> Result[T, Int] {{ return Ok(item); }} \
          struct Holder {{ n: Int, }} \
-         role Loader {{ verb load(abs self: Holder) -> Result[Int, Int]; }} \
+         role Loader {{ verb load(abs self: Self) -> Result[Int, Int]; }} \
          perform Loader for Holder {{ \
          verb load(abs self: Holder) -> Result[Int, Int] {{ return Ok(self.n); }} }} \
          verb main() -> Int {{ erg a = pick(c: true); a = Ok(5); \

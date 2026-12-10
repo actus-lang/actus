@@ -14,7 +14,7 @@ fn parses_stack_limit_into_the_typed_verb_metadata() {
 #[test]
 fn parses_stack_limit_on_external_verbs_and_role_methods() {
     let program = parse_source(
-        "meta stack_limit(bytes: 128u32) unsafe extern \"C\" verb native() -> Int; role Worker { meta stack_limit(bytes: 256u32) verb run(abs self: Int) -> Int; }",
+        "meta stack_limit(bytes: 128u32) unsafe extern \"C\" verb native() -> Int; role Worker { meta stack_limit(bytes: 256u32) verb run(abs self: Self) -> Int; }",
     );
     let TopLevelDecl::ExternalVerb(external) = &program.declarations[0] else {
         panic!("expected external verb")

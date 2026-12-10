@@ -16,7 +16,7 @@ use object::{Object, ObjectSection, ObjectSymbol, RelocationTarget};
 const VERIFY_NO_FLOAT_IR: &str = "verify_no_float_ir = true\n";
 
 /// A role object called through its vtable (REQ-CG-0012).
-const DYNAMIC_ROLE: &str = r#"struct File { value: Int, } role Writer { verb write(abs self: File) -> Int; } perform Writer for File { verb write(abs self: File) -> Int { return self.value + 1; } } verb send(abs writer: dynamic Writer) -> Int { return write(self: abs writer); } verb main() -> Int { erg file = File { value: 41, }; return send(writer: ref file); }"#;
+const DYNAMIC_ROLE: &str = r#"struct File { value: Int, } role Writer { verb write(abs self: Self) -> Int; } perform Writer for File { verb write(abs self: File) -> Int { return self.value + 1; } } verb send(abs writer: dynamic Writer) -> Int { return write(self: abs writer); } verb main() -> Int { erg file = File { value: 41, }; return send(writer: ref file); }"#;
 
 /// The object of `source` built with the verification of float IR on.
 fn verified_object(label: &str, backend: &str, source: &str) -> Vec<u8> {

@@ -33,7 +33,7 @@ verb peek(abs self: C) -> Int { return self.n; } \
 verb eat(dat self: C) -> Int { return self.n; } ";
 
 const PERFORMED: &str = "struct File { value: Int, } \
-role Writer { verb write(abs self: File) -> Int; } \
+role Writer { verb write(abs self: Self) -> Int; } \
 perform Writer for File { verb write(abs self: File) -> Int { return self.value; } } ";
 
 const BUMPER: &str = "struct C { n: Int, } \
