@@ -12,7 +12,7 @@ use super::unit_facts::{Body, BodyId, Call, Callee, TypeShape, UnitFacts, identi
 
 /// Runs the checks that read the `units` of a program together.
 /// REQ-TYPE-0037, REQ-TYPE-0038, REQ-TYPE-0048, REQ-VIEW-0016, REQ-VIEW-0116,
-/// REQ-CLEAN-0086
+/// REQ-CLEAN-0086, REQ-EFF-0006
 pub(crate) fn check_program<'a>(
     units: impl IntoIterator<Item = &'a UnitFacts>,
 ) -> Result<(), SemanticError> {
@@ -23,7 +23,8 @@ pub(crate) fn check_program<'a>(
     program.reject_unsized_elements()?;
     program.reject_oversized_values()?;
     program.reject_reentered_drop_contracts()?;
-    program.reject_foreign_views()
+    program.reject_foreign_views()?;
+    program.reject_recursive_paths()
 }
 
 /// A body of the program, by the unit that defines it and its place there.

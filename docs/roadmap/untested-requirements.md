@@ -11,7 +11,6 @@ rule on the list has a test. The list must be empty before Actus 1.0.
 - REQ-CG-0031 — implementation pending (ADR-0147).
 - REQ-DIAG-0025 — implementation pending (ADR-0147).
 - REQ-TYPE-0031 — implementation pending (ADR-0147).
-- REQ-EFF-0006 — implementation pending (ADR-0149).
 - REQ-DIAG-0027 — implementation pending (ADR-0150).
 - REQ-MOD-0024 — implementation pending (ADR-0150).
 - REQ-MOD-0025 — implementation pending (ADR-0150).

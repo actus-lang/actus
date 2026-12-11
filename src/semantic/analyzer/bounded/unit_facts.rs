@@ -4,8 +4,8 @@
 use std::collections::HashMap;
 
 use crate::ast::{
-    DeclarationId, EnumPayload, GenericParam, PerformDecl, Program, Repr, ReturnAccess, Role,
-    StructField, StructFieldRole, TopLevelDecl, TypeName, VerbDecl,
+    DeclarationId, EnumPayload, GenericParam, MetaAttribute, PerformDecl, Program, Repr,
+    ReturnAccess, Role, StructField, StructFieldRole, TopLevelDecl, TypeName, VerbDecl,
 };
 use crate::lexer::SourceSpan;
 
@@ -17,8 +17,8 @@ use super::graph::{
 };
 use crate::semantic::analyzer::canonical_type_name;
 use crate::semantic::program_facts::{
-    Body, BodyId, Call, Callee, DropContract, ForeignViewCheck, Release, Storage, TypeShape,
-    identity_key,
+    Body, BodyId, Call, Callee, DropContract, ForeignViewCheck, PathContract, Release, Storage,
+    TypeShape, identity_key,
 };
 use crate::semantic::{
     CleanupAction, ReceiverCallTarget, ReplacedPlace, TypeSubstitution, UnitFacts, VerbBody,
@@ -127,6 +127,7 @@ impl Analyzer {
         Body {
             id: calls.nodes[&verb.name].0.clone(),
             spelling: None,
+            path_contracts: path_contracts(&verb.metadata),
             parameters: verb.generic_parameters.clone(),
             releases: self.releases_of(&verb.name, verb.span),
             calls: self.calls_of(&verb.name, verb, owner, calls),
@@ -143,6 +144,7 @@ impl Analyzer {
         Body {
             id: calls.nodes[&node].0.clone(),
             spelling: Some(format!("`{target}`'s `{role}::{}`", method.name)),
+            path_contracts: path_contracts(&method.metadata),
             parameters: Vec::new(),
             releases: self.releases_of(&method.name, method.span),
             calls: self.calls_of(&node, method, None, calls),
@@ -416,4 +418,15 @@ fn drop_contract(perform: &PerformDecl) -> Option<DropContract> {
         spelling: canonical_type_name(&perform.target),
         body: performed_id(perform, "drop"),
     })
+}
+
+/// The contracts among `metadata` that no path of calls may return to.
+fn path_contracts(metadata: &[MetaAttribute]) -> Vec<PathContract> {
+    let contracts = metadata.iter().filter_map(|attribute| match attribute {
+        MetaAttribute::Bounded(_) => Some(PathContract::Bounded),
+        MetaAttribute::StackLimit(_) => Some(PathContract::StackLimit),
+        MetaAttribute::Realtime => Some(PathContract::Realtime),
+        _ => None,
+    });
+    contracts.collect()
 }

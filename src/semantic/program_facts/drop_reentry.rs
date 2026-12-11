@@ -90,6 +90,17 @@ impl ProgramFacts<'_> {
         Seen::Next(steps)
     }
 
+    /// The bodies that an action of `frame` enters: the verbs it calls, and the drop contracts
+    /// of the values that end in it.
+    pub(super) fn entered_from(&self, frame: &Frame) -> Vec<Step> {
+        let mut steps = self.calls(frame);
+        for release in &self.body(frame.place).releases {
+            let walked = self.walk(&frame.read(&release.type_name));
+            steps.extend(self.contract_steps(&walked, release.span));
+        }
+        steps
+    }
+
     /// The drop contracts that the release of the `walked` types runs.
     fn contract_steps(&self, walked: &HashMap<String, String>, span: SourceSpan) -> Vec<Step> {
         let mut contracts = walked
