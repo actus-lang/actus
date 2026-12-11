@@ -6,7 +6,7 @@ mod buffer;
 mod calls;
 mod case;
 mod cast;
-mod cleanup;
+pub(in crate::codegen::shared_lowering) mod cleanup;
 mod compare;
 mod dispatch;
 mod heap_blocks;

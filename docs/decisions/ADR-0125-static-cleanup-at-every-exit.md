@@ -634,3 +634,27 @@ so the payload is copied into one when it is bound and the owner holds a block
 on every path.
 
 No program changes its check result.
+
+### 2026-12-10: the whole value of an `ins` participant is replaced (bug #274)
+
+```actus
+verb reset(ins page: Page) { page = Page { count: 0, title: Buffer[1], }; }
+```
+
+`page` is lent to `reset` and comes back to its owner: after the call the
+owner holds what the verb left in the place, and the owner releases that value
+once. The value the place held before the assignment is in the hands of
+`reset` when it is replaced, and nobody else can reach it afterwards. The
+assignment is therefore where it ends. It was never released, with its drop
+contract, when the place was a struct, an array, an enum or a `Buffer`.
+
+- [REQ-CLEAN-0089] An assignment to a participant lent with `ins` releases the
+  value the place held, by REQ-CLEAN-0035, and stores the new one; the place
+  still belongs to the caller. The place of a `Buffer` is its handle: the
+  handle stays the caller's, and the bytes it held are released.
+
+A drop contract that assigns to its whole `self` starts the release of a value
+of its own type, so REQ-CLEAN-0052 rejects it with `E1157`, also when a
+generic verb or a verb of another module that it lends `self` to does so
+(REQ-CLEAN-0086). The program was accepted before, when the old value was
+leaked. No other program changes its check result.

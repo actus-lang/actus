@@ -452,3 +452,29 @@ fn accepts_a_drop_contract_that_lends_self_to_a_generic_verb() {
             .unwrap_or_else(|error| panic!("{body}: {error:?}"));
     }
 }
+
+/// A contract that gives its whole `self` a new value ends the value that `self` held, which
+/// starts the contract again, also when a verb it lends `self` to, generic or not, does so. A new value for a
+/// field ends only what the field held.
+///
+/// BUG-0274, REQ-CLEAN-0089, REQ-CLEAN-0052
+#[test]
+fn rejects_a_drop_contract_that_replaces_the_whole_of_self() {
+    for body in [
+        "self = T { id: 2, };",
+        "renew(t: ins self);",
+        "renewed(t: ins self, v: dat T { id: 3, });",
+    ] {
+        let source = format!(
+            "{} verb renew(ins t: T) {{ t = T {{ id: 3, }}; }} \
+verb renewed[X](ins t: X, dat v: X) {{ t = v; }}",
+            REENTRY.replace("BODY", body)
+        );
+        let error = analyze_source(&source).expect_err(body);
+        assert!(
+            matches!(&error.kind, SemanticErrorKind::ReenteredDropContract(..)),
+            "{body}: {error:?}"
+        );
+    }
+    reentry("self.id = 2;").expect("a field of `self` may be given a new value");
+}

@@ -60,7 +60,7 @@ impl Analyzer {
             // element, so the field is always owned.
             None => Vec::new(),
         };
-        if !self.type_holds_resource(field_type) {
+        if !self.type_owns_released_resource(field_type) {
             return;
         }
         let Some(owner_type) = self.resolved_type_name(object) else { return };
@@ -83,7 +83,7 @@ impl Analyzer {
         span: SourceSpan,
     ) {
         let Some(index) = self.root_binding_index(target) else { return };
-        if !self.type_holds_resource(element_type) {
+        if !self.type_owns_released_resource(element_type) {
             return;
         }
         self.model.place_replacements.push(PlaceReplacement {
