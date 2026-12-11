@@ -352,8 +352,15 @@ fn collect_block_bindings(block: &Block, bindings: &mut HashSet<String>) {
                 bindings.insert(name.clone());
                 collect_expr_bindings(initializer, bindings);
             }
-            Stmt::ForRange { binding, body, .. } | Stmt::ForArray { binding, body, .. } => {
+            Stmt::ForRange { binding, start, end, body, .. } => {
                 bindings.insert(binding.name.clone());
+                collect_expr_bindings(start, bindings);
+                collect_expr_bindings(end, bindings);
+                collect_block_bindings(body, bindings);
+            }
+            Stmt::ForArray { binding, collection, body, .. } => {
+                bindings.insert(binding.name.clone());
+                collect_expr_bindings(collection, bindings);
                 collect_block_bindings(body, bindings);
             }
             Stmt::Loop(nested) | Stmt::Block(nested) => collect_block_bindings(nested, bindings),
@@ -365,8 +372,11 @@ fn collect_block_bindings(block: &Block, bindings: &mut HashSet<String>) {
             Stmt::Expression { expression, .. } | Stmt::Return { value: Some(expression), .. } => {
                 collect_expr_bindings(expression, bindings)
             }
-            Stmt::Assignment { value, .. } | Stmt::CompoundAssignment { value, .. } => {
-                collect_expr_bindings(value, bindings)
+            Stmt::Assignment { target, value, .. }
+            | Stmt::CompoundAssignment { target, value, .. } => {
+                for part in target.indexes().into_iter().chain([value]) {
+                    collect_expr_bindings(part, bindings);
+                }
             }
             Stmt::Return { value: None, .. }
             | Stmt::Drop { .. }

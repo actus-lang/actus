@@ -275,3 +275,41 @@ open verb draw(erg n: Int) -> Int {{ erg p = {path}make(n: n); return read(p: ab
     ]);
     assert!(error.contains("src/app/ui/ui.act: error[E1119]"), "{error}");
 }
+
+/// The variable of a pattern is no name of another module, wherever the `case` stands.
+///
+/// REQ-MOD-0005
+#[test]
+fn a_pattern_in_a_header_or_an_index_declares_its_variable() {
+    let ui = "\"\"\"The interface.\"\"\"
+open verb draw(abs o: Option[Int]) -> Int {
+    erg s = 0;
+    for erg i in 0..(case abs o { Option.Some(limit) => limit, _ => 1, }) { s += i; }
+    return s;
+}
+open verb put(abs o: Option[Int]) -> Int {
+    erg a = Array[Int, 4]();
+    a[case abs o { Option.Some(limit) => limit, _ => 1, }] = 7;
+    return a[2];
+}
+";
+    let main = "import { app::ui, };
+verb main() -> Int {
+    erg a = Option[Int].Some(4);
+    erg b = Option[Int].Some(2);
+    println(int: ui::draw(o: abs a));
+    println(int: ui::put(o: abs b));
+    return 0;
+}
+";
+    let files = [
+        ("src/main.act", main),
+        ("src/app/app.act", "\"\"\"An application.\"\"\"\nopen core;\nopen ui;\n"),
+        (
+            "src/app/core/core.act",
+            "\"\"\"The core.\"\"\"\nopen verb limit() -> Int { return 5; }\n",
+        ),
+        ("src/app/ui/ui.act", ui),
+    ];
+    assert_project_prints("pattern-names", &files, "6 7");
+}
