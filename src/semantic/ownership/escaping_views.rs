@@ -78,7 +78,7 @@ impl Analyzer {
                 })
                 .collect(),
             Expr::Constructor { enum_type, variant, arguments, .. } => {
-                let enum_name = self.normalize_imported_type_name(enum_type).name;
+                let enum_name = enum_type.name.clone();
                 let stores_views = self.resolved_type_name(expression).is_some_and(|ty| {
                     ty.arguments.iter().any(|a| a.reference_role == Some(Role::Abs))
                 });
@@ -176,17 +176,14 @@ impl Analyzer {
         signature: &crate::semantic::calls::VerbSignature,
     ) -> Result<(), SemanticError> {
         let holds_view = signature.return_access != Some(crate::ast::ReturnAccess::Abs)
-            && signature
-                .return_type_name
-                .as_ref()
-                .is_some_and(|ty| self.type_holds_view(&self.normalize_imported_type_name(ty)));
+            && signature.return_type_name.as_ref().is_some_and(|ty| self.type_holds_view(ty));
         if !holds_view {
             return Ok(());
         }
         for (argument, parameter_index) in arguments.iter().zip(parameter_indices) {
             let scalar = self
                 .expression_type_name(&argument.expression)
-                .is_some_and(|name| crate::semantic::calls::shapes::is_scalar_name(&name));
+                .is_some_and(|name| self.names_value_type(&name));
             if signature.params[*parameter_index].1 == Role::Abs && !scalar {
                 self.register_view_borrow(
                     &argument.expression,

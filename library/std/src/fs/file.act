@@ -378,18 +378,18 @@ selected `SeekFrom` origin explicit and preventing reuse by the caller. The
 implementation returns the new absolute byte position, leaves the file open,
 and performs no buffer allocation or implicit close.
 """
-open perform io::Seeker for File {
+open perform Seeker for File {
     """
     Dispatch the consumed cursor origin to the corresponding explicit seek
     verb. Ownership of the `File` remains with the caller through the `ins`
     loan, and native rejection is returned as `IoError.Failed`.
     """
     meta effect("filesystem", "blocking")
-    verb seek(ins self: File, dat from: io::SeekFrom) -> Result[Int, io::IoError] {
+    verb seek(ins self: File, dat from: SeekFrom) -> Result[Int, io::IoError] {
         return case dat from {
-            io::SeekFrom.Start(offset) => file_seek_start(self: ins self, offset: abs offset),
-            io::SeekFrom.Current(offset) => file_seek_current(self: ins self, offset: abs offset),
-            io::SeekFrom.End(offset) => file_seek_end(self: ins self, offset: abs offset),
+            SeekFrom.Start(offset) => file_seek_start(self: ins self, offset: abs offset),
+            SeekFrom.Current(offset) => file_seek_current(self: ins self, offset: abs offset),
+            SeekFrom.End(offset) => file_seek_end(self: ins self, offset: abs offset),
         };
     }
 }

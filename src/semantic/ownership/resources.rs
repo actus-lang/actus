@@ -27,11 +27,14 @@ impl Analyzer {
         self.type_name_is_scalar(&type_name.name)
     }
 
-    /// Whether the canonical type name is a scalar (ADR-0126).
+    /// Whether the canonical type name is a scalar (ADR-0126), or a type parameter that only a
+    /// number can be given for.
+    /// REQ-COPY-0032
     pub(in crate::semantic) fn type_name_is_scalar(&self, name: &str) -> bool {
         matches!(name, "Int" | "Bool")
             || primitive_type(name)
                 .is_some_and(|primitive| !matches!(primitive, PrimitiveType::Void))
+            || self.is_numeric_parameter(name)
     }
 
     /// Whether the binding at `index` holds a scalar, which is copied by every
@@ -46,9 +49,9 @@ impl Analyzer {
     }
 
     /// Whether a value of this type moves out of its source when it is stored
-    /// or passed to an owner (ADR-0124): every struct, enum and pack, a
-    /// resource, and an array that holds one. A scalar is not moved here, and
-    /// a type parameter is judged for the worst case, a resource (ADR-0126).
+    /// or passed to an owner (ADR-0124): every struct, enum, pack and array,
+    /// and a resource. A scalar is not moved here, and a type parameter is
+    /// judged for the worst case, a resource (ADR-0126).
     /// REQ-OWN-0035, REQ-OWN-0037: an aggregate, a resource and a type parameter move out of their
     /// source when stored or passed.
     /// REQ-COPY-0008: whatever the spelling of its name.
@@ -59,11 +62,10 @@ impl Analyzer {
         if matches!(type_name.reference_role, Some(Role::Abs | Role::Ins)) {
             return false;
         }
-        // The declaration a type names decides, however it is spelled
-        // (`io::IoError` and `IoError` are one type).
-        let name = self.normalize_imported_type_key(&type_name.name);
-        let head = name.split('[').next().unwrap_or(&name);
-        self.is_generic_parameter(head)
+        let name = type_name.name.as_str();
+        let head = name.split('[').next().unwrap_or(name);
+        head == "Array"
+            || self.is_participant_parameter(head)
             || self.struct_types.contains_key(head)
             || self.enum_types.contains_key(head)
             || self.pack_types.contains_key(head)
@@ -101,17 +103,15 @@ impl Analyzer {
         type_name: &TypeName,
         searched: &mut Searched,
     ) -> bool {
-        let type_name = &self.normalize_imported_type_name(type_name);
         if matches!(type_name.reference_role, Some(Role::Abs | Role::Ins))
             || !searched.insert(type_name.clone())
         {
             return false;
         }
         let name = type_name.name.as_str();
-        // A type parameter is judged for the worst case, a resource (ADR-0126).
         if matches!(name, "Buffer" | "Arena")
             || self.drop_types.contains(name)
-            || self.is_generic_parameter(name)
+            || self.is_participant_parameter(name)
         {
             return true;
         }
@@ -144,7 +144,6 @@ impl Analyzer {
         // it names, so a resource is recognised however it is spelled: a value
         // of it moves when it is stored or passed to an owner, and the callee
         // that receives it releases it (ADR-0125).
-        let type_name = &self.normalize_imported_type_name(type_name);
         if matches!(type_name.reference_role, Some(Role::Abs | Role::Ins))
             || !searched.insert(type_name.clone())
         {
@@ -161,21 +160,22 @@ impl Analyzer {
         {
             return true;
         }
-        if let Some(definition) = self.struct_types.get(name) {
-            return definition
-                .fields
-                .iter()
-                .any(|field| self.type_holds_resource_within(&field.ty, searched));
-        }
-        let Some(definition) = self.enum_types.get(name) else { return false };
-        definition.variants.iter().any(|variant| match &variant.payload {
-            EnumPayload::Unit => false,
-            EnumPayload::Tuple(types) => {
-                types.iter().any(|ty| self.type_holds_resource_within(ty, searched))
-            }
-            EnumPayload::Struct(fields) => {
-                fields.iter().any(|field| self.type_holds_resource_within(&field.ty, searched))
-            }
+        let (parameters, held): (_, Vec<&TypeName>) =
+            if let Some(definition) = self.struct_types.get(name) {
+                let fields = definition.fields.iter().map(|field| &field.ty);
+                (&definition.generic_parameters, fields.collect())
+            } else if let Some(definition) = self.enum_types.get(name) {
+                (&definition.generic_parameters, enum_payload_types(&definition.variants))
+            } else {
+                return false;
+            };
+        // A field is read with the type's own arguments in place of its parameters, so a
+        // parameter is never taken for a type of the program that has its name.
+        let substitution =
+            TypeSubstitution::for_type(name, parameters, &type_name.arguments, type_name.span);
+        held.into_iter().any(|held| {
+            let held = substitution.as_ref().map_or_else(|_| held.clone(), |read| read.apply(held));
+            self.type_holds_resource_within(&held, searched)
         })
     }
 }

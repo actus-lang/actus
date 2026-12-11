@@ -1,0 +1,242 @@
+//! The instances of one generic verb: each is the action for the types that it
+//! is given, so the role methods that it calls, the generic verbs that it
+//! calls and the values that it makes are its own (ADR-0068). Every program
+//! runs on every back end, under valgrind when it is installed.
+#![cfg(unix)]
+
+#[path = "codegen/checked_runs.rs"]
+mod checked_runs;
+#[path = "codegen/cli_objects.rs"]
+mod cli_objects;
+
+use checked_runs::assert_prints;
+
+/// `Small` and `Large` perform `Tell`, and what they tell lies at other places.
+const TELL: &str = "
+struct Small { n: Int, }
+struct Large { pad: Array[Int, 20000], n: Int, erg b: Buffer, }
+role Tell { verb tell(abs self: Self) -> Int; verb raise(ins self: Self, erg by: Int); }
+perform Tell for Small {
+    verb tell(abs self: Small) -> Int { return self.n; }
+    verb raise(ins self: Small, erg by: Int) { self.n += by; }
+}
+perform Tell for Large {
+    verb tell(abs self: Large) -> Int { return self.n + buffer_length(buffer: abs self.b) * 100; }
+    verb raise(ins self: Large, erg by: Int) { self.n += by * 2; }
+}
+";
+
+fn assert_tells(label: &str, program: &str, expected: &str) {
+    assert_prints(label, &format!("{TELL}{program}"), expected);
+}
+
+/// REQ-TYPE-0041
+#[test]
+fn a_call_of_a_role_method_is_the_one_of_the_type_of_the_instance() {
+    let program = "
+verb show[T: Tell](abs t: T) -> Int { return tell(self: abs t); }
+verb lift[T: Tell](ins t: T) -> Int { raise(self: ins t, by: 5); return tell(self: abs t); }
+verb outer[U: Tell](abs t: U) -> Int { erg first = show(t: abs t); return first * 10 + show(t: abs t); }
+verb both[A: Tell, B: Tell](abs a: A, abs b: B) -> Int {
+    return if tell(self: abs a) > 100 { tell(self: abs b) } else { tell(self: abs b) + 1000 };
+}
+verb main() -> Int {
+    erg s = Small { n: 3, };
+    erg l = Large { pad: Array[Int, 20000](), n: 4, b: Buffer[2], };
+    println(int: show(t: abs s)); println(int: show(t: abs l));
+    println(int: outer(t: abs l)); println(int: outer(t: abs s));
+    println(int: both(a: abs s, b: abs l)); println(int: both(a: abs l, b: abs s));
+    println(int: lift(t: ins l)); println(int: lift(t: ins s));
+    return 0;
+}
+";
+    assert_tells("methods", program, "3 204 2244 33 1204 3 214 8");
+}
+
+/// A generic verb without written type arguments, called with several types
+/// of the parameters of one caller, also by another name and in an arm.
+///
+/// REQ-CG-0035
+#[test]
+fn each_call_reaches_the_instance_for_its_own_types() {
+    let program = "
+struct Pair[A, B] { erg a: A, erg b: B, }
+verb size[T](abs t: T) -> Int { return size_of[T]() as Int; }
+verb sizes[X, Y](abs x: X, abs y: Y) -> Int { return size(t: abs x) * 100 + size(t: abs y); }
+verb swap[A, B](dat p: Pair[A, B]) -> Pair[B, A] {
+    erg x = p.a; erg y = p.b;
+    return Pair[B, A] { a: y, b: x, };
+}
+verb twice[A, B](dat p: Pair[A, B]) -> Pair[A, B] { erg q = swap(p: dat p); return swap(p: dat q); }
+verb chosen[X, Y](abs x: X, abs y: Y, erg k: Int) -> Int {
+    return if k > 0 { size(t: abs x) } else { size(t: abs y) };
+}
+verb main() -> Int {
+    erg byte = 1u8;
+    erg number = 5u32;
+    println(int: sizes(x: abs byte, y: abs number)); println(int: sizes(x: abs number, y: abs byte));
+    erg made = Pair[Small, Int] { a: Small { n: 7, }, b: 2, };
+    erg t = twice(p: dat made);
+    println(int: t.a.n * 10 + t.b);
+    println(int: chosen(x: abs byte, y: abs number, k: 1)); println(int: chosen(x: abs byte, y: abs number, k: 0));
+    return 0;
+}
+";
+    assert_tells("calls", program, "104 401 72 1 4");
+}
+
+/// REQ-CG-0035
+#[test]
+fn a_constant_parameter_is_handed_on_through_two_verbs() {
+    let program = "
+verb last[M: Usize](abs x: Array[Int, M]) -> Int { return x[M as Int - 1]; }
+verb inner[K: Usize](abs x: Array[Int, K]) -> Int { return last(x: abs x); }
+verb outer[N: Usize](abs x: Array[Int, N]) -> Int { return inner(x: abs x) + inner[N](x: abs x); }
+verb main() -> Int {
+    erg a = Array[Int, 3](); erg b = Array[Int, 40]();
+    a[2] = 5; b[39] = 100;
+    println(int: outer(x: abs a)); println(int: outer(x: abs b));
+    return 0;
+}
+";
+    assert_tells("constants", program, "10 200");
+}
+
+/// The values that nothing holds in the body of each instance end once.
+///
+/// REQ-TYPE-0041, REQ-CLEAN-0040
+#[test]
+fn every_instance_releases_the_values_that_it_makes() {
+    let program = "
+struct Node { erg id: Int, erg b: Buffer, }
+perform Drop for Node { verb drop(ins self: Node) { println(int: 0 - self.id); } }
+verb node(erg id: Int) -> Node { return Node { id: id, b: Buffer[4], }; }
+verb make[T](abs t: T, erg id: Int) -> Int { node(id: id); return node(id: id + 1).id; }
+verb twice[T, U](abs t: T, abs u: U, erg id: Int) -> Int { return make(t: abs t, id: id) + make(t: abs u, id: id + 10); }
+verb main() -> Int {
+    erg s = Small { n: 3, }; erg b = Buffer[3];
+    println(int: twice(t: abs s, u: abs b, id: 1));
+    println(int: twice(t: abs b, u: abs s, id: 21));
+    return 0;
+}
+";
+    assert_tells("temporaries", program, "-1 -2 -11 -12 14 -21 -22 -31 -32 54");
+}
+
+/// Two performances of a role, and two drop contracts, for two types of one
+/// generic declaration.
+///
+/// REQ-TYPE-0041
+#[test]
+fn a_role_is_performed_for_two_types_of_one_declaration() {
+    let program = "
+struct Row[T] { erg v: T, n: Int, }
+perform Drop for Row[Int] { verb drop(ins self: Row[Int]) { println(int: 0 - self.n); } }
+perform Drop for Row[Buffer] { verb drop(ins self: Row[Buffer]) { println(int: 0 - 1000 - self.n); } }
+perform Tell for Row[Int] {
+    verb tell(abs self: Row[Int]) -> Int { return self.n; }
+    verb raise(ins self: Row[Int], erg by: Int) { self.n += by; }
+}
+perform Tell for Row[Buffer] {
+    verb tell(abs self: Row[Buffer]) -> Int { return self.n + buffer_length(buffer: abs self.v); }
+    verb raise(ins self: Row[Buffer], erg by: Int) { self.n += by * 2; }
+}
+verb show[T: Tell](ins t: T) -> Int { raise(self: ins t, by: 1); return tell(self: abs t); }
+verb main() -> Int {
+    erg a = Row[Int] { v: 3, n: 1, }; erg b = Row[Buffer] { v: Buffer[9], n: 2, };
+    println(int: tell(self: abs a)); println(int: tell(self: abs b));
+    println(int: show(t: ins a)); println(int: show(t: ins b));
+    return 0;
+}
+";
+    assert_tells("performances", program, "1 11 2 13 -1004 -2");
+}
+
+/// Two instances make one call in two bodies: the drop contract of `Link` ends values through one
+/// of them, and the other is the one whose method makes a `Link`.
+///
+/// REQ-TYPE-0041, REQ-CLEAN-0092
+#[test]
+fn a_contract_calls_the_method_of_its_own_instance() {
+    let program = "
+struct Link { erg n: Int, }
+role Go { verb go(abs self: Self) -> Int; }
+struct First { n: Int, }
+struct Other { n: Int, }
+perform Go for First { verb go(abs self: First) -> Int { erg l = Link { n: 4, }; return l.n; } }
+perform Go for Other { verb go(abs self: Other) -> Int { return self.n; } }
+verb any[T: Go](abs t: T) -> Int { return go(self: abs t); }
+perform Drop for Link {
+    verb drop(ins self: Link) { erg o = Other { n: 8, }; println(int: any(t: abs o)); }
+}
+verb main() -> Int {
+    erg f = First { n: 1, };
+    println(int: any(t: abs f));
+    return 0;
+}
+";
+    assert_prints("contract", program, "8 4");
+}
+
+/// The role of a view belongs to the participant, and not to its type: a view performs what its
+/// type performs.
+///
+/// REQ-TYPE-0042
+#[test]
+fn a_view_performs_what_its_type_performs() {
+    let program = "
+verb show[X: Tell](abs x: X) -> Int { return tell(self: abs x); }
+verb again[X: Tell](abs x: X) -> Int { return show(x: abs x) + 1; }
+verb pick(abs a: Small, erg k: Int) -> Option[abs Small] {
+    if k == 0 { return Option[abs Small].None; }
+    return Option[abs Small].Some(a);
+}
+verb main() -> Int {
+    erg s = Small { n: 3, };
+    erg o = Option[abs Small].Some(s);
+    println(int: case abs o { Option.Some(x) => again(x: abs x), Option.None => 0, });
+    erg p = pick(a: abs s, k: 1);
+    case abs p { Option.Some(x) => { println(int: show(x: abs x)); }, Option.None => {}, };
+    abs v = ref s;
+    println(int: show(x: abs v));
+    return 0;
+}
+";
+    assert_tells("views", program, "4 3 3");
+}
+
+const LIBRARY: &str = r#""""Verbs of a role."""
+open role Tell { verb tell(abs self: Self) -> Int; }
+struct Cell { n: u16, }
+open verb show[T: Tell](abs t: T) -> Int { return tell(self: abs t); }
+open verb outer[U: Tell](abs t: U) -> Int { return show(t: abs t) * 10 + show(t: abs t); }
+open verb both[A: Tell, B: Tell](abs a: A, abs b: B) -> Int {
+    return outer(t: abs a) * 1000 + pair(x: abs b, y: abs a);
+}
+open verb ends[T](dat v: T) -> Int { return hold(v: dat v) * 10 + hold(v: dat Cell { n: 1u16, }); }
+verb hold[T](dat v: T) -> Int { return size_of[T]() as Int; }
+verb pair[A: Tell, B: Tell](abs x: A, abs y: B) -> Int { return tell(self: abs x); }
+"#;
+
+/// REQ-TYPE-0041, REQ-CG-0035
+#[test]
+fn the_instances_of_the_verbs_of_another_module_are_their_own() {
+    let main = r#"import { lib, };
+struct Small { n: Int, }
+struct Wide { n: u64, }
+struct Large { pad: Array[Int, 20000], n: Int, }
+perform lib::Tell for Small { verb tell(abs self: Small) -> Int { return self.n; } }
+perform lib::Tell for Large { verb tell(abs self: Large) -> Int { return self.n; } }
+verb local[T: lib::Tell](abs t: T) -> Int { return lib::outer(t: abs t); }
+verb main() -> Int {
+    erg s = Small { n: 3, };
+    erg l = Large { pad: Array[Int, 20000](), n: 4, };
+    println(int: local(t: abs s)); println(int: local(t: abs l));
+    println(int: lib::both(a: abs s, b: abs l)); println(int: lib::both(a: abs l, b: abs s));
+    println(int: lib::ends(v: dat Wide { n: 4u64, }) + lib::ends(v: 1u8));
+    return 0;
+}
+"#;
+    let files = [("src/main.act", main), ("src/lib/lib.act", LIBRARY)];
+    checked_runs::assert_project_prints("instances", &files, "33 44 33004 44003 94");
+}

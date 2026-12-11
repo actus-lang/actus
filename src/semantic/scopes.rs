@@ -150,11 +150,7 @@ impl Analyzer {
                 );
             }
         }
-        self.model.cleanup_plans.push(super::cleanup::plan_scope_cleanup(
-            self.scopes.len(),
-            &frame,
-            &self.model.bindings,
-            &self.binding_type_names,
-        ));
+        let plan = self.plan_scope_cleanup(self.scopes.len(), &frame);
+        self.model.cleanup_plans.push(plan);
     }
 }

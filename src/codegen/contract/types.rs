@@ -72,7 +72,7 @@ pub enum BackendValueType {
     Aggregate { layout: BackendLayout },
     Region { layout: BackendLayout },
     Enum { layout: BackendEnumLayout },
-    NichePointerOption { layout: BackendLayout, payload_layout: Option<BackendLayout> },
+    NichePointerOption { layout: BackendLayout },
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -338,8 +338,6 @@ fn validate_return(return_value: &BackendReturn) -> Result<(), BackendContractEr
                 | BackendValueType::Enum {
                     layout: BackendEnumLayout { layout: value_layout, .. },
                 } if value_layout == *layout => {}
-                BackendValueType::NichePointerOption { payload_layout, .. }
-                    if payload_layout.is_some_and(|payload_layout| payload_layout == *layout) => {}
                 // A view return fills the caller's header slot and yields its address.
                 BackendValueType::Pointer if return_value.role == Some(crate::ast::Role::Abs) => {}
                 _ => return Err(BackendContractError::ReturnSlotTypeMismatch),
@@ -420,6 +418,7 @@ fn is_direct_role_value(ty: BackendValueType) -> bool {
             | BackendValueType::Bool
             | BackendValueType::Integer { .. }
             | BackendValueType::Float { .. }
+            | BackendValueType::NichePointerOption { .. }
     )
 }
 
@@ -447,7 +446,7 @@ pub(in crate::codegen) fn validate_value_type(
         }
         BackendValueType::Aggregate { layout }
         | BackendValueType::Region { layout }
-        | BackendValueType::NichePointerOption { layout, .. } => layout.validate(),
+        | BackendValueType::NichePointerOption { layout } => layout.validate(),
         BackendValueType::Enum { layout } => layout.validate(),
         BackendValueType::Unit
         | BackendValueType::Bool

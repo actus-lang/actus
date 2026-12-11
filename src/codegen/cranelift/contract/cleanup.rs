@@ -39,10 +39,8 @@ fn collect_cleanup_bridges(backend_module: &BackendModule) -> Vec<BackendCleanup
             bridges.push(release.bridge);
         }
         for block in &function.blocks {
-            for instruction in &block.instructions {
-                let Some(operand) = instruction.cleanup_operand() else {
-                    continue;
-                };
+            let operands = block.instructions.iter().flat_map(BackendInstruction::cleanup_operands);
+            for operand in operands {
                 if !bridges.contains(&operand.bridge) {
                     bridges.push(operand.bridge);
                 }
@@ -84,8 +82,6 @@ fn declare_aggregate_allocator(
             parameter_types: vec![Vec::new(), Vec::new()],
             return_fragments: 1,
             return_slot: None,
-            niche_pointer_return: false,
-            borrowed_view_return: false,
         },
     );
     Ok(())
@@ -119,8 +115,6 @@ fn declare_cleanup_bridge(
             parameter_fragments,
             return_fragments,
             return_slot: None,
-            niche_pointer_return: false,
-            borrowed_view_return: false,
         },
     );
     Ok(())

@@ -2,7 +2,8 @@ use crate::diagnostics::DiagnosticCode;
 use crate::lexer::{LexError, LexErrorKind};
 use crate::parser::ParseErrorCode;
 use crate::semantic::{
-    ArenaHolderError, ConstantError, RealtimeError, RoleMethodError, SemanticErrorKind,
+    ArenaHolderError, ArrayCopyError, ConstantError, RealtimeError, RoleMethodError,
+    SemanticErrorKind,
 };
 
 use super::packing;
@@ -208,6 +209,10 @@ fn ownership_binding_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
         SemanticErrorKind::FreshOwnerInViewField(_) => DiagnosticCode::FRESH_OWNER_IN_VIEW_FIELD,
         SemanticErrorKind::UseAfterMove { .. }
         | SemanticErrorKind::MovedInPreviousIteration { .. } => DiagnosticCode::USE_AFTER_MOVE,
+        SemanticErrorKind::ArrayCopy(error) => match **error {
+            ArrayCopyError::UseAfterMove { .. } => DiagnosticCode::USE_AFTER_MOVE,
+            ArrayCopyError::Elements { .. } => DiagnosticCode::INVALID_INTRINSIC_ARGUMENT,
+        },
         SemanticErrorKind::UseAfterDrop { .. } => DiagnosticCode::USE_AFTER_DROP,
         SemanticErrorKind::DoubleDrop { .. } => DiagnosticCode::DOUBLE_DROP,
         SemanticErrorKind::DropBorrow { .. } => DiagnosticCode::DROP_BORROW,
@@ -349,9 +354,9 @@ fn role_semantic_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
         SemanticErrorKind::DuplicatePerformance(_) => DiagnosticCode::DUPLICATE_PERFORMANCE,
         SemanticErrorKind::DuplicateRoleMethod { .. } => DiagnosticCode::DUPLICATE_ROLE_METHOD,
         SemanticErrorKind::MissingRoleMethod { .. } => DiagnosticCode::MISSING_ROLE_METHOD,
-        SemanticErrorKind::RoleMethod(RoleMethodError::Mismatch { .. }) => {
-            DiagnosticCode::ROLE_METHOD_MISMATCH
-        }
+        SemanticErrorKind::RoleMethod(
+            RoleMethodError::Mismatch { .. } | RoleMethodError::PerformedReceiver { .. },
+        ) => DiagnosticCode::ROLE_METHOD_MISMATCH,
         SemanticErrorKind::RoleMethod(RoleMethodError::EffectMismatch { .. }) => {
             DiagnosticCode::ROLE_METHOD_EFFECT_MISMATCH
         }
@@ -368,6 +373,8 @@ fn role_semantic_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
         SemanticErrorKind::RoleMethod(RoleMethodError::ConcreteReceiver { .. }) => {
             DiagnosticCode::CONCRETE_ROLE_RECEIVER
         }
+        SemanticErrorKind::OversizedValue(_) => DiagnosticCode::OVERSIZED_VALUE,
+        SemanticErrorKind::EndlessInstances(_) => DiagnosticCode::ENDLESS_INSTANCES,
         _ => return None,
     })
 }

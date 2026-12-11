@@ -18,6 +18,7 @@ mod literals;
 mod memory;
 mod module;
 mod object;
+mod release_elements;
 mod returns;
 mod scalar;
 mod shim;

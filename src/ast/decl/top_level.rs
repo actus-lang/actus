@@ -33,6 +33,8 @@ pub struct ConstantDecl {
     pub ty: TypeName,
     pub initializer: crate::ast::Expr,
     pub span: SourceSpan,
+    /// The declaration that this is, or that this is a copy of; set by plan annotation.
+    pub identity: Option<crate::ast::DeclarationId>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -94,6 +96,12 @@ pub struct PerformDecl {
 }
 
 impl PerformDecl {
+    /// Whether it is the drop contract of its target (REQ-CLEAN-0007): the role is the `Drop` of
+    /// the language, and not a role that a module declares with this name.
+    pub fn is_drop_contract(&self) -> bool {
+        self.role_type.is_none() && self.role_name == "Drop"
+    }
+
     /// The name of the role in a native symbol: the identity name of a role that
     /// two modules declare, else the role name as written.
     ///

@@ -102,13 +102,22 @@ pub struct GenericInstance {
     pub caller_verb: Option<crate::ast::DeclarationId>,
 }
 
+/// The body of a verb or of a performed method. The instances of a generic verb have the spans of
+/// the one body that the source writes, and each has a name of its own, so a fact about a place
+/// in a body names the body too (REQ-TYPE-0041).
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub struct VerbBody {
+    pub name: String,
+    pub span: SourceSpan,
+}
+
 /// What a call `name(self: ROLE x, ...)` resolved to (REQ-TYPE-0012).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ReceiverCallTarget {
     /// The method of a `perform` for this type of the receiver.
     Performed(TypeName),
-    /// The method of the role that bounds a generic receiver.
-    Bound,
+    /// The method of the role that bounds a receiver of this generic type.
+    Bound(TypeName),
     /// The method of the role of a `dynamic` receiver.
     Dynamic,
 }
@@ -118,9 +127,13 @@ pub enum ReceiverCallTarget {
 /// of its receiver.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ReceiverCallFact {
+    /// The body that makes the call.
+    pub body: VerbBody,
     pub span: SourceSpan,
     pub callee: String,
     pub target: ReceiverCallTarget,
+    /// The role whose method it is, as the unit names the role.
+    pub role: String,
 }
 
 /// A call `name(self: ROLE x, ...)` that resolved to the plain verb `name`,
@@ -129,6 +142,8 @@ pub struct ReceiverCallFact {
 /// (REQ-MOD-0004).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct VerbReceiverCall {
+    /// The body that makes the call.
+    pub body: VerbBody,
     pub span: SourceSpan,
     pub callee: String,
 }
@@ -260,4 +275,6 @@ pub struct SemanticModel {
     /// The calls `name(self: ROLE x, ...)` that resolved to a plain verb by
     /// the type of their `self` argument (REQ-TYPE-0012).
     pub verb_receiver_calls: Vec<VerbReceiverCall>,
+    /// What the checks of the whole program read about this unit (ADR-0149).
+    pub unit_facts: super::program_facts::UnitFacts,
 }

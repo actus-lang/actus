@@ -23,7 +23,6 @@ pub(super) struct FunctionDeclaration {
     pub(super) return_slot: bool,
     pub(super) return_size: Option<u32>,
     pub(super) return_alignment: Option<u32>,
-    pub(super) borrowed_view_return: bool,
     pub(super) returns_void: bool,
 }
 
@@ -31,7 +30,6 @@ struct ReturnAbi {
     slot_type: LLVMTypeRef,
     return_type: LLVMTypeRef,
     return_slot: bool,
-    borrowed_view_return: bool,
     size: Option<u32>,
     alignment: Option<u32>,
     returns_void: bool,
@@ -76,7 +74,6 @@ pub(super) fn declare_function(
         return_slot: abi.return_slot,
         return_size: abi.size,
         return_alignment: abi.alignment,
-        borrowed_view_return: abi.borrowed_view_return,
         returns_void: abi.returns_void,
     })
 }
@@ -107,49 +104,35 @@ fn return_abi(
     return_value: &BackendReturn,
     hosted_entry_return: bool,
 ) -> Result<ReturnAbi, BackendEmitError> {
-    let borrowed_layout = match return_value.ty {
-        BackendValueType::NichePointerOption { payload_layout, .. } => payload_layout,
-        _ => None,
-    };
-    let borrowed = borrowed_layout.is_some();
-    let return_slot =
-        borrowed || matches!(return_value.passing, BackendReturnMode::ReturnSlot { .. });
+    let return_slot = matches!(return_value.passing, BackendReturnMode::ReturnSlot { .. });
     let value_type = llvm_type(context, return_value.ty)?;
     // The slot of a view return holds the view's header, not the pointer to it.
     let view_layout = match (return_value.ty, &return_value.passing) {
         (BackendValueType::Pointer, BackendReturnMode::ReturnSlot { layout }) => Some(*layout),
         _ => None,
     };
-    let slot_type = borrowed_layout
-        .or(view_layout)
+    let slot_type = view_layout
         .map(|layout| llvm_type(context, BackendValueType::Aggregate { layout }))
         .transpose()?
         .unwrap_or(value_type);
     let return_type = if hosted_entry_return {
         unsafe { llvm_sys::core::LLVMInt32TypeInContext(context) }
-    } else if borrowed {
-        unsafe { LLVMPointerTypeInContext(context, 0) }
     } else if return_slot {
         unsafe { LLVMVoidTypeInContext(context) }
     } else {
         value_type
     };
-    let (size, alignment) = match borrowed_layout {
-        Some(layout) => (Some(layout.size), Some(layout.alignment)),
-        None => match return_value.passing {
-            BackendReturnMode::ReturnSlot { layout } => (Some(layout.size), Some(layout.alignment)),
-            _ => (None, None),
-        },
+    let (size, alignment) = match return_value.passing {
+        BackendReturnMode::ReturnSlot { layout } => (Some(layout.size), Some(layout.alignment)),
+        _ => (None, None),
     };
     Ok(ReturnAbi {
         slot_type,
         return_type,
         return_slot,
-        borrowed_view_return: borrowed,
         size,
         alignment,
-        returns_void: matches!(return_value.ty, BackendValueType::Unit)
-            || (return_slot && !borrowed),
+        returns_void: matches!(return_value.ty, BackendValueType::Unit) || return_slot,
     })
 }
 

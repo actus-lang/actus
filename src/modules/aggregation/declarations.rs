@@ -18,7 +18,10 @@ pub(super) fn append_internal_declarations(
     appended_symbols: &mut HashSet<(String, String, String, Option<String>)>,
 ) {
     for declaration in &unit.implementation().declarations {
-        if matches!(declaration, TopLevelDecl::OpenSibling(_) | TopLevelDecl::Import(_)) {
+        if matches!(
+            declaration,
+            TopLevelDecl::OpenSibling(_) | TopLevelDecl::Import(_) | TopLevelDecl::Perform(_)
+        ) {
             continue;
         }
         let Some((kind, name)) = export_identity(declaration) else { continue };
@@ -51,28 +54,24 @@ pub(in crate::modules::aggregation) fn qualify_import_path(
     }
 }
 
-/// The namespace imports of `unit`, which its exported declarations still use.
-fn append_unit_imports(
+/// The types and the roles of `unit` that a signature of another module can name: the exported
+/// ones, and for a test of the module the private ones too.
+pub(super) fn append_types(
     target: &mut Vec<TopLevelDecl>,
     unit: &ModuleUnit,
     module_path: &str,
+    friend: bool,
     appended_symbols: &mut HashSet<(String, String, String, Option<String>)>,
 ) {
     for declaration in &unit.implementation().declarations {
-        let TopLevelDecl::Import(import) = declaration else { continue };
-        if import.is_open {
+        let Some((kind, name)) = export_identity(declaration) else { continue };
+        let is_type = matches!(kind, "struct" | "enum" | "pack" | "role");
+        if !is_type || !(friend || unit.exports().contains(kind, &name)) {
             continue;
         }
-        let binding = import
-            .alias
-            .clone()
-            .or_else(|| import.path.rsplit("::").next().map(str::to_owned))
-            .unwrap_or_else(|| import.path.clone());
-        let key = (module_path.to_owned(), format!("import:{binding}"), String::new(), None);
+        let key = (module_path.to_owned(), format!("{kind}:{name}"), String::new(), None);
         if appended_symbols.insert(key) {
-            let mut imported = import.clone();
-            imported.path = qualify_import_path(module_path, &import.path);
-            target.push(TopLevelDecl::Import(imported));
+            target.push(caller_declaration(declaration, None, unit));
         }
     }
 }
@@ -85,10 +84,11 @@ pub(super) fn append_public_declarations(
     selected: &[String],
     appended_symbols: &mut HashSet<(String, String, String, Option<String>)>,
 ) {
-    append_unit_imports(target, unit, module_path, appended_symbols);
     for declaration in &unit.implementation().declarations {
         let Some((kind, name)) = export_identity(declaration) else { continue };
-        if !reaches_importer(declaration, kind, &name, unit, selected) {
+        let is_selected = selected.is_empty() || selected.contains(&name);
+        // The performances of every unit are appended together, by `append_known_performances`.
+        if kind == "perform" || !is_selected || !unit.exports().contains(kind, &name) {
             continue;
         }
         let symbol_namespace =
@@ -109,29 +109,6 @@ pub(super) fn append_public_declarations(
         {
             target.push(imported);
         }
-    }
-}
-
-/// Whether the importer receives `declaration`: an exported declaration it
-/// selected, or the drop contract of an exported type it selected. A drop
-/// contract is the last action of every owner of its type, so it reaches every
-/// importer that can hold an owner, whether or not its `perform` is `open`
-/// (REQ-CLEAN-0087).
-fn reaches_importer(
-    declaration: &TopLevelDecl,
-    kind: &str,
-    name: &str,
-    unit: &ModuleUnit,
-    selected: &[String],
-) -> bool {
-    let is_selected = |name: &str| selected.is_empty() || selected.iter().any(|item| item == name);
-    match declaration {
-        TopLevelDecl::Perform(perform) if perform.role_name == "Drop" => {
-            let target = perform.target.name.as_str();
-            ["struct", "enum", "pack"].iter().any(|kind| unit.exports().contains(kind, target))
-                && is_selected(target)
-        }
-        _ => unit.exports().contains(kind, name) && is_selected(name),
     }
 }
 
@@ -181,50 +158,14 @@ fn is_taken_bare_constant(target: &[TopLevelDecl], candidate: &TopLevelDecl) -> 
         })
 }
 
-/// REQ-MOD-0010: an imported constant is a declaration of its provider. Under a
-/// namespace it is `binding::NAME`, and its initializer names the constants of
-/// its own module the same way, so two modules' constants of one name stay two
-/// constants whatever else the program declares.
+/// REQ-MOD-0010: an imported constant is a declaration of its provider. Under a namespace it is
+/// `binding::NAME`, so two modules' constants of one name stay two constants whatever else the
+/// program declares.
 pub(super) fn imported_constant(
     constant: &crate::ast::ConstantDecl,
     namespace: Option<&str>,
-    module_declarations: &[TopLevelDecl],
 ) -> crate::ast::ConstantDecl {
-    let mut imported = constant.clone();
-    let Some(namespace) = namespace else { return imported };
-    let siblings = module_declarations
-        .iter()
-        .filter_map(|declaration| match declaration {
-            TopLevelDecl::Constant(sibling) => Some(sibling.name.as_str()),
-            _ => None,
-        })
-        .collect::<HashSet<_>>();
-    qualify_constant_names(&mut imported.initializer, namespace, &siblings);
-    imported.name = format!("{namespace}::{}", constant.name);
-    imported
-}
-
-/// A constant value is built from literals, names, groupings, negations, casts
-/// and binary operators only.
-fn qualify_constant_names(
-    expression: &mut crate::ast::Expr,
-    namespace: &str,
-    siblings: &HashSet<&str>,
-) {
-    use crate::ast::Expr;
-    match expression {
-        Expr::Identifier { name, .. } if siblings.contains(name.as_str()) => {
-            *name = format!("{namespace}::{name}");
-        }
-        Expr::Grouping { expression, .. }
-        | Expr::Unary { expression, .. }
-        | Expr::Cast { expression, .. } => qualify_constant_names(expression, namespace, siblings),
-        Expr::Binary { left, right, .. } => {
-            qualify_constant_names(left, namespace, siblings);
-            qualify_constant_names(right, namespace, siblings);
-        }
-        _ => {}
-    }
+    crate::ast::ConstantDecl { name: qualified_name(namespace, &constant.name), ..constant.clone() }
 }
 
 /// REQ-TYPE-0025: the declaration as the caller sees it. A struct, enum, pack
@@ -236,22 +177,15 @@ fn caller_declaration(
     unit: &ModuleUnit,
 ) -> TopLevelDecl {
     let module_symbol_namespace = Some(unit.identity().namespace().symbol_prefix());
-    let module_declarations = &unit.implementation().declarations;
     match declaration {
         TopLevelDecl::Struct(_)
         | TopLevelDecl::Enum(_)
         | TopLevelDecl::Pack(_)
         | TopLevelDecl::Role(_) => provider_identity(declaration.clone(), unit),
-        TopLevelDecl::Constant(constant) => {
-            TopLevelDecl::Constant(imported_constant(constant, namespace, module_declarations))
-        }
-        TopLevelDecl::Perform(perform) => {
-            let mut imported = perform.clone();
-            imported.module_import = true;
-            imported.module_import_namespace = module_symbol_namespace.map(str::to_owned);
-            imported.provider_module = Some(unit.identity().module_path().to_owned());
-            TopLevelDecl::Perform(imported)
-        }
+        TopLevelDecl::Constant(constant) => TopLevelDecl::Constant(crate::ast::ConstantDecl {
+            identity: Some(provider_of(unit, &constant.name)),
+            ..imported_constant(constant, namespace)
+        }),
         TopLevelDecl::Verb(verb) => TopLevelDecl::ExternalVerb(ExternalVerbDecl {
             is_open: verb.is_open,
             doc: verb.doc.clone(),
@@ -267,12 +201,13 @@ fn caller_declaration(
             params: verb.params.clone(),
             return_type: verb.return_type.clone(),
             span: verb.span,
-            identity: verb.identity,
+            identity: verb.identity.or_else(|| Some(provider_of(unit, &verb.name))),
         }),
         TopLevelDecl::ExternalVerb(verb) => {
             let mut imported = verb.clone();
             imported.unsafe_boundary = false;
             imported.module_import = true;
+            imported.identity = verb.identity.or_else(|| Some(provider_of(unit, &verb.name)));
             if let Some(namespace) = namespace {
                 imported.native_symbol =
                     Some(imported.native_symbol.clone().unwrap_or_else(|| imported.name.clone()));
@@ -288,14 +223,19 @@ fn qualified_name(namespace: Option<&str>, name: &str) -> String {
     namespace.map_or_else(|| name.to_owned(), |namespace| format!("{namespace}::{name}"))
 }
 
-fn provider_identity(mut declaration: TopLevelDecl, unit: &ModuleUnit) -> TopLevelDecl {
-    let name = declaration_name(&declaration).unwrap_or_default();
-    let identity = Some(provider_declaration_id(
+/// REQ-MOD-0026: the identity of the declaration `name` of `unit`. An imported verb carries it,
+/// so that its signature names types the way the module that declares it does.
+fn provider_of(unit: &ModuleUnit, name: &str) -> crate::ast::DeclarationId {
+    provider_declaration_id(
         unit.identity().package(),
         unit.identity().module_path(),
         unit.identity().dependency_key_segments(),
         name,
-    ));
+    )
+}
+
+fn provider_identity(mut declaration: TopLevelDecl, unit: &ModuleUnit) -> TopLevelDecl {
+    let identity = Some(provider_of(unit, declaration_name(&declaration).unwrap_or_default()));
     match &mut declaration {
         TopLevelDecl::Struct(value) => value.identity = identity,
         TopLevelDecl::Enum(value) => value.identity = identity,
@@ -318,14 +258,7 @@ fn provider_of_type(
             | TopLevelDecl::Pack(_)
             | TopLevelDecl::Role(_)
     )
-    .then(|| {
-        provider_declaration_id(
-            unit.identity().package(),
-            unit.identity().module_path(),
-            unit.identity().dependency_key_segments(),
-            declaration_name(declaration).unwrap_or_default(),
-        )
-    })
+    .then(|| provider_of(unit, declaration_name(declaration).unwrap_or_default()))
 }
 
 /// REQ-MOD-0011: whether `existing` is the declaration `candidate` names: the same type (by its identity,

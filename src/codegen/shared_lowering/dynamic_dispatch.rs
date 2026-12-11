@@ -53,7 +53,6 @@ impl DynamicDispatch {
     pub(super) fn from_declarations(
         namespace: &str,
         program: &Program,
-        performance_context: Option<(&str, &Program)>,
         inputs: &DeclarationInputs<'_>,
         layouts: &impl BackendLayoutProvider,
     ) -> Self {
@@ -65,21 +64,8 @@ impl DynamicDispatch {
                 namespace: perform.module_import_namespace.as_deref().unwrap_or(namespace),
             },
         );
-        let context_namespace = performance_context.map_or(namespace, |(context, _)| context);
-        let context =
-            inputs.context_performances.iter().zip(&inputs.context_performance_signatures).map(
-                |((perform, method), signature)| Performer {
-                    perform,
-                    method,
-                    signature,
-                    namespace: context_namespace,
-                },
-            );
-        let performers = own.chain(context).collect::<Vec<_>>();
-        let programs = std::iter::once(program)
-            .chain(performance_context.map(|(_, context)| context))
-            .collect::<Vec<_>>();
-        let mut dispatch = Self::new(&performers, &programs, layouts);
+        let performers = own.collect::<Vec<_>>();
+        let mut dispatch = Self::new(&performers, &[program], layouts);
         for verb in &inputs.verbs {
             dispatch.register_callee(&verb.name, &verb.params);
         }
@@ -152,6 +138,7 @@ impl DynamicDispatch {
                 self.carriers.entry((role.to_owned(), performer.method.name.clone())).or_insert(
                     CarrierSpec {
                         callee: super::receiver_calls::performance_callee(
+                            &performer.perform.role_name,
                             &performer.perform.target.canonical_lookup_key(),
                             &performer.method.name,
                         ),

@@ -20,9 +20,20 @@ pub(super) fn annotate_plan(
     let scope = importer_module_path.unwrap_or(ROOT_MODULE_PATH);
     registry.annotate_program_headers(scope, &mut plan.local);
     registry.annotate_program_headers(scope, &mut plan.caller);
+    annotate_units(plan, &registry, session);
+    let performances = super::performances::declared_performances(plan);
+    super::performances::append_known_performances(&mut plan.caller, &performances);
+    registry.complete_constants(scope, &mut plan.caller);
+}
+
+fn annotate_units(
+    plan: &mut ModuleCompilationPlan,
+    registry: &DeclarationRegistry,
+    session: Option<&CompilationSession>,
+) {
     let Some(session) = session else {
         for unit in &mut plan.units {
-            unit.annotate_types(&registry);
+            unit.annotate_types(registry);
         }
         return;
     };
@@ -32,7 +43,7 @@ pub(super) fn annotate_plan(
     for unit in &mut plan.units {
         let key = annotated_unit_key(unit, &closure);
         // The unit is copied only on a miss; a hit reuses the published result.
-        let annotated = session.annotated_unit(key, || annotate_unit(unit, &registry));
+        let annotated = session.annotated_unit(key, || annotate_unit(unit, registry));
         unit.replace_with_annotated(&annotated);
     }
 }

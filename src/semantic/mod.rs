@@ -32,6 +32,7 @@ mod parentheses;
 mod patterns;
 mod pending_loans;
 mod print_validation;
+mod program_facts;
 mod repr;
 mod roles;
 mod scopes;
@@ -47,9 +48,8 @@ mod volatile;
 mod written_names;
 
 pub use analyzer::analyze;
-pub(crate) use analyzer::analyze_resolved;
-pub(crate) use analyzer::called_names;
 pub(crate) use analyzer::validate_bounded_recursion;
+pub(crate) use analyzer::{analyze_decided, analyze_resolved};
 pub(crate) use analyzer::{
     validate_stack_limit_dynamic_dispatch, validate_stack_limit_native_claims,
     validate_stack_limit_recursion,
@@ -61,10 +61,11 @@ pub use cleanup::{
 };
 pub(crate) use dotted_calls::{dotted_call_reached_analysis, report_dotted_calls};
 pub use errors::{
-    ArenaHolderError, BranchConstruct, ConsoleFormRewrite, ConstantError, DottedCallRewrite,
-    DuplicatePerformance, EscapingFieldView, FreshViewOwner, LocalArenaEscape, PackLayoutError,
-    RealtimeError, RoleMethodError, ScalarViewTypeError, SemanticError, SemanticErrorKind,
-    UnhandledCarrier, UnhandledValue, UnusedBinding, ValueFieldMove,
+    ArenaHolderError, ArrayCopyError, BranchConstruct, ConsoleFormRewrite, ConstantError,
+    DottedCallRewrite, DuplicatePerformance, EndlessInstances, EscapingFieldView, FreshViewOwner,
+    LocalArenaEscape, OversizedValue, PackLayoutError, RealtimeError, RoleMethodError,
+    ScalarViewTypeError, SemanticError, SemanticErrorKind, UnhandledCarrier, UnhandledValue,
+    UnusedBinding, ValueFieldMove,
 };
 pub use facts::{
     BindingFact, DeclarationFact, FactsUnavailable, IndexedTypeFact, PackFact, PackFieldFact,
@@ -79,13 +80,17 @@ pub use history::{
     HistoryDisagreement, OwnershipCause, OwnershipEvent, OwnershipEventKind, OwnershipHistory,
     PlaceState, state_at,
 };
+pub(crate) use methods::ReceiverDecisions;
 pub use model::{
     ArgumentRoleFact, ArgumentRoleSource, Binding, BorrowRecord, ConditionalFact, DynamicRoleType,
     ExclusiveLoan, ExplicitDrop, FatPointerLayout, GenericInstance, LiteralFact, Origin,
     OriginRecord, OriginRoot, PackFieldContract, PackLayoutContract, ReachablePerformance,
-    ReceiverCallFact, ReceiverCallTarget, SemanticModel, SerializationContract, VerbReceiverCall,
+    ReceiverCallFact, ReceiverCallTarget, SemanticModel, SerializationContract, VerbBody,
+    VerbReceiverCall,
 };
 pub(crate) use name_suggestion::closest_name;
+pub use program_facts::UnitFacts;
+pub(crate) use program_facts::check_program;
 pub use stack_limit::validate_stack_limit_backend_target;
 pub use state::{AccessState, OwnershipState, ResourceState};
 pub use target_filter::{filter_program_for_target, filter_program_for_target_checked};

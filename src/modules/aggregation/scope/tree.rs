@@ -12,8 +12,9 @@ use super::super::validation::export_identity;
 pub(super) struct DirectoryModule {
     /// Sibling files and child directories named by the facade's `open`.
     opened: BTreeSet<String>,
-    /// Declaration name to `(declaring file stem, declared open)`.
-    declarations: BTreeMap<String, (String, bool)>,
+    /// Declaration name to the file that declares it, `None` for the facade, and whether it is
+    /// declared open.
+    declarations: BTreeMap<String, (Option<String>, bool)>,
     /// Imports written in any file of the directory module.
     pub(super) imports: Vec<ImportDecl>,
 }
@@ -73,13 +74,14 @@ impl ModuleTree {
         self.modules.get(module_path).is_some_and(|module| module.declarations.contains_key(name))
     }
 
-    /// Whether `module_path` exports `name` through its facade, directly or
-    /// through a child directory it opens (ADR-0018).
+    /// Whether `module_path` exports `name`: an open declaration of its facade or of a sibling
+    /// that the facade opens, or an export of a child directory that it opens (ADR-0018).
+    /// REQ-MOD-0029
     pub(super) fn exports(&self, module_path: &str, name: &str) -> bool {
         let Some(module) = self.modules.get(module_path) else { return false };
         if let Some((file, is_open)) = module.declarations.get(name)
             && *is_open
-            && module.opened.contains(file)
+            && file.as_ref().is_none_or(|file| module.opened.contains(file))
         {
             return true;
         }
@@ -140,7 +142,8 @@ fn record_source(
                     && kind != "perform"
                 {
                     let is_open = super::super::exports::declaration_is_open(declaration);
-                    module.declarations.entry(name).or_insert((stem.clone(), is_open));
+                    let file = (!facade).then(|| stem.clone());
+                    module.declarations.entry(name).or_insert((file, is_open));
                 }
             }
         }

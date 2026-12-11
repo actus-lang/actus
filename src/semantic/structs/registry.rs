@@ -44,7 +44,7 @@ impl Analyzer {
                         span: field.span,
                     });
                 }
-                super::roles::validate_field_role(&definition.name, field)?;
+                analyzer.validate_field_role(&definition.name, field)?;
                 super::arena_holders::validate_arena_field_role(definition, field)?;
                 analyzer.validate_type_reference(&field.ty)?;
             }

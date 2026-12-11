@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use crate::ast::{Program, TopLevelDecl};
+use crate::ast::{Program, TopLevelDecl, TypeName};
 use crate::semantic::SemanticModel;
 use crate::target::TargetSpec;
 
@@ -34,7 +34,7 @@ pub(crate) struct AnalyzedPlan {
 
 /// Validates source programs after target filtering and normalization, including
 /// generated serialization verbs, but before generic specialization. The
-/// caller, object units, and imported units with the root performance context
+/// caller, object units, and imported units with the types of every unit
 /// are checked here; later semantic failures are compiler invariants.
 ///
 /// `backend` is the name of the selected native backend: whether a
@@ -52,7 +52,7 @@ pub(crate) fn validate_compilation_plan(
 /// Validates `plan` exactly as [`validate_compilation_plan`] does and keeps the
 /// semantic models of what it analyzed: the caller (which is also the root
 /// unit of the object plan) and every imported unit, each on its own. The
-/// analyses of an imported unit with the root performance context only
+/// analyses of an imported unit with the types of every unit only
 /// validate and are not kept: they repeat the unit with extra declarations.
 pub(crate) fn analyze_compilation_plan(
     plan: &super::compilation::ModuleCompilationPlan,
@@ -64,11 +64,6 @@ pub(crate) fn analyze_compilation_plan(
     let mut programs =
         vec![AnalyzedProgram { written: plan.caller().clone(), targeted: caller, model }];
     let object_plan = plan.object_plan()?;
-    let root_context = object_plan
-        .units()
-        .first()
-        .map(|unit| filter_program(unit.program(), target))
-        .transpose()?;
     for (index, unit) in object_plan.units().iter().enumerate() {
         let targeted = filter_program(unit.program(), target)?;
         let model = validate_program(&targeted)?;
@@ -82,15 +77,24 @@ pub(crate) fn analyze_compilation_plan(
         crate::semantic::validate_stack_limit_backend_target(&targeted, target, backend)
             .map_err(|error| ModuleError::Semantic(Box::new(error)))?;
         if index != 0 {
-            let contextual = super::performance_context::program_with_performance_context(
-                &targeted,
-                root_context.as_ref().expect("object plan has a root unit"),
-            );
-            validate_program(&contextual)?;
             programs.push(AnalyzedProgram { written: unit.program().clone(), targeted, model });
         }
     }
+    validate_whole_program(&programs)?;
+    for imported in &programs[1..] {
+        let complete = object_plan.with_every_type(&imported.targeted);
+        let decisions = crate::semantic::ReceiverDecisions::of(&imported.model);
+        crate::semantic::analyze_decided(&crate::codegen::normalize_program(&complete), &decisions)
+            .map_err(|error| ModuleError::Semantic(Box::new(error)))?;
+    }
     Ok(AnalyzedPlan { programs })
+}
+
+/// ADR-0149: the checks that read every unit of the plan together.
+/// REQ-TYPE-0038, REQ-CLEAN-0086
+fn validate_whole_program(programs: &[AnalyzedProgram]) -> Result<(), ModuleError> {
+    let facts = programs.iter().map(|program| &program.model.unit_facts);
+    crate::semantic::check_program(facts).map_err(|error| ModuleError::Semantic(Box::new(error)))
 }
 
 fn filter_program(program: &Program, target: &TargetSpec) -> Result<Program, ModuleError> {
@@ -184,19 +188,25 @@ fn record_symbols(
     Ok(())
 }
 
-/// REQ-MOD-0013: a performance whose role or target type is declared by its own module is a
-/// performance of that declaration, whatever another module's performance of a type or a role of
-/// the same name is: the two name two declarations.
+/// REQ-MOD-0013: a performance whose role or target type, or a type argument of that, is declared
+/// by its own module is a performance of that declaration, whatever another module's performance
+/// of a type or a role of the same name is: the two name two declarations.
 fn performs_own_declaration(declaration: &TopLevelDecl, declarations: &[TopLevelDecl]) -> bool {
     let TopLevelDecl::Perform(perform) = declaration else { return false };
-    let target = perform.target.name.split('[').next().unwrap_or(&perform.target.name);
     declarations.iter().any(|declared| match declared {
-        TopLevelDecl::Struct(value) => value.name == target,
-        TopLevelDecl::Enum(value) => value.name == target,
-        TopLevelDecl::Pack(value) => value.name == target,
-        TopLevelDecl::Role(value) => value.name == target || value.name == perform.role_name,
+        TopLevelDecl::Struct(value) => names(&perform.target, &value.name),
+        TopLevelDecl::Enum(value) => names(&perform.target, &value.name),
+        TopLevelDecl::Pack(value) => names(&perform.target, &value.name),
+        TopLevelDecl::Role(value) => {
+            value.name == perform.role_name || names(&perform.target, &value.name)
+        }
         _ => false,
     })
+}
+
+/// Whether `type_name`, or a type argument of it at any depth, is written `name`.
+fn names(type_name: &TypeName, name: &str) -> bool {
+    type_name.name == name || type_name.arguments.iter().any(|argument| names(argument, name))
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

@@ -243,14 +243,14 @@ fn specialize_call(expression: &Expr, substitution: &TypeSubstitution) -> Expr {
             span: *span,
         };
     }
-    // A call bound to a nested instance at this span names that exact
-    // specialization (ADR-0108); spelling-based renaming is the fallback.
-    let callee = match substitution.apply_call_at(callee, *span) {
+    // The instance that the call reaches at this place. A call that writes its type
+    // arguments spells the instance.
+    let callee = match substitution.apply_call(callee, *span) {
         Some(bound) => bound.to_owned(),
         None if callee.contains('[') => {
             specialize_callee_name(callee, &generic_arguments, substitution)
         }
-        None => substitution.apply_call(callee).map_or_else(|| callee.clone(), str::to_owned),
+        None => callee.clone(),
     };
     Expr::Call {
         callee,

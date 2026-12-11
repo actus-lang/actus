@@ -146,6 +146,15 @@ before. The standard library roles `fs::MetadataProvider` and `fs::Seeker`, the
 examples, the tests and the diagnostic pages were moved to `self: Self` first;
 every program that wrote a type there is now rejected.
 
+Correction of 2026-12-11: the receiver that a `perform` writes was not compared
+with the type that the block is for, so `perform Writer for File` could write
+`abs self: Socket`, and a call through `dynamic Writer` then read a `File` as a
+`Socket`. A `perform` that writes another type, or `Self`, is `E1059` at the
+receiver, and the message names the type to write (REQ-TYPE-0032). A call of
+such a method was already rejected with `E1025`, except through `dynamic`, so
+newly rejected are the performances that no call reached, and the unsound calls
+through `dynamic`.
+
 ## Static and Dynamic Dispatch Boundary
 
 | Property | `perform Role for Type` | `abs dynamic Role` |

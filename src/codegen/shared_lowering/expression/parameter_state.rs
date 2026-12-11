@@ -18,7 +18,7 @@ pub(super) struct ProviderParameterState {
     /// The parameters that are `abs dynamic` role objects, with their role
     /// (REQ-CG-0012).
     pub(super) dynamic_objects: BTreeMap<BackendValueId, String>,
-    /// The `dat` parameters of a large aggregate, which own the heap block
+    /// The `erg` and `dat` parameters of a large aggregate, which own the heap block
     /// their caller handed over (REQ-CG-0027).
     pub(super) heap_owned_parameters: std::collections::BTreeSet<BackendValueId>,
     pub(super) next_value: u32,
@@ -39,17 +39,12 @@ pub(super) fn initialize(
     for (index, parameter) in verb.params.iter().enumerate() {
         nominal_types.insert(BackendValueId(index as u32), parameter.ty.clone());
     }
-    let enum_payload_types = state::enum_payload_types(verb, layouts);
+    let mut enum_payload_types = state::enum_payload_types(verb, layouts);
     let mut scalar_loan_parameters = Vec::new();
     let mut aggregate_loan_parameters = BTreeMap::new();
     let mut next_value = verb.params.len() as u32;
     for (index, parameter) in verb.params.iter().enumerate() {
         register_aggregate_loan(parameter, index, layouts, &mut aggregate_loan_parameters);
-        let Some(BackendValueType::Bool | BackendValueType::Integer { .. }) =
-            value_types.get(&BackendValueId(index as u32)).copied()
-        else {
-            continue;
-        };
         if !is_scalar_loan(parameter, layouts) {
             continue;
         }
@@ -62,6 +57,12 @@ pub(super) fn initialize(
             &mut nominal_types,
             &mut scalar_loan_parameters,
         );
+    }
+    // What a parameter is lent as is the value that is loaded from its place.
+    for (_, address, loaded, _) in &scalar_loan_parameters {
+        let payloads = enum_payload_types.iter().filter(|((value, _), _)| value == address);
+        let loaded = payloads.map(|((_, variant), ty)| ((*loaded, *variant), *ty));
+        enum_payload_types.extend(loaded.collect::<Vec<_>>());
     }
     let dynamic_objects = dynamic_parameters(verb);
     let heap_owned_parameters = transferred_large_parameters(verb, layouts);
@@ -93,7 +94,7 @@ fn dynamic_parameters(verb: &VerbDecl) -> BTreeMap<BackendValueId, String> {
         .collect()
 }
 
-/// The `dat` parameters of `verb` that take a large aggregate. The caller
+/// The `erg` and `dat` parameters of `verb` that take a large aggregate. The caller
 /// hands each one over in a heap block of its own, which the verb owns as the
 /// owner of the parameter: its exits release it, a move hands it on and a
 /// `return` releases it once the value is in the caller's return slot.
@@ -111,8 +112,11 @@ fn transferred_large_parameters(
             };
             matches!(
                 (lowered.ty, lowered.passing),
-                (BackendValueType::Aggregate { .. }, BackendPassingMode::OwnershipTransfer { layout })
-                    if layout.size >= crate::codegen::LARGE_AGGREGATE_THRESHOLD
+                (
+                    BackendValueType::Aggregate { .. },
+                    BackendPassingMode::Indirect { layout }
+                        | BackendPassingMode::OwnershipTransfer { layout },
+                ) if layout.size >= crate::codegen::LARGE_AGGREGATE_THRESHOLD
             )
         })
         .map(|(index, _)| BackendValueId(index as u32))

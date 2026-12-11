@@ -22,6 +22,7 @@ pub enum SemanticErrorKind {
     MovedInPreviousIteration {
         name: String,
     },
+    ArrayCopy(Box<super::ArrayCopyError>), // An array that is used as if it were copied.
     UseAfterDrop {
         name: String,
     },
@@ -38,11 +39,10 @@ pub enum SemanticErrorKind {
     InvalidDatArgument {
         name: String,
     },
-    /// A struct, enum, pack, array or resource read by value through an `abs`
-    /// view or an `ins` loan. A view is not an owner (ADR-0016), so the read
-    /// would share the value silently (ADR-0124). `loan` is true for an
-    /// `ins` root, `copyable` when the field type is a copy type and
-    /// `copy(value: abs path)` is the fix.
+    /// A struct, enum, pack, array or resource read by value through an `abs` view or an `ins`
+    /// loan. A view is not an owner (ADR-0016), so the read would share the value silently
+    /// (ADR-0124). `loan` is true for an `ins` view, `copyable` when the field type is a copy type
+    /// and `copy(value: abs path)` is the fix.
     MoveOutOfView {
         path: String,
         loan: bool,
@@ -431,6 +431,8 @@ pub enum SemanticErrorKind {
     RecursiveType {
         name: String,
     },
+    OversizedValue(Box<super::OversizedValue>), // A value with too many bytes (`E1170`).
+    EndlessInstances(Box<super::EndlessInstances>), // REQ-TYPE-0037 (`E1171`)
     NonExhaustiveMatch {
         subject: String,
         missing: Vec<String>,
@@ -488,11 +490,8 @@ pub enum SemanticErrorKind {
     ScalarViewType(ScalarViewTypeError),
     ArenaHolder(ArenaHolderError),
     Realtime(RealtimeError), // A verb that violates a `realtime` guarantee.
-    /// A role method whose contract differs from the role's declaration.
-    RoleMethod(RoleMethodError),
-    /// A constant declaration or a constant-evaluated expression that is
-    /// rejected.
-    Constant(ConstantError),
+    RoleMethod(RoleMethodError), // A role method whose contract differs from its declaration.
+    Constant(ConstantError), // A rejected constant declaration or constant expression.
     InvalidSerializationContract {
         contract: String,
         reason: String,

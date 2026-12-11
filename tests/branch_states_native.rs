@@ -159,3 +159,42 @@ fn the_branches_of_an_else_if_chain_write_different_participants() {
         assert_main(&format!("chain-{label}"), body, expected);
     }
 }
+
+/// A statement without an `else` in the arm of a `case`, in an `if` of a loop: what the arm only
+/// reads is, after the `case`, what it was before it, whichever arm was taken.
+///
+/// REQ-CG-0010, REQ-CG-0023
+#[test]
+fn what_an_arm_only_passes_on_is_unchanged_after_the_case() {
+    let arm = |before: &str, after: &str| {
+        format!(
+            "{VERBS}
+struct Pair {{ n: Int, m: Int, }}
+verb run(erg c: Int, erg k: Int, abs o: Option[Int]) -> Int {{
+    erg h = Pair {{ n: 1, m: 2, }};
+    for erg z in 0..3 {{
+        if k <= 2 {{
+            {before}
+            case abs o {{
+                Option.Some(x) => {{ println(int: x + k); }},
+                Option.None => {{ if c == 2 {{ println(int: 7); }} h = Pair {{ n: h.n + 3, m: 4, }}; }},
+            }};
+            {after}
+            k += 1;
+        }}
+    }}
+    return k * 100 + h.n;
+}}
+verb main() -> Int {{
+    erg none = Option[Int].None; erg some = Option[Int].Some(5);
+    for erg c in 1..3 {{ println(int: run(c: c, k: 1, o: abs none)); println(int: run(c: c, k: 2, o: abs some)); }}
+    return 0;
+}}
+"
+        )
+    };
+    let wait = "case c { 1 => { if k == 9 { println(int: 8); } }, _ => { if k == 9 { println(int: 9); } }, };";
+    for (before, after) in [("", ""), (wait, ""), ("", wait), (wait, wait)] {
+        assert_prints("state-arm", &arm(before, after), "307 7 301 7 7 307 7 301");
+    }
+}

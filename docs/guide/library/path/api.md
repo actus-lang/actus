@@ -73,12 +73,12 @@ open struct PathComponents {
     erg limit: Int,
 }
 
-open verb parent(abs self: Path) -> Option[abs PathComponent];
-open verb file_name(abs self: Path) -> Option[abs PathComponent];
-open verb file_stem(abs self: Path) -> Option[abs PathComponent];
-open verb extension(abs self: Path) -> Option[abs PathComponent];
+open verb parent(abs self: Path) -> Option[PathComponent];
+open verb file_name(abs self: Path) -> Option[PathComponent];
+open verb file_stem(abs self: Path) -> Option[PathComponent];
+open verb extension(abs self: Path) -> Option[PathComponent];
 open verb components(abs self: Path) -> PathComponents;
-open verb next_component(ins iter: PathComponents) -> Option[abs PathComponent];
+open verb next_component(ins iter: PathComponents) -> Option[PathComponent];
 ```
 
 Components borrow the source path. They do not own or copy bytes. `None` is

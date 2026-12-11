@@ -165,7 +165,6 @@ impl Analyzer {
             kind: SemanticErrorKind::NonIndexableTarget { found: "unknown".to_owned() },
             span: expression_span(target),
         })?;
-        let target_type = self.normalize_imported_type_name(&target_type);
         if target_type.name == "Buffer" && target_type.arguments.is_empty() {
             self.validate_default_integer_literal(index)?;
             self.validate_integer_index(index)?;
@@ -181,7 +180,7 @@ impl Analyzer {
         }
         self.validate_integer_index(index)?;
         self.validate_constant_index(index, &target_type.arguments[1])?;
-        Ok(self.normalize_imported_type_name(&target_type.arguments[0]))
+        Ok(target_type.arguments[0].clone())
     }
 
     pub(crate) fn validate_index_value(
@@ -365,7 +364,6 @@ impl Analyzer {
         fields: &[crate::ast::StructFieldInit],
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        let name = self.imported_member_name(name).unwrap_or(name);
         if self.pack_types.contains_key(name) {
             self.validate_pack_literal(name, fields, span)
         } else {
@@ -381,9 +379,10 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         // The type that the field is expected to have is not the type of the value it is read from.
         let expected = self.expected_expression_type.take();
+        // The type of a call is known once the call is analysed.
         let result = self
-            .validate_field_access(object, field, span)
-            .and_then(|()| self.visit_field_read_object(object))
+            .visit_field_read_object(object)
+            .and_then(|()| self.validate_field_access(object, field, span))
             .and_then(|()| self.ensure_indexed_path_readable(object))
             .and_then(|()| self.ensure_field_access_readable(object, field, span));
         self.expected_expression_type = expected;

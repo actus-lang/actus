@@ -134,10 +134,10 @@ impl Analyzer {
     }
 
     fn validate_performance(&mut self, perform: &PerformDecl) -> Result<(), SemanticError> {
-        if perform.role_name == "Drop" {
+        if perform.is_drop_contract() {
             return self.validate_drop_performance(perform);
         }
-        let role_name = self.imported_member_name(&perform.role_name).unwrap_or(&perform.role_name);
+        let role_name = &perform.role_name;
         let Some(role) = self.role_types.get(role_name).cloned() else {
             return Err(role_error(
                 SemanticErrorKind::UnknownRole { name: perform.role_name.clone() },
@@ -170,8 +170,9 @@ impl Analyzer {
             return Ok(());
         }
         // The program's own performance is the one reported when the other is a module's.
-        let reported = if place.0.is_none() { place.1 } else { first.1 };
-        let second = place;
+        let (first, second) =
+            if first.0.is_none() && place.0.is_some() { (place, first) } else { (first, place) };
+        let reported = if second.0.is_none() { second.1 } else { first.1 };
         Err(role_error(
             SemanticErrorKind::DuplicatePerformance(Box::new(
                 crate::semantic::DuplicatePerformance {
@@ -205,7 +206,7 @@ impl Analyzer {
                     perform.span,
                 ));
             };
-            if !self.method_matches(required, implementation, &perform.target) {
+            if !self.method_matches(required, implementation) {
                 return Err(role_error(
                     SemanticErrorKind::RoleMethod(RoleMethodError::Mismatch {
                         role: perform.role_name.clone(),
@@ -214,6 +215,7 @@ impl Analyzer {
                     implementation.span,
                 ));
             }
+            self.validate_performed_receiver(perform, implementation)?;
             let expected = role_method_signature(required).effects;
             let found = implementation.signature().effects;
             if !effects_within_role_contract(&expected, &found) {
@@ -233,6 +235,29 @@ impl Analyzer {
             self.validate_must_use_method(required, implementation, &perform.role_name)?;
         }
         Ok(())
+    }
+
+    /// REQ-TYPE-0032: the receiver of a performed method is written with the type that the
+    /// `perform` is for.
+    fn validate_performed_receiver(
+        &self,
+        perform: &PerformDecl,
+        method: &crate::ast::VerbDecl,
+    ) -> Result<(), SemanticError> {
+        let receiver = method.params.first().filter(|parameter| parameter.name == "self");
+        let Some(receiver) = receiver else { return Ok(()) };
+        if names_one_type(&receiver.ty, &perform.target) {
+            return Ok(());
+        }
+        Err(role_error(
+            SemanticErrorKind::RoleMethod(RoleMethodError::PerformedReceiver {
+                role: perform.role_name.clone(),
+                method: method.name.clone(),
+                target: perform.target.to_string(),
+                found: receiver.ty.to_string(),
+            }),
+            receiver.span,
+        ))
     }
 
     fn validate_capability_method(
@@ -340,10 +365,7 @@ impl Analyzer {
         let target_key = canonical_type_name(&perform.target);
         self.performances.insert((role_name.to_owned(), target_key.clone()));
         for method in &perform.methods {
-            self.performance_methods
-                .insert((target_key.clone(), method.name.clone()), method.signature());
-            self.performance_roles
-                .insert((target_key.clone(), method.name.clone()), role_name.to_owned());
+            self.register_performed_method(&target_key, role_name, method);
         }
     }
 
@@ -362,7 +384,6 @@ impl Analyzer {
         let valid = method.params.len() == 1
             && method.params[0].role == crate::ast::Role::Ins
             && method.params[0].name == "self"
-            && type_names_match(&method.params[0].ty, &perform.target)
             && method.return_type.is_none();
         if !valid {
             return Err(role_error(
@@ -373,20 +394,25 @@ impl Analyzer {
                 method.span,
             ));
         }
+        self.validate_performed_receiver(perform, method)?;
         let target_key = canonical_type_name(&perform.target);
         self.drop_types.insert(target_key.clone());
-        self.performance_methods
-            .insert((target_key.clone(), "drop".to_owned()), method.signature());
-        self.performance_roles.insert((target_key, "drop".to_owned()), "Drop".to_owned());
+        self.register_performed_method(&target_key, "Drop", method);
         Ok(())
     }
 
-    fn method_matches(
-        &self,
-        required: &RoleMethod,
-        implementation: &crate::ast::VerbDecl,
-        target: &TypeName,
-    ) -> bool {
+    fn register_performed_method(
+        &mut self,
+        target: &str,
+        role: &str,
+        method: &crate::ast::VerbDecl,
+    ) {
+        let key = (target.to_owned(), method.name.clone());
+        let roles = self.performance_methods.entry(key).or_default();
+        roles.insert(role.to_owned(), method.signature());
+    }
+
+    fn method_matches(&self, required: &RoleMethod, implementation: &crate::ast::VerbDecl) -> bool {
         required.name == implementation.name
             && required.params.len() == implementation.params.len()
             && required.params.iter().zip(&implementation.params).enumerate().all(
@@ -394,33 +420,27 @@ impl Analyzer {
                     left.role == right.role
                         && left.dispatch == right.dispatch
                         && left.name == right.name
-                        && (index == 0 || self.imported_type_names_match(&left.ty, &right.ty))
+                        && (index == 0 || names_one_type(&left.ty, &right.ty))
                 },
             )
             && required.return_type.as_ref().zip(implementation.return_type.as_ref()).map_or(
                 required.return_type.is_none() && implementation.return_type.is_none(),
-                |(left, right)| {
-                    left.access == right.access
-                        && self.imported_type_names_match(&left.ty, &right.ty)
-                },
+                |(left, right)| left.access == right.access && names_one_type(&left.ty, &right.ty),
             )
-            && implementation.params.first().is_some_and(|parameter| {
-                parameter.name == "self"
-                    && (is_self_type(&required.params[0].ty)
-                        || self.imported_type_names_match(&parameter.ty, target))
-            })
+            && implementation.params.first().is_some_and(|parameter| parameter.name == "self")
     }
+}
 
-    fn imported_type_names_match(&self, left: &TypeName, right: &TypeName) -> bool {
-        self.imported_member_name(&left.name).unwrap_or(&left.name)
-            == self.imported_member_name(&right.name).unwrap_or(&right.name)
-            && left.arguments.len() == right.arguments.len()
-            && left
-                .arguments
-                .iter()
-                .zip(&right.arguments)
-                .all(|(left, right)| self.imported_type_names_match(left, right))
-    }
+/// Whether two declarations name the same type: the program spells each type in one way
+/// (REQ-TYPE-0026).
+fn names_one_type(left: &TypeName, right: &TypeName) -> bool {
+    left.name == right.name
+        && left.arguments.len() == right.arguments.len()
+        && left
+            .arguments
+            .iter()
+            .zip(&right.arguments)
+            .all(|(left, right)| names_one_type(left, right))
 }
 
 fn effects_within_role_contract(contract: &[Effect], implementation: &[Effect]) -> bool {
@@ -432,20 +452,6 @@ fn capabilities_within_role_contract(
     implementation: &[crate::ast::Capability],
 ) -> bool {
     implementation.iter().all(|capability| contract.contains(capability))
-}
-
-fn is_self_type(type_name: &TypeName) -> bool {
-    type_name.name == "Self" && type_name.arguments.is_empty()
-}
-
-fn type_names_match(left: &TypeName, right: &TypeName) -> bool {
-    left.name == right.name
-        && left.arguments.len() == right.arguments.len()
-        && left
-            .arguments
-            .iter()
-            .zip(&right.arguments)
-            .all(|(left, right)| type_names_match(left, right))
 }
 
 fn canonical_type_name(type_name: &TypeName) -> String {

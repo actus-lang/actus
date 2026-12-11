@@ -128,19 +128,6 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
     fn append_parameter_writebacks(&self, instructions: &mut Vec<BackendInstruction>) {
         instructions.extend(self.scalar_loan_writebacks());
     }
-    fn snapshot_scalar_loan_bindings(&self) -> Vec<(String, BackendValueId)> {
-        self.scalar_loan_parameters
-            .iter()
-            .filter_map(|(name, _, _, _)| {
-                self.binding_value(name).map(|value| (name.clone(), value))
-            })
-            .collect()
-    }
-    fn restore_scalar_loan_bindings(&mut self, bindings: &[(String, BackendValueId)]) {
-        for (name, value) in bindings {
-            state::set_binding_value(self, name, *value);
-        }
-    }
     fn scalar_loan_binding_names(&self) -> Vec<String> {
         self.scalar_loan_parameters.iter().map(|(name, _, _, _)| name.clone()).collect()
     }
@@ -357,8 +344,7 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
         span: SourceSpan,
         instructions: &mut Vec<BackendInstruction>,
     ) -> Result<BackendValueId, BackendContractError> {
-        let return_type = self.return_types.get(&self.verb_name).copied().flatten();
-        let value = state::coerce_value_to_type(self, value, return_type, span, instructions)?;
+        let value = state::coerce_value_to_type(self, value, self.return_type, span, instructions)?;
         heap_blocks::returned_value(self, value, span, instructions)
     }
 
@@ -368,8 +354,7 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
         span: SourceSpan,
         instructions: &mut Vec<BackendInstruction>,
     ) -> Result<BackendValueId, BackendContractError> {
-        let return_type = self.return_types.get(&self.verb_name).copied().flatten();
-        case::lower_try_error_value(self, source, return_type, span, instructions)
+        case::lower_try_error_value(self, source, self.return_type, span, instructions)
     }
 
     fn coerce_value_to_type(

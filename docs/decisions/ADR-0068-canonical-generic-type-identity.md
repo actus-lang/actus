@@ -167,3 +167,85 @@ tests, examples, documentation, standard library or downstream application chang
 Before this note the parameter was looked for by name among the parameters of
 the verb that is called: `zeroed[Option[U]]()` in `free[U]` was taken for an
 instance of `zeroed[T]` with the type `U`, which the build then did not know.
+
+### 2026-12-10: the instances of a generic verb come to an end
+
+```actus
+verb grow[T](dat value: T, abs n: Int) {
+    if n > 0 {
+        grow(value: dat Box[T] { item: value, }, n: abs n - 1);
+        return;
+    }
+}
+```
+
+A generic verb is one action for each type that its participants have
+(REQ-CG-0035). `grow[Int]` calls `grow[Box[Int]]`, which calls
+`grow[Box[Box[Int]]]`: a program has a fixed number of actions, and this one
+would need one more for each of them. `actus check` accepted it and the build
+did not end.
+
+- [REQ-TYPE-0037] A call in a generic verb that gives the verb it calls a type
+  that holds a type parameter of its own verb, and that is reached again for
+  the type that it gives, is `E1171`. A type parameter that is given on
+  unchanged, a type of no parameter and a chain of calls that does not come
+  back are accepted, and so is a verb that the program never calls.
+
+Newly rejected are programs whose build did not end.
+
+## Correction of 2026-12-10: a payload type that holds a type parameter
+
+A `case` read the payload of a generic enum with the argument of the value only
+when the payload type was the parameter itself. `enum Held[T] { In(Row[T]), }`
+could be declared and built, and every `case` on it was `E1023`.
+
+- [REQ-TYPE-0039] The payload that a pattern names has the payload type that the
+  enum declares, with the type arguments of the observed value in place of the
+  enum's parameters wherever the payload type names one.
+
+Newly accepted are the programs that match such an enum.
+
+## Correction of 2026-12-11: a field of a generic struct
+
+The type of a field was asked for in two ways, and one of them gave the type as
+the declaration of the struct writes it. For `struct Holder[T] { erg value: T, }`
+it gave `T` where the participant was a `Holder[Buffer]`, so
+`buffer_length(buffer: abs holder.value)` was `E1021`, and a field read from a
+call with written type arguments (`pack[U](value: dat u).n`) in a generic verb
+was `E1031`, because the field was looked for before the call was analysed.
+
+- [REQ-TYPE-0040] The type of the field of a value of a generic type is the type
+  that the struct declares, with the type arguments of the value in place of the
+  parameters of the struct. The value may be a call, with or without written
+  type arguments.
+
+Newly accepted are the programs that read such a field (bug #278).
+
+## Correction of 2026-12-11: what the body of an instance means
+
+A generic verb is one action, and each instance of it is that action for the
+participants that the call gives it. The role that a participant performs, the
+verb that a call reaches and the value that a part of the body makes belong to
+the participant, so they are the instance's own. The compiler kept some of them
+by the place in the source, which all instances share, and by the name of a
+verb, and so used the answer of one instance for another:
+
+- a call `wt(self: abs t)` of a generic verb `show[T: Tell]` reached the method
+  of the first type that the program gave `show`, for every type;
+- a call that a generic verb makes of another one without writing the types was
+  found by the name of the verb that it calls, so a verb that calls
+  `use(v: dat x)` and `use(v: dat y)` for two of its parameters did not build,
+  and neither did a constant parameter that is handed on twice;
+- two performances of one role for `Row[Int]` and `Row[Buffer]` were one place
+  in the call graph, and a program with two drop contracts of that kind ended
+  the compiler.
+
+The rule is:
+
+- [REQ-TYPE-0041] What the analysis finds in the body of one instance of a
+  generic verb holds for that instance. A call `name(self: ROLE x)` is the
+  method performed for the type that the instance has for `x`, and the
+  performances of one role for two types of one generic declaration are two
+  actions.
+
+Newly accepted are the programs of the second and the third kind.

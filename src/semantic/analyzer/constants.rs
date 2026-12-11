@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use crate::ast::{ConstantDecl, Expr, Program, TopLevelDecl};
+use crate::ast::{ConstantDecl, DeclarationId, Expr, Program, TopLevelDecl};
 
 use super::super::errors::{ConstantError, SemanticError, SemanticErrorKind};
 use super::Analyzer;
@@ -62,7 +62,7 @@ impl Analyzer {
             if self.constant_in_cycle(&constant.name) {
                 return Err(SemanticError {
                     kind: SemanticErrorKind::Constant(ConstantError::Cycle {
-                        name: constant.name.clone(),
+                        name: declared_name(constant).to_owned(),
                     }),
                     span: constant.span,
                 });
@@ -161,6 +161,14 @@ fn is_compile_time_expression(
         | Expr::Case { .. }
         | Expr::If { .. } => false,
     }
+}
+
+/// The name of `constant` in a message: the one that its module gives it when the program cannot
+/// name it.
+fn declared_name(constant: &ConstantDecl) -> &str {
+    let added = constant.name.starts_with('@');
+    let declared = constant.identity.filter(|_| added).and_then(DeclarationId::declaration_parts);
+    declared.map_or(constant.name.as_str(), |(_, _, name)| name)
 }
 
 fn constant_dependencies(

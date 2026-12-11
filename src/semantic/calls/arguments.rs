@@ -2,7 +2,7 @@ use crate::ast::{Argument, DispatchMode, Expr, Role};
 use crate::lexer::SourceSpan;
 
 use super::VerbSignature;
-use super::shapes::{argument_span, argument_type_matches, expression_span, is_scalar_name};
+use super::shapes::{argument_span, argument_type_matches, expression_span};
 use crate::semantic::analyzer::Analyzer;
 use crate::semantic::errors::{SemanticError, SemanticErrorKind};
 use crate::semantic::state::{AccessState, OwnershipState};
@@ -79,16 +79,15 @@ impl Analyzer {
         expected: &str,
         expression: &Expr,
     ) -> Result<(), SemanticError> {
-        let normalized_expected = self.normalize_imported_type_key(expected);
         let found = self.expression_type_name(expression).unwrap_or_else(|| "unknown".to_owned());
-        if argument_type_matches(&normalized_expected, &found, expression) {
+        if argument_type_matches(expected, &found, expression) {
             return Ok(());
         }
         Err(SemanticError {
             kind: SemanticErrorKind::TypeMismatch {
                 callee: callee.to_owned(),
                 parameter: parameter.to_owned(),
-                expected: normalized_expected,
+                expected: expected.to_owned(),
                 found,
             },
             span: expression_span(expression),
@@ -341,7 +340,7 @@ impl Analyzer {
     }
 
     pub(in crate::semantic) fn is_readonly_scalar_expression(&self, expression: &Expr) -> bool {
-        if !self.expression_type_name(expression).is_some_and(|name| is_scalar_name(&name)) {
+        if !self.expression_type_name(expression).is_some_and(|name| self.names_value_type(&name)) {
             return false;
         }
         match expression {

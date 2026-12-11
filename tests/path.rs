@@ -109,14 +109,14 @@ fn a_path_component_is_a_view_whose_single_origin_is_the_abs_path_argument() {
     for (label, source, expected) in [
         (
             "returned through the abs path parameter",
-            "import path;\nverb name_of(abs p: Path) -> Option[abs PathComponent] { return path::file_name(self: abs p); }\nverb main() -> Int { return 0; }\n".to_owned(),
+            "import path;\nverb name_of(abs p: Path) -> Option[PathComponent] { return path::file_name(self: abs p); }\nverb main() -> Int { return 0; }\n".to_owned(),
             "accepted",
         ),
         (
             "returned from a local path",
             "import path;\nverb raw_path() -> Buffer { erg raw = Buffer[0]; append(ins raw, 0); return raw; }\n\
-             verb name_of() -> Option[abs PathComponent] { erg r = path::path_from_posix(storage: dat raw_path()); \
-             return case dat r { Result.Ok(p) => path::file_name(self: abs p), Result.Err(_) => Option[abs PathComponent].None, }; }\n\
+             verb name_of() -> Option[PathComponent] { erg r = path::path_from_posix(storage: dat raw_path()); \
+             return case dat r { Result.Ok(p) => path::file_name(self: abs p), Result.Err(_) => Option[PathComponent].None, }; }\n\
              verb main() -> Int { return 0; }\n".to_owned(),
             "E1018",
         ),

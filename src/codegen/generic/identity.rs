@@ -50,9 +50,6 @@ pub(super) fn generic_parameters_for<'a>(
 pub(super) fn matches_verb(instance: &GenericInstance, verb: &crate::ast::VerbDecl) -> bool {
     names(instance, verb.identity, &verb.name)
         && instance.arguments.len() == verb.generic_parameters.len()
-        && instance.arguments.iter().all(|argument| {
-            !super::verbs::contains_generic_parameter(argument, &verb.generic_parameters)
-        })
 }
 
 pub(super) fn matches_external(
@@ -61,9 +58,6 @@ pub(super) fn matches_external(
 ) -> bool {
     names(instance, verb.identity, &verb.name)
         && instance.arguments.len() == verb.generic_parameters.len()
-        && instance.arguments.iter().all(|argument| {
-            !super::verbs::contains_generic_parameter(argument, &verb.generic_parameters)
-        })
 }
 
 /// The generic instances of the verb `name` declared by `program`: an

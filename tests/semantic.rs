@@ -58,6 +58,8 @@ mod drop;
 mod dynamic;
 #[path = "semantic/element_reads.rs"]
 mod element_reads;
+#[path = "semantic/endless_instances.rs"]
+mod endless_instances;
 #[path = "semantic/enum_payload_moves.rs"]
 mod enum_payload_moves;
 #[path = "semantic/enum_redundant_wildcard.rs"]
@@ -126,6 +128,8 @@ mod misleading_messages;
 mod move_only_fields;
 #[path = "semantic/move_out_of_view.rs"]
 mod move_out_of_view;
+#[path = "semantic/numeric_parameters.rs"]
+mod numeric_parameters;
 #[path = "semantic/operator_paths.rs"]
 mod operator_paths;
 #[path = "semantic/origins.rs"]

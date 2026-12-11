@@ -4,16 +4,26 @@ use crate::lexer::SourceSpan;
 use super::super::analyzer::{Analyzer, canonical_type_name};
 use super::super::calls::VerbSignature;
 use super::super::errors::{SemanticError, SemanticErrorKind};
-use super::super::model::{ReceiverCallFact, ReceiverCallTarget, VerbReceiverCall};
+use super::super::model::{ReceiverCallFact, ReceiverCallTarget, VerbBody, VerbReceiverCall};
 
 /// The kind of role method a call `name(self: ROLE x, ...)` resolved to.
 enum ReceiverMethodKind {
     /// The method of a `perform` for the type of the receiver.
     Performed { target: String, role: String, type_name: TypeName },
     /// The method of the role that bounds a generic receiver.
-    Bound,
+    Bound { role: String, type_name: TypeName },
     /// The method of the role of a `dynamic` receiver.
     Dynamic { role: String },
+}
+
+impl ReceiverMethodKind {
+    fn role(&self) -> &str {
+        match self {
+            Self::Performed { role, .. } | Self::Bound { role, .. } | Self::Dynamic { role } => {
+                role
+            }
+        }
+    }
 }
 
 struct ReceiverMethod {
@@ -52,7 +62,7 @@ impl Analyzer {
             ReceiverMethodKind::Dynamic { role } => {
                 self.mark_dynamic_role_performances(role, callee);
             }
-            ReceiverMethodKind::Bound => {}
+            ReceiverMethodKind::Bound { .. } => {}
         }
         let target = receiver_call_target(&method.kind);
         Some(self.visit_call_with_signature(
@@ -100,8 +110,11 @@ impl Analyzer {
         let receiver = &receiver_argument.expression;
         let Some(type_name) = self.resolved_type_name(receiver) else { return Ok(None) };
         let actual = canonical_type_name(&type_name);
+        let decisions = &self.receiver_decisions;
         let mut candidates = self.role_method_candidates(callee, receiver, &type_name, &actual);
-        let plain = self.plain_verb_takes_type(callee, &actual);
+        candidates.retain(|method| decisions.allows_role(callee, span, method.kind.role()));
+        let plain =
+            self.plain_verb_takes_type(callee, &actual) && decisions.allows_verb(callee, span);
         if candidates.is_empty() || (candidates.len() == 1 && !plain) {
             return Ok(candidates.pop());
         }
@@ -143,7 +156,10 @@ impl Analyzer {
                 .filter_map(|role| Some((role, self.role_method(role, callee)?)))
                 .map(|(role, method)| ReceiverMethod {
                     description: format!("role `{role}` that bounds `{actual}`"),
-                    kind: ReceiverMethodKind::Bound,
+                    kind: ReceiverMethodKind::Bound {
+                        role: role.clone(),
+                        type_name: type_name.clone(),
+                    },
                     signature: receiver_signature(&method, type_name),
                 })
                 .collect();
@@ -159,27 +175,17 @@ impl Analyzer {
         actual: &str,
         type_name: &TypeName,
     ) -> Vec<ReceiverMethod> {
-        let Some(signature) = self.performance_signature(actual, callee) else {
-            return Vec::new();
-        };
-        let mut roles = self
-            .performances
-            .iter()
-            .filter(|(role, target)| target == actual && self.role_method(role, callee).is_some())
-            .map(|(role, _)| role.clone())
-            .collect::<Vec<_>>();
-        roles.sort();
-        if roles.is_empty() {
-            roles.extend(self.performance_role(actual, callee).map(str::to_owned));
-        }
-        roles
-            .into_iter()
-            .filter(|role| role != "Drop")
-            .map(|role| ReceiverMethod {
+        let performed = self.performance_methods.get(&(actual.to_owned(), callee.to_owned()));
+        let declared = performed.into_iter().flatten().filter(|(role, _)| role.as_str() != "Drop");
+        let of_role = |role: &str| self.role_method(role, callee).is_some();
+        let any_of_role = declared.clone().any(|(role, _)| of_role(role));
+        declared
+            .filter(|(role, _)| !any_of_role || of_role(role))
+            .map(|(role, signature)| ReceiverMethod {
                 description: format!("role `{role}` performed for `{actual}`"),
                 kind: ReceiverMethodKind::Performed {
                     target: actual.to_owned(),
-                    role,
+                    role: role.clone(),
                     type_name: type_name.clone(),
                 },
                 signature: signature.clone(),
@@ -225,29 +231,31 @@ impl Analyzer {
             .is_some_and(|type_name| {
                 self.plain_verb_takes_type(callee, &canonical_type_name(&type_name))
             });
-        let known = self
-            .model
-            .verb_receiver_calls
-            .iter()
-            .any(|call| call.span == span && call.callee == callee);
-        if takes_verb && !known {
-            self.model
-                .verb_receiver_calls
-                .push(VerbReceiverCall { span, callee: callee.to_owned() });
+        let Some(body) = self.current_body().filter(|_| takes_verb) else { return };
+        let call = VerbReceiverCall { body, span, callee: callee.to_owned() };
+        if !self.model.verb_receiver_calls.contains(&call) {
+            self.model.verb_receiver_calls.push(call);
         }
     }
 
     fn record_receiver_call(&mut self, callee: &str, span: SourceSpan, method: &ReceiverMethod) {
-        let known =
-            self.model.receiver_calls.iter().any(|fact| fact.span == span && fact.callee == callee);
-        if known {
-            return;
-        }
-        self.model.receiver_calls.push(ReceiverCallFact {
+        let Some(body) = self.current_body() else { return };
+        let fact = ReceiverCallFact {
+            body,
             span,
             callee: callee.to_owned(),
             target: receiver_call_target(&method.kind),
-        });
+            role: method.kind.role().to_owned(),
+        };
+        if !self.model.receiver_calls.contains(&fact) {
+            self.model.receiver_calls.push(fact);
+        }
+    }
+
+    /// The body that is being analysed; `None` in the initializer of a constant.
+    fn current_body(&self) -> Option<VerbBody> {
+        let record = self.model.verb_cleanups.last()?;
+        Some(VerbBody { name: record.name.clone(), span: record.span })
     }
 }
 
@@ -258,7 +266,7 @@ fn receiver_call_target(kind: &ReceiverMethodKind) -> ReceiverCallTarget {
         ReceiverMethodKind::Performed { type_name, .. } => {
             ReceiverCallTarget::Performed(type_name.clone())
         }
-        ReceiverMethodKind::Bound => ReceiverCallTarget::Bound,
+        ReceiverMethodKind::Bound { type_name, .. } => ReceiverCallTarget::Bound(type_name.clone()),
         ReceiverMethodKind::Dynamic { .. } => ReceiverCallTarget::Dynamic,
     }
 }

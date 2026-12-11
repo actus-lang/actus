@@ -4,15 +4,19 @@
 //! of each field it still owns in reverse declaration order (recursively),
 //! and the storage that holds it. An enum releases the payload of its active
 //! variant only: every payload step carries a guard on the variant tag the
-//! value holds. An array releases its elements, last element first. Each step
+//! value holds. An array releases its elements, last element first: one step
+//! repeats the release of an element. Each step
 //! addresses its part of the value by an offset from the owner's root, so a
 //! step never needs a value of its own.
 //!
 //! The parts are followed to the end. They are finite, because analysis rejects
 //! a declaration that holds itself in place (REQ-TYPE-0003).
 
+use super::super::super::errors::unsupported;
 use super::*;
-use crate::codegen::shared_lowering::exits::{CleanupGuard, CleanupStep};
+use crate::codegen::shared_lowering::exits::{CleanupGuard, CleanupStep, StepRelease};
+use crate::codegen::{BackendEnumLayout, BackendEnumPayloadField};
+use crate::lexer::SourceSpan;
 
 /// Where the parts of one owner are collected: the owner's layout, which every
 /// field step is relative to, and the steps found so far.
@@ -42,14 +46,21 @@ impl ProgramLayouts<'_> {
         let Some(root) =
             root.filter(|root| !matches!(root.reference_role, Some(Role::Abs | Role::Ins)))
         else {
+            if type_name.is_none() && builtin.is_none() {
+                let reason = "internal compiler error: an owner that is released has no type";
+                return Err(unsupported(SourceSpan::new(0, 0), reason));
+            }
             return Ok(Vec::new());
         };
         if root.name == "Region" {
             return Ok(vec![unguarded(self.resource_cleanup(BackendCleanupBridge::RegionDrop))]);
         }
-        let Some(root_layout) = self.value_layout(&root) else { return Ok(Vec::new()) };
+        if root.names_type_parameter() {
+            return Ok(Vec::new());
+        }
+        let root_layout = self.known_layout(&root)?;
         let mut walk = ReleaseWalk { root_layout, steps: Vec::new() };
-        self.collect_release(&mut walk, &root, 0, &[], (moved_fields, ""));
+        self.collect_release(&mut walk, &root, 0, &[], (moved_fields, ""))?;
         walk.steps.extend(self.release_storage(&root, root_layout));
         validated(walk.steps)
     }
@@ -66,10 +77,14 @@ impl ProgramLayouts<'_> {
         moved_fields: &[String],
     ) -> Result<Vec<CleanupStep>, BackendContractError> {
         let owner_type = self.normalize_type_name(owner_type);
-        let Some(root_layout) = self.value_layout(&owner_type) else { return Ok(Vec::new()) };
-        let Some(slot) = self.field_for(&owner_type, field) else { return Ok(Vec::new()) };
+        if owner_type.names_type_parameter() {
+            return Ok(Vec::new());
+        }
+        let root_layout = self.known_layout(&owner_type)?;
+        let slot = self.field_for(&owner_type, field);
+        let slot = slot.ok_or_else(|| unknown(&owner_type, &format!("a field `{field}`")))?;
         let mut walk = ReleaseWalk { root_layout, steps: Vec::new() };
-        self.collect_release(&mut walk, &slot.ty, slot.offset, &[], (moved_fields, ""));
+        self.collect_release(&mut walk, &slot.ty, slot.offset, &[], (moved_fields, ""))?;
         validated(walk.steps)
     }
 
@@ -87,20 +102,22 @@ impl ProgramLayouts<'_> {
             return self.release_steps(Some(enum_type), None, &[]);
         }
         let enum_type = self.normalize_type_name(enum_type);
-        let Some(layout) = self.enum_layout_for(&enum_type) else { return Ok(Vec::new()) };
-        let Some(fields) = self.enum_variant_payload_fields(&enum_type, variant) else {
+        if enum_type.names_type_parameter() {
             return Ok(Vec::new());
-        };
+        }
+        let layout = self.known_enum_layout(&enum_type)?;
+        let fields = self.known_payload(&enum_type, variant)?;
         let mut walk = ReleaseWalk { root_layout: layout.layout, steps: Vec::new() };
         for payload in fields.iter().filter(|payload| payload.name == field) {
             let offset = layout.payload_offset + payload.offset;
-            self.collect_release(&mut walk, &payload.ty, offset, &[], (&[], ""));
+            self.collect_release(&mut walk, &payload.ty, offset, &[], (&[], ""))?;
         }
         validated(walk.steps)
     }
 
     /// Adds the steps that release the value of `type_name` stored at
-    /// `offset` in the owner. `guards` are the variant tests every step of
+    /// `offset` in the owner. A type whose whole value needs none is remembered
+    /// and not followed again. `guards` are the variant tests every step of
     /// this part needs; `moved` holds the moved paths and the path of this
     /// part inside the owner.
     fn collect_release(
@@ -110,11 +127,30 @@ impl ProgramLayouts<'_> {
         offset: u32,
         guards: &[CleanupGuard],
         moved: (&[String], &str),
-    ) {
+    ) -> Result<(), BackendContractError> {
         let type_name = self.normalize_type_name(type_name);
-        if matches!(type_name.reference_role, Some(Role::Abs | Role::Ins)) {
-            return;
+        if matches!(type_name.reference_role, Some(Role::Abs | Role::Ins))
+            || self.without_release.borrow().contains(&type_name)
+        {
+            return Ok(());
         }
+        let collected = walk.steps.len();
+        self.collect_owned_release(walk, &type_name, offset, guards, moved)?;
+        if walk.steps.len() == collected && moved.0.is_empty() {
+            self.without_release.borrow_mut().insert(type_name);
+        }
+        Ok(())
+    }
+
+    /// The steps of `collect_release` for a value that is not a view.
+    fn collect_owned_release(
+        &self,
+        walk: &mut ReleaseWalk,
+        type_name: &TypeName,
+        offset: u32,
+        guards: &[CleanupGuard],
+        moved: (&[String], &str),
+    ) -> Result<(), BackendContractError> {
         match type_name.name.as_str() {
             "Buffer" | "Region" => {
                 let bridge = if type_name.name == "Buffer" {
@@ -124,20 +160,22 @@ impl ProgramLayouts<'_> {
                 };
                 let field = self.field_slot(offset, self.pointer_layout());
                 let descriptor = self.cleanup_descriptor(bridge, walk.root_layout, Some(field));
-                walk.steps.push(CleanupStep { descriptor, guards: guards.to_vec() });
+                let release = StepRelease::Bridge(descriptor);
+                walk.steps.push(CleanupStep { release, guards: guards.to_vec() });
             }
-            "Array" => self.collect_array_release(walk, &type_name, offset, guards),
-            _ if self.enum_layout_for(&type_name).is_some()
+            "Array" => self.collect_array_release(walk, type_name, offset, guards)?,
+            _ if self.enum_layout_for(type_name).is_some()
                 && (self.enums.contains_key(type_name.name.as_str())
                     || type_name.language_enum().is_some()) =>
             {
-                self.collect_enum_release(walk, &type_name, offset, guards);
+                self.collect_enum_release(walk, type_name, offset, guards)?;
             }
             _ if self.structs.contains_key(type_name.name.as_str()) => {
-                self.collect_struct_release(walk, &type_name, offset, guards, moved);
+                self.collect_struct_release(walk, type_name, offset, guards, moved)?;
             }
-            _ => self.push_drop_contract(walk, &type_name, offset, guards),
+            _ => self.push_drop_contract(walk, type_name, offset, guards)?,
         }
+        Ok(())
     }
 
     /// Releases the elements of a fixed array, the last element first.
@@ -148,14 +186,22 @@ impl ProgramLayouts<'_> {
         type_name: &TypeName,
         offset: u32,
         guards: &[CleanupGuard],
-    ) {
-        let [element, capacity] = type_name.arguments.as_slice() else { return };
-        let Ok(capacity) = capacity.name.parse::<u32>() else { return };
-        let Some(layout) = self.value_layout(element) else { return };
-        for index in (0..capacity).rev() {
-            let element_offset = offset + index * layout.size;
-            self.collect_release(walk, element, element_offset, guards, (&[], ""));
+    ) -> Result<(), BackendContractError> {
+        let [element, capacity] = type_name.arguments.as_slice() else {
+            return Err(unknown(type_name, "an element type and a capacity"));
+        };
+        let capacity = capacity.name.parse::<u32>();
+        let count = capacity.map_err(|_| unknown(type_name, "a number of elements"))?;
+        let layout = self.known_layout(element)?;
+        // An element that owns nothing ends without a step, whatever the capacity.
+        let mut one = ReleaseWalk { root_layout: layout, steps: Vec::new() };
+        self.collect_release(&mut one, element, 0, &[], (&[], ""))?;
+        if one.steps.is_empty() || count == 0 {
+            return Ok(());
         }
+        let release = StepRelease::Elements { offset, count, element: layout, steps: one.steps };
+        walk.steps.push(CleanupStep { release, guards: guards.to_vec() });
+        Ok(())
     }
 
     /// Releases an enum: its own drop contract, then the payload of every
@@ -168,38 +214,42 @@ impl ProgramLayouts<'_> {
         type_name: &TypeName,
         offset: u32,
         guards: &[CleanupGuard],
-    ) {
-        let Some(layout) = self.enum_layout_for(type_name) else { return };
+    ) -> Result<(), BackendContractError> {
+        let layout = self.known_enum_layout(type_name)?;
         if layout.niche_pointer {
-            return;
+            return Ok(());
         }
-        self.push_drop_contract(walk, type_name, offset, guards);
-        for (variant, discriminant) in self.enum_variants(type_name) {
-            let Some(fields) = self.enum_variant_payload_fields(type_name, &variant) else {
-                continue;
-            };
-            let mut variant_guards = guards.to_vec();
-            variant_guards.push(CleanupGuard {
+        self.push_drop_contract(walk, type_name, offset, guards)?;
+        for (variant, discriminant) in self.enum_variants(type_name)? {
+            let fields = self.known_payload(type_name, &variant)?;
+            let mut guards = guards.to_vec();
+            guards.push(CleanupGuard {
+                owner: walk.root_layout,
                 offset: offset + layout.discriminant_offset,
                 size: layout.discriminant_size,
                 discriminant,
             });
             for field in fields.iter().rev() {
                 let field_offset = offset + layout.payload_offset + field.offset;
-                self.collect_release(walk, &field.ty, field_offset, &variant_guards, (&[], ""));
+                self.collect_release(walk, &field.ty, field_offset, &guards, (&[], ""))?;
             }
         }
+        Ok(())
     }
 
     /// Every variant of an enum with the tag that selects it.
-    fn enum_variants(&self, type_name: &TypeName) -> Vec<(String, u32)> {
+    fn enum_variants(
+        &self,
+        type_name: &TypeName,
+    ) -> Result<Vec<(String, u32)>, BackendContractError> {
         if let Some(language_enum) = type_name.language_enum() {
             let variants = language_variants(language_enum);
-            return variants.map(|(variant, tag)| (variant.to_owned(), tag)).to_vec();
+            return Ok(variants.map(|(variant, tag)| (variant.to_owned(), tag)).to_vec());
         }
         let definition = self.enums.get(type_name.name.as_str());
-        let variants = definition.into_iter().flat_map(|definition| &definition.variants);
-        variants.map(|variant| variant.name.clone()).zip(0..).collect()
+        let definition = definition.ok_or_else(|| unknown(type_name, "variants"))?;
+        let names = definition.variants.iter().map(|variant| variant.name.clone());
+        Ok(names.zip(0..).collect())
     }
 
     /// Releases a struct: its own drop contract unless a part of it was moved
@@ -216,28 +266,32 @@ impl ProgramLayouts<'_> {
         type_name: &TypeName,
         offset: u32,
         guards: &[CleanupGuard],
-        (moved, path): (&[String], &str),
-    ) {
-        let Some(definition) = self.structs.get(type_name.name.as_str()) else { return };
+        (moved, part): (&[String], &str),
+    ) -> Result<(), BackendContractError> {
+        let definition = self.structs.get(type_name.name.as_str());
+        let definition = definition.ok_or_else(|| unknown(type_name, "fields"))?;
         let inside = |candidate: &String| {
-            path.is_empty() || candidate == path || candidate.starts_with(&format!("{path}."))
+            part.is_empty() || candidate == part || candidate.starts_with(&format!("{part}."))
         };
         if !moved.iter().any(inside) {
-            self.push_drop_contract(walk, type_name, offset, guards);
+            self.push_drop_contract(walk, type_name, offset, guards)?;
         }
         for field in definition.fields.iter().rev() {
             if matches!(field.role, StructFieldRole::Abs | StructFieldRole::Ins) {
                 continue;
             }
             let field_path =
-                if path.is_empty() { field.name.clone() } else { format!("{path}.{}", field.name) };
+                if part.is_empty() { field.name.clone() } else { format!("{part}.{}", field.name) };
             if moved.contains(&field_path) {
                 continue;
             }
-            let Some(slot) = self.field_for(type_name, &field.name) else { continue };
+            let slot = self.field_for(type_name, &field.name);
+            let slot =
+                slot.ok_or_else(|| unknown(type_name, &format!("a field `{}`", field.name)))?;
             let field_offset = offset + slot.offset;
-            self.collect_release(walk, &slot.ty, field_offset, guards, (moved, &field_path));
+            self.collect_release(walk, &slot.ty, field_offset, guards, (moved, &field_path))?;
         }
+        Ok(())
     }
 
     /// Adds a call of the `Drop` performance of `type_name`, when it has one,
@@ -248,27 +302,29 @@ impl ProgramLayouts<'_> {
         type_name: &TypeName,
         offset: u32,
         guards: &[CleanupGuard],
-    ) {
-        let Some(symbol) = self.drop_symbols.get(&self.lookup_key(type_name)) else { return };
-        let Some(layout) = self.value_layout(type_name) else { return };
+    ) -> Result<(), BackendContractError> {
+        let Some(symbol) = self.drop_symbols.get(&self.lookup_key(type_name)) else {
+            return Ok(());
+        };
+        let layout = self.known_layout(type_name)?;
         let (argument, field) = if offset == 0 && layout == walk.root_layout {
             (BackendCleanupArgument::Address, None)
         } else {
             (BackendCleanupArgument::FieldAddress, Some(self.field_slot(offset, layout)))
         };
-        walk.steps.push(CleanupStep {
-            descriptor: BackendCleanupResolvedDescriptor {
-                descriptor: BackendCleanupBridgeDescriptor {
-                    bridge: BackendCleanupBridge::PerformanceDrop,
-                    argument,
-                    result: BackendCleanupResult::Ignored,
-                },
-                layout: walk.root_layout,
-                field,
-                performance_symbol: Some(symbol.clone()),
+        let descriptor = BackendCleanupResolvedDescriptor {
+            descriptor: BackendCleanupBridgeDescriptor {
+                bridge: BackendCleanupBridge::PerformanceDrop,
+                argument,
+                result: BackendCleanupResult::Ignored,
             },
-            guards: guards.to_vec(),
-        });
+            layout: walk.root_layout,
+            field,
+            performance_symbol: Some(symbol.clone()),
+        };
+        let release = StepRelease::Bridge(descriptor);
+        walk.steps.push(CleanupStep { release, guards: guards.to_vec() });
+        Ok(())
     }
 
     /// The release of the storage of a whole owner, after its parts: a secret
@@ -276,12 +332,7 @@ impl ProgramLayouts<'_> {
     /// REQ-CLEAN-0078, REQ-CLEAN-0080: the storage of a `zero_on_drop` owner is zeroed after its parts
     /// when the owner is cleaned up.
     fn release_storage(&self, root: &TypeName, layout: BackendLayout) -> Option<CleanupStep> {
-        if self
-            .structs
-            .get(root.name.as_str())
-            .is_some_and(|definition| definition.is_zero_on_drop())
-        {
-            let bridge = BackendCleanupBridge::SecureZero { size: layout.size };
+        if let Some(bridge) = self.secret_storage(root, layout) {
             return Some(unguarded(self.cleanup_descriptor(bridge, layout, None)));
         }
         if layout.size < crate::codegen::LARGE_AGGREGATE_THRESHOLD {
@@ -292,11 +343,41 @@ impl ProgramLayouts<'_> {
         Some(unguarded(self.cleanup_descriptor(bridge, layout, None)))
     }
 
+    /// The zeroing of the storage of a `zero_on_drop` value.
+    fn secret_storage(
+        &self,
+        type_name: &TypeName,
+        layout: BackendLayout,
+    ) -> Option<BackendCleanupBridge> {
+        self.structs
+            .get(type_name.name.as_str())
+            .is_some_and(|definition| definition.is_zero_on_drop())
+            .then_some(BackendCleanupBridge::SecureZero { size: layout.size })
+    }
+
     /// The layout of a value of `type_name`: a `Result`, which has no layout
-    /// of its own in the type table, takes the layout of its enum.
-    fn value_layout(&self, type_name: &TypeName) -> Option<BackendLayout> {
+    /// of its own in the type table, takes the layout of its enum. A type
+    /// without one would end without a release, so it stops the build.
+    fn known_layout(&self, type_name: &TypeName) -> Result<BackendLayout, BackendContractError> {
         self.type_layout(type_name, &mut Vec::new())
             .or_else(|| self.enum_layout_for(type_name).map(|layout| layout.layout))
+            .ok_or_else(|| unknown(type_name, "a neutral layout"))
+    }
+
+    fn known_enum_layout(
+        &self,
+        type_name: &TypeName,
+    ) -> Result<BackendEnumLayout, BackendContractError> {
+        self.enum_layout_for(type_name).ok_or_else(|| unknown(type_name, "an enum layout"))
+    }
+
+    fn known_payload(
+        &self,
+        type_name: &TypeName,
+        variant: &str,
+    ) -> Result<Vec<BackendEnumPayloadField>, BackendContractError> {
+        self.enum_variant_payload_fields(type_name, variant)
+            .ok_or_else(|| unknown(type_name, &format!("a payload of the variant `{variant}`")))
     }
 
     fn field_slot(&self, offset: u32, layout: BackendLayout) -> BackendCleanupField {
@@ -304,13 +385,25 @@ impl ProgramLayouts<'_> {
     }
 }
 
+/// The internal error for a type whose release asks for `part`, which it does
+/// not have: a release that left it out would leak.
+fn unknown(type_name: &TypeName, part: &str) -> BackendContractError {
+    let reason = format!("internal compiler error: the release of `{type_name}` needs {part}");
+    unsupported(type_name.span, reason)
+}
+
 fn unguarded(descriptor: BackendCleanupResolvedDescriptor) -> CleanupStep {
-    CleanupStep { descriptor, guards: Vec::new() }
+    CleanupStep { release: StepRelease::Bridge(descriptor), guards: Vec::new() }
 }
 
 fn validated(steps: Vec<CleanupStep>) -> Result<Vec<CleanupStep>, BackendContractError> {
-    for step in &steps {
-        step.descriptor.validate()?;
-    }
+    steps.iter().try_for_each(validate_step)?;
     Ok(steps)
+}
+
+fn validate_step(step: &CleanupStep) -> Result<(), BackendContractError> {
+    match &step.release {
+        StepRelease::Bridge(descriptor) => descriptor.validate(),
+        StepRelease::Elements { steps, .. } => steps.iter().try_for_each(validate_step),
+    }
 }

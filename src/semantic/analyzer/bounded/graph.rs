@@ -7,10 +7,11 @@ use super::super::errors::{SemanticError, SemanticErrorKind};
 use super::Analyzer;
 use super::call_edges::{CallContext, block_calls, role_key};
 use super::call_names::CallNames;
+use crate::semantic::program_facts::{declaration_key, identity_key};
 
 pub(super) type CallGraph = HashMap<String, Vec<(String, SourceSpan)>>;
 
-/// Whether the performance node `perform::Role::Target::method` implements
+/// Whether the performance node `perform::Role::RoleKey::TargetKey::method` implements
 /// `target`, which is `method` or `Role::method` (text after `@method::`).
 fn performs_method(node: &str, target: &str) -> bool {
     match target.split_once("::") {
@@ -279,34 +280,22 @@ fn visit_native_claims(
     Ok(())
 }
 
-/// The names that the verbs and performed methods of `program` call, as the call
-/// graph of the recursion checks reads them: a plain callee is its spelling, a call
-/// of a method of a role is a `@method::` target.
-pub(crate) fn called_names(program: &Program) -> std::collections::BTreeSet<String> {
-    let names = CallNames::new(program);
-    unresolved_call_graph(program, &names)
-        .into_values()
-        .flatten()
-        .map(|(callee, _)| callee)
-        .collect()
-}
-
 pub(super) fn call_graph(program: &Program, names: &CallNames) -> CallGraph {
     resolve_method_edges(unresolved_call_graph(program, names))
 }
 
-fn unresolved_call_graph(program: &Program, names: &CallNames) -> CallGraph {
+pub(super) fn unresolved_call_graph(program: &Program, names: &CallNames) -> CallGraph {
     let mut graph = HashMap::new();
     for declaration in &program.declarations {
         match declaration {
             TopLevelDecl::Verb(verb) => {
-                let context = CallContext::new(None, &verb.params, names);
+                let context = CallContext::new(None, verb, names);
                 graph.insert(verb.name.clone(), block_calls(&verb.body, &context));
             }
             TopLevelDecl::Perform(perform) if !perform.module_import => {
                 for method in &perform.methods {
                     let node = performance_node(perform, &method.name);
-                    let context = CallContext::new(Some(node_prefix(&node)), &method.params, names);
+                    let context = CallContext::new(Some(node_prefix(&node)), method, names);
                     graph.insert(node.clone(), block_calls(&method.body, &context));
                 }
             }
@@ -394,8 +383,19 @@ fn visit_dynamic_targets(
     Ok(())
 }
 
+/// The node of the method `method` that `perform` performs: one for each role and each type it is
+/// performed for, by their identities, so `Row[Int]` and `Row[Buffer]` have nodes of their own
+/// (REQ-TYPE-0041).
 pub(super) fn performance_node(perform: &crate::ast::PerformDecl, method: &str) -> String {
-    format!("perform::{}::{}::{method}", role_key(&perform.role_name), perform.target.name)
+    let role = role_key(&perform.role_name);
+    let identity = performed_role_key(perform);
+    format!("perform::{role}::{identity}::{}::{method}", identity_key(&perform.target))
+}
+
+/// The identity of the role that `perform` performs.
+pub(super) fn performed_role_key(perform: &crate::ast::PerformDecl) -> String {
+    let named = || role_key(&perform.role_name);
+    perform.role_type.as_ref().map_or_else(named, declaration_key)
 }
 
 fn node_prefix(node: &str) -> &str {

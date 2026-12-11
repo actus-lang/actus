@@ -3,6 +3,7 @@
 use crate::ast::{DeclarationId, DeclarationIdentity};
 
 use super::declarations::DeclarationRegistry;
+use super::resolution;
 
 impl DeclarationRegistry {
     /// REQ-TYPE-0025: the identity of the struct, enum, pack or role `name` that
@@ -32,8 +33,10 @@ impl DeclarationRegistry {
     /// diagnostics give the type `identity` declares: its bare name when the
     /// build holds one type of that name, and `<module path>::<name>` when two
     /// or more do. The program's own types (the root module) keep their bare
-    /// name, and so does a copy of a declaration into the program. Two spellings
-    /// of one declaration, a binding, an alias or a facade, are one spelling.
+    /// name, and so does a copy of a declaration into the program. A type with the
+    /// name of a type of the language is always spelled by its module path, so it is
+    /// never taken for that type. Two spellings of one declaration, a binding, an
+    /// alias or a facade, are one spelling.
     pub(super) fn type_spelling(&self, identity: DeclarationId) -> Option<String> {
         let DeclarationIdentity::Declaration(path) = identity.identity() else { return None };
         let registered = self.declarations.get(identity.canonical_key())?;
@@ -42,7 +45,7 @@ impl DeclarationRegistry {
         }
         let shared = self.type_homes.get(path.name()).is_some_and(|homes| homes.len() > 1);
         let own = path.module_path() == super::ROOT_MODULE_PATH;
-        Some(if shared && !own {
+        Some(if (shared && !own) || resolution::names_a_language_type(path.name()) {
             format!("{}::{}", path.module_path(), path.name())
         } else {
             path.name().to_owned()

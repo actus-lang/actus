@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::ast::{BuiltinType, Capability, Effect, EnumDef, ReturnAccess, RoleDecl, StructDef};
 use crate::lexer::SourceSpan;
@@ -41,7 +41,6 @@ pub(crate) struct Analyzer {
     pub(crate) signature_origins: HashMap<String, (bool, SourceSpan)>,
     pub(crate) local_signatures: HashSet<String>,
     pub(crate) imported_signatures: HashSet<String>,
-    pub(crate) imported_namespaces: HashMap<String, String>,
     pub(crate) constants: HashMap<String, crate::ast::TypeName>,
     pub(crate) constant_initializers: HashMap<String, crate::ast::Expr>,
     pub(crate) loop_boundaries: Vec<usize>,
@@ -91,8 +90,12 @@ pub(crate) struct Analyzer {
     /// holds a copy of it (`None` for a declaration of the program itself) and its span
     /// (REQ-TYPE-0028).
     pub(crate) performance_places: HashMap<(String, String), (Option<String>, SourceSpan)>,
-    pub(crate) performance_methods: HashMap<(String, String), super::super::calls::VerbSignature>,
-    pub(crate) performance_roles: HashMap<(String, String), String>,
+    /// The methods that a type performs, by the type and the name: for each role the signature
+    /// of the one that performs it.
+    pub(crate) performance_methods:
+        HashMap<(String, String), BTreeMap<String, super::super::calls::VerbSignature>>,
+    /// What the calls of the program mean, when an analysis decided it before.
+    pub(crate) receiver_decisions: super::super::methods::ReceiverDecisions,
     pub(crate) reachable_performances: HashSet<super::super::model::ReachablePerformance>,
     pub(crate) drop_types: HashSet<String>,
     pub(crate) binding_struct_types: HashMap<usize, crate::ast::TypeName>,
@@ -121,6 +124,11 @@ pub(crate) struct Analyzer {
     pub(crate) const_generic_scopes: Vec<HashSet<String>>,
     pub(crate) generic_bounds: HashMap<String, Vec<String>>,
     pub(crate) generic_instances: super::super::generics::GenericInstanceCache,
+    /// The types that the program writes or makes, each with the generic verb
+    /// or type around it (REQ-TYPE-0038).
+    pub(crate) held_types: Vec<(Option<String>, crate::ast::TypeName)>,
+    /// The entries of `held_types`.
+    pub(crate) known_held_types: HashSet<(Option<String>, crate::ast::TypeName)>,
     pub(crate) current_generic_owner: Option<String>,
     pub(crate) current_generic_owner_verb: Option<crate::ast::DeclarationId>,
     pub(crate) current_expression_scope: usize,
@@ -169,9 +177,9 @@ pub(crate) struct Analyzer {
     /// (REQ-EFF-0004).
     pub(crate) current_performance_target: Option<String>,
     /// The signature of the role method that each call `name(self: ROLE x,
-    /// ...)` resolved to, by the span and the name of the call, so the bounded
-    /// budget costs the call by the contract of that method and not by its
-    /// name (REQ-EFF-0004, BUG-0204).
+    /// ...)` of the verb being analysed resolved to, by the span and the name
+    /// of the call, so the bounded budget costs the call by the contract of
+    /// that method and not by its name (REQ-EFF-0004, BUG-0204).
     pub(crate) receiver_call_signatures:
         HashMap<(usize, usize, String), super::super::calls::VerbSignature>,
     /// Every binding that a name resolved to since the verb began (REQ-TYPE-0023). A binding is

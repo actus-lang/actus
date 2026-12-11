@@ -48,7 +48,9 @@ impl Analyzer {
             Expr::Call { callee, span, .. } => self.call_expression_type(callee, *span),
             Expr::StructLit { .. } | Expr::Constructor { .. } => None,
             Expr::DottedCall { .. } => crate::semantic::dotted_call_reached_analysis(),
-            Expr::FieldAccess { object, field, .. } => self.field_expression_type(object, field),
+            Expr::FieldAccess { .. } => self
+                .resolved_type_name(expression)
+                .and_then(|type_name| lookup_builtin_type(&type_name.name)),
             Expr::Index { target, index, .. } => self
                 .validate_index_access(target, index)
                 .ok()
@@ -111,12 +113,6 @@ impl Analyzer {
                     .and_then(|name| self.signatures.get(&name))
                     .and_then(|signature| signature.return_type)
             })
-    }
-
-    fn field_expression_type(&self, object: &Expr, field: &str) -> Option<BuiltinType> {
-        self.expression_struct_type(object)
-            .and_then(|name| self.struct_field(&name, field))
-            .and_then(|field| lookup_builtin_type(&field.ty.name))
     }
 
     fn case_expression_type(&self, branches: &[crate::ast::CaseBranch]) -> Option<BuiltinType> {
@@ -299,7 +295,7 @@ impl Analyzer {
         let Expr::Identifier { name, span } = expression else { return None };
         let index = self.binding(name, *span).ok()?;
         self.binding_type_names.get(&index).map(|type_name| {
-            let normalized = self.normalize_imported_type_name(type_name);
+            let normalized = type_name.clone();
             super::super::analyzer::canonical_type_name(&normalized)
         })
     }

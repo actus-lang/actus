@@ -12,7 +12,8 @@ impl Analyzer {
     pub(super) fn initialize_origin_parameter_map(&mut self, parameters: &[crate::ast::Param]) {
         self.current_abs_origins.clear();
         for (index, parameter) in parameters.iter().enumerate() {
-            if parameter.role == crate::ast::Role::Abs && is_view_source(&parameter.ty) {
+            let number = self.is_numeric_parameter(&parameter.ty.name);
+            if parameter.role == crate::ast::Role::Abs && !number && is_view_source(&parameter.ty) {
                 self.current_abs_origins.insert(parameter.name.clone(), index);
             }
         }

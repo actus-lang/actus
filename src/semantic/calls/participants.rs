@@ -31,6 +31,12 @@ impl Analyzer {
         }
     }
 
+    /// Whether the canonical type name is one that is read as a value where it is observed: a
+    /// scalar, or a `String`, which a literal can be.
+    pub(in crate::semantic) fn names_value_type(&self, name: &str) -> bool {
+        self.type_name_is_scalar(name) || name == "String"
+    }
+
     /// Whether the expression has a scalar type: a scalar binding, a field or
     /// element of one, a literal, an operator expression or a call that
     /// returns a scalar.

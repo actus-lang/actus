@@ -35,16 +35,16 @@ impl Analyzer {
                 .generic_parameters
                 .iter()
                 .zip(explicit_arguments)
-                .map(|(parameter, argument)| {
-                    (parameter.name.clone(), self.normalize_imported_type_name(argument))
-                })
+                .map(|(parameter, argument)| (parameter.name.clone(), argument.clone()))
                 .collect()
         } else {
-            self.infer_generic_bindings(signature, arguments)
+            let bindings = self.infer_generic_bindings(signature, arguments);
+            self.validate_inferred_arguments(&signature.generic_parameters, &bindings, span)?;
+            bindings
         };
         self.record_generic_call_instance(name, signature, &bindings, span);
         let specialized = self.specialize_signature(name, signature, bindings, span)?;
-        self.record_specialized_signature_instances(&specialized)?;
+        self.record_specialized_signature_instances(&specialized, span)?;
         Ok(specialized)
     }
 
@@ -113,8 +113,14 @@ impl Analyzer {
             let Some(found) = self.resolved_type_name(&argument.expression) else {
                 continue;
             };
-            let pattern = self.normalize_imported_type_name(parameter_type);
-            unify_generic_type(&pattern, &found, &signature.generic_parameters, &mut bindings);
+            // The role of the argument belongs to the participant, and the parameter names its own.
+            let found = TypeName { reference_role: None, ..found };
+            unify_generic_type(
+                parameter_type,
+                &found,
+                &signature.generic_parameters,
+                &mut bindings,
+            );
         }
         if let (Some(expected), Some(return_type)) =
             (&self.expected_expression_type, &signature.return_type_name)
@@ -124,15 +130,32 @@ impl Analyzer {
         bindings
     }
 
+    /// REQ-TYPE-0042: the type that an argument gives a type parameter performs the roles that
+    /// bound the parameter, like a type argument that is written.
+    fn validate_inferred_arguments(
+        &self,
+        parameters: &[GenericParam],
+        bindings: &HashMap<String, TypeName>,
+        span: SourceSpan,
+    ) -> Result<(), SemanticError> {
+        for parameter in parameters {
+            let Some(given) = bindings.get(&parameter.name) else { continue };
+            let (parameter, given) = (std::slice::from_ref(parameter), std::slice::from_ref(given));
+            self.validate_type_arguments(parameter, given)
+                .map_err(|error| SemanticError { span, ..error })?;
+        }
+        Ok(())
+    }
+
     fn record_specialized_signature_instances(
         &mut self,
         signature: &VerbSignature,
+        call: SourceSpan,
     ) -> Result<(), SemanticError> {
-        for (_, _, parameter_type) in &signature.params {
-            self.validate_type_reference(parameter_type)?;
-        }
-        if let Some(return_type) = &signature.return_type_name {
-            self.validate_type_reference(return_type)?;
+        let parameters = signature.params.iter().map(|(_, _, type_name)| type_name);
+        for type_name in parameters.chain(&signature.return_type_name) {
+            // The call makes the type, so it is where a message places it.
+            self.validate_type_reference(&TypeName { span: call, ..type_name.clone() })?;
         }
         Ok(())
     }
@@ -158,17 +181,16 @@ impl Analyzer {
         }
         let mut params = Vec::with_capacity(signature.params.len());
         for (name, role, ty) in &signature.params {
-            let parsed = self.normalize_imported_type_name(ty);
-            params.push((name.clone(), role.clone(), substitute_type(&parsed, &bindings)));
+            params.push((name.clone(), role.clone(), substitute_type(ty, &bindings)));
         }
         Ok(VerbSignature {
             params,
             dynamic_params: signature.dynamic_params.clone(),
             return_type: signature.return_type,
-            return_type_name: signature.return_type_name.as_ref().map(|return_type| {
-                let return_type = self.normalize_imported_type_name(return_type);
-                substitute_type(&return_type, &bindings)
-            }),
+            return_type_name: signature
+                .return_type_name
+                .as_ref()
+                .map(|return_type| substitute_type(return_type, &bindings)),
             return_access: signature.return_access,
             generic_parameters: Vec::new(),
             external: signature.external,
@@ -201,9 +223,13 @@ fn unify_generic_type(
     }
 }
 
+/// `type_name` with the type that each parameter is bound to in its place, in the role that
+/// `type_name` writes: `Option[abs T]` is `Option[abs Buffer]`.
+/// REQ-TYPE-0042
 fn substitute_type(type_name: &TypeName, bindings: &HashMap<String, TypeName>) -> TypeName {
     if let Some(concrete) = bindings.get(&type_name.name) {
-        return concrete.clone();
+        let role = type_name.reference_role.clone().or_else(|| concrete.reference_role.clone());
+        return TypeName { reference_role: role, ..concrete.clone() };
     }
     TypeName {
         name: type_name.name.clone(),

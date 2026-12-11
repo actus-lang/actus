@@ -44,6 +44,10 @@ pub struct DeclarationRegistry {
     /// excluded (REQ-TYPE-0026). A name with two keys is shared by two types.
     pub(in crate::modules::aggregation::registry) type_homes:
         BTreeMap<String, std::collections::BTreeSet<String>>,
+    /// The names that each module exports. A module that is not here offers every name that it
+    /// declares to a program that opens it: it is a module that a test belongs to.
+    pub(in crate::modules::aggregation::registry) exports:
+        BTreeMap<String, std::collections::BTreeSet<String>>,
     /// The types that a program holds as copies of the declarations of other modules (ADR-0141),
     /// by the module of the program and the name: the declaration each copy stands for.
     pub(in crate::modules::aggregation::registry) copies:
@@ -92,6 +96,7 @@ impl DeclarationRegistry {
                 registry.register_unit(unit);
             }
         }
+        registry.exports.retain(|module_path, _| !plan.is_friend(module_path));
         registry
     }
 
@@ -112,6 +117,7 @@ impl DeclarationRegistry {
         for (name, homes) in &other.type_homes {
             self.type_homes.entry(name.clone()).or_default().extend(homes.iter().cloned());
         }
+        self.exports.extend(other.exports.iter().map(|(key, names)| (key.clone(), names.clone())));
         for (key, identities) in &other.index {
             let target = self.index.entry(key.clone()).or_default();
             for identity in identities {
@@ -145,7 +151,7 @@ impl DeclarationRegistry {
     fn resolve_uncached(&self, module_path: &str, spelling: &str) -> Option<DeclarationIdentity> {
         let (prefix, short_name) =
             spelling.rsplit_once("::").map_or((None, spelling), |(p, n)| (Some(p), n));
-        let imported_module = self.imported_module(module_path, prefix, short_name);
+        let imported_module = self.imported_module(module_path, prefix);
         let mut qualified = Vec::new();
         if let Some(owner) = imported_module.or(prefix) {
             self.append_indexed_candidates(owner, short_name, &mut qualified);
@@ -153,7 +159,8 @@ impl DeclarationRegistry {
             self.append_indexed_candidates(module_path, short_name, &mut qualified);
             if let Some(imports) = self.imports.get(module_path) {
                 for import in imports.iter().filter(|import| {
-                    import.is_open || import.selected.iter().any(|name| name == short_name)
+                    (import.is_open || import.selected.iter().any(|name| name == short_name))
+                        && self.offers(&import.path, short_name)
                 }) {
                     self.append_indexed_candidates(&import.path, short_name, &mut qualified);
                 }
@@ -161,6 +168,7 @@ impl DeclarationRegistry {
         }
         if qualified.is_empty()
             && prefix.is_none()
+            && !resolution::names_a_language_type(short_name)
             && let Some(provider) =
                 self.copies.get(&(module_path.to_owned(), short_name.to_owned()))
         {
@@ -242,24 +250,6 @@ impl DeclarationRegistry {
         self.declarations.get(&identity.key()).is_some_and(RegisteredDeclaration::is_type)
     }
 
-    fn imported_module(
-        &self,
-        module_path: &str,
-        prefix: Option<&str>,
-        short_name: &str,
-    ) -> Option<&str> {
-        let prefix = prefix?;
-        self.imports.get(module_path)?.iter().find_map(|import| {
-            let alias = import.alias.as_deref().or_else(|| import.path.rsplit("::").next());
-            (alias == Some(prefix)
-                || import.path == prefix
-                || (import.is_open
-                    && import.path == prefix
-                    && import.selected.iter().any(|name| name == short_name)))
-            .then_some(import.path.as_str())
-        })
-    }
-
     #[cfg(test)]
     pub(crate) fn resolve_type_name(
         &self,
@@ -325,6 +315,8 @@ impl DeclarationRegistry {
     }
 
     fn register_unit(&mut self, unit: &ModuleUnit) {
+        let exported = unit.exports().symbols.iter().map(|symbol| symbol.name.clone());
+        self.exports.insert(unit.identity().module_path().to_owned(), exported.collect());
         self.register_program_under_key(
             unit.identity().package(),
             unit.identity().module_path(),
@@ -387,10 +379,10 @@ impl DeclarationRegistry {
             if let Some(provider) = stamped {
                 // The declaration of its own module is the type; the copy only lets the program
                 // name it without a qualifier.
-                self.copies.insert(
-                    (module_path.to_owned(), name_of(&identity)),
-                    provider.identity().clone(),
-                );
+                let name = name_of(&identity);
+                if !self.leaves_out(module_path, provider, &name) {
+                    self.copies.insert((module_path.to_owned(), name), provider.identity().clone());
+                }
                 continue;
             }
             self.insert_registered(identity, kind, source.clone(), declaration_index);

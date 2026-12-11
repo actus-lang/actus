@@ -280,7 +280,8 @@ takes part.
 [REQ-MOD-0021] An unqualified name of a struct, enum, pack, role or constant
 that the importer declares itself names that declaration, and is never
 reported as a private declaration of an imported module (`E1109`), even when
-that module has a private declaration of the same name. A name written through
+that module has a private declaration of the same name. The name of a type of
+the language is such a name of every program. A name written through
 the importer's namespace for the module, `m::Secret`, names the module's
 declaration and stays `E1109` under REQ-MOD-0020, as does an unqualified name
 that the importer does not declare.

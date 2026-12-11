@@ -36,9 +36,11 @@ impl DeclarationRegistry {
         }
     }
 
-    fn annotate_declaration(&self, scope: Scope<'_>, declaration: &mut TopLevelDecl) {
+    pub(super) fn annotate_declaration(&self, scope: Scope<'_>, declaration: &mut TopLevelDecl) {
         match declaration {
             TopLevelDecl::Constant(value) => {
+                value.identity =
+                    value.identity.or_else(|| self.constant_id(scope.module_path, &value.name));
                 self.resolve_scoped_type_name(scope, &mut value.ty);
                 self.annotate_expr(scope, &mut value.initializer);
             }

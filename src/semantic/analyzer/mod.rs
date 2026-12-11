@@ -14,12 +14,11 @@ mod verb;
 
 use crate::semantic::{calls, cleanup, errors, model};
 pub use analysis::analyze;
-pub(crate) use analysis::analyze_resolved;
+pub(crate) use analysis::{analyze_decided, analyze_resolved};
 pub(crate) use analysis::{
     validate_bounded_recursion, validate_stack_limit_dynamic_dispatch,
     validate_stack_limit_native_claims, validate_stack_limit_recursion,
 };
-pub(crate) use bounded::called_names;
 pub(crate) use expressions::{
     analysis::case_branch_type,
     rules::{cast_literal_fits, is_integer_type_name},

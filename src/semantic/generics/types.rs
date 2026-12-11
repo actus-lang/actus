@@ -1,4 +1,7 @@
-use crate::ast::{GenericParam, GenericParamKind, TypeIdentity, TypeName, primitive_type};
+use crate::ast::{
+    DeclarationIdentity, GenericParam, GenericParamKind, PrimitiveType, TypeIdentity, TypeName,
+    primitive_type,
+};
 use crate::lexer::SourceSpan;
 
 use super::analyzer::Analyzer;
@@ -99,48 +102,47 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         self.resolve_type_reference(type_name)?;
         self.record_generic_instances(type_name);
-        Ok(())
+        self.record_held_type(type_name)
     }
 
     pub(crate) fn resolve_type_reference(
         &self,
         type_name: &TypeName,
     ) -> Result<ResolvedType, SemanticError> {
-        let normalized_type_name = self.normalize_imported_type_name(type_name);
-        self.reject_scalar_view_arguments(&normalized_type_name)?;
-        let name = normalized_type_name.name.as_str();
+        assert!(
+            type_name.resolved.is_some(),
+            "internal compiler error: type `{}` reached semantic analysis unresolved",
+            type_name.name
+        );
+        self.reject_scalar_view_arguments(type_name)?;
+        let name = type_name.name.as_str();
         if name == "Arena" {
-            return self.resolve_arena_type(&normalized_type_name);
+            return self.resolve_arena_type(type_name);
         }
         if name == "Array" {
-            return self.resolve_array_type(&normalized_type_name);
+            return self.resolve_array_type(type_name);
         }
         if name == "Region" {
-            return self.resolve_region_type(&normalized_type_name);
+            return self.resolve_region_type(type_name);
         }
         if matches!(name, "VolatileAddress" | "VolatileWriteAddress") {
-            return self.resolve_volatile_address_type(&normalized_type_name);
+            return self.resolve_volatile_address_type(type_name);
         }
-        if let Some(generic) = self.resolve_generic_parameter(&normalized_type_name)? {
+        if let Some(generic) = self.resolve_generic_parameter(type_name)? {
             return Ok(generic);
         }
-        self.validate_named_type(&normalized_type_name)?;
+        self.validate_named_type(type_name)?;
 
-        if normalized_type_name.arguments.is_empty() {
+        if type_name.arguments.is_empty() {
             return Ok(ResolvedType::Concrete(name.to_owned()));
         }
         let parameters = self.named_type_parameters(name);
         if let Some(parameters) = &parameters {
-            TypeSubstitution::for_type(
-                name,
-                parameters,
-                &normalized_type_name.arguments,
-                normalized_type_name.span,
-            )?;
-            self.validate_type_arguments(parameters, &normalized_type_name.arguments)?;
-            self.reject_scalar_view_instantiation(name, &normalized_type_name.arguments)?;
+            TypeSubstitution::for_type(name, parameters, &type_name.arguments, type_name.span)?;
+            self.validate_type_arguments(parameters, &type_name.arguments)?;
+            self.reject_scalar_view_instantiation(name, &type_name.arguments)?;
         }
-        let arguments = normalized_type_name
+        let arguments = type_name
             .arguments
             .iter()
             .enumerate()
@@ -291,7 +293,9 @@ impl Analyzer {
 
     fn validate_named_type(&self, type_name: &TypeName) -> Result<(), SemanticError> {
         let name = type_name.name.as_str();
-        if let Some(expected) = self.named_type_arity(name) {
+        if let Some(expected) =
+            self.named_type_arity(name).filter(|_| !self.names_nothing(type_name))
+        {
             if expected != type_name.arguments.len() {
                 return Err(arity_error(name, expected, type_name.arguments.len(), type_name.span));
             }
@@ -305,12 +309,20 @@ impl Analyzer {
         Err(SemanticError { kind, span: type_name.span })
     }
 
-    pub(in crate::semantic) fn is_generic_parameter(&self, name: &str) -> bool {
-        self.generic_scopes.iter().rev().any(|scope| scope.contains(name))
-    }
-
-    pub(in crate::semantic) fn is_const_generic_parameter(&self, name: &str) -> bool {
-        self.const_generic_scopes.iter().rev().any(|scope| scope.contains(name))
+    /// Whether `type_name` was not found by the module that writes it, although the program holds
+    /// a type of that name: one that this module does not import.
+    fn names_nothing(&self, type_name: &TypeName) -> bool {
+        let name = type_name.name.as_str();
+        let declared = self
+            .struct_types
+            .get(name)
+            .and_then(|definition| definition.identity)
+            .or_else(|| self.enum_types.get(name)?.identity)
+            .or_else(|| self.pack_types.get(name)?.identity);
+        let unknown = type_name
+            .resolved_identity()
+            .is_some_and(|identity| matches!(identity, DeclarationIdentity::Unknown { .. }));
+        unknown && declared.is_some()
     }
 
     fn named_type_arity(&self, name: &str) -> Option<usize> {
@@ -377,11 +389,6 @@ impl Analyzer {
         });
     }
 
-    fn contains_generic_parameter(&self, type_name: &TypeName) -> bool {
-        self.is_generic_parameter(&type_name.name)
-            || type_name.arguments.iter().any(|argument| self.contains_generic_parameter(argument))
-    }
-
     pub(in crate::semantic) fn validate_type_arguments(
         &self,
         parameters: &[GenericParam],
@@ -406,23 +413,7 @@ impl Analyzer {
                 continue;
             }
             for bound in parameter_bounds(parameter) {
-                if bound.name == "Numeric"
-                    && !self.is_generic_parameter(&argument.name)
-                    && !is_numeric_type(argument)
-                {
-                    return Err(SemanticError {
-                        kind: SemanticErrorKind::GenericConstraintMismatch {
-                            parameter: parameter.name.clone(),
-                            constraint: bound.name.clone(),
-                            argument: canonical_type_name(argument),
-                        },
-                        span: argument.span,
-                    });
-                }
-                if bound.name != "Numeric"
-                    && !self.is_generic_parameter(&argument.name)
-                    && !self.has_performance(&bound.name, argument)
-                {
+                if !self.meets_bound(bound, argument) {
                     return Err(SemanticError {
                         kind: SemanticErrorKind::GenericConstraintMismatch {
                             parameter: parameter.name.clone(),
@@ -439,8 +430,23 @@ impl Analyzer {
 }
 
 impl Analyzer {
+    /// REQ-TYPE-0042: whether `argument` performs the role `bound`. A type parameter performs the
+    /// roles that bound it in the signature that declares it. In which role a participant takes
+    /// part is not a property of its type, so a view performs what its type performs.
+    fn meets_bound(&self, bound: &TypeName, argument: &TypeName) -> bool {
+        if self.is_generic_parameter(&argument.name) {
+            let declared = self.generic_bounds.get(&argument.name);
+            return declared.is_some_and(|names| names.contains(&bound.name));
+        }
+        match bound.name.as_str() {
+            "Numeric" => is_numeric_type(argument),
+            role => self.has_performance(role, argument),
+        }
+    }
+
     pub(in crate::semantic) fn has_performance(&self, role: &str, target: &TypeName) -> bool {
-        self.performances.contains(&(role.to_owned(), canonical_type_name(target)))
+        let target = TypeName { reference_role: None, ..target.clone() };
+        self.performances.contains(&(role.to_owned(), canonical_type_name(&target)))
     }
 }
 
@@ -453,21 +459,12 @@ fn parameter_bounds(parameter: &GenericParam) -> Vec<&TypeName> {
 }
 
 fn is_numeric_type(type_name: &TypeName) -> bool {
-    matches!(
-        type_name.name.as_str(),
-        "Int"
-            | "I8"
-            | "I16"
-            | "I32"
-            | "I64"
-            | "U8"
-            | "U16"
-            | "U32"
-            | "U64"
-            | "Usize"
-            | "F32"
-            | "F64"
-    ) && type_name.arguments.is_empty()
+    type_name.arguments.is_empty()
+        && (type_name.name == "Int"
+            || matches!(
+                primitive_type(&type_name.name),
+                Some(PrimitiveType::Integer { .. } | PrimitiveType::Float { .. })
+            ))
 }
 
 fn canonical_type_name(type_name: &TypeName) -> String {

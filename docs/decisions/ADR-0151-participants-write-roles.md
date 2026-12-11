@@ -106,6 +106,16 @@ scalar and needs no role. An argument whose type is a type parameter `T` is
 not known to be a scalar, so it is a participant and writes its role, as
 REQ-OWN-0037 treats a `T` as a resource.
 
+[REQ-COPY-0032] A type parameter with the bound `Numeric` is the type of a value.
+Only a number can be given for it (REQ-TYPE-0042), so what has this type takes
+no part in the action as a participant, whatever the number: it is read,
+returned, bound, copied, stored and given to a verb like a scalar, without a
+role, also out of an `abs` or `ins` participant, a field, an element or a
+payload. Like a scalar it has no view (`E1147`), and `ins` stays a written role
+(REQ-COPY-0029). Other bounds beside `Numeric` change nothing. A type parameter
+without it stays a participant (REQ-OWN-0091), because a role can be performed
+by a type that owns a resource.
+
 [REQ-COPY-0028] A scalar argument needs no role for a parameter declared `abs`,
 `erg` or `dat`, at the call of a verb, a role method and an intrinsic alike.
 This covers a scalar binding (owner, view or loan), a field or element of one,
@@ -149,7 +159,9 @@ Newly accepted, all reads of a value:
 - a scalar view or loan read for another verb;
 - `s(text: "lit")` and `s(text: abs "lit")` for `abs text: String`;
 - `observe_any[Int](item: n)`;
-- `copy(value: n)`, `copy(value: erg n)` and `copy(value: n + 1)` for a scalar.
+- `copy(value: n)`, `copy(value: erg n)` and `copy(value: n + 1)` for a scalar;
+- `verb get[T: Numeric](abs b: Cell[T]) -> T { return b.v; }` and every other
+  read of a `T: Numeric` as a value (2026-12-11, REQ-COPY-0032).
 
 Newly rejected with `E1016`, each fixed by writing the role:
 
@@ -157,6 +169,11 @@ Newly rejected with `E1016`, each fixed by writing the role:
   `abs` or `ins`;
 - a view of a participant passed on without `abs`;
 - an element place of a participant without its role.
+
+Newly rejected with `E1147` (2026-12-11, REQ-COPY-0032): a view of a `T: Numeric`, such as
+`Option[abs T]`, an `abs` field of type `T`, and a `V[T]` of `struct V[T] { abs x: T, }`.
+A `V[Int]` is rejected as well (REQ-VIEW-0016): it was accepted, and read a
+place that had ended. A verb declared `-> abs T` is `E1066` for a `T: Numeric`.
 
 The standard library, the examples, the documentation and the tests are
 migrated in the same change. Every migrated site only adds the role and is

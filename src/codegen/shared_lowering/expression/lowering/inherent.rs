@@ -14,9 +14,7 @@ impl SharedExpressionProvider<'_> {
         &self,
         callee: &str,
     ) -> Option<Option<BackendValueType>> {
-        self.return_types.get(callee).copied().or_else(|| {
-            callee.rsplit_once("::").and_then(|(_, member)| self.return_types.get(member).copied())
-        })
+        self.return_types.get(callee).copied()
     }
 
     pub(in crate::codegen::shared_lowering) fn call_returns_unit(&self, callee: &str) -> bool {

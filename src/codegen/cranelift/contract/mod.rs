@@ -10,6 +10,7 @@ mod emission;
 mod enums;
 mod functions;
 mod packed;
+mod release_elements;
 mod returns;
 mod scalar;
 

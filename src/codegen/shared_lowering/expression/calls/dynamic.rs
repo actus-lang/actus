@@ -20,7 +20,7 @@ use super::loan;
 /// `name_performed_callees`.
 pub(super) fn explicit_method(callee: &str) -> Option<&str> {
     super::super::super::receiver_calls::split_performance_callee(callee)
-        .filter(|(_, type_key)| type_key.is_empty())
+        .filter(|(_, key)| key.is_empty())
         .map(|(method, _)| method)
 }
 

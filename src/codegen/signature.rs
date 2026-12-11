@@ -222,15 +222,8 @@ pub(crate) fn lower_return(
         return Ok(view);
     }
     let (ty, layout) = lower_type(&return_type.ty, layouts)?;
-    let niche_payload_layout = if matches!(ty, BackendValueType::NichePointerOption { .. }) {
-        return_type.ty.arguments.first().and_then(|payload| layouts.layout_for(payload))
-    } else {
-        None
-    };
     let passing = if is_opaque_runtime_type(&return_type.ty) {
         BackendReturnMode::Direct
-    } else if let BackendValueType::NichePointerOption { layout, .. } = ty {
-        BackendReturnMode::ReturnSlot { layout: niche_payload_layout.unwrap_or(layout) }
     } else {
         layout.map_or(BackendReturnMode::Direct, |layout| BackendReturnMode::ReturnSlot { layout })
     };
@@ -238,16 +231,6 @@ pub(crate) fn lower_return(
         ReturnAccess::Owned => Role::Erg,
         ReturnAccess::Abs => Role::Abs,
     });
-    if let BackendValueType::NichePointerOption { layout, .. } = ty {
-        return Ok(BackendReturn {
-            role,
-            ty: BackendValueType::NichePointerOption {
-                layout,
-                payload_layout: niche_payload_layout,
-            },
-            passing,
-        });
-    }
     Ok(BackendReturn { role, ty, passing })
 }
 
@@ -313,13 +296,8 @@ fn lower_type(
     }
     if let Some(layout) = layouts.enum_layout_for(type_name) {
         if layout.niche_pointer {
-            return Ok((
-                BackendValueType::NichePointerOption {
-                    layout: layout.layout,
-                    payload_layout: None,
-                },
-                None,
-            ));
+            // A view or none is one pointer, passed and returned as a value, like a box.
+            return Ok((BackendValueType::NichePointerOption { layout: layout.layout }, None));
         }
         if layout.payload.is_none() {
             return Ok((BackendValueType::Integer { signed: false, width: 32 }, None));

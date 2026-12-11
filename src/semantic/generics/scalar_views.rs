@@ -5,11 +5,10 @@
 //! so is the instantiation of a generic declaration that holds `abs T` with a
 //! scalar `T`.
 
-use crate::ast::{EnumPayload, GenericParam, Role, TypeName};
+use crate::ast::{EnumPayload, GenericParam, Role, StructField, StructFieldRole, TypeName};
 
 use super::super::analyzer::Analyzer;
 use super::super::errors::{ScalarViewTypeError, SemanticError, SemanticErrorKind};
-use super::super::structs::is_scalar_view_type;
 
 impl Analyzer {
     /// Rejects every direct type argument written `abs <scalar>`.
@@ -19,7 +18,7 @@ impl Analyzer {
         type_name: &TypeName,
     ) -> Result<(), SemanticError> {
         for argument in &type_name.arguments {
-            if argument.reference_role == Some(Role::Abs) && is_scalar_argument(argument) {
+            if argument.reference_role == Some(Role::Abs) && self.has_no_view(argument) {
                 return Err(scalar_view_error(
                     ScalarViewTypeError::Argument { type_name: argument.name.clone() },
                     argument,
@@ -35,7 +34,7 @@ impl Analyzer {
         &self,
         payload: &TypeName,
     ) -> Result<(), SemanticError> {
-        if payload.reference_role == Some(Role::Abs) && is_scalar_argument(payload) {
+        if payload.reference_role == Some(Role::Abs) && self.has_no_view(payload) {
             return Err(scalar_view_error(
                 ScalarViewTypeError::Argument { type_name: payload.name.clone() },
                 payload,
@@ -53,11 +52,12 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         let parameters = self.declared_generic_parameters(name);
         let mut views = Vec::new();
-        for field_type in self.declared_field_types(name) {
+        let declared = self.declared_field_types(name);
+        for field_type in &declared {
             collect_abs_names(field_type, &mut views);
         }
         for (parameter, argument) in parameters.iter().zip(arguments) {
-            if views.contains(&parameter.name.as_str()) && is_scalar_argument(argument) {
+            if views.contains(&parameter.name.as_str()) && self.has_no_view(argument) {
                 return Err(scalar_view_error(
                     ScalarViewTypeError::Instantiation {
                         declaration: name.to_owned(),
@@ -71,6 +71,11 @@ impl Analyzer {
         Ok(())
     }
 
+    /// Whether `argument` is the type of a value, which has no view (ADR-0046 2.3, E1147).
+    fn has_no_view(&self, argument: &TypeName) -> bool {
+        argument.arguments.is_empty() && self.type_is_scalar(argument)
+    }
+
     fn declared_generic_parameters(&self, name: &str) -> &[GenericParam] {
         if let Some(definition) = self.struct_types.get(name) {
             return &definition.generic_parameters;
@@ -78,25 +83,33 @@ impl Analyzer {
         self.enum_types.get(name).map_or(&[], |definition| &definition.generic_parameters)
     }
 
-    fn declared_field_types(&self, name: &str) -> Vec<&TypeName> {
+    /// The types of the fields or payloads of the declaration `name`; the type of a view has its
+    /// role.
+    fn declared_field_types(&self, name: &str) -> Vec<TypeName> {
         if let Some(definition) = self.struct_types.get(name) {
-            return definition.fields.iter().map(|field| &field.ty).collect();
+            let view = |field: &StructField| TypeName {
+                reference_role: Some(Role::Abs),
+                ..field.ty.clone()
+            };
+            let stored = |field: &StructField| match field.role {
+                StructFieldRole::Abs => view(field),
+                _ => field.ty.clone(),
+            };
+            return definition.fields.iter().map(stored).collect();
         }
         let Some(definition) = self.enum_types.get(name) else { return Vec::new() };
         let mut types = Vec::new();
         for variant in &definition.variants {
             match &variant.payload {
                 EnumPayload::Unit => {}
-                EnumPayload::Tuple(payload) => types.extend(payload.iter()),
-                EnumPayload::Struct(fields) => types.extend(fields.iter().map(|field| &field.ty)),
+                EnumPayload::Tuple(payload) => types.extend(payload.iter().cloned()),
+                EnumPayload::Struct(fields) => {
+                    types.extend(fields.iter().map(|field| field.ty.clone()));
+                }
             }
         }
         types
     }
-}
-
-fn is_scalar_argument(argument: &TypeName) -> bool {
-    argument.arguments.is_empty() && is_scalar_view_type(&argument.name)
 }
 
 /// Collects the names written `abs <name>` anywhere inside `type_name`.

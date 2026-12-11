@@ -38,9 +38,9 @@ pub fn parse_diagnostic(error: &ParseError) -> Diagnostic {
 
 /// Converts a semantic failure into the stable diagnostic model.
 pub fn semantic_diagnostic(error: &SemanticError) -> Diagnostic {
-    let diagnostic =
-        Diagnostic::error(semantic_code(&error.kind), error.span, semantic_message(&error.kind))
-            .with_phase(DiagnosticPhase::Semantic);
+    let message = with_own_types_bare(&semantic_message(&error.kind));
+    let diagnostic = Diagnostic::error(semantic_code(&error.kind), error.span, message)
+        .with_phase(DiagnosticPhase::Semantic);
     match &error.kind {
         // Both performances are in one file: the first is shown where it is.
         crate::semantic::SemanticErrorKind::DuplicatePerformance(duplicate)
@@ -73,10 +73,10 @@ pub fn semantic_diagnostic(error: &SemanticError) -> Diagnostic {
         }
         // A drop contract that starts itself again (E1157): what it does instead.
         crate::semantic::SemanticErrorKind::ReenteredDropContract(type_name, _) => diagnostic
-            .with_suggestion(format!(
+            .with_suggestion(with_own_types_bare(&format!(
                 "release what the contract is responsible for in place, through `self`; do not \
                  build, copy or hand on another `{type_name}`"
-            )),
+            ))),
         // A fresh owner in an `abs` field or payload (E1160): the owner it needs.
         crate::semantic::SemanticErrorKind::FreshOwnerInViewField(_) => diagnostic.with_suggestion(
             "bind the value to an `erg` binding first and let the holder observe that \
@@ -84,6 +84,11 @@ pub fn semantic_diagnostic(error: &SemanticError) -> Diagnostic {
         ),
         _ => diagnostic,
     }
+}
+
+/// REQ-TYPE-0026: `text` with each type of the program named as the program writes it.
+fn with_own_types_bare(text: &str) -> String {
+    text.replace(&format!("{}::", crate::modules::ROOT_MODULE_PATH), "")
 }
 
 pub fn render_lex_error(source: &str, error: &LexError) -> String {

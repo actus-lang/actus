@@ -13,7 +13,7 @@ impl Analyzer {
         subject: &Expr,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        let (index, name) = self.validate_dat_case_subject(subject, span)?;
+        let index = self.validate_dat_case_subject(subject, span)?;
         if self.binding_is_scalar(index) {
             return Ok(());
         }
@@ -29,10 +29,7 @@ impl Analyzer {
             OwnershipState::PartiallyMoved { .. }
             | OwnershipState::Moved
             | OwnershipState::Dropped => {
-                return Err(SemanticError {
-                    kind: SemanticErrorKind::UseAfterMove { name: name.clone() },
-                    span,
-                });
+                return Err(SemanticError { kind: self.use_after_move(index), span });
             }
         }
         Ok(())
@@ -61,7 +58,7 @@ impl Analyzer {
         &self,
         subject: &Expr,
         span: SourceSpan,
-    ) -> Result<(usize, String), SemanticError> {
+    ) -> Result<usize, SemanticError> {
         let Expr::Identifier { name, span: subject_span } = subject else {
             return Err(SemanticError {
                 kind: SemanticErrorKind::InvalidCaseRole {
@@ -91,7 +88,7 @@ impl Analyzer {
             });
         }
         self.ensure_arena_references_inactive(index, name, span)?;
-        Ok((index, name.clone()))
+        Ok(index)
     }
 
     pub(in crate::semantic) fn initialize_owner(
@@ -100,9 +97,7 @@ impl Analyzer {
         span: SourceSpan,
         cause: OwnershipCause,
     ) -> Result<(), SemanticError> {
-        let Some((index, name)) = self.validate_owner_source(expression, span)? else {
-            return Ok(());
-        };
+        let Some(index) = self.validate_owner_source(expression, span)? else { return Ok(()) };
         // A scalar is copied and stays usable (ADR-0126).
         if self.binding_is_scalar(index) {
             return Ok(());
@@ -119,10 +114,7 @@ impl Analyzer {
             OwnershipState::PartiallyMoved { .. }
             | OwnershipState::Moved
             | OwnershipState::Dropped => {
-                return Err(SemanticError {
-                    kind: SemanticErrorKind::UseAfterMove { name: name.clone() },
-                    span,
-                });
+                return Err(SemanticError { kind: self.use_after_move(index), span });
             }
         }
         Ok(())
@@ -259,7 +251,7 @@ impl Analyzer {
         &self,
         expression: &Expr,
         span: SourceSpan,
-    ) -> Result<Option<(usize, String)>, SemanticError> {
+    ) -> Result<Option<usize>, SemanticError> {
         self.reject_view_as_owner(expression, span)?;
         let Expr::Identifier { name, span: identifier_span } = expression else { return Ok(None) };
         if self.is_constant_name(name) || self.is_const_generic_parameter(name) {
@@ -288,7 +280,7 @@ impl Analyzer {
             });
         }
         self.ensure_arena_references_inactive(index, name, span)?;
-        Ok(Some((index, name.clone())))
+        Ok(Some(index))
     }
 
     /// `xs[0].x` reads through the element of `xs`, so `xs` and the index must
@@ -314,18 +306,14 @@ impl Analyzer {
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
         match self.model.bindings[index].ownership {
-            OwnershipState::Moved => Err(SemanticError {
-                kind: SemanticErrorKind::UseAfterMove { name: name.to_owned() },
-                span,
-            }),
+            OwnershipState::Moved => Err(SemanticError { kind: self.use_after_move(index), span }),
             OwnershipState::Dropped => Err(SemanticError {
                 kind: SemanticErrorKind::UseAfterDrop { name: name.to_owned() },
                 span,
             }),
-            OwnershipState::PartiallyMoved { .. } => Err(SemanticError {
-                kind: SemanticErrorKind::UseAfterMove { name: name.to_owned() },
-                span,
-            }),
+            OwnershipState::PartiallyMoved { .. } => {
+                Err(SemanticError { kind: self.use_after_move(index), span })
+            }
             OwnershipState::Active => self.ensure_arena_alive(index, name, span),
         }
     }
@@ -427,10 +415,7 @@ impl Analyzer {
             // A moved binding is a use of a moved binding; only a second
             // `drop` of a dropped binding is a double drop.
             OwnershipState::Moved => {
-                return Err(SemanticError {
-                    kind: SemanticErrorKind::UseAfterMove { name: name.to_owned() },
-                    span,
-                });
+                return Err(SemanticError { kind: self.use_after_move(index), span });
             }
             OwnershipState::Dropped => {
                 return Err(SemanticError {

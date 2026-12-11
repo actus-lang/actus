@@ -1,14 +1,16 @@
 use std::collections::HashMap;
 
-use crate::ast::{Block, Expr, IfBranch, Stmt};
+use crate::ast::{Block, Expr, IfBranch, Stmt, VerbDecl};
 use crate::lexer::SourceSpan;
 
+use super::super::super::model::VerbBody;
 use super::call_names::CallNames;
 
 /// What a call-graph walk knows about the body it walks.
 pub(super) struct CallContext<'a> {
     /// `perform::Role::Target` of a performance body; `None` for a plain verb.
     performance_prefix: Option<&'a str>,
+    body: VerbBody,
     /// The `dynamic` parameters of the body: parameter name to role name.
     dynamic_roles: HashMap<&'a str, &'a str>,
     /// The verbs that take `self`: a call `name(self: ROLE x)` of one of them
@@ -19,15 +21,17 @@ pub(super) struct CallContext<'a> {
 impl<'a> CallContext<'a> {
     pub(super) fn new(
         performance_prefix: Option<&'a str>,
-        params: &'a [crate::ast::Param],
+        verb: &'a VerbDecl,
         names: &'a CallNames,
     ) -> Self {
-        let dynamic_roles = params
+        let dynamic_roles = verb
+            .params
             .iter()
             .filter(|param| param.dispatch == crate::ast::DispatchMode::Dynamic)
             .map(|param| (param.name.as_str(), param.ty.name.as_str()))
             .collect();
-        Self { performance_prefix, dynamic_roles, names }
+        let body = VerbBody { name: verb.name.clone(), span: verb.span };
+        Self { performance_prefix, body, dynamic_roles, names }
     }
 
     /// The call target of `method(self: ROLE receiver, ...)`: the role when
@@ -41,10 +45,10 @@ impl<'a> CallContext<'a> {
     /// resolved keeps the method of the same `perform`.
     fn method_target(&self, receiver: &Expr, method: &str, span: SourceSpan) -> String {
         if let Some(prefix) = self.performance_prefix {
-            if let Some(type_name) = self.names.performed_type(method, span) {
+            if let Some(type_name) = self.names.performed_type(&self.body, method, span) {
                 return format!("@performed::{type_name}::{method}");
             }
-            if !self.names.is_resolved(method, span) {
+            if !self.names.is_resolved(&self.body, method, span) {
                 return format!("{prefix}::{method}");
             }
         }
@@ -57,10 +61,10 @@ impl<'a> CallContext<'a> {
     }
 }
 
-/// The last path segment of a role name, so a qualified and an unqualified
-/// spelling of one role name the same role.
-pub(super) fn role_key(role: &str) -> &str {
-    role.rsplit("::").next().unwrap_or(role)
+/// The part of the name of a node or of a target that names the role `role`. The program spells
+/// two roles of one name with their modules (REQ-TYPE-0026), so they are two keys.
+pub(super) fn role_key(role: &str) -> String {
+    role.replace("::", ".")
 }
 
 pub(super) fn block_calls(block: &Block, context: &CallContext<'_>) -> Vec<(String, SourceSpan)> {
@@ -70,8 +74,9 @@ pub(super) fn block_calls(block: &Block, context: &CallContext<'_>) -> Vec<(Stri
 fn statement_calls(statement: &Stmt, context: &CallContext<'_>) -> Vec<(String, SourceSpan)> {
     match statement {
         Stmt::OwnerDecl { initializer, .. } => expression_calls(initializer, context),
-        Stmt::Assignment { value, .. } | Stmt::CompoundAssignment { value, .. } => {
-            expression_calls(value, context)
+        Stmt::Assignment { target, value, .. } | Stmt::CompoundAssignment { target, value, .. } => {
+            let parts = target.indexes().into_iter().chain([value]);
+            parts.flat_map(|part| expression_calls(part, context)).collect()
         }
         Stmt::Expression { expression, .. } => expression_calls(expression, context),
         Stmt::Return { value, .. } => {
@@ -102,8 +107,10 @@ fn conditional_calls(
 ) -> Vec<(String, SourceSpan)> {
     let mut calls = expression_calls(condition, context);
     calls.extend(block_calls(then_branch, context));
-    if let Some(IfBranch::Block(block)) = else_branch {
-        calls.extend(block_calls(block, context));
+    match else_branch {
+        Some(IfBranch::Block(block)) => calls.extend(block_calls(block, context)),
+        Some(IfBranch::ElseIf(nested)) => calls.extend(expression_calls(nested, context)),
+        None => {}
     }
     calls
 }
@@ -131,6 +138,7 @@ fn expression_calls(expression: &Expr, context: &CallContext<'_>) -> Vec<(String
         | Expr::Borrow { expression, .. }
         | Expr::Try { expression, .. }
         | Expr::Cast { expression, .. }
+        | Expr::BufferLiteral { length: expression, .. }
         | Expr::FieldAccess { object: expression, .. } => expression_calls(expression, context),
         Expr::Binary { left, right, .. } => expression_calls(left, context)
             .into_iter()
@@ -162,7 +170,7 @@ fn explicit_receiver<'e>(
     if callee.contains("::")
         || callee.contains('[')
         || context.names.self_verbs.contains(callee)
-        || context.names.takes_verb(callee, span)
+        || context.names.takes_verb(&context.body, callee, span)
     {
         return None;
     }
@@ -184,7 +192,7 @@ fn explicit_receiver_calls(
     context: &CallContext<'_>,
 ) -> Vec<(String, SourceSpan)> {
     let mut calls = method_expression_calls(receiver, callee, arguments, span, context);
-    if context.names.takes_either(callee, span) {
+    if context.names.takes_either(&context.body, callee, span) {
         calls.insert(0, (callee.to_owned(), span));
         context.names.note_collision(callee, span);
     }
@@ -227,6 +235,9 @@ fn case_expression_calls(
 ) -> Vec<(String, SourceSpan)> {
     let mut calls = expression_calls(subject, context);
     for branch in branches {
+        if let Some(guard) = &branch.guard {
+            calls.extend(expression_calls(guard, context));
+        }
         match &branch.body {
             crate::ast::CaseBody::Expression(expression) => {
                 calls.extend(expression_calls(expression, context))

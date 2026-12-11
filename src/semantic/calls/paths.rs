@@ -44,44 +44,17 @@ impl Analyzer {
         self.qualified_call_lookup_name(callee, SourceSpan::new(0, 0)).ok()
     }
 
+    /// The verb that the spelling `callee` of a call names: the one that the module declares or
+    /// opens, or the one of the module that the path before its name leads to. A verb with the
+    /// same name in another module is another verb.
+    /// REQ-MOD-0026
     pub(in crate::semantic) fn qualified_call_lookup_name(
         &self,
         callee: &str,
         span: SourceSpan,
     ) -> Result<String, SemanticError> {
-        let Some((namespace, _member)) = callee.rsplit_once("::") else {
+        if !callee.contains("::") || self.signatures.contains_key(callee) {
             return Ok(callee.to_owned());
-        };
-        if self.imported_namespaces.contains_key(namespace) {
-            if self.signatures.contains_key(callee) {
-                return Ok(callee.to_owned());
-            }
-            if let Some((_, member)) = callee.rsplit_once("::")
-                && let Some(module) = self.imported_namespaces.get(namespace)
-                && let Some(module_name) = module.rsplit("::").next()
-            {
-                let qualified = format!("{module_name}::{member}");
-                if self.signatures.contains_key(&qualified) {
-                    return Ok(qualified);
-                }
-            }
-            if let Some((_, member)) = callee.rsplit_once("::") {
-                let matches = self
-                    .signatures
-                    .keys()
-                    .filter(|name| {
-                        name.as_str() == member || name.as_str().ends_with(&format!("::{member}"))
-                    })
-                    .cloned()
-                    .collect::<Vec<_>>();
-                if matches.len() == 1 {
-                    return Ok(matches[0].clone());
-                }
-            }
-            return Err(SemanticError {
-                kind: SemanticErrorKind::UnknownVerb { name: callee.to_owned() },
-                span,
-            });
         }
         Err(SemanticError {
             kind: SemanticErrorKind::UnknownVerb { name: callee.to_owned() },

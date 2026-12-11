@@ -170,7 +170,6 @@ impl Analyzer {
         let Some(candidate) = self
             .arm_literal_type(&branch.body)
             .or_else(|| super::analyzer::case_branch_type(self, &branch.body))
-            .map(|candidate| self.normalize_imported_type_key(&candidate))
         else {
             return Ok(());
         };

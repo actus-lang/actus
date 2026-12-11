@@ -61,6 +61,9 @@ fn validate_instruction_kind(instruction: &BackendInstruction) -> Result<(), Bac
         BackendInstruction::CleanupWhen { action, operand, .. } => {
             validate_cleanup_operand(action, Some(operand.clone()))
         }
+        BackendInstruction::ReleaseElements { count, release, .. } => {
+            validate_element_release(*count, release)
+        }
         BackendInstruction::MemoryCopy { size, alignment, .. }
             if *size == 0
                 || *alignment == 0
@@ -84,6 +87,16 @@ fn validate_instruction_kind(instruction: &BackendInstruction) -> Result<(), Bac
         }
         _ => Ok(()),
     }
+}
+
+fn validate_element_release(
+    count: u32,
+    release: &[BackendInstruction],
+) -> Result<(), BackendContractError> {
+    if count == 0 || release.is_empty() {
+        return Err(BackendContractError::InvalidLayout("a release of no elements"));
+    }
+    release.iter().try_for_each(validate_instruction_kind)
 }
 
 fn validate_enum_instruction(instruction: &BackendInstruction) -> Result<(), BackendContractError> {
@@ -120,7 +133,12 @@ fn validate_dynamic_instruction(
 }
 
 fn validate_scalar_loan_type(ty: super::BackendValueType) -> Result<(), BackendContractError> {
-    if matches!(ty, super::BackendValueType::Bool | super::BackendValueType::Integer { .. }) {
+    if matches!(
+        ty,
+        super::BackendValueType::Bool
+            | super::BackendValueType::Integer { .. }
+            | super::BackendValueType::NichePointerOption { .. }
+    ) {
         validate_value_type(ty)
     } else {
         Err(BackendContractError::InvalidValueType)
@@ -364,9 +382,7 @@ fn validate_aggregate_field_load(
 ) -> Result<(), BackendContractError> {
     aggregate_layout.validate()?;
     field_layout.validate()?;
-    let unsupported_type =
-        matches!(ty, super::BackendValueType::Unit | super::BackendValueType::Float { .. });
-    if unsupported_type
+    if ty == super::BackendValueType::Unit
         || (!offset.is_multiple_of(field_layout.alignment) && aggregate_layout.alignment != 1)
         || offset > aggregate_layout.size
         || field_layout.size > aggregate_layout.size - offset
@@ -384,9 +400,7 @@ fn validate_aggregate_field_store(
 ) -> Result<(), BackendContractError> {
     aggregate_layout.validate()?;
     field_layout.validate()?;
-    let unsupported_type =
-        matches!(ty, super::BackendValueType::Unit | super::BackendValueType::Float { .. });
-    if unsupported_type
+    if ty == super::BackendValueType::Unit
         || (!offset.is_multiple_of(field_layout.alignment) && aggregate_layout.alignment != 1)
         || offset > aggregate_layout.size
         || field_layout.size > aggregate_layout.size - offset

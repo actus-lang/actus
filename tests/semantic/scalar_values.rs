@@ -3,7 +3,7 @@
 //! a value of a type parameter moves like a resource.
 use actus::lexer::scan;
 use actus::parser::parse;
-use actus::semantic::{SemanticErrorKind, analyze};
+use actus::semantic::{ArrayCopyError, SemanticErrorKind, analyze};
 
 const PRELUDE: &str = "meta copy struct Pt { x: Int, } struct Grid { cells: Array[Pt, 2], } \
 struct Slot { number: Int, } \
@@ -22,7 +22,11 @@ fn analyze_main(body: &str) -> Result<actus::semantic::SemanticModel, SemanticEr
 }
 
 fn is_use_after_move(error: &SemanticErrorKind) -> bool {
-    matches!(error, SemanticErrorKind::UseAfterMove { .. })
+    match error {
+        SemanticErrorKind::UseAfterMove { .. } => true,
+        SemanticErrorKind::ArrayCopy(copy) => matches!(**copy, ArrayCopyError::UseAfterMove { .. }),
+        _ => false,
+    }
 }
 
 /// REQ-COPY-0017, REQ-COPY-0018
@@ -126,7 +130,8 @@ fn keeps_rejecting_a_copy_of_an_array_of_resources() {
     let error =
         analyze_main("erg xs = Array[Buffer, 2](); erg ys = copy(value: abs xs); return 0;")
             .expect_err("a resource array is not a copy type");
-    assert!(matches!(error, SemanticErrorKind::InvalidIntrinsicArgument { .. }), "{error:?}");
+    let expected = ArrayCopyError::Elements { element: "Buffer".to_owned() };
+    assert_eq!(error, SemanticErrorKind::ArrayCopy(Box::new(expected)));
 }
 
 /// REQ-OWN-0037

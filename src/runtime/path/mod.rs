@@ -23,8 +23,9 @@ pub use c_abi_views::{
     ActusPathCView, ActusPathWideCView, actus_path_c_view, actus_path_wide_c_view,
 };
 pub use component_views::{
-    ActusPathComponent, ActusPathComponents, actus_path_components, actus_path_extension,
-    actus_path_file_name, actus_path_file_stem, actus_path_next_component, actus_path_parent,
+    ActusOptionalPathComponent, ActusPathComponent, ActusPathComponents, actus_path_components,
+    actus_path_extension, actus_path_file_name, actus_path_file_stem, actus_path_next_component,
+    actus_path_parent,
 };
 pub use components::{Components, components, extension, file_name, file_stem};
 pub use normalize::actus_path_normalize;

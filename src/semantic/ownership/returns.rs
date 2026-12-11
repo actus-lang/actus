@@ -183,10 +183,7 @@ impl Analyzer {
         }
         let Some(expected) = self.current_return_type_name.as_ref() else { return Ok(()) };
         let expected_name = super::super::analyzer::canonical_type_name(expected);
-        let found = self
-            .expression_type_name(expression)
-            .map(|name| self.normalize_imported_type_key(&name))
-            .unwrap_or_else(|| "unknown".to_owned());
+        let found = self.expression_type_name(expression).unwrap_or_else(|| "unknown".to_owned());
         if return_value_matches(expected, &expected_name, &found, expression) {
             return Ok(());
         }
@@ -210,9 +207,7 @@ impl Analyzer {
         } else if let Expr::Case { branches, .. } = expression {
             branches.iter().all(|branch| self.case_branch_returns_result(branch, expected))
         } else {
-            let found = self
-                .expression_type_name(expression)
-                .map(|name| self.normalize_imported_type_key(&name));
+            let found = self.expression_type_name(expression);
             found.as_deref() == Some(super::super::analyzer::canonical_type_name(expected).as_str())
                 || found.as_deref() == Some("Result")
         };
@@ -224,7 +219,6 @@ impl Analyzer {
                 expected: super::super::analyzer::canonical_type_name(expected),
                 found: self
                     .expression_type_name(expression)
-                    .map(|name| self.normalize_imported_type_key(&name))
                     .unwrap_or_else(|| "unknown".to_owned()),
             },
             span: expression_span(expression),
@@ -242,10 +236,8 @@ impl Analyzer {
         let expected = super::super::analyzer::canonical_type_name(expected);
         match &branch.body {
             crate::ast::CaseBody::Expression(expression) => {
-                let found = self
-                    .expression_type_name(expression)
-                    .map(|name| self.normalize_imported_type_key(&name))
-                    .unwrap_or_else(|| "<none>".to_owned());
+                let found =
+                    self.expression_type_name(expression).unwrap_or_else(|| "<none>".to_owned());
                 found == expected
             }
             crate::ast::CaseBody::Block(block) => {
@@ -255,10 +247,8 @@ impl Analyzer {
                     crate::ast::Stmt::Return { .. } => return true,
                     _ => return false,
                 };
-                let found = self
-                    .expression_type_name(expression)
-                    .map(|name| self.normalize_imported_type_key(&name))
-                    .unwrap_or_else(|| "<none>".to_owned());
+                let found =
+                    self.expression_type_name(expression).unwrap_or_else(|| "<none>".to_owned());
                 found == expected
             }
         }

@@ -33,14 +33,12 @@ impl Analyzer {
         if *role != Role::Erg || name.starts_with("__actus_generated_") {
             return;
         }
-        let declared = self.binding_type_names.get(&index).map(|type_name| {
-            let normalized = self.normalize_imported_type_name(type_name);
-            match normalized.name.as_str() {
+        let declared =
+            self.binding_type_names.get(&index).map(|type_name| match type_name.name.as_str() {
                 "Result" => Some(UnhandledCarrier::Result),
                 "Option" => Some(UnhandledCarrier::Option),
                 _ => None,
-            }
-        });
+            });
         let Some(carrier) = declared.flatten().or_else(|| self.unhandled_carrier(initializer))
         else {
             return;

@@ -1,5 +1,6 @@
 use super::state::Analyzer;
 use crate::ast::Program;
+use crate::semantic::methods::ReceiverDecisions;
 
 pub(crate) fn validate_bounded_recursion(
     program: &Program,
@@ -37,9 +38,20 @@ pub fn analyze(program: &Program) -> Result<SemanticModel, SemanticError> {
 
 /// Analyzes a program whose types a compilation plan already annotated.
 pub(crate) fn analyze_resolved(program: &Program) -> Result<SemanticModel, SemanticError> {
+    analyze_decided(program, &ReceiverDecisions::default())
+}
+
+/// [`analyze_resolved`] of a program whose calls `name(self: ROLE x, ...)` mean what `decisions`
+/// say.
+pub(crate) fn analyze_decided(
+    program: &Program,
+    decisions: &ReceiverDecisions,
+) -> Result<SemanticModel, SemanticError> {
     crate::semantic::report_dotted_calls(program)?;
     let normalized = crate::semantic::normalize_generated_locals(program);
-    let model = Analyzer::new().analyze(&normalized)?;
+    let mut analyzer = Analyzer::new();
+    analyzer.receiver_decisions = decisions.clone();
+    let model = analyzer.analyze(&normalized)?;
     // A `?` that no rule above rejected and that is not a statement of its
     // own would not return early when lowered (bug #130).
     if let Some((span, place)) = crate::semantic::misplaced_try(&normalized) {

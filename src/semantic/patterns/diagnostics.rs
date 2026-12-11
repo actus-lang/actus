@@ -22,15 +22,10 @@ pub(in crate::semantic) fn pattern_name(pattern: &Pattern) -> String {
     }
 }
 
-/// REQ-TYPE-0026: the variant a pattern names of the enum spelled `enum_name`; a spelling that is
-/// the enum's own (`right::Kind`) matches as written.
+/// REQ-TYPE-0026: the variant a pattern names of the enum spelled `enum_name`.
 pub(in crate::semantic) fn variant_key(pattern: &Pattern, enum_name: &str) -> Option<String> {
     match pattern {
-        Pattern::Variant { enum_name: found, variant, .. }
-            if found == enum_name
-                || found.rsplit_once("::").map_or(found.as_str(), |(_, member)| member)
-                    == enum_name =>
-        {
+        Pattern::Variant { enum_name: found, variant, .. } if found == enum_name => {
             Some(variant.clone())
         }
         _ => None,

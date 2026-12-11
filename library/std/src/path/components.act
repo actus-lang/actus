@@ -31,61 +31,61 @@ open struct PathComponents {
     erg limit: Int,
 }
 
-"""Return the final parent component through the C ABI as a non-owning `abs` view, if present."""
-unsafe extern "C" verb actus_path_parent(abs self: Path) -> Option[abs PathComponent];
+"""Return the final parent component through the C ABI as a component that observes the path, if present, without allocation."""
+unsafe extern "C" verb actus_path_parent(abs self: Path) -> Option[PathComponent];
 
-"""Return the final file-name component through the C ABI as a non-owning `abs` view, if present."""
-unsafe extern "C" verb actus_path_file_name(abs self: Path) -> Option[abs PathComponent];
+"""Return the final file-name component through the C ABI as a component that observes the path, if present, without allocation."""
+unsafe extern "C" verb actus_path_file_name(abs self: Path) -> Option[PathComponent];
 
 """
-Return the file stem through the C ABI as an `abs` component, excluding its
+Return the file stem through the C ABI as a component that observes the path, excluding its
 final extension. The view aliases source storage and performs no allocation.
 `None` is returned when the path has no file name.
 """
-unsafe extern "C" verb actus_path_file_stem(abs self: Path) -> Option[abs PathComponent];
+unsafe extern "C" verb actus_path_file_stem(abs self: Path) -> Option[PathComponent];
 
 """
-Return the final extension through the C ABI as an `abs` component without
-allocating or transcoding source units. `None` means the final name has no
+Return the final extension through the C ABI as a component that observes the
+path, without allocating or transcoding source units. `None` means the final name has no
 extension according to the selected platform's raw separator rules.
 """
-unsafe extern "C" verb actus_path_extension(abs self: Path) -> Option[abs PathComponent];
+unsafe extern "C" verb actus_path_extension(abs self: Path) -> Option[PathComponent];
 
 """Create zero-allocation iterator state through the C ABI, rooted in the borrowed source path."""
 unsafe extern "C" verb actus_path_components(abs self: Path) -> PathComponents;
 
 """
 Advance the borrowed iterator through the C ABI. `iter` is an `ins` loan whose
-cursor is restored to its caller; the returned `Option` is an `abs`
-source-origin view and no component allocation occurs.
+cursor is restored to its caller; the returned component observes the source
+path of the iterator and no component allocation occurs.
 """
 unsafe extern "C" verb actus_path_next_component(
     ins iter: PathComponents
-) -> Option[abs PathComponent];
+) -> Option[PathComponent];
 
-"""Return the final parent component as a non-owning `abs` view, if present."""
-open verb parent(abs self: Path) -> Option[abs PathComponent] {
+"""Return the final parent component, if present. The component observes the path, without allocation."""
+open verb parent(abs self: Path) -> Option[PathComponent] {
     return actus_path_parent(self: abs self);
 }
 
-"""Return the final file-name component as a non-owning `abs` view, if present."""
-open verb file_name(abs self: Path) -> Option[abs PathComponent] {
+"""Return the final file-name component, if present. The component observes the path, without allocation."""
+open verb file_name(abs self: Path) -> Option[PathComponent] {
     return actus_path_file_name(self: abs self);
 }
 
 """
-Return the file stem as a zero-allocation `abs` component, excluding its final
+Return the file stem as a zero-allocation component, excluding its final
 extension. `None` is returned when no file name can be identified.
 """
-open verb file_stem(abs self: Path) -> Option[abs PathComponent] {
+open verb file_stem(abs self: Path) -> Option[PathComponent] {
     return actus_path_file_stem(self: abs self);
 }
 
 """
-Return the final extension as a zero-allocation `abs` component. `None` means
+Return the final extension as a zero-allocation component. `None` means
 the final file name has no extension under the raw platform parser.
 """
-open verb extension(abs self: Path) -> Option[abs PathComponent] {
+open verb extension(abs self: Path) -> Option[PathComponent] {
     return actus_path_extension(self: abs self);
 }
 
@@ -96,9 +96,9 @@ open verb components(abs self: Path) -> PathComponents {
 
 """
 Advance `iter` through an exclusive `ins` loan and restore its cursor to the
-caller. The returned `Option` is an `abs` view into the original path; no heap
-storage is created and `None` marks the end of iteration.
+caller. The returned component observes the original path; no heap storage is
+created and `None` marks the end of iteration.
 """
-open verb next_component(ins iter: PathComponents) -> Option[abs PathComponent] {
+open verb next_component(ins iter: PathComponents) -> Option[PathComponent] {
     return actus_path_next_component(iter: ins iter);
 }

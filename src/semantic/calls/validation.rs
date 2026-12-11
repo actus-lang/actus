@@ -1,12 +1,12 @@
 use crate::ast::{Argument, Expr, Role};
 use crate::lexer::SourceSpan;
 
+use super::VerbSignature;
 use super::analyzer::Analyzer;
 use super::errors::{SemanticError, SemanticErrorKind};
 use super::model::{ArgumentRoleFact, ArgumentRoleSource, ReceiverCallTarget};
 use super::shapes::{argument_span, integer_literal_takes_type};
 use super::state::OwnershipState;
-use super::{VerbSignature, shapes};
 
 use super::paths::{format_field_path, paths_overlap, root_binding};
 
@@ -30,10 +30,9 @@ impl Analyzer {
             {
                 Ok(())
             }
-            OwnershipState::PartiallyMoved { .. } | OwnershipState::Moved => Err(SemanticError {
-                kind: SemanticErrorKind::UseAfterMove { name: name.clone() },
-                span,
-            }),
+            OwnershipState::PartiallyMoved { .. } | OwnershipState::Moved => {
+                Err(SemanticError { kind: self.use_after_move(index), span })
+            }
             OwnershipState::Dropped => Err(SemanticError {
                 kind: SemanticErrorKind::UseAfterDrop { name: name.clone() },
                 span,
@@ -69,6 +68,7 @@ impl Analyzer {
                 "internal compiler error: array constructor reached semantic analysis unresolved",
             );
             self.normalize_array_capacities(&mut normalized_type_name)?;
+            self.record_held_type(&normalized_type_name)?;
             if !arguments.is_empty() {
                 return Ok(Some(Err(SemanticError {
                     kind: SemanticErrorKind::WrongArgumentCount { callee: callee.to_owned() },
@@ -127,12 +127,9 @@ impl Analyzer {
         payload_type: &crate::ast::TypeName,
     ) -> Result<(), SemanticError> {
         self.visit_expression_with_expected(&argument.expression, Some(payload_type))?;
-        let found = self
-            .expression_type_name(&argument.expression)
-            .map(|name| self.normalize_imported_type_key(&name))
-            .unwrap_or_else(|| "unknown".to_owned());
-        let expected =
-            self.normalize_imported_type_key(&super::analyzer::canonical_type_name(payload_type));
+        let found =
+            self.expression_type_name(&argument.expression).unwrap_or_else(|| "unknown".to_owned());
+        let expected = super::analyzer::canonical_type_name(payload_type);
         if found != expected && !integer_literal_takes_type(&expected, &argument.expression) {
             return Err(SemanticError {
                 kind: SemanticErrorKind::TypeMismatch {
@@ -160,8 +157,7 @@ impl Analyzer {
         signature: &VerbSignature,
     ) -> Result<(), SemanticError> {
         for (argument, parameter_index) in arguments.iter().zip(parameter_indices) {
-            let expected =
-                Some(self.normalize_imported_type_name(&signature.params[*parameter_index].2));
+            let expected = Some(signature.params[*parameter_index].2.clone());
             self.visit_expression_with_expected(&argument.expression, expected.as_ref())?;
         }
         Ok(())
@@ -209,8 +205,8 @@ impl Analyzer {
             span,
         )?;
         if let Some(return_type) = &signature.return_type_name {
-            let return_type = self.normalize_imported_type_name(return_type);
-            self.inferred_expression_types.insert(self.expression_cache_key(span), return_type);
+            self.inferred_expression_types
+                .insert(self.expression_cache_key(span), return_type.clone());
         }
         self.discarded_expression = discarded;
         if discarded
@@ -322,7 +318,7 @@ impl Analyzer {
             && matches!(argument.expression, crate::ast::Expr::Identifier { .. })
             && self
                 .expression_type_name(&argument.expression)
-                .is_some_and(|name| shapes::is_scalar_name(&name))
+                .is_some_and(|name| self.names_value_type(&name))
             && self.is_exclusive_owner(&argument.expression)
     }
 
@@ -380,22 +376,6 @@ impl Analyzer {
             return Err(invalid_call_role(callee, parameter_index, argument, signature));
         }
         self.validate_explicit_owner_view(callee, argument, parameter_index, signature, role)
-    }
-
-    pub(in crate::semantic) fn performance_signature(
-        &self,
-        target_type: &str,
-        method: &str,
-    ) -> Option<VerbSignature> {
-        self.performance_methods.get(&(target_type.to_owned(), method.to_owned())).cloned()
-    }
-
-    pub(in crate::semantic) fn performance_role(
-        &self,
-        target_type: &str,
-        method: &str,
-    ) -> Option<&str> {
-        self.performance_roles.get(&(target_type.to_owned(), method.to_owned())).map(String::as_str)
     }
 
     pub(in crate::semantic) fn mark_reachable_performance(

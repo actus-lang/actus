@@ -333,3 +333,46 @@ fn rejects_surplus_type_arguments_on_a_generic_struct_and_enum() {
         assert!(matches!(error.kind, SemanticErrorKind::GenericArityMismatch { .. }), "{source}");
     }
 }
+
+const PULL: &str = "struct File { value: Int, } role Reader { verb read(abs self: Self) -> Int; } \
+     perform Reader for File { verb read(abs self: File) -> Int { return self.value; } } \
+     verb pull[T: Reader](abs source: T) -> Int { return read(self: abs source); } \
+     verb count[T: Numeric](abs number: T) -> Int { return 1; } ";
+
+fn constraint_mismatch(body: &str) -> Option<(String, String, String)> {
+    match analyze_source(&format!("{PULL}{body}")).err()?.kind {
+        SemanticErrorKind::GenericConstraintMismatch { parameter, constraint, argument } => {
+            Some((parameter, constraint, argument))
+        }
+        other => panic!("{body}: {other:?}"),
+    }
+}
+
+/// REQ-TYPE-0042
+#[test]
+fn a_type_that_an_argument_gives_performs_the_roles_of_the_bound() {
+    let mismatch = |constraint: &str, argument: &str| {
+        Some(("T".to_owned(), constraint.to_owned(), argument.to_owned()))
+    };
+    for (body, argument) in [
+        ("verb main() -> Int { return pull(source: abs 7); }", "Int"),
+        (
+            "struct Other { value: Int, } verb main() -> Int { erg o = Other { value: 1, }; return pull(source: abs o); }",
+            "Other",
+        ),
+        ("verb pass[U](abs source: U) -> Int { return pull(source: abs source); }", "U"),
+        ("verb pass[U](abs source: U) -> Int { return pull[U](source: abs source); }", "U"),
+        ("verb pass[U: Numeric](abs source: U) -> Int { return pull(source: abs source); }", "U"),
+    ] {
+        assert_eq!(constraint_mismatch(body), mismatch("Reader", argument), "{body}");
+    }
+    let text = "verb main() -> Int { erg text = \"a\"; return count(number: abs text); }";
+    assert_eq!(constraint_mismatch(text), mismatch("Numeric", "String"));
+    for body in [
+        "verb main() -> Int { erg f = File { value: 1, }; return pull(source: abs f); }",
+        "verb pass[U: Reader](abs source: U) -> Int { return pull(source: abs source) + pull[U](source: abs source); } verb main() -> Int { erg f = File { value: 1, }; return pass(source: abs f); }",
+        "verb main() -> Int { return count(number: abs 7) + count[u8](number: abs 7u8) + count(number: abs 2.5); }",
+    ] {
+        assert_eq!(constraint_mismatch(body), None, "{body}");
+    }
+}

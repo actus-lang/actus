@@ -228,3 +228,19 @@ fn named_arguments_of_a_performed_method_follow_the_signature_order_on_every_bac
         assert_eq!(status, Some(0), "on {backend}");
     }
 }
+
+/// A performed method calls the verb that has its name.
+///
+/// REQ-TYPE-0012, REQ-MOD-0026
+#[test]
+fn a_method_calls_the_verb_of_its_name() {
+    let source = "role Counter { verb bump(abs self: Self) -> Int; } struct File { value: Int, }
+verb bump(erg by: Int) -> Int { return by * 2; }
+perform Counter for File { verb bump(abs self: File) -> Int { return bump(by: self.value) + 1; } }
+verb main() -> Int { erg file = File { value: 4, }; println(int: bump(self: abs file)); println(int: bump(by: 5)); return 0; }
+";
+    for (backend, printed, status) in run_on_every_backend("verb-of-its-name", source) {
+        assert_eq!(printed, "9\n10\n", "on {backend}");
+        assert_eq!(status, Some(0), "on {backend}");
+    }
+}

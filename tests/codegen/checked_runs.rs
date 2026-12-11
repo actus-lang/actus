@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::cli_objects;
 
-fn fixture_root(label: &str, backend: &str) -> PathBuf {
+pub fn fixture_root(label: &str, backend: &str) -> PathBuf {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let suffix = format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
     let root = std::env::temp_dir().join(format!("actus-checked-run-{label}-{backend}-{suffix}"));
@@ -41,23 +41,70 @@ fn execute(binary: &Path) -> Output {
 pub fn assert_prints(label: &str, source: &str, expected: &str) {
     cli_objects::on_every_backend(|backend| {
         let root = fixture_root(label, backend);
-        let (input, binary) = (root.join("main.act"), root.join("program"));
-        fs::write(&input, source).expect("write the source");
-        let build = Command::new(env!("CARGO_BIN_EXE_actus"))
-            .arg("build")
-            .arg(&input)
-            .args(["--backend", backend, "--emit", "exe", "-o"])
-            .arg(&binary)
-            .current_dir(&root)
-            .output()
-            .expect("start the build");
-        let errors = String::from_utf8_lossy(&build.stderr).into_owned();
-        assert!(build.status.success(), "{label} on {backend}: {errors}");
-        let output = execute(&binary);
-        let _ = fs::remove_dir_all(&root);
-        let printed = String::from_utf8_lossy(&output.stdout).lines().collect::<Vec<_>>().join(" ");
-        let errors = String::from_utf8_lossy(&output.stderr);
-        assert_eq!(printed, expected, "{label} on {backend}: {errors}");
-        assert_eq!(output.status.code(), Some(0), "{label} on {backend}: {errors}");
+        fs::write(root.join("main.act"), source).expect("write the source");
+        assert_run(&root, label, (backend, &["main.act"]), expected);
     });
+}
+
+const MANIFEST: &str = "[package]\nname = \"m\"\nversion = \"0.1.0\"\nedition = \"alpha\"\n\
+    entry = \"main\"\n\n[build]\nruntime = \"std\"\n";
+
+/// [`assert_prints`] for a project of the source files `files`.
+pub fn assert_project_prints(label: &str, files: &[(&str, &str)], expected: &str) {
+    cli_objects::on_every_backend(|backend| {
+        let root = write_project(label, backend, files);
+        assert_run(&root, label, (backend, &[]), expected);
+    });
+}
+
+/// What `actus check` says of a project of the source files `files`, which it rejects.
+pub fn check_error(files: &[(&str, &str)]) -> String {
+    let root = write_project("rejected", "check", files);
+    let check = Command::new(env!("CARGO_BIN_EXE_actus"))
+        .arg("check")
+        .current_dir(&root)
+        .output()
+        .expect("start the check");
+    let _ = fs::remove_dir_all(&root);
+    let errors = String::from_utf8_lossy(&check.stderr).into_owned();
+    assert!(!check.status.success(), "the project is accepted");
+    errors
+}
+
+fn write_project(label: &str, variant: &str, files: &[(&str, &str)]) -> PathBuf {
+    let root = fixture_root(label, variant);
+    for (path, content) in files.iter().chain(&[("Actus.toml", MANIFEST)]) {
+        let path = root.join(path);
+        fs::create_dir_all(path.parent().expect("parent")).expect("create directory");
+        fs::write(path, content).expect("write the source");
+    }
+    let lock = actus::configuration::ActusLock::sync(&root.join("Actus.toml"));
+    lock.expect("write Actus.lock");
+    root
+}
+
+/// Builds the program in `root` on `backend` and runs it; it prints `expected`.
+fn assert_run(root: &Path, label: &str, build: (&str, &[&str]), expected: &str) {
+    assert_eq!(printed(root, label, build), expected, "{label} on {}", build.0);
+}
+
+/// What the program in `root` prints, its lines joined by spaces, when it is built on `backend`.
+pub fn printed(root: &Path, label: &str, (backend, input): (&str, &[&str])) -> String {
+    let binary = root.join("program");
+    let build = Command::new(env!("CARGO_BIN_EXE_actus"))
+        .arg("build")
+        .args(input)
+        .args(["--backend", backend, "--emit", "exe", "-o"])
+        .arg(&binary)
+        .current_dir(root)
+        .output()
+        .expect("start the build");
+    let errors = String::from_utf8_lossy(&build.stderr).into_owned();
+    assert!(build.status.success(), "{label} on {backend}: {errors}");
+    let output = execute(&binary);
+    let _ = fs::remove_dir_all(root);
+    let printed = String::from_utf8_lossy(&output.stdout).lines().collect::<Vec<_>>().join(" ");
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{label} on {backend}: {printed}: {errors}");
+    printed
 }

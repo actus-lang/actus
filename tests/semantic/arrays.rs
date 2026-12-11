@@ -1,6 +1,6 @@
 use actus::lexer::scan;
 use actus::parser::parse;
-use actus::semantic::{SemanticErrorKind, analyze};
+use actus::semantic::{ArrayCopyError, SemanticErrorKind, analyze};
 
 fn analyze_source(
     source: &str,
@@ -238,9 +238,14 @@ fn a_dat_argument_moves_the_whole_array_out_of_the_caller() {
     ] {
         let error = analyze_source(&format!("{verbs}verb main() {{ {handed_over} {after} }}"))
             .expect_err(label);
-        assert!(
-            matches!(&error.kind, SemanticErrorKind::UseAfterMove { name } if name == "xs"),
-            "{label}: {error:?}"
-        );
+        let moved = match &error.kind {
+            SemanticErrorKind::UseAfterMove { name } => Some(name.as_str()),
+            SemanticErrorKind::ArrayCopy(copy) => match &**copy {
+                ArrayCopyError::UseAfterMove { name, .. } => Some(name.as_str()),
+                ArrayCopyError::Elements { .. } => None,
+            },
+            _ => None,
+        };
+        assert_eq!(moved, Some("xs"), "{label}: {error:?}");
     }
 }

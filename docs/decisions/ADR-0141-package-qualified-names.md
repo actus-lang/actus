@@ -245,6 +245,29 @@ owner).
   the one it resolves to. A verb of a module and a verb of the program itself
   coexist the same way. The stopgap REQ-MOD-0006 of ADR-0110 is retired by this
   rule.
+- [REQ-MOD-0026] A call names one verb, and it is resolved in the module that
+  writes it: an unqualified name is the verb that the module declares, opens or
+  selects, and a path is the verb of the module that it leads to. A verb of a
+  module that is imported as a namespace takes no part in an unqualified call,
+  and no other verb of the same name answers for one that is not there. The
+  signature of a verb names the types of the module that declares the verb,
+  whichever program reaches it.
+  (2026-12-10: the body of a verb of the program was also checked inside every
+  module that the program imports, where an unqualified call found the verb of
+  that module: `import { open a, m, }` with `a::go(x)` and `m::go(v)` made
+  `go(x: 3)` an `E1012`. Such programs are accepted.)
+  (2026-12-11: an alias names the module that it is written for, also when a
+  module that is imported binds that name itself: with
+  `import { fastlog as log, };` and a `fastlog` that imports a module `log`,
+  `log::put(..)` called the `put` of `log`. What a module imports is no
+  declaration of the program that imports the module: the program knows only the
+  types and the roles, which a signature can name. An `open` import does not
+  offer a private declaration, so a module that declares a `Cell` and opens
+  another with a private `Cell` names its own, and `Option` is the one of the
+  language beside a module with an `Option` that the program does not open. The
+  files of a module and of its child modules are one unit, so two of them that
+  bind one name to two modules are `E1115`: the calls of one of them reached the
+  module of the other.)
 - [REQ-MOD-0009] A C symbol has one meaning in a program. Two `extern "C"`
   declarations of one C symbol are one declaration only when their ownership
   roles, types and return type are identical; otherwise the program is rejected
@@ -293,15 +316,22 @@ for good by D5 and D7 together.
   diagnostics is its bare name when the build holds exactly one struct, enum,
   pack or role of that name, and `<module path>::<name>` for each of them when
   two or more do. The program's own types (its root module) and a copy of a
-  declaration into the program keep their bare name. Two spellings of one
+  declaration into the program keep their bare name. (2026-12-10: a type with
+  the name of a type of the language, such as `Buffer` or `Option`, is
+  always named by its module path, `<root>` for the program, because it is
+  another type than the one the language declares; a message leaves `<root>::`
+  out.) Two spellings of one
   declaration, a binding, an alias or a facade, are one spelling. Plan
   annotation writes this spelling into the declaration and into every use:
   field, payload, parameter, return and binding types, casts, generic
   arguments, constructors, struct literals, variant patterns and the role of a
   `perform`. The analysis and the layouts keep a spelling that is the name of a
   declaration of the program as it is written (`left::Header`), so two types of
-  one name stay two types; a qualifier that names no declaration is still reduced
-  to the namespace and the member it is. Steps 3.2 and 3.3 change no outcome,
+  one name stay two types. (2026-12-11: a qualifier that named no declaration was
+  dropped, and the name alone was looked up, so `io::Seeker` found the role
+  `Seeker` of another module, and an instance of a generic verb took a type for
+  another of its name. No path is cut down to its last name: a path that leads
+  to no declaration is an error.) Steps 3.2 and 3.3 change no outcome,
   because no program can yet declare two types of one name (E1110); the later
   sub-steps accept them.
 
@@ -367,6 +397,26 @@ for good by D5 and D7 together.
   declare one), and an unqualified role that two offers can answer is `E1155`
   (REQ-MOD-0012). One type may perform two roles of one name. This retires the
   role stopgap of `E1110`.
+
+- [REQ-MOD-0027] A performance says what a participant does in a role. It
+  belongs to the role and the type, whoever wrote it, so the program and every
+  module know each performance that the program, its modules and its packages
+  make of a role and for a type that they know, written with `open` or without:
+  where a generic verb is given the type, by the call or by an argument, where
+  the method is called and where the type is given for a `dynamic` participant.
+  (2026-12-11: a performance without `open` was known only in its own module, so
+  a type that a package performs a role for was `E1054`, `E1069` and `E1116`
+  outside of the package.) An `open` performance is listed in the interface of
+  its module.
+
+- [REQ-MOD-0028] A generic verb is one action for the types that it is given, and
+  it does not ask which module declares them: the module that declares the verb
+  builds each instance, also for a private type of another module. The calls in
+  its body mean what they mean in the module that writes them. A call
+  `name(self: ROLE x, ...)` names the method of the role that bounds the type of
+  `x`, also when the type performs another role with a method of that name.
+  (2026-12-11: a private type stopped the build, or was taken for a type of the
+  same name in the program, whose fields and drop contract then ran.)
 
 [D6] **Native contracts keep their written name.** `extern "C"` declarations
 name a C symbol, which has one meaning in the program. Two declarations of one C

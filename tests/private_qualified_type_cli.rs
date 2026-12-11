@@ -170,7 +170,7 @@ fn a_private_type_behind_an_import_alias_is_private() {
 #[test]
 fn a_private_name_behind_an_unrelated_qualifier_is_still_unknown() {
     let line = first_error("other", "import m;\nverb main() { erg x: other::Secret = 1; }\n");
-    assert_eq!(line, "src/main.act: error[E1023] at 2:22: unknown type `Secret`");
+    assert_eq!(line, "src/main.act: error[E1023] at 2:22: unknown type `other::Secret`");
 }
 
 /// The importer's own type of the name of a private type of `m`, written

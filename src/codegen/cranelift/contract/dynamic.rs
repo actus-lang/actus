@@ -87,7 +87,6 @@ pub(super) fn lower_dynamic_call(
     builder: &mut FunctionBuilder<'_>,
     instruction: &BackendInstruction,
     declarations: &BTreeMap<String, Declaration>,
-    function_return_slot: Option<Value>,
     (values, aggregate_values): (
         &mut BTreeMap<BackendValueId, Value>,
         &mut BTreeMap<BackendValueId, Vec<Value>>,
@@ -118,13 +117,8 @@ pub(super) fn lower_dynamic_call(
         aggregate_values,
     )?;
     native_arguments.insert(0, data);
-    let (return_slot, native_arguments) = prepare_call_arguments(
-        module,
-        builder,
-        native_arguments,
-        declaration,
-        function_return_slot,
-    )?;
+    let (return_slot, native_arguments) =
+        prepare_call_arguments(module, builder, native_arguments, declaration)?;
     let signature = module.declarations().get_function_decl(declaration.id).signature.clone();
     let signature = builder.import_signature(signature);
     let call = builder.ins().call_indirect(signature, function, &native_arguments);

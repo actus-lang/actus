@@ -1,9 +1,7 @@
 mod call_edges;
 mod call_names;
-mod drop_reentry;
 mod graph;
 mod recursion;
-
-pub(crate) use graph::called_names;
+mod unit_facts;
 
 use super::state::Analyzer;

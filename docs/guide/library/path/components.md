@@ -12,8 +12,8 @@ open struct PathComponent {
 }
 ```
 
-The component owns no storage. It is valid only while its source path remains
-available. The public queries are:
+The component owns no bytes: it observes its source path, which stays frozen
+for as long as the component lives. The public queries are:
 
 - `parent`: the final parent component, when one exists;
 - `file_name`: the final file-name component;
@@ -28,7 +28,7 @@ For example, `archive.tar.gz` has file name `archive.tar.gz`, stem
 
 `components(abs self: Path)` creates borrowed iterator state. Each
 `next_component(ins iter: PathComponents)` advances the iterator and returns
-an `Option[abs PathComponent]`. The iterator stores the source origin and
+an `Option[PathComponent]`. The iterator stores the source origin and
 offset; it does not allocate or copy component bytes.
 
 ## Predicates

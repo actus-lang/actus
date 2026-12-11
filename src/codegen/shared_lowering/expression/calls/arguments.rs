@@ -130,8 +130,8 @@ pub(super) fn lower_arguments_for(
     Ok(LoweredArguments { values, writebacks })
 }
 
-/// Lowers one argument as its parameter's passing mode takes it. A `dat`
-/// argument of a large aggregate goes over in a heap block of its own, which
+/// Lowers one argument as its parameter's passing mode takes it. A large
+/// aggregate that the callee takes over (`erg` or `dat`) goes over in a heap block of its own, which
 /// the callee owns as the owner of its parameter and releases at its exits:
 /// the block of an owner, a literal or a `dat` parameter is handed over as it
 /// is, and a value that has none (a call result in the return slot) is copied

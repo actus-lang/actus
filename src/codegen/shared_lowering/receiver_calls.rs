@@ -9,20 +9,27 @@ use crate::ast::{
     Argument, Block, CaseBody, Expr, IfBranch, PerformDecl, Place, Program, Stmt, TopLevelDecl,
     TypeName, VerbDecl,
 };
-use crate::semantic::{ReceiverCallFact, ReceiverCallTarget};
+use crate::semantic::{ReceiverCallFact, ReceiverCallTarget, VerbBody};
 
-use super::parameter_metadata::{CalleeParameters, callee_parameters};
-use super::{BackendPassingMode, BackendSignature, BackendValueType};
+use super::parameter_metadata::{CalleeParameters, callee_parameters, caller_modes};
+use super::{BackendLayoutProvider, BackendPassingMode, BackendSignature, BackendValueType};
 
 /// The name under which the lowering knows a performed method as a callee:
-/// `method@type`, with the lookup key of the performed type, or `method@`
-/// for a method that a `dynamic` receiver calls, which is dispatched through
-/// the vtable of the receiver (REQ-CG-0012). No verb name contains `@`.
-pub(super) fn performance_callee(type_key: &str, method: &str) -> String {
-    format!("{method}@{type_key}")
+/// `method@role@type`, with the role as the program spells it and the lookup key
+/// of the performed type, or `method@` for a method that a `dynamic` receiver
+/// calls, which is dispatched through the vtable of the receiver (REQ-CG-0012).
+/// No verb name contains `@`.
+pub(super) fn performance_callee(role: &str, type_key: &str, method: &str) -> String {
+    format!("{method}@{}", performance_key(role, type_key))
 }
 
-/// The method and the type key of a callee made by [`performance_callee`].
+/// What tells two performed methods of one name apart: the role and the type.
+pub(super) fn performance_key(role: &str, type_key: &str) -> String {
+    format!("{role}@{type_key}")
+}
+
+/// The method and the key of a callee made by [`performance_callee`]; the key is empty for a
+/// method that a `dynamic` receiver calls.
 pub(super) fn split_performance_callee(callee: &str) -> Option<(&str, &str)> {
     callee.split_once('@')
 }
@@ -42,16 +49,19 @@ pub(super) struct CalleeMaps<'a> {
 /// name.
 pub(super) fn register_performance_callees(
     performances: &[(&PerformDecl, &VerbDecl, &BackendSignature)],
+    layouts: &impl BackendLayoutProvider,
     maps: &mut CalleeMaps<'_>,
 ) {
     for (perform, method, signature) in performances {
         let key = perform.target.canonical_lookup_key();
-        register(maps, performance_callee(&key, &method.name), method, signature);
+        let callee = performance_callee(&perform.role_name, &key, &method.name);
+        register(maps, layouts, callee, method, signature);
     }
 }
 
 fn register(
     maps: &mut CalleeMaps<'_>,
+    layouts: &impl BackendLayoutProvider,
     callee: String,
     method: &VerbDecl,
     signature: &BackendSignature,
@@ -63,45 +73,42 @@ fn register(
         callee.clone(),
         method.return_type.as_ref().map(|return_type| return_type.ty.clone()),
     );
-    if let Some(payload) = maps.return_payload_types.get(&method.name).copied() {
+    let returned = method.return_type.as_ref().map(|return_type| &return_type.ty);
+    if let Some(payload) = super::returns::result_payload_types(returned, layouts) {
         maps.return_payload_types.insert(callee.clone(), payload);
     }
     maps.dynamic.register_callee(&callee, &method.params);
-    maps.parameter_modes.insert(
-        callee.clone(),
-        signature.parameters.iter().map(|parameter| parameter.passing.clone()).collect(),
-    );
+    maps.parameter_modes.insert(callee.clone(), caller_modes(signature));
     maps.parameters.insert(callee, callee_parameters(&method.params, signature));
 }
 
 /// REQ-TYPE-0012: gives each call that the analysis resolved to a performed
-/// method the callee name of that method. A program without such a call is
-/// returned unchanged.
+/// method the callee name of that method.
 pub(crate) fn name_performed_callees(program: &Program, facts: &[ReceiverCallFact]) -> Program {
     let mut named = program.clone();
-    if facts.is_empty() {
-        return named;
+    let mut bodies = HashMap::<&VerbBody, Namer<'_>>::new();
+    for fact in facts {
+        let call = (fact.span.start, fact.span.end, fact.callee.as_str());
+        bodies.entry(&fact.body).or_default().facts.insert(call, fact);
     }
-    let namer = Namer {
-        facts: facts
-            .iter()
-            .map(|fact| ((fact.span.start, fact.span.end, fact.callee.as_str()), fact))
-            .collect(),
+    let name_calls = |verb: &mut VerbDecl| {
+        let body = VerbBody { name: verb.name.clone(), span: verb.span };
+        if let Some(namer) = bodies.get(&body) {
+            namer.block(&mut verb.body);
+        }
     };
     for declaration in &mut named.declarations {
         match declaration {
-            TopLevelDecl::Verb(verb) => namer.block(&mut verb.body),
-            TopLevelDecl::Perform(perform) => {
-                for method in &mut perform.methods {
-                    namer.block(&mut method.body);
-                }
-            }
+            TopLevelDecl::Verb(verb) => name_calls(verb),
+            TopLevelDecl::Perform(perform) => perform.methods.iter_mut().for_each(name_calls),
             _ => {}
         }
     }
     named
 }
 
+/// The calls of one body that resolved to a role method.
+#[derive(Default)]
 struct Namer<'a> {
     facts: HashMap<(usize, usize, &'a str), &'a ReceiverCallFact>,
 }
@@ -227,16 +234,16 @@ impl Namer<'_> {
 
     fn name_callee(&self, callee: &mut String, arguments: &[Argument], span: (usize, usize)) {
         let Some(fact) = self.facts.get(&(span.0, span.1, callee.as_str())) else { return };
-        let type_key = match &fact.target {
+        let named = match &fact.target {
             ReceiverCallTarget::Performed(type_name) if type_name.resolved.is_some() => {
-                type_name.canonical_lookup_key()
+                performance_callee(&fact.role, &type_name.canonical_lookup_key(), callee)
             }
-            ReceiverCallTarget::Dynamic => String::new(),
-            ReceiverCallTarget::Performed(_) | ReceiverCallTarget::Bound => return,
+            ReceiverCallTarget::Dynamic => format!("{callee}@"),
+            ReceiverCallTarget::Performed(_) | ReceiverCallTarget::Bound(_) => return,
         };
         if arguments.first().is_none_or(|receiver| receiver.name.as_deref() != Some("self")) {
             return;
         }
-        *callee = performance_callee(&type_key, callee);
+        *callee = named;
     }
 }

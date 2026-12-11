@@ -131,10 +131,7 @@ fn lower_niche_option_constructor(
         _ => return Err(unsupported(span, "invalid pointer Option constructor")),
     };
     let result = provider.allocate();
-    provider.remember_value(
-        result,
-        BackendValueType::NichePointerOption { layout: layout.layout, payload_layout: None },
-    );
+    provider.remember_value(result, BackendValueType::NichePointerOption { layout: layout.layout });
     provider.remember_nominal_type(result, option_type.clone());
     if let Some(payload) = payload {
         let payload_type = provider

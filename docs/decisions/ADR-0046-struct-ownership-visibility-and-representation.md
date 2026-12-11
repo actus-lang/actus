@@ -110,7 +110,9 @@ An `abs` field is a non-owning read-only view stored with explicit provenance.
   declaration is rejected (`E1147`).
 - [REQ-VIEW-0016] The same holds for `abs` type arguments: `Option[abs Int]`,
   `Result[abs u8, E]` and `Array[abs Int, 2]` are rejected (`E1147`), and so
-  is the instantiation `Box[Int]` of a declaration that holds `abs T`.
+  is the instantiation `Box[Int]` of a declaration that holds `abs T`, in a field,
+  a payload or a declaration that it hands `T` on to. A generic verb that makes
+  such a type of its type parameter takes no scalar for it: the call is rejected.
   Aggregates, `String` and `Buffer` can be viewed and stay accepted.
 - [REQ-VIEW-0017] An `abs` field may be present in standard-library view
   aggregates only when the existing single-origin and non-escaping borrow
@@ -769,3 +771,18 @@ erg seen: Option[abs Page] = find(page: abs page);      accepted; was E1027
 erg seen: Option[abs Page] = Option[Page].Some(page);   E1027; was accepted
 erg seen: Option[abs Int] = Option[Int].Some(4);        E1147 (REQ-VIEW-0016); was accepted
 ```
+
+### 2026-12-10: the largest value
+
+A value is a participant in one place, and every part of it is reached from
+that place by a distance. A distance of 2 GiB or more is not one that every
+target and back end expresses. A struct larger than that, or larger than 4 GiB,
+passed `actus check` and stopped the build with an internal message.
+
+- [REQ-TYPE-0038] A value takes at most 2 147 483 647 bytes. A struct, an enum,
+  an array or an instance of a generic type whose values take more is rejected
+  with `E1170`, where it is declared or written, or at the call that gives a
+  generic verb, of any module, the type argument that makes it. Every
+  pointer-sized part counts 8 bytes, so every target rejects the same programs.
+  The storage of an `Arena[N]` is such a value: its `N` bytes, and the word that
+  counts the used ones.

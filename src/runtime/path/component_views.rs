@@ -8,6 +8,15 @@ pub struct ActusPathComponent {
     pub length: i32,
 }
 
+/// An `Option[PathComponent]` as a C function writes it into its result slot (REQ-FFI-0001): the
+/// tag, 0 for `None` and 1 for `Some`, and the payload at its alignment.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct ActusOptionalPathComponent {
+    pub tag: u32,
+    pub component: ActusPathComponent,
+}
+
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct ActusPathComponents {
@@ -28,19 +37,17 @@ struct RawPath<'a> {
 /// Writes the final parent component into the caller-provided result slot.
 ///
 /// The hidden result slot is first in the C ABI, followed by the borrowed
-/// `Path` pointer. A non-null return is the same slot; null means no parent or
-/// invalid path metadata. No allocation or text conversion occurs.
+/// `Path` pointer. The slot holds `None` when there is no parent or the path
+/// metadata is invalid. No allocation or text conversion occurs.
 ///
 /// # Safety
 /// `path` must be null or point to a live validated path, and `output` must be
 /// null or point to writable caller-owned descriptor storage.
 pub unsafe extern "C" fn actus_path_parent(
-    output: *mut ActusPathComponent,
+    output: *mut ActusOptionalPathComponent,
     path: *const ActusPath,
-) -> *mut ActusPathComponent {
-    let Some(raw) = (unsafe { raw_path(path) }) else { return std::ptr::null_mut() };
-    let Some(range) = parent_range(&raw) else { return std::ptr::null_mut() };
-    unsafe { write_component(output, raw.path, range, raw.width) }
+) {
+    unsafe { write_named_range(output, path, parent_range) }
 }
 
 #[unsafe(no_mangle)]
@@ -50,9 +57,9 @@ pub unsafe extern "C" fn actus_path_parent(
 /// `path` must be null or point to a live validated path, and `output` must be
 /// null or point to writable caller-owned descriptor storage.
 pub unsafe extern "C" fn actus_path_file_name(
-    output: *mut ActusPathComponent,
+    output: *mut ActusOptionalPathComponent,
     path: *const ActusPath,
-) -> *mut ActusPathComponent {
+) {
     unsafe { write_named_range(output, path, file_name_range) }
 }
 
@@ -63,9 +70,9 @@ pub unsafe extern "C" fn actus_path_file_name(
 /// `path` must be null or point to a live validated path, and `output` must be
 /// null or point to writable caller-owned descriptor storage.
 pub unsafe extern "C" fn actus_path_file_stem(
-    output: *mut ActusPathComponent,
+    output: *mut ActusOptionalPathComponent,
     path: *const ActusPath,
-) -> *mut ActusPathComponent {
+) {
     unsafe { write_named_range(output, path, stem_range) }
 }
 
@@ -76,9 +83,9 @@ pub unsafe extern "C" fn actus_path_file_stem(
 /// `path` must be null or point to a live validated path, and `output` must be
 /// null or point to writable caller-owned descriptor storage.
 pub unsafe extern "C" fn actus_path_extension(
-    output: *mut ActusPathComponent,
+    output: *mut ActusOptionalPathComponent,
     path: *const ActusPath,
-) -> *mut ActusPathComponent {
+) {
     unsafe { write_named_range(output, path, extension_range) }
 }
 
@@ -109,55 +116,58 @@ pub unsafe extern "C" fn actus_path_components(
 /// path remains live; `output` must be null or point to writable descriptor
 /// storage.
 pub unsafe extern "C" fn actus_path_next_component(
-    output: *mut ActusPathComponent,
+    output: *mut ActusOptionalPathComponent,
     iterator: *mut ActusPathComponents,
-) -> *mut ActusPathComponent {
-    if iterator.is_null() {
-        return std::ptr::null_mut();
-    }
-    let state = unsafe { &mut *iterator };
-    let Some(raw) = (unsafe { raw_path(state.source) }) else { return std::ptr::null_mut() };
+) {
+    let component = unsafe { iterator.as_mut() }.and_then(advance);
+    unsafe { write_component(output, component) }
+}
+
+/// Moves `state` behind its next component, which is the result.
+fn advance(state: &mut ActusPathComponents) -> Option<ActusPathComponent> {
+    let raw = unsafe { raw_path(state.source) }?;
     if state.limit < 0 || state.offset < 0 || state.offset > state.limit {
-        return std::ptr::null_mut();
+        return None;
     }
     let cursor = state.offset as usize * raw.width;
     let limit = (state.limit as usize).min(raw.units) * raw.width;
     let Some(range) = next_range(&raw, cursor, limit) else {
         state.offset = limit as i32;
-        return std::ptr::null_mut();
+        return None;
     };
     state.offset = (range.end / raw.width) as i32;
-    unsafe { write_component(output, raw.path, range, raw.width) }
+    component(&raw, range)
 }
 
 unsafe fn write_named_range(
-    output: *mut ActusPathComponent,
+    output: *mut ActusOptionalPathComponent,
     path: *const ActusPath,
     select: impl FnOnce(&RawPath<'_>) -> Option<ComponentRange>,
-) -> *mut ActusPathComponent {
-    let Some(raw) = (unsafe { raw_path(path) }) else { return std::ptr::null_mut() };
-    let Some(range) = select(&raw) else { return std::ptr::null_mut() };
-    unsafe { write_component(output, raw.path, range, raw.width) }
+) {
+    let raw = unsafe { raw_path(path) };
+    let named = raw.and_then(|raw| select(&raw).and_then(|range| component(&raw, range)));
+    unsafe { write_component(output, named) }
+}
+
+/// The component of `raw` at the bytes `range`, in the units of its platform.
+fn component(raw: &RawPath<'_>, range: ComponentRange) -> Option<ActusPathComponent> {
+    let offset = i32::try_from(range.start / raw.width).ok()?;
+    let length = i32::try_from(range.end.checked_sub(range.start)? / raw.width).ok()?;
+    Some(ActusPathComponent { source: raw.path, offset, length })
 }
 
 unsafe fn write_component(
-    output: *mut ActusPathComponent,
-    source: *const ActusPath,
-    range: ComponentRange,
-    width: usize,
-) -> *mut ActusPathComponent {
-    if output.is_null() || range.end < range.start {
-        return std::ptr::null_mut();
+    output: *mut ActusOptionalPathComponent,
+    component: Option<ActusPathComponent>,
+) {
+    if output.is_null() {
+        return;
     }
-    let offset = i32::try_from(range.start / width).ok();
-    let length = i32::try_from((range.end - range.start) / width).ok();
-    let (Some(offset), Some(length)) = (offset, length) else {
-        return std::ptr::null_mut();
-    };
+    let none = ActusPathComponent { source: std::ptr::null(), offset: 0, length: 0 };
+    let tag = u32::from(component.is_some());
     unsafe {
-        *output = ActusPathComponent { source, offset, length };
+        *output = ActusOptionalPathComponent { tag, component: component.unwrap_or(none) };
     }
-    output
 }
 
 unsafe fn raw_path(path: *const ActusPath) -> Option<RawPath<'static>> {

@@ -15,6 +15,7 @@ impl Analyzer {
         self.begin_verb_cleanup(&verb.name, verb.span);
         self.unhandled_candidates.clear();
         self.used_bindings.get_mut().clear();
+        self.receiver_call_signatures.clear();
         self.enter_scope(verb.body.span);
         self.bind_parameters(&verb.params)?;
         self.visit_block(&verb.body)?;
@@ -58,10 +59,8 @@ impl Analyzer {
         self.current_verb_name = Some(verb.name.clone());
         self.current_return_access =
             verb.return_type.as_ref().map(|return_type| return_type.access);
-        self.current_return_type_name = verb
-            .return_type
-            .as_ref()
-            .map(|return_type| self.normalize_imported_type_name(&return_type.ty));
+        self.current_return_type_name =
+            verb.return_type.as_ref().map(|return_type| return_type.ty.clone());
         self.current_return_type = self.current_return_type_name.as_ref().and_then(|type_name| {
             matches!(
                 type_name.resolved.as_ref(),
@@ -113,11 +112,10 @@ impl Analyzer {
 
     fn bind_parameters(&mut self, parameters: &[crate::ast::Param]) -> Result<(), SemanticError> {
         for parameter in parameters {
-            let parameter_type = self.normalize_imported_type_name(&parameter.ty);
-            let ty = lookup_builtin_type(&parameter_type.name);
+            let ty = lookup_builtin_type(&parameter.ty.name);
             self.bind(parameter.role.clone(), parameter.name.clone(), ty, parameter.span)?;
             let index = self.binding(&parameter.name, parameter.span)?;
-            self.binding_type_names.insert(index, parameter_type.clone());
+            self.binding_type_names.insert(index, parameter.ty.clone());
             self.parameter_bindings.insert(index);
             if matches!(
                 parameter.role,
@@ -131,12 +129,12 @@ impl Analyzer {
                 self.binding_dynamic_roles.insert(index, parameter.ty.name.clone());
             }
             if matches!(parameter.role, crate::ast::Role::Erg | crate::ast::Role::Dat)
-                && self.type_holds_view(&parameter_type)
+                && self.type_holds_view(&parameter.ty)
             {
                 self.binding_held_views.insert(index, vec![super::super::model::Origin::Unknown]);
             }
-            self.record_struct_binding(&parameter.name, &parameter_type, parameter.span)?;
-            self.record_enum_binding(&parameter.name, &parameter_type, parameter.span)?;
+            self.record_struct_binding(&parameter.name, &parameter.ty, parameter.span)?;
+            self.record_enum_binding(&parameter.name, &parameter.ty, parameter.span)?;
             if let Ok(index) = self.binding(&parameter.name, parameter.span)
                 && let Some(parameter_index) = self.current_abs_origins.get(&parameter.name)
             {

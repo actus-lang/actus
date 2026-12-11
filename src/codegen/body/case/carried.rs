@@ -32,8 +32,7 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
             .zip(&continuation_values)
             .map(|(binding, value)| BackendBlockParameter { value: *value, ty: binding.ty, span })
             .collect::<Vec<_>>();
-        let initial_values =
-            carried.iter().map(|binding| (binding.name.clone(), binding.value)).collect();
+        let initial_values = self.provider.snapshot_bindings();
         let entry_instructions = lower_carried_case_branches(
             self,
             CarriedCaseInput {
@@ -45,10 +44,11 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
                 span,
                 continuation_id,
                 carried,
-                initial_values,
+                initial_values: &initial_values,
                 instructions,
             },
         )?;
+        self.reset_bindings(&initial_values);
         for (binding, value) in carried.iter().zip(&continuation_values) {
             self.bind_carried_value(binding, *value);
         }
@@ -81,7 +81,9 @@ struct CarriedCaseInput<'a> {
     span: SourceSpan,
     continuation_id: BackendBlockId,
     carried: &'a [super::super::loops::CarriedBinding],
-    initial_values: std::collections::BTreeMap<String, BackendValueId>,
+    /// What each binding holds where the arms start: every arm starts from it, and what the
+    /// statement after the `case` finds changed is carried to it.
+    initial_values: &'a std::collections::BTreeMap<String, BackendValueId>,
     instructions: Vec<BackendInstruction>,
 }
 
@@ -115,7 +117,7 @@ fn lower_carried_case_branches<P: BackendExpressionProvider>(
                 span,
                 continuation_id,
                 carried,
-                initial_values: &initial_values,
+                initial_values,
             },
             &mut instructions,
         )?;
@@ -186,9 +188,7 @@ fn lower_carried_case_branch<P: BackendExpressionProvider>(
     input: CarriedBranchInput<'_>,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<(Option<BackendBlockId>, BackendBlockId), BackendContractError> {
-    for (name, value) in input.initial_values {
-        lowering.provider.set_binding_value(name, *value);
-    }
+    lowering.reset_bindings(input.initial_values);
     let blocks = lowering.prepare_case_branch(input.index, input.branch_count)?;
     let branch_start = lowering.blocks.len();
     let (following_id, else_block) = super::lower_case_branch(

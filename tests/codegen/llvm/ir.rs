@@ -932,7 +932,7 @@ fn lowers_niche_option_failure_to_a_null_pointer() {
         parameters: Vec::new(),
         return_value: BackendReturn {
             role: Some(Role::Erg),
-            ty: BackendValueType::NichePointerOption { layout, payload_layout: None },
+            ty: BackendValueType::NichePointerOption { layout },
             passing: BackendReturnMode::Direct,
         },
         entry: BackendBlockId(0),

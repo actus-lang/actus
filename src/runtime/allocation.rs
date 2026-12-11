@@ -3,12 +3,18 @@ use std::mem::ManuallyDrop;
 use super::contract::ABI_STATUS_FAILURE;
 use super::types::{ActusBuffer, BufferHandle, restore_buffer};
 
+/// Zeroed storage for a value that is too large for a frame. A program cannot
+/// answer that there is none, so the process ends with a message instead of
+/// writing the value to no address.
 #[unsafe(no_mangle)]
 pub extern "C" fn actus_aggregate_allocate(size: usize, alignment: usize) -> *mut u8 {
-    let Ok(layout) = std::alloc::Layout::from_size_align(size, alignment) else {
-        return std::ptr::null_mut();
-    };
-    unsafe { std::alloc::alloc_zeroed(layout) }
+    let layout = std::alloc::Layout::from_size_align(size, alignment)
+        .expect("a value has a size and an alignment that storage can have");
+    let storage = unsafe { std::alloc::alloc_zeroed(layout) };
+    if storage.is_null() {
+        std::alloc::handle_alloc_error(layout);
+    }
+    storage
 }
 
 /// Releases storage returned by [`actus_aggregate_allocate`].
