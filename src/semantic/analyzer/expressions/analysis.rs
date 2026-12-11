@@ -381,9 +381,10 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         // The type that the field is expected to have is not the type of the value it is read from.
         let expected = self.expected_expression_type.take();
+        // The type of a call is known once the call is analysed.
         let result = self
-            .validate_field_access(object, field, span)
-            .and_then(|()| self.visit_field_read_object(object))
+            .visit_field_read_object(object)
+            .and_then(|()| self.validate_field_access(object, field, span))
             .and_then(|()| self.ensure_indexed_path_readable(object))
             .and_then(|()| self.ensure_field_access_readable(object, field, span));
         self.expected_expression_type = expected;

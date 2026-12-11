@@ -204,3 +204,19 @@ could be declared and built, and every `case` on it was `E1023`.
   enum's parameters wherever the payload type names one.
 
 Newly accepted are the programs that match such an enum.
+
+## Correction of 2026-12-11: a field of a generic struct
+
+The type of a field was asked for in two ways, and one of them gave the type as
+the declaration of the struct writes it. For `struct Holder[T] { erg value: T, }`
+it gave `T` where the participant was a `Holder[Buffer]`, so
+`buffer_length(buffer: abs holder.value)` was `E1021`, and a field read from a
+call with written type arguments (`pack[U](value: dat u).n`) in a generic verb
+was `E1031`, because the field was looked for before the call was analysed.
+
+- [REQ-TYPE-0040] The type of the field of a value of a generic type is the type
+  that the struct declares, with the type arguments of the value in place of the
+  parameters of the struct. The value may be a call, with or without written
+  type arguments.
+
+Newly accepted are the programs that read such a field (bug #278).

@@ -127,7 +127,7 @@ fn the_explicit_place_has_the_type_of_its_value() {
     assert_outcome(
         "field read",
         &with_arena("erg n: Int = place(arena: ins arena, value: Node { value: 1, }).value;"),
-        "E1031",
+        "accepted",
     );
 }
 
