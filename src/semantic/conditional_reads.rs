@@ -54,8 +54,8 @@ pub(super) fn observe_chosen(value: &mut Expr) {
 fn distribute(expression: &mut Expr) {
     let whole = expression_span(expression);
     let Some(read) = read_value_mut(expression) else { return };
-    let placeholder = Expr::BoolLiteral { value: false, span: expression_span(read) };
-    let mut conditional = std::mem::replace(read, placeholder);
+    let vacated = Expr::BoolLiteral { value: false, span: expression_span(read) };
+    let mut conditional = std::mem::replace(read, vacated);
     let reading = expression.clone();
     each_value(&mut conditional, &mut |value| {
         let span = SourceSpan::new(expression_span(value).start, whole.end);

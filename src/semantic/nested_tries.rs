@@ -236,9 +236,9 @@ fn rewrite_logical_tries(expression: &mut Expr) {
         && operator.is_logical()
         && contains_any_try(right)
     {
-        let placeholder = || Expr::BoolLiteral { value: false, span: *span };
-        let left = std::mem::replace(left.as_mut(), placeholder());
-        let right = std::mem::replace(right.as_mut(), placeholder());
+        let vacated = || Expr::BoolLiteral { value: false, span: *span };
+        let left = std::mem::replace(left.as_mut(), vacated());
+        let right = std::mem::replace(right.as_mut(), vacated());
         *expression = Expr::short_circuit(left, *operator, right, *span);
     }
     for operand in try_parts_mut(expression) {
