@@ -145,6 +145,7 @@ impl Analyzer {
         Ok(substitution.apply(type_name))
     }
 
+    /// REQ-VIEW-0112: a payload that is a view is bound as one, in the role `abs`.
     fn bind_pattern_binding(
         &mut self,
         binding: &PatternBinding,
@@ -155,6 +156,9 @@ impl Analyzer {
         if binding.name == "_" {
             return Ok(());
         }
+        // A payload that is a view is observed, whatever the `case` does with its subject.
+        let views = type_name.reference_role.is_some();
+        let type_name = &crate::ast::TypeName { reference_role: None, ..type_name.clone() };
         let is_generic_payload = self.enum_types.values().any(|definition| {
             definition.generic_parameters.iter().any(|parameter| parameter.name == type_name.name)
         });
@@ -163,9 +167,8 @@ impl Analyzer {
         }
         self.bind(
             match mode {
-                crate::ast::CaseMode::Plain => Role::Abs,
-                crate::ast::CaseMode::Abs => Role::Abs,
-                crate::ast::CaseMode::Dat => Role::Dat,
+                crate::ast::CaseMode::Dat if !views => Role::Dat,
+                _ => Role::Abs,
             },
             binding.name.clone(),
             crate::ast::lookup_builtin_type(&type_name.name),
@@ -183,7 +186,7 @@ impl Analyzer {
                 self.binding_enum_type_applications.insert(index, type_name.clone());
             }
         }
-        self.record_pattern_views(index, type_name, mode, subject);
+        self.record_pattern_views(index, views, subject);
         Ok(())
     }
 }

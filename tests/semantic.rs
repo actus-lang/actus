@@ -100,6 +100,8 @@ mod fresh_view_fields;
 mod generics;
 #[path = "semantic/held_fresh_owners.rs"]
 mod held_fresh_owners;
+#[path = "semantic/held_views.rs"]
+mod held_views;
 #[path = "semantic/integer_comparisons.rs"]
 mod integer_comparisons;
 #[path = "semantic/integer_operands.rs"]

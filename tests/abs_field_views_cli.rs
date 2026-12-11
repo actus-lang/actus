@@ -70,15 +70,27 @@ fn check_rejects_changing_a_source_while_an_abs_field_views_it() {
     }
 }
 
-/// REQ-VIEW-0030
+/// REQ-VIEW-0106
 #[test]
-fn check_rejects_storing_a_call_scope_loan_in_an_abs_field() {
-    let source = format!(
-        "{PRELUDE}verb store(ins buf: Buffer) {{ erg holder = ViewBuffer {{ held: buf, }}; }} verb main() {{ }}"
-    );
-    let output = actus("loan", "check", &source);
-    assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("E1082"));
+fn check_keeps_the_view_of_a_lent_participant_in_the_action() {
+    for (label, verb, code) in [
+        ("held", "verb see(ins buf: Buffer) { erg holder = ViewBuffer { held: buf, }; }", None),
+        (
+            "returned",
+            "verb give(ins buf: Buffer) -> ViewBuffer { return ViewBuffer { held: buf, }; }",
+            Some("E1018"),
+        ),
+        (
+            "changed",
+            "verb add(ins buf: Buffer) { erg holder = ViewBuffer { held: buf, }; append(handle: ins buf, byte: 1u8); }",
+            Some("E1016"),
+        ),
+    ] {
+        let output = actus(label, "check", &format!("{PRELUDE}{verb} verb main() {{ }}"));
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.success(), code.is_none(), "{label}: {stderr}");
+        assert!(code.is_none_or(|code| stderr.contains(code)), "{label}: {stderr}");
+    }
 }
 
 #[test]

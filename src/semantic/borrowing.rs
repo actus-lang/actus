@@ -37,8 +37,9 @@ impl Analyzer {
     /// (ADR-0046 2.3). The source is frozen like the owner of an `abs`
     /// binding, until the end of the block that builds the holder. A bare
     /// source is a view like `ref source`; an `abs` binding is already a view,
-    /// so it is passed on, and an `ins` loan cannot be stored (2.4).
+    /// so it is passed on.
     /// REQ-VIEW-0011, REQ-VIEW-0012: the source of an `abs` field is frozen while the holder lives.
+    /// REQ-VIEW-0106: so is a participant that was lent with `ins`.
     /// REQ-VIEW-0094: so is every origin of the views of an `if` or `case` value it holds.
     /// REQ-VIEW-0099: the holder is a temporary until a binding, a field or an element receives
     /// it, so the borrows are recorded as the borrows of a temporary.
@@ -63,24 +64,17 @@ impl Analyzer {
             other => (false, other),
         };
         // A value that is no place freezes what the views observe that it yields.
-        let Some((name, _)) = borrow_base(source) else {
+        if borrow_base(source).is_none() {
             let depth = self.scopes.len();
             for owner in self.viewed_by(source).bindings() {
                 self.freeze_owner(owner, depth, None, span)?;
             }
             return Ok(());
-        };
+        }
         // A constant, a unit variant, or a fresh value has no binding to freeze.
         let Some(owner_index) = self.root_binding_index(source) else { return Ok(()) };
-        match self.model.bindings[owner_index].role {
-            Role::Ins => {
-                return Err(SemanticError {
-                    kind: SemanticErrorKind::EscapingLoan { name: name.clone() },
-                    span,
-                });
-            }
-            Role::Abs if !explicit => return Ok(()),
-            _ => {}
+        if self.model.bindings[owner_index].role == Role::Abs && !explicit {
+            return Ok(());
         }
         self.register_borrow_of(source, span)
     }
@@ -154,6 +148,7 @@ impl Analyzer {
         if !matches!(self.model.bindings[owner_index].role, Role::Erg | Role::Dat | Role::Ins)
             && !(arena_reference && self.model.bindings[owner_index].role == Role::Abs)
             && !(reference_field && self.model.bindings[owner_index].role == Role::Abs)
+            && !self.generated_bindings.contains(&owner_index)
         {
             return Err(SemanticError {
                 kind: SemanticErrorKind::InvalidBorrowTarget { name: name.to_owned() },

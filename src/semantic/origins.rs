@@ -9,7 +9,7 @@
 use std::collections::BTreeSet;
 
 use crate::ast::{
-    Argument, Block, CaseBody, EnumPayload, Expr, Param, ReturnAccess, Role, Stmt, StructFieldRole,
+    Argument, EnumPayload, Expr, Param, ReturnAccess, Role, StructFieldInit, StructFieldRole,
     TypeName,
 };
 use crate::lexer::SourceSpan;
@@ -17,8 +17,8 @@ use crate::lexer::SourceSpan;
 use super::TypeSubstitution;
 use super::analyzer::Analyzer;
 use super::calls::VerbSignature;
-use super::calls::shapes::expression_span;
-use super::errors::{SemanticError, SemanticErrorKind};
+use super::ownership::HeldViews;
+use super::returned_views::is_view_source;
 
 /// A participant that a view observes.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -34,6 +34,9 @@ pub(crate) enum OriginRoot {
     /// A value that nothing holds. It ends with the scope at this depth, the body of the verb or
     /// of the loop that the statement stands in.
     Temporary(usize),
+    /// What the views observe that `binding` holds where a turn of the loop at `level` begins,
+    /// which is known when the loop was analysed.
+    Carried { level: usize, binding: usize },
 }
 
 /// The participants that a view, or every view of a value, observes. None for a literal.
@@ -67,6 +70,29 @@ impl Origin {
         self
     }
 
+    /// The part of the origin that is known when a loop was analysed.
+    pub(super) fn carried(&self) -> Self {
+        Self(self.roots().filter(|root| matches!(root, OriginRoot::Carried { .. })).collect())
+    }
+
+    pub(super) fn is_none(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// The origin, where `head` is what the bindings hold where a turn of the loop at `level`
+    /// begins.
+    /// REQ-VIEW-0110
+    pub(super) fn in_every_turn(&self, level: usize, head: &HeldViews) -> Self {
+        self.roots()
+            .map(|root| match root {
+                OriginRoot::Carried { level: found, binding } if found == level => {
+                    head[&binding].clone()
+                }
+                root => Self::of(root),
+            })
+            .collect()
+    }
+
     /// The same participants, where `keeper` holds the values that nothing held.
     /// REQ-CLEAN-0082
     fn kept_by(self, keeper: usize) -> Self {
@@ -81,20 +107,6 @@ impl Origin {
 impl FromIterator<Origin> for Origin {
     fn from_iter<I: IntoIterator<Item = Origin>>(origins: I) -> Self {
         origins.into_iter().fold(Self::none(), Self::with)
-    }
-}
-
-/// What the value of an `if` or a `case` observes and holds, the union over its arms, each read
-/// while its own bindings are live.
-#[derive(Clone, Debug, Default)]
-pub(crate) struct ConditionalOrigin {
-    viewed: Origin,
-    held: Origin,
-}
-
-impl ConditionalOrigin {
-    pub(super) fn with(self, other: Self) -> Self {
-        Self { viewed: self.viewed.with(other.viewed), held: self.held.with(other.held) }
     }
 }
 
@@ -117,6 +129,12 @@ impl Analyzer {
             Expr::Borrow { expression, .. } | Expr::Grouping { expression, .. } => {
                 self.viewed_by(expression)
             }
+            // A field that is a view is a place of what the views of its holder observe.
+            Expr::FieldAccess { object, field, .. }
+                if self.view_field_role(object, field).is_some() =>
+            {
+                self.views_in(object)
+            }
             Expr::FieldAccess { object: base, .. } | Expr::Index { target: base, .. } => {
                 self.viewed_by(base)
             }
@@ -126,6 +144,7 @@ impl Analyzer {
             Expr::If { span, .. } | Expr::Case { span, .. } => {
                 self.conditional_origin(*span).viewed
             }
+            Expr::Try { expression, .. } if self.is_view_value(value) => self.views_in(expression),
             Expr::Constructor { .. }
             | Expr::StructLit { .. }
             | Expr::BufferLiteral { .. }
@@ -139,6 +158,10 @@ impl Analyzer {
     /// the arms of a conditional (REQ-VIEW-0025), and for the result of a call what every
     /// participant that it observes is and what every participant holds (REQ-VIEW-0020).
     pub(super) fn views_in(&self, value: &Expr) -> Origin {
+        let holds = |ty: TypeName| self.type_holds_view(&ty);
+        if !self.resolved_type_name(value).is_none_or(holds) {
+            return Origin::none();
+        }
         match value {
             Expr::Integer { .. }
             | Expr::BoolLiteral { .. }
@@ -154,17 +177,17 @@ impl Analyzer {
             Expr::If { span, .. } | Expr::Case { span, .. } => self.conditional_origin(*span).held,
             Expr::Identifier { name, span } => self.views_in_binding(name, *span),
             Expr::FieldAccess { object: base, .. } | Expr::Index { target: base, .. } => {
-                let holds = |ty: TypeName| self.type_holds_view(&ty);
-                match self.resolved_type_name(value).is_none_or(holds) {
-                    true => self.views_in(base),
-                    false => Origin::none(),
-                }
+                self.views_in(base)
             }
-            Expr::StructLit { .. } => self.views_in_literal(value),
+            Expr::StructLit { name, fields, resolved_type, .. } => {
+                self.views_in_literal(name, resolved_type.as_ref(), fields)
+            }
             Expr::Constructor { enum_type, variant, arguments, .. } => {
                 self.views_in_payload(enum_type, variant, arguments)
             }
-            Expr::Call { .. } => self.views_in_call(value),
+            Expr::Call { callee, arguments, span, .. } => {
+                self.views_in_call(value, callee, arguments, *span)
+            }
             Expr::DottedCall { .. } => crate::semantic::dotted_call_reached_analysis(),
         }
     }
@@ -177,7 +200,7 @@ impl Analyzer {
 
     /// A value that nothing holds: its storage lasts for the body of the verb, or for one
     /// turn of the loop that it is made in.
-    fn unheld(&self) -> Origin {
+    pub(super) fn unheld(&self) -> Origin {
         let depth = self.loop_boundaries.last().map_or(1, |boundary| boundary + 1);
         Origin::of(OriginRoot::Temporary(depth))
     }
@@ -187,19 +210,23 @@ impl Analyzer {
         let Some(index) = self.named_binding(name, span) else { return Origin::none() };
         match self.binding_origins.get(&index) {
             Some(origin) => origin.clone(),
+            None if self.model.bindings[index].role == Role::Abs => {
+                panic!("internal compiler error: what the binding `{name}` observes is not known")
+            }
             None => Origin::of(OriginRoot::Binding(index)),
         }
     }
 
+    /// What the views observe that the binding `name` holds, whose type holds views.
     fn views_in_binding(&self, name: &str, span: SourceSpan) -> Origin {
-        self.named_binding(name, span)
-            .and_then(|index| self.binding_held_views.get(&index))
-            .cloned()
-            .unwrap_or_default()
+        let Some(index) = self.named_binding(name, span) else { return Origin::none() };
+        self.binding_held_views.get(&index).cloned().unwrap_or_else(|| {
+            panic!("internal compiler error: what the binding `{name}` holds is not known")
+        })
     }
 
     /// The binding that `name` names; none for a constant, which is the same in every place.
-    fn named_binding(&self, name: &str, span: SourceSpan) -> Option<usize> {
+    pub(super) fn named_binding(&self, name: &str, span: SourceSpan) -> Option<usize> {
         if self.is_constant_name(name) || self.is_const_generic_parameter(name) {
             return None;
         }
@@ -232,38 +259,50 @@ impl Analyzer {
         self.unheld()
     }
 
-    fn views_in_call(&self, call: &Expr) -> Origin {
-        let Expr::Call { callee, arguments, span, .. } = call else { return Origin::none() };
-        if !self.resolved_type_name(call).is_some_and(|ty| self.type_holds_view(&ty)) {
-            return Origin::none();
-        }
-        if let Some(signature) = self.call_signature(*span) {
+    fn views_in_call(
+        &self,
+        call: &Expr,
+        callee: &str,
+        arguments: &[Argument],
+        span: SourceSpan,
+    ) -> Origin {
+        if let Some(signature) = self.call_signature(span) {
             return participants(signature, arguments)
                 .map(|(role, _, value)| match role {
                     Role::Abs if !self.is_scalar_value(value) => self.views_through(value),
-                    _ => self.views_in(value),
+                    Role::Abs | Role::Erg | Role::Dat | Role::Ins => self.views_in(value),
                 })
                 .collect();
         }
-        match (callee.as_str(), self.resolved_type_name(call)) {
+        match (callee, self.resolved_type_name(call)) {
             ("Ok" | "Err", Some(result)) => self.views_in_payload(&result, callee, arguments),
+            ("Ok" | "Err", None) => {
+                arguments.iter().map(|argument| self.views_through(&argument.expression)).collect()
+            }
             // An action of the language holds what its participants hold.
             _ => arguments.iter().map(|argument| self.views_in(&argument.expression)).collect(),
         }
     }
 
-    fn views_in_literal(&self, literal: &Expr) -> Origin {
-        let Expr::StructLit { name, fields, resolved_type, .. } = literal else {
-            return Origin::none();
+    /// The views that the literal of the struct or the pack `name` puts into its fields. A field
+    /// of a pack is a value.
+    fn views_in_literal(
+        &self,
+        name: &str,
+        resolved: Option<&TypeName>,
+        fields: &[StructFieldInit],
+    ) -> Origin {
+        let name = resolved.map_or(name, |ty| ty.name.as_str());
+        let role = |field: &StructFieldInit| match self.struct_field(name, &field.name) {
+            Some(declared) => declared.role.clone(),
+            None if self.pack_types.contains_key(name) => StructFieldRole::Value,
+            None => panic!("internal compiler error: `{name}` has no field `{}`", field.name),
         };
-        let name = resolved_type.as_ref().map_or(name, |ty| &ty.name);
         fields
             .iter()
-            .map(|field| {
-                let views = self.struct_field(name, &field.name).is_some_and(|declared| {
-                    matches!(declared.role, StructFieldRole::Abs | StructFieldRole::Ins)
-                });
-                if views { self.views_through(&field.value) } else { self.views_in(&field.value) }
+            .map(|field| match role(field) {
+                StructFieldRole::Abs | StructFieldRole::Ins => self.views_through(&field.value),
+                StructFieldRole::Erg | StructFieldRole::Value => self.views_in(&field.value),
             })
             .collect()
     }
@@ -296,7 +335,13 @@ impl Analyzer {
         position: usize,
         argument: &Argument,
     ) -> bool {
-        let Some(definition) = self.enum_types.get(&enum_type.name) else { return false };
+        let unknown = || -> ! {
+            panic!(
+                "internal compiler error: `{variant}` of `{}` has no such payload",
+                enum_type.name
+            )
+        };
+        let Some(definition) = self.enum_types.get(&enum_type.name) else { unknown() };
         let declared = definition.variants.iter().find(|found| found.name == variant);
         let slot = match declared.map(|found| &found.payload) {
             Some(EnumPayload::Tuple(types)) => types.get(position),
@@ -306,7 +351,7 @@ impl Analyzer {
             }
             Some(EnumPayload::Unit) | None => None,
         };
-        let Some(slot) = slot else { return false };
+        let Some(slot) = slot else { unknown() };
         let parameters = &definition.generic_parameters;
         let substitution = TypeSubstitution::for_type(
             &enum_type.name,
@@ -314,11 +359,17 @@ impl Analyzer {
             &enum_type.arguments,
             enum_type.span,
         );
-        let slot = substitution.map_or_else(|_| slot.clone(), |given| given.apply(slot));
-        slot.reference_role.is_some()
+        let Ok(given) = substitution else { unknown() };
+        given.apply(slot).reference_role.is_some()
     }
 
-    fn is_scalar_value(&self, value: &Expr) -> bool {
+    /// Whether `value` is a view by its type, as the payload of an `Option[abs T]` is.
+    /// REQ-VIEW-0112
+    pub(super) fn is_view_value(&self, value: &Expr) -> bool {
+        self.resolved_type_name(value).is_some_and(|ty| ty.reference_role.is_some())
+    }
+
+    pub(super) fn is_scalar_value(&self, value: &Expr) -> bool {
         self.expression_type_name(value).is_some_and(|name| self.names_value_type(&name))
     }
 
@@ -332,53 +383,6 @@ impl Analyzer {
     /// a C function or the instance of a generic verb. `None` for an action of the language.
     pub(super) fn call_signature(&self, span: SourceSpan) -> Option<&VerbSignature> {
         self.call_signatures.get(&self.expression_cache_key(span))
-    }
-}
-
-impl Analyzer {
-    /// What the value of an arm observes and holds, asked while the bindings of the arm are live.
-    /// An owner that the value names leaves the arm as the value, so nothing holds it.
-    /// REQ-VIEW-0094, REQ-VIEW-0025
-    fn arm_origin(&self, value: &Expr) -> ConditionalOrigin {
-        let names_owner = value
-            .place_root()
-            .and_then(|root| self.named_binding(root, expression_span(value)))
-            .is_some_and(|index| self.model.bindings[index].role != Role::Abs);
-        let viewed = if names_owner { self.unheld() } else { self.viewed_by(value) };
-        ConditionalOrigin { viewed, held: self.views_in(value) }
-    }
-
-    /// [`Analyzer::arm_origin`] of the value of `block`: its last expression, or the `if` in its
-    /// place.
-    pub(super) fn block_origin(&self, block: &Block) -> ConditionalOrigin {
-        match block.statements.last() {
-            Some(Stmt::Expression { expression, .. }) => self.arm_origin(expression),
-            Some(Stmt::If { span, else_branch: Some(_), .. }) => self.conditional_origin(*span),
-            _ => ConditionalOrigin::default(),
-        }
-    }
-
-    pub(super) fn case_body_origin(&self, body: &CaseBody) -> ConditionalOrigin {
-        match body {
-            CaseBody::Expression(value) => self.arm_origin(value),
-            CaseBody::Block(block) => self.block_origin(block),
-        }
-    }
-
-    /// Keeps what the `if` or `case` at `span` observes and holds, the union over its arms.
-    pub(super) fn record_conditional_origin(
-        &mut self,
-        span: SourceSpan,
-        origin: ConditionalOrigin,
-    ) {
-        self.conditional_origins.insert(self.expression_cache_key(span), origin);
-    }
-
-    /// What the `if` or `case` at `span`, which was analysed, observes and holds.
-    pub(super) fn conditional_origin(&self, span: SourceSpan) -> ConditionalOrigin {
-        self.conditional_origins.get(&self.expression_cache_key(span)).cloned().unwrap_or_else(
-            || panic!("internal compiler error: the conditional at {span:?} is not analysed"),
-        )
     }
 }
 
@@ -418,52 +422,6 @@ impl Analyzer {
         self.binding_origins.insert(index, origin.clone());
         origin
     }
-
-    /// REQ-VIEW-0057, REQ-VIEW-0059: an `abs` return has exactly one non-scalar `abs` source parameter.
-    /// REQ-VIEW-0061: two or more are rejected. REQ-VIEW-0064: a local or mixed origin is rejected.
-    /// REQ-VIEW-0093: a view made by `raw_slice` is returned under the same rule.
-    pub(super) fn validate_abs_return(&self, expression: &Expr) -> Result<(), SemanticError> {
-        let error = |reason: &str| {
-            let kind = SemanticErrorKind::InvalidAbsReturnOrigin { reason: reason.to_owned() };
-            Err(SemanticError { kind, span: expression_span(expression) })
-        };
-        let [parameter] = self.view_sources.as_slice() else { return error(ONE_SOURCE) };
-        let roots = self.viewed_by(expression).roots().collect::<Vec<_>>();
-        match roots.as_slice() {
-            [OriginRoot::Parameter(found)] if found == parameter => Ok(()),
-            [OriginRoot::Parameter(_)] => {
-                error("the returned view does not preserve its abs parameter origin")
-            }
-            [] | [OriginRoot::Binding(_) | OriginRoot::Temporary(_)] => {
-                error("the returned view has no abs parameter origin")
-            }
-            [OriginRoot::Handed(_)] => error("the returned view has an unknown origin"),
-            _ => error("the returned view has multiple origins"),
-        }
-    }
-}
-
-const ONE_SOURCE: &str = "an abs return requires exactly one non-scalar abs parameter";
-
-/// Whether a view of an `abs` parameter of this type can be returned.
-/// REQ-VIEW-0060
-fn is_view_source(parameter_type: &TypeName) -> bool {
-    !matches!(parameter_type.name.as_str(), "Int" | "Bool" | "String")
-}
-
-/// REQ-VIEW-0057, REQ-VIEW-0060: the instance of a generic verb that the call at `call` reaches
-/// returns a view of its one `abs` parameter that is no scalar, like a verb that writes its types.
-pub(super) fn validate_instance_view(
-    signature: &VerbSignature,
-    call: SourceSpan,
-) -> Result<(), SemanticError> {
-    let sources =
-        signature.params.iter().filter(|(_, role, ty)| *role == Role::Abs && is_view_source(ty));
-    if signature.return_access != Some(ReturnAccess::Abs) || sources.count() == 1 {
-        return Ok(());
-    }
-    let kind = SemanticErrorKind::InvalidAbsReturnOrigin { reason: ONE_SOURCE.to_owned() };
-    Err(SemanticError { kind, span: call })
 }
 
 /// The role, the type and the value of each participant of a call, as `signature` declares it.

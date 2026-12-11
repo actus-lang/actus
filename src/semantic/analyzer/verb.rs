@@ -12,6 +12,11 @@ impl Analyzer {
         self.configure_return_state(verb);
         self.validate_restricted_float_signature(verb)?;
         self.view_sources.clear();
+        self.binding_origins.clear();
+        self.binding_held_views.clear();
+        self.conditional_origins.clear();
+        self.arm_values.clear();
+        self.branch_tails.clear();
         self.begin_verb_cleanup(&verb.name, verb.span);
         self.unhandled_candidates.clear();
         self.used_bindings.get_mut().clear();

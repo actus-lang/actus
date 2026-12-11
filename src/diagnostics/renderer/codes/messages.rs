@@ -354,6 +354,17 @@ fn ownership_state_message(kind: &SemanticErrorKind) -> Option<String> {
 
 fn ownership_scope_message(kind: &SemanticErrorKind) -> Option<String> {
     Some(match kind {
+        SemanticErrorKind::ViewOfReplaced(place) => {
+            let message = format!(
+                "cannot assign this value to `{place}`: it may observe a part of the value that the assignment ends"
+            );
+            match place.contains('[') {
+                true => message,
+                false => {
+                    format!("{message}; give the old value to the action with `dat {place}`")
+                }
+            }
+        }
         SemanticErrorKind::InvalidIntrinsicArgument { callee, parameter } => {
             format!("invalid `{parameter}` argument in intrinsic `{callee}`")
         }

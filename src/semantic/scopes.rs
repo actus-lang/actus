@@ -1,7 +1,7 @@
-use crate::ast::{BuiltinType, Role};
+use crate::ast::{BuiltinType, Expr, Role};
 use crate::lexer::SourceSpan;
 
-use super::analyzer::{Analyzer, ScopeFrame};
+use super::analyzer::{Analyzer, BranchTail, ScopeFrame, expression_span};
 use super::errors::{SemanticError, SemanticErrorKind};
 use super::history::{OwnershipCause, OwnershipEventKind, Transition, end_of};
 use super::model::Binding;
@@ -43,7 +43,7 @@ impl Analyzer {
             .scopes
             .iter()
             .rev()
-            .find_map(|scope| scope.bindings.get(name).or_else(|| scope.retired.get(name)).copied())
+            .find_map(|scope| scope.bindings.get(name).copied())
             .ok_or_else(|| SemanticError {
                 kind: SemanticErrorKind::UndeclaredIdentifier { name: name.to_owned() },
                 span,
@@ -60,32 +60,36 @@ impl Analyzer {
             declaration_indices: Vec::new(),
             payload_cleanup: Vec::new(),
             held_values: Vec::new(),
-            retired: std::collections::HashMap::new(),
         });
     }
 
     /// Closes the scope of one branch block of an `if` (ADR-0125). The owners
     /// declared in the branch are released where the branch ends, by its own
     /// exit list, so a path that never runs the branch never releases them.
-    /// Like any scope, the branch's names may be declared again outside it.
-    /// They stay resolvable from the enclosing scope, as they were before
-    /// branches had scopes of their own, for the type queries that judge the
-    /// `if` value after its branches closed; they own nothing there.
+    /// Like any scope, the branch's names may be declared again outside it, so the type of the
+    /// value `tail` that the branch yields is kept when it depends on one of them.
     /// REQ-OWN-0085: a binding declared in the branch ends here, and so does every view it holds.
-    pub(super) fn leave_branch_scope(&mut self) {
-        let names = {
+    pub(super) fn leave_branch_scope(&mut self, tail: Option<&Expr>) {
+        if let Some(tail) = tail {
+            let mut names = std::collections::HashSet::new();
+            super::written_names::expression_names(tail, &mut names);
             let frame = self.scopes.last().expect("branch scope cannot be empty");
-            frame
-                .bindings
-                .iter()
-                .chain(frame.retired.iter())
-                .map(|(name, index)| (name.clone(), *index))
-                .collect::<Vec<_>>()
-        };
-        self.leave_scope();
-        if let Some(parent) = self.scopes.last_mut() {
-            parent.retired.extend(names);
+            if names.iter().any(|name| frame.bindings.contains_key(name)) {
+                let types = BranchTail {
+                    name: self.expression_type_name(tail),
+                    resolved: self.resolved_type_name(tail),
+                    builtin: self.expression_type(tail),
+                };
+                let key = self.expression_cache_key(expression_span(tail));
+                self.branch_tails.insert(key, types);
+            }
         }
+        self.leave_scope();
+    }
+
+    /// The type of `value` when it is the value of a branch that has ended.
+    pub(super) fn branch_tail(&self, value: &Expr) -> Option<&BranchTail> {
+        self.branch_tails.get(&self.expression_cache_key(expression_span(value)))
     }
 
     pub(super) fn register_payload_cleanup(

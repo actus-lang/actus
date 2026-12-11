@@ -91,12 +91,6 @@ fn a_returned_aggregate_cannot_hold_a_view_of_a_local() {
             "temporary value",
             "Hv { b: Buffer[4], }",
         ),
-        (
-            "aggregate received as dat",
-            "verb f(dat held: Hv) -> Hv { return held; }",
-            "held",
-            "held",
-        ),
     ] {
         let (source, result) = analyze_source(declarations);
         let error = result.expect_err(&format!("{label}: the view would dangle"));

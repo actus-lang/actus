@@ -11,6 +11,15 @@ use super::analyzer::Analyzer;
 use super::errors::{BranchConstruct, FreshViewOwner, SemanticError, SemanticErrorKind};
 use super::ownership::path_prefix;
 
+/// What is known of a value that an arm of an `if` or a `case` yields.
+#[derive(Clone, Debug)]
+pub(crate) struct ArmValue {
+    /// How a diagnostic names the value when it is a view.
+    view: Option<String>,
+    /// Whether the value makes a fresh owner.
+    fresh: bool,
+}
+
 impl Analyzer {
     /// REQ-VIEW-0091, REQ-VIEW-0059, REQ-VIEW-0094: the value of `expression` is an `abs` view,
     /// never an owner, when it is the result of `raw_slice(buffer: abs b, ..)`, the result of a
@@ -18,10 +27,19 @@ impl Analyzer {
     /// a view. Returns how a diagnostic names the view (`abs result of sub`, or the name of an
     /// `abs` binding that a branch yields) and `None` for any other value. Parentheses and `ref`
     /// are seen through.
+    ///
+    /// REQ-VIEW-0112: the payload that a `?` takes out of an `Option[abs T]` or a `Result[abs T, E]`
+    /// is a view as well.
     pub(in crate::semantic) fn abs_view_result(&self, expression: &Expr) -> Option<String> {
         match expression {
             Expr::Borrow { expression, .. } | Expr::Grouping { expression, .. } => {
                 self.abs_view_result(expression)
+            }
+            Expr::Try { expression: operand, .. } if self.is_view_value(expression) => {
+                Some(match operand.ungrouped() {
+                    Expr::Call { callee, .. } => format!("abs payload of {callee}"),
+                    _ => "abs payload".to_owned(),
+                })
             }
             Expr::Call { callee, arguments, span, .. }
                 if self.call_returns_abs_view(callee, arguments, *span) =>
@@ -29,7 +47,9 @@ impl Analyzer {
                 Some(format!("abs result of {callee}"))
             }
             Expr::If { .. } | Expr::Case { .. } => {
-                self.branch_views(expression).into_iter().next().map(|(name, _)| name)
+                let mut arms = Vec::new();
+                branch_arms(expression, None, &mut arms);
+                arms.into_iter().find_map(|(value, _)| self.arm_value(value).view.clone())
             }
             _ => None,
         }
@@ -57,20 +77,31 @@ impl Analyzer {
             .is_some_and(|signature| signature.return_access == Some(ReturnAccess::Abs))
     }
 
-    /// REQ-VIEW-0094: the branch values of an `if` or `case` that are views, each with the name a
-    /// diagnostic gives it. A branch value is a view when it is one by `abs_view_result`, or when
-    /// it names an `abs` binding of a type that is not a scalar: a scalar is a value (ADR-0126).
-    fn branch_views<'a>(&self, expression: &'a Expr) -> Vec<(String, &'a Expr)> {
-        let mut values = Vec::new();
-        branch_values(expression, &mut values);
-        values
-            .into_iter()
-            .filter_map(|value| self.branch_view_name(value).map(|name| (name, value)))
-            .collect()
+    /// Records what is known of `value`, which the arm that is analysed yields. The names that it
+    /// uses are the ones that the arm sees.
+    /// REQ-VIEW-0094, REQ-VIEW-0098
+    pub(super) fn judge_arm(&mut self, value: &Expr) {
+        let judged = ArmValue {
+            view: self.branch_view_name(value),
+            fresh: self.arm_makes_fresh_owner(value),
+        };
+        let key = self.expression_cache_key(crate::parser::expression_span(value));
+        self.arm_values.insert(key, judged);
+    }
+
+    /// What is known of `value`, which an arm of an analysed `if` or `case` yields.
+    fn arm_value(&self, value: &Expr) -> &ArmValue {
+        let span = crate::parser::expression_span(value);
+        self.arm_values.get(&self.expression_cache_key(span)).unwrap_or_else(|| {
+            panic!(
+                "internal compiler error: the arm that yields the value at {span:?} is not analysed"
+            )
+        })
     }
 
     /// REQ-VIEW-0094, REQ-OWN-0005, BUG-0217: how a diagnostic names a branch value that is a
-    /// view, or `None`. A `ref x` branch observes `x` and leaves it with its owner, so it is a view
+    /// view, or `None`: a value that is a view by `abs_view_result`, or an `abs` binding of a type
+    /// that is not a scalar, which is a value (ADR-0126). A `ref x` branch observes `x` and leaves it with its owner, so it is a view
     /// like `abs result of sub`, unless `x` is a scalar, which is a value (ADR-0126).
     fn branch_view_name(&self, value: &Expr) -> Option<String> {
         if let Some(name) = self.abs_view_result(value) {
@@ -86,8 +117,8 @@ impl Analyzer {
             return borrow_name(value);
         }
         let Expr::Identifier { name, span } = value else { return None };
-        let index = self.binding(name, *span).ok()?;
-        (self.model.bindings[index].role == Role::Abs && self.is_move_only_aggregate(value))
+        let index = self.named_binding(name, *span)?;
+        (self.model.bindings[index].role == Role::Abs && self.moves_as_owned_value(value))
             .then(|| name.clone())
     }
 
@@ -136,8 +167,7 @@ impl Analyzer {
         let value = borrowed_value(initializer);
         let mut arms = Vec::new();
         branch_arms(value, None, &mut arms);
-        let fresh =
-            arms.iter().filter(|(value, block)| self.arm_makes_fresh_owner(value, *block)).count();
+        let fresh = arms.iter().filter(|(arm, _)| self.makes_fresh_owner_for(value, arm)).count();
         if fresh == 0 {
             self.record_observing_binding(binding_index, value);
             return Ok(());
@@ -145,7 +175,7 @@ impl Analyzer {
         let holds_resource = self
             .binding_type_names
             .get(&binding_index)
-            .is_some_and(|type_name| self.type_holds_resource(type_name));
+            .is_none_or(|type_name| self.type_holds_resource(type_name));
         if holds_resource && fresh < arms.len() {
             let construct = match value {
                 Expr::Case { .. } => BranchConstruct::Case,
@@ -154,11 +184,11 @@ impl Analyzer {
             let kind = SemanticErrorKind::HeldBranchMismatch { name: name.to_owned(), construct };
             return Err(SemanticError { kind, span: crate::parser::expression_span(value) });
         }
-        for (value, block) in arms {
-            if !self.arm_makes_fresh_owner(value, block) {
-                self.record_copied_view(value);
+        for (arm, _) in arms {
+            if !self.makes_fresh_owner_for(value, arm) {
+                self.record_copied_view(arm);
             } else if holds_resource {
-                self.reject_held_part(borrowed_value(value))?;
+                self.reject_held_part(borrowed_value(arm))?;
             }
         }
         if let Some(frame) = self.scopes.last_mut() {
@@ -184,6 +214,10 @@ impl Analyzer {
     fn record_observing_binding(&mut self, binding_index: usize, value: &Expr) {
         let mut observing = vec![self.model.bindings[binding_index].span];
         conditional_spans(value, &mut observing);
+        self.record_observing(observing);
+    }
+
+    fn record_observing(&mut self, observing: Vec<SourceSpan>) {
         let start = self.model.verb_cleanups.last().map_or(0, |record| record.observing.start);
         for span in observing {
             if !self.model.observing_bindings[start..].contains(&span) {
@@ -210,14 +244,15 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         let mut owned_type = view_type.clone();
         owned_type.reference_role = None;
-        if !self.type_owns_released_resource(&owned_type) {
-            return Ok(());
-        }
         let mut arms = Vec::new();
-        branch_arms(borrowed_value(value), None, &mut arms);
-        let fresh =
-            arms.into_iter().find(|(value, block)| self.arm_makes_fresh_owner(value, *block));
-        let Some((fresh, block)) = fresh else { return Ok(()) };
+        let held = borrowed_value(value);
+        branch_arms(held, None, &mut arms);
+        let fresh = arms.iter().find(|(arm, _)| self.makes_fresh_owner_for(held, arm)).copied();
+        let owns = self.type_owns_released_resource(&owned_type);
+        let Some((fresh, block)) = fresh.filter(|_| owns) else {
+            self.record_viewed_arms(held, &arms);
+            return Ok(());
+        };
         let owner = FreshViewOwner { holder, value: describe_fresh_arm(fresh, block) };
         let kind = SemanticErrorKind::FreshOwnerInViewField(owner);
         let error = SemanticError { kind, span: crate::parser::expression_span(value) };
@@ -228,15 +263,52 @@ impl Analyzer {
         Err(error)
     }
 
-    /// REQ-VIEW-0098, REQ-CLEAN-0082, BUG-0216: whether the value of one arm makes a fresh owner:
-    /// the value makes one (`makes_fresh_owner`), it reads one out of a value that nothing holds
-    /// (REQ-CLEAN-0090), or it names an `erg` or `dat` owner that the
-    /// arm's `block` declares, which leaves the branch only as its value. An `abs` binding and an
-    /// `abs` field judge their value by this one definition.
-    fn arm_makes_fresh_owner(&self, value: &Expr, block: Option<&Block>) -> bool {
-        self.makes_fresh_owner(value)
-            || self.reads_fresh_value(borrowed_value(value))
-            || block.is_some_and(|block| owner_made_in(block, value))
+    /// Records how the value `value` of a field or a payload that observes it yields one of its
+    /// `arms`: the place that the arm names, or, beside an arm that makes a value, a copy.
+    /// REQ-CG-0043
+    fn record_viewed_arms(&mut self, value: &Expr, arms: &[(&Expr, Option<&Block>)]) {
+        if !matches!(value, Expr::If { .. } | Expr::Case { .. }) {
+            return;
+        }
+        let (made, named): (Vec<&Expr>, Vec<&Expr>) =
+            arms.iter().map(|(arm, _)| *arm).partition(|arm| self.arm_value(arm).fresh);
+        if made.is_empty() {
+            let mut observing = Vec::new();
+            conditional_spans(value, &mut observing);
+            return self.record_observing(observing);
+        }
+        named.into_iter().for_each(|arm| self.record_copied_view(arm));
+    }
+
+    /// Whether `arm`, which is `value` or the value of one of its arms, makes a fresh owner.
+    /// REQ-VIEW-0098, REQ-CLEAN-0082
+    fn makes_fresh_owner_for(&self, value: &Expr, arm: &Expr) -> bool {
+        match value {
+            Expr::If { .. } | Expr::Case { .. } => self.arm_value(arm).fresh,
+            _ => self.yields_fresh_owner(arm),
+        }
+    }
+
+    /// REQ-VIEW-0098, REQ-CLEAN-0082, BUG-0216: whether the value of the arm that is analysed
+    /// makes a fresh owner: it is one, or it names an owner that the arm declares or that its
+    /// pattern binds, which leaves the arm only as its value. An `abs` binding and an `abs` field
+    /// judge their value by this one definition.
+    fn arm_makes_fresh_owner(&self, value: &Expr) -> bool {
+        let owner_of_arm = |name: &str, span| {
+            self.named_binding(name, span).is_some_and(|index| {
+                matches!(self.model.bindings[index].role, Role::Erg | Role::Dat)
+                    && self.binding_scope_depth[&index] >= self.scopes.len()
+            })
+        };
+        self.yields_fresh_owner(value)
+            || matches!(value, Expr::Identifier { name, span } if owner_of_arm(name, *span))
+    }
+
+    /// Whether `value` makes a fresh owner (`makes_fresh_owner`), or reads one out of a value
+    /// that nothing holds (REQ-CLEAN-0090).
+    fn yields_fresh_owner(&self, value: &Expr) -> bool {
+        !self.is_view_value(value)
+            && (self.makes_fresh_owner(value) || self.reads_fresh_value(borrowed_value(value)))
     }
 
     /// REQ-VIEW-0098: whether `value` makes a fresh owner: a buffer literal, a fresh owned value
@@ -259,17 +331,6 @@ impl Analyzer {
             other => self.is_fresh_owned_value(other),
         }
     }
-}
-
-/// REQ-VIEW-0098: whether `value`, the value of `block`, names an `erg` or `dat` owner that the
-/// block itself declares: the owner is made in the branch and leaves it only as its value, like a
-/// fresh owner.
-fn owner_made_in(block: &Block, value: &Expr) -> bool {
-    let Expr::Identifier { name, .. } = value else { return false };
-    block.statements.iter().any(|statement| {
-        matches!(statement, Stmt::OwnerDecl { role: Role::Erg | Role::Dat, name: declared, .. }
-            if declared == name)
-    })
 }
 
 /// How `E1160` names the value of an arm that makes a fresh owner. The rewrite of a `?` that is
@@ -331,14 +392,6 @@ fn borrow_name(expression: &Expr) -> Option<String> {
         }),
         _ => None,
     }
-}
-
-/// Collects the values an expression yields: every branch value of an `if` or `case`, nested
-/// ones included, or the expression itself.
-fn branch_values<'a>(expression: &'a Expr, values: &mut Vec<&'a Expr>) {
-    let mut arms = Vec::new();
-    branch_arms(expression, None, &mut arms);
-    values.extend(arms.into_iter().map(|(value, _)| value));
 }
 
 /// Collects the values an expression yields, each with the block whose value it is, if any.

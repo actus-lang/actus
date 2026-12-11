@@ -1,4 +1,4 @@
-use crate::ast::{Expr, Role};
+use crate::ast::{Expr, Role, TypeName};
 use crate::lexer::SourceSpan;
 use crate::semantic::OwnershipCause;
 
@@ -19,9 +19,10 @@ impl Analyzer {
             return self.validate_pack_field_assignment(&struct_name, field, value, span);
         }
         self.ensure_struct_field_mutable(&struct_name, field, span)?;
-        self.validate_struct_field_assignment(object, &struct_name, field, value, span)?;
+        let part =
+            self.validate_struct_field_assignment(object, &struct_name, field, value, span)?;
         self.record_field_arena_provenance(object, field, value, span)?;
-        self.record_place_views(object, value)
+        self.record_place_views((object, Some(field)), &part, value)
     }
 
     fn validate_assignment_target(
@@ -113,7 +114,8 @@ impl Analyzer {
 
     /// REQ-TYPE-0002: the value must have the declared field type. REQ-CLEAN-0017: the owned
     /// payload the field held is replaced by `replace_owned_field`. REQ-CLEAN-0088, BUG-0273: the exit
-    /// list of a `?` is planned while the field still holds its old value.
+    /// list of a `?` is planned while the field still holds its old value. Gives the type of the
+    /// field, with its role.
     fn validate_struct_field_assignment(
         &mut self,
         object: &Expr,
@@ -121,7 +123,7 @@ impl Analyzer {
         field: &str,
         value: &Expr,
         span: SourceSpan,
-    ) -> Result<(), SemanticError> {
+    ) -> Result<TypeName, SemanticError> {
         let Some(struct_field) = self.struct_field(struct_name, field).cloned() else {
             return Err(SemanticError {
                 kind: SemanticErrorKind::UnknownStructField {
@@ -153,13 +155,14 @@ impl Analyzer {
             )?;
         }
         self.plan_try_unwind(value);
-        if !matches!(
+        if matches!(
             struct_field.role,
             crate::ast::StructFieldRole::Abs | crate::ast::StructFieldRole::Ins
         ) {
-            self.replace_owned_field(object, field, &expected, span);
+            return Ok(TypeName { reference_role: Some(Role::Abs), ..expected });
         }
-        Ok(())
+        self.replace_owned_field(object, field, &expected, span);
+        Ok(expected)
     }
 
     fn validate_pack_field_assignment(

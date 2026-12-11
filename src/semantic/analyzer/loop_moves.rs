@@ -105,10 +105,12 @@ impl Analyzer {
                 self.reject_moves_into_next_iteration()
             }
         });
-        let kept = self.leave_loop_views();
+        let kept = self.leave_loop_views(normal_exit);
         let entry = self.loop_entry_ownership.pop().unwrap_or_default();
         self.loop_assigned_first.pop();
-        result.and_then(|()| self.reject_changes_of_carried_views(body, &kept))?;
+        result?;
+        let kept = kept?;
+        self.reject_changes_of_carried_views(body, &kept)?;
         self.keep_loop_views(kept, body.span);
         self.join_loop_exits(entry, normal_exit, body.span)
     }

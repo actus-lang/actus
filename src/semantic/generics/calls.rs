@@ -45,7 +45,7 @@ impl Analyzer {
         self.record_generic_call_instance(name, signature, &bindings, span);
         let specialized = self.specialize_signature(name, signature, bindings, span)?;
         self.record_specialized_signature_instances(&specialized, span)?;
-        crate::semantic::origins::validate_instance_view(&specialized, span)?;
+        crate::semantic::returned_views::validate_instance_view(&specialized, span)?;
         Ok(specialized)
     }
 

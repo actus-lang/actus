@@ -352,6 +352,7 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         self.visit_consumed_expression(expression)?;
         self.validate_try_expression(expression, span)?;
+        self.reject_escaping_error(expression)?;
         self.consume_try_operand(expression, span)
     }
 

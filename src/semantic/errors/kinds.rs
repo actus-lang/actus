@@ -483,9 +483,9 @@ pub enum SemanticErrorKind {
         name: String,
         borrow_ids: Vec<usize>,
     },
+    ViewOfReplaced(String), // A place assigned a value that may observe its old one (`E1011`).
     MissingReturnValue,
-    /// A pack declaration whose storage, field types or bit layout is invalid.
-    PackLayout(PackLayoutError),
+    PackLayout(PackLayoutError), // A pack whose storage, fields or bit layout is invalid.
     ZeroedElements(super::ZeroedElementsError), // An array that has no zeroed elements (`E1166`).
     /// An `abs` role written on a scalar type argument or enum payload.
     ScalarViewType(ScalarViewTypeError),

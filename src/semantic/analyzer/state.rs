@@ -4,8 +4,10 @@ use crate::ast::{BuiltinType, Capability, Effect, EnumDef, ReturnAccess, RoleDec
 use crate::lexer::SourceSpan;
 use crate::semantic::OwnershipCause;
 
+use super::super::conditional_origins::ConditionalOrigin;
 use super::super::model::SemanticModel;
-use super::super::origins::{ConditionalOrigin, Origin};
+use super::super::origins::Origin;
+use super::super::view_values::ArmValue;
 
 pub(crate) struct ScopeFrame {
     pub(crate) span: crate::lexer::SourceSpan,
@@ -16,11 +18,14 @@ pub(crate) struct ScopeFrame {
     /// The `abs` bindings of this scope that hold a fresh owner nothing else owns: their whole
     /// value is that owner on every path. REQ-CLEAN-0082, REQ-CLEAN-0024
     pub(crate) held_values: Vec<usize>,
-    /// Names declared in the closed branch scopes of an `if` directly inside
-    /// this scope. They own nothing here any more (their branch released
-    /// them) and may be declared again, but they still resolve for the type
-    /// queries that run after the `if`.
-    pub(crate) retired: HashMap<String, usize>,
+}
+
+/// The type of the value of a branch, in the forms in which it is asked.
+#[derive(Clone)]
+pub(crate) struct BranchTail {
+    pub(crate) name: Option<String>,
+    pub(crate) resolved: Option<crate::ast::TypeName>,
+    pub(crate) builtin: Option<BuiltinType>,
 }
 
 pub(crate) type ExpressionCacheKey = (usize, usize, usize);
@@ -68,11 +73,16 @@ pub(crate) struct Analyzer {
     pub(crate) view_sources: Vec<usize>,
     /// What each `abs` binding observes (REQ-VIEW-0102).
     pub(crate) binding_origins: HashMap<usize, Origin>,
-    /// What the views observe that the value of a binding holds, so a returned
-    /// or stored value can be checked against its sources (ADR-0046 2.3).
+    /// What the views observe that the value of a binding holds, on the path that is analysed,
+    /// so a returned or stored value can be checked against its sources (ADR-0046 2.3).
     pub(crate) binding_held_views: HashMap<usize, Origin>,
     /// What the value of each analysed `if` and `case` observes and holds (ADR-0046 2.3).
     pub(crate) conditional_origins: HashMap<ExpressionCacheKey, ConditionalOrigin>,
+    /// The type of the value of each analysed branch of an `if` that names a binding of the
+    /// branch, which nothing names once the branch ends.
+    pub(crate) branch_tails: HashMap<ExpressionCacheKey, BranchTail>,
+    /// What is known of the value of each analysed arm of an `if` or a `case`.
+    pub(crate) arm_values: HashMap<ExpressionCacheKey, ArmValue>,
     /// The signature that each analysed call of the program took: of a verb, a role method, a C
     /// function or the instance of a generic verb.
     pub(crate) call_signatures: HashMap<ExpressionCacheKey, super::super::calls::VerbSignature>,

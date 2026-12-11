@@ -231,12 +231,15 @@ impl Analyzer {
             self.normalize_array_capacities(type_name)?;
         }
         self.validate_owner_initializer(initializer, declared_type_name.as_ref())?;
+        let generated = crate::semantic::is_generated_declaration(initializer, span);
+        // A step that takes a view out of an `Option` or a `Result` observes it.
+        let role = if generated && self.is_view_value(initializer) { &Role::Abs } else { role };
         let binding_type =
             self.resolve_binding_type(declared_type_name.as_ref(), initializer, span)?;
         self.validate_owner_binding(name, declared_type_name.as_ref(), initializer, span)?;
         self.initialize_owner_binding(role, initializer, span)?;
         let binding_index = self.bind_owner_binding(role, name, binding_type, span)?;
-        if crate::semantic::is_generated_declaration(initializer, span) {
+        if generated {
             self.generated_bindings.insert(binding_index);
         }
         self.record_owner_metadata(
@@ -311,11 +314,7 @@ impl Analyzer {
         binding_index: usize,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        if let Some(type_name) = declared_type {
-            self.binding_type_names.insert(binding_index, type_name.clone());
-        } else {
-            self.record_inferred_binding_type(binding_index, initializer, span);
-        }
+        self.record_binding_type(role, binding_index, declared_type, initializer, span);
         self.record_binding_provenance(binding_index, initializer)?;
         self.record_arena_binding(binding_index);
         self.record_origin_binding(role, name, initializer, span)

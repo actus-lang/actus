@@ -58,7 +58,7 @@ impl Analyzer {
             Expr::FieldAccess { object, .. } => object,
             Expr::Index { target, .. } => target,
             Expr::Identifier { name, span } => {
-                let role = &self.model.bindings[self.binding(name, *span).ok()?].role;
+                let role = &self.model.bindings[self.named_binding(name, *span)?].role;
                 return matches!(role, Role::Abs | Role::Ins).then(|| role.clone());
             }
             value => return self.abs_view_result(value).map(|_| Role::Abs),
@@ -71,7 +71,7 @@ impl Analyzer {
     }
 
     /// The role of the field `field` of `object` when the field holds a view.
-    fn view_field_role(&self, object: &Expr, field: &str) -> Option<Role> {
+    pub(in crate::semantic) fn view_field_role(&self, object: &Expr, field: &str) -> Option<Role> {
         let name = self.expression_struct_type(object)?;
         match self.struct_field(&name, field)?.role {
             StructFieldRole::Abs => Some(Role::Abs),

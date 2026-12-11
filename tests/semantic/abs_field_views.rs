@@ -132,9 +132,9 @@ fn an_abs_field_still_allows_reading_and_sharing_the_source() {
     }
 }
 
-/// REQ-VIEW-0030
+/// REQ-VIEW-0106
 #[test]
-fn an_abs_field_passes_on_a_view_and_rejects_a_stored_loan() {
+fn an_abs_field_passes_on_a_view_and_observes_a_lent_participant() {
     let source = format!(
         "{PRELUDE}verb forward(abs source: Buffer) {{ erg holder = ViewBuffer {{ held: source, }}; }} verb main() {{ }}"
     );
@@ -142,13 +142,11 @@ fn an_abs_field_passes_on_a_view_and_rejects_a_stored_loan() {
     analyze(&parse(tokens).expect("source should parse"))
         .expect("an abs parameter is already a view");
     let source = format!(
-        "{PRELUDE}verb store(ins source: Buffer) {{ erg holder = ViewBuffer {{ held: source, }}; }} verb main() {{ }}"
+        "{PRELUDE}verb see(ins source: Buffer) {{ erg holder = ViewBuffer {{ held: source, }}; }} verb main() {{ }}"
     );
     let (tokens, _) = scan(&source);
-    let error = analyze(&parse(tokens).expect("source should parse"))
-        .expect_err("a call-scope loan cannot be stored in a field")
-        .kind;
-    assert!(matches!(error, SemanticErrorKind::EscapingLoan { name } if name == "source"));
+    analyze(&parse(tokens).expect("source should parse"))
+        .expect("a participant that was lent is observed while the action lasts");
 }
 
 #[test]

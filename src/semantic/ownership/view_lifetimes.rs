@@ -8,7 +8,7 @@ use crate::ast::{Expr, Role, TypeName};
 use crate::lexer::SourceSpan;
 
 use crate::semantic::analyzer::{Analyzer, expression_span};
-use crate::semantic::errors::SemanticError;
+use crate::semantic::errors::{SemanticError, SemanticErrorKind};
 use crate::semantic::history::{OwnershipCause, OwnershipEventKind, Transition, end_of};
 use crate::semantic::origins::{Origin, OriginRoot};
 use crate::semantic::state::{AccessState, OwnershipState};
@@ -42,10 +42,55 @@ impl Analyzer {
                     }
                     self.freeze_owner(owner, depth, Some(destination), span)?;
                 }
-                _ => {}
+                // A place of the binding itself (`hold_own_place`), a value that lasts as long
+                // as the binding, what the caller keeps, and what is known later.
+                OriginRoot::Binding(_)
+                | OriginRoot::Temporary(_)
+                | OriginRoot::Parameter(_)
+                | OriginRoot::Handed(_)
+                | OriginRoot::Carried { .. } => {}
             }
         }
         Ok(())
+    }
+
+    /// Freezes the binding `index`, a place of which is given a view of another place of it, for
+    /// as long as it lives. When its release acts on the views it holds, the place that is viewed
+    /// may have ended by then, so it is rejected (`E1018`).
+    /// REQ-VIEW-0105, REQ-VIEW-0114
+    pub(in crate::semantic) fn hold_own_place(
+        &mut self,
+        index: usize,
+        origin: &Origin,
+        value: &Expr,
+    ) -> Result<(), SemanticError> {
+        if !origin.roots().any(|root| root == OriginRoot::Binding(index)) {
+            return Ok(());
+        }
+        let span = expression_span(value);
+        let holder = self.binding_type_names.get(&index);
+        if holder.is_none_or(|type_name| self.release_acts(type_name)) {
+            return Err(self.escaping_field_view(value, Some(index), span));
+        }
+        self.freeze_owner(index, self.binding_scope_depth[&index], Some(index), span)
+    }
+
+    /// Rejects the assignment of `place`, the binding `index` or a part of it, of the type
+    /// `type_name`, with a value that may hold a view of a place that it owns: the assignment ends
+    /// the value that the place had. Of what a value views, the binding is known, not the part.
+    /// REQ-VIEW-0114
+    pub(in crate::semantic) fn reject_view_of_replaced(
+        &self,
+        index: usize,
+        (place, type_name): (&str, Option<&TypeName>),
+        origin: &Origin,
+        span: SourceSpan,
+    ) -> Result<(), SemanticError> {
+        let views = origin.roots().any(|root| root == OriginRoot::Binding(index));
+        if !views || type_name.is_some_and(|type_name| !self.may_view(type_name, type_name)) {
+            return Ok(());
+        }
+        Err(SemanticError { kind: SemanticErrorKind::ViewOfReplaced(place.to_owned()), span })
     }
 
     /// Whether the binding `source` ends before `holder` does: its scope is a deeper one, or the
@@ -61,7 +106,7 @@ impl Analyzer {
                 && self
                     .binding_type_names
                     .get(&holder)
-                    .is_some_and(|type_name| self.release_acts(type_name))
+                    .is_none_or(|type_name| self.release_acts(type_name))
     }
 
     /// Freezes the binding `owner`, which a view observes, for the scope at `depth`. An `abs`
@@ -100,29 +145,23 @@ impl Analyzer {
         })
     }
 
-    /// What a variable bound by a `case` pattern of `subject` observes and holds (ADR-0046 2.3). A
-    /// variable that only observes is a view of the subject; one whose payload is a view observes
-    /// what the subject's views do. A `dat` variable is an owner. Both hold the views of the
-    /// subject.
+    /// What the variable `index` bound by a `case` pattern of `subject` observes and holds
+    /// (ADR-0046 2.3). A variable that only observes is a view of the subject; one whose payload
+    /// is a view (`views`) observes what the subject's views do. A `dat` variable of any other
+    /// payload is an owner. All of them hold the views of the subject.
     /// REQ-VIEW-0026: a pattern variable holds the views of its subject's payload.
     pub(in crate::semantic) fn record_pattern_views(
         &mut self,
         index: usize,
-        payload: &TypeName,
-        mode: crate::ast::CaseMode,
+        views: bool,
         subject: &Expr,
     ) {
         let held = self.views_in(subject);
-        if mode != crate::ast::CaseMode::Dat {
-            let observed = match payload.reference_role {
-                Some(_) => held.clone(),
-                None => self.viewed_by(subject),
-            };
+        if self.model.bindings[index].role == Role::Abs {
+            let observed = if views { held.clone() } else { self.viewed_by(subject) };
             self.binding_origins.insert(index, observed);
         }
-        if self.type_holds_view(payload) {
-            self.binding_held_views.insert(index, held);
-        }
+        self.binding_held_views.insert(index, held);
     }
 
     /// Ends the holder borrows registered since `watermark` (a value of
@@ -144,13 +183,11 @@ impl Analyzer {
         for borrow_id in ended {
             self.holder_borrow_ids.remove(&borrow_id);
             self.active_borrow_ids.remove(&borrow_id);
-            let Some(owner) = self.borrow_owner_indices.get(&borrow_id).copied() else {
-                continue;
-            };
+            let owner = self.borrow_owner_indices[&borrow_id];
             let still_borrowed = self
                 .active_borrow_ids
                 .iter()
-                .any(|other| self.borrow_owner_indices.get(other) == Some(&owner));
+                .any(|other| self.borrow_owner_indices[other] == owner);
             if !still_borrowed {
                 self.model.record_access(
                     owner,
@@ -178,9 +215,7 @@ impl Analyzer {
             .collect::<Vec<_>>();
         active.sort_unstable();
         for borrow_id in active {
-            let Some(owner) = self.borrow_owner_indices.get(&borrow_id).copied() else {
-                continue;
-            };
+            let owner = self.borrow_owner_indices[&borrow_id];
             let refrozen = Transition::new(
                 OwnershipEventKind::Frozen,
                 OwnershipCause::ViewRefrozen { borrow_id },
@@ -196,7 +231,8 @@ impl Analyzer {
                     borrow_ids.push(borrow_id);
                     self.model.record_access(owner, AccessState::Frozen { borrow_ids }, refrozen);
                 }
-                _ => {}
+                // The freeze is there, or a loan of the participant ends with its call.
+                AccessState::Frozen { .. } | AccessState::Suspended { .. } => {}
             }
         }
     }

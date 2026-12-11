@@ -10,8 +10,8 @@ use super::diagnostics::{
 };
 use super::errors::{BranchConstruct, SemanticError, SemanticErrorKind, describe_branch_state};
 use super::state::{AccessState, OwnershipState};
+use crate::semantic::conditional_origins::ConditionalOrigin;
 use crate::semantic::history::{OwnershipEventKind, Transition, end_of, start_of};
-use crate::semantic::origins::ConditionalOrigin;
 
 /// What the arms of a `case` yield.
 #[derive(Default)]
@@ -96,6 +96,7 @@ impl Analyzer {
         // A `case` that is the tail of an arm whose value is used is that value (`mark_value_tail`).
         let value_tail = self.value_tail_spans.contains(&(case_span.start, case_span.end));
         let mut valueless_arm = false;
+        let mut views = self.fork_held_views();
         for branch in branches {
             let arm_start = Transition::new(
                 OwnershipEventKind::Restored,
@@ -105,22 +106,21 @@ impl Analyzer {
             self.restore_binding_states(branch_state, &arm_start);
             self.validate_branch_order(&mut seen, &mut wildcard_seen, branch)?;
             self.validate_pattern(&branch.pattern, subject_type, subject)?;
-            let watermark = self.next_borrow_id;
             self.enter_case_arm(branch, mode, subject)?;
             let leaves = self.visit_case_arm(branch, returning, value_tail)?;
-            origin = origin.with(self.case_body_origin(&branch.body));
-            if leaves || case_branch_diverges(&branch.body) {
-                self.end_leaving_holder_borrows(watermark, branch.span);
-            }
+            origin = origin.with(self.case_body_origin(&branch.body)?);
+            let leaves = leaves || case_branch_diverges(&branch.body);
+            self.end_held_views(&mut views, leaves, branch.span);
             self.merge_arm_type(&mut value.name, branch)?;
             self.note_arm_value(&mut value, &branch.body);
             valueless_arm |=
                 !case_branch_diverges(&branch.body) && !case_branch_has_value(self, &branch.body);
             self.leave_scope();
-            if !leaves && !case_branch_diverges(&branch.body) {
+            if !leaves {
                 branch_results.push(self.snapshot_binding_prefix(branch_count));
             }
         }
+        self.join_held_views(views);
         if value_used && valueless_arm {
             self.reject_valueless_arm(value.name.as_deref(), case_span)?;
         }
