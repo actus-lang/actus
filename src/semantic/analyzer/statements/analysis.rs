@@ -115,6 +115,7 @@ impl Analyzer {
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
         let index = self.binding(name, span)?;
+        let mark = self.next_borrow_id;
         self.ensure_assignable(index, name, span)?;
         self.reject_write_to_pending_loan(index, "", span)?;
         self.ensure_arena_references_inactive(index, name, span)?;
@@ -130,6 +131,7 @@ impl Analyzer {
         self.check_local_arena_assignment(index, name, value, span)?;
         let replaced_arena = self.binding_arena_provenance.get(&index).copied();
         self.record_binding_provenance(index, value)?;
+        self.end_views_of_replaced(index, mark, span);
         let mut keeps_storage = false;
         if self.binding_holds_arena(index) {
             keeps_storage = self.give_arena((index, name), value, span)?;

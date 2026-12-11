@@ -404,7 +404,10 @@ fn a_foreign_verb_gives_a_view_of_any_place() {
         verb kept(abs l: Line) -> Option[abs Buffer] { return Option[abs Buffer].Some(whole(l: abs l)); } \
         role Shows { verb shown(abs self: Self) -> abs Buffer; } \
         perform Shows for Line { verb shown(abs self: Line) -> abs Buffer { return ref bytes(s: abs self.t); } } \
-        verb line(dat b: Option[abs Buffer]) -> Line { return Line { b: b, t: Array[u8, 4](), n: 1, }; } ";
+        verb line(dat b: Option[abs Buffer]) -> Line { return Line { b: b, t: Array[u8, 4](), n: 1, }; } \
+        unsafe extern \"C\" verb any(abs l: Line) -> Option[abs Buffer]; \
+        unsafe extern \"C\" verb pair(abs l: Line, abs m: Line) -> Option[abs Buffer]; \
+        verb wo(abs l: Line) -> Option[abs Buffer] { return any(l: abs l); } ";
     let local = "erg l = line(b: dat Option[abs Buffer].None);";
     let home = "erg h = Home { l: line(b: dat Option[abs Buffer].None), n: 1, };";
     for (verb, expected) in [
@@ -440,6 +443,23 @@ fn a_foreign_verb_gives_a_view_of_any_place() {
             "E1011",
         ),
         (format!("verb f() {{ {local} l = line(b: dat own(l: abs l)); }}"), "accepted"),
+        (format!("verb f() -> Line {{ {local} l.b = any(l: abs l); return l; }}"), "E1018"),
+        (format!("verb f() -> Line {{ {local} l.b = wo(l: abs l); return l; }}"), "E1018"),
+        (format!("verb f() -> Line {{ {local} l.b = kept(l: abs l); return l; }}"), "E1018"),
+        (
+            format!(
+                "verb f() -> Line {{ {local} l.b = Option[abs Buffer].Some(shown(self: abs l)); return l; }}"
+            ),
+            "E1018",
+        ),
+        (
+            format!(
+                "verb f(abs m: Line) -> Line {{ {local} l.b = pair(l: abs l, m: abs m); return l; }}"
+            ),
+            "E1018",
+        ),
+        (format!("verb f() {{ {local} l.b = any(l: abs l); erg m = l; }}"), "E1011"),
+        (format!("verb f() {{ {local} l.b = wo(l: abs l); l.n = 4; }}"), "E1035"),
         (format!("verb f() {{ {local} l.b = held(s: abs l.t); }}"), "accepted"),
         (format!("verb f() {{ {home} h.l = line(b: dat held(s: abs h.l.t)); }}"), "E1011"),
         (
@@ -666,4 +686,49 @@ fn a_participant_that_was_handed_over_is_handed_back() {
             "E1011",
         ),
     ]);
+}
+
+/// A holder that is renewed holds no view of the value that it had, so it can be renewed again.
+/// REQ-VIEW-0114
+#[test]
+fn a_holder_is_renewed_again_and_again() {
+    let verbs = "struct Plan { abs of: T, erg out: Buffer, n: Int, } \
+        verb next(abs p: Plan) -> Plan { return Plan { of: p.of, out: Buffer[2], n: p.n + 1, }; } \
+        verb look(abs p: Plan) -> Int { return p.n; } ";
+    let start = "erg t = mk(n: 1); erg p = Plan { of: t, out: Buffer[1], n: 1, };";
+    for (body, expected) in [
+        ("p = next(p: abs p); p = next(p: abs p); erg n = look(p: abs p);", "accepted"),
+        ("for erg i in 0..9 { p = next(p: abs p); } p = next(p: abs p);", "accepted"),
+        ("p = next(p: abs p); p.out = Buffer[3]; t = mk(n: 2);", "E1011"),
+        ("p = next(p: abs p); end(t: dat t);", "E1011"),
+    ] {
+        let source = format!("{verbs} verb turn() {{ {start} {body} }}");
+        assert_eq!(outcome(&source), expected, "{body}");
+    }
+}
+
+/// A holder in a field follows the rule of a binding: renewed from itself, it
+/// holds no view of a place of its owner, so it can be renewed again, also through `ins`.
+/// REQ-VIEW-0114
+#[test]
+fn a_holder_in_a_part_is_renewed_again_and_again() {
+    let verbs = "struct Plan { abs of: T, n: Int, } struct Wrap { erg q: Plan, n: Int, } \
+        struct Both { erg q: Plan, erg t: T, } \
+        verb next(abs p: Plan) -> Plan { return Plan { of: p.of, n: p.n + 1, }; } \
+        verb renew(ins w: Wrap) { w.q = next(p: abs w.q); w.q = next(p: abs w.q); } ";
+    let start = "erg t = mk(n: 1); erg w = Wrap { q: Plan { of: t, n: 1, }, n: 1, };";
+    for (body, expected) in [
+        ("w.q = next(p: abs w.q); w.q = next(p: abs w.q);", "accepted"),
+        ("for erg i in 0..9 { w.q = next(p: abs w.q); }", "accepted"),
+        ("renew(w: ins w); renew(w: ins w);", "accepted"),
+        ("w.q = next(p: abs w.q); t = mk(n: 2);", "E1011"),
+        (
+            "erg b = Both { q: Plan { of: t, n: 1, }, t: mk(n: 3), }; \
+             b.q = next(p: abs b.q); b.q = next(p: abs b.q);",
+            "E1035",
+        ),
+    ] {
+        let source = format!("{verbs} verb turn() {{ {start} {body} }}");
+        assert_eq!(outcome(&source), expected, "{body}");
+    }
 }

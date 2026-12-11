@@ -14,6 +14,7 @@ impl Analyzer {
         value: &Expr,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
+        let mark = self.next_borrow_id;
         let struct_name = self.validate_assignment_target(object, field, span)?;
         if self.pack_field(&struct_name, field).is_some() {
             return self.validate_pack_field_assignment(&struct_name, field, value, span);
@@ -23,7 +24,7 @@ impl Analyzer {
             self.validate_struct_field_assignment(object, &struct_name, field, value, span)?;
         self.record_field_arena_provenance(object, field, value, span)?;
         self.replace_field_arena((object, field), value, span)?;
-        self.record_place_views((object, Some(field)), &part, value)
+        self.record_place_views((object, Some(field)), &part, (value, mark))
     }
 
     fn validate_assignment_target(

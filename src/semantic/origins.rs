@@ -101,6 +101,11 @@ impl Origin {
         Self { roots, any_place: self.any_place, calls: self.calls.clone() }
     }
 
+    /// The origin without the participant `root`.
+    pub(super) fn without(&self, root: OriginRoot) -> Self {
+        self.of_roots(self.roots().filter(|other| *other != root).collect())
+    }
+
     /// The part of the origin that is known when a loop was analysed.
     pub(super) fn carried(&self) -> Self {
         let carried = self.roots().filter(|root| matches!(root, OriginRoot::Carried { .. }));

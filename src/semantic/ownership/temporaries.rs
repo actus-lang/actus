@@ -277,6 +277,25 @@ impl Analyzer {
         }
     }
 
+    /// Ends the views of the binding `index` that the value which an assignment gives it took since
+    /// `mark`: no part of the value that it replaces has the type of a view in the new one
+    /// (REQ-VIEW-0114), so they observe nothing that is left.
+    /// REQ-VIEW-0114
+    pub(in crate::semantic) fn end_views_of_replaced(
+        &mut self,
+        index: usize,
+        mark: usize,
+        span: SourceSpan,
+    ) {
+        let owners = &self.borrow_owner_indices;
+        let of_index = |id: &usize| *id >= mark && owners.get(id) == Some(&index);
+        let ended = self.temporary_view_borrows.iter().copied().filter(of_index);
+        for borrow_id in ended.collect::<Vec<_>>() {
+            self.temporary_view_borrows.remove(&borrow_id);
+            self.release_temporary_borrow(borrow_id, span);
+        }
+    }
+
     /// The views that the temporaries of `value` hold are received, so they do not end with them.
     /// REQ-VIEW-0099, REQ-VIEW-0115
     pub(in crate::semantic) fn keep_temporary_views(&mut self, value: &Expr) {
