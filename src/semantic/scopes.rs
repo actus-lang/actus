@@ -2,12 +2,13 @@ use crate::ast::{BindingOrigin, BuiltinType, Expr, Role};
 use crate::lexer::SourceSpan;
 
 use super::analyzer::{Analyzer, BranchTail, ScopeFrame, expression_span};
-use super::errors::{SemanticError, SemanticErrorKind};
+use super::errors::{ConstantError, SemanticError, SemanticErrorKind};
 use super::history::{OwnershipCause, OwnershipEventKind, Transition, end_of};
 use super::model::Binding;
 use super::state::{AccessState, OwnershipState};
 
 impl Analyzer {
+    /// REQ-MOD-0030: the name of a binding is no constant's.
     pub(super) fn bind(
         &mut self,
         role: Role,
@@ -17,6 +18,10 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         if self.scopes.last().expect("binding requires a scope").bindings.contains_key(&name) {
             return Err(SemanticError { kind: SemanticErrorKind::DuplicateBinding { name }, span });
+        }
+        if self.is_constant_name(&name) || self.is_const_generic_parameter(&name) {
+            let kind = SemanticErrorKind::Constant(ConstantError::NameTaken { name });
+            return Err(SemanticError { kind, span });
         }
         if self.scopes.iter().rev().skip(1).any(|scope| scope.bindings.contains_key(&name)) {
             return Err(SemanticError { kind: SemanticErrorKind::ShadowedBinding { name }, span });

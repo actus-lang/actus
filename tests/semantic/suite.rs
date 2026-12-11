@@ -1,7 +1,9 @@
 use actus::ast::Role;
 use actus::lexer::scan;
 use actus::parser::parse;
-use actus::semantic::{CleanupAction, LoopExitKind, OwnershipState, SemanticErrorKind, analyze};
+use actus::semantic::{
+    CleanupAction, ConstantError, LoopExitKind, OwnershipState, SemanticErrorKind, analyze,
+};
 
 fn analyze_source(
     source: &str,
@@ -66,6 +68,34 @@ fn rejects_duplicate_bindings_and_shadowing() {
     let shadow = analyze_source("verb broken(erg value: Buffer) { { erg value = 1; } }")
         .expect_err("shadowing must fail");
     assert!(matches!(shadow.kind, SemanticErrorKind::ShadowedBinding { name } if name == "value"));
+}
+
+/// REQ-MOD-0030
+#[test]
+fn a_binding_does_not_take_the_name_of_a_constant() {
+    for program in [
+        "const N: Int = 5; verb f(erg N: Int) -> Int { return N; }",
+        "const N: Int = 5; verb f() -> Int { erg N = 7; return N; }",
+        "const N: Int = 5; verb f() { for erg N in 0..3 { } }",
+        "const N: Int = 5; verb f(abs o: Option[Int]) -> Int { return case abs o { Option.Some(N) => N, _ => 0, }; }",
+        "verb f[N: Usize](abs a: Array[Int, N], erg N: Int) -> Int { return N; }",
+        "verb f[N: Usize](abs a: Array[Int, N]) -> Int { erg N = 77; return N; }",
+    ] {
+        let error = analyze_source(program).expect_err(program);
+        assert!(
+            matches!(
+                &error.kind,
+                SemanticErrorKind::Constant(ConstantError::NameTaken { name }) if name == "N"
+            ),
+            "{program}: {error:?}"
+        );
+    }
+    for program in [
+        "verb f[N: Usize](abs a: Array[Int, N]) -> Int { return N as Int; } verb g(erg N: Int) -> Int { return N; }",
+        "const N: Int = 5; struct P { N: Int, } verb f(abs p: P) -> Int { return p.N + N; }",
+    ] {
+        analyze_source(program).expect(program);
+    }
 }
 
 #[test]

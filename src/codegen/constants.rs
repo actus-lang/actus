@@ -1,18 +1,34 @@
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ops::Deref;
 
 use crate::ast::{
-    Block, CaseBody, EnumPayload, Expr, IfBranch, PackStorage, Place, Program, Stmt, TopLevelDecl,
-    TypeName,
+    Block, CaseBody, EnumPayload, Expr, GenericParam, IfBranch, PackStorage, Place, Program, Stmt,
+    TopLevelDecl, TypeName,
 };
 use crate::lexer::SourceSpan;
 
 /// The constants of a program. `expanding` holds the ones whose values are being inlined, outermost
 /// first.
+#[derive(Clone)]
 struct Inlining {
     values: HashMap<String, Expr>,
     expanding: RefCell<Vec<String>>,
+}
+
+impl Inlining {
+    /// The constants that a declaration with the type parameters `parameters` can name: a constant
+    /// parameter stands before a constant of its name.
+    /// REQ-MOD-0030
+    fn inside(&self, parameters: &[GenericParam]) -> Cow<'_, Self> {
+        if !parameters.iter().any(|parameter| self.contains_key(&parameter.name)) {
+            return Cow::Borrowed(self);
+        }
+        let mut inside = self.clone();
+        inside.values.retain(|name, _| parameters.iter().all(|parameter| parameter.name != *name));
+        Cow::Owned(inside)
+    }
 }
 
 impl Deref for Inlining {
@@ -54,7 +70,9 @@ pub(super) fn inline_constants(program: &mut Program) {
                     }
                 }
             }
-            TopLevelDecl::Verb(verb) => inline_block(&mut verb.body, &constants),
+            TopLevelDecl::Verb(verb) => {
+                inline_block(&mut verb.body, &constants.inside(&verb.generic_parameters));
+            }
             TopLevelDecl::Perform(perform) => {
                 for method in &mut perform.methods {
                     inline_block(&mut method.body, &constants);
@@ -68,11 +86,13 @@ pub(super) fn inline_constants(program: &mut Program) {
 fn inline_declaration_types(declaration: &mut TopLevelDecl, constants: &Inlining) {
     match declaration {
         TopLevelDecl::Struct(definition) => {
+            let constants = &*constants.inside(&definition.generic_parameters);
             for field in &mut definition.fields {
                 inline_type_name(&mut field.ty, constants);
             }
         }
         TopLevelDecl::Enum(definition) => {
+            let constants = &*constants.inside(&definition.generic_parameters);
             for variant in &mut definition.variants {
                 match &mut variant.payload {
                     EnumPayload::Tuple(types) => {
@@ -103,6 +123,7 @@ fn inline_declaration_types(declaration: &mut TopLevelDecl, constants: &Inlining
             }
         }
         TopLevelDecl::ExternalVerb(verb) => {
+            let constants = &*constants.inside(&verb.generic_parameters);
             inline_params_and_return(&mut verb.params, &mut verb.return_type, constants);
         }
         TopLevelDecl::Constant(constant) => inline_type_name(&mut constant.ty, constants),
@@ -111,6 +132,7 @@ fn inline_declaration_types(declaration: &mut TopLevelDecl, constants: &Inlining
 }
 
 fn inline_callable_types(verb: &mut crate::ast::VerbDecl, constants: &Inlining) {
+    let constants = &*constants.inside(&verb.generic_parameters);
     inline_params_and_return(&mut verb.params, &mut verb.return_type, constants);
     for parameter in &mut verb.generic_parameters {
         if let crate::ast::GenericParamKind::Const { domain } = &mut parameter.kind {

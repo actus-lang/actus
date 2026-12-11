@@ -1,13 +1,12 @@
 use crate::semantic::{
-    ArenaHolderError, ConstantError, LocalArenaEscape, RoleMethodError, ScalarViewTypeError,
-    SemanticErrorKind,
+    ArenaHolderError, LocalArenaEscape, RoleMethodError, ScalarViewTypeError, SemanticErrorKind,
 };
 
-use super::{console_form, dotted_call, duplicate_performance, packing};
+use super::{console_form, constants, dotted_call, duplicate_performance, packing};
 
 pub(super) fn extended_semantic_message(kind: &SemanticErrorKind) -> Option<String> {
     dynamic_role_message(kind)
-        .or_else(|| constant_message(kind))
+        .or_else(|| constants::message(kind))
         .or_else(|| enum_semantic_message(kind))
         .or_else(|| guard_semantic_message(kind))
         .or_else(|| struct_semantic_message(kind))
@@ -47,22 +46,6 @@ fn dynamic_role_message(kind: &SemanticErrorKind) -> Option<String> {
     Some(message)
 }
 
-fn constant_message(kind: &SemanticErrorKind) -> Option<String> {
-    let message = match kind {
-        SemanticErrorKind::DuplicateConstantName { name } => {
-            format!("duplicate constant declaration `{name}`")
-        }
-        SemanticErrorKind::Constant(ConstantError::Cycle { name }) => {
-            format!("constant `{name}` participates in a cyclic initializer")
-        }
-        SemanticErrorKind::AssignToConstant { name } => format!(
-            "cannot assign to constant `{name}`: constants are fixed at compile time; declare an `erg` binding for a value that changes"
-        ),
-        _ => return None,
-    };
-    Some(message)
-}
-
 fn serialization_message(kind: &SemanticErrorKind) -> Option<String> {
     let SemanticErrorKind::InvalidSerializationContract { contract, reason } = kind else {
         return None;
@@ -81,29 +64,12 @@ fn operator_semantic_message(kind: &SemanticErrorKind) -> Option<String> {
         SemanticErrorKind::PrimitiveCastOutOfRange { target, literal } => {
             format!("literal `{literal}` is outside the range of `{target}` in a cast")
         }
-        SemanticErrorKind::Constant(ConstantError::RemainderByZero) => {
-            "constant remainder divisor is zero".to_owned()
-        }
-        SemanticErrorKind::Constant(ConstantError::ArithmeticOverflow { operator, ty })
-            if operator == "/" =>
-        {
-            format!("constant `/` overflows `{ty}`; the minimum value divided by `-1` does not fit")
-        }
-        SemanticErrorKind::Constant(ConstantError::ArithmeticOverflow { operator, ty }) => format!(
-            "constant `{operator}` overflows `{ty}`; use `{operator}%` to wrap or `{operator}|` to saturate"
-        ),
         SemanticErrorKind::MixedIntegerOperands { operator, left, right } => format!(
             "operands of `{operator}` must have the same integer type, found `{left}` and `{right}`; convert one side explicitly with `as`"
         ),
         SemanticErrorKind::VoidValue { callee } => format!(
             "`{callee}` returns nothing, so its call has no value to bind or use; call it as a statement on its own"
         ),
-        SemanticErrorKind::Constant(ConstantError::ShiftCountOutOfRange { count, width }) => {
-            format!("constant shift count `{count}` is outside the valid range `0..{width}`")
-        }
-        SemanticErrorKind::Constant(ConstantError::RuntimeDependency { name }) => {
-            format!("constant `{name}` must use a compile-time expression")
-        }
         _ => return None,
     };
     Some(message)

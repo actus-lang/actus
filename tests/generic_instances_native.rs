@@ -332,3 +332,23 @@ verb main() -> Int {
 ";
     assert_prints("nested-generic-calls", source, "4 5 7 8 11 9 1 3 200 3");
 }
+
+/// REQ-MOD-0030
+#[test]
+fn a_constant_parameter_stands_before_a_constant_of_its_name() {
+    let source = "
+const N: Int = 9;
+struct Row[N: Usize] { a: Array[Int, N], }
+verb f[N: Usize](abs a: Array[Int, N]) -> Int { return N as Int + g(); }
+verb h[N: Usize](abs r: Row[N]) -> Int { return f(a: abs r.a) + N as Int; }
+verb g() -> Int { return N; }
+verb main() -> Int {
+    erg a = Array[Int, 5]();
+    println(int: f(a: abs a));
+    erg r = Row[3] { a: Array[Int, 3](), };
+    println(int: h(r: abs r));
+    return 0;
+}
+";
+    assert_prints("constant-parameter", source, "14 15");
+}
