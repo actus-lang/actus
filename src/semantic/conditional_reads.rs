@@ -8,7 +8,9 @@
 //! by the read of a scalar, a field that is taken leaves its owner, and a
 //! value that the arm makes is a temporary of the arm. The same holds for an
 //! element, and for a path of both. Only the path is written once for each
-//! arm, and a path neither acts nor declares a name.
+//! arm, and a path neither acts nor declares a name: an element whose index
+//! acts is read from the value that is chosen, once that is bound
+//! (`evaluation_steps`).
 //!
 //! `ref case k { 1 => p, _ => q, }` observes the value of the arm that is
 //! taken as well, so an arm that names an owner of the verb only lends it to
@@ -31,11 +33,18 @@ struct ConditionalReads;
 impl Rewriting for ConditionalReads {
     fn expression(&mut self, expression: &mut Expr) {
         distribute(expression);
-        if let Expr::Borrow { expression, .. } = expression
-            && is_conditional_value(expression)
-        {
-            observe_arms(expression, &mut Vec::new());
+        if let Expr::Borrow { expression, .. } = expression {
+            observe_chosen(expression);
         }
+    }
+}
+
+/// Lets each arm of `value`, when it is a conditional value, lend the owner it
+/// names.
+/// REQ-VIEW-0109
+pub(super) fn observe_chosen(value: &mut Expr) {
+    if is_conditional_value(value) {
+        observe_arms(value, &mut Vec::new());
     }
 }
 
@@ -71,6 +80,15 @@ fn read_slot(expression: &mut Expr) -> Option<&mut Expr> {
         Expr::FieldAccess { object, .. } => Some(object),
         Expr::Index { target, index, .. } if is_pure_scalar(index) => Some(target),
         _ => None,
+    }
+}
+
+/// Whether `expression` reads an element of a conditional value, and its index
+/// acts.
+pub(super) fn reads_chosen_element(expression: &Expr) -> bool {
+    match expression {
+        Expr::Index { target, index, .. } => is_conditional_value(target) && !is_pure_scalar(index),
+        _ => false,
     }
 }
 

@@ -49,6 +49,7 @@ pub(crate) fn analyze_decided(
 ) -> Result<SemanticModel, SemanticError> {
     crate::semantic::report_dotted_calls(program)?;
     let normalized = crate::semantic::normalize_generated_locals(program);
+    crate::semantic::assert_distinct_places(&normalized);
     let mut analyzer = Analyzer::new();
     analyzer.receiver_decisions = decisions.clone();
     let model = analyzer.analyze(&normalized)?;

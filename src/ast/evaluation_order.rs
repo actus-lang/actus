@@ -77,30 +77,40 @@ impl Expr {
 
     /// The `if` that evaluates the right operand of an `&&` or an `||` only
     /// when the left one does not decide: `if left { right } else { false }`,
-    /// and `if left { true } else { right }`.
+    /// and `if left { true } else { right }`. Its blocks have no text of their
+    /// own, so they stand at empty ranges: at the start of the right operand,
+    /// and at the end of the left one. Each is the place of one block only
+    /// (REQ-CG-0044).
     /// REQ-CG-0040
     pub fn short_circuit(left: Expr, operator: BinaryOp, right: Expr, span: SourceSpan) -> Expr {
-        let arm =
-            |expression| Block { statements: vec![Stmt::Expression { expression, span }], span };
-        let constant = |value| Self::BoolLiteral { value, span };
-        let (then_value, else_value) = match operator {
-            BinaryOp::LogicalAnd => (right, constant(false)),
-            _ => (constant(true), right),
+        let (decided, undecided) = (left.span().end, right.span().start);
+        let (decided, undecided) =
+            (SourceSpan::new(decided, decided), SourceSpan::new(undecided, undecided));
+        let arm = |expression: Expr, place| {
+            let span = expression.span();
+            Block { statements: vec![Stmt::Expression { expression, span }], span: place }
+        };
+        let evaluated = arm(right, undecided);
+        let constant = |value| arm(Self::BoolLiteral { value, span: decided }, decided);
+        let (then_branch, else_branch) = match operator {
+            BinaryOp::LogicalAnd => (evaluated, constant(false)),
+            _ => (constant(true), evaluated),
         };
         Self::If {
             condition: Box::new(left),
-            then_branch: arm(then_value),
-            else_branch: Some(IfBranch::Block(arm(else_value))),
+            then_branch,
+            else_branch: Some(IfBranch::Block(else_branch)),
             span,
         }
     }
 
     /// Whether the expression is an `&&` or an `||` written as
-    /// [`Expr::short_circuit`]: both of its branches stand at the span of the
-    /// whole, as no branch that a program writes does.
+    /// [`Expr::short_circuit`]: both of its blocks stand at empty ranges, as
+    /// no block that a program writes does.
     pub fn is_short_circuit(&self) -> bool {
-        matches!(self, Self::If { then_branch, else_branch: Some(IfBranch::Block(block)), span, .. }
-            if then_branch.span == *span && block.span == *span)
+        let is_empty = |block: &Block| block.span.start == block.span.end;
+        matches!(self, Self::If { then_branch, else_branch: Some(IfBranch::Block(block)), .. }
+            if is_empty(then_branch) && is_empty(block))
     }
 
     /// Whether the value of the expression is known when the program is

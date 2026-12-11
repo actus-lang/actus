@@ -19,6 +19,8 @@ perform Drop for Row { verb drop(ins self: Row) { println(int: 0 - self.count); 
 verb row(erg n: Int) -> Row { return Row { count: n, t: Buffer[n], }; }
 verb two(erg n: Int) -> Two { return Two { l: row(n: n), r: row(n: n + 1), n: n, }; }
 verb id(erg n: Int) -> Int { return n; }
+verb said(erg n: Int) -> Int { println(int: n); return n; }
+verb array(erg n: Int) -> Array[Int, 2] { erg a = Array[Int, 2](); a[1] = n; return a; }
 verb lent(ins p: Row, ins q: Row, erg k: Int) -> Int { return (case k { 1 => p, _ => q, }).count; }
 verb seen(abs p: Row, abs q: Row, erg k: Int) -> Int { return (if k == 1 { p } else { q }).count; }
 verb given(abs p: Row, abs q: Row, erg k: Int) -> Int { return (case k { 1 => p, _ => q, }).count + 100; }
@@ -104,6 +106,17 @@ println(int: (if k == 1 { a } else { b })[k]);",
             "7",
         ),
         (
+            "acting index",
+            "erg a = Array[Int, 2](); a[1] = 7; erg b = Array[Int, 2](); \
+println(int: 10 + (if said(n: k) == 1 { a } else { b })[said(n: 1)] + (case k { 1 => b, _ => a, })[said(n: 0)]);",
+            "1 1 0 17",
+        ),
+        (
+            "acting element",
+            "println(int: (if said(n: k) == 2 { array(n: 3) } else { array(n: 4) })[said(n: 1)]);",
+            "1 1 4",
+        ),
+        (
             "taken",
             "erg w = (if k == 1 { two(n: 1) } else { two(n: 5) }).l; println(int: w.count);",
             "-2 1 -1",
@@ -111,6 +124,35 @@ println(int: (if k == 1 { a } else { b })[k]);",
     ] {
         assert_run(&format!("fresh-{label}"), body, expected);
     }
+}
+
+/// What an action of the statement does is done once and found once, however the statement is
+/// rewritten: the owner that an index replaces ends where it is replaced.
+/// REQ-CG-0036, REQ-CG-0038
+#[test]
+fn what_acts_is_written_once() {
+    let arrays = "erg a = Array[Int, 2](); a[1] = 7; erg b = Array[Int, 2](); erg x = row(n: 3);";
+    let index = "if k < 5 { x = row(n: 4); 1 } else { x = row(n: 5); 0 }";
+    assert_run(
+        "once-chosen",
+        &format!("{arrays} println(int: (if k == 1 {{ a }} else {{ b }})[{index}]);"),
+        "-3 7 -4",
+    );
+    assert_run(
+        "once-dropped",
+        &format!(
+            "{arrays} println(int: (case k {{ 1 => a, _ => b, }})[if k < 5 {{ drop(x); 1 }} else {{ drop(x); 0 }}]);"
+        ),
+        "-3 7",
+    );
+    let both = "k == 1 && said(n: 2) == 2 || said(n: 3) == 3";
+    assert_run(
+        "once-logical",
+        &format!(
+            "println(int: (if {both} {{ p }} else {{ q }}).count); if {both} && k == 1 {{ println(int: 6); }}"
+        ),
+        "2 8 2 6",
+    );
 }
 
 /// An arm of a value holds statements of every kind before its value.

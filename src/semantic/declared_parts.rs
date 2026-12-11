@@ -13,7 +13,7 @@ use super::evaluation_steps::PartUse;
 
 /// What a call gives.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum Gives {
+enum Gives {
     Scalar,
     View,
     /// An owner, or a value whose type the declarations do not settle.
@@ -21,10 +21,11 @@ pub(super) enum Gives {
 }
 
 /// The parameters of a verb with their types, where they depend on no type
-/// parameter, and what it gives.
+/// parameter, and what it gives. Role methods of one name may give different
+/// things.
 struct DeclaredVerb {
     parameters: Vec<(String, Option<TypeName>)>,
-    gives: Gives,
+    gives: Vec<Gives>,
 }
 
 /// The fields of the structs and packs, the payloads of the enums and the
@@ -85,8 +86,7 @@ impl DeclaredParts {
         }
     }
 
-    /// Adds a verb or a role method. Methods that share a name and disagree
-    /// about what they give may give an owner.
+    /// Adds a verb or a role method.
     fn add_verb(&mut self, name: &str, parameters: &[Param], returned: Option<&ReturnType>) {
         let gives = returned.map_or(Gives::Scalar, |returned| match returned.access {
             ReturnAccess::Abs => Gives::View,
@@ -95,8 +95,8 @@ impl DeclaredParts {
         });
         match self.verbs.get_mut(name) {
             Some(known) => {
-                if known.gives != gives {
-                    known.gives = Gives::Owner;
+                if !known.gives.contains(&gives) {
+                    known.gives.push(gives);
                 }
                 known.parameters.clear();
             }
@@ -104,7 +104,7 @@ impl DeclaredParts {
                 let parameters = parameters
                     .iter()
                     .map(|parameter| (parameter.name.clone(), settled(&parameter.ty)));
-                let verb = DeclaredVerb { parameters: parameters.collect(), gives };
+                let verb = DeclaredVerb { parameters: parameters.collect(), gives: vec![gives] };
                 self.verbs.insert(name.to_owned(), verb);
             }
         }
@@ -115,13 +115,25 @@ impl DeclaredParts {
         self.verbs.get(name)
     }
 
-    /// What `value` gives when it is a call; any other value may be an owner.
-    pub(super) fn gives(&self, value: &Expr) -> Gives {
-        let Expr::Call { callee, .. } = value.ungrouped() else { return Gives::Owner };
+    /// What `value` can give when it is a call; any other value may be an owner.
+    fn gives(&self, value: &Expr) -> &[Gives] {
+        let Expr::Call { callee, .. } = value.ungrouped() else { return &[Gives::Owner] };
         match self.verb(callee) {
-            Some(verb) => verb.gives,
-            None if lookup_call_intrinsic(callee).is_some() => Gives::Scalar,
-            None => Gives::Owner,
+            Some(verb) => &verb.gives,
+            None if lookup_call_intrinsic(callee).is_some() => &[Gives::Scalar],
+            None => &[Gives::Owner],
+        }
+    }
+
+    /// Whether `value`, which takes part as `part_use` says, is a view: what observes a
+    /// participant or reads a part of it takes no scalar, and what takes a value takes no view.
+    pub(super) fn gives_view(&self, value: &Expr, part_use: &PartUse) -> bool {
+        match self.gives(value) {
+            [only] => *only == Gives::View,
+            several => {
+                let observed = matches!(part_use, PartUse::Participant | PartUse::Base);
+                observed && several.contains(&Gives::View)
+            }
         }
     }
 
@@ -129,7 +141,7 @@ impl DeclaredParts {
     /// may be an owner.
     pub(super) fn makes_owner(&self, part: &Expr) -> bool {
         match part {
-            Expr::Call { .. } => self.gives(part) == Gives::Owner,
+            Expr::Call { .. } => self.gives(part).contains(&Gives::Owner),
             Expr::Constructor { .. } | Expr::StructLit { .. } | Expr::BufferLiteral { .. } => true,
             Expr::FieldAccess { object, .. } | Expr::Index { target: object, .. } => {
                 part.place_root().is_none() && self.makes_owner(object.ungrouped())

@@ -313,3 +313,35 @@ verb eat(dat p: N, erg n: Int) -> Int { return p.n * 100 + n; }
         assert_prints(&format!("participant-{label}"), &source, expected);
     }
 }
+
+/// What a call of a role method gives is told by what takes it, where the methods of two roles
+/// share their name.
+/// REQ-CG-0038
+#[test]
+fn a_call_that_names_the_methods_of_two_roles_is_settled_as_its_place_takes_it() {
+    let source = "
+struct T { n: Int, erg b: Buffer, }
+struct U { erg t: T, n: Int, }
+struct H { abs t: T, n: Int, }
+struct G { n: Int, m: Int, }
+role Seen { verb of(abs self: Self) -> abs T; }
+role Sized { verb of(abs self: Self) -> Int; }
+perform Seen for U { verb of(abs self: U) -> abs T { return ref self.t; } }
+perform Sized for T { verb of(abs self: T) -> Int { return self.n; } }
+verb load(erg n: Int) -> Result[Int, Int] { if n == 3 { return Err(n); } return Ok(n); }
+verb run(erg k: Int) -> Result[Int, Int] {
+    erg u = U { t: T { n: 4, b: Buffer[2], }, n: 2, };
+    erg h = H { t: of(self: abs u), n: load(n: k)?, };
+    erg g = G { n: of(self: abs u.t), m: load(n: k)?, };
+    return Ok(h.t.n * 100 + h.n * 10 + g.n + g.m);
+}
+verb main() -> Int {
+    for erg k in 1..4 {
+        erg r = run(k: k);
+        println(int: case dat r { Result.Ok(n) => n, Result.Err(n) => 0 - n, });
+    }
+    return 0;
+}
+";
+    assert_prints("two-roles", source, "415 426 -3");
+}

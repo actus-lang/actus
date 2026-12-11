@@ -318,3 +318,31 @@ pub struct StructFieldInit {
     pub value: Expr,
     pub span: SourceSpan,
 }
+
+impl Expr {
+    /// The text of the expression.
+    pub fn span(&self) -> SourceSpan {
+        match self {
+            Self::Identifier { span, .. }
+            | Self::Integer { span, .. }
+            | Self::BoolLiteral { span, .. }
+            | Self::BufferLiteral { span, .. }
+            | Self::FloatLiteral { span, .. }
+            | Self::StringLiteral { span, .. }
+            | Self::Grouping { span, .. }
+            | Self::Unary { span, .. }
+            | Self::Binary { span, .. }
+            | Self::Borrow { span, .. }
+            | Self::Try { span, .. }
+            | Self::Call { span, .. }
+            | Self::DottedCall { span, .. }
+            | Self::Constructor { span, .. }
+            | Self::StructLit { span, .. }
+            | Self::FieldAccess { span, .. }
+            | Self::Index { span, .. }
+            | Self::Case { span, .. }
+            | Self::Cast { span, .. }
+            | Self::If { span, .. } => *span,
+        }
+    }
+}

@@ -30,11 +30,29 @@ fn a_read_of_a_conditional_is_checked_in_the_arm_that_it_belongs_to() {
         // A participant of an action is chosen before the action.
         ("erg n = weigh(self: abs (if k == 1 { p } else { q }));", "E1061"),
         ("erg n = wrap(self: dat (if k == 1 { p } else { q }));", "E1061"),
+        ("abs c = ref if k == 1 { p } else { q }; erg n = weigh(self: abs c);", "accepted"),
         // What the verb only observes holds its field.
         ("erg t = (case k { 1 => a, _ => b, }).t;", "E1010"),
         ("erg t = (if k == 1 { a } else { row(n: 3) }).t;", "E1010"),
     ] {
         assert_outcome(body, &in_verb(body), expected);
+    }
+}
+
+/// An index that acts is written once, so the value is chosen before it, and the arms leave what
+/// it changes in one state.
+/// REQ-CG-0044, REQ-CG-0036
+#[test]
+fn a_value_is_chosen_before_an_index_that_acts() {
+    let arrays = "erg m = Array[Int, 2](); erg n = Array[Int, 2]();";
+    let index = "if k < 5 { p = row(n: 4); 1 } else { p = row(n: 5); 0 }";
+    for (chosen, expected) in [
+        ("if k == 1 { drop(p); m } else { n }", "E1061"),
+        ("if k == 1 { drop(p); m } else { drop(p); n }", "accepted"),
+        ("if k == 1 { m } else { n }", "accepted"),
+    ] {
+        let body = format!("{arrays} erg read = ({chosen})[{index}];");
+        assert_outcome(&body, &in_verb(&body), expected);
     }
 }
 

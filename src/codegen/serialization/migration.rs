@@ -5,6 +5,8 @@ use crate::ast::{
 };
 use crate::lexer::SourceSpan;
 
+use super::generated_values::statement_span;
+
 const GENERATED_DOC: &str = "Compiler-generated fixed-frame serialization wrapper.";
 
 pub(crate) fn append_generated_serialization_migrations(program: &mut Program) {
@@ -35,9 +37,12 @@ pub(crate) fn append_generated_serialization_migrations(program: &mut Program) {
 }
 
 fn generated_migration(contract: &SerializeDecl, capacity: u64, span: SourceSpan) -> VerbDecl {
-    let mut statements = vec![buffer_length_guard(capacity, span), empty_output_guard(span)];
-    statements.push(version_guard(contract, span));
-    statements.push(checksum_guard(contract, span));
+    let mut statements = vec![
+        buffer_length_guard(capacity, statement_span(span, 0)),
+        empty_output_guard(statement_span(span, 1)),
+        version_guard(contract, statement_span(span, 2)),
+        checksum_guard(contract, statement_span(span, 3)),
+    ];
     append_copy_guards(&mut statements, capacity, span);
     append_version_writes(&mut statements, contract, span);
     append_checksum_write(&mut statements, contract, span);
@@ -102,7 +107,7 @@ fn buffer_length_guard(capacity: u64, span: SourceSpan) -> Stmt {
             right: Box::new(integer(capacity, None, span)),
             span,
         },
-        then_branch: return_block("InvalidLayout", 2, span),
+        then_branch: return_block("InvalidLayout", span),
         else_branch: None,
         span,
     }
@@ -124,7 +129,7 @@ fn empty_output_guard(span: SourceSpan) -> Stmt {
             right: Box::new(integer(0, None, span)),
             span,
         },
-        then_branch: return_block("InvalidLayout", 7, span),
+        then_branch: return_block("InvalidLayout", span),
         else_branch: None,
         span,
     }
@@ -139,7 +144,7 @@ fn version_guard(contract: &SerializeDecl, span: SourceSpan) -> Stmt {
             right: Box::new(identifier("from_version", span)),
             span,
         },
-        then_branch: return_block("InvalidVersion", 3, span),
+        then_branch: return_block("InvalidVersion", span),
         else_branch: None,
         span,
     }
@@ -163,7 +168,7 @@ fn checksum_guard(contract: &SerializeDecl, span: SourceSpan) -> Stmt {
             right: Box::new(integer(0, None, span)),
             span,
         },
-        then_branch: return_block("InvalidChecksum", 4, span),
+        then_branch: return_block("InvalidChecksum", span),
         else_branch: None,
         span,
     }
@@ -171,8 +176,9 @@ fn checksum_guard(contract: &SerializeDecl, span: SourceSpan) -> Stmt {
 
 /// REQ-OWN-0090: the generated intrinsic call writes the role of its buffer, as a written
 /// call does.
-fn append_copy_guards(statements: &mut Vec<Stmt>, capacity: u64, span: SourceSpan) {
+fn append_copy_guards(statements: &mut Vec<Stmt>, capacity: u64, contract: SourceSpan) {
     for index in 0..capacity {
+        let span = statement_span(contract, statements.len());
         let append = Expr::Call {
             callee: "append".to_owned(),
             resolved_type: None,
@@ -190,16 +196,12 @@ fn append_copy_guards(statements: &mut Vec<Stmt>, capacity: u64, span: SourceSpa
                     target: type_name("u8", span),
                     span,
                 }),
-                operator: BinaryOp::Equals,
+                operator: BinaryOp::NotEquals,
                 right: Box::new(integer(1, Some("u8"), span)),
                 span,
             },
-            then_branch: Block { statements: Vec::new(), span },
-            else_branch: Some(crate::ast::IfBranch::Block(return_block_block(
-                "BufferTooSmall",
-                5,
-                span,
-            ))),
+            then_branch: return_block("BufferTooSmall", span),
+            else_branch: None,
             span,
         });
     }
@@ -222,12 +224,18 @@ fn append_version_writes(statements: &mut Vec<Stmt>, contract: &SerializeDecl, s
         crate::ast::LayoutEndianness::Big => [high, low],
     };
     for (index, value) in values.into_iter().enumerate() {
+        let span = statement_span(span, statements.len());
         statements.push(assign_output(offset.saturating_add(index as u16), value, span));
     }
 }
 
-fn append_checksum_write(statements: &mut Vec<Stmt>, contract: &SerializeDecl, span: SourceSpan) {
+fn append_checksum_write(
+    statements: &mut Vec<Stmt>,
+    contract: &SerializeDecl,
+    contract_span: SourceSpan,
+) {
     let Some((start, end, offset)) = checksum_section(contract) else { return };
+    let span = statement_span(contract_span, statements.len());
     statements.push(Stmt::OwnerDecl {
         role: Role::Erg,
         name: "checksum".to_owned(),
@@ -250,6 +258,7 @@ fn append_checksum_write(statements: &mut Vec<Stmt>, contract: &SerializeDecl, s
         span,
     });
     for index in 0..4u16 {
+        let span = statement_span(contract_span, statements.len());
         let shifted = masked_checksum_byte(index, span);
         statements.push(assign_output(offset.saturating_add(index), cast_u8(shifted, span), span));
     }
@@ -301,18 +310,11 @@ fn version_value(contract: &SerializeDecl, binding: &str, offset: u16, span: Sou
     }
 }
 
-fn return_block(variant: &str, offset: usize, span: SourceSpan) -> Block {
-    Block {
-        statements: vec![Stmt::Return { value: Some(result_err(variant, offset, span)), span }],
-        span,
-    }
+fn return_block(variant: &str, span: SourceSpan) -> Block {
+    Block { statements: vec![Stmt::Return { value: Some(result_err(variant, span)), span }], span }
 }
 
-fn return_block_block(variant: &str, offset: usize, span: SourceSpan) -> Block {
-    return_block(variant, offset, span)
-}
-
-fn result_err(variant: &str, offset: usize, span: SourceSpan) -> Expr {
+fn result_err(variant: &str, span: SourceSpan) -> Expr {
     Expr::Constructor {
         enum_type: result_type(span),
         variant: "Err".to_owned(),
@@ -328,20 +330,19 @@ fn result_err(variant: &str, offset: usize, span: SourceSpan) -> Expr {
                 ),
                 variant: variant.to_owned(),
                 arguments: Vec::new(),
-                span: synthetic_span(span, offset),
+                span,
             },
         )],
-        span: synthetic_span(span, offset),
+        span,
     }
 }
 
 fn result_ok(value: u64, span: SourceSpan) -> Expr {
-    let result_span = synthetic_span(span, 6);
     Expr::Constructor {
-        enum_type: result_type(result_span),
+        enum_type: result_type(span),
         variant: "Ok".to_owned(),
-        arguments: vec![argument(None, Role::Erg, integer(value, Some("u32"), result_span))],
-        span: result_span,
+        arguments: vec![argument(None, Role::Erg, integer(value, Some("u32"), span))],
+        span,
     }
 }
 
@@ -444,8 +445,4 @@ fn expression_span(expression: &Expr) -> SourceSpan {
         | Expr::Binary { span, .. } => *span,
         _ => SourceSpan::new(0, 0),
     }
-}
-
-fn synthetic_span(span: SourceSpan, offset: usize) -> SourceSpan {
-    SourceSpan::new(span.end.saturating_add(offset), span.end.saturating_add(offset + 1))
 }

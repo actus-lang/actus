@@ -8,6 +8,7 @@ mod conditional_tries;
 mod console_form;
 mod copy_types;
 mod declared_parts;
+mod distinct_places;
 mod dotted_calls;
 mod dynamic;
 mod enums;
@@ -60,6 +61,7 @@ pub use cleanup::{
     CleanupAction, LoopExitKind, LoopUnwindPlan, PlaceReplacement, ReplacedPlace, ScopeCleanup,
     TemporaryRelease, UnwindPlan, VerbCleanup,
 };
+use distinct_places::assert_distinct_places;
 pub(crate) use dotted_calls::{dotted_call_reached_analysis, report_dotted_calls};
 pub use errors::{
     ArenaHolderError, ArrayCopyError, BranchConstruct, ConsoleFormRewrite, ConstantError,
