@@ -32,7 +32,7 @@ that owns it, and `owner[i]` reads and writes its elements. See
 ## Buffers
 
 `Buffer` is caller-owned byte storage with a bounded current length and
-capacity. Use `abs Buffer` for inspection and `ins Buffer` for exclusive
+capacity. The bytes of a new `Buffer[n]` are zero. Use `abs Buffer` for inspection and `ins Buffer` for exclusive
 in-place mutation.
 
 ```actus

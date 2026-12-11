@@ -308,6 +308,10 @@ depth: a scalar is 0 (`false` for a `Bool`), a struct and an array are zeroed
 part by part, an enum of the program is its first variant with a zeroed
 payload, and an `Option` is `None`, whatever its payload type is.
 
+[REQ-TYPE-0050] The bytes of a new `Buffer[n]` are zero, for the same reason: no
+verb has handed them over, and what the owner holds does not depend on the
+storage that it got, which an owner that ended may have left.
+
 No code makes the elements `None`: the tag of `None` is 0 (REQ-CG-0033), so the
 zeroed bytes are `None`. The size of the code therefore does not depend on
 `N`, and no place that zeroes a value can forget an `Option` inside it.
