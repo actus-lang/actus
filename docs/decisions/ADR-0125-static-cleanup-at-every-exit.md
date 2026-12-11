@@ -740,3 +740,13 @@ a `case` moves the `Result` in that arm, so the branches have to agree
   where each turn makes the value again. The body releases it on every way out:
   at its end, at a `break` or a `continue`, and at a `return` or a `?` that
   leaves the verb. No participant released it before.
+
+## 2026-12-11: a large value that a C function takes over
+
+An `erg` or `dat` participant of 64 KiB or more is handed over in its block, and
+the verb that takes it over releases the block. A C function reads the value at
+the address that it is given and knows nothing of the block, so nothing released
+it.
+
+- [REQ-CLEAN-0095] The block of a large value that a C function takes over is
+  released after the call, by the verb that calls it.
