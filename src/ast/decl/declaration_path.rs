@@ -1,5 +1,7 @@
 use crate::modules::aggregation::registry::RegistryToken;
 
+use super::DeclarationIdentity;
+
 /// The identity of a declaration: the package, the module path and the name.
 ///
 /// `dependency_key_segments` says how many leading segments of `module_path` are
@@ -111,6 +113,16 @@ impl DeclarationPath {
             .chain(std::iter::once(self.name.as_str()))
             .collect::<Vec<_>>()
             .join("::")
+    }
+}
+
+impl DeclarationIdentity {
+    /// The package and the module of the declaration; `None` for a name that no declaration has.
+    pub fn declared_module(&self) -> Option<(&str, &str)> {
+        match self {
+            Self::Declaration(path) => Some((path.package(), path.module_path())),
+            _ => None,
+        }
     }
 }
 
