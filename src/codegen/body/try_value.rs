@@ -138,7 +138,7 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
         (Vec<BackendInstruction>, super::BackendValueId, BackendValueType),
         BackendContractError,
     > {
-        let payload_name = format!("__try_payload_{}_{}", span.start, span.end);
+        let payload_name = format!("payload {}..{}", span.start, span.end);
         let payload = PatternBinding { name: payload_name.clone(), span };
         let mut instructions = Vec::new();
         self.provider.enter_scope(span);

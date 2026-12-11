@@ -4,10 +4,9 @@
 //! An `if` or a `case` is lowered with branches where it is the whole value of
 //! a statement (`return`, `erg x = ..`, `x = case ..`). Where it stands inside
 //! another expression, as an argument, an operand, a field, an index or a
-//! condition, this pass binds it first, `erg __nested_if_N = ..;`, before the
-//! statement, so that the taken branch is the only one that acts and the
-//! statements of that branch run once. Three rules keep the meaning of the
-//! statement:
+//! condition, this pass binds it before the statement, so that the taken
+//! branch is the only one that acts and the statements of that branch run
+//! once. Three rules keep the meaning of the statement:
 //!
 //! - Evaluation order. Every part that is written before such a step is
 //!   settled before it (`ast::evaluation_order`, `settle`).
@@ -26,7 +25,7 @@ use std::collections::HashSet;
 use super::super::BackendExpressionProvider;
 use super::hoist_shapes::{expression_span, lends_named_part, needs_step};
 use super::nested::{normalize_case_branches, normalize_value_block, normalize_value_if_branch};
-use crate::ast::{Argument, Expr, Place, Role, Stmt};
+use crate::ast::{Argument, BindingOrigin, Expr, Place, Role, Stmt};
 use crate::codegen::select_safe::selects_safely;
 use crate::lexer::SourceSpan;
 
@@ -144,7 +143,7 @@ impl<'a, P: BackendExpressionProvider> Hoister<'a, P> {
                 let later = changes[index + 1..=last].iter().flatten().cloned().collect();
                 self.settle(part, uses[index], &later);
             } else if lending[index] {
-                self.bind(part, "__nested_arg");
+                self.bind(part);
             }
         }
     }
@@ -171,7 +170,7 @@ impl<'a, P: BackendExpressionProvider> Hoister<'a, P> {
                 }
             }
             _ if part.place_root().is_some() => self.settle_place(part, part_use, changed),
-            _ => self.bind(part, "__nested_arg"),
+            _ => self.bind(part),
         }
     }
 
@@ -179,7 +178,7 @@ impl<'a, P: BackendExpressionProvider> Hoister<'a, P> {
         if part_use == PartUse::Value {
             let reads_changed = place.place_root().is_some_and(|root| changed.contains(root));
             if reads_changed || place.is_element_place() {
-                self.bind(place, "__nested_arg");
+                self.bind(place);
             }
             return;
         }
@@ -210,7 +209,7 @@ impl<'a, P: BackendExpressionProvider> Hoister<'a, P> {
     /// it assigns holds the new value in what follows.
     pub(super) fn received(&mut self, mut value: Expr, span: SourceSpan) -> Expr {
         if matches!(value, Expr::Case { .. } | Expr::Try { .. }) {
-            let name = format!("__assigned_{}_{}", span.start, span.end);
+            let name = self.step_name(span);
             let read = Expr::Identifier { name: name.clone(), span };
             let initializer = std::mem::replace(&mut value, read);
             self.declare(name, initializer, span);
@@ -218,16 +217,22 @@ impl<'a, P: BackendExpressionProvider> Hoister<'a, P> {
         value
     }
 
+    /// The name of the next binding, which holds a value made at `span`. No program can write it.
+    fn step_name(&self, span: SourceSpan) -> String {
+        format!("step {}..{} {}", span.start, span.end, self.owners.len())
+    }
+
     /// Binds `value` to a new temporary and leaves the read of it.
-    fn bind(&mut self, value: &mut Expr, prefix: &str) {
+    fn bind(&mut self, value: &mut Expr) {
         let span = expression_span(value);
-        let name = format!("{prefix}_{}_{}_{}", span.start, span.end, self.owners.len());
+        let name = self.step_name(span);
         let initializer = std::mem::replace(value, Expr::Identifier { name: name.clone(), span });
         self.declare(name, initializer, span);
     }
 
     fn declare(&mut self, name: String, initializer: Expr, span: SourceSpan) {
         self.owners.push(Stmt::OwnerDecl {
+            origin: BindingOrigin::Lowering,
             role: Role::Erg,
             name,
             ty: None,
@@ -248,13 +253,8 @@ impl<'a, P: BackendExpressionProvider> Hoister<'a, P> {
         }
         self.conditional_parts(expression, !root || self.value_root);
         if !root {
-            self.bind_conditional(expression);
+            self.bind(expression);
         }
-    }
-
-    fn bind_conditional(&mut self, conditional: &mut Expr) {
-        let is_case = matches!(conditional, Expr::Case { .. });
-        self.bind(conditional, if is_case { "__nested_case" } else { "__nested_if" });
     }
 
     /// The tail of a value branch: a conditional that is the whole tail is
@@ -263,7 +263,7 @@ impl<'a, P: BackendExpressionProvider> Hoister<'a, P> {
         let mut tail = expression.clone();
         if matches!(tail, Expr::If { .. } | Expr::Case { .. }) {
             self.conditional_parts(&mut tail, true);
-            self.bind_conditional(&mut tail);
+            self.bind(&mut tail);
         } else {
             self.rewrite(&mut tail, false);
         }
@@ -288,7 +288,7 @@ impl<'a, P: BackendExpressionProvider> Hoister<'a, P> {
                 self.rewrite(subject, false);
                 // The arms start from the state that the subject leaves.
                 if !subject.changed_bindings().is_empty() {
-                    self.bind(subject, "__nested_arg");
+                    self.bind(subject);
                 }
                 if value_branches {
                     *branches = normalize_case_branches(self.provider, branches);
@@ -306,7 +306,7 @@ impl<'a, P: BackendExpressionProvider> Hoister<'a, P> {
         for index in target.indexes_mut() {
             self.rewrite(index, false);
             if !index.is_compile_time_constant() {
-                self.bind(index, "__nested_arg");
+                self.bind(index);
             }
         }
         target
@@ -325,7 +325,7 @@ impl<'a, P: BackendExpressionProvider> Hoister<'a, P> {
         let mut value = value.clone();
         self.rewrite(&mut value, root);
         if lends {
-            self.bind(&mut value, "__nested_arg");
+            self.bind(&mut value);
         }
         (settled, value)
     }

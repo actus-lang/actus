@@ -42,14 +42,13 @@ fn normalize_statement<P: BackendExpressionProvider>(
         Stmt::Return { value: Some(expression), span } => {
             Stmt::Return { value: Some(hoister.whole_value(expression)), span: *span }
         }
-        Stmt::OwnerDecl { role, name, ty, resolved_type, initializer, span } => Stmt::OwnerDecl {
-            role: role.clone(),
-            name: name.clone(),
-            ty: ty.clone(),
-            resolved_type: resolved_type.clone(),
-            initializer: hoister.whole_value(initializer),
-            span: *span,
-        },
+        Stmt::OwnerDecl { initializer, .. } => {
+            let mut declaration = statement.clone();
+            if let Stmt::OwnerDecl { initializer: value, .. } = &mut declaration {
+                *value = hoister.whole_value(initializer);
+            }
+            declaration
+        }
         Stmt::Assignment { target, value, span } => {
             let root = matches!(value, Expr::Case { .. });
             let (target, value) = hoister.assignment(target, value, root);

@@ -1,6 +1,6 @@
 use actus::ast::{
-    Block, DispatchMode, Expr, ForBinding, Param, ReturnAccess, ReturnType, Role, Stmt, TypeName,
-    VerbDecl,
+    BindingOrigin, Block, DispatchMode, Expr, ForBinding, Param, ReturnAccess, ReturnType, Role,
+    Stmt, TypeName, VerbDecl,
 };
 use actus::codegen::{
     BackendAggregateFragment, BackendAggregateLocation, BackendBlock, BackendBlockId,
@@ -913,6 +913,7 @@ fn preserves_typed_failures_without_a_machine_backend() {
 fn adapts_validated_semantic_cleanup_to_the_neutral_contract() {
     let mut model = SemanticModel::default();
     model.bindings.push(Binding {
+        origin: BindingOrigin::Written,
         name: "arena".to_owned(),
         role: Role::Erg,
         ty: Some(actus::ast::BuiltinType::Int),
@@ -941,6 +942,7 @@ fn derives_runtime_cleanup_bridges_from_authoritative_binding_types() {
     let mut model = SemanticModel::default();
     model.bindings.extend([
         Binding {
+            origin: BindingOrigin::Written,
             name: "buffer".to_owned(),
             role: Role::Erg,
             ty: Some(actus::ast::BuiltinType::Buffer),
@@ -949,6 +951,7 @@ fn derives_runtime_cleanup_bridges_from_authoritative_binding_types() {
             access: AccessState::Mutable,
         },
         Binding {
+            origin: BindingOrigin::Written,
             name: "region".to_owned(),
             role: Role::Erg,
             ty: None,
@@ -1037,6 +1040,7 @@ fn validates_complete_resolved_cleanup_descriptor_metadata() {
 fn lowers_semantic_moved_fields_through_the_cleanup_provider() {
     let mut model = SemanticModel::default();
     model.bindings.push(Binding {
+        origin: BindingOrigin::Written,
         name: "outer".to_owned(),
         role: Role::Erg,
         ty: None,

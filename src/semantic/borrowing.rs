@@ -148,7 +148,7 @@ impl Analyzer {
         if !matches!(self.model.bindings[owner_index].role, Role::Erg | Role::Dat | Role::Ins)
             && !(arena_reference && self.model.bindings[owner_index].role == Role::Abs)
             && !(reference_field && self.model.bindings[owner_index].role == Role::Abs)
-            && !self.generated_bindings.contains(&owner_index)
+            && !self.binding_is_generated(owner_index)
         {
             return Err(SemanticError {
                 kind: SemanticErrorKind::InvalidBorrowTarget { name: name.to_owned() },

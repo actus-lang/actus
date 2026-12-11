@@ -1,4 +1,4 @@
-use crate::ast::{BuiltinType, Expr, Role};
+use crate::ast::{BindingOrigin, BuiltinType, Expr, Role};
 use crate::lexer::SourceSpan;
 
 use super::analyzer::{Analyzer, BranchTail, ScopeFrame, expression_span};
@@ -24,6 +24,7 @@ impl Analyzer {
         let index = self.model.bindings.len();
         let scope_depth = self.scopes.len();
         self.model.bindings.push(Binding {
+            origin: BindingOrigin::Written,
             name: name.clone(),
             role,
             ty,
@@ -35,6 +36,11 @@ impl Analyzer {
         self.scopes.last_mut().expect("binding requires a scope").bindings.insert(name, index);
         self.binding_scope_depth.insert(index, scope_depth);
         Ok(())
+    }
+
+    /// Whether the analysis declared the binding `index`, for a part of a statement.
+    pub(super) fn binding_is_generated(&self, index: usize) -> bool {
+        self.model.bindings[index].origin == BindingOrigin::Analysis
     }
 
     /// REQ-TYPE-0023: resolving a name is a mention of the binding, which counts as its use.

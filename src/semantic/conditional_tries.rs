@@ -193,6 +193,7 @@ fn bind_tail<'a>(block: &'a mut Block, fresh_name: &mut dyn FnMut() -> String) -
         let at = super::nested_tries::expression_span(&initializer);
         let name = fresh_name();
         *block.statements.last_mut().expect("the tail of the arm") = Stmt::OwnerDecl {
+            origin: crate::ast::BindingOrigin::Analysis,
             role: Role::Erg,
             name: name.clone(),
             ty: None,

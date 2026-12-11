@@ -4,7 +4,9 @@
 //! origin, so it is held in the role `abs` alone: an owner position rejects it, and an `abs`
 //! binding of it keeps every origin frozen for as long as the binding lives.
 
-use crate::ast::{Argument, Block, CaseBody, Expr, IfBranch, ReturnAccess, Role, Stmt, TypeName};
+use crate::ast::{
+    Argument, BindingOrigin, Block, CaseBody, Expr, IfBranch, ReturnAccess, Role, Stmt, TypeName,
+};
 use crate::lexer::SourceSpan;
 
 use super::analyzer::Analyzer;
@@ -341,8 +343,11 @@ fn describe_fresh_arm(value: &Expr, block: Option<&Block>) -> String {
     let tried = block.and_then(|block| {
         block.statements.iter().find_map(|statement| match statement {
             Stmt::OwnerDecl {
-                name: declared, initializer: Expr::Try { expression, .. }, ..
-            } if declared == name && name.starts_with(GENERATED_PREFIX) => Some(expression),
+                origin: BindingOrigin::Analysis,
+                name: declared,
+                initializer: Expr::Try { expression, .. },
+                ..
+            } if declared == name => Some(expression),
             _ => None,
         })
     });
@@ -351,9 +356,6 @@ fn describe_fresh_arm(value: &Expr, block: Option<&Block>) -> String {
         None => describe_fresh(value),
     }
 }
-
-/// The prefix of the name of a local that the rewrite of a nested `?` generates.
-const GENERATED_PREFIX: &str = "__actus_generated_";
 
 /// How `E1160` names the value that makes a fresh owner.
 fn describe_fresh(value: &Expr) -> String {

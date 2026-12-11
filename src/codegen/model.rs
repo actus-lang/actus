@@ -351,6 +351,7 @@ mod tests {
         let model = SemanticModel {
             bindings: vec![crate::semantic::Binding {
                 name: "value".to_owned(),
+                origin: crate::ast::BindingOrigin::Written,
                 role: crate::ast::Role::Erg,
                 ty: Some(crate::ast::BuiltinType::Int),
                 span: crate::lexer::SourceSpan::new(0, 1),

@@ -128,8 +128,6 @@ pub(crate) struct Analyzer {
     pub(crate) field_arena_provenance: HashMap<(usize, String), usize>,
     pub(crate) expression_arena_provenance: HashMap<ExpressionCacheKey, usize>,
     pub(crate) next_arena_id: usize,
-    /// The generated locals: the bindings that the rewriting of a statement into steps declares.
-    pub(crate) generated_bindings: HashSet<usize>,
     /// For each literal and constructor being analysed, the parts that it takes from generated
     /// locals once all of its parts were evaluated (REQ-CLEAN-0091).
     pub(crate) taken_parts: Vec<Vec<(crate::ast::Expr, SourceSpan, OwnershipCause)>>,

@@ -86,6 +86,7 @@ impl Steps<'_, '_> {
         let conditional = matches!(held, Expr::If { .. } | Expr::Case { .. });
         let expected = expected.filter(|_| conditional);
         self.statements.push(Stmt::OwnerDecl {
+            origin: crate::ast::BindingOrigin::Analysis,
             role,
             name,
             ty: expected.map(TypeName::spelling),

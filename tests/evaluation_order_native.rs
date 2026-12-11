@@ -350,3 +350,29 @@ verb main() -> Int {
 ";
     assert_prints("two-roles", source, "415 426 -3");
 }
+
+/// A part of a statement that is evaluated first is held by a step whose name no program can
+/// write, so a binding of the program keeps its value.
+/// REQ-OWN-0066
+#[test]
+fn a_binding_of_the_program_is_no_step_of_a_statement() {
+    let chosen = "if c == 1 { g(n: 4) } else { 5 }";
+    let source = |name: &str| {
+        format!(
+            "verb g(erg n: Int) -> Int {{ return n; }}
+verb main() -> Int {{
+    erg c = 1;
+    erg {name} = 7;
+    println(int: g(n: {chosen}));
+    println(int: {name});
+    return 0;
+}}
+"
+        )
+    };
+    let at = |name: &str| source(name).find(chosen).expect("the program holds the conditional");
+    let start = at("__nested_if_100_132_0");
+    let name = format!("__nested_if_{start}_{}_0", start + chosen.len());
+    assert_eq!(at(&name), start);
+    assert_prints("step-name", &source(&name), "4 7");
+}

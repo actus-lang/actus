@@ -208,6 +208,7 @@ fn decoder_prefix(
 ) -> Vec<Stmt> {
     let span = statement_span(contract_span, 0);
     let mut statements = vec![Stmt::OwnerDecl {
+        origin: crate::ast::BindingOrigin::Written,
         role: Role::Erg,
         name: "input_length".to_owned(),
         ty: Some("Int".to_owned()),
@@ -246,6 +247,7 @@ fn decoder_prefix(
     let span = statement_span(contract_span, statements.len());
     let spans = (span, SourceSpan::new(span.end, span.end));
     statements.push(Stmt::OwnerDecl {
+        origin: crate::ast::BindingOrigin::Written,
         role: Role::Erg,
         name: "decoded".to_owned(),
         ty: None,

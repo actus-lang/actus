@@ -237,6 +237,7 @@ fn append_checksum_write(
     let Some((start, end, offset)) = checksum_section(contract) else { return };
     let span = statement_span(contract_span, statements.len());
     statements.push(Stmt::OwnerDecl {
+        origin: crate::ast::BindingOrigin::Written,
         role: Role::Erg,
         name: "checksum".to_owned(),
         ty: Some("i64".to_owned()),

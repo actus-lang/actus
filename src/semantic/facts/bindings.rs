@@ -1,12 +1,9 @@
-use crate::ast::Role;
+use crate::ast::{BindingOrigin, Role};
 use crate::lexer::SourceSpan;
 use crate::semantic::cleanup::is_scalar_type_name;
 use crate::semantic::{AccessState, OwnershipEvent, OwnershipState, PlaceState, SemanticModel};
 
 use super::type_label::type_label;
-
-/// Prefix of the locals the compiler synthesizes; they are not user bindings.
-const GENERATED_BINDING_PREFIX: &str = "__actus_generated_";
 
 /// What an out-of-range index does at run time for every indexed type.
 pub(super) const OUT_OF_BOUNDS_BEHAVIOR: &str = "deterministic runtime trap";
@@ -60,7 +57,7 @@ pub(super) fn binding_facts(model: &SemanticModel) -> Vec<BindingFact> {
         .bindings
         .iter()
         .enumerate()
-        .filter(|(_, binding)| !binding.name.starts_with(GENERATED_BINDING_PREFIX))
+        .filter(|(_, binding)| binding.origin == BindingOrigin::Written)
         .map(|(index, binding)| {
             let type_name = model
                 .binding_type_names

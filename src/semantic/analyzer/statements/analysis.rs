@@ -1,4 +1,4 @@
-use crate::ast::{Block, Expr, Place, Role, Stmt, TypeName};
+use crate::ast::{BindingOrigin, Block, Expr, Place, Role, Stmt, TypeName};
 use crate::lexer::SourceSpan;
 use crate::semantic::OwnershipCause;
 
@@ -26,7 +26,7 @@ impl Analyzer {
 
     fn visit_statement(&mut self, statement: &Stmt) -> Result<(), SemanticError> {
         match statement {
-            Stmt::OwnerDecl { role, name, ty, resolved_type, initializer, span } => {
+            Stmt::OwnerDecl { origin, role, name, ty, resolved_type, initializer, span } => {
                 if (self.current_realtime || self.current_deterministic)
                     && ty.as_ref().is_some_and(|name| type_name_text_contains_float(name))
                 {
@@ -39,7 +39,8 @@ impl Analyzer {
                         span: *span,
                     });
                 }
-                self.visit_owner_decl(role, name, resolved_type.as_ref(), initializer, *span)
+                let declaration = (*origin, role, name.as_str());
+                self.visit_owner_decl(declaration, resolved_type.as_ref(), initializer, *span)
             }
             Stmt::Assignment { target, value, span } => {
                 self.visit_place_assignment(target, value, *span)
@@ -219,8 +220,7 @@ impl Analyzer {
 
     fn visit_owner_decl(
         &mut self,
-        role: &Role,
-        name: &str,
+        (origin, role, name): (BindingOrigin, &Role, &str),
         declared_type: Option<&TypeName>,
         initializer: &Expr,
         span: SourceSpan,
@@ -231,7 +231,7 @@ impl Analyzer {
             self.normalize_array_capacities(type_name)?;
         }
         self.validate_owner_initializer(initializer, declared_type_name.as_ref())?;
-        let generated = crate::semantic::is_generated_declaration(initializer, span);
+        let generated = origin == BindingOrigin::Analysis;
         // A step that takes a view out of an `Option` or a `Result` observes it.
         let role = if generated && self.is_view_value(initializer) { &Role::Abs } else { role };
         let binding_type =
@@ -239,9 +239,7 @@ impl Analyzer {
         self.validate_owner_binding(name, declared_type_name.as_ref(), initializer, span)?;
         self.initialize_owner_binding(role, initializer, span)?;
         let binding_index = self.bind_owner_binding(role, name, binding_type, span)?;
-        if generated {
-            self.generated_bindings.insert(binding_index);
-        }
+        self.model.bindings[binding_index].origin = origin;
         self.record_owner_metadata(
             role,
             name,

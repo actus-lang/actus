@@ -1,4 +1,4 @@
-use crate::ast::{BuiltinType, Role, TypeIdentity, TypeName};
+use crate::ast::{BindingOrigin, BuiltinType, Role, TypeIdentity, TypeName};
 use crate::lexer::SourceSpan;
 
 use super::history::OwnershipHistory;
@@ -6,6 +6,7 @@ use super::state::{AccessState, OwnershipState};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Binding {
+    pub origin: BindingOrigin,
     pub name: String,
     pub role: Role,
     pub ty: Option<BuiltinType>,
