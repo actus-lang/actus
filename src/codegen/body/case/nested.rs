@@ -149,36 +149,27 @@ pub(super) fn normalize_condition<P: BackendExpressionProvider>(
     }
 }
 
-/// The `else` of an `if` statement. The condition of an `else if` is evaluated
-/// only when the earlier ones fail, so one that holds a conditional value
-/// becomes an `else` block with an `if` statement in it.
+/// The `else` of an `if` statement. An `else if` is an `else` block with an
+/// `if` statement in it: its condition is evaluated only when the earlier ones
+/// fail, and its branches meet where that statement ends.
+/// REQ-CG-0010
 fn normalize_if_branch<P: BackendExpressionProvider>(provider: &P, branch: &IfBranch) -> IfBranch {
-    match branch {
-        IfBranch::Block(block) => IfBranch::Block(normalize_block(provider, block)),
-        IfBranch::ElseIf(nested) => match nested.as_ref() {
-            Expr::If { condition, then_branch, else_branch, span } if needs_step(condition) => {
-                let statement = Stmt::If {
-                    condition: condition.as_ref().clone(),
-                    then_branch: then_branch.clone(),
-                    else_branch: else_branch.clone(),
-                    span: *span,
-                };
-                let block = Block { statements: vec![statement], span: *span };
-                IfBranch::Block(normalize_block(provider, &block))
-            }
-            Expr::If { condition, then_branch, else_branch, span } => {
-                IfBranch::ElseIf(Box::new(Expr::If {
-                    condition: condition.clone(),
-                    then_branch: normalize_block(provider, then_branch),
-                    else_branch: else_branch
-                        .as_ref()
-                        .map(|branch| normalize_if_branch(provider, branch)),
-                    span: *span,
-                }))
-            }
-            other => IfBranch::ElseIf(Box::new(other.clone())),
-        },
-    }
+    let block = match branch {
+        IfBranch::Block(block) => block.clone(),
+        IfBranch::ElseIf(nested) => {
+            let Expr::If { condition, then_branch, else_branch, span } = nested.as_ref() else {
+                return branch.clone();
+            };
+            let statement = Stmt::If {
+                condition: condition.as_ref().clone(),
+                then_branch: then_branch.clone(),
+                else_branch: else_branch.clone(),
+                span: *span,
+            };
+            Block { statements: vec![statement], span: *span }
+        }
+    };
+    IfBranch::Block(normalize_block(provider, &block))
 }
 
 /// The block of a branch whose value is its tail expression: its statements

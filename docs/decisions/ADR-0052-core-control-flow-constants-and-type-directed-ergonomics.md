@@ -88,13 +88,15 @@ A loop repeats one action. An owner that the body assigns, or lends as `ins`,
 takes part in every iteration and leaves the loop active, holding the value of
 the last iteration that ran.
 
-[REQ-CG-0023] Every binding that the body of a loop assigns or lends as `ins`
-is carried through the loop's header, every `continue` and back edge, and every
+[REQ-CG-0023] Every binding that the body of a loop assigns, and every scalar
+and box that it lends as `ins`, is carried through the loop's header, every `continue` and back edge, and every
 exit, by `break` or by the condition of a range, whatever its type. The
 loop-carried values of the header were only booleans, integers, structs and
 pointers: a `Result`, an `Option`, a declared enum and a float that the body
 assigned kept, after the loop, the value they had before it, on `loop`,
 `for`/`repeat` over a range and `for` over an array, on both back ends.
+Any other participant that is lent stays in the place that holds it, as in the
+branch of a conditional (REQ-CG-0010).
 
 An aggregate or an enum is passed between blocks as the address of its bytes,
 and the storage an instruction writes is the same on every iteration. The

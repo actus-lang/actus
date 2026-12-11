@@ -206,8 +206,10 @@ impl<P: super::super::BackendExpressionProvider> BodyLowering<'_, P> {
         }
     }
 
-    /// The bindings that `body` assigns or lends as `ins`, with their values
-    /// before the loop; the loop carries each of them to its exit.
+    /// The bindings that `body` assigns, and the scalars and boxes that it
+    /// lends as `ins`, with their values before the loop; the loop carries
+    /// each of them to its exit. Any other participant that is lent stays
+    /// where it is held, as it does in the branch of a conditional.
     /// REQ-CG-0023
     pub(in crate::codegen::body) fn collect_carried_bindings(
         &mut self,
@@ -216,7 +218,9 @@ impl<P: super::super::BackendExpressionProvider> BodyLowering<'_, P> {
     ) -> Result<Vec<CarriedBinding>, BackendContractError> {
         let mut names = Vec::new();
         collect_assignment_names(body, &mut names);
-        collect_ins_argument_names(body, &mut names);
+        let mut lent = Vec::new();
+        collect_ins_argument_names(body, &mut lent);
+        names.extend(self.scalar_names(lent));
         names.sort();
         names.dedup();
         names

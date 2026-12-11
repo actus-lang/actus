@@ -362,6 +362,19 @@ the analysis says about it today:
 No program changes its check result. The order of evaluation of the programs
 above changes to the one written.
 
+## 2026-12-10: the state that a condition leaves
+
+`if bump(x: ins x) > 100 { x = 0; }` left `x` as it was before the condition:
+the branches started from the state that the participants had before the
+condition was evaluated, not from the one that it left. So did the arms of a
+`case` whose subject lends a participant. The right operand of an `&&` in a
+condition that lends a scalar did not build, and neither did an `else if` chain
+whose branches assign different participants
+(`if a { y = 1; } else if b { x = 2; }`). What a conditional value inside an
+expression of a loop assigned was lost at the end of the iteration. All follow
+from REQ-CG-0010, which now holds there as well. Newly built and newly right:
+these programs. `check` is unchanged.
+
 ## 2026-12-10: a literal takes what it names where it is written
 
 `S { a: p, n: load(x: abs p) }` is `E1005`: the field `a` takes `p`, and
