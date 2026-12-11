@@ -19,10 +19,14 @@ pub(super) fn validate_cleanup_value_dominance(
     let dominators = DominatorTree::of(entry, blocks);
     for block in blocks {
         for (instruction, operation) in block.instructions.iter().enumerate() {
-            let Some(operand) = operation.cleanup_operand() else {
+            let released = match operation {
+                BackendInstruction::ReleaseElements { base, .. } => Some(*base),
+                _ => operation.cleanup_operand().map(|operand| operand.value),
+            };
+            let Some(released) = released else {
                 continue;
             };
-            let Some(definition) = definitions.get(&operand.value) else {
+            let Some(definition) = definitions.get(&released) else {
                 return Err(BackendContractError::InvalidCleanupOperand);
             };
             let valid = definition.block == block.id

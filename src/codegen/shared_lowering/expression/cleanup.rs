@@ -7,7 +7,7 @@ use crate::semantic::LoopExitKind;
 
 use super::super::super::{BackendInstruction, BackendLayout, BackendValueId, BackendValueType};
 use super::super::errors::unsupported;
-use super::super::exits::{CleanupGuard, OwnerRelease, ScopeRelease};
+use super::super::exits::{CleanupGuard, OwnerRelease, ScopeRelease, StepRelease};
 use super::SharedExpressionProvider;
 use crate::codegen::{BackendContractError, BackendExpressionProvider};
 
@@ -329,46 +329,53 @@ fn emit_steps(
     instructions: &mut Vec<BackendInstruction>,
 ) {
     for step in steps {
-        if step.descriptor.field.is_none() && !descriptor_applies(provider, value, &step.descriptor)
+        if let StepRelease::Bridge(descriptor) = &step.release
+            && descriptor.field.is_none()
+            && !descriptor_applies(provider, value, descriptor)
         {
             continue;
         }
-        let operand = step.descriptor.operand(value);
-        if step.guards.is_empty() {
-            instructions.push(BackendInstruction::Cleanup {
-                action: action.clone(),
-                operand: Some(operand),
-                span,
-            });
-            continue;
-        }
-        let condition = guard_condition(
-            provider,
-            value,
-            step.descriptor.layout,
-            &step.guards,
-            span,
-            instructions,
-        );
-        instructions.push(BackendInstruction::CleanupWhen {
-            condition,
-            action: action.clone(),
-            operand,
-            span,
+        let condition = guard_condition(provider, value, &step.guards, span, instructions);
+        let action = action.clone();
+        instructions.push(match &step.release {
+            StepRelease::Bridge(descriptor) => {
+                let operand = descriptor.operand(value);
+                match condition {
+                    None => BackendInstruction::Cleanup { action, operand: Some(operand), span },
+                    Some(condition) => {
+                        BackendInstruction::CleanupWhen { condition, action, operand, span }
+                    }
+                }
+            }
+            StepRelease::Elements { offset, count, element: element_layout, steps } => {
+                let element = provider.allocate_value(BackendValueType::Pointer);
+                let mut release = Vec::new();
+                emit_steps(provider, element, &action, steps, span, &mut release);
+                BackendInstruction::ReleaseElements {
+                    condition,
+                    base: value,
+                    offset: *offset,
+                    count: *count,
+                    element_layout: *element_layout,
+                    element,
+                    release,
+                    span,
+                }
+            }
         });
     }
 }
 
 /// Loads each variant tag a step depends on from the owner's value and
-/// yields true only when every one of them selects the step's variant.
+/// yields true only when every one of them selects the step's variant; `None`
+/// for a step without one.
 fn guard_condition(
     provider: &mut SharedExpressionProvider<'_>,
     value: BackendValueId,
-    root_layout: BackendLayout,
     guards: &[CleanupGuard],
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
-) -> BackendValueId {
+) -> Option<BackendValueId> {
     let mut condition: Option<BackendValueId> = None;
     for guard in guards {
         let ty = BackendValueType::Integer { signed: false, width: guard.size * 8 };
@@ -377,7 +384,7 @@ fn guard_condition(
         instructions.push(BackendInstruction::AggregateFieldLoad {
             result: tag,
             base: value,
-            aggregate_layout: root_layout,
+            aggregate_layout: guard.owner,
             offset: guard.offset,
             field_layout: BackendLayout { size, alignment: size },
             ty,
@@ -416,5 +423,5 @@ fn guard_condition(
             }
         });
     }
-    condition.expect("a guarded cleanup step has at least one guard")
+    condition
 }

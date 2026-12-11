@@ -202,10 +202,8 @@ fn cleanup_bridges(module: &BackendModule) -> Vec<BackendCleanupBridge> {
             bridges.push(release.bridge);
         }
         for block in &function.blocks {
-            for instruction in &block.instructions {
-                let Some(operand) = instruction.cleanup_operand() else {
-                    continue;
-                };
+            let operands = block.instructions.iter().flat_map(BackendInstruction::cleanup_operands);
+            for operand in operands {
                 if matches!(operand.bridge, BackendCleanupBridge::PerformanceDrop) {
                     continue;
                 }

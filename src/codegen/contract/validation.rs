@@ -61,6 +61,9 @@ fn validate_instruction_kind(instruction: &BackendInstruction) -> Result<(), Bac
         BackendInstruction::CleanupWhen { action, operand, .. } => {
             validate_cleanup_operand(action, Some(operand.clone()))
         }
+        BackendInstruction::ReleaseElements { count, release, .. } => {
+            validate_element_release(*count, release)
+        }
         BackendInstruction::MemoryCopy { size, alignment, .. }
             if *size == 0
                 || *alignment == 0
@@ -84,6 +87,16 @@ fn validate_instruction_kind(instruction: &BackendInstruction) -> Result<(), Bac
         }
         _ => Ok(()),
     }
+}
+
+fn validate_element_release(
+    count: u32,
+    release: &[BackendInstruction],
+) -> Result<(), BackendContractError> {
+    if count == 0 || release.is_empty() {
+        return Err(BackendContractError::InvalidLayout("a release of no elements"));
+    }
+    release.iter().try_for_each(validate_instruction_kind)
 }
 
 fn validate_enum_instruction(instruction: &BackendInstruction) -> Result<(), BackendContractError> {

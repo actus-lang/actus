@@ -39,10 +39,8 @@ fn collect_cleanup_bridges(backend_module: &BackendModule) -> Vec<BackendCleanup
             bridges.push(release.bridge);
         }
         for block in &function.blocks {
-            for instruction in &block.instructions {
-                let Some(operand) = instruction.cleanup_operand() else {
-                    continue;
-                };
+            let operands = block.instructions.iter().flat_map(BackendInstruction::cleanup_operands);
+            for operand in operands {
                 if !bridges.contains(&operand.bridge) {
                     bridges.push(operand.bridge);
                 }

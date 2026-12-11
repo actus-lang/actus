@@ -225,6 +225,20 @@ pub enum BackendInstruction {
         operand: BackendCleanupOperand,
         span: SourceSpan,
     },
+    /// Releases the elements of an array, the last one first (REQ-CLEAN-0033):
+    /// runs `release` for each of the `count` elements that are stored from
+    /// `offset` in the value at `base`, with the address of the element as the
+    /// value `element`, when the boolean `condition`, if there is one, holds.
+    ReleaseElements {
+        condition: Option<super::BackendValueId>,
+        base: super::BackendValueId,
+        offset: u32,
+        count: u32,
+        element_layout: super::BackendLayout,
+        element: super::BackendValueId,
+        release: Vec<BackendInstruction>,
+        span: SourceSpan,
+    },
     MemoryCopy {
         destination: super::BackendValueId,
         source: super::BackendValueId,
@@ -353,6 +367,9 @@ impl BackendInstruction {
         match self {
             Self::Call { callee, .. } | Self::DynamicCall { callee, .. } => vec![callee],
             Self::DynamicObjectConstruct { slots, .. } => slots.iter().collect(),
+            Self::ReleaseElements { release, .. } => {
+                release.iter().flat_map(Self::referenced_functions).collect()
+            }
             _ => self
                 .cleanup_operand()
                 .and_then(|operand| operand.performance_symbol.as_ref())
@@ -368,6 +385,16 @@ impl BackendInstruction {
             Self::Cleanup { operand, .. } => operand.as_ref(),
             Self::CleanupWhen { operand, .. } => Some(operand),
             _ => None,
+        }
+    }
+
+    /// The cleanup operands of this instruction and of those it repeats.
+    pub fn cleanup_operands(&self) -> Vec<&BackendCleanupOperand> {
+        match self {
+            Self::ReleaseElements { release, .. } => {
+                release.iter().flat_map(Self::cleanup_operands).collect()
+            }
+            _ => self.cleanup_operand().into_iter().collect(),
         }
     }
 }

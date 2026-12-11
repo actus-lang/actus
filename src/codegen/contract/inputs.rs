@@ -27,9 +27,6 @@ impl BackendInstruction {
             Self::EnumConstruct { payload, .. } => payload.iter().copied().collect(),
             Self::Call { arguments, .. } => arguments.clone(),
             Self::DynamicObjectConstruct { data, .. } => vec![*data],
-            Self::DynamicCall { receiver, arguments, .. } => {
-                std::iter::once(*receiver).chain(arguments.iter().copied()).collect()
-            }
             Self::Branch { condition, then_arguments, else_arguments, .. } => {
                 let edges = then_arguments.iter().chain(else_arguments);
                 std::iter::once(*condition).chain(edges.map(|edge| edge.value)).collect()
@@ -41,6 +38,37 @@ impl BackendInstruction {
             Self::ScalarLoanStore { address, value, .. } => vec![*address, *value],
             Self::ScalarLoanMaterialize { value, .. } => vec![*value],
             Self::ArenaPlace { arena, value, .. } => vec![*arena, *value],
+            Self::Cleanup { operand, .. } => operand.iter().map(|c| c.value).collect(),
+            Self::CleanupWhen { condition, operand: o, .. } => vec![*condition, o.value],
+            Self::Constant { .. }
+            | Self::FloatConstant { .. }
+            | Self::StringLiteral { .. }
+            | Self::ArenaConstruct { .. }
+            | Self::Fail { .. }
+            | Self::Trap { .. } => Vec::new(),
+            Self::DynamicCall { .. }
+            | Self::ReleaseElements { .. }
+            | Self::AggregateConstruct { .. }
+            | Self::AggregateCopy { .. }
+            | Self::AggregateFieldLoad { .. }
+            | Self::AggregateFieldStore { .. }
+            | Self::PackedFieldLoad { .. }
+            | Self::PackedFieldStore { .. }
+            | Self::ArrayElementLoad { .. }
+            | Self::ArrayElementStore { .. } => self.compound_inputs(),
+        }
+    }
+
+    /// The values that a call through a vtable, or an instruction on an
+    /// aggregate or a part of one, reads.
+    fn compound_inputs(&self) -> Vec<BackendValueId> {
+        match self {
+            Self::DynamicCall { receiver, arguments, .. } => {
+                std::iter::once(*receiver).chain(arguments.iter().copied()).collect()
+            }
+            Self::ReleaseElements { condition, base, .. } => {
+                condition.iter().copied().chain([*base]).collect()
+            }
             Self::AggregateConstruct { fields, .. } => {
                 fields.iter().map(|field| field.value).collect()
             }
@@ -51,14 +79,7 @@ impl BackendInstruction {
             Self::AggregateFieldStore { base, value, .. }
             | Self::PackedFieldStore { base, value, .. } => vec![*base, *value],
             Self::ArrayElementStore { base, index, value, .. } => vec![*base, *index, *value],
-            Self::Cleanup { operand, .. } => operand.iter().map(|c| c.value).collect(),
-            Self::CleanupWhen { condition, operand: o, .. } => vec![*condition, o.value],
-            Self::Constant { .. }
-            | Self::FloatConstant { .. }
-            | Self::StringLiteral { .. }
-            | Self::ArenaConstruct { .. }
-            | Self::Fail { .. }
-            | Self::Trap { .. } => Vec::new(),
+            _ => Vec::new(),
         }
     }
 }

@@ -8,7 +8,7 @@
 //! derives nothing itself.
 
 use crate::codegen::model::LoweredCleanupInstruction;
-use crate::codegen::{BackendCleanupResolvedDescriptor, BackendContractError};
+use crate::codegen::{BackendCleanupResolvedDescriptor, BackendContractError, BackendLayout};
 use crate::lexer::SourceSpan;
 use crate::semantic::{
     CleanupAction, LoopExitKind, PlaceReplacement, ReplacedPlace, ScopeCleanup, SemanticModel,
@@ -22,22 +22,33 @@ use super::layout::ProgramLayouts;
 /// into the steps that run.
 pub(crate) type CleanupInputs<'a> = (&'a [crate::codegen::BackendCleanupPlan], &'a CleanupSchedule);
 
-/// A test of the variant tag an enum carries at `offset` from the owner's
-/// root: the step runs only when the tag of `size` bytes equals
+/// A test of the variant tag an enum carries at `offset` in a value of the
+/// layout `owner`: the step runs only when the tag of `size` bytes equals
 /// `discriminant`, which selects the variant that owns the payload.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct CleanupGuard {
+    pub(crate) owner: BackendLayout,
     pub(crate) offset: u32,
     pub(crate) size: u8,
     pub(crate) discriminant: u32,
 }
 
-/// One bridge call of a release, addressed relative to the owner's value,
-/// with the variant tests that must all hold for it to run.
+/// One step of a release, addressed relative to the owner's value, with the
+/// variant tests that must all hold for it to run.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct CleanupStep {
-    pub(crate) descriptor: BackendCleanupResolvedDescriptor,
+    pub(crate) release: StepRelease,
     pub(crate) guards: Vec<CleanupGuard>,
+}
+
+/// What a step of a release does.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum StepRelease {
+    /// Calls a bridge.
+    Bridge(BackendCleanupResolvedDescriptor),
+    /// Releases each of the `count` elements of an array that starts at
+    /// `offset`, the last one first, by `steps` relative to the element.
+    Elements { offset: u32, count: u32, element: BackendLayout, steps: Vec<CleanupStep> },
 }
 
 /// The release of one owner: the binding by its index (and the name it is
