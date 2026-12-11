@@ -97,7 +97,7 @@ pub(crate) fn analyze_compilation_plan(
 }
 
 /// ADR-0149: the checks that read every unit of the plan together.
-/// REQ-CLEAN-0086
+/// REQ-TYPE-0038, REQ-CLEAN-0086
 fn validate_whole_program(programs: &[AnalyzedProgram]) -> Result<(), ModuleError> {
     let facts = programs.iter().map(|program| &program.model.unit_facts);
     crate::semantic::check_program(facts).map_err(|error| ModuleError::Semantic(Box::new(error)))

@@ -430,6 +430,7 @@ pub enum SemanticErrorKind {
     RecursiveType {
         name: String,
     },
+    OversizedValue(Box<super::OversizedValue>), // A value with too many bytes (`E1170`).
     EndlessInstances(Box<super::EndlessInstances>), // REQ-TYPE-0037 (`E1171`)
     NonExhaustiveMatch {
         subject: String,
@@ -488,8 +489,7 @@ pub enum SemanticErrorKind {
     ScalarViewType(ScalarViewTypeError),
     ArenaHolder(ArenaHolderError),
     Realtime(RealtimeError), // A verb that violates a `realtime` guarantee.
-    /// A role method whose contract differs from the role's declaration.
-    RoleMethod(RoleMethodError),
+    RoleMethod(RoleMethodError), // A role method whose contract differs from its declaration.
     /// A constant declaration or a constant-evaluated expression that is
     /// rejected.
     Constant(ConstantError),

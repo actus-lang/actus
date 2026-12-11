@@ -69,6 +69,7 @@ impl Analyzer {
                 "internal compiler error: array constructor reached semantic analysis unresolved",
             );
             self.normalize_array_capacities(&mut normalized_type_name)?;
+            self.record_held_type(&normalized_type_name)?;
             if !arguments.is_empty() {
                 return Ok(Some(Err(SemanticError {
                     kind: SemanticErrorKind::WrongArgumentCount { callee: callee.to_owned() },

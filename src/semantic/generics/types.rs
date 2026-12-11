@@ -99,7 +99,7 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         self.resolve_type_reference(type_name)?;
         self.record_generic_instances(type_name);
-        Ok(())
+        self.record_held_type(type_name)
     }
 
     pub(crate) fn resolve_type_reference(

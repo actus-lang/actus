@@ -121,6 +121,11 @@ pub(crate) struct Analyzer {
     pub(crate) const_generic_scopes: Vec<HashSet<String>>,
     pub(crate) generic_bounds: HashMap<String, Vec<String>>,
     pub(crate) generic_instances: super::super::generics::GenericInstanceCache,
+    /// The types that the program writes or makes, each with the generic verb
+    /// or type around it (REQ-TYPE-0038).
+    pub(crate) held_types: Vec<(Option<String>, crate::ast::TypeName)>,
+    /// The entries of `held_types`.
+    pub(crate) known_held_types: HashSet<(Option<String>, crate::ast::TypeName)>,
     pub(crate) current_generic_owner: Option<String>,
     pub(crate) current_generic_owner_verb: Option<crate::ast::DeclarationId>,
     pub(crate) current_expression_scope: usize,

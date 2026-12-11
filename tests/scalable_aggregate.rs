@@ -140,7 +140,10 @@ fn rejects_inline_array_size_overflow_during_native_layout() {
     ]);
     let stderr = String::from_utf8_lossy(&build.stderr);
     assert!(!build.status.success());
-    assert!(stderr.contains("array layout size overflow"), "unexpected diagnostic: {stderr}");
+    assert!(
+        stderr.contains("error[E1170]") && stderr.contains("takes 34359738360 bytes"),
+        "unexpected diagnostic: {stderr}"
+    );
     let _ = fs::remove_file(input);
     let _ = fs::remove_file(output);
 }

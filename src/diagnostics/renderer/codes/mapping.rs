@@ -368,6 +368,7 @@ fn role_semantic_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
         SemanticErrorKind::RoleMethod(RoleMethodError::ConcreteReceiver { .. }) => {
             DiagnosticCode::CONCRETE_ROLE_RECEIVER
         }
+        SemanticErrorKind::OversizedValue(_) => DiagnosticCode::OVERSIZED_VALUE,
         SemanticErrorKind::EndlessInstances(_) => DiagnosticCode::ENDLESS_INSTANCES,
         _ => return None,
     })

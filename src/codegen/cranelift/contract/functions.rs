@@ -40,33 +40,46 @@ pub(super) fn define_function(
         &mut context,
         &mut function_context,
     )?;
-    module.define_function(declaration.id, &mut context).map_err(|error| {
-        let calls = function
-            .blocks
-            .iter()
-            .flat_map(|block| block.instructions.iter())
-            .filter_map(|instruction| match instruction {
-                BackendInstruction::Call { callee, arguments, .. } => {
-                    let declaration = declarations.get(callee.as_str());
-                    Some(format!(
-                        "{} args={} declared={} return_slot={}",
-                        callee.as_str(),
-                        arguments.len(),
-                        declaration.map_or(0, |value| value.parameter_fragments.len()),
-                        declaration.is_some_and(|value| value.return_slot.is_some()),
-                    ))
-                }
-                _ => None,
-            })
-            .collect::<Vec<_>>()
-            .join(", ");
-        BackendEmitError(format!(
-            "Cranelift verifier failed for native function `{}`: {error:?}; calls: {calls}",
-            function.symbol.as_str(),
-        ))
-    })?;
+    module
+        .define_function(declaration.id, &mut context)
+        .map_err(|error| definition_error(function, declarations, &error))?;
     module.clear_context(&mut context);
     Ok(())
+}
+
+/// Why Cranelift did not define `function`.
+fn definition_error(
+    function: &BackendFunction,
+    declarations: &BTreeMap<String, Declaration>,
+    error: &cranelift_module::ModuleError,
+) -> BackendEmitError {
+    use cranelift_codegen::CodegenError;
+    use cranelift_module::ModuleError;
+
+    let name = function.symbol.as_str();
+    if matches!(error, ModuleError::Compilation(CodegenError::ImplLimitExceeded)) {
+        return BackendEmitError(format!(
+            "the values that `{name}` holds in its frame take more bytes than a frame can have"
+        ));
+    }
+    let instructions = function.blocks.iter().flat_map(|block| block.instructions.iter());
+    let calls = instructions.filter_map(|instruction| match instruction {
+        BackendInstruction::Call { callee, arguments, .. } => {
+            let declared = declarations.get(callee.as_str());
+            Some(format!(
+                "{} args={} declared={} return_slot={}",
+                callee.as_str(),
+                arguments.len(),
+                declared.map_or(0, |value| value.parameter_fragments.len()),
+                declared.is_some_and(|value| value.return_slot.is_some()),
+            ))
+        }
+        _ => None,
+    });
+    let calls = calls.collect::<Vec<_>>().join(", ");
+    BackendEmitError(format!(
+        "Cranelift verifier failed for native function `{name}`: {error:?}; calls: {calls}"
+    ))
 }
 
 fn lower_function_body(

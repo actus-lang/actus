@@ -4,7 +4,8 @@
 use std::collections::HashMap;
 
 use crate::ast::{
-    EnumPayload, PerformDecl, Program, StructFieldRole, TopLevelDecl, TypeName, VerbDecl,
+    DeclarationId, EnumPayload, GenericParam, PerformDecl, Program, Repr, Role, StructField,
+    StructFieldRole, TopLevelDecl, TypeName, VerbDecl,
 };
 use crate::lexer::SourceSpan;
 
@@ -14,7 +15,8 @@ use super::call_names::CallNames;
 use super::graph::{CallGraph, call_graph, performance_node, unresolved_call_graph};
 use crate::semantic::analyzer::canonical_type_name;
 use crate::semantic::program_facts::{
-    Body, BodyId, Call, Callee, DropContract, Release, TypeShape, declaration_key, identity_key,
+    Body, BodyId, Call, Callee, DropContract, Release, Storage, TypeShape, declaration_key,
+    identity_key,
 };
 use crate::semantic::{
     CleanupAction, ReceiverCallTarget, ReplacedPlace, TypeSubstitution, UnitFacts,
@@ -32,6 +34,14 @@ struct UnitCalls {
     /// The type arguments of each call of a generic verb, by the generic verb
     /// whose body makes the call (none outside one), the callee and the call.
     arguments: HashMap<(Option<String>, String, usize, usize), Vec<TypeName>>,
+}
+
+/// The types and shapes of the structs and enums that a unit knows.
+#[derive(Default)]
+struct UnitTypes {
+    shapes: Vec<TypeShape>,
+    /// Those without type parameters, and where each is declared.
+    declared: Vec<(TypeName, SourceSpan)>,
 }
 
 impl Analyzer {
@@ -57,7 +67,11 @@ impl Analyzer {
                 _ => {}
             }
         }
-        UnitFacts { bodies, contracts, types: self.unit_types() }
+        let types = self.unit_types();
+        let outside = |(owner, _): &&(Option<String>, TypeName)| owner.is_none();
+        let held = self.held_types.iter().filter(outside).map(|(_, held)| held.clone());
+        let (held, declared) = (held.collect(), types.declared);
+        UnitFacts { bodies, contracts, types: types.shapes, declared, held }
     }
 
     fn unit_calls(&self, program: &Program) -> UnitCalls {
@@ -87,6 +101,7 @@ impl Analyzer {
             parameters: verb.generic_parameters.clone(),
             releases: self.releases_of(&verb.name, verb.span),
             calls: self.calls_of(&verb.name, owner, calls),
+            held: self.held_by(owner),
         }
     }
 
@@ -100,6 +115,7 @@ impl Analyzer {
             parameters: Vec::new(),
             releases: self.releases_of(&method.name, method.span),
             calls: self.calls_of(&node, None, calls),
+            held: Vec::new(),
         }
     }
 
@@ -220,38 +236,79 @@ impl Analyzer {
         }
     }
 
+    /// The types that the generic verb `owner` writes or makes.
+    fn held_by(&self, owner: Option<&str>) -> Vec<TypeName> {
+        let held =
+            self.held_types.iter().filter(|(verb, _)| owner.is_some() && verb.as_deref() == owner);
+        held.map(|(_, type_name)| type_name.clone()).collect()
+    }
+
     /// Every struct and enum the unit declares or imports. A type the compiler
     /// declares itself has no identity; its parts are its type arguments.
-    fn unit_types(&self) -> Vec<TypeShape> {
-        let mut types = Vec::new();
+    fn unit_types(&self) -> UnitTypes {
+        let mut types = UnitTypes::default();
         for definition in self.struct_types.values() {
             let Some(identity) = definition.identity else { continue };
+            let stored = |field: &StructField| match field.role {
+                StructFieldRole::Value | StructFieldRole::Erg => field.ty.clone(),
+                StructFieldRole::Abs | StructFieldRole::Ins => {
+                    TypeName { reference_role: Some(Role::Abs), ..field.ty.clone() }
+                }
+            };
             let owned = definition.fields.iter().filter(|field| {
                 matches!(field.role, StructFieldRole::Value | StructFieldRole::Erg)
             });
-            types.push(TypeShape {
-                declaration: identity.canonical_key().to_owned(),
-                parameters: definition.generic_parameters.clone(),
-                parts: owned.map(|field| field.ty.clone()).collect(),
-            });
+            let parts = owned.map(|field| field.ty.clone()).collect();
+            let repr = definition.repr();
+            let storage = Storage::Fields {
+                parts: definition.fields.iter().map(stored).collect(),
+                packed: repr.is_some_and(Repr::is_packed),
+                alignment: repr.and_then(Repr::alignment).unwrap_or(1),
+            };
+            let parameters = definition.generic_parameters.clone();
+            types.add((identity, &definition.name, definition.span), parameters, parts, storage);
         }
         for definition in self.enum_types.values() {
             let Some(identity) = definition.identity else { continue };
-            let parts = definition.variants.iter().flat_map(|variant| match &variant.payload {
+            let payloads = definition.variants.iter().map(|variant| match &variant.payload {
                 EnumPayload::Unit => Vec::new(),
                 EnumPayload::Tuple(types) => types.clone(),
                 EnumPayload::Struct(fields) => {
                     fields.iter().map(|field| field.ty.clone()).collect::<Vec<_>>()
                 }
             });
-            types.push(TypeShape {
-                declaration: identity.canonical_key().to_owned(),
-                parameters: definition.generic_parameters.clone(),
-                parts: parts.collect(),
-            });
+            let payloads = payloads.collect::<Vec<_>>();
+            let parameters = definition.generic_parameters.clone();
+            let named = (identity, definition.name.as_str(), definition.span);
+            types.add(named, parameters, payloads.concat(), Storage::Variants(payloads));
         }
-        types.sort_by(|left, right| left.declaration.cmp(&right.declaration));
+        for definition in self.pack_types.values() {
+            let Some(identity) = definition.identity else { continue };
+            let parts = vec![definition.storage.type_name().clone()];
+            let storage = Storage::Fields { parts, packed: false, alignment: 1 };
+            let named = (identity, definition.name.as_str(), definition.span);
+            types.add(named, Vec::new(), Vec::new(), storage);
+        }
+        types.shapes.sort_by(|left, right| left.declaration.cmp(&right.declaration));
+        types.declared.sort_by_key(|(_, span)| span.start);
         types
+    }
+}
+
+impl UnitTypes {
+    fn add(
+        &mut self,
+        (identity, name, span): (DeclarationId, &str, SourceSpan),
+        parameters: Vec<GenericParam>,
+        parts: Vec<TypeName>,
+        storage: Storage,
+    ) {
+        if parameters.is_empty() {
+            let type_name = TypeName::resolved_id(identity, name, Vec::new(), None, span);
+            self.declared.push((type_name, span));
+        }
+        let declaration = identity.canonical_key().to_owned();
+        self.shapes.push(TypeShape { declaration, parameters, parts, storage });
     }
 }
 

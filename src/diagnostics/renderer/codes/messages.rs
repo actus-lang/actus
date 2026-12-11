@@ -215,6 +215,7 @@ fn ownership_contract_message(kind: &SemanticErrorKind) -> Option<String> {
         SemanticErrorKind::BoundedBudgetExceeded { dimension, limit, required } => {
             bounded_budget_message(dimension, *limit, required)
         }
+        SemanticErrorKind::OversizedValue(error) => oversized_value_message(error),
         SemanticErrorKind::EndlessInstances(error) => endless_instances_message(error),
         _ => return role_contract_message(kind),
     })
@@ -227,6 +228,16 @@ fn endless_instances_message(error: &crate::semantic::EndlessInstances) -> Strin
         "this call gives `{verb}` the type `{type_name}`, which holds the type parameter \
          `{parameter}`, and `{verb}` leads to this call again: each call would make one more \
          instance of the verb, for a larger type, without end"
+    )
+}
+
+/// A value with more bytes than a value can have (REQ-TYPE-0038).
+fn oversized_value_message(error: &crate::semantic::OversizedValue) -> String {
+    let crate::semantic::OversizedValue { type_name, bytes, verb } = error;
+    let made = verb.as_ref().map_or_else(String::new, |verb| format!(" that {verb} makes"));
+    format!(
+        "a value of the type `{type_name}`{made} takes {bytes} bytes, and a value can take at \
+         most 2147483647 bytes; hold the data in several values"
     )
 }
 

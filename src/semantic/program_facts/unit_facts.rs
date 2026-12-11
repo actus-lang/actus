@@ -13,6 +13,11 @@ pub struct UnitFacts {
     /// The drop contracts, in declaration order.
     pub(crate) contracts: Vec<DropContract>,
     pub(crate) types: Vec<TypeShape>,
+    /// The structs and enums without type parameters, and where each is
+    /// declared.
+    pub(crate) declared: Vec<(TypeName, SourceSpan)>,
+    /// The types that the unit writes or makes outside its generic verbs.
+    pub(crate) held: Vec<TypeName>,
 }
 
 /// Which body a fact is about.
@@ -43,6 +48,8 @@ pub(crate) struct Body {
     pub(crate) releases: Vec<Release>,
     /// The calls the body makes, in source order.
     pub(crate) calls: Vec<Call>,
+    /// The types that a generic verb writes or makes.
+    pub(crate) held: Vec<TypeName>,
 }
 
 /// An owner that ends inside a body: its type, where the body creates or
@@ -95,6 +102,20 @@ pub(crate) struct TypeShape {
     pub(crate) declaration: String,
     pub(crate) parameters: Vec<GenericParam>,
     pub(crate) parts: Vec<TypeName>,
+    pub(crate) storage: Storage,
+}
+
+/// How a value of a declared type is stored. A part that is a view is written
+/// with its role.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum Storage {
+    Fields {
+        parts: Vec<TypeName>,
+        packed: bool,
+        alignment: u32,
+    },
+    /// The payload of each variant.
+    Variants(Vec<Vec<TypeName>>),
 }
 
 /// The key of the declaration that `type_name` names, without its arguments.

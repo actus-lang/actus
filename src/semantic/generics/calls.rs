@@ -44,7 +44,7 @@ impl Analyzer {
         };
         self.record_generic_call_instance(name, signature, &bindings, span);
         let specialized = self.specialize_signature(name, signature, bindings, span)?;
-        self.record_specialized_signature_instances(&specialized)?;
+        self.record_specialized_signature_instances(&specialized, span)?;
         Ok(specialized)
     }
 
@@ -127,12 +127,12 @@ impl Analyzer {
     fn record_specialized_signature_instances(
         &mut self,
         signature: &VerbSignature,
+        call: SourceSpan,
     ) -> Result<(), SemanticError> {
-        for (_, _, parameter_type) in &signature.params {
-            self.validate_type_reference(parameter_type)?;
-        }
-        if let Some(return_type) = &signature.return_type_name {
-            self.validate_type_reference(return_type)?;
+        let parameters = signature.params.iter().map(|(_, _, type_name)| type_name);
+        for type_name in parameters.chain(&signature.return_type_name) {
+            // The call makes the type, so it is where a message places it.
+            self.validate_type_reference(&TypeName { span: call, ..type_name.clone() })?;
         }
         Ok(())
     }

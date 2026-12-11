@@ -64,8 +64,9 @@ pub(crate) use dotted_calls::{dotted_call_reached_analysis, report_dotted_calls}
 pub use errors::{
     ArenaHolderError, BranchConstruct, ConsoleFormRewrite, ConstantError, DottedCallRewrite,
     DuplicatePerformance, EndlessInstances, EscapingFieldView, FreshViewOwner, LocalArenaEscape,
-    PackLayoutError, RealtimeError, RoleMethodError, ScalarViewTypeError, SemanticError,
-    SemanticErrorKind, UnhandledCarrier, UnhandledValue, UnusedBinding, ValueFieldMove,
+    OversizedValue, PackLayoutError, RealtimeError, RoleMethodError, ScalarViewTypeError,
+    SemanticError, SemanticErrorKind, UnhandledCarrier, UnhandledValue, UnusedBinding,
+    ValueFieldMove,
 };
 pub use facts::{
     BindingFact, DeclarationFact, FactsUnavailable, IndexedTypeFact, PackFact, PackFieldFact,

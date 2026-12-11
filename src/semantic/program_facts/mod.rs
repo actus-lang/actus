@@ -5,10 +5,12 @@
 mod drop_reentry;
 mod endless_instances;
 mod program;
+mod type_sizes;
 mod unit_facts;
 
 pub(crate) use program::check_program;
 pub use unit_facts::UnitFacts;
 pub(crate) use unit_facts::{
-    Body, BodyId, Call, Callee, DropContract, Release, TypeShape, declaration_key, identity_key,
+    Body, BodyId, Call, Callee, DropContract, Release, Storage, TypeShape, declaration_key,
+    identity_key,
 };
