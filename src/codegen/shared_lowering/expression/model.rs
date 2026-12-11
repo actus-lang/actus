@@ -53,7 +53,8 @@ pub(crate) struct SharedExpressionProvider<'a> {
     heap_owned_aggregate_values: std::collections::BTreeSet<BackendValueId>,
     pub(super) enum_payload_types: BTreeMap<(BackendValueId, u32), BackendValueType>,
     next_value: u32,
-    pub(super) loop_depth: usize,
+    /// The blocks that the bodies of the verb own (REQ-CLEAN-0093).
+    pub(super) observed_blocks: super::observed_blocks::ObservedBlocks,
 }
 
 impl<'a> SharedExpressionProvider<'a> {
@@ -110,7 +111,7 @@ impl<'a> SharedExpressionProvider<'a> {
             heap_owned_aggregate_values: parameter_state.heap_owned_parameters,
             enum_payload_types: parameter_state.enum_payload_types,
             next_value: parameter_state.next_value,
-            loop_depth: 0,
+            observed_blocks: Default::default(),
         }
     }
     /// The role of the `abs dynamic` object `value` is, if it is one.
@@ -175,18 +176,19 @@ impl<'a> SharedExpressionProvider<'a> {
         }
         Ok(copy)
     }
-    pub(in crate::codegen::shared_lowering) fn scalar_loan_prologue(
-        &self,
-    ) -> Vec<BackendInstruction> {
-        self.scalar_loan_parameters
-            .iter()
-            .map(|(_, address, loaded, ty)| BackendInstruction::ScalarLoanLoad {
+    /// What the verb does before its first statement.
+    pub(in crate::codegen::shared_lowering) fn prologue(&mut self) -> Vec<BackendInstruction> {
+        let mut prologue = self.take_observed_prologue();
+        let loans = self.scalar_loan_parameters.iter().map(|(_, address, loaded, ty)| {
+            BackendInstruction::ScalarLoanLoad {
                 result: *loaded,
                 address: *address,
                 ty: *ty,
                 span: crate::lexer::SourceSpan::new(0, 0),
-            })
-            .collect()
+            }
+        });
+        prologue.extend(loans);
+        prologue
     }
 
     pub(in crate::codegen::shared_lowering) fn scalar_loan_writebacks(
@@ -259,6 +261,14 @@ impl<'a> SharedExpressionProvider<'a> {
         type_name: &crate::ast::TypeName,
     ) -> Option<super::super::super::BackendValueType> {
         super::super::scalar_types::backend_value_type(self.layouts, type_name)
+    }
+    /// How a payload of type `type_name` is stored, and what is read of it.
+    pub(in crate::codegen::shared_lowering) fn payload_slot_types(
+        &self,
+        type_name: &crate::ast::TypeName,
+    ) -> Option<(super::super::super::BackendValueType, super::super::super::BackendValueType)>
+    {
+        super::super::scalar_types::slot_types(self.layouts, type_name, false)
     }
     pub(in crate::codegen::shared_lowering) fn remember_nominal_type(
         &mut self,

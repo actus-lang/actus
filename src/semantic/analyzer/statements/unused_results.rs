@@ -30,7 +30,7 @@ impl Analyzer {
         declaration: SourceSpan,
     ) {
         self.used_bindings.get_mut().remove(&index);
-        if *role != Role::Erg || name.starts_with("__actus_generated_") {
+        if *role != Role::Erg || self.binding_is_generated(index) {
             return;
         }
         let declared =

@@ -163,11 +163,11 @@ impl<'program> ProgramLayouts<'program> {
         let mut size = 0u32;
         let mut alignment = 1u32;
         for field in &definition.fields {
-            let field_layout = if matches!(field.role, StructFieldRole::Abs | StructFieldRole::Ins)
-            {
-                self.pointer_layout()
-            } else {
-                self.type_layout(&field.ty, visiting)?
+            let field_layout = match field.role {
+                StructFieldRole::Abs | StructFieldRole::Ins => self.view_layout(&field.ty),
+                StructFieldRole::Erg | StructFieldRole::Value => {
+                    self.type_layout(&field.ty, visiting)?
+                }
             };
             let field_alignment = if packed { 1 } else { field_layout.alignment };
             size = Self::align_up(size, field_alignment)?;
@@ -288,19 +288,29 @@ impl<'program> ProgramLayouts<'program> {
         Some(BackendLayout { size: Self::align_up(size, alignment)?, alignment })
     }
 
-    /// REQ-VIEW-0018: the storage of an enum payload of type `type_name`. An
-    /// `abs` or `ins` view is stored as the address of the viewed value, a
-    /// pointer, whatever the size of the viewed type; any other payload is
-    /// stored by value.
+    /// REQ-VIEW-0018: the storage of an enum payload of type `type_name`: a
+    /// view, or any other payload by value.
     pub(super) fn payload_storage_layout(
         &self,
         type_name: &TypeName,
         visiting: &mut Vec<String>,
     ) -> Option<BackendLayout> {
         if matches!(type_name.reference_role, Some(Role::Abs | Role::Ins)) {
-            Some(self.pointer_layout())
+            Some(self.view_layout(type_name))
         } else {
             self.type_layout(type_name, visiting)
+        }
+    }
+
+    /// The storage of a view of a value of type `viewed`: the address of the
+    /// viewed value, whatever its size, and for a `Buffer` the header of the
+    /// view, which belongs to the participant that holds it.
+    /// REQ-VIEW-0018, REQ-CG-0045
+    fn view_layout(&self, viewed: &TypeName) -> BackendLayout {
+        let word = self.pointer_layout();
+        match viewed.is_language_type("Buffer") {
+            true => BackendLayout { size: word.size * 3, alignment: word.alignment },
+            false => word,
         }
     }
 
@@ -340,7 +350,7 @@ impl<'program> ProgramLayouts<'program> {
         type_name: &TypeName,
     ) -> Option<BackendLayout> {
         if matches!(role, StructFieldRole::Abs | StructFieldRole::Ins) {
-            Some(self.pointer_layout())
+            Some(self.view_layout(type_name))
         } else {
             self.type_layout(type_name, &mut Vec::new())
         }

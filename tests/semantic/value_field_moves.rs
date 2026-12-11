@@ -117,10 +117,10 @@ fn a_partly_moved_owner_can_be_assigned_a_whole_value() {
 }
 
 /// What the assignment of a partly moved owner does not allow stays rejected: a read of the
-/// whole owner before it, a view of the owner (a partly moved owner cannot be viewed, and a
-/// frozen one cannot be assigned), and branches that disagree before the join.
+/// whole owner before it, a view of a field of it (a frozen owner cannot be assigned, and a field
+/// that left cannot be viewed), and branches that disagree before the join.
 ///
-/// REQ-OWN-0049, REQ-OWN-0050, REQ-VIEW-0047, BUG-0251
+/// REQ-OWN-0049, REQ-OWN-0050, REQ-VIEW-0047, REQ-VIEW-0101, BUG-0251
 #[test]
 fn a_partly_moved_owner_is_still_not_read_frozen_or_joined_in_two_states() {
     for (label, body, code) in [
@@ -130,9 +130,14 @@ fn a_partly_moved_owner_is_still_not_read_frozen_or_joined_in_two_states() {
             "E1005",
         ),
         (
-            "view of the partly moved owner",
+            "view of the field that stays",
             "erg x = P { p: Buffer[1], q: Buffer[2], }; erg a = x.q; abs v = ref x.p; \
              x = P { p: Buffer[3], q: a, };",
+            "E1011",
+        ),
+        (
+            "view of the field that left",
+            "erg x = P { p: Buffer[1], q: Buffer[2], }; erg a = x.q; abs v = ref x.q;",
             "E1005",
         ),
         (

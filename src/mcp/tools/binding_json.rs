@@ -109,7 +109,6 @@ const fn cause_label(cause: &OwnershipCause) -> &'static str {
         OwnershipCause::ViewRefrozen { .. } => "view_refrozen",
         OwnershipCause::Loan { .. } => "loan",
         OwnershipCause::LoanEnded { .. } => "loan_ended",
-        OwnershipCause::FieldLoansEnded => "field_loans_ended",
         OwnershipCause::BranchStart(_) => "branch_start",
         OwnershipCause::BranchJoin(_) => "branch_join",
         OwnershipCause::Guard => "guard",

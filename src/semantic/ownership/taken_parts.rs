@@ -36,7 +36,7 @@ impl Analyzer {
         cause: OwnershipCause,
     ) -> Result<(), SemanticError> {
         if let Expr::Identifier { name, span: at } = part
-            && self.binding(name, *at).is_ok_and(|index| self.generated_bindings.contains(&index))
+            && self.binding(name, *at).is_ok_and(|index| self.binding_is_generated(index))
             && let Some(parts) = self.taken_parts.last_mut()
         {
             parts.push((part.clone(), span, cause));

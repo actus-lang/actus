@@ -1,7 +1,7 @@
-use crate::ast::{BuiltinType, Role};
+use crate::ast::{BindingOrigin, BuiltinType, Expr, Role};
 use crate::lexer::SourceSpan;
 
-use super::analyzer::{Analyzer, ScopeFrame};
+use super::analyzer::{Analyzer, BranchTail, ScopeFrame, expression_span};
 use super::errors::{SemanticError, SemanticErrorKind};
 use super::history::{OwnershipCause, OwnershipEventKind, Transition, end_of};
 use super::model::Binding;
@@ -24,6 +24,7 @@ impl Analyzer {
         let index = self.model.bindings.len();
         let scope_depth = self.scopes.len();
         self.model.bindings.push(Binding {
+            origin: BindingOrigin::Written,
             name: name.clone(),
             role,
             ty,
@@ -37,13 +38,18 @@ impl Analyzer {
         Ok(())
     }
 
+    /// Whether the analysis declared the binding `index`, for a part of a statement.
+    pub(super) fn binding_is_generated(&self, index: usize) -> bool {
+        self.model.bindings[index].origin == BindingOrigin::Analysis
+    }
+
     /// REQ-TYPE-0023: resolving a name is a mention of the binding, which counts as its use.
     pub(super) fn binding(&self, name: &str, span: SourceSpan) -> Result<usize, SemanticError> {
         let index = self
             .scopes
             .iter()
             .rev()
-            .find_map(|scope| scope.bindings.get(name).or_else(|| scope.retired.get(name)).copied())
+            .find_map(|scope| scope.bindings.get(name).copied())
             .ok_or_else(|| SemanticError {
                 kind: SemanticErrorKind::UndeclaredIdentifier { name: name.to_owned() },
                 span,
@@ -60,32 +66,36 @@ impl Analyzer {
             declaration_indices: Vec::new(),
             payload_cleanup: Vec::new(),
             held_values: Vec::new(),
-            retired: std::collections::HashMap::new(),
         });
     }
 
     /// Closes the scope of one branch block of an `if` (ADR-0125). The owners
     /// declared in the branch are released where the branch ends, by its own
     /// exit list, so a path that never runs the branch never releases them.
-    /// Like any scope, the branch's names may be declared again outside it.
-    /// They stay resolvable from the enclosing scope, as they were before
-    /// branches had scopes of their own, for the type queries that judge the
-    /// `if` value after its branches closed; they own nothing there.
+    /// Like any scope, the branch's names may be declared again outside it, so the type of the
+    /// value `tail` that the branch yields is kept when it depends on one of them.
     /// REQ-OWN-0085: a binding declared in the branch ends here, and so does every view it holds.
-    pub(super) fn leave_branch_scope(&mut self) {
-        let names = {
+    pub(super) fn leave_branch_scope(&mut self, tail: Option<&Expr>) {
+        if let Some(tail) = tail {
+            let mut names = std::collections::HashSet::new();
+            super::written_names::expression_names(tail, &mut names);
             let frame = self.scopes.last().expect("branch scope cannot be empty");
-            frame
-                .bindings
-                .iter()
-                .chain(frame.retired.iter())
-                .map(|(name, index)| (name.clone(), *index))
-                .collect::<Vec<_>>()
-        };
-        self.leave_scope();
-        if let Some(parent) = self.scopes.last_mut() {
-            parent.retired.extend(names);
+            if names.iter().any(|name| frame.bindings.contains_key(name)) {
+                let types = BranchTail {
+                    name: self.expression_type_name(tail),
+                    resolved: self.resolved_type_name(tail),
+                    builtin: self.expression_type(tail),
+                };
+                let key = self.expression_cache_key(expression_span(tail));
+                self.branch_tails.insert(key, types);
+            }
         }
+        self.leave_scope();
+    }
+
+    /// The type of `value` when it is the value of a branch that has ended.
+    pub(super) fn branch_tail(&self, value: &Expr) -> Option<&BranchTail> {
+        self.branch_tails.get(&self.expression_cache_key(expression_span(value)))
     }
 
     pub(super) fn register_payload_cleanup(
@@ -106,27 +116,6 @@ impl Analyzer {
     /// REQ-VIEW-0070: a view ends with its caller scope. REQ-VIEW-0071: its owner thaws once every view ends.
     pub(super) fn leave_scope(&mut self) {
         let frame = self.scopes.pop().expect("scope stack cannot be empty");
-        let scope_depth = self.scopes.len() + 1;
-        let released = self
-            .active_field_loans
-            .iter()
-            .filter(|(_, _, depth)| *depth == scope_depth)
-            .map(|(index, _, _)| *index)
-            .collect::<Vec<_>>();
-        self.active_field_loans.retain(|(_, _, depth)| *depth != scope_depth);
-        for index in released {
-            if !self.active_field_loans.iter().any(|(owner, _, _)| *owner == index) {
-                self.model.record_access(
-                    index,
-                    AccessState::Mutable,
-                    Transition::new(
-                        OwnershipEventKind::Returned,
-                        OwnershipCause::FieldLoansEnded,
-                        end_of(frame.span),
-                    ),
-                );
-            }
-        }
         // A view ends with its block: the owner it froze is released by its own
         // binding index, never by name, so an owner of the same name in another
         // verb or an outer scope is not mistaken for it.

@@ -1,16 +1,15 @@
 //! Where a value holds its view: the field path that an escaping-view
 //! diagnostic names (ADR-0046 4, REQ-DIAG-0001).
 
-use crate::ast::{EnumPayload, Expr, Role, StructFieldRole, TypeName};
+use std::collections::HashSet;
+
+use crate::ast::{EnumPayload, Expr, StructFieldRole, TypeName};
 use crate::lexer::SourceSpan;
 
 use crate::semantic::analyzer::{Analyzer, expression_span};
 use crate::semantic::errors::{
     EscapingFieldView, SemanticError, SemanticErrorKind, TEMPORARY_ORIGIN,
 };
-
-/// Nesting depth at which a recursive declaration is assumed to hold no view.
-const PATH_SEARCH_DEPTH: usize = 8;
 
 impl Analyzer {
     /// REQ-DIAG-0001: the `E1018` error of a value `escaping` whose field holds a view of the
@@ -38,9 +37,26 @@ impl Analyzer {
                 field_path: self.view_field_path(escaping),
                 origin_span,
                 scope_end,
+                left_in: None,
             })),
             span,
         }
+    }
+
+    /// [`Analyzer::escaping_field_view`] of `value`, which is stored in a place of `lent`, an
+    /// `ins` participant.
+    /// REQ-VIEW-0104
+    pub(in crate::semantic) fn view_left_in(
+        &self,
+        lent: String,
+        value: &Expr,
+        origin: Option<usize>,
+    ) -> SemanticError {
+        let mut error = self.escaping_field_view(value, origin, expression_span(value));
+        if let SemanticErrorKind::EscapingFieldView(escape) = &mut error.kind {
+            escape.left_in = Some(lent);
+        }
+        error
     }
 
     /// The field path inside the value of `expression` that holds a view: the `abs` field of a
@@ -72,34 +88,40 @@ impl Analyzer {
             }
             _ => self
                 .expression_type_name(expression)
-                .and_then(|name| self.named_view_path(&name, 0))
+                .and_then(|name| self.named_view_path(&name, &mut HashSet::new()))
                 .unwrap_or_default(),
         }
     }
 
-    fn named_view_path(&self, name: &str, depth: usize) -> Option<String> {
-        if depth > PATH_SEARCH_DEPTH {
-            return None;
-        }
-        if let Some(definition) = self.struct_types.get(name) {
+    fn named_view_path<'a>(
+        &'a self,
+        name: &str,
+        searched: &mut HashSet<&'a str>,
+    ) -> Option<String> {
+        if let Some((name, definition)) = self.struct_types.get_key_value(name) {
+            if !searched.insert(name) {
+                return None;
+            }
             return definition.fields.iter().find_map(|field| {
-                if field.role == StructFieldRole::Abs || field.ty.reference_role == Some(Role::Abs)
-                {
+                if matches!(field.role, StructFieldRole::Abs | StructFieldRole::Ins) {
                     return Some(field.name.clone());
                 }
-                let inner = self.type_view_path(&field.ty, depth + 1)?;
+                let inner = self.type_view_path(&field.ty, searched)?;
                 Some(join(&field.name, &inner))
             });
         }
-        let definition = self.enum_types.get(name)?;
+        let (name, definition) = self.enum_types.get_key_value(name)?;
+        if !searched.insert(name) {
+            return None;
+        }
         definition.variants.iter().find_map(|variant| {
             let inner = match &variant.payload {
                 EnumPayload::Unit => None,
                 EnumPayload::Tuple(types) => {
-                    types.iter().find_map(|ty| self.type_view_path(ty, depth + 1))
+                    types.iter().find_map(|ty| self.type_view_path(ty, searched))
                 }
                 EnumPayload::Struct(fields) => fields.iter().find_map(|field| {
-                    let inner = self.type_view_path(&field.ty, depth + 1)?;
+                    let inner = self.type_view_path(&field.ty, searched)?;
                     Some(join(&field.name, &inner))
                 }),
             }?;
@@ -109,13 +131,17 @@ impl Analyzer {
 
     /// The view path inside a value of `ty`: empty for a view itself (`abs T`), else the path of
     /// its declaration.
-    fn type_view_path(&self, ty: &TypeName, depth: usize) -> Option<String> {
-        if ty.reference_role == Some(Role::Abs)
-            || ty.arguments.iter().any(|argument| argument.reference_role == Some(Role::Abs))
+    fn type_view_path<'a>(
+        &'a self,
+        ty: &TypeName,
+        searched: &mut HashSet<&'a str>,
+    ) -> Option<String> {
+        if ty.reference_role.is_some()
+            || ty.arguments.iter().any(|argument| argument.reference_role.is_some())
         {
             return Some(String::new());
         }
-        self.named_view_path(&ty.name, depth)
+        self.named_view_path(&ty.name, searched)
     }
 }
 

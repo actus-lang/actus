@@ -1,4 +1,4 @@
-use crate::ast::{BuiltinType, Role, TypeIdentity, TypeName};
+use crate::ast::{BindingOrigin, BuiltinType, Role, TypeIdentity, TypeName};
 use crate::lexer::SourceSpan;
 
 use super::history::OwnershipHistory;
@@ -6,6 +6,7 @@ use super::state::{AccessState, OwnershipState};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Binding {
+    pub origin: BindingOrigin,
     pub name: String,
     pub role: Role,
     pub ty: Option<BuiltinType>,
@@ -30,28 +31,6 @@ pub struct ExclusiveLoan {
     pub callee: String,
     pub parameter: String,
     pub origin_span: SourceSpan,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum Origin {
-    None,
-    AbsParameter { parameter_index: usize },
-    Derived { root_parameter: usize },
-    Binding { binding_index: usize },
-    Unknown,
-    Multiple { roots: Vec<OriginRoot> },
-}
-
-#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub enum OriginRoot {
-    Parameter(usize),
-    Binding(usize),
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct OriginRecord {
-    pub span: SourceSpan,
-    pub origin: Origin,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -237,7 +216,6 @@ pub struct SemanticModel {
     pub history: OwnershipHistory,
     pub borrows: Vec<BorrowRecord>,
     pub exclusive_loans: Vec<ExclusiveLoan>,
-    pub expression_origins: Vec<OriginRecord>,
     pub argument_roles: Vec<ArgumentRoleFact>,
     pub cleanup_plans: Vec<super::cleanup::ScopeCleanup>,
     pub explicit_drops: Vec<ExplicitDrop>,
@@ -255,11 +233,19 @@ pub struct SemanticModel {
     /// Values that no binding receives, released after the expression that
     /// last reads them (ADR-0125).
     pub temporary_releases: Vec<super::cleanup::TemporaryRelease>,
+    /// The `abs` bindings that observe a place of another owner, by the span of
+    /// their declarations (ADR-0146).
+    pub observing_bindings: Vec<crate::lexer::SourceSpan>,
+    /// The views in the arms of a conditional whose other arms make the value that the `abs`
+    /// binding keeps: the binding keeps a copy of what such an arm observes.
+    pub copied_views: Vec<crate::lexer::SourceSpan>,
     /// Where the exit lists of each analysed verb body lie (ADR-0125).
     pub verb_cleanups: Vec<super::cleanup::VerbCleanup>,
     pub return_unwind_plans: Vec<super::cleanup::UnwindPlan>,
     pub loop_unwind_plans: Vec<super::cleanup::LoopUnwindPlan>,
     pub generic_instances: Vec<GenericInstance>,
+    /// The type parameters that generic verbs zero, and what calls give for them.
+    pub zeroed_parameters: super::zeroed_elements::ZeroedParameters,
     pub pack_layouts: Vec<PackLayoutContract>,
     pub serialization_contracts: Vec<SerializationContract>,
     pub reachable_performances: Vec<ReachablePerformance>,

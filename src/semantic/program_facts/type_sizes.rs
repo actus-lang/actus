@@ -40,6 +40,8 @@ impl Size {
     /// storage.
     const NONE: Self = Self { bytes: 0, alignment: 1 };
     const POINTER: Self = Self::scalar(8);
+    /// A view of a `Buffer`, which is its header (REQ-CG-0045).
+    const HEADER: Self = Self { bytes: 24, alignment: 8 };
     const TAG: Self = Self::scalar(4);
 
     const fn scalar(bytes: u128) -> Self {
@@ -98,6 +100,9 @@ impl Sizes<'_> {
     }
 
     fn size(&mut self, type_name: &TypeName) -> Size {
+        if views_buffer(type_name) {
+            return Size::HEADER;
+        }
         if type_name.reference_role.is_some() {
             return Size::POINTER;
         }
@@ -118,7 +123,9 @@ impl Sizes<'_> {
         }
         let arguments = type_name.arguments.as_slice();
         match type_name.language_enum() {
-            Some(LanguageEnum::Option) if arguments[0].reference_role.is_some() => {
+            Some(LanguageEnum::Option)
+                if arguments[0].reference_role.is_some() && !views_buffer(&arguments[0]) =>
+            {
                 return Size::POINTER;
             }
             Some(_) => {
@@ -190,4 +197,9 @@ fn count(capacity: &TypeName) -> u128 {
 
 fn is_parameter(type_name: &TypeName) -> bool {
     type_name.resolved_identity().is_some_and(DeclarationIdentity::is_type_parameter)
+}
+
+/// Whether a value of `type_name` is a view of a `Buffer`.
+fn views_buffer(type_name: &TypeName) -> bool {
+    type_name.reference_role.is_some() && type_name.is_language_type("Buffer")
 }

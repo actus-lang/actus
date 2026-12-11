@@ -73,6 +73,33 @@ pub(super) fn backend_value_type(
     Some(super::super::BackendValueType::Aggregate { layout })
 }
 
+/// How a field or a payload of type `ty` stores its value, and what the value is when it is read.
+/// A view (`indirect` for an `abs` field) is stored as the address of the place it observes, and
+/// read as the value in that place; a view of a `Buffer` is stored as its header, and read as the
+/// address of that.
+/// REQ-CG-0043, REQ-CG-0045, REQ-VIEW-0018
+pub(super) fn slot_types(
+    layouts: &(impl super::super::BackendLayoutProvider + ?Sized),
+    ty: &TypeName,
+    indirect: bool,
+) -> Option<(super::super::BackendValueType, super::super::BackendValueType)> {
+    use super::super::BackendValueType::{Aggregate, Enum, NichePointerOption, Pointer};
+    if !indirect && ty.reference_role.is_none() {
+        return backend_value_type(layouts, ty).map(|declared| (declared, declared));
+    }
+    if ty.is_language_type("Buffer") {
+        let layout = super::super::signature::view_header_layout(layouts)?;
+        return Some((Aggregate { layout }, Pointer));
+    }
+    let viewed = TypeName { reference_role: None, ..ty.clone() };
+    Some(match backend_value_type(layouts, &viewed)? {
+        // The address that an `Option` of a view is, is itself the value.
+        declared @ NichePointerOption { .. } => (declared, declared),
+        declared @ (Aggregate { .. } | Enum { .. }) => (Pointer, declared),
+        _ => (Pointer, Pointer),
+    })
+}
+
 pub(super) fn integer_value_fits(value: u64, signed: bool, width: u8) -> bool {
     if signed {
         width == 64 || value <= ((1u64 << (width - 1)) - 1)

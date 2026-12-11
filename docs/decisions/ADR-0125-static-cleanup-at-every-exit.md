@@ -137,8 +137,9 @@ the ownership state after the assigned expression, like the other lists:
 is a temporary. It is released, by the rule above, as soon as the expression
 that last reads it has been evaluated:
 
-- the result of a call that a statement discards (`make();`, also in a branch)
-  is released at the end of that statement;
+- the result of a call, a literal or a constructor that a statement discards
+  (`make();`, `Page { body: bytes, };`, also in a branch, and as the value of an
+  arm of a `case` that is a statement) is released at the end of that statement;
 - a call that a field or an element is read from (`pair().a.id`,
   `filled()[0u32]`) is released after the outermost read of the path;
 - [REQ-CLEAN-0083] the `Ok` payload of a `?` that a statement discards
@@ -686,7 +687,8 @@ Only a read that yields a scalar (`pair().count`) released the value it read.
   `abs` binding holds it, and a statement that discards it releases it with the
   rest. What may be read is decided as for a value that a binding holds: an
   `erg` field leaves (REQ-OWN-0084), an element stays in its array
-  (REQ-OWN-0056), and a view gives nothing away (REQ-VIEW-0100).
+  (REQ-OWN-0056), and a view gives nothing away (REQ-VIEW-0100). An `abs`
+  binding holds what could leave, because its scope releases it.
 
 A branch of an `if` or a `case` that takes an owner out of such a value yields
 a fresh owner, so an `abs` binding whose other branches yield none is rejected
@@ -728,3 +730,13 @@ an `s` of type `Result[Int, Int]` is accepted, and `s` is moved after it; with
 a `Result` that holds an owner it is `E1061`. A `?` inside an arm of an `if` or
 a `case` moves the `Result` in that arm, so the branches have to agree
 (REQ-OWN-0013), as for any other hand-over.
+
+## 2026-12-11: a large value that a view observes
+
+- [REQ-CLEAN-0093] A value that owns no resource and that nothing holds may be
+  observed by a field or a payload (REQ-VIEW-0098). A literal of 64 KiB or more
+  is in a block of its own, like every value of that size, and the body that it
+  is made in owns the block: the body of the verb, or of the innermost loop,
+  where each turn makes the value again. The body releases it on every way out:
+  at its end, at a `break` or a `continue`, and at a `return` or a `?` that
+  leaves the verb. No participant released it before.

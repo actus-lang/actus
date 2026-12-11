@@ -17,7 +17,7 @@ fn analyzed(bound: &str, rest: &str) -> Result<(), SemanticError> {
 }
 
 /// A read of a `T` out of a place, and the code that says that it is a participant's.
-const READS: [&str; 9] = [
+const READS: [&str; 10] = [
     "(abs c: Cell[T]) -> T { return c.v; }",
     "(abs c: Cell[T]) -> T { erg x = c.w; return x; }",
     "(ins c: Cell[T]) -> T { return c.w; }",
@@ -25,6 +25,7 @@ const READS: [&str; 9] = [
     "(abs a: Array[T, 4], erg i: Int) -> T { return a[i]; }",
     "(abs v: T) -> T { return v; }",
     "(abs v: T) -> Cell[T] { return Cell[T] { v: v, w: v, }; }",
+    "(abs k: Kind[T], erg d: T) -> T { return case abs k { Kind.One(v) => v, Kind.Empty => d, }; }",
     "(erg v: T) -> Int { return any(v: v); }",
     "(erg v: T) -> Cell[T] { erg first = v; erg again = v; return Cell[T] { v: first, w: again, }; }",
 ];

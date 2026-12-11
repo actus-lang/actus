@@ -14,7 +14,7 @@ use super::{
     BackendBlock, BackendBlockId, BackendBlockParameter, BackendContractError,
     BackendExpressionProvider, BackendInstruction, BodyLowering,
 };
-use crate::ast::{Block, Expr, Stmt};
+use crate::ast::{BindingOrigin, Block, Expr, Stmt};
 use crate::lexer::SourceSpan;
 
 /// The backend block that takes the next statement, and the one where the
@@ -128,6 +128,9 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
     ) -> Result<(), BackendContractError> {
         let reassigned = last_assignments(statements);
         for (index, statement) in statements.iter().enumerate() {
+            if let Stmt::OwnerDecl { origin: BindingOrigin::Lowering, name, .. } = statement {
+                self.provider.declare_step(name);
+            }
             if !self.lower_structured_statement(open, statement)? {
                 self.lower_statement(statement, open.instructions())?;
             }

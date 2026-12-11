@@ -7,6 +7,8 @@ use crate::lexer::SourceSpan;
 
 use super::super::super::SharedExpressionProvider;
 use super::super::super::errors::unsupported;
+use super::super::super::scalar_types::slot_types;
+use super::super::heap_blocks::read_view_header;
 
 pub(super) fn lower_field_access_expression(
     provider: &mut SharedExpressionProvider<'_>,
@@ -39,16 +41,9 @@ pub(super) fn lower_field_access_expression(
     let metadata = provider.layouts.field_for(&type_name, field).ok_or_else(|| {
         unsupported(span, format!("aggregate field `{field}` has no neutral layout"))
     })?;
-    let declared_ty =
-        super::super::super::scalar_types::backend_value_type(provider.layouts, &metadata.ty)
-            .ok_or_else(|| unsupported(span, "aggregate field type has no neutral layout"))?;
-    let ty = indirect_field_type(metadata.indirect, declared_ty);
-    let result = provider.allocate();
-    provider.remember_value(result, ty);
-    remember_field_metadata(provider, result, &metadata.ty, &type_name, field);
-    if matches!(ty, BackendValueType::Aggregate { .. } | BackendValueType::Enum { .. }) {
-        provider.remember_aggregate_place(result);
-    }
+    let (ty, value_type) = slot_types(provider.layouts, &metadata.ty, metadata.indirect)
+        .ok_or_else(|| unsupported(span, "aggregate field type has no neutral layout"))?;
+    let mut result = provider.allocate_value(ty);
     instructions.push(BackendInstruction::AggregateFieldLoad {
         result,
         base,
@@ -58,6 +53,18 @@ pub(super) fn lower_field_access_expression(
         ty,
         span,
     });
+    if metadata.indirect && matches!(ty, BackendValueType::Aggregate { .. }) {
+        result = read_view_header(provider, result, metadata.layout, span, instructions);
+    } else {
+        provider.remember_value(result, value_type);
+    }
+    remember_field_metadata(provider, result, &metadata.ty, &type_name, field);
+    // What a view observes is in no place of the value that the field is read from.
+    let aggregate =
+        matches!(value_type, BackendValueType::Aggregate { .. } | BackendValueType::Enum { .. });
+    if aggregate && !metadata.indirect {
+        provider.remember_aggregate_place(result);
+    }
     Ok(result)
 }
 
@@ -130,13 +137,16 @@ fn store_field_value(
     let metadata = provider.layouts.field_for(type_name, field).ok_or_else(|| {
         unsupported(span, format!("aggregate field `{field}` has no neutral layout"))
     })?;
-    let declared_ty =
-        super::super::super::scalar_types::backend_value_type(provider.layouts, &metadata.ty)
-            .ok_or_else(|| unsupported(span, "aggregate field type has no neutral layout"))?;
-    let ty = indirect_field_type(metadata.indirect, declared_ty);
-    let value =
-        super::super::state::coerce_value_to_type(provider, value, Some(ty), span, instructions)?;
-    if provider.value_type(value) != Some(ty) {
+    let (ty, value_type) = slot_types(provider.layouts, &metadata.ty, metadata.indirect)
+        .ok_or_else(|| unsupported(span, "aggregate field type has no neutral layout"))?;
+    let value = super::super::state::coerce_value_to_type(
+        provider,
+        value,
+        Some(value_type),
+        span,
+        instructions,
+    )?;
+    if !metadata.indirect && provider.value_type(value) != Some(value_type) {
         return Err(unsupported(span, "aggregate field assignment type mismatch"));
     }
     let aggregate_layout = provider
@@ -182,14 +192,6 @@ fn field_type_name(
                 ),
             )
         })
-}
-
-fn indirect_field_type(indirect: bool, declared_ty: BackendValueType) -> BackendValueType {
-    if indirect && !matches!(declared_ty, BackendValueType::NichePointerOption { .. }) {
-        BackendValueType::Pointer
-    } else {
-        declared_ty
-    }
 }
 
 fn remember_field_metadata(

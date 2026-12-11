@@ -100,6 +100,8 @@ mod fresh_view_fields;
 mod generics;
 #[path = "semantic/held_fresh_owners.rs"]
 mod held_fresh_owners;
+#[path = "semantic/held_views.rs"]
+mod held_views;
 #[path = "semantic/integer_comparisons.rs"]
 mod integer_comparisons;
 #[path = "semantic/integer_operands.rs"]
@@ -208,5 +210,7 @@ mod unwritten_hand_over;
 mod value_field_moves;
 #[path = "semantic/view_lifetimes.rs"]
 mod view_lifetimes;
+#[path = "semantic/view_origins.rs"]
+mod view_origins;
 #[path = "semantic/void_values.rs"]
 mod void_values;

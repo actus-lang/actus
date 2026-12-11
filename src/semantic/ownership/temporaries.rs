@@ -11,13 +11,14 @@ use crate::lexer::SourceSpan;
 use crate::semantic::analyzer::Analyzer;
 use crate::semantic::calls::shapes::expression_span;
 use crate::semantic::cleanup::TemporaryRelease;
+use crate::semantic::errors::SemanticError;
 use crate::semantic::history::{OwnershipCause, OwnershipEventKind, Transition, end_of};
 use crate::semantic::state::AccessState;
 
 impl Analyzer {
     /// Records the release of the value of the expression statement
     /// `expression` at `statement_span` when the statement discards it: a
-    /// call, or the `Ok` payload of a `?`, written with its `;`. The tail of a
+    /// call, a literal, a constructor, or the `Ok` payload of a `?`, written with its `;`. The tail of a
     /// block without `;` is the block's value, which its receiver owns.
     /// REQ-CLEAN-0040, REQ-CLEAN-0041: a discarded call result is a temporary released at the end
     /// of its statement.
@@ -30,16 +31,17 @@ impl Analyzer {
         if statement_span.end == expression_span(expression).end {
             return;
         }
-        match expression {
-            Expr::Call { span, .. } | Expr::Try { span, .. } => {
-                self.record_temporary(expression, (*span, *span), None);
-            }
+        self.record_discarded_value(expression);
+    }
+
+    /// [`Analyzer::release_discarded_value`] for a value that nothing receives: a statement that
+    /// discards it, or an arm of a `case` that is a statement.
+    pub(in crate::semantic) fn record_discarded_value(&mut self, expression: &Expr) {
+        if let Some(span) = made_value_span(expression) {
+            self.record_temporary(expression, (span, span), None);
+        } else if let Some(read) = TemporaryRead::of(expression) {
             // The field that the statement reads is discarded with the rest.
-            _ => {
-                if let Some(read) = TemporaryRead::of(expression) {
-                    self.record_temporary(read.value, read.spans(expression), None);
-                }
-            }
+            self.record_temporary(read.value, read.spans(expression), None);
         }
     }
 
@@ -54,12 +56,12 @@ impl Analyzer {
     /// `expression` when it turns out to be the value of its block: the tail
     /// of an `if` branch or a `case` arm, which its receiver owns.
     pub(in crate::semantic) fn keep_tail_value(&mut self, expression: &Expr) {
-        let (Expr::Call { span, .. } | Expr::Try { span, .. }) = expression else {
+        let Some(span) = made_value_span(expression) else {
             return self.release_read_temporary(expression);
         };
         self.model
             .temporary_releases
-            .retain(|temporary| temporary.span != *span || temporary.release_after != *span);
+            .retain(|temporary| temporary.span != span || temporary.release_after != span);
     }
 
     /// Analyses the value a field path starts from when no binding holds it:
@@ -72,7 +74,7 @@ impl Analyzer {
     pub(in crate::semantic) fn visit_field_read_object(
         &mut self,
         object: &Expr,
-    ) -> Result<(), crate::semantic::errors::SemanticError> {
+    ) -> Result<(), SemanticError> {
         let mut base = object;
         while let Expr::FieldAccess { object, .. } = base {
             base = object;
@@ -98,10 +100,6 @@ impl Analyzer {
             return;
         }
         let taken = self.field_taken_by(&read, expression);
-        if taken.is_none() && read.path.is_none() && self.moves_as_owned_value(expression) {
-            // An owner does not leave its array: the move is rejected where it is made.
-            return;
-        }
         self.record_temporary(read.value, read.spans(expression), taken);
     }
 
@@ -131,17 +129,33 @@ impl Analyzer {
         TemporaryRead::of(expression).is_some()
     }
 
-    /// Whether `expression` takes an owner out of a value that nothing holds: what it yields is
-    /// an owner of its own, like the result of a call.
+    /// Whether `expression` reads an owner, or a value that is no scalar, out of a value that
+    /// nothing holds: what it yields belongs to nobody else, like the result of a call.
     /// REQ-CLEAN-0090
-    pub(in crate::semantic) fn takes_from_temporary(&self, expression: &Expr) -> bool {
+    pub(in crate::semantic) fn reads_fresh_value(&self, expression: &Expr) -> bool {
         TemporaryRead::of(expression).is_some_and(|read| {
             self.abs_view_result(read.value).is_none()
-                && self.field_taken_by(&read, expression).is_some()
+                && self.moves_as_owned_value(expression)
+                && !self.reads_view_field(expression)
         })
     }
 
-    /// Records that the temporary `value`, when its type holds a resource, is
+    /// Rejects an `abs` binding of a part that cannot leave the value that nothing holds: the
+    /// binding is the only participant that reaches what it holds, so it can hold a field that
+    /// leaves, as an owner does, and no value field and no element.
+    /// REQ-CLEAN-0090, REQ-CLEAN-0082
+    pub(in crate::semantic) fn reject_held_part(
+        &mut self,
+        value: &Expr,
+    ) -> Result<(), SemanticError> {
+        if !self.reads_fresh_value(value) {
+            return Ok(());
+        }
+        let span = expression_span(value);
+        self.consume_owned_source(value, span, OwnershipCause::Binding)
+    }
+
+    /// Records that the temporary `value` is
     /// released after the second of the `spans`, without the field `taken`;
     /// the first is its own. An expression the analyzer visits twice is
     /// recorded once in a verb, as its last visit tells.
@@ -154,7 +168,7 @@ impl Analyzer {
         taken: Option<String>,
     ) {
         let Some(type_name) = self.resolved_type_name(value) else { return };
-        if !self.type_owns_released_resource(&type_name) || self.abs_view_result(value).is_some() {
+        if self.names_value_type(&type_name.name) || self.abs_view_result(value).is_some() {
             return;
         }
         let start = self.model.verb_cleanups.last().map_or(0, |record| record.temporaries.start);
@@ -164,6 +178,18 @@ impl Analyzer {
             Some(recorded) => *recorded = release,
             None => self.model.temporary_releases.push(release),
         }
+    }
+}
+
+/// The span of `expression` when it makes a value.
+fn made_value_span(expression: &Expr) -> Option<SourceSpan> {
+    match expression {
+        Expr::Call { span, .. }
+        | Expr::Try { span, .. }
+        | Expr::StructLit { span, .. }
+        | Expr::Constructor { span, .. }
+        | Expr::BufferLiteral { span, .. } => Some(*span),
+        _ => None,
     }
 }
 

@@ -11,7 +11,12 @@ impl Analyzer {
         self.current_expression_scope = self.next_expression_scope;
         self.configure_return_state(verb);
         self.validate_restricted_float_signature(verb)?;
-        self.initialize_origin_parameter_map(&verb.params);
+        self.view_sources.clear();
+        self.binding_origins.clear();
+        self.binding_held_views.clear();
+        self.conditional_origins.clear();
+        self.arm_values.clear();
+        self.branch_tails.clear();
         self.begin_verb_cleanup(&verb.name, verb.span);
         self.unhandled_candidates.clear();
         self.used_bindings.get_mut().clear();
@@ -128,21 +133,9 @@ impl Analyzer {
                 let index = self.binding(&parameter.name, parameter.span)?;
                 self.binding_dynamic_roles.insert(index, parameter.ty.name.clone());
             }
-            if matches!(parameter.role, crate::ast::Role::Erg | crate::ast::Role::Dat)
-                && self.type_holds_view(&parameter.ty)
-            {
-                self.binding_held_views.insert(index, vec![super::super::model::Origin::Unknown]);
-            }
+            self.record_parameter_origin(index, parameter, &parameter.ty);
             self.record_struct_binding(&parameter.name, &parameter.ty, parameter.span)?;
             self.record_enum_binding(&parameter.name, &parameter.ty, parameter.span)?;
-            if let Ok(index) = self.binding(&parameter.name, parameter.span)
-                && let Some(parameter_index) = self.current_abs_origins.get(&parameter.name)
-            {
-                self.binding_origins.insert(
-                    index,
-                    super::super::model::Origin::AbsParameter { parameter_index: *parameter_index },
-                );
-            }
         }
         Ok(())
     }

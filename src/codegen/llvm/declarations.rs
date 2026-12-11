@@ -117,6 +117,8 @@ fn return_abi(
         .unwrap_or(value_type);
     let return_type = if hosted_entry_return {
         unsafe { llvm_sys::core::LLVMInt32TypeInContext(context) }
+    } else if return_value.passing == BackendReturnMode::View {
+        unsafe { LLVMPointerTypeInContext(context, 0) }
     } else if return_slot {
         unsafe { LLVMVoidTypeInContext(context) }
     } else {

@@ -13,7 +13,7 @@ use std::collections::HashSet;
 
 use crate::ast::{Expr, Role, Stmt, TypeName};
 
-use super::declared_parts::Gives;
+use super::conditional_reads::{is_conditional_value, observe_chosen, reads_chosen_element};
 use super::generated_locals::NormalizationContext;
 use super::nested_tries::expression_span;
 
@@ -57,24 +57,36 @@ pub(super) struct Steps<'a, 'context> {
 impl Steps<'_, '_> {
     /// Binds `value` to a new generated `erg` local and leaves the read of it.
     pub(super) fn bind(&mut self, value: &mut Expr) {
-        self.bind_as(value, None);
+        self.bind_as(value, &PartUse::Scalar(None));
     }
 
-    /// [`Steps::bind`] for a value expected at `expected`, which gives the
-    /// literals in the arms of a conditional value their type. The view that a
-    /// verb gives is observed by an `abs` local.
-    fn bind_as(&mut self, value: &mut Expr, expected: Option<&TypeName>) {
+    /// [`Steps::bind`] for a value that takes part as `part_use`. The type it
+    /// is expected at gives the literals in the arms of a conditional value
+    /// their type, and the view that a verb gives is observed by an `abs`
+    /// local, as is what a conditional chooses for a view.
+    /// REQ-VIEW-0109
+    fn bind_as(&mut self, value: &mut Expr, part_use: &PartUse) {
+        let chosen = matches!(part_use, PartUse::Participant) && is_conditional_value(value);
+        let views = chosen || self.context.declared.gives_view(value, part_use);
+        self.bind_in_role(value, part_use.expected(), views);
+    }
+
+    /// [`Steps::bind_as`] with a local that observes the value when `views`
+    /// holds, and owns it otherwise.
+    fn bind_in_role(&mut self, value: &mut Expr, expected: Option<&TypeName>, views: bool) {
         let span = expression_span(value);
         let name = self.context.generated_name();
         let mut held = std::mem::replace(value, Expr::Identifier { name: name.clone(), span });
         let mut role = Role::Erg;
-        if self.context.declared.gives(&held) == Gives::View {
+        if views {
             role = Role::Abs;
+            observe_chosen(&mut held);
             held = Expr::Borrow { expression: Box::new(held), span };
         }
         let conditional = matches!(held, Expr::If { .. } | Expr::Case { .. });
         let expected = expected.filter(|_| conditional);
         self.statements.push(Stmt::OwnerDecl {
+            origin: crate::ast::BindingOrigin::Analysis,
             role,
             name,
             ty: expected.map(TypeName::spelling),
@@ -106,7 +118,7 @@ impl Steps<'_, '_> {
                 self.settle(expression, &PartUse::Participant, changed)
             }
             _ if part.place_root().is_some() => self.settle_place(part, part_use, changed),
-            _ => self.bind_as(part, part_use.expected()),
+            _ => self.hold(part, part_use),
         }
     }
 
@@ -172,9 +184,14 @@ impl Steps<'_, '_> {
         }
     }
 
-    /// Whether each part of `expression` is bound because a later one leaves.
+    /// Whether each part of `expression` is bound because a later one leaves,
+    /// and so is a conditional value whose element an index that acts selects.
+    /// REQ-CLEAN-0091, REQ-CG-0036
     fn held_parts(&self, expression: &Expr, uses: &[PartUse]) -> Vec<bool> {
         let parts = expression.evaluated_parts();
+        if reads_chosen_element(expression) {
+            return vec![true, false];
+        }
         let last = parts.iter().rposition(|part| part.may_leave()).unwrap_or(0);
         parts
             .into_iter()
@@ -191,10 +208,8 @@ impl Steps<'_, '_> {
 
     /// Whether [`Steps::hold_owners`] makes steps of `expression`.
     pub(super) fn holds_owners(&self, expression: &Expr) -> bool {
-        expression.may_leave() && {
-            let held = self.held_parts(expression, &self.part_uses(expression));
-            self.steps_of(expression, &held).contains(&true)
-        }
+        let held = self.held_parts(expression, &self.part_uses(expression));
+        self.steps_of(expression, &held).contains(&true)
     }
 
     fn is_held(&self, part: &Expr, part_use: &PartUse) -> bool {
@@ -217,9 +232,13 @@ impl Steps<'_, '_> {
     }
 
     fn hold(&mut self, part: &mut Expr, part_use: &PartUse) {
-        match part {
-            Expr::Grouping { expression, .. } => self.hold(expression, part_use),
-            _ => self.bind_as(part, part_use.expected()),
+        match (part, part_use) {
+            (Expr::Grouping { expression, .. }, _) => self.hold(expression, part_use),
+            // The element of the value that a conditional chooses is only read.
+            (part @ (Expr::If { .. } | Expr::Case { .. }), PartUse::Base) => {
+                self.bind_in_role(part, None, true)
+            }
+            (part, _) => self.bind_as(part, part_use),
         }
     }
 

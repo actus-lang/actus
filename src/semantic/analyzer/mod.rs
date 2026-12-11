@@ -6,6 +6,7 @@ mod expressions;
 mod for_loops;
 mod lifecycle;
 mod loop_moves;
+mod loop_views;
 mod operator_validation;
 mod state;
 mod statements;
@@ -23,8 +24,9 @@ pub(crate) use expressions::{
     analysis::case_branch_type,
     rules::{cast_literal_fits, is_integer_type_name},
 };
-pub(crate) use state::{Analyzer, ScopeFrame};
+pub(in crate::semantic) use loop_views::WaitingCheck;
+pub(crate) use state::{Analyzer, BranchTail, ScopeFrame};
 pub(crate) use validation::{
-    canonical_type_name, expression_span, is_origin_return_expression, try_type_mismatch,
-    type_contains_float, type_name_text_contains_float,
+    canonical_type_name, expression_span, try_type_mismatch, type_contains_float,
+    type_name_text_contains_float,
 };

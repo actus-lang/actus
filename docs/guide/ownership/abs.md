@@ -16,15 +16,27 @@ Use `abs` for inspection, comparisons, encoding from existing data, and public
 APIs that do not need to modify or consume the input.
 
 A view can also be held by a struct, an `Option` or a `Result`. Such a value may
-be returned, or stored in a field of an `ins` parameter, only when every view in
-it comes from an `abs` parameter of the verb, as for a direct `-> abs` return
-(ADR-0021). A view of a local or of a value the verb owns is rejected with
-`E1018`. The view belongs to the place that holds the value: the source stays
+be returned only when every view in it comes from an `abs` parameter of the verb,
+as for a direct `-> abs` return (ADR-0021), or was in a value that the verb was
+given. A view of a local or of a value the verb owns is rejected with `E1018`, and
+so is any view that is stored in an `ins` parameter: the parameter goes back to
+the caller, who does not see what it holds.
+
+The view belongs to the place that holds the value: the source stays
 frozen until the end of the scope of the binding, field or element that holds
 it, and a source declared in a deeper block than that binding is rejected with
-`E1018`, because it would be released first. An `if` or `case` value holds the
-views of all its arms, and a variable bound by a `case` pattern holds the views
-of the value it matched.
+`E1018`, because it would be released first. The same holds for a source that is
+declared after a holder with a drop contract, which runs when the source has
+ended. A holder may hold what any branch, or any turn of a loop, gave it, an `if` or
+`case` value the views of all its arms, and a variable bound by a `case` pattern
+the views of the value it matched.
+
+What an `Option[abs T]` or a `Result[abs T, E]` holds is a view as well. Take it out
+with a pattern or with `?` behind `ref`:
+
+```actus
+abs page = ref find(book: abs book)?;
+```
 
 A view owns nothing, so a struct, enum, pack, array or buffer read from one of
 its fields or elements cannot be taken by value: `return parser.header;`,
@@ -99,8 +111,10 @@ verb main() {
   scope of its own that could own a fresh buffer, because the holder can be
   handed on. A fresh buffer as its value is rejected with `E1160`; bind the
   buffer to an `erg` binding first and let the field observe it.
-- The native form of a view is a header in the frame of whoever holds it; a
-  verb that returns `-> abs Buffer` fills a header that its caller provides,
+- A view of a struct, an enum, a pack or an array is the place it observes: it
+  copies nothing, whatever the size of the value is.
+- The native form of a view of a buffer is a header in the frame of whoever
+  holds it; a verb that returns `-> abs Buffer` fills a header that its caller provides,
   so a view never allocates. A view outside its buffer traps when it is made,
   with the message of `buffer[i]` outside the length.
 

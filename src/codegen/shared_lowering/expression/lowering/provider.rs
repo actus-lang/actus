@@ -43,12 +43,17 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
     }
 
     fn enter_loop(&mut self) {
-        self.loop_depth += 1;
+        self.enter_loop_body();
     }
 
     fn exit_loop(&mut self) {
-        self.loop_depth = self.loop_depth.saturating_sub(1);
+        self.exit_loop_body();
     }
+
+    fn declare_step(&mut self, name: &str) {
+        self.remember_step(name);
+    }
+
     fn value_type(&self, value: BackendValueId) -> Option<BackendValueType> {
         self.value_type(value)
     }
@@ -73,6 +78,10 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
         if let Some(BackendValueType::Aggregate { layout }) = self.value_type(value) {
             self.remember_heap_owned_aggregate(value, layout);
         }
+    }
+
+    fn observes(&self, span: SourceSpan) -> bool {
+        self.exits.is_some_and(|exits| exits.observes(span))
     }
 
     fn own_heap_block(
@@ -213,7 +222,7 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
         instructions: &mut Vec<BackendInstruction>,
     ) -> Result<(), BackendContractError> {
         let value = state::coerce_owner_value(self, value, declared_type, span, instructions)?;
-        let value = self.materialize_aggregate_assignment(value, span, instructions)?;
+        let value = heap_blocks::bound_value(self, value, span, instructions)?;
         if let Some(declared_type) = self.nominal_type(value).cloned()
             && self.layouts.layout_for(&declared_type).is_some()
         {
@@ -245,20 +254,8 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
         if self.locals.is_empty() {
             return Err(unsupported(span, "scalar assignment has no active lexical scope"));
         }
-        if self.locals.last().is_some_and(|scope| scope.contains_key(name)) {
-            let scope_index = self.locals.len() - 1;
-            self.locals[scope_index].insert(name.to_owned(), value);
-            return Ok(());
-        }
-        if let Some(scope_index) = self
-            .locals
-            .iter()
-            .enumerate()
-            .rev()
-            .skip(1)
-            .find_map(|(index, scope)| scope.contains_key(name).then_some(index))
-        {
-            self.locals[scope_index].insert(name.to_owned(), value);
+        if let Some(held) = self.locals.iter_mut().rev().find_map(|scope| scope.get_mut(name)) {
+            *held = value;
             return Ok(());
         }
         if self.parameters.contains_key(name) {
@@ -402,7 +399,8 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
     }
 
     fn call_produces_value(&self, callee: &str) -> bool {
-        self.return_types.get(callee).map_or(callee == super::super::arena::PLACE, Option::is_some)
+        let makes_value = callee == super::super::arena::PLACE || callee.starts_with("Array[");
+        self.return_types.get(callee).map_or(makes_value, Option::is_some)
     }
 
     fn lower_array_element(

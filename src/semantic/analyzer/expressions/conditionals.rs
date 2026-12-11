@@ -8,6 +8,7 @@ use crate::lexer::SourceSpan;
 use crate::semantic::analyzer::canonical_type_name;
 use crate::semantic::analyzer::validation::expression_span;
 use crate::semantic::calls::shapes::integer_literal_takes_type;
+use crate::semantic::conditional_origins::ConditionalOrigin;
 
 /// The ownership and access state of one binding at the end of a branch.
 type BranchState = (crate::semantic::state::OwnershipState, crate::semantic::state::AccessState);
@@ -67,20 +68,17 @@ impl Analyzer {
         }
         let initial_state = self.snapshot_binding_states();
         let binding_count = initial_state.len();
-        let watermark = self.next_borrow_id;
-        let then_returns = self.visit_branch_block(then_branch, returning)?;
-        if then_returns || then_branch.always_leaves() {
-            self.end_leaving_holder_borrows(watermark, then_branch.span);
-        }
-        let mut arm_views = self.block_tail_view_origins(then_branch);
+        let mut views = self.fork_held_views();
+        let (then_returns, mut origin) = self.visit_branch_block(then_branch, returning)?;
+        let leaves = then_returns || then_branch.always_leaves();
+        self.end_held_views(&mut views, leaves, then_branch.span);
         let then_state = self.snapshot_binding_prefix(binding_count);
         let else_span = else_span(then_branch, else_branch);
         self.restore_for_else(&initial_state, else_span);
-        let watermark = self.next_borrow_id;
         let else_returns = match else_branch {
             Some(IfBranch::Block(block)) => {
-                let returns = self.visit_branch_block(block, returning)?;
-                arm_views.extend(self.block_tail_view_origins(block));
+                let (returns, yields) = self.visit_branch_block(block, returning)?;
+                origin = origin.with(yields);
                 returns
             }
             Some(IfBranch::ElseIf(nested)) => {
@@ -88,15 +86,15 @@ impl Analyzer {
                     self.returned_arms = Some(expression_span(nested));
                 }
                 self.visit_consumed_expression(nested)?;
-                arm_views.extend(self.value_view_origins(nested));
+                origin = origin.with(self.conditional_origin(expression_span(nested)));
                 returning
             }
             None => false,
         };
-        if else_returns || else_branch.is_some_and(IfBranch::always_leaves) {
-            self.end_leaving_holder_borrows(watermark, else_span);
-        }
-        self.record_conditional_views(expression_span(expression), arm_views);
+        let leaves = else_returns || else_branch.is_some_and(IfBranch::always_leaves);
+        self.end_held_views(&mut views, leaves, else_span);
+        self.join_held_views(views);
+        self.record_conditional_origin(expression_span(expression), origin);
         let else_state = self.snapshot_binding_prefix(binding_count);
         self.join_if_states(
             &initial_state,
@@ -119,7 +117,9 @@ impl Analyzer {
         right: &Expr,
     ) -> Result<(), SemanticError> {
         let skipped = self.snapshot_binding_states();
+        let views = self.fork_held_views();
         self.visit_consumed_expression(right)?;
+        self.join_skipped_views(views);
         let acted = self.snapshot_binding_prefix(skipped.len());
         self.reject_conditional_release(&skipped, &acted, expression_span(right))
     }
@@ -190,14 +190,14 @@ impl Analyzer {
     /// the span of the block, unless the verb returns a value and the
     /// branch's value is itself a returned `case` or `if`, whose arms get
     /// theirs. Returns whether the branch left the verb that way, so that it
-    /// takes no part in the join after the `if`.
+    /// takes no part in the join after the `if`, and what its value observes.
     /// REQ-CLEAN-0003: the branch is a scope of its own. REQ-OWN-0017: the value of the branch
     /// moves out before the branch releases its owners.
     fn visit_branch_block(
         &mut self,
         block: &crate::ast::Block,
         returning: bool,
-    ) -> Result<bool, SemanticError> {
+    ) -> Result<(bool, ConditionalOrigin), SemanticError> {
         self.enter_scope(block.span);
         let tail = block.statements.last();
         let nested = returning
@@ -230,8 +230,12 @@ impl Analyzer {
         if leaves && !nested {
             self.plan_return_unwind(block.span);
         }
-        self.leave_branch_scope();
-        Ok(leaves)
+        let origin = self.block_origin(block)?;
+        self.leave_branch_scope(match tail {
+            Some(Stmt::Expression { expression, .. }) => Some(expression),
+            _ => None,
+        });
+        Ok((leaves, origin))
     }
 
     /// Starts the path of the `else` part of an `if` from the state before

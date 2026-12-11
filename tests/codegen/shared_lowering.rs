@@ -198,13 +198,13 @@ fn derives_nested_struct_layouts_in_the_neutral_signature_contract() {
     assert!(matches!(
         parameter.ty,
         actus::codegen::BackendValueType::Aggregate {
-            layout: actus::codegen::BackendLayout { size: 24, alignment: 8 }
+            layout: actus::codegen::BackendLayout { size: 40, alignment: 8 }
         }
     ));
     assert!(matches!(
         parameter.passing,
         actus::codegen::BackendPassingMode::Indirect {
-            layout: actus::codegen::BackendLayout { size: 24, alignment: 8 }
+            layout: actus::codegen::BackendLayout { size: 40, alignment: 8 }
         }
     ));
 }

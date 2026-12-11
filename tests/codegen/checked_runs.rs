@@ -31,6 +31,8 @@ fn execute(binary: &Path) -> Output {
     }
     Command::new("valgrind")
         .args(["--error-exitcode=99", "--leak-check=full", "--errors-for-leak-kinds=definite"])
+        // A value of 64 KiB or more in a frame is no switch of the stack.
+        .arg("--max-stackframe=100000000")
         .arg(binary)
         .output()
         .expect("start valgrind")

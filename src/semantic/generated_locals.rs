@@ -1,7 +1,8 @@
 use std::collections::{HashMap, HashSet};
 
-use crate::ast::{Argument, Block, Expr, IfBranch, Param, Role, Stmt, TopLevelDecl, TypeName};
-use crate::lexer::SourceSpan;
+use crate::ast::{
+    Argument, BindingOrigin, Block, Expr, IfBranch, Param, Role, Stmt, TopLevelDecl, TypeName,
+};
 use crate::parser::expression_span;
 
 use super::declared_parts::DeclaredParts;
@@ -15,13 +16,6 @@ struct ParameterSpec {
 }
 
 type SignatureMap = HashMap<String, Vec<ParameterSpec>>;
-
-/// Whether a binding of `initializer` declared at `span` is a generated local:
-/// it is declared at the span of the expression it holds, and a declaration
-/// that the program writes is wider.
-pub(super) fn is_generated_declaration(initializer: &Expr, span: SourceSpan) -> bool {
-    expression_span(initializer) == span
-}
 
 pub(super) struct NormalizationContext<'a> {
     signatures: &'a SignatureMap,
@@ -60,9 +54,7 @@ impl NormalizationContext<'_> {
     /// Records the local that `statement` declares when an earlier
     /// normalization generated it.
     fn record_generated_local(&mut self, statement: &Stmt) {
-        if let Stmt::OwnerDecl { name, initializer, span, .. } = statement
-            && is_generated_declaration(initializer, *span)
-        {
+        if let Stmt::OwnerDecl { origin: BindingOrigin::Analysis, name, .. } = statement {
             self.generated.insert(name.clone());
         }
     }
@@ -75,6 +67,7 @@ pub(crate) fn normalize_program(program: &crate::ast::Program) -> crate::ast::Pr
     let mut normalized = program.clone();
     super::parentheses::remove_parentheses(&mut normalized);
     super::conditional_reads::distribute_reads(&mut normalized);
+    normalized.rewrite(&mut super::conditional_reads::ObservedParts { declared: &declared });
     let mut context = NormalizationContext {
         signatures: &signatures,
         constants: &constants,
@@ -347,6 +340,7 @@ fn materialize_arguments(
         let initializer = argument.expression.clone();
         let span = expression_span(&initializer);
         prefix.push(Stmt::OwnerDecl {
+            origin: BindingOrigin::Analysis,
             role: Role::Erg,
             name: name.clone(),
             ty: Some(parameter.ty.clone()),

@@ -394,7 +394,8 @@ impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
         if let Some(first) = arm_values.first() {
             self.provider.copy_value_metadata(*first, result);
         }
-        if arm_values.iter().all(|value| self.provider.owns_heap_block(*value)) {
+        let observes = self.provider.observes(span);
+        if !observes && arm_values.iter().all(|value| self.provider.owns_heap_block(*value)) {
             self.provider.remember_owned_heap_block(result);
         }
         result
@@ -406,14 +407,16 @@ impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
 /// result in the return slot, a parameter) copies it into a new block at the
 /// end of its arm, so the merge owns a block on every path and the block an
 /// arm handed over is never left behind. Arms none of which owns a block are
-/// left as they are: an owner that takes the merge copies it once.
-/// REQ-CG-0028, REQ-CG-0026
+/// left as they are: an owner that takes the merge copies it once. The arms of
+/// a view hand over nothing: each is the place that it observes.
+/// REQ-CG-0028, REQ-CG-0026, REQ-CG-0043
 pub(super) fn hand_over_arm_blocks<P: super::BackendExpressionProvider + ?Sized>(
     provider: &mut P,
     arms: Vec<(&mut Vec<BackendInstruction>, &mut BackendValueId)>,
     span: SourceSpan,
 ) {
-    if !arms.iter().any(|(_, value)| provider.owns_heap_block(**value)) {
+    let owns = |(_, value): &(_, &mut BackendValueId)| provider.owns_heap_block(**value);
+    if provider.observes(span) || !arms.iter().any(owns) {
         return;
     }
     for (instructions, value) in arms {

@@ -56,10 +56,10 @@ internal compiler error rather than raw `Debug` output.
 
 Compatible — bug fix. Programs that already build retain their behavior.
 Programs that already fail during build may now be rejected earlier by
-`check`, with the correct source path and diagnostic. Span-based internal
-synthetic names such as `__try_payload_*` and `__nested_if_*` change when
-their source offsets become session-global; the internal unit ABI is not
-stable during alpha (`docs/release/versioning.md`).
+`check`, with the correct source path and diagnostic. The names of the
+bindings that the compiler makes hold a span, so they change when source
+offsets become session-global; the internal unit ABI is not stable during
+alpha (`docs/release/versioning.md`).
 
 ## Alternatives
 

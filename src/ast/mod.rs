@@ -40,6 +40,6 @@ pub use language_types::LanguageEnum;
 pub use pattern::{LiteralPattern, NamedPattern, Pattern, PatternBinding, VariantPayload};
 pub use registry::RegistryStatus;
 pub(crate) use rewriting::Rewriting;
-pub use stmt::{Block, CompoundAssignmentOp, ForBinding, Place, Stmt};
+pub use stmt::{BindingOrigin, Block, CompoundAssignmentOp, ForBinding, Place, Stmt};
 pub use types::{BuiltinType, BuiltinTypeSpec, PrimitiveType, lookup_builtin_type, primitive_type};
 pub use written_value::WrittenValue;

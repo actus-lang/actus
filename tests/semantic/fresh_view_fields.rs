@@ -13,6 +13,9 @@ enum Slot { Kept(abs Buffer), Empty, } enum Named { Kept { b: abs Buffer }, Empt
 struct Factory { size: Int, } \
 role Maker { verb produce(abs self: Self) -> Buffer; } \
 perform Maker for Factory { verb produce(abs self: Factory) -> Buffer { return Buffer[2]; } } \
+struct Row { erg slots: Array[Buffer, 2], count: Int, v: Own, } \
+verb row() -> Row { return Row { slots: Array[Buffer, 2](), count: 1, v: made(), }; } \
+verb made() -> Own { return Own { b: make(), }; } \
 verb make() -> Buffer { return Buffer[3]; } \
 verb make_result() -> Result[Buffer, Int] { return Ok(Buffer[2]); } \
 verb measure(dat held: Held) -> Int { return buffer_length(buffer: abs held.b); } ";
@@ -66,6 +69,13 @@ fn a_value_that_makes_a_fresh_owner_is_rejected_in_an_abs_field() {
             "erg outer = OuterOwn { h: Own { b: make(), }, };",
             "the `abs` field `h` of `OuterOwn`",
             "the `Own` literal",
+        ),
+        ("field of a call result", "erg held = Held { b: made().b, };", field_b, "`made().b`"),
+        (
+            "element of a call result",
+            "erg held = Held { b: ref row().slots[1], };",
+            field_b,
+            "`row().slots[1]`",
         ),
         (
             "generic field",
@@ -191,4 +201,78 @@ fn a_returned_holder_of_a_fresh_owner_keeps_the_escaping_view_error() {
     )
     .expect_err("a holder of a fresh owner inside a returned value");
     assert!(matches!(error.kind, SemanticErrorKind::FreshOwnerInViewField(_)), "{error:?}");
+}
+
+/// An `abs` binding holds what could leave the value that nothing holds: an `erg` field, and
+/// neither an element nor a value field. Nothing would release what it observed otherwise.
+///
+/// REQ-CLEAN-0090, REQ-CLEAN-0082
+#[test]
+fn an_abs_binding_holds_only_a_field_that_can_leave() {
+    for body in [
+        "abs b = ref made().b; println(int: buffer_length(buffer: abs b));",
+        "abs s = ref row().slots; println(int: buffer_length(buffer: abs s[0]));",
+        "abs number = ref row().count; println(int: number);",
+    ] {
+        analyze_body(body).unwrap_or_else(|error| panic!("{body}: {error:?}"));
+    }
+    let element = analyze_body("abs b = ref row().slots[1];").expect_err("an element").kind;
+    assert!(
+        matches!(&element, SemanticErrorKind::MoveOutOfElement(path, _) if path == "row().slots[1]"),
+        "{element:?}"
+    );
+    let arm = "abs b = ref if c { make() } else { row().slots[1] };";
+    let arm = analyze_body(arm).expect_err("an element in an arm").kind;
+    assert!(matches!(arm, SemanticErrorKind::MoveOutOfElement(..)), "{arm:?}");
+    let value = analyze_body("abs v = ref row().v;").expect_err("a value field").kind;
+    assert!(matches!(value, SemanticErrorKind::MoveOutOfValueField(_)), "{value:?}");
+}
+
+/// A conditional that is given to a view lends the owner that its arm names.
+/// REQ-VIEW-0109, REQ-VIEW-0098
+#[test]
+fn a_conditional_lends_the_owners_it_names_to_a_view() {
+    let owners = "erg p = made(); erg q = made();";
+    let chosen = "if c { p } else { q }";
+    for (label, body) in [
+        (
+            "field",
+            format!(
+                "{owners} erg h = OuterOwn {{ h: {chosen}, }}; erg x = buffer_length(buffer: abs h.h.b); abs y = ref p.b;"
+            ),
+        ),
+        (
+            "arm that leaves",
+            format!(
+                "{owners} erg h = OuterOwn {{ h: if c {{ p }} else {{ return; }}, }}; erg x = buffer_length(buffer: abs h.h.b);"
+            ),
+        ),
+        (
+            "same owner",
+            format!(
+                "{owners} {{ erg h = OuterOwn {{ h: if c {{ p }} else {{ p }}, }}; erg x = buffer_length(buffer: abs h.h.b); }} p = made();"
+            ),
+        ),
+        (
+            "payload",
+            format!(
+                "{owners} {{ erg h = Option[abs Own].Some({chosen}); erg x = case abs h {{ Option.Some(y) => buffer_length(buffer: abs y.b), Option.None => 0, }}; }} p = made();"
+            ),
+        ),
+    ] {
+        analyze_body(&body).unwrap_or_else(|error| panic!("{label}: {error:?}"));
+    }
+    for (label, change, code) in
+        [("handed over", "erg x = p;", "MoveFrozen"), ("replaced", "q = made();", "MutateFrozen")]
+    {
+        let body = format!("{owners} erg h = OuterOwn {{ h: {chosen}, }}; {change}");
+        let error = analyze_body(&body).expect_err(label);
+        assert!(format!("{error:?}").contains(code), "{label}: {error:?}");
+    }
+    assert_rejected(&[(
+        "one arm makes an owner",
+        "erg p = made(); erg h = OuterOwn { h: if c { p } else { made() }, };",
+        "the `abs` field `h` of `OuterOwn`",
+        "the call to `made`",
+    )]);
 }

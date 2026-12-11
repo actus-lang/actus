@@ -1,6 +1,6 @@
 use crate::ast::{
-    BinaryOp, Block, EnumDef, EnumPayload, EnumVariant, Expr, GenericParam, IfBranch, PackStorage,
-    Param, Place, Program, ReturnAccess, ReturnType, Role, SerializeDecl, Stmt, StructFieldInit,
+    BinaryOp, Block, EnumDef, EnumPayload, EnumVariant, Expr, GenericParam, PackStorage, Param,
+    Place, Program, ReturnAccess, ReturnType, Role, SerializeDecl, Stmt, StructFieldInit,
     TopLevelDecl, TypeName, VerbDecl,
 };
 use crate::lexer::SourceSpan;
@@ -106,7 +106,7 @@ fn generated_encoder(
     let return_type = result_type("u32", span);
     let mut statements = Vec::new();
     for index in 0..capacity {
-        statements.push(append_guard(index, span));
+        statements.push(append_guard(index, statement_span(span, statements.len())));
     }
     statements.push(Stmt::Return {
         value: Some(result_ok(&type_name("u32", span), integer(capacity, Some("u32"), span), span)),
@@ -150,8 +150,8 @@ fn generated_decoder(
 ) -> VerbDecl {
     let mut statements =
         decoder_prefix(source_type, contract.source_type.resolved_identity(), capacity, span);
-    statements.push(version_guard(contract, span));
-    statements.push(checksum_guard(contract, span));
+    statements.push(version_guard(contract, statement_span(span, statements.len())));
+    statements.push(checksum_guard(contract, statement_span(span, statements.len())));
     append_decoder_assignments(&mut statements, capacity, span);
     statements.push(Stmt::Return {
         value: Some(short_result_constructor("Ok", identifier("decoded", span), span)),
@@ -204,9 +204,11 @@ fn decoder_prefix(
     source_type: &str,
     source_identity: Option<&crate::ast::DeclarationIdentity>,
     capacity: u64,
-    span: SourceSpan,
+    contract_span: SourceSpan,
 ) -> Vec<Stmt> {
+    let span = statement_span(contract_span, 0);
     let mut statements = vec![Stmt::OwnerDecl {
+        origin: crate::ast::BindingOrigin::Written,
         role: Role::Erg,
         name: "input_length".to_owned(),
         ty: Some("Int".to_owned()),
@@ -220,6 +222,7 @@ fn decoder_prefix(
         },
         span,
     }];
+    let span = statement_span(contract_span, statements.len());
     statements.push(Stmt::If {
         condition: Expr::Binary {
             left: Box::new(identifier("input_length", span)),
@@ -232,7 +235,7 @@ fn decoder_prefix(
                 value: Some(result_err(
                     &type_name_with_identity(source_type, source_identity, span),
                     "InvalidLayout",
-                    synthetic_span(span, 2),
+                    span,
                 )),
                 span,
             }],
@@ -241,12 +244,15 @@ fn decoder_prefix(
         else_branch: None,
         span,
     });
+    let span = statement_span(contract_span, statements.len());
+    let spans = (span, SourceSpan::new(span.end, span.end));
     statements.push(Stmt::OwnerDecl {
+        origin: crate::ast::BindingOrigin::Written,
         role: Role::Erg,
         name: "decoded".to_owned(),
         ty: None,
         resolved_type: None,
-        initializer: pack_zero_value(source_type, source_identity, capacity, span),
+        initializer: pack_zero_value(source_type, source_identity, capacity, spans),
         span,
     });
     statements
@@ -270,11 +276,7 @@ fn version_guard(contract: &SerializeDecl, span: SourceSpan) -> Stmt {
         },
         then_branch: Block {
             statements: vec![Stmt::Return {
-                value: Some(result_err(
-                    &contract.source_type,
-                    "InvalidVersion",
-                    synthetic_span(span, 3),
-                )),
+                value: Some(result_err(&contract.source_type, "InvalidVersion", span)),
                 span,
             }],
             span,
@@ -304,11 +306,7 @@ fn checksum_guard(contract: &SerializeDecl, span: SourceSpan) -> Stmt {
         },
         then_branch: Block {
             statements: vec![Stmt::Return {
-                value: Some(result_err(
-                    &contract.source_type,
-                    "InvalidChecksum",
-                    synthetic_span(span, 4),
-                )),
+                value: Some(result_err(&contract.source_type, "InvalidChecksum", span)),
                 span,
             }],
             span,
@@ -342,8 +340,9 @@ fn cast_u16(expression: Expr, span: SourceSpan) -> Expr {
     Expr::Cast { expression: Box::new(expression), target: type_name("u16", span), span }
 }
 
-fn append_decoder_assignments(statements: &mut Vec<Stmt>, capacity: u64, span: SourceSpan) {
+fn append_decoder_assignments(statements: &mut Vec<Stmt>, capacity: u64, contract: SourceSpan) {
     for index in 0..capacity {
+        let span = statement_span(contract, statements.len());
         statements.push(Stmt::Assignment {
             target: Place::Index {
                 target: Box::new(Place::Field {
@@ -380,22 +379,18 @@ fn append_guard(index: u64, span: SourceSpan) -> Stmt {
                 target: TypeName::builtin("u8", Vec::new(), None, span),
                 span,
             }),
-            operator: BinaryOp::Equals,
-            right: Box::new(Expr::Integer {
-                value: "1".to_owned(),
-                suffix: Some("u8".to_owned()),
-                span,
-            }),
+            operator: BinaryOp::NotEquals,
+            right: Box::new(integer(1, Some("u8"), span)),
             span,
         },
-        then_branch: Block { statements: Vec::new(), span },
-        else_branch: Some(IfBranch::Block(Block {
+        then_branch: Block {
             statements: vec![Stmt::Return {
                 value: Some(result_err(&type_name("u32", span), "BufferTooSmall", span)),
                 span,
             }],
             span,
-        })),
+        },
+        else_branch: None,
         span,
     }
 }
@@ -425,7 +420,7 @@ fn pack_zero_value(
     source_type: &str,
     source_identity: Option<&crate::ast::DeclarationIdentity>,
     capacity: u64,
-    span: SourceSpan,
+    (span, storage_span): (SourceSpan, SourceSpan),
 ) -> Expr {
     Expr::StructLit {
         name: source_type.to_owned(),
@@ -446,7 +441,7 @@ fn pack_zero_value(
                 )),
                 generic_arguments: Vec::new(),
                 arguments: Vec::new(),
-                span,
+                span: storage_span,
             },
             span,
         }],
@@ -478,7 +473,7 @@ fn short_result_constructor(method: &str, value: Expr, span: SourceSpan) -> Expr
         resolved_type: None,
         generic_arguments: Vec::new(),
         arguments: vec![inferred_argument(value)],
-        span: synthetic_span(span, 1),
+        span,
     }
 }
 

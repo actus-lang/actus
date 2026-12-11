@@ -60,8 +60,9 @@ fn check_rejects_returning_a_view_of_a_local_inside_an_aggregate() {
     }
 }
 
+/// REQ-VIEW-0104
 #[test]
-fn check_rejects_storing_a_view_of_a_local_through_an_ins_parameter() {
+fn check_rejects_storing_a_view_through_an_ins_parameter() {
     for (label, declarations) in [
         (
             "field",
@@ -70,6 +71,10 @@ fn check_rejects_storing_a_view_of_a_local_through_an_ins_parameter() {
         (
             "binding",
             "verb f(ins out: Holder) { erg buf: Buffer = Buffer[4]; erg h = Hv { b: buf, }; out.kept = h; }",
+        ),
+        (
+            "a participant of the call",
+            "verb f(ins out: Holder, abs src: Buffer) { out.kept = Hv { b: src, }; }",
         ),
     ] {
         let output =
@@ -89,7 +94,6 @@ fn check_accepts_views_of_abs_parameters_and_views_that_stay_in_the_verb() {
             "result",
             "verb f(abs src: Buffer) -> Result[Hv, Int] { return Result[Hv, Int].Ok(Hv { b: src, }); }",
         ),
-        ("ins-store", "verb f(ins out: Holder, abs src: Buffer) { out.kept = Hv { b: src, }; }"),
         (
             "dat-parameter",
             "verb sink(dat held: Hv) { } verb f() { erg buf: Buffer = Buffer[4]; erg h = Hv { b: buf, }; sink(held: dat h); }",

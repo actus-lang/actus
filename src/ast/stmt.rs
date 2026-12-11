@@ -101,9 +101,23 @@ impl Place {
     }
 }
 
+/// Who declares a binding.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BindingOrigin {
+    /// The program.
+    Written,
+    /// The analysis, for a part of a statement that becomes a step of its own. It tracks the
+    /// binding like a written one.
+    Analysis,
+    /// The lowering, for a part of a statement that it evaluates first. The analysis does not
+    /// know the binding.
+    Lowering,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Stmt {
     OwnerDecl {
+        origin: BindingOrigin,
         role: Role,
         name: String,
         ty: Option<String>,

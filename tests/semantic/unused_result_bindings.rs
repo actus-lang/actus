@@ -47,6 +47,13 @@ fn an_unused_result_binding_is_rejected_with_a_builtin_reason() {
     assert!(message.contains("a `Result` carries an error that must be handled"), "{message}");
 }
 
+/// REQ-TYPE-0023, REQ-OWN-0066
+#[test]
+fn the_name_of_a_binding_does_not_say_who_declares_it() {
+    let error = rejected("erg __actus_generated_0 = parse(x: dat 1);");
+    assert_unused_binding(&error, UnhandledCarrier::Result, "__actus_generated_0");
+}
+
 /// REQ-TYPE-0023, BUG-0155
 #[test]
 fn an_unused_option_binding_is_rejected() {

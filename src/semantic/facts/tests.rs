@@ -101,6 +101,14 @@ fn compiler_generated_bindings_are_excluded() {
     assert!(facts.bindings.iter().all(|fact| !fact.name.starts_with("__actus_generated_")));
 }
 
+/// REQ-OWN-0066
+#[test]
+fn a_binding_that_the_program_declares_is_a_fact_whatever_its_name() {
+    let facts =
+        collect("verb main() -> Int { erg __actus_generated_9 = 4; return __actus_generated_9; }");
+    assert!(facts.bindings.iter().any(|fact| fact.name == "__actus_generated_9"));
+}
+
 #[test]
 fn declarations_report_activity_for_the_target() {
     let facts = collect(

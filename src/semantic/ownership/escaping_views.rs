@@ -1,162 +1,130 @@
-use crate::ast::{Argument, EnumPayload, Expr, Role, StructFieldRole, TypeName};
+use std::collections::HashSet;
 
-use crate::semantic::analyzer::{Analyzer, expression_span};
+use crate::ast::{Argument, EnumPayload, Expr, Role, StructField, StructFieldRole, TypeName};
+
+use crate::semantic::TypeSubstitution;
+use crate::semantic::analyzer::{Analyzer, WaitingCheck, expression_span};
 use crate::semantic::errors::SemanticError;
-use crate::semantic::model::{Origin, OriginRoot};
-
-/// Nesting depth at which a recursive declaration is assumed not to hold a
-/// view, so a self-referential struct or enum cannot loop forever.
-const VIEW_SEARCH_DEPTH: usize = 8;
+use crate::semantic::origins::{Origin, OriginRoot};
+use crate::semantic::ownership::path_prefix;
+use crate::semantic::ownership::resources::enum_payload_types;
 
 impl Analyzer {
-    /// Whether a value of this type can hold a view: a struct with an `abs`
-    /// field, an enum or generic instance with an `abs` payload or argument
-    /// (ADR-0046 2.3), or an aggregate that contains one.
+    /// Whether a value of this type can hold a view: it is a view itself (`abs T`), or a part of
+    /// it, at any depth, is one (ADR-0046 2.3).
+    /// REQ-VIEW-0103
     pub(in crate::semantic) fn type_holds_view(&self, type_name: &TypeName) -> bool {
-        self.type_holds_view_within(type_name, 0)
-    }
-
-    fn type_holds_view_within(&self, type_name: &TypeName, depth: usize) -> bool {
-        if depth > VIEW_SEARCH_DEPTH {
-            return false;
-        }
-        if type_name.arguments.iter().any(|argument| {
-            argument.reference_role == Some(Role::Abs)
-                || self.type_holds_view_within(argument, depth + 1)
-        }) {
-            return true;
-        }
-        if let Some(definition) = self.struct_types.get(&type_name.name) {
-            return definition.fields.iter().any(|field| {
-                field.role == StructFieldRole::Abs
-                    || field.ty.reference_role == Some(Role::Abs)
-                    || self.type_holds_view_within(&field.ty, depth + 1)
-            });
-        }
-        let Some(definition) = self.enum_types.get(&type_name.name) else { return false };
-        definition.variants.iter().any(|variant| match &variant.payload {
-            EnumPayload::Unit => false,
-            EnumPayload::Tuple(types) => {
-                types.iter().any(|ty| self.type_holds_view_within(ty, depth + 1))
-            }
-            EnumPayload::Struct(fields) => {
-                fields.iter().any(|field| self.type_holds_view_within(&field.ty, depth + 1))
-            }
+        self.some_part(type_name, &mut HashSet::new(), &|part| {
+            part.reference_role.is_some()
+                || self.struct_types.get(&part.name).is_some_and(|definition| {
+                    definition.fields.iter().any(|field| is_view_field(&field.role))
+                })
         })
     }
 
-    /// The origin of every view that the value of an expression holds: the
-    /// `abs` fields of a struct literal, the `abs` payload of an enum
-    /// constructor, the views a binding or a field of it was built with, and
-    /// the views that a call's arguments put into its result, and the views of
-    /// every arm of an `if` or `case`. A struct or enum that is moved into
-    /// another carries its views along.
-    pub(in crate::semantic) fn value_view_origins(&self, expression: &Expr) -> Vec<Origin> {
-        match expression {
-            Expr::Grouping { expression, .. }
-            | Expr::Borrow { expression, .. }
-            | Expr::Try { expression, .. } => self.value_view_origins(expression),
-            Expr::Identifier { .. } => self.held_views_of(expression),
-            Expr::FieldAccess { .. } | Expr::Index { .. } => {
-                if self.resolved_type_name(expression).is_some_and(|ty| self.type_holds_view(&ty)) {
-                    self.held_views_of(expression)
-                } else {
-                    Vec::new()
+    /// Whether the release of a value of this type runs a drop contract that can reach a view. A
+    /// view that the value holds is released by its owner.
+    /// REQ-VIEW-0105
+    pub(in crate::semantic) fn release_acts(&self, type_name: &TypeName) -> bool {
+        let contracts = self.drop_types.iter().map(|name| name.split('[').next().unwrap_or(name));
+        let contracts = contracts.collect::<HashSet<_>>();
+        self.some_part(type_name, &mut HashSet::new(), &|part| {
+            part.reference_role.is_none()
+                && contracts.contains(part.name.as_str())
+                && self.type_holds_view(part)
+        })
+    }
+
+    /// Whether a value of the type `holder` may hold a view of a place of a value of the type
+    /// `owner`: a view in it is of a type that the owner owns.
+    /// REQ-VIEW-0104, REQ-VIEW-0114
+    pub(in crate::semantic) fn may_view(&self, holder: &TypeName, owner: &TypeName) -> bool {
+        let (viewed, _) = self.viewed_and_owned(holder);
+        let (_, owned) = self.viewed_and_owned(owner);
+        viewed.iter().any(|view| owned.iter().any(|place| self.may_be_one_type(view, place)))
+    }
+
+    /// The types that the views in a value of `type_name` are of, and the types that it owns.
+    fn viewed_and_owned(&self, type_name: &TypeName) -> (HashSet<TypeName>, HashSet<TypeName>) {
+        let (mut viewed, mut owned) = (HashSet::new(), HashSet::new());
+        let mut parts = vec![type_name.clone()];
+        while let Some(part) = parts.pop() {
+            if part.reference_role.is_some() {
+                viewed.insert(TypeName { reference_role: None, ..part });
+            } else if owned.insert(part.clone()) {
+                parts.extend(self.parts_of(&part));
+            }
+        }
+        (viewed, owned)
+    }
+
+    /// The types of the parts of a value of `type_name`; the type of a view has its role.
+    fn parts_of(&self, type_name: &TypeName) -> Vec<TypeName> {
+        let (name, arguments) = (type_name.name.as_str(), &type_name.arguments);
+        let (parameters, parts): (_, Vec<TypeName>) =
+            if let Some(definition) = self.struct_types.get(name) {
+                let part = |field: &StructField| match is_view_field(&field.role) {
+                    true => TypeName { reference_role: Some(Role::Abs), ..field.ty.clone() },
+                    false => field.ty.clone(),
+                };
+                (&definition.generic_parameters, definition.fields.iter().map(part).collect())
+            } else if let Some(definition) = self.enum_types.get(name) {
+                let payloads = enum_payload_types(&definition.variants);
+                (&definition.generic_parameters, payloads.into_iter().cloned().collect())
+            } else {
+                return arguments.clone();
+            };
+        let given = TypeSubstitution::for_type(name, parameters, arguments, type_name.span)
+            .expect("the arguments of a type that was accepted fit its parameters");
+        parts.iter().map(|part| given.apply(part)).collect()
+    }
+
+    /// Whether `one` and `other` name one type, or may where the type parameters of the verb are
+    /// given their types.
+    fn may_be_one_type(&self, one: &TypeName, other: &TypeName) -> bool {
+        let given = |parameter: &TypeName, ty: &TypeName| {
+            self.is_participant_parameter(&parameter.name)
+                && !self.type_is_scalar(ty)
+                && !mentions(ty, &parameter.name)
+        };
+        one.name == other.name || given(one, other) || given(other, one)
+    }
+
+    /// Whether `found` holds for `type_name` or for a part that a value of it owns, at any depth.
+    /// The parts of a declaration are searched once.
+    fn some_part<'a>(
+        &'a self,
+        type_name: &'a TypeName,
+        searched: &mut HashSet<&'a str>,
+        found: &dyn Fn(&TypeName) -> bool,
+    ) -> bool {
+        if found(type_name) {
+            return true;
+        }
+        if type_name.reference_role.is_some() {
+            return false;
+        }
+        let mut parts = type_name.arguments.iter().collect::<Vec<_>>();
+        if let Some((name, definition)) = self.struct_types.get_key_value(&type_name.name)
+            && searched.insert(name)
+        {
+            let owned = definition.fields.iter().filter(|field| !is_view_field(&field.role));
+            parts.extend(owned.map(|field| &field.ty));
+        }
+        if let Some((name, definition)) = self.enum_types.get_key_value(&type_name.name)
+            && searched.insert(name)
+        {
+            for variant in &definition.variants {
+                match &variant.payload {
+                    EnumPayload::Unit => {}
+                    EnumPayload::Tuple(types) => parts.extend(types),
+                    EnumPayload::Struct(fields) => {
+                        parts.extend(fields.iter().map(|field| &field.ty))
+                    }
                 }
             }
-            Expr::StructLit { name, fields, .. } => fields
-                .iter()
-                .flat_map(|initializer| {
-                    let is_view = self
-                        .struct_field(name, &initializer.name)
-                        .is_some_and(|field| field.role == StructFieldRole::Abs);
-                    if is_view {
-                        self.view_source_origins(&initializer.value)
-                    } else {
-                        self.value_view_origins(&initializer.value)
-                    }
-                })
-                .collect(),
-            Expr::Constructor { enum_type, variant, arguments, .. } => {
-                let enum_name = enum_type.name.clone();
-                let stores_views = self.resolved_type_name(expression).is_some_and(|ty| {
-                    ty.arguments.iter().any(|a| a.reference_role == Some(Role::Abs))
-                });
-                arguments
-                    .iter()
-                    .enumerate()
-                    .flat_map(|(position, argument)| {
-                        if stores_views
-                            || self.variant_slot_is_view(&enum_name, variant, position, argument)
-                        {
-                            self.view_source_origins(&argument.expression)
-                        } else {
-                            self.value_view_origins(&argument.expression)
-                        }
-                    })
-                    .collect()
-            }
-            Expr::If { span, .. } | Expr::Case { span, .. } => self.conditional_views(*span),
-            Expr::Call { callee, arguments, .. } => {
-                self.call_view_origins(expression, callee, arguments)
-            }
-            _ => Vec::new(),
         }
-    }
-
-    /// Whether the payload slot that a constructor argument fills is declared
-    /// `abs` in the user enum, by position or by field name (REQ-VIEW-0018).
-    fn variant_slot_is_view(
-        &self,
-        enum_name: &str,
-        variant: &str,
-        position: usize,
-        argument: &Argument,
-    ) -> bool {
-        let Some(definition) = self.enum_types.get(enum_name) else { return false };
-        let Some(found) = definition.variants.iter().find(|found| found.name == variant) else {
-            return false;
-        };
-        let slot = match &found.payload {
-            EnumPayload::Unit => None,
-            EnumPayload::Tuple(types) => types.get(position),
-            EnumPayload::Struct(fields) => fields
-                .iter()
-                .find(|field| argument.name.as_ref() == Some(&field.name))
-                .map(|field| &field.ty),
-        };
-        slot.is_some_and(|ty| ty.reference_role == Some(Role::Abs))
-    }
-
-    fn held_views_of(&self, expression: &Expr) -> Vec<Origin> {
-        self.root_binding_index(expression)
-            .and_then(|index| self.binding_held_views.get(&index))
-            .cloned()
-            .unwrap_or_default()
-    }
-
-    /// The views a call puts into its result when the result can hold one: a
-    /// view of every argument given as `abs`, and the views of every
-    /// aggregate moved in.
-    fn call_view_origins(&self, call: &Expr, callee: &str, arguments: &[Argument]) -> Vec<Origin> {
-        let Some(signature) = self.signatures.get(callee) else { return Vec::new() };
-        if signature.return_access == Some(crate::ast::ReturnAccess::Abs)
-            || !self.resolved_type_name(call).is_some_and(|ty| self.type_holds_view(&ty))
-        {
-            return Vec::new();
-        }
-        let argument_origins = arguments.iter().enumerate().flat_map(|(position, argument)| {
-            let declared = signature.params.iter().enumerate().find(|(slot, (name, _, _))| {
-                argument.name.as_ref().map_or(*slot == position, |given| given == name)
-            });
-            let role = argument.role.clone().or(declared.map(|(_, (_, role, _))| role.clone()));
-            if role == Some(Role::Abs) {
-                self.view_source_origins(&argument.expression)
-            } else {
-                self.value_view_origins(&argument.expression)
-            }
-        });
-        argument_origins.collect()
+        parts.into_iter().any(|part| self.some_part(part, searched, found))
     }
 
     /// Freezes the sources of a call whose result can hold a view of them
@@ -194,65 +162,104 @@ impl Analyzer {
         Ok(())
     }
 
-    /// The origin of the view that an `abs` slot takes of a source. A constant
-    /// is static and a view that has no tracked origin comes from a scalar
-    /// `abs` parameter; every other source with no `abs` parameter origin is
-    /// reported as `Unknown`, which a returned value cannot hold.
-    fn view_source_origins(&self, source: &Expr) -> Vec<Origin> {
-        let source = match source {
-            Expr::Borrow { expression, .. } | Expr::Grouping { expression, .. } => expression,
-            other => other,
+    /// A value that leaves the verb may hold only views of what the caller knows: of the verb's
+    /// own `abs` parameters, and of what a participant that the caller lent or handed over holds
+    /// (ADR-0021, ADR-0046 2.3). A view of a participant of the verb or of a value that nothing
+    /// holds would dangle after the verb returns, so it is rejected at the expression.
+    /// REQ-VIEW-0013, REQ-VIEW-0033: a view of a local cannot be returned. REQ-DIAG-0001: the
+    /// error names the field, the origin and its scope.
+    pub(in crate::semantic) fn reject_escaping_views(
+        &mut self,
+        expression: &Expr,
+    ) -> Result<(), SemanticError> {
+        let origin = self.views_in(expression);
+        self.wait_for_carried(&origin, || WaitingCheck::Escaping { value: expression.clone() });
+        self.reject_escaping_origin(&origin, expression)
+    }
+
+    /// [`Analyzer::reject_escaping_views`] of the error that a `?` after `operand` hands to the
+    /// caller.
+    /// REQ-VIEW-0111
+    pub(in crate::semantic) fn reject_escaping_error(
+        &mut self,
+        operand: &Expr,
+    ) -> Result<(), SemanticError> {
+        let Some(result) = self.enum_type_application(operand) else {
+            panic!("internal compiler error: the operand of a `?` has no type")
         };
-        match source {
-            Expr::StructLit { .. } => self.value_view_origins(source),
-            Expr::Constructor { .. } => self.value_view_origins(source),
-            Expr::Identifier { name, .. } if self.is_constant_name(name) => Vec::new(),
-            Expr::Integer { .. }
-            | Expr::BoolLiteral { .. }
-            | Expr::FloatLiteral { .. }
-            | Expr::StringLiteral { .. } => Vec::new(),
-            _ => match self.origin_of(source) {
-                Origin::None
-                    if self
-                        .root_binding_index(source)
-                        .is_some_and(|index| self.model.bindings[index].role == Role::Abs) =>
-                {
-                    Vec::new()
-                }
-                Origin::None => vec![Origin::Unknown],
-                origin => vec![origin],
-            },
+        match result.arguments.get(1).is_some_and(|error| self.type_holds_view(error)) {
+            true => self.reject_escaping_views(operand),
+            false => Ok(()),
         }
     }
 
-    /// A returned value, or one stored through an `ins` parameter, may hold
-    /// only views of the verb's own `abs` parameters (ADR-0021, ADR-0046 2.3).
-    /// A view of a local or of a value the verb owns would dangle after the
-    /// verb returns, so the compiler rejects it at the expression.
-    /// REQ-VIEW-0013, REQ-VIEW-0033: a view of a local cannot be returned or stored in a
-    /// longer-lived owner. REQ-DIAG-0001: the error names the field, the origin and its scope.
-    pub(in crate::semantic) fn reject_escaping_views(
+    /// [`Analyzer::reject_escaping_views`] of `value`, whose views observe `origin`.
+    pub(in crate::semantic) fn reject_escaping_origin(
         &self,
-        expression: &Expr,
+        origin: &Origin,
+        value: &Expr,
     ) -> Result<(), SemanticError> {
-        let escaping =
-            self.value_view_origins(expression).into_iter().find_map(|origin| match origin {
-                Origin::None | Origin::AbsParameter { .. } | Origin::Derived { .. } => None,
-                Origin::Binding { binding_index } => Some(Some(binding_index)),
-                Origin::Multiple { roots } => roots.iter().find_map(|root| match root {
-                    OriginRoot::Binding(index) => Some(Some(*index)),
-                    OriginRoot::Parameter(_) => None,
-                }),
-                Origin::Unknown => Some(self.root_binding_index(expression)),
-            });
-        let Some(culprit) = escaping else { return Ok(()) };
-        Err(self.escaping_field_view(expression, culprit, expression_span(expression)))
+        let escaping = origin.roots().find_map(|root| match root {
+            OriginRoot::Parameter(_) | OriginRoot::Handed(_) | OriginRoot::Carried { .. } => None,
+            OriginRoot::Binding(index) => Some(Some(index)),
+            OriginRoot::Temporary(_) => Some(None),
+        });
+        let Some(origin) = escaping else { return Ok(()) };
+        Err(self.escaping_field_view(value, origin, expression_span(value)))
     }
 
-    /// Records the provenance of a binding that is declared or assigned a
-    /// value: its arena origin and the views the value holds. Storing views
-    /// into an `ins` parameter would let them outlive the verb through the
-    /// caller's object, so only views of `abs` parameters may be stored.
+    /// The part of the check of `origin` that depends on a loop waits for the end of it.
+    /// REQ-VIEW-0110
+    fn wait_for_carried(&mut self, origin: &Origin, check: impl FnOnce() -> WaitingCheck) {
+        let carried = origin.carried();
+        if !carried.is_none() {
+            self.wait_for_loop(carried, check());
+        }
+    }
+
+    /// REQ-VIEW-0104: what is stored in a place of the `ins` participant `participant` goes back
+    /// to the caller with it, so it holds only what the participant held: no view of a participant
+    /// of the action, neither of one that it observes nor of one that it owns, and of no value
+    /// that nothing holds.
+    fn reject_views_left_in(
+        &mut self,
+        participant: usize,
+        value: &Expr,
+    ) -> Result<(), SemanticError> {
+        let origin = self.views_in(value);
+        let check = || WaitingCheck::Lent { participant, value: value.clone() };
+        self.wait_for_carried(&origin, check);
+        self.reject_origin_left_in(participant, &origin, value)
+    }
+
+    /// [`Analyzer::reject_views_left_in`] of `value`, whose views observe `origin`.
+    pub(in crate::semantic) fn reject_origin_left_in(
+        &self,
+        participant: usize,
+        origin: &Origin,
+        value: &Expr,
+    ) -> Result<(), SemanticError> {
+        let types = (self.resolved_type_name(value), self.binding_type_names.get(&participant));
+        let views_it = match types {
+            (Some(value), Some(participant)) => self.may_view(&value, participant),
+            _ => true,
+        };
+        let left = origin.roots().find_map(|root| match root {
+            OriginRoot::Handed(index) if index == participant => None,
+            OriginRoot::Binding(index) if index == participant && !views_it => None,
+            OriginRoot::Parameter(index)
+            | OriginRoot::Binding(index)
+            | OriginRoot::Handed(index) => Some(Some(index)),
+            OriginRoot::Temporary(_) => Some(None),
+            OriginRoot::Carried { .. } => None,
+        });
+        let Some(origin) = left else { return Ok(()) };
+        let lent = self.model.bindings[participant].name.clone();
+        Err(self.view_left_in(lent, value, origin))
+    }
+
+    /// Records what `value`, which the binding `index` is declared with or assigned, carries into
+    /// it: its arena and its views.
     pub(in crate::semantic) fn record_binding_provenance(
         &mut self,
         index: usize,
@@ -260,33 +267,111 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         self.record_binding_arena_provenance(index, value);
         if self.model.bindings[index].role == Role::Ins {
-            self.reject_escaping_views(value)?;
+            return self.reject_views_left_in(index, value);
         }
-        let origins = self.value_view_origins(value);
-        if origins.is_empty() {
-            self.binding_held_views.remove(&index);
-        } else {
-            self.hold_views_in_binding(index, &origins, value)?;
-            self.binding_held_views.insert(index, origins);
-        }
+        let origin = self.views_in(value);
+        let name = &self.model.bindings[index].name;
+        let replaced = (name.as_str(), self.binding_type_names.get(&index));
+        self.reject_view_of_replaced(index, replaced, &origin, expression_span(value))?;
+        self.wait_for_carried(&origin, || WaitingCheck::Held {
+            binding: index,
+            value: value.clone(),
+        });
+        self.hold_views_in_binding(index, &origin, value)?;
+        self.binding_held_views.insert(index, origin);
         Ok(())
     }
 
-    /// Records the views that a value assigned to a field adds to its owner.
-    pub(in crate::semantic) fn record_field_view_provenance(
+    /// Whether `value` names the participant `participant` only where it names a place beside the
+    /// one that is reached through `fields`, so a view in it observes no part of that one. A
+    /// scalar is not observed.
+    fn names_beside(&self, value: &Expr, participant: &str, fields: &[&str]) -> bool {
+        if let Some(root) = value.place_root() {
+            let beside = || fields_of(value).iter().zip(fields).any(|(one, other)| one != other);
+            return root == participant && beside();
+        }
+        let observed = |part: &&Expr| {
+            let scalar =
+                self.expression_type_name(part).is_some_and(|name| self.type_name_is_scalar(&name));
+            !scalar && may_name(part, participant)
+        };
+        let parts = value.evaluated_parts().into_iter().filter(observed).collect::<Vec<_>>();
+        !chooses(value)
+            && !parts.is_empty()
+            && parts.into_iter().all(|part| self.names_beside(part, participant, fields))
+    }
+
+    /// Records the views that `value` adds to the binding that `target` starts from: it is stored
+    /// in the field of it, or else in an element, which is of the type `part`.
+    pub(in crate::semantic) fn record_place_views(
         &mut self,
-        object: &Expr,
+        (target, field): (&Expr, Option<&str>),
+        part: &TypeName,
         value: &Expr,
     ) -> Result<(), SemanticError> {
-        let origins = self.value_view_origins(value);
-        let Some(index) = self.root_binding_index(object).filter(|_| !origins.is_empty()) else {
-            return Ok(());
-        };
+        let Some(index) = self.root_binding_index(target) else { return Ok(()) };
         if self.model.bindings[index].role == Role::Ins {
-            self.reject_escaping_views(value)?;
+            return self.reject_views_left_in(index, value);
         }
-        self.hold_views_in_binding(index, &origins, value)?;
-        self.binding_held_views.entry(index).or_default().extend(origins);
+        let origin = self.views_in(value);
+        let mut fields = fields_of(target);
+        fields.extend(field.filter(|_| !target.is_element_place()));
+        if !self.names_beside(value, &self.model.bindings[index].name, &fields) {
+            let target = path_prefix(target);
+            let place = field.map_or(format!("{target}[..]"), |field| format!("{target}.{field}"));
+            let (place, span) = ((place.as_str(), Some(part)), expression_span(value));
+            self.reject_view_of_replaced(index, place, &origin, span)?;
+        }
+        self.wait_for_carried(&origin, || WaitingCheck::Held {
+            binding: index,
+            value: value.clone(),
+        });
+        self.hold_own_place(index, &origin, value)?;
+        self.hold_views_in_binding(index, &origin, value)?;
+        let held = self.binding_held_views.remove(&index).unwrap_or_default();
+        self.binding_held_views.insert(index, held.with(origin));
         Ok(())
     }
+}
+
+/// Whether the place `value`, or a part of it, may be one of `participant`.
+fn may_name(value: &Expr, participant: &str) -> bool {
+    match value.place_root() {
+        Some(root) => root == participant,
+        None => {
+            let mut parts = value.evaluated_parts().into_iter();
+            chooses(value) || parts.any(|part| may_name(part, participant))
+        }
+    }
+}
+
+/// Whether `value` is one of an arm, which the evaluated parts do not tell.
+fn chooses(value: &Expr) -> bool {
+    matches!(value, Expr::If { .. } | Expr::Case { .. })
+}
+
+/// The fields that `place` is reached through, up to the first element.
+fn fields_of(place: &Expr) -> Vec<&str> {
+    match place {
+        Expr::FieldAccess { object, field, .. } => {
+            let mut fields = fields_of(object);
+            fields.extend((!object.is_element_place()).then_some(field.as_str()));
+            fields
+        }
+        Expr::Grouping { expression: place, .. } | Expr::Index { target: place, .. } => {
+            fields_of(place)
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// Whether the type parameter `parameter` is a part of the type `type_name`.
+fn mentions(type_name: &TypeName, parameter: &str) -> bool {
+    type_name.name == parameter
+        || type_name.arguments.iter().any(|argument| mentions(argument, parameter))
+}
+
+/// Whether a struct field of this role holds a view.
+fn is_view_field(role: &StructFieldRole) -> bool {
+    matches!(role, StructFieldRole::Abs | StructFieldRole::Ins)
 }

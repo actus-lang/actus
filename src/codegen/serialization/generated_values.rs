@@ -5,8 +5,11 @@ pub(super) fn integer(value: u64, suffix: Option<&str>, span: SourceSpan) -> Exp
     Expr::Integer { value: value.to_string(), suffix: suffix.map(str::to_owned), span }
 }
 
-pub(super) fn synthetic_span(span: SourceSpan, offset: usize) -> SourceSpan {
-    SourceSpan::new(span.end.saturating_add(offset), span.end.saturating_add(offset + 1))
+/// REQ-CG-0044: the place of the statement `number` of a verb that is generated for the
+/// contract at `span`. What the analysis finds at a statement is looked up by its span, so no
+/// two statements of a generated verb share one.
+pub(super) fn statement_span(span: SourceSpan, number: usize) -> SourceSpan {
+    SourceSpan::new(span.start, span.end + 1 + number)
 }
 
 pub(super) fn argument(name: Option<&str>, role: Role, expression: Expr) -> Argument {

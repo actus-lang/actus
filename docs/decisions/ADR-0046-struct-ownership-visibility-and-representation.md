@@ -119,7 +119,7 @@ An `abs` field is a non-owning read-only view stored with explicit provenance.
   rules prove its safety.
 
 [REQ-VIEW-0018] An enum payload may hold an `abs` view under the same rules:
-`enum Slot { Held(abs Buffer), Empty, }` stores a pointer-sized view, building
+`enum Slot { Held(abs Buffer), Empty, }` stores a view, building
 `Slot.Held(b)` freezes `b` while the holder lives, a view of an inner block
 binding cannot be stored in an outer holder, and a `case` pattern variable
 bound from the payload inherits the views of its subject.
@@ -178,7 +178,8 @@ declarations.
 - [REQ-VIEW-0029] An `ins` value may be passed as a parameter or indexed slot
   loan.
 - [REQ-VIEW-0030] It may not be stored in a struct, enum payload, array
-  element, or returned aggregate.
+  element, or returned aggregate. A value that observes the participant for a
+  while takes no loan of it (REQ-VIEW-0106).
 - The caller's owner must be restored when the loaned call ends.
 
 This restriction prevents a temporary access state from becoming an
@@ -430,6 +431,8 @@ enum payload, with `E1160`. Such values are:
 - a buffer literal;
 - the owned result of a verb or a role method;
 - a struct literal or an enum constructor;
+- a field or an element read out of a value that nothing holds
+  (`make_pair().left`, REQ-CLEAN-0090);
 - any of these written with `ref`.
 
 An `if` or `case` value is rejected when any branch makes a fresh owner, and
@@ -685,6 +688,23 @@ No program changes its check result; only the message of a move out of a
 value field changes. An owner whose `erg` fields were moved out by earlier
 statements can now be assigned a whole value as well (ADR-0132, 2026-12-09).
 
+### 2026-12-10: a view of a field that is still there
+
+```actus
+erg left = pair.left;
+abs right = ref pair.right;
+```
+
+`pair` is partly moved, and `pair.right` is a participant that it still owns.
+`look(x: abs pair.right)` was accepted and the binding was `E1005`.
+
+[REQ-VIEW-0101] A field that its owner still holds can be observed when another
+field has left: by `ref`, by an `abs` field or payload, by a `case abs` and as
+the source of a view that a call returns. The view freezes the owner like any
+other.
+
+Newly accepted are such views.
+
 ### 2026-12-10: a field handed to an `erg` parameter
 
 `seal(page: dat book.cover)` was accepted and `own(page: erg book.cover)` was
@@ -786,3 +806,148 @@ passed `actus check` and stopped the build with an internal message.
   pointer-sized part counts 8 bytes, so every target rejects the same programs.
   The storage of an `Arena[N]` is such a value: its `N` bytes, and the word that
   counts the used ones.
+
+### 2026-12-11: what a view observes
+
+A participant that only observes another one is safe as long as the place it
+observes is there and stays what it was. Everything that keeps it so reads one
+fact, what the view observes: the freeze of the participant it observes, the
+rejection of a view that outlives that participant, and the choice of what a
+verb may return. The fact was found in three places, each for some of the ways
+to make a view, and where none of them knew the way the answer was "nothing is
+observed". The result of a role method, of a generic verb and of a
+conditional, a view in a pack or a deep type, and what a loop left in a place
+outside it were such ways: the program was accepted, and the view observed a
+place that had ended, moved or been written again.
+
+- [REQ-VIEW-0102] What a value observes follows from the expression that makes
+  it, for every expression. A place, and a part of it, is the participant that
+  it starts from, or what that one observes when it only observes. The result of
+  a call declared `-> abs`, of a verb, a role method, a generic verb or a C
+  function, observes what its `abs` arguments do; an `if` or a `case`, what any
+  of its arms does; a variable of a `case` that observes, what its subject does.
+  Every other value is made where it is written, and the binding that receives it
+  keeps it. The views that a value holds observe what its `abs` fields and
+  payloads were given, what its binding was given, and for a call what every
+  argument observes and holds. A value whose answer is not known is an internal
+  error, never a program that is accepted.
+- [REQ-VIEW-0103] A type holds a view when it is written with `abs`, or when any
+  part of it, at any depth, is or has an `abs` field or payload.
+- [REQ-VIEW-0104] A participant that was lent with `ins` goes back to the caller
+  with everything that it holds, and the caller does not see what was put into
+  it. So it goes back with what it came with: what its own views observe may be
+  stored in it, `l = Lexer { src: l.src, at: l.at + 1, };`, and no other view: none
+  of a participant of the action, of one that it only observes as well, of one
+  that it owns, or of a value that the action makes (`E1018`).
+- [REQ-VIEW-0105] Participants are released in the order opposite to their
+  declaration. A participant that is declared after a holder of the same scope
+  ends before the holder, so the holder keeps no view of it when the release of
+  the holder runs a drop contract that could read it (`E1018`). The release of a
+  view ends nothing, so the contract of the type that it observes is none of
+  these, and a view of a part of the holder itself ends with the holder.
+- [REQ-VIEW-0106] A participant that was lent with `ins` can be observed while
+  the action lasts, by `ref` or through a value that holds a view, and is frozen
+  like an owner until the last view ends. A field or a payload that observes it
+  ends with the action: a value that leaves the verb holds no view of it
+  (`E1018`), but may hold what the views in it observe, which the caller knows:
+  `verb word(ins l: Lexer) -> Word { return Word { text: l.text, at: l.at, }; }`.
+- [REQ-VIEW-0107] A view that a turn of a loop stores in a place outside the loop
+  lives on: in the next turn, and after the loop when the body ends or leaves with
+  `break` or `continue`. What the view observes is frozen there, so a change that
+  the body makes before it stores the view is rejected as well (`E1011`).
+- [REQ-VIEW-0108] An array constructor zeroes its elements, and a zeroed view
+  observes nothing. `Array[T, N]()` is rejected with `E1166` when a value of `T`
+  has an `abs` field or payload in its zeroed form; an element that holds an
+  `Option` of the view starts as `None` and is accepted.
+
+[REQ-OWN-0096] A field of an owner whose other field has left can be lent with
+`ins`: it is a participant of its own that the owner still holds. A frozen owner
+lends no field.
+
+Newly rejected, each of which read a place that was gone or had changed:
+
+```text
+abs v = ref shown(self: abs o);  o = make();  see(x: abs v);       E1011
+erg h = any[View](x: dat view(x: abs o));  drop(o);  h.seen        E1009
+out.kept = Hv { b: src, };            out is an ins participant    E1018
+erg kept = Keeper { ... };  erg b = make();  kept.b = some(x: abs b);
+                                      Keeper has a drop contract   E1018
+loop { change(x: ins o);  keep = some(x: abs o); }                 E1011
+abs v = ref p.part;  change(x: ins p);    p is an ins participant  E1016
+erg all = Array[Hv, 2]();             Hv has an abs field          E1166
+```
+
+Newly accepted: `abs v = ref p;` and `abs v = ref p.part;` of an `ins`
+participant `p`, a verb that returns the `abs` result of a role method of its
+`abs` parameter, and an `ins` loan of a field of a partly moved owner.
+
+### 2026-12-11: what a holder holds on each path
+
+A holder takes part in an action with what it holds at that moment, and what it
+holds is given to it by the actions before. The compiler asked the last
+assignment that the text shows. An assignment in one branch of an `if` then
+hid what the other branch had left, a turn of a loop did not know what the turn
+before it had left, and a holder of an ended place was returned, stored or read
+by a drop contract.
+
+- [REQ-VIEW-0110] A binding holds the views that the last assignment of the
+  whole binding gave it, and those that were stored in a part of it since.
+  Where paths meet, after an `if`, a `case` and the right operand of `&&` or
+  `||`, where a turn of a loop begins and after a loop, it may hold what any of
+  them left. What is returned, what is stored and which participants are frozen
+  is judged for all of it.
+- [REQ-VIEW-0111] The error that `?` hands to the caller leaves the verb like a
+  returned value, so it holds no view of a participant of the verb or of a value
+  that nothing holds (`E1018`).
+- [REQ-VIEW-0112] The payload of an `Option[abs T]`, of a `Result[abs T, E]` or of
+  an enum of the program that is written with `abs` is a view wherever it is
+  met. The variable of a pattern that binds it observes, in a `case dat` too,
+  and so does the binding of what `?` takes out: `abs page = ref find(book: abs
+  b)?;`. It is never an owner: `erg page = find(book: abs b)?;` and `eat(page:
+  dat found)` are rejected like any view (`E1019`, `E1010`).
+- [REQ-VIEW-0113] The value of an arm holds no view of a participant that the arm
+  declares, which ends with the arm (`E1018`).
+- [REQ-VIEW-0114] A participant does not outlive itself. An assignment ends the
+  value that its place had, whether the place is a binding, a field, an element
+  or a part of what a box holds, so the new value holds no view of a place of it
+  (`E1011`): `p = renew(p: abs p);` and `w.p = renew(p: abs w.p);` are rejected
+  when a `p` owns a value of a type that a view in it observes, and the same type
+  can be given for a type parameter. A new value that can only observe what the
+  old one observes is accepted, and so is one that is made of other fields alone,
+  `w.p = renew(p: abs w.q);`, and a view that is stored in a part which owns
+  nothing. Such a view of one part in another freezes the participant for as long
+  as it lives.
+
+A participant that was handed over with `dat` or `erg` may hold views. The caller
+knows what they observe, and hands them over with the participant, so a verb
+may return such a participant and what it holds:
+`verb step(erg l: Lexer) -> Lexer { l.at += 1; return l; }` is accepted.
+
+Newly rejected, each of which read a place that was gone or released it twice:
+
+```text
+erg v = case p { Option.Some(x) => x, _ => make(), };              E1019
+if c { h = view(x: abs a); } return h;      h holds a local        E1018
+loop { out = h;  h = view(x: abs inner); }                         E1018
+check(x: abs local)?;          its error holds the view            E1018
+case dat r { Result.Ok(y) => eat(x: dat y), ... }                  E1010
+erg y = find(x: abs o)?;       find gives a Result[abs T, E]       E1019
+m.k.seen = some(x: abs m.t);   m.k has a drop contract             E1018
+```
+
+Newly accepted: a holder that is handed back; an `Option` of a view whose type
+has a drop contract, declared before what it observes; a field that takes a
+pattern variable of an `Option[abs T]`; and `return Ok(find(x: abs x)?);`, where
+`find` gives a view of a parameter. A
+participant that was lent with `ins` is observed by a field or a payload
+(REQ-VIEW-0106), which was `E1082`. A view that is read out of a field of a
+holder observes what the holder observes and not the holder, so it lives on
+when the holder ends with its block or with the verb:
+
+```text
+{ erg k = hd(t: abs a);  h = hd(t: abs k.t); }        h observes a
+verb f(abs a: T) -> abs T { erg k = hd(t: abs a);  return ref k.t; }
+verb f(abs a: T) -> H { erg k = hd(t: abs a);  return H { t: k.t, n: 1, }; }
+```
+
+The holder that is read stays frozen until then (REQ-VIEW-0022).

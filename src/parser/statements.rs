@@ -379,6 +379,7 @@ impl Parser {
         // carries the source spans of the type and its arguments, which the
         // module annotation copies onto the resolved type.
         Ok(Stmt::OwnerDecl {
+            origin: crate::ast::BindingOrigin::Written,
             role,
             name,
             ty: declared_type.as_ref().map(crate::ast::TypeName::spelling),

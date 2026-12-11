@@ -15,5 +15,8 @@ Only one conflicting `ins` loan may be active for a place. An `ins` loan cannot
 be created from an `abs` view, stored in a longer-lived value, returned, or
 passed as an owning `erg` or terminal `dat` argument.
 
+The callee may observe the participant, `abs head = ref output;`, or a field of
+it. Like an owner, it is frozen while the view lives.
+
 Use `ins` for caller-provided buffers, in-place parser state, bounded output,
 and other APIs that must mutate existing storage without replacing its owner.

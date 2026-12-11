@@ -58,7 +58,7 @@ pub(crate) fn lower_shared_verb(
         }
     }?;
     if let Some(entry) = function.blocks.first_mut() {
-        let mut prologue = provider.scalar_loan_prologue();
+        let mut prologue = provider.prologue();
         prologue.append(&mut entry.instructions);
         entry.instructions = prologue;
     }

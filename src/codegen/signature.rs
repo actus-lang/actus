@@ -207,6 +207,8 @@ pub(crate) fn lower_parameter(
     Ok(BackendParameter { name: parameter.name.clone(), role: parameter.role.clone(), ty, passing })
 }
 
+/// How a verb hands its result to its caller.
+/// REQ-CG-0043: a view of an aggregate (`-> abs T`) is the address of the place it observes.
 pub(crate) fn lower_return(
     return_type: Option<&ReturnType>,
     layouts: &impl BackendLayoutProvider,
@@ -222,6 +224,11 @@ pub(crate) fn lower_return(
         return Ok(view);
     }
     let (ty, layout) = lower_type(&return_type.ty, layouts)?;
+    let aggregate =
+        matches!(ty, BackendValueType::Aggregate { .. } | BackendValueType::Enum { .. });
+    if return_type.access == ReturnAccess::Abs && aggregate {
+        return Ok(BackendReturn { role: Some(Role::Abs), ty, passing: BackendReturnMode::View });
+    }
     let passing = if is_opaque_runtime_type(&return_type.ty) {
         BackendReturnMode::Direct
     } else {
@@ -239,9 +246,16 @@ pub(crate) fn lower_return(
 pub(crate) fn view_header_layout(
     layouts: &(impl BackendLayoutProvider + ?Sized),
 ) -> Option<BackendLayout> {
-    let span = crate::lexer::SourceSpan::new(0, 0);
-    let word = layouts.layout_for(&TypeName::builtin("Buffer", Vec::new(), None, span))?;
+    let word = pointer_layout(layouts)?;
     Some(BackendLayout { size: word.size * 3, alignment: word.alignment })
+}
+
+/// The layout of an address, which a `Buffer` is.
+pub(crate) fn pointer_layout(
+    layouts: &(impl BackendLayoutProvider + ?Sized),
+) -> Option<BackendLayout> {
+    let span = crate::lexer::SourceSpan::new(0, 0);
+    layouts.layout_for(&TypeName::builtin("Buffer", Vec::new(), None, span))
 }
 
 /// REQ-CG-0021: a verb that returns `-> abs Buffer` fills a header slot that its caller passes,

@@ -3,11 +3,13 @@ mod array_capacity;
 mod borrowing;
 mod calls;
 mod cleanup;
+mod conditional_origins;
 mod conditional_reads;
 mod conditional_tries;
 mod console_form;
 mod copy_types;
 mod declared_parts;
+mod distinct_places;
 mod dotted_calls;
 mod dynamic;
 mod enums;
@@ -34,6 +36,7 @@ mod pending_loans;
 mod print_validation;
 mod program_facts;
 mod repr;
+mod returned_views;
 mod roles;
 mod scopes;
 mod serialization;
@@ -46,6 +49,7 @@ mod types;
 mod view_values;
 mod volatile;
 mod written_names;
+mod zeroed_elements;
 
 pub use analyzer::analyze;
 pub(crate) use analyzer::validate_bounded_recursion;
@@ -59,13 +63,14 @@ pub use cleanup::{
     CleanupAction, LoopExitKind, LoopUnwindPlan, PlaceReplacement, ReplacedPlace, ScopeCleanup,
     TemporaryRelease, UnwindPlan, VerbCleanup,
 };
+use distinct_places::assert_distinct_places;
 pub(crate) use dotted_calls::{dotted_call_reached_analysis, report_dotted_calls};
 pub use errors::{
     ArenaHolderError, ArrayCopyError, BranchConstruct, ConsoleFormRewrite, ConstantError,
     DottedCallRewrite, DuplicatePerformance, EndlessInstances, EscapingFieldView, FreshViewOwner,
     LocalArenaEscape, OversizedValue, PackLayoutError, RealtimeError, RoleMethodError,
     ScalarViewTypeError, SemanticError, SemanticErrorKind, UnhandledCarrier, UnhandledValue,
-    UnusedBinding, ValueFieldMove,
+    UnusedBinding, ValueFieldMove, ZeroedElementsError,
 };
 pub use facts::{
     BindingFact, DeclarationFact, FactsUnavailable, IndexedTypeFact, PackFact, PackFieldFact,
@@ -73,7 +78,6 @@ pub use facts::{
     TargetPlatform, layout_endianness_label,
 };
 pub(crate) use fix_suggestions::{SuggestedFix, SuggestionApplicability, suggest_semantic_fixes};
-use generated_locals::is_generated_declaration;
 pub(crate) use generated_locals::normalize_program as normalize_generated_locals;
 pub(crate) use generics::substitution::TypeSubstitution;
 pub use history::{
@@ -83,10 +87,9 @@ pub use history::{
 pub(crate) use methods::ReceiverDecisions;
 pub use model::{
     ArgumentRoleFact, ArgumentRoleSource, Binding, BorrowRecord, ConditionalFact, DynamicRoleType,
-    ExclusiveLoan, ExplicitDrop, FatPointerLayout, GenericInstance, LiteralFact, Origin,
-    OriginRecord, OriginRoot, PackFieldContract, PackLayoutContract, ReachablePerformance,
-    ReceiverCallFact, ReceiverCallTarget, SemanticModel, SerializationContract, VerbBody,
-    VerbReceiverCall,
+    ExclusiveLoan, ExplicitDrop, FatPointerLayout, GenericInstance, LiteralFact, PackFieldContract,
+    PackLayoutContract, ReachablePerformance, ReceiverCallFact, ReceiverCallTarget, SemanticModel,
+    SerializationContract, VerbBody, VerbReceiverCall,
 };
 pub(crate) use name_suggestion::closest_name;
 pub use program_facts::UnitFacts;
@@ -96,6 +99,8 @@ pub use state::{AccessState, OwnershipState, ResourceState};
 pub use target_filter::{filter_program_for_target, filter_program_for_target_checked};
 use try_positions::misplaced_try;
 pub use types::{SemanticType, TypeRegistry};
+pub use zeroed_elements::ZeroedParameters;
+pub(crate) use zeroed_elements::reject_zeroed_instances;
 
 #[cfg(test)]
 mod tests;

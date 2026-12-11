@@ -8,12 +8,20 @@
 //! by the read of a scalar, a field that is taken leaves its owner, and a
 //! value that the arm makes is a temporary of the arm. The same holds for an
 //! element, and for a path of both. Only the path is written once for each
-//! arm, and a path neither acts nor declares a name.
+//! arm, and a path neither acts nor declares a name: an element whose index
+//! acts is read from the value that is chosen, once that is bound
+//! (`evaluation_steps`).
+//!
+//! `ref case k { 1 => p, _ => q, }` observes the value of the arm that is
+//! taken as well, so an arm that names an owner of the verb only lends it to
+//! the observer: the arm is written `ref p` (REQ-VIEW-0109).
 
 use crate::ast::{Block, CaseBody, Expr, IfBranch, Program, Rewriting, Stmt};
 use crate::lexer::SourceSpan;
 
 use super::calls::shapes::expression_span;
+use super::declared_parts::DeclaredParts;
+use super::evaluation_steps::PartUse;
 use super::generated_locals::is_pure_scalar;
 
 /// REQ-CG-0036: gives every read of a conditional value in the verbs of
@@ -27,6 +35,18 @@ struct ConditionalReads;
 impl Rewriting for ConditionalReads {
     fn expression(&mut self, expression: &mut Expr) {
         distribute(expression);
+        if let Expr::Borrow { expression, .. } = expression {
+            observe_chosen(expression);
+        }
+    }
+}
+
+/// Lets each arm of `value`, when it is a conditional value, lend the owner it
+/// names.
+/// REQ-VIEW-0109
+pub(super) fn observe_chosen(value: &mut Expr) {
+    if is_conditional_value(value) {
+        observe_arms(value, &mut Vec::new());
     }
 }
 
@@ -65,9 +85,56 @@ fn read_slot(expression: &mut Expr) -> Option<&mut Expr> {
     }
 }
 
+/// Whether `expression` reads an element of a conditional value, and its index
+/// acts.
+pub(super) fn reads_chosen_element(expression: &Expr) -> bool {
+    match expression {
+        Expr::Index { target, index, .. } => is_conditional_value(target) && !is_pure_scalar(index),
+        _ => false,
+    }
+}
+
+/// Whether evaluating `expression` reads such an element, so that a step binds the value that is
+/// chosen first.
+/// REQ-CG-0036
+pub(super) fn chooses_before_index(expression: &Expr) -> bool {
+    reads_chosen_element(expression)
+        || expression.evaluated_parts().into_iter().any(chooses_before_index)
+}
+
+/// Lets a field or a payload of `expression` that observes a participant observe the one that a
+/// conditional value chooses.
+/// REQ-VIEW-0109
+pub(super) struct ObservedParts<'a> {
+    pub(super) declared: &'a DeclaredParts,
+}
+
+impl Rewriting for ObservedParts<'_> {
+    fn expression(&mut self, expression: &mut Expr) {
+        match expression {
+            Expr::StructLit { name, fields, .. } => {
+                for field in fields {
+                    if matches!(self.declared.field_use(name, &field.name), PartUse::Participant) {
+                        observe_chosen(&mut field.value);
+                    }
+                }
+            }
+            Expr::Constructor { enum_type, variant, arguments, .. } => {
+                let uses = self.declared.payload_uses(enum_type, variant, arguments);
+                for (argument, part_use) in arguments.iter_mut().zip(uses) {
+                    if matches!(part_use, PartUse::Participant) {
+                        observe_chosen(&mut argument.expression);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 /// Whether `expression` is a conditional value: a `case`, or an `if` with an
 /// `else`, that yields a value.
-fn is_conditional_value(expression: &Expr) -> bool {
+pub(super) fn is_conditional_value(expression: &Expr) -> bool {
     match expression {
         Expr::Case { .. } => true,
         Expr::If { else_branch, .. } => match else_branch {
@@ -130,10 +197,82 @@ fn block_value(block: &mut Block, rewrite: &mut dyn FnMut(&mut Expr)) {
 fn with_span(mut expression: Expr, at: SourceSpan) -> Expr {
     if let Expr::FieldAccess { span, .. }
     | Expr::Index { span, .. }
+    | Expr::Call { span, .. }
     | Expr::If { span, .. }
     | Expr::Case { span, .. } = &mut expression
     {
         *span = at;
     }
     expression
+}
+
+/// Writes `ref` before the value of every arm of `conditional` that names an
+/// owner declared outside the arm, or a part of a value that nothing holds. An
+/// owner that the arm itself declares, or that its pattern binds (`inner`),
+/// leaves the arm as its value.
+/// REQ-VIEW-0109
+fn observe_arms(conditional: &mut Expr, inner: &mut Vec<String>) {
+    match conditional {
+        Expr::If { then_branch, else_branch, .. } => {
+            observe_block(then_branch, inner);
+            observe_branch(else_branch.as_mut(), inner);
+        }
+        Expr::Case { branches, .. } => {
+            for branch in branches {
+                let declared = inner.len();
+                inner.extend(branch.pattern.binding_names().map(str::to_owned));
+                match &mut branch.body {
+                    CaseBody::Expression(value) => observe_value(value, inner),
+                    CaseBody::Block(block) => observe_block(block, inner),
+                }
+                inner.truncate(declared);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn observe_branch(branch: Option<&mut IfBranch>, inner: &mut Vec<String>) {
+    match branch {
+        Some(IfBranch::Block(block)) => observe_block(block, inner),
+        Some(IfBranch::ElseIf(nested)) => observe_arms(nested, inner),
+        None => {}
+    }
+}
+
+fn observe_block(block: &mut Block, inner: &mut Vec<String>) {
+    let declared = inner.len();
+    inner.extend(block.statements.iter().filter_map(|statement| match statement {
+        Stmt::OwnerDecl { name, .. } => Some(name.clone()),
+        _ => None,
+    }));
+    match block.statements.last_mut() {
+        Some(Stmt::Expression { expression, span })
+            if span.end == expression_span(expression).end =>
+        {
+            observe_value(expression, inner);
+        }
+        Some(Stmt::If { then_branch, else_branch, .. }) => {
+            observe_block(then_branch, inner);
+            observe_branch(else_branch.as_mut(), inner);
+        }
+        _ => {}
+    }
+    inner.truncate(declared);
+}
+
+fn observe_value(value: &mut Expr, inner: &mut Vec<String>) {
+    if is_conditional_value(value) {
+        return observe_arms(value, inner);
+    }
+    let observed = match value.place_root() {
+        Some(root) => !inner.iter().any(|name| name == root),
+        None => matches!(value.ungrouped(), Expr::FieldAccess { .. } | Expr::Index { .. }),
+    };
+    if !observed {
+        return;
+    }
+    let span = expression_span(value);
+    let place = std::mem::replace(value, Expr::BoolLiteral { value: false, span });
+    *value = Expr::Borrow { expression: Box::new(place), span };
 }

@@ -27,10 +27,24 @@ pub(super) fn own_large_value(
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> BackendValueId {
+    match provider.is_heap_owned_aggregate(value) {
+        true => value,
+        false => copy_large_value(provider, value, span, instructions),
+    }
+}
+
+/// `value`, copied into a heap block of its own when it is a large aggregate.
+/// REQ-CG-0026
+pub(super) fn copy_large_value(
+    provider: &mut SharedExpressionProvider<'_>,
+    value: BackendValueId,
+    span: SourceSpan,
+    instructions: &mut Vec<BackendInstruction>,
+) -> BackendValueId {
     let Some(BackendValueType::Aggregate { layout }) = provider.value_type(value) else {
         return value;
     };
-    if layout.size < LARGE_AGGREGATE_THRESHOLD || provider.is_heap_owned_aggregate(value) {
+    if layout.size < LARGE_AGGREGATE_THRESHOLD {
         return value;
     }
     let copy = provider.allocate_value(BackendValueType::Aggregate { layout });
@@ -46,6 +60,27 @@ pub(super) fn own_large_value(
     });
     provider.remember_heap_owned_aggregate(copy, layout);
     copy
+}
+
+/// The header of a view of a `Buffer` at `place`, a field or a payload, in the frame of the verb.
+/// The holder may be given another view, or end, while the one that was read is observed.
+/// REQ-CG-0045
+pub(super) fn read_view_header(
+    provider: &mut SharedExpressionProvider<'_>,
+    place: BackendValueId,
+    layout: crate::codegen::BackendLayout,
+    span: SourceSpan,
+    instructions: &mut Vec<BackendInstruction>,
+) -> BackendValueId {
+    let view = provider.allocate_value(BackendValueType::Pointer);
+    instructions.push(BackendInstruction::AggregateCopy {
+        result: view,
+        source: place,
+        layout,
+        frame: true,
+        span,
+    });
+    view
 }
 
 /// Releases the heap block of the value that the owner `name` holds before the
@@ -66,6 +101,21 @@ pub(super) fn release_replaced_block(
     }
     let Some(old) = provider.binding_value(name) else { return };
     super::cleanup::release_heap_block(provider, old, span, instructions);
+}
+
+/// What the binding declared at `span` holds of `value`: a view holds the place
+/// that it observes, and any other binding holds a value in storage of its own.
+/// REQ-CG-0043
+pub(super) fn bound_value(
+    provider: &mut SharedExpressionProvider<'_>,
+    value: BackendValueId,
+    span: SourceSpan,
+    instructions: &mut Vec<BackendInstruction>,
+) -> Result<BackendValueId, BackendContractError> {
+    if provider.observes(span) {
+        return Ok(value);
+    }
+    provider.materialize_aggregate_assignment(value, span, instructions)
 }
 
 /// The value a `return` of this verb hands to its caller: a large aggregate

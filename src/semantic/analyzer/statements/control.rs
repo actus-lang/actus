@@ -35,6 +35,7 @@ impl Analyzer {
         if is_break {
             self.record_loop_break();
         } else {
+            self.carry_loop_views();
             self.reject_moves_into_next_iteration()?;
         }
         let kind = if is_break {

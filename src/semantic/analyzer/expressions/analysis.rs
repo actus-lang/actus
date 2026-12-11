@@ -50,7 +50,6 @@ impl Analyzer {
         expression: &Expr,
         dropped: bool,
     ) -> Result<(), SemanticError> {
-        self.record_origin(expression);
         match expression {
             Expr::BoolLiteral { value, span } => self.visit_bool_literal(*value, *span),
             Expr::BufferLiteral { length, .. } => self.visit_buffer_literal(length),
@@ -353,6 +352,7 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         self.visit_consumed_expression(expression)?;
         self.validate_try_expression(expression, span)?;
+        self.reject_escaping_error(expression)?;
         self.consume_try_operand(expression, span)
     }
 
@@ -404,7 +404,9 @@ impl Analyzer {
         if result.is_ok()
             && let Some(expected) = self.expected_expression_type.as_ref()
         {
-            self.case_result_types.insert(self.expression_cache_key(span), expected.clone());
+            // The role of a view is the one of the place that observes the value.
+            let yielded = TypeName { reference_role: None, ..expected.clone() };
+            self.case_result_types.insert(self.expression_cache_key(span), yielded);
         }
         result
     }

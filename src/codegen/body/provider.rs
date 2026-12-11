@@ -29,6 +29,9 @@ pub trait BackendExpressionProvider {
 
     fn exit_loop(&mut self) {}
 
+    /// Records that the lowering itself declares the binding `name`, for a part of a statement.
+    fn declare_step(&mut self, _name: &str) {}
+
     fn supports_range_loops(&self) -> bool {
         false
     }
@@ -65,6 +68,11 @@ pub trait BackendExpressionProvider {
     /// Records that `value`, which carries a block owned by the binding it is
     /// the value of, owns that block, as at a loop's block parameter (REQ-CG-0026).
     fn remember_owned_heap_block(&mut self, _value: BackendValueId) {}
+
+    /// Whether the binding declared at `span` observes a place, which another owner keeps.
+    fn observes(&self, _span: SourceSpan) -> bool {
+        false
+    }
 
     /// `value` in a heap block of its own: a large aggregate that owns no
     /// block is copied into a new one, with the copy appended to

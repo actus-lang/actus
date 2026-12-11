@@ -4,6 +4,9 @@ use super::super::analyzer::Analyzer;
 
 impl Analyzer {
     pub(crate) fn resolved_type_name(&self, expression: &Expr) -> Option<TypeName> {
+        if let Some(tail) = self.branch_tail(expression) {
+            return tail.resolved.clone();
+        }
         if let Some(name) = self.literal_type_name(expression) {
             Some(TypeName::builtin(name, Vec::new(), None, literal_span(expression)))
         } else if let Expr::Call { callee, resolved_type: Some(type_name), .. } = expression

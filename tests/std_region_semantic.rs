@@ -176,7 +176,7 @@ fn a_region_view_cannot_escape_or_coexist_with_publication_aliasing_or_a_move() 
         (
             "an ins loan stored in a returned view",
             "verb f(ins r: Region[u32]) -> Holder { return Holder { r: r, }; }",
-            "E1082",
+            "E1018",
         ),
         (
             "publication while a view is live",
@@ -232,7 +232,7 @@ fn a_mutable_region_loan_cannot_escape_its_call() {
         (
             "stored in a returned view",
             "verb f(ins r: Region[u32]) -> Holder { return Holder { r: r, }; }",
-            "E1082",
+            "E1018",
         ),
         (
             "stored in a returned owner",

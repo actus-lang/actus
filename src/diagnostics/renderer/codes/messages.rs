@@ -1,5 +1,6 @@
 use crate::semantic::{
-    ArrayCopyError, BranchConstruct, RealtimeError, RoleMethodError, SemanticErrorKind,
+    ArrayCopyError, BranchConstruct, EscapingFieldView, RealtimeError, RoleMethodError,
+    SemanticErrorKind, ZeroedElementsError,
 };
 
 use super::extended;
@@ -243,6 +244,7 @@ fn ownership_contract_message(kind: &SemanticErrorKind) -> Option<String> {
         SemanticErrorKind::BoundedBudgetExceeded { dimension, limit, required } => {
             bounded_budget_message(dimension, *limit, required)
         }
+        SemanticErrorKind::ZeroedElements(error) => zeroed_elements_message(error),
         SemanticErrorKind::OversizedValue(error) => oversized_value_message(error),
         SemanticErrorKind::EndlessInstances(error) => endless_instances_message(error),
         _ => return role_contract_message(kind),
@@ -267,6 +269,43 @@ fn oversized_value_message(error: &crate::semantic::OversizedValue) -> String {
         "a value of the type `{type_name}`{made} takes {bytes} bytes, and a value can take at \
          most 2147483647 bytes; hold the data in several values"
     )
+}
+
+/// A view that outlives what it observes (REQ-DIAG-0001, REQ-VIEW-0104).
+fn escaping_view_message(escape: &EscapingFieldView) -> String {
+    let origin = &escape.origin;
+    let holder = if escape.field_path.is_empty() {
+        "the value".to_owned()
+    } else {
+        format!("field `{}`", escape.field_path)
+    };
+    let (viewed, end) = if escape.is_temporary() {
+        ("a temporary value".to_owned(), "its statement")
+    } else {
+        (format!("`{origin}`"), "the block that declares it")
+    };
+    let kept = match &escape.left_in {
+        Some(lent) => {
+            format!("and `{lent}`, which is lent with `ins`, keeps it after the call")
+        }
+        None => format!("which ends with {end}"),
+    };
+    format!("borrow `{origin}` cannot escape its scope: {holder} holds a view of {viewed}, {kept}")
+}
+
+/// An array constructor that has no zeroed elements (REQ-VIEW-0108).
+fn zeroed_elements_message(error: &ZeroedElementsError) -> String {
+    let part = "a view of nothing";
+    let element = &error.element;
+    match &error.array {
+        None => format!(
+            "an array constructor zeroes its elements, and an element of `{element}` would hold {part}"
+        ),
+        Some((verb, parameter)) => format!(
+            "`{verb}` makes an array that zeroes values of its type parameter `{parameter}`, and \
+             a zeroed `{element}` would hold {part}"
+        ),
+    }
 }
 
 /// The contract of a role method: what its implementation preserves from the role's declaration,
@@ -315,6 +354,17 @@ fn ownership_state_message(kind: &SemanticErrorKind) -> Option<String> {
 
 fn ownership_scope_message(kind: &SemanticErrorKind) -> Option<String> {
     Some(match kind {
+        SemanticErrorKind::ViewOfReplaced(place) => {
+            let message = format!(
+                "cannot assign this value to `{place}`: it may observe a part of the value that the assignment ends"
+            );
+            match place.contains('[') {
+                true => message,
+                false => {
+                    format!("{message}; give the old value to the action with `dat {place}`")
+                }
+            }
+        }
         SemanticErrorKind::InvalidIntrinsicArgument { callee, parameter } => {
             format!("invalid `{parameter}` argument in intrinsic `{callee}`")
         }
@@ -335,23 +385,7 @@ fn ownership_loan_message(kind: &SemanticErrorKind) -> Option<String> {
         SemanticErrorKind::BorrowedReturn { name } => {
             format!("borrow `{name}` cannot escape its scope")
         }
-        SemanticErrorKind::EscapingFieldView(escape) => {
-            let origin = &escape.origin;
-            let holder = if escape.field_path.is_empty() {
-                "the value".to_owned()
-            } else {
-                format!("field `{}`", escape.field_path)
-            };
-            let (viewed, end) = if escape.is_temporary() {
-                ("a temporary value".to_owned(), "its statement")
-            } else {
-                (format!("`{origin}`"), "the block that declares it")
-            };
-            format!(
-                "borrow `{origin}` cannot escape its scope: {holder} holds a view of {viewed}, \
-                 which ends with {end}"
-            )
-        }
+        SemanticErrorKind::EscapingFieldView(escape) => escaping_view_message(escape),
         SemanticErrorKind::EscapingLoan { name } => {
             format!("exclusive loan `{name}` cannot escape its call scope")
         }

@@ -1,9 +1,8 @@
-use crate::ast::{Block, Expr, Place, Role, Stmt, TypeName};
+use crate::ast::{BindingOrigin, Block, Expr, Place, Role, Stmt, TypeName};
 use crate::lexer::SourceSpan;
 use crate::semantic::OwnershipCause;
 
 use super::super::errors::{RealtimeError, SemanticError, SemanticErrorKind};
-use super::is_origin_return_expression;
 use super::{Analyzer, type_name_text_contains_float};
 
 impl Analyzer {
@@ -27,7 +26,7 @@ impl Analyzer {
 
     fn visit_statement(&mut self, statement: &Stmt) -> Result<(), SemanticError> {
         match statement {
-            Stmt::OwnerDecl { role, name, ty, resolved_type, initializer, span } => {
+            Stmt::OwnerDecl { origin, role, name, ty, resolved_type, initializer, span } => {
                 if (self.current_realtime || self.current_deterministic)
                     && ty.as_ref().is_some_and(|name| type_name_text_contains_float(name))
                 {
@@ -40,7 +39,8 @@ impl Analyzer {
                         span: *span,
                     });
                 }
-                self.visit_owner_decl(role, name, resolved_type.as_ref(), initializer, *span)
+                let declaration = (*origin, role, name.as_str());
+                self.visit_owner_decl(declaration, resolved_type.as_ref(), initializer, *span)
             }
             Stmt::Assignment { target, value, span } => {
                 self.visit_place_assignment(target, value, *span)
@@ -220,8 +220,7 @@ impl Analyzer {
 
     fn visit_owner_decl(
         &mut self,
-        role: &Role,
-        name: &str,
+        (origin, role, name): (BindingOrigin, &Role, &str),
         declared_type: Option<&TypeName>,
         initializer: &Expr,
         span: SourceSpan,
@@ -232,14 +231,15 @@ impl Analyzer {
             self.normalize_array_capacities(type_name)?;
         }
         self.validate_owner_initializer(initializer, declared_type_name.as_ref())?;
+        let generated = origin == BindingOrigin::Analysis;
+        // A step that takes a view out of an `Option` or a `Result` observes it.
+        let role = if generated && self.is_view_value(initializer) { &Role::Abs } else { role };
         let binding_type =
             self.resolve_binding_type(declared_type_name.as_ref(), initializer, span)?;
         self.validate_owner_binding(name, declared_type_name.as_ref(), initializer, span)?;
         self.initialize_owner_binding(role, initializer, span)?;
         let binding_index = self.bind_owner_binding(role, name, binding_type, span)?;
-        if crate::semantic::is_generated_declaration(initializer, span) {
-            self.generated_bindings.insert(binding_index);
-        }
+        self.model.bindings[binding_index].origin = origin;
         self.record_owner_metadata(
             role,
             name,
@@ -312,11 +312,7 @@ impl Analyzer {
         binding_index: usize,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        if let Some(type_name) = declared_type {
-            self.binding_type_names.insert(binding_index, type_name.clone());
-        } else {
-            self.record_inferred_binding_type(binding_index, initializer, span);
-        }
+        self.record_binding_type(role, binding_index, declared_type, initializer, span);
         self.record_binding_provenance(binding_index, initializer)?;
         self.record_arena_binding(binding_index);
         self.record_origin_binding(role, name, initializer, span)
@@ -357,12 +353,7 @@ impl Analyzer {
             return Ok(());
         }
         let index = self.binding(name, span)?;
-        let origin = self.origin_of(initializer);
-        self.binding_origins.insert(index, origin.clone());
-        if is_origin_return_expression(initializer) {
-            self.register_origin_borrow(&origin, span)?;
-        }
-        Ok(())
+        self.observe_in_binding(index, initializer, span)
     }
 
     fn record_owner_type_links(

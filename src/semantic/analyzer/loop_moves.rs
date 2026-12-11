@@ -16,6 +16,7 @@ impl Analyzer {
         self.loop_entry_ownership.push(entry);
         self.loop_break_ownership.push(Vec::new());
         self.loop_assigned_first.push(assigned_before_any_use(body));
+        self.enter_loop_views();
     }
 
     /// Records the ownership of the bindings declared before the innermost
@@ -23,6 +24,7 @@ impl Analyzer {
     /// innermost loop only, and the state at a `return` is never recorded.
     /// REQ-OWN-0015: a `break` belongs to its innermost loop and a `return` is never recorded.
     pub(in crate::semantic::analyzer) fn record_loop_break(&mut self) {
+        self.break_loop_views();
         let Some(entry) = self.loop_entry_ownership.last() else { return };
         let state = self.model.bindings[..entry.len()]
             .iter()
@@ -99,12 +101,18 @@ impl Analyzer {
             if block_ends_iteration(body) {
                 Ok(())
             } else {
+                self.carry_loop_views();
                 self.reject_moves_into_next_iteration()
             }
         });
+        let kept = self.leave_loop_views(normal_exit);
         let entry = self.loop_entry_ownership.pop().unwrap_or_default();
         self.loop_assigned_first.pop();
-        result.and_then(|()| self.join_loop_exits(entry, normal_exit, body.span))
+        result?;
+        let kept = kept?;
+        self.reject_changes_of_carried_views(body, &kept)?;
+        self.keep_loop_views(kept, body.span);
+        self.join_loop_exits(entry, normal_exit, body.span)
     }
 
     /// A binding declared before the loop and live when the loop was entered

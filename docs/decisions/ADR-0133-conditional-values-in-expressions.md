@@ -286,7 +286,20 @@ temporary of the arm (REQ-CLEAN-0040, REQ-CLEAN-0090).
 
 The expression is written that way before the analysis, so no later phase sees
 a read of a conditional. Only the path is written once for each arm: a path
-neither acts nor declares a name.
+neither acts nor declares a name. Nothing that acts is written twice, so an
+element whose index acts (`(if c { p } else { q })[next()]`) is read from the
+value that is chosen, once that is bound to a view of its own, on the path that
+reaches it: in the arm, in the right operand of `&&` or `||`, or in the condition
+of the `else if` that it stands in.
+
+What the analysis finds at a place of a verb, the exits of a scope, a release, what
+a conditional observes, the instance that a call reaches, is found again by
+that place. Two places that a rewriting made alike would share one answer.
+
+- [REQ-CG-0044] Every block, exit, assignment, conditional and call of a verb
+  that is analysed stands at a place of its own. A rewriting writes nothing twice
+  that can be such a place, and the code that the compiler generates gives each
+  statement a place; the compiler checks both and stops when it finds two alike.
 
 A participant of an action is not read but takes part in it, so it is chosen
 before the action: `abs v = ref if c { p } else { q };`, then

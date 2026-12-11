@@ -44,7 +44,11 @@ impl ProgramLayouts<'_> {
     }
 }
 
+/// Whether `type_name` is an `Option` of a view that is one address, null for `None`. A view of a
+/// `Buffer` is its header.
+/// REQ-CG-0032, REQ-CG-0045
 pub(super) fn is_niche_pointer_option(type_name: &TypeName) -> bool {
     type_name.language_enum() == Some(LanguageEnum::Option)
         && matches!(type_name.arguments[0].reference_role, Some(Role::Abs | Role::Ins))
+        && !type_name.arguments[0].is_language_type("Buffer")
 }

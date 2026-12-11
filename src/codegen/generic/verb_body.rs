@@ -95,10 +95,12 @@ fn specialize_place(
 }
 
 fn specialize_owner_declaration(statement: &Stmt, substitution: &TypeSubstitution) -> Stmt {
-    let Stmt::OwnerDecl { role, name, ty, resolved_type, span, initializer } = statement else {
+    let Stmt::OwnerDecl { origin, role, name, ty, resolved_type, span, initializer } = statement
+    else {
         unreachable!()
     };
     Stmt::OwnerDecl {
+        origin: *origin,
         role: role.clone(),
         name: name.clone(),
         ty: ty.as_ref().map(|type_name| specialize_type_annotation(type_name, substitution)),

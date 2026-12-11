@@ -167,3 +167,32 @@ fn joins_branches_that_move_the_same_field_path() {
     ))
     .expect("the field that no branch moved stays usable after the join");
 }
+
+/// A field that a partly moved owner still holds can be observed, by a binding, by a holder and
+/// as the source of a view that a verb returns, and the owner is frozen meanwhile.
+///
+/// REQ-VIEW-0101
+#[test]
+fn a_field_that_stays_can_be_viewed() {
+    let verbs = "struct Seen { abs b: Buffer, n: Int, } \
+verb whole(abs x: Inner) -> abs Inner { return x; } ";
+    let run = |body: &str| {
+        analyze_body(&format!(
+            "{verbs} verb run(dat o: Outer) {{ sink(x: dat o.inner.a); {body} }} verb main() {{ }}"
+        ))
+    };
+    for body in [
+        "abs v = ref o.inner.b; length(x: abs v);",
+        "abs v = ref o.z; length(x: abs v);",
+        "erg s = Seen { b: o.inner.b, n: 1, }; length(x: abs s.b);",
+    ] {
+        run(body).unwrap_or_else(|error| panic!("{body}: {error:?}"));
+    }
+    let left = run("abs v = ref o.inner.a;").expect_err("the field left");
+    assert!(matches!(left, SemanticErrorKind::UseAfterMove { .. }), "{left:?}");
+    let around = run("abs v = ref o.inner;").expect_err("a part of it left");
+    assert!(matches!(around, SemanticErrorKind::UseAfterMove { .. }), "{around:?}");
+    let frozen = run("abs v = ref o.z; sink(x: dat o.inner.b); length(x: abs v);");
+    let frozen = frozen.expect_err("the owner is frozen");
+    assert!(matches!(frozen, SemanticErrorKind::FieldBorrowConflict { .. }), "{frozen:?}");
+}

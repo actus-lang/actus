@@ -33,6 +33,7 @@ use std::collections::HashSet;
 use crate::ast::{Expr, Place, Stmt};
 use crate::lexer::SourceSpan;
 
+use super::conditional_reads::chooses_before_index;
 use super::evaluation_steps::{PartUse, Steps};
 
 /// Rewrites the nested `?`s of `statement` and adds the statements that must
@@ -47,6 +48,7 @@ use super::evaluation_steps::{PartUse, Steps};
 /// REQ-CLEAN-0042, REQ-CLEAN-0044: settles the operands evaluated before a nested `?`, in
 /// evaluation order.
 pub(super) fn hoist_statement(statement: &mut Stmt, steps: &mut Steps<'_, '_>) {
+    super::generated_locals::values_mut(statement).into_iter().for_each(split_chosen_operands);
     if let Stmt::CompoundAssignment { .. } = statement {
         separate_compound_assignment(statement, steps);
     }
@@ -241,6 +243,22 @@ fn rewrite_logical_tries(expression: &mut Expr) {
     }
     for operand in try_parts_mut(expression) {
         rewrite_logical_tries(operand);
+    }
+}
+
+/// Rewrites `l && r` and `l || r` whose right operand chooses a value in a step of its own into
+/// the `if` that takes the step only on the path of `r`.
+/// REQ-CG-0036, REQ-CG-0038
+fn split_chosen_operands(expression: &mut Expr) {
+    if let Expr::Binary { left, operator, right, span } = expression
+        && operator.is_logical()
+        && chooses_before_index(right)
+    {
+        *expression =
+            Expr::short_circuit(left.as_ref().clone(), *operator, right.as_ref().clone(), *span);
+    }
+    for part in expression.evaluated_parts_mut() {
+        split_chosen_operands(part);
     }
 }
 

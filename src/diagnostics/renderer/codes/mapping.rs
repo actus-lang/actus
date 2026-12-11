@@ -226,9 +226,9 @@ fn ownership_binding_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
         SemanticErrorKind::MoveOutOfValueField(..) => DiagnosticCode::INVALID_DAT_ARGUMENT,
         SemanticErrorKind::MisplacedTry(_) => DiagnosticCode::INVALID_ARGUMENT_ROLE,
         SemanticErrorKind::ZeroOnDropFieldMove { .. } => DiagnosticCode::ZERO_ON_DROP_FIELD_MOVE,
-        SemanticErrorKind::MoveFrozen { .. } | SemanticErrorKind::MutateFrozen { .. } => {
-            DiagnosticCode::MOVE_OR_MUTATE_FROZEN
-        }
+        SemanticErrorKind::MoveFrozen { .. }
+        | SemanticErrorKind::MutateFrozen { .. }
+        | SemanticErrorKind::ViewOfReplaced(..) => DiagnosticCode::MOVE_OR_MUTATE_FROZEN,
         SemanticErrorKind::UnknownParameter { .. } => DiagnosticCode::UNKNOWN_PARAMETER,
         SemanticErrorKind::DuplicateArgument { .. } => DiagnosticCode::DUPLICATE_ARGUMENT,
         SemanticErrorKind::MixedArgumentModes { .. } => DiagnosticCode::MIXED_ARGUMENT_MODES,
@@ -375,6 +375,7 @@ fn role_semantic_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
         }
         SemanticErrorKind::OversizedValue(_) => DiagnosticCode::OVERSIZED_VALUE,
         SemanticErrorKind::EndlessInstances(_) => DiagnosticCode::ENDLESS_INSTANCES,
+        SemanticErrorKind::ZeroedElements(_) => DiagnosticCode::ZEROED_ELEMENTS,
         _ => return None,
     })
 }

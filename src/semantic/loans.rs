@@ -156,18 +156,9 @@ impl Analyzer {
         }
         let Some(root) = self.root_binding_index(&argument.expression) else { return Ok(None) };
         self.reject_loan_through_abs_field(&argument.expression, argument_span(argument))?;
-        let field_path = field_loan_path(&argument.expression);
-        let field_available = field_path.as_ref().is_some_and(|path| {
-            !path.is_empty()
-                && self
-                    .active_field_loans
-                    .iter()
-                    .filter(|(owner, _, _)| *owner == root)
-                    .all(|(_, active, _)| !paths_overlap(active, path))
-        });
-        if (!matches!(self.model.bindings[root].access, AccessState::Mutable) && !field_available)
-            || !self.model.bindings[root].ownership.is_live()
-        {
+        // Another field of the binding may be lent by the same call; the fields are disjoint
+        // (`validate_exclusive_aliases`).
+        if !self.can_be_lent(&argument.expression, root) {
             return Err(SemanticError {
                 kind: SemanticErrorKind::InvalidArgumentRole {
                     callee: callee.to_owned(),
@@ -190,9 +181,6 @@ impl Analyzer {
                 AccessState::Suspended { loan_id },
                 Transition::new(OwnershipEventKind::Loaned, cause, argument_span(argument)),
             );
-        }
-        if let Some(field_path) = field_path.filter(|path| !path.is_empty()) {
-            self.active_field_loans.push((root, field_path, self.scopes.len()));
         }
         Ok(Some((root, loan_id, owner, parameter_index, argument_span(argument))))
     }

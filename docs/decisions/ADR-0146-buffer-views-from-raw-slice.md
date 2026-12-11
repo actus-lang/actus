@@ -379,3 +379,55 @@ c true:   held.b observes a      a, b = Active + Frozen   nothing to release
 c false:  held.b observes b      a, b = Active + Frozen   nothing to release
 check fails: returns early       a, b released at the exit, held never built
 ```
+
+## 2026-12-10: `ref` of a conditional observes the owner that an arm names
+
+`abs v = ref case k { 1 => p, _ => q, };` was rejected with `E1061`, "moved on
+one path": the value of an arm leaves the arm, so `p` was taken as handed over.
+Nothing is handed over here. `ref` observes, and it observes the value of the
+arm that is taken (ADR-0133, REQ-CG-0036), so on the first path `v` observes
+`p` and on the second it observes `q`. Both stay active and frozen while `v`
+lives.
+
+- [REQ-VIEW-0109] `ref` of an `if` or a `case` observes what the arm that is
+  taken names: `ref case k { 1 => p, _ => q, }` is
+  `ref case k { 1 => ref p, _ => ref q, }`. An owner that the arm itself
+  declares, or that the pattern of a `case dat` binds, still leaves the arm as
+  its value. A conditional that is given to an `abs` field or payload is
+  observed in the same way.
+
+The other rules of such a value stay: a branch that makes a fresh owner beside
+one that names an owner is rejected with the `E1061` of branches that disagree
+(REQ-VIEW-0094), now with the message about the binding and not about `p`.
+Newly accepted: an `abs` binding and an `abs` field of a conditional whose arms
+name owners.
+
+## 2026-12-10: a view of any value is the place it observes
+
+The native form of a view was decided for a `Buffer` only (REQ-CG-0021). A
+view of a struct, an enum, a pack or an array was copied: a verb declared
+`-> abs T` copied the `T` into a slot of its caller, and an `abs` binding of a
+field, an element or such a result copied it again, into the frame or, from
+64 KiB on, into a heap block that nothing released. A participant that is
+`abs` only observes: no action makes a second value, so there is none to keep
+and none to release.
+
+- [REQ-CG-0043] A view of a struct, an enum, a pack or an array is the address
+  of the place that it observes, at any size: an `abs` binding keeps the
+  address and no copy, and a verb, a role method or an `extern "C"` function
+  declared `-> abs T` returns it. An `abs` binding that holds a fresh value
+  (REQ-CLEAN-0082) keeps that value in storage of its own.
+
+The participant that a view observes is frozen while the view lives
+(ADR-0046, REQ-VIEW-0102), so the place outlives the view.
+
+A view of a `Buffer` is its header, and the header belongs to the participant
+that holds the view (REQ-CG-0021). A field, a payload or an element that holds
+one kept the address of a header in the frame of a verb instead: a holder that
+was returned, or that kept the view of an earlier turn of a loop, read a header
+that was gone or written again.
+
+- [REQ-CG-0045] A field or a payload that holds a view of a `Buffer` holds its
+  header, three words, and so does an `Option` or a `Result` of such a view. What
+  reads the view observes that header, and what stores it copies the header and
+  never the bytes.

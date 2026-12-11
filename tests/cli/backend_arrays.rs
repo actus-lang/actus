@@ -1318,7 +1318,7 @@ fn both_native_backends_build_and_run_a_shared_nested_generic_aggregate_array_el
 #[cfg(all(unix, feature = "cranelift", feature = "llvm"))]
 #[test]
 fn both_native_backends_build_and_run_a_shared_generic_aggregate_option_view_field() {
-    let source = "struct Box[T] { abs item: Option[abs T], }\n\"\"\"Entry point that stores a Box holding Option None in an array and returns 42 when the case sees None, otherwise 0.\"\"\"\nverb main() -> Int { erg boxes: Array[Box[Buffer], 2] = Array[Box[Buffer], 2](); boxes[1u32] = Box[Buffer] { item: Option[abs Buffer].None, }; return case boxes[1u32].item { Option.Some(_) => 0, Option.None => 42, }; }\n";
+    let source = "struct Box[T] { item: Option[abs T], }\n\"\"\"Entry point that stores a Box holding Option None in an array and returns 42 when the case sees None, otherwise 0.\"\"\"\nverb main() -> Int { erg boxes: Array[Box[Buffer], 2] = Array[Box[Buffer], 2](); boxes[1u32] = Box[Buffer] { item: Option[abs Buffer].None, }; return case boxes[1u32].item { Option.Some(_) => 0, Option.None => 42, }; }\n";
     for backend in ["cranelift", "llvm"] {
         let root = std::env::temp_dir()
             .join(format!("actus-cli-{backend}-generic-aggregate-option-view-{}", unique_suffix()));

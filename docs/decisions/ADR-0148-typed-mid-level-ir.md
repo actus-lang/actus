@@ -59,8 +59,8 @@ up by source span.
      (`src/codegen/shared_lowering/orchestration.rs`; a failure is reported as
      "internal compiler error: semantic validation invariant violated");
    - lowers each body: `normalize_block` hoists every conditional value that
-     is not the whole value of its statement into a generated
-     `__nested_if_N` binding (`src/codegen/body/case/hoist.rs`), and the
+     is not the whole value of its statement into a generated binding
+     (`src/codegen/body/case/hoist.rs`), and the
      lowering walks the AST, asking the side tables by span what to release
      where, and computing the rest itself (literal types, fresh owners, heap
      blocks of large aggregates, loop header copies).

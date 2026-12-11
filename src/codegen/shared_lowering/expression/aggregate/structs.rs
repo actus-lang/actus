@@ -7,6 +7,7 @@ use crate::lexer::SourceSpan;
 
 use super::super::super::SharedExpressionProvider;
 use super::super::super::errors::{expression_span, unsupported};
+use super::super::observed_blocks::own_observed_block;
 
 pub(super) fn lower_struct_literal_expression(
     provider: &mut SharedExpressionProvider<'_>,
@@ -85,25 +86,22 @@ fn lower_field(
     let metadata = provider.layouts.field_for(type_name, &field.name).ok_or_else(|| {
         unsupported(field.span, format!("aggregate field `{}` has no neutral layout", field.name))
     })?;
-    let declared_ty =
-        super::super::super::scalar_types::backend_value_type(provider.layouts, &metadata.ty)
-            .ok_or_else(|| unsupported(field.span, "aggregate field type has no neutral layout"))?;
-    let ty = indirect_field_type(metadata.indirect, declared_ty);
+    let (ty, value_type) = super::super::super::scalar_types::slot_types(
+        provider.layouts,
+        &metadata.ty,
+        metadata.indirect,
+    )
+    .ok_or_else(|| unsupported(field.span, "aggregate field type has no neutral layout"))?;
     let value = provider.lower_expression(&field.value, instructions)?;
+    if metadata.indirect {
+        own_observed_block(provider, &field.value, value, field.span, instructions)?;
+    }
     let value = super::super::state::coerce_value_to_type(
         provider,
         value,
-        Some(ty),
+        Some(value_type),
         field.span,
         instructions,
     )?;
     Ok(BackendAggregateField { offset: metadata.offset, layout: metadata.layout, value, ty })
-}
-
-fn indirect_field_type(indirect: bool, declared_ty: BackendValueType) -> BackendValueType {
-    if indirect && !matches!(declared_ty, BackendValueType::NichePointerOption { .. }) {
-        BackendValueType::Pointer
-    } else {
-        declared_ty
-    }
 }

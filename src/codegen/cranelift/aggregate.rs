@@ -78,6 +78,7 @@ fn return_fragment_count(
         crate::codegen::BackendReturnMode::Direct => {
             Ok(usize::from(!matches!(return_value.ty, BackendValueType::Unit)))
         }
+        crate::codegen::BackendReturnMode::View => Ok(1),
         crate::codegen::BackendReturnMode::ReturnSlot { .. } => Ok(0),
     }
 }

@@ -8,6 +8,9 @@ use super::super::analyzer::expression_span;
 
 impl Analyzer {
     pub(crate) fn expression_type(&self, expression: &Expr) -> Option<BuiltinType> {
+        if let Some(tail) = self.branch_tail(expression) {
+            return tail.builtin;
+        }
         match expression {
             Expr::BoolLiteral { .. } => Some(BuiltinType::Bool),
             Expr::Integer { .. } => Some(BuiltinType::Int),
@@ -146,6 +149,12 @@ impl Analyzer {
     }
 
     pub(crate) fn expression_type_name(&self, expression: &Expr) -> Option<String> {
+        if let Some(tail) = self.branch_tail(expression) {
+            return tail.name.clone();
+        }
+        if let Expr::Borrow { expression, .. } = expression {
+            return self.expression_type_name(expression);
+        }
         if let Some(type_name) = self.literal_type_name(expression) {
             return Some(type_name);
         }

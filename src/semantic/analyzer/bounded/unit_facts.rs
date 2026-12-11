@@ -4,8 +4,8 @@
 use std::collections::HashMap;
 
 use crate::ast::{
-    DeclarationId, EnumPayload, GenericParam, PerformDecl, Program, Repr, Role, StructField,
-    StructFieldRole, TopLevelDecl, TypeName, VerbDecl,
+    DeclarationId, EnumPayload, GenericParam, PerformDecl, Program, Repr, ReturnAccess, Role,
+    StructField, StructFieldRole, TopLevelDecl, TypeName, VerbDecl,
 };
 use crate::lexer::SourceSpan;
 
@@ -96,13 +96,19 @@ impl Analyzer {
 
     fn verb_body(&self, verb: &VerbDecl, calls: &UnitCalls) -> Body {
         let owner = (!verb.generic_parameters.is_empty()).then_some(verb.name.as_str());
+        let returned = verb
+            .return_type
+            .as_ref()
+            .filter(|returned| owner.is_some() && returned.access == ReturnAccess::Abs);
+        let view = returned
+            .map(|returned| TypeName { reference_role: Some(Role::Abs), ..returned.ty.clone() });
         Body {
             id: calls.nodes[&verb.name].0.clone(),
             spelling: None,
             parameters: verb.generic_parameters.clone(),
             releases: self.releases_of(&verb.name, verb.span),
             calls: self.calls_of(&verb.name, verb, owner, calls),
-            held: self.held_by(owner),
+            held: self.held_by(owner).into_iter().chain(view).collect(),
         }
     }
 
@@ -223,7 +229,7 @@ impl Analyzer {
     fn binding_release(&self, index: usize) -> Option<Release> {
         let binding = &self.model.bindings[index];
         let type_name = self.binding_type_names.get(&index)?.clone();
-        let generated = self.generated_bindings.contains(&index);
+        let generated = self.binding_is_generated(index);
         let name = (!generated).then(|| binding.name.clone());
         Some(Release { type_name, span: binding.span, binding: name })
     }

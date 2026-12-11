@@ -81,8 +81,6 @@ pub enum OwnershipCause {
     Loan { callee: String, parameter: String, loan_id: usize },
     /// The `ins` loan `loan_id` ended with its call.
     LoanEnded { loan_id: usize },
-    /// The loans of fields of the binding ended with their scope.
-    FieldLoansEnded,
     /// A branch or arm of the construct begins from the state before it.
     BranchStart(BranchConstruct),
     /// The paths of the construct are joined after it.

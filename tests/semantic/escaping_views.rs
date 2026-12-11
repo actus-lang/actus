@@ -91,12 +91,6 @@ fn a_returned_aggregate_cannot_hold_a_view_of_a_local() {
             "temporary value",
             "Hv { b: Buffer[4], }",
         ),
-        (
-            "aggregate received as dat",
-            "verb f(dat held: Hv) -> Hv { return held; }",
-            "held",
-            "held",
-        ),
     ] {
         let (source, result) = analyze_source(declarations);
         let error = result.expect_err(&format!("{label}: the view would dangle"));
@@ -137,7 +131,7 @@ fn an_ins_parameter_cannot_receive_a_view_of_a_local() {
 
 /// REQ-VIEW-0017
 #[test]
-fn an_aggregate_of_abs_parameter_views_may_be_returned_or_stored() {
+fn an_aggregate_of_abs_parameter_views_may_be_returned() {
     for (label, declarations) in [
         ("struct literal", "verb f(abs src: Buffer) -> Hv { return Hv { b: src, }; }"),
         (
@@ -154,10 +148,6 @@ fn an_aggregate_of_abs_parameter_views_may_be_returned_or_stored() {
             "verb f(abs src: Buffer) -> Result[Hv, Int] { return Result[Hv, Int].Ok(Hv { b: src, }); }",
         ),
         ("call result", "verb f(abs src: Buffer) -> Hv { return make(src: abs src); }"),
-        (
-            "ins parameter field",
-            "verb f(ins out: Holder, abs src: Buffer) { out.kept = Hv { b: src, }; }",
-        ),
         (
             "plain data return",
             "verb f() -> Int { erg buf: Buffer = Buffer[4]; erg h = Hv { b: buf, }; return buffer_length(buffer: abs h.b); }",
