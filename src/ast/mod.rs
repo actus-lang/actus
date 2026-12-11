@@ -6,6 +6,7 @@ mod evaluation_order;
 mod expr;
 mod intrinsic;
 mod language_types;
+mod leaving_paths;
 mod pattern;
 mod registry;
 mod rewriting;

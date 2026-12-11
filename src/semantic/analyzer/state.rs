@@ -67,7 +67,6 @@ pub(crate) struct Analyzer {
     pub(crate) ownership_change_spans: HashMap<usize, SourceSpan>,
     pub(crate) current_return_type: Option<BuiltinType>,
     pub(crate) current_return_type_name: Option<crate::ast::TypeName>,
-    pub(crate) current_return_is_builtin_result: bool,
     pub(crate) current_return_access: Option<ReturnAccess>,
     /// The `abs` parameters that a view returned by the verb may observe.
     pub(crate) view_sources: Vec<usize>,

@@ -135,17 +135,13 @@ impl Analyzer {
             crate::ast::IfBranch::Block(block) => block_tail_builtin_type(self, block),
             crate::ast::IfBranch::ElseIf(expression) => self.expression_type(expression),
         });
-        if then_type == else_type {
-            return then_type;
-        }
-        if then_type.is_none() && then_branch.always_leaves() {
+        if then_branch.always_leaves() {
             return else_type;
         }
-        if else_type.is_none() && else_branch.as_ref().is_some_and(|branch| branch.always_leaves())
-        {
+        if else_branch.as_ref().is_some_and(|branch| branch.always_leaves()) {
             return then_type;
         }
-        None
+        then_type.filter(|found| else_type.as_ref() == Some(found))
     }
 
     pub(crate) fn expression_type_name(&self, expression: &Expr) -> Option<String> {
@@ -339,17 +335,13 @@ impl Analyzer {
             crate::ast::IfBranch::Block(block) => block_tail_type_name(self, block),
             crate::ast::IfBranch::ElseIf(expression) => self.expression_type_name(expression),
         });
-        if then_type == else_type {
-            return then_type;
-        }
-        if then_type.is_none() && then_branch.always_leaves() {
+        if then_branch.always_leaves() {
             return else_type;
         }
-        if else_type.is_none() && else_branch.as_ref().is_some_and(|branch| branch.always_leaves())
-        {
+        if else_branch.as_ref().is_some_and(|branch| branch.always_leaves()) {
             return then_type;
         }
-        None
+        then_type.filter(|found| else_type.as_ref() == Some(found))
     }
 }
 

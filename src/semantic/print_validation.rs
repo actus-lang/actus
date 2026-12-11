@@ -39,6 +39,10 @@ impl Analyzer {
         }
         self.visit_expression(&argument.expression)?;
         self.check_written_output_role(callee, argument)?;
+        if label.is_some() && argument.expression.ungrouped().arms_always_leave() {
+            // Every arm leaves, so the call is never made.
+            return Ok(true);
+        }
         if label == Some("byte") {
             // `byte:` takes a `u8` value; only a bare integer literal is
             // accepted without that type.

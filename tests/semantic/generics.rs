@@ -14,7 +14,7 @@ fn analyze_source(
 #[test]
 fn resolves_generic_parameters_and_applied_types_in_declarations() {
     analyze_source(
-        "struct Box[T] { item: T, } enum Option[T] { Some(T), None, } verb consume[T](erg item: Box[T]) -> Box[T] { }",
+        "struct Box[T] { item: T, } enum Option[T] { Some(T), None, } verb consume[T](erg item: Box[T]) -> Box[T] { loop { } }",
     )
         .expect("generic parameters and applications should resolve");
 }
@@ -65,7 +65,7 @@ fn rejects_region_arity_errors_before_element_validation() {
 #[test]
 fn resolves_generic_enum_payloads_and_verb_return_types() {
     analyze_source(
-        "struct Box[T] { item: T, } enum Result[T, E] { Ok(T), Err(E), } verb wrap[T, E](erg item: T) -> Result[Box[T], E] { }",
+        "struct Box[T] { item: T, } enum Result[T, E] { Ok(T), Err(E), } verb wrap[T, E](erg item: T) -> Result[Box[T], E] { loop { } }",
     )
     .expect("generic payloads and return applications should resolve");
 }

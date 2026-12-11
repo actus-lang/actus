@@ -1,4 +1,4 @@
-use crate::ast::{Block, BuiltinType, Expr, Stmt, TypeName};
+use crate::ast::{BuiltinType, Expr, TypeName};
 use crate::lexer::SourceSpan;
 
 use super::super::errors::{RealtimeError, SemanticError, SemanticErrorKind};
@@ -79,60 +79,6 @@ pub(crate) fn type_contains_float(type_name: &TypeName) -> bool {
 
 pub(crate) fn type_name_text_contains_float(type_name: &str) -> bool {
     type_name.split([' ', '[', ']', ',']).any(|part| matches!(part, "f32" | "f64"))
-}
-
-pub(super) fn block_guarantees_return(block: &Block) -> bool {
-    block.statements.iter().any(statement_guarantees_return)
-}
-
-fn statement_guarantees_return(statement: &Stmt) -> bool {
-    match statement {
-        Stmt::Return { .. } => true,
-        Stmt::Loop(block) => loop_guarantees_return(block),
-        Stmt::Block(block) => block_guarantees_return(block),
-        Stmt::Expression { expression, .. } => case_guarantees_return(expression),
-        Stmt::If { then_branch, else_branch, .. } => {
-            block_guarantees_return(then_branch)
-                && else_branch.as_ref().is_some_and(|branch| match branch {
-                    crate::ast::IfBranch::Block(block) => block_guarantees_return(block),
-                    crate::ast::IfBranch::ElseIf(expression) => {
-                        matches!(expression.as_ref(), crate::ast::Expr::If { .. })
-                    }
-                })
-        }
-        _ => false,
-    }
-}
-
-/// A `case` covers every value of its subject, so a statement `case` whose every branch is a block
-/// that returns returns on every path (ADR-0052, BUG-0258).
-fn case_guarantees_return(expression: &Expr) -> bool {
-    let Expr::Case { branches, .. } = expression else { return false };
-    !branches.is_empty()
-        && branches.iter().all(|branch| match &branch.body {
-            crate::ast::CaseBody::Block(block) => block_guarantees_return(block),
-            crate::ast::CaseBody::Expression(_) => false,
-        })
-}
-
-fn loop_guarantees_return(block: &Block) -> bool {
-    !contains_loop_break(block)
-}
-
-fn contains_loop_break(block: &Block) -> bool {
-    block.statements.iter().any(|statement| match statement {
-        Stmt::Break { .. } => true,
-        Stmt::Block(nested) => contains_loop_break(nested),
-        Stmt::If { then_branch, else_branch, .. } => {
-            contains_loop_break(then_branch)
-                || else_branch.as_ref().is_some_and(|branch| match branch {
-                    crate::ast::IfBranch::Block(block) => contains_loop_break(block),
-                    crate::ast::IfBranch::ElseIf(_) => false,
-                })
-        }
-        Stmt::Loop(_) => false,
-        _ => false,
-    })
 }
 
 pub(crate) fn expression_span(expression: &Expr) -> SourceSpan {

@@ -15,8 +15,7 @@ use std::collections::HashSet;
 use crate::lexer::SourceSpan;
 
 use super::{
-    Argument, BinaryOp, Block, CaseBody, CaseBranch, Expr, IfBranch, Place, Role, Stmt, UnaryOp,
-    WrittenValue,
+    Argument, BinaryOp, Block, CaseBody, Expr, IfBranch, Place, Role, Stmt, UnaryOp, WrittenValue,
 };
 
 impl Expr {
@@ -195,25 +194,6 @@ impl Expr {
         expression_changes(self, &mut changed);
         changed
     }
-
-    /// Whether the evaluation of the expression may leave the verb or the
-    /// loop it stands in: an arm of a conditional value in it holds a
-    /// `return`, a `break`, a `continue` or a `?`.
-    pub fn may_leave(&self) -> bool {
-        match self {
-            Self::Try { .. } => true,
-            Self::If { condition, then_branch, else_branch, .. } => {
-                condition.may_leave()
-                    || then_branch.may_leave()
-                    || else_branch.as_ref().is_some_and(branch_may_leave)
-            }
-            Self::Case { subject, branches, .. } => {
-                subject.may_leave() || branches.iter().any(CaseBranch::may_leave)
-            }
-            Self::Binary { left, right, .. } => left.may_leave() || right.may_leave(),
-            _ => self.evaluated_parts().into_iter().any(Expr::may_leave),
-        }
-    }
 }
 
 impl BinaryOp {
@@ -260,23 +240,6 @@ impl Place {
     }
 }
 
-impl CaseBranch {
-    fn may_leave(&self) -> bool {
-        match &self.body {
-            CaseBody::Expression(value) => value.may_leave(),
-            CaseBody::Block(block) => block.may_leave(),
-        }
-    }
-}
-
-impl Block {
-    /// Whether the statements of the block may leave the verb or the loop
-    /// that the block stands in.
-    pub fn may_leave(&self) -> bool {
-        self.statements.iter().any(|statement| statement_leaves(statement, false))
-    }
-}
-
 impl Block {
     /// The span of the first statement of the block that may change the
     /// binding `name` on some path: one that assigns, lends, hands over or
@@ -287,90 +250,6 @@ impl Block {
             statement_changes(statement, &mut changed);
             changed.contains(name).then(|| nested_change(statement, name))
         })
-    }
-}
-
-impl Block {
-    /// Whether the block leaves the verb or the loop it stands in on every
-    /// path, so that nothing after it runs: it ends with a `return`, a
-    /// `break` or a `continue`, or with an `if` whose branches all do.
-    pub fn always_leaves(&self) -> bool {
-        match self.statements.last() {
-            Some(Stmt::Return { .. } | Stmt::Break { .. } | Stmt::Continue { .. }) => true,
-            Some(Stmt::If { then_branch, else_branch, .. }) => {
-                then_branch.always_leaves()
-                    && else_branch.as_ref().is_some_and(IfBranch::always_leaves)
-            }
-            _ => false,
-        }
-    }
-}
-
-impl IfBranch {
-    /// [`Block::always_leaves`] for the `else` of an `if`.
-    pub fn always_leaves(&self) -> bool {
-        match self {
-            Self::Block(block) => block.always_leaves(),
-            Self::ElseIf(nested) => nested.arms_always_leave(),
-        }
-    }
-}
-
-impl Expr {
-    /// Whether the expression is a conditional value that yields none: each
-    /// of its arms leaves the verb or the loop.
-    pub fn arms_always_leave(&self) -> bool {
-        match self {
-            Self::If { then_branch, else_branch, .. } => {
-                then_branch.always_leaves()
-                    && else_branch.as_ref().is_some_and(IfBranch::always_leaves)
-            }
-            Self::Case { branches, .. } => branches.iter().all(
-                |branch| matches!(&branch.body, CaseBody::Block(block) if block.always_leaves()),
-            ),
-            _ => false,
-        }
-    }
-}
-
-fn branch_may_leave(branch: &IfBranch) -> bool {
-    match branch {
-        IfBranch::Block(block) => block.may_leave(),
-        IfBranch::ElseIf(nested) => nested.may_leave(),
-    }
-}
-
-/// Whether `statement` may leave; a `break` or a `continue` inside a loop of
-/// the block (`in_loop`) stays in the block.
-fn statement_leaves(statement: &Stmt, in_loop: bool) -> bool {
-    let block = |block: &Block, in_loop: bool| {
-        block.statements.iter().any(|statement| statement_leaves(statement, in_loop))
-    };
-    match statement {
-        Stmt::Return { .. } => true,
-        Stmt::Break { .. } | Stmt::Continue { .. } => !in_loop,
-        Stmt::OwnerDecl { initializer: value, .. } | Stmt::Expression { expression: value, .. } => {
-            value.may_leave()
-        }
-        Stmt::Assignment { target, value, .. } | Stmt::CompoundAssignment { target, value, .. } => {
-            target.indexes().into_iter().chain([value]).any(Expr::may_leave)
-        }
-        Stmt::If { condition, then_branch, else_branch, .. } => {
-            condition.may_leave()
-                || block(then_branch, in_loop)
-                || match else_branch {
-                    Some(IfBranch::Block(branch)) => block(branch, in_loop),
-                    Some(IfBranch::ElseIf(nested)) => nested.may_leave(),
-                    None => false,
-                }
-        }
-        Stmt::Block(nested) => block(nested, in_loop),
-        Stmt::Loop(nested) => block(nested, true),
-        Stmt::ForRange { start, end, body, .. } => {
-            start.may_leave() || end.may_leave() || block(body, true)
-        }
-        Stmt::ForArray { collection, body, .. } => collection.may_leave() || block(body, true),
-        Stmt::Drop { .. } => false,
     }
 }
 

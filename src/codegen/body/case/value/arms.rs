@@ -113,7 +113,7 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
         let Some(last) = block.statements.last() else {
             return Err(unsupported(span, "case value block is empty"));
         };
-        if super::super::super::value::arm_leaves(block) {
+        if block.always_leaves() {
             let mut tail = self.lower_arm_statements(id, &block.statements, instructions)?;
             self.provider.exit_scope(branch.span, tail.instructions())?;
             return Ok((CaseBlockValue::Diverged, tail));
