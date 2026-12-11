@@ -211,13 +211,13 @@ fn bind_tail<'a>(block: &'a mut Block, fresh_name: &mut dyn FnMut() -> String) -
 /// REQ-CLEAN-0049: an `else if` that holds a `?` becomes an `else` block holding the inner `if`.
 pub(super) fn split_else_if(else_branch: &mut Option<IfBranch>) {
     let Some(IfBranch::ElseIf(nested)) = else_branch else { return };
-    if !expression_has_try(nested) {
-        return;
-    }
     let Expr::If { condition, then_branch, else_branch: inner, span } = nested.as_ref().clone()
     else {
         return;
     };
+    if !expression_has_try(nested) && !condition.may_leave() {
+        return;
+    }
     let statement = Stmt::If { condition: *condition, then_branch, else_branch: inner, span };
     *else_branch = Some(IfBranch::Block(Block { statements: vec![statement], span }));
 }

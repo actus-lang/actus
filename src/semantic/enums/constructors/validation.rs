@@ -41,11 +41,11 @@ impl Analyzer {
         let Some(candidate) = variants::find_variant(&definition, variant).cloned() else {
             return Err(variants::unknown_variant(&enum_name, variant, span));
         };
-        match &candidate.payload {
+        self.take_parts(|analyzer| match &candidate.payload {
             EnumPayload::Unit => {
-                self.validate_variant_count(&enum_name, variant, 0, arguments, span)
+                analyzer.validate_variant_count(&enum_name, variant, 0, arguments, span)
             }
-            EnumPayload::Tuple(types) => self.validate_tuple_constructor(
+            EnumPayload::Tuple(types) => analyzer.validate_tuple_constructor(
                 &enum_name,
                 variant,
                 types,
@@ -53,7 +53,7 @@ impl Analyzer {
                 arguments,
                 span,
             ),
-            EnumPayload::Struct(fields) => self.validate_named_constructor(
+            EnumPayload::Struct(fields) => analyzer.validate_named_constructor(
                 &enum_name,
                 variant,
                 fields,
@@ -61,7 +61,7 @@ impl Analyzer {
                 arguments,
                 span,
             ),
-        }
+        })
     }
 
     fn validate_tuple_constructor(
@@ -218,7 +218,7 @@ impl Analyzer {
         self.reject_move_out_of_view(expression, span)?;
         let owns = payload_type.reference_role.is_none() && self.type_moves_on_store(payload_type);
         if owns {
-            return self.consume_owned_source(expression, span, OwnershipCause::Payload);
+            return self.take_part(expression, span, OwnershipCause::Payload);
         }
         Ok(())
     }

@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::ast::{Argument, Block, Expr, IfBranch, Param, Role, Stmt, TopLevelDecl, TypeName};
+use crate::lexer::SourceSpan;
 use crate::parser::expression_span;
 
 use super::declared_parts::DeclaredParts;
@@ -15,12 +16,21 @@ struct ParameterSpec {
 
 type SignatureMap = HashMap<String, Vec<ParameterSpec>>;
 
+/// Whether a binding of `initializer` declared at `span` is a generated local:
+/// it is declared at the span of the expression it holds, and a declaration
+/// that the program writes is wider.
+pub(super) fn is_generated_declaration(initializer: &Expr, span: SourceSpan) -> bool {
+    expression_span(initializer) == span
+}
+
 pub(super) struct NormalizationContext<'a> {
     signatures: &'a SignatureMap,
     constants: &'a HashSet<String>,
     pub(super) declared: &'a DeclaredParts,
     counter: usize,
     used_names: HashSet<String>,
+    /// The generated locals declared so far.
+    generated: HashSet<String>,
 }
 
 impl NormalizationContext<'_> {
@@ -31,6 +41,7 @@ impl NormalizationContext<'_> {
             let candidate = format!("__actus_generated_{}", self.counter);
             self.counter += 1;
             if self.used_names.insert(candidate.clone()) {
+                self.generated.insert(candidate.clone());
                 return candidate;
             }
         }
@@ -39,6 +50,21 @@ impl NormalizationContext<'_> {
     /// Whether `expression` is the read of a constant.
     pub(super) fn names_constant(&self, expression: &Expr) -> bool {
         matches!(expression, Expr::Identifier { name, .. } if self.constants.contains(name))
+    }
+
+    /// Whether `expression` is the read of a generated local.
+    pub(super) fn names_generated_local(&self, expression: &Expr) -> bool {
+        matches!(expression, Expr::Identifier { name, .. } if self.generated.contains(name))
+    }
+
+    /// Records the local that `statement` declares when an earlier
+    /// normalization generated it.
+    fn record_generated_local(&mut self, statement: &Stmt) {
+        if let Stmt::OwnerDecl { name, initializer, span, .. } = statement
+            && is_generated_declaration(initializer, *span)
+        {
+            self.generated.insert(name.clone());
+        }
     }
 }
 
@@ -54,6 +80,7 @@ pub(crate) fn normalize_program(program: &crate::ast::Program) -> crate::ast::Pr
         declared: &declared,
         counter: 0,
         used_names: source_names(program),
+        generated: HashSet::new(),
     };
     for declaration in &mut normalized.declarations {
         match declaration {
@@ -132,6 +159,7 @@ fn normalize_block(block: &mut Block, context: &mut NormalizationContext<'_>) {
     let statements = std::mem::take(&mut block.statements);
     let mut normalized = Vec::with_capacity(statements.len());
     for mut statement in statements {
+        context.record_generated_local(&statement);
         let mut generated = Vec::new();
         normalize_statement(&mut statement, context, &mut generated);
         // The arms of a conditional value are blocks of their own (bug #130).
@@ -152,9 +180,15 @@ fn normalize_statement(
     context: &mut NormalizationContext<'_>,
     generated: &mut Vec<Stmt>,
 ) {
-    // A `?` nested in the value of a statement is bound first (bugs #128, #130).
+    // A `?` nested in the value of a statement is bound first (bugs #128, #130), and what an
+    // arm of a conditional value that leaves finds made is bound before it.
     let mut steps = Steps { context: &mut *context, statements: Vec::new() };
     super::nested_tries::hoist_statement(statement, &mut steps);
+    for mut hoisted in std::mem::take(&mut steps.statements) {
+        steps.hold_all(values_mut(&mut hoisted));
+        steps.statements.push(hoisted);
+    }
+    steps.hold_all(values_mut(statement));
     generated.append(&mut steps.statements);
     match statement {
         Stmt::OwnerDecl { initializer, .. } | Stmt::Return { value: Some(initializer), .. } => {

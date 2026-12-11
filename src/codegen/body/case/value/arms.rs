@@ -120,7 +120,8 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
         let prefix = &block.statements[..block.statements.len() - 1];
         let mut tail = self.lower_arm_statements(id, prefix, branch.span, instructions)?;
         if tail.diverged {
-            return Err(unsupported(span, "case value block returns before its value"));
+            self.provider.exit_scope(branch.span, &mut tail.instructions)?;
+            return Ok((CaseBlockValue::Diverged, tail));
         }
         let expression = match last {
             Stmt::Expression { expression, .. } => expression.clone(),

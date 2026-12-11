@@ -86,17 +86,7 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
         &mut self,
         input: CaseOwnerInput<'_>,
     ) -> Result<BackendBlock, BackendContractError> {
-        let CaseOwnerInput {
-            id,
-            block,
-            index,
-            name,
-            declared_type,
-            expression,
-            span,
-            fallthrough,
-            instructions,
-        } = input;
+        let CaseOwnerInput { id, block, index, name, declared_type, expression, span, .. } = input;
         let Expr::Case { mode, subject, branches, .. } = expression else {
             return Err(unsupported(span, "enum case value expected"));
         };
@@ -116,24 +106,27 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
             span,
             carried: &carried,
             initial_values: &initial_values,
-            instructions,
+            instructions: input.instructions,
         })?;
-        let result_type = self.case_result_type(&branch_values, span)?;
-        let continuation_block =
-            self.lower_case_owner_continuation(CaseOwnerContinuationInput {
-                name,
-                declared_type,
-                block,
-                index,
-                fallthrough,
-                merge_id,
-                result_type,
-                branch_values: &mut branch_values,
-                carried: &carried,
-                span,
-            })?;
-        self.blocks.push(continuation_block);
-        self.attach_case_value_branches(branch_values, merge_id, result_type, &carried, span)?;
+        // Nothing runs after a conditional whose every arm leaves the verb or the loop.
+        if !branch_values.is_empty() {
+            let result_type = self.case_result_type(&branch_values, span)?;
+            let continuation_block =
+                self.lower_case_owner_continuation(CaseOwnerContinuationInput {
+                    name,
+                    declared_type,
+                    block,
+                    index,
+                    fallthrough: input.fallthrough,
+                    merge_id,
+                    result_type,
+                    branch_values: &mut branch_values,
+                    carried: &carried,
+                    span,
+                })?;
+            self.blocks.push(continuation_block);
+            self.attach_case_value_branches(branch_values, merge_id, result_type, &carried, span)?;
+        }
         if let Some(entry_instructions) = entry_instructions {
             self.blocks.push(BackendBlock { parameters: Vec::new(), id: current_id, instructions });
             instructions = entry_instructions;

@@ -683,3 +683,30 @@ Only a read that yields a scalar (`pair().count`) released the value it read.
 A branch of an `if` or a `case` that takes an owner out of such a value yields
 a fresh owner, so an `abs` binding whose other branches yield none is rejected
 like any other mix (REQ-CLEAN-0082). No other program changes its check result.
+
+### 2026-12-10: an arm that leaves in the middle of a statement
+
+```actus
+erg pair = Pair { left: node(), n: if k == 1 { return 7; } else { 4 }, };
+```
+
+`node()` is evaluated first. When `k` is 1 the arm leaves the verb, and the
+value that `node` made belongs to nobody: no literal was made that would hold
+it. It was never released. The same holds for an argument, for a payload, for
+`break` and `continue`, and for a `?` in an arm.
+
+- [REQ-CLEAN-0091] A value that a statement has made belongs to the statement
+  until the action it is made for acts, or the literal or the constructor that
+  takes it is complete. A part that leaves the verb or the loop before that, an
+  arm of a conditional value with a `return`, a `break`, a `continue` or a `?`,
+  releases it by its exit list.
+
+Before analysis such a value is bound to a generated `erg` local, like the
+operands before a nested `?` (REQ-CLEAN-0042, REQ-CLEAN-0043), and so is the
+owner that a field or a payload before the arm takes over. The literal or the
+constructor takes the locals over once all of its parts were evaluated. No
+program changes its check result.
+
+A `?` in an arm of a conditional value that stands in an argument
+(`f(n: if c { s? } else { 0 })`) passed `check` and did not build. It is a
+statement of its arm (REQ-CLEAN-0048), as in a field.

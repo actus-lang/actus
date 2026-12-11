@@ -1,10 +1,13 @@
-//! The steps that a statement becomes before analysis, when a nested `?` in it
-//! may leave the verb in the middle of the statement (`nested_tries`).
+//! The steps that a statement becomes before analysis, when a part of it may
+//! leave the verb or the loop in the middle of the statement: a nested `?`
+//! (`nested_tries`), or an arm of a conditional value that ends with `return`,
+//! `break` or `continue`.
 //!
 //! What is written before such a part is evaluated before it (REQ-CG-0038).
-//! The values that the statement has made by then are bound to generated `erg`
-//! locals, ordinary owners, and the exit list of the `?` releases the ones
-//! that are live there (REQ-CLEAN-0043).
+//! The values that the statement has made by then belong to it, so they are
+//! bound to generated `erg` locals, ordinary owners, and the exit list of
+//! the part that leaves releases the ones that are live there (REQ-CLEAN-0043,
+//! REQ-CLEAN-0091).
 
 use std::collections::HashSet;
 
@@ -30,6 +33,8 @@ pub(super) enum PartUse {
     /// A value that a call takes over: the one it makes, or a place, which is
     /// handed over when the call acts.
     Argument(Option<TypeName>),
+    /// The value or the place that an index reads an element of.
+    Base,
 }
 
 impl PartUse {
@@ -38,7 +43,7 @@ impl PartUse {
             Self::Scalar(expected) | Self::Owned(expected) | Self::Argument(expected) => {
                 expected.as_ref()
             }
-            Self::Compared | Self::Participant => None,
+            Self::Compared | Self::Participant | Self::Base => None,
         }
     }
 }
@@ -110,7 +115,7 @@ impl Steps<'_, '_> {
         match part_use {
             PartUse::Scalar(_) if reads_changed || place.is_element_place() => self.bind(place),
             PartUse::Compared if reads_changed => self.bind(place),
-            PartUse::Owned(_) => self.bind(place),
+            PartUse::Owned(_) if !self.context.names_generated_local(place) => self.bind(place),
             _ => self.settle_place_indexes(place, changed),
         }
     }
@@ -128,13 +133,103 @@ impl Steps<'_, '_> {
         }
     }
 
+    /// Binds every value that `expression` has made when a part of it leaves
+    /// the verb or the loop, so that the exit releases it: a value that a part
+    /// before the one that leaves makes, and a place that such a part hands
+    /// over to a field or a payload. What is written before one of them is
+    /// settled before it.
+    /// REQ-CLEAN-0091, REQ-CG-0038
+    fn hold_owners(&mut self, expression: &mut Expr) {
+        let uses = self.part_uses(expression);
+        let held = self.held_parts(expression, &uses);
+        let steps = self.steps_of(expression, &held);
+        let Some(last) = steps.iter().rposition(|step| *step) else { return };
+        let parts = expression.evaluated_parts_mut();
+        let changes = parts.iter().map(|part| part.changed_bindings()).collect::<Vec<_>>();
+        for (index, part) in parts.into_iter().enumerate().take(last + 1) {
+            self.hold_owners(part);
+            if held[index] {
+                self.hold(part, &uses[index]);
+            } else if index < last {
+                let later = changes[index + 1..=last].iter().flatten().cloned().collect();
+                self.settle(part, &uses[index], &later);
+            }
+        }
+    }
+
+    /// [`Steps::hold_owners`] for the values that a statement evaluates, in
+    /// this order: the ones before one that becomes steps are settled first.
+    /// REQ-CLEAN-0091, REQ-CG-0038
+    pub(super) fn hold_all(&mut self, values: Vec<&mut Expr>) {
+        let Some(last) = values.iter().rposition(|value| self.holds_owners(value)) else { return };
+        let changes = values.iter().map(|value| value.changed_bindings()).collect::<Vec<_>>();
+        for (index, value) in values.into_iter().enumerate().take(last + 1) {
+            self.hold_owners(value);
+            if index < last {
+                let later = changes[index + 1..=last].iter().flatten().cloned().collect();
+                self.settle(value, &PartUse::Scalar(None), &later);
+            }
+        }
+    }
+
+    /// Whether each part of `expression` is bound because a later one leaves.
+    fn held_parts(&self, expression: &Expr, uses: &[PartUse]) -> Vec<bool> {
+        let parts = expression.evaluated_parts();
+        let last = parts.iter().rposition(|part| part.may_leave()).unwrap_or(0);
+        parts
+            .into_iter()
+            .enumerate()
+            .map(|(index, part)| index < last && self.is_held(part, &uses[index]))
+            .collect()
+    }
+
+    /// Whether holding the owners of `expression` makes a step of each part.
+    fn steps_of(&self, expression: &Expr, held: &[bool]) -> Vec<bool> {
+        let parts = expression.evaluated_parts().into_iter().zip(held);
+        parts.map(|(part, held)| *held || self.holds_owners(part)).collect()
+    }
+
+    /// Whether [`Steps::hold_owners`] makes steps of `expression`.
+    pub(super) fn holds_owners(&self, expression: &Expr) -> bool {
+        expression.may_leave() && {
+            let held = self.held_parts(expression, &self.part_uses(expression));
+            self.steps_of(expression, &held).contains(&true)
+        }
+    }
+
+    fn is_held(&self, part: &Expr, part_use: &PartUse) -> bool {
+        let part = part.ungrouped();
+        if part.is_compile_time_constant() || self.context.names_constant(part) {
+            return false;
+        }
+        let makes_owner = self.context.declared.makes_owner(part);
+        match part_use {
+            PartUse::Argument(_) => makes_owner,
+            PartUse::Base => part.place_root().is_none(),
+            PartUse::Scalar(_) | PartUse::Compared | PartUse::Participant => false,
+            PartUse::Owned(_) if self.context.names_generated_local(part) => false,
+            PartUse::Owned(_) => {
+                makes_owner
+                    || part.place_root().is_some()
+                    || matches!(part, Expr::If { .. } | Expr::Case { .. })
+            }
+        }
+    }
+
+    fn hold(&mut self, part: &mut Expr, part_use: &PartUse) {
+        match part {
+            Expr::Grouping { expression, .. } => self.hold(expression, part_use),
+            _ => self.bind_as(part, part_use.expected()),
+        }
+    }
+
     /// How each part of `expression` takes part in it.
     pub(super) fn part_uses(&self, expression: &Expr) -> Vec<PartUse> {
         match expression {
             Expr::Binary { operator, .. } if operator.is_comparison() => {
                 vec![PartUse::Compared; 2]
             }
-            Expr::Index { .. } => vec![PartUse::Participant, PartUse::Scalar(None)],
+            Expr::Index { .. } => vec![PartUse::Base, PartUse::Scalar(None)],
             Expr::StructLit { name, fields, .. } => fields
                 .iter()
                 .map(|field| self.context.declared.field_use(name, &field.name))

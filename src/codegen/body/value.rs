@@ -119,7 +119,13 @@ impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
             })?;
             valueless.push(block);
         } else {
-            arms.push(self.lower_if_arm(id, branch, span, carried)?);
+            let ((block, value), state) = self.lower_arm_with_state(carried, |lowering| {
+                lowering.lower_if_value_branch(id, branch, span)
+            })?;
+            match value {
+                Some(value) => arms.push((block, value, state)),
+                None => valueless.push(block),
+            }
         }
         Ok(())
     }
@@ -184,7 +190,9 @@ impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
             valueless,
         } = input;
         if arms.is_empty() {
-            return Err(unsupported(span, "if owner has no value arm"));
+            // Every arm leaves the verb or the loop: nothing runs after the conditional.
+            self.blocks.extend(valueless);
+            return Ok(BackendBlock { parameters: Vec::new(), id, instructions });
         }
         let literal_typed = self.unify_integer_arms(&mut arms, span)?;
         let first_value = arms[0].1;
@@ -243,27 +251,15 @@ impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
         self.lower_owner_else(next_id, else_branch.as_ref(), *span, carried, (arms, valueless))
     }
 
-    /// Lowers one branch of an `if` value with the state it leaves the
-    /// carried scalars in.
-    fn lower_if_arm(
-        &mut self,
-        id: BackendBlockId,
-        branch: &Block,
-        span: SourceSpan,
-        carried: &[CarriedBinding],
-    ) -> Result<IfArm, BackendContractError> {
-        let ((block, value), state) = self.lower_arm_with_state(carried, |lowering| {
-            lowering.lower_if_value_branch(id, branch, span)
-        })?;
-        Ok((block, value, state))
-    }
-
+    /// Lowers one branch of an `if` value: the block where it ends and the
+    /// value it hands over, or none when a statement of the branch leaves the
+    /// verb or the loop on every path.
     fn lower_if_value_branch(
         &mut self,
         id: BackendBlockId,
         branch: &Block,
         span: SourceSpan,
-    ) -> Result<(BackendBlock, BackendValueId), BackendContractError> {
+    ) -> Result<(BackendBlock, Option<BackendValueId>), BackendContractError> {
         if let Some(Stmt::If { condition, then_branch, else_branch, .. }) = branch.statements.last()
             && let Expr::BoolLiteral { value, .. } = condition
         {
@@ -285,7 +281,8 @@ impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
         let prefix = &branch.statements[..branch.statements.len() - 1];
         let mut tail = self.lower_arm_statements(id, prefix, branch.span, Vec::new())?;
         if tail.diverged {
-            return Err(unsupported(span, "if value branch returns before its value"));
+            self.provider.exit_scope_without_cleanup()?;
+            return Ok((tail.into_block(), None));
         }
         let value = self.provider.lower_expression(expression, &mut tail.instructions)?;
         let value =
@@ -293,7 +290,7 @@ impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
         // The branch hands its value to the merge block here, which ends its scope.
         self.provider.emit_scope_end(branch.span, &mut tail.instructions);
         self.provider.exit_scope(branch.span, &mut tail.instructions)?;
-        Ok((tail.into_block(), value))
+        Ok((tail.into_block(), Some(value)))
     }
 
     /// Lowers `return if ..`: each branch returns on its own from the state

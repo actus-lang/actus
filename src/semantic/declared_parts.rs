@@ -125,6 +125,19 @@ impl DeclaredParts {
         }
     }
 
+    /// Whether evaluating `part` makes a value that nothing holds yet, which
+    /// may be an owner.
+    pub(super) fn makes_owner(&self, part: &Expr) -> bool {
+        match part {
+            Expr::Call { .. } => self.gives(part) == Gives::Owner,
+            Expr::Constructor { .. } | Expr::StructLit { .. } | Expr::BufferLiteral { .. } => true,
+            Expr::FieldAccess { object, .. } | Expr::Index { target: object, .. } => {
+                part.place_root().is_none() && self.makes_owner(object.ungrouped())
+            }
+            _ => false,
+        }
+    }
+
     pub(super) fn field_use(&self, type_name: &str, field: &str) -> PartUse {
         let fields = self.fields.get(type_name);
         fields.and_then(|fields| fields.get(field)).cloned().unwrap_or(PartUse::Owned(None))

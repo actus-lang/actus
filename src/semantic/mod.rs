@@ -71,6 +71,7 @@ pub use facts::{
     TargetPlatform, layout_endianness_label,
 };
 pub(crate) use fix_suggestions::{SuggestedFix, SuggestionApplicability, suggest_semantic_fixes};
+use generated_locals::is_generated_declaration;
 pub(crate) use generated_locals::normalize_program as normalize_generated_locals;
 pub(crate) use generics::substitution::TypeSubstitution;
 pub use history::{

@@ -4,6 +4,7 @@ mod local_arenas;
 mod place_replacements;
 mod resources;
 mod returns;
+mod taken_parts;
 mod temporaries;
 mod validation;
 mod view_field_paths;

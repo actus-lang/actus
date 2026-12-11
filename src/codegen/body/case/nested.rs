@@ -13,10 +13,19 @@ pub(in crate::codegen::body) fn normalize_block<P: BackendExpressionProvider>(
     block: &Block,
 ) -> Block {
     let mut statements = Vec::new();
-    for statement in &block.statements {
+    for statement in reached(&block.statements) {
         normalize_statement(provider, statement, &mut statements);
     }
     Block { statements, span: block.span }
+}
+
+/// The statements of a block that control reaches: none after the first one
+/// that leaves it.
+fn reached(statements: &[Stmt]) -> &[Stmt] {
+    let leaves = statements.iter().position(|statement| {
+        matches!(statement, Stmt::Return { .. } | Stmt::Break { .. } | Stmt::Continue { .. })
+    });
+    leaves.map_or(statements, |last| &statements[..=last])
 }
 
 fn normalize_statement<P: BackendExpressionProvider>(
@@ -180,7 +189,8 @@ pub(super) fn normalize_value_block<P: BackendExpressionProvider>(
     provider: &P,
     block: &Block,
 ) -> Block {
-    let Some((Stmt::Expression { expression, span }, before)) = block.statements.split_last()
+    let Some((Stmt::Expression { expression, span }, before)) =
+        reached(&block.statements).split_last()
     else {
         return normalize_block(provider, block);
     };

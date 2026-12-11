@@ -83,7 +83,9 @@ pub(super) fn hoist_statement(statement: &mut Stmt, steps: &mut Steps<'_, '_>) {
 /// REQ-CG-0038
 fn separate_compound_assignment(statement: &mut Stmt, steps: &mut Steps<'_, '_>) {
     let Stmt::CompoundAssignment { target, operator, value, span } = statement else { return };
-    if !contains_try(value) || !value.changed_bindings().contains(target.root()) {
+    if !contains_try(value) && !steps.holds_owners(value)
+        || !value.changed_bindings().contains(target.root())
+    {
         return;
     }
     settle_all_indexes(target, &value.changed_bindings(), steps);

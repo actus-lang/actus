@@ -54,8 +54,12 @@ impl Analyzer {
                     span: initializer.span,
                 });
             }
-            self.validate_struct_initializer(name, substitution, initializer)?;
         }
+        self.take_parts(|analyzer| {
+            fields.iter().try_for_each(|initializer| {
+                analyzer.validate_struct_initializer(name, substitution, initializer)
+            })
+        })?;
         self.validate_missing_struct_fields(name, definition, &initialized, span)
     }
 
@@ -101,7 +105,7 @@ impl Analyzer {
                 struct_name: name.to_owned(),
                 field: initializer.name.clone(),
             };
-            self.consume_owned_source(&initializer.value, initializer.span, cause)?;
+            self.take_part(&initializer.value, initializer.span, cause)?;
         } else if field.role == crate::ast::StructFieldRole::Abs {
             let holder = format!("the `abs` field `{}` of `{name}`", initializer.name);
             self.reject_fresh_owner_in_view(&expected, &initializer.value, holder)?;

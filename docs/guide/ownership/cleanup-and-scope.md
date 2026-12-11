@@ -49,7 +49,10 @@ to hidden owners in evaluation order, and the exit of the `?` releases the
 ones that are live. A `?` that runs on one path only, in the arm of an `if` or
 a `case` or on the right of `&&` and `||`, stays on its path: it returns, and
 releases what is live, only when that path runs, and a skipped arm or right
-operand runs nothing. A `?` that cannot return early from where it stands, such
+operand runs nothing. An arm of a conditional value that leaves with `return`,
+`break` or `continue` releases the same values
+(`Pair { a: track(id: one), b: if late { return; } else { two }, }`).
+A `?` that cannot return early from where it stands, such
 as one in an argument (`print(int: load()?)`), is rejected (`E1016`); bind the
 value first with `erg value = load()?;`.
 
