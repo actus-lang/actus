@@ -218,6 +218,11 @@ fn an_arm_of_a_value_begins_with_an_if_statement() {
             "5",
         ),
         (
+            "terminated-else",
+            "erg x = if k == 1 { if k == 1 { k = 4; } else { k = 6; }; k + 1 } else { 2 }; println(int: x);",
+            "5",
+        ),
+        (
             "value",
             "erg x = if k == 1 { if k == 1 { 3 } else { 4 } } else { 2 }; println(int: x);",
             "3",

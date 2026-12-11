@@ -116,9 +116,9 @@ impl Parser {
         }
         let header = self.block_header;
         let yields = match self.parse_expression() {
-            Ok(Expr::If { else_branch, .. }) => {
-                let terminated = self.match_simple(TokenKind::Semicolon);
-                self.check_simple(&TokenKind::RightBrace) || terminated && else_branch.is_some()
+            Ok(Expr::If { .. }) => {
+                self.match_simple(TokenKind::Semicolon);
+                self.check_simple(&TokenKind::RightBrace)
             }
             // What is wrong with the `if` is reported where it is parsed.
             Ok(_) | Err(_) => true,
