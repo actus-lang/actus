@@ -335,8 +335,8 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
         let mut hoister = Hoister::new(&*self.provider);
         let guard = normalize_condition(guard, &mut hoister);
         let steps = hoister.owners;
-        let mut tested = self.lower_arm_statements(id, &steps, span, instructions)?;
-        self.lower_condition(&guard, body_id, failure_id, span, &mut tested.instructions)?;
+        let mut tested = self.lower_arm_statements(id, &steps, instructions)?;
+        self.lower_condition(&guard, body_id, failure_id, span, tested.instructions())?;
         self.blocks.push(BackendBlock {
             parameters: Vec::new(),
             id: failure_id,
@@ -346,7 +346,7 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
                 span,
             }],
         });
-        Ok((tested.into_block(), body_id))
+        Ok((tested.current, body_id))
     }
 }
 

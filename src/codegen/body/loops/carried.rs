@@ -146,7 +146,10 @@ fn collect_ins_place_name(argument: &Argument, names: &mut Vec<String>) {
 
 /// The names that `statement` assigns, those that a conditional value in one
 /// of its expressions assigns included.
-fn collect_statement_assignment_names(statement: &Stmt, names: &mut Vec<String>) {
+pub(in crate::codegen::body) fn collect_statement_assignment_names(
+    statement: &Stmt,
+    names: &mut Vec<String>,
+) {
     match statement {
         Stmt::Assignment { target, value, .. } | Stmt::CompoundAssignment { target, value, .. } => {
             if let Place::Binding { name, .. } = target {

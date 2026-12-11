@@ -28,6 +28,7 @@ use super::hoist_shapes::{expression_span, lends_named_part, needs_step};
 use super::nested::{normalize_case_branches, normalize_value_block, normalize_value_if_branch};
 use crate::ast::{Argument, Expr, Place, Role, Stmt};
 use crate::codegen::select_safe::selects_safely;
+use crate::lexer::SourceSpan;
 
 /// How a part of an expression takes part in it.
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -203,11 +204,29 @@ impl<'a, P: BackendExpressionProvider> Hoister<'a, P> {
         rewritten
     }
 
+    /// The value that an assignment at `span` takes: a `case` or a `?`, which
+    /// is lowered with branches, is bound first.
+    /// REQ-CLEAN-0088, BUG-0272: the assignment takes the value from a generated owner, so what
+    /// it assigns holds the new value in what follows.
+    pub(super) fn received(&mut self, mut value: Expr, span: SourceSpan) -> Expr {
+        if matches!(value, Expr::Case { .. } | Expr::Try { .. }) {
+            let name = format!("__assigned_{}_{}", span.start, span.end);
+            let read = Expr::Identifier { name: name.clone(), span };
+            let initializer = std::mem::replace(&mut value, read);
+            self.declare(name, initializer, span);
+        }
+        value
+    }
+
     /// Binds `value` to a new temporary and leaves the read of it.
     fn bind(&mut self, value: &mut Expr, prefix: &str) {
         let span = expression_span(value);
         let name = format!("{prefix}_{}_{}_{}", span.start, span.end, self.owners.len());
         let initializer = std::mem::replace(value, Expr::Identifier { name: name.clone(), span });
+        self.declare(name, initializer, span);
+    }
+
+    fn declare(&mut self, name: String, initializer: Expr, span: SourceSpan) {
         self.owners.push(Stmt::OwnerDecl {
             role: Role::Erg,
             name,

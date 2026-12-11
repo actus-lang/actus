@@ -6,12 +6,13 @@ use super::super::super::{
     BackendBlock, BackendBlockId, BackendContractError, BackendEdgeArgument,
     BackendExpressionProvider, BackendInstruction, BackendValueId, BodyLowering,
 };
-use crate::ast::{Block, Expr};
+use crate::ast::Expr;
 use crate::codegen::BackendValueType;
 use crate::lexer::SourceSpan;
 
 use super::super::super::loops::CarriedBinding;
 use super::super::super::loops::carried::collect_case_branch_names;
+use super::super::super::statement_blocks::OpenBlock;
 use super::arms::CaseValueArm;
 
 pub(super) struct CaseBranchValue {
@@ -28,24 +29,8 @@ pub(super) struct CaseOwnerBranches {
     pub(super) instructions: Vec<BackendInstruction>,
 }
 
-pub(in crate::codegen::body) struct CaseOwnerInput<'a> {
-    pub(in crate::codegen::body) id: BackendBlockId,
-    pub(in crate::codegen::body) block: &'a Block,
-    pub(in crate::codegen::body) index: usize,
-    pub(in crate::codegen::body) name: &'a str,
-    pub(in crate::codegen::body) declared_type: Option<&'a str>,
-    pub(in crate::codegen::body) expression: &'a Expr,
-    pub(in crate::codegen::body) span: SourceSpan,
-    pub(in crate::codegen::body) fallthrough: Option<BackendBlockId>,
-    pub(in crate::codegen::body) instructions: Vec<BackendInstruction>,
-}
-
-struct CaseOwnerContinuationInput<'a> {
-    name: &'a str,
-    declared_type: Option<&'a str>,
-    block: &'a Block,
-    index: usize,
-    fallthrough: Option<BackendBlockId>,
+struct CaseMergeInput<'a> {
+    owner: (&'a str, Option<&'a str>),
     merge_id: BackendBlockId,
     result_type: BackendValueType,
     branch_values: &'a mut [CaseBranchValue],
@@ -84,9 +69,11 @@ type CaseOwnerBranchResult = (
 impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
     pub(in crate::codegen::body) fn lower_case_owner(
         &mut self,
-        input: CaseOwnerInput<'_>,
-    ) -> Result<BackendBlock, BackendContractError> {
-        let CaseOwnerInput { id, block, index, name, declared_type, expression, span, .. } = input;
+        open: &mut OpenBlock,
+        owner: (&str, Option<&str>),
+        expression: &Expr,
+        span: SourceSpan,
+    ) -> Result<(), BackendContractError> {
         let Expr::Case { mode, subject, branches, .. } = expression else {
             return Err(unsupported(span, "enum case value expected"));
         };
@@ -97,41 +84,34 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
             mut branch_values,
             current_id,
             entry_instructions,
-            mut instructions,
+            instructions,
         } = self.lower_case_owner_branches(CaseOwnerBranchesInput {
-            id,
+            id: open.current.id,
             mode: *mode,
             subject,
             branches,
             span,
             carried: &carried,
             initial_values: &initial_values,
-            instructions: input.instructions,
+            instructions: std::mem::take(open.instructions()),
         })?;
-        // Nothing runs after a conditional whose every arm leaves the verb or the loop.
-        if !branch_values.is_empty() {
-            let result_type = self.case_result_type(&branch_values, span)?;
-            let continuation_block =
-                self.lower_case_owner_continuation(CaseOwnerContinuationInput {
-                    name,
-                    declared_type,
-                    block,
-                    index,
-                    fallthrough: input.fallthrough,
-                    merge_id,
-                    result_type,
-                    branch_values: &mut branch_values,
-                    carried: &carried,
-                    span,
-                })?;
-            self.blocks.push(continuation_block);
-            self.attach_case_value_branches(branch_values, merge_id, result_type, &carried, span)?;
-        }
         if let Some(entry_instructions) = entry_instructions {
             self.blocks.push(BackendBlock { parameters: Vec::new(), id: current_id, instructions });
-            instructions = entry_instructions;
+            *open.instructions() = entry_instructions;
+        } else {
+            *open.instructions() = instructions;
         }
-        Ok(BackendBlock { parameters: Vec::new(), id, instructions })
+        // Nothing runs after a conditional whose every arm leaves the verb or the loop.
+        if branch_values.is_empty() {
+            return Ok(());
+        }
+        let result_type = self.case_result_type(&branch_values, span)?;
+        let branches = &mut branch_values;
+        let carried = &carried;
+        let merge =
+            CaseMergeInput { owner, merge_id, result_type, branch_values: branches, carried, span };
+        self.open_case_merge(open, merge)?;
+        self.attach_case_value_branches(branch_values, merge_id, result_type, carried, span)
     }
 
     /// Whether every branch value is a literal constant of its branch block.
@@ -147,22 +127,12 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
         })
     }
 
-    fn lower_case_owner_continuation(
+    fn open_case_merge(
         &mut self,
-        input: CaseOwnerContinuationInput<'_>,
-    ) -> Result<BackendBlock, BackendContractError> {
-        let CaseOwnerContinuationInput {
-            name,
-            declared_type,
-            block,
-            index,
-            fallthrough,
-            merge_id,
-            result_type,
-            branch_values,
-            carried,
-            span,
-        } = input;
+        open: &mut OpenBlock,
+        input: CaseMergeInput<'_>,
+    ) -> Result<(), BackendContractError> {
+        let CaseMergeInput { owner, merge_id, result_type, branch_values, carried, span } = input;
         self.hand_over_case_arm_blocks(branch_values, span);
         let result = self.provider.allocate_value(result_type);
         if let Some(source) = branch_values.first().map(|branch| branch.value) {
@@ -187,12 +157,8 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
             self.bind_carried_value(binding, *value);
         }
         let mut merge_instructions = Vec::new();
+        let (name, declared_type) = owner;
         self.provider.bind_owner(name, result, declared_type, span, &mut merge_instructions)?;
-        self.own_reassigned_owner(&block.statements, index, &mut merge_instructions);
-        let continuation =
-            Block { statements: block.statements[index + 1..].to_vec(), span: block.span };
-        let mut continuation_block =
-            self.lower_block_in_scope(merge_id, &continuation, fallthrough)?;
         let mut parameters = vec![BackendBlockParameter { value: result, ty: result_type, span }];
         parameters.extend(
             carried_values.iter().zip(carried).map(|(value, binding)| BackendBlockParameter {
@@ -201,9 +167,8 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
                 span,
             }),
         );
-        continuation_block.parameters = parameters;
-        continuation_block.instructions.splice(0..0, merge_instructions);
-        Ok(continuation_block)
+        self.go_on_in(open, merge_id, parameters, merge_instructions);
+        Ok(())
     }
 
     pub(super) fn attach_case_value_branches(

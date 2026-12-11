@@ -151,17 +151,16 @@ fn block_inputs_are_available(
     values: &BTreeMap<BackendValueId, cranelift_codegen::ir::Value>,
     aggregate_values: &BTreeMap<BackendValueId, Vec<cranelift_codegen::ir::Value>>,
 ) -> bool {
-    let mut available =
-        values.keys().chain(aggregate_values.keys()).copied().collect::<BTreeSet<_>>();
-    for instruction in &block.instructions {
-        if instruction.input_values().iter().any(|value| !available.contains(value)) {
-            return false;
-        }
-        if let Some(result) = instruction_result(instruction) {
-            available.insert(result);
-        }
-    }
-    true
+    let mut results = BTreeSet::new();
+    block.instructions.iter().all(|instruction| {
+        let available = instruction.input_values().iter().all(|value| {
+            values.contains_key(value)
+                || aggregate_values.contains_key(value)
+                || results.contains(value)
+        });
+        results.extend(instruction_result(instruction));
+        available
+    })
 }
 
 fn instruction_result(instruction: &BackendInstruction) -> Option<BackendValueId> {

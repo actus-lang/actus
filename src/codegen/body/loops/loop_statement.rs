@@ -1,5 +1,6 @@
 // Loop statement lowering for body control flow.
 
+use super::super::statement_blocks::OpenBlock;
 use super::super::{
     BackendBlock, BackendBlockId, BackendBlockParameter, BackendContractError, BackendEdgeArgument,
     BackendInstruction, BackendValueId, BodyLowering, LoopTargets,
@@ -29,17 +30,13 @@ struct LoopBodyInput<'a> {
 impl<P: super::super::BackendExpressionProvider> BodyLowering<'_, P> {
     pub(in crate::codegen::body) fn lower_loop_statement(
         &mut self,
-        id: BackendBlockId,
-        block: &Block,
-        index: usize,
+        open: &mut OpenBlock,
         nested: &Block,
-        fallthrough: Option<BackendBlockId>,
-        mut instructions: Vec<BackendInstruction>,
-    ) -> Result<BackendBlock, BackendContractError> {
+    ) -> Result<(), BackendContractError> {
         let carried = self.collect_carried_bindings(nested, nested.span)?;
         let entry = self.provider.snapshot_bindings();
         let state = self.prepare_loop(&carried, nested.span);
-        instructions.push(BackendInstruction::Jump {
+        open.instructions().push(BackendInstruction::Jump {
             target: state.header_id,
             arguments: carried
                 .iter()
@@ -61,11 +58,7 @@ impl<P: super::super::BackendExpressionProvider> BodyLowering<'_, P> {
             span: nested.span,
         })?;
         self.bind_loop_exit(&entry, &carried, &state.exit_values);
-        let continuation =
-            Block { statements: block.statements[index + 1..].to_vec(), span: block.span };
-        let mut continuation_block =
-            self.lower_block_in_scope(state.continuation_id, &continuation, fallthrough)?;
-        continuation_block.parameters = state
+        let parameters = state
             .exit_values
             .iter()
             .zip(&carried)
@@ -77,8 +70,8 @@ impl<P: super::super::BackendExpressionProvider> BodyLowering<'_, P> {
             .collect();
         self.blocks.push(state.header);
         self.blocks.push(body);
-        self.blocks.push(continuation_block);
-        Ok(BackendBlock { parameters: Vec::new(), id, instructions })
+        self.go_on_in(open, state.continuation_id, parameters, Vec::new());
+        Ok(())
     }
 
     /// Binds every name after a loop: a carried binding to its exit value, and

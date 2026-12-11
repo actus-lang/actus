@@ -1,6 +1,7 @@
 mod checks;
 mod cleanup;
 mod dominance;
+mod dominators;
 mod errors;
 mod flow;
 mod inputs;

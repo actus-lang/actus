@@ -5,6 +5,7 @@ use super::super::super::{
     BackendInstruction, BackendIntegerBinaryOp, BackendIntegerCompareOp, BackendValueType,
 };
 use super::super::contract::unsupported;
+use super::super::statement_blocks::OpenBlock;
 use super::super::{BodyLowering, LoopTargets};
 use super::carried::{
     collect_assignment_names, collect_ins_argument_names, index_type_signed, is_loop_carried_type,
@@ -16,129 +17,49 @@ use super::range_setup::{RangeBodyInput, RangeSetup};
 use super::state::{CarriedBinding, LoopValues};
 use super::storage::HeaderStorage;
 
-pub(in crate::codegen::body) struct ForArrayInput<'a> {
-    id: BackendBlockId,
-    block: &'a Block,
-    index: usize,
-    binding: &'a ForBinding,
-    collection: &'a Expr,
-    body: &'a Block,
-    span: SourceSpan,
-    fallthrough: Option<BackendBlockId>,
-    instructions: Vec<BackendInstruction>,
-}
-
-pub(in crate::codegen::body) struct ForRangeInput<'a> {
-    id: BackendBlockId,
-    block: &'a Block,
-    index: usize,
-    binding: &'a ForBinding,
-    start: &'a Expr,
-    end: &'a Expr,
-    body: &'a Block,
-    span: SourceSpan,
-    fallthrough: Option<BackendBlockId>,
-    instructions: Vec<BackendInstruction>,
-}
-
 impl<P: super::super::BackendExpressionProvider> BodyLowering<'_, P> {
-    pub(in crate::codegen::body) fn lower_for_statement(
-        &mut self,
-        id: BackendBlockId,
-        block: &Block,
-        index: usize,
-        statement: &Stmt,
-        fallthrough: Option<BackendBlockId>,
-        instructions: Vec<BackendInstruction>,
-    ) -> Result<BackendBlock, BackendContractError> {
-        match statement {
-            Stmt::ForRange { binding, start, end, body, span } => {
-                self.lower_for_range_statement(ForRangeInput {
-                    id,
-                    block,
-                    index,
-                    binding,
-                    start,
-                    end,
-                    body,
-                    span: *span,
-                    fallthrough,
-                    instructions,
-                })
-            }
-            Stmt::ForArray { binding, collection, body, span } => {
-                self.lower_for_array_statement(ForArrayInput {
-                    id,
-                    block,
-                    index,
-                    binding,
-                    collection,
-                    body,
-                    span: *span,
-                    fallthrough,
-                    instructions,
-                })
-            }
-            _ => Err(unsupported(SourceSpan::new(0, 0), "for loop")),
-        }
-    }
-
     pub(in crate::codegen::body) fn lower_for_array_statement(
         &mut self,
-        input: ForArrayInput<'_>,
-    ) -> Result<BackendBlock, BackendContractError> {
-        let ForArrayInput {
-            id,
-            block,
-            index,
-            binding,
-            collection,
-            body,
-            span,
-            fallthrough,
-            mut instructions,
-        } = input;
+        open: &mut OpenBlock,
+        statement: &Stmt,
+    ) -> Result<(), BackendContractError> {
+        let Stmt::ForArray { binding, collection, body, span } = statement else {
+            return Err(unsupported(SourceSpan::new(0, 0), "for loop"));
+        };
+        let span = *span;
         if !self.provider.supports_array_loops() {
             return Err(unsupported(span, "array loop"));
         }
-        let collection_value = self.provider.lower_expression(collection, &mut instructions)?;
+        let collection_value = self.provider.lower_expression(collection, open.instructions())?;
         let capacity = self.provider.array_capacity(collection_value, span)?;
-        let start = Expr::Integer { value: "0".to_owned(), suffix: Some("u32".to_owned()), span };
-        let end =
-            Expr::Integer { value: capacity.to_string(), suffix: Some("u32".to_owned()), span };
-        self.lower_for_range_statement(ForRangeInput {
-            id,
-            block,
-            index,
-            binding,
-            start: &start,
-            end: &end,
-            body,
-            span,
-            fallthrough,
-            instructions,
-        })
+        let bound = |value: String| Expr::Integer { value, suffix: Some("u32".to_owned()), span };
+        self.lower_range(
+            open,
+            (binding, body, span),
+            (&bound("0".to_owned()), &bound(capacity.to_string())),
+        )
     }
 
     pub(in crate::codegen::body) fn lower_for_range_statement(
         &mut self,
-        input: ForRangeInput<'_>,
-    ) -> Result<BackendBlock, BackendContractError> {
-        let ForRangeInput {
-            id,
-            block,
-            index,
-            binding,
-            start,
-            end,
-            body,
-            span,
-            fallthrough,
-            instructions,
-        } = input;
+        open: &mut OpenBlock,
+        statement: &Stmt,
+    ) -> Result<(), BackendContractError> {
+        let Stmt::ForRange { binding, start, end, body, span } = statement else {
+            return Err(unsupported(SourceSpan::new(0, 0), "for loop"));
+        };
+        self.lower_range(open, (binding, body, *span), (start, end))
+    }
+
+    fn lower_range(
+        &mut self,
+        open: &mut OpenBlock,
+        (binding, body, span): (&ForBinding, &Block, SourceSpan),
+        (start, end): (&Expr, &Expr),
+    ) -> Result<(), BackendContractError> {
         let entry = self.provider.snapshot_bindings();
-        let RangeSetup { index_type, end_value, carried, ids, blocks, instructions } =
-            self.prepare_range_loop(binding, start, end, body, span, instructions)?;
+        let RangeSetup { index_type, end_value, carried, ids, blocks } =
+            self.prepare_range_loop(binding, start, end, body, span, open.instructions())?;
         let storage = self.copy_carried_storage(&carried, &ids.header_carried, span);
         let header = header_block(blocks, &ids, end_value, index_type, &carried, storage, span);
         let nested_block_start = self.blocks.len();
@@ -154,12 +75,8 @@ impl<P: super::super::BackendExpressionProvider> BodyLowering<'_, P> {
             span,
         })?;
         let increment = increment_block(blocks, &ids, index_type, &carried, span);
-        let continuation =
-            Block { statements: block.statements[index + 1..].to_vec(), span: block.span };
         self.bind_loop_exit(&entry, &carried, &ids.exit_carried);
-        let mut continuation_block =
-            self.lower_block_in_scope(blocks.continuation, &continuation, fallthrough)?;
-        continuation_block.parameters = ids
+        let parameters = ids
             .exit_carried
             .iter()
             .zip(&carried)
@@ -171,8 +88,8 @@ impl<P: super::super::BackendExpressionProvider> BodyLowering<'_, P> {
         self.blocks.insert(nested_block_start, header);
         self.blocks.insert(nested_block_start + 1, body);
         self.blocks.push(increment);
-        self.blocks.push(continuation_block);
-        Ok(BackendBlock { parameters: Vec::new(), id, instructions })
+        self.go_on_in(open, blocks.continuation, parameters, Vec::new());
+        Ok(())
     }
 
     pub(in crate::codegen::body) fn allocate_loop_values(

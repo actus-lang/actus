@@ -2,6 +2,7 @@
 //! value it hands to the merge block (ADR-0133).
 
 use super::super::super::contract::unsupported;
+use super::super::super::statement_blocks::OpenBlock;
 use super::super::super::{
     BackendBlock, BackendBlockId, BackendContractError, BackendExpressionProvider,
     BackendInstruction, BackendValueId, BodyLowering,
@@ -49,9 +50,11 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
                 let entry = std::mem::take(&mut instructions);
                 let (value, tail) = self.lower_case_value_block(id, branch, block, span, entry)?;
                 let CaseBlockValue::Value(value) = value else {
-                    return Ok((tail.into_block(), None));
+                    return Ok((tail.current, None));
                 };
-                (current, parameters, instructions) = (tail.id, tail.parameters, tail.instructions);
+                let block = tail.current;
+                (current, parameters, instructions) =
+                    (block.id, block.parameters, block.instructions);
                 value
             }
         };
@@ -106,21 +109,19 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
         block: &Block,
         span: SourceSpan,
         instructions: Vec<BackendInstruction>,
-    ) -> Result<(CaseBlockValue, super::super::super::arm_tries::ArmTail), BackendContractError>
-    {
+    ) -> Result<(CaseBlockValue, OpenBlock), BackendContractError> {
         let Some(last) = block.statements.last() else {
             return Err(unsupported(span, "case value block is empty"));
         };
         if super::super::super::value::arm_leaves(block) {
-            let mut tail =
-                self.lower_arm_statements(id, &block.statements, branch.span, instructions)?;
-            self.provider.exit_scope(branch.span, &mut tail.instructions)?;
+            let mut tail = self.lower_arm_statements(id, &block.statements, instructions)?;
+            self.provider.exit_scope(branch.span, tail.instructions())?;
             return Ok((CaseBlockValue::Diverged, tail));
         }
         let prefix = &block.statements[..block.statements.len() - 1];
-        let mut tail = self.lower_arm_statements(id, prefix, branch.span, instructions)?;
-        if tail.diverged {
-            self.provider.exit_scope(branch.span, &mut tail.instructions)?;
+        let mut tail = self.lower_arm_statements(id, prefix, instructions)?;
+        if tail.is_left() {
+            self.provider.exit_scope(branch.span, tail.instructions())?;
             return Ok((CaseBlockValue::Diverged, tail));
         }
         let expression = match last {
@@ -133,9 +134,9 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
             },
             _ => return Err(unsupported(span, "case value block requires a tail expression")),
         };
-        let value = self.provider.lower_expression(&expression, &mut tail.instructions)?;
+        let value = self.provider.lower_expression(&expression, tail.instructions())?;
         let value =
-            self.provider.take_moved_value(&expression, value, span, &mut tail.instructions)?;
+            self.provider.take_moved_value(&expression, value, span, tail.instructions())?;
         Ok((CaseBlockValue::Value(value), tail))
     }
 }

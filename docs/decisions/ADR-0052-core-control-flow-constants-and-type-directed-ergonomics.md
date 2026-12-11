@@ -249,3 +249,18 @@ the form of a struct literal, and rejected the program with `E0003`.
 A struct literal in the subject of a `case` was never taken for one: the
 subject `weigh(page: abs Page { count: 4, })` was rejected with `E0003`. The
 same rule reads it. No accepted program changes its meaning.
+
+### 2026-12-10: many statements with branches in one verb
+
+A verb with 200 `if` statements took half a minute to build, eight times as
+long as one with 100: the check that a cleanup only releases a value that is
+always made before it compared every block with every other one, again and
+again. Each statement with branches was lowered inside the lowering of the one
+before it, so a verb with a thousand of them exhausted the stack of the
+compiler.
+
+- [REQ-CG-0041] The number of statements that follow one another in a block has
+  no limit: code generation lowers them one after the other, not one inside
+  the other.
+
+No program changes its check result or what it does.
