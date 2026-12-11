@@ -570,3 +570,35 @@ fn rejects_a_drop_contract_that_reaches_a_call_anywhere_in_a_statement() {
         assert!(matches!(&error.kind, SemanticErrorKind::ReenteredDropContract(..)), "{error:?}");
     }
 }
+
+/// REQ-CLEAN-0094, REQ-STD-0025
+#[test]
+fn a_type_of_the_language_has_no_drop_contract() {
+    let contract = |target: &str| {
+        format!(
+            "struct Node {{ n: Int, }} struct Line {{ erg bytes: Buffer, }} enum Kind {{ One, Two, }} \
+             perform Drop for {target} {{ verb drop(ins self: {target}) {{ }} }} verb main() {{ }}"
+        )
+    };
+    for target in [
+        "Buffer",
+        "Int",
+        "Bool",
+        "u8",
+        "f64",
+        "Usize",
+        "Array[Int, 2]",
+        "Array[Node, 2]",
+        "Option[Node]",
+        "Result[Node, Int]",
+        "Arena[64]",
+        "Boxed[Node]",
+    ] {
+        let error = analyze_source(&contract(target)).expect_err(target);
+        let code = actus::diagnostics::semantic_diagnostic(&error).code().to_string();
+        assert_eq!(code, "E1169", "{target}: {error:?}");
+    }
+    for target in ["Node", "Line", "Kind"] {
+        analyze_source(&contract(target)).expect(target);
+    }
+}

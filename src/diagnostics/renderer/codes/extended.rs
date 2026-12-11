@@ -295,6 +295,11 @@ fn type_role_declaration_message(kind: &SemanticErrorKind) -> Option<String> {
         SemanticErrorKind::MissingRoleMethod { role, method } => {
             format!("performance for role `{role}` is missing method `{method}`")
         }
+        SemanticErrorKind::RoleMethod(RoleMethodError::LanguageDropContract { type_name }) => {
+            format!(
+                "`{type_name}` is a type of the language, which says how its value ends, so it has no drop contract; write the contract for a struct that owns the value"
+            )
+        }
         SemanticErrorKind::RoleMethod(RoleMethodError::Mismatch { role, method }) => {
             format!("method `{method}` does not satisfy role `{role}`")
         }

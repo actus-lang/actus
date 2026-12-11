@@ -387,8 +387,9 @@ fn role_semantic_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
         SemanticErrorKind::Boxed(BoxedFormError::ViewContents { .. }) => {
             DiagnosticCode::BOXED_VIEW_CONTENTS
         }
-        SemanticErrorKind::Boxed(BoxedFormError::DropContract { .. }) => {
-            DiagnosticCode::BOXED_DROP_CONTRACT
+        SemanticErrorKind::Boxed(BoxedFormError::DropContract { .. })
+        | SemanticErrorKind::RoleMethod(RoleMethodError::LanguageDropContract { .. }) => {
+            DiagnosticCode::LANGUAGE_DROP_CONTRACT
         }
         SemanticErrorKind::OversizedValue(_) => DiagnosticCode::OVERSIZED_VALUE,
         SemanticErrorKind::EndlessInstances(_) => DiagnosticCode::ENDLESS_INSTANCES,

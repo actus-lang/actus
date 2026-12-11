@@ -1,6 +1,9 @@
 use std::collections::HashSet;
 
-use crate::ast::{Effect, Param, PerformDecl, RoleDecl, RoleMethod, TopLevelDecl, TypeName};
+use crate::ast::{
+    DeclarationIdentity, Effect, Param, PerformDecl, RoleDecl, RoleMethod, TopLevelDecl, TypeName,
+    primitive_type,
+};
 use crate::lexer::SourceSpan;
 
 use super::analyzer::{Analyzer, type_contains_float};
@@ -370,11 +373,20 @@ impl Analyzer {
     }
 
     /// REQ-CLEAN-0007: registers the cleanup contract of a type. REQ-CLEAN-0008: the contract is
-    /// `verb drop(ins self: T)` and nothing else.
+    /// `verb drop(ins self: T)` and nothing else. REQ-CLEAN-0094, REQ-STD-0025: the language says
+    /// how a value of one of its types ends.
     fn validate_drop_performance(&mut self, perform: &PerformDecl) -> Result<(), SemanticError> {
         if let Some(contents) = perform.target.boxed_contents() {
             let contents = contents.to_string();
             let kind = SemanticErrorKind::Boxed(BoxedFormError::DropContract { contents });
+            return Err(role_error(kind, perform.target.span));
+        }
+        if matches!(perform.target.resolved_identity(), Some(DeclarationIdentity::Builtin { .. }))
+            || primitive_type(&perform.target.name).is_some()
+        {
+            let type_name = perform.target.to_string();
+            let kind =
+                SemanticErrorKind::RoleMethod(RoleMethodError::LanguageDropContract { type_name });
             return Err(role_error(kind, perform.target.span));
         }
         let Some(method) = perform.methods.iter().find(|method| method.name == "drop") else {
