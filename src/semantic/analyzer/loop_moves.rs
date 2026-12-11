@@ -6,6 +6,7 @@ use crate::lexer::SourceSpan;
 use super::super::errors::{BranchConstruct, SemanticError, SemanticErrorKind, describe_ownership};
 use super::super::history::{OwnershipCause, OwnershipEventKind, Transition, end_of};
 use super::super::ownership::LoopArenas;
+use super::super::state::OwnershipState;
 use super::Analyzer;
 
 impl Analyzer {
@@ -45,19 +46,18 @@ impl Analyzer {
     /// or dropped after the loop, so it is neither used nor cleaned up again.
     /// Paths that leave a binding in different states are rejected as the
     /// branches of an `if` are. A loop without a `break` is only left by
-    /// `return` (or, for `for`, its normal exit) and keeps its end state.
+    /// `return`, and nothing after it runs; a `for` loop is also left before
+    /// its first turn, where every binding is as it was when the loop was
+    /// entered.
     /// REQ-OWN-0014: joins the states of every path that leaves the loop. REQ-OWN-0016: paths that
     /// disagree are rejected.
     fn join_loop_exits(
         &mut self,
-        entry: Vec<crate::semantic::state::OwnershipState>,
+        entry: Vec<OwnershipState>,
         normal_exit: bool,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
         let mut breaks = self.loop_break_ownership.pop().unwrap_or_default();
-        if breaks.is_empty() {
-            return Ok(());
-        }
         if normal_exit {
             breaks.insert(0, entry);
         }
@@ -131,35 +131,47 @@ impl Analyzer {
     /// REQ-OWN-0015: a `continue` goes to the back edge, so the state there is compared with the
     /// state at the loop entry. REQ-OWN-0050: a binding that the body assigns whole before any
     /// use is not used while moved; it is reported as the join of the loop entry and the back
-    /// edge (E1061), not as a use (BUG-0246).
+    /// edge (E1061), not as a use (BUG-0246). REQ-OWN-0104: so is a binding
+    /// that held no value, or not a whole one, and is given one that the turn
+    /// keeps.
     pub(in crate::semantic::analyzer) fn reject_moves_into_next_iteration(
         &self,
     ) -> Result<(), SemanticError> {
         self.reject_values_of_ended_arenas()?;
         let Some(entry) = self.loop_entry_ownership.last() else { return Ok(()) };
         for (index, before) in entry.iter().enumerate() {
-            let binding = &self.model.bindings[index];
-            if before.is_live()
-                && binding.ownership != *before
-                && let Some(&span) = self.ownership_change_spans.get(&index)
-            {
-                let name = binding.name.clone();
-                let assigned_first =
-                    self.loop_names.last().is_some_and(|names| names.assigned_first(&binding.name));
-                let kind = if assigned_first {
-                    SemanticErrorKind::BranchStateMismatch {
-                        name,
-                        construct: BranchConstruct::LoopIteration,
-                        expected: describe_ownership(before).to_owned(),
-                        found: describe_ownership(&binding.ownership).to_owned(),
-                    }
-                } else {
-                    self.moved_in_previous_iteration(index)
-                };
-                return Err(SemanticError { kind, span });
+            let now = &self.model.bindings[index].ownership;
+            let Some(&span) = self.ownership_change_spans.get(&index) else { continue };
+            if before.is_live() && now != before && !now.is_given_back_after(before) {
+                return Err(SemanticError { kind: self.moved_by_a_turn(index, before), span });
+            }
+            if now.is_given_back_after(before) {
+                return Err(SemanticError { kind: self.turn_mismatch(index, before), span });
             }
         }
         Ok(())
+    }
+
+    /// A turn moves the binding `index`, which was in the state `before` where
+    /// the loop was entered: a use, unless every turn gives it a value first.
+    fn moved_by_a_turn(&self, index: usize, before: &OwnershipState) -> SemanticErrorKind {
+        let name = &self.model.bindings[index].name;
+        match self.loop_names.last().is_some_and(|names| names.assigned_first(name)) {
+            true => self.turn_mismatch(index, before),
+            false => self.moved_in_previous_iteration(index),
+        }
+    }
+
+    /// The binding `index` is in two states where a turn begins: `before` in
+    /// the first one, and as the turn before leaves it in every other.
+    fn turn_mismatch(&self, index: usize, before: &OwnershipState) -> SemanticErrorKind {
+        let binding = &self.model.bindings[index];
+        SemanticErrorKind::BranchStateMismatch {
+            name: binding.name.clone(),
+            construct: BranchConstruct::LoopIteration,
+            expected: describe_ownership(before).to_owned(),
+            found: describe_ownership(&binding.ownership).to_owned(),
+        }
     }
 }
 
@@ -209,8 +221,11 @@ impl LoopNames {
     }
 }
 
+/// Whether every path through `block` ends the turn: a statement of it does, and what follows
+/// that statement is never reached.
+/// REQ-OWN-0104
 fn block_ends_iteration(block: &Block) -> bool {
-    block.statements.last().is_some_and(|statement| {
+    block.statements.iter().any(|statement| {
         match statement {
         Stmt::Return { .. } | Stmt::Break { .. } | Stmt::Continue { .. } => true,
         Stmt::Block(inner) => block_ends_iteration(inner),

@@ -226,6 +226,9 @@ impl Analyzer {
         {
             self.model.reviving_assignments.push(span);
         }
+        if !was_owned {
+            self.ownership_change_spans.insert(index, span);
+        }
         if let Some(moved_fields) = released {
             self.model.replacement_drops.push(crate::semantic::model::ExplicitDrop {
                 binding_index: index,

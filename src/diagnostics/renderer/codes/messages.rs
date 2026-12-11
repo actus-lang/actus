@@ -1,7 +1,7 @@
 use crate::ast::IntrinsicVerb;
 use crate::semantic::{
-    ArrayCopyError, BoxedFormError, BranchConstruct, EscapingFieldView, IntrinsicDeclarationError,
-    RealtimeError, RoleMethodError, SemanticErrorKind, ZeroedElementsError, ZeroedPart,
+    ArrayCopyError, BoxedFormError, EscapingFieldView, IntrinsicDeclarationError, RealtimeError,
+    RoleMethodError, SemanticErrorKind, ZeroedElementsError, ZeroedPart,
 };
 
 use super::extended;
@@ -30,28 +30,7 @@ pub(crate) fn semantic_message(kind: &SemanticErrorKind) -> String {
 fn ownership_semantic_message(kind: &SemanticErrorKind) -> Option<String> {
     ownership_core_message(kind)
         .or_else(|| ownership_call_message(kind))
-        .or_else(|| loop_iteration_message(kind))
-}
-
-/// E1061 for a binding that a loop body assigns before any use and then moves
-/// or drops: no iteration uses the moved value, but the loop entry and the end
-/// of an iteration leave the binding in two states (REQ-OWN-0050, BUG-0246).
-fn loop_iteration_message(kind: &SemanticErrorKind) -> Option<String> {
-    let SemanticErrorKind::BranchStateMismatch {
-        name,
-        construct: BranchConstruct::LoopIteration,
-        expected,
-        found,
-    } = kind
-    else {
-        return None;
-    };
-    Some(format!(
-        "this loop leaves `{name}` in different states: {expected} when the loop is entered, \
-         {found} at the end of an iteration, so its state after the loop depends on how many \
-         iterations run and is not known from the text; give `{name}` a new value later in the \
-         body, after it is {found}, or declare it inside the loop"
-    ))
+        .or_else(|| extended::loop_iteration_message(kind))
 }
 
 fn array_copy_message(error: &ArrayCopyError) -> String {

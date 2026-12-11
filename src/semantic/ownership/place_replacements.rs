@@ -124,6 +124,7 @@ impl Analyzer {
             OwnershipState::PartiallyMoved { fields: remaining }
         };
         if restored != self.model.bindings[index].ownership {
+            self.ownership_change_spans.insert(index, span);
             self.model.record_ownership(
                 index,
                 restored,

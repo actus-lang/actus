@@ -22,6 +22,20 @@ impl OwnershipState {
         matches!(self, Self::Active | Self::PartiallyMoved { .. })
     }
 
+    /// Whether the owner has a value, or a part of one, that it did not have in the state
+    /// `before`.
+    /// REQ-OWN-0104
+    pub fn is_given_back_after(&self, before: &Self) -> bool {
+        match (before, self) {
+            (Self::Moved | Self::Dropped, now) => now.is_live(),
+            (Self::PartiallyMoved { .. }, Self::Active) => true,
+            (Self::PartiallyMoved { fields: lost }, Self::PartiallyMoved { fields }) => {
+                lost.iter().any(|field| !fields.contains(field))
+            }
+            _ => false,
+        }
+    }
+
     pub fn can_be_read(&self) -> bool {
         self.is_live()
     }

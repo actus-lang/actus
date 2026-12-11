@@ -1,4 +1,4 @@
-use crate::semantic::{RoleMethodError, SemanticErrorKind};
+use crate::semantic::{BranchConstruct, RoleMethodError, SemanticErrorKind};
 
 use super::{
     arenas, console_form, constants, dotted_call, duplicate_performance, packing, scalar_view,
@@ -394,4 +394,34 @@ fn effect_list(effects: &[crate::ast::Effect]) -> String {
         return "none".to_owned();
     }
     effects.iter().map(|effect| format!("`{}`", effect.name())).collect::<Vec<_>>().join(", ")
+}
+
+/// E1061 for a binding that a loop body assigns before any use and then moves
+/// or drops: no iteration uses the moved value, but the loop entry and the end
+/// of an iteration leave the binding in two states (REQ-OWN-0050, BUG-0246).
+/// So do they for one that held nothing and is given a value (REQ-OWN-0104).
+pub(super) fn loop_iteration_message(kind: &SemanticErrorKind) -> Option<String> {
+    let SemanticErrorKind::BranchStateMismatch {
+        name,
+        construct: BranchConstruct::LoopIteration,
+        expected,
+        found,
+    } = kind
+    else {
+        return None;
+    };
+    let remedy = match found.as_str() {
+        "still owned" => {
+            format!("move or drop `{name}` later in the body, or give it its value before the loop")
+        }
+        _ => format!(
+            "give `{name}` a new value later in the body, after it is {found}, or declare it \
+             inside the loop"
+        ),
+    };
+    Some(format!(
+        "this loop leaves `{name}` in different states: {expected} when the loop is entered, \
+         {found} at the end of an iteration, so its state after the loop depends on how many \
+         iterations run and is not known from the text; {remedy}"
+    ))
 }

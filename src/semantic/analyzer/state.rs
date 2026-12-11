@@ -65,8 +65,8 @@ pub(crate) struct Analyzer {
     pub(crate) loop_names: Vec<super::loop_moves::LoopNames>,
     /// For each enclosing loop, the views that places outside it keep.
     pub(crate) loop_views: Vec<super::loop_views::LoopViews>,
-    /// The span of the latest move or drop of each binding, for the diagnostic
-    /// that reports a move carried into the next loop iteration.
+    /// The span of the latest move, drop or revival of each binding, for the
+    /// diagnostic that reports a change carried into the next loop iteration.
     pub(crate) ownership_change_spans: HashMap<usize, SourceSpan>,
     pub(crate) current_return_type: Option<BuiltinType>,
     pub(crate) current_return_type_name: Option<crate::ast::TypeName>,
