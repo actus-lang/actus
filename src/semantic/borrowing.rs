@@ -5,7 +5,7 @@ use super::analyzer::Analyzer;
 use super::errors::{SemanticError, SemanticErrorKind};
 use super::history::{OwnershipCause, OwnershipEventKind, Transition};
 use super::model::{BorrowRecord, Origin};
-use super::state::AccessState;
+use super::state::{AccessState, OwnershipState};
 
 impl Analyzer {
     pub(super) fn borrow_case_subject(
@@ -17,7 +17,7 @@ impl Analyzer {
             return Err(invalid_case_role("abs", "non-binding", span));
         };
         let index = self.binding(name, *subject_span)?;
-        self.ensure_readable(index, name, *subject_span)?;
+        self.ensure_place_readable(subject, index, name, *subject_span)?;
         if self.model.bindings[index].role != Role::Abs {
             self.add_borrow(name, borrow_field(subject), index, span);
         }
@@ -103,9 +103,27 @@ impl Analyzer {
             arena_reference,
             span,
         )?;
-        self.ensure_readable(owner_index, name, *owner_span)?;
+        self.ensure_place_readable(expression, owner_index, name, *owner_span)?;
         self.add_borrow(name, field, owner_index, span);
         Ok(())
+    }
+
+    /// Whether the owner `index`, called `name`, still holds what the place `place` in it names:
+    /// a field that its owner holds can be observed when another one has left.
+    /// REQ-VIEW-0101
+    fn ensure_place_readable(
+        &self,
+        place: &Expr,
+        index: usize,
+        name: &str,
+        span: SourceSpan,
+    ) -> Result<(), SemanticError> {
+        match field_path(place) {
+            Expr::FieldAccess { object, field, .. } => {
+                self.ensure_field_access_readable(object, field, span)
+            }
+            _ => self.ensure_readable(index, name, span),
+        }
     }
 
     fn validate_borrow_target(
@@ -190,7 +208,13 @@ impl Analyzer {
                 span,
             });
         }
-        self.ensure_readable(owner_index, &owner, span)?;
+        // What the call observes was read where it is written; another field may have left.
+        if !matches!(
+            self.model.bindings[owner_index].ownership,
+            OwnershipState::PartiallyMoved { .. }
+        ) {
+            self.ensure_readable(owner_index, &owner, span)?;
+        }
         self.add_borrow(&owner, None, owner_index, span);
         Ok(())
     }
@@ -286,5 +310,21 @@ fn borrow_field(expression: &Expr) -> Option<String> {
     match expression {
         Expr::FieldAccess { field, .. } => Some(field.clone()),
         _ => None,
+    }
+}
+
+/// The path of fields that the place `place` starts with, up to the first element.
+fn field_path(place: &Expr) -> &Expr {
+    let mut path = place;
+    let mut open = place;
+    loop {
+        open = match open {
+            Expr::Index { target, .. } => {
+                path = target;
+                target
+            }
+            Expr::FieldAccess { object, .. } => object,
+            _ => return path,
+        };
     }
 }

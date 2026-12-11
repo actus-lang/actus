@@ -685,6 +685,23 @@ No program changes its check result; only the message of a move out of a
 value field changes. An owner whose `erg` fields were moved out by earlier
 statements can now be assigned a whole value as well (ADR-0132, 2026-12-09).
 
+### 2026-12-10: a view of a field that is still there
+
+```actus
+erg left = pair.left;
+abs right = ref pair.right;
+```
+
+`pair` is partly moved, and `pair.right` is a participant that it still owns.
+`look(x: abs pair.right)` was accepted and the binding was `E1005`.
+
+[REQ-VIEW-0101] A field that its owner still holds can be observed when another
+field has left: by `ref`, by an `abs` field or payload, by a `case abs` and as
+the source of a view that a call returns. The view freezes the owner like any
+other.
+
+Newly accepted are such views.
+
 ### 2026-12-10: a field handed to an `erg` parameter
 
 `seal(page: dat book.cover)` was accepted and `own(page: erg book.cover)` was
