@@ -313,3 +313,83 @@ verb main() -> Int {
     ];
     assert_project_prints("pattern-names", &files, "6 7");
 }
+
+/// What a C function gives is a view of any place in every module, and so is what the verbs give
+/// that hand it on.
+///
+/// REQ-VIEW-0116
+#[test]
+fn a_foreign_view_is_one_in_every_module() {
+    let glass = "\"\"\"A line.\"\"\"
+open struct Line { \"\"\"What is seen.\"\"\" b: Option[abs Buffer], \"\"\"The bytes.\"\"\" t: Array[u8, 4], }
+\"\"\"All bytes.\"\"\"
+open unsafe extern \"C\" verb all(abs l: Line) -> abs Buffer;
+\"\"\"The bytes of a line.\"\"\"
+open verb bytes(abs l: Line) -> abs Buffer { return ref all(l: abs l); }
+";
+    let far = "import { app::glass, };
+\"\"\"The bytes, from afar.\"\"\"
+open verb again(abs l: glass::Line) -> Option[abs Buffer] { return Option[abs Buffer].Some(glass::bytes(l: abs l)); }
+";
+    for value in [
+        "Option[abs Buffer].Some(glass::all(l: abs l))",
+        "Option[abs Buffer].Some(glass::bytes(l: abs l))",
+        "far::again(l: abs l)",
+    ] {
+        let main = format!(
+            "import {{ app::glass, app::far, }};
+verb keep(ins l: glass::Line) {{ l.b = {value}; }}
+verb main() -> Int {{ return 0; }}
+"
+        );
+        let files = [
+            ("src/main.act", main.as_str()),
+            ("src/app/app.act", "\"\"\"An application.\"\"\"\nopen glass;\nopen far;\n"),
+            ("src/app/glass/glass.act", glass),
+            ("src/app/far/far.act", far),
+        ];
+        let error = check_error(&files);
+        assert!(error.contains("error[E1018]"), "{value}: {error}");
+    }
+}
+
+/// The method that a call takes is told by its role, and not by the name of a C function of a
+/// module that the program imports.
+///
+/// REQ-VIEW-0116, REQ-MOD-0026
+#[test]
+fn a_method_is_no_c_function_of_its_name() {
+    let far = "\"\"\"C functions.\"\"\"
+\"\"\"A value.\"\"\"
+open struct S { n: Int, }
+\"\"\"What C gives.\"\"\"
+open unsafe extern \"C\" verb get(abs s: S) -> abs S;
+unsafe extern \"C\" verb getpid() -> Int;
+\"\"\"Makes a value.\"\"\"
+open verb make(erg n: Int) -> S { return S { n: n + getpid() - getpid(), }; }
+";
+    let main = "import { far, };
+struct It { n: Int, erg b: Buffer, }
+struct P { abs src: It, erg out: Buffer, n: Int, }
+role Get { verb get(abs self: Self) -> P; }
+perform Get for P {
+    verb get(abs self: P) -> P { return P { src: self.src, out: Buffer[2], n: self.n + 1, }; }
+}
+verb pick(abs p: P) -> P {
+    erg s = far::make(n: 4);
+    return P { src: p.src, out: Buffer[2], n: p.n + s.n, };
+}
+verb main() -> Int {
+    erg i = It { n: 100, b: Buffer[2], };
+    erg p = P { src: i, out: Buffer[1], n: 1, };
+    erg q = P { src: i, out: Buffer[1], n: 2, };
+    p = get(self: abs p);
+    q = pick(p: abs q);
+    println(int: p.n + p.src.n);
+    println(int: q.n + q.src.n);
+    return 0;
+}
+";
+    let files = [("src/main.act", main), ("src/far/far.act", far)];
+    assert_project_prints("method-name", &files, "102 106");
+}

@@ -44,8 +44,16 @@ impl Analyzer {
         viewed.iter().any(|view| owned.iter().any(|place| self.may_be_one_type(view, place)))
     }
 
+    /// Whether a value of `type_name` has a place that a view can be of, and not views alone.
+    pub(super) fn holds_a_place(&self, type_name: &TypeName) -> bool {
+        self.viewed_and_owned(type_name).1.iter().any(|part| part.language_enum().is_none())
+    }
+
     /// The types that the views in a value of `type_name` are of, and the types that it owns.
-    fn viewed_and_owned(&self, type_name: &TypeName) -> (HashSet<TypeName>, HashSet<TypeName>) {
+    pub(super) fn viewed_and_owned(
+        &self,
+        type_name: &TypeName,
+    ) -> (HashSet<TypeName>, HashSet<TypeName>) {
         let (mut viewed, mut owned) = (HashSet::new(), HashSet::new());
         let mut parts = vec![type_name.clone()];
         while let Some(part) = parts.pop() {
@@ -274,9 +282,28 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         let types = (self.resolved_type_name(value), self.binding_type_names.get(&participant));
         let views_it = match types {
-            (Some(value), Some(participant)) => self.may_view(&value, participant),
+            (Some(value), Some(participant)) => {
+                origin.is_any_place() || self.may_view(&value, participant)
+            }
             _ => true,
         };
+        let foreign = self.view_of_origin_left(participant, (origin, true), value);
+        match self.view_of_origin_left(participant, (origin, views_it), value) {
+            Some(error) => return Err(error),
+            None => foreign.into_iter().for_each(|error| self.reject_if_foreign(origin, error)),
+        }
+        Ok(())
+    }
+
+    /// The error of a view in `value` of `origin` that is left in the participant `participant`,
+    /// where `views_it` says whether one may be a view of a place of the participant itself.
+    /// REQ-VIEW-0104
+    fn view_of_origin_left(
+        &self,
+        participant: usize,
+        (origin, views_it): (&Origin, bool),
+        value: &Expr,
+    ) -> Option<SemanticError> {
         let left = origin.roots().find_map(|root| match root {
             OriginRoot::Handed(index) if index == participant || self.accepted => None,
             OriginRoot::Binding(index) if index == participant && !views_it => None,
@@ -286,9 +313,8 @@ impl Analyzer {
             OriginRoot::Temporary(_) => Some(None),
             OriginRoot::Carried { .. } => None,
         });
-        let Some(origin) = left else { return Ok(()) };
         let lent = self.model.bindings[participant].name.clone();
-        Err(self.view_left_in(lent, value, origin))
+        left.map(|origin| self.view_left_in(lent, value, origin))
     }
 
     /// Records what `value`, which the binding `index` is declared with or assigned, carries into
@@ -404,7 +430,7 @@ fn mentions(type_name: &TypeName, parameter: &str) -> bool {
 }
 
 /// Whether `type_name`, or a part of it, is one of the names that `is_parameter` tells.
-fn names_any(type_name: &TypeName, is_parameter: &dyn Fn(&str) -> bool) -> bool {
+pub(super) fn names_any(type_name: &TypeName, is_parameter: &dyn Fn(&str) -> bool) -> bool {
     is_parameter(&type_name.name)
         || type_name.arguments.iter().any(|argument| names_any(argument, is_parameter))
 }

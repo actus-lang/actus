@@ -7,6 +7,7 @@ use crate::semantic::OwnershipCause;
 use super::super::conditional_origins::ConditionalOrigin;
 use super::super::model::SemanticModel;
 use super::super::origins::Origin;
+use super::super::program_facts::ForeignViewCheck;
 use super::super::view_values::ArmValue;
 
 pub(crate) struct ScopeFrame {
@@ -73,6 +74,10 @@ pub(crate) struct Analyzer {
     pub(crate) current_return_access: Option<ReturnAccess>,
     /// The `abs` parameters that a view returned by the verb may observe.
     pub(crate) view_sources: Vec<usize>,
+    /// What is rejected when a call gives a foreign view, by the body it stands in
+    /// (REQ-VIEW-0116).
+    pub(crate) foreign_view_checks:
+        std::cell::RefCell<Vec<(crate::semantic::VerbBody, ForeignViewCheck)>>,
     /// What each `abs` binding observes (REQ-VIEW-0102).
     pub(crate) binding_origins: HashMap<usize, Origin>,
     /// What the views observe that the value of a binding holds, on the path that is analysed,

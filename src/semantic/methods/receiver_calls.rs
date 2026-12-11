@@ -267,7 +267,7 @@ impl Analyzer {
     }
 
     /// The body that is being analysed; `None` in the initializer of a constant.
-    fn current_body(&self) -> Option<VerbBody> {
+    pub(in crate::semantic) fn current_body(&self) -> Option<VerbBody> {
         let record = self.model.verb_cleanups.last()?;
         Some(VerbBody { name: record.name.clone(), span: record.span })
     }

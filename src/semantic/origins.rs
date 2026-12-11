@@ -41,11 +41,18 @@ pub(crate) enum OriginRoot {
 
 /// The participants that a view, or every view of a value, observes. None for a literal.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub(crate) struct Origin(BTreeSet<OriginRoot>);
+pub(crate) struct Origin {
+    roots: BTreeSet<OriginRoot>,
+    /// Whether a view may be one of any place of a participant, and not only of one that its type
+    /// tells.
+    any_place: bool,
+    /// The calls that give a view. One that gives a foreign view gives one of any place.
+    calls: BTreeSet<SourceSpan>,
+}
 
 impl Origin {
     pub(super) fn of(root: OriginRoot) -> Self {
-        Self(BTreeSet::from([root]))
+        Self { roots: BTreeSet::from([root]), ..Self::none() }
     }
 
     pub(super) fn none() -> Self {
@@ -53,7 +60,7 @@ impl Origin {
     }
 
     pub(super) fn roots(&self) -> impl Iterator<Item = OriginRoot> + '_ {
-        self.0.iter().copied()
+        self.roots.iter().copied()
     }
 
     pub(super) fn bindings(&self) -> Vec<usize> {
@@ -66,31 +73,55 @@ impl Origin {
     }
 
     pub(super) fn with(mut self, other: Self) -> Self {
-        self.0.extend(other.0);
+        self.roots.extend(other.roots);
+        self.any_place |= other.any_place;
+        self.calls.extend(other.calls);
         self
+    }
+
+    /// The origin of what `call` gives, which is of any place of its participants when
+    /// `any_place` holds.
+    /// REQ-VIEW-0116
+    fn given_by(mut self, call: SourceSpan, any_place: bool) -> Self {
+        self.any_place |= any_place;
+        self.calls.insert(call);
+        self
+    }
+
+    pub(super) fn is_any_place(&self) -> bool {
+        self.any_place
+    }
+
+    pub(super) fn calls(&self) -> &BTreeSet<SourceSpan> {
+        &self.calls
+    }
+
+    /// What the origin says of `roots`.
+    fn of_roots(&self, roots: BTreeSet<OriginRoot>) -> Self {
+        Self { roots, any_place: self.any_place, calls: self.calls.clone() }
     }
 
     /// The part of the origin that is known when a loop was analysed.
     pub(super) fn carried(&self) -> Self {
-        Self(self.roots().filter(|root| matches!(root, OriginRoot::Carried { .. })).collect())
+        let carried = self.roots().filter(|root| matches!(root, OriginRoot::Carried { .. }));
+        self.of_roots(carried.collect())
     }
 
     pub(super) fn is_none(&self) -> bool {
-        self.0.is_empty()
+        self.roots.is_empty()
     }
 
     /// The origin, where `head` is what the bindings hold where a turn of the loop at `level`
     /// begins.
     /// REQ-VIEW-0110
     pub(super) fn in_every_turn(&self, level: usize, head: &HeldViews) -> Self {
-        self.roots()
-            .map(|root| match root {
-                OriginRoot::Carried { level: found, binding } if found == level => {
-                    head[&binding].clone()
-                }
-                root => Self::of(root),
-            })
-            .collect()
+        let roots = self.roots().map(|root| match root {
+            OriginRoot::Carried { level: found, binding } if found == level => {
+                head[&binding].clone()
+            }
+            root => Self::of(root),
+        });
+        roots.collect::<Self>().with(self.of_roots(BTreeSet::new()))
     }
 
     /// The same participants, where `keeper` holds the values that nothing held.
@@ -100,7 +131,7 @@ impl Origin {
             OriginRoot::Temporary(_) => OriginRoot::Binding(keeper),
             other => other,
         };
-        Self(self.0.into_iter().map(root).collect())
+        self.of_roots(self.roots().map(root).collect())
     }
 }
 
@@ -244,7 +275,8 @@ impl Analyzer {
             return participants(signature, arguments)
                 .filter(|(role, _, value)| **role == Role::Abs && !self.is_scalar_value(value))
                 .map(|(_, _, value)| self.viewed_by(value))
-                .collect();
+                .collect::<Origin>()
+                .given_by(span, self.gives_any_place(signature));
         }
         if self.makes_raw_slice_view(callee) {
             return arguments
@@ -272,7 +304,8 @@ impl Analyzer {
                     Role::Abs if !self.is_scalar_value(value) => self.views_through(value),
                     Role::Abs | Role::Erg | Role::Dat | Role::Ins => self.views_in(value),
                 })
-                .collect();
+                .collect::<Origin>()
+                .given_by(span, self.gives_any_place(signature));
         }
         match (callee, self.resolved_type_name(call)) {
             ("Ok" | "Err", Some(result)) => self.views_in_payload(&result, callee, arguments),

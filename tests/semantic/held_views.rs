@@ -389,6 +389,102 @@ fn a_lent_participant_goes_back_with_what_it_came_with() {
     }
 }
 
+/// A C function hands out a view of any bytes of what it observes, and so does a verb that calls it.
+/// REQ-VIEW-0116
+#[test]
+fn a_foreign_verb_gives_a_view_of_any_place() {
+    let verbs = "struct Line { b: Option[abs Buffer], t: Array[u8, 4], n: Int, } \
+        struct Home { erg l: Line, n: Int, } struct Text { abs b: Buffer, n: Int, } \
+        unsafe extern \"C\" verb bytes(abs s: Array[u8, 4]) -> abs Buffer; \
+        unsafe extern \"C\" verb all(abs l: Line) -> abs Buffer; \
+        verb given(abs s: Array[u8, 4]) -> abs Buffer { return ref bytes(s: abs s); } \
+        verb held(abs s: Array[u8, 4]) -> Option[abs Buffer] { return Option[abs Buffer].Some(bytes(s: abs s)); } \
+        verb own(abs l: Line) -> Option[abs Buffer] { return Option[abs Buffer].None; } \
+        verb whole(abs l: Line) -> abs Buffer { return ref all(l: abs l); } \
+        verb kept(abs l: Line) -> Option[abs Buffer] { return Option[abs Buffer].Some(whole(l: abs l)); } \
+        role Shows { verb shown(abs self: Self) -> abs Buffer; } \
+        perform Shows for Line { verb shown(abs self: Line) -> abs Buffer { return ref bytes(s: abs self.t); } } \
+        verb line(dat b: Option[abs Buffer]) -> Line { return Line { b: b, t: Array[u8, 4](), n: 1, }; } ";
+    let local = "erg l = line(b: dat Option[abs Buffer].None);";
+    let home = "erg h = Home { l: line(b: dat Option[abs Buffer].None), n: 1, };";
+    for (verb, expected) in [
+        (
+            "verb f(ins l: Line) { l.b = Option[abs Buffer].Some(bytes(s: abs l.t)); }".to_owned(),
+            "E1018",
+        ),
+        (
+            "verb f(ins l: Line) { l.b = Option[abs Buffer].Some(all(l: abs l)); }".to_owned(),
+            "E1018",
+        ),
+        (
+            "verb f(ins l: Line) { l.b = Option[abs Buffer].Some(given(s: abs l.t)); }".to_owned(),
+            "E1018",
+        ),
+        ("verb f(ins l: Line) { l.b = held(s: abs l.t); }".to_owned(), "E1018"),
+        ("verb f(ins l: Line) { l.b = own(l: abs l); }".to_owned(), "accepted"),
+        (
+            "verb f(ins l: Line) { l.b = Option[abs Buffer].Some(whole(l: abs l)); }".to_owned(),
+            "E1018",
+        ),
+        ("verb f(ins l: Line) { l.b = kept(l: abs l); }".to_owned(), "E1018"),
+        (
+            "verb f(ins l: Line) { l.b = Option[abs Buffer].Some(shown(self: abs l)); }".to_owned(),
+            "E1018",
+        ),
+        (format!("verb f() {{ {local} l = line(b: dat kept(l: abs l)); }}"), "E1011"),
+        (format!("verb f() {{ {local} l = line(b: dat held(s: abs l.t)); }}"), "E1011"),
+        (
+            format!(
+                "verb f() {{ {local} l = Line {{ b: Option[abs Buffer].Some(bytes(s: abs l.t)), t: Array[u8, 4](), n: 1, }}; }}"
+            ),
+            "E1011",
+        ),
+        (format!("verb f() {{ {local} l = line(b: dat own(l: abs l)); }}"), "accepted"),
+        (format!("verb f() {{ {local} l.b = held(s: abs l.t); }}"), "accepted"),
+        (format!("verb f() {{ {home} h.l = line(b: dat held(s: abs h.l.t)); }}"), "E1011"),
+        (
+            "verb f(abs s: Array[u8, 4]) -> Text { return Text { b: bytes(s: abs s), n: 1, }; }"
+                .to_owned(),
+            "accepted",
+        ),
+    ] {
+        assert_eq!(outcome(&format!("{verbs} {verb}")), expected, "{verb}");
+    }
+}
+
+/// A C function that gives no view hands none on, and a call takes the verb or the method that it
+/// resolves to: the method of one type and of another are two.
+/// REQ-VIEW-0116
+#[test]
+fn a_foreign_verb_without_a_view_tells_nothing() {
+    let verbs = "struct Seed { n: Int, erg b: Buffer, } struct Plant { abs src: Seed, erg out: Buffer, } \
+        struct Quiet { n: Int, } unsafe extern \"C\" verb getpid() -> Int; \
+        unsafe extern \"C\" verb any(abs q: Quiet) -> abs Seed; \
+        role Next { verb next(abs self: Self) -> Plant; verb other(abs self: Self) -> Plant; } \
+        perform Next for Plant { \
+        verb next(abs self: Plant) -> Plant { return Plant { src: self.src, out: Buffer[2], }; } \
+        verb other(abs self: Plant) -> Plant { return next(self: abs self); } } \
+        perform Next for Quiet { \
+        verb next(abs self: Quiet) -> Plant { return Plant { src: any(q: abs self), out: Buffer[2], }; } \
+        verb other(abs self: Quiet) -> Plant { return next(self: abs self); } } \
+        verb made(erg n: Int) -> Quiet { return Quiet { n: n + getpid(), }; } \
+        verb renewed(abs p: Plant) -> Plant { erg n = getpid(); erg q = made(n: n); if q.n == 0 { println(int: n); } \
+        return Plant { src: p.src, out: Buffer[2], }; } \
+        verb foreign(abs p: Plant, abs q: Quiet) -> Plant { \
+        if getpid() == 0 { return other(self: abs q); } return other(self: abs p); } ";
+    let start = "erg i = Seed { n: 1, b: Buffer[2], }; erg p = Plant { src: i, out: Buffer[1], }; \
+        erg q = Quiet { n: 1, };";
+    for (value, expected) in [
+        ("renewed(p: abs p)", "accepted"),
+        ("next(self: abs p)", "accepted"),
+        ("other(self: abs p)", "accepted"),
+        ("foreign(p: abs p, q: abs q)", "E1011"),
+    ] {
+        let turn = format!("verb turn() {{ {start} p = {value}; }}");
+        assert_eq!(outcome(&format!("{verbs} {turn}")), expected, "{value}");
+    }
+}
+
 /// REQ-VIEW-0114
 #[test]
 fn a_part_does_not_view_what_it_replaces() {

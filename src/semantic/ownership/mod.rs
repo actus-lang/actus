@@ -1,5 +1,6 @@
 mod arena_release;
 mod escaping_views;
+mod foreign_views;
 mod held_views;
 mod local_arenas;
 mod place_replacements;
