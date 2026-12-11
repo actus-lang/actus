@@ -1,0 +1,304 @@
+//! What ends an arena, and what may outlive it (ADR-0030, ADR-0130): an arena
+//! that is replaced, lent, given to a verb, held by a value of any type or
+//! made by a turn of a loop, and the values that are placed in it.
+use actus::lexer::scan;
+use actus::parser::parse;
+use actus::semantic::analyze;
+
+const PRELUDE: &str = "struct Box1 { erg n: Node, k: Int, } enum Kind { One(Node), Two, } struct Node { value: Int, } \
+struct Owner { erg bytes: Buffer, n: Int, } \
+struct Hv { erg a: Arena[64], } \
+struct Seen { abs node: Node, } \
+struct Deep { erg held: Option[Hv], n: Int, } \
+enum Kept { Whole(Hv), Nothing, } \
+verb node(erg n: Int) -> Node { return Node { value: n, }; } \
+verb owner(erg n: Int) -> Owner { return Owner { bytes: Buffer[1], n: n, }; } \
+verb look(abs n: Node) -> abs Node { return n; } \
+verb same[T](dat t: T) -> T { return t; } \
+verb put[T](ins place: T, dat value: T) { place = value; } \
+verb poke[T](ins place: T) {} \
+verb lend(ins a: Arena[64]) {} \
+verb take(dat a: Arena[64]) {} \
+verb pass(dat a: Arena[64]) -> Arena[64] { return a; } \
+verb beside(dat a: Arena[64], abs n: Node) {} \
+verb after(dat n: Node, dat a: Arena[64]) {} \
+verb shown(dat a: Arena[64], dat s: Seen) {} ";
+
+/// The code and the message of the first error of `source`, or nothing.
+fn error_of(source: &str) -> Option<String> {
+    let (tokens, errors) = scan(source);
+    assert!(errors.is_empty(), "unexpected lexer errors: {errors:?}");
+    let program = parse(tokens).unwrap_or_else(|error| panic!("{source}: {error:?}"));
+    let error = analyze(&program).err()?;
+    let diagnostic = actus::diagnostics::semantic_diagnostic(&error);
+    Some(format!("{} {}", diagnostic.code(), diagnostic.message()))
+}
+
+const PLACED: &str = "erg a = Arena[64](); erg x = place(arena: ins a, value: dat node(n: 1)); ";
+
+fn in_main(body: &str) -> Option<String> {
+    error_of(&format!("{PRELUDE}verb main() {{ erg c = 1; {body} }}"))
+}
+
+fn accepts(bodies: &[&str]) {
+    for body in bodies {
+        assert_eq!(in_main(body), None, "{body}");
+    }
+}
+
+fn rejects(cases: &[(&str, &str)]) {
+    for (body, expected) in cases {
+        let found = in_main(body).unwrap_or_else(|| panic!("accepted: {body}"));
+        assert!(found.contains(expected), "{body}: {found}");
+    }
+}
+
+fn rejects_verbs(cases: &[(&str, &str)]) {
+    for (verb, expected) in cases {
+        let source = format!("{PRELUDE}{verb} verb main() {{}}");
+        let found = error_of(&source).unwrap_or_else(|| panic!("accepted: {verb}"));
+        assert!(found.contains(expected), "{verb}: {found}");
+    }
+}
+
+/// REQ-CLEAN-0068, REQ-OWN-0044
+#[test]
+fn a_value_placed_in_a_replaced_arena_is_not_read() {
+    let released = "E1079 `x` is used after arena `a`";
+    let of_holder = "E1079 `x` is used after arena `h`";
+    rejects(&[
+        (&format!("{PLACED}a = Arena[64](); println(int: x.value);"), released),
+        (&format!("{PLACED}drop(a); a = Arena[64](); println(int: x.value);"), released),
+        (&format!("{PLACED}take(a: dat a); a = Arena[64](); println(int: x.value);"), released),
+        (&format!("{PLACED}a = pass(a: dat a); println(int: x.value);"), released),
+        (&format!("{PLACED}if c == 1 {{ a = Arena[64](); }} println(int: x.value);"), released),
+        (&format!("{PLACED}erg y = x; a = Arena[64](); println(int: y.value);"), "E1079 `y`"),
+        (
+            &format!(
+                "{PLACED}erg y = if c == 1 {{ x }} else {{ x }}; a = Arena[64](); println(int: y.value);"
+            ),
+            "E1079 `y`",
+        ),
+        (
+            "erg h = Hv { a: Arena[64](), }; erg x = place(arena: ins h.a, value: dat node(n: 1)); \
+             h.a = Arena[64](); println(int: x.value);",
+            of_holder,
+        ),
+    ]);
+    accepts(&[
+        &format!(
+            "{PLACED}a = Arena[64](); erg y = place(arena: ins a, value: dat node(n: 2)); println(int: y.value);"
+        ),
+        &format!("{PLACED}a = Arena[64](); x = node(n: 2); println(int: x.value);"),
+        &format!("{PLACED}if c == 1 {{ a = Arena[64](); }} else {{ println(int: x.value); }}"),
+        &format!("{PLACED}erg b = a; a = Arena[64](); println(int: x.value); drop(b);"),
+        &format!("{PLACED}erg n = x.value; a = Arena[64](); println(int: n);"),
+        &format!("{PLACED}erg y = same(t: dat x); a = Arena[64](); println(int: y.value);"),
+    ]);
+}
+
+/// A placed value that is copied into another one, a field, a payload or an element, is no
+/// longer in its arena, and the arena may end while the copy lives.
+///
+/// REQ-OWN-0103
+#[test]
+fn a_value_copied_out_of_its_arena_outlives_it() {
+    for copy in [
+        "erg y = Option[Node].Some(x); a = Arena[64](); \
+         println(int: case abs y { Option.Some(n) => n.value, Option.None => 0, });",
+        "erg y = Box1 { n: x, k: 1, }; drop(a); println(int: y.n.value);",
+        "erg y = Box1 { n: node(n: 0), k: 1, }; y.n = x; a = Arena[64](); println(int: y.n.value);",
+        "erg y = Array[Option[Node], 2](); y[1] = Option[Node].Some(x); drop(a); \
+         println(int: case abs y[1] { Option.Some(n) => n.value, Option.None => 0, });",
+        "erg y = Kind.One(x); a = Arena[64](); println(int: case abs y { Kind.One(n) => n.value, Kind.Two => 0, });",
+    ] {
+        assert_eq!(in_main(&format!("{PLACED}{copy}")), None, "{copy}");
+    }
+    let returned = "verb f() -> Option[Node] { erg a = Arena[64](); \
+        erg x = place(arena: ins a, value: dat node(n: 1)); return Option[Node].Some(x); }";
+    assert_eq!(error_of(&format!("{PRELUDE}{returned} verb main() {{}}")), None);
+}
+
+/// REQ-CLEAN-0068, REQ-OWN-0015
+#[test]
+fn a_turn_of_a_loop_ends_the_arena_for_the_next_one() {
+    rejects(&[
+        (
+            &format!(
+                "{PLACED}for erg i: Int in 0..3 {{ println(int: x.value); a = Arena[64](); }}"
+            ),
+            "E1079 `x`",
+        ),
+        (
+            &format!(
+                "{PLACED}for erg i: Int in 0..3 {{ if i == 1 {{ a = Arena[64](); continue; }} println(int: x.value); }}"
+            ),
+            "E1079 `x`",
+        ),
+        (
+            &format!(
+                "{PLACED}for erg i: Int in 0..3 {{ if i == 1 {{ a = Arena[64](); break; }} }} println(int: x.value);"
+            ),
+            "E1079 `x`",
+        ),
+    ]);
+    accepts(&[
+        &format!(
+            "{PLACED}for erg i: Int in 0..3 {{ x = place(arena: ins a, value: dat node(n: i)); println(int: x.value); a = Arena[64](); }}"
+        ),
+        &format!(
+            "{PLACED}for erg i: Int in 0..3 {{ if i == 1 {{ a = Arena[64](); break; }} println(int: x.value); }}"
+        ),
+        &format!("{PLACED}for erg i: Int in 0..3 {{ a = Arena[64](); }}"),
+    ]);
+}
+
+/// REQ-VIEW-0041, REQ-VIEW-0075
+#[test]
+fn every_view_of_a_placed_value_keeps_its_arena() {
+    let live = |name: &str| format!("E1079 cannot move or drop arena `a` while reference `{name}`");
+    for view in ["abs v = ref look(n: abs x);", "abs v = ref x;"] {
+        for end in ["drop(a);", "take(a: dat a);", "a = Arena[64]();"] {
+            rejects(&[(&format!("{PLACED}{view} {end} println(int: v.value);"), &live("v"))]);
+        }
+    }
+    rejects(&[
+        (
+            &format!(
+                "{PLACED}erg h = Option[abs Node].Some(x); drop(a); \
+                println(int: case abs h {{ Option.Some(n) => n.value, Option.None => 0, }});"
+            ),
+            &live("h"),
+        ),
+        (
+            "erg a = Arena[64](); erg x = place(arena: ins a, value: dat Option[Node].Some(node(n: 1))); \
+             case dat x { Option.Some(n) => { take(a: dat a); println(int: n.value); }, \
+             Option.None => { take(a: dat a); }, };",
+            "E1079 `n` is used after arena `a`",
+        ),
+    ]);
+}
+
+/// REQ-OWN-0100
+#[test]
+fn an_arena_does_not_end_before_an_owner_that_is_placed_in_it() {
+    let live = "E1079 cannot move or drop arena `a` while reference `x` is live";
+    let placed = "erg a = Arena[64](); erg x = place(arena: ins a, value: dat owner(n: 1)); ";
+    for end in [
+        "drop(a);",
+        "take(a: dat a);",
+        "a = Arena[64]();",
+        "erg o = Option[Arena[64]].Some(a); drop(o);",
+    ] {
+        rejects(&[(&format!("{placed}{end}"), live)]);
+        accepts(&[&format!("{placed}drop(x); {end}"), &format!("{PLACED}{end}")]);
+    }
+    accepts(&[
+        &format!("{placed}erg b = a; println(int: x.n);"),
+        &format!("{placed}lend(a: ins a); println(int: x.n);"),
+    ]);
+}
+
+/// REQ-OWN-0101
+#[test]
+fn a_verb_does_not_get_an_arena_beside_a_value_placed_in_it() {
+    let live = "E1079 cannot move or drop arena `a` while reference";
+    rejects(&[
+        (&format!("{PLACED}beside(a: dat a, n: abs x);"), live),
+        (&format!("{PLACED}after(n: dat x, a: dat a);"), live),
+        (&format!("{PLACED}erg s = Seen {{ node: x, }}; shown(a: dat a, s: dat s);"), live),
+    ]);
+    accepts(&["erg a = Arena[64](); erg n = node(n: 1); beside(a: dat a, n: abs n);"]);
+}
+
+/// REQ-VIEW-0117
+#[test]
+fn an_arena_that_is_lent_is_not_replaced() {
+    let lent = "E1079 cannot replace arena `a`, which is lent with `ins`";
+    rejects_verbs(&[
+        ("verb f(ins a: Arena[64]) { a = Arena[64](); }", lent),
+        ("verb f(ins a: Array[Option[Hv], 2], dat h: Hv) { a[0] = Option[Hv].Some(h); }", lent),
+    ]);
+    let generic =
+        "E1079 `a` holds an arena and cannot be lent with `ins` to the generic verb `put`";
+    rejects(&[
+        ("erg a = Arena[64](); erg b = Arena[64](); put(place: ins a, value: dat b);", generic),
+        (
+            "erg a = Hv { a: Arena[64](), }; erg b = Hv { a: Arena[64](), }; put(place: ins a, value: dat b);",
+            generic,
+        ),
+    ]);
+    accepts(&["erg a = Arena[64](); poke(place: ins a); lend(a: ins a);"]);
+}
+
+/// REQ-OWN-0042, REQ-OWN-0001
+#[test]
+fn an_arena_in_a_value_of_any_type_stays_in_its_verb() {
+    let local = "E1077";
+    rejects_verbs(&[
+        (
+            "verb f() -> Option[Arena[64]] { erg o = Option[Arena[64]].Some(Arena[64]()); return o; }",
+            local,
+        ),
+        ("verb f() -> Kept { erg k = Kept.Whole(Hv { a: Arena[64](), }); return k; }", local),
+        (
+            "verb f() -> Deep { erg d = Deep { held: Option[Hv].Some(Hv { a: Arena[64](), }), n: 1, }; return d; }",
+            local,
+        ),
+        (
+            "verb f(erg c: Int) -> Hv { return if c == 1 { erg h = Hv { a: Arena[64](), }; h } else { Hv { a: Arena[64](), } }; }",
+            local,
+        ),
+    ]);
+}
+
+/// REQ-OWN-0102
+#[test]
+fn an_arena_of_a_turn_stays_in_the_turn() {
+    let turn = "E1077";
+    rejects(&[
+        (
+            "erg o = Option[Hv].None; for erg i: Int in 0..2 { o = Option[Hv].Some(Hv { a: Arena[64](), }); } drop(o);",
+            turn,
+        ),
+        (
+            "erg h = Hv { a: Arena[64](), }; for erg i: Int in 0..2 { h = Hv { a: Arena[64](), }; }",
+            turn,
+        ),
+        (
+            "erg a = Arena[64](); erg b = Arena[64](); for erg i: Int in 0..2 { drop(b); b = a; a = Arena[64](); }",
+            turn,
+        ),
+        (
+            "erg a = Arena[64](); for erg i: Int in 0..2 { erg t = Arena[64](); a = pass(a: dat t); }",
+            turn,
+        ),
+    ]);
+    accepts(&[
+        "erg a = Arena[64](); for erg i: Int in 0..2 { a = Arena[64](); }",
+        "erg a = Arena[64](); for erg i: Int in 0..2 { drop(a); a = Arena[64](); }",
+        "erg h = Hv { a: Arena[64](), }; for erg i: Int in 0..2 { h.a = Arena[64](); }",
+        "for erg i: Int in 0..2 { erg h = Hv { a: Arena[64](), }; h = Hv { a: Arena[64](), }; }",
+    ]);
+}
+
+/// REQ-OWN-0099
+#[test]
+fn an_array_constructor_makes_no_arena() {
+    let zeroed = "E1166";
+    rejects(&[
+        ("erg h = Array[Arena[64], 2]();", zeroed),
+        ("erg h = Array[Hv, 2]();", zeroed),
+        ("erg h = Array[Kept, 2]();", zeroed),
+    ]);
+    accepts(&["erg h = Array[Option[Hv], 2](); h[0] = Option[Hv].Some(Hv { a: Arena[64](), });"]);
+}
+
+/// REQ-VIEW-0034, REQ-VIEW-0074
+#[test]
+fn an_arena_is_not_placed_in_another() {
+    rejects(&[(
+        "erg a = Arena[256](); erg x = place(arena: ins a, value: dat Hv { a: Arena[64](), });",
+        "E1078",
+    )]);
+}

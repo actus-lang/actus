@@ -148,6 +148,7 @@ impl Analyzer {
         match signature.intrinsic {
             None => {
                 self.visit_call_with_signature(&lookup_name, arguments, span, &signature, None)?;
+                self.reject_generic_arena_loan(&lookup_name, &declared, arguments)?;
                 self.record_views_left_by(&declared, arguments)
             }
             Some(IntrinsicVerb::Box) => {

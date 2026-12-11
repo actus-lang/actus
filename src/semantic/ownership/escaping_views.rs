@@ -100,7 +100,7 @@ impl Analyzer {
 
     /// Whether `found` holds for `type_name` or for a part that a value of it owns, at any depth.
     /// The parts of a declaration are searched once.
-    fn some_part<'a>(
+    pub(in crate::semantic) fn some_part<'a>(
         &'a self,
         type_name: &'a TypeName,
         searched: &mut HashSet<&'a str>,
@@ -179,23 +179,15 @@ impl Analyzer {
         declared: &crate::semantic::calls::VerbSignature,
         arguments: &[Argument],
     ) -> Result<(), SemanticError> {
-        let is_parameter =
-            |name: &str| declared.generic_parameters.iter().any(|parameter| parameter.name == name);
-        let generic = arguments
-            .iter()
-            .enumerate()
-            .filter_map(|(position, argument)| {
-                let (_, role, ty) = declared.parameter_of(position, argument)?;
-                names_any(ty, &is_parameter).then_some((role, &argument.expression))
-            })
-            .collect::<Vec<_>>();
+        let generic = declared.generic_participants(arguments);
         for (position, (role, lent)) in generic.iter().enumerate() {
+            let lent = &lent.expression;
             let held = self.resolved_type_name(lent).filter(|ty| self.type_holds_view(ty));
             let Some(held) = held.filter(|_| **role == Role::Ins) else { continue };
             for (other, (role, value)) in generic.iter().enumerate() {
                 if other != position && **role != Role::Abs {
-                    self.keep_temporary_views(value);
-                    self.record_place_views((lent, None), &held, value)?;
+                    self.keep_temporary_views(&value.expression);
+                    self.record_place_views((lent, None), &held, &value.expression)?;
                 }
             }
         }
@@ -426,13 +418,7 @@ fn fields_of(place: &Expr) -> Vec<&str> {
 
 /// Whether the type parameter `parameter` is a part of the type `type_name`.
 fn mentions(type_name: &TypeName, parameter: &str) -> bool {
-    names_any(type_name, &|name| name == parameter)
-}
-
-/// Whether `type_name`, or a part of it, is one of the names that `is_parameter` tells.
-pub(super) fn names_any(type_name: &TypeName, is_parameter: &dyn Fn(&str) -> bool) -> bool {
-    is_parameter(&type_name.name)
-        || type_name.arguments.iter().any(|argument| names_any(argument, is_parameter))
+    type_name.names_any(&|name| name == parameter)
 }
 
 /// Whether a struct field of this role holds a view.

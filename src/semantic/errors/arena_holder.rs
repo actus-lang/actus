@@ -16,4 +16,10 @@ pub enum ArenaHolderError {
     SelfReference { holder: String, field: String },
     /// An arena that a verb created leaves the verb (E1077).
     LocalArena(LocalArenaEscape),
+    /// An arena that a turn of a loop makes is stored in a place that outlives the turn (E1077).
+    TurnArena(LocalArenaEscape),
+    /// An arena that the caller lent with `ins` is replaced (E1079).
+    LentArena { arena: String },
+    /// A value that holds an arena is lent to a generic verb, which may replace it (E1079).
+    GenericLoan { argument: String, callee: String },
 }

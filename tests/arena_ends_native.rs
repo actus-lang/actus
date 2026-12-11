@@ -1,0 +1,147 @@
+//! Arenas that end, are replaced and are refilled, at run time (ADR-0030).
+#![cfg(unix)]
+
+#[path = "codegen/checked_runs.rs"]
+mod checked_runs;
+#[path = "codegen/cli_objects.rs"]
+mod cli_objects;
+
+use checked_runs::assert_prints;
+
+const TYPES: &str = r#"
+struct Node { erg id: Int, erg bytes: Buffer, }
+struct Plain { id: Int, pad: Int, }
+struct Scene { erg nodes: Arena[64], erg number: Int, }
+
+perform Drop for Node { verb drop(ins self: Node) { println(int: self.id + 100); } }
+
+verb node(erg id: Int) -> Node { return Node { id: id, bytes: Buffer[3], }; }
+verb plain(erg id: Int) -> Plain { return Plain { id: id, pad: 0, }; }
+verb give(dat arena: Arena[64]) -> Arena[64] { return arena; }
+"#;
+
+fn assert_main_prints(label: &str, body: &str, expected: &str) {
+    let source =
+        format!("{TYPES}\nverb run() {{\n{body}\n}}\nverb main() -> Int {{ run(); return 0; }}\n");
+    assert_prints(label, &source, expected);
+}
+
+/// An `Arena[N]()` that replaces an arena empties it, so every turn of a loop has the whole
+/// capacity: 64 bytes hold eight values of eight bytes.
+///
+/// REQ-CLEAN-0068
+#[test]
+fn a_replaced_arena_is_empty_in_every_turn() {
+    assert_main_prints(
+        "turns",
+        "    erg arena = Arena[64]();
+    erg scene = Scene { nodes: Arena[64](), number: 1, };
+    erg sum = 0;
+    for erg turn: Int in 0..20 {
+        arena = Arena[64]();
+        scene.nodes = Arena[64]();
+        for erg i: Int in 0..8 {
+            erg x = place(arena: ins arena, value: dat plain(id: i));
+            erg y = place(arena: ins scene.nodes, value: dat plain(id: i));
+            sum += x.id + y.id + scene.number;
+        }
+    }
+    println(int: sum);
+    for erg turn: Int in 0..3 {
+        drop(arena);
+        arena = Arena[64]();
+        erg x = place(arena: ins arena, value: dat node(id: turn));
+        println(int: x.id);
+    }",
+        "1280 0 100 1 101 2 102",
+    );
+}
+
+/// An arena that moved away keeps its storage, and the binding gets another one.
+///
+/// REQ-CLEAN-0068
+#[test]
+fn an_arena_that_moved_is_not_the_one_that_replaces_it() {
+    assert_main_prints(
+        "moved",
+        "    erg arena = Arena[64]();
+    erg x = place(arena: ins arena, value: dat plain(id: 1));
+    erg other = arena;
+    arena = Arena[64]();
+    erg y = place(arena: ins arena, value: dat plain(id: 2));
+    println(int: x.id * 10 + y.id);
+    arena = give(arena: dat other);
+    erg z = place(arena: ins arena, value: dat plain(id: 3));
+    println(int: z.id);
+    erg scene = Scene { nodes: Arena[64](), number: 1, };
+    erg out = scene.nodes;
+    scene.nodes = Arena[64]();
+    erg p = place(arena: ins scene.nodes, value: dat plain(id: 4));
+    erg q = place(arena: ins out, value: dat plain(id: 5));
+    println(int: p.id * 10 + q.id);",
+        "12 3 45",
+    );
+}
+
+/// What a lent arena holds stays, whatever the verb places in it.
+///
+/// REQ-VIEW-0117, REQ-VIEW-0077
+#[test]
+fn a_lent_arena_comes_back_with_its_values() {
+    let verbs = "verb scratch(ins arena: Arena[256]) { \
+        erg x = place(arena: ins arena, value: dat node(id: 7)); println(int: x.id); }";
+    let source = format!(
+        "{TYPES}\n{verbs}\nverb main() -> Int {{ erg arena = Arena[256](); \
+         erg x = place(arena: ins arena, value: dat node(id: 1)); \
+         scratch(arena: ins arena); scratch(arena: ins arena); println(int: x.id); return 0; }}\n"
+    );
+    assert_prints("lent", &source, "7 107 7 107 1 101");
+}
+
+/// A placed value that is moved into a field, a payload, an element, a field of a lent
+/// participant or a struct that a verb returns is copied out of its arena: after the arena is
+/// emptied and filled again, or has ended, the copy reads what it was given, and its `Buffer` is
+/// released once.
+///
+/// REQ-OWN-0103
+#[test]
+fn a_copy_out_of_an_arena_outlives_it() {
+    let source = r#"
+struct Node { erg id: Int, erg bytes: Buffer, }
+struct Box1 { erg n: Node, k: Int, }
+enum Kind { One(Node), Two, }
+perform Drop for Node { verb drop(ins self: Node) { println(int: self.id + 100); } }
+verb node(erg id: Int) -> Node { return Node { id: id, bytes: Buffer[3], }; }
+verb fill(ins a: Arena[256], ins into: Box1) { erg x = place(arena: ins a, value: dat node(id: 6)); into.n = x; }
+verb made() -> Box1 { erg a = Arena[256](); erg x = place(arena: ins a, value: dat node(id: 7)); return Box1 { n: x, k: 1, }; }
+verb run() {
+    erg a = Arena[256]();
+    erg x1 = place(arena: ins a, value: dat node(id: 1));
+    erg y1 = Box1 { n: x1, k: 1, };
+    erg x2 = place(arena: ins a, value: dat node(id: 2));
+    erg y2 = Option[Node].Some(x2);
+    erg x3 = place(arena: ins a, value: dat node(id: 3));
+    erg y3 = Kind.One(x3);
+    erg x4 = place(arena: ins a, value: dat node(id: 4));
+    erg y4 = Array[Option[Node], 2](); y4[1] = Option[Node].Some(x4);
+    erg x5 = place(arena: ins a, value: dat node(id: 5));
+    erg y5 = Box1 { n: node(id: 50), k: 1, }; y5.n = x5;
+    erg y6 = Box1 { n: node(id: 60), k: 1, }; fill(a: ins a, into: ins y6);
+    a = Arena[256]();
+    for erg i in 0..6 { erg q = place(arena: ins a, value: Box1 { n: Node { id: 9, bytes: Buffer[3], }, k: 9, }); drop(q); }
+    drop(a);
+    erg y7 = made();
+    println(int: y1.n.id);
+    println(int: case abs y2 { Option.Some(n) => n.id, Option.None => 0, });
+    println(int: case abs y3 { Kind.One(n) => n.id, Kind.Two => 0, });
+    println(int: case abs y4[1] { Option.Some(n) => n.id, Option.None => 0, });
+    println(int: y5.n.id + y6.n.id + y7.n.id);
+}
+verb main() -> Int { run(); return 0; }
+"#;
+    assert_prints(
+        "copied-out",
+        source,
+        "150 160 109 109 109 109 109 109 1 2 3 4 18 107 106 105 104 103 102 101",
+    );
+}

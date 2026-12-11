@@ -90,6 +90,16 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
         self.exits.is_some_and(|exits| exits.observes(span))
     }
 
+    fn refill_arena(
+        &mut self,
+        place: &crate::ast::Place,
+        value: &Expr,
+        span: SourceSpan,
+        instructions: &mut Vec<BackendInstruction>,
+    ) -> Result<bool, BackendContractError> {
+        super::super::arena::refill(self, (place, value), span, instructions)
+    }
+
     fn own_heap_block(
         &mut self,
         value: BackendValueId,

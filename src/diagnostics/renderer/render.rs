@@ -84,15 +84,20 @@ pub fn semantic_diagnostic(error: &SemanticError) -> Diagnostic {
         ),
         crate::semantic::SemanticErrorKind::Boxed(error) => boxed_diagnostic(diagnostic, error),
         crate::semantic::SemanticErrorKind::ZeroedElements(error) => {
-            let part = match error.part {
-                crate::semantic::ZeroedPart::View => "view",
-                crate::semantic::ZeroedPart::Box => "box",
-            };
+            let part = zeroed_part_name(error.part);
             diagnostic.with_suggestion(format!(
                 "let each element hold an `Option` of the {part}: every element starts as `None`"
             ))
         }
         _ => diagnostic,
+    }
+}
+
+fn zeroed_part_name(part: crate::semantic::ZeroedPart) -> &'static str {
+    match part {
+        crate::semantic::ZeroedPart::View => "view",
+        crate::semantic::ZeroedPart::Box => "box",
+        crate::semantic::ZeroedPart::Arena => "arena",
     }
 }
 

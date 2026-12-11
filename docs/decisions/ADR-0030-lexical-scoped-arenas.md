@@ -75,8 +75,54 @@ may be returned as the arena itself, which hands the caller's storage back
 whole; a value placed in it follows the same rules as a value placed in a
 local arena.
 
-[REQ-CLEAN-0068] Assigning a new arena to an arena binding keeps the binding's
-provenance and releases the arena it replaces (bug #80, ADR-0125).
+[REQ-CLEAN-0068] Assigning a new arena to an arena binding, or to the field of
+a holder, releases the arena it replaces (bug #80, ADR-0125), and the binding
+places into the new one. An `Arena[N]()` empties the arena that the place has,
+and the storage stays; a place whose arena moved away gets new storage. A value
+that was placed in the released arena ended with it, so it is not read any more
+(`E1079`): not after the assignment, nor after an `if` with a path that
+assigns, nor in the next turn of a loop.
+
+## What ends an arena
+
+The owner of an arena takes part in an action with its arena and everything
+placed there. The owner of a placed value keeps the value (REQ-OWN-0098), but
+not the place that it lies in. So what ends an arena, `drop(arena)`, an
+assignment, or a verb that takes it over with `dat` or `erg`, takes place only
+where nobody reaches into it any more.
+
+[REQ-OWN-0100] An arena does not end, and is not given to a verb that may end
+it, while the owner of a value placed in it still has something to release: a
+`Buffer`, a box, a drop contract. The release of that value would read the
+arena after its end. It is `E1079`; `drop` the value first, or hand it on. An
+owner that moves to another name or into a holder takes its values along
+(REQ-OWN-0045) and ends nothing.
+
+[REQ-OWN-0101] A verb that takes an arena over does not get a value placed in
+it, or a view of one, beside the arena: the verb may end the arena while it
+still has the other participant (`E1079`).
+
+[REQ-VIEW-0117] A participant that the caller lent with `ins` comes back with
+the arenas it had: the verb may place into them, and does not give it another
+arena (`E1079`). The owner keeps what it placed in the arena during the loan and
+reads it after the loan, and the verb cannot see that. A value that holds an
+arena is therefore not lent with `ins` to a generic verb, for a participant of a
+type parameter, beside another participant of one: the verb may put the other in
+its place.
+
+[REQ-OWN-0102] The storage of an `Arena[N]()` is made once for all turns of a
+loop. An arena that a turn makes ends with the turn: storing it, alone or in a
+value, in a place that is declared outside the loop is `E1077`. The exception is
+the assignment of an `Arena[N]()` to a place whose arena did not move away,
+which only empties that arena (REQ-CLEAN-0068).
+
+[REQ-OWN-0099] An array constructor zeroes its elements, and a zeroed arena
+would be an owner without storage. An element that is an arena, or owns one in a
+field or in its first variant, is `E1166`; let each element hold an `Option` of
+it.
+
+An arena itself has a provenance too (REQ-VIEW-0074): a value that holds an arena is not placed
+in another one (`E1078`).
 
 ## Local arenas stay in their verb
 
@@ -86,15 +132,15 @@ verb returns, so the arena cannot outlive the verb.
 
 [REQ-OWN-0001] An arena created by a verb is local to that verb: returning it,
 alone or inside a value that holds it (a struct that owns it, ADR-0130, an
-enum payload or an array), or storing it into a place the caller owns, such as
+enum payload, an element or a box), or storing it into a place the caller owns, such as
 a field of a holder parameter, a whole `ins` holder parameter or an element of
 a parameter array, is `E1077`. Only an arena the verb received as an `erg` or
 `dat` parameter can be handed back (REQ-OWN-0002); once such a parameter is
 given a new arena, it holds a local arena and can no longer be returned.
 
-[REQ-CLEAN-0069] Assigning a new arena to an `ins` arena parameter itself stays
-accepted: the caller's arena is emptied in place and keeps its storage (bug
-#80), so nothing refers into the callee's frame.
+[REQ-CLEAN-0069, retired by ADR-0030] REQ-VIEW-0117 replaces it: it accepted the
+assignment of a new arena to an `ins` arena parameter, which ended values that the caller had placed
+in its arena and could still read.
 
 Until bug #143 this was not checked: `verb make() -> Arena[64] { return
 Arena[64](); }` compiled, and the returned arena referred to the released
@@ -111,3 +157,31 @@ frame of `make`.
   slot of the verb on both back ends).
 - [ ] Test cyclic graphs, exhaustion, nested scopes, and cross-arena rejection.
 - [ ] Verify bare-metal operation without a host allocator.
+
+## 2026-12-11: what depends on an arena
+
+A placed value is a participant whose storage the arena lends. Where the place
+goes, the arena goes along: a new name that the owner moves to, `erg y = x;` or
+an assignment `y = x;`, and the value of a conditional whose arm is that place
+take the same bytes in the arena, and so do the views and the patterns of it.
+Where the participant is handed into another value, it takes the storage of
+that value: a field of a literal or of an assignment, the payload of an enum or
+of `Option` and `Result`, an element, and the parameter of a verb, which gives
+back a value of its own. The bytes are copied there, and the arena has no part
+in the new holder. A run shows it: after the arena is emptied and filled again,
+such a copy reads what it was given, and a moved name reads the new bytes.
+
+- [REQ-OWN-0103] Only a place that is in an arena keeps it from ending: the
+  binding that `place` gives, a name that it moves to, a conditional whose
+  value is such a place, and the views and patterns of them. A placed value
+  that is moved into a field, a payload, an element or the parameter of a verb
+  is copied into the storage of its new holder: the arena may end while the
+  copy lives, and the copy may be returned. An arena, and a value that holds
+  one, carries its arena wherever it moves (REQ-OWN-0043).
+
+Newly accepted: reading such a copy after its arena was emptied, dropped,
+replaced or given away; returning a struct, an `Option` or a payload that holds
+one from the verb that made the arena; a struct of copies of values of two
+arenas; a field of an `ins` participant given a placed value. A holder field
+that is given a value placed in the holder's own arena stays `E1149`
+(REQ-OWN-0048), and `y = x` into an `ins` binding stays `E1077`.

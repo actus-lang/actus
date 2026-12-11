@@ -150,12 +150,15 @@ fn expression_value_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
         }
         SemanticErrorKind::InvalidArenaCapacity { .. } => DiagnosticCode::INVALID_ARENA_CAPACITY,
         SemanticErrorKind::ArenaReferenceEscape { .. }
-        | SemanticErrorKind::ArenaHolder(ArenaHolderError::LocalArena(_)) => {
-            DiagnosticCode::ARENA_REFERENCE_ESCAPE
-        }
+        | SemanticErrorKind::ArenaHolder(
+            ArenaHolderError::LocalArena(_) | ArenaHolderError::TurnArena(_),
+        ) => DiagnosticCode::ARENA_REFERENCE_ESCAPE,
         SemanticErrorKind::CrossArenaReference { .. } => DiagnosticCode::CROSS_ARENA_REFERENCE,
         SemanticErrorKind::ArenaReferenceLive { .. }
-        | SemanticErrorKind::ArenaReferenceReleased { .. } => DiagnosticCode::ARENA_REFERENCE_LIVE,
+        | SemanticErrorKind::ArenaReferenceReleased { .. }
+        | SemanticErrorKind::ArenaHolder(
+            ArenaHolderError::LentArena { .. } | ArenaHolderError::GenericLoan { .. },
+        ) => DiagnosticCode::ARENA_REFERENCE_LIVE,
         SemanticErrorKind::ArenaHolder(ArenaHolderError::FieldRole { .. }) => {
             DiagnosticCode::ARENA_FIELD_ROLE
         }

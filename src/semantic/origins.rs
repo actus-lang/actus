@@ -361,7 +361,7 @@ impl Analyzer {
             .collect()
     }
 
-    fn payload_is_view(
+    pub(super) fn payload_is_view(
         &self,
         enum_type: &TypeName,
         variant: &str,

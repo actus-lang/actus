@@ -12,8 +12,6 @@ use crate::semantic::errors::SemanticError;
 use crate::semantic::origins::Origin;
 use crate::semantic::program_facts::ForeignViewCheck;
 
-use super::escaping_views::names_any;
-
 impl Analyzer {
     /// Whether a view that a call of `signature` gives may be one of any place of what the call
     /// observes, because no participant has a part of its type.
@@ -54,7 +52,7 @@ impl Analyzer {
         returned.is_some_and(|returned| {
             returned.access == ReturnAccess::Abs
                 || self.type_holds_view(&returned.ty)
-                || names_any(&returned.ty, &is_parameter)
+                || returned.ty.names_any(&is_parameter)
         })
     }
 

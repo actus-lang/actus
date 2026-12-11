@@ -301,6 +301,7 @@ fn zeroed_elements_message(error: &ZeroedElementsError) -> String {
     let part = match error.part {
         ZeroedPart::View => "a view of nothing",
         ZeroedPart::Box => "a box without a block",
+        ZeroedPart::Arena => "an arena without storage",
     };
     let element = &error.element;
     match &error.array {

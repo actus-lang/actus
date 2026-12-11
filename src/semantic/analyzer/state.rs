@@ -7,6 +7,7 @@ use crate::semantic::OwnershipCause;
 use super::super::conditional_origins::ConditionalOrigin;
 use super::super::model::SemanticModel;
 use super::super::origins::Origin;
+use super::super::ownership::{EndedArenas, LoopArenas};
 use super::super::program_facts::ForeignViewCheck;
 use super::super::view_values::ArmValue;
 
@@ -60,10 +61,8 @@ pub(crate) struct Analyzer {
     /// it at every `break` that targets it. The state after the loop is the
     /// join of these (ADR-0016).
     pub(crate) loop_break_ownership: Vec<Vec<Vec<crate::semantic::state::OwnershipState>>>,
-    /// For each enclosing loop, the names that its body assigns whole before
-    /// any other use, so a move of one of them is never used by the next
-    /// iteration: the loop only leaves it in two states (BUG-0246).
-    pub(crate) loop_assigned_first: Vec<HashSet<String>>,
+    /// For each enclosing loop, the names that its body uses (BUG-0246).
+    pub(crate) loop_names: Vec<super::loop_moves::LoopNames>,
     /// For each enclosing loop, the views that places outside it keep.
     pub(crate) loop_views: Vec<super::loop_views::LoopViews>,
     /// The span of the latest move or drop of each binding, for the diagnostic
@@ -130,6 +129,11 @@ pub(crate) struct Analyzer {
     pub(crate) binding_arena_provenance: HashMap<usize, usize>,
     pub(crate) binding_scope_depth: HashMap<usize, usize>,
     pub(crate) arena_scope_depth: HashMap<usize, usize>,
+    /// The arenas that ended while their owner lives on, because it was given another one, on
+    /// the path that is analysed (REQ-CLEAN-0068).
+    pub(crate) ended_arenas: EndedArenas,
+    /// For each enclosing loop, the arenas that ended before it and on the paths out of it.
+    pub(crate) loop_arenas: Vec<LoopArenas>,
     /// `erg` and `dat` arena parameters assigned an arena that the verb created.
     pub(crate) reassigned_arena_parameters: HashSet<usize>,
     pub(crate) field_arena_provenance: HashMap<(usize, String), usize>,

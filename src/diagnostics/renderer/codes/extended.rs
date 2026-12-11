@@ -1,6 +1,8 @@
-use crate::semantic::{ArenaHolderError, LocalArenaEscape, RoleMethodError, SemanticErrorKind};
+use crate::semantic::{RoleMethodError, SemanticErrorKind};
 
-use super::{console_form, constants, dotted_call, duplicate_performance, packing, scalar_view};
+use super::{
+    arenas, console_form, constants, dotted_call, duplicate_performance, packing, scalar_view,
+};
 
 pub(super) fn extended_semantic_message(kind: &SemanticErrorKind) -> Option<String> {
     dynamic_role_message(kind)
@@ -14,7 +16,7 @@ pub(super) fn extended_semantic_message(kind: &SemanticErrorKind) -> Option<Stri
         .or_else(|| dotted_call::message(kind))
         .or_else(|| duplicate_performance::message(kind))
         .or_else(|| serialization_message(kind))
-        .or_else(|| arena_semantic_message(kind))
+        .or_else(|| arenas::message(kind))
         .or_else(|| array_semantic_message(kind))
         .or_else(|| operator_semantic_message(kind))
         .or_else(|| type_semantic_message(kind))
@@ -69,57 +71,6 @@ fn operator_semantic_message(kind: &SemanticErrorKind) -> Option<String> {
         SemanticErrorKind::VoidValue { callee } => format!(
             "`{callee}` returns nothing, so its call has no value to bind or use; call it as a statement on its own"
         ),
-        _ => return None,
-    };
-    Some(message)
-}
-
-/// The E1077 message for an arena a verb created that leaves the verb: it
-/// names the arena, the holder that holds it and the place it is stored into.
-fn local_arena_escape_message(escape: &LocalArenaEscape) -> String {
-    let arena = &escape.arena;
-    let subject = match &escape.holder {
-        Some(holder) => format!("`{holder}` holds arena `{arena}`, which is local to this verb"),
-        None => format!("arena `{arena}` is local to this verb"),
-    };
-    match &escape.destination {
-        Some(destination) => {
-            format!("{subject}, and cannot be stored into `{destination}`, which the caller owns")
-        }
-        None => format!("{subject}, and cannot be returned"),
-    }
-}
-
-fn arena_semantic_message(kind: &SemanticErrorKind) -> Option<String> {
-    let message = match kind {
-        SemanticErrorKind::InvalidArenaCapacity { capacity } => {
-            format!("arena capacity `{capacity}` must be a positive compile-time byte count")
-        }
-        SemanticErrorKind::ArenaReferenceEscape { name } => {
-            format!("arena-derived reference `{name}` cannot escape its arena scope")
-        }
-        SemanticErrorKind::ArenaHolder(ArenaHolderError::LocalArena(escape)) => {
-            local_arena_escape_message(escape)
-        }
-        SemanticErrorKind::CrossArenaReference { name } => {
-            format!("value `{name}` belongs to a different arena provenance")
-        }
-        SemanticErrorKind::ArenaReferenceLive { arena, reference } => {
-            format!("cannot move or drop arena `{arena}` while reference `{reference}` is live")
-        }
-        SemanticErrorKind::ArenaReferenceReleased { arena, reference } => {
-            format!("`{reference}` is used after arena `{arena}` was moved or dropped")
-        }
-        SemanticErrorKind::ArenaHolder(ArenaHolderError::FieldRole { struct_name, field }) => {
-            format!(
-                "field `{field}` of `{struct_name}` holds an arena, so it must be declared `erg`"
-            )
-        }
-        SemanticErrorKind::ArenaHolder(ArenaHolderError::SelfReference { holder, field }) => {
-            format!(
-                "field `{field}` of `{holder}` cannot hold a value placed in the arena of `{holder}` or a view of one"
-            )
-        }
         _ => return None,
     };
     Some(message)

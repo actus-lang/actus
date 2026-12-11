@@ -118,6 +118,7 @@ impl Analyzer {
         self.ensure_assignable(index, name, span)?;
         self.reject_write_to_pending_loan(index, "", span)?;
         self.ensure_arena_references_inactive(index, name, span)?;
+        self.ensure_placed_owners_ended(index, span)?;
         self.reject_void_value(value)?;
         // The binding's type is the expected type of the value, so a
         // conditional of unsuffixed literals takes it (ADR-0119).
@@ -127,13 +128,15 @@ impl Analyzer {
         self.move_aggregate_assignment_source(name, value, span)?;
         self.validate_arena_provenance_target(index, name, value, span)?;
         self.check_local_arena_assignment(index, name, value, span)?;
-        let previous_arena = self.binding_arena_provenance.get(&index).copied();
+        let replaced_arena = self.binding_arena_provenance.get(&index).copied();
         self.record_binding_provenance(index, value)?;
+        let mut keeps_storage = false;
         if self.binding_holds_arena(index) {
-            self.restore_arena_assignment(index, previous_arena);
+            keeps_storage = self.give_arena((index, name), value, span)?;
+            self.replace_arena(index, replaced_arena);
         }
         self.plan_try_unwind(value);
-        self.replace_owned_value(index, span);
+        self.replace_owned_value(index, keeps_storage, span);
         Ok(())
     }
 
@@ -332,20 +335,8 @@ impl Analyzer {
             let provenance = self.next_arena_id;
             self.next_arena_id += 1;
             self.binding_arena_provenance.insert(index, provenance);
-            self.arena_scope_depth.insert(provenance, self.scopes.len());
+            self.arena_scope_depth.insert(provenance, self.binding_scope_depth[&index]);
         }
-    }
-
-    /// Restores the provenance an arena binding had before an assignment
-    /// replaced its value: the binding is the same lexical arena owner, so it
-    /// keeps its identity and scope depth (ADR-0030).
-    fn restore_arena_assignment(&mut self, index: usize, previous: Option<usize>) {
-        if let Some(provenance) = previous
-            && !self.binding_arena_provenance.contains_key(&index)
-        {
-            self.binding_arena_provenance.insert(index, provenance);
-        }
-        self.record_arena_binding(index);
     }
 
     fn record_origin_binding(

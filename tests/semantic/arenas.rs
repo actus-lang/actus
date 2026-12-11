@@ -48,14 +48,15 @@ fn rejects_arena_reference_assignment_to_an_outer_scope() {
     assert!(matches!(error, SemanticErrorKind::ArenaReferenceEscape { name } if name == "outer"));
 }
 
-/// REQ-VIEW-0032
+/// A struct that a placed value is moved into holds a copy of it.
+///
+/// REQ-VIEW-0032, REQ-OWN-0103
 #[test]
-fn rejects_arena_reference_hidden_in_a_returned_struct() {
-    let error = analyze_source(
+fn returns_a_struct_that_holds_a_copy_of_a_placed_value() {
+    analyze_source(
         "struct Node { value: Int, } struct Holder { inner: Node, } verb leak() -> Holder { erg arena: Arena[128] = Arena[128](); erg node = place(arena: ins arena, value: Node { value: 1, }); return Holder { inner: node, }; }",
     )
-    .expect_err("a struct must not hide an arena-derived value in a return");
-    assert!(matches!(error, SemanticErrorKind::ArenaReferenceEscape { .. }));
+    .expect("the struct holds a copy of the placed value");
 }
 
 /// REQ-VIEW-0034, REQ-VIEW-0074
@@ -221,29 +222,29 @@ fn rejects_returning_a_value_placed_in_an_arena_parameter() {
     assert!(matches!(error, SemanticErrorKind::ArenaReferenceEscape { name } if name == "node"));
 }
 
-/// REQ-VIEW-0076
+/// REQ-VIEW-0076, REQ-OWN-0103
 #[test]
-fn rejects_linking_a_value_of_an_arena_parameter_with_a_local_arena() {
-    let error = analyze_source(
+fn links_copies_of_values_of_two_arenas() {
+    analyze_source(
         "struct Node { value: Int, } struct Pair { left: Node, right: Node, } verb join(ins arena: Arena[64]) -> Int { erg local: Arena[64] = Arena[64](); erg first = place(arena: ins arena, value: Node { value: 1, }); erg second = place(arena: ins local, value: Node { value: 2, }); erg pair = Pair { left: first, right: second, }; return 0; }",
     )
-    .expect_err("values of two arenas must not be linked");
-    assert!(matches!(error, SemanticErrorKind::CrossArenaReference { .. }));
+    .expect("a struct holds copies of values of two arenas");
 }
 
-/// REQ-VIEW-0077
+/// A lent participant that is given a placed value whole takes the place in the arena; a field of
+/// one holds a copy of it.
+///
+/// REQ-VIEW-0077, REQ-OWN-0103
 #[test]
 fn rejects_storing_a_placed_value_in_an_ins_parameter_that_outlives_the_call() {
-    for (label, body) in [("whole binding", "target = node;"), ("field", "holder.inner = node;")] {
-        let error = analyze_source(&format!(
+    let source = |body: &str| {
+        format!(
             "struct Node {{ value: Int, }} struct Holder {{ inner: Node, }} verb fill(ins arena: Arena[64], ins target: Node, ins holder: Holder) -> Int {{ erg node = place(arena: ins arena, value: Node {{ value: 1, }}); {body} return 0; }}"
-        ))
-        .expect_err(label);
-        assert!(
-            matches!(error, SemanticErrorKind::ArenaReferenceEscape { .. }),
-            "{label}: {error:?}"
-        );
-    }
+        )
+    };
+    let error = analyze_source(&source("target = node;")).expect_err("whole binding");
+    assert!(matches!(error, SemanticErrorKind::ArenaReferenceEscape { .. }), "{error:?}");
+    analyze_source(&source("holder.inner = node;")).expect("the field holds a copy");
 }
 
 #[test]

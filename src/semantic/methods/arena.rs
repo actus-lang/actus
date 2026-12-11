@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 
 use crate::ast::{Argument, Expr, Role, TypeName};
 use crate::lexer::SourceSpan;
@@ -54,7 +54,9 @@ impl Analyzer {
         self.visit_consumed_expression(argument)?;
         self.validate_default_integer_literal(argument)?;
         let source_arenas = self.arena_provenances(argument);
-        if source_arenas.iter().any(|source_arena| *source_arena != arena_id) {
+        let holds_arena =
+            self.resolved_type_name(argument).is_some_and(|ty| self.type_holds_arena(&ty));
+        if holds_arena || source_arenas.iter().any(|source_arena| *source_arena != arena_id) {
             return Err(SemanticError {
                 kind: SemanticErrorKind::CrossArenaReference { name: placed_value_label(argument) },
                 span: expression_span(argument),
@@ -81,33 +83,78 @@ impl Analyzer {
         binding_index: usize,
         expression: &Expr,
     ) {
-        self.binding_arena_provenance.remove(&binding_index);
         let arenas = self.arena_provenances(expression);
-        if arenas.len() == 1 {
-            self.binding_arena_provenance.insert(binding_index, *arenas.iter().next().unwrap());
+        self.record_arenas_of_binding(binding_index, &arenas);
+    }
+
+    /// Records that the value of the binding, unless it is a scalar, lies in or holds one of
+    /// `arenas`.
+    fn record_arenas_of_binding(&mut self, binding_index: usize, arenas: &BTreeSet<usize>) {
+        self.binding_arena_provenance.remove(&binding_index);
+        if let Some(arena) = arenas.first().filter(|_| arenas.len() == 1)
+            && !self.binding_is_scalar(binding_index)
+        {
+            self.binding_arena_provenance.insert(binding_index, *arena);
         }
     }
 
-    pub(crate) fn arena_provenances(&self, expression: &Expr) -> HashSet<usize> {
+    /// Records the arena of the variable `index` that a pattern of `subject` declares: a part of
+    /// a value lies where the value does.
+    /// REQ-OWN-0098
+    pub(in crate::semantic) fn record_pattern_arena(&mut self, index: usize, subject: &Expr) {
+        let arenas = self.arena_provenances(subject);
+        self.record_arenas_of_binding(index, &arenas);
+    }
+
+    /// The arenas that a value brings into another one that it is copied into: a field of a
+    /// literal, a payload or a place. Only an arena, or a value that holds one, brings its arena
+    /// along; a placed value is copied out of its arena.
+    /// REQ-OWN-0103
+    pub(crate) fn held_arena_provenances(&self, value: &Expr) -> BTreeSet<usize> {
+        match self.resolved_type_name(value).is_some_and(|ty| self.type_holds_arena(&ty)) {
+            true => self.arena_provenances(value),
+            false => BTreeSet::new(),
+        }
+    }
+
+    /// The arenas that the value of `expression` lies in or holds.
+    /// REQ-OWN-0043, REQ-OWN-0098: a placed value has its arena where its place goes: to another
+    /// name, and out of the arms of a conditional. A value that it is copied into, and what a verb
+    /// gives back, is a value of its own (REQ-OWN-0103).
+    pub(crate) fn arena_provenances(&self, expression: &Expr) -> BTreeSet<usize> {
         match expression {
+            Expr::Integer { .. }
+            | Expr::BoolLiteral { .. }
+            | Expr::FloatLiteral { .. }
+            | Expr::StringLiteral { .. }
+            | Expr::BufferLiteral { .. }
+            | Expr::Binary { .. }
+            | Expr::Unary { .. }
+            | Expr::Cast { .. } => BTreeSet::new(),
             Expr::Identifier { name, span } => self
-                .binding(name, *span)
-                .ok()
+                .named_binding(name, *span)
+                .and_then(|index| self.binding_arena_provenance.get(&index).copied())
                 .into_iter()
-                .flat_map(|index| self.binding_arena_provenance.get(&index).copied())
                 .collect(),
-            Expr::Call { span, .. } | Expr::Constructor { span, .. } => self
-                .expression_arena_provenance
-                .get(&self.expression_cache_key(*span))
-                .map(|arena| HashSet::from([*arena]))
-                .unwrap_or_else(|| self.payload_arena_provenances(expression)),
+            Expr::Call { callee, arguments, span, .. } => {
+                match self.expression_arena_provenance.get(&self.expression_cache_key(*span)) {
+                    Some(arena) => BTreeSet::from([*arena]),
+                    None => match (callee.as_str(), self.resolved_type_name(expression)) {
+                        ("Ok" | "Err", Some(result)) => {
+                            self.payload_arena_provenances(&result, callee, arguments)
+                        }
+                        _ => BTreeSet::new(),
+                    },
+                }
+            }
+            Expr::Constructor { enum_type, variant, arguments, .. } => {
+                self.payload_arena_provenances(enum_type, variant, arguments)
+            }
             Expr::Grouping { expression, .. }
             | Expr::Borrow { expression, .. }
-            | Expr::Unary { expression, .. }
             | Expr::Try { expression, .. } => self.arena_provenances(expression),
-            Expr::Binary { left, right, .. } => self.binary_arena_provenances(left, right),
             Expr::StructLit { fields, .. } => {
-                fields.iter().flat_map(|field| self.arena_provenances(&field.value)).collect()
+                fields.iter().flat_map(|field| self.held_arena_provenances(&field.value)).collect()
             }
             Expr::FieldAccess { object, field, .. } => self
                 .root_binding_index(object)
@@ -115,54 +162,12 @@ impl Analyzer {
                 .or_else(|| self.holder_field_provenance(object, field))
                 .into_iter()
                 .collect(),
-            Expr::Index { target, .. }
-                if self.expression_struct_type(expression).is_some()
-                    || self
-                        .resolved_type_name(expression)
-                        .is_some_and(|type_name| type_name.name == "Array") =>
-            {
-                self.arena_provenances(target)
+            Expr::Index { .. } if self.is_scalar_value(expression) => BTreeSet::new(),
+            Expr::Index { target, .. } => self.arena_provenances(target),
+            Expr::If { span, .. } | Expr::Case { span, .. } => {
+                self.conditional_origin(*span).arenas
             }
-            Expr::Index { .. } => HashSet::new(),
-            Expr::Case { subject, branches, .. } => self.case_arena_provenances(subject, branches),
-            _ => HashSet::new(),
-        }
-    }
-
-    fn binary_arena_provenances(&self, left: &Expr, right: &Expr) -> HashSet<usize> {
-        let mut arenas = self.arena_provenances(left);
-        arenas.extend(self.arena_provenances(right));
-        arenas
-    }
-
-    fn case_arena_provenances(
-        &self,
-        subject: &Expr,
-        branches: &[crate::ast::CaseBranch],
-    ) -> HashSet<usize> {
-        let mut arenas = self.arena_provenances(subject);
-        for branch in branches {
-            self.extend_case_branch_arenas(&mut arenas, branch);
-        }
-        arenas
-    }
-
-    fn extend_case_branch_arenas(
-        &self,
-        arenas: &mut HashSet<usize>,
-        branch: &crate::ast::CaseBranch,
-    ) {
-        match &branch.body {
-            crate::ast::CaseBody::Expression(expression) => {
-                arenas.extend(self.arena_provenances(expression));
-            }
-            crate::ast::CaseBody::Block(block) => {
-                for statement in &block.statements {
-                    if let crate::ast::Stmt::Return { value: Some(expression), .. } = statement {
-                        arenas.extend(self.arena_provenances(expression));
-                    }
-                }
-            }
+            Expr::DottedCall { .. } => crate::semantic::dotted_call_reached_analysis(),
         }
     }
 }

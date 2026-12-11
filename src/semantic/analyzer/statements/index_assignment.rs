@@ -29,6 +29,7 @@ impl Analyzer {
         self.visit_expression_with_expected(value, Some(&element))?;
         self.validate_index_value(target, index, value)?;
         self.reject_local_arena_in_parameter_place(target, "[..]", value, span)?;
+        self.replace_element_arena(target, &element, value, span)?;
         self.reject_move_out_of_view(value, super::super::validation::expression_span(value))?;
         self.record_place_views((target, None), &element, value)?;
         // A struct, enum or resource stored in an element moves (ADR-0124).

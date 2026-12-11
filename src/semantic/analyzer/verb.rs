@@ -13,6 +13,7 @@ impl Analyzer {
         self.view_sources.clear();
         self.binding_origins.clear();
         self.binding_held_views.clear();
+        self.ended_arenas.clear();
         self.conditional_origins.clear();
         self.arm_values.clear();
         self.branch_tails.clear();

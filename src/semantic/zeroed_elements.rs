@@ -132,6 +132,8 @@ impl Analyzer {
                 value.part = Some(ZeroedPart::View);
             } else if part.boxed_contents().is_some() {
                 value.part = Some(ZeroedPart::Box);
+            } else if part.is_language_type("Arena") {
+                value.part = Some(ZeroedPart::Arena);
             } else if !is_declared(&part) && is_parameter(&part.name) {
                 value.parameters.insert(part.name);
             } else {

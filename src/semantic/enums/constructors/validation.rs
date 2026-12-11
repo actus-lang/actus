@@ -218,6 +218,9 @@ impl Analyzer {
         self.reject_move_out_of_view(expression, span)?;
         let owns = payload_type.reference_role.is_none() && self.type_moves_on_store(payload_type);
         if owns {
+            if payload_type.is_language_type("Arena") {
+                self.ensure_given_arena_free(expression, span)?;
+            }
             return self.take_part(expression, span, OwnershipCause::Payload);
         }
         Ok(())

@@ -2,6 +2,8 @@
 //! ADR-0146): the union over its arms. An arm is asked while its own bindings
 //! are live, since nothing names them once the arm ends.
 
+use std::collections::BTreeSet;
+
 use crate::ast::{Block, CaseBody, Expr, Role, Stmt};
 use crate::lexer::SourceSpan;
 
@@ -9,6 +11,7 @@ use super::analyzer::Analyzer;
 use super::calls::shapes::expression_span;
 use super::errors::SemanticError;
 use super::origins::Origin;
+use super::ownership::LocalArena;
 
 /// What the value of an `if` or a `case` observes and holds, the union over its arms, each read
 /// while its own bindings are live.
@@ -16,11 +19,21 @@ use super::origins::Origin;
 pub(crate) struct ConditionalOrigin {
     pub(super) viewed: Origin,
     pub(super) held: Origin,
+    /// The arenas that the value lies in or holds.
+    pub(super) arenas: BTreeSet<usize>,
+    /// An arena made by the verb that an arm yields, alone or in a value.
+    pub(super) local_arena: Option<LocalArena>,
 }
 
 impl ConditionalOrigin {
-    pub(super) fn with(self, other: Self) -> Self {
-        Self { viewed: self.viewed.with(other.viewed), held: self.held.with(other.held) }
+    pub(super) fn with(mut self, other: Self) -> Self {
+        self.arenas.extend(other.arenas);
+        Self {
+            viewed: self.viewed.with(other.viewed),
+            held: self.held.with(other.held),
+            arenas: self.arenas,
+            local_arena: self.local_arena.or(other.local_arena),
+        }
     }
 }
 
@@ -39,7 +52,12 @@ impl Analyzer {
             .and_then(|root| self.named_binding(root, expression_span(value)))
             .is_some_and(|index| self.model.bindings[index].role != Role::Abs);
         let viewed = if names_owner { self.unheld() } else { self.viewed_by(value) };
-        let origin = ConditionalOrigin { viewed, held: self.views_in(value) };
+        let origin = ConditionalOrigin {
+            viewed,
+            held: self.views_in(value),
+            arenas: self.arena_provenances(value),
+            local_arena: self.local_arena_in(value),
+        };
         self.reject_views_of_arm_owners(value, &origin)?;
         Ok(origin)
     }

@@ -1,3 +1,4 @@
+mod arenas;
 mod console_form;
 mod constants;
 mod dotted_call;

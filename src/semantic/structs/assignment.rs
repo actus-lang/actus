@@ -22,6 +22,7 @@ impl Analyzer {
         let part =
             self.validate_struct_field_assignment(object, &struct_name, field, value, span)?;
         self.record_field_arena_provenance(object, field, value, span)?;
+        self.replace_field_arena((object, field), value, span)?;
         self.record_place_views((object, Some(field)), &part, value)
     }
 
@@ -192,6 +193,9 @@ impl Analyzer {
         Ok(())
     }
 
+    /// Records the arena that the field `object.field` holds after the assignment of `value`: an
+    /// arena, or one that a holder brings. A placed value is copied into the field.
+    /// REQ-OWN-0103
     fn record_field_arena_provenance(
         &mut self,
         object: &Expr,
@@ -203,9 +207,12 @@ impl Analyzer {
         let binding_index = self.binding(name, object_span)?;
         self.validate_holder_field_assignment(object, field, value, span)?;
         self.reject_local_arena_in_parameter_place(object, &format!(".{field}"), value, span)?;
-        self.validate_arena_provenance_target(binding_index, name, value, span)?;
+        // A placed value is copied into the field.
+        let arenas = self.held_arena_provenances(value);
+        if !arenas.is_empty() {
+            self.validate_arena_provenance_target(binding_index, name, value, span)?;
+        }
         self.field_arena_provenance.remove(&(binding_index, field.to_owned()));
-        let arenas = self.arena_provenances(value);
         if arenas.len() > 1 {
             return Err(SemanticError {
                 kind: SemanticErrorKind::CrossArenaReference { name: field.to_owned() },

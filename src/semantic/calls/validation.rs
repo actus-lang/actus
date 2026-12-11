@@ -196,6 +196,7 @@ impl Analyzer {
             self.record_lent_contents(argument, &signature.params[*parameter_index]);
         }
         self.validate_argument_aliases(&resolved_arguments, &parameter_indices, signature)?;
+        self.validate_given_arenas(&resolved_arguments, &parameter_indices, signature)?;
         self.move_transferred_arguments(
             callee,
             &resolved_arguments,

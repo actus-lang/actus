@@ -291,9 +291,8 @@ fn emit_scope_release(
     }
 }
 
-/// Empties an arena in one bulk step (ADR-0030): its offset word, stored
-/// after its storage, is set back to zero, so every placement ends at once.
-/// A placed value is an owner of its own and was released by its binding.
+/// Empties the arena of a binding. A placed value is an owner of its own and
+/// was released by its binding.
 fn emit_arena_release(
     provider: &mut SharedExpressionProvider<'_>,
     arena: &super::super::exits::ArenaRelease,
@@ -301,15 +300,28 @@ fn emit_arena_release(
     instructions: &mut Vec<BackendInstruction>,
 ) {
     let Some(base) = provider.binding_value(&arena.name) else { return };
-    let Ok(width) = u8::try_from(arena.width * 8) else { return };
-    let ty = BackendValueType::Integer { signed: false, width };
+    empty_arena(provider, base, (arena.capacity, arena.width), span, instructions);
+}
+
+/// Empties the arena at `base` in one bulk step (ADR-0030): its offset word
+/// of `width` bytes, stored after its `capacity` bytes, is set back to zero,
+/// so every placement ends at once.
+pub(super) fn empty_arena(
+    provider: &mut SharedExpressionProvider<'_>,
+    base: BackendValueId,
+    (capacity, width): (u32, u32),
+    span: SourceSpan,
+    instructions: &mut Vec<BackendInstruction>,
+) {
+    let Ok(bits) = u8::try_from(width * 8) else { return };
+    let ty = BackendValueType::Integer { signed: false, width: bits };
     let zero = provider.allocate_value(ty);
     instructions.push(BackendInstruction::Constant { result: zero, ty, value: 0, span });
     instructions.push(BackendInstruction::AggregateFieldStore {
         base,
-        aggregate_layout: BackendLayout { size: arena.capacity + arena.width, alignment: 1 },
-        offset: arena.capacity,
-        field_layout: BackendLayout { size: arena.width, alignment: 1 },
+        aggregate_layout: BackendLayout { size: capacity + width, alignment: 1 },
+        offset: capacity,
+        field_layout: BackendLayout { size: width, alignment: 1 },
         value: zero,
         ty,
         span,

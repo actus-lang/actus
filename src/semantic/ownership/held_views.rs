@@ -13,13 +13,17 @@ use crate::lexer::SourceSpan;
 use crate::semantic::analyzer::Analyzer;
 use crate::semantic::origins::Origin;
 
+use super::EndedArenas;
+
 /// What each binding holds of views on one path.
 pub(crate) type HeldViews = HashMap<usize, Origin>;
 
-/// What the bindings hold on the paths that a branch takes.
+/// What the bindings hold on the paths that a branch takes, and the arenas that these end.
 pub(in crate::semantic) struct BranchViews {
     before: HeldViews,
     reached: Vec<HeldViews>,
+    ended_before: EndedArenas,
+    ended_reached: EndedArenas,
     /// The first borrow that the current path can have made.
     first_borrow: usize,
 }
@@ -30,6 +34,8 @@ impl Analyzer {
         BranchViews {
             before: self.binding_held_views.clone(),
             reached: Vec::new(),
+            ended_before: self.ended_arenas.clone(),
+            ended_reached: self.ended_arenas.clone(),
             first_borrow: self.next_borrow_id,
         }
     }
@@ -43,17 +49,21 @@ impl Analyzer {
         span: SourceSpan,
     ) {
         let left = std::mem::replace(&mut self.binding_held_views, views.before.clone());
+        let ended = std::mem::replace(&mut self.ended_arenas, views.ended_before.clone());
         if leaves {
             self.end_leaving_holder_borrows(views.first_borrow, span);
         } else {
             views.reached.push(left);
+            views.ended_reached.extend(ended);
         }
         views.first_borrow = self.next_borrow_id;
     }
 
-    /// Joins the paths: a binding may hold what any of them left in it.
-    /// REQ-VIEW-0110
+    /// Joins the paths: a binding may hold what any of them left in it, and an arena that one
+    /// of them ended is ended.
+    /// REQ-VIEW-0110, REQ-CLEAN-0068
     pub(in crate::semantic) fn join_held_views(&mut self, views: BranchViews) {
+        self.ended_arenas = views.ended_reached;
         if !views.reached.is_empty() {
             self.binding_held_views = union(views.reached);
         }

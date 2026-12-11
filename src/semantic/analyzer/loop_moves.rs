@@ -5,6 +5,7 @@ use crate::lexer::SourceSpan;
 
 use super::super::errors::{BranchConstruct, SemanticError, SemanticErrorKind, describe_ownership};
 use super::super::history::{OwnershipCause, OwnershipEventKind, Transition, end_of};
+use super::super::ownership::LoopArenas;
 use super::Analyzer;
 
 impl Analyzer {
@@ -15,7 +16,8 @@ impl Analyzer {
         let entry = self.model.bindings.iter().map(|binding| binding.ownership.clone()).collect();
         self.loop_entry_ownership.push(entry);
         self.loop_break_ownership.push(Vec::new());
-        self.loop_assigned_first.push(assigned_before_any_use(body));
+        self.loop_names.push(LoopNames::of(body));
+        self.loop_arenas.push(LoopArenas::at(&self.ended_arenas));
         self.enter_loop_views();
     }
 
@@ -25,6 +27,7 @@ impl Analyzer {
     /// REQ-OWN-0015: a `break` belongs to its innermost loop and a `return` is never recorded.
     pub(in crate::semantic::analyzer) fn record_loop_break(&mut self) {
         self.break_loop_views();
+        self.leave_turn_with_arenas();
         let Some(entry) = self.loop_entry_ownership.last() else { return };
         let state = self.model.bindings[..entry.len()]
             .iter()
@@ -107,7 +110,10 @@ impl Analyzer {
         });
         let kept = self.leave_loop_views(normal_exit);
         let entry = self.loop_entry_ownership.pop().unwrap_or_default();
-        self.loop_assigned_first.pop();
+        self.loop_names.pop();
+        if let Some(arenas) = self.loop_arenas.pop() {
+            arenas.join(&mut self.ended_arenas);
+        }
         result?;
         let kept = kept?;
         self.reject_changes_of_carried_views(body, &kept)?;
@@ -129,6 +135,7 @@ impl Analyzer {
     pub(in crate::semantic::analyzer) fn reject_moves_into_next_iteration(
         &self,
     ) -> Result<(), SemanticError> {
+        self.reject_values_of_ended_arenas()?;
         let Some(entry) = self.loop_entry_ownership.last() else { return Ok(()) };
         for (index, before) in entry.iter().enumerate() {
             let binding = &self.model.bindings[index];
@@ -137,10 +144,8 @@ impl Analyzer {
                 && let Some(&span) = self.ownership_change_spans.get(&index)
             {
                 let name = binding.name.clone();
-                let assigned_first = self
-                    .loop_assigned_first
-                    .last()
-                    .is_some_and(|names| names.contains(&binding.name));
+                let assigned_first =
+                    self.loop_names.last().is_some_and(|names| names.assigned_first(&binding.name));
                 let kind = if assigned_first {
                     SemanticErrorKind::BranchStateMismatch {
                         name,
@@ -158,30 +163,50 @@ impl Analyzer {
     }
 }
 
-/// The names that `body` assigns whole, with a value that does not name them,
-/// before any other statement of the body names them. A move of such a binding
-/// is never used by the next iteration, which gives it a new value first; the
-/// loop is still rejected, because the binding is live when the loop is
-/// entered and moved at the end of an iteration (REQ-OWN-0050), but the
-/// diagnostic names that join instead of a use (BUG-0246). Only the top-level
-/// statements are read: an assignment inside a branch may not run, so a name
-/// first written there is not in the set.
-fn assigned_before_any_use(body: &Block) -> HashSet<String> {
-    let mut named = HashSet::new();
-    let mut assigned = HashSet::new();
-    for statement in &body.statements {
-        if let Stmt::Assignment { target: Place::Binding { name, .. }, value, .. } = statement
-            && !named.contains(name)
-        {
-            let mut value_names = HashSet::new();
-            crate::semantic::written_names::expression_names(value, &mut value_names);
-            if !value_names.contains(name) {
-                assigned.insert(name.clone());
+/// The names that the body of a loop uses.
+pub(crate) struct LoopNames {
+    named: HashSet<String>,
+    assigned_first: HashSet<String>,
+    pub(crate) span: SourceSpan,
+}
+
+impl LoopNames {
+    /// The names that `body` uses, and of them the ones that it assigns whole,
+    /// with a value that does not name them, before any other statement names
+    /// them. A move of such a binding is never used by the next iteration,
+    /// which gives it a new value first; the loop is still rejected, because
+    /// the binding is live when the loop is entered and moved at the end of an
+    /// iteration (REQ-OWN-0050), but the diagnostic names that join instead of
+    /// a use (BUG-0246). Only the top-level statements are read: an assignment
+    /// inside a branch may not run, so a name first written there is not in
+    /// the set.
+    fn of(body: &Block) -> Self {
+        let mut named = HashSet::new();
+        let mut assigned_first = HashSet::new();
+        for statement in &body.statements {
+            if let Stmt::Assignment { target: Place::Binding { name, .. }, value, .. } = statement
+                && !named.contains(name)
+            {
+                let mut value_names = HashSet::new();
+                crate::semantic::written_names::expression_names(value, &mut value_names);
+                if !value_names.contains(name) {
+                    assigned_first.insert(name.clone());
+                }
             }
+            crate::semantic::written_names::statement_names(statement, &mut named);
         }
-        crate::semantic::written_names::statement_names(statement, &mut named);
+        Self { named, assigned_first, span: body.span }
     }
-    assigned
+
+    fn assigned_first(&self, name: &str) -> bool {
+        self.assigned_first.contains(name)
+    }
+
+    /// Whether a turn can read what an earlier one, or the code before the
+    /// loop, left in `name`.
+    pub(crate) fn reads_from_before(&self, name: &str) -> bool {
+        self.named.contains(name) && !self.assigned_first.contains(name)
+    }
 }
 
 fn block_ends_iteration(block: &Block) -> bool {

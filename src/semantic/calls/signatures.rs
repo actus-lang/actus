@@ -39,6 +39,21 @@ impl VerbSignature {
         }
     }
 
+    /// The arguments that a generic verb takes for parameters whose types its type parameters
+    /// settle, each with its role.
+    pub(in crate::semantic) fn generic_participants<'a>(
+        &'a self,
+        arguments: &'a [Argument],
+    ) -> Vec<(&'a Role, &'a Argument)> {
+        let is_parameter =
+            |name: &str| self.generic_parameters.iter().any(|parameter| parameter.name == name);
+        let generic = arguments.iter().enumerate().filter_map(|(position, argument)| {
+            let (_, role, ty) = self.parameter_of(position, argument)?;
+            ty.names_any(&is_parameter).then_some((role, argument))
+        });
+        generic.collect()
+    }
+
     /// The signature of an action of the language that has the parameters
     /// `params` and no declaration.
     pub(in crate::semantic) fn of_action(

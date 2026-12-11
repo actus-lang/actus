@@ -95,8 +95,8 @@ fn rejects_returning_an_enum_payload_that_holds_a_fresh_arena() {
 /// REQ-OWN-0001, BUG-0143
 #[test]
 fn rejects_returning_an_array_that_holds_a_local_holder() {
-    let source = "verb f() -> Array[Hv, 2] { erg hs: Array[Hv, 2] = Array[Hv, 2](); \
-        hs[0] = Hv { a: Arena[64](), }; return hs; }";
+    let source = "verb f() -> Array[Option[Hv], 2] { erg hs = Array[Option[Hv], 2](); \
+        hs[0] = Option[Hv].Some(Hv { a: Arena[64](), }); return hs; }";
     assert_eq!(escape_of("array", source), names("hs", None, None));
 }
 
@@ -171,7 +171,7 @@ fn accepts_returning_an_arena_parameter_it_owns() {
     }
 }
 
-/// REQ-OWN-0001, BUG-0143, REQ-CLEAN-0069
+/// REQ-OWN-0001, BUG-0143
 #[test]
 fn accepts_an_arena_that_stays_in_its_verb() {
     for (label, source) in [
@@ -183,7 +183,6 @@ fn accepts_an_arena_that_stays_in_its_verb() {
             "local holder field",
             "verb f() -> Int { erg h = Hv { a: Arena[64](), }; h.a = Arena[64](); return 1; }",
         ),
-        ("ins arena replaced", "verb f(ins a: Arena[64]) { a = Arena[64](); }"),
     ] {
         analyze_source(&format!("{PRELUDE}{source}"))
             .unwrap_or_else(|error| panic!("{label}: {error:?}"));
