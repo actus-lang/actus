@@ -86,7 +86,9 @@ pub struct Parser {
     pub(super) tokens: Vec<Token>,
     pub(super) cursor: usize,
     pub(super) enum_names: HashSet<String>,
-    pub(super) case_subject: bool,
+    /// The first token of the header expression being parsed, after which the
+    /// block of an `if`, a `for` or a `case` begins.
+    pub(super) block_header: Option<usize>,
     /// Whether the verb body being parsed declares a return value, so a final
     /// expression without `;` there is a value missing its `return` (ADR-0118).
     pub(super) verb_returns_value: bool,
@@ -109,7 +111,7 @@ impl Parser {
             tokens,
             cursor: 0,
             enum_names: HashSet::new(),
-            case_subject: false,
+            block_header: None,
             verb_returns_value: false,
             metadata_spans: Vec::new(),
         }

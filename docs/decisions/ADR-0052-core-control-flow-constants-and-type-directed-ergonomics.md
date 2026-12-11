@@ -228,3 +228,22 @@ The ADR is implemented only when evidence exists for:
 - native execution tests for both successful paths and runtime traps;
 - parser, semantic, codegen, source-limit, and full repository quality checks.
 
+## Amendments
+
+### 2026-12-10: an element before a block (bug #279)
+
+`case abs places[1] { ... }`, `if ready[i] { ... }` and
+`for erg n in 0..counts[2] { ... }` name an element and then begin a block. The
+parser took the brackets for type arguments, because `Name[T] { ... }` is also
+the form of a struct literal, and rejected the program with `E0003`.
+
+- [REQ-PARSE-0005] Brackets after a name and before a `{` hold type arguments
+  only when the braces hold the fields of a struct literal: `field: value`, or
+  nothing. Otherwise they hold the index of an element, and the `{` begins the
+  block of the `if`, the `for` or the `case`. At the end of the header of an
+  `if` or a `for`, or of the subject of a `case`, outside every bracket that
+  it opened, the `{` always begins that block when it is empty.
+
+A struct literal in the subject of a `case` was never taken for one: the
+subject `weigh(page: abs Page { count: 4, })` was rejected with `E0003`. The
+same rule reads it. No accepted program changes its meaning.
