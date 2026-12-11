@@ -55,6 +55,9 @@ does hold are exported when `open`, and a single-file module is its own
 facade. An unknown sibling name is a deterministic
 `UnknownSiblingModule` compile-time error.
 
+[REQ-MOD-0029] The exports of a module are the same for the other modules of its
+unit as for other units.
+
 ### Zero-import sibling scope
 
 All `.act` files directly inside the module directory share one internal

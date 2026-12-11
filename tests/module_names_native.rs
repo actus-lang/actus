@@ -226,3 +226,52 @@ fn a_path_that_leads_nowhere_names_nothing() {
         assert!(error.contains(&format!("src/main.act: error[{code}]")), "{declaration}: {error}");
     }
 }
+
+/// A module imports a sibling directory whose facade holds the declarations, by its path, under
+/// an alias, open and selecting.
+///
+/// REQ-MOD-0029
+#[test]
+fn a_module_uses_what_the_facade_of_its_sibling_declares() {
+    let app = "\"\"\"An application.\"\"\"\nopen core;\nopen ui;\n";
+    let core = "\"\"\"The core.\"\"\"
+open const BASE: Int = 100;
+open struct P { n: Int, }
+open verb make(erg n: Int) -> P { return P { n: hidden(n: n), }; }
+verb hidden(erg n: Int) -> Int { return n * 2; }
+";
+    let ui = |import: &str, path: &str| {
+        format!(
+            "\"\"\"The interface.\"\"\"
+import {{ {import}, }};
+verb read(abs p: {path}P) -> Int {{ return p.n + {path}BASE; }}
+open verb draw(erg n: Int) -> Int {{ erg p = {path}make(n: n); return read(p: abs p); }}
+"
+        )
+    };
+    let main =
+        "import { app::ui, };\nverb main() -> Int { println(int: ui::draw(n: 3)); return 0; }\n";
+    for (label, import, path) in [
+        ("path", "app::core", "core::"),
+        ("alias", "app::core as base", "base::"),
+        ("open", "open app::core", ""),
+        ("selected", "app::core { P, BASE, make }", ""),
+    ] {
+        let ui = ui(import, path);
+        let files = [
+            ("src/main.act", main),
+            ("src/app/app.act", app),
+            ("src/app/core/core.act", core),
+            ("src/app/ui/ui.act", ui.as_str()),
+        ];
+        assert_project_prints(label, &files, "106");
+    }
+    let hidden = ui("app::core", "core::").replace("core::make", "core::hidden");
+    let error = check_error(&[
+        ("src/main.act", main),
+        ("src/app/app.act", app),
+        ("src/app/core/core.act", core),
+        ("src/app/ui/ui.act", hidden.as_str()),
+    ]);
+    assert!(error.contains("src/app/ui/ui.act: error[E1119]"), "{error}");
+}
