@@ -382,9 +382,7 @@ fn validate_aggregate_field_load(
 ) -> Result<(), BackendContractError> {
     aggregate_layout.validate()?;
     field_layout.validate()?;
-    let unsupported_type =
-        matches!(ty, super::BackendValueType::Unit | super::BackendValueType::Float { .. });
-    if unsupported_type
+    if ty == super::BackendValueType::Unit
         || (!offset.is_multiple_of(field_layout.alignment) && aggregate_layout.alignment != 1)
         || offset > aggregate_layout.size
         || field_layout.size > aggregate_layout.size - offset
@@ -402,9 +400,7 @@ fn validate_aggregate_field_store(
 ) -> Result<(), BackendContractError> {
     aggregate_layout.validate()?;
     field_layout.validate()?;
-    let unsupported_type =
-        matches!(ty, super::BackendValueType::Unit | super::BackendValueType::Float { .. });
-    if unsupported_type
+    if ty == super::BackendValueType::Unit
         || (!offset.is_multiple_of(field_layout.alignment) && aggregate_layout.alignment != 1)
         || offset > aggregate_layout.size
         || field_layout.size > aggregate_layout.size - offset

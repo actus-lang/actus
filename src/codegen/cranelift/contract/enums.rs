@@ -210,7 +210,9 @@ fn lower_payload_value(
     offset: u32,
 ) -> Result<cranelift_codegen::ir::Value, BackendEmitError> {
     let payload = match payload_type {
-        BackendValueType::Bool | BackendValueType::Integer { .. } => {
+        BackendValueType::Bool
+        | BackendValueType::Integer { .. }
+        | BackendValueType::Float { .. } => {
             let ty = scalar_type(payload_type)?;
             builder.ins().load(ty, MemFlagsData::new(), subject, offset as i32)
         }
@@ -225,7 +227,7 @@ fn lower_payload_value(
         BackendValueType::Aggregate { .. } | BackendValueType::Enum { .. } => {
             builder.ins().iadd_imm_s(subject, i64::from(offset))
         }
-        _ => {
+        BackendValueType::Unit => {
             return Err(BackendEmitError(
                 "Cranelift enum payload type is outside the supported contract".to_owned(),
             ));
@@ -252,6 +254,8 @@ fn enum_storage_pointer(
 fn scalar_type(ty: BackendValueType) -> Result<Type, BackendEmitError> {
     match ty {
         BackendValueType::Bool => Ok(types::I8),
+        BackendValueType::Float { width: 32 } => Ok(types::F32),
+        BackendValueType::Float { width: 64 } => Ok(types::F64),
         BackendValueType::Integer { width, .. } if integer_carrier_type(width).is_some() => {
             integer_carrier_type(width)
                 .ok_or_else(|| BackendEmitError("Cranelift enum payload is not scalar".to_owned()))
@@ -265,6 +269,7 @@ fn is_scalar_payload(ty: BackendValueType) -> bool {
         ty,
         BackendValueType::Bool
             | BackendValueType::Integer { .. }
+            | BackendValueType::Float { .. }
             | BackendValueType::Pointer
             | BackendValueType::NichePointerOption { .. }
             | BackendValueType::Region { .. }
