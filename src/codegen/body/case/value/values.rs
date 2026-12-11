@@ -360,22 +360,7 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
         let mut lent = Vec::new();
         collect_case_branch_names(branches, &mut names, &mut lent);
         names.extend(self.scalar_names(lent));
-        names.sort();
-        names.dedup();
-        names
-            .into_iter()
-            .filter_map(|name| {
-                let value = self.provider.binding_value(&name)?;
-                let ty = self.provider.value_type(value)?;
-                Some(CarriedBinding {
-                    name,
-                    value,
-                    ty,
-                    nominal_type: self.provider.nominal_type(value),
-                    owns_heap_block: self.provider.owns_heap_block(value),
-                })
-            })
-            .collect::<Vec<_>>()
+        self.carried_bindings(names)
     }
 
     /// Gives every branch of a `case` value a heap block of its own when one

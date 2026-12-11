@@ -324,22 +324,7 @@ impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
         for scope in &self.carried_scopes {
             names.extend(scope.iter().cloned());
         }
-        names.sort();
-        names.dedup();
-        Ok(names
-            .into_iter()
-            .filter_map(|name| {
-                let value = self.provider.binding_value(&name)?;
-                let ty = self.provider.value_type(value)?;
-                Some(loops::CarriedBinding {
-                    name,
-                    value,
-                    ty,
-                    nominal_type: self.provider.nominal_type(value),
-                    owns_heap_block: self.provider.owns_heap_block(value),
-                })
-            })
-            .collect())
+        Ok(self.carried_bindings(names))
     }
 
     pub(super) fn allocate_block(&mut self) -> BackendBlockId {

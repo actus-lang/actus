@@ -249,3 +249,14 @@ now matches every subject wherever it stands, and its guard decides whether
 the arm is taken (REQ-PARSE-0001, REQ-OWN-0012), for an integer, an enum with
 or without payloads, an `Option` and a `Result` subject alike. Newly built:
 these programs, which `check` already accepted. No language rule changes.
+
+## 2026-12-10: an owner that a branch of an `if` value replaces (bug #276)
+
+`erg v = if full { page = blank(); 1 } else { 2 };` passed `check` and stopped
+code generation on both back ends. The branch that replaces `page` leaves it
+active with the new value, the other branch leaves it active with the old one,
+and after the conditional `page` is what the taken branch left (REQ-CG-0010).
+Only the scalars that a branch writes were carried out of the branches; a
+struct, an array, an enum and a `Buffer` now are too, as they were out of an
+`if` statement and a `case`. Newly built: these programs. No language rule
+changes.

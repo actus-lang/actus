@@ -120,14 +120,15 @@ fn lower_carried_case_branches<P: BackendExpressionProvider>(
             &mut instructions,
         )?;
         if let Some(following_id) = following_id {
-            if let Some(entry_instructions) = entry_instructions.take() {
+            let tested = std::mem::take(&mut instructions);
+            if entry_instructions.is_none() {
+                entry_instructions = Some(tested);
+            } else {
                 lowering.blocks.push(BackendBlock {
                     parameters: Vec::new(),
                     id: current_id,
-                    instructions: entry_instructions,
+                    instructions: tested,
                 });
-            } else {
-                entry_instructions = Some(std::mem::take(&mut instructions));
             }
             current_id = following_id;
         } else {

@@ -301,22 +301,7 @@ impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
         let mut lent = Vec::new();
         collect_case_branch_names(branches, &mut names, &mut lent);
         names.extend(self.scalar_names(lent));
-        names.sort();
-        names.dedup();
-        names
-            .into_iter()
-            .filter_map(|name| {
-                let value = self.provider.binding_value(&name)?;
-                let ty = self.provider.value_type(value)?;
-                Some(super::loops::CarriedBinding {
-                    name,
-                    value,
-                    ty,
-                    nominal_type: self.provider.nominal_type(value),
-                    owns_heap_block: self.provider.owns_heap_block(value),
-                })
-            })
-            .collect()
+        self.carried_bindings(names)
     }
 
     fn lower_nested_block_statement(
