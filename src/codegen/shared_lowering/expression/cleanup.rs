@@ -213,32 +213,32 @@ pub(super) fn track_temporaries(
 /// or an element that the value was stored into (bug #127). The value moved
 /// there, so its parts are owned by the destination now; only the block that
 /// held them is left, and nothing else releases it. A value that does not own
-/// a heap block, such as a place inside another value, is left alone.
+/// a heap block, such as a place inside another value, is left alone. The value
+/// moved on this path only: the analyzer's exit lists say where its owner
+/// still holds it, so the lowering still knows its block (REQ-CLEAN-0084).
 pub(in crate::codegen::shared_lowering) fn release_moved_storage(
     provider: &mut SharedExpressionProvider<'_>,
     value: BackendValueId,
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) {
-    if release_heap_block(provider, value, span, instructions) {
-        provider.forget_heap_owned_aggregate(value);
-    }
+    release_heap_block(provider, value, span, instructions);
 }
 
-/// Frees the heap block of the large aggregate `value`, when it owns one, and
-/// says whether it did. The lowering still knows `value` as the owner of its
-/// block: another path through the verb may hold it (REQ-CLEAN-0084).
+/// Frees the heap block of the large aggregate `value`, when it owns one. The
+/// lowering still knows `value` as the owner of its block: another path through
+/// the verb may hold it (REQ-CLEAN-0084).
 pub(super) fn release_heap_block(
     provider: &mut SharedExpressionProvider<'_>,
     value: BackendValueId,
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
-) -> bool {
+) {
     if !provider.is_heap_owned_aggregate(value) {
-        return false;
+        return;
     }
     let Some(BackendValueType::Aggregate { layout }) = provider.value_type(value) else {
-        return false;
+        return;
     };
     let descriptor = super::super::super::BackendCleanupResolvedDescriptor {
         descriptor: super::super::super::BackendCleanupBridgeDescriptor {
@@ -261,7 +261,6 @@ pub(super) fn release_heap_block(
         operand: Some(descriptor.operand(value)),
         span,
     });
-    true
 }
 
 fn emit_scope_release(

@@ -363,16 +363,20 @@ pub(super) fn lower_external_signature(
         .collect::<Result<Vec<_>, _>>()?;
     let mut return_value = lower_return(external.return_type.as_ref(), layouts)?;
     // A C function that returns `-> abs Buffer` returns the handle itself; only a verb of an
-    // Actus unit fills the header slot of its caller. A declaration written as
-    // `extern "C"` names no provider unit, also where another module imports it.
-    let c_function = !external.module_import || external.provider_namespace.is_none();
-    if c_function
+    // Actus unit fills the header slot of its caller.
+    if is_c_function(external)
         && return_value.role == Some(crate::ast::Role::Abs)
         && return_value.ty == BackendValueType::Pointer
     {
         return_value.passing = crate::codegen::BackendReturnMode::Direct;
     }
     Ok(BackendSignature { symbol, parameters, return_value })
+}
+
+/// Whether `external` is a C function, not a verb of another unit. A declaration written as
+/// `extern "C"` names no provider unit, also where another module imports it.
+pub(super) fn is_c_function(external: &ExternalVerbDecl) -> bool {
+    !external.module_import || external.provider_namespace.is_none()
 }
 
 use super::returns::{shared_return_payload_types, shared_return_types};

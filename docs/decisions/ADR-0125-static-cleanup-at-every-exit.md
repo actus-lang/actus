@@ -467,14 +467,15 @@ the callee did not know it owned, and the block leaked. Code generation now
 hands the callee a block of its own and treats the parameter as the owner of
 that block.
 
-[REQ-CG-0027] A `dat` argument of a large aggregate is handed to the callee in
-a heap block of its own. The block of an owner, a literal or a `dat` parameter
-goes over as it is; a value that has none, such as a call result in the
-caller's return slot, is copied into a new block first. The `dat` parameter
+[REQ-CG-0027] A large aggregate that a callee takes over, as a `dat` or an `erg`
+participant, is handed to it in a heap block of its own. The block of an
+owner, a literal or a parameter that was taken over goes over as it is; a value
+that has none, such as a call result in the caller's return slot, is copied
+into a new block first. The parameter
 owns that block (REQ-CG-0026): the exits of the callee release it, a move
 hands it on, and a `return` of the parameter releases it once the value is in
-the caller's return slot (REQ-CLEAN-0084). This also holds for a bridge to C,
-which receives a block of its own.
+the caller's return slot (REQ-CLEAN-0084). This also holds for a `dat` argument
+of a bridge to C, which receives a block of its own.
 
 No program changes its check result.
 

@@ -11,7 +11,7 @@ use crate::ast::{
 };
 use crate::semantic::{ReceiverCallFact, ReceiverCallTarget, VerbBody};
 
-use super::parameter_metadata::{CalleeParameters, callee_parameters};
+use super::parameter_metadata::{CalleeParameters, callee_parameters, caller_modes};
 use super::{BackendLayoutProvider, BackendPassingMode, BackendSignature, BackendValueType};
 
 /// The name under which the lowering knows a performed method as a callee:
@@ -78,10 +78,7 @@ fn register(
         maps.return_payload_types.insert(callee.clone(), payload);
     }
     maps.dynamic.register_callee(&callee, &method.params);
-    maps.parameter_modes.insert(
-        callee.clone(),
-        signature.parameters.iter().map(|parameter| parameter.passing.clone()).collect(),
-    );
+    maps.parameter_modes.insert(callee.clone(), caller_modes(signature));
     maps.parameters.insert(callee, callee_parameters(&method.params, signature));
 }
 

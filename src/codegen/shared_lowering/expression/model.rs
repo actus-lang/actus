@@ -313,13 +313,6 @@ impl<'a> SharedExpressionProvider<'a> {
             self.heap_owned_aggregate_values.insert(value);
         }
     }
-    /// Forgets that `value` owns a heap block, once the block was freed.
-    pub(in crate::codegen::shared_lowering) fn forget_heap_owned_aggregate(
-        &mut self,
-        value: BackendValueId,
-    ) {
-        self.heap_owned_aggregate_values.remove(&value);
-    }
     pub(in crate::codegen::shared_lowering) fn is_heap_owned_aggregate(
         &self,
         value: BackendValueId,

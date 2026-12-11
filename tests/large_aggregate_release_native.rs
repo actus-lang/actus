@@ -441,3 +441,105 @@ fn an_enum_constructor_releases_the_block_of_its_payload() {
         assert_clean_run(label, &source, expected);
     }
 }
+
+/// A value that moves into a field, a payload or an element on one path is released at the end
+/// of every other path.
+///
+/// REQ-CLEAN-0084, REQ-CLEAN-0011
+#[test]
+fn a_block_that_moves_on_one_path_is_released_on_the_others() {
+    let parts = "
+struct Page { pad: Array[u8, 70000], erg b: Buffer, n: Int, }
+struct Holder { erg p: Page, k: Int, }
+struct Plain { pad: Array[u8, 70000], n: Int, }
+verb page(erg n: Int) -> Page { return Page { pad: Array[u8, 70000](), b: Buffer[n + 1], n: n, }; }
+verb field(erg c: Int) -> Int {
+    erg g = page(n: 4);
+    if c == 1 { erg h = Holder { p: g, k: 1, }; return h.k; }
+    return g.n;
+}
+verb payload(erg c: Int) -> Result[Page, Int] {
+    erg g = page(n: 5);
+    if c == 1 { return Ok(g); }
+    return Err(g.n + 100);
+}
+verb array(erg c: Int) -> Result[Array[u8, 70000], Int] {
+    erg g = Array[u8, 70000]();
+    for erg i in 0..3 { if i == c { return Ok(g); } g[i] = 7; }
+    return Err(g[0] as Int);
+}
+verb element(erg c: Int) -> Int {
+    erg all = Array[Array[u8, 70000], 2]();
+    erg g = Array[u8, 70000]();
+    g[1] = 8;
+    if c == 1 { all[0] = g; } else if c == 2 { erg p = Plain { pad: g, n: 1, }; return p.pad[1] as Int + p.n; } else { return g[1] as Int + 20; }
+    return all[0][1] as Int;
+}
+verb assigned(erg c: Int) -> Int {
+    erg h = Holder { p: page(n: 1), k: 0, };
+    erg g = page(n: 2);
+    for erg i in 0..3 { if i == c { h.p = g; return h.p.n; } }
+    return g.n + h.p.n;
+}
+verb either(erg c: Int) -> Int {
+    erg g = Array[u8, 70000]();
+    erg p = if c == 1 { Plain { pad: g, n: 3, } } else { Plain { pad: g, n: 4, } };
+    return p.n;
+}
+";
+    let main = "
+verb main() -> Int {
+    for erg c in 0..4 {
+        println(int: field(c: c)); println(int: element(c: c)); println(int: assigned(c: c)); println(int: either(c: c));
+        erg p = payload(c: c); println(int: case abs p { Result.Ok(x) => x.n, Result.Err(e) => e, });
+        erg a = array(c: c); println(int: case abs a { Result.Ok(x) => x[0] as Int, Result.Err(e) => e, });
+    }
+    return 0;
+}
+";
+    let expected =
+        "4\n28\n2\n4\n105\n0\n1\n8\n2\n3\n5\n7\n4\n9\n2\n4\n105\n7\n4\n28\n3\n4\n105\n7\n";
+    assert_clean_run("one-path", &format!("{parts}{main}"), expected);
+}
+
+/// What a verb takes with `erg` is its own, like what it takes with `dat`.
+///
+/// REQ-CG-0027, REQ-CLEAN-0084
+#[test]
+fn a_block_that_goes_over_with_erg_is_released_by_the_verb_that_takes_it() {
+    let parts = "
+struct Page { pad: Array[u8, 70000], erg b: Buffer, n: Int, }
+struct Holder { erg p: Page, k: Int, }
+role Ends { verb ends(erg self: Self, erg k: Int) -> Int; }
+perform Ends for Page { verb ends(erg self: Page, erg k: Int) -> Int { if k == 1 { return 0 - 1; } return self.n + k; } }
+verb page(erg n: Int) -> Page { return Page { pad: Array[u8, 70000](), b: Buffer[n + 1], n: n, }; }
+verb read(erg p: Page) -> Int { return p.n; }
+verb bytes(erg a: Array[u8, 70000]) -> Int { a[7] = 9; return a[7] as Int; }
+verb any[T](erg v: T, erg k: Int) -> Int { return k; }
+verb on(erg p: Page, erg c: Int) -> Int { if c == 0 { return read(p: erg p); } if c == 1 { erg q = p; return q.n + 10; } return 5; }
+verb back(erg p: Page, erg c: Int) -> Page { if c == 2 { return page(n: 50); } return p; }
+verb kept(erg p: Page, erg c: Int) -> Result[Holder, Int] { if c == 1 { return Ok(Holder { p: p, k: 2, }); } return Err(p.n); }
+verb other(erg p: Page, erg c: Int) -> Int { if c > 0 { p = page(n: p.n + 1); } return p.n; }
+";
+    let main = "
+verb main() -> Int {
+    for erg c in 0..3 {
+        erg w = page(n: 3); println(int: read(p: erg w));
+        println(int: read(p: page(n: 4)));
+        println(int: read(p: Page { pad: Array[u8, 70000](), b: Buffer[1], n: 5, }));
+        println(int: bytes(a: Array[u8, 70000]()));
+        erg t = page(n: 6); println(int: ends(self: erg t, k: c));
+        erg g = page(n: 7); println(int: any(v: erg g, k: c));
+        println(int: on(p: page(n: 8), c: c));
+        erg b = back(p: page(n: 9), c: c); println(int: b.n);
+        erg k = kept(p: page(n: 10), c: c); println(int: case abs k { Result.Ok(h) => h.p.n + h.k, Result.Err(e) => e, });
+        println(int: other(p: page(n: 11), c: c));
+    }
+    return 0;
+}
+";
+    let expected = "3\n4\n5\n9\n6\n0\n8\n9\n10\n11\n\
+                    3\n4\n5\n9\n-1\n1\n18\n9\n12\n12\n\
+                    3\n4\n5\n9\n8\n2\n5\n50\n10\n12\n";
+    assert_clean_run("erg", &format!("{parts}{main}"), expected);
+}
