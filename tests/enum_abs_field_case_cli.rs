@@ -105,9 +105,12 @@ fn a_case_on_an_abs_field_of_an_array_element_selects_the_variant() {
         "array",
         "struct Box[T] { abs item: Option[T], }
 verb main() -> Int {
-    erg boxes: Array[Box[Int], 2] = Array[Box[Int], 2]();
-    boxes[1u32] = Box[Int] { item: Option[Int].None, };
-    return case boxes[1u32].item { Option.Some(_) => 0, Option.None => 42, };
+    erg boxes = Array[Option[Box[Int]], 2]();
+    boxes[1u32] = Option[Box[Int]].Some(Box[Int] { item: Option[Int].None, });
+    return case abs boxes[1u32] {
+        Option.Some(held) => case held.item { Option.Some(_) => 0, Option.None => 42, },
+        Option.None => 1,
+    };
 }",
         42,
     );

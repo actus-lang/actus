@@ -18,6 +18,7 @@ mod role_method;
 mod scalar_view_type;
 mod unhandled_value;
 mod value_field_move;
+mod zeroed_elements;
 
 pub use arena_holder::ArenaHolderError;
 pub use array_copy::ArrayCopyError;
@@ -39,3 +40,4 @@ pub use role_method::RoleMethodError;
 pub use scalar_view_type::ScalarViewTypeError;
 pub use unhandled_value::{UnhandledCarrier, UnhandledValue, UnusedBinding};
 pub use value_field_move::ValueFieldMove;
+pub use zeroed_elements::ZeroedElementsError;

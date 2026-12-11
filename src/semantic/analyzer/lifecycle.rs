@@ -30,8 +30,10 @@ impl Analyzer {
         self.analyze_verbs(program)?;
         self.validate_call_graph_after_types(program)?;
         self.model.unit_facts = self.unit_facts(program);
+        self.record_zeroed_arguments();
         let model = self.finalize_model();
         crate::semantic::check_program([&model.unit_facts])?;
+        crate::semantic::reject_zeroed_instances(std::iter::once(&model))?;
         #[cfg(debug_assertions)]
         model.assert_history_agrees();
         Ok(model)

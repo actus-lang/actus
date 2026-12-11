@@ -46,6 +46,7 @@ mod types;
 mod view_values;
 mod volatile;
 mod written_names;
+mod zeroed_elements;
 
 pub use analyzer::analyze;
 pub(crate) use analyzer::validate_bounded_recursion;
@@ -65,7 +66,7 @@ pub use errors::{
     DottedCallRewrite, DuplicatePerformance, EndlessInstances, EscapingFieldView, FreshViewOwner,
     LocalArenaEscape, OversizedValue, PackLayoutError, RealtimeError, RoleMethodError,
     ScalarViewTypeError, SemanticError, SemanticErrorKind, UnhandledCarrier, UnhandledValue,
-    UnusedBinding, ValueFieldMove,
+    UnusedBinding, ValueFieldMove, ZeroedElementsError,
 };
 pub use facts::{
     BindingFact, DeclarationFact, FactsUnavailable, IndexedTypeFact, PackFact, PackFieldFact,
@@ -95,6 +96,8 @@ pub use state::{AccessState, OwnershipState, ResourceState};
 pub use target_filter::{filter_program_for_target, filter_program_for_target_checked};
 use try_positions::misplaced_try;
 pub use types::{SemanticType, TypeRegistry};
+pub use zeroed_elements::ZeroedParameters;
+pub(crate) use zeroed_elements::reject_zeroed_instances;
 
 #[cfg(test)]
 mod tests;

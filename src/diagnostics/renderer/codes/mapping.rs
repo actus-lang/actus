@@ -375,6 +375,7 @@ fn role_semantic_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
         }
         SemanticErrorKind::OversizedValue(_) => DiagnosticCode::OVERSIZED_VALUE,
         SemanticErrorKind::EndlessInstances(_) => DiagnosticCode::ENDLESS_INSTANCES,
+        SemanticErrorKind::ZeroedElements(_) => DiagnosticCode::ZEROED_ELEMENTS,
         _ => return None,
     })
 }

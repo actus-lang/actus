@@ -486,6 +486,7 @@ pub enum SemanticErrorKind {
     MissingReturnValue,
     /// A pack declaration whose storage, field types or bit layout is invalid.
     PackLayout(PackLayoutError),
+    ZeroedElements(super::ZeroedElementsError), // An array that has no zeroed elements (`E1166`).
     /// An `abs` role written on a scalar type argument or enum payload.
     ScalarViewType(ScalarViewTypeError),
     ArenaHolder(ArenaHolderError),

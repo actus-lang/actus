@@ -846,6 +846,10 @@ place that had ended, moved or been written again.
   lives on: in the next turn, and after the loop when the body ends or leaves with
   `break` or `continue`. What the view observes is frozen there, so a change that
   the body makes before it stores the view is rejected as well (`E1011`).
+- [REQ-VIEW-0108] An array constructor zeroes its elements, and a zeroed view
+  observes nothing. `Array[T, N]()` is rejected with `E1166` when a value of `T`
+  has an `abs` field or payload in its zeroed form; an element that holds an
+  `Option` of the view starts as `None` and is accepted.
 
 [REQ-OWN-0096] A field of an owner whose other field has left can be lent with
 `ins`: it is a participant of its own that the owner still holds. A frozen owner
@@ -861,6 +865,7 @@ erg kept = Keeper { ... };  erg b = make();  kept.b = some(x: abs b);
                                       Keeper has a drop contract   E1018
 loop { change(x: ins o);  keep = some(x: abs o); }                 E1011
 abs v = ref p.part;  change(x: ins p);    p is an ins participant  E1016
+erg all = Array[Hv, 2]();             Hv has an abs field          E1166
 ```
 
 Newly accepted: `abs v = ref p;` and `abs v = ref p.part;` of an `ins`

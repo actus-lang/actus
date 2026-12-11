@@ -1,6 +1,6 @@
 use crate::semantic::{
     ArrayCopyError, BranchConstruct, EscapingFieldView, RealtimeError, RoleMethodError,
-    SemanticErrorKind,
+    SemanticErrorKind, ZeroedElementsError,
 };
 
 use super::extended;
@@ -244,6 +244,7 @@ fn ownership_contract_message(kind: &SemanticErrorKind) -> Option<String> {
         SemanticErrorKind::BoundedBudgetExceeded { dimension, limit, required } => {
             bounded_budget_message(dimension, *limit, required)
         }
+        SemanticErrorKind::ZeroedElements(error) => zeroed_elements_message(error),
         SemanticErrorKind::OversizedValue(error) => oversized_value_message(error),
         SemanticErrorKind::EndlessInstances(error) => endless_instances_message(error),
         _ => return role_contract_message(kind),
@@ -290,6 +291,21 @@ fn escaping_view_message(escape: &EscapingFieldView) -> String {
         None => format!("which ends with {end}"),
     };
     format!("borrow `{origin}` cannot escape its scope: {holder} holds a view of {viewed}, {kept}")
+}
+
+/// An array constructor that has no zeroed elements (REQ-VIEW-0108).
+fn zeroed_elements_message(error: &ZeroedElementsError) -> String {
+    let part = "a view of nothing";
+    let element = &error.element;
+    match &error.array {
+        None => format!(
+            "an array constructor zeroes its elements, and an element of `{element}` would hold {part}"
+        ),
+        Some((verb, parameter)) => format!(
+            "`{verb}` makes an array that zeroes values of its type parameter `{parameter}`, and \
+             a zeroed `{element}` would hold {part}"
+        ),
+    }
 }
 
 /// The contract of a role method: what its implementation preserves from the role's declaration,

@@ -237,6 +237,8 @@ pub struct SemanticModel {
     pub return_unwind_plans: Vec<super::cleanup::UnwindPlan>,
     pub loop_unwind_plans: Vec<super::cleanup::LoopUnwindPlan>,
     pub generic_instances: Vec<GenericInstance>,
+    /// The type parameters that generic verbs zero, and what calls give for them.
+    pub zeroed_parameters: super::zeroed_elements::ZeroedParameters,
     pub pack_layouts: Vec<PackLayoutContract>,
     pub serialization_contracts: Vec<SerializationContract>,
     pub reachable_performances: Vec<ReachablePerformance>,

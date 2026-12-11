@@ -93,8 +93,11 @@ pub(crate) fn analyze_compilation_plan(
 /// ADR-0149: the checks that read every unit of the plan together.
 /// REQ-TYPE-0038, REQ-CLEAN-0086
 fn validate_whole_program(programs: &[AnalyzedProgram]) -> Result<(), ModuleError> {
-    let facts = programs.iter().map(|program| &program.model.unit_facts);
-    crate::semantic::check_program(facts).map_err(|error| ModuleError::Semantic(Box::new(error)))
+    let models = || programs.iter().map(|program| &program.model);
+    let facts = || models().map(|model| &model.unit_facts);
+    crate::semantic::check_program(facts())
+        .and_then(|()| crate::semantic::reject_zeroed_instances(models()))
+        .map_err(|error| ModuleError::Semantic(Box::new(error)))
 }
 
 fn filter_program(program: &Program, target: &TargetSpec) -> Result<Program, ModuleError> {

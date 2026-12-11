@@ -197,6 +197,29 @@ fn a_view_that_a_turn_of_a_loop_leaves_outside_it_lives_on() {
     }
 }
 
+/// REQ-VIEW-0108
+#[test]
+fn an_array_constructor_makes_no_views_of_nothing() {
+    assert_outcomes(&[
+        ("erg a = Array[H, 2]();", "E1166"),
+        ("erg a = Array[E, 2]();", "E1166"),
+        ("erg a = Array[Array[H, 2], 2]();", "E1166"),
+        ("erg a = Array[Result[H, Int], 2]();", "E1166"),
+        (
+            "erg a = Array[Option[H], 2](); println(int: case abs a[1] { Option.Some(h) => h.n, Option.None => 0, });",
+            "accepted",
+        ),
+        (
+            "verb some_of[X]() -> Int { erg a = Array[X, 2](); return 2; } verb f() -> Int { return some_of[H](); }",
+            "E1166",
+        ),
+        (
+            "verb some_of[X]() -> Int { erg a = Array[X, 2](); return 2; } verb f() -> Int { return some_of[T](); }",
+            "accepted",
+        ),
+    ]);
+}
+
 /// REQ-OWN-0096
 #[test]
 fn a_field_is_lent_when_another_one_has_left() {

@@ -82,6 +82,9 @@ pub fn semantic_diagnostic(error: &SemanticError) -> Diagnostic {
             "bind the value to an `erg` binding first and let the holder observe that \
                  binding, for example `erg buffer = make(); erg held = Held { b: buffer };`",
         ),
+        crate::semantic::SemanticErrorKind::ZeroedElements(_) => diagnostic.with_suggestion(
+            "let each element hold an `Option` of the view: every element starts as `None`",
+        ),
         _ => diagnostic,
     }
 }
