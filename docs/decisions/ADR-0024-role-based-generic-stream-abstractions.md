@@ -125,3 +125,32 @@ responsible for generic role satisfaction before code generation. The cost is
 that receiver semantics, generic bounds, and concrete-instance lowering must
 be specified before the standard library can expose the generic adapters as a
 stable public API.
+
+## Correction of 2026-12-11: a type that an argument gives
+
+The signature of a generic verb names the roles that a participant performs:
+`verb pull[T: Reader](abs source: T)` is an action for a participant that reads.
+A call gives the type in one of two ways: it writes it (`pull[File](..)`), or
+the argument has it. Only a written type was compared with the roles, so
+`pull(source: abs number)` passed `check` for a type that performs nothing, and
+the build ended in an internal error when the body called the role. A type
+parameter was never compared, so `verb pass[U](abs source: U)` could hand its
+participant on to `pull`, though its own signature asks nothing of `U`: the
+caller of `pass` could not know what its participant has to perform.
+
+- [REQ-TYPE-0042] The type that a call gives a type parameter performs every
+  role that bounds the parameter, whether the call writes the type or an
+  argument gives it. A type parameter performs the roles that bound it in the
+  signature that declares it, and no other. The bound `Numeric` is met by every
+  integer and float type.
+
+Newly rejected, with `E1054` at the call:
+
+- a call whose argument gives a type that does not perform the role, such as
+  `pull(source: abs 7)`, also when the body never calls the role;
+- a call in a generic verb that gives a type parameter without the bound, such
+  as `pull(source: abs source)` in `pass[U]`, and `pull[U](source: abs source)`.
+  Write the bound in the signature: `verb pass[U: Reader](abs source: U)`.
+
+Newly accepted is a written `u8` or any other fixed-width type for a `Numeric`
+parameter, which was rejected.

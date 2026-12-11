@@ -178,6 +178,33 @@ verb main() -> Int {
     assert_prints("contract", program, "8 4");
 }
 
+/// The role of a view belongs to the participant, and not to its type: a view performs what its
+/// type performs.
+///
+/// REQ-TYPE-0042
+#[test]
+fn a_view_performs_what_its_type_performs() {
+    let program = "
+verb show[X: Tell](abs x: X) -> Int { return tell(self: abs x); }
+verb again[X: Tell](abs x: X) -> Int { return show(x: abs x) + 1; }
+verb pick(abs a: Small, erg k: Int) -> Option[abs Small] {
+    if k == 0 { return Option[abs Small].None; }
+    return Option[abs Small].Some(a);
+}
+verb main() -> Int {
+    erg s = Small { n: 3, };
+    erg o = Option[abs Small].Some(s);
+    println(int: case abs o { Option.Some(x) => again(x: abs x), Option.None => 0, });
+    erg p = pick(a: abs s, k: 1);
+    case abs p { Option.Some(x) => { println(int: show(x: abs x)); }, Option.None => {}, };
+    abs v = ref s;
+    println(int: show(x: abs v));
+    return 0;
+}
+";
+    assert_tells("views", program, "4 3 3");
+}
+
 const LIBRARY: &str = r#""""Verbs of a role."""
 open role Tell { verb tell(abs self: Self) -> Int; }
 struct Cell { n: u16, }

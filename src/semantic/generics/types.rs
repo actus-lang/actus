@@ -1,4 +1,6 @@
-use crate::ast::{GenericParam, GenericParamKind, TypeIdentity, TypeName, primitive_type};
+use crate::ast::{
+    GenericParam, GenericParamKind, PrimitiveType, TypeIdentity, TypeName, primitive_type,
+};
 use crate::lexer::SourceSpan;
 
 use super::analyzer::Analyzer;
@@ -406,23 +408,7 @@ impl Analyzer {
                 continue;
             }
             for bound in parameter_bounds(parameter) {
-                if bound.name == "Numeric"
-                    && !self.is_generic_parameter(&argument.name)
-                    && !is_numeric_type(argument)
-                {
-                    return Err(SemanticError {
-                        kind: SemanticErrorKind::GenericConstraintMismatch {
-                            parameter: parameter.name.clone(),
-                            constraint: bound.name.clone(),
-                            argument: canonical_type_name(argument),
-                        },
-                        span: argument.span,
-                    });
-                }
-                if bound.name != "Numeric"
-                    && !self.is_generic_parameter(&argument.name)
-                    && !self.has_performance(&bound.name, argument)
-                {
+                if !self.meets_bound(bound, argument) {
                     return Err(SemanticError {
                         kind: SemanticErrorKind::GenericConstraintMismatch {
                             parameter: parameter.name.clone(),
@@ -439,8 +425,25 @@ impl Analyzer {
 }
 
 impl Analyzer {
+    /// REQ-TYPE-0042: whether `argument` performs the role `bound`. A type parameter performs the
+    /// roles that bound it in the signature that declares it. In which role a participant takes
+    /// part is not a property of its type, so a view performs what its type performs.
+    fn meets_bound(&self, bound: &TypeName, argument: &TypeName) -> bool {
+        if self.is_generic_parameter(&argument.name) {
+            let declared = self.generic_bounds.get(&argument.name);
+            let role = |name: &str| self.imported_member_name(name).unwrap_or(name).to_owned();
+            return declared
+                .is_some_and(|names| names.iter().any(|name| role(name) == role(&bound.name)));
+        }
+        match bound.name.as_str() {
+            "Numeric" => is_numeric_type(argument),
+            role => self.has_performance(role, argument),
+        }
+    }
+
     pub(in crate::semantic) fn has_performance(&self, role: &str, target: &TypeName) -> bool {
-        self.performances.contains(&(role.to_owned(), canonical_type_name(target)))
+        let target = TypeName { reference_role: None, ..target.clone() };
+        self.performances.contains(&(role.to_owned(), canonical_type_name(&target)))
     }
 }
 
@@ -453,21 +456,12 @@ fn parameter_bounds(parameter: &GenericParam) -> Vec<&TypeName> {
 }
 
 fn is_numeric_type(type_name: &TypeName) -> bool {
-    matches!(
-        type_name.name.as_str(),
-        "Int"
-            | "I8"
-            | "I16"
-            | "I32"
-            | "I64"
-            | "U8"
-            | "U16"
-            | "U32"
-            | "U64"
-            | "Usize"
-            | "F32"
-            | "F64"
-    ) && type_name.arguments.is_empty()
+    type_name.arguments.is_empty()
+        && (type_name.name == "Int"
+            || matches!(
+                primitive_type(&type_name.name),
+                Some(PrimitiveType::Integer { .. } | PrimitiveType::Float { .. })
+            ))
 }
 
 fn canonical_type_name(type_name: &TypeName) -> String {
