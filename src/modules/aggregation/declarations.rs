@@ -126,7 +126,7 @@ fn reaches_importer(
 ) -> bool {
     let is_selected = |name: &str| selected.is_empty() || selected.iter().any(|item| item == name);
     match declaration {
-        TopLevelDecl::Perform(perform) if perform.role_name == "Drop" => {
+        TopLevelDecl::Perform(perform) if perform.is_drop_contract() => {
             let target = perform.target.name.as_str();
             ["struct", "enum", "pack"].iter().any(|kind| unit.exports().contains(kind, target))
                 && is_selected(target)

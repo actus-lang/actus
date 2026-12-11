@@ -70,8 +70,9 @@ pub(super) fn block_calls(block: &Block, context: &CallContext<'_>) -> Vec<(Stri
 fn statement_calls(statement: &Stmt, context: &CallContext<'_>) -> Vec<(String, SourceSpan)> {
     match statement {
         Stmt::OwnerDecl { initializer, .. } => expression_calls(initializer, context),
-        Stmt::Assignment { value, .. } | Stmt::CompoundAssignment { value, .. } => {
-            expression_calls(value, context)
+        Stmt::Assignment { target, value, .. } | Stmt::CompoundAssignment { target, value, .. } => {
+            let parts = target.indexes().into_iter().chain([value]);
+            parts.flat_map(|part| expression_calls(part, context)).collect()
         }
         Stmt::Expression { expression, .. } => expression_calls(expression, context),
         Stmt::Return { value, .. } => {
@@ -102,8 +103,10 @@ fn conditional_calls(
 ) -> Vec<(String, SourceSpan)> {
     let mut calls = expression_calls(condition, context);
     calls.extend(block_calls(then_branch, context));
-    if let Some(IfBranch::Block(block)) = else_branch {
-        calls.extend(block_calls(block, context));
+    match else_branch {
+        Some(IfBranch::Block(block)) => calls.extend(block_calls(block, context)),
+        Some(IfBranch::ElseIf(nested)) => calls.extend(expression_calls(nested, context)),
+        None => {}
     }
     calls
 }
@@ -131,6 +134,7 @@ fn expression_calls(expression: &Expr, context: &CallContext<'_>) -> Vec<(String
         | Expr::Borrow { expression, .. }
         | Expr::Try { expression, .. }
         | Expr::Cast { expression, .. }
+        | Expr::BufferLiteral { length: expression, .. }
         | Expr::FieldAccess { object: expression, .. } => expression_calls(expression, context),
         Expr::Binary { left, right, .. } => expression_calls(left, context)
             .into_iter()
@@ -227,6 +231,9 @@ fn case_expression_calls(
 ) -> Vec<(String, SourceSpan)> {
     let mut calls = expression_calls(subject, context);
     for branch in branches {
+        if let Some(guard) = &branch.guard {
+            calls.extend(expression_calls(guard, context));
+        }
         match &branch.body {
             crate::ast::CaseBody::Expression(expression) => {
                 calls.extend(expression_calls(expression, context))

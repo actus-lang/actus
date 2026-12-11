@@ -232,7 +232,7 @@ impl Namer<'_> {
                 type_name.canonical_lookup_key()
             }
             ReceiverCallTarget::Dynamic => String::new(),
-            ReceiverCallTarget::Performed(_) | ReceiverCallTarget::Bound => return,
+            ReceiverCallTarget::Performed(_) | ReceiverCallTarget::Bound(_) => return,
         };
         if arguments.first().is_none_or(|receiver| receiver.name.as_deref() != Some("self")) {
             return;

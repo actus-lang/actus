@@ -134,7 +134,7 @@ impl Analyzer {
     }
 
     fn validate_performance(&mut self, perform: &PerformDecl) -> Result<(), SemanticError> {
-        if perform.role_name == "Drop" {
+        if perform.is_drop_contract() {
             return self.validate_drop_performance(perform);
         }
         let role_name = self.imported_member_name(&perform.role_name).unwrap_or(&perform.role_name);

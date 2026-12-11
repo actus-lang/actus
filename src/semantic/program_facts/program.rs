@@ -1,0 +1,234 @@
+//! The units of a program read together: the bodies, the calls between them
+//! and the types they know, found by identity in whichever unit has them.
+
+use std::collections::{HashMap, HashSet};
+
+use crate::ast::{GenericParam, TypeName};
+use crate::lexer::SourceSpan;
+use crate::semantic::TypeSubstitution;
+use crate::semantic::errors::SemanticError;
+
+use super::unit_facts::{Body, BodyId, Call, Callee, TypeShape, UnitFacts, identity_key};
+
+/// Runs the checks that read the `units` of a program together.
+/// REQ-TYPE-0037, REQ-CLEAN-0086
+pub(crate) fn check_program<'a>(
+    units: impl IntoIterator<Item = &'a UnitFacts>,
+) -> Result<(), SemanticError> {
+    let units = units.into_iter().collect::<Vec<_>>();
+    let program = ProgramFacts::of(&units);
+    program.reject_endless_instances()?;
+    program.reject_reentered_drop_contracts()
+}
+
+/// A body of the program, by the unit that defines it and its place there.
+#[derive(Clone, Copy, Eq, Hash, PartialEq)]
+pub(super) struct BodyPlace {
+    pub(super) unit: usize,
+    pub(super) body: usize,
+}
+
+/// The facts of every unit of a program, found by identity.
+pub(super) struct ProgramFacts<'a> {
+    pub(super) units: &'a [&'a UnitFacts],
+    /// The bodies with a name that every unit may use.
+    pub(super) bodies: HashMap<&'a BodyId, BodyPlace>,
+    /// The drop contract of each type that has one, by identity key.
+    pub(super) contracts: HashMap<&'a str, BodyPlace>,
+    /// The methods that types perform, by role and method name, with the
+    /// identity key of the type.
+    methods: HashMap<(&'a str, &'a str), Vec<(&'a str, BodyPlace)>>,
+    /// The declared types, by declaration key.
+    pub(super) types: HashMap<&'a str, &'a TypeShape>,
+}
+
+/// A body the search enters, and for a generic verb the type arguments of the
+/// call that entered it and their substitution.
+pub(super) struct Frame {
+    pub(super) place: BodyPlace,
+    arguments: Vec<TypeName>,
+    substitution: Option<TypeSubstitution>,
+}
+
+impl Frame {
+    pub(super) fn plain(place: BodyPlace) -> Self {
+        Self { place, arguments: Vec::new(), substitution: None }
+    }
+
+    /// The body with its type arguments: a generic verb entered with other
+    /// arguments is another body to search.
+    pub(super) fn key(&self) -> (BodyPlace, String) {
+        let arguments = self.arguments.iter().map(identity_key).collect::<Vec<_>>();
+        (self.place, arguments.join(","))
+    }
+
+    pub(super) fn read(&self, type_name: &TypeName) -> TypeName {
+        match &self.substitution {
+            Some(substitution) => substitution.apply(type_name),
+            None => type_name.clone(),
+        }
+    }
+}
+
+/// A step from one body into another and how a message names it.
+pub(super) struct Step {
+    pub(super) frame: Frame,
+    pub(super) name: String,
+    pub(super) span: SourceSpan,
+}
+
+/// The bodies that a search has entered, each with its type arguments.
+pub(super) type Entered = HashSet<(BodyPlace, String)>;
+
+/// What a search sees in a body.
+pub(super) enum Seen<T> {
+    /// What it looks for.
+    Found(T),
+    /// The steps to go on with.
+    Next(Vec<Step>),
+}
+
+/// Takes `step` and then every step that `look` sees in the body it leads to, until `look` finds
+/// what it looks for: what it found, and the steps that lead there. Each body is entered once
+/// with the same type arguments. They are finite, because a program whose generic verbs have
+/// instances without end was rejected before (REQ-TYPE-0037).
+pub(super) fn search<T>(
+    step: Step,
+    entered: &mut Entered,
+    look: &mut dyn FnMut(&Frame) -> Seen<T>,
+) -> Option<(Vec<Step>, T)> {
+    if !entered.insert(step.frame.key()) {
+        return None;
+    }
+    let next = match look(&step.frame) {
+        Seen::Found(found) => return Some((vec![step], found)),
+        Seen::Next(next) => next,
+    };
+    let (mut way, found) = next.into_iter().find_map(|next| search(next, entered, look))?;
+    way.insert(0, step);
+    Some((way, found))
+}
+
+impl<'a> ProgramFacts<'a> {
+    pub(super) fn of(units: &'a [&'a UnitFacts]) -> Self {
+        let mut program = Self {
+            units,
+            bodies: HashMap::new(),
+            contracts: HashMap::new(),
+            methods: HashMap::new(),
+            types: HashMap::new(),
+        };
+        for (unit, facts) in units.iter().enumerate() {
+            for (body, found) in facts.bodies.iter().enumerate() {
+                program.add_body(BodyPlace { unit, body }, found);
+            }
+            for shape in &facts.types {
+                program.types.entry(&shape.declaration).or_insert(shape);
+            }
+        }
+        for contract in units.iter().flat_map(|facts| &facts.contracts) {
+            let place = program.bodies[&contract.body];
+            program.contracts.insert(&contract.target, place);
+        }
+        program
+    }
+
+    fn add_body(&mut self, place: BodyPlace, body: &'a Body) {
+        match &body.id {
+            // Every unit may generate a verb of one name; its own unit calls it.
+            BodyId::Generated(_) => return,
+            BodyId::Verb(_) => {}
+            BodyId::Performed { role, target, method } => {
+                self.methods.entry((role, method)).or_default().push((target, place));
+            }
+        }
+        self.bodies.insert(&body.id, place);
+    }
+
+    /// The bodies without type parameters, which every other body is reached from.
+    pub(super) fn plain_bodies(&self) -> impl Iterator<Item = BodyPlace> {
+        self.units.iter().enumerate().flat_map(|(unit, facts)| {
+            let plain = |(_, body): &(usize, &Body)| body.parameters.is_empty();
+            let bodies = facts.bodies.iter().enumerate().filter(plain);
+            bodies.map(move |(body, _)| BodyPlace { unit, body })
+        })
+    }
+
+    pub(super) fn body(&self, place: BodyPlace) -> &'a Body {
+        &self.units[place.unit].bodies[place.body]
+    }
+
+    /// The bodies that `frame` calls. A method of a role is every performance
+    /// of it the call can take: that of one type, or that of every type.
+    pub(super) fn calls(&self, frame: &Frame) -> Vec<Step> {
+        let calls = &self.body(frame.place).calls;
+        calls.iter().flat_map(|call| self.call_steps(frame, call)).collect()
+    }
+
+    fn call_steps(&self, frame: &Frame, call: &Call) -> Vec<Step> {
+        let places = match &call.callee {
+            Callee::Body(id) => self.called_body(frame.place.unit, id).into_iter().collect(),
+            Callee::Method { role, method, target } => {
+                let target = target.as_ref().map(|target| frame.read(target));
+                self.performances(role, method, target.as_ref())
+            }
+        };
+        places.into_iter().map(|place| self.call_step(frame, call, place)).collect()
+    }
+
+    /// The body `id` as the unit `unit` calls it.
+    pub(super) fn called_body(&self, unit: usize, id: &BodyId) -> Option<BodyPlace> {
+        if let BodyId::Generated(_) = id {
+            let body = self.units[unit].bodies.iter().position(|body| body.id == *id)?;
+            return Some(BodyPlace { unit, body });
+        }
+        self.bodies.get(id).copied()
+    }
+
+    /// The performances of `method` of `role` that a call can take: the one of the type `target`,
+    /// or, when only a run of the program tells the type, the one of every type.
+    fn performances(&self, role: &str, method: &str, target: Option<&TypeName>) -> Vec<BodyPlace> {
+        let performed = self.methods.get(&(role, method)).into_iter().flatten();
+        let Some(target) = target.filter(|target| !target.names_type_parameter()) else {
+            return performed.map(|(_, place)| *place).collect();
+        };
+        let key = identity_key(target);
+        let found = performed.filter(|(performer, _)| *performer == key);
+        found.map(|(_, place)| *place).collect()
+    }
+
+    fn call_step(&self, frame: &Frame, call: &Call, place: BodyPlace) -> Step {
+        let spelling = match (&call.callee, &self.body(place).spelling) {
+            (Callee::Method { .. }, Some(spelling)) => spelling.clone(),
+            _ => format!("`{}`", call.spelling),
+        };
+        Step { frame: self.entered(frame, call, place), name: spelling, span: call.span }
+    }
+
+    /// REQ-CLEAN-0052, BUG-0229: the body at `place`, entered by `call` from
+    /// `frame`. A generic verb, also one called with its type arguments written
+    /// (`consume[Node](...)`), is entered with the type arguments of the call,
+    /// read in the substitution of `frame`, so that a `dat` parameter of type
+    /// `T` called with `T` as the contract's type ends an owner of that type;
+    /// any other body is entered as it is.
+    fn entered(&self, frame: &Frame, call: &Call, place: BodyPlace) -> Frame {
+        let parameters = &self.body(place).parameters;
+        if parameters.is_empty() || call.arguments.is_empty() {
+            return Frame::plain(place);
+        }
+        let arguments = call.arguments.iter().map(|one| frame.read(one)).collect::<Vec<_>>();
+        let substitution =
+            TypeSubstitution::for_type(&call.spelling, parameters, &arguments, call.span)
+                .expect("a call that was accepted gives every type parameter its argument");
+        Frame { place, arguments, substitution: Some(substitution) }
+    }
+}
+
+/// The type arguments of `type_name` for the `parameters` of its declaration.
+pub(super) fn substitution_of(
+    type_name: &TypeName,
+    parameters: &[GenericParam],
+) -> TypeSubstitution {
+    TypeSubstitution::for_type(&type_name.name, parameters, &type_name.arguments, type_name.span)
+        .expect("a type that was accepted gives every type parameter its argument")
+}

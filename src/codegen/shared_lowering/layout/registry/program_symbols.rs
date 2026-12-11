@@ -9,7 +9,7 @@ pub(super) fn collect_drop_symbols(
         .declarations
         .iter()
         .filter_map(|declaration| match declaration {
-            TopLevelDecl::Perform(perform) if perform.role_name == "Drop" => {
+            TopLevelDecl::Perform(perform) if perform.is_drop_contract() => {
                 let symbol_target = perform.target.stable_symbol_name();
                 let symbol_namespace =
                     perform.module_import_namespace.as_deref().unwrap_or(namespace);

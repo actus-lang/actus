@@ -123,7 +123,7 @@ impl Analyzer {
             (Some(target), Some(ReceiverCallTarget::Performed(type_name))) => {
                 canonical_type_name(type_name) == target
             }
-            (Some(_), Some(ReceiverCallTarget::Bound | ReceiverCallTarget::Dynamic)) => true,
+            (Some(_), Some(ReceiverCallTarget::Bound(_) | ReceiverCallTarget::Dynamic)) => true,
         }
     }
 

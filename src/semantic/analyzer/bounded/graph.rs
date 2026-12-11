@@ -295,7 +295,7 @@ pub(super) fn call_graph(program: &Program, names: &CallNames) -> CallGraph {
     resolve_method_edges(unresolved_call_graph(program, names))
 }
 
-fn unresolved_call_graph(program: &Program, names: &CallNames) -> CallGraph {
+pub(super) fn unresolved_call_graph(program: &Program, names: &CallNames) -> CallGraph {
     let mut graph = HashMap::new();
     for declaration in &program.declarations {
         match declaration {

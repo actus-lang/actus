@@ -167,3 +167,28 @@ tests, examples, documentation, standard library or downstream application chang
 Before this note the parameter was looked for by name among the parameters of
 the verb that is called: `zeroed[Option[U]]()` in `free[U]` was taken for an
 instance of `zeroed[T]` with the type `U`, which the build then did not know.
+
+### 2026-12-10: the instances of a generic verb come to an end
+
+```actus
+verb grow[T](dat value: T, abs n: Int) {
+    if n > 0 {
+        grow(value: dat Box[T] { item: value, }, n: abs n - 1);
+        return;
+    }
+}
+```
+
+A generic verb is one action for each type that its participants have
+(REQ-CG-0035). `grow[Int]` calls `grow[Box[Int]]`, which calls
+`grow[Box[Box[Int]]]`: a program has a fixed number of actions, and this one
+would need one more for each of them. `actus check` accepted it and the build
+did not end.
+
+- [REQ-TYPE-0037] A call in a generic verb that gives the verb it calls a type
+  that holds a type parameter of its own verb, and that is reached again for
+  the type that it gives, is `E1171`. A type parameter that is given on
+  unchanged, a type of no parameter and a chain of calls that does not come
+  back are accepted, and so is a verb that the program never calls.
+
+Newly rejected are programs whose build did not end.

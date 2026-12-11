@@ -18,7 +18,7 @@ impl Analyzer {
             // the branch releases it by its active variant (ADR-0125).
             if matches!(pattern, Pattern::Wildcard { .. })
                 && let Some(type_name) = self.binding_type_names.get(&binding_index).cloned()
-                && self.type_holds_resource(&type_name)
+                && self.type_owns_released_resource(&type_name)
             {
                 self.register_payload_cleanup(
                     binding_index,
@@ -122,7 +122,7 @@ impl Analyzer {
     ) {
         for (index, (binding, ty)) in bindings.iter().zip(types).enumerate() {
             let ty = substitution.map(|substitution| substitution.apply(&ty)).unwrap_or(ty);
-            if binding.name == "_" && is_owned_payload_type(self, &ty.name) {
+            if binding.name == "_" && self.type_owns_released_resource(&ty) {
                 self.register_payload_cleanup(
                     binding_index,
                     enum_name.to_owned(),
@@ -149,7 +149,7 @@ impl Analyzer {
             let field_type = substitution
                 .map(|substitution| substitution.apply(&field.ty))
                 .unwrap_or_else(|| field.ty.clone());
-            if pattern.binding.name == "_" && is_owned_payload_type(self, &field_type.name) {
+            if pattern.binding.name == "_" && self.type_owns_released_resource(&field_type) {
                 self.register_payload_cleanup(
                     binding_index,
                     enum_name.to_owned(),
@@ -157,17 +157,6 @@ impl Analyzer {
                     field.name.clone(),
                 );
             }
-        }
-    }
-}
-
-fn is_owned_payload_type(analyzer: &Analyzer, type_name: &str) -> bool {
-    match crate::ast::lookup_builtin_type(type_name) {
-        Some(crate::ast::BuiltinType::Int | crate::ast::BuiltinType::Bool) => false,
-        Some(_) => true,
-        None => {
-            analyzer.struct_types.contains_key(type_name)
-                || analyzer.enum_types.contains_key(type_name)
         }
     }
 }

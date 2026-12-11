@@ -70,7 +70,7 @@ impl CallNames {
                 ReceiverCallTarget::Performed(type_name) => {
                     ResolvedTarget::Performed(role_key(&type_name.name).to_owned())
                 }
-                ReceiverCallTarget::Bound | ReceiverCallTarget::Dynamic => {
+                ReceiverCallTarget::Bound(_) | ReceiverCallTarget::Dynamic => {
                     ResolvedTarget::Dispatched
                 }
             };

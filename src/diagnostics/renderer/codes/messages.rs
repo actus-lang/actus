@@ -215,8 +215,19 @@ fn ownership_contract_message(kind: &SemanticErrorKind) -> Option<String> {
         SemanticErrorKind::BoundedBudgetExceeded { dimension, limit, required } => {
             bounded_budget_message(dimension, *limit, required)
         }
+        SemanticErrorKind::EndlessInstances(error) => endless_instances_message(error),
         _ => return role_contract_message(kind),
     })
+}
+
+/// A call whose instances of a generic verb have no end (REQ-TYPE-0037).
+fn endless_instances_message(error: &crate::semantic::EndlessInstances) -> String {
+    let crate::semantic::EndlessInstances { verb, type_name, parameter } = error;
+    format!(
+        "this call gives `{verb}` the type `{type_name}`, which holds the type parameter \
+         `{parameter}`, and `{verb}` leads to this call again: each call would make one more \
+         instance of the verb, for a larger type, without end"
+    )
 }
 
 /// The contract of a role method: what its implementation preserves from the role's declaration,

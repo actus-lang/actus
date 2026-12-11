@@ -120,8 +120,7 @@ method by (role `DeclarationId`, target type identity, method name):
   receives it;
 - **call edges**: each call, with its callee (a `DeclarationId` and type
   arguments, or a role method key for a dynamic or role-bound generic call),
-  its span, and whether the call hands a participant over (`dat`) or lends it
-  (`abs`, `ins`);
+  its spelling and its span;
 - **generic parameters** of the body;
 - **drop contracts and role implementations** the unit declares, by type
   identity and role.
@@ -133,11 +132,13 @@ contributes nothing, and its facts come from the unit that defines it.
 
 [REQ-CLEAN-0086] REQ-CLEAN-0052 holds for the whole compilation plan. After all units of a compilation plan are analysed,
 `analyze_compilation_plan` merges their `UnitFacts` and runs the
-REQ-CLEAN-0052 search once over the merged graph. A role-method edge expands
-to every implementation of that role in the program (every unit); a generic
+REQ-CLEAN-0052 search once over the merged graph. The edge of a `dynamic` call
+expands to every implementation of the role in the program (every unit); a generic
 edge is entered with its type arguments, read through the caller's own
 substitution, as in bug #229 part 1. The search is the existing one, re-keyed
-from strings to identities.
+from strings to identities. A method of the role that bounds a type parameter
+is the one of the type that the verb is given; only a `dynamic` receiver reaches
+every implementation.
 
 [REQ-DIAG-0026] `E1157` is reported in the unit and at the span of the drop contract
 where today's check reports it (the place in the contract that starts the
@@ -264,3 +265,18 @@ test of its accepted counterpart.
 - **Comparison only.** Rust does not check drop reentry; it allows a `Drop`
   impl to recurse and overflow. That is a comparison, not a reason: the model
   says an ending must end.
+
+## 2026-12-10: the drop contracts are implemented
+
+REQ-MOD-0022, REQ-CLEAN-0086, REQ-DIAG-0026 and REQ-MOD-0023 are implemented:
+`UnitFacts` and the search are in `src/semantic/program_facts/`. Two things
+differ from the plan above.
+
+- A call's facts do not say whether it hands a participant over. The search
+  does not need it: an owner that is handed over ends in the body that
+  receives it, and that body lists the release.
+- Inside one unit a call of a role method keeps the edges it had, to every
+  method of that name which the unit performs. Across units it reaches the
+  methods of its role, by identity.
+
+REQ-EFF-0006 is not implemented yet.

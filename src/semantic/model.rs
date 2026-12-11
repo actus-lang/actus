@@ -107,8 +107,8 @@ pub struct GenericInstance {
 pub enum ReceiverCallTarget {
     /// The method of a `perform` for this type of the receiver.
     Performed(TypeName),
-    /// The method of the role that bounds a generic receiver.
-    Bound,
+    /// The method of the role that bounds a receiver of this generic type.
+    Bound(TypeName),
     /// The method of the role of a `dynamic` receiver.
     Dynamic,
 }
@@ -121,6 +121,8 @@ pub struct ReceiverCallFact {
     pub span: SourceSpan,
     pub callee: String,
     pub target: ReceiverCallTarget,
+    /// The role whose method it is, as the unit names the role.
+    pub role: String,
 }
 
 /// A call `name(self: ROLE x, ...)` that resolved to the plain verb `name`,
@@ -260,4 +262,6 @@ pub struct SemanticModel {
     /// The calls `name(self: ROLE x, ...)` that resolved to a plain verb by
     /// the type of their `self` argument (REQ-TYPE-0012).
     pub verb_receiver_calls: Vec<VerbReceiverCall>,
+    /// What the checks of the whole program read about this unit (ADR-0149).
+    pub unit_facts: super::program_facts::UnitFacts,
 }

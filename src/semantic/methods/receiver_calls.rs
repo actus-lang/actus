@@ -11,9 +11,19 @@ enum ReceiverMethodKind {
     /// The method of a `perform` for the type of the receiver.
     Performed { target: String, role: String, type_name: TypeName },
     /// The method of the role that bounds a generic receiver.
-    Bound,
+    Bound { role: String, type_name: TypeName },
     /// The method of the role of a `dynamic` receiver.
     Dynamic { role: String },
+}
+
+impl ReceiverMethodKind {
+    fn role(&self) -> &str {
+        match self {
+            Self::Performed { role, .. } | Self::Bound { role, .. } | Self::Dynamic { role } => {
+                role
+            }
+        }
+    }
 }
 
 struct ReceiverMethod {
@@ -52,7 +62,7 @@ impl Analyzer {
             ReceiverMethodKind::Dynamic { role } => {
                 self.mark_dynamic_role_performances(role, callee);
             }
-            ReceiverMethodKind::Bound => {}
+            ReceiverMethodKind::Bound { .. } => {}
         }
         let target = receiver_call_target(&method.kind);
         Some(self.visit_call_with_signature(
@@ -143,7 +153,10 @@ impl Analyzer {
                 .filter_map(|role| Some((role, self.role_method(role, callee)?)))
                 .map(|(role, method)| ReceiverMethod {
                     description: format!("role `{role}` that bounds `{actual}`"),
-                    kind: ReceiverMethodKind::Bound,
+                    kind: ReceiverMethodKind::Bound {
+                        role: role.clone(),
+                        type_name: type_name.clone(),
+                    },
                     signature: receiver_signature(&method, type_name),
                 })
                 .collect();
@@ -247,6 +260,7 @@ impl Analyzer {
             span,
             callee: callee.to_owned(),
             target: receiver_call_target(&method.kind),
+            role: method.kind.role().to_owned(),
         });
     }
 }
@@ -258,7 +272,7 @@ fn receiver_call_target(kind: &ReceiverMethodKind) -> ReceiverCallTarget {
         ReceiverMethodKind::Performed { type_name, .. } => {
             ReceiverCallTarget::Performed(type_name.clone())
         }
-        ReceiverMethodKind::Bound => ReceiverCallTarget::Bound,
+        ReceiverMethodKind::Bound { type_name, .. } => ReceiverCallTarget::Bound(type_name.clone()),
         ReceiverMethodKind::Dynamic { .. } => ReceiverCallTarget::Dynamic,
     }
 }

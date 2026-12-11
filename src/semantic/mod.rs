@@ -32,6 +32,7 @@ mod parentheses;
 mod patterns;
 mod pending_loans;
 mod print_validation;
+mod program_facts;
 mod repr;
 mod roles;
 mod scopes;
@@ -62,9 +63,9 @@ pub use cleanup::{
 pub(crate) use dotted_calls::{dotted_call_reached_analysis, report_dotted_calls};
 pub use errors::{
     ArenaHolderError, BranchConstruct, ConsoleFormRewrite, ConstantError, DottedCallRewrite,
-    DuplicatePerformance, EscapingFieldView, FreshViewOwner, LocalArenaEscape, PackLayoutError,
-    RealtimeError, RoleMethodError, ScalarViewTypeError, SemanticError, SemanticErrorKind,
-    UnhandledCarrier, UnhandledValue, UnusedBinding, ValueFieldMove,
+    DuplicatePerformance, EndlessInstances, EscapingFieldView, FreshViewOwner, LocalArenaEscape,
+    PackLayoutError, RealtimeError, RoleMethodError, ScalarViewTypeError, SemanticError,
+    SemanticErrorKind, UnhandledCarrier, UnhandledValue, UnusedBinding, ValueFieldMove,
 };
 pub use facts::{
     BindingFact, DeclarationFact, FactsUnavailable, IndexedTypeFact, PackFact, PackFieldFact,
@@ -86,6 +87,8 @@ pub use model::{
     ReceiverCallFact, ReceiverCallTarget, SemanticModel, SerializationContract, VerbReceiverCall,
 };
 pub(crate) use name_suggestion::closest_name;
+pub use program_facts::UnitFacts;
+pub(crate) use program_facts::check_program;
 pub use stack_limit::validate_stack_limit_backend_target;
 pub use state::{AccessState, OwnershipState, ResourceState};
 pub use target_filter::{filter_program_for_target, filter_program_for_target_checked};

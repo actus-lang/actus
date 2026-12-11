@@ -58,6 +58,8 @@ mod drop;
 mod dynamic;
 #[path = "semantic/element_reads.rs"]
 mod element_reads;
+#[path = "semantic/endless_instances.rs"]
+mod endless_instances;
 #[path = "semantic/enum_payload_moves.rs"]
 mod enum_payload_moves;
 #[path = "semantic/enum_redundant_wildcard.rs"]

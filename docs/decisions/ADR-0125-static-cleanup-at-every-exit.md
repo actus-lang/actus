@@ -225,7 +225,13 @@ every release the contract starts: it is rejected with `E1157` when the
 release walk of an owner that ends inside it, or inside a verb it reaches on
 the resolved call graph, or inside the drop contract of such an owner's
 parts, holds a value of the contract's own type, as the value itself, an
-owned field, an enum payload, an array element or a type argument.
+owned field, an enum payload or an array element.
+
+[REQ-CLEAN-0092] The release of a value ends what the value holds: a struct its
+owned fields, an enum the payloads of its variants, and a type of the language,
+such as an array or an `Option`, its type arguments. It ends nothing that a
+view in it observes, and no type argument of a struct or an enum that none of
+its fields or payloads has the type of.
 
 A contract releases the resources it is responsible for in place.
 

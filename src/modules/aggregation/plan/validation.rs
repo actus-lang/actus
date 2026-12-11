@@ -82,15 +82,25 @@ pub(crate) fn analyze_compilation_plan(
         crate::semantic::validate_stack_limit_backend_target(&targeted, target, backend)
             .map_err(|error| ModuleError::Semantic(Box::new(error)))?;
         if index != 0 {
-            let contextual = super::performance_context::program_with_performance_context(
-                &targeted,
-                root_context.as_ref().expect("object plan has a root unit"),
-            );
-            validate_program(&contextual)?;
             programs.push(AnalyzedProgram { written: unit.program().clone(), targeted, model });
         }
     }
+    validate_whole_program(&programs)?;
+    for imported in &programs[1..] {
+        let contextual = super::performance_context::program_with_performance_context(
+            &imported.targeted,
+            root_context.as_ref().expect("object plan has a root unit"),
+        );
+        validate_program(&contextual)?;
+    }
     Ok(AnalyzedPlan { programs })
+}
+
+/// ADR-0149: the checks that read every unit of the plan together.
+/// REQ-CLEAN-0086
+fn validate_whole_program(programs: &[AnalyzedProgram]) -> Result<(), ModuleError> {
+    let facts = programs.iter().map(|program| &program.model.unit_facts);
+    crate::semantic::check_program(facts).map_err(|error| ModuleError::Semantic(Box::new(error)))
 }
 
 fn filter_program(program: &Program, target: &TargetSpec) -> Result<Program, ModuleError> {

@@ -388,15 +388,12 @@ erg other: shapes::T = shapes::make(); } }";
 }
 
 /// `Node` has a drop contract that runs `BODY`. `consume` releases the `T` it receives, `pass`
-/// hands it on to `consume`, `boxed` puts it in a `Box[T]` that it releases, `grow` hands it on
-/// to itself inside a `Box[T]`, `spawn` makes and releases a `Node` whatever its `T`, `again`
+/// hands it on to `consume`, `boxed` puts it in a `Box[T]` that it releases, `spawn` makes and releases a `Node` whatever its `T`, `again`
 /// hands a new `Node` to `consume`, and `look` and `mend` borrow their `T`.
 const GENERIC_REENTRY: &str = "struct Node { id: Int, } struct Tag { n: Int, } \
 struct Box[U] { item: U, } verb consume[T](dat x: T) { } \
 verb pass[T](dat x: T) { consume[T](x: dat x); } \
 verb boxed[T](dat x: T) { erg b = Box[T] { item: x, }; } \
-verb grow[T](dat x: T, abs depth: Int) { if depth > 0 { \
-grow[Box[T]](x: dat Box[T] { item: x, }, depth: abs depth - 1); } else { consume[T](x: dat x); } } \
 verb spawn[T](abs x: T) { erg n = Node { id: 3, }; } \
 verb again(abs id: Int) { consume[Node](x: dat Node { id: id, }); } \
 verb look[T](abs x: T) { } verb mend[T](ins x: T) { } \
@@ -416,7 +413,6 @@ fn rejects_a_drop_contract_that_hands_its_own_type_to_a_generic_verb() {
         ("again(id: abs self.id);", "again"),
         ("pass[Node](x: dat Node { id: 2, });", "pass"),
         ("boxed[Node](x: dat Node { id: 2, });", "boxed"),
-        ("grow[Node](x: dat Node { id: 2, }, depth: abs 2);", "grow"),
         ("consume[Box[Node]](x: dat Box[Node] { item: Node { id: 2, }, });", "consume"),
         ("spawn[Int](x: abs 1);", "spawn"),
     ] {
@@ -434,9 +430,33 @@ that owner's release runs the same drop contract again, so the cleanup never end
     }
 }
 
+/// A generic verb ends the `T` it is handed when a branch does not name it, or when it is inside
+/// a value that no binding receives, so a drop contract that hands it an owner of its own type
+/// runs itself again. The check is made with the verb as it is declared, where `T` may be a
+/// resource.
+///
+/// REQ-CLEAN-0052, BUG-0229
+#[test]
+fn rejects_a_drop_contract_whose_owner_a_generic_verb_does_not_name() {
+    let verbs = "verb skip[T](dat x: Option[T]) { case dat x { _ => { }, }; } \
+verb part[T](dat x: Option[T]) -> Int { return case dat x { Option.Some(_) => 1, Option.None => 0, }; } \
+struct Kept[U] { item: U, n: Int, } \
+verb keep[T](dat x: T) -> Kept[T] { return Kept[T] { item: x, n: 1, }; } \
+verb read[T](dat x: T) -> Int { return keep(x: dat x).n; }";
+    for (body, callee) in [
+        ("skip[Node](x: dat Option[Node].Some(Node { id: 2, }));", "skip"),
+        ("println(int: part[Node](x: dat Option[Node].Some(Node { id: 2, })));", "part"),
+        ("println(int: read[Node](x: dat Node { id: 2, }));", "read"),
+    ] {
+        let source = format!("{verbs} {}", GENERIC_REENTRY.replace("BODY", body));
+        let error = analyze_source(&source).expect_err(body);
+        let message = actus::diagnostics::render_semantic_error(&source, &error);
+        assert!(message.contains(&format!("of `Node` through `{callee}`")), "{body}: {message}");
+    }
+}
+
 /// Lending `self` to a generic verb with `abs` or `ins`, and handing a generic verb an owner of
-/// another type, releases no `Node`, so the contract is accepted; the search of a generic verb
-/// that calls itself with its argument wrapped in a `Box` ends.
+/// another type, releases no `Node`, so the contract is accepted.
 ///
 /// REQ-CLEAN-0052, BUG-0229
 #[test]
@@ -446,7 +466,6 @@ fn accepts_a_drop_contract_that_lends_self_to_a_generic_verb() {
         "look(x: abs self); mend(x: ins self);",
         "consume[Tag](x: dat Tag { n: self.id, }); pass[Tag](x: dat Tag { n: 1, });",
         "boxed[Tag](x: dat Tag { n: 2, }); consume[Box[Tag]](x: dat Box[Tag] { item: Tag { n: 3, }, });",
-        "grow[Tag](x: dat Tag { n: 1, }, depth: abs 2);",
     ] {
         analyze_source(&GENERIC_REENTRY.replace("BODY", body))
             .unwrap_or_else(|error| panic!("{body}: {error:?}"));
@@ -477,4 +496,77 @@ verb renewed[X](ins t: X, dat v: X) {{ t = v; }}",
         );
     }
     reentry("self.id = 2;").expect("a field of `self` may be given a new value");
+}
+
+/// The release of a value ends what the value holds, and nothing else that its type names: not a
+/// type argument that no field has the type of, and not what a view in it observes.
+///
+/// REQ-CLEAN-0092
+#[test]
+fn a_value_that_only_names_the_type_of_the_contract_does_not_end_one() {
+    let types = "struct Handle[U] { erg slot: Buffer, } struct Own[U] { erg item: U, } \
+struct Holder { erg node: Node, } enum Found { At(abs Holder), Made(Buffer), } ";
+    for (body, ends) in [
+        ("erg h = Handle[Node] { slot: Buffer[1], };", false),
+        ("erg f = Found.Made(Buffer[2]);", false),
+        ("erg h = Handle[Own[Node]] { slot: Buffer[1], };", false),
+        ("erg o = Own[Node] { item: Node { id: 1, }, };", true),
+        ("erg o = Option[Own[Node]].None; drop(o);", true),
+    ] {
+        let source = format!("{types}{}", GENERIC_REENTRY.replace("BODY", body));
+        match analyze_source(&source) {
+            Ok(_) => assert!(!ends, "{body}"),
+            Err(error) => {
+                assert!(ends, "{body}: {error:?}");
+                assert!(
+                    matches!(error.kind, SemanticErrorKind::ReenteredDropContract(..)),
+                    "{error:?}"
+                );
+            }
+        }
+    }
+}
+
+/// A generic verb that calls a method of its type parameter calls the one of the type it is
+/// given, and an owner may go round the type parameters of a verb that calls itself any number of
+/// times.
+///
+/// REQ-CLEAN-0052, REQ-CLEAN-0086
+#[test]
+fn a_generic_verb_is_followed_with_the_types_it_is_given() {
+    let verbs = "role Run { verb run(abs self: Self) -> Int; } \
+perform Run for Tag { verb run(abs self: Tag) -> Int { return self.n; } } \
+perform Run for Node { verb run(abs self: Node) -> Int { erg z = Node { id: 2, }; return z.id; } } \
+verb go[T: Run](abs x: T) -> Int { return run(self: abs x); } verb end[A](abs n: Int) {} \
+struct X { n: Int, } struct Y { n: Int, } verb made[T]() { erg o = Option[T].None; drop(o); } \
+verb turn[A, B, C](abs n: Int) { if n > 0 { turn[B, C, A](n: abs n - 1); } else { made[A](); } } ";
+    for (body, ends) in [
+        ("erg tag = Tag { n: 7, }; println(int: go(x: abs tag));", false),
+        ("println(int: go(x: abs self));", true),
+        ("turn[X, Y, Tag](n: abs 2);", false),
+        ("turn[X, Y, Node](n: abs 2);", true),
+        ("turn[X, Node, Y](n: abs 2);", true),
+    ] {
+        let source = format!("{verbs}{}", GENERIC_REENTRY.replace("BODY", body));
+        assert_eq!(analyze_source(&source).is_err(), ends, "{body}");
+    }
+}
+
+/// Every call that a contract can make is followed, wherever in a statement it stands.
+///
+/// REQ-CLEAN-0052
+#[test]
+fn rejects_a_drop_contract_that_reaches_a_call_anywhere_in_a_statement() {
+    let verbs = "verb churn() -> Int { erg n = Node { id: 2, }; return n.id; } ";
+    for body in [
+        "if self.id == 1 {} else if self.id == 2 { churn(); }",
+        "if self.id == 1 {} else if churn() == 2 {}",
+        "case self.id { 1 if churn() == 2 => {}, _ => {}, };",
+        "erg b = Buffer[churn()];",
+        "erg xs = Array[Int, 3](); xs[churn() as u32] = 1;",
+    ] {
+        let source = format!("{verbs}{}", GENERIC_REENTRY.replace("BODY", body));
+        let error = analyze_source(&source).expect_err(body);
+        assert!(matches!(&error.kind, SemanticErrorKind::ReenteredDropContract(..)), "{error:?}");
+    }
 }
