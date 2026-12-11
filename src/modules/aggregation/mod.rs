@@ -35,7 +35,7 @@ pub use plan::{
     ModuleCompilationPlan, build_compilation_plan, build_compilation_plan_with_overlays,
     build_test_compilation_plan,
 };
-pub(crate) use registry::DeclarationRegistry;
+pub(crate) use registry::{DeclarationRegistry, ROOT_MODULE_PATH};
 pub(crate) use scope::validate_plan_scopes;
 pub use types::{
     DuplicateDeclaration, ExportedSymbol, ModuleError, ModuleExports, ModuleLocation,

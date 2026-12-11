@@ -304,7 +304,11 @@ for good by D5 and D7 together.
   diagnostics is its bare name when the build holds exactly one struct, enum,
   pack or role of that name, and `<module path>::<name>` for each of them when
   two or more do. The program's own types (its root module) and a copy of a
-  declaration into the program keep their bare name. Two spellings of one
+  declaration into the program keep their bare name. (2026-12-10: a type with
+  the name of a type of the language, such as `Buffer` or `Option`, is
+  always named by its module path, `<root>` for the program, because it is
+  another type than the one the language declares; a message leaves `<root>::`
+  out.) Two spellings of one
   declaration, a binding, an alias or a facade, are one spelling. Plan
   annotation writes this spelling into the declaration and into every use:
   field, payload, parameter, return and binding types, casts, generic

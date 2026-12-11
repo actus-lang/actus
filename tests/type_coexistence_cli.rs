@@ -243,3 +243,26 @@ fn one_type_performing_two_roles_of_one_name_has_a_vtable_for_each() {
     assert_eq!(run_everywhere(&root), 11 + 21);
     let _ = fs::remove_dir_all(root);
 }
+
+/// A type with the name of a type of the language is a type of its own: the program and a module
+/// may declare one beside the language's, and a message names each as it is written.
+///
+/// REQ-TYPE-0026, REQ-TYPE-0027
+#[test]
+fn a_type_with_the_name_of_a_language_type_is_a_type_of_its_own() {
+    let home = "\"\"\"Doc.\"\"\"\nopen struct Item {\n    \"\"\"Doc.\"\"\"\n    n: Int,\n}\n\n\"\"\"Doc.\"\"\"\nverb made(erg n: Int) -> Option[Item] {\n    return Option[Item].Some(Item { n: n });\n}\n\n\"\"\"Doc.\"\"\"\nopen verb number(erg n: Int) -> Int {\n    erg item = made(n: n);\n    return case dat item {\n        Option.Some(found) => found.n,\n        Option.None => 0,\n    };\n}\n";
+    let work = "\"\"\"Doc.\"\"\"\nopen struct Buffer {\n    \"\"\"Doc.\"\"\"\n    width: Int,\n}\n\n\"\"\"Doc.\"\"\"\nopen verb buffer(erg n: Int) -> Buffer {\n    return Buffer { width: n };\n}\n";
+    let main = "import wire_home;\nimport wire_work;\n\n\"\"\"Doc.\"\"\"\nenum Option[T] {\n    \"\"\"Doc.\"\"\"\n    Yes(T, Int),\n    \"\"\"Doc.\"\"\"\n    No,\n}\n\n\"\"\"Doc.\"\"\"\nstruct Arena {\n    \"\"\"Doc.\"\"\"\n    size: Int,\n}\n\n\"\"\"Doc.\"\"\"\nverb main() -> Int {\n    erg choice = Option[Int].Yes(3, 10);\n    erg arena = Arena { size: 20 };\n    erg buffer = wire_work::buffer(n: 100);\n    erg sum = case choice {\n        Option.Yes(one, two) => one + two,\n        Option.No => 0,\n    };\n    return sum + arena.size + buffer.width + wire_home::number(n: 4);\n}\n";
+    let root = project(main, home, work);
+    assert_eq!(run_everywhere(&root), 137);
+    let _ = fs::remove_dir_all(root);
+    let mixed = "import wire_work;\n\n\"\"\"Doc.\"\"\"\nstruct Buffer {\n    \"\"\"Doc.\"\"\"\n    size: Int,\n}\n\n\"\"\"Doc.\"\"\"\nverb main() -> Int {\n    erg mixed: Buffer = wire_work::buffer(n: 2);\n    return mixed.size;\n}\n";
+    let root = project(mixed, home, work);
+    let stderr = rejected(&root);
+    assert!(
+        stderr.contains("error[E1027]")
+            && stderr.contains("expected `Buffer`, found `wire_work::Buffer`"),
+        "{stderr}"
+    );
+    let _ = fs::remove_dir_all(root);
+}
