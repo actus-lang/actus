@@ -398,5 +398,13 @@ part that uses the owner.
   `if c { if d { x = 1; } x + 1 } else { 2 }`. It was a syntax error, `E0003`.
 - An arm is lowered as a block, so a `?` may stand in a conditional, a loop or
   an `if` statement inside it (REQ-TYPE-0010), and in the length of a buffer.
+- An `else if` without a last `else`, or with an arm that does not leave, does
+  not leave (REQ-OWN-0013). `if a { } else if b { return; } else { drop(p); }`
+  was accepted because the whole `else` was taken to leave: `p` was released
+  twice on its last path. The same chain with a move in its first branch leaked
+  on another. Both are `E1061`, as the same `if` in an `else` block is.
+- `erg x = if c { return 1; } else { return 2; };` hands `x` nothing, so
+  nothing is released. It passed `check` and did not build.
 
-Newly accepted are such arms.
+Newly accepted are the first, the second and the last; newly rejected are
+chains whose paths leave an owner in two states.

@@ -13,6 +13,12 @@ impl Analyzer {
             self.binding_type_names.insert(binding_index, type_name);
             return;
         }
+        if initializer.arms_always_leave() {
+            // No arm hands the binding a value, so it holds none and nothing is released.
+            let nothing = TypeName::builtin("Void", Vec::new(), None, span);
+            self.binding_type_names.insert(binding_index, nothing);
+            return;
+        }
         let Some(type_name) = self.expression_type_name(initializer) else { return };
         let Some(type_name) = super::super::calls::parse_type_name_key(&type_name, span) else {
             return;

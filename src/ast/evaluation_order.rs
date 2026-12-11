@@ -267,6 +267,49 @@ impl Block {
     }
 }
 
+impl Block {
+    /// Whether the block leaves the verb or the loop it stands in on every
+    /// path, so that nothing after it runs: it ends with a `return`, a
+    /// `break` or a `continue`, or with an `if` whose branches all do.
+    pub fn always_leaves(&self) -> bool {
+        match self.statements.last() {
+            Some(Stmt::Return { .. } | Stmt::Break { .. } | Stmt::Continue { .. }) => true,
+            Some(Stmt::If { then_branch, else_branch, .. }) => {
+                then_branch.always_leaves()
+                    && else_branch.as_ref().is_some_and(IfBranch::always_leaves)
+            }
+            _ => false,
+        }
+    }
+}
+
+impl IfBranch {
+    /// [`Block::always_leaves`] for the `else` of an `if`.
+    pub fn always_leaves(&self) -> bool {
+        match self {
+            Self::Block(block) => block.always_leaves(),
+            Self::ElseIf(nested) => nested.arms_always_leave(),
+        }
+    }
+}
+
+impl Expr {
+    /// Whether the expression is a conditional value that yields none: each
+    /// of its arms leaves the verb or the loop.
+    pub fn arms_always_leave(&self) -> bool {
+        match self {
+            Self::If { then_branch, else_branch, .. } => {
+                then_branch.always_leaves()
+                    && else_branch.as_ref().is_some_and(IfBranch::always_leaves)
+            }
+            Self::Case { branches, .. } => branches.iter().all(
+                |branch| matches!(&branch.body, CaseBody::Block(block) if block.always_leaves()),
+            ),
+            _ => false,
+        }
+    }
+}
+
 fn branch_may_leave(branch: &IfBranch) -> bool {
     match branch {
         IfBranch::Block(block) => block.may_leave(),

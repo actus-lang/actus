@@ -1,6 +1,5 @@
 use crate::ast::{
-    BinaryOp, CaseBody, EnumPayload, Expr, IfBranch, PrimitiveType, Stmt, TypeName, UnaryOp,
-    primitive_type,
+    BinaryOp, CaseBody, EnumPayload, Expr, PrimitiveType, Stmt, TypeName, UnaryOp, primitive_type,
 };
 use crate::lexer::SourceSpan;
 
@@ -380,10 +379,15 @@ impl Analyzer {
         field: &str,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        self.validate_field_access(object, field, span)?;
-        self.visit_field_read_object(object)?;
-        self.ensure_indexed_path_readable(object)?;
-        self.ensure_field_access_readable(object, field, span)
+        // The type that the field is expected to have is not the type of the value it is read from.
+        let expected = self.expected_expression_type.take();
+        let result = self
+            .validate_field_access(object, field, span)
+            .and_then(|()| self.visit_field_read_object(object))
+            .and_then(|()| self.ensure_indexed_path_readable(object))
+            .and_then(|()| self.ensure_field_access_readable(object, field, span));
+        self.expected_expression_type = expected;
+        result
     }
 
     /// REQ-TYPE-0035: an integer literal in the subject fits its type.
@@ -466,7 +470,7 @@ impl Analyzer {
 pub(crate) fn case_branch_type(analyzer: &Analyzer, body: &CaseBody) -> Option<String> {
     match body {
         CaseBody::Expression(expression) => analyzer.expression_type_name(expression),
-        CaseBody::Block(block) if block_diverges(block) => None,
+        CaseBody::Block(block) if block.always_leaves() => None,
         CaseBody::Block(block) => block_tail_type(analyzer, block),
     }
 }
@@ -477,24 +481,4 @@ fn block_tail_type(analyzer: &Analyzer, block: &crate::ast::Block) -> Option<Str
     };
     (span.end == expression_span(expression).end)
         .then(|| analyzer.expression_type_name(expression))?
-}
-
-fn block_diverges(block: &crate::ast::Block) -> bool {
-    block.statements.last().is_some_and(statement_diverges)
-}
-
-fn statement_diverges(statement: &Stmt) -> bool {
-    match statement {
-        Stmt::Return { .. } | Stmt::Break { .. } | Stmt::Continue { .. } => true,
-        Stmt::If { then_branch, else_branch, .. } => {
-            block_diverges(then_branch)
-                && else_branch.as_ref().is_some_and(|branch| match branch {
-                    IfBranch::Block(block) => block_diverges(block),
-                    IfBranch::ElseIf(expression) => {
-                        matches!(expression.as_ref(), Expr::If { .. })
-                    }
-                })
-        }
-        _ => false,
-    }
 }

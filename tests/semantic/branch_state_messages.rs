@@ -64,3 +64,39 @@ fn a_short_circuit_operand_that_moves_names_the_operator() {
         "the paths through this `&&` or `||` leave `data` in different states: still owned on one path, moved on another"
     );
 }
+
+/// An `else if` leaves when each of its paths does: one without a last `else`, and one with a
+/// branch that goes on, take part in the join with the state that they leave.
+///
+/// REQ-OWN-0013
+#[test]
+fn an_else_if_leaves_only_when_every_path_of_it_does() {
+    let outcome = |chain: &str| {
+        let source = format!(
+            "verb eat(dat b: Buffer) {{}} verb run(erg k: Int) -> Int {{ erg data = Buffer[4]; {chain} \
+             return 0; }} verb main() {{}}"
+        );
+        let (tokens, errors) = scan(&source);
+        assert!(errors.is_empty(), "unexpected lexer errors: {errors:?}");
+        match analyze(&parse(tokens).expect("source should parse")) {
+            Ok(_) => "accepted".to_owned(),
+            Err(error) => actus::diagnostics::semantic_diagnostic(&error).code().to_owned(),
+        }
+    };
+    for chain in [
+        "if k == 1 {} else if k == 2 { return 7; } else { drop(data); }",
+        "if k == 1 { eat(b: dat data); } else if k == 2 { println(int: 4); }",
+        "if k == 1 { drop(data); } else if k == 2 { return 7; }",
+        "if k == 1 {} else if k == 2 {} else if k == 3 { return 7; } else { drop(data); }",
+        "loop { if k == 1 {} else if k == 2 { break; } else { drop(data); } break; }",
+    ] {
+        assert_eq!(outcome(chain), "E1061", "{chain}");
+    }
+    for chain in [
+        "if k == 1 { drop(data); } else if k == 2 { return 7; } else { drop(data); }",
+        "if k == 1 { drop(data); return 5; } else if k == 2 { return 7; }",
+        "if k == 1 { drop(data); } else if k == 2 { return 7; } else { return 8; }",
+    ] {
+        assert_eq!(outcome(chain), "accepted", "{chain}");
+    }
+}

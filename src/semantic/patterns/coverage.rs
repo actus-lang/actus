@@ -455,10 +455,7 @@ fn if_yields_value(
 }
 
 fn case_branch_diverges(body: &CaseBody) -> bool {
-    let CaseBody::Block(block) = body else { return false };
-    block.statements.last().is_some_and(|statement| {
-        matches!(statement, Stmt::Return { .. } | Stmt::Break { .. } | Stmt::Continue { .. })
-    })
+    matches!(body, CaseBody::Block(block) if block.always_leaves())
 }
 
 fn is_plain_case_type(type_name: &str) -> bool {

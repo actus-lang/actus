@@ -69,7 +69,7 @@ impl Analyzer {
         let binding_count = initial_state.len();
         let watermark = self.next_borrow_id;
         let then_returns = self.visit_branch_block(then_branch, returning)?;
-        if then_returns || branch_diverges(then_branch) {
+        if then_returns || then_branch.always_leaves() {
             self.end_leaving_holder_borrows(watermark, then_branch.span);
         }
         let mut arm_views = self.block_tail_view_origins(then_branch);
@@ -93,7 +93,7 @@ impl Analyzer {
             }
             None => false,
         };
-        if else_returns || else_branch.is_some_and(|branch| else_branch_diverges(self, branch)) {
+        if else_returns || else_branch.is_some_and(IfBranch::always_leaves) {
             self.end_leaving_holder_borrows(watermark, else_span);
         }
         self.record_conditional_views(expression_span(expression), arm_views);
@@ -226,7 +226,7 @@ impl Analyzer {
         {
             self.consume_value_tail(expression, *span, OwnershipCause::BlockValue)?;
         }
-        let leaves = returning && (nested || !branch_diverges(block));
+        let leaves = returning && (nested || !block.always_leaves());
         if leaves && !nested {
             self.plan_return_unwind(block.span);
         }
@@ -258,9 +258,8 @@ impl Analyzer {
         else_branch: Option<&IfBranch>,
         expression: &Expr,
     ) -> Result<(), SemanticError> {
-        let then_diverges = then_returns || branch_diverges(then_branch);
-        let else_diverges =
-            else_returns || else_branch.is_some_and(|branch| else_branch_diverges(self, branch));
+        let then_diverges = then_returns || then_branch.always_leaves();
+        let else_diverges = else_returns || else_branch.is_some_and(IfBranch::always_leaves);
         let joined = Transition::new(
             OwnershipEventKind::Joined,
             OwnershipCause::BranchJoin(BranchConstruct::If),
@@ -308,7 +307,7 @@ impl Analyzer {
         if then_type.is_none() && else_type.is_none() {
             // A used value needs a branch that yields one, unless every
             // branch leaves; a typed position reports it at the use site.
-            let leaves = branch_diverges(then_branch) || else_branch_diverges(self, else_branch);
+            let leaves = then_branch.always_leaves() || else_branch.always_leaves();
             if !self.discarded_expression && self.expected_expression_type.is_none() && !leaves {
                 return Err(self.if_type_mismatch("value", "Void", expression));
             }
@@ -317,10 +316,10 @@ impl Analyzer {
         if then_type == else_type {
             return Ok(());
         }
-        if then_type.is_none() && branch_diverges(then_branch) {
+        if then_type.is_none() && then_branch.always_leaves() {
             return Ok(());
         }
-        if else_type.is_none() && else_branch_diverges(self, else_branch) {
+        if else_type.is_none() && else_branch.always_leaves() {
             return Ok(());
         }
         Err(self.if_type_mismatch(
@@ -351,6 +350,12 @@ impl Analyzer {
         expression: &Expr,
     ) -> Result<(), SemanticError> {
         let Some(expected) = self.expected_expression_type.clone() else { return Ok(()) };
+        if expression.arms_always_leave() {
+            // No arm yields a value, so none disagrees with the type of the place.
+            let key = self.expression_cache_key(expression_span(expression));
+            self.if_result_types.insert(key, expected);
+            return Ok(());
+        }
         let name = canonical_type_name(&expected);
         if !matches!(primitive_type(&name), Some(PrimitiveType::Integer { .. })) {
             return Ok(());
@@ -395,33 +400,6 @@ fn block_tail_type(analyzer: &Analyzer, block: &crate::ast::Block) -> Option<Str
         return None;
     };
     (span.end == expression_span(expression).end).then(|| analyzer.arm_tail_type(expression))?
-}
-
-fn branch_diverges(block: &crate::ast::Block) -> bool {
-    block.statements.last().is_some_and(statement_diverges)
-}
-
-fn statement_diverges(statement: &Stmt) -> bool {
-    match statement {
-        Stmt::Return { .. } | Stmt::Break { .. } | Stmt::Continue { .. } => true,
-        Stmt::If { then_branch, else_branch, .. } => {
-            branch_diverges(then_branch)
-                && else_branch.as_ref().is_some_and(|branch| match branch {
-                    IfBranch::Block(block) => branch_diverges(block),
-                    IfBranch::ElseIf(expression) => {
-                        matches!(expression.as_ref(), Expr::If { .. })
-                    }
-                })
-        }
-        _ => false,
-    }
-}
-
-fn else_branch_diverges(analyzer: &Analyzer, branch: &IfBranch) -> bool {
-    match branch {
-        IfBranch::Block(block) => branch_diverges(block),
-        IfBranch::ElseIf(expression) => analyzer.expression_type_name(expression).is_none(),
-    }
 }
 
 /// The span of the `else` part of an `if`: its block or its nested `if`. An

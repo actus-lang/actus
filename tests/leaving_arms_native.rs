@@ -233,6 +233,23 @@ fn nothing_runs_after_an_arm_that_has_left() {
     }
 }
 
+/// A conditional value whose every arm leaves hands its place nothing, whatever the place is.
+///
+/// REQ-CLEAN-0091
+#[test]
+fn a_conditional_whose_every_arm_leaves_hands_nothing_over() {
+    let exits = "if c == 1 { return Ok(60); } else { return Ok(61); }";
+    for (label, body) in [
+        ("binding", format!("erg x = {exits};")),
+        ("typed", format!("erg x: Int = {exits}; println(int: x);")),
+        ("case", "erg x = case c { 1 => { return Ok(60); }, _ => { return Ok(61); }, };".to_owned()),
+        ("assigned", format!("erg x = 3; x = {exits}; println(int: x);")),
+        ("loop", "erg x = 3; loop { x = if c == 1 { return Ok(60); } else { break; }; } return Ok(x + 58);".to_owned()),
+    ] {
+        assert_run(&format!("every-{label}"), &body, "-1 60 -1 61");
+    }
+}
+
 /// A `?` stands in any statement of an arm, and the owners of the arm and of the verb are released
 /// when it leaves.
 ///
