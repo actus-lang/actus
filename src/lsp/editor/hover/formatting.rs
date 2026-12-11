@@ -228,7 +228,11 @@ pub(in crate::lsp) fn declaration_signature(
             verb_signature(verb)
         )),
         crate::ast::TopLevelDecl::ExternalVerb(verb) => Some(format!(
-            "extern verb {}{}{}",
+            "{} {}{}{}",
+            match verb.intrinsic() {
+                Some(intrinsic) => format!("meta intrinsic(\"{}\")\nverb", intrinsic.name()),
+                None => "extern verb".to_owned(),
+            },
             verb.name,
             generic_label(&verb.generic_parameters),
             external_signature(verb)

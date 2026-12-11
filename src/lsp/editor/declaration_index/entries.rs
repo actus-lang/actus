@@ -46,6 +46,17 @@ fn entry_of(declaration: &TopLevelDecl) -> Option<RawEntry> {
             value.span,
             contract_documentation(value.doc.as_deref(), value.contract.as_ref()),
         ),
+        // An imported verb is an alias; only its own module declares an intrinsic.
+        TopLevelDecl::ExternalVerb(value)
+            if value.intrinsic().is_some() && !value.module_import =>
+        {
+            (
+                value.identity?,
+                DeclarationKind::Intrinsic,
+                value.span,
+                contract_documentation(value.doc.as_deref(), value.contract.as_ref()),
+            )
+        }
         _ => return None,
     };
     let signature = declaration_signature(declaration);

@@ -37,7 +37,7 @@ C boundary depends on its type:
 | Return type | C signature |
 | --- | --- |
 | scalar (`Int`, `u8` to `u64`, `Bool`, floats) | returned directly |
-| handle (`Buffer`, `Region[T]`, `String`) | one pointer, returned directly |
+| handle (`Buffer`, `Region[T]`, `String`, `Boxed[T]`) | one pointer, returned directly |
 | `-> abs Buffer` view | the view's handle, returned directly |
 | `-> abs T` view of a struct, an enum, a pack or an array | one pointer, the address of the `T` it observes |
 | `Option[abs T]`, `Option[ins T]`, unless `T` is `Buffer` | one pointer, null for `None` |

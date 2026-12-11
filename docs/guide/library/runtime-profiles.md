@@ -23,7 +23,8 @@ supplies them.
 The hosted `std` profile provides the current providers for `std::io`,
 `std::fs`, `std::path`, `std::string`, and `std::time`. `std::wire` and
 `std::region` expose transport/provider-neutral contracts, but their target
-adapters still have explicit capability boundaries.
+adapters still have explicit capability boundaries. `std::boxed` builds for
+every target; a target support without an allocator answers `box` with `Err`.
 
 ## Profile is not hardware proof
 

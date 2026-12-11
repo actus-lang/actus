@@ -13,7 +13,7 @@ verb publication_preserves_the_previous_file() -> Int {
 ```
 
 The fault is installed by the test runner for one child process and consumed
-once at the named native filesystem phase. The normal runtime archive does not
+once at the named native phase. The normal runtime archive does not
 contain the fault control path; fault-bearing tests require the compiler's
 test-fault-injection configuration.
 
@@ -31,7 +31,9 @@ test-fault-injection configuration.
 - `parent_open_failure`: opening the destination parent for synchronization
   fails after publication;
 - `parent_sync_failure`: destination-parent synchronization fails;
-- `interrupted_publication`: the child stops after publication rename.
+- `interrupted_publication`: the child stops after publication rename;
+- `allocation_failure`: the next call of `box` gets no block
+  ([`std::boxed`](../library/boxed/README.md)).
 
 ## Constraints
 

@@ -149,8 +149,8 @@ fn completion_kind(label: &str) -> u8 {
 fn completion_detail(label: &str) -> &'static str {
     match label {
         "true" | "false" => "Actus Boolean literal",
-        "Int" | "Bool" | "Char" | "String" | "Buffer" | "Array" | "Arena" | "Option" | "Result"
-        | "Map" | "Usize" | "Void" | "f32" | "f64" => "Actus type",
+        "Int" | "Bool" | "Char" | "String" | "Buffer" | "Array" | "Arena" | "Boxed" | "Option"
+        | "Result" | "Map" | "Usize" | "Void" | "f32" | "f64" => "Actus type",
         _ => "Actus symbol",
     }
 }
@@ -352,6 +352,7 @@ fn builtin_labels() -> Vec<String> {
         "Buffer".to_owned(),
         "Array".to_owned(),
         "Arena".to_owned(),
+        "Boxed".to_owned(),
         "Option".to_owned(),
         "Result".to_owned(),
         "Map".to_owned(),

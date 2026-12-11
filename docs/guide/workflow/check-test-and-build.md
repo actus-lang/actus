@@ -348,8 +348,8 @@ Publication failure fixtures may declare one test-only fault, for example
 `meta fault("flush_failure")`. These faults require a compiler built with the
 `test-fault-injection` feature; the normal runtime archive does not contain the
 fault symbol or control path. The fault is installed by the test runner for
-one child process and is consumed once at the named native filesystem phase.
-Fault metadata is for strict publication tests only and is not an application
+one child process and is consumed once at the named native phase.
+Fault metadata is for strict tests of failures only and is not an application
 filesystem API. A normal compiler intentionally reports that a fault-bearing
 test requires `--features test-fault-injection`; this is an expected build
 boundary, not a test failure.
@@ -373,7 +373,9 @@ are not free-form labels:
 - `parent_sync_failure`: syncing the destination directory fails after the
   file publication step;
 - `interrupted_publication`: the child terminates after the publication rename,
-  so the fixture can verify post-rename crash-state recovery.
+  so the fixture can verify post-rename crash-state recovery;
+- `allocation_failure`: the next call of `box` gets no block, so the fixture can
+  verify what its `Err` path releases.
 
 For example, a test may select exactly one of these values:
 

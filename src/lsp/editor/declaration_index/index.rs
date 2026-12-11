@@ -14,10 +14,19 @@ use super::use_sites::collect_uses;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in crate::lsp) enum DeclarationKind {
     Verb,
+    /// A verb that the language performs (REQ-TYPE-0043).
+    Intrinsic,
     Struct,
     Enum,
     Pack,
     Role,
+}
+
+impl DeclarationKind {
+    /// Whether the declaration is a verb, which a call names.
+    pub(in crate::lsp) fn is_verb(self) -> bool {
+        matches!(self, Self::Verb | Self::Intrinsic)
+    }
 }
 
 /// One declaration of a package: where it is written and what names it.
@@ -134,6 +143,15 @@ impl DeclarationIndex {
         let named = |found: &&DeclarationEntry| found.name == name;
         let in_module = self.entries.values().filter(named).any(|e| e.module_path == module_path);
         in_module && self.entries.values().filter(named).any(|e| e.module_path != module_path)
+    }
+
+    /// The uses of the file `path`, each with the declaration it names.
+    pub(in crate::lsp) fn uses_in<'a>(
+        &'a self,
+        path: &Path,
+    ) -> impl Iterator<Item = (SourceSpan, &'a DeclarationEntry)> {
+        let sites = self.uses.get(path).map(Vec::as_slice).unwrap_or_default();
+        sites.iter().filter_map(|site| Some((site.span, self.entries.get(&site.id)?)))
     }
 
     /// The declaration that the place at `offset` of the file `path` names: the

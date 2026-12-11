@@ -5,7 +5,6 @@ use crate::lexer::{SourceSpan, Token, TokenKind, scan};
 use crate::parser::parse;
 use crate::project_check::OpenSources;
 
-use super::declaration_index::DeclarationKind;
 use super::documents::DocumentStore;
 use super::package_analysis::PackageAnalysis;
 use super::position::{LineIndex, LspPosition, LspRange};
@@ -99,8 +98,7 @@ fn indexed_definition(
     let index = knowledge.current.as_ref()?.declarations()?;
     let entry = index.entry(index.use_at(path, offset)?)?;
     let source = super::module_scope::source_for_path(&entry.path, overlays)?;
-    let documentation =
-        (entry.kind == DeclarationKind::Verb).then(|| entry.documentation.clone()).flatten();
+    let documentation = entry.kind.is_verb().then(|| entry.documentation.clone()).flatten();
     Some(location(&path_to_file_uri(&entry.path), &source, entry.name_span, documentation))
 }
 
