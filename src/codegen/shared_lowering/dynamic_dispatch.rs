@@ -7,7 +7,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::ast::{DispatchMode, Param, PerformDecl, Program, TopLevelDecl, VerbDecl};
+use crate::ast::{DispatchMode, Param, PerformDecl, Program, Role, TopLevelDecl, VerbDecl};
 
 use super::declarations::DeclarationInputs;
 use super::{BackendLayoutProvider, BackendPassingMode, BackendSignature, SymbolIdentity};
@@ -25,8 +25,9 @@ pub(crate) struct VtableSpec {
     pub(crate) symbol: SymbolIdentity,
     /// The performances of the role methods in the canonical slot order.
     pub(crate) slots: Vec<SymbolIdentity>,
-    /// Whether every slot takes the object by address, which a data pointer
-    /// can stand for. A receiver that is a scalar is passed by value.
+    /// Whether every method that a dynamic object takes part in, one that
+    /// observes its receiver, takes it by address, which a data pointer can
+    /// stand for. A receiver that is a scalar is passed by value.
     pub(crate) receiver_by_address: bool,
 }
 
@@ -137,9 +138,12 @@ impl DynamicDispatch {
         else {
             return;
         };
-        let receiver_by_address = slots
-            .iter()
-            .all(|performer| performer.signature.parameters.first().is_some_and(takes_one_address));
+        let observing = slots.iter().filter(|performer| {
+            performer.method.params.first().is_some_and(|receiver| receiver.role == Role::Abs)
+        });
+        let receiver_by_address = observing
+            .map(|performer| performer.signature.parameters.first())
+            .all(|receiver| receiver.is_some_and(takes_one_address));
         for (index, performer) in slots.iter().enumerate() {
             if receiver_by_address {
                 self.carriers.entry((role.to_owned(), performer.method.name.clone())).or_insert(

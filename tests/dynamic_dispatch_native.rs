@@ -247,3 +247,27 @@ fn a_dynamic_object_is_built_from_a_field_of_a_struct() {
         ),
     );
 }
+
+/// A method that a dynamic object takes no part in, one that changes its receiver, says nothing
+/// about the object.
+/// REQ-CG-0012
+#[test]
+fn a_role_with_a_method_that_changes_its_receiver_is_dynamic() {
+    assert_explicit_calls(
+        "changes",
+        "role Shape { verb area(abs self: Self) -> Int; verb grow(ins self: Self, erg n: Int); } \
+         struct Small { n: Int, } struct Wide { n: Int, b: Array[Int, 40], } \
+         perform Shape for Small { verb area(abs self: Small) -> Int { return self.n; } \
+         verb grow(ins self: Small, erg n: Int) { self.n += n; } } \
+         perform Shape for Wide { verb area(abs self: Wide) -> Int { return self.n * 100; } \
+         verb grow(ins self: Wide, erg n: Int) { self.n += n; } } ",
+        |calls| format!("verb tell(abs shape: dynamic Shape) -> Int {{ return {}; }} ", calls[0]),
+        ["area(self: abs shape)", "area(self: abs shape)"],
+        (
+            "erg a = Small { n: 3, }; erg b = Wide { n: 4, b: Array[Int, 40](), }; \
+             grow(self: ins a, n: 1); grow(self: ins b, n: 2); \
+             println(int: tell(shape: abs a)); println(int: tell(shape: abs b));",
+            "4\n600\n",
+        ),
+    );
+}
