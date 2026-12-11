@@ -35,9 +35,7 @@ impl Analyzer {
                 .generic_parameters
                 .iter()
                 .zip(explicit_arguments)
-                .map(|(parameter, argument)| {
-                    (parameter.name.clone(), self.normalize_imported_type_name(argument))
-                })
+                .map(|(parameter, argument)| (parameter.name.clone(), argument.clone()))
                 .collect()
         } else {
             let bindings = self.infer_generic_bindings(signature, arguments);
@@ -117,8 +115,12 @@ impl Analyzer {
             };
             // The role of the argument belongs to the participant, and the parameter names its own.
             let found = TypeName { reference_role: None, ..found };
-            let pattern = self.normalize_imported_type_name(parameter_type);
-            unify_generic_type(&pattern, &found, &signature.generic_parameters, &mut bindings);
+            unify_generic_type(
+                parameter_type,
+                &found,
+                &signature.generic_parameters,
+                &mut bindings,
+            );
         }
         if let (Some(expected), Some(return_type)) =
             (&self.expected_expression_type, &signature.return_type_name)
@@ -179,17 +181,16 @@ impl Analyzer {
         }
         let mut params = Vec::with_capacity(signature.params.len());
         for (name, role, ty) in &signature.params {
-            let parsed = self.normalize_imported_type_name(ty);
-            params.push((name.clone(), role.clone(), substitute_type(&parsed, &bindings)));
+            params.push((name.clone(), role.clone(), substitute_type(ty, &bindings)));
         }
         Ok(VerbSignature {
             params,
             dynamic_params: signature.dynamic_params.clone(),
             return_type: signature.return_type,
-            return_type_name: signature.return_type_name.as_ref().map(|return_type| {
-                let return_type = self.normalize_imported_type_name(return_type);
-                substitute_type(&return_type, &bindings)
-            }),
+            return_type_name: signature
+                .return_type_name
+                .as_ref()
+                .map(|return_type| substitute_type(return_type, &bindings)),
             return_access: signature.return_access,
             generic_parameters: Vec::new(),
             external: signature.external,

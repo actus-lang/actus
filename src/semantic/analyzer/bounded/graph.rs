@@ -394,7 +394,7 @@ pub(super) fn performance_node(perform: &crate::ast::PerformDecl, method: &str) 
 
 /// The identity of the role that `perform` performs.
 pub(super) fn performed_role_key(perform: &crate::ast::PerformDecl) -> String {
-    let named = || role_key(&perform.role_name).to_owned();
+    let named = || role_key(&perform.role_name);
     perform.role_type.as_ref().map_or_else(named, declaration_key)
 }
 

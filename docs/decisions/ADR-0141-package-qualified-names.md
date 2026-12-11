@@ -315,8 +315,11 @@ for good by D5 and D7 together.
   arguments, constructors, struct literals, variant patterns and the role of a
   `perform`. The analysis and the layouts keep a spelling that is the name of a
   declaration of the program as it is written (`left::Header`), so two types of
-  one name stay two types; a qualifier that names no declaration is still reduced
-  to the namespace and the member it is. Steps 3.2 and 3.3 change no outcome,
+  one name stay two types. (2026-12-11: a qualifier that named no declaration was
+  dropped, and the name alone was looked up, so `io::Seeker` found the role
+  `Seeker` of another module, and an instance of a generic verb took a type for
+  another of its name. No path is cut down to its last name: a path that leads
+  to no declaration is an error.) Steps 3.2 and 3.3 change no outcome,
   because no program can yet declare two types of one name (E1110); the later
   sub-steps accept them.
 

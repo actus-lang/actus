@@ -4,7 +4,7 @@ use super::super::analyzer::Analyzer;
 
 impl Analyzer {
     pub(crate) fn resolved_type_name(&self, expression: &Expr) -> Option<TypeName> {
-        let type_name = if let Some(name) = self.literal_type_name(expression) {
+        if let Some(name) = self.literal_type_name(expression) {
             Some(TypeName::builtin(name, Vec::new(), None, literal_span(expression)))
         } else if let Expr::Call { callee, resolved_type: Some(type_name), .. } = expression
             && is_type_constructor_callee(callee)
@@ -14,8 +14,7 @@ impl Analyzer {
             Some(type_name)
         } else {
             self.fallback_expression_type(expression)
-        };
-        type_name.map(|type_name| self.normalize_imported_type_name(&type_name))
+        }
     }
 
     fn fallback_expression_type(&self, expression: &Expr) -> Option<TypeName> {

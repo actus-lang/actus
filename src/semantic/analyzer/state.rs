@@ -41,7 +41,6 @@ pub(crate) struct Analyzer {
     pub(crate) signature_origins: HashMap<String, (bool, SourceSpan)>,
     pub(crate) local_signatures: HashSet<String>,
     pub(crate) imported_signatures: HashSet<String>,
-    pub(crate) imported_namespaces: HashMap<String, String>,
     pub(crate) constants: HashMap<String, crate::ast::TypeName>,
     pub(crate) constant_initializers: HashMap<String, crate::ast::Expr>,
     pub(crate) loop_boundaries: Vec<usize>,

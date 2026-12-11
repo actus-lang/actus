@@ -301,9 +301,7 @@ impl Analyzer {
                 span: expression_span(&argument.expression),
             });
         }
-        let type_name = self
-            .expression_type_name(&argument.expression)
-            .map(|name| self.normalize_imported_type_key(&name));
+        let type_name = self.expression_type_name(&argument.expression);
         // An array of copy types is a copy type (ADR-0124); its type carries the
         // element type and the capacity, which the copy keeps.
         let array_type = self

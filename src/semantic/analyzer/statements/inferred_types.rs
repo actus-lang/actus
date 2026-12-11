@@ -36,8 +36,7 @@ impl Analyzer {
             self.binding_type_names.insert(binding_index, type_name);
             return;
         }
-        self.binding_type_names
-            .insert(binding_index, self.normalize_imported_type_name(&type_name));
+        self.binding_type_names.insert(binding_index, type_name.clone());
     }
 }
 

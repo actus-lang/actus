@@ -39,7 +39,7 @@ impl Analyzer {
         let binding_type = self.resolve_binding_type(Some(&type_name), start, span)?;
         self.bind(Role::Erg, binding.name.clone(), binding_type, binding.span)?;
         let index = self.binding(&binding.name, binding.span)?;
-        self.binding_type_names.insert(index, self.normalize_imported_type_name(&type_name));
+        self.binding_type_names.insert(index, type_name.clone());
         let result = self.visit_block(body);
         let result = self.leave_loop_ownership(body, true, result);
         self.loop_boundaries.pop();

@@ -109,7 +109,7 @@ impl Analyzer {
     fn performed_body(&self, perform: &PerformDecl, method: &VerbDecl, calls: &UnitCalls) -> Body {
         let node = performance_node(perform, &method.name);
         let target = canonical_type_name(&perform.target);
-        let role = role_key(&perform.role_name);
+        let role = &perform.role_name;
         Body {
             id: calls.nodes[&node].0.clone(),
             spelling: Some(format!("`{target}`'s `{role}::{}`", method.name)),
@@ -166,10 +166,11 @@ impl Analyzer {
             }
             ReceiverCallTarget::Dynamic => None,
         };
-        let role = self.role_types.get(&fact.role).and_then(|role| role.identity).map_or_else(
-            || role_key(&fact.role).to_owned(),
-            |identity| identity.canonical_key().to_owned(),
-        );
+        let role = self
+            .role_types
+            .get(&fact.role)
+            .and_then(|role| role.identity)
+            .map_or_else(|| role_key(&fact.role), |identity| identity.canonical_key().to_owned());
         Some(Call {
             callee: Callee::Method { role, method: method.to_owned(), target },
             spelling: method.to_owned(),

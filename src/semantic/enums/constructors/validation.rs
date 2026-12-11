@@ -22,7 +22,7 @@ impl Analyzer {
         arguments: &[Argument],
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        let enum_name = self.normalize_imported_type_name(enum_type).name;
+        let enum_name = enum_type.name.clone();
         let definition = self.enum_types[&enum_name].clone();
         let generic = !definition.generic_parameters.is_empty();
         if generic && !enum_type.arguments.is_empty() {
@@ -165,12 +165,9 @@ impl Analyzer {
         } else {
             self.visit_expression_with_expected(&argument.expression, Some(expected))?;
         }
-        let found = self
-            .expression_type_name(&argument.expression)
-            .map(|name| self.normalize_imported_type_key(&name))
-            .unwrap_or_else(|| "unknown".to_owned());
-        let expected_name =
-            self.normalize_imported_type_key(&type_parsing::canonical_type_name(expected));
+        let found =
+            self.expression_type_name(&argument.expression).unwrap_or_else(|| "unknown".to_owned());
+        let expected_name = type_parsing::canonical_type_name(expected);
         if found == expected_name
             || found == variants::strip_reference_role(&expected_name)
             || integer_literal_takes_type(&expected_name, &argument.expression)
@@ -214,7 +211,6 @@ impl Analyzer {
             self.reject_fresh_owner_in_view(payload_type, expression, holder)?;
             return self.register_view_borrow(expression, span);
         }
-        // An array is stored by value too, though it is not tracked as moving.
         self.reject_move_out_of_view(expression, span)?;
         let owns = payload_type.reference_role.is_none() && self.type_moves_on_store(payload_type);
         if owns {

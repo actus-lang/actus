@@ -26,21 +26,3 @@ pub(super) fn collect_drop_symbols(
         })
         .collect()
 }
-
-pub(super) fn collect_imported_namespaces(program: &Program) -> BTreeMap<String, String> {
-    program
-        .declarations
-        .iter()
-        .filter_map(|declaration| {
-            let TopLevelDecl::Import(import) = declaration else { return None };
-            (!import.is_open).then(|| {
-                let binding = import
-                    .alias
-                    .clone()
-                    .or_else(|| import.path.rsplit("::").next().map(str::to_owned))
-                    .unwrap_or_else(|| import.path.clone());
-                (binding, import.path.clone())
-            })
-        })
-        .collect()
-}

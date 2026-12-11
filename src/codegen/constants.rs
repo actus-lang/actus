@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::ops::Deref;
 
 use crate::ast::{
@@ -8,12 +8,10 @@ use crate::ast::{
 };
 use crate::lexer::SourceSpan;
 
-/// The constants of a program and the names of its types. A name that is a declared type is a
-/// spelling (`left::Header`) and keeps its qualifier; any other qualifier is dropped from a type
-/// name. `expanding` holds the constants whose values are being inlined, outermost first.
+/// The constants of a program. `expanding` holds the ones whose values are being inlined, outermost
+/// first.
 struct Inlining {
     values: HashMap<String, Expr>,
-    declared: HashSet<String>,
     expanding: RefCell<Vec<String>>,
 }
 
@@ -41,18 +39,7 @@ pub(super) fn inline_constants(program: &mut Program) {
             _ => None,
         })
         .collect::<HashMap<_, _>>();
-    let declared = program
-        .declarations
-        .iter()
-        .filter_map(|declaration| match declaration {
-            TopLevelDecl::Struct(definition) => Some(definition.name.clone()),
-            TopLevelDecl::Enum(definition) => Some(definition.name.clone()),
-            TopLevelDecl::Pack(definition) => Some(definition.name.clone()),
-            TopLevelDecl::Role(definition) => Some(definition.name.clone()),
-            _ => None,
-        })
-        .collect::<HashSet<_>>();
-    let constants = Inlining { values: constants, declared, expanding: RefCell::default() };
+    let constants = Inlining { values: constants, expanding: RefCell::default() };
     for declaration in &mut program.declarations {
         inline_declaration_types(declaration, &constants);
         match declaration {
@@ -301,17 +288,10 @@ fn inline_expression_node(expression: &mut Expr, constants: &Inlining) {
                 inline_expression(&mut argument.expression, constants);
             }
         }
-        Expr::StructLit { name, type_arguments, fields, .. } => {
-            inline_struct_literal(name, type_arguments, fields, constants);
+        Expr::StructLit { type_arguments, fields, .. } => {
+            inline_struct_literal(type_arguments, fields, constants);
         }
         Expr::FieldAccess { object, .. } => {
-            if let Expr::Identifier { name, .. } = object.as_mut()
-                && name.find('[').is_none_or(|open| name[..open].contains("::"))
-                && !constants.declared.contains(name.split('[').next().unwrap_or(name))
-                && let Some((_, member)) = name.split_once("::")
-            {
-                *name = member.to_owned();
-            }
             inline_expression(object, constants);
         }
         Expr::Index { target: object, index, .. } => {
@@ -362,16 +342,10 @@ fn inline_dotted_call(
 }
 
 fn inline_struct_literal(
-    name: &mut String,
     type_arguments: &mut [TypeName],
     fields: &mut [crate::ast::StructFieldInit],
     constants: &Inlining,
 ) {
-    if !constants.declared.contains(name.as_str())
-        && let Some((_, member)) = name.split_once("::")
-    {
-        *name = member.to_owned();
-    }
     for type_argument in type_arguments {
         inline_type_name(type_argument, constants);
     }
@@ -399,17 +373,6 @@ fn inline_case(
 
 /// REQ-MOD-0010: array capacities are evaluated under the constant name as written.
 fn inline_type_name(type_name: &mut TypeName, constants: &Inlining) {
-    // The capacity is a constant of the module its importer names, so it is
-    // evaluated under the name as written, before a qualifier is dropped from
-    // the type names.
-    let written_capacity = (type_name.name == "Array" && type_name.arguments.len() == 2)
-        .then(|| evaluate_constant_name(&type_name.arguments[1].name, constants, &mut Vec::new()))
-        .flatten();
-    if !constants.declared.contains(type_name.name.as_str())
-        && let Some((_, member)) = type_name.name.split_once("::")
-    {
-        type_name.name = member.to_owned();
-    }
     for argument in &mut type_name.arguments {
         inline_type_name(argument, constants);
     }
@@ -417,9 +380,7 @@ fn inline_type_name(type_name: &mut TypeName, constants: &Inlining) {
         return;
     }
     let capacity = &mut type_name.arguments[1];
-    if let Some(value) = written_capacity
-        .or_else(|| evaluate_constant_name(&capacity.name, constants, &mut Vec::new()))
-    {
+    if let Some(value) = evaluate_constant_name(&capacity.name, constants, &mut Vec::new()) {
         capacity.name = value.to_string();
     }
 }

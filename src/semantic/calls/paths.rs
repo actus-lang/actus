@@ -53,16 +53,10 @@ impl Analyzer {
         callee: &str,
         span: SourceSpan,
     ) -> Result<String, SemanticError> {
-        let Some((namespace, member)) = callee.rsplit_once("::") else {
-            return Ok(callee.to_owned());
-        };
-        let module = self.imported_namespaces.get(namespace);
-        if module.is_some() && self.signatures.contains_key(callee) {
+        if !callee.contains("::") || self.signatures.contains_key(callee) {
             return Ok(callee.to_owned());
         }
-        let module_name = module.and_then(|module| module.rsplit("::").next());
-        let qualified = module_name.map(|module_name| format!("{module_name}::{member}"));
-        qualified.filter(|name| self.signatures.contains_key(name)).ok_or_else(|| SemanticError {
+        Err(SemanticError {
             kind: SemanticErrorKind::UnknownVerb { name: callee.to_owned() },
             span,
         })

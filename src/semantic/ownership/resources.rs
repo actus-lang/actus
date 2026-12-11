@@ -59,10 +59,8 @@ impl Analyzer {
         if matches!(type_name.reference_role, Some(Role::Abs | Role::Ins)) {
             return false;
         }
-        // The declaration a type names decides, however it is spelled
-        // (`io::IoError` and `IoError` are one type).
-        let name = self.normalize_imported_type_key(&type_name.name);
-        let head = name.split('[').next().unwrap_or(&name);
+        let name = type_name.name.as_str();
+        let head = name.split('[').next().unwrap_or(name);
         self.is_generic_parameter(head)
             || self.struct_types.contains_key(head)
             || self.enum_types.contains_key(head)
@@ -101,7 +99,6 @@ impl Analyzer {
         type_name: &TypeName,
         searched: &mut Searched,
     ) -> bool {
-        let type_name = &self.normalize_imported_type_name(type_name);
         if matches!(type_name.reference_role, Some(Role::Abs | Role::Ins))
             || !searched.insert(type_name.clone())
         {
@@ -144,7 +141,6 @@ impl Analyzer {
         // it names, so a resource is recognised however it is spelled: a value
         // of it moves when it is stored or passed to an owner, and the callee
         // that receives it releases it (ADR-0125).
-        let type_name = &self.normalize_imported_type_name(type_name);
         if matches!(type_name.reference_role, Some(Role::Abs | Role::Ins))
             || !searched.insert(type_name.clone())
         {

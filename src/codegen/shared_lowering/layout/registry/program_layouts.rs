@@ -14,7 +14,6 @@ pub(crate) struct ProgramLayouts<'program> {
         BTreeMap<&'program str, &'program StructDef>,
     pub(super) enums: BTreeMap<&'program str, &'program EnumDef>,
     pub(super) packs: BTreeMap<&'program str, &'program PackDecl>,
-    imported_namespaces: BTreeMap<String, String>,
     declaration_identities: BTreeMap<String, crate::ast::DeclarationId>,
     pub(super) drop_symbols: BTreeMap<String, SymbolIdentity>,
     pointer_bytes: u32,
@@ -56,7 +55,6 @@ impl<'program> ProgramLayouts<'program> {
                 _ => None,
             })
             .collect();
-        let imported_namespaces = collect_imported_namespaces(program);
         let drops = collect_drop_symbols(program, namespace);
         let declaration_identities =
             crate::modules::DeclarationRegistry::declaration_ids(package, module_path, program);
@@ -64,7 +62,6 @@ impl<'program> ProgramLayouts<'program> {
             structs,
             enums,
             packs,
-            imported_namespaces,
             declaration_identities,
             drop_symbols: BTreeMap::new(),
             pointer_bytes: u32::from(pointer_width.bytes()),
@@ -107,31 +104,15 @@ impl<'program> ProgramLayouts<'program> {
     /// REQ-TYPE-0026, REQ-CLEAN-0001: the type as this program holds it, so a drop contract and a release are
     /// found whichever way the type is spelled.
     pub(super) fn normalize_type_name(&self, type_name: &TypeName) -> TypeName {
-        // A spelling that is the name of a declaration of the program is that type as written
-        // (`left::Header` when two modules declare `Header`); any other qualifier is a namespace.
-        let name = if self.declares(&type_name.name) {
-            type_name.name.clone()
-        } else {
-            type_name
-                .name
-                .split_once("::")
-                .and_then(|(namespace, member)| {
-                    (self.imported_namespaces.contains_key(namespace) || self.declares(member))
-                        .then(|| member.to_owned())
-                })
-                .unwrap_or_else(|| type_name.name.clone())
-        };
-        // A type has one identity in this program: the qualified spelling
-        // (`m::Token`) resolves to the module that declares it, the bare one to
-        // the copy this program holds, and a drop contract, a layout and a
-        // release are keyed by the declaration of the program.
+        // A drop contract, a layout and a release are keyed by the declaration that the program
+        // holds under this spelling.
         let resolved = self
-            .declares(&name)
-            .then(|| self.declaration_identities.get(&name).copied())
+            .declares(&type_name.name)
+            .then(|| self.declaration_identities.get(&type_name.name).copied())
             .flatten()
             .or(type_name.resolved);
         TypeName {
-            name,
+            name: type_name.name.clone(),
             arguments: type_name
                 .arguments
                 .iter()

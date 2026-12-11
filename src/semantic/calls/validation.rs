@@ -128,12 +128,9 @@ impl Analyzer {
         payload_type: &crate::ast::TypeName,
     ) -> Result<(), SemanticError> {
         self.visit_expression_with_expected(&argument.expression, Some(payload_type))?;
-        let found = self
-            .expression_type_name(&argument.expression)
-            .map(|name| self.normalize_imported_type_key(&name))
-            .unwrap_or_else(|| "unknown".to_owned());
-        let expected =
-            self.normalize_imported_type_key(&super::analyzer::canonical_type_name(payload_type));
+        let found =
+            self.expression_type_name(&argument.expression).unwrap_or_else(|| "unknown".to_owned());
+        let expected = super::analyzer::canonical_type_name(payload_type);
         if found != expected && !integer_literal_takes_type(&expected, &argument.expression) {
             return Err(SemanticError {
                 kind: SemanticErrorKind::TypeMismatch {
@@ -161,8 +158,7 @@ impl Analyzer {
         signature: &VerbSignature,
     ) -> Result<(), SemanticError> {
         for (argument, parameter_index) in arguments.iter().zip(parameter_indices) {
-            let expected =
-                Some(self.normalize_imported_type_name(&signature.params[*parameter_index].2));
+            let expected = Some(signature.params[*parameter_index].2.clone());
             self.visit_expression_with_expected(&argument.expression, expected.as_ref())?;
         }
         Ok(())
@@ -210,8 +206,8 @@ impl Analyzer {
             span,
         )?;
         if let Some(return_type) = &signature.return_type_name {
-            let return_type = self.normalize_imported_type_name(return_type);
-            self.inferred_expression_types.insert(self.expression_cache_key(span), return_type);
+            self.inferred_expression_types
+                .insert(self.expression_cache_key(span), return_type.clone());
         }
         self.discarded_expression = discarded;
         if discarded

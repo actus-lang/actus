@@ -25,7 +25,6 @@ impl Analyzer {
         if type_name.reference_role.is_some() {
             return false;
         }
-        let type_name = self.normalize_imported_type_name(type_name);
         let name = type_name.name.as_str();
         if name == "Array" {
             return type_name.arguments.first().is_some_and(|element| self.type_is_copy(element));

@@ -8,7 +8,6 @@ use super::super::super::errors::{SemanticError, SemanticErrorKind};
 use super::super::super::model::{
     ReceiverCallFact, ReceiverCallTarget, VerbBody, VerbReceiverCall,
 };
-use super::call_edges::role_key;
 use crate::semantic::program_facts::identity_key;
 
 /// A call `name(self: ROLE x, ...)` whose name is both a verb that takes `self`
@@ -184,12 +183,12 @@ fn self_verb_names(program: &Program) -> BTreeSet<String> {
 fn role_method_owners(program: &Program, method: &str) -> Vec<String> {
     let owners = program.declarations.iter().filter_map(|declaration| match declaration {
         TopLevelDecl::Role(role) if role.methods.iter().any(|item| item.name == method) => {
-            Some(role_key(&role.name).to_owned())
+            Some(role.name.clone())
         }
         TopLevelDecl::Perform(perform)
             if perform.methods.iter().any(|item| item.name == method) =>
         {
-            Some(role_key(&perform.role_name).to_owned())
+            Some(perform.role_name.clone())
         }
         _ => None,
     });

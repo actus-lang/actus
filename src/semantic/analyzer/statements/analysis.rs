@@ -179,8 +179,6 @@ impl Analyzer {
         let Some(type_name) = self.expression_type_name(expression) else { return false };
         // A generic instance such as `Array[Int, 4]` or `Option[Buffer]` is
         // move-only like its declaration, so only the head of the name counts.
-        // A qualified spelling names the same declaration.
-        let type_name = self.normalize_imported_type_key(&type_name);
         let head = type_name.split('[').next().unwrap_or(&type_name);
         matches!(head, "Buffer" | "Arena" | "Array")
             || self.struct_types.contains_key(head)
@@ -315,8 +313,7 @@ impl Analyzer {
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
         if let Some(type_name) = declared_type {
-            self.binding_type_names
-                .insert(binding_index, self.normalize_imported_type_name(type_name));
+            self.binding_type_names.insert(binding_index, type_name.clone());
         } else {
             self.record_inferred_binding_type(binding_index, initializer, span);
         }

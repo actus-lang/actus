@@ -25,6 +25,6 @@ mod type_layouts;
 
 use super::super::super::abi::language_variants;
 use options::is_niche_pointer_option;
-use program_symbols::{collect_drop_symbols, collect_imported_namespaces};
+use program_symbols::collect_drop_symbols;
 
 pub(crate) use program_layouts::ProgramLayouts;

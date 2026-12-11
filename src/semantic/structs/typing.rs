@@ -6,7 +6,6 @@ use crate::semantic::TypeSubstitution;
 impl Analyzer {
     pub(crate) fn expression_struct_type(&self, expression: &Expr) -> Option<String> {
         self.resolved_type_name(expression).and_then(|type_name| {
-            let type_name = self.normalize_imported_type_name(&type_name);
             self.struct_types
                 .contains_key(&type_name.name)
                 .then(|| super::access::canonical_type_name(&type_name))
@@ -15,7 +14,6 @@ impl Analyzer {
 
     pub(crate) fn expression_pack_type(&self, expression: &Expr) -> Option<String> {
         self.resolved_type_name(expression).and_then(|type_name| {
-            let type_name = self.normalize_imported_type_name(&type_name);
             self.pack_types
                 .contains_key(&type_name.name)
                 .then(|| super::access::canonical_type_name(&type_name))
@@ -52,21 +50,20 @@ impl Analyzer {
         type_name: &TypeName,
         field: &str,
     ) -> Option<TypeName> {
-        let type_name = self.normalize_imported_type_name(type_name);
         if field == "storage"
             && let Some(pack) = self.pack_types.get(&type_name.name)
         {
-            return Some(self.normalize_imported_type_name(pack.storage.type_name()));
+            return Some(pack.storage.type_name().clone());
         }
         if let Some(pack_field) = self.pack_field(&type_name.name, field) {
-            return Some(self.normalize_imported_type_name(&pack_field.ty));
+            return Some(pack_field.ty.clone());
         }
         let definition = self.struct_types.get(&type_name.name)?;
         let field = definition.fields.iter().find(|candidate| candidate.name == field)?;
         if type_name.arguments.is_empty() {
             let mut field_type = field.ty.clone();
             self.normalize_array_capacities(&mut field_type).ok()?;
-            return Some(self.normalize_imported_type_name(&field_type));
+            return Some(field_type.clone());
         }
         TypeSubstitution::for_type(
             &definition.name,
@@ -78,7 +75,7 @@ impl Analyzer {
         .and_then(|substitution| {
             let mut field_type = substitution.apply(&field.ty);
             self.normalize_array_capacities(&mut field_type).ok()?;
-            Some(self.normalize_imported_type_name(&field_type))
+            Some(field_type.clone())
         })
     }
 }

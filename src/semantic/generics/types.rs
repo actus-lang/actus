@@ -108,41 +108,40 @@ impl Analyzer {
         &self,
         type_name: &TypeName,
     ) -> Result<ResolvedType, SemanticError> {
-        let normalized_type_name = self.normalize_imported_type_name(type_name);
-        self.reject_scalar_view_arguments(&normalized_type_name)?;
-        let name = normalized_type_name.name.as_str();
+        assert!(
+            type_name.resolved.is_some(),
+            "internal compiler error: type `{}` reached semantic analysis unresolved",
+            type_name.name
+        );
+        self.reject_scalar_view_arguments(type_name)?;
+        let name = type_name.name.as_str();
         if name == "Arena" {
-            return self.resolve_arena_type(&normalized_type_name);
+            return self.resolve_arena_type(type_name);
         }
         if name == "Array" {
-            return self.resolve_array_type(&normalized_type_name);
+            return self.resolve_array_type(type_name);
         }
         if name == "Region" {
-            return self.resolve_region_type(&normalized_type_name);
+            return self.resolve_region_type(type_name);
         }
         if matches!(name, "VolatileAddress" | "VolatileWriteAddress") {
-            return self.resolve_volatile_address_type(&normalized_type_name);
+            return self.resolve_volatile_address_type(type_name);
         }
-        if let Some(generic) = self.resolve_generic_parameter(&normalized_type_name)? {
+        if let Some(generic) = self.resolve_generic_parameter(type_name)? {
             return Ok(generic);
         }
-        self.validate_named_type(&normalized_type_name)?;
+        self.validate_named_type(type_name)?;
 
-        if normalized_type_name.arguments.is_empty() {
+        if type_name.arguments.is_empty() {
             return Ok(ResolvedType::Concrete(name.to_owned()));
         }
         let parameters = self.named_type_parameters(name);
         if let Some(parameters) = &parameters {
-            TypeSubstitution::for_type(
-                name,
-                parameters,
-                &normalized_type_name.arguments,
-                normalized_type_name.span,
-            )?;
-            self.validate_type_arguments(parameters, &normalized_type_name.arguments)?;
-            self.reject_scalar_view_instantiation(name, &normalized_type_name.arguments)?;
+            TypeSubstitution::for_type(name, parameters, &type_name.arguments, type_name.span)?;
+            self.validate_type_arguments(parameters, &type_name.arguments)?;
+            self.reject_scalar_view_instantiation(name, &type_name.arguments)?;
         }
-        let arguments = normalized_type_name
+        let arguments = type_name
             .arguments
             .iter()
             .enumerate()
@@ -431,9 +430,7 @@ impl Analyzer {
     fn meets_bound(&self, bound: &TypeName, argument: &TypeName) -> bool {
         if self.is_generic_parameter(&argument.name) {
             let declared = self.generic_bounds.get(&argument.name);
-            let role = |name: &str| self.imported_member_name(name).unwrap_or(name).to_owned();
-            return declared
-                .is_some_and(|names| names.iter().any(|name| role(name) == role(&bound.name)));
+            return declared.is_some_and(|names| names.contains(&bound.name));
         }
         match bound.name.as_str() {
             "Numeric" => is_numeric_type(argument),

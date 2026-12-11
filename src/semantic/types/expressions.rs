@@ -295,7 +295,7 @@ impl Analyzer {
         let Expr::Identifier { name, span } = expression else { return None };
         let index = self.binding(name, *span).ok()?;
         self.binding_type_names.get(&index).map(|type_name| {
-            let normalized = self.normalize_imported_type_name(type_name);
+            let normalized = type_name.clone();
             super::super::analyzer::canonical_type_name(&normalized)
         })
     }

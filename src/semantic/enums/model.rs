@@ -7,19 +7,16 @@ use crate::semantic::errors::SemanticError;
 impl Analyzer {
     pub(in crate::semantic) fn expression_enum_type(&self, expression: &Expr) -> Option<String> {
         if let Some(type_name) = self.resolved_type_name(expression)
-            && self.enum_types.contains_key(&self.normalize_imported_type_name(&type_name).name)
+            && self.enum_types.contains_key(&type_name.name)
         {
-            return Some(self.normalize_imported_type_name(&type_name).name);
+            return Some(type_name.name.clone());
         }
         match expression {
             Expr::Call { callee, .. } => self.signatures.get(callee).and_then(|signature| {
                 let return_type = signature.return_type_name.as_ref()?;
-                let return_type = self.normalize_imported_type_name(return_type);
-                self.enum_types.contains_key(&return_type.name).then_some(return_type.name)
+                self.enum_types.contains_key(&return_type.name).then(|| return_type.name.clone())
             }),
-            Expr::Constructor { enum_type, .. } => {
-                Some(self.normalize_imported_type_name(enum_type).name)
-            }
+            Expr::Constructor { enum_type, .. } => Some(enum_type.name.clone()),
             Expr::Grouping { expression, .. } | Expr::Borrow { expression, .. } => {
                 self.expression_enum_type(expression)
             }
@@ -49,7 +46,7 @@ impl Analyzer {
         type_name: &TypeName,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        let enum_name = self.imported_member_name(&type_name.name).unwrap_or(&type_name.name);
+        let enum_name = &type_name.name;
         if !self.enum_types.contains_key(enum_name) {
             return Ok(());
         }
@@ -81,20 +78,19 @@ impl Analyzer {
         expression: &Expr,
     ) -> Option<crate::ast::TypeName> {
         if let Expr::Constructor { enum_type: type_name, .. } = expression
-            && self.enum_types.contains_key(&self.normalize_imported_type_name(type_name).name)
+            && self.enum_types.contains_key(&type_name.name)
         {
-            return Some(self.normalize_imported_type_name(type_name));
+            return Some(type_name.clone());
         }
         if let Some(type_name) = self.resolved_type_name(expression)
-            && self.enum_types.contains_key(&self.normalize_imported_type_name(&type_name).name)
+            && self.enum_types.contains_key(&type_name.name)
         {
-            return Some(self.normalize_imported_type_name(&type_name));
+            return Some(type_name.clone());
         }
         match expression {
             Expr::Call { callee, .. } => self.signatures.get(callee).and_then(|signature| {
                 let return_type = signature.return_type_name.as_ref()?;
-                let return_type = self.normalize_imported_type_name(return_type);
-                self.enum_types.contains_key(&return_type.name).then_some(return_type)
+                self.enum_types.contains_key(&return_type.name).then(|| return_type.clone())
             }),
             Expr::Case { branches, .. } => branches.iter().find_map(|branch| match &branch.body {
                 crate::ast::CaseBody::Expression(expression) => {

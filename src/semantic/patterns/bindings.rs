@@ -27,7 +27,6 @@ impl Analyzer {
         mode: crate::ast::CaseMode,
         subject: &Expr,
     ) -> Result<(), SemanticError> {
-        let enum_name = self.imported_member_name(enum_name).unwrap_or(enum_name);
         let Some(definition) = self.enum_types.get(enum_name) else {
             return Err(SemanticError {
                 kind: SemanticErrorKind::UnknownType { name: enum_name.to_owned() },
@@ -104,7 +103,7 @@ impl Analyzer {
         subject: &Expr,
     ) -> Option<crate::ast::TypeName> {
         let Pattern::Variant { enum_name, variant, payload, .. } = pattern else { return None };
-        let enum_name = self.imported_member_name(enum_name).unwrap_or(enum_name);
+
         let candidate =
             self.enum_types.get(enum_name)?.variants.iter().find(|item| item.name == *variant)?;
         let declared = match (&candidate.payload, payload) {
@@ -156,12 +155,11 @@ impl Analyzer {
         if binding.name == "_" {
             return Ok(());
         }
-        let parsed_type = self.normalize_imported_type_name(type_name);
         let is_generic_payload = self.enum_types.values().any(|definition| {
             definition.generic_parameters.iter().any(|parameter| parameter.name == type_name.name)
         });
         if !self.is_generic_parameter(&type_name.name) && !is_generic_payload {
-            self.validate_type_reference(&parsed_type)?;
+            self.validate_type_reference(type_name)?;
         }
         self.bind(
             match mode {
@@ -174,18 +172,18 @@ impl Analyzer {
             binding.span,
         )?;
         let index = self.binding(&binding.name, binding.span)?;
-        self.binding_type_names.insert(index, parsed_type.clone());
-        if self.struct_types.contains_key(&parsed_type.name) {
-            self.binding_struct_types.insert(index, parsed_type.clone());
-            self.binding_struct_type_names.insert(index, parsed_type.clone());
+        self.binding_type_names.insert(index, type_name.clone());
+        if self.struct_types.contains_key(&type_name.name) {
+            self.binding_struct_types.insert(index, type_name.clone());
+            self.binding_struct_type_names.insert(index, type_name.clone());
         }
-        if self.enum_types.contains_key(&parsed_type.name) {
-            self.binding_enum_types.insert(index, parsed_type.clone());
-            if !parsed_type.arguments.is_empty() {
-                self.binding_enum_type_applications.insert(index, parsed_type.clone());
+        if self.enum_types.contains_key(&type_name.name) {
+            self.binding_enum_types.insert(index, type_name.clone());
+            if !type_name.arguments.is_empty() {
+                self.binding_enum_type_applications.insert(index, type_name.clone());
             }
         }
-        self.record_pattern_view_provenance(index, &parsed_type, mode, subject);
+        self.record_pattern_view_provenance(index, type_name, mode, subject);
         Ok(())
     }
 }

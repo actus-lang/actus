@@ -61,10 +61,10 @@ impl<'a> CallContext<'a> {
     }
 }
 
-/// The last path segment of a role name, so a qualified and an unqualified
-/// spelling of one role name the same role.
-pub(super) fn role_key(role: &str) -> &str {
-    role.rsplit("::").next().unwrap_or(role)
+/// The part of the name of a node or of a target that names the role `role`. The program spells
+/// two roles of one name with their modules (REQ-TYPE-0026), so they are two keys.
+pub(super) fn role_key(role: &str) -> String {
+    role.replace("::", ".")
 }
 
 pub(super) fn block_calls(block: &Block, context: &CallContext<'_>) -> Vec<(String, SourceSpan)> {

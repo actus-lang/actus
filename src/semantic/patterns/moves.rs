@@ -29,7 +29,7 @@ impl Analyzer {
             }
             return Ok(());
         };
-        let enum_name = self.imported_member_name(enum_name).unwrap_or(enum_name);
+
         let definition = self.enum_types[enum_name].clone();
         let substitution = self.enum_substitution_for_binding(binding_index, &definition)?;
         let Some(candidate) = definition.variants.iter().find(|item| item.name == *variant) else {

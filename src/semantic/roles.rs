@@ -137,7 +137,7 @@ impl Analyzer {
         if perform.is_drop_contract() {
             return self.validate_drop_performance(perform);
         }
-        let role_name = self.imported_member_name(&perform.role_name).unwrap_or(&perform.role_name);
+        let role_name = &perform.role_name;
         let Some(role) = self.role_types.get(role_name).cloned() else {
             return Err(role_error(
                 SemanticErrorKind::UnknownRole { name: perform.role_name.clone() },
@@ -246,7 +246,7 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         let receiver = method.params.first().filter(|parameter| parameter.name == "self");
         let Some(receiver) = receiver else { return Ok(()) };
-        if self.imported_type_names_match(&receiver.ty, &perform.target) {
+        if names_one_type(&receiver.ty, &perform.target) {
             return Ok(());
         }
         Err(role_error(
@@ -420,29 +420,27 @@ impl Analyzer {
                     left.role == right.role
                         && left.dispatch == right.dispatch
                         && left.name == right.name
-                        && (index == 0 || self.imported_type_names_match(&left.ty, &right.ty))
+                        && (index == 0 || names_one_type(&left.ty, &right.ty))
                 },
             )
             && required.return_type.as_ref().zip(implementation.return_type.as_ref()).map_or(
                 required.return_type.is_none() && implementation.return_type.is_none(),
-                |(left, right)| {
-                    left.access == right.access
-                        && self.imported_type_names_match(&left.ty, &right.ty)
-                },
+                |(left, right)| left.access == right.access && names_one_type(&left.ty, &right.ty),
             )
             && implementation.params.first().is_some_and(|parameter| parameter.name == "self")
     }
+}
 
-    fn imported_type_names_match(&self, left: &TypeName, right: &TypeName) -> bool {
-        self.imported_member_name(&left.name).unwrap_or(&left.name)
-            == self.imported_member_name(&right.name).unwrap_or(&right.name)
-            && left.arguments.len() == right.arguments.len()
-            && left
-                .arguments
-                .iter()
-                .zip(&right.arguments)
-                .all(|(left, right)| self.imported_type_names_match(left, right))
-    }
+/// Whether two declarations name the same type: the program spells each type in one way
+/// (REQ-TYPE-0026).
+fn names_one_type(left: &TypeName, right: &TypeName) -> bool {
+    left.name == right.name
+        && left.arguments.len() == right.arguments.len()
+        && left
+            .arguments
+            .iter()
+            .zip(&right.arguments)
+            .all(|(left, right)| names_one_type(left, right))
 }
 
 fn effects_within_role_contract(contract: &[Effect], implementation: &[Effect]) -> bool {

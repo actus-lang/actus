@@ -74,13 +74,7 @@ impl Analyzer {
     /// parameter spelled like a program type, such as the `T` and `E` of `Result[T, E]`, is
     /// never taken for that type, and a type of another module is found by its declared key.
     fn declaration_named_by(&self, type_name: &TypeName) -> Option<String> {
-        let declared = match type_name.resolved {
-            Some(_) => {
-                let head = TypeName { arguments: Vec::new(), ..type_name.clone() };
-                self.normalize_imported_type_name(&head).name
-            }
-            None => type_name.name.clone(),
-        };
+        let declared = type_name.name.clone();
         let names = |identity: Option<DeclarationId>| match (identity, type_name.resolved) {
             (Some(declaration), Some(named)) => declaration == named,
             _ => true,
