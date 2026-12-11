@@ -61,6 +61,25 @@ impl ArgumentShape<'_> {
     }
 }
 
+/// Whether the parameter of `callee` that `argument` is given to takes a
+/// scalar, or an enum whose variants carry nothing, which is passed as one.
+pub(in crate::codegen::shared_lowering::expression) fn parameter_is_scalar(
+    provider: &SharedExpressionProvider<'_>,
+    callee: &str,
+    written: usize,
+    argument: &Argument,
+) -> bool {
+    let shape = ArgumentShape::of_callee(provider, callee, 0);
+    matches!(
+        shape.types.get(shape.position(written, argument)),
+        Some(
+            BackendValueType::Bool
+                | BackendValueType::Integer { .. }
+                | BackendValueType::Float { .. }
+        )
+    )
+}
+
 /// REQ-CG-0037: the arguments are evaluated in the order they are written and
 /// handed over in the order their parameters are declared.
 pub(super) fn lower_arguments(

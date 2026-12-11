@@ -65,7 +65,7 @@ pub(super) struct CaseOwnerBranchesInput<'a> {
 }
 
 struct CaseOwnerBranchInput<'a> {
-    subject: &'a Expr,
+    subject: BackendValueId,
     branch: &'a crate::ast::CaseBranch,
     index: usize,
     branch_count: usize,
@@ -271,10 +271,10 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
             initial_values,
             mut instructions,
         } = input;
+        let subject = self.provider.lower_expression(subject, &mut instructions)?;
         let merge_id = self.allocate_block();
         let mut branch_values = Vec::new();
-        let mut current_id = id;
-        let mut entry_instructions = None;
+        let (mut current_id, mut entry_instructions) = (id, None);
         for (index, branch) in branches.iter().enumerate() {
             for (name, value) in initial_values {
                 self.provider.set_binding_value(name, *value);
@@ -326,8 +326,7 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
         let matched_id = self.allocate_block();
         let is_last = index + 1 == branch_count;
         let following_id = (!is_last).then(|| self.allocate_block());
-        let (subject_value, condition) =
-            super::super::lower_case_condition(self, subject, branch, instructions)?;
+        let condition = super::super::lower_case_condition(self, subject, branch, instructions)?;
         let else_id = following_id.unwrap_or_else(|| self.allocate_block());
         instructions.push(BackendInstruction::Branch {
             condition,
@@ -338,13 +337,7 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
             span: branch.span,
         });
         let (matched, branch_value) = self.lower_case_value_branch(
-            CaseValueArm {
-                id: matched_id,
-                branch,
-                mode,
-                subject: subject_value,
-                guard_failure: else_id,
-            },
+            CaseValueArm { id: matched_id, branch, mode, subject, guard_failure: else_id },
             span,
         )?;
         Ok((matched, branch_value, following_id, else_id))

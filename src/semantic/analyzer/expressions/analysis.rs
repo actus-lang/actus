@@ -162,13 +162,11 @@ impl Analyzer {
         target: &Expr,
         index: &Expr,
     ) -> Result<TypeName, SemanticError> {
-        let target_type = self
-            .resolved_type_name(target)
-            .map(|type_name| self.normalize_imported_type_name(&type_name))
-            .ok_or_else(|| SemanticError {
-                kind: SemanticErrorKind::NonIndexableTarget { found: "unknown".to_owned() },
-                span: expression_span(target),
-            })?;
+        let target_type = self.resolved_type_name(target).ok_or_else(|| SemanticError {
+            kind: SemanticErrorKind::NonIndexableTarget { found: "unknown".to_owned() },
+            span: expression_span(target),
+        })?;
+        let target_type = self.normalize_imported_type_name(&target_type);
         if target_type.name == "Buffer" && target_type.arguments.is_empty() {
             self.validate_default_integer_literal(index)?;
             self.validate_integer_index(index)?;
@@ -416,7 +414,8 @@ impl Analyzer {
             });
         };
         let Some(operand) = self.enum_type_application(expression) else {
-            return Err(try_type_mismatch(span, expected, "unknown"));
+            let found = self.expression_type_name(expression);
+            return Err(try_type_mismatch(span, expected, found.as_deref().unwrap_or("unknown")));
         };
         if !self.try_is_compatible(expression) {
             return Err(try_type_mismatch(span, expected, &canonical_type_name(&operand)));

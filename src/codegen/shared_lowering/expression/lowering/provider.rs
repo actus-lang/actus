@@ -5,7 +5,7 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
     fn lower_unit_call(
         &mut self,
         callee: &str,
-        arguments: &[crate::ast::Argument],
+        arguments: &[Argument],
         span: crate::lexer::SourceSpan,
         instructions: &mut Vec<crate::codegen::BackendInstruction>,
     ) -> Result<(), crate::codegen::BackendContractError> {
@@ -410,6 +410,10 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
         span: SourceSpan,
     ) -> Result<SymbolIdentity, BackendContractError> {
         calls::callee_for(self, callee, span)
+    }
+
+    fn parameter_is_scalar(&self, callee: &str, written: usize, argument: &Argument) -> bool {
+        calls::parameter_is_scalar(self, callee, written, argument)
     }
 
     fn call_produces_value(&self, callee: &str) -> bool {

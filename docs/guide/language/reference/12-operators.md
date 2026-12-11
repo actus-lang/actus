@@ -68,6 +68,23 @@ values and enums whose variants carry no payload.
 and returns `Bool`. Do not use bitwise operators as boolean operators unless
 the operands are explicitly integer masks.
 
+### Order of evaluation
+
+Every part of a statement is evaluated once, in the order it is written: the
+operands of an operator, the arguments of a call, the fields of a literal, the
+payload of a constructor, the index of an element, the indexes of an assigned
+place and then its value (ADR-0133). A scalar is read where it is written:
+
+```text
+erg c = 1;
+erg x = c + bump(x: ins c) * 10;    # bump adds 5: 1 + 6 * 10 = 61
+```
+
+A participant that an argument names takes part when the call acts, after all
+the arguments were evaluated: `look(p: abs p, n: poke(p: ins p))` observes what
+`poke` left. A compound assignment reads its target before it evaluates its
+value.
+
 ### Bitwise and shift operators
 
 `&`, `|`, `^`, and `~` require integer operands and preserve the validated

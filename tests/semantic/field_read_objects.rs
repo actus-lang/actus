@@ -69,3 +69,20 @@ fn a_field_read_of_a_fresh_object_is_accepted() {
         analyze_main(body).unwrap_or_else(|error| panic!("{label}: {error:?}"));
     }
 }
+
+/// The type that a field is expected to have says nothing about the value it
+/// is read from, such as a `case` in parentheses.
+///
+/// REQ-OWN-0006
+#[test]
+fn a_field_is_read_from_a_conditional_value_where_its_type_is_expected() {
+    let source = "struct Node { id: Int, } struct Pair { a: Node, n: Int, } struct Held { node: Node, } \
+verb pair() -> Pair { return Pair { a: Node { id: 1, }, n: 2, }; } \
+verb main() -> Int { erg k = 1; \
+erg first = Held { node: (case k { 1 => pair(), _ => pair(), }).a, }; \
+erg second: Node = (if k == 1 { pair() } else { pair() }).a; \
+return first.node.id + second.id; }";
+    let (tokens, errors) = scan(source);
+    assert!(errors.is_empty(), "unexpected lexer errors: {errors:?}");
+    analyze(&parse(tokens).expect("source should parse")).expect("the read starts at a `Pair`");
+}

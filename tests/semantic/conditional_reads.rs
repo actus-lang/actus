@@ -37,3 +37,32 @@ fn a_read_of_a_conditional_is_checked_in_the_arm_that_it_belongs_to() {
         assert_outcome(body, &in_verb(body), expected);
     }
 }
+
+/// A field and a payload take the owner that they name where they are written, whatever a later
+/// part does to it and whether that part has a `?`.
+///
+/// REQ-OWN-0094
+#[test]
+fn a_literal_takes_what_it_names_where_it_is_written() {
+    let source = |body: &str| {
+        format!(
+            "struct Row {{ erg t: Buffer, }} struct Pair {{ erg row: Row, n: Int, }} \
+             enum Cell {{ Both(Row, Int), }} \
+             verb tried(abs r: Row) -> Result[Int, Int] {{ return Ok(1); }} \
+             verb told(abs r: Row) -> Int {{ return 1; }} \
+             verb run() -> Result[Int, Int] {{ erg p = Row {{ t: Buffer[1], }}; {body} return Ok(1); }} \
+             verb main() {{}}"
+        )
+    };
+    for later in ["told(r: abs p)", "tried(r: abs p)?"] {
+        for literal in
+            ["Pair { row: p, n: LATER, }", "Cell.Both(p, LATER)", "Pair { row: p, n: 1 + LATER, }"]
+        {
+            let literal = literal.replace("LATER", later);
+            let body = format!("erg made = {literal}; drop(made);");
+            assert_outcome(&body, &source(&body), "E1005");
+        }
+        let before = format!("erg made = Pair {{ n: {later}, row: p, }}; drop(made);");
+        assert_outcome(&before, &source(&before), "accepted");
+    }
+}

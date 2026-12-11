@@ -308,3 +308,71 @@ they were written.
 
 [REQ-CG-0037] The arguments of a call are evaluated in the order they are
 written, and each is handed to the parameter that its label names.
+
+## 2026-12-10: every part is evaluated once, in the order it is written
+
+`c + bump(x: ins c)? * 10` was 66 and must be 61: `c` is 1 where it is written,
+and `bump` adds 5 to it afterwards. A part that has to run before its statement,
+a conditional value or a `?`, was moved in front of it, and a part written
+before it was bound first only when it looked as if it had an effect. The read
+of a scalar, a field, an index of an assigned element and a literal inside a
+literal did not, and what followed changed them. An `&&` or an `||` in an
+argument, an assignment or an operand evaluated both operands. The subject of a
+`case` was evaluated once for each arm.
+
+A scalar is a value (ADR-0126): the action reads it where it is written. A
+participant is not read there. Its place is named, and the participant takes
+part, in the role that the place is named with, when the action acts.
+
+[REQ-CG-0038] Every part of a statement is evaluated once, in the order it is
+written, whether the part beside it is a plain value, a conditional value, a
+`?` or both: the operands of an operator, the arguments of a call, the fields
+of a literal, the payload of a constructor, the base and the index of an
+element, the indexes of an assigned place and the value that it takes, the
+bounds of a `for` and the subject of a `case`. A compound assignment reads its
+target before it evaluates its value. What is written before a part that runs
+in a step of its own is settled before that step: a value is held, and a place
+that the step does not change is read where it stands.
+
+[REQ-CG-0039] An action takes the participants that its arguments name when it
+acts, after every part of the statement was evaluated, and an assignment takes
+its place then: `look(p: abs p, n: poke(p: ins p))` observes what `poke` left,
+and `two(p: dat p, n: poke(p: ins p))` hands that value over. A part that
+borrows or replaces a participant that an earlier part names is therefore a
+step of its own. The place may be the contents of a box, whose block the
+earlier part must not keep.
+
+[REQ-CG-0040] The right operand of `&&` and `||` is an alternative, like the
+arm of an `if`: it is evaluated only when the left operand does not decide, in
+every position.
+
+What an earlier part means when a later one changes its participant, and what
+the analysis says about it today:
+
+| written first | changed by a later part | |
+| --- | --- | --- |
+| a scalar, also as `abs c` | `ins c`, or assigned in an arm | read before the change |
+| an argument `abs p` or `dat p` | `ins p` | the action sees the changed `p` |
+| an argument `ins p` | `ins p` | `E1065` |
+| an argument `dat p` | any use of `p` | accepted before the action, `E1005` after it |
+| a field or a payload that takes `p` over | any use of `p` | `E1005`, with or without a `?` in a later field |
+| a field that observes `p` | `ins p` | `E1016` or `E1035` |
+| an `enum` without payloads, as `abs m` | `ins m` | read before the change, because it is passed as one word |
+
+No program changes its check result. The order of evaluation of the programs
+above changes to the one written.
+
+## 2026-12-10: a literal takes what it names where it is written
+
+`S { a: p, n: load(x: abs p) }` is `E1005`: the field `a` takes `p`, and
+nothing is there for the next field to observe. The same literal with
+`load(x: abs p)?` was accepted, because the `?` became a step before the
+literal and the field stayed behind it. The sibling that has a `?` says nothing
+about the field.
+
+- [REQ-OWN-0094] A field of a literal and a payload of a constructor take the
+  owner that they name where they are written, whatever is written after them
+  and whether it has a `?`.
+
+Newly rejected: such a literal, or such a constructor, with a `?` in a later
+part that uses the owner.

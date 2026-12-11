@@ -14,7 +14,7 @@ pub(super) struct CaseBranchesInput<'a> {
 }
 
 pub(super) struct CaseBranchInput<'a> {
-    pub(super) subject: &'a Expr,
+    pub(super) subject: BackendValueId,
     pub(super) branch: &'a crate::ast::CaseBranch,
     pub(super) blocks: CaseBranchBlocks,
     pub(super) mode: CaseMode,

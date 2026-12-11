@@ -101,8 +101,8 @@ fn lower_carried_case_branches<P: BackendExpressionProvider>(
         initial_values,
         mut instructions,
     } = input;
-    let mut current_id = id;
-    let mut entry_instructions = None;
+    let subject = lowering.provider.lower_expression(subject, &mut instructions)?;
+    let (mut current_id, mut entry_instructions) = (id, None);
     for (index, branch) in branches.iter().enumerate() {
         let (following_id, else_block) = lower_carried_case_branch(
             lowering,
@@ -174,7 +174,7 @@ struct CarriedBranchInput<'a> {
     branch: &'a crate::ast::CaseBranch,
     branch_count: usize,
     mode: crate::ast::CaseMode,
-    subject: &'a Expr,
+    subject: BackendValueId,
     span: SourceSpan,
     continuation_id: BackendBlockId,
     carried: &'a [super::super::loops::CarriedBinding],

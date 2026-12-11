@@ -163,7 +163,8 @@ A `?` inside an expression (`Pair { a: track(id: one), b: load()? }`,
 one per statement: each operand that is evaluated before the `?` and produces a
 value is bound, in evaluation order, to a generated `erg` local, then the `?`
 itself is bound to one, and the statement reads those locals. The order of
-evaluation does not change.
+evaluation does not change (ADR-0133, REQ-CG-0038): the read of a scalar is
+such an operand, and a place that names a participant stays (REQ-CG-0039).
 
 [REQ-CLEAN-0043] The generated locals are ordinary owners, so the exit list of
 the `?` releases exactly the values already evaluated, and a generated local
@@ -173,8 +174,8 @@ the statement moves is not released again.
 payload of an enum constructor, the fields of a struct literal, the operands of
 an arithmetic or comparison operator, the left operand of `&&` and `||`, the
 condition of an `if` (the first one of an `else if` chain), the subject of a
-`case`, the bounds of a `for`, the value of a compound assignment and the
-operand of a field read, an index, a cast, a borrow or a unary operator.
+`case`, the bounds of a `for`, the target and the value of an assignment and
+the operand of a field read, an index, a cast, a borrow or a unary operator.
 
 [REQ-CLEAN-0045] A value that a nested `?` yields lives in its generated local
 until the end of the scope, like any owner.

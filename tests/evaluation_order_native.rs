@@ -1,0 +1,255 @@
+//! Every part of a statement is evaluated once, in the order it is written,
+//! whether a part beside it is a plain value, a conditional value, a `?` or an
+//! `&&` (ADR-0133, REQ-CG-0038 to REQ-CG-0040). Each program runs on every
+//! back end that is built in.
+#![cfg(unix)]
+
+#[path = "codegen/checked_runs.rs"]
+mod checked_runs;
+#[path = "codegen/cli_objects.rs"]
+mod cli_objects;
+
+use checked_runs::assert_prints;
+
+/// `bump` adds 5 to what it borrows and gives it back, `try_bump` the same in
+/// a `Result`, `say` and `yes` print their number.
+const VERBS: &str = r#"
+struct P { a: Int, b: Int, }
+struct Deep { p: P, n: Int, }
+enum E { Two(Int, Int), None, }
+verb bump(ins x: Int) -> Int { x += 5; return x + 0; }
+verb try_bump(ins x: Int) -> Result[Int, Int] { x += 5; return Ok(x + 0); }
+verb try_poke(ins p: P) -> Result[Int, Int] { p.a += 5; return Ok(p.a + 0); }
+verb say(erg n: Int) -> Int { println(int: n); return n; }
+verb yes(erg n: Int) -> Bool { println(int: n); return true; }
+verb seen(abs n: Int) -> Bool { println(int: n); return true; }
+verb digits(erg a: Int, erg b: Int, erg d: Int) -> Int { return a * 10000 + b * 100 + d; }
+verb shown(abs a: Int, erg b: Int) -> Int { return a * 100 + b; }
+verb number(erg b: Bool) -> Int { return if b { 1 } else { 0 }; }
+"#;
+
+/// Runs `body` as the body of a verb that returns `Result[Int, Int]`, with
+/// `c` 1 and an array whose elements are 0, 10, 20 and so on.
+fn assert_run(label: &str, body: &str, expected: &str) {
+    let source = format!(
+        "{VERBS}\nverb run() -> Result[Int, Int] {{\n    erg c = 1; erg a = Array[Int, 10]();\n    \
+         for erg i: Int in 0..10 {{ a[i] = i * 10; }}\n    {body}\n    return Ok(0);\n}}\n\
+         verb main() -> Int {{ erg r = run(); \
+         return case dat r {{ Result.Ok(v) => v, Result.Err(v) => v, }}; }}\n"
+    );
+    assert_prints(label, &source, expected);
+}
+
+/// REQ-CG-0038
+#[test]
+fn a_scalar_is_read_where_it_is_written_before_a_try() {
+    for (label, body, expected) in [
+        (
+            "operator",
+            "println(int: c); erg x = c + try_bump(x: ins c)? * 10; println(int: x);",
+            "1 61",
+        ),
+        (
+            "literal",
+            "erg p = P { a: c, b: try_bump(x: ins c)?, }; println(int: p.a * 100 + p.b);",
+            "106",
+        ),
+        (
+            "field",
+            "erg p = P { a: 1, b: 0, }; erg q = P { a: p.a, b: try_poke(p: ins p)?, }; \
+println(int: q.a * 100 + q.b);",
+            "106",
+        ),
+        (
+            "nested",
+            "erg d = Deep { p: P { a: c, b: 2, }, n: c + try_bump(x: ins c)?, }; \
+println(int: d.p.a * 100 + d.n);",
+            "107",
+        ),
+        (
+            "payload",
+            "erg e = E.Two(c, try_bump(x: ins c)?); println(int: case abs e { E.Two(x, y) => x * 100 + y, E.None => 0, });",
+            "106",
+        ),
+        ("target", "a[c] = try_bump(x: ins c)?; println(int: a[1] * 100 + a[6]);", "660"),
+        ("compound", "c += try_bump(x: ins c)?; println(int: c);", "7"),
+        (
+            "compound-element",
+            "a[c] += try_bump(x: ins c)?; println(int: a[1] * 100 + a[6]);",
+            "1660",
+        ),
+        (
+            "compound-field",
+            "erg p = P { a: 1, b: 0, }; p.a += try_poke(p: ins p)?; println(int: p.a);",
+            "7",
+        ),
+        (
+            "element",
+            "println(int: c); erg x = a[c] + try_bump(x: ins c)?; println(int: x);",
+            "1 16",
+        ),
+        ("condition", "if c + try_bump(x: ins c)? == 7 { println(int: c); }", "6"),
+        ("bounds", "for erg i: Int in c..try_bump(x: ins c)? { println(int: i); }", "1 2 3 4 5"),
+        ("comparison", "erg b = c == try_bump(x: ins c)?; println(bool: b);", "false"),
+        ("plain", "println(int: c + bump(x: ins c) * 10); println(int: c);", "61 6"),
+    ] {
+        assert_run(&format!("try-{label}"), body, expected);
+    }
+}
+
+/// REQ-CG-0038, REQ-CG-0009, REQ-CG-0010
+#[test]
+fn a_scalar_is_read_where_it_is_written_before_a_conditional() {
+    let step = "if c > 0 { c += 5; c } else { 3 }";
+    for (label, body, expected) in [
+        ("argument", format!("println(int: digits(a: c, b: {step}, d: c));"), "10606"),
+        ("labelled", format!("println(int: digits(b: c, a: {step}, d: c));"), "60106"),
+        ("abs", format!("println(int: shown(a: abs c, b: {step}));"), "106"),
+        ("operator", format!("println(int: c + ({step}) * 10);"), "61"),
+        ("literal", format!("erg p = P {{ a: c, b: {step}, }}; println(int: p.a * 100 + p.b);"), "106"),
+        (
+            "nested",
+            format!("erg d = Deep {{ p: P {{ a: say(n: c), b: c, }}, n: {step}, }}; println(int: d.p.b * 100 + d.n);"),
+            "1 106",
+        ),
+        (
+            "calls",
+            "println(int: digits(a: (say(n: 4)), b: if c > 0 { say(n: 5) } else { 3 }, d: say(n: 6)));".to_owned(),
+            "4 5 6 40506",
+        ),
+        ("target", "a[c] = if c == 1 { c = 2; 77 } else { 3 }; println(int: a[1] * 100 + a[2]);".to_owned(), "7720"),
+        ("target-case", "a[c] = case c { 1 => { c = 2; 77; }, _ => 3, }; println(int: a[1] * 100 + a[2]);".to_owned(), "7720"),
+        ("element", format!("println(int: shown(a: abs a[c], b: {step}));"), "1006"),
+        ("compound", format!("c += {step}; println(int: c);"), "7"),
+        ("index", format!("println(int: a[c + ({step})]);"), "70"),
+        ("return", format!("println(int: 1); return Ok(c + ({step}) - 7);"), "1"),
+        ("console", format!("println(int: c * 100 + ({step}));"), "106"),
+    ] {
+        assert_run(&format!("if-{label}"), &body, expected);
+    }
+}
+
+/// A scalar that an argument computes from reads, which the analysis may hold
+/// before its statement (ADR-0066), is computed after what is written before
+/// it.
+///
+/// REQ-CG-0038
+#[test]
+fn a_computed_argument_is_evaluated_where_it_is_written() {
+    for (label, body, expected) in [
+        ("first", "erg x = shown(a: abs (c + 1), b: bump(x: ins c)); println(int: x);", "206"),
+        ("second", "erg x = shown(b: bump(x: ins c), a: abs (c + 1)); println(int: x);", "706"),
+        ("target", "a[bump(x: ins c)] = shown(a: abs (c + 1), b: 3); println(int: a[6]);", "703"),
+        (
+            "bound",
+            "for erg i: Int in bump(x: ins c)..shown(a: abs (c + 1), b: 0 - 692) { println(int: i); }",
+            "6 7",
+        ),
+    ] {
+        assert_run(&format!("computed-{label}"), body, expected);
+    }
+}
+
+/// REQ-CG-0040, REQ-CG-0038
+#[test]
+fn the_right_operand_runs_only_when_the_left_one_does_not_decide() {
+    for (label, body, expected) in [
+        ("argument", "println(int: number(b: c > 3 && yes(n: 5)));", "0"),
+        ("or", "println(int: number(b: c > 0 || yes(n: 5)));", "1"),
+        ("grouped", "println(int: number(b: (c > 3 && yes(n: 5))));", "0"),
+        ("not", "erg b = !(c > 3 && yes(n: 5)); println(bool: b);", "true"),
+        ("assigned", "erg b = true; b = c > 3 && yes(n: 5); println(bool: b);", "false"),
+        (
+            "element",
+            "erg f = Array[Bool, 2](); f[0] = c > 0 || yes(n: 5); println(bool: f[0]);",
+            "true",
+        ),
+        ("compared", "erg b = (c > 3) == (c > 4 && yes(n: 5)); println(bool: b);", "true"),
+        ("loop", "loop { if !(c > 3 && yes(n: 5)) { break; } } println(int: c);", "1"),
+        ("trap", "erg i = 20; println(int: number(b: i < 10 && a[i] > 0));", "0"),
+        ("guard", "println(int: case c { _ if c > 3 && seen(n: abs 5) => 7, _ => 8, });", "8"),
+        (
+            "else-if",
+            "erg x = if c > 3 { 1 } else if c > 4 && yes(n: 5) { 2 } else { 3 }; println(int: x);",
+            "3",
+        ),
+        ("changes", "if c > 3 && bump(x: ins c) > 3 { println(int: 9); } println(int: c);", "1"),
+        (
+            "changes-taken",
+            "if c > 0 && bump(x: ins c) > 3 { println(int: c); } println(int: c);",
+            "6 6",
+        ),
+        ("taken", "println(int: number(b: c > 0 && yes(n: 5)));", "5 1"),
+    ] {
+        assert_run(&format!("logical-{label}"), body, expected);
+    }
+}
+
+/// REQ-CG-0038
+#[test]
+fn the_subject_of_a_case_is_evaluated_once() {
+    for (label, body, expected) in [
+        ("value", "println(int: case say(n: 3) { 1 => 10, 2 => 20, _ => 30, });", "3 30"),
+        (
+            "statement",
+            "case say(n: 4) { 1 => { println(int: 1); }, 2 => { println(int: 2); }, _ => { println(int: 44); }, };",
+            "4 44",
+        ),
+        (
+            "owner",
+            "erg x = case say(n: 5) { 1 => 1, 2 => 2, 5 => 55, _ => 7, }; println(int: x);",
+            "5 55",
+        ),
+        (
+            "carried",
+            "case say(n: 6) { 1 => { c = 2; }, 2 => { c = 3; }, _ => { c += 8; }, }; println(int: c);",
+            "6 9",
+        ),
+        ("returned", "return case say(n: 7) { 1 => Ok(1), 2 => Ok(2), _ => Ok(0), };", "7"),
+        (
+            "changes",
+            "case bump(x: ins c) { 6 => { c += 1; }, _ => { c = 90; }, }; println(int: c);",
+            "7",
+        ),
+    ] {
+        assert_run(&format!("subject-{label}"), body, expected);
+    }
+}
+
+/// A participant that an action names takes part when the action acts, after
+/// every part of the statement was evaluated.
+///
+/// REQ-CG-0039
+#[test]
+fn a_participant_takes_part_when_its_action_acts() {
+    const OWNERS: &str = r#"
+struct N { erg b: Buffer, n: Int, }
+verb poke(ins p: N) -> Int { p.n += 5; return p.n + 0; }
+verb look(abs p: N, erg n: Int) -> Int { return p.n * 100 + n; }
+verb eat(dat p: N, erg n: Int) -> Int { return p.n * 100 + n; }
+"#;
+    for (label, body, expected) in [
+        ("observed", "println(int: look(p: abs p, n: poke(p: ins p)));", "606"),
+        (
+            "observed-if",
+            "println(int: look(p: abs p, n: if p.n == 1 { poke(p: ins p) } else { 2 }));",
+            "606",
+        ),
+        (
+            "observed-replaced",
+            "println(int: look(p: abs p, n: if p.n == 1 { p = N { b: Buffer[1], n: 7, }; 2 } else { 3 }));",
+            "702",
+        ),
+        ("handed", "println(int: eat(p: dat p, n: poke(p: ins p)));", "606"),
+        (
+            "handed-if",
+            "println(int: eat(p: dat p, n: if p.n == 1 { poke(p: ins p) } else { 2 }));",
+            "606",
+        ),
+    ] {
+        let source = format!(
+            "{OWNERS}verb main() -> Int {{ erg p = N {{ b: Buffer[2], n: 1, }}; {body} return 0; }}\n"
+        );
+        assert_prints(&format!("participant-{label}"), &source, expected);
+    }
+}

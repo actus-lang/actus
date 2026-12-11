@@ -167,7 +167,7 @@ impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
             .collect()
     }
 
-    fn lower_condition(
+    pub(super) fn lower_condition(
         &mut self,
         condition: &Expr,
         then_id: BackendBlockId,

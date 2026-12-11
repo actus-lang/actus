@@ -84,50 +84,14 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
         }
         let Some(guard) = &branch.guard else { return Ok(arm.id) };
         let guard_instructions = std::mem::take(instructions);
-        self.lower_case_value_guard(
+        let (tested, body_id) = self.lower_case_guard(
             arm.id,
             guard,
             branch.span,
             arm.guard_failure,
             guard_instructions,
-        )
-    }
-
-    /// REQ-OWN-0012, BUG-0239: the guard of an arm of a `case` value decides
-    /// whether the arm is taken, as it does for a `case` statement. It is
-    /// evaluated in the arm's block `id`, after the payload is bound, so it may
-    /// read the arm's bindings; when it fails, control goes to `guard_failure`,
-    /// the next arm, and the arm's value is never computed. Returns the block
-    /// where the arm's body starts.
-    fn lower_case_value_guard(
-        &mut self,
-        id: BackendBlockId,
-        guard: &Expr,
-        span: SourceSpan,
-        guard_failure: BackendBlockId,
-        mut instructions: Vec<BackendInstruction>,
-    ) -> Result<BackendBlockId, BackendContractError> {
-        let body_id = self.allocate_block();
-        let failure_id = self.allocate_block();
-        let condition = self.provider.lower_expression(guard, &mut instructions)?;
-        instructions.push(BackendInstruction::Branch {
-            condition,
-            then_block: body_id,
-            else_block: failure_id,
-            then_arguments: Vec::new(),
-            else_arguments: Vec::new(),
-            span,
-        });
-        self.blocks.push(BackendBlock { parameters: Vec::new(), id, instructions });
-        self.blocks.push(BackendBlock {
-            parameters: Vec::new(),
-            id: failure_id,
-            instructions: vec![BackendInstruction::Jump {
-                target: guard_failure,
-                arguments: Vec::new(),
-                span,
-            }],
-        });
+        )?;
+        self.blocks.push(tested);
         Ok(body_id)
     }
 

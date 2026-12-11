@@ -1,6 +1,9 @@
-//! Unit tests of the semantic module: choosing the closest name.
+//! Unit tests of the semantic module: choosing the closest name, and the
+//! generated locals of scalar arguments.
 
+use super::generated_locals::normalize_program;
 use super::name_suggestion::closest_name;
+use crate::ast::{Expr, Role, Stmt, TopLevelDecl};
 
 #[test]
 fn offers_the_unique_closest_name() {
@@ -111,4 +114,98 @@ fn a_bare_member_name_is_not_a_writable_constant() {
     let error = super::analyzer::analyze_resolved(&program)
         .expect_err("a bare use of a qualified constant is not a constant");
     assert!(matches!(error.kind, super::errors::SemanticErrorKind::UndeclaredIdentifier { .. }));
+}
+
+fn parse_source(source: &str) -> crate::ast::Program {
+    let (tokens, errors) = crate::lexer::scan(source);
+    assert!(errors.is_empty(), "unexpected lexer errors: {errors:?}");
+    crate::parser::parse(tokens).expect("source should parse")
+}
+
+/// REQ-OWN-0067
+#[test]
+fn materializes_pure_scalar_abs_arguments_in_source_order() {
+    let program = parse_source(
+        "verb read(abs value: u32) { return; } verb main() { erg index: u32 = 1u32; read(value: abs (index + 1u32)); }",
+    );
+    let normalized = normalize_program(&program);
+    let TopLevelDecl::Verb(main) = &normalized.declarations[1] else {
+        panic!("expected main verb")
+    };
+    assert_eq!(main.body.statements.len(), 3);
+    let Stmt::OwnerDecl { name, role, ty, .. } = &main.body.statements[1] else {
+        panic!("expected generated owner")
+    };
+    assert_eq!(name, "__actus_generated_0");
+    assert_eq!(*role, Role::Erg);
+    assert_eq!(ty.as_deref(), Some("u32"));
+    let Stmt::Expression { expression: Expr::Call { arguments, .. }, .. } =
+        &main.body.statements[2]
+    else {
+        panic!("expected normalized call")
+    };
+    assert!(matches!(
+        arguments[0].expression,
+        Expr::Identifier { ref name, .. } if name == "__actus_generated_0"
+    ));
+    crate::semantic::analyze(&program).expect("generated scalar call should remain valid");
+}
+
+#[test]
+fn leaves_calls_outside_the_pure_scalar_boundary_unchanged() {
+    let program = parse_source(
+        "verb read(abs value: u32) { return; } verb make() -> u32 { return 1u32; } verb main() { read(value: abs make()); }",
+    );
+    let normalized = normalize_program(&program);
+    let TopLevelDecl::Verb(main) = &normalized.declarations[2] else {
+        panic!("expected main verb")
+    };
+    assert_eq!(main.body.statements.len(), 1);
+    let Stmt::Expression { expression: Expr::Call { arguments, .. }, .. } =
+        &main.body.statements[0]
+    else {
+        panic!("expected original call")
+    };
+    assert!(matches!(arguments[0].expression, Expr::Call { ref callee, .. } if callee == "make"));
+    // A scalar call result is a value that `abs` reads (ADR-0151).
+    assert!(crate::semantic::analyze(&program).is_ok());
+}
+
+#[test]
+fn leaves_borrowed_and_aggregate_arguments_outside_the_generated_boundary() {
+    let borrowed = parse_source(
+        "verb read(abs value: u32) { return; } verb main() { erg source: u32 = 1u32; read(value: abs ref source); }",
+    );
+    assert_eq!(normalize_program(&borrowed), borrowed);
+    assert!(crate::semantic::analyze(&borrowed).is_ok());
+
+    let aggregate = parse_source(
+        "verb read(abs value: Array[u32, 2]) { return; } verb main() { erg values: Array[u32, 2] = Array[u32, 2](); read(value: abs values); }",
+    );
+    assert_eq!(normalize_program(&aggregate), aggregate);
+    assert!(crate::semantic::analyze(&aggregate).is_ok());
+}
+
+#[test]
+fn avoids_source_name_collisions_for_generated_locals() {
+    let program = parse_source(
+        "verb read(abs value: u32) { return; } verb main() { erg __actus_generated_0: u32 = 1u32; read(value: abs (1u32 + 1u32)); }",
+    );
+    let normalized = normalize_program(&program);
+    let TopLevelDecl::Verb(main) = &normalized.declarations[1] else {
+        panic!("expected main verb")
+    };
+    let Stmt::OwnerDecl { name, .. } = &main.body.statements[1] else {
+        panic!("expected generated owner")
+    };
+    assert_eq!(name, "__actus_generated_1");
+}
+
+/// REQ-OWN-0068
+#[test]
+fn generated_read_does_not_hide_a_prior_move() {
+    let program = parse_source(
+        "verb consume(dat value: Buffer) { return; } verb read(abs value: Int) { return; } verb main() { erg source: Buffer = Buffer[4]; consume(value: dat source); read(value: abs (buffer_length(buffer: abs source) + 1)); }",
+    );
+    assert!(crate::semantic::analyze(&program).is_err());
 }

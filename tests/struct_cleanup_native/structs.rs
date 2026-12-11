@@ -173,3 +173,26 @@ verb main() -> Int {{ erg n = Node {{ id: 1, }}; println(int: speak(self: abs n)
     let ran = run_on_every_backend("performed-generic-call", &source, "201\n11\n1\n101\n", 5);
     assert_eq!(ran, BACKENDS_BUILT);
 }
+
+/// The fields of a literal may be written in any order: their values are made in the order
+/// written, each is stored in its own field, and the struct releases them last declared first.
+/// The payload fields of a variant and the fields of a nested literal are written the same way.
+///
+/// REQ-CG-0038, REQ-CLEAN-0027
+#[test]
+fn the_fields_of_a_literal_are_written_in_any_order() {
+    let source = format!(
+        "{PRELUDE}struct Row {{ erg first: Tracker, n: Int, erg mid: Pair, small: u8, erg last: Tracker, }} \
+enum Cell {{ Both {{ left: Tracker, count: Int, right: Tracker, }}, None, }} \
+verb made(erg id: Int) -> Tracker {{ println(int: id + 100); return Tracker {{ id: id, }}; }} \
+verb show(abs row: Row) {{ println(int: row.first.id * 1000 + row.n * 100 + row.mid.a.id * 10 + (row.small as Int)); }} \
+verb main() -> Int {{ \
+erg row = Row {{ small: 4u8, last: made(id: 5), mid: Pair {{ b: made(id: 4), a: made(id: 3), }}, first: made(id: 1), n: 2, }}; \
+show(row: abs row); \
+erg cell = Cell.Both(right: made(id: 7), count: 8, left: made(id: 6)); \
+case abs cell {{ Cell.Both(left: l, count: c, right: r) => {{ println(int: l.id * 100 + c * 10 + r.id); }}, Cell.None => {{ }}, }}; \
+return 5; }}"
+    );
+    let expected = "105\n104\n103\n101\n1234\n107\n106\n687\n7\n6\n5\n4\n3\n1\n";
+    assert_eq!(run_on_every_backend("field-order", &source, expected, 5), BACKENDS_BUILT);
+}

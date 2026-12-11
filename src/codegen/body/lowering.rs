@@ -172,7 +172,7 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
         fallthrough: Option<BackendBlockId>,
     ) -> Result<BackendBlock, BackendContractError> {
         self.block_bindings.insert(id, self.provider.snapshot_bindings());
-        let normalized = super::case::nested::normalize_block(block);
+        let normalized = super::case::nested::normalize_block(&*self.provider, block);
         let block = &normalized;
         let mut instructions = Vec::new();
         for (index, statement) in block.statements.iter().enumerate() {

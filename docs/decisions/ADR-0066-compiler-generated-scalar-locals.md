@@ -56,6 +56,10 @@ call, or referenced by source code.
 Nested calls and branch-valued expressions remain
 explicit until a later normalization profile defines their evaluation order.
 
+An argument is held in a generated local only when nothing that is evaluated
+before it acts; behind a call, for example, it is evaluated where it stands
+(ADR-0133, REQ-CG-0038).
+
 ## Eligibility
 
 An expression is eligible only when all of these conditions hold:

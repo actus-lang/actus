@@ -385,6 +385,17 @@ pub trait BackendExpressionProvider {
         span: SourceSpan,
     ) -> Result<SymbolIdentity, BackendContractError>;
 
+    /// Whether the parameter of `callee` that `argument`, the argument written
+    /// at `written`, is given to takes a scalar: a value, not a participant.
+    fn parameter_is_scalar(
+        &self,
+        _callee: &str,
+        _written: usize,
+        _argument: &crate::ast::Argument,
+    ) -> bool {
+        false
+    }
+
     fn call_produces_value(&self, _callee: &str) -> bool {
         false
     }
