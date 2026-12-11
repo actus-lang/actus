@@ -2,7 +2,7 @@
 //! holds. The size is the one of a target of 64 bits, where each pointer takes
 //! 8 bytes, so every target rejects the same programs.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use crate::ast::{DeclarationIdentity, LanguageEnum, PrimitiveType, TypeName, primitive_type};
 use crate::lexer::SourceSpan;
@@ -23,7 +23,7 @@ impl ProgramFacts<'_> {
     /// declared or written, or, for one that a generic verb makes of its type
     /// parameters, at the call that gives them.
     pub(super) fn reject_oversized_values(&self) -> Result<(), SemanticError> {
-        let mut sizes = Sizes { program: self, known: HashMap::new() };
+        let mut sizes = Sizes { program: self, known: BTreeMap::new() };
         self.check_types(&mut |type_name, span, verb| sizes.check(type_name, span, verb))
     }
 }
@@ -64,7 +64,7 @@ impl Size {
 struct Sizes<'a> {
     program: &'a ProgramFacts<'a>,
     /// The sizes that are known, by identity key.
-    known: HashMap<String, Size>,
+    known: BTreeMap<String, Size>,
 }
 
 impl Sizes<'_> {

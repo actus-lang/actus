@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use crate::ast::{Program, TopLevelDecl};
@@ -44,7 +44,7 @@ pub fn exports_module_with_overlays(
             TopLevelDecl::OpenSibling(open) if !open.unit => Some(open.name.as_str()),
             _ => None,
         })
-        .collect::<std::collections::HashSet<_>>();
+        .collect::<std::collections::BTreeSet<_>>();
     for child in resolved.children() {
         let child_name = child.module_path().rsplit("::").next().unwrap_or_default();
         if opened_children.contains(child_name) {
@@ -75,7 +75,7 @@ pub fn exported_declarations(
     overlays: &HashMap<PathBuf, String>,
 ) -> Result<Vec<ExportedDeclaration>, ModuleError> {
     let exports = exports_module_with_overlays(resolver, module_path, overlays)?;
-    let mut parsed: HashMap<PathBuf, Program> = HashMap::new();
+    let mut parsed: BTreeMap<PathBuf, Program> = BTreeMap::new();
     let mut declarations = Vec::new();
     for symbol in exports.symbols {
         if !parsed.contains_key(&symbol.source) {
@@ -108,7 +108,7 @@ pub(crate) fn exported_annotated_declarations(
     resolver: &ModuleResolver,
     unit: &ModuleUnit,
 ) -> Result<Vec<ExportedDeclaration>, ModuleError> {
-    let mut parsed: HashMap<PathBuf, Program> = HashMap::new();
+    let mut parsed: BTreeMap<PathBuf, Program> = BTreeMap::new();
     let mut declarations = Vec::new();
     for symbol in &unit.exports().symbols {
         if !parsed.contains_key(&symbol.source) {
@@ -178,7 +178,7 @@ fn exports_child_module_with_overlays(
             TopLevelDecl::OpenSibling(open) if !open.unit => Some(open.name.as_str()),
             _ => None,
         })
-        .collect::<std::collections::HashSet<_>>();
+        .collect::<std::collections::BTreeSet<_>>();
     for nested in child.children() {
         let nested_name = nested.module_path().rsplit("::").next().unwrap_or_default();
         if opened_children.contains(nested_name) {
@@ -229,7 +229,7 @@ fn append_exports(
     first_module: &str,
     second_module: &str,
 ) -> Result<(), ModuleError> {
-    let mut incoming_names = HashSet::new();
+    let mut incoming_names = BTreeSet::new();
     for symbol in incoming.symbols {
         let identity = (symbol.kind.clone(), symbol.name.clone());
         let incoming_identity = (identity.0.clone(), identity.1.clone(), symbol.target.clone());
@@ -251,7 +251,7 @@ fn append_exports(
 
 fn collect_exports(parsed: &[(PathBuf, Program)]) -> ModuleExports {
     let mut symbols = Vec::new();
-    let mut visited = HashSet::new();
+    let mut visited = BTreeSet::new();
     let facade_opens = parsed[0]
         .1
         .declarations
@@ -273,7 +273,7 @@ fn collect_exports(parsed: &[(PathBuf, Program)]) -> ModuleExports {
 fn collect_open_sibling_exports(
     sibling_name: &str,
     parsed: &[(PathBuf, Program)],
-    visited: &mut HashSet<String>,
+    visited: &mut BTreeSet<String>,
     symbols: &mut Vec<ExportedSymbol>,
 ) {
     if !visited.insert(sibling_name.to_owned()) {

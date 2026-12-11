@@ -1,7 +1,7 @@
 use crate::ast::BuiltinType;
 use crate::lexer::SourceSpan;
 use crate::semantic::{CleanupAction, LoopExitKind, SemanticModel};
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum LoweredCleanupInstruction {
@@ -161,9 +161,9 @@ fn validate_scope(
 
 #[derive(Default)]
 struct CleanupValidationState {
-    bindings: HashSet<usize>,
-    borrows: HashSet<usize>,
-    payload_fields: HashSet<(usize, String)>,
+    bindings: BTreeSet<usize>,
+    borrows: BTreeSet<usize>,
+    payload_fields: BTreeSet<(usize, String)>,
 }
 
 fn validate_cleanup_action(
@@ -202,7 +202,7 @@ fn validate_borrow(
 fn validate_binding(
     binding_index: usize,
     model: &SemanticModel,
-    bindings: &mut HashSet<usize>,
+    bindings: &mut BTreeSet<usize>,
 ) -> Result<(), String> {
     if binding_index >= model.bindings.len() {
         return Err(format!("cleanup references invalid binding `{binding_index}`"));
@@ -217,7 +217,7 @@ fn validate_payload_field(
     binding_index: usize,
     field: &str,
     model: &SemanticModel,
-    payload_fields: &mut HashSet<(usize, String)>,
+    payload_fields: &mut BTreeSet<(usize, String)>,
 ) -> Result<(), String> {
     if binding_index >= model.bindings.len() {
         return Err(format!("cleanup references invalid binding `{binding_index}`"));
@@ -331,8 +331,8 @@ mod tests {
             reachable_performances: Vec::new(),
             dynamic_roles: Vec::new(),
             drop_types: Vec::new(),
-            binding_type_names: std::collections::HashMap::new(),
-            arena_provenance: std::collections::HashMap::new(),
+            binding_type_names: std::collections::BTreeMap::new(),
+            arena_provenance: std::collections::BTreeMap::new(),
             literal_facts: Vec::new(),
             conditional_facts: Vec::new(),
             receiver_calls: Vec::new(),
@@ -394,8 +394,8 @@ mod tests {
             reachable_performances: Vec::new(),
             dynamic_roles: Vec::new(),
             drop_types: Vec::new(),
-            binding_type_names: std::collections::HashMap::new(),
-            arena_provenance: std::collections::HashMap::new(),
+            binding_type_names: std::collections::BTreeMap::new(),
+            arena_provenance: std::collections::BTreeMap::new(),
             literal_facts: Vec::new(),
             conditional_facts: Vec::new(),
             receiver_calls: Vec::new(),

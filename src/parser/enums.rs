@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 
 use crate::ast::{EnumDef, EnumField, EnumPayload, EnumVariant};
 use crate::lexer::{SourceSpan, TokenKind};
@@ -45,7 +45,7 @@ impl Parser {
 
     fn parse_enum_variants(&mut self) -> Result<Vec<EnumVariant>, ParseError> {
         let mut variants = Vec::new();
-        let mut names = HashSet::new();
+        let mut names = BTreeSet::new();
         while !self.check_simple(&TokenKind::RightBrace) {
             if self.at_end() {
                 return Err(self.error_at_current("`}`"));
@@ -94,7 +94,7 @@ impl Parser {
 
     fn parse_named_payload(&mut self) -> Result<Vec<EnumField>, ParseError> {
         let mut fields = Vec::new();
-        let mut names = HashSet::new();
+        let mut names = BTreeSet::new();
         while !self.check_simple(&TokenKind::RightBrace) {
             let doc = self.take_doc_string_group();
             if self.check_simple(&TokenKind::RightBrace) {

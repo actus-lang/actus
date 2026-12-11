@@ -1,11 +1,11 @@
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
 use serde_json::Value;
 
 #[derive(Clone, Default)]
 pub(in crate::lsp) struct CancellationRegistry {
-    canceled: Arc<Mutex<HashSet<String>>>,
+    canceled: Arc<Mutex<BTreeSet<String>>>,
 }
 
 #[derive(Clone)]

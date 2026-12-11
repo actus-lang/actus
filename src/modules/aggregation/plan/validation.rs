@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use crate::ast::{Program, TopLevelDecl, TypeName};
 use crate::semantic::SemanticModel;
@@ -125,7 +125,7 @@ pub(super) fn validate_symbol_collisions(
     local_declarations: &[TopLevelDecl],
     units: &[ModuleUnit],
 ) -> Result<(), ModuleError> {
-    let mut symbols = HashMap::new();
+    let mut symbols = BTreeMap::new();
     record_symbols(ROOT_MODULE_PATH, local_declarations, &mut symbols)?;
     for unit in units {
         record_symbols(
@@ -140,7 +140,7 @@ pub(super) fn validate_symbol_collisions(
 fn record_symbols(
     module: &str,
     declarations: &[TopLevelDecl],
-    symbols: &mut HashMap<(String, String), Vec<SymbolRecord>>,
+    symbols: &mut BTreeMap<(String, String), Vec<SymbolRecord>>,
 ) -> Result<(), ModuleError> {
     for declaration in declarations {
         let Some((kind, name)) = export_identity(declaration) else { continue };

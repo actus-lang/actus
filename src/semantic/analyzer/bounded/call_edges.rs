@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use crate::ast::{Block, Expr, IfBranch, Stmt, VerbDecl};
 use crate::lexer::SourceSpan;
@@ -12,7 +12,7 @@ pub(super) struct CallContext<'a> {
     performance_prefix: Option<&'a str>,
     body: VerbBody,
     /// The `dynamic` parameters of the body: parameter name to role name.
-    dynamic_roles: HashMap<&'a str, &'a str>,
+    dynamic_roles: BTreeMap<&'a str, &'a str>,
     /// The verbs that take `self`: a call `name(self: ROLE x)` of one of them
     /// is an ordinary call, unless a role method shares its name.
     names: &'a CallNames,

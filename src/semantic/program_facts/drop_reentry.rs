@@ -6,7 +6,7 @@
 //! end. A generic verb is entered with the type arguments of the call that
 //! reaches it (BUG-0229).
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use crate::ast::{Role, TypeName};
 use crate::lexer::SourceSpan;
@@ -102,7 +102,7 @@ impl ProgramFacts<'_> {
     }
 
     /// The drop contracts that the release of the `walked` types runs.
-    fn contract_steps(&self, walked: &HashMap<String, String>, span: SourceSpan) -> Vec<Step> {
+    fn contract_steps(&self, walked: &BTreeMap<String, String>, span: SourceSpan) -> Vec<Step> {
         let mut contracts = walked
             .iter()
             .filter_map(|(key, spelling)| Some((spelling, *self.contracts.get(key.as_str())?)))
@@ -118,8 +118,8 @@ impl ProgramFacts<'_> {
             .collect()
     }
 
-    fn walk(&self, type_name: &TypeName) -> HashMap<String, String> {
-        let mut walked = HashMap::new();
+    fn walk(&self, type_name: &TypeName) -> BTreeMap<String, String> {
+        let mut walked = BTreeMap::new();
         self.release_walk(type_name, &mut walked);
         walked
     }
@@ -134,7 +134,7 @@ impl ProgramFacts<'_> {
     /// its payload. A view holds nothing (REQ-CLEAN-0092). A type parameter
     /// names no declaration, so one spelled like a program type is never taken
     /// for it (ADR-0108, BUG-0223).
-    fn release_walk(&self, type_name: &TypeName, walked: &mut HashMap<String, String>) {
+    fn release_walk(&self, type_name: &TypeName, walked: &mut BTreeMap<String, String>) {
         if matches!(type_name.reference_role, Some(Role::Abs | Role::Ins))
             || walked.insert(identity_key(type_name), canonical_type_name(type_name)).is_some()
         {

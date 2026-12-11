@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::ast::{
     Argument, BindingOrigin, Block, Expr, IfBranch, Param, Role, Stmt, TopLevelDecl, TypeName,
@@ -15,16 +15,16 @@ struct ParameterSpec {
     ty: String,
 }
 
-type SignatureMap = HashMap<String, Vec<ParameterSpec>>;
+type SignatureMap = BTreeMap<String, Vec<ParameterSpec>>;
 
 pub(super) struct NormalizationContext<'a> {
     signatures: &'a SignatureMap,
-    constants: &'a HashSet<String>,
+    constants: &'a BTreeSet<String>,
     pub(super) declared: &'a DeclaredParts,
     counter: usize,
-    used_names: HashSet<String>,
+    used_names: BTreeSet<String>,
     /// The generated locals declared so far.
-    generated: HashSet<String>,
+    generated: BTreeSet<String>,
 }
 
 impl NormalizationContext<'_> {
@@ -74,7 +74,7 @@ pub(crate) fn normalize_program(program: &crate::ast::Program) -> crate::ast::Pr
         declared: &declared,
         counter: 0,
         used_names: source_names(program),
-        generated: HashSet::new(),
+        generated: BTreeSet::new(),
     };
     for declaration in &mut normalized.declarations {
         match declaration {
@@ -94,8 +94,8 @@ pub(crate) fn normalize_program(program: &crate::ast::Program) -> crate::ast::Pr
 
 /// REQ-OWN-0066: every name the program writes, so that no generated local takes one of them
 /// and source code can never name a generated local.
-fn source_names(program: &crate::ast::Program) -> HashSet<String> {
-    let mut names = HashSet::new();
+fn source_names(program: &crate::ast::Program) -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
     for declaration in &program.declarations {
         match declaration {
             TopLevelDecl::Verb(verb) => {
@@ -127,7 +127,7 @@ fn signatures(program: &crate::ast::Program) -> SignatureMap {
         .collect()
 }
 
-fn constant_names(program: &crate::ast::Program) -> HashSet<String> {
+fn constant_names(program: &crate::ast::Program) -> BTreeSet<String> {
     program
         .declarations
         .iter()

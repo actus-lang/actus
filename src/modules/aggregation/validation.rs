@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use crate::ast::{ImportDecl, MetaAttribute, Program, TopLevelDecl};
@@ -25,7 +25,7 @@ pub(super) fn declarations_are_identical_without_spans(
 }
 
 pub(super) fn validate_import_bindings(program: &Program) -> Result<(), ModuleError> {
-    let mut bindings = HashMap::new();
+    let mut bindings = BTreeMap::new();
     for declaration in &program.declarations {
         let TopLevelDecl::Import(import) = declaration else { continue };
         let binding = import_binding(import);
@@ -57,7 +57,7 @@ fn import_binding(import: &ImportDecl) -> String {
 /// files (E1106). Production sources come first, so a test file that redeclares
 /// a module name is the second location.
 pub fn check_unique_declarations(files: &[(&Path, &Program)]) -> Result<(), ModuleError> {
-    let mut locations = HashMap::new();
+    let mut locations = BTreeMap::new();
     for (path, program) in files {
         for declaration in &program.declarations {
             check_declaration_name(declaration, path, &mut locations)?;
@@ -92,7 +92,7 @@ pub fn reject_test_verbs(
 pub(super) fn check_declaration_name(
     declaration: &TopLevelDecl,
     path: &Path,
-    locations: &mut HashMap<(String, String), Vec<DeclarationLocation>>,
+    locations: &mut BTreeMap<(String, String), Vec<DeclarationLocation>>,
 ) -> Result<(), ModuleError> {
     let (kind, name, span) = match declaration {
         TopLevelDecl::Perform(perform) => {
@@ -190,9 +190,9 @@ pub(super) fn validate_open_siblings(
     let mut known = siblings
         .iter()
         .filter_map(|path| path.file_stem().and_then(|stem| stem.to_str()))
-        .collect::<std::collections::HashSet<_>>();
+        .collect::<std::collections::BTreeSet<_>>();
     known.extend(children.iter().filter_map(|child| child.module_path().rsplit("::").next()));
-    let mut reach = std::collections::HashMap::new();
+    let mut reach = std::collections::BTreeMap::new();
     for declaration in &program.declarations {
         let TopLevelDecl::OpenSibling(sibling) = declaration else { continue };
         if !known.contains(sibling.name.as_str()) {

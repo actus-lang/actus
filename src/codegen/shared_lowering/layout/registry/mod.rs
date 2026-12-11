@@ -1,5 +1,3 @@
-use std::collections::BTreeMap;
-
 use target_lexicon::PointerWidth;
 
 use crate::ast::{

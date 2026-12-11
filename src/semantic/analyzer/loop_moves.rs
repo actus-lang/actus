@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 
 use crate::ast::{Block, CaseBody, Expr, IfBranch, Place, Stmt};
 use crate::lexer::SourceSpan;
@@ -177,8 +177,8 @@ impl Analyzer {
 
 /// The names that the body of a loop uses.
 pub(crate) struct LoopNames {
-    named: HashSet<String>,
-    assigned_first: HashSet<String>,
+    named: BTreeSet<String>,
+    assigned_first: BTreeSet<String>,
     pub(crate) span: SourceSpan,
 }
 
@@ -193,13 +193,13 @@ impl LoopNames {
     /// inside a branch may not run, so a name first written there is not in
     /// the set.
     fn of(body: &Block) -> Self {
-        let mut named = HashSet::new();
-        let mut assigned_first = HashSet::new();
+        let mut named = BTreeSet::new();
+        let mut assigned_first = BTreeSet::new();
         for statement in &body.statements {
             if let Stmt::Assignment { target: Place::Binding { name, .. }, value, .. } = statement
                 && !named.contains(name)
             {
-                let mut value_names = HashSet::new();
+                let mut value_names = BTreeSet::new();
                 crate::semantic::written_names::expression_names(value, &mut value_names);
                 if !value_names.contains(name) {
                     assigned_first.insert(name.clone());

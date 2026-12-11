@@ -26,7 +26,7 @@ pub struct UnitFacts {
 }
 
 /// Which body a fact is about.
-#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) enum BodyId {
     Verb(DeclarationId),
     /// A verb the compiler generated, which has no identity and is called by

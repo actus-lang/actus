@@ -3,7 +3,7 @@
 //! that a declaration hands on, and through the ones that a call gives a
 //! generic verb, in any unit.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::ast::{DeclarationIdentity, GenericParam, Role, TypeName, primitive_type};
 use crate::semantic::errors::{ScalarViewTypeError, SemanticError, SemanticErrorKind};
@@ -13,7 +13,7 @@ use super::unit_facts::{Storage, TypeShape, declaration_key};
 
 /// The type parameters, by declaration key and place in the list, whose values the type holds
 /// views of.
-type ViewedParameters<'a> = HashMap<&'a str, HashSet<usize>>;
+type ViewedParameters<'a> = BTreeMap<&'a str, BTreeSet<usize>>;
 
 impl ProgramFacts<'_> {
     /// Rejects, with `E1147`, a type of the program that holds a view of a scalar: where the type

@@ -5,7 +5,7 @@
 //! locals, loop and pattern bindings) and generic parameters are recorded so
 //! that a local never reads as a reference to a module declaration.
 
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 
 use crate::ast::{
     Block, CaseBody, EnumPayload, Expr, GenericParam, IfBranch, Param, Pattern, Place, Program,
@@ -35,7 +35,7 @@ pub(super) fn program_references(program: &Program) -> Vec<Reference> {
 #[derive(Default)]
 struct Collector {
     references: Vec<Reference>,
-    locals: HashSet<String>,
+    locals: BTreeSet<String>,
 }
 
 impl Collector {
@@ -345,7 +345,7 @@ pub(super) fn spelling_paths(spelling: &str) -> impl Iterator<Item = &str> {
         })
 }
 
-fn collect_block_bindings(block: &Block, bindings: &mut HashSet<String>) {
+fn collect_block_bindings(block: &Block, bindings: &mut BTreeSet<String>) {
     for statement in &block.statements {
         match statement {
             Stmt::OwnerDecl { name, initializer, .. } => {
@@ -386,7 +386,7 @@ fn collect_block_bindings(block: &Block, bindings: &mut HashSet<String>) {
     }
 }
 
-fn collect_branch_bindings(branch: Option<&IfBranch>, bindings: &mut HashSet<String>) {
+fn collect_branch_bindings(branch: Option<&IfBranch>, bindings: &mut BTreeSet<String>) {
     match branch {
         Some(IfBranch::Block(block)) => collect_block_bindings(block, bindings),
         Some(IfBranch::ElseIf(expression)) => collect_expr_bindings(expression, bindings),
@@ -395,7 +395,7 @@ fn collect_branch_bindings(branch: Option<&IfBranch>, bindings: &mut HashSet<Str
 }
 
 /// Pattern bindings live inside `case` expressions, which may nest anywhere.
-fn collect_expr_bindings(expression: &Expr, bindings: &mut HashSet<String>) {
+fn collect_expr_bindings(expression: &Expr, bindings: &mut BTreeSet<String>) {
     match expression {
         Expr::Case { subject, branches, .. } => {
             collect_expr_bindings(subject, bindings);
@@ -447,7 +447,7 @@ fn collect_expr_bindings(expression: &Expr, bindings: &mut HashSet<String>) {
     }
 }
 
-fn collect_pattern_bindings(pattern: &Pattern, bindings: &mut HashSet<String>) {
+fn collect_pattern_bindings(pattern: &Pattern, bindings: &mut BTreeSet<String>) {
     let Pattern::Variant { payload, .. } = pattern else { return };
     match payload {
         VariantPayload::Unit => {}

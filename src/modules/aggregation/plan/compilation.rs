@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use crate::ast::{Program, TopLevelDecl};
@@ -17,7 +17,7 @@ pub struct ModuleCompilationPlan {
     pub(super) local: Program,
     pub(super) caller: Program,
     pub(super) units: Vec<ModuleUnit>,
-    friend_modules: HashSet<String>,
+    friend_modules: BTreeSet<String>,
     package_identity: String,
     pub(in crate::modules::aggregation) registry: Arc<super::super::registry::DeclarationRegistry>,
     pub(super) role_dispatch_candidates: Vec<super::super::scope::RoleDispatchCandidate>,
@@ -48,7 +48,7 @@ impl ModuleCompilationPlan {
         &self.units
     }
 
-    pub(crate) fn friend_modules(&self) -> &HashSet<String> {
+    pub(crate) fn friend_modules(&self) -> &BTreeSet<String> {
         &self.friend_modules
     }
 
@@ -68,7 +68,7 @@ impl ModuleCompilationPlan {
     pub fn implementation(&self) -> Program {
         let mut declarations = self.local.declarations.clone();
         let mut import_bindings =
-            declarations.iter().filter_map(declaration_import_binding).collect::<HashSet<_>>();
+            declarations.iter().filter_map(declaration_import_binding).collect::<BTreeSet<_>>();
         append_unique_imports(&mut declarations, &mut import_bindings, &self.caller.declarations);
         declarations.extend(
             self.caller
@@ -108,7 +108,7 @@ impl ModuleCompilationPlan {
 
 fn append_unique_imports(
     declarations: &mut Vec<TopLevelDecl>,
-    bindings: &mut HashSet<String>,
+    bindings: &mut BTreeSet<String>,
     source: &[TopLevelDecl],
 ) {
     for declaration in source {
@@ -137,7 +137,7 @@ pub fn build_compilation_plan_with_overlays(
         resolver,
         overlays,
         true,
-        HashSet::new(),
+        BTreeSet::new(),
     )
 }
 
@@ -175,7 +175,7 @@ pub(in crate::modules::aggregation) fn build_module_compilation_plan_with_overla
         resolver,
         overlays,
         false,
-        HashSet::new(),
+        BTreeSet::new(),
     )
 }
 
@@ -185,7 +185,7 @@ fn build_compilation_plan_with_overlays_and_scope_check(
     resolver: &ModuleResolver,
     overlays: &HashMap<std::path::PathBuf, String>,
     validate_root_import_bindings: bool,
-    friend_modules: HashSet<String>,
+    friend_modules: BTreeSet<String>,
 ) -> Result<ModuleCompilationPlan, ModuleError> {
     let (program, friend_modules) = super::super::scope::bind_root_child_imports(
         program,
@@ -198,8 +198,8 @@ fn build_compilation_plan_with_overlays_and_scope_check(
     let mut caller_declarations = Vec::new();
     let mut local_declarations = Vec::new();
     let mut units = Vec::new();
-    let mut imported_paths = HashSet::new();
-    let mut appended_symbols = HashSet::new();
+    let mut imported_paths = BTreeSet::new();
+    let mut appended_symbols = BTreeSet::new();
     if validate_root_import_bindings && !opens_siblings(program) {
         validate_import_bindings(program)?;
     }

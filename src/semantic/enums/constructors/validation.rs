@@ -1,5 +1,5 @@
 use crate::semantic::OwnershipCause;
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 
 use crate::ast::{Argument, EnumPayload, Expr, PrimitiveType, Role, TypeName, primitive_type};
 use crate::lexer::SourceSpan;
@@ -109,7 +109,7 @@ impl Analyzer {
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
         self.validate_variant_count(enum_name, variant, fields.len(), arguments, span)?;
-        let mut seen = HashSet::new();
+        let mut seen = BTreeSet::new();
         for argument in arguments {
             let Some(name) = &argument.name else {
                 return Err(SemanticError {

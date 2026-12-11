@@ -1,6 +1,6 @@
 use crate::ast::{Program, TopLevelDecl};
 use crate::modules::{ModuleObjectPlan, ModuleObjectUnit};
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 
 pub(super) fn caller_definitions(
     object_plan: &ModuleObjectPlan,
@@ -10,7 +10,7 @@ pub(super) fn caller_definitions(
         .iter()
         .flat_map(|instance| instance.arguments.iter())
         .map(|argument| argument.canonical_key())
-        .collect::<std::collections::HashSet<_>>();
+        .collect::<std::collections::BTreeSet<_>>();
     let private_types = object_plan.units()[0]
         .program()
         .declarations
@@ -23,7 +23,7 @@ pub(super) fn caller_definitions(
             TopLevelDecl::Pack(definition) if !definition.is_open => Some(definition.name.clone()),
             _ => None,
         })
-        .collect::<std::collections::HashSet<_>>();
+        .collect::<std::collections::BTreeSet<_>>();
     object_plan.units()[0]
         .program()
         .declarations
@@ -54,7 +54,7 @@ pub(super) fn append_caller_definitions(
             TopLevelDecl::Role(role) => Some(role.name.clone()),
             _ => None,
         })
-        .collect::<std::collections::HashSet<_>>();
+        .collect::<std::collections::BTreeSet<_>>();
     let existing = module
         .declarations
         .iter()
@@ -64,7 +64,7 @@ pub(super) fn append_caller_definitions(
             TopLevelDecl::Pack(definition) => Some(definition.name.clone()),
             _ => None,
         })
-        .collect::<std::collections::HashSet<_>>();
+        .collect::<std::collections::BTreeSet<_>>();
     let caller_types = caller_definitions
         .iter()
         .filter_map(|declaration| match declaration {
@@ -75,7 +75,7 @@ pub(super) fn append_caller_definitions(
             TopLevelDecl::Pack(definition) if !definition.is_open => Some(definition.name.clone()),
             _ => None,
         })
-        .collect::<std::collections::HashSet<_>>();
+        .collect::<std::collections::BTreeSet<_>>();
     module.declarations.extend(
         caller_definitions
             .iter()
@@ -116,7 +116,7 @@ pub(super) fn requires_caller_context(
             TopLevelDecl::Pack(definition) if !definition.is_open => Some(definition.name.as_str()),
             _ => None,
         })
-        .collect::<HashSet<_>>();
+        .collect::<BTreeSet<_>>();
     unit.program().declarations.iter().any(|declaration| {
         let TopLevelDecl::Verb(verb) = declaration else { return false };
         !verb.generic_parameters.is_empty()
@@ -133,7 +133,7 @@ pub(super) fn requires_caller_context(
 
 pub(super) fn roots_for_unit(
     unit: &ModuleObjectUnit,
-    reachable_module_roots: &HashSet<String>,
+    reachable_module_roots: &BTreeSet<String>,
 ) -> Vec<String> {
     if !unit.namespace().module_path().starts_with("std::wire") {
         return unit.exported_verbs().to_vec();

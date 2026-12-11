@@ -2,15 +2,15 @@ use crate::ast::{
     EnumPayload, ExternalVerbDecl, GenericParam, Param, PerformDecl, ReturnType, RoleDecl,
     TopLevelDecl, TypeName, VerbDecl,
 };
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 
 use super::super::types::{ModuleError, ModuleExports};
 use super::super::unit::ModuleUnit;
 use super::super::validation::export_identity;
 
 struct PrivateNames {
-    declarations: HashSet<String>,
-    roles: HashSet<String>,
+    declarations: BTreeSet<String>,
+    roles: BTreeSet<String>,
 }
 
 pub(in crate::modules::aggregation) fn validate_exported_signatures(
@@ -27,7 +27,7 @@ pub(in crate::modules::aggregation) fn validate_exported_signatures(
 }
 
 fn collect_private_names(unit: &ModuleUnit) -> PrivateNames {
-    let mut private = PrivateNames { declarations: HashSet::new(), roles: HashSet::new() };
+    let mut private = PrivateNames { declarations: BTreeSet::new(), roles: BTreeSet::new() };
     for declaration in &unit.implementation().declarations {
         let Some((kind, name)) = export_identity(declaration) else { continue };
         if unit.exports().contains(kind, &name) {

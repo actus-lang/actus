@@ -5,7 +5,7 @@
 //! that the next statement goes into, so a verb with many such statements is
 //! lowered in one pass over them, without nesting.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use super::case::nested::normalize_block;
 use super::contract::{statement_span, terminates};
@@ -242,8 +242,8 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
 }
 
 /// The index of the last of `statements` that assigns each name.
-fn last_assignments(statements: &[Stmt]) -> HashMap<String, usize> {
-    let mut last = HashMap::new();
+fn last_assignments(statements: &[Stmt]) -> BTreeMap<String, usize> {
+    let mut last = BTreeMap::new();
     let mut names = Vec::new();
     for (index, statement) in statements.iter().enumerate() {
         collect_statement_assignment_names(statement, &mut names);

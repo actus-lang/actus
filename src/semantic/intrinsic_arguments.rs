@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 
 use crate::ast::{Argument, Role, lookup_call_intrinsic};
 use crate::lexer::SourceSpan;
@@ -113,7 +113,7 @@ impl Analyzer {
         let unique_names = arguments
             .iter()
             .filter_map(|argument| argument.name.as_deref())
-            .collect::<HashSet<_>>();
+            .collect::<BTreeSet<_>>();
         if unique_names.len() == arguments.len() {
             return Ok(());
         }

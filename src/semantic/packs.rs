@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use super::analyzer::Analyzer;
 use super::errors::{ConstantError, PackLayoutError, SemanticError, SemanticErrorKind};
@@ -96,7 +96,7 @@ impl Analyzer {
 
 fn resolve_pack_offsets(
     pack: &mut PackDecl,
-    constants: &HashMap<String, Expr>,
+    constants: &BTreeMap<String, Expr>,
 ) -> Result<(), SemanticError> {
     for field in &mut pack.fields {
         let Some(name) = field.offset_name.as_deref() else { continue };
@@ -117,7 +117,7 @@ fn resolve_pack_offsets(
 
 pub(super) fn evaluate_constant_name(
     name: &str,
-    constants: &HashMap<String, Expr>,
+    constants: &BTreeMap<String, Expr>,
     path: &mut Vec<String>,
 ) -> Option<i128> {
     if path.iter().any(|entry| entry == name) {

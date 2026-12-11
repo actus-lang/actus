@@ -1,12 +1,11 @@
 use std::fmt;
-use std::hash::{Hash, Hasher};
 
 use crate::lexer::SourceSpan;
 
 use super::declaration_path::DeclarationPath;
 use super::interning::DeclarationId;
 
-#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum Role {
     Erg,
     Abs,
@@ -187,39 +186,6 @@ fn normalize_const_value(value: &str) -> String {
         .or_else(|| digits.parse::<u128>().ok().map(|number| number.to_string()))
         .unwrap_or_else(|| digits.to_owned());
     format!("{normalized_digits}{suffix}")
-}
-
-impl PartialEq for TypeName {
-    fn eq(&self, other: &Self) -> bool {
-        self.identity_key() == other.identity_key()
-            && self.arguments == other.arguments
-            && self.reference_role == other.reference_role
-    }
-}
-
-impl Eq for TypeName {}
-
-impl Hash for TypeName {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        self.identity_key().hash(state);
-        self.arguments.hash(state);
-        self.reference_role.hash(state);
-    }
-}
-
-impl TypeName {
-    fn identity_key(&self) -> TypeNameKey<'_> {
-        match &self.resolved {
-            Some(identity) => TypeNameKey::Resolved(identity),
-            None => TypeNameKey::Unresolved(&self.name),
-        }
-    }
-}
-
-#[derive(PartialEq, Eq, Hash)]
-enum TypeNameKey<'a> {
-    Resolved(&'a DeclarationId),
-    Unresolved(&'a str),
 }
 
 /// Structural identity for a nominal type application.

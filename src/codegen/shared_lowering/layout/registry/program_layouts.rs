@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::*;
 
@@ -18,9 +18,9 @@ pub(crate) struct ProgramLayouts<'program> {
     pub(super) drop_symbols: BTreeMap<String, SymbolIdentity>,
     pointer_bytes: u32,
     /// The layouts of the types that were laid out.
-    pub(super) laid_out: RefCell<HashMap<TypeName, BackendLayout>>,
+    pub(super) laid_out: RefCell<BTreeMap<TypeName, BackendLayout>>,
     /// The types that were found to hold nothing that a release ends.
-    pub(super) without_release: RefCell<HashSet<TypeName>>,
+    pub(super) without_release: RefCell<BTreeSet<TypeName>>,
 }
 
 impl<'program> ProgramLayouts<'program> {

@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 
 use crate::ast::{CaseBranch, EnumPayload, Expr, LiteralPattern, Pattern, VariantPayload};
 use crate::lexer::SourceSpan;
@@ -26,7 +26,7 @@ fn reject_redundant_wildcard(
     values: &[String],
     name: impl Fn(&Pattern) -> Option<String>,
 ) -> Result<(), SemanticError> {
-    let mut named = HashSet::new();
+    let mut named = BTreeSet::new();
     for branch in branches.iter().filter(|branch| branch.guard.is_none()) {
         if is_wildcard(&branch.pattern) {
             if !values.is_empty() && values.iter().all(|value| named.contains(value)) {
@@ -57,7 +57,7 @@ fn validate_bool_coverage(branches: &[CaseBranch], span: SourceSpan) -> Result<(
         .iter()
         .filter(|branch| branch.guard.is_none())
         .filter_map(|branch| name(&branch.pattern))
-        .collect::<HashSet<_>>();
+        .collect::<BTreeSet<_>>();
     let missing = values.into_iter().filter(|value| !covered.contains(value)).collect::<Vec<_>>();
     if missing.is_empty() { Ok(()) } else { Err(non_exhaustive("Bool", missing, span)) }
 }
@@ -211,7 +211,7 @@ impl Analyzer {
             .iter()
             .filter(|branch| branch.guard.is_none())
             .filter_map(|branch| variant_key(&branch.pattern, &enum_name))
-            .collect::<HashSet<_>>();
+            .collect::<BTreeSet<_>>();
         let missing =
             variants.into_iter().filter(|variant| !covered.contains(variant)).collect::<Vec<_>>();
         if missing.is_empty() { Ok(()) } else { Err(non_exhaustive(&enum_name, missing, span)) }
@@ -346,7 +346,7 @@ impl Analyzer {
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
         self.validate_payload_count((enum_name, variant), fields.len(), patterns.len(), span)?;
-        let mut names = HashSet::new();
+        let mut names = BTreeSet::new();
         for item in patterns {
             if !names.insert(item.name.clone()) {
                 return Err(duplicate_pattern(item.name.clone(), item.span));

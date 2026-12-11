@@ -8,7 +8,7 @@
 //! child's exports are reachable through the binding. An `open` import selects
 //! exactly those exports.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use crate::ast::{ImportDecl, Program, TopLevelDecl};
@@ -104,8 +104,8 @@ pub(crate) fn bind_root_child_imports(
     importer_module_path: Option<&str>,
     resolver: &ModuleResolver,
     overlays: &HashMap<PathBuf, String>,
-    friend_modules: HashSet<String>,
-) -> Result<(Program, HashSet<String>), ModuleError> {
+    friend_modules: BTreeSet<String>,
+) -> Result<(Program, BTreeSet<String>), ModuleError> {
     let mut program = program.clone();
     let context = ImportContext {
         importer: importer_module_path.unwrap_or(super::super::registry::ROOT_MODULE_PATH),
@@ -135,7 +135,7 @@ pub(crate) struct ImportContext<'a> {
     pub(crate) overlays: &'a HashMap<PathBuf, String>,
     pub(crate) report_path: &'a Path,
     /// Friend modules of a test plan see their module's private declarations.
-    pub(crate) friends: &'a HashSet<String>,
+    pub(crate) friends: &'a BTreeSet<String>,
 }
 
 pub(crate) fn bind_child_imports(
@@ -143,7 +143,7 @@ pub(crate) fn bind_child_imports(
     qualify: impl Fn(&str) -> String,
     context: &ImportContext<'_>,
 ) -> Result<(), ModuleError> {
-    let mut restricted = HashMap::<String, (String, BTreeSet<String>)>::new();
+    let mut restricted = BTreeMap::<String, (String, BTreeSet<String>)>::new();
     for declaration in &mut program.declarations {
         let TopLevelDecl::Import(import) = declaration else { continue };
         let path = qualify(&import.path);

@@ -2,7 +2,7 @@
 //! that type, which a participant of the call owns or observes. A C function can hand out a view
 //! of the bytes of any participant, and so can the verb that calls it.
 
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 
 use crate::ast::{EnumPayload, GenericParam, ReturnAccess, ReturnType, TypeName};
 
@@ -58,8 +58,8 @@ impl Analyzer {
 
     /// The names of `types`, of their arguments and of every part that a value of one of them
     /// owns or observes, at any depth.
-    fn names_in(&self, types: Vec<&TypeName>) -> HashSet<String> {
-        let mut names = HashSet::new();
+    fn names_in(&self, types: Vec<&TypeName>) -> BTreeSet<String> {
+        let mut names = BTreeSet::new();
         let mut open = types;
         while let Some(type_name) = open.pop() {
             open.extend(&type_name.arguments);

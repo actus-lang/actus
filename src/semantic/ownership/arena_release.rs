@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::ast::{Argument, Expr, Role, TypeName};
 use crate::lexer::SourceSpan;
@@ -373,7 +373,7 @@ impl Analyzer {
             && self.binding_holds_arena(index)
     }
 
-    fn open_binding_indices(&self) -> HashSet<usize> {
+    fn open_binding_indices(&self) -> BTreeSet<usize> {
         self.scopes.iter().flat_map(|scope| scope.bindings.values().copied()).collect()
     }
 }

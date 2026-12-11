@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 
 use crate::ast::{GenericParam, GenericParamKind, TypeName};
 use crate::lexer::{SourceSpan, TokenKind};
@@ -13,7 +13,7 @@ impl Parser {
         }
 
         let mut parameters = Vec::new();
-        let mut names = HashSet::new();
+        let mut names = BTreeSet::new();
         while !self.check_simple(&TokenKind::RightBracket) {
             let name_token = self.take_identifier("generic parameter name")?;
             let name = identifier_text(&name_token.kind);

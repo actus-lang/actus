@@ -2,7 +2,7 @@
 //! holders, the role of an arena field (E1148), and the rule that a holder
 //! cannot hold a value placed in its own arena (E1149).
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::BTreeSet;
 
 use crate::ast::{
     Argument, Expr, Role, StructDef, StructField, StructFieldInit, StructFieldRole, TypeName,
@@ -50,7 +50,7 @@ impl Analyzer {
     /// payload, an element or a box.
     /// REQ-OWN-0042
     pub(in crate::semantic) fn type_holds_arena(&self, type_name: &TypeName) -> bool {
-        self.some_part(type_name, &mut HashSet::new(), &|part| {
+        self.some_part(type_name, &mut BTreeSet::new(), &|part| {
             part.reference_role.is_none() && part.is_language_type("Arena")
         })
     }

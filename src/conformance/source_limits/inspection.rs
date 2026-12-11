@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashSet};
+use std::collections::BTreeSet;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -132,7 +132,7 @@ pub fn inspect_source_report(
 #[derive(Default)]
 struct SourceLimitExemptions {
     file: bool,
-    verbs: HashSet<String>,
+    verbs: BTreeSet<String>,
     approvals: Vec<(&'static str, Option<String>, SourceSpan)>,
 }
 

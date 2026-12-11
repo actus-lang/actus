@@ -1,7 +1,7 @@
 //! Where a value holds its view: the field path that an escaping-view
 //! diagnostic names (ADR-0046 4, REQ-DIAG-0001).
 
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 
 use crate::ast::{EnumPayload, Expr, StructFieldRole, TypeName};
 use crate::lexer::SourceSpan;
@@ -88,7 +88,7 @@ impl Analyzer {
             }
             _ => self
                 .expression_type_name(expression)
-                .and_then(|name| self.named_view_path(&name, &mut HashSet::new()))
+                .and_then(|name| self.named_view_path(&name, &mut BTreeSet::new()))
                 .unwrap_or_default(),
         }
     }
@@ -96,7 +96,7 @@ impl Analyzer {
     fn named_view_path<'a>(
         &'a self,
         name: &str,
-        searched: &mut HashSet<&'a str>,
+        searched: &mut BTreeSet<&'a str>,
     ) -> Option<String> {
         if let Some((name, definition)) = self.struct_types.get_key_value(name) {
             if !searched.insert(name) {
@@ -134,7 +134,7 @@ impl Analyzer {
     fn type_view_path<'a>(
         &'a self,
         ty: &TypeName,
-        searched: &mut HashSet<&'a str>,
+        searched: &mut BTreeSet<&'a str>,
     ) -> Option<String> {
         if ty.reference_role.is_some()
             || ty.arguments.iter().any(|argument| argument.reference_role.is_some())

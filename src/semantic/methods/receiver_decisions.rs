@@ -1,13 +1,13 @@
 //! What the calls `name(self: ROLE x, ...)` of a unit mean, wherever its bodies are analysed.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::lexer::SourceSpan;
 
 use super::super::model::SemanticModel;
 
 /// What a call `name(self: ROLE x, ...)` names.
-#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 enum ReceiverDecision {
     /// The verb `name`.
     Verb,
@@ -24,7 +24,7 @@ enum ReceiverDecision {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct ReceiverDecisions {
     /// By the span and the name of the call. A call without an entry was not resolved yet.
-    calls: HashMap<(usize, usize, String), HashSet<ReceiverDecision>>,
+    calls: BTreeMap<(usize, usize, String), BTreeSet<ReceiverDecision>>,
 }
 
 impl ReceiverDecisions {

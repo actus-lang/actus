@@ -66,7 +66,7 @@ impl Analyzer {
     pub(super) fn enter_scope(&mut self, span: SourceSpan) {
         self.scopes.push(ScopeFrame {
             span,
-            bindings: std::collections::HashMap::new(),
+            bindings: std::collections::BTreeMap::new(),
             borrow_ids: Vec::new(),
             declaration_indices: Vec::new(),
             payload_cleanup: Vec::new(),
@@ -82,7 +82,7 @@ impl Analyzer {
     /// REQ-OWN-0085: a binding declared in the branch ends here, and so does every view it holds.
     pub(super) fn leave_branch_scope(&mut self, tail: Option<&Expr>) {
         if let Some(tail) = tail {
-            let mut names = std::collections::HashSet::new();
+            let mut names = std::collections::BTreeSet::new();
             super::written_names::expression_names(tail, &mut names);
             let frame = self.scopes.last().expect("branch scope cannot be empty");
             if names.iter().any(|name| frame.bindings.contains_key(name)) {

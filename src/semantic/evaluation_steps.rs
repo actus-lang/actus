@@ -9,7 +9,7 @@
 //! the part that leaves releases the ones that are live there (REQ-CLEAN-0043,
 //! REQ-CLEAN-0091).
 
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 
 use crate::ast::{Expr, Role, Stmt, TypeName};
 
@@ -111,7 +111,7 @@ impl Steps<'_, '_> {
         &mut self,
         part: &mut Expr,
         part_use: &PartUse,
-        changed: &HashSet<String>,
+        changed: &BTreeSet<String>,
     ) {
         if part.is_compile_time_constant() || self.context.names_constant(part) {
             return;
@@ -126,7 +126,7 @@ impl Steps<'_, '_> {
         }
     }
 
-    fn settle_place(&mut self, place: &mut Expr, part_use: &PartUse, changed: &HashSet<String>) {
+    fn settle_place(&mut self, place: &mut Expr, part_use: &PartUse, changed: &BTreeSet<String>) {
         let reads_changed = place.place_root().is_some_and(|root| changed.contains(root));
         match part_use {
             PartUse::Scalar(_) if reads_changed || place.is_element_place() => self.bind(place),
@@ -136,7 +136,7 @@ impl Steps<'_, '_> {
         }
     }
 
-    fn settle_place_indexes(&mut self, place: &mut Expr, changed: &HashSet<String>) {
+    fn settle_place_indexes(&mut self, place: &mut Expr, changed: &BTreeSet<String>) {
         match place {
             Expr::Index { target, index, .. } => {
                 self.settle_place_indexes(target, changed);

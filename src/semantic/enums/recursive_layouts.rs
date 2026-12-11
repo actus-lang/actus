@@ -7,7 +7,7 @@
 //! `Option[abs S]`, `Array[abs S, N]` and an `abs` field hold an address. A declaration that
 //! holds itself in place, directly or through other declarations, has no finite layout.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::ast::{
     DeclarationId, EnumPayload, GenericParam, GenericParamKind, Role, StructFieldRole, TypeName,
@@ -29,9 +29,9 @@ struct LayoutWalk<'a> {
     /// The declarations whose members are being walked, outermost first.
     open: Vec<String>,
     /// The declarations whose members were walked and close no cycle.
-    finished: HashSet<String>,
+    finished: BTreeSet<String>,
     /// For each declaration, whether it holds each of its type parameters in place.
-    held_parameters: HashMap<String, Vec<bool>>,
+    held_parameters: BTreeMap<String, Vec<bool>>,
     /// Whether the contents of a box count as held in place.
     through_boxes: bool,
 }
@@ -41,8 +41,8 @@ impl<'a> LayoutWalk<'a> {
         Self {
             analyzer,
             open: Vec::new(),
-            finished: HashSet::new(),
-            held_parameters: HashMap::new(),
+            finished: BTreeSet::new(),
+            held_parameters: BTreeMap::new(),
             through_boxes,
         }
     }

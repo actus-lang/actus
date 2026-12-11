@@ -3,7 +3,7 @@
 //! the performed method, so its arguments are passed as for every verb, `ins`
 //! arguments by address, and a method without a result is a statement.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 
 use crate::ast::{
     Argument, Block, CaseBody, Expr, IfBranch, PerformDecl, Place, Program, Stmt, TopLevelDecl,
@@ -86,7 +86,7 @@ fn register(
 /// method the callee name of that method.
 pub(crate) fn name_performed_callees(program: &Program, facts: &[ReceiverCallFact]) -> Program {
     let mut named = program.clone();
-    let mut bodies = HashMap::<&VerbBody, Namer<'_>>::new();
+    let mut bodies = BTreeMap::<&VerbBody, Namer<'_>>::new();
     for fact in facts {
         let call = (fact.span.start, fact.span.end, fact.callee.as_str());
         bodies.entry(&fact.body).or_default().facts.insert(call, fact);
@@ -110,7 +110,7 @@ pub(crate) fn name_performed_callees(program: &Program, facts: &[ReceiverCallFac
 /// The calls of one body that resolved to a role method.
 #[derive(Default)]
 struct Namer<'a> {
-    facts: HashMap<(usize, usize, &'a str), &'a ReceiverCallFact>,
+    facts: BTreeMap<(usize, usize, &'a str), &'a ReceiverCallFact>,
 }
 
 impl Namer<'_> {

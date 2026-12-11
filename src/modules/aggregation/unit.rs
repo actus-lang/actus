@@ -144,7 +144,7 @@ pub fn load_module_unit_with_overlays(
     let sources = load_sources(resolver, &resolved, overlays)?;
     let tree = super::scope::ModuleTree::from_sources(module_path, &sources);
     super::scope::bind_internal_imports(&tree, &mut implementation)?;
-    let friends = std::collections::HashSet::new();
+    let friends = std::collections::BTreeSet::new();
     let context = super::scope::ImportContext {
         importer: module_path,
         resolver,

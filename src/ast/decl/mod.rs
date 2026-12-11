@@ -4,6 +4,7 @@ mod data;
 mod declaration_path;
 mod interning;
 mod top_level;
+mod type_equality;
 mod type_keys;
 mod types;
 

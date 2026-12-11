@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 
 use crate::ast::{
     DeclarationIdentity, Effect, Param, PerformDecl, RoleDecl, RoleMethod, TopLevelDecl, TypeName,
@@ -28,7 +28,8 @@ impl Analyzer {
     }
 
     pub(super) fn validate_role_declarations(&mut self) -> Result<(), SemanticError> {
-        let roles = self.role_types.values().cloned().collect::<Vec<_>>();
+        let mut roles = self.role_types.values().cloned().collect::<Vec<_>>();
+        roles.sort_by_key(|role| role.span.start);
         for role in &roles {
             self.validate_role_methods(role)?;
         }
@@ -36,7 +37,7 @@ impl Analyzer {
     }
 
     fn validate_role_methods(&mut self, role: &RoleDecl) -> Result<(), SemanticError> {
-        let mut names = HashSet::new();
+        let mut names = BTreeSet::new();
         for method in &role.methods {
             if !names.insert(method.name.clone()) {
                 return Err(role_error(
@@ -195,7 +196,7 @@ impl Analyzer {
         role: &RoleDecl,
         perform: &PerformDecl,
     ) -> Result<(), SemanticError> {
-        let mut methods = HashSet::new();
+        let mut methods = BTreeSet::new();
         self.validate_unique_performance_methods(perform, &mut methods)?;
         for required in &role.methods {
             let Some(implementation) =
@@ -348,7 +349,7 @@ impl Analyzer {
     fn validate_unique_performance_methods(
         &self,
         perform: &PerformDecl,
-        names: &mut HashSet<String>,
+        names: &mut BTreeSet<String>,
     ) -> Result<(), SemanticError> {
         for method in &perform.methods {
             if !names.insert(method.name.clone()) {

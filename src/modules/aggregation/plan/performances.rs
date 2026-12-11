@@ -1,7 +1,7 @@
 //! What every unit of a plan knows of the performances of all of them (REQ-MOD-0027) and of the
 //! types that an instance of its generic verbs is made for (REQ-MOD-0028).
 
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 
 use crate::ast::{
     DeclarationId, DeclarationIdentity, PerformDecl, Program, TopLevelDecl, TypeName,
@@ -52,7 +52,7 @@ pub(in crate::modules::aggregation) fn append_known_performances(
     program: &mut Program,
     performances: &[PerformDecl],
 ) {
-    let types = program.declarations.iter().filter_map(declared_identity).collect::<HashSet<_>>();
+    let types = program.declarations.iter().filter_map(declared_identity).collect::<BTreeSet<_>>();
     let mut held = program
         .declarations
         .iter()
@@ -60,7 +60,7 @@ pub(in crate::modules::aggregation) fn append_known_performances(
             TopLevelDecl::Perform(perform) => Some(performance_key(perform)),
             _ => None,
         })
-        .collect::<HashSet<_>>();
+        .collect::<BTreeSet<_>>();
     for perform in performances {
         let mut named = perform.role_type.iter().chain([&perform.target]);
         if named.all(|name| is_known(name, &types)) && held.insert(performance_key(perform)) {
@@ -70,7 +70,7 @@ pub(in crate::modules::aggregation) fn append_known_performances(
 }
 
 /// Whether a program that declares `types` knows the type or the role `name`.
-fn is_known(name: &TypeName, types: &HashSet<DeclarationId>) -> bool {
+fn is_known(name: &TypeName, types: &BTreeSet<DeclarationId>) -> bool {
     let declared = name
         .resolved
         .filter(|identity| matches!(identity.identity(), DeclarationIdentity::Declaration(_)));

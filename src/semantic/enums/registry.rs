@@ -34,7 +34,8 @@ impl Analyzer {
     /// Validates the payload types of every registered enum. It runs after
     /// structs and packs are registered, so a payload may name any of them.
     pub(in crate::semantic) fn validate_enum_declarations(&mut self) -> Result<(), SemanticError> {
-        let definitions = self.enum_types.values().cloned().collect::<Vec<_>>();
+        let mut definitions = self.enum_types.values().cloned().collect::<Vec<_>>();
+        definitions.sort_by_key(|definition| definition.span.start);
         for definition in definitions {
             self.validate_enum_definition(&definition)?;
         }

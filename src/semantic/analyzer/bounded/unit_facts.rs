@@ -1,7 +1,7 @@
 //! REQ-MOD-0022: the facts of the unit under analysis that the checks of the
 //! whole program read (ADR-0149).
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use crate::ast::{
     DeclarationId, EnumPayload, GenericParam, MetaAttribute, PerformDecl, Program, Repr,
@@ -32,10 +32,10 @@ struct UnitCalls {
     /// The same calls before the methods are resolved.
     unresolved: CallGraph,
     /// What each verb and performed method is, by call-graph node.
-    nodes: HashMap<String, (BodyId, String)>,
+    nodes: BTreeMap<String, (BodyId, String)>,
     /// The type arguments of each call of a generic verb, by the generic verb
     /// whose body makes the call (none outside one), the callee and the call.
-    arguments: HashMap<(Option<String>, String, usize, usize), Vec<TypeName>>,
+    arguments: BTreeMap<(Option<String>, String, usize, usize), Vec<TypeName>>,
 }
 
 /// The types and shapes of the structs and enums that a unit knows.
@@ -379,8 +379,8 @@ impl UnitCalls {
 /// What each verb and performed method that a body of `program` may call is,
 /// by call-graph node, with its name as the source writes it: a verb is its
 /// name, a performed method `Type.method`.
-fn unit_nodes(program: &Program) -> HashMap<String, (BodyId, String)> {
-    let mut nodes = HashMap::new();
+fn unit_nodes(program: &Program) -> BTreeMap<String, (BodyId, String)> {
+    let mut nodes = BTreeMap::new();
     for declaration in &program.declarations {
         match declaration {
             TopLevelDecl::Verb(verb) => {

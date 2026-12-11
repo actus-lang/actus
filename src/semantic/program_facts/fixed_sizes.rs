@@ -2,7 +2,7 @@
 //! where the program is compiled. `size_of[T]()` and `align_of[T]()` ask for the
 //! same of their type.
 
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 
 use crate::ast::{DeclarationIdentity, PrimitiveType, TypeName, primitive_type};
 use crate::semantic::analyzer::canonical_type_name;
@@ -40,7 +40,7 @@ impl ProgramFacts<'_> {
     /// Whether the size of `type_name` is fixed: that of a scalar, a pack, or an array or a
     /// struct of such types. What a type parameter is, only a call tells.
     fn has_fixed_size(&self, type_name: &TypeName) -> bool {
-        let mut entered = HashSet::new();
+        let mut entered = BTreeSet::new();
         let mut parts = vec![type_name.clone()];
         while let Some(part) = parts.pop() {
             if !entered.insert(identity_key(&part)) {

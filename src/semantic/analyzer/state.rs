@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::ast::{BuiltinType, Capability, Effect, EnumDef, ReturnAccess, RoleDecl, StructDef};
 use crate::lexer::SourceSpan;
@@ -13,7 +13,7 @@ use super::super::view_values::ArmValue;
 
 pub(crate) struct ScopeFrame {
     pub(crate) span: crate::lexer::SourceSpan,
-    pub(crate) bindings: HashMap<String, usize>,
+    pub(crate) bindings: BTreeMap<String, usize>,
     pub(crate) borrow_ids: Vec<usize>,
     pub(crate) declaration_indices: Vec<usize>,
     pub(crate) payload_cleanup: Vec<(usize, String, String, String)>,
@@ -44,15 +44,15 @@ pub(crate) struct Analyzer {
     /// The binding and field path that each call being analysed lends with
     /// `ins`, while its arguments are analysed (REQ-VIEW-0046).
     pub(crate) pending_call_loans: Vec<(usize, String)>,
-    pub(crate) active_borrow_ids: HashSet<usize>,
+    pub(crate) active_borrow_ids: BTreeSet<usize>,
     /// The binding index of the owner each borrow froze.
-    pub(crate) borrow_owner_indices: HashMap<usize, usize>,
-    pub(crate) signatures: HashMap<String, super::super::calls::VerbSignature>,
-    pub(crate) signature_origins: HashMap<String, (bool, SourceSpan)>,
-    pub(crate) local_signatures: HashSet<String>,
-    pub(crate) imported_signatures: HashSet<String>,
-    pub(crate) constants: HashMap<String, crate::ast::TypeName>,
-    pub(crate) constant_initializers: HashMap<String, crate::ast::Expr>,
+    pub(crate) borrow_owner_indices: BTreeMap<usize, usize>,
+    pub(crate) signatures: BTreeMap<String, super::super::calls::VerbSignature>,
+    pub(crate) signature_origins: BTreeMap<String, (bool, SourceSpan)>,
+    pub(crate) local_signatures: BTreeSet<String>,
+    pub(crate) imported_signatures: BTreeSet<String>,
+    pub(crate) constants: BTreeMap<String, crate::ast::TypeName>,
+    pub(crate) constant_initializers: BTreeMap<String, crate::ast::Expr>,
     pub(crate) loop_boundaries: Vec<usize>,
     /// Ownership of every binding when each enclosing loop was entered, so a
     /// move that survives to the next iteration can be found (ADR-0016).
@@ -67,7 +67,7 @@ pub(crate) struct Analyzer {
     pub(crate) loop_views: Vec<super::loop_views::LoopViews>,
     /// The span of the latest move, drop or revival of each binding, for the
     /// diagnostic that reports a change carried into the next loop iteration.
-    pub(crate) ownership_change_spans: HashMap<usize, SourceSpan>,
+    pub(crate) ownership_change_spans: BTreeMap<usize, SourceSpan>,
     pub(crate) current_return_type: Option<BuiltinType>,
     pub(crate) current_return_type_name: Option<crate::ast::TypeName>,
     pub(crate) current_return_access: Option<ReturnAccess>,
@@ -78,96 +78,96 @@ pub(crate) struct Analyzer {
     pub(crate) foreign_view_checks:
         std::cell::RefCell<Vec<(crate::semantic::VerbBody, ForeignViewCheck)>>,
     /// What each `abs` binding observes (REQ-VIEW-0102).
-    pub(crate) binding_origins: HashMap<usize, Origin>,
+    pub(crate) binding_origins: BTreeMap<usize, Origin>,
     /// What the views observe that the value of a binding holds, on the path that is analysed,
     /// so a returned or stored value can be checked against its sources (ADR-0046 2.3).
-    pub(crate) binding_held_views: HashMap<usize, Origin>,
+    pub(crate) binding_held_views: BTreeMap<usize, Origin>,
     /// What the value of each analysed `if` and `case` observes and holds (ADR-0046 2.3).
-    pub(crate) conditional_origins: HashMap<ExpressionCacheKey, ConditionalOrigin>,
+    pub(crate) conditional_origins: BTreeMap<ExpressionCacheKey, ConditionalOrigin>,
     /// The type of the value of each analysed branch of an `if` that names a binding of the
     /// branch, which nothing names once the branch ends.
-    pub(crate) branch_tails: HashMap<ExpressionCacheKey, BranchTail>,
+    pub(crate) branch_tails: BTreeMap<ExpressionCacheKey, BranchTail>,
     /// What is known of the value of each analysed arm of an `if` or a `case`.
-    pub(crate) arm_values: HashMap<ExpressionCacheKey, ArmValue>,
+    pub(crate) arm_values: BTreeMap<ExpressionCacheKey, ArmValue>,
     /// The signature that each analysed call of the program took: of a verb, a role method, a C
     /// function or the instance of a generic verb.
-    pub(crate) call_signatures: HashMap<ExpressionCacheKey, super::super::calls::VerbSignature>,
+    pub(crate) call_signatures: BTreeMap<ExpressionCacheKey, super::super::calls::VerbSignature>,
     /// The borrows that freeze the source of a view at the scope of the
     /// binding that holds it, which is not always the scope that stored it
     /// (ADR-0046 2.3). A branch join gives them back after it.
-    pub(crate) holder_borrow_ids: HashSet<usize>,
+    pub(crate) holder_borrow_ids: BTreeSet<usize>,
     /// The borrows that a view held by a temporary takes on its source: a
     /// struct literal, an enum constructor or a call result that holds a view.
     /// They end after a call that consumes the temporary or at the end of a
     /// statement that discards it (REQ-VIEW-0099); otherwise, like any view,
     /// at the end of the block, which covers every binding that receives it.
-    pub(crate) temporary_view_borrows: HashSet<usize>,
-    pub(crate) struct_types: HashMap<String, StructDef>,
-    pub(crate) pack_types: HashMap<String, crate::ast::PackDecl>,
-    pub(crate) enum_types: HashMap<String, EnumDef>,
-    pub(crate) role_types: HashMap<String, RoleDecl>,
-    pub(crate) performances: HashSet<(String, String)>,
+    pub(crate) temporary_view_borrows: BTreeSet<usize>,
+    pub(crate) struct_types: BTreeMap<String, StructDef>,
+    pub(crate) pack_types: BTreeMap<String, crate::ast::PackDecl>,
+    pub(crate) enum_types: BTreeMap<String, EnumDef>,
+    pub(crate) role_types: BTreeMap<String, RoleDecl>,
+    pub(crate) performances: BTreeSet<(String, String)>,
     /// Where each performance of a role for a type was written: the module of the program that
     /// holds a copy of it (`None` for a declaration of the program itself) and its span
     /// (REQ-TYPE-0028).
-    pub(crate) performance_places: HashMap<(String, String), (Option<String>, SourceSpan)>,
+    pub(crate) performance_places: BTreeMap<(String, String), (Option<String>, SourceSpan)>,
     /// The methods that a type performs, by the type and the name: for each role the signature
     /// of the one that performs it.
     pub(crate) performance_methods:
-        HashMap<(String, String), BTreeMap<String, super::super::calls::VerbSignature>>,
+        BTreeMap<(String, String), BTreeMap<String, super::super::calls::VerbSignature>>,
     /// What the calls of the program mean, when an analysis decided it before.
     pub(crate) receiver_decisions: super::super::methods::ReceiverDecisions,
-    pub(crate) reachable_performances: HashSet<super::super::model::ReachablePerformance>,
-    pub(crate) drop_types: HashSet<String>,
-    pub(crate) binding_struct_types: HashMap<usize, crate::ast::TypeName>,
-    pub(crate) binding_struct_type_names: HashMap<usize, crate::ast::TypeName>,
-    pub(crate) binding_struct_type_applications: HashMap<usize, crate::ast::TypeName>,
-    pub(crate) binding_type_names: HashMap<usize, crate::ast::TypeName>,
-    pub(crate) binding_enum_types: HashMap<usize, crate::ast::TypeName>,
-    pub(crate) binding_enum_type_applications: HashMap<usize, crate::ast::TypeName>,
-    pub(crate) binding_dynamic_roles: HashMap<usize, String>,
-    pub(crate) binding_arena_provenance: HashMap<usize, usize>,
-    pub(crate) binding_scope_depth: HashMap<usize, usize>,
-    pub(crate) arena_scope_depth: HashMap<usize, usize>,
+    pub(crate) reachable_performances: BTreeSet<super::super::model::ReachablePerformance>,
+    pub(crate) drop_types: BTreeSet<String>,
+    pub(crate) binding_struct_types: BTreeMap<usize, crate::ast::TypeName>,
+    pub(crate) binding_struct_type_names: BTreeMap<usize, crate::ast::TypeName>,
+    pub(crate) binding_struct_type_applications: BTreeMap<usize, crate::ast::TypeName>,
+    pub(crate) binding_type_names: BTreeMap<usize, crate::ast::TypeName>,
+    pub(crate) binding_enum_types: BTreeMap<usize, crate::ast::TypeName>,
+    pub(crate) binding_enum_type_applications: BTreeMap<usize, crate::ast::TypeName>,
+    pub(crate) binding_dynamic_roles: BTreeMap<usize, String>,
+    pub(crate) binding_arena_provenance: BTreeMap<usize, usize>,
+    pub(crate) binding_scope_depth: BTreeMap<usize, usize>,
+    pub(crate) arena_scope_depth: BTreeMap<usize, usize>,
     /// The arenas that ended while their owner lives on, because it was given another one, on
     /// the path that is analysed (REQ-CLEAN-0068).
     pub(crate) ended_arenas: EndedArenas,
     /// For each enclosing loop, the arenas that ended before it and on the paths out of it.
     pub(crate) loop_arenas: Vec<LoopArenas>,
     /// `erg` and `dat` arena parameters assigned an arena that the verb created.
-    pub(crate) reassigned_arena_parameters: HashSet<usize>,
-    pub(crate) field_arena_provenance: HashMap<(usize, String), usize>,
-    pub(crate) expression_arena_provenance: HashMap<ExpressionCacheKey, usize>,
+    pub(crate) reassigned_arena_parameters: BTreeSet<usize>,
+    pub(crate) field_arena_provenance: BTreeMap<(usize, String), usize>,
+    pub(crate) expression_arena_provenance: BTreeMap<ExpressionCacheKey, usize>,
     pub(crate) next_arena_id: usize,
     /// For each literal and constructor being analysed, the parts that it takes from generated
     /// locals once all of its parts were evaluated (REQ-CLEAN-0091).
     pub(crate) taken_parts: Vec<Vec<(crate::ast::Expr, SourceSpan, OwnershipCause)>>,
     /// Bindings that are parameters of the verb being analyzed.
-    pub(crate) parameter_bindings: HashSet<usize>,
-    pub(crate) generic_scopes: Vec<HashSet<String>>,
-    pub(crate) const_generic_scopes: Vec<HashSet<String>>,
-    pub(crate) generic_bounds: HashMap<String, Vec<String>>,
+    pub(crate) parameter_bindings: BTreeSet<usize>,
+    pub(crate) generic_scopes: Vec<BTreeSet<String>>,
+    pub(crate) const_generic_scopes: Vec<BTreeSet<String>>,
+    pub(crate) generic_bounds: BTreeMap<String, Vec<String>>,
     pub(crate) generic_instances: super::super::generics::GenericInstanceCache,
     /// The types that the program writes or makes, each with the generic verb
     /// or type around it (REQ-TYPE-0038).
     pub(crate) held_types: Vec<(Option<String>, crate::ast::TypeName)>,
     /// The entries of `held_types`.
-    pub(crate) known_held_types: HashSet<(Option<String>, crate::ast::TypeName)>,
+    pub(crate) known_held_types: BTreeSet<(Option<String>, crate::ast::TypeName)>,
     pub(crate) current_generic_owner: Option<String>,
     pub(crate) current_generic_owner_verb: Option<crate::ast::DeclarationId>,
     pub(crate) current_expression_scope: usize,
     pub(crate) next_expression_scope: usize,
     pub(crate) expected_expression_type: Option<crate::ast::TypeName>,
-    pub(crate) inferred_expression_types: HashMap<ExpressionCacheKey, crate::ast::TypeName>,
-    pub(crate) case_result_types: HashMap<ExpressionCacheKey, crate::ast::TypeName>,
+    pub(crate) inferred_expression_types: BTreeMap<ExpressionCacheKey, crate::ast::TypeName>,
+    pub(crate) case_result_types: BTreeMap<ExpressionCacheKey, crate::ast::TypeName>,
     /// The integer type that an `if` value took from its declared target, so
     /// that its literal arms are typed by it (ADR-0119).
-    pub(crate) if_result_types: HashMap<ExpressionCacheKey, crate::ast::TypeName>,
+    pub(crate) if_result_types: BTreeMap<ExpressionCacheKey, crate::ast::TypeName>,
     pub(crate) type_registry: super::super::types::TypeRegistry,
     pub(crate) discarded_expression: bool,
     /// The byte ranges of the expressions that are the value of an arm of a `case` or an `if` whose value
     /// is used: such a tail is received by the construct, not discarded (REQ-TYPE-0019).
-    pub(crate) value_tail_spans: std::collections::HashSet<(usize, usize)>,
+    pub(crate) value_tail_spans: std::collections::BTreeSet<(usize, usize)>,
     /// The span of the `case` or `if` whose value a `return` returns. Each of
     /// its arms leaves the verb by a `return` of its own, so each arm gets an
     /// exit list of its own (ADR-0125); the `case` or `if` takes it.
@@ -202,7 +202,7 @@ pub(crate) struct Analyzer {
     pub(crate) current_performance_target: Option<String>,
     /// Every binding that a name resolved to since the verb began (REQ-TYPE-0023). A binding is
     /// used when its name is mentioned anywhere in its scope, whatever the role or the path.
-    pub(crate) used_bindings: std::cell::RefCell<HashSet<usize>>,
+    pub(crate) used_bindings: std::cell::RefCell<BTreeSet<usize>>,
     /// The `erg` bindings of the verb being analysed that hold a `Result` or an `Option`, which
     /// are reported at the end of the verb when nothing used them (REQ-TYPE-0023).
     pub(crate) unhandled_candidates: Vec<super::statements::UnhandledCandidate>,

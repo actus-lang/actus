@@ -10,7 +10,7 @@
 //! value before its lowering (`codegen::body::case::hoist`), both take the
 //! parts and their order from here.
 
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 
 use crate::lexer::SourceSpan;
 
@@ -189,8 +189,8 @@ impl Expr {
     /// those it lends with `ins`, hands over with `dat`, assigns or drops, on
     /// any path. A view of one of them cannot be read afterwards, so no other
     /// name reaches the change.
-    pub fn changed_bindings(&self) -> HashSet<String> {
-        let mut changed = HashSet::new();
+    pub fn changed_bindings(&self) -> BTreeSet<String> {
+        let mut changed = BTreeSet::new();
         expression_changes(self, &mut changed);
         changed
     }
@@ -246,7 +246,7 @@ impl Block {
     /// drops it.
     pub fn first_change(&self, name: &str) -> Option<SourceSpan> {
         self.statements.iter().find_map(|statement| {
-            let mut changed = HashSet::new();
+            let mut changed = BTreeSet::new();
             statement_changes(statement, &mut changed);
             changed.contains(name).then(|| nested_change(statement, name))
         })
@@ -280,7 +280,7 @@ fn nested_change(statement: &Stmt, name: &str) -> SourceSpan {
     blocks.into_iter().find_map(|block| block.first_change(name)).unwrap_or(span)
 }
 
-fn expression_changes(expression: &Expr, changed: &mut HashSet<String>) {
+fn expression_changes(expression: &Expr, changed: &mut BTreeSet<String>) {
     match expression {
         Expr::Call { arguments, .. } => {
             for argument in arguments {
@@ -313,7 +313,7 @@ fn expression_changes(expression: &Expr, changed: &mut HashSet<String>) {
     }
 }
 
-fn argument_changes(argument: &Argument, changed: &mut HashSet<String>) {
+fn argument_changes(argument: &Argument, changed: &mut BTreeSet<String>) {
     if matches!(argument.role, Some(Role::Ins | Role::Dat))
         && let Some(root) = argument.expression.place_root()
     {
@@ -322,7 +322,7 @@ fn argument_changes(argument: &Argument, changed: &mut HashSet<String>) {
     expression_changes(&argument.expression, changed);
 }
 
-fn branch_changes(branch: Option<&IfBranch>, changed: &mut HashSet<String>) {
+fn branch_changes(branch: Option<&IfBranch>, changed: &mut BTreeSet<String>) {
     match branch {
         Some(IfBranch::Block(block)) => block_changes(block, changed),
         Some(IfBranch::ElseIf(nested)) => expression_changes(nested, changed),
@@ -330,13 +330,13 @@ fn branch_changes(branch: Option<&IfBranch>, changed: &mut HashSet<String>) {
     }
 }
 
-fn block_changes(block: &Block, changed: &mut HashSet<String>) {
+fn block_changes(block: &Block, changed: &mut BTreeSet<String>) {
     for statement in &block.statements {
         statement_changes(statement, changed);
     }
 }
 
-fn statement_changes(statement: &Stmt, changed: &mut HashSet<String>) {
+fn statement_changes(statement: &Stmt, changed: &mut BTreeSet<String>) {
     match statement {
         Stmt::Assignment { target, value, .. } | Stmt::CompoundAssignment { target, value, .. } => {
             changed.insert(target.root().to_owned());

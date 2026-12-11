@@ -7,7 +7,9 @@ use super::errors::{SemanticError, SemanticErrorKind};
 
 impl Analyzer {
     pub(super) fn validate_repr_declarations(&self) -> Result<(), SemanticError> {
-        for definition in self.struct_types.values() {
+        let mut structs = self.struct_types.values().collect::<Vec<_>>();
+        structs.sort_by_key(|definition| definition.span.start);
+        for definition in structs {
             if definition.is_volatile()
                 || definition.is_zero_on_drop()
                 || definition.repr().is_some_and(|repr| {
@@ -20,7 +22,9 @@ impl Analyzer {
                 self.validate_repr_struct(definition)?;
             }
         }
-        for definition in self.enum_types.values() {
+        let mut enums = self.enum_types.values().collect::<Vec<_>>();
+        enums.sort_by_key(|definition| definition.span.start);
+        for definition in enums {
             if definition.repr().is_some_and(|repr| {
                 repr.is_c()
                     || repr.is_packed()

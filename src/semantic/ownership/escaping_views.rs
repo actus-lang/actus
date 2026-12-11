@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 
 use crate::ast::{Argument, EnumPayload, Expr, Role, StructField, StructFieldRole, TypeName};
 use crate::lexer::SourceSpan;
@@ -15,7 +15,7 @@ impl Analyzer {
     /// it, at any depth, is one (ADR-0046 2.3).
     /// REQ-VIEW-0103
     pub(in crate::semantic) fn type_holds_view(&self, type_name: &TypeName) -> bool {
-        self.some_part(type_name, &mut HashSet::new(), &|part| {
+        self.some_part(type_name, &mut BTreeSet::new(), &|part| {
             part.reference_role.is_some()
                 || self.struct_types.get(&part.name).is_some_and(|definition| {
                     definition.fields.iter().any(|field| is_view_field(&field.role))
@@ -28,8 +28,8 @@ impl Analyzer {
     /// REQ-VIEW-0105
     pub(in crate::semantic) fn release_acts(&self, type_name: &TypeName) -> bool {
         let contracts = self.drop_types.iter().map(|name| name.split('[').next().unwrap_or(name));
-        let contracts = contracts.collect::<HashSet<_>>();
-        self.some_part(type_name, &mut HashSet::new(), &|part| {
+        let contracts = contracts.collect::<BTreeSet<_>>();
+        self.some_part(type_name, &mut BTreeSet::new(), &|part| {
             part.reference_role.is_none()
                 && contracts.contains(part.name.as_str())
                 && self.type_holds_view(part)
@@ -54,8 +54,8 @@ impl Analyzer {
     pub(super) fn viewed_and_owned(
         &self,
         type_name: &TypeName,
-    ) -> (HashSet<TypeName>, HashSet<TypeName>) {
-        let (mut viewed, mut owned) = (HashSet::new(), HashSet::new());
+    ) -> (BTreeSet<TypeName>, BTreeSet<TypeName>) {
+        let (mut viewed, mut owned) = (BTreeSet::new(), BTreeSet::new());
         let mut parts = vec![type_name.clone()];
         while let Some(part) = parts.pop() {
             if part.reference_role.is_some() {
@@ -104,7 +104,7 @@ impl Analyzer {
     pub(in crate::semantic) fn some_part<'a>(
         &'a self,
         type_name: &'a TypeName,
-        searched: &mut HashSet<&'a str>,
+        searched: &mut BTreeSet<&'a str>,
         found: &dyn Fn(&TypeName) -> bool,
     ) -> bool {
         if found(type_name) {

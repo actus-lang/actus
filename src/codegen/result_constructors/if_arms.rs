@@ -1,7 +1,7 @@
 //! The arms of an `if`: as the value the `if` is expected to be, or as
 //! statements of the verb (REQ-TYPE-0015, REQ-CG-0015, BUG-0224).
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use super::normalize::{Context, normalize_block, normalize_expression, normalize_statement};
 use crate::ast::{Block, Expr, IfBranch, Stmt, TypeName};
@@ -25,7 +25,7 @@ pub(super) fn normalize_if(
     else_branch: &mut Option<IfBranch>,
     arms: IfArms<'_>,
     context: &Context<'_>,
-    locals: &mut HashMap<String, TypeName>,
+    locals: &mut BTreeMap<String, TypeName>,
 ) {
     normalize_expression(condition, None, context, locals);
     normalize_arm(then_branch, arms, context, locals);
@@ -44,7 +44,7 @@ fn normalize_arm(
     block: &mut Block,
     arms: IfArms<'_>,
     context: &Context<'_>,
-    locals: &mut HashMap<String, TypeName>,
+    locals: &mut BTreeMap<String, TypeName>,
 ) {
     match arms {
         IfArms::Value(expected) => normalize_value_block(block, expected, context, locals),
@@ -61,7 +61,7 @@ pub(super) fn normalize_value_block(
     block: &mut Block,
     expected: Option<&TypeName>,
     context: &Context<'_>,
-    locals: &mut HashMap<String, TypeName>,
+    locals: &mut BTreeMap<String, TypeName>,
 ) {
     let Some((tail, statements)) = block.statements.split_last_mut() else { return };
     for statement in statements {
@@ -88,7 +88,7 @@ pub(super) fn normalize_if_statement(
     else_branch: &mut Option<IfBranch>,
     return_type: Option<&TypeName>,
     context: &Context<'_>,
-    locals: &mut HashMap<String, TypeName>,
+    locals: &mut BTreeMap<String, TypeName>,
 ) {
     normalize_expression(condition, None, context, locals);
     normalize_block(then_branch, return_type, context, locals);

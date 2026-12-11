@@ -7,7 +7,7 @@
 //! operand of `&&`, the binding may hold what any of them left in it. Loops
 //! are joined in `analyzer::loop_views`.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use crate::lexer::SourceSpan;
 use crate::semantic::analyzer::Analyzer;
@@ -16,7 +16,7 @@ use crate::semantic::origins::Origin;
 use super::EndedArenas;
 
 /// What each binding holds of views on one path.
-pub(crate) type HeldViews = HashMap<usize, Origin>;
+pub(crate) type HeldViews = BTreeMap<usize, Origin>;
 
 /// What the bindings hold on the paths that a branch takes, and the arenas that these end.
 pub(in crate::semantic) struct BranchViews {
