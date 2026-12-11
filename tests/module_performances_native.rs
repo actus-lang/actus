@@ -133,3 +133,44 @@ fn a_second_performance_of_another_module_is_found() {
     ]);
     assert!(error.contains("error[E1156]"), "{error}");
 }
+
+/// Two modules perform one role for one generic type, each with a type argument of its own.
+///
+/// REQ-MOD-0013, REQ-MOD-0027
+#[test]
+fn a_type_argument_of_a_module_makes_a_performance_its_own() {
+    let parts = "\"\"\"Parts.\"\"\"
+open struct Held[T] { erg v: T, }
+open role Tell { verb tell(abs self: Self) -> Int; }
+";
+    let user = |number: &str, field: &str| {
+        format!(
+            "\"\"\"A user.\"\"\"
+import {{ parts, }};
+struct Own {{ {field}, erg b: Buffer, }}
+perform parts::Tell for parts::Held[Own] {{ verb tell(abs self: parts::Held[Own]) -> Int {{ return {number}; }} }}
+perform parts::Tell for Option[parts::Held[Own]] {{ verb tell(abs self: Option[parts::Held[Own]]) -> Int {{ return {number} + 1; }} }}
+perform Drop for parts::Held[Own] {{ verb drop(ins self: parts::Held[Own]) {{ println(int: {number} + 2); }} }}
+open verb go() -> Int {{
+    erg o = parts::Held[Own] {{ v: Own {{ n: 4, b: Buffer[2], }}, }};
+    erg n = tell(self: abs o);
+    erg p = Option[parts::Held[Own]].Some(o);
+    return n * 100 + tell(self: abs p);
+}}
+"
+        )
+    };
+    let (one, two) =
+        (user("10", "n: Int"), user("20", "n: Int, m: u64").replace("n: 4,", "n: 4, m: 1u64,"));
+    let main = "import { one, two, };\nverb main() -> Int { println(int: one::go()); println(int: two::go()); return 0; }\n";
+    assert_project_prints(
+        "own-argument",
+        &[
+            ("src/main.act", main),
+            ("src/one/one.act", one.as_str()),
+            ("src/two/two.act", two.as_str()),
+            ("src/parts/parts.act", parts),
+        ],
+        "12 1011 22 2021",
+    );
+}

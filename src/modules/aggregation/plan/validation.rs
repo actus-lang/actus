@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use crate::ast::{Program, TopLevelDecl};
+use crate::ast::{Program, TopLevelDecl, TypeName};
 use crate::semantic::SemanticModel;
 use crate::target::TargetSpec;
 
@@ -188,19 +188,25 @@ fn record_symbols(
     Ok(())
 }
 
-/// REQ-MOD-0013: a performance whose role or target type is declared by its own module is a
-/// performance of that declaration, whatever another module's performance of a type or a role of
-/// the same name is: the two name two declarations.
+/// REQ-MOD-0013: a performance whose role or target type, or a type argument of that, is declared
+/// by its own module is a performance of that declaration, whatever another module's performance
+/// of a type or a role of the same name is: the two name two declarations.
 fn performs_own_declaration(declaration: &TopLevelDecl, declarations: &[TopLevelDecl]) -> bool {
     let TopLevelDecl::Perform(perform) = declaration else { return false };
-    let target = perform.target.name.split('[').next().unwrap_or(&perform.target.name);
     declarations.iter().any(|declared| match declared {
-        TopLevelDecl::Struct(value) => value.name == target,
-        TopLevelDecl::Enum(value) => value.name == target,
-        TopLevelDecl::Pack(value) => value.name == target,
-        TopLevelDecl::Role(value) => value.name == target || value.name == perform.role_name,
+        TopLevelDecl::Struct(value) => names(&perform.target, &value.name),
+        TopLevelDecl::Enum(value) => names(&perform.target, &value.name),
+        TopLevelDecl::Pack(value) => names(&perform.target, &value.name),
+        TopLevelDecl::Role(value) => {
+            value.name == perform.role_name || names(&perform.target, &value.name)
+        }
         _ => false,
     })
+}
+
+/// Whether `type_name`, or a type argument of it at any depth, is written `name`.
+fn names(type_name: &TypeName, name: &str) -> bool {
+    type_name.name == name || type_name.arguments.iter().any(|argument| names(argument, name))
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
