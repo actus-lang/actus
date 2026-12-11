@@ -5,6 +5,10 @@ impl BackendLayoutProvider for ProgramLayouts<'_> {
         self.type_layout(type_name, &mut Vec::new())
     }
 
+    fn type_key(&self, type_name: &TypeName) -> String {
+        self.lookup_key(type_name)
+    }
+
     fn enum_layout_for(
         &self,
         type_name: &TypeName,

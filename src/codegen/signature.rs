@@ -22,6 +22,12 @@ pub trait BackendLayoutProvider {
         None
     }
 
+    /// The key by which the program finds what it declares for a type: one key for one type,
+    /// whichever way the type is spelled.
+    fn type_key(&self, type_name: &TypeName) -> String {
+        type_name.canonical_lookup_key()
+    }
+
     fn enum_layout_for(&self, _type_name: &TypeName) -> Option<BackendEnumLayout> {
         None
     }

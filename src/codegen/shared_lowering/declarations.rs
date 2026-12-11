@@ -60,8 +60,13 @@ impl<'program> SharedDeclarations<'program> {
             build_return_metadata(&inputs, layouts);
         let (performance_symbols, performance_externals) = build_performance_metadata(&inputs)?;
         let (mut parameter_modes, mut parameter_types) = build_parameter_metadata(&inputs);
-        let mut dynamic =
-            DynamicDispatch::from_declarations(namespace, program, performance_context, &inputs);
+        let mut dynamic = DynamicDispatch::from_declarations(
+            namespace,
+            program,
+            performance_context,
+            &inputs,
+            layouts,
+        );
         let (mut return_types, mut return_nominal_types, mut return_payload_types) =
             (return_types, return_nominal_types, return_payload_types);
         register_performance_callees(

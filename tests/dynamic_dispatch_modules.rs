@@ -116,3 +116,28 @@ fn the_root_defines_the_performers_and_a_module_defines_only_the_verb() {
         "11\n22\n",
     );
 }
+
+/// The type of a value that a verb of another module returns is the type
+/// that performs the role, so the value is a dynamic object of it.
+///
+/// REQ-CG-0012
+#[test]
+fn a_value_that_a_module_returns_is_a_dynamic_object() {
+    let main = format!(
+        "{IMPORT}verb run() -> Result[Int, Int] {{ erg a = make(n: 1)?; \
+         return Ok(say(who: abs a)); }}\n\
+         verb main() -> Int {{ erg made = make(n: 2); erg told = run(); \
+         println(int: case dat made {{ Result.Ok(a) => say(who: abs a), Result.Err(n) => n, }}); \
+         println(int: case dat told {{ Result.Ok(n) => n, Result.Err(n) => n, }}); return 0; }}\n"
+    );
+    let shapes = format!(
+        "{ROLE}open struct A {{ n: Int, }}\n\
+         open perform Speaker for A {{ verb speak(abs self: A) -> Int {{ return self.n + 10; }} }}\n\
+         open verb make(erg n: Int) -> Result[A, Int] {{ return Ok(A {{ n: n, }}); }}\n"
+    );
+    assert_prints(
+        "returned-object",
+        &[("main.act", &main), ("lib/lib.act", "open shapes;\n"), ("lib/shapes.act", &shapes)],
+        "12\n11\n",
+    );
+}
