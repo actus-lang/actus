@@ -11,13 +11,14 @@ use crate::semantic::errors::SemanticError;
 use super::unit_facts::{Body, BodyId, Call, Callee, TypeShape, UnitFacts, identity_key};
 
 /// Runs the checks that read the `units` of a program together.
-/// REQ-TYPE-0037, REQ-TYPE-0038, REQ-CLEAN-0086
+/// REQ-TYPE-0037, REQ-TYPE-0038, REQ-VIEW-0016, REQ-CLEAN-0086
 pub(crate) fn check_program<'a>(
     units: impl IntoIterator<Item = &'a UnitFacts>,
 ) -> Result<(), SemanticError> {
     let units = units.into_iter().collect::<Vec<_>>();
     let program = ProgramFacts::of(&units);
     program.reject_endless_instances()?;
+    program.reject_scalar_views()?;
     program.reject_oversized_values()?;
     program.reject_reentered_drop_contracts()
 }
@@ -80,6 +81,10 @@ pub(super) struct Step {
 
 /// The bodies that a search has entered, each with its type arguments.
 pub(super) type Entered = HashSet<(BodyPlace, String)>;
+
+/// A check of a type of the program, at a place, which a generic verb makes when it has a name.
+pub(super) type TypeCheck<'a> =
+    dyn FnMut(&TypeName, SourceSpan, Option<&str>) -> Result<(), SemanticError> + 'a;
 
 /// What a search sees in a body.
 pub(super) enum Seen<T> {
@@ -144,6 +149,48 @@ impl<'a> ProgramFacts<'a> {
             }
         }
         self.bodies.insert(&body.id, place);
+    }
+
+    /// Runs `check` for every type that a unit declares or writes, at its place, and for every
+    /// type that a generic verb makes of its type parameters, at the call that gives them, with
+    /// the name of the verb.
+    pub(super) fn check_types(&self, check: &mut TypeCheck<'_>) -> Result<(), SemanticError> {
+        for unit in self.units {
+            for (declared, span) in &unit.declared {
+                check(declared, *span, None)?;
+            }
+            for held in &unit.held {
+                check(held, held.span, None)?;
+            }
+        }
+        let mut entered = Entered::new();
+        self.plain_bodies().try_for_each(|place| self.check_instances(place, &mut entered, check))
+    }
+
+    /// [`ProgramFacts::check_types`] of the generic verbs that the body at `place` calls, directly
+    /// or through other generic verbs.
+    fn check_instances(
+        &self,
+        place: BodyPlace,
+        entered: &mut Entered,
+        check: &mut TypeCheck<'_>,
+    ) -> Result<(), SemanticError> {
+        for step in self.calls(&Frame::plain(place)) {
+            let (name, span) = (step.name.clone(), step.span);
+            let mut look = |frame: &Frame| {
+                let body = self.body(frame.place);
+                let mut made = body.held.iter().map(|held| frame.read(held));
+                match made.find_map(|made| check(&made, span, Some(&name)).err()) {
+                    Some(error) => Seen::Found(error),
+                    None if body.parameters.is_empty() => Seen::Next(Vec::new()),
+                    None => Seen::Next(self.calls(frame)),
+                }
+            };
+            if let Some((_, error)) = search(step, entered, &mut look) {
+                return Err(error);
+            }
+        }
+        Ok(())
     }
 
     /// The bodies without type parameters, which every other body is reached from.

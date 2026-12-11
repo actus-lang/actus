@@ -5,6 +5,7 @@
 mod drop_reentry;
 mod endless_instances;
 mod program;
+mod scalar_views;
 mod type_sizes;
 mod unit_facts;
 

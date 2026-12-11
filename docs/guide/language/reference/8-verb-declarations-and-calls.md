@@ -37,7 +37,8 @@ caller's binding for an update in place, so it stays written: `bump(value: ins
 count)` (REQ-COPY-0029). A string literal given to an `abs String` parameter is
 a value nobody owns and needs no role (REQ-COPY-0030). For a generic parameter
 the type of the argument decides: `observe[Int](item: count)` needs no role,
-and a value of a type parameter `T` writes its role (REQ-OWN-0091).
+and a value of a type parameter `T` writes its role (REQ-OWN-0091), unless
+its bound is `Numeric`: then it is a value like a scalar (REQ-COPY-0032).
 
 ### 8.2 Visibility
 

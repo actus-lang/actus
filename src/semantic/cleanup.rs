@@ -1,4 +1,4 @@
-use crate::ast::{BuiltinType, PrimitiveType, Role, TypeName, primitive_type};
+use crate::ast::{PrimitiveType, Role, TypeName, primitive_type};
 use crate::lexer::SourceSpan;
 
 use super::analyzer::{Analyzer, ScopeFrame};
@@ -153,84 +153,6 @@ pub(super) fn is_scalar_type_name(type_name: &str) -> bool {
             .is_some_and(|primitive| !matches!(primitive, PrimitiveType::Void))
 }
 
-/// REQ-CLEAN-0053: a binding is a scalar when its type name is one, or, without a type name,
-/// when the analyzer typed it `Int` or `Bool`.
-fn is_scalar_binding(binding: &Binding, type_name: Option<&TypeName>) -> bool {
-    match type_name {
-        Some(type_name) => is_scalar_type_name(&type_name.name),
-        None => matches!(binding.ty, Some(BuiltinType::Int | BuiltinType::Bool)),
-    }
-}
-
-/// REQ-CLEAN-0011, REQ-CLEAN-0012, REQ-CLEAN-0053: an owner that still holds a resource at this
-/// exit: an active or partly moved `erg` or `dat` binding that is not a scalar.
-fn is_live_owner(binding: &Binding, type_name: Option<&TypeName>) -> bool {
-    !is_scalar_binding(binding, type_name)
-        && matches!(binding.role, Role::Erg | Role::Dat)
-        && matches!(
-            binding.ownership,
-            OwnershipState::Active | OwnershipState::PartiallyMoved { .. }
-        )
-}
-
-/// REQ-CLEAN-0002: one release for each live owner of the exit.
-/// REQ-CLEAN-0005: the owners of the scope are dropped where it ends. REQ-CLEAN-0006: last declared
-/// first. REQ-CLEAN-0011, REQ-CLEAN-0012: views, loans and moved owners are left out.
-/// REQ-CLEAN-0013: a partly moved owner drops its remaining fields.
-/// REQ-CLEAN-0026: the owners are the `erg` bindings and the `erg` and `dat` parameters.
-/// REQ-CLEAN-0019: a partly moved owner drops only the fields it still owns.
-/// REQ-CLEAN-0056, REQ-CLEAN-0066: each live owner is released exactly once. REQ-CLEAN-0058: an `abs`
-/// view never receives a drop. REQ-CLEAN-0060: a moved or dropped owner is left out. REQ-CLEAN-0067:
-/// an arena owner is emptied in one step.
-/// REQ-CLEAN-0061, REQ-CLEAN-0063: a view only ends its borrow; its owner is dropped once.
-/// REQ-CLEAN-0053: a scalar binding is a value and is never released, so the plan lists no action
-/// for it; tools and back ends see only real releases.
-/// REQ-CLEAN-0082: the fresh owner an `abs` binding holds is released where an owner declared
-/// in the binding's place would be, once, at every exit of its scope.
-pub(super) fn plan_scope_cleanup(
-    depth: usize,
-    frame: &ScopeFrame,
-    bindings: &[Binding],
-    binding_type_names: &std::collections::HashMap<usize, TypeName>,
-) -> ScopeCleanup {
-    let mut actions = frame
-        .borrow_ids
-        .iter()
-        .rev()
-        .map(|borrow_id| CleanupAction::EndBorrow { borrow_id: *borrow_id })
-        .collect::<Vec<_>>();
-    actions.extend(frame.payload_cleanup.iter().rev().map(
-        |(binding_index, enum_name, variant, field)| CleanupAction::DropPayloadField {
-            binding_index: *binding_index,
-            enum_name: enum_name.clone(),
-            variant: variant.clone(),
-            field: field.clone(),
-        },
-    ));
-    // Only the live owner of a resource is cleaned up, exactly once (ADR-0027).
-    // A moved or dropped owner and an `abs` or `ins` view hand the resource to
-    // someone else, so neither a drop nor an arena reset is planned for them.
-    // The state is the one at this exit (ADR-0125): a partially moved owner
-    // releases the fields it still owns here, whatever happens to it later.
-    let live_owners = frame
-        .declaration_indices
-        .iter()
-        .rev()
-        .copied()
-        .filter(|index| is_live_owner(&bindings[*index], binding_type_names.get(index)))
-        .collect::<Vec<_>>();
-    actions.extend(owner_releases(frame, &live_owners, bindings));
-    actions.extend(
-        live_owners
-            .iter()
-            .filter(|index| {
-                binding_type_names.get(*index).is_some_and(|type_name| type_name.name == "Arena")
-            })
-            .map(|index| CleanupAction::ResetArena { binding_index: *index }),
-    );
-    ScopeCleanup { depth, span: frame.span, actions }
-}
-
 /// The releases of the owners of `frame`, last declared first: each live owner, and in the
 /// place of an `abs` binding the fresh owner it holds (REQ-CLEAN-0082).
 fn owner_releases(
@@ -256,6 +178,73 @@ fn owner_releases(
 }
 
 impl Analyzer {
+    /// REQ-CLEAN-0002: one release for each live owner of the exit.
+    /// REQ-CLEAN-0005: the owners of the scope are dropped where it ends. REQ-CLEAN-0006: last declared
+    /// first. REQ-CLEAN-0011, REQ-CLEAN-0012: views, loans and moved owners are left out.
+    /// REQ-CLEAN-0013: a partly moved owner drops its remaining fields.
+    /// REQ-CLEAN-0026: the owners are the `erg` bindings and the `erg` and `dat` parameters.
+    /// REQ-CLEAN-0019: a partly moved owner drops only the fields it still owns.
+    /// REQ-CLEAN-0056, REQ-CLEAN-0066: each live owner is released exactly once. REQ-CLEAN-0058: an `abs`
+    /// view never receives a drop. REQ-CLEAN-0060: a moved or dropped owner is left out. REQ-CLEAN-0067:
+    /// an arena owner is emptied in one step.
+    /// REQ-CLEAN-0061, REQ-CLEAN-0063: a view only ends its borrow; its owner is dropped once.
+    /// REQ-CLEAN-0053: a scalar binding is a value and is never released, so the plan lists no action
+    /// for it; tools and back ends see only real releases.
+    /// REQ-CLEAN-0082: the fresh owner an `abs` binding holds is released where an owner declared
+    /// in the binding's place would be, once, at every exit of its scope.
+    pub(super) fn plan_scope_cleanup(&self, depth: usize, frame: &ScopeFrame) -> ScopeCleanup {
+        let mut actions = frame
+            .borrow_ids
+            .iter()
+            .rev()
+            .map(|borrow_id| CleanupAction::EndBorrow { borrow_id: *borrow_id })
+            .collect::<Vec<_>>();
+        actions.extend(frame.payload_cleanup.iter().rev().map(
+            |(binding_index, enum_name, variant, field)| CleanupAction::DropPayloadField {
+                binding_index: *binding_index,
+                enum_name: enum_name.clone(),
+                variant: variant.clone(),
+                field: field.clone(),
+            },
+        ));
+        // Only the live owner of a resource is cleaned up, exactly once (ADR-0027).
+        // A moved or dropped owner and an `abs` or `ins` view hand the resource to
+        // someone else, so neither a drop nor an arena reset is planned for them.
+        // The state is the one at this exit (ADR-0125): a partially moved owner
+        // releases the fields it still owns here, whatever happens to it later.
+        let live_owners = frame
+            .declaration_indices
+            .iter()
+            .rev()
+            .copied()
+            .filter(|index| self.is_live_owner(*index))
+            .collect::<Vec<_>>();
+        actions.extend(owner_releases(frame, &live_owners, &self.model.bindings));
+        actions.extend(
+            live_owners
+                .iter()
+                .filter(|index| {
+                    self.binding_type_names
+                        .get(*index)
+                        .is_some_and(|type_name| type_name.name == "Arena")
+                })
+                .map(|index| CleanupAction::ResetArena { binding_index: *index }),
+        );
+        ScopeCleanup { depth, span: frame.span, actions }
+    }
+
+    /// REQ-CLEAN-0011, REQ-CLEAN-0012, REQ-CLEAN-0053: an owner that still holds a resource at this
+    /// exit: an active or partly moved `erg` or `dat` binding that is not a scalar.
+    fn is_live_owner(&self, index: usize) -> bool {
+        let binding = &self.model.bindings[index];
+        !self.binding_is_scalar(index)
+            && matches!(binding.role, Role::Erg | Role::Dat)
+            && matches!(
+                binding.ownership,
+                OwnershipState::Active | OwnershipState::PartiallyMoved { .. }
+            )
+    }
+
     /// Opens the record of the exit lists of the verb body `name` at `span` (REQ-CLEAN-0015).
     pub(super) fn begin_verb_cleanup(&mut self, name: &str, span: SourceSpan) {
         let model = &self.model;
@@ -308,9 +297,7 @@ impl Analyzer {
             .iter()
             .enumerate()
             .rev()
-            .map(|(index, frame)| {
-                plan_scope_cleanup(index + 1, frame, &self.model.bindings, &self.binding_type_names)
-            })
+            .map(|(index, frame)| self.plan_scope_cleanup(index + 1, frame))
             .collect();
         self.model.return_unwind_plans.push(UnwindPlan { span, scopes: plans });
     }
@@ -337,14 +324,7 @@ impl Analyzer {
             .iter()
             .enumerate()
             .rev()
-            .map(|(offset, frame)| {
-                plan_scope_cleanup(
-                    boundary + offset + 1,
-                    frame,
-                    &self.model.bindings,
-                    &self.binding_type_names,
-                )
-            })
+            .map(|(offset, frame)| self.plan_scope_cleanup(boundary + offset + 1, frame))
             .collect();
         self.model.loop_unwind_plans.push(LoopUnwindPlan { span, kind, scopes: plans });
         Ok(())

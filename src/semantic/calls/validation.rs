@@ -1,12 +1,12 @@
 use crate::ast::{Argument, Expr, Role};
 use crate::lexer::SourceSpan;
 
+use super::VerbSignature;
 use super::analyzer::Analyzer;
 use super::errors::{SemanticError, SemanticErrorKind};
 use super::model::{ArgumentRoleFact, ArgumentRoleSource, ReceiverCallTarget};
 use super::shapes::{argument_span, integer_literal_takes_type};
 use super::state::OwnershipState;
-use super::{VerbSignature, shapes};
 
 use super::paths::{format_field_path, paths_overlap, root_binding};
 
@@ -319,7 +319,7 @@ impl Analyzer {
             && matches!(argument.expression, crate::ast::Expr::Identifier { .. })
             && self
                 .expression_type_name(&argument.expression)
-                .is_some_and(|name| shapes::is_scalar_name(&name))
+                .is_some_and(|name| self.names_value_type(&name))
             && self.is_exclusive_owner(&argument.expression)
     }
 

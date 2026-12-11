@@ -183,7 +183,7 @@ impl Analyzer {
         for (argument, parameter_index) in arguments.iter().zip(parameter_indices) {
             let scalar = self
                 .expression_type_name(&argument.expression)
-                .is_some_and(|name| crate::semantic::calls::shapes::is_scalar_name(&name));
+                .is_some_and(|name| self.names_value_type(&name));
             if signature.params[*parameter_index].1 == Role::Abs && !scalar {
                 self.register_view_borrow(
                     &argument.expression,

@@ -1,7 +1,4 @@
-use crate::ast::{
-    EnumDef, EnumPayload, PackDecl, PrimitiveType, StructDef, StructFieldRole, TypeName,
-    primitive_type,
-};
+use crate::ast::{EnumDef, EnumPayload, PackDecl, StructDef, StructFieldRole, TypeName};
 use crate::lexer::SourceSpan;
 
 use super::analyzer::Analyzer;
@@ -38,11 +35,7 @@ impl Analyzer {
     /// `type_is_copy`, not by this name.
     pub(in crate::semantic) fn named_type_is_copy_operand(&self, name: &str) -> bool {
         let head = name.split('[').next().unwrap_or(name);
-        if head == "Int"
-            || head == "Bool"
-            || primitive_type(head)
-                .is_some_and(|primitive| !matches!(primitive, PrimitiveType::Void))
-        {
+        if self.type_name_is_scalar(head) {
             return true;
         }
         self.struct_types.get(head).is_some_and(StructDef::is_copy)

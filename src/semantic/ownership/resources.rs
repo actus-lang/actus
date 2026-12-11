@@ -27,11 +27,14 @@ impl Analyzer {
         self.type_name_is_scalar(&type_name.name)
     }
 
-    /// Whether the canonical type name is a scalar (ADR-0126).
+    /// Whether the canonical type name is a scalar (ADR-0126), or a type parameter that only a
+    /// number can be given for.
+    /// REQ-COPY-0032
     pub(in crate::semantic) fn type_name_is_scalar(&self, name: &str) -> bool {
         matches!(name, "Int" | "Bool")
             || primitive_type(name)
                 .is_some_and(|primitive| !matches!(primitive, PrimitiveType::Void))
+            || self.is_numeric_parameter(name)
     }
 
     /// Whether the binding at `index` holds a scalar, which is copied by every
@@ -61,7 +64,7 @@ impl Analyzer {
         }
         let name = type_name.name.as_str();
         let head = name.split('[').next().unwrap_or(name);
-        self.is_generic_parameter(head)
+        self.is_participant_parameter(head)
             || self.struct_types.contains_key(head)
             || self.enum_types.contains_key(head)
             || self.pack_types.contains_key(head)
@@ -105,10 +108,9 @@ impl Analyzer {
             return false;
         }
         let name = type_name.name.as_str();
-        // A type parameter is judged for the worst case, a resource (ADR-0126).
         if matches!(name, "Buffer" | "Arena")
             || self.drop_types.contains(name)
-            || self.is_generic_parameter(name)
+            || self.is_participant_parameter(name)
         {
             return true;
         }

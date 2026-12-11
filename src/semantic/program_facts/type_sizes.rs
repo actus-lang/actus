@@ -10,7 +10,7 @@ use crate::semantic::TypeSubstitution;
 use crate::semantic::analyzer::canonical_type_name;
 use crate::semantic::errors::{OversizedValue, SemanticError, SemanticErrorKind};
 
-use super::program::{BodyPlace, Entered, Frame, ProgramFacts, Seen, search, substitution_of};
+use super::program::{ProgramFacts, substitution_of};
 use super::unit_facts::{Storage, declaration_key, identity_key};
 
 /// The bytes of the largest value: the largest distance between two places of
@@ -24,16 +24,7 @@ impl ProgramFacts<'_> {
     /// parameters, at the call that gives them.
     pub(super) fn reject_oversized_values(&self) -> Result<(), SemanticError> {
         let mut sizes = Sizes { program: self, known: HashMap::new() };
-        for unit in self.units {
-            for (declared, span) in &unit.declared {
-                sizes.check(declared, *span, None)?;
-            }
-            for held in &unit.held {
-                sizes.check(held, held.span, None)?;
-            }
-        }
-        let mut entered = Entered::new();
-        self.plain_bodies().try_for_each(|place| sizes.check_instances(place, &mut entered))
+        self.check_types(&mut |type_name, span, verb| sizes.check(type_name, span, verb))
     }
 }
 
@@ -93,32 +84,6 @@ impl Sizes<'_> {
         let oversized = Box::new(OversizedValue { type_name, bytes, verb });
         let kind = SemanticErrorKind::OversizedValue(oversized);
         Err(SemanticError { kind, span })
-    }
-
-    /// Checks the types that the generic verbs make which the body at `place`
-    /// calls, directly or through other generic verbs.
-    fn check_instances(
-        &mut self,
-        place: BodyPlace,
-        entered: &mut Entered,
-    ) -> Result<(), SemanticError> {
-        let program = self.program;
-        for step in program.calls(&Frame::plain(place)) {
-            let (name, span) = (step.name.clone(), step.span);
-            let mut look = |frame: &Frame| {
-                let body = program.body(frame.place);
-                let mut made = body.held.iter().map(|held| frame.read(held));
-                match made.find_map(|made| self.check(&made, span, Some(&name)).err()) {
-                    Some(error) => Seen::Found(error),
-                    None if body.parameters.is_empty() => Seen::Next(Vec::new()),
-                    None => Seen::Next(program.calls(frame)),
-                }
-            };
-            if let Some((_, error)) = search(step, entered, &mut look) {
-                return Err(error);
-            }
-        }
-        Ok(())
     }
 
     /// The storage of a value of `type_name`. An arena is a handle of its

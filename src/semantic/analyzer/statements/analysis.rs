@@ -193,7 +193,7 @@ impl Analyzer {
     pub(in crate::semantic) fn moves_as_owned_value(&self, expression: &Expr) -> bool {
         self.is_move_only_aggregate(expression)
             || self.expression_type_name(expression).is_some_and(|type_name| {
-                self.is_generic_parameter(&type_name)
+                self.is_participant_parameter(&type_name)
                     && !self.is_const_generic_parameter(&type_name)
             })
     }

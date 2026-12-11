@@ -1,19 +1,5 @@
-use crate::ast::{Argument, Expr, PrimitiveType, lookup_builtin_type, primitive_type};
+use crate::ast::{Argument, Expr, PrimitiveType, primitive_type};
 use crate::lexer::SourceSpan;
-
-pub(in crate::semantic) fn is_scalar_name(name: &str) -> bool {
-    matches!(
-        lookup_builtin_type(name),
-        Some(
-            crate::ast::BuiltinType::Int
-                | crate::ast::BuiltinType::Bool
-                | crate::ast::BuiltinType::String
-        )
-    ) || matches!(
-        primitive_type(name),
-        Some(PrimitiveType::Integer { .. } | PrimitiveType::Float { .. })
-    )
-}
 
 pub(in crate::semantic) fn argument_type_matches(
     expected: &str,

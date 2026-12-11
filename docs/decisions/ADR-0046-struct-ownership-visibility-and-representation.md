@@ -110,7 +110,9 @@ An `abs` field is a non-owning read-only view stored with explicit provenance.
   declaration is rejected (`E1147`).
 - [REQ-VIEW-0016] The same holds for `abs` type arguments: `Option[abs Int]`,
   `Result[abs u8, E]` and `Array[abs Int, 2]` are rejected (`E1147`), and so
-  is the instantiation `Box[Int]` of a declaration that holds `abs T`.
+  is the instantiation `Box[Int]` of a declaration that holds `abs T`, in a field,
+  a payload or a declaration that it hands `T` on to. A generic verb that makes
+  such a type of its type parameter takes no scalar for it: the call is rejected.
   Aggregates, `String` and `Buffer` can be viewed and stay accepted.
 - [REQ-VIEW-0017] An `abs` field may be present in standard-library view
   aggregates only when the existing single-origin and non-escaping borrow

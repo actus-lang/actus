@@ -76,6 +76,37 @@ The same applies to generic fields. If `T` is a `Buffer`, a `Box[T]` contains
 an owned resource and follows normal cleanup. If `T` is a scalar, cleanup has
 no resource to release.
 
+## Values of a type parameter
+
+A value of type `T` is a participant: `T` can be a type that owns a resource, so
+it is not read out of a view, and it writes its role at a call. With the bound
+`Numeric` only a number can be given for `T`, and a number is a value. It is
+read, returned and stored like an `Int`, also out of a view, an element or a
+payload:
+
+```actus
+struct Cell[T] {
+    value: T,
+}
+
+verb get[T: Numeric](abs cell: Cell[T]) -> T {
+    return cell.value;
+}
+
+verb at[T: Numeric, N: Usize](abs items: Array[T, N], erg index: Int) -> T {
+    return items[index];
+}
+
+verb main() -> Int {
+    erg cell = Cell[Int] { value: 7, };
+    return get(cell: abs cell);
+}
+```
+
+Without the bound, `return cell.value;` is `E1010`: the verb would take out of
+the view what the view does not own. Return a view instead,
+`-> abs T` with `return ref cell.value;`.
+
 ## Const-generic parameters
 
 A const parameter represents a compile-time bounded number rather than a type

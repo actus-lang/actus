@@ -74,7 +74,7 @@ impl Analyzer {
             let Some(root) = self.root_binding_index(&argument.expression) else { continue };
             if self
                 .expression_type_name(&argument.expression)
-                .is_some_and(|name| super::calls::shapes::is_scalar_name(&name))
+                .is_some_and(|name| self.names_value_type(&name))
             {
                 continue;
             }

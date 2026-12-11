@@ -76,6 +76,67 @@ fn instantiating_a_declaration_with_abs_t_by_a_scalar_is_rejected() {
 
 /// REQ-VIEW-0016
 #[test]
+fn a_declaration_that_hands_a_scalar_on_to_a_view_is_rejected() {
+    const PARTS: &str = "struct Seen[T] { abs x: T, n: Int, } struct Maybe[T] { o: Option[abs T], } \
+        enum Kind[T] { One(abs T), Two { it: abs T, }, } struct Two[A, B] { abs a: A, erg b: B, } \
+        struct Outer[T] { s: Seen[T], } enum Deep[T] { At(Outer[T]), None, } \
+        verb see[T](abs a: T) -> Int { erg s = Seen[T] { x: a, n: 1, }; return s.n; } \
+        verb some[T](abs a: T) -> Int { erg k = Kind[T].One(a); return 1; } \
+        verb none[T](abs a: T) -> Int { erg o = Option[abs T].None; return case abs o { _ => 1, }; } \
+        verb again[T](abs a: T) -> Int { return see(a: abs a); } \
+        verb plain[T](abs a: T) -> Int { erg o = Option[T].None; return case abs o { _ => 1, }; } \
+        verb number[T: Numeric](abs a: T) -> Int { return plain(a: abs a); } ";
+    let instantiation = |declaration: &str, parameter: &str, type_name: &str| {
+        SemanticErrorKind::ScalarViewType(ScalarViewTypeError::Instantiation {
+            declaration: declaration.to_owned(),
+            parameter: parameter.to_owned(),
+            type_name: type_name.to_owned(),
+        })
+    };
+    let argument = |type_name: &str| {
+        let type_name = type_name.to_owned();
+        SemanticErrorKind::ScalarViewType(ScalarViewTypeError::Argument { type_name })
+    };
+    for (program, expected) in [
+        ("verb f(abs s: Seen[Int]) { }", instantiation("Seen", "T", "Int")),
+        (
+            "verb f(erg n: Int) { erg s = Seen[Int] { x: n, n: 1, }; }",
+            instantiation("Seen", "T", "Int"),
+        ),
+        ("verb f(abs k: Kind[u8]) { }", instantiation("Kind", "T", "u8")),
+        ("verb f(abs k: Two[f64, Buffer]) { }", instantiation("Two", "A", "f64")),
+        ("verb f(abs k: Outer[Bool]) { }", instantiation("Outer", "T", "Bool")),
+        ("struct Own { d: Deep[Int], }", instantiation("Deep", "T", "Int")),
+        ("verb f(erg n: Int) -> Int { return see(a: abs n); }", instantiation("Seen", "T", "Int")),
+        (
+            "verb f(erg n: Int) -> Int { return see[Int](a: abs n); }",
+            instantiation("Seen", "T", "Int"),
+        ),
+        ("verb f(erg n: Int) -> Int { return some(a: abs n); }", instantiation("Kind", "T", "Int")),
+        ("verb f(erg n: Int) -> Int { return none(a: abs n); }", argument("Int")),
+        (
+            "verb f(erg n: Int) -> Int { return again(a: abs n); }",
+            instantiation("Seen", "T", "Int"),
+        ),
+        (
+            "verb f[U: Numeric](abs u: U) -> Int { return 1; } verb g[U: Numeric](abs s: Seen[U]) { }",
+            instantiation("Seen", "T", "U"),
+        ),
+    ] {
+        let error = analyze_source(&format!("{PARTS} {program} verb main() {{}}"));
+        assert_eq!(error.expect_err(program), expected, "{program}");
+    }
+    for program in [
+        "verb f(abs k: Two[Buffer, Int], abs s: Seen[Buffer], abs d: Deep[Array[Int, 2]]) { }",
+        "verb f(erg n: Int, abs b: Buffer) -> Int { return see(a: abs b) + again(a: abs b) + plain(a: abs n); }",
+        "verb f(erg n: Int) -> Int { return number(a: abs n); }",
+    ] {
+        analyze_source(&format!("{PARTS} {program} verb main() {{}}")).expect(program);
+    }
+}
+
+/// REQ-VIEW-0016
+#[test]
 fn an_abs_buffer_argument_stays_accepted() {
     analyze_source(
         "verb pick(abs source: Buffer) -> Option[abs Buffer] { \

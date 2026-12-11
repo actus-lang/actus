@@ -9,6 +9,23 @@ impl Analyzer {
         self.generic_scopes.iter().rev().any(|scope| scope.contains(name))
     }
 
+    /// REQ-COPY-0032: whether `name` is a type parameter with the bound `Numeric`. Only a number can be
+    /// given for it, so what has this type is a value and not a participant, like a scalar.
+    pub(in crate::semantic) fn is_numeric_parameter(&self, name: &str) -> bool {
+        self.is_generic_parameter(name)
+            && self
+                .generic_bounds
+                .get(name)
+                .is_some_and(|bounds| bounds.iter().any(|bound| bound == "Numeric"))
+    }
+
+    /// Whether what has the type parameter `name` is a participant: a type parameter is judged
+    /// for the worst case, a resource (ADR-0126), unless only a number can be given for it.
+    /// REQ-OWN-0037, REQ-COPY-0032
+    pub(in crate::semantic) fn is_participant_parameter(&self, name: &str) -> bool {
+        self.is_generic_parameter(name) && !self.is_numeric_parameter(name)
+    }
+
     pub(in crate::semantic) fn is_const_generic_parameter(&self, name: &str) -> bool {
         self.const_generic_scopes.iter().rev().any(|scope| scope.contains(name))
     }
