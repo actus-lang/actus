@@ -138,6 +138,7 @@ fn validate_scalar_loan_type(ty: super::BackendValueType) -> Result<(), BackendC
         ty,
         super::BackendValueType::Bool
             | super::BackendValueType::Integer { .. }
+            | super::BackendValueType::Float { .. }
             | super::BackendValueType::Pointer
             | super::BackendValueType::NichePointerOption { .. }
     ) {
