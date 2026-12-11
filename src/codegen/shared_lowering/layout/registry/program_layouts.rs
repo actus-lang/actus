@@ -147,13 +147,11 @@ impl<'program> ProgramLayouts<'program> {
     ) -> Option<BackendLayout> {
         let normalized = self.normalize_type_name(type_name);
         let type_name = &normalized;
-        if is_niche_pointer_option(type_name) {
-            return Some(self.pointer_layout());
-        }
         if matches!(
             type_name.name.as_str(),
             "Arena" | "Buffer" | "Region" | "String" | "VolatileAddress" | "VolatileWriteAddress"
-        ) {
+        ) || is_niche_pointer_option(type_name)
+        {
             return Some(self.pointer_layout());
         }
         if type_name.name == "Int" {
@@ -174,11 +172,12 @@ impl<'program> ProgramLayouts<'program> {
         if type_name.name == "Array" {
             return self.array_layout(type_name, visiting);
         }
-        if type_name.name == "Option" && type_name.arguments.len() == 1 {
-            return self.generic_option_layout(type_name, visiting).map(|layout| layout.layout);
-        }
-        if type_name.name == "Result" && type_name.arguments.len() == 2 {
-            return self.stored_result_layout(type_name, visiting);
+        match type_name.language_enum() {
+            Some(LanguageEnum::Option) => {
+                return self.generic_option_layout(type_name, visiting).map(|layout| layout.layout);
+            }
+            Some(LanguageEnum::Result) => return self.stored_result_layout(type_name, visiting),
+            None => {}
         }
         if self
             .structs

@@ -38,14 +38,6 @@ pub trait BackendLayoutProvider {
         None
     }
 
-    fn enum_variant_for_layout(
-        &self,
-        _layout: BackendEnumLayout,
-        _variant: &str,
-    ) -> Option<(u32, bool)> {
-        None
-    }
-
     fn type_for_layout(&self, _layout: BackendLayout) -> Option<TypeName> {
         None
     }

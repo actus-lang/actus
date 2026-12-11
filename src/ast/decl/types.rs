@@ -28,6 +28,14 @@ impl DeclarationIdentity {
         Self::Const { value: normalize_const_value(&value.into()) }
     }
 
+    /// The package of the declaration; `None` for a name that no declaration has.
+    pub fn declared_package(&self) -> Option<&str> {
+        match self {
+            Self::Declaration(path) => Some(path.package()),
+            _ => None,
+        }
+    }
+
     pub fn key(&self) -> String {
         match self {
             Self::Declaration(path) => {

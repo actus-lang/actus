@@ -233,7 +233,7 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
         let result = self.provider.allocate_value(BackendValueType::Enum { layout });
         ok_instructions.push(BackendInstruction::EnumConstruct {
             result,
-            discriminant: 0,
+            discriminant: crate::codegen::abi::RESULT_OK,
             payload: Some(payload_value),
             layout,
             payload_type: Some(payload_type),

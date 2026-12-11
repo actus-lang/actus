@@ -3,6 +3,7 @@ mod constant_value;
 mod decl;
 mod expr;
 mod intrinsic;
+mod language_types;
 mod pattern;
 mod registry;
 mod stmt;
@@ -32,6 +33,7 @@ pub use intrinsic::{
     IntrinsicKind, IntrinsicSpec, explicit_discard_operand, is_flush_call, lookup_call_intrinsic,
     lookup_intrinsic,
 };
+pub use language_types::LanguageEnum;
 pub use pattern::{LiteralPattern, NamedPattern, Pattern, PatternBinding, VariantPayload};
 pub use registry::RegistryStatus;
 pub use stmt::{Block, CompoundAssignmentOp, ForBinding, Place, Stmt};

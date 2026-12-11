@@ -311,8 +311,7 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
     ) -> Result<(), BackendContractError> {
         if let Expr::Constructor { variant: method, arguments, enum_type: result_type, span } =
             expression
-            && result_type.name == "Result"
-            && result_type.arguments.len() == 2
+            && result_type.language_enum() == Some(crate::ast::LanguageEnum::Result)
             && matches!(method.as_str(), "Ok" | "Err")
             && arguments.len() == 1
         {

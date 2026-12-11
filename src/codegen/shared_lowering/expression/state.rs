@@ -1,7 +1,8 @@
 use std::collections::BTreeMap;
 
-use crate::ast::VerbDecl;
+use crate::ast::{LanguageEnum, VerbDecl};
 
+use super::super::super::abi::{OPTION_SOME, RESULT_ERR, RESULT_OK};
 use super::super::super::{
     BackendContractError, BackendInstruction, BackendValueId, BackendValueType,
 };
@@ -62,16 +63,15 @@ pub(super) fn enum_payload_types(
     verb.params
         .iter()
         .enumerate()
-        .filter(|(_, parameter)| {
-            (parameter.ty.name == "Result" && parameter.ty.arguments.len() == 2)
-                || (parameter.ty.name == "Option" && parameter.ty.arguments.len() == 1)
-        })
         .flat_map(|(parameter_index, parameter)| {
-            parameter.ty.arguments.iter().enumerate().filter_map(move |(index, payload)| {
-                let discriminant = if parameter.ty.name == "Option" { 1 } else { index };
-                backend_value_type(layouts, payload).map(|payload_type| {
-                    ((BackendValueId(parameter_index as u32), discriminant as u32), payload_type)
-                })
+            let tags: &[u32] = match parameter.ty.language_enum() {
+                Some(LanguageEnum::Option) => &[OPTION_SOME],
+                Some(LanguageEnum::Result) => &[RESULT_OK, RESULT_ERR],
+                None => &[],
+            };
+            parameter.ty.arguments.iter().zip(tags).filter_map(move |(payload, tag)| {
+                let payload_type = backend_value_type(layouts, payload)?;
+                Some(((BackendValueId(parameter_index as u32), *tag), payload_type))
             })
         })
         .collect()

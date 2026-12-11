@@ -46,12 +46,20 @@ For the last row the caller lends a slot of the value's layout and passes its
 address as a hidden first argument. The C function writes the value there and
 returns nothing, so no block is allocated between the two sides and the C side
 never releases anything. The layout of an enum, `Option[T]` and `Result[T, E]`
-is REQ-CG-0022: a `u32` tag at offset 0 (`Ok` and `Some` are 0, `Err` and
-`None` are 1, a declared enum counts its variants in order), and the payload of
-every variant at one offset, the alignment of the largest payload and never
+is REQ-CG-0022: a `u32` tag at offset 0, and the payload of every variant at one
+offset, the alignment of the largest payload and never
 below 4. The slot is as large as that offset plus the largest payload, rounded
 up to the alignment. The C function writes the tag and the payload of the
 variant it returns and no byte outside the slot.
+
+| Type | Tag 0 | Tag 1 |
+| --- | --- | --- |
+| `Option[T]` | `None` | `Some` |
+| `Result[T, E]` | `Ok` | `Err` |
+| declared enum | its first variant | its second variant, and so on |
+
+`None` is 0 on purpose (REQ-CG-0033): a value whose bytes are all zero holds no
+participant, so it is `None`, as a null view is.
 
 ```act
 enum Fault { Odd, Negative, }

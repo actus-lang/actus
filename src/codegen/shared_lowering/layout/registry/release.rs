@@ -132,7 +132,7 @@ impl ProgramLayouts<'_> {
             "Array" => self.collect_array_release(walk, &type_name, offset, guards, depth),
             _ if self.enum_layout_for(&type_name).is_some()
                 && (self.enums.contains_key(type_name.name.as_str())
-                    || matches!(type_name.name.as_str(), "Option" | "Result")) =>
+                    || type_name.language_enum().is_some()) =>
             {
                 self.collect_enum_release(walk, &type_name, offset, guards, depth);
             }
@@ -206,27 +206,13 @@ impl ProgramLayouts<'_> {
 
     /// Every variant of an enum with the tag that selects it.
     fn enum_variants(&self, type_name: &TypeName) -> Vec<(String, u32)> {
-        match type_name.name.as_str() {
-            "Result" => vec![("Ok".to_owned(), 0), ("Err".to_owned(), 1)],
-            "Option" => ["Some", "None"]
-                .into_iter()
-                .filter_map(|variant| {
-                    self.enum_variant(type_name, variant).map(|(tag, _)| (variant.to_owned(), tag))
-                })
-                .collect(),
-            _ => self
-                .enums
-                .get(type_name.name.as_str())
-                .map(|definition| {
-                    definition
-                        .variants
-                        .iter()
-                        .enumerate()
-                        .map(|(index, variant)| (variant.name.clone(), index as u32))
-                        .collect()
-                })
-                .unwrap_or_default(),
+        if let Some(language_enum) = type_name.language_enum() {
+            let variants = language_variants(language_enum);
+            return variants.map(|(variant, tag)| (variant.to_owned(), tag)).to_vec();
         }
+        let definition = self.enums.get(type_name.name.as_str());
+        let variants = definition.into_iter().flat_map(|definition| &definition.variants);
+        variants.map(|variant| variant.name.clone()).zip(0..).collect()
     }
 
     /// Releases a struct: its own drop contract unless a part of it was moved

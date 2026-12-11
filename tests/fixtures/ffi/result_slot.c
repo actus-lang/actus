@@ -41,11 +41,11 @@ void fixture_word(void *result, uint8_t low) {
     memcpy(result, &storage, sizeof storage);
 }
 
-/* Option[Int]: u32 tag at 0 (Some = 0, None = 1), payload at 4, 8 bytes. */
+/* Option[Int]: u32 tag at 0 (None = 0, Some = 1), payload at 4, 8 bytes. */
 void fixture_find(void *result, int32_t value) {
-    uint32_t tag = value == 0 ? 1u : 0u;
+    uint32_t tag = value == 0 ? 0u : 1u;
     memcpy(result, &tag, sizeof tag);
-    if (tag == 0) {
+    if (tag == 1) {
         memcpy((uint8_t *)result + 4, &value, sizeof value);
     }
 }

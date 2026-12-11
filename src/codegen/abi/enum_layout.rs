@@ -1,5 +1,6 @@
 use super::super::contract::{BackendContractError, BackendFailure, BackendLayout};
 use super::super::symbols::SymbolKind;
+use super::variant_tags::OPTION_NONE;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BackendEnumLayout {
@@ -100,7 +101,9 @@ pub(crate) fn validate_failure(failure: &BackendFailure) -> Result<(), BackendCo
             "failure payload must match the declared enum payload layout",
         ));
     }
-    if failure.layout.niche_pointer && (failure.discriminant != 0) == failure.payload.is_none() {
+    if failure.layout.niche_pointer
+        && (failure.discriminant != OPTION_NONE) == failure.payload.is_none()
+    {
         return Err(BackendContractError::InvalidEnumLayout(
             "niche-pointer failure discriminant must match its null payload state",
         ));

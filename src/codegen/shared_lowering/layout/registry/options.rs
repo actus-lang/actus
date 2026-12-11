@@ -45,19 +45,6 @@ impl ProgramLayouts<'_> {
 }
 
 pub(super) fn is_niche_pointer_option(type_name: &TypeName) -> bool {
-    type_name.name == "Option"
-        && type_name.arguments.len() == 1
+    type_name.language_enum() == Some(LanguageEnum::Option)
         && matches!(type_name.arguments[0].reference_role, Some(Role::Abs | Role::Ins))
-}
-
-pub(super) fn niche_option_variant(type_name: &TypeName, variant: &str) -> Option<(u32, bool)> {
-    is_niche_pointer_option(type_name).then(|| niche_pointer_variant(variant)).flatten()
-}
-
-pub(super) fn niche_pointer_variant(variant: &str) -> Option<(u32, bool)> {
-    match variant {
-        "None" => Some((0, true)),
-        "Some" => Some((1, false)),
-        _ => None,
-    }
 }

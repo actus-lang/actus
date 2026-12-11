@@ -250,13 +250,6 @@ impl<'a> SharedExpressionProvider<'a> {
     ) -> Option<super::super::super::BackendValueType> {
         super::super::scalar_types::backend_value_type(self.layouts, type_name)
     }
-    pub(in crate::codegen::shared_lowering) fn enum_variant_for_layout(
-        &self,
-        layout: super::super::super::BackendEnumLayout,
-        variant: &str,
-    ) -> Option<(u32, bool)> {
-        self.layouts.enum_variant_for_layout(layout, variant)
-    }
     pub(in crate::codegen::shared_lowering) fn remember_nominal_type(
         &mut self,
         value: BackendValueId,

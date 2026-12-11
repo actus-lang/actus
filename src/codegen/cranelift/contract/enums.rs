@@ -7,6 +7,7 @@ use cranelift_object::ObjectModule;
 
 use super::super::numeric::integer_carrier_type;
 use crate::codegen::BackendEmitError;
+use crate::codegen::abi::{OPTION_NONE, OPTION_SOME};
 use crate::codegen::{BackendInstruction, BackendValueId, BackendValueType};
 
 pub(super) fn lower(
@@ -163,9 +164,9 @@ pub(super) fn lower_discriminant(
         })?;
         let comparison =
             builder.ins().icmp_imm_s(cranelift_codegen::ir::condcodes::IntCC::Equal, subject, 0);
-        let one = builder.ins().iconst(types::I32, 1);
-        let zero = builder.ins().iconst(types::I32, 0);
-        let value = builder.ins().select(comparison, zero, one);
+        let some = builder.ins().iconst(types::I32, i64::from(OPTION_SOME));
+        let none = builder.ins().iconst(types::I32, i64::from(OPTION_NONE));
+        let value = builder.ins().select(comparison, none, some);
         values.insert(*result, value);
         return Ok(());
     }
