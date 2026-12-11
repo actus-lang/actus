@@ -323,15 +323,26 @@ impl Analyzer {
             let beside = || fields_of(value).iter().zip(fields).any(|(one, other)| one != other);
             return root == participant && beside();
         }
-        let observed = |part: &&Expr| {
-            let scalar =
-                self.expression_type_name(part).is_some_and(|name| self.type_name_is_scalar(&name));
-            !scalar && may_name(part, participant)
-        };
-        let parts = value.evaluated_parts().into_iter().filter(observed).collect::<Vec<_>>();
+        let parts = value.evaluated_parts().into_iter();
+        let parts = parts.filter(|part| self.may_name(part, participant)).collect::<Vec<_>>();
         !chooses(value)
             && !parts.is_empty()
             && parts.into_iter().all(|part| self.names_beside(part, participant, fields))
+    }
+
+    /// Whether the place `value`, or a part of it, may be one of `participant` that a view
+    /// observes. A scalar is none.
+    fn may_name(&self, value: &Expr, participant: &str) -> bool {
+        if self.is_scalar_argument(value) {
+            return false;
+        }
+        match value.place_root() {
+            Some(root) => root == participant,
+            None => {
+                let mut parts = value.evaluated_parts().into_iter();
+                chooses(value) || parts.any(|part| self.may_name(part, participant))
+            }
+        }
     }
 
     /// Records the views that `value` adds to the binding that `target` starts from: it is stored
@@ -364,17 +375,6 @@ impl Analyzer {
         let held = self.binding_held_views.remove(&index).unwrap_or_default();
         self.binding_held_views.insert(index, held.with(origin));
         Ok(())
-    }
-}
-
-/// Whether the place `value`, or a part of it, may be one of `participant`.
-fn may_name(value: &Expr, participant: &str) -> bool {
-    match value.place_root() {
-        Some(root) => root == participant,
-        None => {
-            let mut parts = value.evaluated_parts().into_iter();
-            chooses(value) || parts.any(|part| may_name(part, participant))
-        }
     }
 }
 

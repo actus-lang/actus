@@ -430,6 +430,22 @@ fn a_part_does_not_view_what_it_replaces() {
             "accepted",
         ),
         (format!("{home} w.p = of(t: abs w.other); w.other = mk(n: 5);"), "E1035"),
+        (
+            format!(
+                "{home} w.p = P {{ t: mk(n: w.p.n + 3), seen: some(t: abs w.other), n: w.p.t.n, }};"
+            ),
+            "accepted",
+        ),
+        (
+            format!("{home} w.p = P {{ t: mk(n: w.p.n + 3), seen: some(t: abs w.p.t), n: 1, }};"),
+            "E1011",
+        ),
+        (
+            format!(
+                "{home} w.p = P {{ t: mk(n: if w.n == 1 {{ w.p.n }} else {{ 2 }}), seen: some(t: abs w.other), n: 1, }};"
+            ),
+            "accepted",
+        ),
         (format!("{home} w.p = first(); w.p = first();"), "accepted"),
         (format!("{home} w.p.seen = some(t: abs w.p.t); w.p.n = 1;"), "E1035"),
         (
