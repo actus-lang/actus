@@ -218,8 +218,9 @@ fn validate_recursion_from(
     error: fn(SourceSpan) -> SemanticError,
 ) -> Result<(), SemanticError> {
     let graph = call_graph(program, names);
+    let mut finished = HashSet::new();
     for root in contract_roots(program, declares) {
-        visit_graph(&root, &graph, &mut HashSet::new(), error)?;
+        visit_graph(&root, &graph, (&mut HashSet::new(), &mut finished), error)?;
     }
     Ok(())
 }
@@ -402,12 +403,17 @@ fn node_prefix(node: &str) -> &str {
     node.rsplit_once("::").map_or(node, |(prefix, _)| prefix)
 }
 
+/// Follows the calls of `name`, which `active` led to; what `finished` holds was followed
+/// before and reaches no recursion.
 fn visit_graph(
     name: &str,
     graph: &CallGraph,
-    active: &mut HashSet<String>,
+    (active, finished): (&mut HashSet<String>, &mut HashSet<String>),
     recursion_error: fn(SourceSpan) -> SemanticError,
 ) -> Result<(), SemanticError> {
+    if finished.contains(name) {
+        return Ok(());
+    }
     if !active.insert(name.to_owned()) {
         return Err(recursion_error(SourceSpan::new(0, 0)));
     }
@@ -416,10 +422,11 @@ fn visit_graph(
             if active.contains(callee) {
                 return Err(recursion_error(*span));
             }
-            visit_graph(callee, graph, active, recursion_error)?;
+            visit_graph(callee, graph, (&mut *active, &mut *finished), recursion_error)?;
         }
     }
     active.remove(name);
+    finished.insert(name.to_owned());
     Ok(())
 }
 
