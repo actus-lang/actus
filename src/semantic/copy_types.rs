@@ -7,10 +7,6 @@ use crate::lexer::SourceSpan;
 use super::analyzer::Analyzer;
 use super::errors::{SemanticError, SemanticErrorKind};
 
-/// Nesting depth at which a type is assumed not to be a copy type, so a
-/// self-referential array element cannot loop forever.
-const COPY_SEARCH_DEPTH: usize = 8;
-
 /// One field of a struct or one payload of an enum variant under `meta copy`.
 struct CopyField<'a> {
     name: String,
@@ -26,7 +22,15 @@ impl Analyzer {
     /// declared `meta copy`, or an array of copy types. A view never is.
     /// REQ-COPY-0010, REQ-COPY-0012: the types that the written `copy(value: abs x)` may duplicate.
     pub(in crate::semantic) fn type_is_copy(&self, type_name: &TypeName) -> bool {
-        self.type_is_copy_within(type_name, 0)
+        if type_name.reference_role.is_some() {
+            return false;
+        }
+        let type_name = self.normalize_imported_type_name(type_name);
+        let name = type_name.name.as_str();
+        if name == "Array" {
+            return type_name.arguments.first().is_some_and(|element| self.type_is_copy(element));
+        }
+        self.named_type_is_copy_operand(name)
     }
 
     /// Whether the named type is a scalar or a struct, enum or pack declared
@@ -45,21 +49,6 @@ impl Analyzer {
         self.struct_types.get(head).is_some_and(StructDef::is_copy)
             || self.enum_types.get(head).is_some_and(EnumDef::is_copy)
             || self.pack_types.get(head).is_some_and(PackDecl::is_copy)
-    }
-
-    fn type_is_copy_within(&self, type_name: &TypeName, depth: usize) -> bool {
-        if depth > COPY_SEARCH_DEPTH || type_name.reference_role.is_some() {
-            return false;
-        }
-        let type_name = self.normalize_imported_type_name(type_name);
-        let name = type_name.name.as_str();
-        if name == "Array" {
-            return type_name
-                .arguments
-                .first()
-                .is_some_and(|element| self.type_is_copy_within(element, depth + 1));
-        }
-        self.named_type_is_copy_operand(name)
     }
 
     /// Rejects `meta copy` on a struct, enum or pack with a drop contract or

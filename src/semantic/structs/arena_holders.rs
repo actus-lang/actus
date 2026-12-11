@@ -2,15 +2,13 @@
 //! holders, the role of an arena field (E1148), and the rule that a holder
 //! cannot hold a value placed in its own arena (E1149).
 
+use std::collections::HashSet;
+
 use crate::ast::{Expr, Role, StructDef, StructField, StructFieldInit, StructFieldRole, TypeName};
 use crate::lexer::SourceSpan;
 
 use super::super::analyzer::Analyzer;
 use super::super::errors::{ArenaHolderError, SemanticError, SemanticErrorKind};
-
-/// How many struct levels a holder may nest before the search gives up, so a
-/// recursive declaration cannot loop.
-const HOLDER_SEARCH_DEPTH: usize = 8;
 
 /// Rejects a struct field of an arena type whose role is not `erg` (E1148).
 /// An `ins` field keeps its own error, and a `meta copy` struct keeps E1146,
@@ -39,39 +37,37 @@ impl Analyzer {
     /// field that owns a struct that does.
     /// REQ-OWN-0042: a struct that holds an arena is the arena's owner.
     pub(in crate::semantic) fn struct_holds_arena(&self, struct_name: &str) -> bool {
-        self.struct_holds_arena_within(struct_name, 0)
+        self.struct_holds_arena_within(struct_name, &mut HashSet::new())
     }
 
-    fn struct_holds_arena_within(&self, struct_name: &str, depth: usize) -> bool {
+    /// `searched` holds the structs the search has entered; one that is met again adds nothing.
+    fn struct_holds_arena_within(&self, struct_name: &str, searched: &mut HashSet<String>) -> bool {
         let Some(definition) = self.struct_types.get(struct_name) else { return false };
-        depth <= HOLDER_SEARCH_DEPTH
-            && definition.fields.iter().any(|field| {
-                field.role != StructFieldRole::Abs
-                    && field.role != StructFieldRole::Ins
-                    && (field.ty.name == "Arena"
-                        || self.struct_holds_arena_within(&field.ty.name, depth + 1))
-            })
+        if !searched.insert(struct_name.to_owned()) {
+            return false;
+        }
+        definition.fields.iter().any(|field| {
+            field.role != StructFieldRole::Abs
+                && field.role != StructFieldRole::Ins
+                && (field.ty.name == "Arena"
+                    || self.struct_holds_arena_within(&field.ty.name, searched))
+        })
     }
 
     /// Whether a value of `type_name` is an arena or owns one: a holder, or an
     /// enum such as `Option[Holder]` whose payload type is a holder.
     pub(in crate::semantic) fn type_holds_arena(&self, type_name: &TypeName) -> bool {
-        type_name.name == "Arena" || self.type_holds_holder(type_name, 0)
+        type_name.name == "Arena" || self.type_holds_holder(type_name)
     }
 
     /// Whether `type_name` is a holder struct, or a generic type that has one
     /// as an owned argument. A bare arena is not a holder.
-    fn type_holds_holder(&self, type_name: &TypeName, depth: usize) -> bool {
-        if depth > HOLDER_SEARCH_DEPTH
-            || matches!(type_name.reference_role, Some(Role::Abs | Role::Ins))
-        {
+    fn type_holds_holder(&self, type_name: &TypeName) -> bool {
+        if matches!(type_name.reference_role, Some(Role::Abs | Role::Ins)) {
             return false;
         }
         self.struct_holds_arena(&type_name.name)
-            || type_name
-                .arguments
-                .iter()
-                .any(|argument| self.type_holds_holder(argument, depth + 1))
+            || type_name.arguments.iter().any(|argument| self.type_holds_holder(argument))
     }
 
     /// The provenance of an enum or `Result` constructor call: the arena that
@@ -95,7 +91,7 @@ impl Analyzer {
             .iter()
             .filter(|argument| {
                 self.resolved_type_name(&argument.expression)
-                    .is_some_and(|type_name| self.type_holds_holder(&type_name, 0))
+                    .is_some_and(|type_name| self.type_holds_holder(&type_name))
             })
             .flat_map(|argument| self.arena_provenances(&argument.expression))
             .collect()
