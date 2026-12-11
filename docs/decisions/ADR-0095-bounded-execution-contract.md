@@ -162,3 +162,14 @@ which do not analyse the unit's bodies) has no resolved types: there such a
 call keeps an edge to each candidate, as does a call that the analysis does
 not reach, and a diagnostic reached through it names both. `actus check`,
 `build` and `test` analyse every unit with types.
+
+## 2026-12-11: every part of a verb is counted
+
+A budget is what the action of a verb may take, and every part that it evaluates
+takes a part of it. The indexes of an assigned place, the guards of a `case`, the
+bounds and the collection of a `for` and the length of a buffer were left out, so
+a verb that called another one there kept a budget that it did not have.
+
+- [REQ-EFF-0007] The budget of `meta bounded` finds a call, an allocation and a
+  loop wherever it stands in a statement: in an operand, an argument, an index, a
+  length, an arm or the header of a loop.
