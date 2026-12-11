@@ -1,5 +1,6 @@
 use crate::ast::{
-    GenericParam, GenericParamKind, PrimitiveType, TypeIdentity, TypeName, primitive_type,
+    DeclarationIdentity, GenericParam, GenericParamKind, PrimitiveType, TypeIdentity, TypeName,
+    primitive_type,
 };
 use crate::lexer::SourceSpan;
 
@@ -292,7 +293,9 @@ impl Analyzer {
 
     fn validate_named_type(&self, type_name: &TypeName) -> Result<(), SemanticError> {
         let name = type_name.name.as_str();
-        if let Some(expected) = self.named_type_arity(name) {
+        if let Some(expected) =
+            self.named_type_arity(name).filter(|_| !self.names_nothing(type_name))
+        {
             if expected != type_name.arguments.len() {
                 return Err(arity_error(name, expected, type_name.arguments.len(), type_name.span));
             }
@@ -306,12 +309,20 @@ impl Analyzer {
         Err(SemanticError { kind, span: type_name.span })
     }
 
-    pub(in crate::semantic) fn is_generic_parameter(&self, name: &str) -> bool {
-        self.generic_scopes.iter().rev().any(|scope| scope.contains(name))
-    }
-
-    pub(in crate::semantic) fn is_const_generic_parameter(&self, name: &str) -> bool {
-        self.const_generic_scopes.iter().rev().any(|scope| scope.contains(name))
+    /// Whether `type_name` was not found by the module that writes it, although the program holds
+    /// a type of that name: one that this module does not import.
+    fn names_nothing(&self, type_name: &TypeName) -> bool {
+        let name = type_name.name.as_str();
+        let declared = self
+            .struct_types
+            .get(name)
+            .and_then(|definition| definition.identity)
+            .or_else(|| self.enum_types.get(name)?.identity)
+            .or_else(|| self.pack_types.get(name)?.identity);
+        let unknown = type_name
+            .resolved_identity()
+            .is_some_and(|identity| matches!(identity, DeclarationIdentity::Unknown { .. }));
+        unknown && declared.is_some()
     }
 
     fn named_type_arity(&self, name: &str) -> Option<usize> {
@@ -376,11 +387,6 @@ impl Analyzer {
             verb: None,
             caller_verb: None,
         });
-    }
-
-    fn contains_generic_parameter(&self, type_name: &TypeName) -> bool {
-        self.is_generic_parameter(&type_name.name)
-            || type_name.arguments.iter().any(|argument| self.contains_generic_parameter(argument))
     }
 
     pub(in crate::semantic) fn validate_type_arguments(

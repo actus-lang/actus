@@ -132,14 +132,11 @@ fn implementation_declarations(
         .filter(|declaration| matches!(declaration, TopLevelDecl::Import(_)))
         .cloned()
         .collect::<Vec<_>>();
-    let mut imported_paths = HashSet::new();
     let mut declaration_identities =
         local_declarations.iter().filter_map(declaration_key).collect::<HashSet<_>>();
     append_imported_declarations(
         module,
-        module,
         compilation,
-        &mut imported_paths,
         &mut declaration_identities,
         &mut declarations,
     );
@@ -159,7 +156,9 @@ fn implementation_declarations(
         &mut declaration_identities,
         &mut declarations,
     );
-    Program { file_metadata: Vec::new(), declarations }
+    let mut program = Program { file_metadata: Vec::new(), declarations };
+    compilation.registry.complete_constants(module.identity().module_path(), &mut program);
+    program
 }
 
 fn append_friend_import_aliases(
@@ -197,7 +196,6 @@ fn append_friend_import_aliases(
                 declaration,
                 Some(&namespace),
                 module.identity().namespace().symbol_prefix(),
-                &module.implementation().declarations,
             );
             let Some(key) = declaration_key(&imported) else { continue };
             if declaration_identities.insert(key) {
@@ -235,25 +233,20 @@ fn append_shared_internal_declarations(
     }
 }
 
+/// What `module` imports, under the names that its imports bind, and the types and the roles that
+/// the imported modules import themselves: a signature can name them.
+///
+/// REQ-MOD-0026
 fn append_imported_declarations(
-    owner: &super::super::unit::ModuleUnit,
     module: &super::super::unit::ModuleUnit,
     compilation: &ModuleCompilationPlan,
-    imported_paths: &mut HashSet<String>,
     declaration_identities: &mut HashSet<(String, String)>,
     declarations: &mut Vec<TopLevelDecl>,
 ) {
-    let imports = imported_dependencies(module, compilation);
-    for (dependency, namespace, open_import, selected) in imports {
-        // A unit's binding of its own modules (ADR-0110) is internal to that
-        // unit; it neither reaches nor namespaces anything in a dependent.
-        if dependency.identity().module_path() == module.identity().module_path()
-            && !std::ptr::eq(module, owner)
-        {
-            continue;
-        }
-        let first_visit = imported_paths.insert(dependency.identity().module_path().to_owned());
-        append_dependency_imports(dependency, declarations);
+    let own = module.identity().module_path();
+    let mut pending = Vec::new();
+    for (dependency, namespace, open_import, selected) in imported_dependencies(module, compilation)
+    {
         append_dependency_declarations(
             module,
             compilation,
@@ -264,16 +257,24 @@ fn append_imported_declarations(
             declaration_identities,
             declarations,
         );
-        if first_visit {
-            append_imported_declarations(
-                owner,
-                dependency,
-                compilation,
-                imported_paths,
-                declaration_identities,
-                declarations,
-            );
+        pending.push(dependency);
+    }
+    let mut visited = HashSet::new();
+    while let Some(dependency) = pending.pop() {
+        let path = dependency.identity().module_path();
+        if path == own || !visited.insert(path) {
+            continue;
         }
+        for declaration in &dependency.implementation().declarations {
+            if type_key(declaration).is_some()
+                && let Some(exported) =
+                    exported_dependency_declaration(dependency, declaration, false, None)
+            {
+                append_declaration_if_new(exported, declaration_identities, declarations);
+            }
+        }
+        let imported = imported_dependencies(dependency, compilation);
+        pending.extend(imported.into_iter().map(|(unit, ..)| unit));
     }
 }
 
@@ -365,34 +366,6 @@ fn append_declaration_if_new(
     }
 }
 
-fn append_dependency_imports(
-    dependency: &super::super::unit::ModuleUnit,
-    declarations: &mut Vec<TopLevelDecl>,
-) {
-    for declaration in &dependency.implementation().declarations {
-        let TopLevelDecl::Import(import) = declaration else { continue };
-        if import.is_open {
-            continue;
-        }
-        let mut imported = import.clone();
-        imported.path = super::super::plan::qualify_import_path(
-            dependency.identity().module_path(),
-            &import.path,
-        );
-        if imported.path == dependency.identity().module_path() {
-            continue;
-        }
-        let already_present = declarations.iter().any(|declaration| {
-            let TopLevelDecl::Import(existing) = declaration else { return false };
-            import_binding(existing) == import_binding(&imported)
-                && existing.is_open == imported.is_open
-        });
-        if !already_present {
-            declarations.push(TopLevelDecl::Import(imported));
-        }
-    }
-}
-
 fn imported_dependencies<'a>(
     module: &super::super::unit::ModuleUnit,
     compilation: &'a ModuleCompilationPlan,
@@ -419,14 +392,6 @@ fn imported_dependencies<'a>(
         .collect()
 }
 
-fn import_binding(import: &crate::ast::ImportDecl) -> String {
-    import
-        .alias
-        .clone()
-        .or_else(|| import.path.rsplit("::").next().map(str::to_owned))
-        .unwrap_or_else(|| import.path.clone())
-}
-
 fn exported_dependency_declaration(
     dependency: &super::super::unit::ModuleUnit,
     declaration: &TopLevelDecl,
@@ -439,7 +404,6 @@ fn exported_dependency_declaration(
             declaration,
             namespace,
             dependency.identity().namespace().symbol_prefix(),
-            &dependency.implementation().declarations,
         )
     })
 }

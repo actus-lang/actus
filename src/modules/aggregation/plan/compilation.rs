@@ -4,16 +4,13 @@ use std::sync::Arc;
 use crate::ast::{Program, TopLevelDecl};
 
 use super::super::super::resolver::ModuleResolver;
-use super::super::declarations::{append_internal_declarations, append_public_declarations};
 use super::super::objects::{ModuleObjectPlan, build_object_plan};
 use super::super::registry::DeclarationRegistry;
 use super::super::types::ModuleError;
 use super::super::unit::ModuleUnit;
 use super::super::validation::{declaration_import_binding, validate_import_bindings};
-use super::super::visibility::validate_import_visibility;
+use super::collection::{collect_root_imports, is_friend};
 use super::validation::validate_symbol_collisions;
-
-pub(super) use super::super::declarations::qualify_import_path;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ModuleCompilationPlan {
@@ -22,7 +19,7 @@ pub struct ModuleCompilationPlan {
     pub(super) units: Vec<ModuleUnit>,
     friend_modules: HashSet<String>,
     package_identity: String,
-    pub(super) registry: Arc<super::super::registry::DeclarationRegistry>,
+    pub(in crate::modules::aggregation) registry: Arc<super::super::registry::DeclarationRegistry>,
     pub(super) role_dispatch_candidates: Vec<super::super::scope::RoleDispatchCandidate>,
 }
 
@@ -53,6 +50,11 @@ impl ModuleCompilationPlan {
 
     pub(crate) fn friend_modules(&self) -> &HashSet<String> {
         &self.friend_modules
+    }
+
+    /// Whether `module_path` is a module that the program of the plan tests, or a child of one.
+    pub(in crate::modules::aggregation) fn is_friend(&self, module_path: &str) -> bool {
+        is_friend(module_path, &self.friend_modules)
     }
 
     pub(crate) fn has_friend_scope(&self) -> bool {
@@ -241,253 +243,4 @@ fn opens_siblings(program: &Program) -> bool {
         .declarations
         .iter()
         .any(|declaration| matches!(declaration, TopLevelDecl::OpenSibling(_)))
-}
-
-#[allow(clippy::too_many_arguments)]
-fn collect_root_imports(
-    program: &Program,
-    importer_module_path: Option<&str>,
-    resolver: &ModuleResolver,
-    overlays: &HashMap<std::path::PathBuf, String>,
-    imported_paths: &mut HashSet<String>,
-    units: &mut Vec<ModuleUnit>,
-    local_declarations: &mut Vec<TopLevelDecl>,
-    caller_declarations: &mut Vec<TopLevelDecl>,
-    appended_symbols: &mut HashSet<(String, String, String, Option<String>)>,
-    friend_modules: &HashSet<String>,
-) -> Result<(), ModuleError> {
-    for declaration in &program.declarations {
-        let TopLevelDecl::Import(import) = declaration else {
-            local_declarations.push(declaration.clone());
-            caller_declarations.push(declaration.clone());
-            continue;
-        };
-        caller_declarations.push(declaration.clone());
-        let namespace = import_namespace(import);
-        let import_path = importer_module_path
-            .map(|module_path| qualify_import_path(module_path, &import.path))
-            .unwrap_or_else(|| import.path.clone());
-        collect_unit(
-            &import_path,
-            program,
-            resolver,
-            overlays,
-            imported_paths,
-            units,
-            caller_declarations,
-            appended_symbols,
-            namespace.as_deref(),
-            import.is_open,
-            &import.selected,
-            friend_modules,
-        )?;
-    }
-    Ok(())
-}
-
-fn import_namespace(import: &crate::ast::ImportDecl) -> Option<String> {
-    Some(
-        import
-            .alias
-            .clone()
-            .or_else(|| import.path.rsplit("::").next().map(str::to_owned))
-            .unwrap_or_else(|| import.path.clone()),
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-fn collect_unit(
-    module_path: &str,
-    importer: &Program,
-    resolver: &ModuleResolver,
-    overlays: &HashMap<std::path::PathBuf, String>,
-    imported_paths: &mut HashSet<String>,
-    units: &mut Vec<ModuleUnit>,
-    caller_declarations: &mut Vec<TopLevelDecl>,
-    appended_symbols: &mut HashSet<(String, String, String, Option<String>)>,
-    namespace: Option<&str>,
-    open_import: bool,
-    selected: &[String],
-    friend_modules: &HashSet<String>,
-) -> Result<(), ModuleError> {
-    let unit = super::super::unit::load_module_unit_with_overlays(resolver, module_path, overlays)?;
-    let friend = friend_modules
-        .iter()
-        .any(|friend| module_path == friend || module_path.starts_with(&format!("{friend}::")));
-    if !friend {
-        validate_import_visibility(importer, module_path, namespace, &unit, resolver, overlays)?;
-    }
-    let first_load = imported_paths.insert(module_path.to_owned());
-    if first_load {
-        collect_imported_units(
-            module_path,
-            &unit,
-            resolver,
-            overlays,
-            imported_paths,
-            units,
-            caller_declarations,
-            appended_symbols,
-            friend_modules,
-        )?;
-    }
-    append_unit_declarations(
-        &unit,
-        module_path,
-        caller_declarations,
-        appended_symbols,
-        namespace,
-        friend,
-        open_import,
-        selected,
-    );
-    if first_load {
-        units.push(unit);
-    }
-    Ok(())
-}
-
-#[allow(clippy::too_many_arguments)]
-fn append_unit_declarations(
-    unit: &ModuleUnit,
-    module_path: &str,
-    caller_declarations: &mut Vec<TopLevelDecl>,
-    appended_symbols: &mut HashSet<(String, String, String, Option<String>)>,
-    namespace: Option<&str>,
-    friend: bool,
-    open_import: bool,
-    selected: &[String],
-) {
-    if friend {
-        append_friend_unit_declarations(
-            unit,
-            module_path,
-            caller_declarations,
-            appended_symbols,
-            namespace,
-            open_import,
-            selected,
-        );
-    } else {
-        append_public_unit_declarations(
-            unit,
-            module_path,
-            caller_declarations,
-            appended_symbols,
-            namespace,
-            open_import,
-            selected,
-        );
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn append_friend_unit_declarations(
-    unit: &ModuleUnit,
-    module_path: &str,
-    caller_declarations: &mut Vec<TopLevelDecl>,
-    appended_symbols: &mut HashSet<(String, String, String, Option<String>)>,
-    namespace: Option<&str>,
-    open_import: bool,
-    selected: &[String],
-) {
-    if selected.is_empty() {
-        append_internal_declarations(
-            caller_declarations,
-            unit,
-            module_path,
-            namespace,
-            appended_symbols,
-        );
-    }
-    if !open_import && selected.is_empty() {
-        return;
-    }
-    if selected.is_empty() {
-        append_internal_declarations(
-            caller_declarations,
-            unit,
-            module_path,
-            None,
-            appended_symbols,
-        );
-        return;
-    }
-    append_public_unit_declarations(
-        unit,
-        module_path,
-        caller_declarations,
-        appended_symbols,
-        namespace,
-        true,
-        selected,
-    );
-}
-
-#[allow(clippy::too_many_arguments)]
-fn append_public_unit_declarations(
-    unit: &ModuleUnit,
-    module_path: &str,
-    caller_declarations: &mut Vec<TopLevelDecl>,
-    appended_symbols: &mut HashSet<(String, String, String, Option<String>)>,
-    namespace: Option<&str>,
-    open_import: bool,
-    selected: &[String],
-) {
-    append_public_declarations(
-        caller_declarations,
-        unit,
-        module_path,
-        namespace,
-        selected,
-        appended_symbols,
-    );
-    if open_import || !selected.is_empty() {
-        append_public_declarations(
-            caller_declarations,
-            unit,
-            module_path,
-            None,
-            selected,
-            appended_symbols,
-        );
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn collect_imported_units(
-    module_path: &str,
-    unit: &ModuleUnit,
-    resolver: &ModuleResolver,
-    overlays: &HashMap<std::path::PathBuf, String>,
-    imported_paths: &mut HashSet<String>,
-    units: &mut Vec<ModuleUnit>,
-    caller_declarations: &mut Vec<TopLevelDecl>,
-    appended_symbols: &mut HashSet<(String, String, String, Option<String>)>,
-    friend_modules: &HashSet<String>,
-) -> Result<(), ModuleError> {
-    for declaration in &unit.implementation().declarations {
-        let TopLevelDecl::Import(import) = declaration else { continue };
-        let import_path = qualify_import_path(module_path, &import.path);
-        if import_path == module_path {
-            // A binding of the unit's own modules (ADR-0110): already loaded.
-            continue;
-        }
-        let imported_namespace = import_namespace(import);
-        collect_unit(
-            &import_path,
-            unit.implementation(),
-            resolver,
-            overlays,
-            imported_paths,
-            units,
-            caller_declarations,
-            appended_symbols,
-            imported_namespace.as_deref(),
-            import.is_open,
-            &import.selected,
-            friend_modules,
-        )?;
-    }
-    Ok(())
 }

@@ -367,6 +367,7 @@ impl Parser {
             ty,
             initializer,
             span: SourceSpan::new(start, end),
+            identity: None,
         })
     }
 

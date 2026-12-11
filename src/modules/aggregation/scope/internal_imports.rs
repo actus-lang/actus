@@ -16,6 +16,8 @@ use super::super::types::ModuleError;
 use super::check::binding;
 use super::tree::ModuleTree;
 
+/// Binds the imports of `implementation`, the program of the files of one unit.
+/// REQ-MOD-0026: a name that two of them bind leads to one module.
 pub(crate) fn bind_internal_imports(
     tree: &ModuleTree,
     implementation: &mut Program,
@@ -30,10 +32,11 @@ pub(crate) fn bind_internal_imports(
         let path = super::super::declarations::qualify_import_path(tree.unit_path(), &import.path);
         let internal = tree.contains(&path);
         // Every import form binds its last path segment (or alias) as a
-        // namespace, `open` and selecting imports included.
+        // namespace, `open` and selecting imports included. The files of the
+        // unit are one program, in which the name leads to one module.
         let name = binding(import).to_owned();
         match bindings.get(&name) {
-            Some((bound, first)) if *bound != path && (tree.contains(bound) || internal) => {
+            Some((bound, first)) if *bound != path => {
                 return Err(ModuleError::ImportBindingCollision {
                     binding: name,
                     first: *first,

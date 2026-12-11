@@ -462,7 +462,9 @@ fn imported_object_program_collects_transitive_facade_constants() {
         })
         .collect::<Vec<_>>();
     assert!(constants.contains(&"EXPORTED_STRIDE"));
-    assert!(constants.contains(&"BUFFER_STRIDE"));
+    // The constant of `config` is there under its identity: no import of `feature` names it.
+    assert!(constants.iter().any(|name| name.starts_with('@') && name.ends_with("BUFFER_STRIDE")));
+    assert!(!constants.contains(&"BUFFER_STRIDE"));
 }
 
 #[test]

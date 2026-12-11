@@ -8,7 +8,196 @@ mod checked_runs;
 #[path = "codegen/cli_objects.rs"]
 mod cli_objects;
 
-use checked_runs::check_error;
+use checked_runs::{assert_project_prints, check_error};
+
+const LOG: &str = "\"\"\"A log.\"\"\"
+open const BASE: Int = 10;
+open struct Entry { n: Int, }
+open verb put(erg n: Int) -> Int { return 1000 + n; }
+open verb entry() -> Entry { return Entry { n: 1, }; }
+";
+
+/// `fast` imports `log` under its own name and declares what `log` declares.
+const FAST: &str = "\"\"\"A fast log.\"\"\"
+import { log, };
+const HIDDEN: Int = 1;
+open const BASE: Int = 20;
+open const SUM: Int = log::BASE + BASE + HIDDEN;
+open struct Entry { pad: u64, n: Int, }
+open verb put(erg n: Int) -> Int { return log::put(n: n) + 1; }
+open verb entry() -> Entry { return Entry { pad: 9u64, n: log::entry().n + 1, }; }
+open verb first() -> log::Entry { return log::entry(); }
+";
+
+/// REQ-MOD-0026, REQ-MOD-0010
+#[test]
+fn an_alias_names_the_module_that_it_is_written_for() {
+    let main = "import { fast as log, };
+verb main() -> Int {
+    println(int: log::put(n: 3)); println(int: log::BASE); println(int: log::SUM);
+    erg e = log::entry();
+    erg other: log::Entry = log::Entry { pad: 1u64, n: 5, };
+    println(int: e.n + other.n); println(int: log::first().n);
+    return 0;
+}
+";
+    let files = [("src/main.act", main), ("src/fast/fast.act", FAST), ("src/log/log.act", LOG)];
+    assert_project_prints("alias", &files, "1004 20 31 7 1");
+}
+
+/// The same in a module, which also imports the module that its alias is named like.
+///
+/// REQ-MOD-0026, REQ-MOD-0010
+#[test]
+fn an_alias_in_a_module_names_the_module_that_it_is_written_for() {
+    let user = "\"\"\"A user.\"\"\"
+import { fast as log, log as slow, };
+open verb go() -> Int {
+    println(int: log::put(n: 3)); println(int: slow::put(n: 3));
+    println(int: log::SUM); println(int: slow::BASE);
+    erg a = log::entry(); erg b: slow::Entry = slow::entry();
+    return a.n * 10 + b.n;
+}
+";
+    let main = "import { user, };\nverb main() -> Int { println(int: user::go()); return 0; }\n";
+    let files = [
+        ("src/main.act", main),
+        ("src/user/user.act", user),
+        ("src/fast/fast.act", FAST),
+        ("src/log/log.act", LOG),
+    ];
+    assert_project_prints("module-alias", &files, "1004 1003 31 10 21");
+}
+
+/// The files of a module bind a name to one module, also when each of them uses its own.
+///
+/// REQ-MOD-0026
+#[test]
+fn two_files_of_a_module_bind_a_name_to_one_module() {
+    let file = |import: &str, verb: &str| {
+        format!(
+            "\"\"\"A file.\"\"\"\nimport {{ {import}, }};\nopen verb {verb}() -> Int {{ return log::put(n: 1); }}\n"
+        )
+    };
+    let main = "import { user, };\nverb main() -> Int { println(int: user::one() + user::two()); return 0; }\n";
+    let project = |first: &str, second: &str| {
+        [
+            ("src/main.act", main.to_owned()),
+            ("src/user/user.act", "open one;\nopen two;\n".to_owned()),
+            ("src/user/one.act", file(first, "one")),
+            ("src/user/two.act", file(second, "two")),
+            ("src/fast/fast.act", FAST.to_owned()),
+            ("src/log/log.act", LOG.to_owned()),
+        ]
+    };
+    let same = project("fast as log", "fast as log");
+    let same = same.each_ref().map(|(path, text)| (*path, text.as_str()));
+    assert_project_prints("same-name", &same, "2004");
+    let other = project("fast as log", "log");
+    let error = check_error(&other.each_ref().map(|(path, text)| (*path, text.as_str())));
+    assert!(error.contains("src/user/two.act: error[E1115]"), "{error}");
+}
+
+/// Two modules that each call a generic verb of the other under the name that the other one's
+/// alias has here.
+///
+/// REQ-MOD-0026, REQ-CG-0017
+#[test]
+fn a_generic_verb_is_the_one_of_the_module_that_its_alias_names() {
+    let low = "\"\"\"A module.\"\"\"\nopen struct Cell { n: Int, }\n\
+        open verb tag[T](abs v: T) -> Int { return 1; }\n\
+        open verb own() -> Int { erg c = Cell { n: 1, }; return tag(v: abs c); }\n";
+    let high = "\"\"\"A module.\"\"\"\nimport { low, };\n\
+        open verb tag[T](abs v: T) -> Int { return 2; }\n\
+        open verb own() -> Int { erg c = low::Cell { n: 1, }; return low::tag(v: abs c) * 10 + tag(v: abs c); }\n";
+    let main = "import { high as low, low as high, };
+verb main() -> Int {
+    erg c = high::Cell { n: 1, };
+    println(int: low::tag(v: abs c)); println(int: high::tag(v: abs c));
+    println(int: low::own()); println(int: high::own());
+    return 0;
+}
+";
+    let files = [("src/main.act", main), ("src/high/high.act", high), ("src/low/low.act", low)];
+    assert_project_prints("swapped", &files, "2 1 12 1");
+}
+
+/// A verb of the program, and a module that opens another module with a verb of that name.
+///
+/// REQ-MOD-0008, REQ-MOD-0026
+#[test]
+fn what_a_module_opens_is_no_declaration_of_the_program() {
+    let opener = "\"\"\"A module.\"\"\"\nimport { open log, };\n\
+        open verb twice(erg n: Int) -> Int { return put(n: n) * 2; }\n";
+    let main = "import { opener, };\n\
+        verb put(erg n: Int) -> Int { return n; }\n\
+        verb main() -> Int { println(int: put(n: 3)); println(int: opener::twice(n: 3)); return 0; }\n";
+    let files =
+        [("src/main.act", main), ("src/opener/opener.act", opener), ("src/log/log.act", LOG)];
+    assert_project_prints("opened-inside", &files, "3 2006");
+}
+
+/// A private declaration of an opened module is not offered, so it takes no name of the module
+/// that opens it; nor does one of a module that is imported as a namespace.
+///
+/// REQ-MOD-0026, REQ-MOD-0021
+#[test]
+fn a_private_declaration_of_an_import_takes_no_name() {
+    let lib = "\"\"\"A library.\"\"\"\nstruct Cell { n: u16, }\n\
+        open verb own() -> Int { erg c = Cell { n: 7u16, }; return c.n as Int; }\n";
+    let user = |import: &str, own: &str| {
+        format!(
+            "\"\"\"A user.\"\"\"\nimport {{ {import}, }};\nstruct Cell {{ erg b: Buffer, n: Int, }}\n\
+             open verb go() -> Int {{ erg c = Cell {{ b: Buffer[4], n: 9, }}; return c.n * 10 + {own}(); }}\n"
+        )
+    };
+    let main = "import { user, };\nverb main() -> Int { println(int: user::go()); return 0; }\n";
+    for (label, import, own) in [("opened", "open lib", "own"), ("namespace", "lib", "lib::own")] {
+        let user = user(import, own);
+        let files =
+            [("src/main.act", main), ("src/user/user.act", &user), ("src/lib/lib.act", lib)];
+        assert_project_prints(label, &files, "97");
+    }
+}
+
+/// REQ-MOD-0021, REQ-TYPE-0026
+#[test]
+fn a_type_of_the_language_keeps_its_name_beside_a_module() {
+    for open in ["", "open "] {
+        let lib = format!(
+            "\"\"\"A library.\"\"\"\n{open}enum Option {{ Yes(Int), No, }}\n{open}struct Region {{ n: Int, }}\n\
+             open verb go() -> Int {{ erg o = Option.Yes(3); erg r = Region {{ n: 2, }}; \
+             return r.n + case abs o {{ Option.Yes(n) => n, Option.No => 0, }}; }}\n"
+        );
+        let main = "import { lib, };
+verb main() -> Int {
+    println(int: lib::go());
+    erg o: Option[Int] = Option[Int].Some(4);
+    println(int: case abs o { Option.Some(n) => n, Option.None => 0, });
+    return 0;
+}
+";
+        let files = [("src/main.act", main), ("src/lib/lib.act", lib.as_str())];
+        assert_project_prints("language", &files, "5 4");
+    }
+}
+
+/// A signature names the types of the modules that its module imports, whether the program
+/// selects them or not; the program names only what it selects.
+///
+/// REQ-MOD-0026, REQ-MOD-0018
+#[test]
+fn a_selected_verb_gives_a_type_that_the_program_does_not_select() {
+    let main = |body: &str| format!("import {{ log {{ entry }}, }};\n{body}\n");
+    let accepted = main("verb main() -> Int { erg e = entry(); println(int: e.n); return 0; }");
+    let files = [("src/main.act", accepted.as_str()), ("src/log/log.act", LOG)];
+    assert_project_prints("selected", &files, "1");
+    let rejected = main(
+        "verb read(abs e: Entry) -> Int { return e.n; }\nverb main() -> Int { erg e = entry(); return read(e: abs e); }",
+    );
+    let error = check_error(&[("src/main.act", rejected.as_str()), ("src/log/log.act", LOG)]);
+    assert!(error.contains("src/main.act: error[E1023]"), "{error}");
+}
 
 /// A path that leads to no declaration is not cut down to its last name, which is one of another
 /// module.

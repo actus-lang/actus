@@ -5,6 +5,7 @@ use crate::ast::{EnumPayload, GenericParam, Param, Program, ReturnType, TopLevel
 use crate::lexer::SourceSpan;
 
 use super::super::super::resolver::ModuleResolver;
+use super::super::registry::names_a_language_type;
 use super::super::types::ModuleError;
 use super::super::unit::{ModuleUnit, load_module_unit_with_overlays};
 use super::expression_checks;
@@ -30,7 +31,9 @@ pub(in crate::modules::aggregation) fn validate_import_visibility(
     let private_types = private_names(unit, &["struct", "pack", "enum", "role"]);
     let private_constants = private_names(unit, &["const"]);
     let own_verbs = own_names(program, &["verb"]);
-    let own_types = own_names(program, &["struct", "pack", "enum", "role"]);
+    let mut own_types = own_names(program, &["struct", "pack", "enum", "role"]);
+    // A name that the language gives a type is a name of every program.
+    own_types.extend(private_types.iter().filter(|name| names_a_language_type(name)).cloned());
     let own_constants = own_names(program, &["const"]);
     let offers = |name: &str| offers_name(program, module_path, name, resolver, overlays);
     let context = expression_checks::VisibilityContext {

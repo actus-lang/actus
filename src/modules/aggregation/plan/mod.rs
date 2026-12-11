@@ -1,4 +1,5 @@
 mod annotation;
+mod collection;
 mod compilation;
 mod performances;
 mod validation;

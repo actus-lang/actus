@@ -5,8 +5,11 @@
 //! the value of the constant into the position, once, in the scope that
 //! declares it.
 
+use std::collections::HashMap;
+
 use crate::ast::{
-    ConstantDecl, DeclarationId, DeclarationIdentity, PackField, TopLevelDecl, TypeName,
+    ConstantDecl, DeclarationId, DeclarationIdentity, Expr, PackField, Program, TopLevelDecl,
+    TypeName,
 };
 
 use super::DeclarationRegistry;
@@ -39,6 +42,95 @@ impl DeclarationRegistry {
         });
         path.pop();
         value
+    }
+
+    /// The constant `name` that the module `module_path` declares.
+    pub(super) fn constant_id(&self, module_path: &str, name: &str) -> Option<DeclarationId> {
+        let declared = self.index.get(&(module_path.to_owned(), name.to_owned()))?;
+        declared
+            .iter()
+            .map(|identity| DeclarationId::intern(identity.clone()))
+            .find(|identity| self.constant_declaration(*identity).is_some())
+    }
+
+    /// REQ-MOD-0010, REQ-MOD-0026: the value of a constant of another module is made of the
+    /// constants of that module, whatever `program`, which is the one of `module_path`, calls
+    /// them and whether it can name them. Each copy of a constant names the ones it is made of
+    /// by the copies of them that `program` holds; a constant that `program` does not import is
+    /// added under its identity, which no program can write.
+    pub(in crate::modules::aggregation) fn complete_constants(
+        &self,
+        module_path: &str,
+        program: &mut Program,
+    ) {
+        let copies = program.declarations.iter().filter_map(|declaration| match declaration {
+            TopLevelDecl::Constant(constant) => Some((constant.identity?, constant.name.clone())),
+            _ => None,
+        });
+        let mut held = HashMap::new();
+        copies.for_each(|(identity, name)| {
+            held.entry(identity).or_insert(name);
+        });
+        let mut index = 0;
+        while index < program.declarations.len() {
+            let mut missing = Vec::new();
+            if let TopLevelDecl::Constant(constant) = &mut program.declarations[index]
+                && let Some(provider) = constant.identity.and_then(DeclarationId::declaration_parts)
+                && provider.1 != module_path
+            {
+                let initializer = &mut constant.initializer;
+                self.name_copies(provider.1, initializer, &mut held, &mut missing);
+            }
+            program.declarations.extend(missing.into_iter().map(|identity| {
+                let (declared, module) = self.constant_declaration(identity).expect("a constant");
+                let mut copy = TopLevelDecl::Constant(ConstantDecl {
+                    name: held[&identity].clone(),
+                    identity: Some(identity),
+                    ..declared.clone()
+                });
+                self.annotate_declaration(Scope::module(module), &mut copy);
+                copy
+            }));
+            index += 1;
+        }
+    }
+
+    /// Names the constants in `expression`, which the module `module_path` wrote, as `held` names
+    /// them, and lists the ones that it did not hold. A constant value is built from literals,
+    /// names, groupings, negations, casts and binary operators only.
+    fn name_copies(
+        &self,
+        module_path: &str,
+        expression: &mut Expr,
+        held: &mut HashMap<DeclarationId, String>,
+        missing: &mut Vec<DeclarationId>,
+    ) {
+        match expression {
+            Expr::Identifier { name, .. } => {
+                let identity = self
+                    .resolve_id(module_path, name)
+                    .filter(|identity| self.constant_declaration(*identity).is_some());
+                if let Some(identity) = identity {
+                    *name = held
+                        .entry(identity)
+                        .or_insert_with(|| {
+                            missing.push(identity);
+                            format!("@{}", identity.canonical_key())
+                        })
+                        .clone();
+                }
+            }
+            Expr::Grouping { expression, .. }
+            | Expr::Unary { expression, .. }
+            | Expr::Cast { expression, .. } => {
+                self.name_copies(module_path, expression, held, missing);
+            }
+            Expr::Binary { left, right, .. } => {
+                self.name_copies(module_path, left, held, missing);
+                self.name_copies(module_path, right, held, missing);
+            }
+            _ => {}
+        }
     }
 
     /// REQ-MOD-0014: the capacity of `Array[T, NAME]` that names a constant

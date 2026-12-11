@@ -33,6 +33,8 @@ pub struct ConstantDecl {
     pub ty: TypeName,
     pub initializer: crate::ast::Expr,
     pub span: SourceSpan,
+    /// The declaration that this is, or that this is a copy of; set by plan annotation.
+    pub identity: Option<crate::ast::DeclarationId>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

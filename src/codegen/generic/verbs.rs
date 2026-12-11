@@ -93,21 +93,21 @@ fn specialize_external_verbs(
     for instance in
         instances.iter().filter(|instance| super::identity::matches_external(instance, verb))
     {
-        if names.insert(specialized_generic_name(instance)) {
+        if names.insert(specialized_name(&verb.name, &instance.arguments)) {
             specialized.push(specialize_external_verb(verb, instance)?);
         }
     }
     Ok(specialized)
 }
 
-/// REQ-CG-0017: the native name of an imported specialization comes from the
-/// verb it specializes.
+/// REQ-CG-0017: the name and the native name of an imported specialization come from the
+/// verb it specializes, as this unit names it: the instance can be one of a call in another unit,
+/// whose import binds the name of the call to another module.
 pub(super) fn specialize_external_verb(
     verb: &ExternalVerbDecl,
     instance: &GenericInstance,
 ) -> Result<ExternalVerbDecl, BackendEmitError> {
     let substitution = substitution_of(&verb.name, &verb.generic_parameters, &instance.arguments)?;
-    let specialized_name = specialized_generic_name(instance);
     let native_symbol = if verb.module_import {
         // The native name comes from the verb the instance specializes, never
         // from the spelling of the call.
@@ -123,7 +123,7 @@ pub(super) fn specialize_external_verb(
         module_import: verb.module_import,
         abi: verb.abi,
         metadata: verb.metadata.clone(),
-        name: specialized_name,
+        name: specialized_name(&verb.name, &instance.arguments),
         native_symbol,
         provider_namespace: verb.provider_namespace.clone(),
         generic_parameters: Vec::new(),
@@ -180,15 +180,15 @@ fn specialize_verb(
 }
 
 pub(crate) fn specialized_generic_name(instance: &GenericInstance) -> String {
-    format!("{}__{}", instance.name, encode_specialization_arguments(&instance.arguments))
+    specialized_name(&instance.name, &instance.arguments)
+}
+
+fn specialized_name(name: &str, arguments: &[TypeName]) -> String {
+    format!("{name}__{}", encode_specialization_arguments(arguments))
 }
 
 pub(super) fn specialized_local_name(name: &str, arguments: &[TypeName]) -> String {
-    format!(
-        "{}__{}",
-        name.rsplit("::").next().unwrap_or(name),
-        encode_specialization_arguments(arguments)
-    )
+    specialized_name(name.rsplit("::").next().unwrap_or(name), arguments)
 }
 
 fn encode_specialization_arguments(arguments: &[TypeName]) -> String {

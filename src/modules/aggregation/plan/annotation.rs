@@ -23,6 +23,7 @@ pub(super) fn annotate_plan(
     annotate_units(plan, &registry, session);
     let performances = super::performances::declared_performances(plan);
     super::performances::append_known_performances(&mut plan.caller, &performances);
+    registry.complete_constants(scope, &mut plan.caller);
 }
 
 fn annotate_units(

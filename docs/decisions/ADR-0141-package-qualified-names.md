@@ -256,6 +256,18 @@ owner).
   module that the program imports, where an unqualified call found the verb of
   that module: `import { open a, m, }` with `a::go(x)` and `m::go(v)` made
   `go(x: 3)` an `E1012`. Such programs are accepted.)
+  (2026-12-11: an alias names the module that it is written for, also when a
+  module that is imported binds that name itself: with
+  `import { fastlog as log, };` and a `fastlog` that imports a module `log`,
+  `log::put(..)` called the `put` of `log`. What a module imports is no
+  declaration of the program that imports the module: the program knows only the
+  types and the roles, which a signature can name. An `open` import does not
+  offer a private declaration, so a module that declares a `Cell` and opens
+  another with a private `Cell` names its own, and `Option` is the one of the
+  language beside a module with an `Option` that the program does not open. The
+  files of a module and of its child modules are one unit, so two of them that
+  bind one name to two modules are `E1115`: the calls of one of them reached the
+  module of the other.)
 - [REQ-MOD-0009] A C symbol has one meaning in a program. Two `extern "C"`
   declarations of one C symbol are one declaration only when their ownership
   roles, types and return type are identical; otherwise the program is rejected

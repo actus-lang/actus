@@ -3,6 +3,7 @@
 use crate::ast::{DeclarationId, DeclarationIdentity};
 
 use super::declarations::DeclarationRegistry;
+use super::resolution;
 
 impl DeclarationRegistry {
     /// REQ-TYPE-0025: the identity of the struct, enum, pack or role `name` that
@@ -44,15 +45,10 @@ impl DeclarationRegistry {
         }
         let shared = self.type_homes.get(path.name()).is_some_and(|homes| homes.len() > 1);
         let own = path.module_path() == super::ROOT_MODULE_PATH;
-        Some(if (shared && !own) || names_a_language_type(path.name()) {
+        Some(if (shared && !own) || resolution::names_a_language_type(path.name()) {
             format!("{}::{}", path.module_path(), path.name())
         } else {
             path.name().to_owned()
         })
     }
-}
-
-/// Whether `name` is the name of a type that the compiler declares itself.
-fn names_a_language_type(name: &str) -> bool {
-    name != "Box" && super::resolution::is_builtin_name(name)
 }
