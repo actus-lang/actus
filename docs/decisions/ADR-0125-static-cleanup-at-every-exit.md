@@ -592,3 +592,20 @@ No program is newly accepted or rejected. A program whose importer held an
 owner of such a type now runs the contract where it was skipped. Every drop
 contract of the standard library is `open`; no example or test relied on the
 skipped contract.
+
+### 2026-12-10: a participant leaves the storage of its old owner (bug #282)
+
+`erg t = s.o;` hands the field over: before it `s.o` is active in `s`, after it
+`s.o` is moved and `t` is active. Where `t` is held was not said, and an enum, or
+any value that a `return` or an arm of an `if` or a `case` handed over, stayed
+in the storage of `s`. The old owner still writes and releases that storage:
+an assignment `s.o = ...` changed `t`, and when `s` was held in a block of its
+own (a struct of 64 KiB or more, or the contents of a box) the block was
+freed while `t` was still read.
+
+- [REQ-CG-0034] A struct, an array or an enum that moves out of a field or an
+  element is held in storage of its new owner, the binding, the result or
+  the value of the conditional, before anything writes, releases or frees
+  the storage of its old owner.
+
+No program changes its check result.

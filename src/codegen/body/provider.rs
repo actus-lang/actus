@@ -78,6 +78,18 @@ pub trait BackendExpressionProvider {
         value
     }
 
+    /// The value that `expression` moved, in storage of its own: a struct, an array or an enum read
+    /// out of a field or an element is still in the storage of its old owner.
+    fn take_moved_value(
+        &mut self,
+        _expression: &Expr,
+        value: BackendValueId,
+        _span: SourceSpan,
+        _instructions: &mut Vec<BackendInstruction>,
+    ) -> Result<BackendValueId, BackendContractError> {
+        Ok(value)
+    }
+
     /// Records that only unsuffixed literals gave `value` its integer type.
     fn mark_literal_typed(&mut self, _value: BackendValueId) {}
 

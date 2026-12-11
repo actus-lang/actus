@@ -84,6 +84,17 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
         heap_blocks::own_large_value(self, value, span, instructions)
     }
 
+    /// REQ-CG-0034: the value leaves the storage of the owner it moved out of.
+    fn take_moved_value(
+        &mut self,
+        expression: &Expr,
+        value: BackendValueId,
+        span: SourceSpan,
+        instructions: &mut Vec<BackendInstruction>,
+    ) -> Result<BackendValueId, BackendContractError> {
+        heap_blocks::take_moved_value(self, expression, value, span, instructions)
+    }
+
     fn mark_literal_typed(&mut self, value: BackendValueId) {
         self.literal_typed.insert(value);
     }

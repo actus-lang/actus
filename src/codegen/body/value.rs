@@ -287,6 +287,8 @@ impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
             return Err(unsupported(span, "if value branch returns before its value"));
         }
         let value = self.provider.lower_expression(expression, &mut tail.instructions)?;
+        let value =
+            self.provider.take_moved_value(expression, value, span, &mut tail.instructions)?;
         // The branch hands its value to the merge block here, which ends its scope.
         self.provider.emit_scope_end(branch.span, &mut tail.instructions);
         self.provider.exit_scope(branch.span, &mut tail.instructions)?;
