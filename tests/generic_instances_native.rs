@@ -352,3 +352,20 @@ verb main() -> Int {
 ";
     assert_prints("constant-parameter", source, "14 15");
 }
+
+/// REQ-TYPE-0048
+#[test]
+fn a_generic_verb_asks_for_the_size_of_what_it_is_given() {
+    let source = "
+struct Row[X] { erg x: X, }
+verb row[X](abs x: X) -> Int { return size_of[Row[X]]() as Int * 10 + align_of[Row[X]]() as Int; }
+verb again[X](abs x: X) -> Int { return row(x: abs x) + size_of[X]() as Int; }
+verb main() -> Int {
+    println(int: row(x: abs 3u8));
+    println(int: again(x: abs 3));
+    println(int: size_of[Row[Row[u64]]]() as Int);
+    return 0;
+}
+";
+    assert_prints("sizes", source, "11 48 8");
+}

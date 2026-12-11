@@ -135,8 +135,7 @@ impl Analyzer {
                 span,
             });
         };
-        self.validate_fixed_size_type(&type_name, &mut Vec::new())?;
-        self.validate_type_reference(&type_name)?;
+        self.validate_type_reference(&region_of(type_name, span))?;
         self.inferred_expression_types.insert(
             self.expression_cache_key(span),
             TypeName::builtin("u64", Vec::new(), None, span),
@@ -166,8 +165,7 @@ impl Analyzer {
                 span,
             });
         };
-        self.validate_fixed_size_type(&type_name, &mut Vec::new())?;
-        self.validate_type_reference(&type_name)?;
+        self.validate_type_reference(&region_of(type_name, span))?;
         self.inferred_expression_types.insert(
             self.expression_cache_key(span),
             TypeName::builtin("u64", Vec::new(), None, span),
@@ -388,4 +386,9 @@ fn expression_span(expression: &Expr) -> SourceSpan {
         | Expr::Case { span, .. }
         | Expr::If { span, .. } => *span,
     }
+}
+
+/// A type that needs the size of `element`, like the intrinsics that ask for it (REQ-TYPE-0048).
+fn region_of(element: TypeName, span: SourceSpan) -> TypeName {
+    TypeName::builtin("Region", vec![element], None, span)
 }

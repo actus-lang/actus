@@ -11,7 +11,7 @@ use crate::semantic::errors::SemanticError;
 use super::unit_facts::{Body, BodyId, Call, Callee, TypeShape, UnitFacts, identity_key};
 
 /// Runs the checks that read the `units` of a program together.
-/// REQ-TYPE-0037, REQ-TYPE-0038, REQ-VIEW-0016, REQ-CLEAN-0086
+/// REQ-TYPE-0037, REQ-TYPE-0038, REQ-TYPE-0048, REQ-VIEW-0016, REQ-CLEAN-0086
 pub(crate) fn check_program<'a>(
     units: impl IntoIterator<Item = &'a UnitFacts>,
 ) -> Result<(), SemanticError> {
@@ -19,6 +19,7 @@ pub(crate) fn check_program<'a>(
     let program = ProgramFacts::of(&units);
     program.reject_endless_instances()?;
     program.reject_scalar_views()?;
+    program.reject_unsized_elements()?;
     program.reject_oversized_values()?;
     program.reject_reentered_drop_contracts()
 }

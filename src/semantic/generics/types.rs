@@ -8,6 +8,7 @@ use super::analyzer::Analyzer;
 use super::arity_error;
 use super::substitution::TypeSubstitution;
 use crate::semantic::errors::{SemanticError, SemanticErrorKind};
+use crate::semantic::program_facts::is_unsized_language_type;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(in crate::semantic) enum ResolvedType {
@@ -215,67 +216,15 @@ impl Analyzer {
             return Err(arity_error("Region", 1, type_name.arguments.len(), type_name.span));
         }
         let element = &type_name.arguments[0];
-        let mut visiting = Vec::new();
-        self.validate_fixed_size_type(element, &mut visiting)?;
+        if is_unsized_language_type(element) {
+            let name = canonical_type_name(element);
+            return Err(SemanticError {
+                kind: SemanticErrorKind::InvalidRegionElementType { element: name },
+                span: element.span,
+            });
+        }
         let resolved_element = self.resolve_type_reference(element)?;
         Ok(ResolvedType::Applied { name: "Region".to_owned(), arguments: vec![resolved_element] })
-    }
-
-    pub(in crate::semantic) fn validate_fixed_size_type(
-        &self,
-        type_name: &TypeName,
-        visiting: &mut Vec<String>,
-    ) -> Result<(), SemanticError> {
-        let invalid = || SemanticError {
-            kind: SemanticErrorKind::InvalidRegionElementType {
-                element: canonical_type_name(type_name),
-            },
-            span: type_name.span,
-        };
-        if self.is_generic_parameter(&type_name.name) {
-            return Ok(());
-        }
-        if let Some(primitive) = primitive_type(&type_name.name) {
-            return if matches!(primitive, crate::ast::PrimitiveType::Void) {
-                Err(invalid())
-            } else {
-                Ok(())
-            };
-        }
-        if type_name.name == "Bool" && type_name.arguments.is_empty() {
-            return Ok(());
-        }
-        if type_name.name == "Array" {
-            let [element, capacity] = type_name.arguments.as_slice() else {
-                return Err(invalid());
-            };
-            if capacity.name.parse::<u32>().ok().is_none_or(|value| value == 0)
-                || !capacity.arguments.is_empty()
-                || capacity.reference_role.is_some()
-            {
-                return Err(invalid());
-            }
-            return self.validate_fixed_size_type(element, visiting);
-        }
-        if matches!(type_name.name.as_str(), "String" | "Buffer" | "Map" | "Region") {
-            return Err(invalid());
-        }
-        if let Some(pack) = self.pack_types.get(&type_name.name) {
-            return self.validate_fixed_size_type(pack.storage.type_name(), visiting);
-        }
-        if let Some(structure) = self.struct_types.get(&type_name.name) {
-            if visiting.iter().any(|name| name == &type_name.name) {
-                return Err(invalid());
-            }
-            visiting.push(type_name.name.clone());
-            let result = structure
-                .fields
-                .iter()
-                .try_for_each(|field| self.validate_fixed_size_type(&field.ty, visiting));
-            visiting.pop();
-            return result;
-        }
-        Err(invalid())
     }
 
     fn resolve_generic_parameter(

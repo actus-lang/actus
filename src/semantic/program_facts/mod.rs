@@ -4,11 +4,13 @@
 
 mod drop_reentry;
 mod endless_instances;
+mod fixed_sizes;
 mod program;
 mod scalar_views;
 mod type_sizes;
 mod unit_facts;
 
+pub(super) use fixed_sizes::is_unsized_language_type;
 pub(crate) use program::check_program;
 pub use unit_facts::UnitFacts;
 pub(crate) use unit_facts::{

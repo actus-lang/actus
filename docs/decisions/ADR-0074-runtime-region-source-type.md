@@ -154,6 +154,14 @@ runtime call or user-controlled stride field. Dynamic storage types such as
 `Buffer`, `String`, `Map`, and nested `Region` are rejected during semantic
 analysis.
 
+[REQ-TYPE-0048] `size_of[T]()`, `align_of[T]()` and `Region[T]` take a type
+whose size is fixed where the program is compiled: a scalar, a pack, an array
+or a struct of such types, `Int` included. A generic verb that takes one of its type
+parameters for `T`, itself or through a verb it calls, gets such a type from
+every call (`E1088`). A struct counts by the types of its fields, also of one
+that is a view. A field `Region[T]` of a generic struct asks nothing of the
+types that the struct is given: the verb that uses the field does.
+
 ### Descriptor call ABI
 
 The descriptor is a small fixed aggregate, but it is an internal runtime

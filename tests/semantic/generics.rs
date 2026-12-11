@@ -376,3 +376,41 @@ fn a_type_that_an_argument_gives_performs_the_roles_of_the_bound() {
         assert_eq!(constraint_mismatch(body), None, "{body}");
     }
 }
+
+/// REQ-TYPE-0048
+#[test]
+fn a_call_gives_a_type_whose_size_the_verb_can_ask_for() {
+    const VERBS: &str = "struct Row[X] { erg x: X, n: Int, } struct Plain { n: Int, u: u8, } \
+        struct Named { erg b: Buffer, } enum E { A, B, } \
+        verb size[T](abs t: T) -> Int { return size_of[T]() as Int; } \
+        verb align[T](abs t: T) -> Int { return align_of[Row[T]]() as Int; } \
+        verb through[U](abs u: U) -> Int { return size(t: abs u); } \
+        verb row[U](abs u: Row[U]) -> Int { return size(t: abs u); } \
+        verb other[T](abs t: T) -> Int { return 1; } ";
+    let code = |body: &str| {
+        let source = format!("{VERBS} verb main() {{ {body} }}");
+        analyze_source(&source).err().map(|error| match error.kind {
+            SemanticErrorKind::InvalidRegionElementType { element } => element,
+            other => panic!("{body}: {other:?}"),
+        })
+    };
+    for body in [
+        "erg s = size_of[Int]() + size_of[Row[Int]]() + align_of[Plain]() + size_of[Array[Bool, 3]]();",
+        "erg n = 3; erg s = size(t: abs n) + align(t: abs n) + through(u: abs n);",
+        "erg r = Row[Plain] { x: Plain { n: 1, u: 1u8, }, n: 1, }; erg s = size(t: abs r) + row(u: abs r);",
+        "erg b = Buffer[2]; erg s = other(t: abs b);",
+    ] {
+        assert_eq!(code(body), None, "{body}");
+    }
+    for (body, element) in [
+        ("erg s = size_of[Buffer]();", "Buffer"),
+        ("erg s = size_of[Row[Named]]();", "Row[Named]"),
+        ("erg s = size_of[E]();", "E"),
+        ("erg b = Buffer[2]; erg s = size(t: abs b);", "Buffer"),
+        ("erg b = Buffer[2]; erg s = align(t: abs b);", "Row[Buffer]"),
+        ("erg b = Named { b: Buffer[2], }; erg s = through(u: abs b);", "Named"),
+        ("erg r = Row[Buffer] { x: Buffer[2], n: 1, }; erg s = row(u: abs r);", "Row[Buffer]"),
+    ] {
+        assert_eq!(code(body).as_deref(), Some(element), "{body}");
+    }
+}
