@@ -52,6 +52,7 @@ pub(super) fn not_a_child_module(
 fn declaration_kind(declaration: &TopLevelDecl) -> &'static str {
     match declaration {
         TopLevelDecl::Verb(_) => "verb",
+        TopLevelDecl::ExternalVerb(verb) if verb.intrinsic().is_some() => "verb",
         TopLevelDecl::ExternalVerb(_) => "external verb",
         TopLevelDecl::Struct(_) => "struct",
         TopLevelDecl::Enum(_) => "enum",

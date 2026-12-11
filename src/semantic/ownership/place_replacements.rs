@@ -63,7 +63,7 @@ impl Analyzer {
         if !self.type_owns_released_resource(field_type) {
             return;
         }
-        let Some(owner_type) = self.resolved_type_name(object) else { return };
+        let Some(owner_type) = self.place_type(object) else { return };
         self.model.place_replacements.push(PlaceReplacement {
             span,
             binding_index: index,

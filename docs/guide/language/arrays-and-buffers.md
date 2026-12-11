@@ -23,6 +23,11 @@ preserved through indexed access and instrumental loans.
 Arrays can contain supported scalar, struct, pack, and other fixed-size element
 types. The element must have a known native layout.
 
+An array that is too large for the frame of a verb is built in a block:
+`box(value: dat Array[u8, 100000]())` gives the `Boxed[Array[u8, 100000]]`
+that owns it, and `owner[i]` reads and writes its elements. See
+[`std::boxed`](../library/boxed/README.md).
+
 ## Buffers
 
 `Buffer` is caller-owned byte storage with a bounded current length and

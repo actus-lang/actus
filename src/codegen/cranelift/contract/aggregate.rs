@@ -6,7 +6,7 @@ use cranelift_module::Module;
 use cranelift_object::ObjectModule;
 
 use super::super::aggregate::Declaration;
-use super::{arrays, packed};
+use super::{arrays, conditional, packed};
 use crate::codegen::BackendEmitError;
 use crate::codegen::{BackendAggregateField, BackendInstruction, BackendValueId, BackendValueType};
 
@@ -102,7 +102,7 @@ fn frame_slot(
     Ok(builder.ins().stack_addr(module.isa().pointer_type(), slot, 0))
 }
 
-fn store_aggregate_field(
+pub(super) fn store_aggregate_field(
     module: &mut ObjectModule,
     builder: &mut FunctionBuilder<'_>,
     address: cranelift_codegen::ir::Value,
@@ -280,6 +280,12 @@ pub(super) fn lower_aggregate_instruction(
         BackendInstruction::AggregateFieldLoad { .. }
         | BackendInstruction::AggregateFieldStore { .. } => {
             lower_aggregate_field_instruction(module, builder, instruction, values)
+        }
+        BackendInstruction::AggregateFieldLoadWhen { .. } => {
+            conditional::lower_field_load_when(module, builder, instruction, values)
+        }
+        BackendInstruction::AggregateInitializeWhen { .. } => {
+            conditional::lower_initialize_when(module, builder, instruction, values)
         }
         BackendInstruction::PackedFieldLoad { .. } => {
             packed::lower_packed_field_load(module, builder, instruction, values)

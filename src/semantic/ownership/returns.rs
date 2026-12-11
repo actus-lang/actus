@@ -175,7 +175,14 @@ impl Analyzer {
         })
     }
 
-    fn validate_return_type(&self, expression: &Expr) -> Result<(), SemanticError> {
+    /// REQ-STD-0020: an `abs` return may observe the contents of a box.
+    fn validate_return_type(&mut self, expression: &Expr) -> Result<(), SemanticError> {
+        if self.current_return_access == Some(crate::ast::ReturnAccess::Abs)
+            && let Some(expected) = self.current_return_type_name.clone()
+            && self.views_boxed_contents(&expected, expression)
+        {
+            return Ok(());
+        }
         if let Some(expected) = self.current_return_type_name.as_ref()
             && expected.name == "Result"
         {

@@ -14,7 +14,7 @@ use crate::ast::{
 };
 use crate::lexer::SourceSpan;
 use crate::semantic::analyzer::Analyzer;
-use crate::semantic::errors::{SemanticError, SemanticErrorKind};
+use crate::semantic::errors::{BoxedFormError, SemanticError, SemanticErrorKind};
 
 /// A type a declaration holds: in place, or as a view (an `abs` or `ins` field, or a type
 /// written with `abs` or `ins`).
@@ -32,6 +32,20 @@ struct LayoutWalk<'a> {
     finished: HashSet<String>,
     /// For each declaration, whether it holds each of its type parameters in place.
     held_parameters: HashMap<String, Vec<bool>>,
+    /// Whether the contents of a box count as held in place.
+    through_boxes: bool,
+}
+
+impl<'a> LayoutWalk<'a> {
+    fn new(analyzer: &'a Analyzer, through_boxes: bool) -> Self {
+        Self {
+            analyzer,
+            open: Vec::new(),
+            finished: HashSet::new(),
+            held_parameters: HashMap::new(),
+            through_boxes,
+        }
+    }
 }
 
 impl Analyzer {
@@ -44,21 +58,23 @@ impl Analyzer {
         let mut keys = self.struct_types.keys().chain(self.enum_types.keys()).collect::<Vec<_>>();
         keys.sort_unstable();
         keys.dedup();
-        let mut walk = LayoutWalk {
-            analyzer: self,
-            open: Vec::new(),
-            finished: HashSet::new(),
-            held_parameters: HashMap::new(),
-        };
+        let mut walk = LayoutWalk::new(self, true);
         for key in keys {
             if let Some(cycle) = walk.declaration(key) {
-                return Err(SemanticError {
-                    span: self.declaration_span(&cycle),
-                    kind: SemanticErrorKind::RecursiveType { name: cycle },
-                });
+                let span = self.declaration_span(&cycle);
+                return Err(SemanticError { span, kind: self.recursive_type(cycle) });
             }
         }
         Ok(())
+    }
+
+    /// REQ-TYPE-0003, REQ-STD-0021: why the type `name`, which holds itself, is rejected. It has
+    /// no finite size, or, when a box is on every way to itself, its release has no fixed depth.
+    fn recursive_type(&self, name: String) -> SemanticErrorKind {
+        if LayoutWalk::new(self, false).declaration(&name) == Some(name.clone()) {
+            return SemanticErrorKind::RecursiveType { name };
+        }
+        SemanticErrorKind::Boxed(BoxedFormError::HoldsItself { type_name: name })
     }
 
     fn declaration_span(&self, key: &str) -> SourceSpan {
@@ -111,16 +127,17 @@ fn is_view(type_name: &TypeName) -> bool {
     matches!(type_name.reference_role, Some(Role::Abs | Role::Ins))
 }
 
-/// REQ-TYPE-0003: the element type of a fixed array `Array[T, N]`, which holds its `N`
-/// elements in place.
-fn array_element(type_name: &TypeName) -> Option<&TypeName> {
-    match type_name.arguments.as_slice() {
-        [element, _] if type_name.name == "Array" => Some(element),
-        _ => None,
-    }
-}
-
 impl LayoutWalk<'_> {
+    /// REQ-TYPE-0003: the element type of a fixed array `Array[T, N]`, which holds its `N`
+    /// elements in place. REQ-STD-0021: the contents of a box count as held in place, because
+    /// the release of the box ends them and a release has a static depth.
+    fn held_element<'t>(&self, type_name: &'t TypeName) -> Option<&'t TypeName> {
+        match type_name.arguments.as_slice() {
+            [element, _] if type_name.name == "Array" => Some(element),
+            _ => type_name.boxed_contents().filter(|_| self.through_boxes),
+        }
+    }
+
     /// Walks what the declaration `key` holds; returns the declaration at which a cycle closes.
     fn declaration(&mut self, key: &str) -> Option<String> {
         if self.finished.contains(key) {
@@ -164,7 +181,7 @@ impl LayoutWalk<'_> {
             return None;
         }
         let Some(key) = self.analyzer.declaration_named_by(type_name) else {
-            return array_element(type_name).and_then(|element| self.held_in_place(element));
+            return self.held_element(type_name).and_then(|element| self.held_in_place(element));
         };
         if let Some(cycle) = self.declaration(&key) {
             return Some(cycle);
@@ -214,7 +231,7 @@ impl LayoutWalk<'_> {
             return;
         }
         let Some(key) = self.analyzer.declaration_named_by(type_name) else {
-            if let Some(element) = array_element(type_name) {
+            if let Some(element) = self.held_element(type_name) {
                 self.mark_held_parameters(element, parameters, held);
             }
             return;

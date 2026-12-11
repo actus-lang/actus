@@ -5,6 +5,10 @@ impl BackendLayoutProvider for ProgramLayouts<'_> {
         self.type_layout(type_name, &mut Vec::new())
     }
 
+    fn is_pack(&self, type_name: &TypeName) -> bool {
+        self.packs.contains_key(self.normalize_type_name(type_name).name.as_str())
+    }
+
     fn type_key(&self, type_name: &TypeName) -> String {
         self.lookup_key(type_name)
     }

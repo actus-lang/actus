@@ -74,6 +74,12 @@ pub struct VerbCleanup {
     pub places: std::ops::Range<usize>,
     /// Temporaries that no binding receives, in `temporary_releases`.
     pub temporaries: std::ops::Range<usize>,
+    /// Calls of `box`, in `box_calls`.
+    pub boxes: std::ops::Range<usize>,
+    /// Arguments that lend the contents of a box, in `lent_contents`.
+    pub lent: std::ops::Range<usize>,
+    /// The places of boxes that are viewed as their contents, in `viewed_contents`.
+    pub viewed: std::ops::Range<usize>,
     /// The `abs` bindings that observe a place, in `observing_bindings`.
     pub observing: std::ops::Range<usize>,
     /// The views whose value an `abs` binding keeps, in `copied_views`.
@@ -94,6 +100,17 @@ pub struct TemporaryRelease {
     /// The path of the field that the expression at `release_after` takes out
     /// of the value, which is released without it (REQ-CLEAN-0090).
     pub taken: Option<String>,
+}
+
+/// A call of `box` at `span` that builds a value of the type `contents` in a
+/// block of its own (REQ-STD-0019). `owners` are released, in this order, when
+/// no block could be allocated (REQ-STD-0022): the owners handed over for the
+/// parts of the value.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct BoxCall {
+    pub span: SourceSpan,
+    pub contents: TypeName,
+    pub owners: Vec<TemporaryRelease>,
 }
 
 /// The place whose value an assignment releases before it stores the new one
@@ -263,6 +280,9 @@ impl Analyzer {
             revivals: model.reviving_assignments.len()..model.reviving_assignments.len(),
             places: model.place_replacements.len()..model.place_replacements.len(),
             temporaries: model.temporary_releases.len()..model.temporary_releases.len(),
+            boxes: model.box_calls.len()..model.box_calls.len(),
+            lent: model.lent_contents.len()..model.lent_contents.len(),
+            viewed: model.viewed_contents.len()..model.viewed_contents.len(),
             observing: model.observing_bindings.len()..model.observing_bindings.len(),
             copied: model.copied_views.len()..model.copied_views.len(),
         };
@@ -291,6 +311,9 @@ impl Analyzer {
             record.places.end = places;
             record.temporaries.end = temporaries;
             record.revivals.end = revivals;
+            record.boxes.end = self.model.box_calls.len();
+            record.lent.end = self.model.lent_contents.len();
+            record.viewed.end = self.model.viewed_contents.len();
             record.observing.end = self.model.observing_bindings.len();
             record.copied.end = self.model.copied_views.len();
         }

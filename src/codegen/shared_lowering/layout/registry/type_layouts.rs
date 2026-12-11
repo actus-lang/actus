@@ -31,6 +31,7 @@ impl ProgramLayouts<'_> {
             type_name.name.as_str(),
             "Arena" | "Buffer" | "Region" | "String" | "VolatileAddress" | "VolatileWriteAddress"
         ) || is_niche_pointer_option(type_name)
+            || type_name.boxed_contents().is_some()
         {
             return Some(self.pointer_layout());
         }

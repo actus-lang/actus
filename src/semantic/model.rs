@@ -233,6 +233,12 @@ pub struct SemanticModel {
     /// Values that no binding receives, released after the expression that
     /// last reads them (ADR-0125).
     pub temporary_releases: Vec<super::cleanup::TemporaryRelease>,
+    /// The calls of `box`, which build a value in a block (ADR-0147).
+    pub box_calls: Vec<super::cleanup::BoxCall>,
+    /// The arguments that observe or borrow the contents of a box, not the box (ADR-0147).
+    pub lent_contents: Vec<crate::lexer::SourceSpan>,
+    /// The places of boxes that a view observes as their contents (ADR-0147).
+    pub viewed_contents: Vec<crate::lexer::SourceSpan>,
     /// The `abs` bindings that observe a place of another owner, by the span of
     /// their declarations (ADR-0146).
     pub observing_bindings: Vec<crate::lexer::SourceSpan>,
@@ -244,7 +250,7 @@ pub struct SemanticModel {
     pub return_unwind_plans: Vec<super::cleanup::UnwindPlan>,
     pub loop_unwind_plans: Vec<super::cleanup::LoopUnwindPlan>,
     pub generic_instances: Vec<GenericInstance>,
-    /// The type parameters that generic verbs zero, and what calls give for them.
+    /// The type parameters that generic verbs zero, and what calls give for them (ADR-0147).
     pub zeroed_parameters: super::zeroed_elements::ZeroedParameters,
     pub pack_layouts: Vec<PackLayoutContract>,
     pub serialization_contracts: Vec<SerializationContract>,

@@ -17,7 +17,7 @@ pub(super) fn lower_field_access_expression(
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<BackendValueId, BackendContractError> {
-    let base = provider.lower_expression(object, instructions)?;
+    let base = lower_object(provider, object, span, instructions)?;
     let type_name = field_type_name(provider, base, span)?;
     let aggregate_layout = provider
         .layouts
@@ -68,6 +68,17 @@ pub(super) fn lower_field_access_expression(
     Ok(result)
 }
 
+/// The value whose fields `object` names: a box gives its contents.
+pub(super) fn lower_object(
+    provider: &mut SharedExpressionProvider<'_>,
+    object: &Expr,
+    span: SourceSpan,
+    instructions: &mut Vec<BackendInstruction>,
+) -> Result<BackendValueId, BackendContractError> {
+    let value = provider.lower_expression(object, instructions)?;
+    super::super::boxed::contents_place(provider, value, span, instructions)
+}
+
 pub(super) fn lower_field_assignment(
     provider: &mut SharedExpressionProvider<'_>,
     object: &Expr,
@@ -76,7 +87,7 @@ pub(super) fn lower_field_assignment(
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<(), BackendContractError> {
-    let base = provider.lower_expression(object, instructions)?;
+    let base = lower_object(provider, object, span, instructions)?;
     let type_name = provider
         .nominal_type(base)
         .cloned()

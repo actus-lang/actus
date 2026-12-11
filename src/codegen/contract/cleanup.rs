@@ -8,8 +8,18 @@ use super::{BackendContractError, BackendLayout, BackendValueId};
 pub enum BackendCleanupBridge {
     BufferDrop,
     RegionDrop,
-    AggregateDrop { size: u32, alignment: u32 },
-    SecureZero { size: u32 },
+    AggregateDrop {
+        size: u32,
+        alignment: u32,
+    },
+    /// Frees the block of a box, whose contents ended before (REQ-STD-0018).
+    BoxedDrop {
+        size: u32,
+        alignment: u32,
+    },
+    SecureZero {
+        size: u32,
+    },
     PerformanceDrop,
 }
 

@@ -169,7 +169,7 @@ fn place_stored_value(
     Ok(result)
 }
 
-/// Places a value of one word: a scalar, or a handle such as a buffer. The result is the
+/// Places a value of one word: a scalar, or a handle such as a buffer or a box. The result is the
 /// word that the arena holds.
 fn place_one_word(
     provider: &mut SharedExpressionProvider<'_>,
@@ -224,14 +224,18 @@ fn word_layout(
 }
 
 /// The type of the arena that `place` is called on: a binding, or a field
-/// path through an arena holder (ADR-0130).
+/// path through an arena holder (ADR-0130). A path that enters a box reads its
+/// contents (REQ-STD-0020).
 fn receiver_type(provider: &SharedExpressionProvider<'_>, receiver: &Expr) -> Option<TypeName> {
     match receiver {
         Expr::Identifier { name, .. } => {
             provider.binding_value(name).and_then(|value| provider.nominal_type(value)).cloned()
         }
         Expr::FieldAccess { object, field, .. } => {
-            let holder = receiver_type(provider, object)?;
+            let mut holder = receiver_type(provider, object)?;
+            while let Some(contents) = holder.boxed_contents() {
+                holder = contents.clone();
+            }
             provider.layouts.field_for(&holder, field).map(|metadata| metadata.ty.clone())
         }
         _ => None,

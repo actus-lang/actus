@@ -5,7 +5,7 @@ use crate::lexer::SourceSpan;
 
 use super::analyzer::{Analyzer, type_contains_float};
 use super::dynamic::role_method_signature;
-use super::errors::{RoleMethodError, SemanticError, SemanticErrorKind};
+use super::errors::{BoxedFormError, RoleMethodError, SemanticError, SemanticErrorKind};
 
 impl Analyzer {
     pub(super) fn register_roles(
@@ -372,6 +372,11 @@ impl Analyzer {
     /// REQ-CLEAN-0007: registers the cleanup contract of a type. REQ-CLEAN-0008: the contract is
     /// `verb drop(ins self: T)` and nothing else.
     fn validate_drop_performance(&mut self, perform: &PerformDecl) -> Result<(), SemanticError> {
+        if let Some(contents) = perform.target.boxed_contents() {
+            let contents = contents.to_string();
+            let kind = SemanticErrorKind::Boxed(BoxedFormError::DropContract { contents });
+            return Err(role_error(kind, perform.target.span));
+        }
         let Some(method) = perform.methods.iter().find(|method| method.name == "drop") else {
             return Err(role_error(
                 SemanticErrorKind::MissingRoleMethod {

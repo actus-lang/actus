@@ -174,21 +174,71 @@ pub struct CAbiSignature {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum CAbiError {
-    MissingReturnType { verb: String },
-    MissingUnsafeBoundary { verb: String },
-    InvalidOwnership { parameter: String, role: String, ty: String },
-    InvalidReturnOwnership { access: String, ty: String },
-    UnsupportedType { name: String },
-    AggregateRequiresReprC { name: String },
-    TransparentCombinedRepresentation { name: String },
-    TransparentRequiresOneField { name: String },
-    TransparentFieldRole { aggregate: String, field: String, role: String },
-    TransparentFieldType { aggregate: String, field: String, ty: String },
-    AggregateFieldRole { aggregate: String, field: String, role: String },
-    AggregateFieldType { aggregate: String, field: String, ty: String },
-    AggregateLayoutOverflow { name: String },
-    GenericAggregate { name: String },
-    TargetDependentType { name: String },
+    MissingReturnType {
+        verb: String,
+    },
+    MissingUnsafeBoundary {
+        verb: String,
+    },
+    InvalidOwnership {
+        parameter: String,
+        role: String,
+        ty: String,
+    },
+    InvalidReturnOwnership {
+        access: String,
+        ty: String,
+    },
+    UnsupportedType {
+        name: String,
+    },
+    AggregateRequiresReprC {
+        name: String,
+    },
+    TransparentCombinedRepresentation {
+        name: String,
+    },
+    TransparentRequiresOneField {
+        name: String,
+    },
+    TransparentFieldRole {
+        aggregate: String,
+        field: String,
+        role: String,
+    },
+    TransparentFieldType {
+        aggregate: String,
+        field: String,
+        ty: String,
+    },
+    AggregateFieldRole {
+        aggregate: String,
+        field: String,
+        role: String,
+    },
+    AggregateFieldType {
+        aggregate: String,
+        field: String,
+        ty: String,
+    },
+    AggregateLayoutOverflow {
+        name: String,
+    },
+    GenericAggregate {
+        name: String,
+    },
+    TargetDependentType {
+        name: String,
+    },
+    /// The verb is an intrinsic, which no native function performs.
+    NotForeign {
+        verb: String,
+    },
+}
+
+/// The calling convention of the native function that `declaration` names.
+fn foreign_abi(declaration: &ExternalVerbDecl) -> Result<ForeignAbi, CAbiError> {
+    declaration.abi.ok_or_else(|| CAbiError::NotForeign { verb: declaration.name.clone() })
 }
 
 pub fn c_abi_signature(verb: &VerbDecl) -> Result<CAbiSignature, CAbiError> {
@@ -198,11 +248,9 @@ pub fn c_abi_signature(verb: &VerbDecl) -> Result<CAbiSignature, CAbiError> {
 pub fn c_abi_external_signature(
     declaration: &ExternalVerbDecl,
 ) -> Result<CAbiSignature, CAbiError> {
+    foreign_abi(declaration)?;
     if !declaration.unsafe_boundary && !declaration.module_import {
         return Err(CAbiError::MissingUnsafeBoundary { verb: declaration.name.clone() });
-    }
-    match declaration.abi {
-        ForeignAbi::C => {}
     }
     signature_parts(&declaration.name, &declaration.params, declaration.return_type.as_ref())
 }
@@ -250,6 +298,7 @@ pub fn c_abi_external_signature_in_program_for_target(
     program: &Program,
     declaration: &ExternalVerbDecl,
 ) -> Result<CAbiSignature, CAbiError> {
+    foreign_abi(declaration)?;
     if !declaration.unsafe_boundary && !declaration.module_import {
         return Err(CAbiError::MissingUnsafeBoundary { verb: declaration.name.clone() });
     }

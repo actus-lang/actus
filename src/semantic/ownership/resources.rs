@@ -14,7 +14,7 @@ type Searched = HashSet<TypeName>;
 
 impl Analyzer {
     /// Whether a value of this type owns a cleanup obligation (ADR-0059): a
-    /// buffer, an arena, a type with a drop contract, or an array, struct,
+    /// buffer, an arena, a box (REQ-STD-0018), a type with a drop contract, or an array, struct,
     /// enum, or generic instance that contains one. A view (`abs` or `ins`
     /// reference) never owns. Plain data aggregates are not resources.
     pub(in crate::semantic) fn type_holds_resource(&self, type_name: &TypeName) -> bool {
@@ -110,6 +110,7 @@ impl Analyzer {
         }
         let name = type_name.name.as_str();
         if matches!(name, "Buffer" | "Arena")
+            || type_name.boxed_contents().is_some()
             || self.drop_types.contains(name)
             || self.is_participant_parameter(name)
         {
@@ -150,7 +151,10 @@ impl Analyzer {
             return false;
         }
         let name = type_name.name.as_str();
-        if matches!(name, "Buffer" | "Arena") || self.drop_types.contains(name) {
+        if matches!(name, "Buffer" | "Arena")
+            || type_name.boxed_contents().is_some()
+            || self.drop_types.contains(name)
+        {
             return true;
         }
         if type_name

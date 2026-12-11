@@ -1,6 +1,8 @@
 #[path = "lsp/support.rs"]
 mod lsp_support;
 
+#[path = "lsp/boxed.rs"]
+mod lsp_boxed;
 #[path = "lsp/diagnostics.rs"]
 mod lsp_diagnostics;
 #[path = "lsp/identity_resolution.rs"]

@@ -121,6 +121,7 @@ fn collect_chunk(
         configuration.runtime_module_roots(),
     )
     .with_canonical_packages(configuration.canonical_packages(), configuration.package_name())
+    .with_package_identity(configuration.package_identity(), configuration.source_root())
     .with_session(session.clone());
     chunk
         .iter()

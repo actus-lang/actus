@@ -487,6 +487,8 @@ alignment, the whole rounded up to the larger of 4 and that alignment. A layout
 is computed with the declarations whose layout is already being computed, so a
 struct that holds itself by value through an `Option` or a `Result` field has
 no layout and the build stops with an error instead of recursing without end.
+2026-12-10: the value of the discriminant of each variant is REQ-CG-0033
+(ADR-0147); `None` is 0.
 
 The program now builds, and the states are those of any `erg` field:
 
@@ -790,6 +792,7 @@ is its role, so it must not be lost on the way.
 erg seen: Option[abs Page] = find(page: abs page);      accepted; was E1027
 erg seen: Option[abs Page] = Option[Page].Some(page);   E1027; was accepted
 erg seen: Option[abs Int] = Option[Int].Some(4);        E1147 (REQ-VIEW-0016); was accepted
+erg held: Boxed[abs Page] = box(value: dat page)?;      E1165 (REQ-STD-0021); was accepted
 ```
 
 ### 2026-12-10: the largest value

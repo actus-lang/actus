@@ -4,12 +4,12 @@ use crate::lexer::{SourceSpan, Token, TokenKind};
 use super::{ParseError, ParseErrorCode, ParseErrorKind, Parser};
 use crate::parser::state::identifier_text;
 
-struct ExternalVerbSignature {
-    name: String,
-    generic_parameters: Vec<crate::ast::GenericParam>,
-    params: Vec<crate::ast::Param>,
-    return_type: Option<crate::ast::ReturnType>,
-    end: usize,
+/// The signature of a verb declared without a body.
+pub(super) struct BodylessSignature {
+    pub(super) name: String,
+    pub(super) generic_parameters: Vec<crate::ast::GenericParam>,
+    pub(super) params: Vec<crate::ast::Param>,
+    pub(super) return_type: Option<crate::ast::ReturnType>,
 }
 
 impl Parser {
@@ -380,8 +380,9 @@ impl Parser {
     ) -> Result<ExternalVerbDecl, ParseError> {
         let (start, abi) = self.parse_external_prefix(unsafe_boundary)?;
         self.expect_keyword(TokenKind::Verb, "`verb`")?;
-        let signature = self.parse_external_signature()?;
-        let span = SourceSpan::new(start, signature.end);
+        let signature = self.parse_bodyless_signature()?;
+        let end = self.expect_simple(TokenKind::Semicolon, "`;`")?.span.end;
+        let span = SourceSpan::new(start, end);
         let contract = self.parse_contract(doc.as_deref(), span)?;
         Ok(ExternalVerbDecl {
             is_open,
@@ -389,7 +390,7 @@ impl Parser {
             contract,
             unsafe_boundary,
             module_import: false,
-            abi,
+            abi: Some(abi),
             metadata,
             name: signature.name,
             native_symbol: None,
@@ -430,7 +431,7 @@ impl Parser {
         Ok((start, abi))
     }
 
-    fn parse_external_signature(&mut self) -> Result<ExternalVerbSignature, ParseError> {
+    pub(super) fn parse_bodyless_signature(&mut self) -> Result<BodylessSignature, ParseError> {
         let name_token = self.take_identifier("external verb name")?;
         let name = identifier_text(&name_token.kind);
         let generic_parameters = self.parse_generic_parameters()?;
@@ -438,8 +439,7 @@ impl Parser {
         let params = self.parse_params()?;
         self.expect_simple(TokenKind::RightParen, "`)`")?;
         let return_type = self.parse_return_type()?;
-        let end = self.expect_simple(TokenKind::Semicolon, "`;`")?.span.end;
-        Ok(ExternalVerbSignature { name, generic_parameters, params, return_type, end })
+        Ok(BodylessSignature { name, generic_parameters, params, return_type })
     }
 }
 
@@ -460,5 +460,6 @@ fn target_selector(attribute: &crate::ast::MetaAttribute) -> Option<&str> {
         crate::ast::MetaAttribute::Volatile => None,
         crate::ast::MetaAttribute::ZeroOnDrop => None,
         crate::ast::MetaAttribute::Copy => None,
+        crate::ast::MetaAttribute::Intrinsic(_) => None,
     }
 }

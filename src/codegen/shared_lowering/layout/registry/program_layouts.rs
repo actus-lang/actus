@@ -6,8 +6,8 @@ use super::*;
 /// Program-backed layouts used by the backend-neutral signature contract.
 ///
 /// The provider owns no target backend types. It derives nominal struct layout
-/// from the Actus declarations. A view and a runtime handle are one pointer of
-/// the target that the program is built for.
+/// from the Actus declarations. A view, a runtime handle and a box are one
+/// pointer of the target that the program is built for.
 /// REQ-CG-0022, REQ-FFI-0001
 pub(crate) struct ProgramLayouts<'program> {
     pub(in crate::codegen::shared_lowering::layout) structs:
@@ -314,6 +314,11 @@ impl<'program> ProgramLayouts<'program> {
         }
     }
 
+    /// The layout of a runtime handle, such as a box: one pointer.
+    pub(in crate::codegen::shared_lowering) fn handle_layout(&self) -> BackendLayout {
+        self.pointer_layout()
+    }
+
     pub(super) fn pointer_layout(&self) -> BackendLayout {
         Self::scalar_layout(self.pointer_bytes)
     }
@@ -413,6 +418,7 @@ impl<'program> ProgramLayouts<'program> {
                     bridge,
                     BackendCleanupBridge::BufferDrop
                         | BackendCleanupBridge::AggregateDrop { .. }
+                        | BackendCleanupBridge::BoxedDrop { .. }
                         | BackendCleanupBridge::SecureZero { .. }
                 ) {
                     BackendCleanupArgument::Value

@@ -429,6 +429,7 @@ fn is_direct_role_value(ty: BackendValueType) -> bool {
             | BackendValueType::Bool
             | BackendValueType::Integer { .. }
             | BackendValueType::Float { .. }
+            | BackendValueType::Pointer
             | BackendValueType::NichePointerOption { .. }
     )
 }

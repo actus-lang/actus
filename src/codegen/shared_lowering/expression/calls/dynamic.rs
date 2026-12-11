@@ -3,13 +3,14 @@
 //! data address and the vtable of its type, and a call on a dynamic object is
 //! an indirect call through the slot of the method in that vtable.
 
-use crate::ast::Argument;
+use crate::ast::{Argument, TypeName};
 use crate::codegen::{
     BackendContractError, BackendExpressionProvider, BackendInstruction, BackendValueId,
     BackendValueType,
 };
 use crate::lexer::SourceSpan;
 
+use super::super::super::dynamic_dispatch::VtableSpec;
 use super::super::super::errors::unsupported;
 use super::super::SharedExpressionProvider;
 use super::arguments::{self, ArgumentShape};
@@ -46,8 +47,7 @@ pub(super) fn to_dynamic_object(
         .nominal_type(value)
         .cloned()
         .ok_or_else(|| unsupported(span, "dynamic object source has no concrete type"))?;
-    let dispatch = provider.dispatch;
-    let vtable = dispatch.vtable(role, &provider.layouts.type_key(&target)).ok_or_else(|| {
+    let vtable = vtable_of(provider, &target, role).ok_or_else(|| {
         unsupported(span, format!("`{}` has no vtable for role `{role}`", target.name))
     })?;
     let by_address = matches!(
@@ -78,6 +78,20 @@ pub(super) fn to_dynamic_object(
     });
     provider.remember_dynamic_object(result, role);
     Ok(result)
+}
+
+/// The vtable of `role` for a value of the type `target`. A box that does not
+/// perform the role lends its contents, which start at its block.
+fn vtable_of<'a>(
+    provider: &SharedExpressionProvider<'a>,
+    target: &TypeName,
+    role: &str,
+) -> Option<&'a VtableSpec> {
+    let dispatch = provider.dispatch;
+    dispatch.vtable(role, &provider.layouts.type_key(target)).or_else(|| {
+        let contents = target.boxed_contents()?;
+        dispatch.vtable(role, &provider.layouts.type_key(contents))
+    })
 }
 
 /// REQ-CG-0012: the call of `method` of `role` on the dynamic object

@@ -48,10 +48,11 @@ test, format, and build a project.
 2. [Packs](language/packs.md)
 3. [Constants](language/constants.md)
 4. [Regions](library/region/README.md)
-5. [Native builds](compiler/native-builds.md)
-6. [Backends and support matrix](compiler/backends-and-support.md)
-7. [Wire](library/wire/README.md)
-8. [Benchmarks](workflow/benchmarks.md)
+5. [Boxes for large values](library/boxed/README.md)
+6. [Native builds](compiler/native-builds.md)
+7. [Backends and support matrix](compiler/backends-and-support.md)
+8. [Wire](library/wire/README.md)
+9. [Benchmarks](workflow/benchmarks.md)
 
 ### Building a project
 
@@ -84,8 +85,9 @@ test, format, and build a project.
 5. [Strings and UTF-8](library/string/README.md)
 6. [Time](library/time/README.md)
 7. [Regions](library/region/README.md)
-8. [Wire](library/wire/README.md)
-9. [Errors and results](library/errors/README.md)
+8. [Boxes for large values](library/boxed/README.md)
+9. [Wire](library/wire/README.md)
+10. [Errors and results](library/errors/README.md)
 
 ### Coding-agent reference
 

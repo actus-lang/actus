@@ -46,6 +46,7 @@ success type.
 | `StringError` | borrowed text, UTF-8 validation, byte bounds, storage |
 | `TimeError` | monotonic arithmetic, precision, provider and timer state |
 | `RegionError` | region descriptor, generation, window and lifecycle checks |
+| `BoxedError` | a box whose block could not be allocated |
 | `WireError` | framing, CRC, sequence, fragment and reassembly contracts |
 | `WireEndpointError` | optional bounded endpoint syntax |
 

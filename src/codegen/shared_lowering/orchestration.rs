@@ -1,16 +1,17 @@
 use target_lexicon::PointerWidth;
 
-use crate::ast::{Program, TopLevelDecl, TypeName};
+use crate::ast::{Program, Role, TopLevelDecl, TypeName};
 use crate::semantic::ReceiverDecisions;
 use crate::target::{EntryContract, TargetSpec};
 
 use super::declarations::{SharedDeclarations, build_backend_externals, scalar_external_symbols};
 use super::errors::unsupported;
+use super::external_callees::external_callees;
 use super::layout::ProgramLayouts;
 use super::performance::lower_shared_functions;
 use super::runtime::{
-    append_buffer_allocate_external, append_buffer_drop_external, append_console_externals,
-    append_performance_externals, referenced_runtime_symbols,
+    append_boxed_allocate_external, append_buffer_allocate_external, append_buffer_drop_external,
+    append_console_externals, append_performance_externals, referenced_runtime_symbols,
 };
 use super::runtime_externals;
 use super::{
@@ -203,15 +204,17 @@ fn reject_implicit_large_aggregate_allocation(
         return Ok(());
     }
     for (binding_index, type_name) in &semantic.binding_type_names {
+        // A view observes or borrows a value that another participant holds; only an owner's
+        // value would need the storage.
+        let binding = semantic.bindings.get(*binding_index);
+        if binding.is_some_and(|binding| matches!(binding.role, Role::Abs | Role::Ins)) {
+            continue;
+        }
         let Some(layout) = layouts.layout_for(type_name) else { continue };
         if layout.size < super::LARGE_AGGREGATE_THRESHOLD {
             continue;
         }
-        let span = semantic
-            .bindings
-            .get(*binding_index)
-            .map(|binding| binding.span)
-            .unwrap_or(type_name.span);
+        let span = binding.map_or(type_name.span, |binding| binding.span);
         return Err(BackendContractError::Unsupported(super::BackendUnsupportedOperation::new(
             "large aggregate implicit allocation",
             span,
@@ -278,7 +281,7 @@ pub(crate) fn lower_program_to_backend_module_with_layouts_and_context(
         layouts,
         &declarations,
         (&cleanup_plans, &schedule),
-        &external_symbols,
+        &external_callees(&external_symbols, &declarations.intrinsics),
         bindings,
     )?;
     let mut module = BackendModule {
@@ -301,6 +304,7 @@ pub(crate) fn lower_program_to_backend_module_with_layouts_and_context(
     }
     append_buffer_drop_external(&mut module.externals, &runtime_symbols)?;
     append_buffer_allocate_external(&mut module.externals, &runtime_symbols)?;
+    append_boxed_allocate_external(&mut module.externals, &runtime_symbols, &program_layouts)?;
     runtime_externals::append_buffer_runtime_externals(&mut module.externals, &runtime_symbols)?;
     append_console_externals(&mut module.externals, &runtime_symbols)?;
     remove_defined_function_externals(&mut module);

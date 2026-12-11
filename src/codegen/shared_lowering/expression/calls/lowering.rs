@@ -4,8 +4,8 @@ use super::super::super::super::{
 };
 use super::super::super::errors::{expression_span, unsupported};
 use super::super::SharedExpressionProvider;
-use super::{arguments, constructors, dynamic, loan, print, resolution, runtime};
-use crate::ast::{Expr, IntrinsicKind, lookup_call_intrinsic};
+use super::{arguments, boxed, constructors, dynamic, loan, print, resolution, runtime};
+use crate::ast::{Expr, IntrinsicKind, IntrinsicVerb, lookup_call_intrinsic};
 use crate::lexer::SourceSpan;
 
 pub(in crate::codegen::shared_lowering::expression) fn callee_for(
@@ -24,6 +24,9 @@ pub(in crate::codegen::shared_lowering::expression) fn lower_call(
     let Expr::Call { callee, generic_arguments, arguments, span, .. } = expression else {
         return Err(unsupported(expression_span(expression), "call expression expected"));
     };
+    if let Some(intrinsic) = resolution::intrinsic_callee(provider, callee) {
+        return lower_intrinsic_verb(provider, intrinsic, expression, instructions);
+    }
     if let Some(value) = super::super::layout::lower_intrinsic(
         provider,
         callee,
@@ -48,14 +51,13 @@ pub(in crate::codegen::shared_lowering::expression) fn lower_call(
         return dynamic::lower_explicit_value(provider, method, arguments, *span, instructions);
     }
     let lowered = arguments::lower_arguments(provider, callee, arguments, *span, instructions)?;
-    let arguments = lowered.values;
     if let Some((symbol, result_type)) = runtime::runtime_intrinsic(callee) {
         return runtime::lower_runtime_call(
             provider,
             callee,
             symbol,
             result_type,
-            arguments,
+            lowered.values,
             *span,
             instructions,
         );
@@ -65,12 +67,24 @@ pub(in crate::codegen::shared_lowering::expression) fn lower_call(
             provider,
             callee,
             expression_arguments(expression),
-            arguments,
+            lowered.values,
             *span,
             instructions,
         );
     }
-    lower_user_call(provider, callee, arguments, lowered.writebacks, *span, instructions)
+    lower_user_call(provider, callee, lowered.values, lowered.writebacks, *span, instructions)
+}
+
+/// REQ-TYPE-0043: performs the action of the language that a call of `intrinsic` names.
+fn lower_intrinsic_verb(
+    provider: &mut SharedExpressionProvider<'_>,
+    intrinsic: IntrinsicVerb,
+    call: &Expr,
+    instructions: &mut Vec<BackendInstruction>,
+) -> Result<BackendValueId, BackendContractError> {
+    match intrinsic {
+        IntrinsicVerb::Box => boxed::lower_box_call(provider, call, instructions),
+    }
 }
 
 /// REQ-STD-0014: lowers the intrinsic `flush()` to a call of the stdout flush symbol, which
@@ -222,6 +236,9 @@ pub(in crate::codegen::shared_lowering::expression) fn lower_unit_call(
     let Expr::Call { callee, arguments, span, .. } = expression else {
         return Err(unsupported(expression_span(expression), "unit call expected"));
     };
+    if let Some(intrinsic) = resolution::intrinsic_callee(provider, callee) {
+        return lower_intrinsic_verb(provider, intrinsic, expression, instructions).map(|_| ());
+    }
     if let Some(method) = dynamic::explicit_method(callee) {
         dynamic::lower_explicit_call(provider, method, arguments, *span, instructions)?;
         return Ok(());

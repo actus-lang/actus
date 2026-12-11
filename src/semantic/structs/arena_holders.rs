@@ -47,10 +47,14 @@ impl Analyzer {
             return false;
         }
         definition.fields.iter().any(|field| {
+            // The contents of a box are owned by the struct that owns the box.
+            let mut owned = &field.ty;
+            while let Some(contents) = owned.boxed_contents() {
+                owned = contents;
+            }
             field.role != StructFieldRole::Abs
                 && field.role != StructFieldRole::Ins
-                && (field.ty.name == "Arena"
-                    || self.struct_holds_arena_within(&field.ty.name, searched))
+                && (owned.name == "Arena" || self.struct_holds_arena_within(&owned.name, searched))
         })
     }
 
@@ -107,7 +111,7 @@ impl Analyzer {
 
     /// The type of the field `object.field` when it is an arena or a holder.
     fn arena_field_type(&self, object: &Expr, field: &str) -> Option<&TypeName> {
-        let struct_name = self.expression_struct_type(object)?;
+        let struct_name = self.place_struct_type(object)?;
         let field = self.struct_field(&struct_name, field)?;
         self.type_holds_arena(&field.ty).then_some(&field.ty)
     }

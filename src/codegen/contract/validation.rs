@@ -79,6 +79,7 @@ fn validate_instruction_kind(instruction: &BackendInstruction) -> Result<(), Bac
             validate_arena_instruction(instruction)
         }
         BackendInstruction::AggregateConstruct { .. }
+        | BackendInstruction::AggregateInitializeWhen { .. }
         | BackendInstruction::AggregateCopy { .. }
         | BackendInstruction::AggregateFieldLoad { .. }
         | BackendInstruction::AggregateFieldStore { .. }
@@ -137,6 +138,7 @@ fn validate_scalar_loan_type(ty: super::BackendValueType) -> Result<(), BackendC
         ty,
         super::BackendValueType::Bool
             | super::BackendValueType::Integer { .. }
+            | super::BackendValueType::Pointer
             | super::BackendValueType::NichePointerOption { .. }
     ) {
         validate_value_type(ty)
@@ -242,7 +244,8 @@ fn validate_aggregate_instruction(
     instruction: &BackendInstruction,
 ) -> Result<(), BackendContractError> {
     match instruction {
-        BackendInstruction::AggregateConstruct { layout, fields, .. } => {
+        BackendInstruction::AggregateConstruct { layout, fields, .. }
+        | BackendInstruction::AggregateInitializeWhen { layout, fields, .. } => {
             validate_aggregate_construct(*layout, fields)
         }
         BackendInstruction::AggregateCopy { layout, .. } => {

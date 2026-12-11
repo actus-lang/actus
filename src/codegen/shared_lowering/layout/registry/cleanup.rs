@@ -1,3 +1,4 @@
+use super::super::super::errors::unsupported;
 use super::*;
 
 impl BackendCleanupProvider for ProgramLayouts<'_> {
@@ -10,6 +11,19 @@ impl BackendCleanupProvider for ProgramLayouts<'_> {
     ) -> Result<Option<BackendCleanupResolvedDescriptor>, BackendContractError> {
         if let Some(descriptor) = self.resolve_region_result(type_name) {
             return Ok(Some(descriptor));
+        }
+        if let Some(contents) = type_name.and_then(TypeName::boxed_contents) {
+            let Some(layout) = self.layout_for(contents) else {
+                if contents.names_type_parameter() {
+                    // The body of a generic verb, which only its specializations lower.
+                    return Ok(None);
+                }
+                let reason = format!("the contents `{contents}` of a box have no neutral layout");
+                return Err(unsupported(contents.span, reason));
+            };
+            let BackendLayout { size, alignment } = layout;
+            let bridge = BackendCleanupBridge::BoxedDrop { size, alignment };
+            return Ok(Some(self.cleanup_descriptor(bridge, layout, None)));
         }
         if let Some(type_name) = type_name
             && self

@@ -3,6 +3,9 @@ use super::signature::CAbiError;
 impl std::fmt::Display for CAbiError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::NotForeign { verb } => {
+                write!(formatter, "`{verb}` is an intrinsic, which no C function performs")
+            }
             Self::MissingReturnType { .. }
             | Self::MissingUnsafeBoundary { .. }
             | Self::InvalidOwnership { .. }

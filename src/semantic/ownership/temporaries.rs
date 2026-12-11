@@ -117,7 +117,7 @@ impl Analyzer {
     fn reads_view_field(&self, expression: &Expr) -> bool {
         let Expr::FieldAccess { object, field, .. } = expression.ungrouped() else { return false };
         let role = self
-            .expression_struct_type(object)
+            .place_struct_type(object)
             .and_then(|name| self.struct_field(&name, field).map(|field| field.role.clone()));
         matches!(role, Some(StructFieldRole::Abs | StructFieldRole::Ins))
             || self.reads_view_field(object)

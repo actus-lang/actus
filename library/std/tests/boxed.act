@@ -1,0 +1,81 @@
+"""Coverage for `std::boxed`, the owner of one value in a block of its own."""
+import {
+    open boxed,
+};
+
+struct Sheet {
+    cells: Array[u8, 70000],
+    count: Int,
+    erg title: Buffer,
+}
+
+verb fill(ins sheet: Sheet) {
+    sheet.cells[69999] = 7u8;
+    sheet.count = sheet.count + 1;
+}
+
+verb weigh(abs sheet: Sheet) -> Int {
+    return sheet.count + (sheet.cells[69999] as Int);
+}
+
+verb close(dat sheet: Boxed[Sheet]) -> Int {
+    return sheet.count;
+}
+
+meta effect("allocation")
+verb sheet(erg count: Int) -> Result[Boxed[Sheet], BoxedError] {
+    return box(value: dat Sheet {
+        cells: Array[u8, 70000](),
+        count: count,
+        title: Buffer[3],
+    });
+}
+
+meta effect("allocation")
+verb used_sheet() -> Result[Int, BoxedError] {
+    erg owner = sheet(count: 4)?;
+    fill(sheet: ins owner);
+    owner.count += 10;
+    erg weight = weigh(sheet: abs owner);
+    erg length = buffer_length(buffer: abs owner.title);
+    return Ok(weight + length + close(sheet: dat owner));
+}
+
+meta test
+meta effect("allocation")
+verb a_box_holds_a_value_larger_than_a_frame() -> Int {
+    erg result = used_sheet();
+    return case dat result {
+        Result.Ok(total) => total - 40,
+        Result.Err(_) => 1,
+    };
+}
+
+meta effect("allocation")
+verb empty_sheet() -> Result[Int, BoxedError] {
+    erg owner = box(value: dat Array[u8, 100000]())?;
+    owner[99999] = 5u8;
+    return Ok((owner[99999] as Int) - (owner[0] as Int));
+}
+
+meta test
+meta effect("allocation")
+verb a_box_of_an_array_starts_with_zeros() -> Int {
+    erg result = empty_sheet();
+    return case dat result {
+        Result.Ok(last) => last - 5,
+        Result.Err(_) => 1,
+    };
+}
+
+meta test
+meta target("unix")
+meta fault("allocation_failure")
+meta effect("allocation")
+verb a_box_without_a_block_is_an_error() -> Int {
+    erg result = sheet(count: 4);
+    return case dat result {
+        Result.Ok(_) => 1,
+        Result.Err(_) => 0,
+    };
+}

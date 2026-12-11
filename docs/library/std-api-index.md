@@ -92,3 +92,20 @@ must use the typed public verbs above.
 The complete Region contract and its planned extensions are recorded in
 [ADR-0079](../decisions/ADR-0079-region-capability-completeness.md) and
 [Phase 41](../roadmap/phase-41-region-capability-completeness.md).
+
+## `std::boxed`
+
+`std::boxed` builds the owner of one value in a block of its own
+([ADR-0147](../decisions/ADR-0147-by-value-storage-and-enum-abi.md)). The type
+`Boxed[T]` belongs to the compiler; it is one pointer, and its release ends the
+value and frees the block.
+
+- `box[T](dat value: T) -> Result[Boxed[T], BoxedError]` writes a struct
+  literal or an array constructor directly into a block. It has the
+  `allocation` effect.
+- `BoxedError.AllocationFailure` says that no block could be allocated; the
+  owners handed over for the value are released.
+
+The canonical facade is `library/std/src/boxed/boxed.act`. The
+`actus_boxed_allocate` and `actus_boxed_drop` symbols are private runtime
+bridges that the compiler calls.

@@ -293,7 +293,7 @@ impl Analyzer {
 
     fn is_zero_on_drop_field(&self, expression: &Expr) -> bool {
         let Expr::FieldAccess { object, .. } = expression else { return false };
-        self.expression_struct_type(object).is_some_and(|name| {
+        self.place_struct_type(object).is_some_and(|name| {
             self.struct_types.get(&name).is_some_and(|definition| definition.is_zero_on_drop())
         })
     }
@@ -307,7 +307,7 @@ impl Analyzer {
         field: &str,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        let Some(struct_name) = self.expression_struct_type(object) else {
+        let Some(struct_name) = self.place_struct_type(object) else {
             return Err(SemanticError {
                 kind: SemanticErrorKind::InvalidDatArgument { name: field.to_owned() },
                 span,

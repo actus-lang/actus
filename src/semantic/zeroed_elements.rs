@@ -1,11 +1,12 @@
 //! An array constructor zeroes its elements. A zeroed view would observe
-//! nothing (REQ-VIEW-0108).
+//! nothing (REQ-VIEW-0108), and a zeroed box would be an owner without a block
+//! (REQ-STD-0021).
 //!
-//! An element whose type holds a view is rejected where the array is made. In a
+//! An element whose type holds one is rejected where the array is made. In a
 //! generic verb the element may be a type parameter, and only a call says what
 //! it is, so the analysis records which parameters each generic verb zeroes and
 //! what each call gives for them. The two are joined over the calls of a
-//! program and, in a plan, over the calls of every module.
+//! program and, in a plan, over the calls of every module (ADR-0147).
 
 use std::collections::{BTreeSet, HashSet};
 
@@ -17,7 +18,7 @@ use crate::lexer::SourceSpan;
 
 use super::TypeSubstitution;
 use super::analyzer::{Analyzer, canonical_type_name};
-use super::errors::{SemanticError, SemanticErrorKind, ZeroedElementsError};
+use super::errors::{SemanticError, SemanticErrorKind, ZeroedElementsError, ZeroedPart};
 use super::model::{GenericInstance, SemanticModel};
 
 /// What a program zeroes inside its generic verbs. A verb is named by its
@@ -49,15 +50,16 @@ struct TypeArgument {
 /// What a zeroed value of a type holds.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 struct ZeroedValue {
-    /// Whether it holds a view, which would observe nothing.
-    view: bool,
+    /// The part that a zeroed value cannot have.
+    part: Option<ZeroedPart>,
     /// The type parameters of the verb around it whose values it holds.
     parameters: BTreeSet<String>,
 }
 
 impl Analyzer {
-    /// REQ-VIEW-0108: rejects, with `E1166`, an array constructor whose zeroed
-    /// elements hold a view, and records the type parameters it zeroes.
+    /// REQ-VIEW-0108, REQ-STD-0021: rejects, with `E1166`, an array
+    /// constructor whose zeroed elements hold a view or a box, and records the
+    /// type parameters it zeroes.
     pub(in crate::semantic) fn validate_zeroed_elements(
         &mut self,
         array: &TypeName,
@@ -67,8 +69,9 @@ impl Analyzer {
             unreachable!("an array constructor names the type of its elements")
         };
         let value = self.zeroed_value(element, &|name| self.is_generic_parameter(name));
-        if value.view {
-            let error = ZeroedElementsError { array: None, element: canonical_type_name(element) };
+        if let Some(part) = value.part {
+            let error =
+                ZeroedElementsError { array: None, element: canonical_type_name(element), part };
             return Err(SemanticError { kind: SemanticErrorKind::ZeroedElements(error), span });
         }
         if let Some(owner) = &self.current_generic_owner {
@@ -126,7 +129,9 @@ impl Analyzer {
                 continue;
             }
             if part.reference_role.is_some() {
-                value.view = true;
+                value.part = Some(ZeroedPart::View);
+            } else if part.boxed_contents().is_some() {
+                value.part = Some(ZeroedPart::Box);
             } else if !is_declared(&part) && is_parameter(&part.name) {
                 value.parameters.insert(part.name);
             } else {
@@ -176,9 +181,9 @@ impl Analyzer {
     }
 }
 
-/// REQ-VIEW-0108: rejects, with `E1166`, a call that gives a generic verb a type whose zeroed
-/// value holds a view for a parameter that the verb zeroes, itself or through the generic verbs
-/// it calls. `models` are the programs of one plan, or one program.
+/// REQ-VIEW-0108, REQ-STD-0021: rejects, with `E1166`, a call that gives a generic verb a type
+/// whose zeroed value holds a view or a box for a parameter that the verb zeroes, itself or
+/// through the generic verbs it calls. `models` are the programs of one plan, or one program.
 pub(crate) fn reject_zeroed_instances<'a>(
     models: impl Iterator<Item = &'a SemanticModel>,
 ) -> Result<(), SemanticError> {
@@ -206,13 +211,18 @@ pub(crate) fn reject_zeroed_instances<'a>(
         facts
             .arguments
             .iter()
-            .filter(|argument| argument.value.view && is_zeroed(&zeroed, argument))
+            .filter(|argument| argument.value.part.is_some() && is_zeroed(&zeroed, argument))
             .min_by_key(|argument| (argument.span.start, argument.span.end))
     });
-    let Some(argument) = rejected else { return Ok(()) };
+    let Some((argument, part)) =
+        rejected.and_then(|argument| argument.value.part.map(|part| (argument, part)))
+    else {
+        return Ok(());
+    };
     let error = ZeroedElementsError {
         array: Some((argument.spelling.clone(), argument.parameter.clone())),
         element: argument.type_name.clone(),
+        part,
     };
     Err(SemanticError { kind: SemanticErrorKind::ZeroedElements(error), span: argument.span })
 }

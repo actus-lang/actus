@@ -2,6 +2,7 @@ use super::super::super::{
     BackendExpressionProvider, BackendInstruction, BackendPassingMode, BackendSymbolBindings,
     BackendValueId, BackendValueType, SymbolIdentity,
 };
+use super::super::external_callees::ExternalCallee;
 use super::super::parameter_metadata::CalleeParameters;
 use super::parameter_state;
 use crate::ast::VerbDecl;
@@ -30,7 +31,7 @@ pub(crate) struct SharedExpressionProvider<'a> {
     pub(super) parameter_modes: &'a BTreeMap<String, Vec<BackendPassingMode>>,
     pub(super) callee_parameters: &'a CalleeParameters,
     pub(super) performance_symbols: &'a BTreeMap<(String, String), SymbolIdentity>,
-    pub(super) external_symbols: &'a BTreeMap<String, SymbolIdentity>,
+    pub(super) external_callees: &'a BTreeMap<String, ExternalCallee>,
     pub(super) bindings: Option<&'a BackendSymbolBindings>,
     /// The vtables and dynamic parameters of the program (REQ-CG-0012).
     pub(super) dispatch: &'a super::super::dynamic_dispatch::DynamicDispatch,
@@ -70,7 +71,7 @@ impl<'a> SharedExpressionProvider<'a> {
         parameter_modes: &'a BTreeMap<String, Vec<BackendPassingMode>>,
         callee_parameters: &'a CalleeParameters,
         performance_symbols: &'a BTreeMap<(String, String), SymbolIdentity>,
-        external_symbols: &'a BTreeMap<String, SymbolIdentity>,
+        external_callees: &'a BTreeMap<String, ExternalCallee>,
         bindings: Option<&'a BackendSymbolBindings>,
         dispatch: &'a super::super::dynamic_dispatch::DynamicDispatch,
         exits: Option<&'a super::super::exits::VerbExits>,
@@ -98,7 +99,7 @@ impl<'a> SharedExpressionProvider<'a> {
             parameter_modes,
             callee_parameters,
             performance_symbols,
-            external_symbols,
+            external_callees,
             bindings,
             dispatch,
             dynamic_objects: parameter_state.dynamic_objects,

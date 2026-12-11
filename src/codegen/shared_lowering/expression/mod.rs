@@ -2,6 +2,7 @@ mod aggregate;
 mod arena;
 mod arithmetic;
 mod array_ops;
+mod boxed;
 mod buffer;
 mod calls;
 mod case;
@@ -18,6 +19,7 @@ mod observed_blocks;
 mod packed;
 mod parameter_state;
 mod raw_slice;
+mod release_path;
 mod state;
 
 pub(super) use lowering::lower_unit_call;

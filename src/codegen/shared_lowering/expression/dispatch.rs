@@ -44,6 +44,9 @@ pub(super) fn lower_expression(
         value = super::heap_blocks::copy_large_value(provider, value, span, instructions);
     }
     super::cleanup::track_temporaries(provider, span, value, instructions);
+    if provider.exits.is_some_and(|exits| exits.views_contents(span)) {
+        return super::boxed::contents_view(provider, value, span, instructions);
+    }
     Ok(value)
 }
 

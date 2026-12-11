@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use super::super::declaration_index::{DeclarationEntry, DeclarationKind};
+use super::super::declaration_index::DeclarationEntry;
 use super::super::package_analysis::PackageAnalysis;
 use super::formatting::format_markdown;
 use super::model::SymbolInfo;
@@ -37,7 +37,7 @@ pub(super) fn qualified_hover(
 
 fn qualified_signature(entry: &DeclarationEntry) -> Option<String> {
     let signature = entry.signature.clone()?;
-    if entry.kind != DeclarationKind::Verb || entry.module_path == "<root>" {
+    if !entry.kind.is_verb() || entry.module_path == "<root>" {
         return Some(signature);
     }
     let bare = format!("verb {}", entry.name);

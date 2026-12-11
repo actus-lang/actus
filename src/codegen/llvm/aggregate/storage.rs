@@ -162,7 +162,7 @@ fn initialize_aggregate_storage(
     Ok(())
 }
 
-fn initialize_aggregate_field(
+pub(super) fn initialize_aggregate_field(
     context: LLVMContextRef,
     builder: LLVMBuilderRef,
     address: LLVMValueRef,
@@ -224,6 +224,12 @@ pub(in crate::codegen::llvm) fn emit_aggregate_instruction(
         }
         BackendInstruction::AggregateFieldLoad { .. } => {
             emit_aggregate_field_load(context, builder, instruction, values)
+        }
+        BackendInstruction::AggregateFieldLoadWhen { .. } => {
+            super::conditional::emit_field_load_when(context, builder, instruction, values)
+        }
+        BackendInstruction::AggregateInitializeWhen { .. } => {
+            super::conditional::emit_initialize_when(context, builder, instruction, values)
         }
         BackendInstruction::PackedFieldLoad { .. } => {
             super::packed::emit_packed_field_load(context, builder, instruction, values)
@@ -367,7 +373,7 @@ fn coerce_scalar_value(
         .ok_or_else(|| BackendEmitError("LLVM failed to coerce aggregate field value".to_owned()))
 }
 
-fn field_address(
+pub(super) fn field_address(
     context: LLVMContextRef,
     builder: LLVMBuilderRef,
     base: LLVMValueRef,

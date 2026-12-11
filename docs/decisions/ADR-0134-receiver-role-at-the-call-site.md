@@ -222,6 +222,47 @@ difference:
 The sentence "An argument written without a role keeps the checks of each
 intrinsic" of REQ-OWN-0088 now holds for scalars only.
 
+### 2026-12-10: an intrinsic that is declared
+
+An intrinsic is an action that the language performs. Until now each was a
+name the compiler knew and reserved, such as `place` or `copy`. The verb `box`
+of `std::boxed` (ADR-0147) is an action of the language too, but it belongs to
+a module: it has a documented signature, an effect and an error type, and a
+program that does not import it may use the name. It is therefore declared:
+
+```actus
+meta effect("allocation")
+meta intrinsic("box")
+open verb box[T](dat value: T) -> Result[Boxed[T], BoxedError];
+```
+
+The declaration says what the model asks of every verb: who takes part, in
+which role, what each participant's state is after the action (a `dat` value
+is handed over) and what the action results in. The one thing it does not say
+is how, because no verb can: the language performs it. A verb with a body that
+is never run would state a second, false version of the action, and an error
+in recognising the verb would run it.
+
+- [REQ-TYPE-0043] `meta intrinsic("<name>")` marks a verb of a module as the
+  action of the language that the name says. The name is resolved when the
+  declaration is read, and an unknown one is rejected (`E0029`). The
+  declaration carries the action through imports, re-exports, aliases and
+  generic instances, so whether a call performs it never depends on a path or
+  a spelling. A call of an intrinsic that no back end performs is an internal
+  error of the compiler, never a call of a function.
+- [REQ-TYPE-0044] An intrinsic verb has no body: its declaration ends with `;`,
+  and a body is rejected (`E0030`). A verb without a body and without the
+  attribute is a syntax error, as before.
+- [REQ-TYPE-0045] Only the standard library declares an intrinsic; a
+  declaration in any other package is rejected (`E1167`).
+- [REQ-TYPE-0046] The declaration of an intrinsic says what the language
+  performs: its type parameters, its parameters with their roles and types,
+  its result and its effects are compared with the action, and a difference
+  is rejected (`E1168`).
+
+A call of a declared intrinsic follows every rule of the call of a verb
+(REQ-OWN-0079, REQ-OWN-0080): roles, inference, effects and imports.
+
 ### 2026-12-10: the value of `place` is handed over (bug #280)
 
 Two participants take part in `place(arena: ins a, value: dat n)`. The arena

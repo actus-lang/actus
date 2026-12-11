@@ -314,6 +314,29 @@ pub enum BackendInstruction {
         ty: BackendValueType,
         span: SourceSpan,
     },
+    /// Loads a field like `AggregateFieldLoad` when the boolean `condition`
+    /// holds, and is zero otherwise: `base` is an address only then, such as
+    /// the block of a box that the active variant of an enum owns
+    /// (REQ-CG-0046).
+    AggregateFieldLoadWhen {
+        result: super::BackendValueId,
+        condition: super::BackendValueId,
+        base: super::BackendValueId,
+        offset: u32,
+        field_layout: super::BackendLayout,
+        ty: BackendValueType,
+        span: SourceSpan,
+    },
+    /// Writes `fields` into the zeroed storage at `base` when the boolean
+    /// `condition` holds: the value a box is built with, once its block
+    /// exists (REQ-STD-0019).
+    AggregateInitializeWhen {
+        condition: super::BackendValueId,
+        base: super::BackendValueId,
+        layout: super::BackendLayout,
+        fields: Vec<BackendAggregateField>,
+        span: SourceSpan,
+    },
     PackedFieldLoad {
         result: super::BackendValueId,
         base: super::BackendValueId,

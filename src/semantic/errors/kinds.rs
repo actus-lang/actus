@@ -107,8 +107,7 @@ pub enum SemanticErrorKind {
         callee: String,
         reason: String,
     },
-    /// A `Result` or an `Option` that an expression statement discards (REQ-TYPE-0018).
-    UnhandledValueIgnored(UnhandledValue),
+    UnhandledValueIgnored(UnhandledValue), // A `Result` or `Option` discarded (REQ-TYPE-0018).
     UndeclaredEffect {
         callee: String,
         effect: crate::ast::Effect,
@@ -486,9 +485,10 @@ pub enum SemanticErrorKind {
     ViewOfReplaced(String), // A place assigned a value that may observe its old one (`E1011`).
     MissingReturnValue,
     PackLayout(PackLayoutError), // A pack whose storage, fields or bit layout is invalid.
+    Boxed(super::BoxedFormError), // A form of `Boxed[T]` or `box` (`E1164`, `E1165`, `E1169`).
     ZeroedElements(super::ZeroedElementsError), // An array that has no zeroed elements (`E1166`).
-    /// An `abs` role written on a scalar type argument or enum payload.
-    ScalarViewType(ScalarViewTypeError),
+    Intrinsic(super::IntrinsicDeclarationError), // A `meta intrinsic` (`E1167`, `E1168`).
+    ScalarViewType(ScalarViewTypeError), // An `abs` role on a scalar type argument or payload.
     ArenaHolder(ArenaHolderError),
     Realtime(RealtimeError), // A verb that violates a `realtime` guarantee.
     RoleMethod(RoleMethodError), // A role method whose contract differs from its declaration.

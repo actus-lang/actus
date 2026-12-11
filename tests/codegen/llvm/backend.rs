@@ -81,6 +81,7 @@ use actus::codegen::BackendCleanupResolvedDescriptor;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+mod boxed;
 mod bridge_contracts;
 mod contracts;
 mod ir;

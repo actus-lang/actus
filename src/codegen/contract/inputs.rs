@@ -1,4 +1,8 @@
-use super::{BackendInstruction, BackendValueId};
+use super::{BackendAggregateField, BackendInstruction, BackendValueId};
+
+fn field_values(fields: &[BackendAggregateField]) -> impl Iterator<Item = BackendValueId> + '_ {
+    fields.iter().map(|field| field.value)
+}
 
 impl BackendInstruction {
     /// The values this instruction reads, in operand order. A back end orders
@@ -51,6 +55,8 @@ impl BackendInstruction {
             | Self::AggregateConstruct { .. }
             | Self::AggregateCopy { .. }
             | Self::AggregateFieldLoad { .. }
+            | Self::AggregateFieldLoadWhen { .. }
+            | Self::AggregateInitializeWhen { .. }
             | Self::AggregateFieldStore { .. }
             | Self::PackedFieldLoad { .. }
             | Self::PackedFieldStore { .. }
@@ -69,13 +75,15 @@ impl BackendInstruction {
             Self::ReleaseElements { condition, base, .. } => {
                 condition.iter().copied().chain([*base]).collect()
             }
-            Self::AggregateConstruct { fields, .. } => {
-                fields.iter().map(|field| field.value).collect()
-            }
+            Self::AggregateConstruct { fields, .. } => field_values(fields).collect(),
             Self::AggregateCopy { source, .. } => vec![*source],
             Self::AggregateFieldLoad { base, .. }
             | Self::PackedFieldLoad { base, .. }
             | Self::ArrayElementLoad { base, .. } => vec![*base],
+            Self::AggregateFieldLoadWhen { condition, base, .. } => vec![*condition, *base],
+            Self::AggregateInitializeWhen { condition, base, fields, .. } => {
+                field_values(fields).chain([*condition, *base]).collect()
+            }
             Self::AggregateFieldStore { base, value, .. }
             | Self::PackedFieldStore { base, value, .. } => vec![*base, *value],
             Self::ArrayElementStore { base, index, value, .. } => vec![*base, *index, *value],

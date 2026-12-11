@@ -7,7 +7,7 @@ use crate::semantic::LoopExitKind;
 
 use super::super::super::{BackendInstruction, BackendLayout, BackendValueId, BackendValueType};
 use super::super::errors::unsupported;
-use super::super::exits::{CleanupGuard, OwnerRelease, ScopeRelease, StepRelease};
+use super::super::exits::{OwnerRelease, ScopeRelease, StepRelease};
 use super::SharedExpressionProvider;
 use super::observed_blocks::release_observed_blocks;
 use crate::codegen::{BackendContractError, BackendExpressionProvider};
@@ -331,7 +331,7 @@ fn emit_owner_release(
     emit_steps(provider, value, &owner.action, &owner.steps, span, instructions);
 }
 
-/// Emits `steps` on `value`, each under the variant tests it carries. REQ-CLEAN-0024: a step
+/// Emits `steps` on `value`, each under the variant tests on its path. REQ-CLEAN-0024: a step
 /// runs unconditionally or under the variant tag of the value it releases, which is part of that
 /// value (REQ-CLEAN-0032); no other run-time state decides whether a release runs.
 fn emit_steps(
@@ -342,18 +342,35 @@ fn emit_steps(
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) {
+    emit_steps_when(provider, (value, None), action, steps, span, instructions);
+}
+
+/// Emits `steps` like `emit_steps`, all of them under the boolean `condition`
+/// when there is one.
+pub(super) fn emit_steps_when(
+    provider: &mut SharedExpressionProvider<'_>,
+    (value, condition): (BackendValueId, Option<BackendValueId>),
+    action: &crate::codegen::model::LoweredCleanupInstruction,
+    steps: &[super::super::exits::CleanupStep],
+    span: SourceSpan,
+    instructions: &mut Vec<BackendInstruction>,
+) {
     for step in steps {
+        let whole = step.path.is_empty();
         if let StepRelease::Bridge(descriptor) = &step.release
+            && whole
             && descriptor.field.is_none()
             && !descriptor_applies(provider, value, descriptor)
         {
             continue;
         }
-        let condition = guard_condition(provider, value, &step.guards, span, instructions);
+        let mut walk = super::release_path::ReleasePath::new(value, condition, span);
+        walk.follow(provider, &step.path, instructions);
+        let (base, condition) = (walk.base(), walk.condition());
         let action = action.clone();
         instructions.push(match &step.release {
             StepRelease::Bridge(descriptor) => {
-                let operand = descriptor.operand(value);
+                let operand = descriptor.operand(base);
                 match condition {
                     None => BackendInstruction::Cleanup { action, operand: Some(operand), span },
                     Some(condition) => {
@@ -367,7 +384,7 @@ fn emit_steps(
                 emit_steps(provider, element, &action, steps, span, &mut release);
                 BackendInstruction::ReleaseElements {
                     condition,
-                    base: value,
+                    base,
                     offset: *offset,
                     count: *count,
                     element_layout: *element_layout,
@@ -378,64 +395,4 @@ fn emit_steps(
             }
         });
     }
-}
-
-/// Loads each variant tag a step depends on from the owner's value and
-/// yields true only when every one of them selects the step's variant; `None`
-/// for a step without one.
-fn guard_condition(
-    provider: &mut SharedExpressionProvider<'_>,
-    value: BackendValueId,
-    guards: &[CleanupGuard],
-    span: SourceSpan,
-    instructions: &mut Vec<BackendInstruction>,
-) -> Option<BackendValueId> {
-    let mut condition: Option<BackendValueId> = None;
-    for guard in guards {
-        let ty = BackendValueType::Integer { signed: false, width: guard.size * 8 };
-        let size = u32::from(guard.size);
-        let tag = provider.allocate_value(ty);
-        instructions.push(BackendInstruction::AggregateFieldLoad {
-            result: tag,
-            base: value,
-            aggregate_layout: guard.owner,
-            offset: guard.offset,
-            field_layout: BackendLayout { size, alignment: size },
-            ty,
-            span,
-        });
-        let expected = provider.allocate_value(ty);
-        let discriminant = u64::from(guard.discriminant);
-        instructions.push(BackendInstruction::Constant {
-            result: expected,
-            ty,
-            value: discriminant,
-            span,
-        });
-        let matched = provider.allocate_value(BackendValueType::Bool);
-        instructions.push(BackendInstruction::IntegerCompare {
-            result: matched,
-            operation: super::super::super::BackendIntegerCompareOp::Equals,
-            left: tag,
-            right: expected,
-            signed: false,
-            span,
-        });
-        condition = Some(match condition {
-            None => matched,
-            Some(previous) => {
-                let both = provider.allocate_value(BackendValueType::Bool);
-                instructions.push(BackendInstruction::ScalarSelect {
-                    result: both,
-                    condition: previous,
-                    then_value: matched,
-                    else_value: previous,
-                    ty: BackendValueType::Bool,
-                    span,
-                });
-                both
-            }
-        });
-    }
-    condition
 }

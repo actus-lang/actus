@@ -64,7 +64,7 @@ impl Analyzer {
                 span: expression_span(expression),
             });
         };
-        if self.has_performance(expected, &type_name) {
+        if self.performs_role(expected, &type_name) {
             return Ok(());
         }
         Err(SemanticError {

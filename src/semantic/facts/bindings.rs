@@ -1,4 +1,4 @@
-use crate::ast::{BindingOrigin, Role};
+use crate::ast::{BindingOrigin, Role, TypeName};
 use crate::lexer::SourceSpan;
 use crate::semantic::cleanup::is_scalar_type_name;
 use crate::semantic::{AccessState, OwnershipEvent, OwnershipState, PlaceState, SemanticModel};
@@ -17,6 +17,9 @@ pub struct BindingFact {
     pub role: Role,
     /// The type as printed to users; `inferred` when the analyzer has none.
     pub type_name: String,
+    /// The type whose fields and elements a place of the binding has: its type,
+    /// or the type of the contents of a box (REQ-STD-0020).
+    pub place_type: String,
     pub ownership: OwnershipState,
     pub access: AccessState,
     /// The events that changed the state of the binding, in the order the
@@ -59,9 +62,9 @@ pub(super) fn binding_facts(model: &SemanticModel) -> Vec<BindingFact> {
         .enumerate()
         .filter(|(_, binding)| binding.origin == BindingOrigin::Written)
         .map(|(index, binding)| {
-            let type_name = model
-                .binding_type_names
-                .get(&index)
+            let bound = model.binding_type_names.get(&index);
+            let contents = bound.and_then(TypeName::boxed_contents).map(type_label);
+            let type_name = bound
                 .map(type_label)
                 .or_else(|| binding.ty.map(|ty| ty.spec().name.to_owned()))
                 .unwrap_or_else(|| "inferred".to_owned());
@@ -71,6 +74,7 @@ pub(super) fn binding_facts(model: &SemanticModel) -> Vec<BindingFact> {
                 role: binding.role.clone(),
                 indexed: indexed_type_fact(&type_name),
                 scalar: is_scalar_type_name(&type_name),
+                place_type: contents.unwrap_or_else(|| type_name.clone()),
                 type_name,
                 ownership: binding.ownership.clone(),
                 access: binding.access.clone(),

@@ -282,7 +282,8 @@ fn the_subject_of_a_case_is_evaluated_once() {
 }
 
 /// A participant that an action names takes part when the action acts, after
-/// every part of the statement was evaluated.
+/// every part of the statement was evaluated. The box of a participant is in
+/// tests/boxed_participation_native.rs.
 ///
 /// REQ-CG-0039
 #[test]

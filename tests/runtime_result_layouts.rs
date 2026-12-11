@@ -11,8 +11,11 @@ use actus::parser::parse;
 use actus::runtime::{RUNTIME_RESULT_LAYOUTS, RuntimeResultLayout};
 
 /// The standard-library files that declare the error enums of the bridges.
-const ERROR_SOURCES: [&str; 2] =
-    ["library/std/src/region/error.act", "library/std/src/volatile/error.act"];
+const ERROR_SOURCES: [&str; 3] = [
+    "library/std/src/region/error.act",
+    "library/std/src/volatile/error.act",
+    "library/std/src/boxed/error.act",
+];
 
 /// The standard-library files that declare runtime bridges returning `Result`.
 const BRIDGE_SOURCES: [&str; 2] =
@@ -40,7 +43,7 @@ fn compiler_result_layout(return_type: &str) -> RuntimeResultLayout {
         .iter()
         .map(|path| fs::read_to_string(path).expect("std error source should be readable"))
         .collect::<String>();
-    let concrete = return_type.replace("Region[T]", "Region[u8]");
+    let concrete = return_type.replace("Region[T]", "Region[u8]").replace("Boxed[T]", "Boxed[u8]");
     let source = format!(
         "{errors}\nunsafe extern \"C\" verb probe() -> {concrete};\nverb main() -> Int {{ return 0; }}\n"
     );

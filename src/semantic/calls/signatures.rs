@@ -1,6 +1,6 @@
 use crate::ast::{
     Argument, BuiltinType, Capability, DispatchMode, Effect, ExternalVerbDecl, GenericParam,
-    ReturnAccess, Role, VerbDecl, lookup_builtin_type,
+    IntrinsicVerb, ReturnAccess, Role, VerbDecl, lookup_builtin_type,
 };
 
 #[derive(Clone, Eq, PartialEq)]
@@ -20,6 +20,8 @@ pub(crate) struct VerbSignature {
     pub(crate) bounded: Option<crate::ast::BoundedContract>,
     /// The verb this signature belongs to (ADR-0108), when annotated.
     pub(crate) identity: Option<crate::ast::DeclarationId>,
+    /// REQ-TYPE-0043: the action of the language that the verb declares.
+    pub(crate) intrinsic: Option<IntrinsicVerb>,
 }
 
 impl VerbSignature {
@@ -43,6 +45,7 @@ impl VerbSignature {
             realtime: false,
             bounded: None,
             identity: None,
+            intrinsic: None,
         }
     }
 }
@@ -89,6 +92,7 @@ impl VerbDecl {
             realtime: metadata_is_realtime(&self.metadata),
             bounded: metadata_bounded(&self.metadata),
             identity: self.identity,
+            intrinsic: None,
         }
     }
 }
@@ -122,6 +126,7 @@ impl ExternalVerbDecl {
             realtime: metadata_is_realtime(&self.metadata),
             bounded: metadata_bounded(&self.metadata),
             identity: self.identity,
+            intrinsic: self.intrinsic(),
         }
     }
 }

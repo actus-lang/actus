@@ -16,6 +16,8 @@ are kept beside the module they describe.
 - [`std::time`](time/README.md): monotonic time, durations, deadlines, and
   timers.
 - [`std::region`](region/README.md): bounded logical regions and lifecycle.
+- [`std::boxed`](boxed/README.md): the owner of one large value in a block of
+  its own.
 - [`std::wire`](wire/README.md): bounded binary framing and reassembly.
 - [Errors and results](errors/README.md): typed failure handling used by the
   standard library.

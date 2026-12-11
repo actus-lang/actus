@@ -126,7 +126,11 @@ pub(in crate::lsp) fn semantic_tokens_full(
             cancellation,
         );
     }
-    let mut result = semantic_tokens(&document.text, target);
+    let uri = &params.text_document.uri;
+    let knowledge = super::definition::PackageKnowledge::of_document(store, uri, target);
+    let path = crate::lsp::workspace::uri::file_uri_to_path(uri);
+    let library = knowledge.current.as_deref().zip(path.as_deref());
+    let mut result = semantic_tokens(&document.text, target, library);
     if let Some(data) = result.get_mut("data") {
         let (bounded, partial) = truncate_array(data.take(), MAX_SEMANTIC_TOKEN_VALUES);
         *data = bounded;

@@ -18,7 +18,7 @@ pub(super) fn lower_field_compound_assignment(
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<(), BackendContractError> {
-    let base = provider.lower_expression(object, instructions)?;
+    let base = super::fields::lower_object(provider, object, span, instructions)?;
     let type_name = provider.nominal_type(base).cloned().ok_or_else(|| {
         unsupported(span, "aggregate field compound assignment has no nominal type")
     })?;

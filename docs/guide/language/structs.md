@@ -8,6 +8,10 @@ A struct describes the value's fields. It does not by itself allocate a heap
 object or define a serialization format. Use [`pack`](packs.md) when byte
 positions and endianness are part of the contract.
 
+A value that is too large for the frame of a verb lives in a block that a
+`Boxed[T]` owns; its fields are read and assigned through the box. See
+[`std::boxed`](../library/boxed/README.md).
+
 ## Declaring and constructing a struct
 
 Fields use ordinary Actus types. Ownership roles are written on fields that

@@ -1,6 +1,7 @@
+use crate::ast::IntrinsicVerb;
 use crate::semantic::{
-    ArrayCopyError, BranchConstruct, EscapingFieldView, RealtimeError, RoleMethodError,
-    SemanticErrorKind, ZeroedElementsError,
+    ArrayCopyError, BoxedFormError, BranchConstruct, EscapingFieldView, IntrinsicDeclarationError,
+    RealtimeError, RoleMethodError, SemanticErrorKind, ZeroedElementsError, ZeroedPart,
 };
 
 use super::extended;
@@ -244,9 +245,11 @@ fn ownership_contract_message(kind: &SemanticErrorKind) -> Option<String> {
         SemanticErrorKind::BoundedBudgetExceeded { dimension, limit, required } => {
             bounded_budget_message(dimension, *limit, required)
         }
+        SemanticErrorKind::Boxed(error) => boxed_message(error),
         SemanticErrorKind::ZeroedElements(error) => zeroed_elements_message(error),
         SemanticErrorKind::OversizedValue(error) => oversized_value_message(error),
         SemanticErrorKind::EndlessInstances(error) => endless_instances_message(error),
+        SemanticErrorKind::Intrinsic(error) => intrinsic_message(error),
         _ => return role_contract_message(kind),
     })
 }
@@ -293,9 +296,12 @@ fn escaping_view_message(escape: &EscapingFieldView) -> String {
     format!("borrow `{origin}` cannot escape its scope: {holder} holds a view of {viewed}, {kept}")
 }
 
-/// An array constructor that has no zeroed elements (REQ-VIEW-0108).
+/// An array constructor that has no zeroed elements (REQ-VIEW-0108, REQ-STD-0021).
 fn zeroed_elements_message(error: &ZeroedElementsError) -> String {
-    let part = "a view of nothing";
+    let part = match error.part {
+        ZeroedPart::View => "a view of nothing",
+        ZeroedPart::Box => "a box without a block",
+    };
     let element = &error.element;
     match &error.array {
         None => format!(
@@ -305,6 +311,59 @@ fn zeroed_elements_message(error: &ZeroedElementsError) -> String {
             "`{verb}` makes an array that zeroes values of its type parameter `{parameter}`, and \
              a zeroed `{element}` would hold {part}"
         ),
+    }
+}
+
+/// A form of `Boxed[T]` or `box` that is rejected (REQ-STD-0019, REQ-STD-0021).
+fn boxed_message(error: &BoxedFormError) -> String {
+    match error {
+        BoxedFormError::ArgumentNotInPlace { found } => format!(
+            "`box` builds its value directly in the block, so its argument is a struct literal \
+             or an array constructor, not {found}"
+        ),
+        BoxedFormError::HoldsItself { type_name } => format!(
+            "the type `{type_name}` holds itself through a box: the release of a box ends its \
+             contents, so the release of a `{type_name}` would have no fixed depth"
+        ),
+        BoxedFormError::DropContract { contents } => format!(
+            "a box has no drop contract of its own: its release ends its contents and frees \
+             the block, so write the contract for `{contents}`"
+        ),
+        BoxedFormError::ViewContents { role, contents } => {
+            let role = match role {
+                crate::ast::Role::Abs => "abs",
+                crate::ast::Role::Ins => "ins",
+                crate::ast::Role::Erg => "erg",
+                crate::ast::Role::Dat => "dat",
+            };
+            format!(
+                "`Boxed[T]` owns its contents, so `T` is a type without a role, not `{role} \
+                 {contents}`"
+            )
+        }
+    }
+}
+
+/// A declaration of an intrinsic verb that is rejected (REQ-TYPE-0045, REQ-TYPE-0046).
+fn intrinsic_message(error: &IntrinsicDeclarationError) -> String {
+    match error {
+        IntrinsicDeclarationError::OutsideStandardLibrary { verb } => format!(
+            "`{verb}` is declared as an intrinsic, an action that the language performs; only \
+             the standard library declares one"
+        ),
+        IntrinsicDeclarationError::SignatureMismatch { intrinsic, part } => {
+            let action = match intrinsic {
+                IntrinsicVerb::Box => {
+                    "`verb box[T](dat value: T) -> Result[Boxed[T], E]` with the effect \
+                     `allocation`, where `E` is an enum whose one variant is `AllocationFailure`"
+                }
+            };
+            format!(
+                "the language performs the intrinsic `{}` as {action}; {part} of this \
+                 declaration say otherwise",
+                intrinsic.name()
+            )
+        }
     }
 }
 

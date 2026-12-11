@@ -4,6 +4,7 @@ use crate::ast::{TypeName, VerbDecl};
 
 use super::errors::unsupported;
 use super::expression::SharedExpressionProvider;
+use super::external_callees::ExternalCallee;
 use super::parameter_metadata::CalleeParameters;
 use super::{
     BackendBlockId, BackendContractError, BackendLayoutProvider, BackendPassingMode,
@@ -23,7 +24,7 @@ pub(crate) fn lower_shared_verb(
     performance_symbols: &BTreeMap<(String, String), SymbolIdentity>,
     parameter_modes: &BTreeMap<String, Vec<BackendPassingMode>>,
     callee_parameters: &CalleeParameters,
-    external_symbols: &BTreeMap<String, SymbolIdentity>,
+    external_callees: &BTreeMap<String, ExternalCallee>,
     bindings: Option<&BackendSymbolBindings>,
     dispatch: &super::dynamic_dispatch::DynamicDispatch,
 ) -> Result<super::BackendFunction, BackendContractError> {
@@ -40,7 +41,7 @@ pub(crate) fn lower_shared_verb(
         parameter_modes,
         callee_parameters,
         performance_symbols,
-        external_symbols,
+        external_callees,
         bindings,
         dispatch,
         schedule.verb(&verb.name, verb.span),
@@ -57,11 +58,6 @@ pub(crate) fn lower_shared_verb(
             lower_verb_with_expressions(namespace, verb, layouts, &mut provider, BackendBlockId(0))
         }
     }?;
-    if let Some(entry) = function.blocks.first_mut() {
-        let mut prologue = provider.prologue();
-        prologue.append(&mut entry.instructions);
-        entry.instructions = prologue;
-    }
     assign_cleanup(&mut function, verb, cleanup_plans);
     function.validate()?;
     Ok(function)

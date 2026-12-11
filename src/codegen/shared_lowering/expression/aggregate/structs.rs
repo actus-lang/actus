@@ -1,7 +1,7 @@
 use crate::ast::{Expr, StructFieldInit, TypeName};
 use crate::codegen::{
-    BackendAggregateField, BackendContractError, BackendExpressionProvider, BackendInstruction,
-    BackendValueId, BackendValueType,
+    BackendAggregateField, BackendContractError, BackendExpressionProvider, BackendFieldLayout,
+    BackendInstruction, BackendValueId, BackendValueType,
 };
 use crate::lexer::SourceSpan;
 
@@ -83,25 +83,33 @@ fn lower_field(
     field: &StructFieldInit,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<BackendAggregateField, BackendContractError> {
-    let metadata = provider.layouts.field_for(type_name, &field.name).ok_or_else(|| {
+    let slot = provider.layouts.field_for(type_name, &field.name).ok_or_else(|| {
         unsupported(field.span, format!("aggregate field `{}` has no neutral layout", field.name))
     })?;
-    let (ty, value_type) = super::super::super::scalar_types::slot_types(
-        provider.layouts,
-        &metadata.ty,
-        metadata.indirect,
-    )
-    .ok_or_else(|| unsupported(field.span, "aggregate field type has no neutral layout"))?;
-    let value = provider.lower_expression(&field.value, instructions)?;
-    if metadata.indirect {
-        own_observed_block(provider, &field.value, value, field.span, instructions)?;
+    lower_slot(provider, &slot, &field.value, instructions)
+}
+
+/// The part that `value` is of the value whose field `slot` it is written for.
+pub(in crate::codegen::shared_lowering::expression) fn lower_slot(
+    provider: &mut SharedExpressionProvider<'_>,
+    slot: &BackendFieldLayout,
+    value: &Expr,
+    instructions: &mut Vec<BackendInstruction>,
+) -> Result<BackendAggregateField, BackendContractError> {
+    let span = expression_span(value);
+    let (ty, value_type) =
+        super::super::super::scalar_types::slot_types(provider.layouts, &slot.ty, slot.indirect)
+            .ok_or_else(|| unsupported(span, "aggregate field type has no neutral layout"))?;
+    let made = provider.lower_expression(value, instructions)?;
+    if slot.indirect {
+        own_observed_block(provider, value, made, span, instructions)?;
     }
     let value = super::super::state::coerce_value_to_type(
         provider,
-        value,
+        made,
         Some(value_type),
-        field.span,
+        span,
         instructions,
     )?;
-    Ok(BackendAggregateField { offset: metadata.offset, layout: metadata.layout, value, ty })
+    Ok(BackendAggregateField { offset: slot.offset, layout: slot.layout, value, ty })
 }

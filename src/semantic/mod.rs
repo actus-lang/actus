@@ -1,6 +1,8 @@
 mod analyzer;
 mod array_capacity;
 mod borrowing;
+mod boxed;
+mod boxed_views;
 mod calls;
 mod cleanup;
 mod conditional_origins;
@@ -21,6 +23,7 @@ mod generated_locals;
 mod generics;
 mod history;
 mod intrinsic_arguments;
+mod intrinsic_verbs;
 mod intrinsics;
 mod loans;
 mod methods;
@@ -60,17 +63,18 @@ pub(crate) use analyzer::{
 };
 pub(crate) use calls::{parse_type_name_key, print_uses_label};
 pub use cleanup::{
-    CleanupAction, LoopExitKind, LoopUnwindPlan, PlaceReplacement, ReplacedPlace, ScopeCleanup,
-    TemporaryRelease, UnwindPlan, VerbCleanup,
+    BoxCall, CleanupAction, LoopExitKind, LoopUnwindPlan, PlaceReplacement, ReplacedPlace,
+    ScopeCleanup, TemporaryRelease, UnwindPlan, VerbCleanup,
 };
 use distinct_places::assert_distinct_places;
 pub(crate) use dotted_calls::{dotted_call_reached_analysis, report_dotted_calls};
 pub use errors::{
-    ArenaHolderError, ArrayCopyError, BranchConstruct, ConsoleFormRewrite, ConstantError,
-    DottedCallRewrite, DuplicatePerformance, EndlessInstances, EscapingFieldView, FreshViewOwner,
-    LocalArenaEscape, OversizedValue, PackLayoutError, RealtimeError, RoleMethodError,
-    ScalarViewTypeError, SemanticError, SemanticErrorKind, UnhandledCarrier, UnhandledValue,
-    UnusedBinding, ValueFieldMove, ZeroedElementsError,
+    ArenaHolderError, ArrayCopyError, BoxedFormError, BranchConstruct, ConsoleFormRewrite,
+    ConstantError, DottedCallRewrite, DuplicatePerformance, EndlessInstances, EscapingFieldView,
+    FreshViewOwner, IntrinsicDeclarationError, LocalArenaEscape, OversizedValue, PackLayoutError,
+    RealtimeError, RoleMethodError, ScalarViewTypeError, SemanticError, SemanticErrorKind,
+    UnhandledCarrier, UnhandledValue, UnusedBinding, ValueFieldMove, ZeroedElementsError,
+    ZeroedPart,
 };
 pub use facts::{
     BindingFact, DeclarationFact, FactsUnavailable, IndexedTypeFact, PackFact, PackFieldFact,

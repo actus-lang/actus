@@ -22,7 +22,7 @@ impl Analyzer {
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
         let Some(struct_name) =
-            self.expression_struct_type(object).or_else(|| self.expression_pack_type(object))
+            self.place_struct_type(object).or_else(|| self.place_pack_type(object))
         else {
             return Err(SemanticError {
                 kind: SemanticErrorKind::UnknownStructField {

@@ -15,7 +15,7 @@ pub(super) fn lower_array_element(
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<BackendValueId, BackendContractError> {
-    let base = provider.lower_expression(collection, instructions)?;
+    let base = super::fields::lower_object(provider, collection, span, instructions)?;
     if provider.nominal_type(base).is_some_and(|type_name| type_name.name == "Buffer") {
         return super::super::buffer::lower_buffer_element_from_base(
             provider,
@@ -59,7 +59,7 @@ pub(super) fn lower_array_element_assignment(
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<(), BackendContractError> {
-    let base_value = provider.lower_expression(collection, instructions)?;
+    let base_value = super::fields::lower_object(provider, collection, span, instructions)?;
     if provider.nominal_type(base_value).is_some_and(|type_name| type_name.name == "Buffer") {
         return super::super::buffer::lower_buffer_element_assignment_from_base(
             provider,
@@ -147,7 +147,7 @@ pub(super) fn lower_array_element_location(
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<ArrayElementLocation, BackendContractError> {
-    let base = provider.lower_expression(collection, instructions)?;
+    let base = super::fields::lower_object(provider, collection, span, instructions)?;
     let index = provider.lower_expression(index, instructions)?;
     lower_array_element_location_from_values(provider, base, index, span, instructions)
 }

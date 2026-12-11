@@ -14,7 +14,7 @@ use super::completion_scope::CompletionScope;
 use super::position::{LineIndex, LspPosition};
 use super::sibling_declarations::sibling_programs;
 use super::uri::file_uri_to_path;
-use crate::ast::{EnumPayload, Program, Stmt, TopLevelDecl};
+use crate::ast::{EnumPayload, Program, Stmt, TopLevelDecl, TypeName};
 use crate::project_check::OpenSources;
 
 /// The name written before a dot, and where it starts.
@@ -201,10 +201,10 @@ fn enum_variants(programs: &[Program], name: &str) -> Option<Vec<Value>> {
 fn binding_type(scope: &CompletionScope, offset: usize, name: &str) -> Option<String> {
     let declared = scope.enclosing_verb(offset).and_then(|verb| {
         let parameter = verb.params.iter().find(|param| param.name == name);
-        parameter.map(|param| param.ty.name.clone()).or_else(|| {
+        parameter.map(|param| place_type(&param.ty)).or_else(|| {
             verb.body.statements.iter().find_map(|statement| match statement {
                 Stmt::OwnerDecl { name: declared, ty, resolved_type, .. } if declared == name => {
-                    resolved_type.as_ref().map(|ty| ty.name.clone()).or_else(|| ty.clone())
+                    resolved_type.as_ref().map(place_type).or_else(|| ty.clone())
                 }
                 _ => None,
             })
@@ -217,11 +217,17 @@ fn binding_type(scope: &CompletionScope, offset: usize, name: &str) -> Option<St
             .iter()
             .rev()
             .find(|binding| binding.name == name)
-            .map(|binding| binding.type_name.clone())
+            .map(|binding| binding.place_type.clone())
     };
     let type_name = declared.or_else(recorded)?;
     let base = type_name.split('[').next().unwrap_or(&type_name).trim();
     (!base.is_empty() && base != "inferred").then(|| base.to_owned())
+}
+
+/// The name of the type whose members a place of `type_name` offers: a box
+/// offers those of its contents (REQ-STD-0020).
+fn place_type(type_name: &TypeName) -> String {
+    type_name.boxed_contents().unwrap_or(type_name).name.clone()
 }
 
 fn field_type(programs: &[Program], struct_name: &str, field: &str) -> Option<String> {
@@ -234,7 +240,7 @@ fn field_type(programs: &[Program], struct_name: &str, field: &str) -> Option<St
             .fields
             .iter()
             .find(|candidate| candidate.name == field)
-            .map(|candidate| candidate.ty.name.clone())
+            .map(|candidate| place_type(&candidate.ty))
     })
 }
 

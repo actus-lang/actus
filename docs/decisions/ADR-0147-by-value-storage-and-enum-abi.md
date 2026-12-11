@@ -107,6 +107,14 @@ target-independent upper bound in which every pointer-sized part counts
 8 bytes, so the same program is rejected on every target. The diagnostic is
 placed at the spelling of the type.
 
+2026-12-10, amendment of REQ-TYPE-0031: declaring a struct is not storage. A
+declaration says what a value of the struct would hold, and no participant
+exists yet, so a struct with a field of 64 KiB or more is accepted; only such
+a struct can be boxed. Holding a value of it is storage: the rule applies
+where a verb would hold the value in its frame (a binding, a parameter, a
+return value, a literal, and a type argument, an element or a payload of a
+value held there), and not to the contents of a `Boxed[T]`.
+
 [REQ-DIAG-0025] The message of `E1161` names the type, the size bound in
 bytes, and the owners that hold data that large: `Boxed[T]`, `Region[T]` and
 `Buffer`.
@@ -183,6 +191,14 @@ compiler runs on, so a program for a 32-bit target read the payload of
 `Result[Region[T], RegionError]` four bytes after the place where a bridge of
 the target writes it.
 
+2026-12-11, on REQ-CG-0032: an `Option[abs T]` is one pointer, the address that
+the view is, for every `T` but a `Buffer` (REQ-CG-0045). It had a second form,
+with the value itself, for a `T` of two words or more that a C function
+returned, and a program that received one as a parameter did not build. A C function that makes its value itself has
+no place to point at. The components of a path are such values, so `std::path`
+returns `Option[PathComponent]`: the component is a value, and it is its field
+`source` that observes the path.
+
 2026-12-11, on REQ-CG-0032: two values that a verb returns on different paths
 are two participants, and only one of them leaves the verb. The Cranelift back end
 built every enum value of the returned type in the caller's result slot, so the
@@ -206,7 +222,8 @@ Newly rejected with `E1161` (each was accepted by `check`; on freestanding
 targets most already failed to build, without a code):
 
 ```actus
-struct L { erg a: Int, erg pad: Array[u8, 70000], }   // at the field type
+struct L { a: Int, pad: Array[u8, 70000], }            // accepted: a declaration is not storage
+erg x = L { a: 1, pad: Array[u8, 70000](), };          // at the literal, held in the frame
 verb make() -> L { .. }                                // at the return type
 verb eat(dat l: L) { .. }                              // at the parameter type
 erg x = Option[Array[u8, 70000]].None;                 // at the type argument
@@ -220,9 +237,9 @@ rejected by the same rule.
 Bug #256 is closed by this rule rather than by a fix of its own: the program
 that leaks, a large struct literal read as a temporary through a field
 (`return L { a: 1, pad: Array[u8, 70000](), }.a;`), becomes a compile-time
-error, `E1161` at the field type of `L`, and no block exists to leak.
+error, `E1161` at the literal, and no block exists to leak.
 
-Newly accepted: programs that use `Boxed[T]`.
+Newly accepted: programs that use `Boxed[T]` (see the section of 2026-12-10).
 
 REQ-CG-0032 and REQ-FFI-0001 change no check result; region and volatile
 reads stop allocating.
@@ -279,3 +296,132 @@ added.
   let a large one overflow it; Zig does the same and passes allocators
   explicitly. The reason here is the model: a hidden block is a participant
   without a role.
+
+## 2026-12-10: `Boxed[T]` and the verb `box`
+
+Step 2 settles the spelling that REQ-STD-0019 left open and the rules of the
+owner. The spelling was approved by the maintainer on 2026-12-10.
+
+### Who takes part
+
+The block that holds a large value is a participant of its own. `Boxed[T]` is
+its owner, so the reader sees it: it has a role, a state, an effect and a
+release. The contents are not a second owner beside it. They take part in
+actions through the role of the box, as the fields of a struct do through
+theirs.
+
+```actus
+import { open std::boxed, };
+
+struct Fabric { cells: Array[u8, 70000], count: Int, }
+
+meta effect("allocation")
+verb make() -> Result[Boxed[Fabric], BoxedError] {
+    return box(value: dat Fabric { cells: Array[u8, 70000](), count: 0, });
+}
+```
+
+| action | the box before | after | the contents |
+| --- | --- | --- | --- |
+| `erg b = make()?;` | does not exist | active, mutable | active, owned by the box |
+| `look(fabric: abs b)`, `fabric: Fabric` | active | active (frozen during the call) | observed |
+| `fill(fabric: ins b)`, `fabric: Fabric` | active | active (suspended during the call) | lent |
+| `b.count = 4;` | active | active | changed in place |
+| `finish(fabric: dat b)`, `fabric: Boxed[Fabric]` | active | moved | handed over with the box |
+| `erg t = b.title;` (an owner field) | active | partly moved | the field is moved out |
+| the end of the scope | active | ended | ended, then the block is freed |
+
+Building is an action, so its name is a verb: `box`, beside the type `Boxed`,
+which names the state the action leaves. One constructor is enough, because
+the argument says what the block holds: a struct literal, or an array
+constructor for a zeroed array. Its argument has the role `dat`: the value and
+the owners inside it are handed over to the block. Only the language can write
+a value into a block that no frame held, so `std::boxed` declares `box` as an
+intrinsic, `meta intrinsic("box")`, and the language performs it (ADR-0134).
+
+The argument must be written in the call. A value that a binding or a call
+already holds has a frame, and moving it into a block would be the copy
+through a frame that REQ-STD-0019 forbids.
+
+### Rules
+
+[REQ-STD-0020] The contents of a box take part in an action through the role
+of the box. `b.field` and `b[i]` read and assign the contents like those of a
+struct or array owner. At a call of a verb or a role method whose parameter
+is declared with the type `T`, `abs b` observes the contents and `ins b` lends
+them; a parameter of the type `Boxed[T]` takes the box, and an `ins` parameter
+of it takes the place that holds the box, so the box the callee leaves there
+is the caller's. Freezing and suspension are states of the box. The same
+holds wherever an action observes or borrows the contents:
+
+- a `for` loop over a box of an array runs over the index space of the array;
+- where a view of `T` is taken, `ref b` observes the contents: an `abs` binding
+  (`abs page: Page = ref b`), an `abs` result, and an `abs` field or payload.
+  The view freezes the box, which owns what it observes;
+- a bare type parameter takes the box, and is inferred as `Boxed[T]`, never as
+  `T`; a parameter of a type that applies type parameters (`abs s: Store[T]`)
+  takes the contents, and the parameters are inferred from them;
+- an `abs dynamic` parameter takes a box that performs the role or whose
+  contents do;
+- a box satisfies the bound `T: Role` when its type performs the role, or when
+  its contents do and no method of the role takes its receiver as an owner
+  (`erg` or `dat`): the contents of a box are never handed over
+  (REQ-STD-0021). Any other box is `E1054`.
+
+[REQ-STD-0021] A box has no state in which its contents have another owner or
+none, so the forms that would make one are rejected: `copy` of a box
+(`E1021`, and `E1146` for `meta copy`); its contents given to a `dat T` or
+`erg T` parameter (`E1025`); a view as its type argument, `Boxed[abs T]`
+(`E1165`); a type that holds itself through a box (`E1044`), whose release
+would have no static depth; and an array constructor whose zeroed elements
+would hold a box without a block (`E1166`). An `Option` of a box in a zeroed
+element is `None` (REQ-TYPE-0033). In a generic verb the elements may be values
+of a type parameter; a call that gives a type that holds a box for a parameter
+whose values the verb zeroes, itself or through the verbs it calls, is `E1166`
+at that type.
+
+[REQ-STD-0022] When no block can be allocated, `box` returns
+`Err(BoxedError.AllocationFailure)` and never traps. Each owner that was
+handed over for a part of the value is released once on that path, in the
+reverse declaration order of the fields that would have held it. The value
+itself was never built, so its own drop contract does not run.
+
+[REQ-STD-0023] An owner field of the contents moves out of a box by the rules
+of a partly moved struct owner: until it is assigned again the box cannot be
+observed, lent or handed over as a whole, and the end of the box releases the
+remaining fields and the block.
+
+[REQ-STD-0024] On a freestanding target the block comes from the target
+support. A target support without an allocator answers every request with the
+error of REQ-STD-0022.
+
+[REQ-STD-0025] The release of a box is its last action and is fixed: it ends the
+contents and frees the block (REQ-STD-0018). A drop contract for `Boxed[T]` is
+rejected (`E1169`); a contract for `T` runs when the contents end.
+
+[REQ-CG-0046] A release reaches a box inside another owner through the box's
+pointer. When a variant of an enum owns the box, the pointer is read and
+followed only under the test of that variant, and no other run-time state
+decides whether a release runs (REQ-CLEAN-0024).
+
+### What follows
+
+- The argument of `box` that is not a struct literal or an array constructor is
+  `E1164`. A pack literal is one scalar, not parts, and is rejected too.
+- A literal, or a variant of an enum, that is written for a field is a part of
+  the value and is written into the block with it, whatever its size. Only the
+  owners it receives are handed over. Without a block it was never built, so
+  its drop contract does not run, like that of the value itself.
+- The effect is on the signature of `box`, so `E1125` in `meta realtime` and
+  `E1121` for an under-declared caller need no inference (ADR-0091).
+- The type is found by identity, and the verb by its declaration as an
+  intrinsic. A program that declares a type `Boxed` or a verb `box` of its own
+  keeps it; the standard owner may take part in the same program, where
+  the name is the type that the program declares (REQ-TYPE-0026).
+- Linked data (`struct Node { erg next: Option[Boxed[Node]], }`) is a separate
+  language feature with its own ADR.
+
+Other languages give such an owner reference types and an implicit
+dereference. Here nothing is dereferenced: the action names the participant
+and its role, and the parameter's type says whether the action is about the
+contents or about the box.

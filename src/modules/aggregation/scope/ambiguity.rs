@@ -21,7 +21,7 @@ pub(super) fn offers<'a>(
     name: &str,
 ) -> bool {
     declarations.any(|declaration| {
-        !matches!(declaration, TopLevelDecl::ExternalVerb(_))
+        !matches!(declaration, TopLevelDecl::ExternalVerb(verb) if verb.intrinsic().is_none())
             && export_identity(declaration).is_some_and(|(kind, found)| {
                 found == name
                     && matches!(kind, "verb" | "const" | "struct" | "enum" | "pack" | "role")

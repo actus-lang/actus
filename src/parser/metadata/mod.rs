@@ -6,6 +6,7 @@ mod dispatch;
 mod duplicates;
 mod effect;
 mod fault;
+mod intrinsic;
 mod limitless;
 mod must_use;
 mod realtime;

@@ -101,12 +101,13 @@ fn declaration_hover(
     }
     let namespace = qualifier_before(tokens, span);
     // A name written after a module is that module's declaration, never a
-    // declaration of the file that has the same name.
+    // declaration of the file that has the same name. A declaration of the
+    // file is what its name means there, also when the language has the name.
     let after_module = namespace.as_deref().is_some_and(|namespace| {
         super::super::definition_imports::is_import_binding(program, namespace)
     });
     let local = || (!after_module).then(|| local_info(source, program, name, offset)).flatten();
-    let mut info = match intrinsic_info(name).or_else(local) {
+    let mut info = match local().or_else(|| intrinsic_info(name)) {
         Some(info) => info,
         None => {
             let mut offers =
@@ -198,14 +199,13 @@ fn semantic_binding_info(
         .enumerate()
         .filter(|(_, binding)| binding.name == name && binding.span.start <= offset)
         .max_by_key(|(_, binding)| binding.span.start)?;
-    let type_name = model
-        .binding_type_names
-        .get(&index)
-        .map(format_type_name)
-        .or_else(|| binding.ty.map(|ty| ty.spec().name.to_owned()))?;
+    let bound = model.binding_type_names.get(&index);
+    let type_name =
+        bound.map(format_type_name).or_else(|| binding.ty.map(|ty| ty.spec().name.to_owned()))?;
     let identifier =
         super::tokens::identifier_span(source, binding.span, name).unwrap_or(binding.span);
-    let documentation = indexed_type_documentation(&type_name);
+    let documentation =
+        bound.and_then(box_documentation).or_else(|| indexed_type_documentation(&type_name));
     Some(SymbolInfo {
         signature: format!(
             "{} {name}: {type_name} [ownership: {}; access: {}]",
@@ -216,6 +216,14 @@ fn semantic_binding_info(
         span: identifier,
         documentation,
     })
+}
+
+/// What a binding of the standard owner `Boxed[T]` holds (REQ-STD-0020).
+fn box_documentation(type_name: &crate::ast::TypeName) -> Option<String> {
+    let contents = format_type_name(type_name.boxed_contents()?);
+    Some(format!(
+        "Compiler facts: owns a block that holds one `{contents}`; its fields and elements are those of `{contents}`; the block is freed when the owner ends."
+    ))
 }
 
 fn indexed_type_documentation(type_name: &str) -> Option<String> {
@@ -297,6 +305,10 @@ fn intrinsic_info(name: &str) -> Option<SymbolInfo> {
         "println" => (
             "println(string: String | int: Int | byte: u8 | bool: Bool | buffer: Buffer) -> Result[Int, IoError]",
             "Writes one typed value and a line ending; formatted integer and boolean forms are also supported.",
+        ),
+        "Boxed" => (
+            "Boxed[T]",
+            "The owner of one value of `T` in a block of its own (`std::boxed`). `box(value: dat T { .. })` builds it; `abs` observes the contents, `ins` lends them and `dat` hands over the box. Its release ends the contents and frees the block.",
         ),
         "copy" => (
             "copy(abs value: scalar) -> scalar",

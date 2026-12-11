@@ -103,7 +103,7 @@ impl Sizes<'_> {
         if views_buffer(type_name) {
             return Size::HEADER;
         }
-        if type_name.reference_role.is_some() {
+        if type_name.reference_role.is_some() || type_name.boxed_contents().is_some() {
             return Size::POINTER;
         }
         let key = identity_key(type_name);

@@ -191,6 +191,7 @@ fn instruction_result(instruction: &BackendInstruction) -> Option<BackendValueId
         | BackendInstruction::AggregateConstruct { result, .. }
         | BackendInstruction::AggregateCopy { result, .. }
         | BackendInstruction::AggregateFieldLoad { result, .. }
+        | BackendInstruction::AggregateFieldLoadWhen { result, .. }
         | BackendInstruction::PackedFieldLoad { result, .. }
         | BackendInstruction::ArrayElementLoad { result, .. }
         | BackendInstruction::ScalarLoanLoad { result, .. }

@@ -33,6 +33,8 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
         let Some(type_name) = self.nominal_type(value) else {
             return Err(unsupported(span, "array loop collection has no nominal type"));
         };
+        // A box of an array has the index space of its contents.
+        let type_name = type_name.boxed_contents().unwrap_or(type_name);
         if type_name.name != "Array" || type_name.arguments.len() != 2 {
             return Err(unsupported(span, "array loop requires a fixed array collection"));
         }
@@ -132,6 +134,10 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
 
     fn snapshot_bindings(&self) -> std::collections::BTreeMap<String, BackendValueId> {
         state::snapshot_bindings(self)
+    }
+
+    fn entry_prologue(&mut self) -> Vec<BackendInstruction> {
+        self.prologue()
     }
 
     fn append_parameter_writebacks(&self, instructions: &mut Vec<BackendInstruction>) {

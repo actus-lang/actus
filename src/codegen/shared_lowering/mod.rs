@@ -9,6 +9,7 @@ mod enum_payload;
 mod errors;
 mod exits;
 mod expression;
+mod external_callees;
 mod functions;
 mod layout;
 mod orchestration;
