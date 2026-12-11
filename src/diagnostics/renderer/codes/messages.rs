@@ -1,4 +1,6 @@
-use crate::semantic::{BranchConstruct, RealtimeError, RoleMethodError, SemanticErrorKind};
+use crate::semantic::{
+    ArrayCopyError, BranchConstruct, RealtimeError, RoleMethodError, SemanticErrorKind,
+};
 
 use super::extended;
 
@@ -50,6 +52,31 @@ fn loop_iteration_message(kind: &SemanticErrorKind) -> Option<String> {
     ))
 }
 
+fn array_copy_message(error: &ArrayCopyError) -> String {
+    match error {
+        ArrayCopyError::UseAfterMove { name, element, in_turn_before } => {
+            let (moved, inside) = match in_turn_before {
+                true => (
+                    format!("use of binding `{name}` moved in a previous loop iteration"),
+                    ", or declare the array inside the loop",
+                ),
+                false => (format!("use of moved binding `{name}`"), ""),
+            };
+            let when = element.as_ref().map_or_else(String::new, |element| {
+                format!(" once `{element}` is declared `meta copy`")
+            });
+            format!(
+                "{moved}: an array moves where it is stored or given away; store a copy with \
+                 `copy(value: abs {name})`{when}{inside}"
+            )
+        }
+        ArrayCopyError::Elements { element } => format!(
+            "invalid `value` argument in intrinsic `copy`: the elements of the array, of the type \
+             `{element}`, cannot be copied"
+        ),
+    }
+}
+
 fn ownership_core_message(kind: &SemanticErrorKind) -> Option<String> {
     Some(match kind {
         SemanticErrorKind::DuplicateBinding { name } => format!("duplicate binding `{name}`"),
@@ -66,6 +93,7 @@ fn ownership_core_message(kind: &SemanticErrorKind) -> Option<String> {
              the next iteration, so leave the loop with `break` or `return` after it or declare \
              the value inside the loop"
         ),
+        SemanticErrorKind::ArrayCopy(error) => array_copy_message(error),
         SemanticErrorKind::UseAfterDrop { name } => format!("use of dropped binding `{name}`"),
         SemanticErrorKind::DoubleDrop { name } => format!("binding `{name}` was dropped twice"),
         SemanticErrorKind::DropBorrow { name } => format!("cannot drop borrow `{name}` directly"),

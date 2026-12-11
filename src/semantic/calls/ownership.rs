@@ -167,7 +167,7 @@ impl Analyzer {
         if self.binding_is_scalar(index) {
             return Ok(());
         }
-        self.update_dat_ownership(index, name, span, cause)
+        self.update_dat_ownership(index, span, cause)
     }
 
     /// REQ-OWN-0006, REQ-OWN-0025: a `dat` argument moves its source to exactly one destination.
@@ -175,7 +175,6 @@ impl Analyzer {
     fn update_dat_ownership(
         &mut self,
         index: usize,
-        name: &str,
         span: SourceSpan,
         cause: OwnershipCause,
     ) -> Result<(), SemanticError> {
@@ -191,10 +190,7 @@ impl Analyzer {
             OwnershipState::PartiallyMoved { .. }
             | OwnershipState::Moved
             | OwnershipState::Dropped => {
-                return Err(SemanticError {
-                    kind: SemanticErrorKind::UseAfterMove { name: name.to_owned() },
-                    span,
-                });
+                return Err(SemanticError { kind: self.use_after_move(index), span });
             }
         }
         Ok(())
@@ -263,12 +259,9 @@ impl Analyzer {
                 Ok(())
             }
             OwnershipState::PartiallyMoved { fields } => {
-                self.append_struct_field_move(index, name, fields, field_path, span, cause)
+                self.append_struct_field_move(index, fields, field_path, span, cause)
             }
-            OwnershipState::Moved => Err(SemanticError {
-                kind: SemanticErrorKind::UseAfterMove { name: name.to_owned() },
-                span,
-            }),
+            OwnershipState::Moved => Err(SemanticError { kind: self.use_after_move(index), span }),
             OwnershipState::Dropped => Err(SemanticError {
                 kind: SemanticErrorKind::UseAfterDrop { name: name.to_owned() },
                 span,
@@ -279,17 +272,13 @@ impl Analyzer {
     fn append_struct_field_move(
         &mut self,
         index: usize,
-        name: &str,
         fields: Vec<String>,
         field_path: String,
         span: SourceSpan,
         cause: OwnershipCause,
     ) -> Result<(), SemanticError> {
         if fields.iter().any(|moved| paths_overlap(moved, &field_path)) {
-            return Err(SemanticError {
-                kind: SemanticErrorKind::UseAfterMove { name: name.to_owned() },
-                span,
-            });
+            return Err(SemanticError { kind: self.use_after_move(index), span });
         }
         let mut updated = fields;
         updated.push(field_path);

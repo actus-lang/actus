@@ -141,7 +141,7 @@ impl Analyzer {
                         found: describe_ownership(&binding.ownership).to_owned(),
                     }
                 } else {
-                    SemanticErrorKind::MovedInPreviousIteration { name }
+                    self.moved_in_previous_iteration(index)
                 };
                 return Err(SemanticError { kind, span });
             }

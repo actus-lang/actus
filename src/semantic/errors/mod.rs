@@ -1,4 +1,5 @@
 mod arena_holder;
+mod array_copy;
 mod branch_join;
 mod console_form;
 mod constant;
@@ -19,6 +20,7 @@ mod unhandled_value;
 mod value_field_move;
 
 pub use arena_holder::ArenaHolderError;
+pub use array_copy::ArrayCopyError;
 pub use branch_join::{BranchConstruct, describe_branch_state, describe_ownership};
 pub use console_form::ConsoleFormRewrite;
 pub use constant::ConstantError;

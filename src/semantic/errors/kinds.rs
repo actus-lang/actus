@@ -22,6 +22,7 @@ pub enum SemanticErrorKind {
     MovedInPreviousIteration {
         name: String,
     },
+    ArrayCopy(Box<super::ArrayCopyError>), // An array that is used as if it were copied.
     UseAfterDrop {
         name: String,
     },
@@ -490,9 +491,7 @@ pub enum SemanticErrorKind {
     ArenaHolder(ArenaHolderError),
     Realtime(RealtimeError), // A verb that violates a `realtime` guarantee.
     RoleMethod(RoleMethodError), // A role method whose contract differs from its declaration.
-    /// A constant declaration or a constant-evaluated expression that is
-    /// rejected.
-    Constant(ConstantError),
+    Constant(ConstantError), // A rejected constant declaration or constant expression.
     InvalidSerializationContract {
         contract: String,
         reason: String,

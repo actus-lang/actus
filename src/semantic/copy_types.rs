@@ -2,7 +2,7 @@ use crate::ast::{EnumDef, EnumPayload, PackDecl, StructDef, StructFieldRole, Typ
 use crate::lexer::SourceSpan;
 
 use super::analyzer::Analyzer;
-use super::errors::{SemanticError, SemanticErrorKind};
+use super::errors::{ArrayCopyError, SemanticError, SemanticErrorKind};
 
 /// One field of a struct or one payload of an enum variant under `meta copy`.
 struct CopyField<'a> {
@@ -27,6 +27,56 @@ impl Analyzer {
             return type_name.arguments.first().is_some_and(|element| self.type_is_copy(element));
         }
         self.named_type_is_copy_operand(name)
+    }
+
+    /// The error of a use of the binding `index` after its value moved. An array was copied if the
+    /// program had written so (REQ-OWN-0035).
+    pub(in crate::semantic) fn use_after_move(&self, index: usize) -> SemanticErrorKind {
+        let name = self.model.bindings[index].name.clone();
+        match self.uncopied_element(index) {
+            Some(element) => SemanticErrorKind::ArrayCopy(Box::new(ArrayCopyError::UseAfterMove {
+                name,
+                element,
+                in_turn_before: false,
+            })),
+            None => SemanticErrorKind::UseAfterMove { name },
+        }
+    }
+
+    /// [`Analyzer::use_after_move`] of a value that a turn of a loop moves again.
+    pub(in crate::semantic) fn moved_in_previous_iteration(
+        &self,
+        index: usize,
+    ) -> SemanticErrorKind {
+        let name = self.model.bindings[index].name.clone();
+        match self.uncopied_element(index) {
+            Some(element) => SemanticErrorKind::ArrayCopy(Box::new(ArrayCopyError::UseAfterMove {
+                name,
+                element,
+                in_turn_before: true,
+            })),
+            None => SemanticErrorKind::MovedInPreviousIteration { name },
+        }
+    }
+
+    /// For a binding of an array that can be copied, what its elements lack for it: nothing when
+    /// they are copy types, and `meta copy` for a declared type that holds no resource. `None`
+    /// for any other binding.
+    fn uncopied_element(&self, index: usize) -> Option<Option<String>> {
+        let array = self.binding_type_names.get(&index)?;
+        let mut element = array.is_language_type("Array").then(|| array.arguments.first())??;
+        while element.is_language_type("Array") {
+            element = element.arguments.first()?;
+        }
+        if self.type_is_copy(element) {
+            return Some(None);
+        }
+        let name = element.name.as_str();
+        let declared = self.struct_types.contains_key(name)
+            || self.enum_types.contains_key(name)
+            || self.pack_types.contains_key(name);
+        let plain = declared && !self.type_holds_resource(element);
+        plain.then(|| Some(super::analyzer::canonical_type_name(element)))
     }
 
     /// Whether the named type is a scalar or a struct, enum or pack declared

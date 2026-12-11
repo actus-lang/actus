@@ -30,10 +30,9 @@ impl Analyzer {
             {
                 Ok(())
             }
-            OwnershipState::PartiallyMoved { .. } | OwnershipState::Moved => Err(SemanticError {
-                kind: SemanticErrorKind::UseAfterMove { name: name.clone() },
-                span,
-            }),
+            OwnershipState::PartiallyMoved { .. } | OwnershipState::Moved => {
+                Err(SemanticError { kind: self.use_after_move(index), span })
+            }
             OwnershipState::Dropped => Err(SemanticError {
                 kind: SemanticErrorKind::UseAfterDrop { name: name.clone() },
                 span,

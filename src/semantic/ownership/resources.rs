@@ -49,9 +49,9 @@ impl Analyzer {
     }
 
     /// Whether a value of this type moves out of its source when it is stored
-    /// or passed to an owner (ADR-0124): every struct, enum and pack, a
-    /// resource, and an array that holds one. A scalar is not moved here, and
-    /// a type parameter is judged for the worst case, a resource (ADR-0126).
+    /// or passed to an owner (ADR-0124): every struct, enum, pack and array,
+    /// and a resource. A scalar is not moved here, and a type parameter is
+    /// judged for the worst case, a resource (ADR-0126).
     /// REQ-OWN-0035, REQ-OWN-0037: an aggregate, a resource and a type parameter move out of their
     /// source when stored or passed.
     /// REQ-COPY-0008: whatever the spelling of its name.
@@ -64,7 +64,8 @@ impl Analyzer {
         }
         let name = type_name.name.as_str();
         let head = name.split('[').next().unwrap_or(name);
-        self.is_participant_parameter(head)
+        head == "Array"
+            || self.is_participant_parameter(head)
             || self.struct_types.contains_key(head)
             || self.enum_types.contains_key(head)
             || self.pack_types.contains_key(head)

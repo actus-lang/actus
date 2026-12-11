@@ -5,7 +5,7 @@ use crate::ast::{
 use crate::lexer::SourceSpan;
 
 use super::analyzer::Analyzer;
-use super::errors::{SemanticError, SemanticErrorKind};
+use super::errors::{ArrayCopyError, SemanticError, SemanticErrorKind};
 
 /// REQ-TYPE-0014, REQ-TYPE-0017: the intrinsic names `place`, `raw_slice` and `copy` and the
 /// console names `print`, `eprint`, `println`, `eprintln` and `flush` are reserved for every
@@ -310,13 +310,20 @@ impl Analyzer {
         let copyable = array_type.is_some()
             || type_name.as_deref().is_some_and(|name| self.named_type_is_copy_operand(name));
         if !copyable {
-            return Err(SemanticError {
-                kind: SemanticErrorKind::InvalidIntrinsicArgument {
+            let resolved = self.resolved_type_name(&argument.expression);
+            let array = resolved.filter(|resolved| resolved.is_language_type("Array"));
+            let element = array.and_then(|array| array.arguments.into_iter().next());
+            let kind = match element {
+                Some(element) => {
+                    let element = super::analyzer::canonical_type_name(&element);
+                    SemanticErrorKind::ArrayCopy(Box::new(ArrayCopyError::Elements { element }))
+                }
+                None => SemanticErrorKind::InvalidIntrinsicArgument {
                     callee: callee.to_owned(),
                     parameter: IntrinsicKind::Copy.spec().parameters[0].to_owned(),
                 },
-                span: expression_span(&argument.expression),
-            });
+            };
+            return Err(SemanticError { kind, span: expression_span(&argument.expression) });
         }
         // The copy has the type of its operand, including the type arguments
         // of a generic `meta copy` declaration.
