@@ -22,6 +22,31 @@ pub(crate) struct VerbSignature {
     pub(crate) identity: Option<crate::ast::DeclarationId>,
 }
 
+impl VerbSignature {
+    /// The signature of an action of the language that has the parameters
+    /// `params` and no declaration.
+    pub(in crate::semantic) fn of_action(
+        params: Vec<(String, Role, crate::ast::TypeName)>,
+    ) -> Self {
+        Self {
+            dynamic_params: vec![DispatchMode::Static; params.len()],
+            params,
+            return_type: None,
+            return_type_name: None,
+            return_access: None,
+            generic_parameters: Vec::new(),
+            external: false,
+            must_use: None,
+            effects: Vec::new(),
+            capabilities: Vec::new(),
+            deterministic: false,
+            realtime: false,
+            bounded: None,
+            identity: None,
+        }
+    }
+}
+
 pub(super) fn has_matching_named_signature(
     signature: Option<&VerbSignature>,
     arguments: &[Argument],

@@ -413,7 +413,7 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
     }
 
     fn call_produces_value(&self, callee: &str) -> bool {
-        self.return_types.get(callee).is_some_and(Option::is_some)
+        self.return_types.get(callee).map_or(callee == super::super::arena::PLACE, Option::is_some)
     }
 
     fn lower_array_element(

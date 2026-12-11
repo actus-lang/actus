@@ -30,7 +30,9 @@ verb main() -> Int {
 
 `arena` owns the bounded storage. `place` constructs the value inside that
 storage and returns an arena-backed value that can be used through normal
-field access. Placement does not make the arena an unbounded collection and
+field access. The value is handed over: a participant is written with `dat`,
+as in `place(arena: ins arena, value: dat node)`, and is moved by the call
+(REQ-OWN-0092). Placement does not make the arena an unbounded collection and
 does not turn the program into a garbage-collected runtime.
 
 A placement can also store a fixed aggregate:
