@@ -1,5 +1,5 @@
 use super::contract::unsupported;
-use super::try_exits::{exit_return, exit_return_error};
+use super::try_exits::{exit_return, exit_return_error, try_operand};
 use super::{
     BackendBlock, BackendBlockId, BackendBlockParameter, BackendContractError, BackendEdgeArgument,
     BackendExpressionProvider, BackendInstruction, BodyLowering,
@@ -144,7 +144,7 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
             fallthrough,
             mut instructions,
         } = context;
-        let source = self.provider.lower_expression(expression, &mut instructions)?;
+        let source = try_operand(self.provider, expression, &mut instructions)?;
         let condition = self.provider.lower_enum_variant_condition_value(
             source,
             "Ok",
@@ -206,7 +206,7 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
         span: crate::lexer::SourceSpan,
         mut instructions: Vec<BackendInstruction>,
     ) -> Result<BackendBlock, BackendContractError> {
-        let source = self.provider.lower_expression(expression, &mut instructions)?;
+        let source = try_operand(self.provider, expression, &mut instructions)?;
         let BackendValueType::Enum { layout } = self
             .provider
             .value_type(source)
@@ -295,7 +295,7 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
             mut instructions,
             target,
         } = context;
-        let source = self.provider.lower_expression(expression, &mut instructions)?;
+        let source = try_operand(self.provider, expression, &mut instructions)?;
         let condition = self.provider.lower_enum_variant_condition_value(
             source,
             "Ok",

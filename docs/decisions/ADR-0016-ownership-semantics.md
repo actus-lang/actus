@@ -277,3 +277,28 @@ takes a view in a branch, which keeps the owner frozen after the join as long
 as the holder lives (REQ-VIEW-0023), and an `abs` binding whose branches mix a
 fresh owner and a view (REQ-VIEW-0094, `E1061`). No program changes its check
 result.
+
+### 2026-12-10: `?` hands over the participant it is written after (bug #281)
+
+`erg page = r?;` is `case dat r { Result.Ok(v) => v, Result.Err(e) => return
+Result.Err(e), }` written as one action. Both ways out take the payload of
+`r`: on the `Ok` path the payload is what the statement goes on with, on the
+`Err` path it leaves the verb with the verb's result. Nothing is left in `r`,
+so `r` is active before the action and moved after it, as it is for `case dat`
+(REQ-OWN-0008). It stayed active, and the payload was released by its new
+owner and again by `r`.
+
+- [REQ-OWN-0093] A binding or a field that a `?` is written after is handed
+  over by the action: it moves as it does in `erg x = r;` and
+  `erg x = s.r;`, for every type that moves there. What cannot be moved there
+  is rejected with the same diagnostic: a participant that is only observed
+  or lent, an element of an array, a frozen owner.
+
+Newly rejected:
+
+- a use of `r` or `s.r` after `r?` or `s.r?`, also when the payload is a
+  scalar, because a `Result` moves (`E1005`);
+- `r?` of an `abs` parameter or a field of one (`E1019`, `E1010`), of an `ins`
+  parameter or a field of one (`E1082`), and of an array element (`E1010`).
+
+No program of the repository used one of these forms.

@@ -184,6 +184,8 @@ mod temporaries;
 mod temporary_holder_views;
 #[path = "semantic/try_arm_fields.rs"]
 mod try_arm_fields;
+#[path = "semantic/try_operands.rs"]
+mod try_operands;
 #[path = "semantic/try_positions.rs"]
 mod try_positions;
 #[path = "semantic/type_error_locations.rs"]

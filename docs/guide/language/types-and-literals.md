@@ -65,7 +65,9 @@ case result {
 ```
 
 The `?` operator can propagate a compatible `Result` error from a verb whose
-return type permits that error.
+return type permits that error. The action takes the payload, so a binding or
+a field that `?` is written after is handed over: in `erg page = r?;` the
+binding `r` is moved, as it is by `case dat r`.
 
 ## User-defined types
 

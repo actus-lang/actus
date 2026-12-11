@@ -97,6 +97,7 @@ const fn cause_label(cause: &OwnershipCause) -> &'static str {
         OwnershipCause::ElementAssignment => "element_assignment",
         OwnershipCause::FieldAssignment { .. } => "field_assignment",
         OwnershipCause::CaseSubject => "case_subject",
+        OwnershipCause::Try => "try",
         OwnershipCause::Return => "return",
         OwnershipCause::BlockValue => "block_value",
         OwnershipCause::FieldInitializer { .. } => "field_initializer",

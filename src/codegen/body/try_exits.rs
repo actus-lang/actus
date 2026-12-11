@@ -1,7 +1,22 @@
-//! The exits of a `?`: the path that leaves the verb with the operand's
-//! `Err`, and the path of `return e?;` that leaves it with the `Ok` value.
+//! The operand of a `?` and its exits: the path that leaves the verb with the
+//! operand's `Err`, and the path of `return e?;` that leaves it with the `Ok`
+//! value.
 
 use super::{BackendContractError, BackendExpressionProvider, BackendInstruction};
+use crate::ast::Expr;
+
+/// The `Result` that the operand `expression` of a `?` hands over, in storage
+/// that the owner it moved out of no longer writes or releases.
+/// REQ-OWN-0093, REQ-CG-0034, BUG-0281
+pub(super) fn try_operand<P: BackendExpressionProvider>(
+    provider: &mut P,
+    expression: &Expr,
+    instructions: &mut Vec<BackendInstruction>,
+) -> Result<super::BackendValueId, BackendContractError> {
+    let source = provider.lower_expression(expression, instructions)?;
+    let span = crate::parser::expression_span(expression);
+    provider.take_moved_value(expression, source, span, instructions)
+}
 
 /// The instructions of a path that leaves the verb with `value` at a `?`:
 /// the cleanup the analyzer planned for the exit at `exit` (the `?` itself,

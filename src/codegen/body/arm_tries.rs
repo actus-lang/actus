@@ -12,7 +12,7 @@
 //! not taken runs nothing.
 
 use super::lowering::{is_case_condition, is_structured_statement};
-use super::try_exits::exit_return_error;
+use super::try_exits::{exit_return_error, try_operand};
 use super::try_value::append_try_condition_branch;
 use super::{
     BackendBlock, BackendBlockId, BackendBlockParameter, BackendContractError, BackendEdgeArgument,
@@ -162,7 +162,7 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
         span: SourceSpan,
         owner: Option<(&str, Option<&str>)>,
     ) -> Result<(), BackendContractError> {
-        let source = self.provider.lower_expression(expression, &mut tail.instructions)?;
+        let source = try_operand(self.provider, expression, &mut tail.instructions)?;
         let condition = self.provider.lower_enum_variant_condition_value(
             source,
             "Ok",
