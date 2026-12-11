@@ -211,7 +211,7 @@ value reaches the merge from its last block.
 [REQ-TYPE-0010] What cannot return early from where it stands is rejected with
 `E1016` instead of being lowered: a `?` in an argument of a verb, a method or
 an intrinsic (an argument must be a place its role binds, with or without a
-`?`), in a `case` guard and in the index of an assigned element.
+`?`) and in a `case` guard.
 The fix is to bind the value first, `erg value = load()?;`.
 
 [REQ-CG-0008] The expression lowering no longer accepts a `?`: one that reached

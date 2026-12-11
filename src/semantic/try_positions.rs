@@ -4,10 +4,10 @@
 //! assignment, a `return` or an expression statement, possibly inside the arm
 //! of a conditional. Those get their early return with the cleanup the
 //! analyzer planned for them (ADR-0125). A `?` left anywhere else, in an
-//! argument of a verb, a method or an intrinsic, in a `case` guard or in the
-//! index of an assigned element, would not return early, so the program is
-//! rejected with `E1016` instead of being lowered wrongly. The fix is to bind
-//! the value first, `erg value = load()?;`, and use the binding.
+//! argument of a verb, a method or an intrinsic or in a `case` guard, would not
+//! return early, so the program is rejected with `E1016` instead of being
+//! lowered wrongly. The fix is to bind the value first, `erg value = load()?;`,
+//! and use the binding.
 
 use crate::ast::{Block, CaseBody, CaseBranch, Expr, IfBranch, Place, Program, Stmt, TopLevelDecl};
 use crate::lexer::SourceSpan;
@@ -77,14 +77,9 @@ fn root_try(value: &Expr) -> Option<(SourceSpan, String)> {
     }
 }
 
+/// A misplaced `?` in an index of the assigned place `place`.
 fn place_try(place: &Place) -> Option<(SourceSpan, String)> {
-    match place {
-        Place::Binding { .. } => None,
-        Place::Field { object, .. } => place_try(object),
-        Place::Index { target, index, .. } => {
-            place_try(target).or_else(|| expression_try(index, "the index of an assigned element"))
-        }
-    }
+    place.indexes().into_iter().find_map(|index| expression_try(index, "an expression"))
 }
 
 fn branch_try(branch: &IfBranch) -> Option<(SourceSpan, String)> {

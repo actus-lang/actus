@@ -405,6 +405,11 @@ part that uses the owner.
   on another. Both are `E1061`, as the same `if` in an `else` block is.
 - `erg x = if c { return 1; } else { return 2; };` hands `x` nothing, so
   nothing is released. It passed `check` and did not build.
+- The index of an assigned element is a part of the statement like any other
+  (REQ-CG-0038), so a `?` in it leaves before the place changes:
+  `a[load(n: 1)? + 1] = load(n: 2)?`. It was `E1016` when the value held no
+  `?`, and an index that only contains its `?` beside one that does passed
+  `check` and did not build.
 
-Newly accepted are the first, the second and the last; newly rejected are
+Newly accepted are all of them but the third; newly rejected are
 chains whose paths leave an owner in two states.

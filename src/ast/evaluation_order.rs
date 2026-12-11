@@ -326,10 +326,12 @@ fn statement_leaves(statement: &Stmt, in_loop: bool) -> bool {
     match statement {
         Stmt::Return { .. } => true,
         Stmt::Break { .. } | Stmt::Continue { .. } => !in_loop,
-        Stmt::OwnerDecl { initializer: value, .. }
-        | Stmt::Assignment { value, .. }
-        | Stmt::CompoundAssignment { value, .. }
-        | Stmt::Expression { expression: value, .. } => value.may_leave(),
+        Stmt::OwnerDecl { initializer: value, .. } | Stmt::Expression { expression: value, .. } => {
+            value.may_leave()
+        }
+        Stmt::Assignment { target, value, .. } | Stmt::CompoundAssignment { target, value, .. } => {
+            target.indexes().into_iter().chain([value]).any(Expr::may_leave)
+        }
         Stmt::If { condition, then_branch, else_branch, .. } => {
             condition.may_leave()
                 || block(then_branch, in_loop)

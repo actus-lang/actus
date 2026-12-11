@@ -320,10 +320,11 @@ pub(super) fn statement_try_span(statement: &Stmt) -> Option<SourceSpan> {
     let block = |block: &Block| block.statements.iter().find_map(statement_try_span);
     match statement {
         Stmt::OwnerDecl { initializer: value, .. }
-        | Stmt::Assignment { value, .. }
-        | Stmt::CompoundAssignment { value, .. }
         | Stmt::Expression { expression: value, .. }
         | Stmt::Return { value: Some(value), .. } => expression_try_span(value),
+        Stmt::Assignment { target, value, .. } | Stmt::CompoundAssignment { target, value, .. } => {
+            target.indexes().into_iter().chain([value]).find_map(expression_try_span)
+        }
         Stmt::If { condition, then_branch, else_branch, .. } => expression_try_span(condition)
             .or_else(|| block(then_branch))
             .or_else(|| else_branch.as_ref().and_then(branch_try_span)),

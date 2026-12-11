@@ -58,12 +58,12 @@ pub(super) fn hoist_statement(statement: &mut Stmt, steps: &mut Steps<'_, '_>) {
             hoist(value, true, steps)
         }
         Stmt::Assignment { target, value, .. } => {
-            settle_indexes(target, value, steps);
+            hoist_indexes(target, value, contains_any_try(value), steps);
             let keep = matches!(value, Expr::Case { .. });
             hoist(value, keep, steps)
         }
         Stmt::CompoundAssignment { target, value, .. } => {
-            settle_indexes(target, value, steps);
+            hoist_indexes(target, value, contains_any_try(value), steps);
             hoist_all(vec![value], steps)
         }
         Stmt::If { condition, else_branch, .. } => {
@@ -88,7 +88,7 @@ fn separate_compound_assignment(statement: &mut Stmt, steps: &mut Steps<'_, '_>)
     {
         return;
     }
-    settle_all_indexes(target, &value.changed_bindings(), steps);
+    hoist_indexes(target, value, true, steps);
     let value = Expr::Binary {
         left: Box::new(target.to_expr()),
         operator: operator.binary_operator(),
@@ -98,21 +98,27 @@ fn separate_compound_assignment(statement: &mut Stmt, steps: &mut Steps<'_, '_>)
     *statement = Stmt::Assignment { target: target.clone(), value, span: *span };
 }
 
-/// Settles the indexes of the assigned place `target`, which are evaluated
-/// before a `?` in `value`.
+/// Rewrites every `?` in the indexes of the place `target`, which an
+/// assignment evaluates before `value`, and settles the indexes before one
+/// with a `?`, and all of them when `value` becomes a step (`value_steps`).
 /// REQ-CG-0038
-fn settle_indexes(target: &mut Place, value: &Expr, steps: &mut Steps<'_, '_>) {
-    if contains_any_try(value) {
-        settle_all_indexes(target, &value.changed_bindings(), steps);
+fn hoist_indexes(target: &mut Place, value: &Expr, value_steps: bool, steps: &mut Steps<'_, '_>) {
+    let mut indexes = target.indexes_mut();
+    for index in &mut indexes {
+        rewrite_logical_tries(index);
     }
-}
-
-/// Settles the indexes of the assigned place `target`, before a step that
-/// changes the bindings `changed`.
-/// REQ-CG-0038
-fn settle_all_indexes(target: &mut Place, changed: &HashSet<String>, steps: &mut Steps<'_, '_>) {
-    for index in target.indexes_mut() {
-        steps.settle(index, &PartUse::Scalar(None), changed);
+    let last = indexes.iter().rposition(|index| contains_try(index));
+    let settled = if value_steps { indexes.len() } else { last.unwrap_or(0) };
+    let mut changes = indexes.iter().map(|index| index.changed_bindings()).collect::<Vec<_>>();
+    if value_steps {
+        changes.push(value.changed_bindings());
+    }
+    for (position, index) in indexes.into_iter().enumerate() {
+        hoist_inside(index, steps);
+        if position < settled {
+            let later = changes[position + 1..].iter().flatten().cloned().collect();
+            steps.settle(index, &PartUse::Scalar(None), &later);
+        }
     }
 }
 

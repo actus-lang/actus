@@ -17,9 +17,11 @@ const VERBS: &str = r#"
 struct P { a: Int, b: Int, }
 struct Deep { p: P, n: Int, }
 enum E { Two(Int, Int), None, }
+struct Rows { row: Array[Int, 4], n: Int, }
 verb bump(ins x: Int) -> Int { x += 5; return x + 0; }
 verb try_bump(ins x: Int) -> Result[Int, Int] { x += 5; return Ok(x + 0); }
 verb try_poke(ins p: P) -> Result[Int, Int] { p.a += 5; return Ok(p.a + 0); }
+verb fails() -> Result[Int, Int] { return Err(0); }
 verb say(erg n: Int) -> Int { println(int: n); return n; }
 verb yes(erg n: Int) -> Bool { println(int: n); return true; }
 verb seen(abs n: Int) -> Bool { println(int: n); return true; }
@@ -94,6 +96,64 @@ println(int: d.p.a * 100 + d.n);",
         ("plain", "println(int: c + bump(x: ins c) * 10); println(int: c);", "61 6"),
     ] {
         assert_run(&format!("try-{label}"), body, expected);
+    }
+}
+
+/// The indexes of an assigned place are parts of the statement, evaluated
+/// before its value, and a `?` in one of them leaves before the place changes.
+///
+/// REQ-CG-0038, REQ-TYPE-0010
+#[test]
+fn the_indexes_of_an_assigned_place_are_evaluated_in_order() {
+    for (label, body, expected) in [
+        ("plain", "a[try_bump(x: ins c)?] = 7; println(int: a[6]);", "7"),
+        ("part", "a[try_bump(x: ins c)? - 4] = c; println(int: a[2]);", "6"),
+        (
+            "both",
+            "a[try_bump(x: ins c)? - 4] = try_bump(x: ins c)? * 10; println(int: a[2] + c);",
+            "121",
+        ),
+        ("read", "a[c + try_bump(x: ins c)?] = try_bump(x: ins c)?; println(int: a[7]);", "11"),
+        (
+            "compound",
+            "a[try_bump(x: ins c)? - 4] += try_bump(x: ins c)?; println(int: a[2]);",
+            "31",
+        ),
+        (
+            "compound-conditional",
+            "a[c + try_bump(x: ins c)?] += if c == 6 { try_bump(x: ins c)? } else { 1 }; println(int: a[7]);",
+            "81",
+        ),
+        (
+            "path",
+            "erg m = Array[Rows, 3](); m[try_bump(x: ins c)? - 4].row[c - try_bump(x: ins c)? + 6] = c; println(int: m[2].row[1]);",
+            "11",
+        ),
+        (
+            "conditional",
+            "a[if c == 1 { try_bump(x: ins c)? } else { 3 }] = c; println(int: a[6]);",
+            "6",
+        ),
+        (
+            "logical",
+            "a[if c == 1 && try_bump(x: ins c)? == 6 { 2 } else { 3 }] = c; println(int: a[2]);",
+            "6",
+        ),
+        (
+            "arm",
+            "erg n = if c == 1 { a[try_bump(x: ins c)?] = 4; a[6] + 1 } else { 2 }; println(int: n);",
+            "5",
+        ),
+        (
+            "loop",
+            "for erg i in 0..2 { a[try_bump(x: ins c)? - 5] = i; } println(int: a[1] + a[6]);",
+            "1",
+        ),
+        ("error", "a[say(n: 2) + fails()?] = say(n: 3); println(int: 4);", "2"),
+        ("error-value", "a[fails()?] = say(n: 3);", ""),
+        ("leaves", "a[if c == 1 { println(int: 8); return Ok(0); } else { 2 }] = say(n: 3);", "8"),
+    ] {
+        assert_run(&format!("index-{label}"), body, expected);
     }
 }
 
