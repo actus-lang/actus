@@ -4,6 +4,7 @@ use crate::ast::{ExternalVerbDecl, PerformDecl, Program, TopLevelDecl, TypeName,
 
 use super::dynamic_dispatch::DynamicDispatch;
 use super::errors::unsupported;
+use super::parameter_metadata::{CalleeParameters, build_parameter_metadata};
 use super::performance;
 use super::{
     BackendContractError, BackendExternal, BackendLayoutProvider, BackendPassingMode,
@@ -23,7 +24,8 @@ pub(crate) struct SharedDeclarations<'program> {
     pub(crate) return_payload_types: BTreeMap<String, [Option<BackendValueType>; 2]>,
     pub(crate) performance_symbols: BTreeMap<(String, String), SymbolIdentity>,
     pub(crate) parameter_modes: BTreeMap<String, Vec<BackendPassingMode>>,
-    pub(crate) parameter_types: BTreeMap<String, Vec<BackendValueType>>,
+    /// The parameters of each callee, in declaration order.
+    pub(crate) parameters: CalleeParameters,
     pub(crate) performance_externals: Vec<BackendExternal>,
     /// The vtables and the dynamic parameters of the program (REQ-CG-0012).
     pub(crate) dynamic: DynamicDispatch,
@@ -33,9 +35,9 @@ pub(super) struct DeclarationInputs<'program> {
     pub(super) verbs: Vec<&'program VerbDecl>,
     pub(super) externals: Vec<&'program ExternalVerbDecl>,
     pub(super) performances: Vec<(&'program PerformDecl, &'program VerbDecl)>,
-    signatures: Vec<BackendSignature>,
+    pub(super) signatures: Vec<BackendSignature>,
     pub(super) performance_signatures: Vec<BackendSignature>,
-    external_signatures: Vec<BackendSignature>,
+    pub(super) external_signatures: Vec<BackendSignature>,
     pub(super) context_performances: Vec<(&'program PerformDecl, &'program VerbDecl)>,
     pub(super) context_performance_signatures: Vec<BackendSignature>,
 }
@@ -59,7 +61,7 @@ impl<'program> SharedDeclarations<'program> {
         let (return_types, return_nominal_types, return_payload_types) =
             build_return_metadata(&inputs, layouts);
         let (performance_symbols, performance_externals) = build_performance_metadata(&inputs)?;
-        let (mut parameter_modes, mut parameter_types) = build_parameter_metadata(&inputs);
+        let (mut parameter_modes, mut parameters) = build_parameter_metadata(&inputs);
         let mut dynamic = DynamicDispatch::from_declarations(
             namespace,
             program,
@@ -75,7 +77,7 @@ impl<'program> SharedDeclarations<'program> {
             &mut return_nominal_types,
             &mut return_payload_types,
             &mut parameter_modes,
-            &mut parameter_types,
+            &mut parameters,
             &mut dynamic,
         );
         Ok(Self {
@@ -89,7 +91,7 @@ impl<'program> SharedDeclarations<'program> {
             return_payload_types,
             performance_symbols,
             parameter_modes,
-            parameter_types,
+            parameters,
             performance_externals,
             dynamic,
         })
@@ -103,7 +105,7 @@ fn register_performance_callees(
     return_nominal_types: &mut BTreeMap<String, Option<TypeName>>,
     return_payload_types: &mut BTreeMap<String, [Option<BackendValueType>; 2]>,
     parameter_modes: &mut BTreeMap<String, Vec<BackendPassingMode>>,
-    parameter_types: &mut BTreeMap<String, Vec<BackendValueType>>,
+    parameters: &mut CalleeParameters,
     dynamic: &mut DynamicDispatch,
 ) {
     let performances = inputs
@@ -120,7 +122,7 @@ fn register_performance_callees(
             return_nominal_types,
             return_payload_types,
             parameter_modes,
-            parameter_types,
+            parameters,
             dynamic,
         },
     );
@@ -250,51 +252,6 @@ fn build_performance_metadata(
         .filter(|external| !local_symbols.contains(external.symbol.as_str()))
         .collect();
     Ok((symbols, externals))
-}
-
-fn build_parameter_metadata(
-    inputs: &DeclarationInputs<'_>,
-) -> (BTreeMap<String, Vec<BackendPassingMode>>, BTreeMap<String, Vec<BackendValueType>>) {
-    let parameter_modes = inputs
-        .verbs
-        .iter()
-        .zip(&inputs.signatures)
-        .map(|(verb, signature)| {
-            (
-                verb.name.clone(),
-                signature.parameters.iter().map(|parameter| parameter.passing.clone()).collect(),
-            )
-        })
-        .chain(inputs.externals.iter().zip(&inputs.external_signatures).map(
-            |(external, signature)| {
-                (
-                    external.name.clone(),
-                    signature
-                        .parameters
-                        .iter()
-                        .map(|parameter| parameter.passing.clone())
-                        .collect(),
-                )
-            },
-        ))
-        .collect();
-    let parameter_types = inputs
-        .verbs
-        .iter()
-        .zip(&inputs.signatures)
-        .map(|(verb, signature)| {
-            (verb.name.clone(), signature.parameters.iter().map(|parameter| parameter.ty).collect())
-        })
-        .chain(inputs.externals.iter().zip(&inputs.external_signatures).map(
-            |(external, signature)| {
-                (
-                    external.name.clone(),
-                    signature.parameters.iter().map(|parameter| parameter.ty).collect(),
-                )
-            },
-        ))
-        .collect();
-    (parameter_modes, parameter_types)
 }
 
 pub(crate) fn build_backend_externals(

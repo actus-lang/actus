@@ -247,13 +247,6 @@ impl Analyzer {
             span,
             callee: callee.to_owned(),
             target: receiver_call_target(&method.kind),
-            parameters: method
-                .signature
-                .params
-                .iter()
-                .skip(1)
-                .map(|(name, _, _)| name.clone())
-                .collect(),
         });
     }
 }

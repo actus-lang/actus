@@ -13,12 +13,13 @@ pub(super) struct LoweredArguments {
     pub(super) writebacks: Vec<ScalarLoanWriteback>,
 }
 
-/// How the arguments of a call are passed: the mode and the type of each
-/// parameter, and the role of each parameter that takes a dynamic object
+/// How the arguments of a call are passed: the mode, the name and the type of
+/// each parameter, and the role of each parameter that takes a dynamic object
 /// (REQ-CG-0012).
 pub(super) struct ArgumentShape<'a> {
     callee: &'a str,
     modes: Vec<BackendPassingMode>,
+    names: Vec<String>,
     types: Vec<BackendValueType>,
     roles: Vec<Option<String>>,
 }
@@ -31,17 +32,37 @@ impl<'a> ArgumentShape<'a> {
         skipped: usize,
     ) -> Self {
         let modes = provider.parameter_modes.get(callee).cloned().unwrap_or_default();
-        let types = provider.parameter_types.get(callee).cloned().unwrap_or_default();
+        let parameters = provider.callee_parameters.get(callee).map_or(&[][..], Vec::as_slice);
+        let (names, types) = parameters.iter().skip(skipped).cloned().unzip();
         let roles = provider.dispatch.parameter_roles(callee).to_vec();
         Self {
             callee,
             modes: modes.into_iter().skip(skipped).collect(),
-            types: types.into_iter().skip(skipped).collect(),
+            names,
+            types,
             roles: roles.into_iter().skip(skipped).collect(),
         }
     }
 }
 
+impl ArgumentShape<'_> {
+    /// The place, among the parameters, of the one that `argument`, the
+    /// argument written at `written`, names; an argument without a label is
+    /// given to the parameter at its own place.
+    /// REQ-CG-0037
+    fn position(&self, written: usize, argument: &Argument) -> usize {
+        let Some(label) = &argument.name else { return written };
+        let intrinsic = crate::ast::lookup_call_intrinsic(self.callee).map(|kind| kind.spec());
+        self.names
+            .iter()
+            .position(|name| name == label)
+            .or_else(|| intrinsic?.parameters.iter().position(|name| name == label))
+            .unwrap_or(written)
+    }
+}
+
+/// REQ-CG-0037: the arguments are evaluated in the order they are written and
+/// handed over in the order their parameters are declared.
 pub(super) fn lower_arguments(
     provider: &mut SharedExpressionProvider<'_>,
     callee: &str,
@@ -62,7 +83,8 @@ pub(super) fn lower_arguments_for(
 ) -> Result<LoweredArguments, BackendContractError> {
     let mut values = Vec::with_capacity(arguments.len());
     let mut writebacks = Vec::new();
-    for (index, argument) in arguments.iter().enumerate() {
+    for (written, argument) in arguments.iter().enumerate() {
+        let index = shape.position(written, argument);
         let (value, writeback) = lower_argument(
             provider,
             argument,
@@ -77,17 +99,15 @@ pub(super) fn lower_arguments_for(
             }
             None => value,
         };
-        values.push(coerce_call_argument(
-            provider,
-            value,
-            shape.types.get(index).copied(),
-            span,
-            instructions,
-        ));
+        let expected = shape.types.get(index).copied();
+        let value = coerce_call_argument(provider, value, expected, span, instructions);
+        values.push((index, value));
         if let Some(writeback) = writeback {
             writebacks.push(writeback);
         }
     }
+    values.sort_by_key(|(index, _)| *index);
+    let values = values.into_iter().map(|(_, value)| value).collect();
     Ok(LoweredArguments { values, writebacks })
 }
 

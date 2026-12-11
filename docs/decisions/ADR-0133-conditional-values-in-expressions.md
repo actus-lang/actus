@@ -299,3 +299,12 @@ was `E1061`). Newly rejected:
 a field that is taken out of the owner that one arm names
 (`(case k { 1 => p, _ => q, }).t` is `E1061`, and `E1010` when `p` is only
 observed); both freed the value twice.
+
+## 2026-12-10: a call hands each argument to the parameter its label names
+
+`digits(b: 1, a: 2)` handed 1 to `a`: the analysis matches an argument to the
+parameter of its label, and code generation passed the arguments in the order
+they were written.
+
+[REQ-CG-0037] The arguments of a call are evaluated in the order they are
+written, and each is handed to the parameter that its label names.

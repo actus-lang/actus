@@ -4,6 +4,7 @@ use crate::ast::{TypeName, VerbDecl};
 
 use super::errors::unsupported;
 use super::expression::SharedExpressionProvider;
+use super::parameter_metadata::CalleeParameters;
 use super::{
     BackendBlockId, BackendContractError, BackendLayoutProvider, BackendPassingMode,
     BackendSymbolBindings, BackendValueType, SymbolIdentity, SymbolKind,
@@ -21,7 +22,7 @@ pub(crate) fn lower_shared_verb(
     return_payload_types: &BTreeMap<String, [Option<BackendValueType>; 2]>,
     performance_symbols: &BTreeMap<(String, String), SymbolIdentity>,
     parameter_modes: &BTreeMap<String, Vec<BackendPassingMode>>,
-    parameter_types: &BTreeMap<String, Vec<BackendValueType>>,
+    callee_parameters: &CalleeParameters,
     external_symbols: &BTreeMap<String, SymbolIdentity>,
     bindings: Option<&BackendSymbolBindings>,
     dispatch: &super::dynamic_dispatch::DynamicDispatch,
@@ -36,7 +37,7 @@ pub(crate) fn lower_shared_verb(
         return_nominal_types,
         return_payload_types,
         parameter_modes,
-        parameter_types,
+        callee_parameters,
         performance_symbols,
         external_symbols,
         bindings,

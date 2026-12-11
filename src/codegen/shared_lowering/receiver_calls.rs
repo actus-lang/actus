@@ -11,6 +11,7 @@ use crate::ast::{
 };
 use crate::semantic::{ReceiverCallFact, ReceiverCallTarget};
 
+use super::parameter_metadata::{CalleeParameters, callee_parameters};
 use super::{BackendPassingMode, BackendSignature, BackendValueType};
 
 /// The name under which the lowering knows a performed method as a callee:
@@ -33,7 +34,7 @@ pub(super) struct CalleeMaps<'a> {
     pub(super) return_nominal_types: &'a mut BTreeMap<String, Option<TypeName>>,
     pub(super) return_payload_types: &'a mut BTreeMap<String, [Option<BackendValueType>; 2]>,
     pub(super) parameter_modes: &'a mut BTreeMap<String, Vec<BackendPassingMode>>,
-    pub(super) parameter_types: &'a mut BTreeMap<String, Vec<BackendValueType>>,
+    pub(super) parameters: &'a mut CalleeParameters,
     pub(super) dynamic: &'a mut super::dynamic_dispatch::DynamicDispatch,
 }
 
@@ -70,13 +71,12 @@ fn register(
         callee.clone(),
         signature.parameters.iter().map(|parameter| parameter.passing.clone()).collect(),
     );
-    maps.parameter_types
-        .insert(callee, signature.parameters.iter().map(|parameter| parameter.ty).collect());
+    maps.parameters.insert(callee, callee_parameters(&method.params, signature));
 }
 
 /// REQ-TYPE-0012: gives each call that the analysis resolved to a performed
-/// method the callee name of that method, and its arguments after `self` their
-/// declaration order. A program without such a call is returned unchanged.
+/// method the callee name of that method. A program without such a call is
+/// returned unchanged.
 pub(crate) fn name_performed_callees(program: &Program, facts: &[ReceiverCallFact]) -> Program {
     let mut named = program.clone();
     if facts.is_empty() {
@@ -225,7 +225,7 @@ impl Namer<'_> {
         }
     }
 
-    fn name_callee(&self, callee: &mut String, arguments: &mut [Argument], span: (usize, usize)) {
+    fn name_callee(&self, callee: &mut String, arguments: &[Argument], span: (usize, usize)) {
         let Some(fact) = self.facts.get(&(span.0, span.1, callee.as_str())) else { return };
         let type_key = match &fact.target {
             ReceiverCallTarget::Performed(type_name) if type_name.resolved.is_some() => {
@@ -237,13 +237,6 @@ impl Namer<'_> {
         if arguments.first().is_none_or(|receiver| receiver.name.as_deref() != Some("self")) {
             return;
         }
-        let position = |argument: &Argument| {
-            fact.parameters
-                .iter()
-                .position(|name| Some(name) == argument.name.as_ref())
-                .unwrap_or(usize::MAX)
-        };
-        arguments[1..].sort_by_key(position);
         *callee = performance_callee(&type_key, callee);
     }
 }

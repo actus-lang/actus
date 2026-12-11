@@ -2,6 +2,7 @@ use super::super::super::{
     BackendExpressionProvider, BackendInstruction, BackendPassingMode, BackendSymbolBindings,
     BackendValueId, BackendValueType, SymbolIdentity,
 };
+use super::super::parameter_metadata::CalleeParameters;
 use super::parameter_state;
 use crate::ast::VerbDecl;
 use std::collections::BTreeMap;
@@ -25,7 +26,7 @@ pub(crate) struct SharedExpressionProvider<'a> {
     pub(super) return_nominal_types: &'a BTreeMap<String, Option<crate::ast::TypeName>>,
     pub(super) return_payload_types: &'a BTreeMap<String, [Option<BackendValueType>; 2]>,
     pub(super) parameter_modes: &'a BTreeMap<String, Vec<BackendPassingMode>>,
-    pub(super) parameter_types: &'a BTreeMap<String, Vec<BackendValueType>>,
+    pub(super) callee_parameters: &'a CalleeParameters,
     pub(super) performance_symbols: &'a BTreeMap<(String, String), SymbolIdentity>,
     pub(super) external_symbols: &'a BTreeMap<String, SymbolIdentity>,
     pub(super) bindings: Option<&'a BackendSymbolBindings>,
@@ -63,7 +64,7 @@ impl<'a> SharedExpressionProvider<'a> {
         return_nominal_types: &'a BTreeMap<String, Option<crate::ast::TypeName>>,
         return_payload_types: &'a BTreeMap<String, [Option<BackendValueType>; 2]>,
         parameter_modes: &'a BTreeMap<String, Vec<BackendPassingMode>>,
-        call_parameter_types: &'a BTreeMap<String, Vec<BackendValueType>>,
+        callee_parameters: &'a CalleeParameters,
         performance_symbols: &'a BTreeMap<(String, String), SymbolIdentity>,
         external_symbols: &'a BTreeMap<String, SymbolIdentity>,
         bindings: Option<&'a BackendSymbolBindings>,
@@ -90,7 +91,7 @@ impl<'a> SharedExpressionProvider<'a> {
             return_nominal_types,
             return_payload_types,
             parameter_modes,
-            parameter_types: call_parameter_types,
+            callee_parameters,
             performance_symbols,
             external_symbols,
             bindings,

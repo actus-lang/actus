@@ -12,6 +12,7 @@ mod expression;
 mod functions;
 mod layout;
 mod orchestration;
+mod parameter_metadata;
 mod performance;
 mod receiver_calls;
 mod returns;
