@@ -21,6 +21,7 @@ mod program_layouts;
 mod program_symbols;
 mod provider;
 mod release;
+mod type_layouts;
 
 use super::super::super::abi::language_variants;
 use options::is_niche_pointer_option;

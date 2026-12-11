@@ -145,6 +145,28 @@ fn a_type_that_a_verb_makes_after_many_calls_of_itself_is_rejected() {
     assert!(errors.contains("`Array[Large,3000]` that `turn` makes takes 3000000000"), "{errors}");
 }
 
+/// The size of a type is computed once, however many ways lead to it: each of these enums has
+/// three variants that hold the one before.
+///
+/// REQ-TYPE-0038
+#[test]
+fn the_check_and_the_build_do_not_grow_with_the_nesting_of_types() {
+    let mut main = "enum E0 { A(Int), B, }\n".to_owned();
+    for level in 1..40 {
+        let held = format!("E{}", level - 1);
+        main += &format!("enum E{level} {{ V0({held}), V1({held}), V2({held}), }}\n");
+    }
+    main += "verb main() -> Int {\n    erg o = Option[E39].None;\n    \
+        return case abs o { Option.Some(_) => 1, Option.None => 0, };\n}\n";
+    let (accepted, errors) = run(&["check"], &[("src/main.act", &main)]);
+    assert!(accepted, "{errors}");
+    if cfg!(any(feature = "llvm", feature = "cranelift")) {
+        let arguments = ["build", "--emit", "obj", "-o", "main.o"];
+        let (accepted, errors) = run(&arguments, &[("src/main.act", &main)]);
+        assert!(accepted, "{errors}");
+    }
+}
+
 /// The largest value, a view of a type and a generic verb that is never given
 /// a large type are accepted, and the largest value builds on every back end.
 ///

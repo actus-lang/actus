@@ -116,7 +116,8 @@ impl ProgramLayouts<'_> {
     }
 
     /// Adds the steps that release the value of `type_name` stored at
-    /// `offset` in the owner. `guards` are the variant tests every step of
+    /// `offset` in the owner. A type whose whole value needs none is remembered
+    /// and not followed again. `guards` are the variant tests every step of
     /// this part needs; `moved` holds the moved paths and the path of this
     /// part inside the owner.
     fn collect_release(
@@ -128,9 +129,28 @@ impl ProgramLayouts<'_> {
         moved: (&[String], &str),
     ) -> Result<(), BackendContractError> {
         let type_name = self.normalize_type_name(type_name);
-        if matches!(type_name.reference_role, Some(Role::Abs | Role::Ins)) {
+        if matches!(type_name.reference_role, Some(Role::Abs | Role::Ins))
+            || self.without_release.borrow().contains(&type_name)
+        {
             return Ok(());
         }
+        let collected = walk.steps.len();
+        self.collect_owned_release(walk, &type_name, offset, guards, moved)?;
+        if walk.steps.len() == collected && moved.0.is_empty() {
+            self.without_release.borrow_mut().insert(type_name);
+        }
+        Ok(())
+    }
+
+    /// The steps of `collect_release` for a value that is not a view.
+    fn collect_owned_release(
+        &self,
+        walk: &mut ReleaseWalk,
+        type_name: &TypeName,
+        offset: u32,
+        guards: &[CleanupGuard],
+        moved: (&[String], &str),
+    ) -> Result<(), BackendContractError> {
         match type_name.name.as_str() {
             "Buffer" | "Region" => {
                 let bridge = if type_name.name == "Buffer" {
@@ -143,17 +163,17 @@ impl ProgramLayouts<'_> {
                 let release = StepRelease::Bridge(descriptor);
                 walk.steps.push(CleanupStep { release, guards: guards.to_vec() });
             }
-            "Array" => self.collect_array_release(walk, &type_name, offset, guards)?,
-            _ if self.enum_layout_for(&type_name).is_some()
+            "Array" => self.collect_array_release(walk, type_name, offset, guards)?,
+            _ if self.enum_layout_for(type_name).is_some()
                 && (self.enums.contains_key(type_name.name.as_str())
                     || type_name.language_enum().is_some()) =>
             {
-                self.collect_enum_release(walk, &type_name, offset, guards)?;
+                self.collect_enum_release(walk, type_name, offset, guards)?;
             }
             _ if self.structs.contains_key(type_name.name.as_str()) => {
-                self.collect_struct_release(walk, &type_name, offset, guards, moved)?;
+                self.collect_struct_release(walk, type_name, offset, guards, moved)?;
             }
-            _ => self.push_drop_contract(walk, &type_name, offset, guards)?,
+            _ => self.push_drop_contract(walk, type_name, offset, guards)?,
         }
         Ok(())
     }
