@@ -3,6 +3,7 @@
  * (ADR-0147, REQ-FFI-0001): each takes the slot's address as its first
  * argument, writes the value by the REQ-CG-0022 layout and returns nothing.
  */
+#include <stddef.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -48,4 +49,39 @@ void fixture_find(void *result, int32_t value) {
     if (tag == 1) {
         memcpy((uint8_t *)result + 4, &value, sizeof value);
     }
+}
+
+/* The header of a buffer view, which a field and a payload hold (REQ-CG-0045). */
+struct view {
+    const uint8_t *data;
+    size_t length;
+    size_t capacity;
+};
+
+/* Option[abs Buffer]: u32 tag at 0, the header behind it at its own alignment. */
+struct option_view {
+    uint32_t tag;
+    struct view view;
+};
+
+/* struct Seen { abs bytes: Buffer, n: Int }. */
+struct seen {
+    struct view bytes;
+    int32_t n;
+};
+
+void fixture_seen(struct option_view *result, const struct view *bytes, int32_t wanted) {
+    result->tag = wanted ? 1 : 0;
+    if (wanted) {
+        result->view = *bytes;
+    }
+}
+
+void fixture_holder(struct seen *result, const struct view *bytes, int32_t n) {
+    result->bytes = *bytes;
+    result->n = n;
+}
+
+int32_t fixture_count(const struct seen *seen) {
+    return (int32_t)seen->bytes.length + seen->n;
 }

@@ -62,6 +62,27 @@ pub(super) fn copy_large_value(
     copy
 }
 
+/// The header of a view of a `Buffer` at `place`, a field or a payload, in the frame of the verb.
+/// The holder may be given another view, or end, while the one that was read is observed.
+/// REQ-CG-0045
+pub(super) fn read_view_header(
+    provider: &mut SharedExpressionProvider<'_>,
+    place: BackendValueId,
+    layout: crate::codegen::BackendLayout,
+    span: SourceSpan,
+    instructions: &mut Vec<BackendInstruction>,
+) -> BackendValueId {
+    let view = provider.allocate_value(BackendValueType::Pointer);
+    instructions.push(BackendInstruction::AggregateCopy {
+        result: view,
+        source: place,
+        layout,
+        frame: true,
+        span,
+    });
+    view
+}
+
 /// Releases the heap block of the value that the owner `name` holds before the
 /// assignment at `span` gives it a new one (bug #236). The block is released
 /// only when the owner holds its value (it was not moved or dropped, whose

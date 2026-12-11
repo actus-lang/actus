@@ -139,7 +139,8 @@ Data that does not need a single contiguous owner continues to use
 REQ-CG-0022 (a `u32` tag at offset 0, the largest payload at its own
 alignment, the size rounded up to the larger of 4 and that alignment) and is
 stored like any by-value participant (REQ-CG-0031). `Option[abs T]` and
-`Option[ins T]` are one pointer, null for `None`. No enum value is ever held
+`Option[ins T]` are one pointer, null for `None`; a view of a `Buffer` is its
+header instead (REQ-CG-0045). No enum value is ever held
 in a block that no owner names.
 
 [REQ-CG-0033] The tag of `Option.None` is 0 and of `Option.Some` 1; the tag of

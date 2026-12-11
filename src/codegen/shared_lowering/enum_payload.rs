@@ -5,7 +5,7 @@ use super::super::{
     BackendAggregateField, BackendContractError, BackendEnumLayout, BackendExpressionProvider,
     BackendInstruction, BackendValueId, BackendValueType,
 };
-use super::constructors::coerce_payload;
+use super::constructors::lower_payload;
 use super::errors::unsupported;
 use super::expression::SharedExpressionProvider;
 
@@ -64,9 +64,9 @@ pub(super) fn lower_named_enum_constructor(
 }
 
 /// REQ-VIEW-0018: the payload type of a variant whose single payload is an
-/// `abs` view is a pointer, the address of the viewed value, whatever the
-/// lowered expression is (a viewed struct lowers to its own address, which
-/// must be stored as that address and not copied into the payload).
+/// `abs` view is the one that stores a view, whatever the lowered expression
+/// is (a viewed struct lowers to its own address, which must be stored as
+/// that address and not copied into the payload).
 fn view_payload_type(
     provider: &SharedExpressionProvider<'_>,
     type_name: &TypeName,
@@ -74,14 +74,16 @@ fn view_payload_type(
 ) -> Option<BackendValueType> {
     let fields = provider.enum_variant_payload_fields(type_name, variant)?;
     match fields.as_slice() {
-        [field] if field.ty.reference_role.is_some() => Some(BackendValueType::Pointer),
+        [field] if field.ty.reference_role.is_some() => {
+            provider.payload_slot_types(&field.ty).map(|(stored, _)| stored)
+        }
         _ => None,
     }
 }
 
 /// REQ-VIEW-0018: the type under which the lowered payload `value` of
-/// `variant` is stored: a pointer for an `abs` view payload, otherwise the
-/// type of the value.
+/// `variant` is stored: that of a view for an `abs` view payload, otherwise
+/// the type of the value.
 fn stored_payload_type(
     provider: &SharedExpressionProvider<'_>,
     type_name: &TypeName,
@@ -117,9 +119,8 @@ fn lower_named_enum_payload(
         let [argument] = arguments else {
             return Err(unsupported(span, "named enum constructors require exactly one payload"));
         };
-        let value = provider.lower_expression(&argument.expression, instructions)?;
         let declared = fields.first().map(|field| &field.ty);
-        let value = coerce_payload(provider, value, declared, span, instructions)?;
+        let value = lower_payload(provider, &argument.expression, declared, instructions)?;
         return Ok(Some(value));
     }
     let payload_layout = layout
@@ -132,11 +133,12 @@ fn lower_named_enum_payload(
             .iter()
             .find(|field| argument.fills_payload(index, &field.name))
             .ok_or_else(|| unsupported(span, "named enum payload field is unavailable"))?;
-        let value = provider.lower_expression(&argument.expression, instructions)?;
-        let ty = provider
-            .backend_value_type(&field.ty)
+        let declared = Some(&field.ty);
+        let value = lower_payload(provider, &argument.expression, declared, instructions)?;
+        let (ty, value_type) = provider
+            .payload_slot_types(&field.ty)
             .ok_or_else(|| unsupported(span, "named enum payload field type is unavailable"))?;
-        let value = provider.coerce_value_to_type(value, Some(ty), span, instructions)?;
+        let value = provider.coerce_value_to_type(value, Some(value_type), span, instructions)?;
         lowered_fields.push(BackendAggregateField {
             offset: field.offset,
             layout: field.layout,

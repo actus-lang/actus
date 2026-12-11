@@ -9,6 +9,7 @@ use super::super::super::{BackendInstruction, BackendLayout, BackendValueId, Bac
 use super::super::errors::unsupported;
 use super::super::exits::{CleanupGuard, OwnerRelease, ScopeRelease, StepRelease};
 use super::SharedExpressionProvider;
+use super::observed_blocks::release_observed_blocks;
 use crate::codegen::{BackendContractError, BackendExpressionProvider};
 
 /// Whether a step that releases an owner's whole value (one without a field)
@@ -68,6 +69,9 @@ pub(super) fn emit_scope_end(
     if let Some(scope) = provider.exits.and_then(|exits| exits.scope_end(span)) {
         emit_scope_release(provider, scope, instructions);
     }
+    if let Some(ended) = provider.scope_spans.iter().rposition(|open| *open == span) {
+        release_observed_blocks(provider, ended, span, instructions);
+    }
 }
 
 /// Runs the list of the `return` (or `?` failure exit) at `span`: every scope
@@ -104,6 +108,7 @@ pub(super) fn emit_return_exit(
     for scope in planned {
         emit_scope_release(provider, scope, instructions);
     }
+    release_observed_blocks(provider, 0, span, instructions);
     Ok(())
 }
 
@@ -128,6 +133,7 @@ pub(super) fn emit_loop_exit(
     for scope in scopes {
         emit_scope_release(provider, scope, instructions);
     }
+    release_observed_blocks(provider, provider.innermost_body(), span, instructions);
     Ok(())
 }
 
@@ -237,9 +243,18 @@ pub(super) fn release_heap_block(
     if !provider.is_heap_owned_aggregate(value) {
         return;
     }
-    let Some(BackendValueType::Aggregate { layout }) = provider.value_type(value) else {
-        return;
-    };
+    if let Some(BackendValueType::Aggregate { layout }) = provider.value_type(value) {
+        release_block(value, layout, span, instructions);
+    }
+}
+
+/// Frees the heap block at `address`, which holds a value of the layout `layout`.
+pub(super) fn release_block(
+    address: BackendValueId,
+    layout: BackendLayout,
+    span: SourceSpan,
+    instructions: &mut Vec<BackendInstruction>,
+) {
     let descriptor = super::super::super::BackendCleanupResolvedDescriptor {
         descriptor: super::super::super::BackendCleanupBridgeDescriptor {
             bridge: super::super::super::BackendCleanupBridge::AggregateDrop {
@@ -258,7 +273,7 @@ pub(super) fn release_heap_block(
             binding_index: usize::MAX,
             name: "moved storage".to_owned(),
         },
-        operand: Some(descriptor.operand(value)),
+        operand: Some(descriptor.operand(address)),
         span,
     });
 }

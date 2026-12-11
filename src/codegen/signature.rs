@@ -246,9 +246,16 @@ pub(crate) fn lower_return(
 pub(crate) fn view_header_layout(
     layouts: &(impl BackendLayoutProvider + ?Sized),
 ) -> Option<BackendLayout> {
-    let span = crate::lexer::SourceSpan::new(0, 0);
-    let word = layouts.layout_for(&TypeName::builtin("Buffer", Vec::new(), None, span))?;
+    let word = pointer_layout(layouts)?;
     Some(BackendLayout { size: word.size * 3, alignment: word.alignment })
+}
+
+/// The layout of an address, which a `Buffer` is.
+pub(crate) fn pointer_layout(
+    layouts: &(impl BackendLayoutProvider + ?Sized),
+) -> Option<BackendLayout> {
+    let span = crate::lexer::SourceSpan::new(0, 0);
+    layouts.layout_for(&TypeName::builtin("Buffer", Vec::new(), None, span))
 }
 
 /// REQ-CG-0021: a verb that returns `-> abs Buffer` fills a header slot that its caller passes,

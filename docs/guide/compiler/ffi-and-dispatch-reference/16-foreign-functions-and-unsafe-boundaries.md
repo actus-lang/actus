@@ -40,8 +40,8 @@ C boundary depends on its type:
 | handle (`Buffer`, `Region[T]`, `String`) | one pointer, returned directly |
 | `-> abs Buffer` view | the view's handle, returned directly |
 | `-> abs T` view of a struct, an enum, a pack or an array | one pointer, the address of the `T` it observes |
-| `Option[abs T]`, `Option[ins T]` | one pointer, null for `None` |
-| declared enum, `Option[T]`, `Result[T, E]`, array, pack, struct | written into the caller's slot; returns `void` |
+| `Option[abs T]`, `Option[ins T]`, unless `T` is `Buffer` | one pointer, null for `None` |
+| declared enum, `Option[T]` with any other payload, `Result[T, E]`, array, pack, struct | written into the caller's slot; returns `void` |
 
 For the last row the caller lends a slot of the value's layout and passes its
 address as a hidden first argument. The C function writes the value there and
@@ -78,6 +78,43 @@ void checked_half(void *result, int32_t value) {
     else { words[0] = 0; words[1] = (uint32_t)(value / 2); } /* Ok(value / 2) */
 }
 ```
+
+### Views in fields and payloads
+
+A field or a payload that holds a view of a `Buffer` holds the view's header
+(REQ-CG-0045): three words, the address of the first byte, the length and the
+capacity. Any other view is one word, the address of what it observes. A C
+declaration of a struct or an enum writes the header in the place of the view,
+so a struct of an `abs` field `bytes: Buffer` and an `Int` has 32 bytes on a
+64-bit target, and `Option[abs Buffer]` has its tag at 0 and its header at 8.
+
+```act
+struct Seen { abs bytes: Buffer, n: Int, }
+unsafe extern "C" verb find_bytes(abs bytes: Buffer, erg wanted: Int) -> Option[abs Buffer];
+unsafe extern "C" verb count_seen(abs seen: Seen) -> Int;
+```
+
+```c
+#include <stddef.h>
+#include <stdint.h>
+
+struct view { const uint8_t *data; size_t length; size_t capacity; };
+struct option_view { uint32_t tag; struct view view; };
+struct seen { struct view bytes; int32_t n; };
+
+/* An `abs Buffer` parameter is the address of a header. */
+void find_bytes(struct option_view *result, const struct view *bytes, int32_t wanted) {
+    result->tag = wanted ? 1 : 0;
+    if (wanted) result->view = *bytes;
+}
+
+int32_t count_seen(const struct seen *seen) {
+    return (int32_t)seen->bytes.length + seen->n;
+}
+```
+
+The C function that keeps a header does not own the bytes: they end with their
+owner.
 
 The runtime bridges of `std::region` and `std::volatile` follow the same
 contract, on hosted and freestanding targets: a checked region or volatile read

@@ -29,6 +29,9 @@ pub trait BackendExpressionProvider {
 
     fn exit_loop(&mut self) {}
 
+    /// Records that the lowering itself declares the binding `name`, for a part of a statement.
+    fn declare_step(&mut self, _name: &str) {}
+
     fn supports_range_loops(&self) -> bool {
         false
     }

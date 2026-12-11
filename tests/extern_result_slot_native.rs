@@ -34,6 +34,11 @@ unsafe extern "C" verb fixture_pair(erg left: Int, erg right: Int) -> Pair;
 unsafe extern "C" verb fixture_bytes(erg first: u8) -> Array[u8, 4];
 unsafe extern "C" verb fixture_word(erg low: u8) -> Word;
 unsafe extern "C" verb fixture_find(erg value: Int) -> Option[Int];
+
+struct Seen { abs bytes: Buffer, n: Int, }
+unsafe extern "C" verb fixture_seen(abs bytes: Buffer, erg wanted: Int) -> Option[abs Buffer];
+unsafe extern "C" verb fixture_holder(abs bytes: Buffer, erg n: Int) -> Seen;
+unsafe extern "C" verb fixture_count(abs seen: Seen) -> Int;
 "#;
 
 /// REQ-FFI-0001, REQ-CG-0032
@@ -117,6 +122,33 @@ verb main() -> Int {
 }
 "#;
     expect_success_on_every_backend("option", source);
+}
+
+/// REQ-FFI-0001, REQ-CG-0045
+#[test]
+fn a_c_function_reads_and_writes_the_header_of_a_buffer_view() {
+    let source = r#"
+verb main() -> Int {
+    erg bytes = Buffer[6];
+    for erg i in 0..6 { bytes[i] = (i * 10) as u8; }
+    erg found = fixture_seen(bytes: abs bytes, wanted: 1);
+    erg length = case abs found {
+        Option.Some(view) => buffer_length(buffer: abs view) + view[5] as Int,
+        Option.None => 0,
+    };
+    if length != 56 { return 1; }
+    erg none = fixture_seen(bytes: abs bytes, wanted: 0);
+    erg missing = case abs none { Option.Some(_) => false, Option.None => true, };
+    if !missing { return 2; }
+    erg held = fixture_holder(bytes: abs bytes, n: 4);
+    if held.n != 4 { return 3; }
+    if held.bytes[2] != 20u8 { return 4; }
+    erg seen = Seen { bytes: bytes, n: 7, };
+    if fixture_count(seen: abs seen) != 13 { return 5; }
+    return 0;
+}
+"#;
+    expect_success_on_every_backend("views", source);
 }
 
 fn expect_success_on_every_backend(label: &str, body: &str) {

@@ -420,3 +420,14 @@ and none to release.
 
 The participant that a view observes is frozen while the view lives
 (ADR-0046, REQ-VIEW-0102), so the place outlives the view.
+
+A view of a `Buffer` is its header, and the header belongs to the participant
+that holds the view (REQ-CG-0021). A field, a payload or an element that holds
+one kept the address of a header in the frame of a verb instead: a holder that
+was returned, or that kept the view of an earlier turn of a loop, read a header
+that was gone or written again.
+
+- [REQ-CG-0045] A field or a payload that holds a view of a `Buffer` holds its
+  header, three words, and so does an `Option` or a `Result` of such a view. What
+  reads the view observes that header, and what stores it copies the header and
+  never the bytes.

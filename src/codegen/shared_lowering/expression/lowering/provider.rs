@@ -43,12 +43,17 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
     }
 
     fn enter_loop(&mut self) {
-        self.loop_depth += 1;
+        self.enter_loop_body();
     }
 
     fn exit_loop(&mut self) {
-        self.loop_depth = self.loop_depth.saturating_sub(1);
+        self.exit_loop_body();
     }
+
+    fn declare_step(&mut self, name: &str) {
+        self.remember_step(name);
+    }
+
     fn value_type(&self, value: BackendValueId) -> Option<BackendValueType> {
         self.value_type(value)
     }

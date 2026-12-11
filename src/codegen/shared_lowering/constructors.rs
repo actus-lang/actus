@@ -78,9 +78,9 @@ fn lower_regular_option_constructor(
     let (discriminant, payload) = match method {
         "None" if arguments.is_empty() => (OPTION_NONE, None),
         "Some" if arguments.len() == 1 => {
-            let payload = provider.lower_expression(&arguments[0].expression, instructions)?;
             let declared = option_type.arguments.first();
-            (OPTION_SOME, Some(coerce_payload(provider, payload, declared, span, instructions)?))
+            let value = &arguments[0].expression;
+            (OPTION_SOME, Some(lower_payload(provider, value, declared, instructions)?))
         }
         _ => return Err(unsupported(span, "invalid Option constructor")),
     };
@@ -88,13 +88,9 @@ fn lower_regular_option_constructor(
     let result_type = BackendValueType::Enum { layout };
     provider.remember_value(result, result_type);
     provider.remember_nominal_type(result, option_type.clone());
-    let payload_type = payload
-        .map(|value| {
-            provider
-                .value_type(value)
-                .ok_or_else(|| unsupported(span, "Option payload type is unavailable"))
-        })
-        .transpose()?;
+    let declared = &option_type.arguments[0];
+    let payload_type =
+        payload.map(|value| payload_type(provider, declared, value, span)).transpose()?;
     if let Some(payload_type) = payload_type {
         provider.remember_enum_payload(result, discriminant, payload_type);
     }
@@ -125,8 +121,9 @@ fn lower_niche_option_constructor(
     let (discriminant, payload) = match method {
         "None" if arguments.is_empty() => (OPTION_NONE, None),
         "Some" if arguments.len() == 1 => {
-            let payload = provider.lower_expression(&arguments[0].expression, instructions)?;
-            (OPTION_SOME, Some(payload))
+            let declared = option_type.arguments.first();
+            let value = &arguments[0].expression;
+            (OPTION_SOME, Some(lower_payload(provider, value, declared, instructions)?))
         }
         _ => return Err(unsupported(span, "invalid pointer Option constructor")),
     };
@@ -186,15 +183,8 @@ fn lower_result_constructor(
         super::expression::lower_unit_call(provider, &argument.expression, instructions)?;
         return construct_result_unit(provider, result_type, discriminant, span, instructions);
     }
-    let payload = provider.lower_expression(&argument.expression, instructions)?;
-    let payload = coerce_payload(provider, payload, Some(declared), span, instructions)?;
-    let payload_type = if declared.reference_role.is_some() {
-        BackendValueType::Pointer
-    } else {
-        provider
-            .value_type(payload)
-            .ok_or_else(|| unsupported(span, "Result payload type is unavailable"))?
-    };
+    let payload = lower_payload(provider, &argument.expression, Some(declared), instructions)?;
+    let payload_type = payload_type(provider, declared, payload, span)?;
     lower_result_constructor_payload(
         provider,
         result_type,
@@ -204,6 +194,38 @@ fn lower_result_constructor(
         span,
         instructions,
     )
+}
+
+/// How the payload `value` of the declared type `declared` is stored: as a view, or as the value
+/// that it is.
+/// REQ-VIEW-0018
+fn payload_type(
+    provider: &SharedExpressionProvider<'_>,
+    declared: &TypeName,
+    value: BackendValueId,
+    span: SourceSpan,
+) -> Result<BackendValueType, BackendContractError> {
+    let stored = match declared.reference_role {
+        Some(_) => provider.payload_slot_types(declared).map(|(stored, _)| stored),
+        None => provider.value_type(value),
+    };
+    stored.ok_or_else(|| unsupported(span, "the type of a payload is unavailable"))
+}
+
+/// The value of `expression` as a payload of the declared type `declared`: one that the payload
+/// observes when the type is a view.
+pub(super) fn lower_payload(
+    provider: &mut SharedExpressionProvider<'_>,
+    expression: &Expr,
+    declared: Option<&TypeName>,
+    instructions: &mut Vec<BackendInstruction>,
+) -> Result<BackendValueId, BackendContractError> {
+    let span = expression_span(expression);
+    let value = provider.lower_expression(expression, instructions)?;
+    if declared.is_some_and(|declared| declared.reference_role.is_some()) {
+        super::expression::own_observed_block(provider, expression, value, span, instructions)?;
+    }
+    coerce_payload(provider, value, declared, span, instructions)
 }
 
 /// The payload `value` at the declared payload type `declared` of its variant: an integer is

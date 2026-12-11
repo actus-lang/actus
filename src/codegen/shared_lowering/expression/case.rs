@@ -87,12 +87,11 @@ fn bind_enum_field(
         .iter()
         .find(|field| field.name == field_name)
         .ok_or_else(|| unsupported(span, "enum case payload field"))?;
-    let payload_type = provider
-        .backend_value_type(&field.ty)
+    let (payload_type, value_type) = provider
+        .payload_slot_types(&field.ty)
         .ok_or_else(|| unsupported(span, "enum case payload source type"))?;
     let result = provider.allocate();
-    provider.remember_value(result, payload_type);
-    provider.remember_nominal_type(result, field.ty.clone());
+    provider.remember_value(result, value_type);
     instructions.push(BackendInstruction::EnumPayloadBinding {
         result,
         subject,
@@ -106,7 +105,14 @@ fn bind_enum_field(
         },
         span,
     });
-    provider.bind_owner(binding, result, None, span, instructions)
+    let value = match payload_type {
+        BackendValueType::Aggregate { layout } if field.ty.reference_role.is_some() => {
+            super::heap_blocks::read_view_header(provider, result, layout, span, instructions)
+        }
+        _ => result,
+    };
+    provider.remember_nominal_type(value, field.ty.clone());
+    provider.bind_owner(binding, value, None, span, instructions)
 }
 
 /// BUG-0220: the `Err` value that a `?` returns from the verb, in the layout of
@@ -161,11 +167,11 @@ fn try_error_payload(
         [field] => field,
         _ => return Err(unsupported(span, "try Err payload shape")),
     };
-    let payload_type = provider
-        .backend_value_type(&field.ty)
+    let (payload_type, value_type) = provider
+        .payload_slot_types(&field.ty)
         .ok_or_else(|| unsupported(span, "try Err payload type"))?;
     let payload = provider.allocate();
-    provider.remember_value(payload, payload_type);
+    provider.remember_value(payload, value_type);
     provider.remember_nominal_type(payload, field.ty.clone());
     instructions.push(BackendInstruction::EnumPayloadBinding {
         result: payload,

@@ -730,3 +730,13 @@ an `s` of type `Result[Int, Int]` is accepted, and `s` is moved after it; with
 a `Result` that holds an owner it is `E1061`. A `?` inside an arm of an `if` or
 a `case` moves the `Result` in that arm, so the branches have to agree
 (REQ-OWN-0013), as for any other hand-over.
+
+## 2026-12-11: a large value that a view observes
+
+- [REQ-CLEAN-0093] A value that owns no resource and that nothing holds may be
+  observed by a field or a payload (REQ-VIEW-0098). A literal of 64 KiB or more
+  is in a block of its own, like every value of that size, and the body that it
+  is made in owns the block: the body of the verb, or of the innermost loop,
+  where each turn makes the value again. The body releases it on every way out:
+  at its end, at a `break` or a `continue`, and at a `return` or a `?` that
+  leaves the verb. No participant released it before.
