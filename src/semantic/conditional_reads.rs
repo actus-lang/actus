@@ -50,6 +50,17 @@ pub(super) fn observe_chosen(value: &mut Expr) {
     }
 }
 
+/// Whether `value` is a conditional value, one of whose arms observes what it names.
+pub(super) fn observes_an_arm(value: &mut Expr) -> bool {
+    let mut observes = false;
+    if is_conditional_value(value) {
+        each_value(value, &mut |arm| {
+            observes |= matches!(arm, Expr::Borrow { .. }) || observes_an_arm(arm);
+        });
+    }
+    observes
+}
+
 /// Gives `expression`, when it reads a conditional value, to the arms of it.
 fn distribute(expression: &mut Expr) {
     let whole = expression_span(expression);

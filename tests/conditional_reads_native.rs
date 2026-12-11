@@ -278,3 +278,75 @@ verb main() -> Int {
 ";
     checked_runs::assert_prints("chosen-view", source, "34064 43088 34081 9");
 }
+
+/// The `?` in an arm of a conditional that is an arm itself leaves the verb, and what the view
+/// observes is released where it is.
+///
+/// REQ-VIEW-0109, REQ-CLEAN-0047, REQ-CLEAN-0093
+#[test]
+fn a_view_observes_what_a_conditional_in_an_arm_chooses() {
+    let source = "
+struct S { n: Int, m: Int, }
+struct R { n: Int, erg b: Buffer, }
+struct G { pad: Array[u8, 70000], n: Int, }
+struct HS { abs g: S, k: Int, }
+struct HR { abs g: R, k: Int, }
+struct HG { abs g: G, k: Int, }
+verb tr(erg n: Int) -> Result[Int, Int] { if n > 3 { return Err(9); } return Ok(n); }
+verb f(erg c: Int) -> Result[Int, Int] {
+    erg q = S { n: 10, m: 1, }; erg s = S { n: 20, m: 1, };
+    erg h = HS { g: if c == 1 { if c == 2 { S { n: tr(n: c)?, m: 1, } } else { q } } else { S { n: 2, m: 1, } }, k: 1, };
+    erg i = HS { g: if c == 1 { q } else { if c == 2 { S { n: tr(n: c)?, m: 1, } } else { q } }, k: 1, };
+    erg j = HS { g: if c == 1 { q } else { case c { 2 => if tr(n: c)? == 1 { q } else { s }, _ => q, } }, k: 1, };
+    erg r = R { n: 30, b: Buffer[2], }; erg t = R { n: 40, b: Buffer[2], };
+    erg l = HR { g: if c == 1 { if tr(n: c)? == 1 { r } else { t } } else { case c { 2 => t, _ => if tr(n: c)? == 3 { r } else { t }, } }, k: 1, };
+    erg o = G { pad: Array[u8, 70000](), n: 5, };
+    for erg turn in 0..2 {
+        erg w = HG { g: if c == 1 { o } else { if c == 2 { o } else { G { pad: Array[u8, 70000](), n: tr(n: c)?, } } }, k: 1, };
+        if w.g.n == 7 { return Ok(0); }
+    }
+    abs v = ref if c == 1 { if c == 2 { S { n: tr(n: c)?, m: 1, } } else { q } } else { s };
+    return Ok(h.g.n + i.g.n * 100 + j.g.n * 10000 + l.g.n * 1000000 + v.n);
+}
+verb main() -> Int {
+    for erg c in 1..5 {
+        erg x = f(c: c);
+        println(int: case dat x { Result.Ok(n) => n, Result.Err(n) => n, });
+    }
+    return 0;
+}
+";
+    let expected = "30101020 40200222 30101022 9";
+    checked_runs::assert_prints("chosen-in-an-arm", source, expected);
+}
+
+/// A conditional that a view observes is observed before a later part of the statement leaves.
+///
+/// REQ-VIEW-0109, REQ-CLEAN-0047, REQ-CG-0038
+#[test]
+fn a_view_observes_a_conditional_beside_a_part_that_leaves() {
+    let source = "
+struct S { n: Int, m: Int, }
+struct R { n: Int, erg b: Buffer, }
+struct HS { abs g: S, k: Int, }
+struct HR { abs g: R, k: Int, }
+verb tr(erg n: Int) -> Result[Int, Int] { if n > 3 { return Err(9); } return Ok(n); }
+verb f(erg c: Int) -> Result[Int, Int] {
+    erg q = S { n: 10, m: 1, }; erg s = S { n: 20, m: 1, };
+    erg h = HS { g: if c == 1 { S { n: tr(n: c)?, m: 1, } } else { q }, k: tr(n: c)?, };
+    erg i = HS { g: case c { 1 => q, _ => if tr(n: c)? == 2 { q } else { s }, }, k: tr(n: c)? + 1, };
+    erg r = R { n: 30, b: Buffer[2], }; erg t = R { n: 40, b: Buffer[2], };
+    erg j = HR { g: if c == 1 { if tr(n: c)? == 1 { r } else { t } } else { t }, k: if c == 2 { tr(n: c)? } else { 0 }, };
+    return Ok(h.g.n + h.k * 100 + i.g.n * 1000 + i.k * 100000 + j.g.n * 1000000 + j.k);
+}
+verb main() -> Int {
+    for erg c in 1..5 {
+        erg x = f(c: c);
+        println(int: case dat x { Result.Ok(n) => n, Result.Err(n) => n, });
+    }
+    return 0;
+}
+";
+    let expected = "30210101 40310212 40420310 9";
+    checked_runs::assert_prints("chosen-beside", source, expected);
+}

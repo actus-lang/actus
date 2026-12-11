@@ -15,7 +15,7 @@
 use crate::ast::{Argument, Block, CaseBody, CaseBranch, Expr, IfBranch, Role, Stmt};
 use crate::lexer::SourceSpan;
 
-use super::conditional_reads::chooses_before_index;
+use super::conditional_reads::{chooses_before_index, observes_an_arm};
 
 /// The blocks of the conditional values in the expressions of `statement`,
 /// which the caller normalizes like any other block, with the arms that hold
@@ -40,8 +40,12 @@ pub(super) fn value_blocks<'a>(
         Stmt::OwnerDecl { initializer, .. } => {
             nested_arms(observed_conditional(initializer), true, fresh_name, &mut blocks)
         }
-        Stmt::Return { value: Some(value), .. } | Stmt::Expression { expression: value, .. } => {
+        Stmt::Return { value: Some(value), .. } => {
             nested_arms(value, false, fresh_name, &mut blocks)
+        }
+        Stmt::Expression { expression: value, .. } => {
+            let linear = observes_an_arm(value);
+            nested_arms(value, linear, fresh_name, &mut blocks)
         }
         statement => {
             for value in super::generated_locals::values_mut(statement) {
@@ -183,11 +187,14 @@ fn prepare_arm<'a>(
 /// Binds the value of the arm `block`, its tail expression, to a generated
 /// local when it is a `?` or a conditional with a `?` on one of its paths, so
 /// the `?` is a statement of the arm. A `?` nested deeper in the value is
-/// bound when the arm is normalized, and the value stays the tail.
+/// bound when the arm is normalized, and the value stays the tail. The local observes a value
+/// that an arm observes.
+/// REQ-VIEW-0109
 fn bind_tail<'a>(block: &'a mut Block, fresh_name: &mut dyn FnMut() -> String) -> &'a mut Block {
     if let Some(Stmt::Expression { expression, span }) = block.statements.last()
         && (matches!(expression, Expr::Try { .. })
-            || super::nested_tries::has_conditional_try(expression))
+            || super::nested_tries::has_conditional_try(expression)
+                && !observes_an_arm(&mut expression.clone()))
     {
         let (initializer, span) = (expression.clone(), *span);
         let at = super::nested_tries::expression_span(&initializer);
