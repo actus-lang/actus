@@ -9,21 +9,17 @@ pub(super) fn emit_object_llvm(
     configuration: &CompilerConfiguration,
     check_locations: Option<&crate::SharedSourceMap>,
 ) -> Result<EmittedObject, BackendEmitError> {
-    let (generic_types, generic_instances) = super::shared::generic_inputs(plan, configuration)?;
-    let object_plan = plan
-        .object_plan_with_generic_types(&generic_types)
-        .map_err(|error| BackendEmitError(error.to_string()))?;
+    let units = super::shared::built_units(plan, configuration)?;
     let bindings = if plan.has_friend_scope() {
-        llvm_module_bindings_with_preferred_unique_sources(&object_plan, &generic_instances)?
+        llvm_module_bindings_with_preferred_unique_sources(&units.object_plan, &units.instances)?
     } else {
-        llvm_module_bindings(&object_plan, &generic_instances)?
+        llvm_module_bindings(&units.object_plan, &units.instances)?
     };
     let program = super::shared::lower_program(
-        &object_plan,
+        &units,
         symbol,
         configuration,
         &bindings,
-        &generic_instances,
         "llvm",
         check_locations,
     )?;

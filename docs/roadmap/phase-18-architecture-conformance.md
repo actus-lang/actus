@@ -27,8 +27,9 @@ and import expansion. The semantic analyzer receives the resulting program;
 it does not discover sibling files or bypass visibility boundaries.
 
 Performances are exported through the same facade boundary as other public
-declarations: `open perform` is required for external import visibility. Within
-the module itself, sibling performances remain available to semantic analysis.
+declarations: an `open perform` is listed in the interface of its module. A
+performance is known wherever its role and its type are, `open` or not
+(REQ-MOD-0027).
 Their owning role, target, and method contract are still validated, and
 duplicate role/target identities are rejected before code generation.
 

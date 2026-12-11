@@ -1,23 +1,20 @@
 use super::EmittedObject;
 use crate::codegen::{BackendEmitError, BackendSymbolBindings};
 use crate::configuration::CompilerConfiguration;
-use crate::modules::ModuleObjectPlan;
 
 /// Emits the program as one Cranelift object (ADR-0113).
 pub(super) fn emit_program_object(
-    object_plan: &ModuleObjectPlan,
+    units: &super::shared::BuiltUnits,
     symbol: &str,
     configuration: &CompilerConfiguration,
     bindings: &BackendSymbolBindings,
-    generic_instances: &[crate::semantic::GenericInstance],
     check_locations: Option<&crate::SharedSourceMap>,
 ) -> Result<EmittedObject, BackendEmitError> {
     let program = super::shared::lower_program(
-        object_plan,
+        units,
         symbol,
         configuration,
         bindings,
-        generic_instances,
         "Cranelift shared",
         check_locations,
     )?;

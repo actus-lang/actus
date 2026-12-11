@@ -48,8 +48,8 @@ mod volatile;
 mod written_names;
 
 pub use analyzer::analyze;
-pub(crate) use analyzer::analyze_resolved;
 pub(crate) use analyzer::validate_bounded_recursion;
+pub(crate) use analyzer::{analyze_decided, analyze_resolved};
 pub(crate) use analyzer::{
     validate_stack_limit_dynamic_dispatch, validate_stack_limit_native_claims,
     validate_stack_limit_recursion,
@@ -80,6 +80,7 @@ pub use history::{
     HistoryDisagreement, OwnershipCause, OwnershipEvent, OwnershipEventKind, OwnershipHistory,
     PlaceState, state_at,
 };
+pub(crate) use methods::ReceiverDecisions;
 pub use model::{
     ArgumentRoleFact, ArgumentRoleSource, Binding, BorrowRecord, ConditionalFact, DynamicRoleType,
     ExclusiveLoan, ExplicitDrop, FatPointerLayout, GenericInstance, LiteralFact, Origin,

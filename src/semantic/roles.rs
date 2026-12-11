@@ -170,8 +170,9 @@ impl Analyzer {
             return Ok(());
         }
         // The program's own performance is the one reported when the other is a module's.
-        let reported = if place.0.is_none() { place.1 } else { first.1 };
-        let second = place;
+        let (first, second) =
+            if first.0.is_none() && place.0.is_some() { (place, first) } else { (first, place) };
+        let reported = if second.0.is_none() { second.1 } else { first.1 };
         Err(role_error(
             SemanticErrorKind::DuplicatePerformance(Box::new(
                 crate::semantic::DuplicatePerformance {
@@ -364,10 +365,7 @@ impl Analyzer {
         let target_key = canonical_type_name(&perform.target);
         self.performances.insert((role_name.to_owned(), target_key.clone()));
         for method in &perform.methods {
-            self.performance_methods
-                .insert((target_key.clone(), method.name.clone()), method.signature());
-            self.performance_roles
-                .insert((target_key.clone(), method.name.clone()), role_name.to_owned());
+            self.register_performed_method(&target_key, role_name, method);
         }
     }
 
@@ -399,10 +397,19 @@ impl Analyzer {
         self.validate_performed_receiver(perform, method)?;
         let target_key = canonical_type_name(&perform.target);
         self.drop_types.insert(target_key.clone());
-        self.performance_methods
-            .insert((target_key.clone(), "drop".to_owned()), method.signature());
-        self.performance_roles.insert((target_key, "drop".to_owned()), "Drop".to_owned());
+        self.register_performed_method(&target_key, "Drop", method);
         Ok(())
+    }
+
+    fn register_performed_method(
+        &mut self,
+        target: &str,
+        role: &str,
+        method: &crate::ast::VerbDecl,
+    ) {
+        let key = (target.to_owned(), method.name.clone());
+        let roles = self.performance_methods.entry(key).or_default();
+        roles.insert(role.to_owned(), method.signature());
     }
 
     fn method_matches(&self, required: &RoleMethod, implementation: &crate::ast::VerbDecl) -> bool {

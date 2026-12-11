@@ -6,8 +6,8 @@ mod resolver;
 
 pub(crate) use aggregation::exported_annotated_declarations;
 pub(crate) use aggregation::{
-    AnalyzedPlan, AnalyzedProgram, analyze_compilation_plan, program_with_performance_context,
-    validate_compilation_plan, validate_plan_scopes,
+    AnalyzedPlan, AnalyzedProgram, analyze_compilation_plan, validate_compilation_plan,
+    validate_plan_scopes,
 };
 pub(crate) use aggregation::{DeclarationRegistry, ROOT_MODULE_PATH};
 pub use aggregation::{

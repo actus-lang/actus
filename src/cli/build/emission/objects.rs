@@ -215,20 +215,10 @@ fn emit_object_cranelift(
     configuration: &CompilerConfiguration,
     check_locations: Option<&crate::SharedSourceMap>,
 ) -> Result<EmittedObject, BackendEmitError> {
-    let (generic_types, generic_instances) = super::shared::generic_inputs(plan, configuration)?;
-    let object_plan = plan
-        .object_plan_with_generic_types(&generic_types)
-        .map_err(|error| BackendEmitError(error.to_string()))?;
+    let units = super::shared::built_units(plan, configuration)?;
     let bindings =
-        module_bindings_with_policy(&object_plan, &generic_instances, plan.has_friend_scope())?;
-    super::cranelift::emit_program_object(
-        &object_plan,
-        symbol,
-        configuration,
-        &bindings,
-        &generic_instances,
-        check_locations,
-    )
+        module_bindings_with_policy(&units.object_plan, &units.instances, plan.has_friend_scope())?;
+    super::cranelift::emit_program_object(&units, symbol, configuration, &bindings, check_locations)
 }
 
 #[cfg(not(feature = "cranelift"))]

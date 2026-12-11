@@ -59,10 +59,20 @@ fn semantic_failure(error: crate::semantic::SemanticError) -> BackendEmitError {
     ))
 }
 
-pub(super) fn generic_inputs(
+/// The units of a plan that are built.
+pub(super) struct BuiltUnits {
+    pub(super) object_plan: ModuleObjectPlan,
+    /// The instances of the generic verbs of the units.
+    pub(super) instances: Vec<crate::semantic::GenericInstance>,
+    /// What the calls of each unit mean, in the order of the units.
+    decisions: Vec<crate::semantic::ReceiverDecisions>,
+}
+
+/// The units of `plan` that are built, each analysed as the program that its module writes.
+pub(super) fn built_units(
     plan: &crate::modules::ModuleCompilationPlan,
     configuration: &CompilerConfiguration,
-) -> Result<(Vec<crate::ast::TypeName>, Vec<crate::semantic::GenericInstance>), BackendEmitError> {
+) -> Result<BuiltUnits, BackendEmitError> {
     let object_plan = plan.object_plan().map_err(|error| {
         BackendEmitError(format!(
             "module object planning failed: {}",
@@ -72,6 +82,7 @@ pub(super) fn generic_inputs(
         ))
     })?;
     let mut recorded = Vec::new();
+    let mut decisions = Vec::new();
     let mut combined_program =
         crate::ast::Program { file_metadata: Vec::new(), declarations: Vec::new() };
     for unit in object_plan.units() {
@@ -83,31 +94,25 @@ pub(super) fn generic_inputs(
         let expansion_program = crate::codegen::normalize_program(&targeted);
         let model =
             crate::semantic::analyze_resolved(&expansion_program).map_err(semantic_failure)?;
+        decisions.push(crate::semantic::ReceiverDecisions::of(&model));
         recorded.extend(model.generic_instances);
         combined_program.declarations.extend(expansion_program.declarations);
     }
     let instances = crate::codegen::expand_generic_instances(&combined_program, &recorded)?;
-    let generic_types =
-        instances.iter().flat_map(|instance| instance.arguments.iter().cloned()).collect();
-    Ok((generic_types, instances))
+    Ok(BuiltUnits { object_plan, instances, decisions })
 }
 
 pub(super) fn lower_program(
-    object_plan: &ModuleObjectPlan,
+    units: &BuiltUnits,
     symbol: &str,
     configuration: &CompilerConfiguration,
     bindings: &BackendSymbolBindings,
-    generic_instances: &[crate::semantic::GenericInstance],
     backend: &str,
     check_locations: Option<&crate::SharedSourceMap>,
 ) -> Result<LinkedProgram, BackendEmitError> {
-    let context =
-        SharedLoweringContext { symbol, configuration, bindings, generic_instances, backend };
-    let mut modules = object_plan
-        .units()
-        .iter()
-        .enumerate()
-        .map(|(index, _)| lower_unit_module(object_plan, index, &context))
+    let context = SharedLoweringContext { symbol, configuration, bindings, units, backend };
+    let mut modules = (0..units.object_plan.units().len())
+        .map(|index| lower_unit_module(index, &context))
         .collect::<Result<Vec<_>, _>>()?;
     let required_symbols = required_performance_symbols(&modules);
     if let Some(root) = modules.first_mut() {
@@ -133,15 +138,15 @@ struct SharedLoweringContext<'a> {
     symbol: &'a str,
     configuration: &'a CompilerConfiguration,
     bindings: &'a BackendSymbolBindings,
-    generic_instances: &'a [crate::semantic::GenericInstance],
+    units: &'a BuiltUnits,
     backend: &'a str,
 }
 
 fn lower_unit_module(
-    object_plan: &ModuleObjectPlan,
     index: usize,
     context: &SharedLoweringContext<'_>,
 ) -> Result<BackendModule, BackendEmitError> {
+    let object_plan = &context.units.object_plan;
     let unit = &object_plan.units()[index];
     let targeted_program = crate::semantic::filter_program_for_target_checked(
         unit.program(),
@@ -155,20 +160,16 @@ fn lower_unit_module(
     )
     .map_err(semantic_failure)?;
     let targeted = crate::codegen::normalize_program(&targeted_program);
-    let program = crate::codegen::specialize_program(&targeted, context.generic_instances)?;
-    let performance_context = (index != 0).then(|| {
-        (object_plan.units()[0].namespace().symbol_prefix(), object_plan.units()[0].program())
-    });
-    lower_unit_backend_module(object_plan, index, &program, performance_context, context)
+    let program = crate::codegen::specialize_program(&targeted, &context.units.instances)?;
+    lower_unit_backend_module(index, &object_plan.with_every_type(&program), context)
 }
 
 fn lower_unit_backend_module(
-    object_plan: &ModuleObjectPlan,
     index: usize,
     program: &crate::ast::Program,
-    performance_context: Option<(&str, &crate::ast::Program)>,
     context: &SharedLoweringContext<'_>,
 ) -> Result<crate::codegen::BackendModule, BackendEmitError> {
+    let object_plan = &context.units.object_plan;
     let unit = &object_plan.units()[index];
     crate::codegen::lower_program_to_backend_module_for_target_with_context(
         unit.namespace().symbol_prefix(),
@@ -177,7 +178,7 @@ fn lower_unit_backend_module(
         Some(context.bindings),
         context.configuration.target(),
         context.configuration.entry_contract(),
-        performance_context,
+        &context.units.decisions[index],
         object_plan.package_identity(),
         unit.namespace().module_path(),
     )

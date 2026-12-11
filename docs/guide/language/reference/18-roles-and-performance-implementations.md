@@ -32,6 +32,11 @@ roles, parameter roles, parameter types, return types, and failure types.
 Missing methods, unknown roles, duplicate methods, and mismatched receivers are
 semantic errors.
 
+A performance belongs to the role and the type. Whichever module writes it, with
+`open` or without, every module that knows the role and the type can call the
+method, give the type to a generic verb that asks for the role and give a value
+of it for a `dynamic` participant (REQ-MOD-0027).
+
 Static performance dispatch is the normal path. The compiler resolves a
 concrete implementation and records the reachable performance for native
 lowering. Dynamic dispatch is an explicit runtime contract, written with a

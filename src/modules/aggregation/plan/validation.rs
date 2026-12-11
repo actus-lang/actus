@@ -34,7 +34,7 @@ pub(crate) struct AnalyzedPlan {
 
 /// Validates source programs after target filtering and normalization, including
 /// generated serialization verbs, but before generic specialization. The
-/// caller, object units, and imported units with the root performance context
+/// caller, object units, and imported units with the types of every unit
 /// are checked here; later semantic failures are compiler invariants.
 ///
 /// `backend` is the name of the selected native backend: whether a
@@ -52,7 +52,7 @@ pub(crate) fn validate_compilation_plan(
 /// Validates `plan` exactly as [`validate_compilation_plan`] does and keeps the
 /// semantic models of what it analyzed: the caller (which is also the root
 /// unit of the object plan) and every imported unit, each on its own. The
-/// analyses of an imported unit with the root performance context only
+/// analyses of an imported unit with the types of every unit only
 /// validate and are not kept: they repeat the unit with extra declarations.
 pub(crate) fn analyze_compilation_plan(
     plan: &super::compilation::ModuleCompilationPlan,
@@ -64,11 +64,6 @@ pub(crate) fn analyze_compilation_plan(
     let mut programs =
         vec![AnalyzedProgram { written: plan.caller().clone(), targeted: caller, model }];
     let object_plan = plan.object_plan()?;
-    let root_context = object_plan
-        .units()
-        .first()
-        .map(|unit| filter_program(unit.program(), target))
-        .transpose()?;
     for (index, unit) in object_plan.units().iter().enumerate() {
         let targeted = filter_program(unit.program(), target)?;
         let model = validate_program(&targeted)?;
@@ -87,11 +82,10 @@ pub(crate) fn analyze_compilation_plan(
     }
     validate_whole_program(&programs)?;
     for imported in &programs[1..] {
-        let contextual = super::performance_context::program_with_performance_context(
-            &imported.targeted,
-            root_context.as_ref().expect("object plan has a root unit"),
-        );
-        validate_program(&contextual)?;
+        let complete = object_plan.with_every_type(&imported.targeted);
+        let decisions = crate::semantic::ReceiverDecisions::of(&imported.model);
+        crate::semantic::analyze_decided(&crate::codegen::normalize_program(&complete), &decisions)
+            .map_err(|error| ModuleError::Semantic(Box::new(error)))?;
     }
     Ok(AnalyzedPlan { programs })
 }

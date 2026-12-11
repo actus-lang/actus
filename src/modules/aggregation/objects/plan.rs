@@ -1,17 +1,19 @@
 use std::collections::HashSet;
 
-use crate::ast::{Program, TopLevelDecl};
+use crate::ast::{PerformDecl, Program, TopLevelDecl};
 
 use super::super::identity::ModuleNamespace;
-use super::super::plan::ModuleCompilationPlan;
+use super::super::plan::{ModuleCompilationPlan, append_known_performances};
 use super::super::types::ModuleError;
-use super::types::{declaration_key, declaration_type_dependencies, declared_name};
+use super::types::{declaration_key, declared_name, type_key};
 use super::units::dependency_declaration;
 pub use super::units::{ModuleObjectOwner, ModuleObjectUnit};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ModuleObjectPlan {
     units: Vec<ModuleObjectUnit>,
+    /// Every performance that a unit of the plan makes.
+    performances: Vec<PerformDecl>,
     package_identity: String,
 }
 impl ModuleObjectPlan {
@@ -22,10 +24,29 @@ impl ModuleObjectPlan {
     pub(crate) fn package_identity(&self) -> &str {
         &self.package_identity
     }
+
+    /// `program`, which is the one of a unit, with every type, role and performance of the other
+    /// units, the private ones too. An instance of a generic verb of the unit can be made for any
+    /// of these types, and a name stands for one of them only: a name that two modules declare is
+    /// spelled with its module (REQ-TYPE-0026).
+    ///
+    /// REQ-MOD-0028
+    pub(crate) fn with_every_type(&self, program: &Program) -> Program {
+        let mut declarations = program.declarations.clone();
+        let mut known = declarations.iter().filter_map(type_key).collect::<HashSet<_>>();
+        for declaration in self.units.iter().flat_map(|unit| &unit.program.declarations) {
+            if type_key(declaration).is_some_and(|key| known.insert(key)) {
+                declarations.push(declaration.clone());
+            }
+        }
+        let mut complete = Program { file_metadata: program.file_metadata.clone(), declarations };
+        append_known_performances(&mut complete, &self.performances);
+        complete
+    }
 }
 pub(in crate::modules::aggregation) fn build_object_plan(
     compilation: &ModuleCompilationPlan,
-    generic_types: &[crate::ast::TypeName],
+    performances: Vec<PerformDecl>,
 ) -> Result<ModuleObjectPlan, ModuleError> {
     let mut units = vec![ModuleObjectUnit {
         owner: ModuleObjectOwner::Root,
@@ -40,7 +61,8 @@ pub(in crate::modules::aggregation) fn build_object_plan(
         let module_path = module.identity().module_path().to_owned();
         let internal_scope = module_is_reachable_from_friend_scope(compilation, module);
         let exported_verbs = exported_implementation_names(module, internal_scope);
-        let program = implementation_declarations(module, compilation, generic_types);
+        let mut program = implementation_declarations(module, compilation);
+        append_known_performances(&mut program, &performances);
         units.push(ModuleObjectUnit {
             owner: ModuleObjectOwner::Imported { module_path },
             namespace: module.identity().namespace().clone(),
@@ -48,7 +70,8 @@ pub(in crate::modules::aggregation) fn build_object_plan(
             exported_verbs,
         });
     }
-    Ok(ModuleObjectPlan { units, package_identity: compilation.package_identity().to_owned() })
+    let package_identity = compilation.package_identity().to_owned();
+    Ok(ModuleObjectPlan { units, performances, package_identity })
 }
 
 fn module_is_reachable_from_friend_scope(
@@ -96,7 +119,6 @@ fn exported_implementation_names(
 fn implementation_declarations(
     module: &super::super::unit::ModuleUnit,
     compilation: &ModuleCompilationPlan,
-    generic_types: &[crate::ast::TypeName],
 ) -> Program {
     let local_declarations = module
         .implementation()
@@ -134,13 +156,6 @@ fn implementation_declarations(
     );
     append_shared_internal_declarations(
         compilation,
-        &mut declaration_identities,
-        &mut declarations,
-    );
-    declaration_identities.extend(declarations.iter().filter_map(declaration_key));
-    append_generic_type_declarations(
-        compilation,
-        generic_types,
         &mut declaration_identities,
         &mut declarations,
     );
@@ -216,62 +231,6 @@ fn append_shared_internal_declarations(
         let Some(identity) = declaration_key(declaration) else { continue };
         if declaration_identities.insert(identity) {
             declarations.push(declaration.clone());
-        }
-    }
-}
-
-fn append_generic_type_declarations(
-    compilation: &ModuleCompilationPlan,
-    generic_types: &[crate::ast::TypeName],
-    declaration_identities: &mut HashSet<(String, String)>,
-    declarations: &mut Vec<TopLevelDecl>,
-) {
-    for type_name in generic_types {
-        append_generic_type_declaration(
-            compilation,
-            type_name,
-            declaration_identities,
-            declarations,
-        );
-    }
-}
-
-fn append_generic_type_declaration(
-    compilation: &ModuleCompilationPlan,
-    type_name: &crate::ast::TypeName,
-    declaration_identities: &mut HashSet<(String, String)>,
-    declarations: &mut Vec<TopLevelDecl>,
-) {
-    for argument in &type_name.arguments {
-        append_generic_type_declaration(
-            compilation,
-            argument,
-            declaration_identities,
-            declarations,
-        );
-    }
-    let Some(declaration) =
-        compilation.caller().declarations.iter().find(|declaration| match declaration {
-            TopLevelDecl::Struct(definition) => definition.name == type_name.name,
-            TopLevelDecl::Enum(definition) => definition.name == type_name.name,
-            TopLevelDecl::Pack(definition) => definition.name == type_name.name,
-            _ => false,
-        })
-    else {
-        return;
-    };
-    if let Some(identity) = declaration_key(declaration)
-        && declaration_identities.insert(identity)
-    {
-        let declaration = declaration.clone();
-        declarations.push(declaration.clone());
-        for dependency in declaration_type_dependencies(&declaration) {
-            append_generic_type_declaration(
-                compilation,
-                dependency,
-                declaration_identities,
-                declarations,
-            );
         }
     }
 }
@@ -371,10 +330,15 @@ fn append_dependency_declaration(
     {
         return;
     }
+    // The performances of every unit are appended together, by `append_known_performances`.
+    if matches!(declaration, TopLevelDecl::Perform(_)) {
+        return;
+    }
     // Every import binds its namespace, as the root caller's imports do, so a
-    // qualified call names the dependency's declaration (generic ones
-    // included). Performance bodies copied from the dependency still call
-    // its verbs unqualified, so a non-friend import keeps those names too.
+    // qualified call names the dependency's declaration (generic ones included).
+    // The bare names of an import that is neither open nor selecting are there
+    // too, so that `check_role_dispatches` can say of a call which import it
+    // lacks.
     let Some(exported) =
         exported_dependency_declaration(dependency, declaration, friend, namespace)
     else {

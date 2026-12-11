@@ -5,7 +5,7 @@ use crate::ast::{PerformDecl, VerbDecl};
 
 use super::super::{
     BackendBlockId, BackendContractError, BackendFunction, BackendLayoutProvider, BackendSignature,
-    BackendSymbolBindings, SymbolIdentity,
+    BackendSymbolBindings, BackendValueType, SymbolIdentity,
 };
 use super::expression::SharedExpressionProvider;
 use super::{SharedDeclarations, lower_shared_verb};
@@ -27,7 +27,9 @@ pub(super) fn performance_dispatch_maps(
         .iter()
         .zip(signatures)
         .map(|((perform, method), signature)| {
-            ((perform.target.canonical_lookup_key(), method.name.clone()), signature.symbol.clone())
+            let target = perform.target.canonical_lookup_key();
+            let key = super::receiver_calls::performance_key(&perform.role_name, &target);
+            ((key, method.name.clone()), signature.symbol.clone())
         })
         .collect()
 }
@@ -35,7 +37,6 @@ pub(super) fn performance_dispatch_maps(
 pub(super) fn shared_return_nominal_types(
     verbs: &[&VerbDecl],
     externals: &[&ExternalVerbDecl],
-    performances: &[(&PerformDecl, &VerbDecl)],
 ) -> BTreeMap<String, Option<TypeName>> {
     verbs
         .iter()
@@ -46,12 +47,6 @@ pub(super) fn shared_return_nominal_types(
             (
                 external.name.clone(),
                 external.return_type.as_ref().map(|return_type| return_type.ty.clone()),
-            )
-        }))
-        .chain(performances.iter().map(|(_, method)| {
-            (
-                method.name.clone(),
-                method.return_type.as_ref().map(|return_type| return_type.ty.clone()),
             )
         }))
         .collect()
@@ -94,32 +89,29 @@ pub(super) fn lower_shared_functions(
             &declarations.dynamic,
         )?);
     }
-    for ((perform, method), signature) in declarations
+    for ((_, method), signature) in declarations
         .performances
         .iter()
         .zip(&declarations.performance_signatures)
         .filter(|((perform, _), _)| !perform.module_import)
     {
-        functions.push(lower_shared_performance(
-            &context,
-            perform,
-            method,
-            signature.symbol.clone(),
-        )?);
+        functions.push(lower_shared_performance(&context, method, signature)?);
     }
     Ok(functions)
 }
 
 fn lower_shared_performance<L: BackendLayoutProvider>(
     context: &PerformanceLoweringContext<'_, '_, L>,
-    _perform: &PerformDecl,
     method: &VerbDecl,
-    symbol: SymbolIdentity,
+    signature: &BackendSignature,
 ) -> Result<BackendFunction, BackendContractError> {
+    let symbol = signature.symbol.clone();
+    let returned = signature.return_value.ty;
     let mut provider = SharedExpressionProvider::new(
         context.namespace,
         method,
         symbol.clone(),
+        (returned != BackendValueType::Unit).then_some(returned),
         context.layouts,
         &context.declarations.return_types,
         &context.declarations.return_nominal_types,

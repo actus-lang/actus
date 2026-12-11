@@ -357,8 +357,7 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
         span: SourceSpan,
         instructions: &mut Vec<BackendInstruction>,
     ) -> Result<BackendValueId, BackendContractError> {
-        let return_type = self.return_types.get(&self.verb_name).copied().flatten();
-        let value = state::coerce_value_to_type(self, value, return_type, span, instructions)?;
+        let value = state::coerce_value_to_type(self, value, self.return_type, span, instructions)?;
         heap_blocks::returned_value(self, value, span, instructions)
     }
 
@@ -368,8 +367,7 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
         span: SourceSpan,
         instructions: &mut Vec<BackendInstruction>,
     ) -> Result<BackendValueId, BackendContractError> {
-        let return_type = self.return_types.get(&self.verb_name).copied().flatten();
-        case::lower_try_error_value(self, source, return_type, span, instructions)
+        case::lower_try_error_value(self, source, self.return_type, span, instructions)
     }
 
     fn coerce_value_to_type(

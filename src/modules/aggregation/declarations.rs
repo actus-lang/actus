@@ -18,7 +18,10 @@ pub(super) fn append_internal_declarations(
     appended_symbols: &mut HashSet<(String, String, String, Option<String>)>,
 ) {
     for declaration in &unit.implementation().declarations {
-        if matches!(declaration, TopLevelDecl::OpenSibling(_) | TopLevelDecl::Import(_)) {
+        if matches!(
+            declaration,
+            TopLevelDecl::OpenSibling(_) | TopLevelDecl::Import(_) | TopLevelDecl::Perform(_)
+        ) {
             continue;
         }
         let Some((kind, name)) = export_identity(declaration) else { continue };
@@ -88,7 +91,9 @@ pub(super) fn append_public_declarations(
     append_unit_imports(target, unit, module_path, appended_symbols);
     for declaration in &unit.implementation().declarations {
         let Some((kind, name)) = export_identity(declaration) else { continue };
-        if !reaches_importer(declaration, kind, &name, unit, selected) {
+        let is_selected = selected.is_empty() || selected.contains(&name);
+        // The performances of every unit are appended together, by `append_known_performances`.
+        if kind == "perform" || !is_selected || !unit.exports().contains(kind, &name) {
             continue;
         }
         let symbol_namespace =
@@ -109,29 +114,6 @@ pub(super) fn append_public_declarations(
         {
             target.push(imported);
         }
-    }
-}
-
-/// Whether the importer receives `declaration`: an exported declaration it
-/// selected, or the drop contract of an exported type it selected. A drop
-/// contract is the last action of every owner of its type, so it reaches every
-/// importer that can hold an owner, whether or not its `perform` is `open`
-/// (REQ-CLEAN-0087).
-fn reaches_importer(
-    declaration: &TopLevelDecl,
-    kind: &str,
-    name: &str,
-    unit: &ModuleUnit,
-    selected: &[String],
-) -> bool {
-    let is_selected = |name: &str| selected.is_empty() || selected.iter().any(|item| item == name);
-    match declaration {
-        TopLevelDecl::Perform(perform) if perform.is_drop_contract() => {
-            let target = perform.target.name.as_str();
-            ["struct", "enum", "pack"].iter().any(|kind| unit.exports().contains(kind, target))
-                && is_selected(target)
-        }
-        _ => unit.exports().contains(kind, name) && is_selected(name),
     }
 }
 
@@ -244,13 +226,6 @@ fn caller_declaration(
         | TopLevelDecl::Role(_) => provider_identity(declaration.clone(), unit),
         TopLevelDecl::Constant(constant) => {
             TopLevelDecl::Constant(imported_constant(constant, namespace, module_declarations))
-        }
-        TopLevelDecl::Perform(perform) => {
-            let mut imported = perform.clone();
-            imported.module_import = true;
-            imported.module_import_namespace = module_symbol_namespace.map(str::to_owned);
-            imported.provider_module = Some(unit.identity().module_path().to_owned());
-            TopLevelDecl::Perform(imported)
         }
         TopLevelDecl::Verb(verb) => TopLevelDecl::ExternalVerb(ExternalVerbDecl {
             is_open: verb.is_open,

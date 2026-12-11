@@ -383,22 +383,6 @@ impl Analyzer {
         self.validate_explicit_owner_view(callee, argument, parameter_index, signature, role)
     }
 
-    pub(in crate::semantic) fn performance_signature(
-        &self,
-        target_type: &str,
-        method: &str,
-    ) -> Option<VerbSignature> {
-        self.performance_methods.get(&(target_type.to_owned(), method.to_owned())).cloned()
-    }
-
-    pub(in crate::semantic) fn performance_role(
-        &self,
-        target_type: &str,
-        method: &str,
-    ) -> Option<&str> {
-        self.performance_roles.get(&(target_type.to_owned(), method.to_owned())).map(String::as_str)
-    }
-
     pub(in crate::semantic) fn mark_reachable_performance(
         &mut self,
         target_type: &str,

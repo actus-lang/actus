@@ -38,8 +38,6 @@ pub(super) struct DeclarationInputs<'program> {
     pub(super) signatures: Vec<BackendSignature>,
     pub(super) performance_signatures: Vec<BackendSignature>,
     pub(super) external_signatures: Vec<BackendSignature>,
-    pub(super) context_performances: Vec<(&'program PerformDecl, &'program VerbDecl)>,
-    pub(super) context_performance_signatures: Vec<BackendSignature>,
 }
 
 type ReturnMetadata = (
@@ -55,20 +53,13 @@ impl<'program> SharedDeclarations<'program> {
         namespace: &str,
         program: &'program Program,
         layouts: &impl BackendLayoutProvider,
-        performance_context: Option<(&str, &'program Program)>,
     ) -> Result<Self, BackendContractError> {
-        let inputs = collect_declaration_inputs(namespace, program, layouts, performance_context)?;
+        let inputs = collect_declaration_inputs(namespace, program, layouts)?;
         let (return_types, return_nominal_types, return_payload_types) =
             build_return_metadata(&inputs, layouts);
         let (performance_symbols, performance_externals) = build_performance_metadata(&inputs)?;
         let (mut parameter_modes, mut parameters) = build_parameter_metadata(&inputs);
-        let mut dynamic = DynamicDispatch::from_declarations(
-            namespace,
-            program,
-            performance_context,
-            &inputs,
-            layouts,
-        );
+        let mut dynamic = DynamicDispatch::from_declarations(namespace, program, &inputs, layouts);
         let (mut return_types, mut return_nominal_types, mut return_payload_types) =
             (return_types, return_nominal_types, return_payload_types);
         register_performance_callees(
@@ -79,6 +70,7 @@ impl<'program> SharedDeclarations<'program> {
             &mut parameter_modes,
             &mut parameters,
             &mut dynamic,
+            layouts,
         );
         Ok(Self {
             verbs: inputs.verbs,
@@ -107,16 +99,17 @@ fn register_performance_callees(
     parameter_modes: &mut BTreeMap<String, Vec<BackendPassingMode>>,
     parameters: &mut CalleeParameters,
     dynamic: &mut DynamicDispatch,
+    layouts: &impl BackendLayoutProvider,
 ) {
     let performances = inputs
         .performances
         .iter()
         .zip(&inputs.performance_signatures)
-        .chain(inputs.context_performances.iter().zip(&inputs.context_performance_signatures))
         .map(|((perform, method), signature)| (*perform, *method, signature))
         .collect::<Vec<_>>();
     super::receiver_calls::register_performance_callees(
         &performances,
+        layouts,
         &mut super::receiver_calls::CalleeMaps {
             return_types,
             return_nominal_types,
@@ -132,7 +125,6 @@ fn collect_declaration_inputs<'program>(
     namespace: &str,
     program: &'program Program,
     layouts: &impl BackendLayoutProvider,
-    performance_context: Option<(&str, &'program Program)>,
 ) -> Result<DeclarationInputs<'program>, BackendContractError> {
     let (verbs, externals) = scalar_declarations(program)?;
     let performances = scalar_performances(program);
@@ -148,19 +140,6 @@ fn collect_declaration_inputs<'program>(
         .iter()
         .map(|external| lower_external_signature(external, layouts))
         .collect::<Result<Vec<_>, _>>()?;
-    let context_performances =
-        performance_context.map(|(_, context)| scalar_performances(context)).unwrap_or_default();
-    let context_performance_signatures = performance_context
-        .map(|(context_namespace, _)| {
-            context_performances
-                .iter()
-                .map(|(perform, method)| {
-                    lower_performance_signature(context_namespace, perform, method, layouts)
-                })
-                .collect::<Result<Vec<_>, _>>()
-        })
-        .transpose()?
-        .unwrap_or_default();
     Ok(DeclarationInputs {
         verbs,
         externals,
@@ -168,8 +147,6 @@ fn collect_declaration_inputs<'program>(
         signatures,
         performance_signatures,
         external_signatures,
-        context_performances,
-        context_performance_signatures,
     })
 }
 
@@ -177,56 +154,26 @@ fn build_return_metadata(
     inputs: &DeclarationInputs<'_>,
     layouts: &impl BackendLayoutProvider,
 ) -> ReturnMetadata {
-    let mut return_types = shared_return_types(
+    let return_types = shared_return_types(
         &inputs.verbs,
         &inputs.externals,
         &inputs.signatures,
         &inputs.external_signatures,
-        &inputs.performances,
-        &inputs.performance_signatures,
     );
-    let mut return_nominal_types = performance::shared_return_nominal_types(
-        &inputs.verbs,
-        &inputs.externals,
-        &inputs.performances,
-    );
-    let mut return_payload_types = shared_return_payload_types(
-        &inputs.verbs,
-        &inputs.externals,
-        layouts,
-        &inputs.performances,
-    );
-    for ((_, method), signature) in
-        inputs.context_performances.iter().zip(&inputs.context_performance_signatures)
-    {
-        return_types.insert(
-            method.name.clone(),
-            (signature.return_value.ty != BackendValueType::Unit)
-                .then_some(signature.return_value.ty),
-        );
-        return_nominal_types.insert(
-            method.name.clone(),
-            method.return_type.as_ref().map(|return_type| return_type.ty.clone()),
-        );
-    }
-    return_payload_types.extend(shared_return_payload_types_for_performances(
-        &inputs.context_performances,
-        layouts,
-    ));
+    let return_nominal_types =
+        performance::shared_return_nominal_types(&inputs.verbs, &inputs.externals);
+    let return_payload_types =
+        shared_return_payload_types(&inputs.verbs, &inputs.externals, layouts);
     (return_types, return_nominal_types, return_payload_types)
 }
 
 fn build_performance_metadata(
     inputs: &DeclarationInputs<'_>,
 ) -> Result<PerformanceMetadata, BackendContractError> {
-    let mut symbols = performance::performance_dispatch_maps(
+    let symbols = performance::performance_dispatch_maps(
         &inputs.performances,
         &inputs.performance_signatures,
     );
-    symbols.extend(performance::performance_dispatch_maps(
-        &inputs.context_performances,
-        &inputs.context_performance_signatures,
-    ));
     let local_symbols = inputs
         .performances
         .iter()
@@ -241,14 +188,8 @@ fn build_performance_metadata(
         .filter(|((perform, _), _)| perform.module_import)
         .map(|(_, signature)| performance_external(signature))
         .collect::<Result<Vec<_>, _>>()?;
-    let context_externals = inputs
-        .context_performance_signatures
-        .iter()
-        .map(performance_external)
-        .collect::<Result<Vec<_>, _>>()?;
     let externals = imported_externals
         .into_iter()
-        .chain(context_externals)
         .filter(|external| !local_symbols.contains(external.symbol.as_str()))
         .collect();
     Ok((symbols, externals))
@@ -434,6 +375,4 @@ pub(super) fn lower_external_signature(
     Ok(BackendSignature { symbol, parameters, return_value })
 }
 
-use super::returns::{
-    shared_return_payload_types, shared_return_payload_types_for_performances, shared_return_types,
-};
+use super::returns::{shared_return_payload_types, shared_return_types};

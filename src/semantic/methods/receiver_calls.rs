@@ -110,8 +110,11 @@ impl Analyzer {
         let receiver = &receiver_argument.expression;
         let Some(type_name) = self.resolved_type_name(receiver) else { return Ok(None) };
         let actual = canonical_type_name(&type_name);
+        let decisions = &self.receiver_decisions;
         let mut candidates = self.role_method_candidates(callee, receiver, &type_name, &actual);
-        let plain = self.plain_verb_takes_type(callee, &actual);
+        candidates.retain(|method| decisions.allows_role(callee, span, method.kind.role()));
+        let plain =
+            self.plain_verb_takes_type(callee, &actual) && decisions.allows_verb(callee, span);
         if candidates.is_empty() || (candidates.len() == 1 && !plain) {
             return Ok(candidates.pop());
         }
@@ -172,27 +175,17 @@ impl Analyzer {
         actual: &str,
         type_name: &TypeName,
     ) -> Vec<ReceiverMethod> {
-        let Some(signature) = self.performance_signature(actual, callee) else {
-            return Vec::new();
-        };
-        let mut roles = self
-            .performances
-            .iter()
-            .filter(|(role, target)| target == actual && self.role_method(role, callee).is_some())
-            .map(|(role, _)| role.clone())
-            .collect::<Vec<_>>();
-        roles.sort();
-        if roles.is_empty() {
-            roles.extend(self.performance_role(actual, callee).map(str::to_owned));
-        }
-        roles
-            .into_iter()
-            .filter(|role| role != "Drop")
-            .map(|role| ReceiverMethod {
+        let performed = self.performance_methods.get(&(actual.to_owned(), callee.to_owned()));
+        let declared = performed.into_iter().flatten().filter(|(role, _)| role.as_str() != "Drop");
+        let of_role = |role: &str| self.role_method(role, callee).is_some();
+        let any_of_role = declared.clone().any(|(role, _)| of_role(role));
+        declared
+            .filter(|(role, _)| !any_of_role || of_role(role))
+            .map(|(role, signature)| ReceiverMethod {
                 description: format!("role `{role}` performed for `{actual}`"),
                 kind: ReceiverMethodKind::Performed {
                     target: actual.to_owned(),
-                    role,
+                    role: role.clone(),
                     type_name: type_name.clone(),
                 },
                 signature: signature.clone(),

@@ -32,6 +32,7 @@ pub(crate) fn lower_shared_verb(
         namespace,
         verb,
         function_symbol.clone(),
+        return_types.get(&verb.name).copied().flatten(),
         layouts,
         return_types,
         return_nominal_types,

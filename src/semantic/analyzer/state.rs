@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::ast::{BuiltinType, Capability, Effect, EnumDef, ReturnAccess, RoleDecl, StructDef};
 use crate::lexer::SourceSpan;
@@ -91,8 +91,12 @@ pub(crate) struct Analyzer {
     /// holds a copy of it (`None` for a declaration of the program itself) and its span
     /// (REQ-TYPE-0028).
     pub(crate) performance_places: HashMap<(String, String), (Option<String>, SourceSpan)>,
-    pub(crate) performance_methods: HashMap<(String, String), super::super::calls::VerbSignature>,
-    pub(crate) performance_roles: HashMap<(String, String), String>,
+    /// The methods that a type performs, by the type and the name: for each role the signature
+    /// of the one that performs it.
+    pub(crate) performance_methods:
+        HashMap<(String, String), BTreeMap<String, super::super::calls::VerbSignature>>,
+    /// What the calls of the program mean, when an analysis decided it before.
+    pub(crate) receiver_decisions: super::super::methods::ReceiverDecisions,
     pub(crate) reachable_performances: HashSet<super::super::model::ReachablePerformance>,
     pub(crate) drop_types: HashSet<String>,
     pub(crate) binding_struct_types: HashMap<usize, crate::ast::TypeName>,

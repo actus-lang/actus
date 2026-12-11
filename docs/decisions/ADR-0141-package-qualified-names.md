@@ -383,6 +383,26 @@ for good by D5 and D7 together.
   (REQ-MOD-0012). One type may perform two roles of one name. This retires the
   role stopgap of `E1110`.
 
+- [REQ-MOD-0027] A performance says what a participant does in a role. It
+  belongs to the role and the type, whoever wrote it, so the program and every
+  module know each performance that the program, its modules and its packages
+  make of a role and for a type that they know, written with `open` or without:
+  where a generic verb is given the type, by the call or by an argument, where
+  the method is called and where the type is given for a `dynamic` participant.
+  (2026-12-11: a performance without `open` was known only in its own module, so
+  a type that a package performs a role for was `E1054`, `E1069` and `E1116`
+  outside of the package.) An `open` performance is listed in the interface of
+  its module.
+
+- [REQ-MOD-0028] A generic verb is one action for the types that it is given, and
+  it does not ask which module declares them: the module that declares the verb
+  builds each instance, also for a private type of another module. The calls in
+  its body mean what they mean in the module that writes them. A call
+  `name(self: ROLE x, ...)` names the method of the role that bounds the type of
+  `x`, also when the type performs another role with a method of that name.
+  (2026-12-11: a private type stopped the build, or was taken for a type of the
+  same name in the program, whose fields and drop contract then ran.)
+
 [D6] **Native contracts keep their written name.** `extern "C"` declarations
 name a C symbol, which has one meaning in the program. Two declarations of one C
 symbol are one declaration only when their roles, types and return type are

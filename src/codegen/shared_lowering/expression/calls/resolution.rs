@@ -11,12 +11,15 @@ pub(super) fn callee_for(
     callee: &str,
     span: SourceSpan,
 ) -> Result<SymbolIdentity, BackendContractError> {
-    if let Some((method, type_key)) =
+    if let Some((method, key)) =
         super::super::super::receiver_calls::split_performance_callee(callee)
     {
-        return performed_callee(provider, method, type_key, span);
+        return performed_callee(provider, method, key, span);
     }
-    if callee == provider.verb_name {
+    // A performed method is called by a name of its own, so a call of its bare name is one of a
+    // verb that has this name too.
+    let in_verb = provider.current_symbol.kind() != SymbolKind::Performance;
+    if in_verb && callee == provider.verb_name {
         return Ok(provider.current_symbol.clone());
     }
     provider
@@ -47,10 +50,10 @@ pub(super) fn callee_for(
 fn performed_callee(
     provider: &SharedExpressionProvider<'_>,
     method: &str,
-    type_key: &str,
+    key: &str,
     span: SourceSpan,
 ) -> Result<SymbolIdentity, BackendContractError> {
-    provider.performance_symbols.get(&(type_key.to_owned(), method.to_owned())).cloned().ok_or_else(
+    provider.performance_symbols.get(&(key.to_owned(), method.to_owned())).cloned().ok_or_else(
         || super::super::super::errors::unsupported(span, "performed method has no static symbol"),
     )
 }

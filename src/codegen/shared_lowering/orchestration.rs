@@ -1,6 +1,7 @@
 use target_lexicon::PointerWidth;
 
 use crate::ast::{Program, TopLevelDecl, TypeName};
+use crate::semantic::ReceiverDecisions;
 use crate::target::{EntryContract, TargetSpec};
 
 use super::declarations::{SharedDeclarations, build_backend_externals, scalar_external_symbols};
@@ -72,7 +73,7 @@ pub(crate) fn lower_program_to_backend_module_for_target(
         bindings,
         target,
         target.entry_contract(),
-        None,
+        &ReceiverDecisions::default(),
         crate::modules::aggregation::registry::STANDALONE_PACKAGE_IDENTITY,
         crate::modules::aggregation::registry::standalone_module_path(),
     )
@@ -85,14 +86,13 @@ pub(crate) fn lower_program_to_backend_module_for_target_with_context(
     bindings: Option<&BackendSymbolBindings>,
     target: &TargetSpec,
     entry_contract: EntryContract,
-    performance_context: Option<(&str, &Program)>,
+    decisions: &ReceiverDecisions,
     package: &str,
     module_path: &str,
 ) -> Result<BackendModule, BackendContractError> {
     let pointer_width = target.pointer_width;
     let layouts = ProgramLayouts::new(program, namespace, package, module_path, pointer_width);
-    let analysis_program = contextual_analysis_program(program, performance_context);
-    let semantic = crate::semantic::analyze_resolved(&analysis_program).map_err(|error| {
+    let semantic = crate::semantic::analyze_decided(program, decisions).map_err(|error| {
         let diagnostic = crate::diagnostics::semantic_diagnostic(&error);
         unsupported(
             crate::lexer::SourceSpan::new(0, 0),
@@ -103,21 +103,15 @@ pub(crate) fn lower_program_to_backend_module_for_target_with_context(
             ),
         )
     })?;
-    reject_floating_point_on_freestanding(&analysis_program, &semantic, target, entry_contract)?;
-    reject_implicit_large_aggregate_allocation(
-        &semantic,
-        &ProgramLayouts::new(&analysis_program, namespace, package, module_path, pointer_width),
-        target,
-        entry_contract,
-    )?;
+    reject_floating_point_on_freestanding(program, &semantic, target, entry_contract)?;
+    reject_implicit_large_aggregate_allocation(&semantic, &layouts, target, entry_contract)?;
     let mut module = lower_program_to_backend_module_with_layouts_and_context(
         namespace,
         program,
         entry_name,
         bindings,
         &layouts,
-        performance_context,
-        &analysis_program,
+        decisions,
         package,
         module_path,
         pointer_width,
@@ -129,24 +123,6 @@ pub(crate) fn lower_program_to_backend_module_for_target_with_context(
     }
     module.validate()?;
     Ok(module)
-}
-
-/// The unit's program with the declarations of the root it is analyzed with. A performance of the
-/// root keeps the namespace of the root, which defines its symbol: when a generic verb of this unit
-/// is specialized for a root type, its release of a `dat` value runs the drop contract the root
-/// defines, not a symbol of this unit that no object defines (BUG-0261, REQ-CLEAN-0012).
-fn contextual_analysis_program(
-    program: &Program,
-    performance_context: Option<(&str, &Program)>,
-) -> Program {
-    let Some((context_namespace, context)) = performance_context else { return program.clone() };
-    let mut context = context.clone();
-    for declaration in &mut context.declarations {
-        if let TopLevelDecl::Perform(perform) = declaration {
-            perform.module_import_namespace.get_or_insert_with(|| context_namespace.to_owned());
-        }
-    }
-    crate::modules::program_with_performance_context(program, &context)
 }
 
 fn reject_floating_point_on_freestanding(
@@ -268,8 +244,7 @@ pub(crate) fn lower_program_to_backend_module_with_layouts(
         entry_name,
         bindings,
         layouts,
-        None,
-        &standalone,
+        &ReceiverDecisions::default(),
         crate::modules::aggregation::registry::STANDALONE_PACKAGE_IDENTITY,
         crate::modules::aggregation::registry::standalone_module_path(),
         PointerWidth::U64,
@@ -282,20 +257,18 @@ pub(crate) fn lower_program_to_backend_module_with_layouts_and_context(
     entry_name: Option<&str>,
     bindings: Option<&BackendSymbolBindings>,
     layouts: &impl BackendLayoutProvider,
-    performance_context: Option<(&str, &Program)>,
-    analysis_program: &Program,
+    decisions: &ReceiverDecisions,
     package: &str,
     module_path: &str,
     pointer_width: PointerWidth,
 ) -> Result<BackendModule, BackendContractError> {
     let program_layouts =
-        ProgramLayouts::new(analysis_program, namespace, package, module_path, pointer_width);
-    let semantic = analyze_after_validation(analysis_program)?;
+        ProgramLayouts::new(program, namespace, package, module_path, pointer_width);
+    let semantic = analyze_after_validation(program, decisions)?;
     // A call that resolved to a role method is lowered as the method of its
     // receiver.
     let program = &super::name_performed_callees(program, &semantic.receiver_calls);
-    let declarations =
-        SharedDeclarations::new(namespace, program, &program_layouts, performance_context)?;
+    let declarations = SharedDeclarations::new(namespace, program, &program_layouts)?;
     let cleanup_plans = super::lower_semantic_cleanup_with_provider(&semantic, &program_layouts)?;
     let schedule = super::exits::CleanupSchedule::build(&semantic, &program_layouts)?;
     let external_symbols = scalar_external_symbols(namespace, &declarations.externals, bindings)?;
@@ -337,8 +310,9 @@ pub(crate) fn lower_program_to_backend_module_with_layouts_and_context(
 
 fn analyze_after_validation(
     program: &Program,
+    decisions: &ReceiverDecisions,
 ) -> Result<crate::semantic::SemanticModel, BackendContractError> {
-    crate::semantic::analyze_resolved(program).map_err(|error| {
+    crate::semantic::analyze_decided(program, decisions).map_err(|error| {
         let diagnostic = crate::diagnostics::semantic_diagnostic(&error);
         unsupported(
             crate::lexer::SourceSpan::new(0, 0),
