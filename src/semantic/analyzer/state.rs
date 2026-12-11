@@ -203,6 +203,8 @@ pub(crate) struct Analyzer {
     /// Every binding that a name resolved to since the verb began (REQ-TYPE-0023). A binding is
     /// used when its name is mentioned anywhere in its scope, whatever the role or the path.
     pub(crate) used_bindings: std::cell::RefCell<BTreeSet<usize>>,
+    /// What the program wrote in the place of each binding that the analysis made (REQ-DIAG-0030).
+    pub(crate) written_names: BTreeMap<usize, String>,
     /// The limits of calls and of depth that a callee of the bounded verb being analysed does not
     /// declare, with the callee (REQ-EFF-0011).
     pub(crate) undeclared_limits: std::cell::RefCell<Vec<(&'static str, String)>>,

@@ -48,6 +48,16 @@ impl Analyzer {
         self.model.bindings[index].origin == BindingOrigin::Analysis
     }
 
+    /// The binding `index` as a message names it: its name, or for a binding that the analysis
+    /// made, what the program wrote in its place.
+    /// REQ-DIAG-0030
+    pub(in crate::semantic) fn written_name(&self, index: usize) -> String {
+        match self.written_names.get(&index) {
+            Some(written) => written.clone(),
+            None => self.model.bindings[index].name.clone(),
+        }
+    }
+
     /// REQ-TYPE-0023: resolving a name is a mention of the binding, which counts as its use.
     pub(super) fn binding(&self, name: &str, span: SourceSpan) -> Result<usize, SemanticError> {
         let index = self

@@ -58,7 +58,7 @@ impl Analyzer {
             self.resolved_type_name(argument).is_some_and(|ty| self.type_holds_arena(&ty));
         if holds_arena || source_arenas.iter().any(|source_arena| *source_arena != arena_id) {
             return Err(SemanticError {
-                kind: SemanticErrorKind::CrossArenaReference { name: placed_value_label(argument) },
+                kind: SemanticErrorKind::CrossArenaReference { name: written_label(argument) },
                 span: expression_span(argument),
             });
         }
@@ -172,13 +172,14 @@ impl Analyzer {
     }
 }
 
-/// Names the value handed to `place` in a diagnostic: a binding or a field
-/// path as written, a call as `receiver.method(..)` or `name(..)`.
-fn placed_value_label(expression: &Expr) -> String {
+/// Names a value in a diagnostic as the program writes it: a binding or a field path, a call as
+/// `name(..)`, a literal as `Name { .. }`, a conditional as `if ..` or `case ..`.
+/// REQ-DIAG-0030
+pub(in crate::semantic) fn written_label(expression: &Expr) -> String {
     match expression {
         Expr::Identifier { name, .. } => name.clone(),
         Expr::FieldAccess { object, field, .. } => {
-            format!("{}.{field}", placed_value_label(object))
+            format!("{}.{field}", written_label(object))
         }
         Expr::Constructor { enum_type, variant, arguments, .. } => {
             let enum_type = crate::semantic::analyzer::canonical_type_name(enum_type);
@@ -191,8 +192,11 @@ fn placed_value_label(expression: &Expr) -> String {
         Expr::Call { callee, .. } => format!("{callee}(..)"),
         Expr::StructLit { name, .. } => format!("{name} {{ .. }}"),
         Expr::Grouping { expression, .. } | Expr::Borrow { expression, .. } => {
-            placed_value_label(expression)
+            written_label(expression)
         }
+        Expr::Try { expression, .. } => format!("{}?", written_label(expression)),
+        Expr::If { .. } => "if ..".to_owned(),
+        Expr::Case { .. } => "case ..".to_owned(),
         _ => "the placed expression".to_owned(),
     }
 }

@@ -67,7 +67,7 @@ impl Analyzer {
                 if expected != found {
                     return Err(SemanticError {
                         kind: SemanticErrorKind::BranchStateMismatch {
-                            name: self.model.bindings[index].name.clone(),
+                            name: self.written_name(index),
                             construct: BranchConstruct::Loop,
                             expected: describe_ownership(expected).to_owned(),
                             found: describe_ownership(found).to_owned(),
@@ -167,7 +167,7 @@ impl Analyzer {
     fn turn_mismatch(&self, index: usize, before: &OwnershipState) -> SemanticErrorKind {
         let binding = &self.model.bindings[index];
         SemanticErrorKind::BranchStateMismatch {
-            name: binding.name.clone(),
+            name: self.written_name(index),
             construct: BranchConstruct::LoopIteration,
             expected: describe_ownership(before).to_owned(),
             found: describe_ownership(&binding.ownership).to_owned(),

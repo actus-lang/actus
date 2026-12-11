@@ -296,3 +296,7 @@ roles with a mistake, either one could be the first that is reported.
   check, of two declarations with a mistake the one that stands first in the
   source is reported; a mistake that an earlier check finds is reported before
   one of an earlier declaration that a later check finds.
+- [REQ-DIAG-0030] A message names a binding as the program writes it. A binding
+  that the analysis makes for a step of an expression, such as the operands
+  before a `?`, is named by what the program wrote in its place: `if ..`,
+  `case ..`, `name(..)`, `Name { .. }` or the path.

@@ -302,7 +302,7 @@ impl Analyzer {
         for states in branch_results.iter().skip(1) {
             for (index, (expected, found)) in expected_states.iter().zip(states).enumerate() {
                 if expected.0 != found.0 || !self.same_branch_access(&expected.1, &found.1) {
-                    let name = self.model.bindings[index].name.clone();
+                    let name = self.written_name(index);
                     return Err(SemanticError {
                         kind: SemanticErrorKind::BranchStateMismatch {
                             name,

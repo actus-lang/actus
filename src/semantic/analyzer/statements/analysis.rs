@@ -245,6 +245,10 @@ impl Analyzer {
         self.initialize_owner_binding(role, initializer, span)?;
         let binding_index = self.bind_owner_binding(role, name, binding_type, span)?;
         self.model.bindings[binding_index].origin = origin;
+        if generated {
+            let written = crate::semantic::methods::written_label(initializer);
+            self.written_names.insert(binding_index, written);
+        }
         self.record_owner_metadata(
             role,
             name,
@@ -253,7 +257,7 @@ impl Analyzer {
             binding_index,
             span,
         )?;
-        self.record_held_value(role, name, initializer, binding_index)?;
+        self.record_held_value(role, initializer, binding_index)?;
         self.record_owner_type_links(name, declared_type_name, initializer, span)?;
         self.register_unhandled_candidate(role, name, binding_index, initializer, span);
         Ok(())
