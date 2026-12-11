@@ -415,6 +415,32 @@ verb main() -> Int {
     assert_project_runs("own", &[("src/main.act", main)], "9");
 }
 
+/// The receiver tells a role method named `box` from the verb `box`.
+///
+/// REQ-STD-0018, REQ-TYPE-0041
+#[test]
+fn a_role_method_has_the_name_of_box() {
+    let main = r#"import { open std::boxed, };
+struct Stone { n: Int, }
+role Weigh { verb box(abs self: Self) -> Int; }
+perform Weigh for Stone { verb box(abs self: Stone) -> Int { return self.n + 100; } }
+meta effect("allocation")
+verb run() -> Result[Int, BoxedError] {
+    erg held = box(value: dat Stone { n: 3, })?;
+    erg stone = Stone { n: 1, };
+    println(int: box(self: abs stone));
+    return Ok(held.n);
+}
+meta effect("allocation")
+verb main() -> Int {
+    erg result = run();
+    println(int: case dat result { Result.Ok(n) => n, Result.Err(_) => 98, });
+    return 0;
+}
+"#;
+    assert_project_runs("named", &[("src/main.act", main)], "101 3");
+}
+
 /// The value is larger than the stack of the program, so a frame slot of its
 /// size would end it.
 ///

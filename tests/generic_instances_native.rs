@@ -276,3 +276,24 @@ verb main() -> Int {
 ";
     assert_prints("generic-views", source, "31 52 33 54 60");
 }
+
+/// A role method and a generic verb may have one name: the receiver tells which a call means.
+/// REQ-TYPE-0041
+#[test]
+fn a_role_method_has_the_name_of_a_generic_verb() {
+    let source = "
+struct S { n: Int, }
+role Go { verb go(abs self: Self) -> Int; }
+perform Go for S { verb go(abs self: S) -> Int { return self.n + 100; } }
+verb go[T](dat v: T) -> Int { return 7; }
+verb both[T: Go](abs a: T, dat b: T) -> Int { return go(self: abs a) * 10 + go(v: dat b); }
+verb main() -> Int {
+    erg s = S { n: 1, };
+    println(int: go(self: abs s));
+    println(int: both(a: abs s, b: dat S { n: 2, }));
+    println(int: go(v: dat s));
+    return 0;
+}
+";
+    assert_prints("same-name", source, "101 1017 7");
+}

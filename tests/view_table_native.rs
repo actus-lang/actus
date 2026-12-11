@@ -15,8 +15,10 @@ mod checked_runs;
 mod cli_objects;
 
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use actus::lexer::scan;
+use actus::modules::{ModuleResolver, analyze_with_imports};
 use actus::parser::parse;
 use actus::semantic::analyze;
 
@@ -26,7 +28,18 @@ struct Kind {
     name: &'static str,
     value: &'static str,
     declarations: &'static str,
+    home: Holder,
 }
+
+/// What holds a value in its field `part`: its type, how it is made, and the
+/// effect of a verb that makes it.
+struct Holder {
+    value: &'static str,
+    made: &'static str,
+    effect: &'static str,
+}
+
+const HOME: Holder = Holder { value: "Home", made: "home()", effect: "" };
 
 const KINDS: [Kind; 5] = [
     Kind {
@@ -36,6 +49,7 @@ const KINDS: [Kind; 5] = [
 verb make() -> Thing { return Thing { b: Buffer[3], n: 2, }; }
 verb again() -> Thing { return Thing { b: Buffer[40], n: 1, }; }
 verb see(abs x: Thing) -> Int { return buffer_length(buffer: abs x.b) + x.n; }",
+        home: HOME,
     },
     Kind {
         name: "large",
@@ -44,6 +58,7 @@ verb see(abs x: Thing) -> Int { return buffer_length(buffer: abs x.b) + x.n; }",
 verb make() -> Thing { return Thing { pad: Array[u8, 70000](), b: Buffer[3], n: 2, }; }
 verb again() -> Thing { return Thing { pad: Array[u8, 70000](), b: Buffer[40], n: 1, }; }
 verb see(abs x: Thing) -> Int { return buffer_length(buffer: abs x.b) + x.n; }",
+        home: HOME,
     },
     Kind {
         name: "enum",
@@ -53,6 +68,7 @@ enum Thing { Full(Inner), Bare(Int), }
 verb make() -> Thing { return Thing.Full(Inner { b: Buffer[3], n: 2, }); }
 verb again() -> Thing { return Thing.Bare(1); }
 verb see(abs x: Thing) -> Int { return case abs x { Thing.Full(i) => buffer_length(buffer: abs i.b) + i.n, Thing.Bare(n) => n, }; }",
+        home: HOME,
     },
     Kind {
         name: "buffer",
@@ -60,6 +76,7 @@ verb see(abs x: Thing) -> Int { return case abs x { Thing.Full(i) => buffer_leng
         declarations: "verb make() -> Buffer { return Buffer[5]; }
 verb again() -> Buffer { return Buffer[40]; }
 verb see(abs x: Buffer) -> Int { return buffer_length(buffer: abs x); }",
+        home: HOME,
     },
     Kind {
         name: "contract",
@@ -69,8 +86,32 @@ perform Drop for Thing { verb drop(ins self: Thing) { self.n = buffer_length(buf
 verb make() -> Thing { return Thing { b: Buffer[3], n: 2, }; }
 verb again() -> Thing { return Thing { b: Buffer[40], n: 1, }; }
 verb see(abs x: Thing) -> Int { return buffer_length(buffer: abs x.b) + x.n; }",
+        home: HOME,
     },
 ];
+
+/// A value in a field of the contents of a box, which is made again when there
+/// is no block for it.
+const BOXED: Kind = Kind {
+    name: "boxed",
+    value: "Thing",
+    declarations: "import { open std::boxed, };
+struct Thing { erg b: Buffer, n: Int, }
+verb make() -> Thing { return Thing { b: Buffer[3], n: 2, }; }
+verb again() -> Thing { return Thing { b: Buffer[40], n: 1, }; }
+verb see(abs x: Thing) -> Int { return buffer_length(buffer: abs x.b) + x.n; }
+meta effect(\"allocation\")
+verb boxed_home() -> Boxed[Home] {
+    erg made = box(value: dat Home { part: make(), other: make(), n: 1, });
+    return case dat made { Result.Ok(home) => home, Result.Err(_) => boxed_home(), };
+}
+",
+    home: Holder {
+        value: "Boxed[Home]",
+        made: "boxed_home()",
+        effect: "meta effect(\"allocation\")\n",
+    },
+};
 
 /// What every kind of value does: verbs that view it and verbs that change it.
 const VERBS: &str = "
@@ -98,12 +139,12 @@ verb see_option(abs o: Option[abs VALUE]) -> Int { return case abs o { Option.So
 verb see_seen(abs o: Seen) -> Int { return case abs o { Seen.One(x) => see(x: abs x), Seen.Named(it: x, n: _) => see(x: abs x), Seen.Nobody => 0, }; }
 verb first[T: Look](abs x: T) -> Int { abs v = ref shown(self: abs x); return see(x: abs v); }
 verb change(ins x: VALUE) { x = again(); }
-verb change_home(ins x: Home) { x.part = again(); }
-verb change_more(ins x: Home, abs y: Int) { change_home(x: ins x); }
+verb change_home(ins x: HOME) { x.part = again(); }
+verb change_more(ins x: HOME, abs y: Int) { change_home(x: ins x); }
 verb end(dat x: VALUE) { }
-verb end_home(dat x: Home) { }
+verb end_home(dat x: HOME) { }
 verb keep(erg x: VALUE) { }
-verb keep_home(erg x: Home) { }
+verb keep_home(erg x: HOME) { }
 ";
 
 /// A way to make a view of the place `PLACE`: the statements that make it, and
@@ -248,7 +289,7 @@ struct Place {
 
 const PLACES: &[Place] = &[
     Place { name: "whole", owner: "VALUE", made: "make()", place: "o" },
-    Place { name: "field", owner: "Home", made: "home()", place: "o.part" },
+    Place { name: "field", owner: "HOME", made: "MADE_HOME", place: "o.part" },
 ];
 
 /// What is done with the place or with its owner. `OWNERS` names the roles of
@@ -275,7 +316,7 @@ const fn deed(
 /// What changes the place.
 const CHANGES: &[Deed] = &[
     deed("o = make();", ALL_OWNERS, &["whole"]),
-    deed("o = home();", ALL_OWNERS, &["field"]),
+    deed("o = MADE_HOME;", ALL_OWNERS, &["field"]),
     deed("o.part = again();", ALL_OWNERS, &["field"]),
     deed("change(x: ins o);", ALL_OWNERS, &["whole"]),
     deed("change(x: ins o.part);", ALL_OWNERS, &["field"]),
@@ -345,9 +386,9 @@ fn row(kind: &Kind, owner: &str, place: &Place, body: &str, name: &str) -> Row {
         "erg" => (String::new(), String::new(), format!("erg o = {};", place.made)),
         _ => (format!("{owner} o: {}, ", place.owner), "o: OWNED, ".to_owned(), String::new()),
     };
-    let fill = |text: &str| text.replace("PLACE", place.place).replace("VALUE", kind.value);
+    let fill = |text: &str| fill(kind, &text.replace("PLACE", place.place));
     let verb = fill(&format!(
-        "verb {name}({parameter}erg start: Int) -> Int {{ erg k = start; {local} erg spare = make(); {body} }}\n"
+        "EFFECTverb {name}({parameter}erg start: Int) -> Int {{ erg k = start; {local} erg spare = make(); {body} }}\n"
     ));
     let call = match owner {
         "ins" => format!("lent_{name}()"),
@@ -357,12 +398,20 @@ fn row(kind: &Kind, owner: &str, place: &Place, body: &str, name: &str) -> Row {
     };
     let lender = match owner {
         "ins" => format!(
-            "verb lent_{name}() -> Int {{ erg o = {}; return {name}(o: ins o, start: 1); }}\n",
+            "EFFECTverb lent_{name}() -> Int {{ erg o = {}; return {name}(o: ins o, start: 1); }}\n",
             place.made
         ),
         _ => String::new(),
     };
-    Row { verb: verb + &lender, call }
+    Row { verb: verb + &fill(&lender), call: fill(&call) }
+}
+
+/// `text` for the values of `kind`.
+fn fill(kind: &Kind, text: &str) -> String {
+    text.replace("VALUE", kind.value)
+        .replace("MADE_HOME", kind.home.made)
+        .replace("HOME", kind.home.value)
+        .replace("EFFECT", kind.home.effect)
 }
 
 /// The code of the first error of `source`, or `None`.
@@ -370,6 +419,18 @@ fn rejection(source: &str) -> Option<String> {
     let (tokens, errors) = scan(source);
     assert!(errors.is_empty(), "{errors:?} in {source}");
     let program = parse(tokens).unwrap_or_else(|error| panic!("{error:?} in {source}"));
+    if source.starts_with("import ") {
+        let std = Path::new(env!("CARGO_MANIFEST_DIR")).join("library/std/src");
+        let modules = BTreeMap::from([("boxed".to_owned(), std.join("boxed"))]);
+        let resolver = ModuleResolver::with_dependencies_and_runtime(
+            "src",
+            &BTreeMap::new(),
+            Some(&std),
+            &modules,
+        );
+        let error = analyze_with_imports(&program, &resolver).err()?;
+        return Some(actus::diagnostics::module_diagnostic(&error).code().to_owned());
+    }
     let error = analyze(&program).err()?;
     Some(actus::diagnostics::semantic_diagnostic(&error).code().to_owned())
 }
@@ -432,7 +493,7 @@ fn rows_name(label: &str, number: usize) -> String {
 }
 
 fn declarations(kind: &Kind) -> String {
-    format!("{}{}", kind.declarations, VERBS.replace("VALUE", kind.value))
+    format!("{}{}", kind.declarations, fill(kind, VERBS))
 }
 
 /// Judges every row of `kind` and runs the accepted ones.
@@ -465,18 +526,21 @@ fn run(kind: &Kind, declarations: &str, rows: &[Row]) {
         let calls = rows.iter().map(|row| format!("n += {}; ", row.call)).collect::<String>();
         (
             format!("part{index}()"),
-            format!("verb part{index}() -> Int {{ erg n = 0; {calls} return n; }}\n"),
+            format!("EFFECTverb part{index}() -> Int {{ erg n = 0; {calls} return n; }}\n"),
         )
     });
     let (sums, parts): (Vec<_>, Vec<_>) = calls.unzip();
     let sums = sums.iter().map(|sum| format!("n += {sum}; ")).collect::<String>();
-    let main = format!("verb main() -> Int {{ erg n = 0; {sums} println(int: n); return 0; }}\n");
-    let source = format!("{declarations}{verbs}{}{main}", parts.concat());
-    checked_runs::assert_prints(
-        &format!("views-{}", kind.name),
-        &source,
-        &(rows.len() * 5).to_string(),
-    );
+    let main =
+        format!("EFFECTverb main() -> Int {{ erg n = 0; {sums} println(int: n); return 0; }}\n");
+    let source = format!("{declarations}{verbs}{}", fill(kind, &(parts.concat() + &main)));
+    let (label, expected) = (format!("views-{}", kind.name), (rows.len() * 5).to_string());
+    match source.starts_with("import ") {
+        true => {
+            checked_runs::assert_project_prints(&label, &[("src/main.act", &source)], &expected)
+        }
+        false => checked_runs::assert_prints(&label, &source, &expected),
+    }
 }
 
 /// REQ-VIEW-0102, REQ-VIEW-0106, REQ-VIEW-0002, REQ-VIEW-0020, REQ-VIEW-0023, REQ-VIEW-0025
@@ -578,4 +642,10 @@ verb renew_any[T](abs x: T) -> T { loop { } }
         }
         run(kind, &declarations, &accepted);
     }
+}
+
+/// REQ-VIEW-0102, REQ-STD-0020
+#[test]
+fn a_view_of_the_contents_of_a_box_lasts_exactly_as_long_as_its_place_stays() {
+    assert_table(&BOXED);
 }
