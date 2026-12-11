@@ -180,10 +180,7 @@ impl Analyzer {
         arguments: &[Argument],
         span: SourceSpan,
     ) -> Result<bool, SemanticError> {
-        let specialized = callee.starts_with("copy__")
-            && arguments.len() == 1
-            && arguments[0].name.as_deref() == Some("value");
-        let intrinsic = specialized || self.should_use_scalar_copy_intrinsic(callee, arguments);
+        let intrinsic = self.should_use_scalar_copy_intrinsic(callee, arguments);
         if intrinsic {
             self.visit_intrinsic_call("copy", arguments, span)?;
         }

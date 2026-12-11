@@ -2,6 +2,7 @@ use crate::ast::{Block, Expr, Param, ReturnType, Stmt};
 use crate::semantic::TypeSubstitution;
 
 use super::type_names::canonical_type_name;
+use super::verbs::specialized_name;
 
 pub(super) fn specialize_param(param: &Param, substitution: &TypeSubstitution) -> Param {
     Param { ty: substitution.apply(&param.ty), ..param.clone() }
@@ -233,10 +234,7 @@ fn specialize_call(expression: &Expr, substitution: &TypeSubstitution) -> Expr {
             span: *span,
         };
     }
-    if (callee == "copy" || callee.starts_with("copy__"))
-        && arguments.len() == 1
-        && arguments[0].name.as_deref() == Some("value")
-    {
+    if callee == "copy" && arguments.len() == 1 && arguments[0].name.as_deref() == Some("value") {
         return Expr::Call {
             callee: "copy".to_owned(),
             resolved_type: resolved_type.as_ref().map(|type_name| substitution.apply(type_name)),
@@ -285,19 +283,13 @@ fn specialize_callee_name(
     if generic_arguments.is_empty() {
         return callee.to_owned();
     }
-    let arguments = generic_arguments
-        .iter()
-        .map(|argument| canonical_type_name(&substitution.apply(argument)))
-        .collect::<Vec<_>>();
-    if !name.chars().next().is_some_and(|character| character.is_ascii_lowercase()) {
-        return format!("{name}[{}]", arguments.join(","));
+    let arguments =
+        generic_arguments.iter().map(|argument| substitution.apply(argument)).collect::<Vec<_>>();
+    if name.chars().next().is_some_and(|character| character.is_ascii_lowercase()) {
+        return specialized_name(name, &arguments);
     }
-    let encoded = arguments
-        .join("_")
-        .chars()
-        .map(|character| if character.is_ascii_alphanumeric() { character } else { '_' })
-        .collect::<String>();
-    format!("{name}__{encoded}")
+    let arguments = arguments.iter().map(canonical_type_name).collect::<Vec<_>>();
+    format!("{name}[{}]", arguments.join(","))
 }
 
 fn split_type_arguments(arguments: &str) -> Vec<&str> {

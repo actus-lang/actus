@@ -248,6 +248,11 @@ The rule is:
   performances of one role for two types of one generic declaration are two
   actions.
 
+- [REQ-CG-0047] Each instance of a generic verb has a name of its own: no other
+  instance has it, and no program can write it. `f[A_B, C]` and `f[A, B_C]`
+  had one name, and so had `f[Int]` and a verb `f__Int` of the program, and the
+  build stopped.
+
 Newly accepted are the programs of the second and the third kind.
 
 ## 2026-12-11: a generic call that is an argument

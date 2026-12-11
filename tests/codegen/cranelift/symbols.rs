@@ -59,12 +59,12 @@ fn emits_each_reachable_generic_instance_once_in_its_namespace() {
     on_every_backend(|backend| {
         let symbols = symbol_names(&object_of_valid("generic-instances", backend, source));
         assert_eq!(
-            symbols.iter().filter(|symbol| symbol.contains("__verb_read_5f_5f4")).count(),
+            symbols.iter().filter(|symbol| symbol.contains("__verb_read_254")).count(),
             1,
             "on {backend}"
         );
         assert_eq!(
-            symbols.iter().filter(|symbol| symbol.contains("__verb_read_5f_5f8")).count(),
+            symbols.iter().filter(|symbol| symbol.contains("__verb_read_258")).count(),
             1,
             "on {backend}"
         );
@@ -109,7 +109,7 @@ fn failed_specialization_does_not_poison_a_later_emission() {
             .expect("a failed emission must not poison a later valid emission");
         let symbols = symbol_names(&bytes);
         assert_eq!(
-            symbols.iter().filter(|symbol| symbol.contains("__verb_read_5f_5f4")).count(),
+            symbols.iter().filter(|symbol| symbol.contains("__verb_read_254")).count(),
             1,
             "on {backend}"
         );

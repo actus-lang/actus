@@ -186,21 +186,18 @@ pub(crate) fn specialized_generic_name(instance: &GenericInstance) -> String {
     specialized_name(&instance.name, &instance.arguments)
 }
 
-fn specialized_name(name: &str, arguments: &[TypeName]) -> String {
-    format!("{name}__{}", encode_specialization_arguments(arguments))
+/// The name of the instance of the verb `name` for `arguments`. No other instance has it, and no
+/// program can write it.
+/// REQ-CG-0047
+pub(super) fn specialized_name(name: &str, arguments: &[TypeName]) -> String {
+    let arguments = arguments.iter().map(canonical_type_name).collect::<Vec<_>>().join(",");
+    let encode = |byte: u8| match byte.is_ascii_alphanumeric() {
+        true => char::from(byte).to_string(),
+        false => format!("%{byte:02x}"),
+    };
+    format!("{name}%{}", arguments.bytes().map(encode).collect::<String>())
 }
 
 pub(super) fn specialized_local_name(name: &str, arguments: &[TypeName]) -> String {
     specialized_name(name.rsplit("::").next().unwrap_or(name), arguments)
-}
-
-fn encode_specialization_arguments(arguments: &[TypeName]) -> String {
-    arguments
-        .iter()
-        .map(canonical_type_name)
-        .collect::<Vec<_>>()
-        .join("_")
-        .chars()
-        .map(|character| if character.is_ascii_alphanumeric() { character } else { '_' })
-        .collect()
 }

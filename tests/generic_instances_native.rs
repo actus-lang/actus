@@ -369,3 +369,31 @@ verb main() -> Int {
 ";
     assert_prints("sizes", source, "11 48 8");
 }
+
+/// REQ-CG-0047
+#[test]
+fn every_instance_has_a_name_of_its_own() {
+    let source = "
+struct A { x: u8, }
+struct A_B { x: u16, }
+struct B_C { x: u32, }
+struct C { x: u64, }
+struct Row[X] { erg x: X, }
+struct Row_Int_ { x: u8, }
+verb sz[X, Y](abs x: X, abs y: Y) -> Int { return size_of[X]() as Int * 10 + size_of[Y]() as Int; }
+verb outer[X, Y](abs x: X, abs y: Y) -> Int { return sz(x: abs x, y: abs y); }
+verb one[X](abs x: X) -> Int { return size_of[X]() as Int; }
+verb one__Int(abs x: Int) -> Int { return 77; }
+verb copy__A(abs value: A) -> Int { return 5; }
+verb main() -> Int {
+    erg a = A { x: 1u8, }; erg b = A_B { x: 1u16, }; erg c = B_C { x: 1u32, }; erg d = C { x: 1u64, };
+    println(int: sz(x: abs a, y: abs c)); println(int: sz(x: abs b, y: abs d));
+    println(int: outer(x: abs a, y: abs c)); println(int: outer(x: abs b, y: abs d));
+    erg r = Row[Int] { x: 1, }; erg s = Row_Int_ { x: 1u8, };
+    println(int: one(x: abs r)); println(int: one(x: abs s));
+    println(int: one(x: abs 3)); println(int: one__Int(x: abs 3)); println(int: copy__A(value: abs a));
+    return 0;
+}
+";
+    assert_prints("instance-names", source, "14 28 14 28 4 1 4 77 5");
+}
