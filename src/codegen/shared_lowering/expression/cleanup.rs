@@ -205,6 +205,16 @@ pub(super) fn track_temporaries(
         provider.temporaries.retain(|(at, _)| *at != span);
         provider.temporaries.push((span, value));
     }
+    release_temporaries(provider, span, instructions);
+}
+
+/// Releases the temporaries that end after the expression at `span`.
+pub(super) fn release_temporaries(
+    provider: &mut SharedExpressionProvider<'_>,
+    span: SourceSpan,
+    instructions: &mut Vec<BackendInstruction>,
+) {
+    let Some(exits) = provider.exits else { return };
     for (temporary, release) in exits.temporaries_released_after(span) {
         let Some(index) = provider.temporaries.iter().position(|(at, _)| *at == temporary) else {
             continue;

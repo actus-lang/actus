@@ -233,3 +233,37 @@ fn the_dat_message_names_an_if_or_a_case() {
         assert!(message.contains(construct), "{message}");
     }
 }
+
+/// The role is written, and what the call gives must not outlive the value that it observes.
+///
+/// REQ-OWN-0105
+#[test]
+fn a_view_of_a_fresh_value_does_not_leave_the_call() {
+    for (label, body) in [
+        ("view", "abs p = ref view_plain(p: abs make_plain());"),
+        ("field of a view", "erg n = view_plain(p: abs make_plain()).x;"),
+        ("argument", "erg n = see_plain(p: abs view_plain(p: abs make_plain()));"),
+        ("holder", "erg s = seen(p: abs make_plain());"),
+        ("loan", "lend(p: ins make_plain());"),
+        ("without its role", "erg n = see_plain(p: make_plain());"),
+    ] {
+        let body = format!("{body} return 0; }} {SEEING} verb rest() -> Int {{");
+        rejected(label, &body, "E1016");
+    }
+    for (label, body) in [
+        ("literal", "erg n = see_plain(p: abs Plain { x: 1, });"),
+        ("call", "erg n = see_plain(p: abs make_plain());"),
+        (
+            "field",
+            "erg n = see_holder(h: abs Pair { first: make_holder(), second: make_holder(), }.first);",
+        ),
+        ("buffer", "erg n = see_bytes(b: abs Buffer[4]);"),
+    ] {
+        accepted(label, &format!("{body} return 0; }} {SEEING} verb rest() -> Int {{"));
+    }
+}
+
+const SEEING: &str = "struct Seen { abs it: Plain, n: Int, } \
+verb see_plain(abs p: Plain) -> Int { return p.x; } \
+verb see_holder(abs h: Holder) -> Int { return 1; } verb see_bytes(abs b: Buffer) -> Int { return 1; } \
+verb seen(abs p: Plain) -> Seen { return Seen { it: p, n: 1, }; } verb lend(ins p: Plain) { }";

@@ -151,9 +151,9 @@ that last reads it has been evaluated:
 which it is released; code generation keeps the temporary's value until then
 and runs the release there.
 
-[REQ-VIEW-0040] A `case` on a call (`case dat make()`) and a view of a call
-(`f(x: abs make())`) are rejected (`E1050`, `E1016`), so they produce no
-temporary.
+[REQ-VIEW-0040] A `case` on a call (`case dat make()`) is rejected (`E1050`), so
+it produces no temporary. (2026-12-11: so was the view of a call,
+`f(x: abs make())`, as `E1016`. REQ-OWN-0105 accepts it.)
 
 ### A `?` nested in an expression
 

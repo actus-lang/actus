@@ -21,7 +21,8 @@ impl Analyzer {
         if *role == Role::Abs
             && argument.role == Some(Role::Abs)
             && (self.is_readable_owner(&argument.expression)
-                || self.is_readonly_scalar_expression(&argument.expression))
+                || self.is_readonly_scalar_expression(&argument.expression)
+                || self.observes_fresh_value(&argument.expression, signature))
         {
             return Ok(());
         }

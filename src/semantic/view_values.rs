@@ -308,7 +308,7 @@ impl Analyzer {
 
     /// Whether `value` makes a fresh owner (`makes_fresh_owner`), or reads one out of a value
     /// that nothing holds (REQ-CLEAN-0090).
-    fn yields_fresh_owner(&self, value: &Expr) -> bool {
+    pub(super) fn yields_fresh_owner(&self, value: &Expr) -> bool {
         !self.is_view_value(value)
             && (self.makes_fresh_owner(value) || self.reads_fresh_value(borrowed_value(value)))
     }

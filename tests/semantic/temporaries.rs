@@ -121,7 +121,7 @@ fn a_case_on_a_call_and_a_view_of_a_call_are_rejected() {
             "case abs make() { Holder.Full(b) => 1, Holder.Empty => 0, };",
             "E1050",
         ),
-        ("abs view of a call", "erg n: Int = look(b: abs fresh());", "E1016"),
+        ("abs view of a call", "erg n: Int = look(b: abs fresh());", "accepted"),
         (
             "case dat on a binding",
             "erg h = make(); case dat h { Holder.Full(b) => { drop(b); }, Holder.Empty => {}, };",

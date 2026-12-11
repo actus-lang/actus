@@ -52,6 +52,12 @@ impl Analyzer {
         self.record_temporary(operand, (span, span), None);
     }
 
+    /// Records the release of `value`, which nothing holds, after the expression at `span`.
+    /// REQ-CLEAN-0040
+    pub(in crate::semantic) fn release_after(&mut self, value: &Expr, span: SourceSpan) {
+        self.record_temporary(value, (expression_span(value), span), None);
+    }
+
     /// Takes back the release that `release_discarded_value` recorded for
     /// `expression` when it turns out to be the value of its block: the tail
     /// of an `if` branch or a `case` arm, which its receiver owns.

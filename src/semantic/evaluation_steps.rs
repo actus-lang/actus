@@ -30,6 +30,9 @@ pub(super) enum PartUse {
     /// It is observed or lent: a view field, or an argument that names its
     /// participant.
     Participant,
+    /// An argument that a call observes: a participant, or a value that the call alone observes
+    /// and that ends after it.
+    Observed,
     /// A value that a call takes over: the one it makes, or a place, which is
     /// handed over when the call acts.
     Argument(Option<TypeName>),
@@ -43,7 +46,7 @@ impl PartUse {
             Self::Scalar(expected) | Self::Owned(expected) | Self::Argument(expected) => {
                 expected.as_ref()
             }
-            Self::Compared | Self::Participant | Self::Base => None,
+            Self::Compared | Self::Participant | Self::Observed | Self::Base => None,
         }
     }
 }
@@ -66,7 +69,8 @@ impl Steps<'_, '_> {
     /// local, as is what a conditional chooses for a view.
     /// REQ-VIEW-0109
     pub(super) fn bind_as(&mut self, value: &mut Expr, part_use: &PartUse) {
-        let chosen = matches!(part_use, PartUse::Participant) && is_conditional_value(value);
+        let observed = matches!(part_use, PartUse::Participant | PartUse::Observed);
+        let chosen = observed && is_conditional_value(value);
         let views = chosen || self.context.declared.gives_view(value, part_use);
         self.bind_in_role(value, part_use.expected(), views);
     }
@@ -219,7 +223,7 @@ impl Steps<'_, '_> {
         }
         let makes_owner = self.context.declared.makes_owner(part);
         match part_use {
-            PartUse::Argument(_) => makes_owner,
+            PartUse::Argument(_) | PartUse::Observed => makes_owner,
             PartUse::Base => part.place_root().is_none(),
             PartUse::Scalar(_) | PartUse::Compared | PartUse::Participant => false,
             PartUse::Owned(_) if self.context.names_generated_local(part) => false,

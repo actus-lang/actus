@@ -3,9 +3,12 @@
 //! callee becomes its owner and the caller keeps nothing to release.
 //! REQ-OWN-0039: the value moves into the callee, which releases it at its own exits.
 
-use crate::ast::{Expr, ReturnAccess};
+use crate::ast::{Argument, Expr, ReturnAccess, Role};
+use crate::lexer::SourceSpan;
 
 use crate::semantic::analyzer::Analyzer;
+
+use super::VerbSignature;
 
 impl Analyzer {
     /// Whether `expression` produces a fresh owned value: a struct or pack
@@ -30,6 +33,39 @@ impl Analyzer {
                         .is_some_and(|name| self.signature_returns_owned(&name))
             }
             _ => false,
+        }
+    }
+
+    /// Whether a call of `signature` may observe the value of `expression`, which nothing holds:
+    /// a fresh owned value, when the call gives nothing that can still observe it.
+    /// REQ-OWN-0105
+    pub(super) fn observes_fresh_value(
+        &self,
+        expression: &Expr,
+        signature: &VerbSignature,
+    ) -> bool {
+        let gives_view = signature.return_access == Some(ReturnAccess::Abs)
+            || signature.return_type_name.as_ref().is_some_and(|ty| self.type_holds_view(ty));
+        !gives_view && self.yields_fresh_owner(expression)
+    }
+
+    /// Records that the values which the call at `span` observes and nothing holds end after it,
+    /// the last one first.
+    /// REQ-OWN-0105
+    pub(super) fn release_observed_values(
+        &mut self,
+        arguments: &[Argument],
+        indices: &[usize],
+        signature: &VerbSignature,
+        span: SourceSpan,
+    ) {
+        for (argument, index) in arguments.iter().zip(indices).rev() {
+            if signature.params[*index].1 == Role::Abs
+                && argument.role == Some(Role::Abs)
+                && self.observes_fresh_value(&argument.expression, signature)
+            {
+                self.release_after(argument.expression.ungrouped(), span);
+            }
         }
     }
 

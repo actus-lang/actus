@@ -240,6 +240,7 @@ pub(in crate::codegen::shared_lowering::expression) fn lower_unit_call(
     let lowered = arguments::lower_arguments(provider, callee, arguments, *span, instructions)?;
     push_call(provider, callee, (lowered.values, None), *span, instructions)?;
     loan::append_scalar_loan_writebacks(provider, lowered.writebacks, *span, instructions);
+    super::super::cleanup::release_temporaries(provider, *span, instructions);
     Ok(())
 }
 

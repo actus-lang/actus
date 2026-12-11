@@ -131,7 +131,8 @@ impl DeclaredParts {
         match self.gives(value) {
             [only] => *only == Gives::View,
             several => {
-                let observed = matches!(part_use, PartUse::Participant | PartUse::Base);
+                let observed =
+                    matches!(part_use, PartUse::Participant | PartUse::Observed | PartUse::Base);
                 observed && several.contains(&Gives::View)
             }
         }
@@ -187,7 +188,8 @@ impl DeclaredParts {
             .iter()
             .enumerate()
             .map(|(index, argument)| match argument.role {
-                Some(Role::Abs | Role::Ins) => PartUse::Participant,
+                Some(Role::Abs) => PartUse::Observed,
+                Some(Role::Ins) => PartUse::Participant,
                 Some(Role::Erg | Role::Dat) | None => {
                     let label = argument.name.as_ref();
                     let parameter = label
