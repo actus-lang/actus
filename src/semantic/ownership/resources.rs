@@ -161,21 +161,22 @@ impl Analyzer {
         {
             return true;
         }
-        if let Some(definition) = self.struct_types.get(name) {
-            return definition
-                .fields
-                .iter()
-                .any(|field| self.type_holds_resource_within(&field.ty, searched));
-        }
-        let Some(definition) = self.enum_types.get(name) else { return false };
-        definition.variants.iter().any(|variant| match &variant.payload {
-            EnumPayload::Unit => false,
-            EnumPayload::Tuple(types) => {
-                types.iter().any(|ty| self.type_holds_resource_within(ty, searched))
-            }
-            EnumPayload::Struct(fields) => {
-                fields.iter().any(|field| self.type_holds_resource_within(&field.ty, searched))
-            }
+        let (parameters, held): (_, Vec<&TypeName>) =
+            if let Some(definition) = self.struct_types.get(name) {
+                let fields = definition.fields.iter().map(|field| &field.ty);
+                (&definition.generic_parameters, fields.collect())
+            } else if let Some(definition) = self.enum_types.get(name) {
+                (&definition.generic_parameters, enum_payload_types(&definition.variants))
+            } else {
+                return false;
+            };
+        // A field is read with the type's own arguments in place of its parameters, so a
+        // parameter is never taken for a type of the program that has its name.
+        let substitution =
+            TypeSubstitution::for_type(name, parameters, &type_name.arguments, type_name.span);
+        held.into_iter().any(|held| {
+            let held = substitution.as_ref().map_or_else(|_| held.clone(), |read| read.apply(held));
+            self.type_holds_resource_within(&held, searched)
         })
     }
 }

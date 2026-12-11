@@ -192,3 +192,15 @@ did not end.
   back are accepted, and so is a verb that the program never calls.
 
 Newly rejected are programs whose build did not end.
+
+## Correction of 2026-12-10: a payload type that holds a type parameter
+
+A `case` read the payload of a generic enum with the argument of the value only
+when the payload type was the parameter itself. `enum Held[T] { In(Row[T]), }`
+could be declared and built, and every `case` on it was `E1023`.
+
+- [REQ-TYPE-0039] The payload that a pattern names has the payload type that the
+  enum declares, with the type arguments of the observed value in place of the
+  enum's parameters wherever the payload type names one.
+
+Newly accepted are the programs that match such an enum.

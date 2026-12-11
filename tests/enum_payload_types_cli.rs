@@ -83,3 +83,26 @@ verb main() -> Int {
         42,
     );
 }
+
+/// A payload of a generic enum is read with the arguments of the value in place of the parameters
+/// of the enum, also where a parameter stands inside the payload type.
+///
+/// REQ-TYPE-0039
+#[test]
+fn a_payload_type_that_holds_a_parameter_is_read_with_its_argument() {
+    let source = "struct Row[T] { erg v: T, n: Int, } \
+        enum Held[S] { Plain(S), In(Row[S], Int), Many { rows: Array[S, 2], }, } \
+        struct Cell { erg t: Buffer, w: Int, } \
+        verb sum(abs h: Held[Int]) -> Int { return case abs h { \
+            Held.Plain(n) => n, Held.In(row, k) => row.v * 10 + row.n + k, Held.Many { rows: kept } => kept[0] + kept[1], }; } \
+        verb main() -> Int { \
+            erg one = Held[Int].In(Row[Int] { v: 3, n: 4, }, 5); \
+            erg total = sum(h: abs one); \
+            erg rows = Array[Int, 2](); rows[0] = 50; rows[1] = 10; \
+            erg many = Held[Int].Many(rows: rows); \
+            total += sum(h: abs many); \
+            erg owner = Held[Cell].In(Row[Cell] { v: Cell { t: Buffer[2], w: 100, }, n: 1, }, 2); \
+            erg row = case dat owner { Held.In(row, _) => row, _ => { return 1; }, }; \
+            return total + row.v.w; }\n";
+    assert_exit_code("parameter", source, 199);
+}

@@ -1,3 +1,4 @@
+use super::super::TypeSubstitution;
 use super::super::analyzer::Analyzer;
 use super::super::errors::{SemanticError, SemanticErrorKind};
 use crate::ast::{EnumPayload, Expr, Pattern, PatternBinding, Role, VariantPayload};
@@ -121,6 +122,8 @@ impl Analyzer {
         self.specialize_pattern_type(enum_name, declared, subject).ok()
     }
 
+    /// REQ-TYPE-0039: the payload type as the enum of `subject` holds it: the enum's arguments stand for its
+    /// parameters, wherever the payload type names one.
     fn specialize_pattern_type(
         &self,
         enum_name: &str,
@@ -130,22 +133,17 @@ impl Analyzer {
         let Some(application) = self.resolved_type_name(subject) else {
             return Ok(type_name.clone());
         };
-        let Some(parameter) = self.enum_types[enum_name]
-            .generic_parameters
-            .iter()
-            .position(|parameter| parameter.name == type_name.name)
-        else {
+        let parameters = &self.enum_types[enum_name].generic_parameters;
+        if parameters.is_empty() {
             return Ok(type_name.clone());
-        };
-        let argument = application.arguments.get(parameter).ok_or_else(|| SemanticError {
-            kind: SemanticErrorKind::GenericArityMismatch {
-                name: application.name.clone(),
-                expected: self.enum_types[enum_name].generic_parameters.len(),
-                found: application.arguments.len(),
-            },
-            span: application.span,
-        })?;
-        Ok(argument.clone())
+        }
+        let substitution = TypeSubstitution::for_type(
+            &application.name,
+            parameters,
+            &application.arguments,
+            application.span,
+        )?;
+        Ok(substitution.apply(type_name))
     }
 
     fn bind_pattern_binding(
