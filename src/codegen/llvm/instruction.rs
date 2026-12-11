@@ -255,6 +255,8 @@ fn is_aggregate_instruction(instruction: &BackendInstruction) -> bool {
         BackendInstruction::AggregateConstruct { .. }
             | BackendInstruction::AggregateCopy { .. }
             | BackendInstruction::AggregateFieldLoad { .. }
+            | BackendInstruction::AggregateFieldLoadWhen { .. }
+            | BackendInstruction::AggregateInitializeWhen { .. }
             | BackendInstruction::PackedFieldLoad { .. }
             | BackendInstruction::PackedFieldStore { .. }
             | BackendInstruction::ArenaConstruct { .. }

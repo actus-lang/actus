@@ -180,7 +180,7 @@ impl Analyzer {
         // A generic instance such as `Array[Int, 4]` or `Option[Buffer]` is
         // move-only like its declaration, so only the head of the name counts.
         let head = type_name.split('[').next().unwrap_or(&type_name);
-        matches!(head, "Buffer" | "Arena" | "Array")
+        matches!(head, "Buffer" | "Arena" | "Array" | crate::ast::BOXED_TYPE_NAME)
             || self.struct_types.contains_key(head)
             || self.enum_types.contains_key(head)
             || self.pack_types.contains_key(head)
@@ -236,7 +236,7 @@ impl Analyzer {
         let role = if generated && self.is_view_value(initializer) { &Role::Abs } else { role };
         let binding_type =
             self.resolve_binding_type(declared_type_name.as_ref(), initializer, span)?;
-        self.validate_owner_binding(name, declared_type_name.as_ref(), initializer, span)?;
+        self.validate_owner_binding(role, name, declared_type_name.as_ref(), initializer, span)?;
         self.initialize_owner_binding(role, initializer, span)?;
         let binding_index = self.bind_owner_binding(role, name, binding_type, span)?;
         self.model.bindings[binding_index].origin = origin;
@@ -264,14 +264,20 @@ impl Analyzer {
         Ok(())
     }
 
+    /// REQ-STD-0020: an `abs` binding may observe the contents of a box.
     fn validate_owner_binding(
         &mut self,
+        role: &Role,
         name: &str,
         declared_type: Option<&crate::ast::TypeName>,
         initializer: &Expr,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        self.validate_declared_initializer(name, declared_type, initializer, span)?;
+        let views_box = *role == Role::Abs
+            && declared_type.is_some_and(|ty| self.views_boxed_contents(ty, initializer));
+        if !views_box {
+            self.validate_declared_initializer(name, declared_type, initializer, span)?;
+        }
         self.validate_arena_provenance_for_binding(name, initializer, span)
     }
 

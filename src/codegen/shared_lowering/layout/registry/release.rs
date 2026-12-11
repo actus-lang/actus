@@ -7,14 +7,16 @@
 //! value holds. An array releases its elements, last element first: one step
 //! repeats the release of an element. Each step
 //! addresses its part of the value by an offset from the owner's root, so a
-//! step never needs a value of its own.
+//! step never needs a value of its own. A box releases its contents and then
+//! frees its block (ADR-0147): the steps of the contents are relative to the
+//! block, which a step reaches through the box's pointer.
 //!
 //! The parts are followed to the end. They are finite, because analysis rejects
-//! a declaration that holds itself in place (REQ-TYPE-0003).
+//! a declaration that holds itself in place or through a box (REQ-TYPE-0003).
 
 use super::super::super::errors::unsupported;
 use super::*;
-use crate::codegen::shared_lowering::exits::{CleanupGuard, CleanupStep, StepRelease};
+use crate::codegen::shared_lowering::exits::{CleanupGuard, CleanupHop, CleanupStep, StepRelease};
 use crate::codegen::{BackendEnumLayout, BackendEnumPayloadField};
 use crate::lexer::SourceSpan;
 
@@ -54,6 +56,10 @@ impl ProgramLayouts<'_> {
         };
         if root.name == "Region" {
             return Ok(vec![unguarded(self.resource_cleanup(BackendCleanupBridge::RegionDrop))]);
+        }
+        if let Some(contents) = root.boxed_contents() {
+            // The value of a box is the address of its block.
+            return validated(self.box_release_steps(contents, &[], (moved_fields, ""))?);
         }
         if root.names_type_parameter() {
             return Ok(Vec::new());
@@ -115,17 +121,47 @@ impl ProgramLayouts<'_> {
         validated(walk.steps)
     }
 
+    /// The steps that release a box of `contents` whose block `path` leads to:
+    /// everything the contents still own, the zeroing of a `zero_on_drop`
+    /// value, and the block itself. `moved` is as in `collect_release`: the
+    /// paths moved out of a box are the paths inside its contents.
+    /// REQ-STD-0018: the contents end before the block is freed. REQ-STD-0023: a partly moved
+    /// box releases the rest of its contents and its block.
+    fn box_release_steps(
+        &self,
+        contents: &TypeName,
+        path: &[CleanupHop],
+        moved: (&[String], &str),
+    ) -> Result<Vec<CleanupStep>, BackendContractError> {
+        let contents = self.normalize_type_name(contents);
+        if contents.names_type_parameter() {
+            // The body of a generic verb, which only its specializations lower.
+            return Ok(Vec::new());
+        }
+        let layout = self.known_layout(&contents)?;
+        let mut walk = ReleaseWalk { root_layout: layout, steps: Vec::new() };
+        self.collect_release(&mut walk, &contents, 0, path, moved)?;
+        let free =
+            BackendCleanupBridge::BoxedDrop { size: layout.size, alignment: layout.alignment };
+        let storage = self.secret_storage(&contents, layout).into_iter().chain([free]);
+        walk.steps.extend(storage.map(|bridge| CleanupStep {
+            release: StepRelease::Bridge(self.cleanup_descriptor(bridge, layout, None)),
+            path: path.to_vec(),
+        }));
+        Ok(walk.steps)
+    }
+
     /// Adds the steps that release the value of `type_name` stored at
     /// `offset` in the owner. A type whose whole value needs none is remembered
-    /// and not followed again. `guards` are the variant tests every step of
-    /// this part needs; `moved` holds the moved paths and the path of this
+    /// and not followed again. `path` is the way to this part of the owner and
+    /// the variant tests every step of it needs; `moved` holds the moved paths and the path of this
     /// part inside the owner.
     fn collect_release(
         &self,
         walk: &mut ReleaseWalk,
         type_name: &TypeName,
         offset: u32,
-        guards: &[CleanupGuard],
+        path: &[CleanupHop],
         moved: (&[String], &str),
     ) -> Result<(), BackendContractError> {
         let type_name = self.normalize_type_name(type_name);
@@ -135,7 +171,7 @@ impl ProgramLayouts<'_> {
             return Ok(());
         }
         let collected = walk.steps.len();
-        self.collect_owned_release(walk, &type_name, offset, guards, moved)?;
+        self.collect_owned_release(walk, &type_name, offset, path, moved)?;
         if walk.steps.len() == collected && moved.0.is_empty() {
             self.without_release.borrow_mut().insert(type_name);
         }
@@ -148,7 +184,7 @@ impl ProgramLayouts<'_> {
         walk: &mut ReleaseWalk,
         type_name: &TypeName,
         offset: u32,
-        guards: &[CleanupGuard],
+        path: &[CleanupHop],
         moved: (&[String], &str),
     ) -> Result<(), BackendContractError> {
         match type_name.name.as_str() {
@@ -161,19 +197,25 @@ impl ProgramLayouts<'_> {
                 let field = self.field_slot(offset, self.pointer_layout());
                 let descriptor = self.cleanup_descriptor(bridge, walk.root_layout, Some(field));
                 let release = StepRelease::Bridge(descriptor);
-                walk.steps.push(CleanupStep { release, guards: guards.to_vec() });
+                walk.steps.push(CleanupStep { release, path: path.to_vec() });
             }
-            "Array" => self.collect_array_release(walk, type_name, offset, guards)?,
+            "Array" => self.collect_array_release(walk, type_name, offset, path)?,
+            _ if let Some(contents) = type_name.boxed_contents() => {
+                let mut path = path.to_vec();
+                let pointer = self.pointer_layout();
+                path.push(CleanupHop::Block { owner: walk.root_layout, offset, pointer });
+                walk.steps.extend(self.box_release_steps(contents, &path, moved)?);
+            }
             _ if self.enum_layout_for(type_name).is_some()
                 && (self.enums.contains_key(type_name.name.as_str())
                     || type_name.language_enum().is_some()) =>
             {
-                self.collect_enum_release(walk, type_name, offset, guards)?;
+                self.collect_enum_release(walk, type_name, offset, path)?;
             }
             _ if self.structs.contains_key(type_name.name.as_str()) => {
-                self.collect_struct_release(walk, type_name, offset, guards, moved)?;
+                self.collect_struct_release(walk, type_name, offset, path, moved)?;
             }
-            _ => self.push_drop_contract(walk, type_name, offset, guards)?,
+            _ => self.push_drop_contract(walk, type_name, offset, path)?,
         }
         Ok(())
     }
@@ -185,7 +227,7 @@ impl ProgramLayouts<'_> {
         walk: &mut ReleaseWalk,
         type_name: &TypeName,
         offset: u32,
-        guards: &[CleanupGuard],
+        path: &[CleanupHop],
     ) -> Result<(), BackendContractError> {
         let [element, capacity] = type_name.arguments.as_slice() else {
             return Err(unknown(type_name, "an element type and a capacity"));
@@ -200,7 +242,7 @@ impl ProgramLayouts<'_> {
             return Ok(());
         }
         let release = StepRelease::Elements { offset, count, element: layout, steps: one.steps };
-        walk.steps.push(CleanupStep { release, guards: guards.to_vec() });
+        walk.steps.push(CleanupStep { release, path: path.to_vec() });
         Ok(())
     }
 
@@ -213,25 +255,26 @@ impl ProgramLayouts<'_> {
         walk: &mut ReleaseWalk,
         type_name: &TypeName,
         offset: u32,
-        guards: &[CleanupGuard],
+        path: &[CleanupHop],
     ) -> Result<(), BackendContractError> {
         let layout = self.known_enum_layout(type_name)?;
         if layout.niche_pointer {
             return Ok(());
         }
-        self.push_drop_contract(walk, type_name, offset, guards)?;
+        self.push_drop_contract(walk, type_name, offset, path)?;
         for (variant, discriminant) in self.enum_variants(type_name)? {
             let fields = self.known_payload(type_name, &variant)?;
-            let mut guards = guards.to_vec();
-            guards.push(CleanupGuard {
+            let guard = CleanupGuard {
                 owner: walk.root_layout,
                 offset: offset + layout.discriminant_offset,
                 size: layout.discriminant_size,
                 discriminant,
-            });
+            };
+            let mut path = path.to_vec();
+            path.push(CleanupHop::Variant(guard));
             for field in fields.iter().rev() {
                 let field_offset = offset + layout.payload_offset + field.offset;
-                self.collect_release(walk, &field.ty, field_offset, &guards, (&[], ""))?;
+                self.collect_release(walk, &field.ty, field_offset, &path, (&[], ""))?;
             }
         }
         Ok(())
@@ -265,7 +308,7 @@ impl ProgramLayouts<'_> {
         walk: &mut ReleaseWalk,
         type_name: &TypeName,
         offset: u32,
-        guards: &[CleanupGuard],
+        path: &[CleanupHop],
         (moved, part): (&[String], &str),
     ) -> Result<(), BackendContractError> {
         let definition = self.structs.get(type_name.name.as_str());
@@ -274,7 +317,7 @@ impl ProgramLayouts<'_> {
             part.is_empty() || candidate == part || candidate.starts_with(&format!("{part}."))
         };
         if !moved.iter().any(inside) {
-            self.push_drop_contract(walk, type_name, offset, guards)?;
+            self.push_drop_contract(walk, type_name, offset, path)?;
         }
         for field in definition.fields.iter().rev() {
             if matches!(field.role, StructFieldRole::Abs | StructFieldRole::Ins) {
@@ -289,7 +332,7 @@ impl ProgramLayouts<'_> {
             let slot =
                 slot.ok_or_else(|| unknown(type_name, &format!("a field `{}`", field.name)))?;
             let field_offset = offset + slot.offset;
-            self.collect_release(walk, &slot.ty, field_offset, guards, (moved, &field_path))?;
+            self.collect_release(walk, &slot.ty, field_offset, path, (moved, &field_path))?;
         }
         Ok(())
     }
@@ -301,7 +344,7 @@ impl ProgramLayouts<'_> {
         walk: &mut ReleaseWalk,
         type_name: &TypeName,
         offset: u32,
-        guards: &[CleanupGuard],
+        path: &[CleanupHop],
     ) -> Result<(), BackendContractError> {
         let Some(symbol) = self.drop_symbols.get(&self.lookup_key(type_name)) else {
             return Ok(());
@@ -323,7 +366,7 @@ impl ProgramLayouts<'_> {
             performance_symbol: Some(symbol.clone()),
         };
         let release = StepRelease::Bridge(descriptor);
-        walk.steps.push(CleanupStep { release, guards: guards.to_vec() });
+        walk.steps.push(CleanupStep { release, path: path.to_vec() });
         Ok(())
     }
 
@@ -393,7 +436,7 @@ fn unknown(type_name: &TypeName, part: &str) -> BackendContractError {
 }
 
 fn unguarded(descriptor: BackendCleanupResolvedDescriptor) -> CleanupStep {
-    CleanupStep { release: StepRelease::Bridge(descriptor), guards: Vec::new() }
+    CleanupStep { release: StepRelease::Bridge(descriptor), path: Vec::new() }
 }
 
 fn validated(steps: Vec<CleanupStep>) -> Result<Vec<CleanupStep>, BackendContractError> {

@@ -317,7 +317,7 @@ for good by D5 and D7 together.
   pack or role of that name, and `<module path>::<name>` for each of them when
   two or more do. The program's own types (its root module) and a copy of a
   declaration into the program keep their bare name. (2026-12-10: a type with
-  the name of a type of the language, such as `Buffer` or `Option`, is
+  the name of a type of the language, such as `Buffer`, `Option` or `Boxed`, is
   always named by its module path, `<root>` for the program, because it is
   another type than the one the language declares; a message leaves `<root>::`
   out.) Two spellings of one

@@ -121,13 +121,14 @@ fn message(contract: &str, place: &str) -> String {
 /// and at the place of the contract, and the message names each module the
 /// path enters.
 ///
-/// REQ-CLEAN-0086, REQ-DIAG-0026, BUG-0229
+/// REQ-CLEAN-0086, REQ-DIAG-0026, REQ-CLEAN-0089, BUG-0229
 #[test]
 fn a_drop_contract_that_ends_its_own_type_in_another_module_is_rejected() {
     let cycle = Project::cycle as fn(&str) -> Project;
     let importer = Project::importer as fn(&str) -> Project;
     for (project, call, file, place) in [
         (cycle, "churn()", "src/a/node.act: error[E1157] at 7:9", "through `b::churn`"),
+        (cycle, "renew(n: ins self)", "src/a/node.act: error[E1157] at 7:9", "through `b::renew`"),
         (
             cycle,
             "late()",
@@ -139,6 +140,12 @@ fn a_drop_contract_that_ends_its_own_type_in_another_module_is_rejected() {
             "lib::consume[Node](x: dat Node { id: 2, })",
             "src/main.act: error[E1157] at 21:9",
             "through `lib::consume`",
+        ),
+        (
+            importer,
+            "lib::renew(n: ins self, v: dat Node { id: 2, })",
+            "src/main.act: error[E1157] at 21:9",
+            "through `lib::renew`",
         ),
         (
             importer,

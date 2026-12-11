@@ -169,7 +169,7 @@ impl Analyzer {
             Expr::FieldAccess { object, .. } => object.as_ref(),
             _ => expression,
         };
-        let Some(struct_name) = self.expression_struct_type(owner_expression) else {
+        let Some(struct_name) = self.place_struct_type(owner_expression) else {
             return Err(SemanticError {
                 kind: SemanticErrorKind::InvalidBorrowTarget { name: name.to_owned() },
                 span,

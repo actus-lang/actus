@@ -168,7 +168,11 @@ impl Analyzer {
         let found =
             self.expression_type_name(&argument.expression).unwrap_or_else(|| "unknown".to_owned());
         let expected_name = type_parsing::canonical_type_name(expected);
-        if found == expected_name
+        // A view in a payload may observe the contents of a box.
+        let views_box = expected.reference_role == Some(crate::ast::Role::Abs)
+            && self.views_boxed_contents(expected, &argument.expression);
+        if views_box
+            || found == expected_name
             || found == variants::strip_reference_role(&expected_name)
             || integer_literal_takes_type(&expected_name, &argument.expression)
         {

@@ -30,6 +30,16 @@ pub(crate) struct VtableSpec {
     pub(crate) receiver_by_address: bool,
 }
 
+/// Whether the receiver is one address: that of a value held in memory, or the value of a handle
+/// such as a buffer or a box.
+fn takes_one_address(receiver: &crate::codegen::BackendParameter) -> bool {
+    match receiver.passing {
+        BackendPassingMode::Borrowed { .. } => true,
+        BackendPassingMode::Direct => receiver.ty == crate::codegen::BackendValueType::Pointer,
+        _ => false,
+    }
+}
+
 /// The function whose signature types the indirect call of a role method.
 pub(crate) struct CarrierSpec {
     /// The name of the performance as a callee (`method@type`), under which
@@ -127,12 +137,9 @@ impl DynamicDispatch {
         else {
             return;
         };
-        let receiver_by_address = slots.iter().all(|performer| {
-            matches!(
-                performer.signature.parameters.first().map(|parameter| &parameter.passing),
-                Some(BackendPassingMode::Borrowed { .. })
-            )
-        });
+        let receiver_by_address = slots
+            .iter()
+            .all(|performer| performer.signature.parameters.first().is_some_and(takes_one_address));
         for (index, performer) in slots.iter().enumerate() {
             if receiver_by_address {
                 self.carriers.entry((role.to_owned(), performer.method.name.clone())).or_insert(

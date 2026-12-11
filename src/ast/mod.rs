@@ -1,4 +1,5 @@
 mod abi;
+mod boxed;
 mod constant_value;
 mod decl;
 mod evaluation_order;
@@ -13,6 +14,7 @@ mod types;
 mod written_value;
 
 pub use abi::ForeignAbi;
+pub use boxed::BOXED_TYPE_NAME;
 pub use constant_value::evaluate_constant_expression;
 pub use decl::{
     BoundedContract, Capability, ConstantDecl, DeclarationId, DeclarationIdentity, DeclarationPath,

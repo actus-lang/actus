@@ -33,12 +33,24 @@ pub(crate) struct CleanupGuard {
     pub(crate) discriminant: u32,
 }
 
-/// One step of a release, addressed relative to the owner's value, with the
-/// variant tests that must all hold for it to run.
+/// One part of the way from the owner's value to the part that a step
+/// releases. `owner` is the layout of the value the offset is relative to.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum CleanupHop {
+    /// The variant test that must hold for the rest of the way.
+    Variant(CleanupGuard),
+    /// The block of the box whose pointer, of the layout `pointer`, is at
+    /// `offset`; the rest of the way is relative to the block (REQ-STD-0018).
+    Block { owner: BackendLayout, offset: u32, pointer: BackendLayout },
+}
+
+/// One step of a release, addressed relative to the owner's value, or to the
+/// last block on its `path`, with the variant tests on the path that must all
+/// hold for it to run.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct CleanupStep {
     pub(crate) release: StepRelease,
-    pub(crate) guards: Vec<CleanupGuard>,
+    pub(crate) path: Vec<CleanupHop>,
 }
 
 /// What a step of a release does.
@@ -49,6 +61,15 @@ pub(crate) enum StepRelease {
     /// Releases each of the `count` elements of an array that starts at
     /// `offset`, the last one first, by `steps` relative to the element.
     Elements { offset: u32, count: u32, element: BackendLayout, steps: Vec<CleanupStep> },
+}
+
+/// A call of `box` (REQ-STD-0019): the type it builds in a block and, for the
+/// path without a block, the release of each owner handed over for a part of
+/// the value, by the span of the expression that gave it (REQ-STD-0022).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct BoxConstruction {
+    pub(crate) contents: crate::ast::TypeName,
+    pub(crate) owners: Vec<(SourceSpan, PlaceRelease)>,
 }
 
 /// The release of one owner: the binding by its index (and the name it is
@@ -106,6 +127,9 @@ pub(crate) struct VerbExits {
     places: Vec<(SourceSpan, PlaceRelease)>,
     temporaries: Vec<(SourceSpan, SourceSpan, PlaceRelease)>,
     read_parts: Vec<SourceSpan>,
+    boxes: Vec<(SourceSpan, BoxConstruction)>,
+    lent_contents: Vec<SourceSpan>,
+    viewed_contents: Vec<SourceSpan>,
     observing_bindings: Vec<SourceSpan>,
     copied_views: Vec<SourceSpan>,
 }
@@ -151,6 +175,21 @@ impl VerbExits {
     /// before it stores the new value.
     pub(crate) fn place_replacement(&self, span: SourceSpan) -> Option<&PlaceRelease> {
         self.places.iter().find(|(at, _)| *at == span).map(|(_, place)| place)
+    }
+
+    /// What the call of `box` at `span` builds.
+    pub(crate) fn box_call(&self, span: SourceSpan) -> Option<&BoxConstruction> {
+        self.boxes.iter().find(|(at, _)| *at == span).map(|(_, construction)| construction)
+    }
+
+    /// Whether the argument at `span` lends the contents of a box (REQ-STD-0020).
+    pub(crate) fn lends_contents(&self, span: SourceSpan) -> bool {
+        self.lent_contents.contains(&span)
+    }
+
+    /// Whether the place at `span` is a box that a view observes as its contents (REQ-STD-0020).
+    pub(crate) fn views_contents(&self, span: SourceSpan) -> bool {
+        self.viewed_contents.contains(&span)
     }
 
     /// Whether the binding declared at `span` observes a place of another owner (REQ-CG-0043).
@@ -224,6 +263,9 @@ impl CleanupSchedule {
                 temporaries: resolver
                     .temporaries(&model.temporary_releases[record.temporaries.clone()])?,
                 read_parts: read_parts(&model.temporary_releases[record.temporaries.clone()]),
+                boxes: resolver.boxes(&model.box_calls[record.boxes.clone()])?,
+                lent_contents: model.lent_contents[record.lent.clone()].to_vec(),
+                viewed_contents: model.viewed_contents[record.viewed.clone()].to_vec(),
                 observing_bindings: model.observing_bindings[record.observing.clone()].to_vec(),
                 copied_views: model.copied_views[record.copied.clone()].to_vec(),
             };
@@ -357,6 +399,21 @@ impl Resolver<'_, '_> {
             releases.push((temporary.span, temporary.release_after, release));
         }
         Ok(releases)
+    }
+
+    fn boxes(
+        &self,
+        calls: &[crate::semantic::BoxCall],
+    ) -> Result<Vec<(SourceSpan, BoxConstruction)>, BackendContractError> {
+        calls
+            .iter()
+            .map(|call| {
+                let owners = self.temporaries(&call.owners)?;
+                let owners = owners.into_iter().map(|(span, _, release)| (span, release));
+                let contents = call.contents.clone();
+                Ok((call.span, BoxConstruction { contents, owners: owners.collect() }))
+            })
+            .collect()
     }
 
     /// The release of one action, or `None` when it releases nothing at run

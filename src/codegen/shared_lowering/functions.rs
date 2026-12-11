@@ -58,11 +58,6 @@ pub(crate) fn lower_shared_verb(
             lower_verb_with_expressions(namespace, verb, layouts, &mut provider, BackendBlockId(0))
         }
     }?;
-    if let Some(entry) = function.blocks.first_mut() {
-        let mut prologue = provider.prologue();
-        prologue.append(&mut entry.instructions);
-        entry.instructions = prologue;
-    }
     assign_cleanup(&mut function, verb, cleanup_plans);
     function.validate()?;
     Ok(function)

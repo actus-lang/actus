@@ -1,8 +1,8 @@
 use super::errors::unsupported;
 use super::{
-    BackendContractError, BackendExternal, BackendFunction, BackendInstruction, BackendParameter,
-    BackendPassingMode, BackendReturn, BackendReturnMode, BackendValueType, SymbolIdentity,
-    SymbolKind,
+    BackendContractError, BackendExternal, BackendFunction, BackendInstruction, BackendLayout,
+    BackendParameter, BackendPassingMode, BackendReturn, BackendReturnMode, BackendValueType,
+    SymbolIdentity, SymbolKind,
 };
 
 /// Declares every console runtime symbol that the functions call: the plain, the formatted and
@@ -295,6 +295,48 @@ pub(crate) fn append_buffer_drop_external(
             role: None,
             ty: BackendValueType::Unit,
             passing: BackendReturnMode::Direct,
+        },
+    });
+    Ok(())
+}
+
+/// REQ-STD-0018: declares the runtime symbol that lends a box its block. It
+/// writes `Result[Boxed[T], BoxedError]`, a tag and one pointer, into the slot
+/// of its caller (REQ-FFI-0001).
+pub(crate) fn append_boxed_allocate_external(
+    externals: &mut Vec<BackendExternal>,
+    required_symbols: &std::collections::BTreeSet<String>,
+    layouts: &super::layout::ProgramLayouts<'_>,
+) -> Result<(), BackendContractError> {
+    let symbol = crate::runtime::BOXED_ALLOCATE_SYMBOL;
+    if !required_symbols.contains(symbol) {
+        return Ok(());
+    }
+    let pointer = layouts.handle_layout();
+    let layout = BackendLayout { size: pointer.size * 2, alignment: pointer.alignment };
+    let word = |name: &str| BackendParameter {
+        name: name.to_owned(),
+        role: crate::ast::Role::Erg,
+        ty: BackendValueType::Integer { signed: false, width: 64 },
+        passing: BackendPassingMode::Direct,
+    };
+    externals.push(BackendExternal {
+        symbol: SymbolIdentity::external_raw(symbol)
+            .map_err(|error| unsupported(crate::lexer::SourceSpan::new(0, 0), error.to_string()))?,
+        parameters: vec![word("size"), word("alignment")],
+        return_value: BackendReturn {
+            role: Some(crate::ast::Role::Erg),
+            ty: BackendValueType::Enum {
+                layout: crate::codegen::BackendEnumLayout {
+                    layout,
+                    discriminant_offset: 0,
+                    discriminant_size: 4,
+                    payload_offset: pointer.size,
+                    payload: Some(pointer),
+                    niche_pointer: false,
+                },
+            },
+            passing: BackendReturnMode::ReturnSlot { layout },
         },
     });
     Ok(())

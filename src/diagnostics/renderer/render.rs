@@ -82,10 +82,30 @@ pub fn semantic_diagnostic(error: &SemanticError) -> Diagnostic {
             "bind the value to an `erg` binding first and let the holder observe that \
                  binding, for example `erg buffer = make(); erg held = Held { b: buffer };`",
         ),
-        crate::semantic::SemanticErrorKind::ZeroedElements(_) => diagnostic.with_suggestion(
-            "let each element hold an `Option` of the view: every element starts as `None`",
-        ),
+        crate::semantic::SemanticErrorKind::Boxed(error) => boxed_diagnostic(diagnostic, error),
+        crate::semantic::SemanticErrorKind::ZeroedElements(error) => {
+            let part = match error.part {
+                crate::semantic::ZeroedPart::View => "view",
+                crate::semantic::ZeroedPart::Box => "box",
+            };
+            diagnostic.with_suggestion(format!(
+                "let each element hold an `Option` of the {part}: every element starts as `None`"
+            ))
+        }
         _ => diagnostic,
+    }
+}
+
+/// What a rejected form of `Boxed[T]` or `box` is written as instead.
+fn boxed_diagnostic(diagnostic: Diagnostic, error: &crate::semantic::BoxedFormError) -> Diagnostic {
+    match error {
+        crate::semantic::BoxedFormError::ArgumentNotInPlace { .. } => diagnostic.with_suggestion(
+            "write the value as a literal in the call and hand its owners over inside it, for \
+             example `box(value: dat Page { bytes: Array[u8, 70000](), title: title, })`",
+        ),
+        crate::semantic::BoxedFormError::ViewContents { .. }
+        | crate::semantic::BoxedFormError::DropContract { .. }
+        | crate::semantic::BoxedFormError::HoldsItself { .. } => diagnostic,
     }
 }
 

@@ -160,7 +160,7 @@ impl Analyzer {
         target: &Expr,
         index: &Expr,
     ) -> Result<TypeName, SemanticError> {
-        let target_type = self.resolved_type_name(target).ok_or_else(|| SemanticError {
+        let target_type = self.place_type(target).ok_or_else(|| SemanticError {
             kind: SemanticErrorKind::NonIndexableTarget { found: "unknown".to_owned() },
             span: expression_span(target),
         })?;

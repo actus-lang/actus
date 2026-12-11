@@ -106,7 +106,9 @@ impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
             self.carried_scopes.push(
                 carried
                     .iter()
-                    .filter(|binding| is_scalar_carried(binding.ty))
+                    .filter(|binding| {
+                        is_scalar_carried(binding.ty) || self.is_one_word(binding.value)
+                    })
                     .map(|binding| binding.name.clone())
                     .collect(),
             );

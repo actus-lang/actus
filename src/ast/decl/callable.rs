@@ -339,10 +339,11 @@ pub enum TestFault {
     ParentOpenFailure,
     ParentSyncFailure,
     InterruptedPublication,
+    AllocationFailure,
 }
 
 impl TestFault {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::StagingOpenFailure,
         Self::WriteFailure,
         Self::ShortWrite,
@@ -354,6 +355,7 @@ impl TestFault {
         Self::ParentOpenFailure,
         Self::ParentSyncFailure,
         Self::InterruptedPublication,
+        Self::AllocationFailure,
     ];
 
     pub const fn name(self) -> &'static str {
@@ -369,6 +371,7 @@ impl TestFault {
             Self::ParentOpenFailure => "parent_open_failure",
             Self::ParentSyncFailure => "parent_sync_failure",
             Self::InterruptedPublication => "interrupted_publication",
+            Self::AllocationFailure => "allocation_failure",
         }
     }
 
@@ -385,6 +388,7 @@ impl TestFault {
             Self::ParentOpenFailure => 9,
             Self::ParentSyncFailure => 10,
             Self::InterruptedPublication => 11,
+            Self::AllocationFailure => 12,
         }
     }
 
@@ -401,6 +405,7 @@ impl TestFault {
             "parent_open_failure" => Some(Self::ParentOpenFailure),
             "parent_sync_failure" => Some(Self::ParentSyncFailure),
             "interrupted_publication" => Some(Self::InterruptedPublication),
+            "allocation_failure" => Some(Self::AllocationFailure),
             _ => None,
         }
     }

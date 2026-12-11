@@ -18,6 +18,7 @@ pub(super) fn lower_array_element_compound_assignment(
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<(), BackendContractError> {
     let base_value = provider.lower_expression(collection, instructions)?;
+    let base_value = super::boxed::contents_place(provider, base_value, span, instructions)?;
     if provider.nominal_type(base_value).is_some_and(|ty| ty.name == "Buffer") {
         return lower_buffer_element_compound_assignment(
             provider,

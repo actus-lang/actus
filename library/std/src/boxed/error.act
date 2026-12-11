@@ -1,0 +1,10 @@
+"""
+Failure of `box`.
+
+The value that `box` was given does not exist after a failure: the owners that
+were handed over for it are released before `box` returns.
+"""
+open enum BoxedError {
+    """The target has no allocator, or it has no block of the size."""
+    AllocationFailure,
+}

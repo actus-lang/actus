@@ -72,7 +72,7 @@ impl Analyzer {
 
     /// The role of the field `field` of `object` when the field holds a view.
     pub(in crate::semantic) fn view_field_role(&self, object: &Expr, field: &str) -> Option<Role> {
-        let name = self.expression_struct_type(object)?;
+        let name = self.place_struct_type(object)?;
         match self.struct_field(&name, field)?.role {
             StructFieldRole::Abs => Some(Role::Abs),
             StructFieldRole::Ins => Some(Role::Ins),

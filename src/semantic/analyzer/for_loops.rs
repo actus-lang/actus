@@ -91,9 +91,8 @@ impl Analyzer {
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
         self.visit_expression(collection)?;
-        let is_array = self.expression_type(collection) == Some(crate::ast::BuiltinType::Array)
-            || self.expression_type_name(collection).is_some_and(|name| name.starts_with("Array["));
-        if !is_array {
+        let looped = self.place_type(collection);
+        if !looped.is_some_and(|type_name| type_name.is_language_type("Array")) {
             return Err(SemanticError {
                 kind: SemanticErrorKind::TypeMismatch {
                     callee: "for".to_owned(),

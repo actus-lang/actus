@@ -242,7 +242,12 @@ impl<'a> ProgramFacts<'a> {
         };
         let key = identity_key(target);
         let found = performed.filter(|(performer, _)| *performer == key);
-        found.map(|(_, place)| *place).collect()
+        let found = found.map(|(_, place)| *place).collect::<Vec<_>>();
+        match target.boxed_contents() {
+            // The contents of a box perform the role for it (ADR-0147).
+            Some(contents) if found.is_empty() => self.performances(role, method, Some(contents)),
+            _ => found,
+        }
     }
 
     fn call_step(&self, frame: &Frame, call: &Call, place: BodyPlace) -> Step {

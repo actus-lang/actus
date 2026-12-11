@@ -128,6 +128,12 @@ pub trait BackendExpressionProvider {
         std::collections::BTreeMap::new()
     }
 
+    /// The instructions a verb starts with, before its body: the reads of the
+    /// parameters that are lent by the address of one word.
+    fn entry_prologue(&mut self) -> Vec<BackendInstruction> {
+        Vec::new()
+    }
+
     fn append_parameter_writebacks(&self, _instructions: &mut Vec<BackendInstruction>) {}
 
     fn scalar_loan_binding_names(&self) -> Vec<String> {

@@ -56,7 +56,9 @@ pub(super) fn backend_value_type(
     if type_name.name == "Region" {
         return Some(super::super::BackendValueType::Region { layout });
     }
-    if matches!(type_name.name.as_str(), "Arena" | "Buffer" | "String") {
+    if matches!(type_name.name.as_str(), "Arena" | "Buffer" | "String")
+        || type_name.boxed_contents().is_some()
+    {
         return Some(super::super::BackendValueType::Pointer);
     }
     if let Some(layout) = layouts.enum_layout_for(type_name) {

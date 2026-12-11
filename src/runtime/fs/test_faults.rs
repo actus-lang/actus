@@ -12,6 +12,7 @@ pub(crate) const FAULT_INTERRUPTED_BEFORE_RENAME: u8 = 8;
 pub(crate) const FAULT_PARENT_OPEN_FAILURE: u8 = 9;
 pub(crate) const FAULT_PARENT_SYNC_FAILURE: u8 = 10;
 pub(crate) const FAULT_INTERRUPTED_PUBLICATION: u8 = 11;
+pub(crate) const FAULT_ALLOCATION_FAILURE: u8 = 12;
 
 static PENDING_FAULT: AtomicU8 = AtomicU8::new(FAULT_NONE);
 
@@ -31,6 +32,7 @@ pub extern "C" fn actus_test_publication_fault(code: i32) -> i32 {
             | FAULT_PARENT_OPEN_FAILURE
             | FAULT_PARENT_SYNC_FAILURE
             | FAULT_INTERRUPTED_PUBLICATION
+            | FAULT_ALLOCATION_FAILURE
     ) {
         PENDING_FAULT.store(code, Ordering::Release);
         return 0;

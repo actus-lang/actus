@@ -28,7 +28,7 @@ pub(super) type ArmState = Vec<BackendValueId>;
 
 impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
     /// The participants declared outside the `if` value that one of its
-    /// branches assigns, and the scalars that one lends as `ins`, in
+    /// branches assigns, and the scalars and boxes that one lends as `ins`, in
     /// name order. The branches of an `else if` chain are all searched.
     /// REQ-CG-0010, BUG-0276: these are the names the merge block carries.
     pub(super) fn if_value_carried(
@@ -68,21 +68,28 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
             .collect()
     }
 
-    /// The names of `names` that are bound to a scalar. A scalar that a verb
-    /// borrows with `ins` is bound to a new value after the call, which the
-    /// statement that merges its branches has to carry; any other participant
-    /// keeps the value it has.
-    /// REQ-CG-0010
+    /// The names of `names` that are bound to one word: a scalar or a box. A
+    /// word that a verb borrows with `ins` is bound to a new value after the
+    /// call, which the statement that merges its branches has to carry; any
+    /// other participant keeps the value it has.
+    /// REQ-CG-0010, REQ-STD-0020
     pub(super) fn scalar_names(&self, names: Vec<String>) -> Vec<String> {
         names
             .into_iter()
             .filter(|name| {
-                self.provider
-                    .binding_value(name)
-                    .and_then(|value| self.provider.value_type(value))
-                    .is_some_and(is_scalar_type)
+                self.provider.binding_value(name).is_some_and(|value| self.is_one_word(value))
             })
             .collect()
+    }
+
+    /// Whether `value` is a scalar, or a box, which is the address of its
+    /// block: a binding of one holds the word itself.
+    pub(super) fn is_one_word(&self, value: BackendValueId) -> bool {
+        let boxed = || {
+            let type_name = self.provider.nominal_type(value);
+            type_name.is_some_and(|type_name| type_name.boxed_contents().is_some())
+        };
+        self.provider.value_type(value).is_some_and(is_scalar_type) || boxed()
     }
 
     /// The current values of the `carried` names.

@@ -131,7 +131,11 @@ impl Analyzer {
         let found =
             self.expression_type_name(&argument.expression).unwrap_or_else(|| "unknown".to_owned());
         let expected = super::analyzer::canonical_type_name(payload_type);
-        if found != expected && !integer_literal_takes_type(&expected, &argument.expression) {
+        // A view in a payload may observe the contents of a box.
+        let views_box = payload_type.reference_role == Some(crate::ast::Role::Abs)
+            && self.views_boxed_contents(payload_type, &argument.expression);
+        let takes_literal = integer_literal_takes_type(&expected, &argument.expression);
+        if found != expected && !takes_literal && !views_box {
             return Err(SemanticError {
                 kind: SemanticErrorKind::TypeMismatch {
                     callee: constructor.to_owned(),
@@ -189,6 +193,7 @@ impl Analyzer {
         visited?;
         for (argument, parameter_index) in resolved_arguments.iter().zip(&parameter_indices) {
             self.validate_call_argument(callee, argument, *parameter_index, signature)?;
+            self.record_lent_contents(argument, &signature.params[*parameter_index]);
         }
         self.validate_argument_aliases(&resolved_arguments, &parameter_indices, signature)?;
         self.move_transferred_arguments(
@@ -210,19 +215,28 @@ impl Analyzer {
                 .insert(self.expression_cache_key(span), return_type.clone());
         }
         self.discarded_expression = discarded;
-        if discarded
-            && !self.expression_value_consumed
-            && let Some(reason) = &signature.must_use
-        {
-            return Err(SemanticError {
-                kind: SemanticErrorKind::MustUseIgnored {
-                    callee: callee.to_owned(),
-                    reason: reason.clone(),
-                },
-                span,
-            });
+        self.reject_discarded_result(callee, signature, span)
+    }
+
+    /// A statement does not discard the result of a verb that says it must be used.
+    fn reject_discarded_result(
+        &self,
+        callee: &str,
+        signature: &VerbSignature,
+        span: SourceSpan,
+    ) -> Result<(), SemanticError> {
+        match &signature.must_use {
+            Some(reason) if self.discarded_expression && !self.expression_value_consumed => {
+                Err(SemanticError {
+                    kind: SemanticErrorKind::MustUseIgnored {
+                        callee: callee.to_owned(),
+                        reason: reason.clone(),
+                    },
+                    span,
+                })
+            }
+            _ => Ok(()),
         }
-        Ok(())
     }
 
     /// REQ-OWN-0062: an explicit role is kept as written. REQ-OWN-0063: a role that cannot be proven is
@@ -351,6 +365,9 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         let (_, role, ty) = &signature.params[parameter_index];
         self.validate_call_role(callee, argument, parameter_index, signature, role)?;
+        if self.lends_boxed_contents(role, ty, &argument.expression) {
+            return Ok(());
+        }
         self.validate_argument_type(
             callee,
             &signature.params[parameter_index].0,

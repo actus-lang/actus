@@ -47,6 +47,7 @@ pub(super) fn is_builtin_name(name: &str) -> bool {
             | "Option"
             | "Arena"
             | "Box"
+            | "Boxed"
             | "Array"
             | "Buffer"
             | "Int"
@@ -66,7 +67,7 @@ pub(super) fn is_builtin_name(name: &str) -> bool {
 
 /// Whether `name` is the name of a type that the compiler declares itself.
 pub(in crate::modules::aggregation) fn names_a_language_type(name: &str) -> bool {
-    matches!(name, "Arena" | "Region")
+    matches!(name, "Arena" | "Region" | crate::ast::BOXED_TYPE_NAME)
         || is_builtin_enum_name(name)
         || crate::ast::lookup_builtin_type(name).is_some()
         || crate::ast::primitive_type(name).is_some()

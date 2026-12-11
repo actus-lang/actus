@@ -1,5 +1,6 @@
 mod arena_holder;
 mod array_copy;
+mod boxed_form;
 mod branch_join;
 mod console_form;
 mod constant;
@@ -23,6 +24,7 @@ mod zeroed_elements;
 
 pub use arena_holder::ArenaHolderError;
 pub use array_copy::ArrayCopyError;
+pub use boxed_form::BoxedFormError;
 pub use branch_join::{BranchConstruct, describe_branch_state, describe_ownership};
 pub use console_form::ConsoleFormRewrite;
 pub use constant::ConstantError;
@@ -42,4 +44,4 @@ pub use role_method::RoleMethodError;
 pub use scalar_view_type::ScalarViewTypeError;
 pub use unhandled_value::{UnhandledCarrier, UnhandledValue, UnusedBinding};
 pub use value_field_move::ValueFieldMove;
-pub use zeroed_elements::ZeroedElementsError;
+pub use zeroed_elements::{ZeroedElementsError, ZeroedPart};

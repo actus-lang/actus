@@ -53,7 +53,7 @@ impl Analyzer {
             }
             Expr::FieldAccess { object, field, span, .. } => {
                 self.validate_index_assignment_owner(object)?;
-                if let Some(pack_name) = self.expression_pack_type(object) {
+                if let Some(pack_name) = self.place_pack_type(object) {
                     let Some(pack_field) = self.pack_field(&pack_name, field) else {
                         return Ok(());
                     };
@@ -65,7 +65,7 @@ impl Analyzer {
                             span: *span,
                         });
                     }
-                } else if let Some(struct_name) = self.expression_struct_type(object) {
+                } else if let Some(struct_name) = self.place_struct_type(object) {
                     self.ensure_struct_field_mutable(&struct_name, field, *span)?;
                 }
                 Ok(())

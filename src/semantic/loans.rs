@@ -198,7 +198,7 @@ impl Analyzer {
         match place {
             Expr::FieldAccess { object, field, .. } => {
                 self.reject_loan_through_abs_field(object, span)?;
-                let Some(struct_name) = self.expression_struct_type(object) else { return Ok(()) };
+                let Some(struct_name) = self.place_struct_type(object) else { return Ok(()) };
                 self.ensure_struct_field_mutable(&struct_name, field, span)
             }
             Expr::Index { target, .. } => self.reject_loan_through_abs_field(target, span),

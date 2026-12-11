@@ -45,11 +45,14 @@ impl Analyzer {
             .or_else(|| self.binding_struct_types.get(&index).cloned())
     }
 
+    /// The type of the field `field` of a value of `type_name`; a box has the
+    /// fields of its contents (REQ-STD-0020).
     pub(crate) fn specialized_field_type(
         &self,
         type_name: &TypeName,
         field: &str,
     ) -> Option<TypeName> {
+        let type_name = self.contents_type(type_name.clone());
         if field == "storage"
             && let Some(pack) = self.pack_types.get(&type_name.name)
         {

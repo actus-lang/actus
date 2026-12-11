@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use crate::ast::{Argument, GenericParam, GenericParamKind, TypeIdentity, TypeName};
+use crate::ast::{Argument, GenericParam, GenericParamKind, Role, TypeIdentity, TypeName};
 use crate::lexer::SourceSpan;
 
 use super::analyzer::Analyzer;
@@ -109,11 +109,12 @@ impl Analyzer {
         arguments: &[Argument],
     ) -> HashMap<String, TypeName> {
         let mut bindings = HashMap::new();
-        for (index, (_, _, parameter_type)) in signature.params.iter().enumerate() {
+        for (index, (_, role, parameter_type)) in signature.params.iter().enumerate() {
             let Some(argument) = arguments.get(index) else { continue };
             let Some(found) = self.resolved_type_name(&argument.expression) else {
                 continue;
             };
+            let found = self.inferred_participant(role, parameter_type, found, signature);
             // The role of the argument belongs to the participant, and the parameter names its own.
             let found = TypeName { reference_role: None, ..found };
             unify_generic_type(
@@ -146,6 +147,25 @@ impl Analyzer {
                 .map_err(|error| SemanticError { span, ..error })?;
         }
         Ok(())
+    }
+
+    /// REQ-STD-0020: the type that the parameter type `pattern` is compared with, for an
+    /// argument of the type `found`. A parameter that observes or borrows a value of another
+    /// type than a box takes the contents of a box; a bare type parameter is the box.
+    fn inferred_participant(
+        &self,
+        role: &Role,
+        pattern: &TypeName,
+        found: TypeName,
+        signature: &VerbSignature,
+    ) -> TypeName {
+        let is_parameter =
+            signature.generic_parameters.iter().any(|parameter| parameter.name == pattern.name);
+        let lends = matches!(role, Role::Abs | Role::Ins);
+        if lends && !is_parameter && pattern.boxed_contents().is_none() {
+            return self.contents_type(found);
+        }
+        found
     }
 
     fn record_specialized_signature_instances(

@@ -50,7 +50,7 @@ impl Analyzer {
             self.visit_expression(object)?;
         }
         let Some(struct_name) =
-            self.expression_struct_type(object).or_else(|| self.expression_pack_type(object))
+            self.place_struct_type(object).or_else(|| self.place_pack_type(object))
         else {
             return Err(SemanticError {
                 kind: SemanticErrorKind::InvalidFieldAssignmentTarget { field: field.to_owned() },
@@ -69,7 +69,7 @@ impl Analyzer {
             return Ok(());
         };
         self.validate_mutable_field_path(parent, span)?;
-        let Some(parent_type) = self.expression_struct_type(parent) else { return Ok(()) };
+        let Some(parent_type) = self.place_struct_type(parent) else { return Ok(()) };
         self.ensure_struct_field_mutable(&parent_type, field, span)
     }
 

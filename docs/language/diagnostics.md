@@ -67,8 +67,12 @@ fails the run is an `error`; strict mode makes every finding an error
 | `E1159` | Import selection that names a declaration the module does not export, with a close exported name when there is one, or one declaration twice (REQ-MOD-0018, REQ-MOD-0019) |
 | `E1160` | Value that makes a fresh owner (a buffer literal, an owned call result, a literal that owns a resource, or an `if` or `case` with a branch that makes one) written as an `abs` field of a struct literal or an `abs` enum payload; the holder only observes, so no participant would own it. Bind it to an `erg` binding first (REQ-VIEW-0098) |
 | `E1163` | Receiver of a role declaration written with a type (`abs self: File`) instead of `self: Self`; the receiver of a role is any type that performs it, and a `perform` writes the type (REQ-TYPE-0032) |
-| `E1166` | Array constructor whose zeroed elements would hold a view of nothing; let each element hold an `Option` of it (REQ-VIEW-0108) |
+| `E1164` | Argument of `box` that is not a struct literal or an array constructor; the value is written directly into the block, so it cannot be held anywhere first (REQ-STD-0019) |
+| `E1165` | View as the type argument of `Boxed` (`Boxed[abs T]`); a box owns its contents (REQ-STD-0021) |
+| `E1166` | Array constructor whose zeroed elements would hold a box without a block, or a view of nothing; let each element hold an `Option` of it (REQ-STD-0021, REQ-VIEW-0108) |
 | `E1167` | Verb marked `meta intrinsic` outside the standard library (REQ-TYPE-0045) |
+| `E1168` | Declaration of an intrinsic whose type parameters, parameters, result or attributes are not those of the action the language performs (REQ-TYPE-0046) |
+| `E1169` | Drop contract performed for `Boxed[T]`; the release of a box ends its contents and frees the block, so the contract is written for `T` (REQ-STD-0025) |
 | `E1170` | Type whose values would take more than 2147483647 bytes, the most that a value can take; the message names the type and its size (REQ-TYPE-0038) |
 | `E1171` | Call in a generic verb that calls the verb again for ever larger types, so the program would need verbs without end (REQ-TYPE-0037) |
 | `E1090` | Cast between types that are not both integer types |

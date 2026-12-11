@@ -22,6 +22,11 @@ pub trait BackendLayoutProvider {
         None
     }
 
+    /// Whether the type is a pack, whose fields are bits of one storage value.
+    fn is_pack(&self, _type_name: &TypeName) -> bool {
+        false
+    }
+
     /// The key by which the program finds what it declares for a type: one key for one type,
     /// whichever way the type is spelled.
     fn type_key(&self, type_name: &TypeName) -> String {
@@ -131,7 +136,7 @@ pub fn lower_verb_with_expressions(
     entry: super::BackendBlockId,
 ) -> Result<BackendFunction, BackendContractError> {
     let signature = lower_verb_signature(namespace, verb, layouts)?;
-    let blocks = super::lower_verb_body_with_expressions(verb, body_provider)?;
+    let blocks = lower_blocks(verb, body_provider)?;
     let function = signature.into_function(entry, blocks);
     function.validate()?;
     Ok(function)
@@ -145,10 +150,23 @@ pub(crate) fn lower_verb_with_expressions_as(
     entry: super::BackendBlockId,
 ) -> Result<BackendFunction, BackendContractError> {
     let signature = lower_verb_signature_as(symbol, verb, layouts)?;
-    let blocks = super::lower_verb_body_with_expressions(verb, body_provider)?;
+    let blocks = lower_blocks(verb, body_provider)?;
     let function = signature.into_function(entry, blocks);
     function.validate()?;
     Ok(function)
+}
+
+/// The blocks of `verb`, whose first block starts with the reads of its lent
+/// parameters, so every value that the body uses is defined.
+fn lower_blocks(
+    verb: &VerbDecl,
+    body_provider: &mut impl super::BackendExpressionProvider,
+) -> Result<Vec<super::BackendBlock>, BackendContractError> {
+    let mut blocks = super::lower_verb_body_with_expressions(verb, body_provider)?;
+    if let Some(entry) = blocks.first_mut() {
+        entry.instructions.splice(0..0, body_provider.entry_prologue());
+    }
+    Ok(blocks)
 }
 
 pub fn lower_verb_with_cleanup(
@@ -276,6 +294,8 @@ fn view_return(
     })
 }
 
+/// The type and the stored layout of a value of `type_name` in a signature: a
+/// box is one pointer (REQ-STD-0018), and so is an `Option` of a view (REQ-CG-0032).
 fn lower_type(
     type_name: &TypeName,
     layouts: &impl BackendLayoutProvider,
@@ -286,11 +306,13 @@ fn lower_type(
         })?;
         return Ok((BackendValueType::Region { layout }, Some(layout)));
     }
-    if matches!(type_name.name.as_str(), "VolatileAddress" | "VolatileWriteAddress") {
-        return Ok((BackendValueType::Pointer, layouts.layout_for(type_name)));
-    }
     if is_opaque_runtime_type(type_name) {
         return Ok((BackendValueType::Pointer, layouts.layout_for(type_name)));
+    }
+    if type_name.boxed_contents().is_some() {
+        // A box is one pointer, passed and returned as a value;
+        // an `ins` parameter takes the place that holds it, like a scalar's.
+        return Ok((BackendValueType::Pointer, None));
     }
     let scalar = match type_name.name.as_str() {
         "Bool" => Some(BackendValueType::Bool),

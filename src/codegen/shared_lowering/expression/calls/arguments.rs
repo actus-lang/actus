@@ -6,6 +6,7 @@ use crate::codegen::{
 use crate::lexer::SourceSpan;
 
 use super::super::super::SharedExpressionProvider;
+use super::super::super::errors::expression_span;
 use super::loan::{self, ScalarLoanWriteback};
 
 pub(super) struct LoweredArguments {
@@ -145,6 +146,10 @@ fn lower_argument(
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<(BackendValueId, Option<ScalarLoanWriteback>), BackendContractError> {
+    let place = expression_span(&argument.expression);
+    if provider.exits.is_some_and(|exits| exits.lends_contents(place)) {
+        return lower_lent_contents(provider, argument, mode, span, instructions);
+    }
     if let Some(BackendPassingMode::ExclusiveLoan { layout }) = mode {
         let value = loan::lower_aggregate_loan_argument(
             provider,
@@ -165,6 +170,24 @@ fn lower_argument(
         return Ok((provider.lower_expression(&argument.expression, instructions)?, None));
     };
     loan::lower_scalar_loan_argument(provider, argument, *ty, span, instructions)
+}
+
+/// REQ-STD-0020: the contents of the box `argument` as their parameter takes them. A parameter
+/// that borrows a value of one word takes its address, which the box is; any other takes the
+/// value or the place that the block holds.
+fn lower_lent_contents(
+    provider: &mut SharedExpressionProvider<'_>,
+    argument: &Argument,
+    mode: Option<&BackendPassingMode>,
+    span: SourceSpan,
+    instructions: &mut Vec<BackendInstruction>,
+) -> Result<(BackendValueId, Option<ScalarLoanWriteback>), BackendContractError> {
+    let owner = provider.lower_expression(&argument.expression, instructions)?;
+    if let Some(BackendPassingMode::ExclusiveScalarLoan { .. }) = mode {
+        return Ok((owner, None));
+    }
+    let place = super::super::boxed::contents_place(provider, owner, span, instructions)?;
+    Ok((place, None))
 }
 
 /// The integer argument `value` at the type `expected` of its parameter: an unsuffixed literal

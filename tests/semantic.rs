@@ -16,6 +16,8 @@ mod arrays;
 mod bool_coverage;
 #[path = "semantic/borrowing.rs"]
 mod borrowing;
+#[path = "semantic/boxed.rs"]
+mod boxed;
 #[path = "semantic/branch_local_views.rs"]
 mod branch_local_views;
 #[path = "semantic/branch_state_messages.rs"]

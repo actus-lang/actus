@@ -126,7 +126,7 @@ fn append_bridge_parameters(
     pointer_type: cranelift_codegen::ir::Type,
 ) -> Vec<usize> {
     match bridge {
-        BackendCleanupBridge::AggregateDrop { .. } => {
+        BackendCleanupBridge::AggregateDrop { .. } | BackendCleanupBridge::BoxedDrop { .. } => {
             signature.params.push(AbiParam::new(pointer_type));
             signature.params.push(AbiParam::new(pointer_type));
             vec![1, 1, 1]
@@ -197,7 +197,9 @@ pub(super) fn lower_cleanup(
     })?;
     let reference = module.declare_func_in_func(declaration.id, builder.func);
     let mut arguments = vec![argument];
-    if let BackendCleanupBridge::AggregateDrop { size, alignment } = operand.bridge {
+    if let BackendCleanupBridge::AggregateDrop { size, alignment }
+    | BackendCleanupBridge::BoxedDrop { size, alignment } = operand.bridge
+    {
         arguments.push(builder.ins().iconst(module.isa().pointer_type(), i64::from(size)));
         arguments.push(builder.ins().iconst(module.isa().pointer_type(), i64::from(alignment)));
     } else if let BackendCleanupBridge::SecureZero { size } = operand.bridge {
@@ -212,6 +214,7 @@ fn bridge_symbol(bridge: BackendCleanupBridge) -> &'static str {
         BackendCleanupBridge::BufferDrop => crate::runtime::BUFFER_DROP_SYMBOL,
         BackendCleanupBridge::RegionDrop => crate::runtime::REGION_DROP_SYMBOL,
         BackendCleanupBridge::AggregateDrop { .. } => crate::runtime::AGGREGATE_DROP_SYMBOL,
+        BackendCleanupBridge::BoxedDrop { .. } => crate::runtime::BOXED_DROP_SYMBOL,
         BackendCleanupBridge::SecureZero { .. } => crate::runtime::SECURE_ZERO_SYMBOL,
         BackendCleanupBridge::PerformanceDrop => "",
     }

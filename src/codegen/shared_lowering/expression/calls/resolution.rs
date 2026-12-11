@@ -4,10 +4,11 @@ use crate::lexer::SourceSpan;
 use super::super::super::errors::unsupported;
 use super::super::super::external_callees::ExternalCallee;
 use super::super::SharedExpressionProvider;
+use crate::ast::IntrinsicVerb;
 
 /// The symbol a call names. A verb that this unit declares is the verb a bare name
 /// means, before any binding of a source name that another unit also gave a symbol
-/// (BUG-0195, REQ-MOD-0008, REQ-MOD-0026).
+/// (BUG-0195, REQ-MOD-0008).
 pub(super) fn callee_for(
     provider: &SharedExpressionProvider<'_>,
     callee: &str,
@@ -63,6 +64,17 @@ fn external_callee<'a>(
     callee: &str,
 ) -> Option<&'a ExternalCallee> {
     provider.external_callees.get(callee)
+}
+
+/// REQ-TYPE-0043: the action of the language that a call of `callee` performs.
+pub(super) fn intrinsic_callee(
+    provider: &SharedExpressionProvider<'_>,
+    callee: &str,
+) -> Option<IntrinsicVerb> {
+    match external_callee(provider, callee) {
+        Some(ExternalCallee::Intrinsic(intrinsic)) => Some(*intrinsic),
+        Some(ExternalCallee::Function(_)) | None => None,
+    }
 }
 
 /// REQ-TYPE-0012: the symbol of the performed method that a call resolved to.

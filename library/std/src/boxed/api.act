@@ -1,0 +1,24 @@
+"""
+The verb that builds a `Boxed[T]`.
+
+`Boxed[T]` is a compiler-known owner of one `T` in a block of its own, for a
+value that is too large for the frame of a verb.
+"""
+
+"""
+Builds a value in a block of its own and returns the owner of the block.
+
+`value` is a struct literal or an array constructor. The owners it receives
+are handed over (`dat`), and the value is written directly into the block: no
+frame holds it. `Ok(owner)` is the `Boxed[T]` that owns the value; its release
+ends the value and then frees the block. `Err(BoxedError.AllocationFailure)`
+reports that no block could be allocated; the owners that were handed over
+are released and nothing is kept. The verb allocates, so a caller declares
+`meta effect("allocation")`, and a `meta realtime` verb cannot call it.
+
+The language performs this verb: only it can write a value into the block
+without holding it first.
+"""
+meta effect("allocation")
+meta intrinsic("box")
+open verb box[T](dat value: T) -> Result[Boxed[T], BoxedError];

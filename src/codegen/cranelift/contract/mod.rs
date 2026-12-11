@@ -2,6 +2,7 @@ mod aggregate;
 mod arena;
 mod arrays;
 mod cleanup;
+mod conditional;
 mod control_flow;
 mod declarations;
 mod dispatch;

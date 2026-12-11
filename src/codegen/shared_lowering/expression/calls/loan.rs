@@ -42,6 +42,8 @@ pub(super) fn lower_aggregate_loan_argument(
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<BackendValueId, BackendContractError> {
     let value = provider.lower_expression(expression, instructions)?;
+    // A box lends its contents: the parameter takes their address.
+    let value = super::super::boxed::contents_place(provider, value, span, instructions)?;
     let caller_owned_storage = match provider.value_type(value) {
         Some(BackendValueType::Aggregate { layout: value_layout })
         | Some(BackendValueType::Region { layout: value_layout })
@@ -164,6 +166,7 @@ fn lower_field_loan(
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<(BackendValueId, Option<ScalarLoanWriteback>), BackendContractError> {
     let base = provider.lower_expression(object, instructions)?;
+    let base = super::super::boxed::contents_place(provider, base, span, instructions)?;
     let type_name = provider.nominal_type(base).cloned().ok_or_else(|| {
         super::super::super::errors::unsupported(span, "ins field place has no aggregate type")
     })?;
@@ -246,6 +249,11 @@ fn append_writeback(
             span,
         });
     } else if let Some(name) = name {
+        // The place still holds a value of the type it held: a box stays one.
+        let held = provider.binding_value(&name).and_then(|held| provider.nominal_type(held));
+        if let Some(type_name) = held.cloned() {
+            provider.remember_nominal_type(value, type_name);
+        }
         super::super::state::set_binding_value(provider, &name, value);
     }
 }

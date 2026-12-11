@@ -184,6 +184,9 @@ pub const FLUSH_BUFFERED_STDOUT_SYMBOL: &str = "actus_flush_buffered_stdout";
 /// Stable runtime symbols used for compiler-managed large aggregate storage.
 pub const AGGREGATE_ALLOCATE_SYMBOL: &str = "actus_aggregate_allocate";
 pub const AGGREGATE_DROP_SYMBOL: &str = "actus_aggregate_drop";
+/// Stable runtime symbols of the block that a box owns (ADR-0147).
+pub const BOXED_ALLOCATE_SYMBOL: &str = "actus_boxed_allocate";
+pub const BOXED_DROP_SYMBOL: &str = "actus_boxed_drop";
 /// Stable runtime symbol used by compiler-generated zero_on_drop cleanup.
 pub const SECURE_ZERO_SYMBOL: &str = "actus_secure_zero";
 /// Stable hosted runtime symbol for monotonic nanosecond reads.

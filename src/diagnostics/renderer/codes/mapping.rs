@@ -2,8 +2,8 @@ use crate::diagnostics::DiagnosticCode;
 use crate::lexer::{LexError, LexErrorKind};
 use crate::parser::ParseErrorCode;
 use crate::semantic::{
-    ArenaHolderError, ArrayCopyError, ConstantError, IntrinsicDeclarationError, RealtimeError,
-    RoleMethodError, SemanticErrorKind,
+    ArenaHolderError, ArrayCopyError, BoxedFormError, ConstantError, IntrinsicDeclarationError,
+    RealtimeError, RoleMethodError, SemanticErrorKind,
 };
 
 use super::packing;
@@ -375,10 +375,22 @@ fn role_semantic_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
         SemanticErrorKind::RoleMethod(RoleMethodError::ConcreteReceiver { .. }) => {
             DiagnosticCode::CONCRETE_ROLE_RECEIVER
         }
+        SemanticErrorKind::Boxed(BoxedFormError::ArgumentNotInPlace { .. }) => {
+            DiagnosticCode::BOX_ARGUMENT_NOT_BUILT_IN_PLACE
+        }
+        SemanticErrorKind::Boxed(BoxedFormError::ViewContents { .. }) => {
+            DiagnosticCode::BOXED_VIEW_CONTENTS
+        }
+        SemanticErrorKind::Boxed(BoxedFormError::DropContract { .. }) => {
+            DiagnosticCode::BOXED_DROP_CONTRACT
+        }
         SemanticErrorKind::OversizedValue(_) => DiagnosticCode::OVERSIZED_VALUE,
-        SemanticErrorKind::Intrinsic(error) => intrinsic_declaration_code(error),
         SemanticErrorKind::EndlessInstances(_) => DiagnosticCode::ENDLESS_INSTANCES,
+        SemanticErrorKind::Intrinsic(error) => intrinsic_declaration_code(error),
         SemanticErrorKind::ZeroedElements(_) => DiagnosticCode::ZEROED_ELEMENTS,
+        SemanticErrorKind::Boxed(BoxedFormError::HoldsItself { .. }) => {
+            DiagnosticCode::RECURSIVE_TYPE
+        }
         _ => return None,
     })
 }
@@ -387,6 +399,9 @@ fn intrinsic_declaration_code(error: &IntrinsicDeclarationError) -> DiagnosticCo
     match error {
         IntrinsicDeclarationError::OutsideStandardLibrary { .. } => {
             DiagnosticCode::INTRINSIC_OUTSIDE_STD
+        }
+        IntrinsicDeclarationError::SignatureMismatch { .. } => {
+            DiagnosticCode::INTRINSIC_SIGNATURE_MISMATCH
         }
     }
 }

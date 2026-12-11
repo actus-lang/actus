@@ -41,11 +41,14 @@ pub const RESULT_REGION_LAYOUT: RuntimeResultLayout = RuntimeResultLayout {
     payload_offset: REGION_PAYLOAD_OFFSET,
 };
 
+/// `Result[Boxed[T], BoxedError]`, whose `Ok` payload is the block of the box.
+pub const RESULT_BOXED_LAYOUT: RuntimeResultLayout = RESULT_REGION_LAYOUT;
+
 /// Every return type of a standard-library runtime bridge, as the standard
 /// library spells it, with the layout that the runtime writes for it.
 ///
 /// REQ-FFI-0001
-pub const RUNTIME_RESULT_LAYOUTS: [(&str, RuntimeResultLayout); 8] = [
+pub const RUNTIME_RESULT_LAYOUTS: [(&str, RuntimeResultLayout); 9] = [
     ("Result[Int, RegionError]", RESULT_WORD_LAYOUT),
     ("Result[u64, RegionError]", RESULT_U64_LAYOUT),
     ("Result[Region[T], RegionError]", RESULT_REGION_LAYOUT),
@@ -54,6 +57,7 @@ pub const RUNTIME_RESULT_LAYOUTS: [(&str, RuntimeResultLayout); 8] = [
     ("Result[u32, VolatileError]", RESULT_WORD_LAYOUT),
     ("Result[u64, VolatileError]", RESULT_U64_LAYOUT),
     ("Result[Void, VolatileError]", RESULT_WORD_LAYOUT),
+    ("Result[Boxed[T], BoxedError]", RESULT_BOXED_LAYOUT),
 ];
 
 /// Writes `Ok(payload)` into `slot`: the tag and the payload's own bytes, no

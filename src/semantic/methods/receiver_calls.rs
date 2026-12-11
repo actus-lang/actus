@@ -108,7 +108,7 @@ impl Analyzer {
             return Ok(None);
         };
         let receiver = &receiver_argument.expression;
-        let Some(type_name) = self.resolved_type_name(receiver) else { return Ok(None) };
+        let Some(type_name) = self.receiver_type(callee, receiver) else { return Ok(None) };
         let actual = canonical_type_name(&type_name);
         let decisions = &self.receiver_decisions;
         let mut candidates = self.role_method_candidates(callee, receiver, &type_name, &actual);
@@ -130,6 +130,20 @@ impl Analyzer {
             },
             span,
         })
+    }
+
+    /// The type a call `callee(self: ROLE receiver, ...)` is resolved by: the
+    /// type of the receiver, or the type of its contents for a box that
+    /// performs no role method of the name (REQ-STD-0020). No verb takes a box
+    /// as its `self` (`E1037`).
+    fn receiver_type(&self, callee: &str, receiver: &Expr) -> Option<TypeName> {
+        let type_name = self.resolved_type_name(receiver)?;
+        if type_name.boxed_contents().is_none() {
+            return Some(type_name);
+        }
+        let actual = canonical_type_name(&type_name);
+        let candidates = self.role_method_candidates(callee, receiver, &type_name, &actual);
+        Some(if candidates.is_empty() { self.contents_type(type_name) } else { type_name })
     }
 
     fn role_method_candidates(
@@ -227,7 +241,7 @@ impl Analyzer {
         let takes_verb = arguments
             .first()
             .filter(|argument| argument.name.as_deref() == Some("self"))
-            .and_then(|receiver| self.resolved_type_name(&receiver.expression))
+            .and_then(|receiver| self.receiver_type(callee, &receiver.expression))
             .is_some_and(|type_name| {
                 self.plain_verb_takes_type(callee, &canonical_type_name(&type_name))
             });

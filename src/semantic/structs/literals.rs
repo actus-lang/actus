@@ -85,13 +85,13 @@ impl Analyzer {
         let mut expected = substitution.apply(&field.ty);
         self.normalize_array_capacities(&mut expected)?;
         self.visit_consumed_expression_with_expected(&initializer.value, &expected)?;
-        self.validate_field_value_type(
-            name,
-            &field,
-            &expected,
-            &initializer.value,
-            initializer.span,
-        )?;
+        // An `abs` field may observe the contents of a box.
+        let views_box = field.role == crate::ast::StructFieldRole::Abs
+            && self.views_boxed_contents(&expected, &initializer.value);
+        if !views_box {
+            let (value, span) = (&initializer.value, initializer.span);
+            self.validate_field_value_type(name, &field, &expected, value, span)?;
+        }
         // An `erg` field takes ownership of its source (ADR-0046 2.2). A plain
         // field has no ownership marker, but a move-only value placed in it is
         // part of the new aggregate's move and cleanup plan (ADR-0046 2.1, 3),

@@ -13,7 +13,7 @@ mod path_open;
 mod publication;
 mod temporary;
 #[cfg(actus_test_faults)]
-mod test_faults;
+pub(crate) mod test_faults;
 mod walk;
 
 pub use buffers::{

@@ -180,9 +180,10 @@ impl KnownTypes {
         })
     }
 
-    /// The declared type of `field` of the struct `owner`, with the struct's generic
-    /// parameters replaced by the arguments of `owner`.
+    /// The declared type of `field` of the struct `owner`, or of the one a box holds, with the
+    /// struct's generic parameters replaced by the arguments of `owner`.
     pub(super) fn field_type(&self, owner: &TypeName, field: &str) -> Option<TypeName> {
+        let owner = owner.boxed_contents().unwrap_or(owner);
         let structure = self.structs.get(&owner.name)?;
         let declared = &structure.fields.iter().find(|candidate| candidate.name == field)?.ty;
         let bindings = structure
@@ -268,8 +269,9 @@ impl KnownTypes {
     }
 }
 
-/// The type of an element of an array of the type `owner`.
+/// The type of an element of an array of the type `owner`, or of the one a box holds.
 fn element_type(owner: &TypeName) -> Option<TypeName> {
+    let owner = owner.boxed_contents().unwrap_or(owner);
     if !owner.is_language_type("Array") {
         return None;
     }

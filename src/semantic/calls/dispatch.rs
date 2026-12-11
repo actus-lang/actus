@@ -1,4 +1,4 @@
-use crate::ast::{Argument, Expr, TypeName};
+use crate::ast::{Argument, Expr, IntrinsicVerb, TypeName};
 use crate::lexer::SourceSpan;
 
 use super::analyzer::Analyzer;
@@ -120,11 +120,8 @@ impl Analyzer {
                 )
             })
         });
-        let parsed_lookup_name = explicit_type_application
-            .as_ref()
-            .map_or(callee, |type_name| type_name.name.as_str())
-            .to_owned();
-        let lookup_name = self.qualified_call_lookup_name(&parsed_lookup_name, span)?;
+        let written_name = explicit_type_application.as_ref().map(|type_name| &*type_name.name);
+        let lookup_name = self.qualified_call_lookup_name(written_name.unwrap_or(callee), span)?;
         let Some(mut signature) = self.signatures.get(&lookup_name).cloned() else {
             for argument in arguments {
                 self.visit_expression(&argument.expression)?;
@@ -155,7 +152,12 @@ impl Analyzer {
                 span: type_name.span,
             });
         }
-        self.visit_call_with_signature(&lookup_name, arguments, span, &signature, None)
+        match signature.intrinsic {
+            None => self.visit_call_with_signature(&lookup_name, arguments, span, &signature, None),
+            Some(IntrinsicVerb::Box) => {
+                self.visit_box_call(&lookup_name, arguments, span, &signature)
+            }
+        }
     }
 
     fn visit_scalar_copy_call(

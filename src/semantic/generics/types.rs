@@ -116,17 +116,17 @@ impl Analyzer {
         );
         self.reject_scalar_view_arguments(type_name)?;
         let name = type_name.name.as_str();
-        if name == "Arena" {
-            return self.resolve_arena_type(type_name);
+        match name {
+            "Arena" => return self.resolve_arena_type(type_name),
+            "Array" => return self.resolve_array_type(type_name),
+            "Region" => return self.resolve_region_type(type_name),
+            "VolatileAddress" | "VolatileWriteAddress" => {
+                return self.resolve_volatile_address_type(type_name);
+            }
+            _ => {}
         }
-        if name == "Array" {
-            return self.resolve_array_type(type_name);
-        }
-        if name == "Region" {
-            return self.resolve_region_type(type_name);
-        }
-        if matches!(name, "VolatileAddress" | "VolatileWriteAddress") {
-            return self.resolve_volatile_address_type(type_name);
+        if let Some(boxed) = self.resolve_boxed_type(type_name) {
+            return boxed;
         }
         if let Some(generic) = self.resolve_generic_parameter(type_name)? {
             return Ok(generic);
@@ -440,7 +440,7 @@ impl Analyzer {
         }
         match bound.name.as_str() {
             "Numeric" => is_numeric_type(argument),
-            role => self.has_performance(role, argument),
+            role => self.performs_role(role, argument),
         }
     }
 

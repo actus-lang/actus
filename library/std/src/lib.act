@@ -13,6 +13,9 @@ open fs;
 """Re-export bounded runtime-backed logical regions."""
 open region;
 
+"""Re-export the owner of one value in a block of its own."""
+open boxed;
+
 """Re-export target-neutral bounded binary wire framing contracts."""
 open wire;
 

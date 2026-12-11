@@ -255,6 +255,10 @@ in recognising the verb would run it.
   attribute is a syntax error, as before.
 - [REQ-TYPE-0045] Only the standard library declares an intrinsic; a
   declaration in any other package is rejected (`E1167`).
+- [REQ-TYPE-0046] The declaration of an intrinsic says what the language
+  performs: its type parameters, its parameters with their roles and types,
+  its result and its effects are compared with the action, and a difference
+  is rejected (`E1168`).
 
 A call of a declared intrinsic follows every rule of the call of a verb
 (REQ-OWN-0079, REQ-OWN-0080): roles, inference, effects and imports.

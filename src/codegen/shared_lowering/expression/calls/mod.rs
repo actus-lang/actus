@@ -1,4 +1,5 @@
 mod arguments;
+mod boxed;
 mod constructors;
 mod dynamic;
 mod loan;
