@@ -25,6 +25,20 @@ pub(crate) struct VerbSignature {
 }
 
 impl VerbSignature {
+    /// The parameter that `argument`, at `position` of a call, is given to: the one that its
+    /// label names.
+    /// REQ-CG-0037
+    pub(in crate::semantic) fn parameter_of(
+        &self,
+        position: usize,
+        argument: &Argument,
+    ) -> Option<&(String, Role, crate::ast::TypeName)> {
+        match &argument.name {
+            Some(label) => self.params.iter().find(|(name, _, _)| name == label),
+            None => self.params.get(position),
+        }
+    }
+
     /// The signature of an action of the language that has the parameters
     /// `params` and no declaration.
     pub(in crate::semantic) fn of_action(

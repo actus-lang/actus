@@ -430,11 +430,7 @@ fn participants<'a>(
     arguments: &'a [Argument],
 ) -> impl Iterator<Item = (&'a Role, &'a TypeName, &'a Expr)> {
     arguments.iter().enumerate().filter_map(|(position, argument)| {
-        let named = argument.name.as_ref();
-        let (_, role, ty) = match named {
-            Some(name) => signature.params.iter().find(|(declared, _, _)| declared == name),
-            None => signature.params.get(position),
-        }?;
+        let (_, role, ty) = signature.parameter_of(position, argument)?;
         Some((role, ty, &argument.expression))
     })
 }

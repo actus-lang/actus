@@ -103,14 +103,19 @@ impl Analyzer {
         });
     }
 
+    /// The types that the arguments, each matched to the parameter that its label names, and the
+    /// expected type give the type parameters of `signature`.
+    /// REQ-CG-0037
     fn infer_generic_bindings(
         &self,
         signature: &VerbSignature,
         arguments: &[Argument],
     ) -> HashMap<String, TypeName> {
         let mut bindings = HashMap::new();
-        for (index, (_, role, parameter_type)) in signature.params.iter().enumerate() {
-            let Some(argument) = arguments.get(index) else { continue };
+        for (position, argument) in arguments.iter().enumerate() {
+            let Some((_, role, parameter_type)) = signature.parameter_of(position, argument) else {
+                continue;
+            };
             let Some(found) = self.resolved_type_name(&argument.expression) else {
                 continue;
             };
