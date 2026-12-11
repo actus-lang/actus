@@ -27,7 +27,10 @@ their proven iteration counts by the largest body budget. Fixed-array loops use
 the array's static capacity, and the bounds of a range may be literals or
 constants. Calls are counted conservatively at the call site and repeated for
 every proven loop iteration. A loop whose count only a run tells has no limit of
-anything that its body does: of its turns, its calls and its allocations.
+anything that its body does: of its turns, its calls and its allocations. A
+called verb costs what its own `meta bounded` declares: one that declares no
+`max_calls` or no `max_call_depth` makes that limit of its caller unprovable,
+so declare it in the callee.
 Making a value of an enum, an array or an arena is not a call.
 
 All budget arithmetic is checked. Overflow, an unknown bound, or a computed

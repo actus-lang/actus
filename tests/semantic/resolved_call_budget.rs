@@ -226,3 +226,58 @@ fn a_value_that_the_language_makes_is_not_a_call() {
                 erg k = case abs o { Option.Some(v) => v, _ => 0, };";
     assert_eq!(diagnostic(&run("max_calls: 0u32, max_call_depth: 0u32", body)), accepted());
 }
+
+/// What a callee does not declare of its calls or its depth is not known: of a verb, a generic
+/// verb and a role method. The message names the callee and what it declares.
+///
+/// REQ-EFF-0011
+#[test]
+fn a_limit_that_a_callee_does_not_declare_is_not_known() {
+    let callees = |declared: &str| {
+        format!(
+            "struct S {{ n: Int, }} role Step {{ meta bounded({declared}) verb step(abs self: Self) -> Int; }} \
+             perform Step for S {{ meta bounded({declared}) verb step(abs self: S) -> Int {{ return 1; }} }} \
+             meta bounded({declared}) verb leaf() -> Int {{ return 1; }} \
+             meta bounded({declared}) verb same[T](abs t: T) -> Int {{ return 1; }} "
+        )
+    };
+    for call in ["leaf()", "same(t: abs s)", "step(self: abs s)"] {
+        let callee = call.split('(').next().expect("a name");
+        for limit in ["max_calls: 9u32", "max_call_depth: 9u32"] {
+            let dimension = limit.split(':').next().expect("a dimension");
+            let caller = format!(
+                "meta bounded({limit}) verb run(abs s: S) -> Int {{ return {call}; }} \
+                 verb main() -> Int {{ return 0; }}"
+            );
+            let only_turns = callees("max_iterations: 0u32");
+            let (code, message) = diagnostic(&format!("{only_turns}{caller}"));
+            assert_eq!(code, "E1130", "{call} {limit}");
+            let expected = format!("callee `{callee}` declares no `{dimension}`");
+            assert!(message.contains(&expected), "{call} {limit}: {message}");
+            let declared = callees("max_iterations: 0u32, max_calls: 0u32, max_call_depth: 0u32");
+            assert_eq!(diagnostic(&format!("{declared}{caller}")), accepted(), "{call} {limit}");
+        }
+        let unlimited = format!(
+            "{}meta bounded(max_iterations: 9u32) verb run(abs s: S) -> Int {{ return {call}; }} \
+             verb main() -> Int {{ return 0; }}",
+            callees("max_iterations: 0u32")
+        );
+        assert_eq!(diagnostic(&unlimited), accepted(), "{call} without a limit of calls");
+    }
+}
+
+/// A call of an intrinsic costs one call of depth one.
+///
+/// REQ-EFF-0011
+#[test]
+fn an_intrinsic_costs_one_call() {
+    let run = |calls: u32| {
+        format!(
+            "meta bounded(max_calls: {calls}u32, max_call_depth: 1u32) \
+             verb run(abs b: Buffer) -> Int {{ return buffer_length(buffer: abs b) as Int; }} \
+             verb main() -> Int {{ return 0; }}"
+        )
+    };
+    assert_eq!(diagnostic(&run(1)), accepted());
+    assert_eq!(diagnostic(&run(0)).0, "E1130");
+}

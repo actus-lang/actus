@@ -60,7 +60,9 @@ impl Analyzer {
         verb: &VerbDecl,
     ) -> Result<(), SemanticError> {
         let Some(contract) = bounded_metadata(&verb.metadata) else { return Ok(()) };
+        self.undeclared_limits.borrow_mut().clear();
         let cost = self.bounded_block_cost(&verb.body)?;
+        self.reject_undeclared_limits(contract, &cost, verb.span)?;
         validate_limit(
             "max_iterations",
             contract.max_iterations.map(u64::from),
@@ -88,6 +90,34 @@ impl Analyzer {
         )?;
         validate_limit("max_stack_bytes", contract.max_stack_bytes, cost.stack_bytes, verb.span)?;
         validate_limit("max_io_bytes", contract.max_io_bytes, cost.io_bytes, verb.span)?;
+        Ok(())
+    }
+
+    /// Rejects a limit of calls or of depth that a callee, which declares none of its own, makes
+    /// unknown, with the callee and what it declares.
+    /// REQ-EFF-0011
+    fn reject_undeclared_limits(
+        &self,
+        contract: &BoundedContract,
+        cost: &Cost,
+        span: SourceSpan,
+    ) -> Result<(), SemanticError> {
+        let undeclared = self.undeclared_limits.borrow();
+        let limits = [
+            ("max_calls", contract.max_calls, cost.calls),
+            ("max_call_depth", contract.max_call_depth, cost.call_depth),
+        ];
+        for (dimension, limit, required) in limits {
+            let (Some(limit), None) = (limit, required) else { continue };
+            let Some((_, callee)) = undeclared.iter().find(|(name, _)| *name == dimension) else {
+                continue;
+            };
+            let cause = format!(
+                "callee `{callee}` declares no `{dimension}`; declare it in the `meta bounded` \
+                 of `{callee}`"
+            );
+            return Err(bounded_error(dimension, u64::from(limit), &cause, span));
+        }
         Ok(())
     }
 
@@ -176,8 +206,8 @@ impl Analyzer {
             Expr::Call { callee, arguments, .. } if is_constructor(callee) => {
                 arguments_cost(self, arguments)?
             }
-            Expr::Call { arguments, span, .. } => {
-                call_cost(self, *span, arguments_cost(self, arguments)?)
+            Expr::Call { callee, arguments, span, .. } => {
+                call_cost(self, (callee, *span), arguments_cost(self, arguments)?)
             }
             Expr::Constructor { arguments, .. } => arguments_cost(self, arguments)?,
             Expr::If { condition, then_branch, else_branch, .. } => {
@@ -299,7 +329,10 @@ fn is_constructor(callee: &str) -> bool {
 /// declaration it resolved to: the role method that a call `name(self: ROLE x,
 /// ...)` takes (REQ-TYPE-0012), otherwise the verb of that name. A call that
 /// names no declaration (an intrinsic) costs one call of depth one.
-fn call_cost(analyzer: &Analyzer, span: SourceSpan, arguments: Cost) -> Cost {
+///
+/// REQ-EFF-0011: the calls and the depth of a callee are those that its contract declares. One
+/// that it does not declare is not known, and the callee is noted for the message.
+fn call_cost(analyzer: &Analyzer, (callee, span): (&str, SourceSpan), arguments: Cost) -> Cost {
     let key = analyzer.expression_cache_key(span);
     let Some(signature) = analyzer.call_signatures.get(&key) else {
         return Cost {
@@ -313,18 +346,23 @@ fn call_cost(analyzer: &Analyzer, span: SourceSpan, arguments: Cost) -> Cost {
         matches!(effect, crate::ast::Effect::Filesystem | crate::ast::Effect::Network)
     });
     let bounded = signature.bounded.as_ref();
+    let declared = |dimension: &'static str, limit: Option<u32>| {
+        if limit.is_none() {
+            analyzer.undeclared_limits.borrow_mut().push((dimension, callee.to_owned()));
+        }
+        limit.map(u64::from)
+    };
+    let calls = declared("max_calls", bounded.and_then(|value| value.max_calls));
+    let call_depth = declared("max_call_depth", bounded.and_then(|value| value.max_call_depth));
     Cost {
         iterations: add_known(
             arguments.iterations,
             bounded.and_then(|value| value.max_iterations.map(u64::from)),
         ),
-        calls: add_known(
-            add_known(arguments.calls, Some(1)),
-            Some(bounded.and_then(|value| value.max_calls).map_or(0, u64::from)),
-        ),
+        calls: add_known(add_known(arguments.calls, Some(1)), calls),
         call_depth: max_known(
             add_known(arguments.call_depth, Some(1)),
-            Some(bounded.and_then(|value| value.max_call_depth).map_or(0, u64::from) + 1),
+            add_known(call_depth, Some(1)),
         ),
         allocations: if allocation {
             add_known(
