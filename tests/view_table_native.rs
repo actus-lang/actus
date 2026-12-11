@@ -28,7 +28,7 @@ struct Kind {
     declarations: &'static str,
 }
 
-const KINDS: [Kind; 4] = [
+const KINDS: [Kind; 5] = [
     Kind {
         name: "struct",
         value: "Thing",
@@ -61,6 +61,15 @@ verb see(abs x: Thing) -> Int { return case abs x { Thing.Full(i) => buffer_leng
 verb again() -> Buffer { return Buffer[40]; }
 verb see(abs x: Buffer) -> Int { return buffer_length(buffer: abs x); }",
     },
+    Kind {
+        name: "contract",
+        value: "Thing",
+        declarations: "struct Thing { erg b: Buffer, n: Int, }
+perform Drop for Thing { verb drop(ins self: Thing) { self.n = buffer_length(buffer: abs self.b); } }
+verb make() -> Thing { return Thing { b: Buffer[3], n: 2, }; }
+verb again() -> Thing { return Thing { b: Buffer[40], n: 1, }; }
+verb see(abs x: Thing) -> Int { return buffer_length(buffer: abs x.b) + x.n; }",
+    },
 ];
 
 /// What every kind of value does: verbs that view it and verbs that change it.
@@ -81,6 +90,8 @@ verb same(abs x: VALUE) -> abs VALUE { return x; }
 verb one(abs x: VALUE, erg n: Int) -> abs VALUE { return ref x; }
 verb any[T](abs x: T) -> abs T { return x; }
 verb some[T](abs x: T) -> Option[abs T] { return Option[abs T].Some(x); }
+verb tried(abs x: VALUE) -> Result[abs VALUE, Int] { return Result[abs VALUE, Int].Ok(x); }
+verb handed(erg v: View) -> View { v.n += 1; return v; }
 verb view(abs x: VALUE) -> View { return View { seen: x, n: 1, }; }
 verb seen(abs x: VALUE) -> Seen { return Seen.Named(it: x, n: 1); }
 verb see_option(abs o: Option[abs VALUE]) -> Int { return case abs o { Option.Some(x) => see(x: abs x), Option.None => 0, }; }
@@ -165,6 +176,58 @@ const MAKINGS: &[Making] = &[
         "erg v = Option[abs VALUE].None; loop { k += 1; if k == 3 { v = held(self: abs PLACE); k = 1; break; } }",
         OPTION,
     ),
+    held(
+        "a branch",
+        "erg v = Option[abs VALUE].None; if k == 1 { v = some(x: abs PLACE); } else { v = some(x: abs spare); }",
+        OPTION,
+    ),
+    held(
+        "a branch of a case",
+        "erg v = some(x: abs spare); case k { 1 => { v = some(x: abs PLACE); }, _ => { }, };",
+        OPTION,
+    ),
+    held(
+        "a holder that is given another",
+        "erg v = view(x: abs spare); v = view(x: abs PLACE);",
+        "see(x: abs v.seen)",
+    ),
+    held(
+        "an earlier turn",
+        "erg v = Option[abs VALUE].None; erg u = Option[abs VALUE].None; for erg i in 0..2 { v = u; u = some(x: abs PLACE); }",
+        OPTION,
+    ),
+    held(
+        "a pattern that an arm yields",
+        "erg w = some(x: abs PLACE); abs v = ref case abs w { Option.Some(y) => y, Option.None => spare, };",
+        "see(x: abs v)",
+    ),
+    held(
+        "a pattern of a result",
+        "erg w = tried(x: abs PLACE); erg v = case dat w { Result.Ok(y) => some(x: abs y), Result.Err(_) => Option[abs VALUE].None, };",
+        OPTION,
+    ),
+    held(
+        "a field of a holder",
+        "erg w = view(x: abs PLACE); erg v = View { seen: w.seen, n: 1, };",
+        "see(x: abs v.seen)",
+    ),
+    held(
+        "a field of a conditional",
+        "erg v = View { seen: if k == 1 { PLACE } else { spare }, n: 1, };",
+        "see(x: abs v.seen)",
+    ),
+    held(
+        "a holder that is handed back",
+        "erg v = handed(v: view(x: abs PLACE));",
+        "see(x: abs v.seen)",
+    ),
+    Making {
+        name: "a slice that a value holds",
+        statements: "erg v = Option[abs VALUE].None; for erg i in 0..2 { if i == 0 { v = Option[abs VALUE].Some(raw_slice(buffer: abs PLACE, start: i, length: 5)); } abs w = ref raw_slice(buffer: abs PLACE, start: 0, length: i); }",
+        sees: OPTION,
+        held: true,
+        kinds: &["buffer"],
+    },
     Making {
         name: "a slice",
         statements: "abs v = ref raw_slice(buffer: abs PLACE, start: 0, length: 5);",
@@ -224,6 +287,9 @@ const CHANGES: &[Deed] = &[
     deed("case k { 1 => { change(x: ins o); }, _ => {}, };", ALL_OWNERS, &["whole"]),
     deed("for erg i in 0..2 { o = again(); }", ALL_OWNERS, &["whole"]),
     deed("{ { o.part = make(); } }", ALL_OWNERS, &["field"]),
+    deed("change(x: ins o.other);", ALL_OWNERS, &["field"]),
+    deed("o.n = 4; k = o.n - 3;", ALL_OWNERS, &["field"]),
+    deed("erg moved = o.other;", OWNERS_THAT_HAND_OVER, &["field"]),
     deed("end(x: dat o);", OWNERS_THAT_HAND_OVER, &["whole"]),
     deed("end(x: dat o.part);", OWNERS_THAT_HAND_OVER, &["field"]),
     deed("end_home(x: dat o);", OWNERS_THAT_HAND_OVER, &["field"]),
@@ -435,4 +501,81 @@ fn a_view_of_an_enum_lasts_exactly_as_long_as_its_place_stays() {
 #[test]
 fn a_view_of_a_buffer_lasts_exactly_as_long_as_its_place_stays() {
     assert_table(&KINDS[3]);
+}
+
+/// REQ-VIEW-0102, REQ-VIEW-0105, REQ-VIEW-0110
+#[test]
+fn a_view_of_a_struct_with_a_drop_contract_lasts_exactly_as_long_as_its_place_stays() {
+    assert_table(&KINDS[4]);
+}
+
+/// The places of a part that an assignment replaces: the owner, and the part.
+const PARTS: [(&str, &str); 3] = [
+    ("erg o = Pair { one: both(x: abs spare), two: fresh(), n: 1, };", "o.one"),
+    (
+        "erg o = Deep { pair: Pair { one: both(x: abs spare), two: fresh(), n: 1, }, };",
+        "o.pair.one",
+    ),
+    (
+        "erg o = Deep { pair: Pair { one: fresh(), two: both(x: abs spare), n: 1, }, };",
+        "o.pair.two",
+    ),
+];
+
+/// The values that view the part which they replace, or may.
+const SELF_VIEWS: [&str; 8] = [
+    "renew(x: abs PART)",
+    "renewed(self: abs PART)",
+    "renew_any(x: abs PART)",
+    "both(x: abs PART.own)",
+    "Both { own: make(), seen: Option[abs VALUE].Some(PART.own), n: 1, }",
+    "Both { own: make(), seen: some(x: abs PART.own), n: 1, }",
+    "if k == 1 { renew(x: abs PART) } else { fresh() }",
+    "case k { 1 => fresh(), _ => both(x: abs PART.own), }",
+];
+
+/// The values that view what lasts, which is 5.
+const OTHER_VIEWS: [&str; 4] = [
+    "both(x: abs spare)",
+    "Both { own: make(), seen: PART.seen, n: 1, }",
+    "Both { own: make(), seen: if k == 1 { some(x: abs spare) } else { Option[abs VALUE].None }, n: 1, }",
+    "case k { 1 => both(x: abs spare), _ => fresh(), }",
+];
+
+/// An assignment ends the value that a part had, so the new value does not view it.
+/// REQ-VIEW-0114
+#[test]
+fn a_value_does_not_view_the_part_that_it_replaces() {
+    for kind in &KINDS {
+        let verbs = "struct Both { erg own: VALUE, erg seen: Option[abs VALUE], n: Int, }
+struct Pair { erg one: Both, erg two: Both, n: Int, }
+struct Deep { erg pair: Pair, }
+role Renew { verb renewed(abs self: Self) -> Both; }
+perform Renew for Both { verb renewed(abs self: Both) -> Both { return both(x: abs self.own); } }
+verb both(abs x: VALUE) -> Both { return Both { own: make(), seen: some(x: abs x), n: 1, }; }
+verb fresh() -> Both { return Both { own: make(), seen: Option[abs VALUE].None, n: 1, }; }
+verb renew(abs x: Both) -> Both { return both(x: abs x.own); }
+verb renew_any[T](abs x: T) -> T { loop { } }
+";
+        let declarations = declarations(kind) + &verbs.replace("VALUE", kind.value);
+        let mut accepted = Vec::new();
+        for (owner, part) in PARTS {
+            let values = SELF_VIEWS.map(|value| (value, true)).into_iter();
+            for (value, views) in values.chain(OTHER_VIEWS.map(|value| (value, false))) {
+                let name = format!("replaced{}", accepted.len());
+                let value = value.replace("PART", part).replace("VALUE", kind.value);
+                let verb = format!(
+                    "verb {name}(erg start: Int) -> Int {{ erg k = start; erg spare = make(); {owner} \
+                     {part} = {value}; return see_option(o: abs {part}.seen); }}\n"
+                );
+                let source = format!("{declarations}{verb}verb main() -> Int {{ return 0; }}\n");
+                let expected = views.then(|| "E1011".to_owned());
+                assert_eq!(rejection(&source), expected, "{}: {part} = {value}", kind.name);
+                if !views {
+                    accepted.push(Row { verb, call: format!("{name}(start: 1)") });
+                }
+            }
+        }
+        run(kind, &declarations, &accepted);
+    }
 }

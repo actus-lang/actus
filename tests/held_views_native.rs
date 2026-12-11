@@ -10,6 +10,25 @@ mod cli_objects;
 
 use checked_runs::assert_prints;
 
+/// Sixty programs that use views as a program of any kind does.
+const PROGRAMS: &str = include_str!("fixtures/held_views/programs.act");
+
+/// REQ-VIEW-0102, REQ-VIEW-0110, REQ-VIEW-0112
+#[test]
+fn the_programs_that_use_views_run() {
+    let calls = PROGRAMS
+        .lines()
+        .filter_map(|line| line.strip_prefix("verb program_"))
+        .map(|line| format!("program_{}(); ", &line[..2]))
+        .collect::<String>();
+    let source = format!("{PROGRAMS}\nverb main() -> Int {{ {calls} return 0; }}\n");
+    assert_prints("views-in-use", &source, EXPECTED);
+}
+
+const EXPECTED: &str = "130 1 5 1 2 3 2 1 3 5 4 66 6 51 2 50 12 9 84 7 65 9 67 12 68 68 3 69 68 \
+68 68 68 6 1 72 82 4 6 68 72 68 68 69 4 3 3 5 65 6 4 1 3 3 1 1 4 68 68 3 3 5 69 71 6 6 6 1 1 67 69 \
+67 1 137 132 65 66 67";
+
 const BUFFERS: &str = "
 struct T { id: Int, erg b: Buffer, }
 struct HB { abs b: Buffer, n: Int, }

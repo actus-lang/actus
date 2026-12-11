@@ -1,0 +1,186 @@
+# Programs that use views as a program of any kind does: `tests/held_views_native.rs` runs them.
+struct T { id: Int, erg b: Buffer, }
+perform Drop for T { verb drop(ins self: T) { self.id = 0; } }
+struct N { id: Int, v: Int, }
+struct H { abs t: T, n: Int, }
+struct Cur { abs b: Buffer, at: Int, }
+struct Home { erg l: T, erg r: T, n: Int, }
+enum Node { Leaf(Int), Pair(N, N), }
+verb mkt(erg id: Int) -> T { return T { id: id, b: Buffer[64], }; }
+verb home() -> Home { return Home { l: mkt(id: 1), r: mkt(id: 2), n: 3, }; }
+verb bl(abs t: T) -> Int { return buffer_length(buffer: abs t.b) + t.id; }
+verb hd(abs t: T) -> H { return H { t: t, n: 1, }; }
+verb show(abs h: H) -> Int { return bl(t: abs h.t) + h.n; }
+verb idt(abs t: T) -> abs T { return ref t; }
+verb left(abs h: Home) -> abs T { return ref h.l; }
+verb big(abs a: Home, erg k: Int) -> abs T { abs v = ref if k == 1 { a.l } else { a.r }; return v; }
+verb opt(abs t: T) -> Option[abs T] { return Option[abs T].Some(t); }
+verb so(abs o: Option[abs T]) -> Int { return case abs o { Option.Some(x) => bl(t: abs x), Option.None => 0, }; }
+verb set(ins t: T) { t.id = 50; }
+
+verb program_01() -> Int { erg t = mkt(id: 1); abs v = ref t; abs w = ref idt(t: abs v); println(int: bl(t: abs v) + bl(t: abs w)); return 0; }
+
+verb program_02() -> Int { erg t = mkt(id: 1); { abs v = ref t; println(int: v.id); } t.id = 5; { abs v = ref t; println(int: v.id); } drop(t); return 0; }
+
+verb program_03() -> Int { erg t = mkt(id: 1); for erg i in 0..3 { abs v = ref idt(t: abs t); println(int: v.id + i); } t = mkt(id: 2); println(int: t.id); return 0; }
+
+verb program_04() -> Int { erg t = mkt(id: 1); for erg i in 0..3 { { abs v = ref idt(t: abs t); println(int: v.id + i); } t.id += 1; } println(int: t.id); return 0; }
+
+verb program_05() -> Int { erg t = mkt(id: 1); erg h = hd(t: abs t); erg n = show(h: abs h); drop(h); println(int: n); return 0; }
+
+verb program_06() -> Int { erg h = home(); abs v = ref left(h: abs h); abs w = ref h.r; println(int: v.id + w.id + h.n); return 0; }
+
+verb program_07() -> Int { erg h = home(); erg n = left(h: abs h).id; h.n = n; set(t: ins h.l); println(int: h.l.id + h.n); return 0; }
+
+verb program_08() -> Int { erg h = home(); { abs v = ref big(a: abs h, k: 2); println(int: v.id); } set(t: ins h.r); println(int: big(a: abs h, k: 2).id); return 0; }
+
+verb rd_09(ins c: Cur) -> Int { erg x = c.b[c.at] as Int; c.at += 1; return x; }
+verb program_09() -> Int { erg b = Buffer[4]; for erg i in 0..4 { b[i] = (i * 2) as u8; } erg c = Cur { b: b, at: 0, }; erg s = 0; loop { if c.at == 4 { break; } s += rd_09(c: ins c); } println(int: s); return 0; }
+
+verb nxt_10(dat c: Cur) -> Int { return c.b[c.at] as Int; }
+verb program_10() -> Int { erg b = Buffer[4]; for erg i in 0..4 { b[i] = (i * 2) as u8; } erg s = nxt_10(c: dat Cur { b: b, at: 2, }); append(handle: ins b, byte: 3u8); println(int: s + buffer_length(buffer: abs b)); return 0; }
+
+verb pick_11(abs a: Array[T, 3], erg id: Int) -> Option[abs T] { for erg i in 0..3 { if a[i].id == id { return Option[abs T].Some(a[i]); } } return Option[abs T].None; }
+verb program_11() -> Int { erg a = Array[T, 3](); for erg i in 0..3 { a[i] = mkt(id: i * 10); } { erg o = pick_11(a: abs a, id: 20); println(int: so(o: abs o)); } a[1] = mkt(id: 7); println(int: a[1].id); return 0; }
+
+verb program_12() -> Int { erg t = mkt(id: 1); erg o = opt(t: abs t); erg p = o; println(int: so(o: abs p)); return 0; }
+
+verb mx_13(abs a: T, abs b: T) -> Int { abs v = ref if a.id > b.id { a } else { b }; return v.id; }
+verb program_13() -> Int { erg a = mkt(id: 3); erg b = mkt(id: 9); println(int: mx_13(a: abs a, b: abs b)); return 0; }
+
+verb program_14() -> Int { erg a = mkt(id: 3); erg b = mkt(id: 9); erg k = 1; { abs v = ref if k == 1 { a } else { b }; println(int: bl(t: abs v)); } a = mkt(id: 4); b.id = 8; println(int: a.id + b.id); return 0; }
+
+verb program_15() -> Int { erg a = mkt(id: 3); erg h = hd(t: abs a); { erg k = hd(t: abs h.t); println(int: show(h: abs k)); } h = hd(t: abs a); println(int: show(h: abs h)); return 0; }
+
+verb f_16(abs h: H) -> abs T { return ref h.t; }
+verb program_16() -> Int { erg a = mkt(id: 3); erg h = hd(t: abs a); abs v = ref f_16(h: abs h); println(int: v.id); return 0; }
+
+verb f_17(abs h: H) -> H { return H { t: h.t, n: h.n + 1, }; }
+verb program_17() -> Int { erg a = mkt(id: 3); erg h = hd(t: abs a); erg k = f_17(h: abs h); println(int: show(h: abs k)); return 0; }
+
+verb f_18(abs t: T) -> H { erg h = hd(t: abs t); return h; }
+verb program_18() -> Int { erg a = mkt(id: 3); erg k = f_18(t: abs a); println(int: show(h: abs k)); return 0; }
+
+verb f_19(abs t: T, erg k: Int) -> Option[H] { if k == 1 { return Option[H].Some(hd(t: abs t)); } return Option[H].None; }
+verb program_19() -> Int { erg a = mkt(id: 3); erg k = f_19(t: abs a, k: 1); case abs k { Option.Some(h) => { println(int: show(h: abs h)); }, _ => {}, }; return 0; }
+
+verb f_20(abs t: T, erg k: Int) -> Result[H, Int] { if k == 1 { return Ok(hd(t: abs t)); } return Err(k); }
+verb g_20(abs t: T) -> Result[Int, Int] { erg h = f_20(t: abs t, k: 1)?; return Ok(show(h: abs h)); }
+verb program_20() -> Int { erg a = mkt(id: 3); erg r = g_20(t: abs a); case abs r { Result.Ok(n) => { println(int: n); }, _ => {}, }; return 0; }
+
+verb f_21(abs t: T, erg k: Int) -> Result[H, Int] { if k == 1 { return Ok(hd(t: abs t)); } return Err(k); }
+verb g_21(abs t: T) -> Result[H, Int] { return Ok(f_21(t: abs t, k: 1)?); }
+verb program_21() -> Int { erg a = mkt(id: 3); erg r = g_21(t: abs a); case abs r { Result.Ok(h) => { println(int: show(h: abs h)); }, _ => {}, }; return 0; }
+
+struct Link22 { v: Int, next: Option[abs Link22], }
+verb sum_22(abs l: Link22) -> Int { abs n = ref l.next; return l.v + case n { Option.Some(x) => sum_22(l: abs x), Option.None => 0, }; }
+verb program_22() -> Int { erg a = Link22 { v: 1, next: Option[abs Link22].None, }; erg b = Link22 { v: 2, next: Option[abs Link22].Some(a), }; erg c = Link22 { v: 3, next: Option[abs Link22].Some(b), }; println(int: sum_22(l: abs c)); return 0; }
+
+struct Link23 { v: Int, next: Option[abs Link23], }
+verb last_23(abs l: Link23) -> Int { return case abs l.next { Option.Some(x) => last_23(l: abs x), Option.None => l.v, }; }
+verb program_23() -> Int { erg arena: Arena[512] = Arena[512](); erg a = place(arena: ins arena, value: Link23 { v: 1, next: Option[abs Link23].None, }); erg b = place(arena: ins arena, value: Link23 { v: 2, next: Option[abs Link23].Some(a), }); println(int: last_23(l: abs b)); return 0; }
+
+role Area24 { verb area_24(abs self: Self) -> Int; verb me_24(abs self: Self) -> abs T; }
+perform Area24 for T { verb area_24(abs self: T) -> Int { return bl(t: abs self); } verb me_24(abs self: T) -> abs T { return ref self; } }
+verb tot_24[X: Area24](abs x: X) -> Int { abs m = ref me_24(self: abs x); return area_24(self: abs x) + m.id; }
+verb program_24() -> Int { erg t = mkt(id: 4); println(int: tot_24(x: abs t)); t.id = 9; println(int: tot_24(x: abs t)); return 0; }
+
+verb any_25[X](abs x: X) -> abs X { return ref x; }
+verb program_25() -> Int { erg t = mkt(id: 4); { abs a = ref any_25(x: abs t); println(int: a.id); } t = mkt(id: 6); println(int: any_25(x: abs t).id); return 0; }
+
+struct G26[X] { abs x: X, n: Int, }
+verb g_26[X](abs x: X) -> G26[X] { return G26[X] { x: x, n: 2, }; }
+verb program_26() -> Int { erg t = mkt(id: 4); { erg k = g_26(x: abs t); println(int: bl(t: abs k.x)); } t.id = 8; erg k = g_26(x: abs t); println(int: bl(t: abs k.x)); return 0; }
+
+verb program_27() -> Int { erg t = mkt(id: 4); erg o = Option[abs T].None; for erg i in 0..3 { if i == 1 { o = opt(t: abs t); } } println(int: so(o: abs o)); return 0; }
+
+verb program_28() -> Int { erg o = Option[abs T].None; erg t = mkt(id: 4); for erg i in 0..3 { if i == 1 { o = opt(t: abs t); } } println(int: so(o: abs o)); return 0; }
+
+verb program_29() -> Int { erg t = mkt(id: 4); erg u = mkt(id: 5); erg best = opt(t: abs t); if u.id > t.id { best = opt(t: abs u); } println(int: so(o: abs best)); return 0; }
+
+verb program_30() -> Int { erg a = Array[T, 3](); for erg i in 0..3 { a[i] = mkt(id: (i * 7) % 5); } erg best = 0; for erg i in 0..3 { abs x = ref a[i]; abs y = ref a[best]; if x.id > y.id { best = i; } } println(int: a[best].id); return 0; }
+
+verb swp_31(ins h: Home) { erg x = h.l.id; h.l.id = h.r.id; h.r.id = x; }
+verb program_31() -> Int { erg h = home(); abs n = ref h.n; println(int: n); return 0; }
+
+verb f_32(ins h: Home) -> Int { abs l = ref h.l; abs r = ref h.r; return l.id + r.id; }
+verb program_32() -> Int { erg h = home(); println(int: f_32(h: ins h)); h.n = 6; return 0; }
+
+verb f_33(ins h: Home) -> Int { erg s = 0; { abs l = ref h.l; s = l.id; } h.l = mkt(id: s + 4); h.n = s; return h.l.id; }
+verb program_33() -> Int { erg h = home(); println(int: f_33(h: ins h)); return 0; }
+
+verb f_34(ins h: Home) -> Int { abs v = ref left(h: abs h); return bl(t: abs v); }
+verb program_34() -> Int { erg h = home(); println(int: f_34(h: ins h)); return 0; }
+
+verb program_35() -> Int { erg n = Node.Pair(N { id: 1, v: 2, }, N { id: 3, v: 4, }); erg s = case abs n { Node.Leaf(x) => x, Node.Pair(a, b) => a.v + b.v, }; n = Node.Leaf(5); println(int: s); return 0; }
+
+verb ch_36(abs n: Node) -> Int { case abs n { Node.Leaf(x) => { return x; }, Node.Pair(a, b) => { abs z = ref if a.v > b.v { a } else { b }; return z.v; }, }; }
+verb program_36() -> Int { erg n = Node.Pair(N { id: 1, v: 2, }, N { id: 3, v: 4, }); println(int: ch_36(n: abs n)); return 0; }
+
+verb f_37(abs h: Home) -> Int { abs v = ref case h.n { 1 => h.l, 2 => h.r, _ => h.l, }; return v.id; }
+verb program_37() -> Int { erg h = home(); println(int: f_37(h: abs h)); h = home(); return 0; }
+
+verb program_38() -> Int { erg h = home(); erg x = h.l; abs v = ref h.r; println(int: v.id + x.id); return 0; }
+
+verb program_39() -> Int { erg h = home(); erg x = h.l; { abs v = ref h.r; println(int: v.id + x.id); } h.l = x; println(int: h.l.id); return 0; }
+
+verb program_40() -> Int { abs h = ref home(); abs v = ref h.l; println(int: v.id); return 0; }
+
+verb program_41() -> Int { erg k = 2; abs h = ref if k == 1 { home() } else { home() }; println(int: h.l.id + h.n); return 0; }
+
+verb f_42(dat t: T) -> Int { abs v = ref t; erg h = hd(t: abs v); return show(h: abs h); }
+verb program_42() -> Int { println(int: f_42(t: dat mkt(id: 3))); return 0; }
+
+verb f_43(erg t: T) -> T { { erg h = hd(t: abs t); println(int: show(h: abs h)); } return t; }
+verb program_43() -> Int { erg t = f_43(t: mkt(id: 3)); println(int: t.id); return 0; }
+
+verb f_44(dat t: T, abs u: T) -> abs T { println(int: t.id); return ref u; }
+verb program_44() -> Int { erg u = mkt(id: 5); abs v = ref f_44(t: dat mkt(id: 3), u: abs u); println(int: v.id); return 0; }
+
+verb f_45(abs u: T) -> Option[abs T] { erg o = Option[abs T].None; if u.id > 3 { o = Option[abs T].Some(u); } return o; }
+verb program_45() -> Int { erg u = mkt(id: 5); erg v = f_45(u: abs u); println(int: so(o: abs v)); return 0; }
+
+verb f_46(abs u: T, abs w: T) -> Option[abs T] { erg o = opt(t: abs u); for erg i in 0..2 { if w.id > u.id { o = opt(t: abs w); } } return o; }
+verb program_46() -> Int { erg u = mkt(id: 5); erg w = mkt(id: 7); erg v = f_46(u: abs u, w: abs w); println(int: so(o: abs v)); return 0; }
+
+struct Tok47 { abs src: Buffer, s: Int, e: Int, }
+verb lex_47(abs src: Buffer, erg at: Int) -> Option[Tok47] { if at >= buffer_length(buffer: abs src) { return Option[Tok47].None; } return Option[Tok47].Some(Tok47 { src: src, s: at, e: at + 1, }); }
+verb program_47() -> Int { erg b = Buffer[3]; for erg i in 0..3 { b[i] = (i + 1) as u8; } erg at = 0; erg s = 0; loop { erg t = lex_47(src: abs b, at: at); case abs t { Option.Some(k) => { s += k.src[k.s] as Int; at = k.e; }, Option.None => { break; }, }; } println(int: s); append(handle: ins b, byte: 4u8); return 0; }
+
+struct Tok48 { abs src: Buffer, s: Int, e: Int, }
+struct Lexer48 { abs src: Buffer, at: Int, }
+verb adv_48(ins l: Lexer48) -> Int { if l.at >= buffer_length(buffer: abs l.src) { return -1; } l.at += 1; return l.src[l.at - 1] as Int; }
+verb program_48() -> Int { erg b = Buffer[3]; for erg i in 0..3 { b[i] = (i + 1) as u8; } erg l = Lexer48 { src: b, at: 0, }; erg s = 0; loop { erg x = adv_48(l: ins l); if x < 0 { break; } s += x; } println(int: s); return 0; }
+
+struct Lexer49 { abs src: Buffer, at: Int, }
+verb mk_49(abs b: Buffer) -> Lexer49 { return Lexer49 { src: b, at: 0, }; }
+verb run_49(dat l: Lexer49) -> Int { erg c = l; erg s = 0; loop { if c.at == buffer_length(buffer: abs c.src) { break; } s += c.src[c.at] as Int; c.at += 1; } return s; }
+verb program_49() -> Int { erg b = Buffer[3]; for erg i in 0..3 { b[i] = (i + 1) as u8; } println(int: run_49(l: dat mk_49(b: abs b))); return 0; }
+
+struct Lexer50 { abs src: Buffer, at: Int, }
+verb step_50(dat l: Lexer50) -> Lexer50 { return Lexer50 { src: l.src, at: l.at + 1, }; }
+verb program_50() -> Int { erg b = Buffer[3]; erg l = step_50(l: dat Lexer50 { src: b, at: 0, }); println(int: l.at); return 0; }
+
+struct Lexer51 { abs src: Buffer, at: Int, }
+verb step_51(erg l: Lexer51) -> Lexer51 { l.at += 1; return l; }
+verb program_51() -> Int { erg b = Buffer[3]; erg l = step_51(l: Lexer51 { src: b, at: 0, }); println(int: l.at); return 0; }
+
+struct Reg52 { erg items: Array[Option[abs T], 2], n: Int, }
+verb program_52() -> Int { erg t = mkt(id: 3); erg r = Reg52 { items: Array[Option[abs T], 2](), n: 0, }; r.items[0] = opt(t: abs t); r.n = 1; println(int: so(o: abs r.items[0]) + so(o: abs r.items[1])); return 0; }
+
+verb program_53() -> Int { erg t = mkt(id: 3); erg u = mkt(id: 4); erg h = hd(t: abs t); if u.id == 4 { h = hd(t: abs u); } else { h = hd(t: abs t); } println(int: show(h: abs h)); return 0; }
+
+verb program_54() -> Int { erg t = mkt(id: 3); erg n = if t.id == 3 { abs v = ref t; bl(t: abs v) } else { 0 }; t = mkt(id: n); println(int: t.id); return 0; }
+
+verb program_55() -> Int { erg h = home(); abs w = ref left(h: abs h); abs v = ref idt(t: abs w); println(int: v.id); return 0; }
+
+verb program_56() -> Int { erg t = mkt(id: 1); erg h = H { t: t, n: 1, }; h.n = 5; erg k = H { t: h.t, n: 2, }; println(int: show(h: abs k) + show(h: abs h)); return 0; }
+
+verb program_57() -> Int { erg t = mkt(id: 1); erg r = 0; loop { erg h = hd(t: abs t); r += show(h: abs h); if r > 100 { break; } } t.id = r; println(int: t.id); return 0; }
+
+verb f_58(abs o: Option[abs T]) -> Option[abs T] { return case abs o { Option.Some(x) => Option[abs T].Some(x), Option.None => Option[abs T].None, }; }
+verb program_58() -> Int { erg t = mkt(id: 1); erg o = opt(t: abs t); erg p = f_58(o: abs o); println(int: so(o: abs p)); return 0; }
+
+verb program_59() -> Int { erg t = mkt(id: 1); erg o = opt(t: abs t); case abs o { Option.Some(x) => { erg h = hd(t: abs x); println(int: show(h: abs h)); }, _ => {}, }; return 0; }
+
+verb program_60() -> Int { erg t = mkt(id: 1); erg o = opt(t: abs t); case abs o { Option.Some(x) => { erg h = H { t: x, n: 2, }; println(int: show(h: abs h)); }, _ => {}, }; return 0; }
