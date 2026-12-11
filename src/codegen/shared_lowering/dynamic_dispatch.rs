@@ -179,6 +179,24 @@ impl DynamicDispatch {
         }
     }
 
+    /// Why one of `parameters` takes no participant: it is a dynamic object of a role that no type
+    /// of the program performs, or scalars alone.
+    /// REQ-CG-0012
+    pub(crate) fn unperformed_role(&self, parameters: &[Param]) -> Option<String> {
+        let dynamic = parameters.iter().filter(|one| one.dispatch == DispatchMode::Dynamic);
+        let unperformed = dynamic.map(|parameter| plain_role(&parameter.ty.name));
+        unperformed
+            .filter(|role| !self.has_objects(role))
+            .map(|role| format!("no program makes a dynamic object of the role `{role}`"))
+            .next()
+    }
+
+    fn has_objects(&self, role: &str) -> bool {
+        self.vtables
+            .iter()
+            .any(|((performed, _), vtable)| performed == role && vtable.receiver_by_address)
+    }
+
     /// The role each parameter of the callee `name` takes as a dynamic
     /// object, `None` for a parameter that is not one.
     pub(crate) fn parameter_roles(&self, name: &str) -> &[Option<String>] {

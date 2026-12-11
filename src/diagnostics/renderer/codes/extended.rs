@@ -1,8 +1,6 @@
-use crate::semantic::{
-    ArenaHolderError, LocalArenaEscape, RoleMethodError, ScalarViewTypeError, SemanticErrorKind,
-};
+use crate::semantic::{ArenaHolderError, LocalArenaEscape, RoleMethodError, SemanticErrorKind};
 
-use super::{console_form, constants, dotted_call, duplicate_performance, packing};
+use super::{console_form, constants, dotted_call, duplicate_performance, packing, scalar_view};
 
 pub(super) fn extended_semantic_message(kind: &SemanticErrorKind) -> Option<String> {
     dynamic_role_message(kind)
@@ -11,6 +9,7 @@ pub(super) fn extended_semantic_message(kind: &SemanticErrorKind) -> Option<Stri
         .or_else(|| guard_semantic_message(kind))
         .or_else(|| struct_semantic_message(kind))
         .or_else(|| packing::message(kind))
+        .or_else(|| scalar_view::message(kind))
         .or_else(|| console_form::message(kind))
         .or_else(|| dotted_call::message(kind))
         .or_else(|| duplicate_performance::message(kind))
@@ -304,25 +303,6 @@ fn struct_field_message(kind: &SemanticErrorKind) -> Option<String> {
         SemanticErrorKind::InvalidStructFieldRole { struct_name, field, role } => {
             format!(
                 "struct field `{field}` in `{struct_name}` cannot persist the `{role}` ownership role"
-            )
-        }
-        SemanticErrorKind::ScalarViewField { struct_name, field, type_name } => {
-            format!(
-                "field `{field}` of `{struct_name}` is an `abs` view of the scalar type `{type_name}`; a scalar is copied, so declare a plain field"
-            )
-        }
-        SemanticErrorKind::ScalarViewType(ScalarViewTypeError::Argument { type_name }) => {
-            format!(
-                "`abs {type_name}` is not a view: a scalar is a value (ADR-0126); write `{type_name}`"
-            )
-        }
-        SemanticErrorKind::ScalarViewType(ScalarViewTypeError::Instantiation {
-            declaration,
-            parameter,
-            type_name,
-        }) => {
-            format!(
-                "`{declaration}` holds `abs {parameter}`, but `{parameter}` is the scalar `{type_name}`; a scalar is a value, not a view (ADR-0126)"
             )
         }
         SemanticErrorKind::FrozenStructField { struct_name, field } => {

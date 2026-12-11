@@ -25,6 +25,12 @@ pub trait BackendBodyProvider {
 }
 
 pub trait BackendExpressionProvider {
+    /// Why no action of `verb` can happen: a participant that it takes exists in no program.
+    /// Its body stands for nothing then.
+    fn never_acts(&self, _verb: &crate::ast::VerbDecl) -> Option<String> {
+        None
+    }
+
     fn enter_loop(&mut self) {}
 
     fn exit_loop(&mut self) {}

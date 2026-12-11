@@ -271,3 +271,21 @@ fn a_role_with_a_method_that_changes_its_receiver_is_dynamic() {
         ),
     );
 }
+
+/// A verb that takes an object which no program makes is built all the same: of a role that nothing
+/// performs, or that scalars alone perform.
+/// REQ-CG-0012, REQ-TYPE-0049
+#[test]
+fn a_verb_takes_an_object_that_no_program_makes() {
+    assert_explicit_calls(
+        "unperformed",
+        "role Quiet { verb hush(abs self: Self) -> Int; } \
+         role Count { verb count(abs self: Self, erg k: Int) -> Int; } \
+         struct Row { n: Int, } \
+         perform Count for u8 { verb count(abs self: u8, erg k: Int) -> Int { return self as Int + k; } } \
+         verb still(abs quiet: dynamic Quiet, dat row: Row) -> Int { return hush(self: abs quiet) + row.n; } ",
+        |calls| format!("verb tell(abs of: dynamic Count) -> Int {{ return {}; }} ", calls[0]),
+        ["count(self: abs of, k: 1)", "count(self: abs of, k: 1)"],
+        ("println(int: count(self: 4u8, k: 3));", "7\n"),
+    );
+}

@@ -93,6 +93,10 @@ Amended by ADR-0141 (REQ-MOD-0013): the `<role>` and `<type>` parts of the vtabl
 role `R` as it is: a verb that holds one passes it on without naming a concrete
 type, and a dynamic object of another role is rejected (E1116).
 
+[REQ-TYPE-0049] A dynamic object observes a participant. A scalar is a value
+(ADR-0126) and takes part in no role, so no dynamic object stands for it, whatever
+the scalar performs (`E1147`).
+
 ### `.actmeta` dynamic interface records
 
 The unit interface metadata remains TOML and must contain the existing

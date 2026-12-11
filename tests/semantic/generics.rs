@@ -414,3 +414,12 @@ fn a_call_gives_a_type_whose_size_the_verb_can_ask_for() {
         assert_eq!(code(body).as_deref(), Some(element), "{body}");
     }
 }
+
+/// A dynamic object is of no type that performs the role.
+/// REQ-TYPE-0042
+#[test]
+fn a_dynamic_object_is_named_as_one() {
+    let body = "verb pass(abs source: dynamic Reader) -> Int { return pull(source: abs source); }";
+    let found = constraint_mismatch(body).map(|(_, constraint, argument)| (constraint, argument));
+    assert_eq!(found, Some(("Reader".to_owned(), "dynamic Reader".to_owned())));
+}

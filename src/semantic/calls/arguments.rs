@@ -65,7 +65,7 @@ impl Analyzer {
             });
         };
         if self.performs_role(expected, &type_name) {
-            return Ok(());
+            return self.validate_dynamic_object(expected, type_name, expression_span(expression));
         }
         Err(SemanticError {
             kind: SemanticErrorKind::DynamicRoleMismatch { role: expected.to_owned(), found },

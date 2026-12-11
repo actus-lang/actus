@@ -367,7 +367,7 @@ impl Analyzer {
                         kind: SemanticErrorKind::GenericConstraintMismatch {
                             parameter: parameter.name.clone(),
                             constraint: bound.name.clone(),
-                            argument: canonical_type_name(argument),
+                            argument: self.participant_name(argument),
                         },
                         span: argument.span,
                     });

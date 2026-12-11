@@ -162,6 +162,12 @@ fn lower_blocks(
     verb: &VerbDecl,
     body_provider: &mut impl super::BackendExpressionProvider,
 ) -> Result<Vec<super::BackendBlock>, BackendContractError> {
+    if let Some(reason) = body_provider.never_acts(verb) {
+        let trap = super::BackendInstruction::Trap { reason, span: verb.span };
+        let entry = super::BackendBlockId(0);
+        let parameters = Vec::new();
+        return Ok(vec![super::BackendBlock { id: entry, parameters, instructions: vec![trap] }]);
+    }
     let mut blocks = super::lower_verb_body_with_expressions(verb, body_provider)?;
     if let Some(entry) = blocks.first_mut() {
         entry.instructions.splice(0..0, body_provider.entry_prologue());
