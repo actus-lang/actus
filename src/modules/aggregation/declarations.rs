@@ -267,12 +267,13 @@ fn caller_declaration(
             params: verb.params.clone(),
             return_type: verb.return_type.clone(),
             span: verb.span,
-            identity: verb.identity,
+            identity: verb.identity.or_else(|| Some(provider_of(unit, &verb.name))),
         }),
         TopLevelDecl::ExternalVerb(verb) => {
             let mut imported = verb.clone();
             imported.unsafe_boundary = false;
             imported.module_import = true;
+            imported.identity = verb.identity.or_else(|| Some(provider_of(unit, &verb.name)));
             if let Some(namespace) = namespace {
                 imported.native_symbol =
                     Some(imported.native_symbol.clone().unwrap_or_else(|| imported.name.clone()));
@@ -288,14 +289,19 @@ fn qualified_name(namespace: Option<&str>, name: &str) -> String {
     namespace.map_or_else(|| name.to_owned(), |namespace| format!("{namespace}::{name}"))
 }
 
-fn provider_identity(mut declaration: TopLevelDecl, unit: &ModuleUnit) -> TopLevelDecl {
-    let name = declaration_name(&declaration).unwrap_or_default();
-    let identity = Some(provider_declaration_id(
+/// REQ-MOD-0026: the identity of the declaration `name` of `unit`. An imported verb carries it,
+/// so that its signature names types the way the module that declares it does.
+fn provider_of(unit: &ModuleUnit, name: &str) -> crate::ast::DeclarationId {
+    provider_declaration_id(
         unit.identity().package(),
         unit.identity().module_path(),
         unit.identity().dependency_key_segments(),
         name,
-    ));
+    )
+}
+
+fn provider_identity(mut declaration: TopLevelDecl, unit: &ModuleUnit) -> TopLevelDecl {
+    let identity = Some(provider_of(unit, declaration_name(&declaration).unwrap_or_default()));
     match &mut declaration {
         TopLevelDecl::Struct(value) => value.identity = identity,
         TopLevelDecl::Enum(value) => value.identity = identity,
@@ -318,14 +324,7 @@ fn provider_of_type(
             | TopLevelDecl::Pack(_)
             | TopLevelDecl::Role(_)
     )
-    .then(|| {
-        provider_declaration_id(
-            unit.identity().package(),
-            unit.identity().module_path(),
-            unit.identity().dependency_key_segments(),
-            declaration_name(declaration).unwrap_or_default(),
-        )
-    })
+    .then(|| provider_of(unit, declaration_name(declaration).unwrap_or_default()))
 }
 
 /// REQ-MOD-0011: whether `existing` is the declaration `candidate` names: the same type (by its identity,

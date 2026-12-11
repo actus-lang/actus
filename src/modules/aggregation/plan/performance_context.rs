@@ -2,68 +2,37 @@ use std::collections::BTreeSet;
 
 use crate::ast::{Program, TopLevelDecl};
 
-/// The program of a unit together with the declarations of the root that the unit's
-/// analysis needs. A root verb whose name the unit holds as well is another verb: the
-/// unit's one answers the name, so the root's verb is left out, and so is every root
-/// declaration that calls a name left out, because it would bind to the unit's verb
-/// (BUG-0195, REQ-MOD-0008).
+/// The program of a unit together with what the root declares that the unit's
+/// own verbs can meet, in a generic verb that the root gives one of its types:
+/// the types of the root, its roles and the methods that its types perform.
+/// The bodies of the root are not the unit's: its verbs are left out and its
+/// methods are declared as ones of another module, so every call is resolved
+/// in the module that writes it (REQ-MOD-0026).
 pub(crate) fn program_with_performance_context(program: &Program, context: &Program) -> Program {
     let mut declarations = program.declarations.clone();
-    declarations.extend(
-        context
-            .declarations
-            .iter()
-            .filter(|declaration| matches!(declaration, TopLevelDecl::Import(_)))
-            .cloned(),
-    );
+    let imports = context.declarations.iter().filter(|one| matches!(one, TopLevelDecl::Import(_)));
+    declarations.extend(imports.cloned());
     let mut known: BTreeSet<String> =
         declarations.iter().filter_map(context_declaration_identity).collect();
-    let mut left_out = BTreeSet::new();
-    let mut added = Vec::new();
     for declaration in &context.declarations {
         let Some(identity) = context_declaration_identity(declaration) else { continue };
-        if known.insert(identity) {
-            added.push(declaration);
-        } else if let TopLevelDecl::Verb(verb) = declaration {
-            left_out.insert(verb.name.clone());
+        if !known.insert(identity) {
+            continue;
         }
+        let mut declaration = declaration.clone();
+        if let TopLevelDecl::Perform(perform) = &mut declaration {
+            perform.module_import = true;
+        }
+        declarations.push(declaration);
     }
-    drop_callers_of(&mut added, &mut left_out);
-    declarations.extend(added.into_iter().cloned());
     Program { file_metadata: program.file_metadata.clone(), declarations }
 }
 
-/// Removes from `added` every verb and performance that calls a name of `left_out`,
-/// and adds the name of a removed verb, until no more is removed.
-fn drop_callers_of(added: &mut Vec<&TopLevelDecl>, left_out: &mut BTreeSet<String>) {
-    while !left_out.is_empty() {
-        let before = added.len();
-        added.retain(|declaration| {
-            let calls = matches!(declaration, TopLevelDecl::Verb(_) | TopLevelDecl::Perform(_))
-                && calls_any(declaration, left_out);
-            if calls && let TopLevelDecl::Verb(verb) = declaration {
-                left_out.insert(verb.name.clone());
-            }
-            !calls
-        });
-        if added.len() == before {
-            return;
-        }
-    }
-}
-
-/// Whether the body of `declaration` calls one of `names`, by the call walk of the
-/// recursion checks.
-fn calls_any(declaration: &TopLevelDecl, names: &BTreeSet<String>) -> bool {
-    let alone = Program { file_metadata: Vec::new(), declarations: vec![declaration.clone()] };
-    crate::semantic::called_names(&alone).iter().any(|callee| names.contains(callee))
-}
-
+/// The name under which the program of a unit knows `declaration`; `None` for one that only its
+/// own module uses.
 fn context_declaration_identity(declaration: &TopLevelDecl) -> Option<String> {
     let (kind, name) = match declaration {
         TopLevelDecl::Constant(value) => ("constant", value.name.clone()),
-        TopLevelDecl::Verb(value) => ("verb", value.name.clone()),
-        TopLevelDecl::ExternalVerb(value) => ("verb", value.name.clone()),
         TopLevelDecl::Struct(value) => ("struct", value.name.clone()),
         TopLevelDecl::Pack(value) => ("pack", value.name.clone()),
         TopLevelDecl::Serialize(value) => ("serialize", value.name.clone()),
@@ -72,7 +41,10 @@ fn context_declaration_identity(declaration: &TopLevelDecl) -> Option<String> {
         TopLevelDecl::Perform(value) => {
             return Some(format!("perform:{}:{}", value.role_name, value.target.spelling_key()));
         }
-        TopLevelDecl::OpenSibling(_) | TopLevelDecl::Import(_) => return None,
+        TopLevelDecl::Verb(_)
+        | TopLevelDecl::ExternalVerb(_)
+        | TopLevelDecl::OpenSibling(_)
+        | TopLevelDecl::Import(_) => return None,
     };
     Some(format!("{kind}:{name}"))
 }
@@ -80,26 +52,31 @@ fn context_declaration_identity(declaration: &TopLevelDecl) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::program_with_performance_context;
+    use crate::ast::TopLevelDecl;
     use crate::lexer::scan;
     use crate::parser::parse;
 
-    /// BUG-0195, REQ-MOD-0008
+    /// The verbs of the root are not the unit's, whether the unit has one of the same name or
+    /// not, and a method that a type of the root performs is declared without its body.
     ///
-    /// A root verb whose name the unit holds is left out, and so is the root verb
-    /// that calls it, which would otherwise be analyzed against the unit's verb.
+    /// REQ-MOD-0026, BUG-0195, REQ-MOD-0008
     #[test]
-    fn root_verbs_that_need_a_name_the_unit_holds_are_left_out() {
+    fn the_verbs_of_the_root_are_left_out() {
         let unit = parse(scan("verb make() -> Int { return 7; }\n").0).expect("unit parses");
         let root = parse(
-            scan("verb make() -> Int { return 3; }\nverb main() -> Int { return make(); }\nstruct Root { value: Int, }\n").0,
+            scan("verb make() -> Int { return 3; }\nverb main() -> Int { return make(); }\nstruct Root { value: Int, }\nperform Run for Root { verb run(abs self: Root) -> Int { return make(); } }\n").0,
         )
         .expect("root parses");
 
         let contextual = program_with_performance_context(&unit, &root);
 
-        assert_eq!(contextual.declarations.len(), 2);
+        assert_eq!(contextual.declarations.len(), 3);
         assert_eq!(contextual.declarations[0], unit.declarations[0]);
         assert_eq!(contextual.declarations[1], root.declarations[2]);
+        let TopLevelDecl::Perform(perform) = &contextual.declarations[2] else {
+            panic!("{:?}", contextual.declarations[2])
+        };
+        assert!(perform.module_import);
     }
 
     #[test]

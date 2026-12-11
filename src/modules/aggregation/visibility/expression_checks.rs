@@ -13,12 +13,31 @@ pub(super) struct VisibilityContext<'a> {
     /// The local namespace the importer binds for this module, so a
     /// qualified call `namespace::verb` is checked like an unqualified one.
     pub(super) namespace: Option<&'a str>,
-    /// The types and the constants the importer declares itself: an
+    /// The verbs, the types and the constants the importer declares itself: an
     /// unqualified name of one of them names that declaration, never a
     /// private one of the imported unit (BUG-0254).
+    pub(super) own_verbs: &'a HashSet<String>,
+    /// Whether the importer has a name from another module that it opens or
+    /// selects it from.
+    pub(super) offers: &'a dyn Fn(&str) -> bool,
     pub(super) own_types: &'a HashSet<String>,
     pub(super) own_constants: &'a HashSet<String>,
     pub(super) unit: &'a ModuleUnit,
+}
+
+impl VisibilityContext<'_> {
+    /// Whether the unqualified `name` is the importer's own: a declaration of its own, in `own`,
+    /// or, when a declaration of the imported unit that is `private` has the same name, one that
+    /// the importer opens from another module.
+    /// REQ-MOD-0026, REQ-MOD-0021
+    pub(super) fn is_own(
+        &self,
+        name: &str,
+        own: &HashSet<String>,
+        private: &HashSet<String>,
+    ) -> bool {
+        own.contains(name) || (private.contains(name) && (self.offers)(name))
+    }
 }
 
 pub(super) fn check_block(
@@ -100,7 +119,8 @@ fn check_expr_with_context(
         Expr::If { .. } => check_if_expression(expression, context)?,
         Expr::Identifier { name, span } => {
             let own = |name: &str| {
-                context.own_types.contains(name) || context.own_constants.contains(name)
+                context.is_own(name, context.own_types, context.private_types)
+                    || context.is_own(name, context.own_constants, context.private_constants)
             };
             if let Some(name) = super::imported_spelling(name, context.namespace, own) {
                 super::reject_private(
@@ -148,7 +168,7 @@ fn check_type_name(
     context: &VisibilityContext<'_>,
     span: crate::lexer::SourceSpan,
 ) -> Result<(), ModuleError> {
-    let own = |name: &str| context.own_types.contains(name);
+    let own = |name: &str| context.is_own(name, context.own_types, context.private_types);
     match super::imported_spelling(name, context.namespace, own) {
         Some(name) => super::check_type_name(
             name,
@@ -210,14 +230,19 @@ fn written_span(
     if inside { type_name.span } else { span }
 }
 
+/// REQ-MOD-0026: an unqualified call of a verb that the importer declares or opens names that
+/// one, never a private verb of the imported unit.
 fn check_call(expression: &Expr, context: &VisibilityContext<'_>) -> Result<(), ModuleError> {
     let Expr::Call { callee, generic_arguments, resolved_type, span, arguments } = expression
     else {
         unreachable!()
     };
     let verb = callee.split_once('[').map_or(callee.as_str(), |(verb, _)| verb);
-    let verb = unqualified(verb, context);
-    super::reject_private(verb, context.private_verbs, context.module_path, context.unit, *span)?;
+    let own = |name: &str| context.is_own(name, context.own_verbs, context.private_verbs);
+    if let Some(verb) = super::imported_spelling(verb, context.namespace, own) {
+        let (module_path, unit) = (context.module_path, context.unit);
+        super::reject_private(verb, context.private_verbs, module_path, unit, *span)?;
+    }
     for type_name in generic_arguments {
         check_type(type_name, context, written_span(type_name, *span))?;
     }

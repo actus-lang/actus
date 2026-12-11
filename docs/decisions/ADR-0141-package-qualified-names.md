@@ -245,6 +245,17 @@ owner).
   the one it resolves to. A verb of a module and a verb of the program itself
   coexist the same way. The stopgap REQ-MOD-0006 of ADR-0110 is retired by this
   rule.
+- [REQ-MOD-0026] A call names one verb, and it is resolved in the module that
+  writes it: an unqualified name is the verb that the module declares, opens or
+  selects, and a path is the verb of the module that it leads to. A verb of a
+  module that is imported as a namespace takes no part in an unqualified call,
+  and no other verb of the same name answers for one that is not there. The
+  signature of a verb names the types of the module that declares the verb,
+  whichever program reaches it.
+  (2026-12-10: the body of a verb of the program was also checked inside every
+  module that the program imports, where an unqualified call found the verb of
+  that module: `import { open a, m, }` with `a::go(x)` and `m::go(v)` made
+  `go(x: 3)` an `E1012`. Such programs are accepted.)
 - [REQ-MOD-0009] A C symbol has one meaning in a program. Two `extern "C"`
   declarations of one C symbol are one declaration only when their ownership
   roles, types and return type are identical; otherwise the program is rejected

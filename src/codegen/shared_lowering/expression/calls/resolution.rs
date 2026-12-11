@@ -5,7 +5,7 @@ use super::super::SharedExpressionProvider;
 
 /// The symbol a call names. A verb that this unit declares is the verb a bare name
 /// means, before any binding of a source name that another unit also gave a symbol
-/// (BUG-0195, REQ-MOD-0008).
+/// (BUG-0195, REQ-MOD-0008, REQ-MOD-0026).
 pub(super) fn callee_for(
     provider: &SharedExpressionProvider<'_>,
     callee: &str,
@@ -23,11 +23,6 @@ pub(super) fn callee_for(
         .external_symbols
         .get(callee)
         .cloned()
-        .or_else(|| {
-            callee
-                .rsplit_once("::")
-                .and_then(|(_, member)| provider.external_symbols.get(member).cloned())
-        })
         .or_else(|| {
             provider
                 .return_types

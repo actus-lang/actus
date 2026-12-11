@@ -1,10 +1,12 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 
 use crate::ast::{EnumPayload, GenericParam, Param, Program, ReturnType, TopLevelDecl, TypeName};
 use crate::lexer::SourceSpan;
 
+use super::super::super::resolver::ModuleResolver;
 use super::super::types::ModuleError;
-use super::super::unit::ModuleUnit;
+use super::super::unit::{ModuleUnit, load_module_unit_with_overlays};
 use super::expression_checks;
 
 pub(in crate::modules::aggregation) fn validate_import_visibility(
@@ -12,6 +14,8 @@ pub(in crate::modules::aggregation) fn validate_import_visibility(
     module_path: &str,
     namespace: Option<&str>,
     unit: &ModuleUnit,
+    resolver: &ModuleResolver,
+    overlays: &HashMap<PathBuf, String>,
 ) -> Result<(), ModuleError> {
     if program
         .declarations
@@ -25,14 +29,18 @@ pub(in crate::modules::aggregation) fn validate_import_visibility(
     // name does (`dynamic R` parameters, bounds, `perform R for T`).
     let private_types = private_names(unit, &["struct", "pack", "enum", "role"]);
     let private_constants = private_names(unit, &["const"]);
+    let own_verbs = own_names(program, &["verb"]);
     let own_types = own_names(program, &["struct", "pack", "enum", "role"]);
     let own_constants = own_names(program, &["const"]);
+    let offers = |name: &str| offers_name(program, module_path, name, resolver, overlays);
     let context = expression_checks::VisibilityContext {
         private_verbs: &private_verbs,
         private_types: &private_types,
         private_constants: &private_constants,
         module_path,
         namespace,
+        own_verbs: &own_verbs,
+        offers: &offers,
         own_types: &own_types,
         own_constants: &own_constants,
         unit,
@@ -124,7 +132,7 @@ fn check_imported_type(
     context: &expression_checks::VisibilityContext<'_>,
     span: SourceSpan,
 ) -> Result<(), ModuleError> {
-    let own = |name: &str| context.own_types.contains(name);
+    let own = |name: &str| context.is_own(name, context.own_types, context.private_types);
     match imported_spelling(name, context.namespace, own) {
         Some(name) => {
             reject_private(name, context.private_types, context.module_path, context.unit, span)
@@ -135,9 +143,9 @@ fn check_imported_type(
 
 /// The name of a declaration of the imported unit that `name` may spell: the
 /// member of `namespace::member`, or `name` itself unless it is unqualified
-/// and `own` says the importer declares it. An importer's own declaration
-/// wins over a private one of the imported unit with the same name, so it is
-/// never reported as private (BUG-0254).
+/// and `own` says the importer has it. A declaration of the importer, or one
+/// that it opens from another module, wins over a private one of the imported
+/// unit with the same name, so it is never reported as private (BUG-0254).
 /// REQ-MOD-0020, REQ-MOD-0021
 pub(super) fn imported_spelling<'a>(
     name: &'a str,
@@ -149,6 +157,25 @@ pub(super) fn imported_spelling<'a>(
         None if own(name) => None,
         _ => Some(name),
     }
+}
+
+/// Whether a module other than `module_path` that `program` opens, or selects `name` from, exports
+/// `name`.
+fn offers_name(
+    program: &Program,
+    module_path: &str,
+    name: &str,
+    resolver: &ModuleResolver,
+    overlays: &HashMap<PathBuf, String>,
+) -> bool {
+    program.declarations.iter().any(|declaration| {
+        let TopLevelDecl::Import(import) = declaration else { return false };
+        let brings = import.is_open || import.selected.iter().any(|selected| selected == name);
+        brings
+            && import.path != module_path
+            && load_module_unit_with_overlays(resolver, &import.path, overlays)
+                .is_ok_and(|unit| unit.exports().symbols.iter().any(|symbol| symbol.name == name))
+    })
 }
 
 /// The names of the importer's own declarations of the given kinds.

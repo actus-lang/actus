@@ -202,16 +202,10 @@ pub(super) fn remember_return_metadata(
     {
         provider.remember_aggregate_place(result);
     }
-    let metadata_key = callee
-        .rsplit_once("::")
-        .and_then(|(_, member)| {
-            provider.return_nominal_types.contains_key(member).then_some(member)
-        })
-        .unwrap_or(callee);
-    if let Some(Some(nominal_type)) = provider.return_nominal_types.get(metadata_key) {
+    if let Some(Some(nominal_type)) = provider.return_nominal_types.get(callee) {
         provider.remember_nominal_type(result, nominal_type.clone());
     }
-    if let Some(payload_types) = provider.return_payload_types.get(metadata_key) {
+    if let Some(payload_types) = provider.return_payload_types.get(callee) {
         for (discriminant, payload_type) in payload_types.iter().enumerate() {
             if let Some(payload_type) = payload_type {
                 provider.remember_enum_payload(result, discriminant as u32, *payload_type);
