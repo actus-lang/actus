@@ -68,6 +68,21 @@ pub(super) fn release_replaced_block(
     super::cleanup::release_heap_block(provider, old, span, instructions);
 }
 
+/// What the binding declared at `span` holds of `value`: a view holds the place
+/// that it observes, and any other binding holds a value in storage of its own.
+/// REQ-CG-0043
+pub(super) fn bound_value(
+    provider: &mut SharedExpressionProvider<'_>,
+    value: BackendValueId,
+    span: SourceSpan,
+    instructions: &mut Vec<BackendInstruction>,
+) -> Result<BackendValueId, BackendContractError> {
+    if provider.exits.is_some_and(|exits| exits.observes(span)) {
+        return Ok(value);
+    }
+    provider.materialize_aggregate_assignment(value, span, instructions)
+}
+
 /// The value a `return` of this verb hands to its caller: a large aggregate
 /// that the verb returns as an owner is in a heap block of its own, which the
 /// back end releases once it has copied the value into the caller's return

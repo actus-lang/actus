@@ -686,7 +686,8 @@ Only a read that yields a scalar (`pair().count`) released the value it read.
   `abs` binding holds it, and a statement that discards it releases it with the
   rest. What may be read is decided as for a value that a binding holds: an
   `erg` field leaves (REQ-OWN-0084), an element stays in its array
-  (REQ-OWN-0056), and a view gives nothing away (REQ-VIEW-0100).
+  (REQ-OWN-0056), and a view gives nothing away (REQ-VIEW-0100). An `abs`
+  binding holds what could leave, because its scope releases it.
 
 A branch of an `if` or a `case` that takes an owner out of such a value yields
 a fresh owner, so an `abs` binding whose other branches yield none is rejected

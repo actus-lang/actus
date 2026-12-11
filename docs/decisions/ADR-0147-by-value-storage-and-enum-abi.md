@@ -171,6 +171,10 @@ target support (ADR-0077).
 without a second storage, so handles return directly and aggregates through
 the caller's slot. No standard-library bridge returns a bare `Region`.
 
+2026-12-10, on REQ-FFI-0001: a C function that returns a view of an aggregate
+(`-> abs T`) returns no aggregate: it returns the address of the one that the
+view observes (REQ-CG-0043).
+
 2026-12-10, on REQ-CG-0022 and REQ-FFI-0001: a pointer in a value (a handle
 or a view) has the size and the alignment of a pointer of the target that
 the program is built for. The layouts used the pointer of the machine that the

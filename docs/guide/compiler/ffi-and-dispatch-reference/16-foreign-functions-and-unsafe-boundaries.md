@@ -39,6 +39,7 @@ C boundary depends on its type:
 | scalar (`Int`, `u8` to `u64`, `Bool`, floats) | returned directly |
 | handle (`Buffer`, `Region[T]`, `String`) | one pointer, returned directly |
 | `-> abs Buffer` view | the view's handle, returned directly |
+| `-> abs T` view of a struct, an enum, a pack or an array | one pointer, the address of the `T` it observes |
 | `Option[abs T]`, `Option[ins T]` | one pointer, null for `None` |
 | declared enum, `Option[T]`, `Result[T, E]`, array, pack, struct | written into the caller's slot; returns `void` |
 

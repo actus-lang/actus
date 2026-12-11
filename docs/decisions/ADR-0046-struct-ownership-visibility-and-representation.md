@@ -430,6 +430,8 @@ enum payload, with `E1160`. Such values are:
 - a buffer literal;
 - the owned result of a verb or a role method;
 - a struct literal or an enum constructor;
+- a field or an element read out of a value that nothing holds
+  (`make_pair().left`, REQ-CLEAN-0090);
 - any of these written with `ref`.
 
 An `if` or `case` value is rejected when any branch makes a fresh owner, and

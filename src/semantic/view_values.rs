@@ -9,6 +9,7 @@ use crate::lexer::SourceSpan;
 
 use super::analyzer::Analyzer;
 use super::errors::{BranchConstruct, FreshViewOwner, SemanticError, SemanticErrorKind};
+use super::ownership::path_prefix;
 
 impl Analyzer {
     /// REQ-VIEW-0091, REQ-VIEW-0059, REQ-VIEW-0094: the value of `expression` is an `abs` view,
@@ -128,23 +129,23 @@ impl Analyzer {
         initializer: &Expr,
         binding_index: usize,
     ) -> Result<(), SemanticError> {
-        if *role != Role::Abs
-            || !self
-                .binding_type_names
-                .get(&binding_index)
-                .is_some_and(|type_name| self.type_holds_resource(type_name))
-        {
+        if *role != Role::Abs {
             return Ok(());
         }
         let value = borrowed_value(initializer);
         let mut arms = Vec::new();
         branch_arms(value, None, &mut arms);
-        let fresh = arms.iter().filter(|(value, block)| {
-            self.arm_makes_fresh_owner(value, *block)
-                || self.takes_from_temporary(borrowed_value(value))
-        });
-        let fresh = fresh.count();
+        let fresh =
+            arms.iter().filter(|(value, block)| self.arm_makes_fresh_owner(value, *block)).count();
         if fresh == 0 {
+            self.record_observing_binding(binding_index);
+            return Ok(());
+        }
+        let holds_resource = self
+            .binding_type_names
+            .get(&binding_index)
+            .is_some_and(|type_name| self.type_holds_resource(type_name));
+        if !holds_resource {
             return Ok(());
         }
         if fresh < arms.len() {
@@ -155,10 +156,23 @@ impl Analyzer {
             let kind = SemanticErrorKind::HeldBranchMismatch { name: name.to_owned(), construct };
             return Err(SemanticError { kind, span: crate::parser::expression_span(value) });
         }
+        for (value, _) in arms {
+            self.reject_held_part(borrowed_value(value))?;
+        }
         if let Some(frame) = self.scopes.last_mut() {
             frame.held_values.push(binding_index);
         }
         Ok(())
+    }
+
+    /// REQ-CG-0043: the binding `binding_index` observes a place of another owner, so code
+    /// generation gives it the place and no storage of its own.
+    fn record_observing_binding(&mut self, binding_index: usize) {
+        let declared_at = self.model.bindings[binding_index].span;
+        let start = self.model.verb_cleanups.last().map_or(0, |record| record.observing.start);
+        if !self.model.observing_bindings[start..].contains(&declared_at) {
+            self.model.observing_bindings.push(declared_at);
+        }
     }
 }
 
@@ -198,11 +212,14 @@ impl Analyzer {
     }
 
     /// REQ-VIEW-0098, REQ-CLEAN-0082, BUG-0216: whether the value of one arm makes a fresh owner:
-    /// the value makes one (`makes_fresh_owner`), or it names an `erg` or `dat` owner that the
+    /// the value makes one (`makes_fresh_owner`), it reads one out of a value that nothing holds
+    /// (REQ-CLEAN-0090), or it names an `erg` or `dat` owner that the
     /// arm's `block` declares, which leaves the branch only as its value. An `abs` binding and an
     /// `abs` field judge their value by this one definition.
     fn arm_makes_fresh_owner(&self, value: &Expr, block: Option<&Block>) -> bool {
-        self.makes_fresh_owner(value) || block.is_some_and(|block| owner_made_in(block, value))
+        self.makes_fresh_owner(value)
+            || self.reads_fresh_value(borrowed_value(value))
+            || block.is_some_and(|block| owner_made_in(block, value))
     }
 
     /// REQ-VIEW-0098: whether `value` makes a fresh owner: a buffer literal, a fresh owned value
@@ -271,6 +288,7 @@ fn describe_fresh(value: &Expr) -> String {
         Expr::StructLit { name, .. } => format!("the `{name}` literal"),
         Expr::Constructor { variant, .. } => format!("the constructor `{variant}`"),
         Expr::Call { callee, .. } => format!("the call to `{callee}`"),
+        Expr::FieldAccess { .. } | Expr::Index { .. } => format!("`{}`", path_prefix(value)),
         _ => "this value".to_owned(),
     }
 }

@@ -106,6 +106,7 @@ pub(crate) struct VerbExits {
     places: Vec<(SourceSpan, PlaceRelease)>,
     temporaries: Vec<(SourceSpan, SourceSpan, PlaceRelease)>,
     taken_fields: Vec<SourceSpan>,
+    observing_bindings: Vec<SourceSpan>,
 }
 
 impl VerbExits {
@@ -151,6 +152,11 @@ impl VerbExits {
     /// before it stores the new value.
     pub(crate) fn place_replacement(&self, span: SourceSpan) -> Option<&PlaceRelease> {
         self.places.iter().find(|(at, _)| *at == span).map(|(_, place)| place)
+    }
+
+    /// Whether the binding declared at `span` observes a place of another owner (REQ-CG-0043).
+    pub(crate) fn observes(&self, span: SourceSpan) -> bool {
+        self.observing_bindings.contains(&span)
     }
 
     /// The release of the temporary produced by the expression at `span`.
@@ -213,6 +219,7 @@ impl CleanupSchedule {
                 temporaries: resolver
                     .temporaries(&model.temporary_releases[record.temporaries.clone()])?,
                 taken_fields: taken_fields(&model.temporary_releases[record.temporaries.clone()]),
+                observing_bindings: model.observing_bindings[record.observing.clone()].to_vec(),
             };
             verbs.push((record.name.clone(), record.span, exits));
         }

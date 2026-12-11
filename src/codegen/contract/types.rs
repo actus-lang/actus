@@ -140,8 +140,15 @@ impl BackendPassingMode {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum BackendReturnMode {
     Direct,
-    DirectAggregate { abi: BackendDirectAggregateAbi },
-    ReturnSlot { layout: BackendLayout },
+    DirectAggregate {
+        abi: BackendDirectAggregateAbi,
+    },
+    ReturnSlot {
+        layout: BackendLayout,
+    },
+    /// The address of the place that a view of an aggregate observes
+    /// (REQ-CG-0043).
+    View,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -343,6 +350,10 @@ fn validate_return(return_value: &BackendReturn) -> Result<(), BackendContractEr
                 _ => return Err(BackendContractError::ReturnSlotTypeMismatch),
             }
         }
+        BackendReturnMode::View => match return_value.ty {
+            BackendValueType::Aggregate { .. } | BackendValueType::Enum { .. } => {}
+            _ => return Err(BackendContractError::ViewReturnTypeMismatch),
+        },
     }
     Ok(())
 }

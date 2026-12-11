@@ -23,6 +23,7 @@ pub enum BackendContractError {
     InvalidCleanupPlan,
     InvalidCleanupOperand,
     ReturnSlotTypeMismatch,
+    ViewReturnTypeMismatch,
     InvalidCallSymbol,
     InvalidDynamicInstruction,
     RolePassingMismatch,
@@ -131,6 +132,9 @@ fn simple_message(error: &BackendContractError) -> Option<&'static str> {
         }
         BackendContractError::ReturnSlotTypeMismatch => {
             "backend return slot must match an aggregate return type"
+        }
+        BackendContractError::ViewReturnTypeMismatch => {
+            "a view that a verb returns as an address must be one of an aggregate"
         }
         BackendContractError::InvalidCleanupOperand => {
             "runtime cleanup requires an explicit lowered value operand"

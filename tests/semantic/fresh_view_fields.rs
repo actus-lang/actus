@@ -13,6 +13,9 @@ enum Slot { Kept(abs Buffer), Empty, } enum Named { Kept { b: abs Buffer }, Empt
 struct Factory { size: Int, } \
 role Maker { verb produce(abs self: Self) -> Buffer; } \
 perform Maker for Factory { verb produce(abs self: Factory) -> Buffer { return Buffer[2]; } } \
+struct Row { erg slots: Array[Buffer, 2], count: Int, v: Own, } \
+verb row() -> Row { return Row { slots: Array[Buffer, 2](), count: 1, v: made(), }; } \
+verb made() -> Own { return Own { b: make(), }; } \
 verb make() -> Buffer { return Buffer[3]; } \
 verb make_result() -> Result[Buffer, Int] { return Ok(Buffer[2]); } \
 verb measure(dat held: Held) -> Int { return buffer_length(buffer: abs held.b); } ";
@@ -66,6 +69,13 @@ fn a_value_that_makes_a_fresh_owner_is_rejected_in_an_abs_field() {
             "erg outer = OuterOwn { h: Own { b: make(), }, };",
             "the `abs` field `h` of `OuterOwn`",
             "the `Own` literal",
+        ),
+        ("field of a call result", "erg held = Held { b: made().b, };", field_b, "`made().b`"),
+        (
+            "element of a call result",
+            "erg held = Held { b: ref row().slots[1], };",
+            field_b,
+            "`row().slots[1]`",
         ),
         (
             "generic field",
@@ -191,4 +201,29 @@ fn a_returned_holder_of_a_fresh_owner_keeps_the_escaping_view_error() {
     )
     .expect_err("a holder of a fresh owner inside a returned value");
     assert!(matches!(error.kind, SemanticErrorKind::FreshOwnerInViewField(_)), "{error:?}");
+}
+
+/// An `abs` binding holds what could leave the value that nothing holds: an `erg` field, and
+/// neither an element nor a value field. Nothing would release what it observed otherwise.
+///
+/// REQ-CLEAN-0090, REQ-CLEAN-0082
+#[test]
+fn an_abs_binding_holds_only_a_field_that_can_leave() {
+    for body in [
+        "abs b = ref made().b; println(int: buffer_length(buffer: abs b));",
+        "abs s = ref row().slots; println(int: buffer_length(buffer: abs s[0]));",
+        "abs number = ref row().count; println(int: number);",
+    ] {
+        analyze_body(body).unwrap_or_else(|error| panic!("{body}: {error:?}"));
+    }
+    let element = analyze_body("abs b = ref row().slots[1];").expect_err("an element").kind;
+    assert!(
+        matches!(&element, SemanticErrorKind::MoveOutOfElement(path, _) if path == "row().slots[1]"),
+        "{element:?}"
+    );
+    let arm = "abs b = ref if c { make() } else { row().slots[1] };";
+    let arm = analyze_body(arm).expect_err("an element in an arm").kind;
+    assert!(matches!(arm, SemanticErrorKind::MoveOutOfElement(..)), "{arm:?}");
+    let value = analyze_body("abs v = ref row().v;").expect_err("a value field").kind;
+    assert!(matches!(value, SemanticErrorKind::MoveOutOfValueField(_)), "{value:?}");
 }

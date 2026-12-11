@@ -98,6 +98,9 @@ pub(super) fn signature(
                 signature.returns.push(AbiParam::new(ty));
             }
         }
+        crate::codegen::BackendReturnMode::View => {
+            signature.returns.push(AbiParam::new(module.isa().pointer_type()));
+        }
         crate::codegen::BackendReturnMode::ReturnSlot { layout } => {
             check_return_slot_type(return_value, *layout)?;
             signature.params.insert(0, AbiParam::new(module.isa().pointer_type()));

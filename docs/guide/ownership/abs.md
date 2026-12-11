@@ -99,8 +99,10 @@ verb main() {
   scope of its own that could own a fresh buffer, because the holder can be
   handed on. A fresh buffer as its value is rejected with `E1160`; bind the
   buffer to an `erg` binding first and let the field observe it.
-- The native form of a view is a header in the frame of whoever holds it; a
-  verb that returns `-> abs Buffer` fills a header that its caller provides,
+- A view of a struct, an enum, a pack or an array is the place it observes: it
+  copies nothing, whatever the size of the value is.
+- The native form of a view of a buffer is a header in the frame of whoever
+  holds it; a verb that returns `-> abs Buffer` fills a header that its caller provides,
   so a view never allocates. A view outside its buffer traps when it is made,
   with the message of `buffer[i]` outside the length.
 

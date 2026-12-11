@@ -400,3 +400,22 @@ one that names an owner is rejected with the `E1061` of branches that disagree
 (REQ-VIEW-0094), now with the message about the binding and not about `p`.
 Newly accepted: an `abs` binding and an `abs` field of a conditional whose arms
 name owners.
+
+## 2026-12-10: a view of any value is the place it observes
+
+The native form of a view was decided for a `Buffer` only (REQ-CG-0021). A
+view of a struct, an enum, a pack or an array was copied: a verb declared
+`-> abs T` copied the `T` into a slot of its caller, and an `abs` binding of a
+field, an element or such a result copied it again, into the frame or, from
+64 KiB on, into a heap block that nothing released. A participant that is
+`abs` only observes: no action makes a second value, so there is none to keep
+and none to release.
+
+- [REQ-CG-0043] A view of a struct, an enum, a pack or an array is the address
+  of the place that it observes, at any size: an `abs` binding keeps the
+  address and no copy, and a verb, a role method or an `extern "C"` function
+  declared `-> abs T` returns it. An `abs` binding that holds a fresh value
+  (REQ-CLEAN-0082) keeps that value in storage of its own.
+
+The participant that a view observes is frozen while the view lives
+(ADR-0046, REQ-VIEW-0102), so the place outlives the view.

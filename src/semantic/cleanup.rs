@@ -74,6 +74,8 @@ pub struct VerbCleanup {
     pub places: std::ops::Range<usize>,
     /// Temporaries that no binding receives, in `temporary_releases`.
     pub temporaries: std::ops::Range<usize>,
+    /// The `abs` bindings that observe a place, in `observing_bindings`.
+    pub observing: std::ops::Range<usize>,
 }
 
 /// A value that an expression produces and no binding receives (ADR-0125,
@@ -259,6 +261,7 @@ impl Analyzer {
             revivals: model.reviving_assignments.len()..model.reviving_assignments.len(),
             places: model.place_replacements.len()..model.place_replacements.len(),
             temporaries: model.temporary_releases.len()..model.temporary_releases.len(),
+            observing: model.observing_bindings.len()..model.observing_bindings.len(),
         };
         self.model.verb_cleanups.push(record);
     }
@@ -285,6 +288,7 @@ impl Analyzer {
             record.places.end = places;
             record.temporaries.end = temporaries;
             record.revivals.end = revivals;
+            record.observing.end = self.model.observing_bindings.len();
         }
     }
 

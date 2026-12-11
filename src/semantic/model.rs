@@ -232,6 +232,9 @@ pub struct SemanticModel {
     /// Values that no binding receives, released after the expression that
     /// last reads them (ADR-0125).
     pub temporary_releases: Vec<super::cleanup::TemporaryRelease>,
+    /// The `abs` bindings that observe a place of another owner, by the span of
+    /// their declarations (ADR-0146).
+    pub observing_bindings: Vec<crate::lexer::SourceSpan>,
     /// Where the exit lists of each analysed verb body lie (ADR-0125).
     pub verb_cleanups: Vec<super::cleanup::VerbCleanup>,
     pub return_unwind_plans: Vec<super::cleanup::UnwindPlan>,

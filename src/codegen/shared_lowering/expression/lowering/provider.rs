@@ -213,7 +213,7 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
         instructions: &mut Vec<BackendInstruction>,
     ) -> Result<(), BackendContractError> {
         let value = state::coerce_owner_value(self, value, declared_type, span, instructions)?;
-        let value = self.materialize_aggregate_assignment(value, span, instructions)?;
+        let value = heap_blocks::bound_value(self, value, span, instructions)?;
         if let Some(declared_type) = self.nominal_type(value).cloned()
             && self.layouts.layout_for(&declared_type).is_some()
         {
