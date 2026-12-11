@@ -11,6 +11,14 @@ pub enum RoleMethodError {
         role: String,
         method: String,
     },
+    /// REQ-TYPE-0032 (`E1059`): the receiver of a performed method is written with another type
+    /// than `target`, the one that the `perform` is for; `found` is the type written.
+    PerformedReceiver {
+        role: String,
+        method: String,
+        target: String,
+        found: String,
+    },
     EffectMismatch {
         role: String,
         method: String,

@@ -349,9 +349,9 @@ fn role_semantic_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
         SemanticErrorKind::DuplicatePerformance(_) => DiagnosticCode::DUPLICATE_PERFORMANCE,
         SemanticErrorKind::DuplicateRoleMethod { .. } => DiagnosticCode::DUPLICATE_ROLE_METHOD,
         SemanticErrorKind::MissingRoleMethod { .. } => DiagnosticCode::MISSING_ROLE_METHOD,
-        SemanticErrorKind::RoleMethod(RoleMethodError::Mismatch { .. }) => {
-            DiagnosticCode::ROLE_METHOD_MISMATCH
-        }
+        SemanticErrorKind::RoleMethod(
+            RoleMethodError::Mismatch { .. } | RoleMethodError::PerformedReceiver { .. },
+        ) => DiagnosticCode::ROLE_METHOD_MISMATCH,
         SemanticErrorKind::RoleMethod(RoleMethodError::EffectMismatch { .. }) => {
             DiagnosticCode::ROLE_METHOD_EFFECT_MISMATCH
         }

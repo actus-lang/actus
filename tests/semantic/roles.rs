@@ -400,3 +400,37 @@ fn role_inference_changes_with_the_signature_the_binding_role_and_the_expression
         assert_eq!(found, expected, "{label}");
     }
 }
+
+/// REQ-TYPE-0032
+#[test]
+fn the_receiver_of_a_performed_method_is_the_type_of_the_perform() {
+    let program = |performed: &str| {
+        format!(
+            "struct File {{ value: Int, }} struct Row[T] {{ value: T, }} \
+             role Writer {{ verb write(abs self: Self) -> Int; }} {performed} \
+             verb main() -> Int {{ return 0; }}"
+        )
+    };
+    let write = |target: &str, receiver: &str| {
+        program(&format!(
+            "perform Writer for {target} {{ verb write(abs self: {receiver}) -> Int {{ return 1; }} }}"
+        ))
+    };
+    let end = |target: &str, receiver: &str| {
+        program(&format!("perform Drop for {target} {{ verb drop(ins self: {receiver}) {{ }} }}"))
+    };
+    for (target, receiver) in
+        [("File", "Self"), ("File", "Row[Int]"), ("Row[Int]", "Row[u8]"), ("Row[Int]", "Self")]
+    {
+        for source in [write(target, receiver), end(target, receiver)] {
+            let error = analyze_source(&source).expect_err(&source);
+            assert!(
+                matches!(&error.kind, SemanticErrorKind::RoleMethod(RoleMethodError::PerformedReceiver { target: expected, found, .. }) if expected == target && found == receiver),
+                "{source}: {error:?}"
+            );
+        }
+        for source in [write(target, target), end(target, target)] {
+            analyze_source(&source).expect("the type of the perform is accepted");
+        }
+    }
+}

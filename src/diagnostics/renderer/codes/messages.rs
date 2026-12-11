@@ -256,6 +256,17 @@ fn role_contract_message(kind: &SemanticErrorKind) -> Option<String> {
         SemanticErrorKind::RoleMethod(RoleMethodError::DeterministicMismatch { role, method }) => {
             format!("role method `{role}::{method}` must preserve its deterministic contract")
         }
+        SemanticErrorKind::RoleMethod(RoleMethodError::PerformedReceiver {
+            role,
+            method,
+            target,
+            found,
+        }) => {
+            format!(
+                "the receiver of method `{method}` is written `self: {found}`, and `{role}` is \
+                 performed for `{target}` here: write `self: {target}`"
+            )
+        }
         SemanticErrorKind::RoleMethod(RoleMethodError::ConcreteReceiver {
             role,
             method,
