@@ -7,6 +7,7 @@ use crate::semantic::OwnershipCause;
 use super::super::conditional_origins::ConditionalOrigin;
 use super::super::model::SemanticModel;
 use super::super::origins::Origin;
+use super::super::program_facts::ForeignViewCheck;
 use super::super::view_values::ArmValue;
 
 pub(crate) struct ScopeFrame {
@@ -32,6 +33,9 @@ pub(crate) type ExpressionCacheKey = (usize, usize, usize);
 
 #[derive(Default)]
 pub(crate) struct Analyzer {
+    /// Whether the program was accepted before, and this is the analysis of it for its
+    /// lowering, with the instances of its generic verbs in their place.
+    pub(crate) accepted: bool,
     pub(crate) model: SemanticModel,
     pub(crate) scopes: Vec<ScopeFrame>,
     pub(crate) next_borrow_id: usize,
@@ -67,10 +71,13 @@ pub(crate) struct Analyzer {
     pub(crate) ownership_change_spans: HashMap<usize, SourceSpan>,
     pub(crate) current_return_type: Option<BuiltinType>,
     pub(crate) current_return_type_name: Option<crate::ast::TypeName>,
-    pub(crate) current_return_is_builtin_result: bool,
     pub(crate) current_return_access: Option<ReturnAccess>,
     /// The `abs` parameters that a view returned by the verb may observe.
     pub(crate) view_sources: Vec<usize>,
+    /// What is rejected when a call gives a foreign view, by the body it stands in
+    /// (REQ-VIEW-0116).
+    pub(crate) foreign_view_checks:
+        std::cell::RefCell<Vec<(crate::semantic::VerbBody, ForeignViewCheck)>>,
     /// What each `abs` binding observes (REQ-VIEW-0102).
     pub(crate) binding_origins: HashMap<usize, Origin>,
     /// What the views observe that the value of a binding holds, on the path that is analysed,

@@ -170,3 +170,26 @@ fn a_realtime_role_method_that_calls_the_method_of_another_type_is_accepted() {
          verb main() -> Int { return 0; }";
     assert_eq!(diagnostic(source), accepted());
 }
+
+/// Forty verbs, each of which calls the next one twice, have more paths of calls than can be
+/// walked one by one; each verb is followed once.
+///
+/// REQ-EFF-0004
+#[test]
+fn the_calls_of_a_verb_are_followed_once() {
+    for contract in ["bounded(max_call_depth: DEPTHu32)", "stack_limit(bytes: 65536u32)"] {
+        let meta = |index: usize| contract.replace("DEPTH", &(50 - index).to_string());
+        let verbs = (0..40)
+            .map(|index| {
+                let next = index + 1;
+                format!(
+                    "meta {} verb v{index}() -> Int {{ return v{next}() + v{next}(); }} ",
+                    meta(index)
+                )
+            })
+            .collect::<String>();
+        let last = format!("meta {} verb v40() -> Int {{ return 1; }} ", meta(40));
+        let main = "verb main() -> Int { return 0; }";
+        assert_eq!(diagnostic(&format!("{verbs}{last}{main}")), accepted(), "{contract}");
+    }
+}

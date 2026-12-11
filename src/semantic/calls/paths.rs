@@ -36,8 +36,11 @@ pub(super) fn paths_overlap(left: &str, right: &str) -> bool {
 
 impl Analyzer {
     /// The signature a call spelling names, resolving an import namespace
-    /// such as `cli::print_help` the same way call analysis does.
+    /// such as `cli::print_help` the same way call analysis does. The type arguments that the
+    /// call writes (`id[Int]`) are no part of the name.
+    /// REQ-TYPE-0047
     pub(in crate::semantic) fn call_signature_name(&self, callee: &str) -> Option<String> {
+        let callee = callee.split_once('[').map_or(callee, |(verb, _)| verb);
         if self.signatures.contains_key(callee) {
             return Some(callee.to_owned());
         }

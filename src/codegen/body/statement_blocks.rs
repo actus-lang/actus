@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 
 use super::case::nested::normalize_block;
-use super::contract::terminates;
+use super::contract::{statement_span, terminates};
 use super::loops::carried::collect_statement_assignment_names;
 use super::{
     BackendBlock, BackendBlockId, BackendBlockParameter, BackendContractError,
@@ -133,6 +133,12 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
             }
             if !self.lower_structured_statement(open, statement)? {
                 self.lower_statement(statement, open.instructions())?;
+            }
+            if statement.always_leaves() && !open.is_left() {
+                // The block that the arms of the statement would go on in, which none reaches.
+                let reason = "a path that leaves goes on".to_owned();
+                let trap = BackendInstruction::Trap { reason, span: statement_span(statement) };
+                open.instructions().push(trap);
             }
             if open.is_left() {
                 break;

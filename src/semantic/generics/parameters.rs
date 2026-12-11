@@ -30,6 +30,15 @@ impl Analyzer {
         self.const_generic_scopes.iter().rev().any(|scope| scope.contains(name))
     }
 
+    /// How a message names the type `type_name` of a participant, which may be a dynamic object.
+    pub(super) fn participant_name(&self, type_name: &TypeName) -> String {
+        let name = super::analyzer::canonical_type_name(type_name);
+        match self.role_types.contains_key(&type_name.name) {
+            true => format!("dynamic {name}"),
+            false => name,
+        }
+    }
+
     pub(super) fn contains_generic_parameter(&self, type_name: &TypeName) -> bool {
         self.is_generic_parameter(&type_name.name)
             || type_name.arguments.iter().any(|argument| self.contains_generic_parameter(argument))

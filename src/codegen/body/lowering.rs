@@ -38,28 +38,25 @@ pub fn lower_verb_body_with_expressions(
     let entry = BackendBlockId(0);
     let entry_block = lowering.lower_block(entry, &verb.body, None)?;
     lowering.blocks.insert(0, entry_block);
-    Ok(order_blocks(lowering.blocks, entry))
+    Ok(reached_blocks(lowering.blocks, entry))
 }
 
-/// The blocks from the entry on, each before its successors that no earlier
-/// block leads to; the blocks that no path reaches come last.
-fn order_blocks(blocks: Vec<BackendBlock>, entry: BackendBlockId) -> Vec<BackendBlock> {
-    let ids = blocks.iter().map(|block| block.id).collect::<Vec<_>>();
+/// The blocks that a path from the entry reaches, each before its successors
+/// that no earlier block leads to.
+fn reached_blocks(blocks: Vec<BackendBlock>, entry: BackendBlockId) -> Vec<BackendBlock> {
     let mut waiting = blocks.into_iter().map(|block| (block.id, block)).collect::<BTreeMap<_, _>>();
-    let mut ordered = Vec::with_capacity(ids.len());
-    for start in std::iter::once(entry).chain(ids) {
-        let mut next = vec![start];
-        while let Some(id) = next.pop() {
-            let Some(block) = waiting.remove(&id) else { continue };
-            match block.instructions.last() {
-                Some(BackendInstruction::Branch { then_block, else_block, .. }) => {
-                    next.extend([*else_block, *then_block]);
-                }
-                Some(BackendInstruction::Jump { target, .. }) => next.push(*target),
-                _ => {}
+    let mut ordered = Vec::with_capacity(waiting.len());
+    let mut next = vec![entry];
+    while let Some(id) = next.pop() {
+        let Some(block) = waiting.remove(&id) else { continue };
+        match block.instructions.last() {
+            Some(BackendInstruction::Branch { then_block, else_block, .. }) => {
+                next.extend([*else_block, *then_block]);
             }
-            ordered.push(block);
+            Some(BackendInstruction::Jump { target, .. }) => next.push(*target),
+            _ => {}
         }
+        ordered.push(block);
     }
     ordered
 }

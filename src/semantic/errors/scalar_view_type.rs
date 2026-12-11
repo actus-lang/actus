@@ -6,6 +6,8 @@
 /// passed by value where the payload is a pointer.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ScalarViewTypeError {
+    /// A scalar that a dynamic object is to stand for.
+    DynamicObject { type_name: String },
     /// `abs <scalar>` written as a type argument or an enum payload type.
     Argument { type_name: String },
     /// A generic declaration holds `abs <parameter>` and the instantiation

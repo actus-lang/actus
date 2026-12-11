@@ -63,6 +63,13 @@ that two different constants with the same short name cannot silently shadow
 one another. Public short-name lookup may remain the language-level contract,
 but native lowering must never guess between multiple origins.
 
+[REQ-MOD-0030] The name of a constant means the constant in the whole unit that
+declares or opens it, its directories included, and the name of a constant
+parameter means it in its whole declaration, where it stands before a constant
+of that name. A binding, a parameter of the verb included, with the name of one
+of them is rejected with `E1002`. The binding was accepted, and every read of
+it gave the constant.
+
 ## Semantic and native parity
 
 The same exported namespace must govern strict checking, test compilation,

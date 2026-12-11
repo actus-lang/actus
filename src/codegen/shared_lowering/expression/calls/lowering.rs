@@ -165,8 +165,7 @@ fn expression_arguments(expression: &Expr) -> &[crate::ast::Argument] {
 }
 
 fn is_scalar_copy_intrinsic(provider: &SharedExpressionProvider<'_>, callee: &str) -> bool {
-    (callee == "copy" || callee.starts_with("copy__"))
-        && !provider.return_types.contains_key(callee)
+    callee == "copy" && !provider.return_types.contains_key(callee)
 }
 
 /// REQ-COPY-0016: the copy is a value of its own on every back end.

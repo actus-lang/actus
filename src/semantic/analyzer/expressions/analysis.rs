@@ -470,8 +470,8 @@ impl Analyzer {
 
 pub(crate) fn case_branch_type(analyzer: &Analyzer, body: &CaseBody) -> Option<String> {
     match body {
+        body if body.always_leaves() => None,
         CaseBody::Expression(expression) => analyzer.expression_type_name(expression),
-        CaseBody::Block(block) if block.always_leaves() => None,
         CaseBody::Block(block) => block_tail_type(analyzer, block),
     }
 }

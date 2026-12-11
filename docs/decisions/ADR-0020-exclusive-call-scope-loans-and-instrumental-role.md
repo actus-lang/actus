@@ -224,7 +224,22 @@ reverse order, `f(part: ins p.a, whole: abs p)`, and a write to `p.a` (or to the
 whole `p` while `p.a` is lent) in another argument of the lending call were
 accepted. The whole binding now overlaps every field path of it in both
 checks; the rules themselves are unchanged. Two different fields still do not
-overlap, and a place reached through an element is compared as before.
+overlap.
+
+### 2026-12-11: an element is a part of its array
+
+A place that is reached through an element was compared with other such places
+alone, so `f(rows: ins p.rows, one: abs p.rows[0])` lent the array and observed
+an element of it in one action, and the element could end while it was observed.
+Of three arguments that name one participant only two were compared, so
+`f(x: ins p.a, y: abs p.b, z: abs p.a)` was accepted. An element is a part of the
+field that holds its array, and every two arguments of a call are compared: the
+rules themselves (REQ-VIEW-0053, REQ-VIEW-0046, REQ-VIEW-0097) are unchanged. Which
+element an index names is not known, so two elements of one array overlap, and
+elements of two arrays do not.
+
+A scalar that an `abs` argument names is read as a value before the action starts
+(ADR-0126). It is no participant, so it overlaps no loan: `f(p: ins p, n: p.n)`.
 
 ## Consequences
 

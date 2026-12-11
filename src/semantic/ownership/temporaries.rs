@@ -271,6 +271,15 @@ impl Analyzer {
         }
     }
 
+    /// The views that the temporaries of `value` hold are received, so they do not end with them.
+    /// REQ-VIEW-0099, REQ-VIEW-0115
+    pub(in crate::semantic) fn keep_temporary_views(&mut self, value: &Expr) {
+        let sources = self.views_in(value).bindings();
+        let owners = &self.borrow_owner_indices;
+        self.temporary_view_borrows
+            .retain(|id| !owners.get(id).is_some_and(|owner| sources.contains(owner)));
+    }
+
     fn release_temporary_borrow(&mut self, borrow_id: usize, span: SourceSpan) {
         if !self.active_borrow_ids.remove(&borrow_id) {
             return;

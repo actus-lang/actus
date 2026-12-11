@@ -920,6 +920,23 @@ by a drop contract.
   `w.p = renew(p: abs w.q);`, and a view that is stored in a part which owns
   nothing. Such a view of one part in another freezes the participant for as long
   as it lives.
+- [REQ-VIEW-0116] The type of a view tells what it can observe: a verb of Actus
+  hands out a view of a value of that type, which a participant of the call owns
+  or observes. A C function is not bound by that: `unsafe extern "C" verb
+  bytes(abs s: Array[u8, 4]) -> abs Buffer;` gives a view of the bytes of `s`. So a
+  view that a C function gives, or a verb none of whose participants has a part of
+  the type of the view, is taken for one of any place of what the call observes,
+  in REQ-VIEW-0104 and REQ-VIEW-0114. A verb that gives a view and calls such a
+  verb may hand its view on, so it gives one too, as a verb or as the method of a
+  role, in the module that declares it and in every other. What a call takes is
+  the declaration that it resolves to, whatever its name is.
+
+- [REQ-VIEW-0115] A generic verb does not know whether a value of its type
+  parameter holds a view. It may return what it was handed, or put it into a
+  participant that it was lent, and the call that gives the type parameter a type
+  that holds a view takes it so: the result, and every participant lent with `ins`
+  whose type names the type parameter, hold the views of the arguments that were
+  handed over or lent for it.
 
 A participant that was handed over with `dat` or `erg` may hold views. The caller
 knows what they observe, and hands them over with the participant, so a verb

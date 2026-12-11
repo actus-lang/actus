@@ -2,6 +2,10 @@ use super::*;
 use crate::codegen::shared_lowering::aggregate_assignment::assign_aggregate_loan;
 
 impl BackendExpressionProvider for SharedExpressionProvider<'_> {
+    fn never_acts(&self, verb: &crate::ast::VerbDecl) -> Option<String> {
+        self.dispatch.unperformed_role(&verb.params)
+    }
+
     fn lower_unit_call(
         &mut self,
         callee: &str,

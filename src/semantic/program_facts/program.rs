@@ -11,7 +11,8 @@ use crate::semantic::errors::SemanticError;
 use super::unit_facts::{Body, BodyId, Call, Callee, TypeShape, UnitFacts, identity_key};
 
 /// Runs the checks that read the `units` of a program together.
-/// REQ-TYPE-0037, REQ-TYPE-0038, REQ-VIEW-0016, REQ-CLEAN-0086
+/// REQ-TYPE-0037, REQ-TYPE-0038, REQ-TYPE-0048, REQ-VIEW-0016, REQ-VIEW-0116,
+/// REQ-CLEAN-0086
 pub(crate) fn check_program<'a>(
     units: impl IntoIterator<Item = &'a UnitFacts>,
 ) -> Result<(), SemanticError> {
@@ -19,8 +20,10 @@ pub(crate) fn check_program<'a>(
     let program = ProgramFacts::of(&units);
     program.reject_endless_instances()?;
     program.reject_scalar_views()?;
+    program.reject_unsized_elements()?;
     program.reject_oversized_values()?;
-    program.reject_reentered_drop_contracts()
+    program.reject_reentered_drop_contracts()?;
+    program.reject_foreign_views()
 }
 
 /// A body of the program, by the unit that defines it and its place there.
@@ -206,6 +209,13 @@ impl<'a> ProgramFacts<'a> {
         &self.units[place.unit].bodies[place.body]
     }
 
+    /// Every body of the program, in the order of its units.
+    pub(super) fn places(&self) -> impl Iterator<Item = BodyPlace> {
+        self.units.iter().enumerate().flat_map(|(unit, facts)| {
+            (0..facts.bodies.len()).map(move |body| BodyPlace { unit, body })
+        })
+    }
+
     /// The bodies that `frame` calls. A method of a role is every performance
     /// of it the call can take: that of one type, or that of every type.
     pub(super) fn calls(&self, frame: &Frame) -> Vec<Step> {
@@ -213,7 +223,7 @@ impl<'a> ProgramFacts<'a> {
         calls.iter().flat_map(|call| self.call_steps(frame, call)).collect()
     }
 
-    fn call_steps(&self, frame: &Frame, call: &Call) -> Vec<Step> {
+    pub(super) fn call_steps(&self, frame: &Frame, call: &Call) -> Vec<Step> {
         let places = match &call.callee {
             Callee::Body(id) => self.called_body(frame.place.unit, id).into_iter().collect(),
             Callee::Method { role, method, target } => {

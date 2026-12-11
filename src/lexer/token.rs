@@ -1,5 +1,5 @@
 /// A half-open byte range in the original source string.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct SourceSpan {
     pub start: usize,
     pub end: usize,

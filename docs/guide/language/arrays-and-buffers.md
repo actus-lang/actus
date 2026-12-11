@@ -14,7 +14,8 @@ values[1] = values[0] + 1u32;
 The elements of a new array are zeroed: a scalar is 0, a struct or an array is
 zeroed part by part, an enum is its first variant, and an `Option` is `None`
 at any depth. So `Array[Option[Buffer], 8]()` is eight free places, and an
-assignment puts a buffer in one.
+assignment puts a buffer in one. A view has no zeroed form, so elements that
+hold one are written as `Option` too (`E1166`).
 
 Constant indexes outside the array are rejected during semantic analysis.
 Computed indexes retain runtime bounds checks. The array's ownership role is

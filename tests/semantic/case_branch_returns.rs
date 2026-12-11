@@ -71,3 +71,57 @@ fn a_statement_case_with_a_branch_that_does_not_return_is_e1028() {
         assert_eq!(analyze_source(&program(body)), Some(missing.clone()), "{body}");
     }
 }
+
+/// REQ-OWN-0097
+#[test]
+fn a_path_that_ends_without_a_return_is_rejected() {
+    for body in [
+        "if flag { return Ok(1); } else if flag { return Ok(2); }",
+        "if flag { return Ok(1); } else if flag { } else { return Ok(2); }",
+        "loop { case flag { true => { break; }, false => { return Ok(3); }, }; }",
+        "loop { if flag { return Ok(3); } else if flag { break; } }",
+        "loop { erg x = if flag { break; } else { 4 }; erg y = x; }",
+        "case flag { true => { return Ok(3); }, false => { }, };",
+    ] {
+        let code = analyze_source(&program(body)).map(|(code, _)| code);
+        assert_eq!(code.as_deref(), Some("E1028"), "{body}");
+    }
+    let plain = "struct Pair { left: Int, right: Int, } verb pair(erg flag: Bool) -> Pair { \
+        if flag { return Pair { left: 1, right: 2, }; } } verb main() { }";
+    assert_eq!(analyze_source(plain).map(|(code, _)| code).as_deref(), Some("E1028"));
+}
+
+/// REQ-OWN-0097
+#[test]
+fn an_arm_that_goes_on_hands_a_value_to_a_conditional_that_is_used() {
+    for value in [
+        "if flag { return Ok(1); }",
+        "if flag { return Ok(1); } else if flag { return Ok(2); }",
+        "if flag { return Ok(1); } else { drop(held); }",
+        "if flag { drop(held); } else { return Ok(1); }",
+        "if flag { return Ok(1); } else { }",
+        "case flag { true => { return Ok(1); }, false => { drop(held); }, }",
+    ] {
+        let body = format!("erg held = Buffer[1]; erg x = {value}; return Ok(3);");
+        let code = analyze_source(&program(&body)).map(|(code, _)| code);
+        assert_eq!(code.as_deref(), Some("E1025"), "{value}");
+    }
+    for body in [
+        "erg x = if flag { return Ok(1); } else { 4 }; return Ok(x);",
+        "erg x = if flag { 4 } else { return Ok(1); }; return Ok(x);",
+        "if flag { return Ok(1); } else { println(int: 3); } return Ok(2);",
+        "if flag { return Ok(1); } return Ok(2);",
+    ] {
+        assert_eq!(analyze_source(&program(body)), None, "{body}");
+    }
+}
+
+/// Every part of an expression is asked once whether it leaves.
+///
+/// REQ-OWN-0097
+#[test]
+fn a_deep_expression_is_checked_at_once() {
+    let deep = (0..64).fold("x".to_owned(), |inner, n| format!("{n} + x * ({inner})"));
+    let body = format!("erg x = 1; erg y = {deep}; return Ok(y);");
+    assert_eq!(analyze_source(&program(&body)), None);
+}

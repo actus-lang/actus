@@ -65,7 +65,7 @@ impl Steps<'_, '_> {
     /// their type, and the view that a verb gives is observed by an `abs`
     /// local, as is what a conditional chooses for a view.
     /// REQ-VIEW-0109
-    fn bind_as(&mut self, value: &mut Expr, part_use: &PartUse) {
+    pub(super) fn bind_as(&mut self, value: &mut Expr, part_use: &PartUse) {
         let chosen = matches!(part_use, PartUse::Participant) && is_conditional_value(value);
         let views = chosen || self.context.declared.gives_view(value, part_use);
         self.bind_in_role(value, part_use.expected(), views);

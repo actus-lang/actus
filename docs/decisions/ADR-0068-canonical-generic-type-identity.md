@@ -248,4 +248,21 @@ The rule is:
   performances of one role for two types of one generic declaration are two
   actions.
 
+- [REQ-CG-0047] Each instance of a generic verb has a name of its own: no other
+  instance has it, and no program can write it. `f[A_B, C]` and `f[A, B_C]`
+  had one name, and so had `f[Int]` and a verb `f__Int` of the program, and the
+  build stopped.
+
 Newly accepted are the programs of the second and the third kind.
+
+## 2026-12-11: a generic call that is an argument
+
+The type of the value that takes part is known from the action that makes it.
+`id(x: id(x: 4))` was rejected (`E1052`, or `E1023` at the declaration of the
+verb), because the outer call asked what the inner one gives before it was
+analysed.
+
+- [REQ-TYPE-0047] A call of a generic verb gives what the verb declares, with the
+  types that the call writes or that its arguments give. Another generic call
+  takes its own types from that, however deep the calls stand in one another,
+  also from the value that an operator computes of one (`id(x: id(x: a) + 1)`).

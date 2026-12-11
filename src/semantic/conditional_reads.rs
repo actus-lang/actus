@@ -50,12 +50,23 @@ pub(super) fn observe_chosen(value: &mut Expr) {
     }
 }
 
+/// Whether `value` is a conditional value, one of whose arms observes what it names.
+pub(super) fn observes_an_arm(value: &mut Expr) -> bool {
+    let mut observes = false;
+    if is_conditional_value(value) {
+        each_value(value, &mut |arm| {
+            observes |= matches!(arm, Expr::Borrow { .. }) || observes_an_arm(arm);
+        });
+    }
+    observes
+}
+
 /// Gives `expression`, when it reads a conditional value, to the arms of it.
 fn distribute(expression: &mut Expr) {
     let whole = expression_span(expression);
     let Some(read) = read_value_mut(expression) else { return };
-    let placeholder = Expr::BoolLiteral { value: false, span: expression_span(read) };
-    let mut conditional = std::mem::replace(read, placeholder);
+    let vacated = Expr::BoolLiteral { value: false, span: expression_span(read) };
+    let mut conditional = std::mem::replace(read, vacated);
     let reading = expression.clone();
     each_value(&mut conditional, &mut |value| {
         let span = SourceSpan::new(expression_span(value).start, whole.end);

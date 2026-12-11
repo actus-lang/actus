@@ -109,12 +109,12 @@ impl Analyzer {
             self.enter_case_arm(branch, mode, subject)?;
             let leaves = self.visit_case_arm(branch, returning, value_tail)?;
             origin = origin.with(self.case_body_origin(&branch.body)?);
-            let leaves = leaves || case_branch_diverges(&branch.body);
+            let leaves = leaves || branch.body.always_leaves();
             self.end_held_views(&mut views, leaves, branch.span);
             self.merge_arm_type(&mut value.name, branch)?;
             self.note_arm_value(&mut value, &branch.body);
             valueless_arm |=
-                !case_branch_diverges(&branch.body) && !case_branch_has_value(self, &branch.body);
+                !branch.body.always_leaves() && !case_branch_has_value(self, &branch.body);
             self.leave_scope();
             if !leaves {
                 branch_results.push(self.snapshot_binding_prefix(branch_count));
@@ -375,7 +375,7 @@ impl Analyzer {
         {
             self.consume_value_tail(expression, span, OwnershipCause::BlockValue)?;
         }
-        let leaves = returning && (nested || !case_branch_diverges(&branch.body));
+        let leaves = returning && (nested || !branch.body.always_leaves());
         if leaves && !nested {
             self.plan_return_unwind(branch.span);
         }
@@ -453,10 +453,6 @@ fn if_yields_value(
             },
             None => false,
         }
-}
-
-fn case_branch_diverges(body: &CaseBody) -> bool {
-    matches!(body, CaseBody::Block(block) if block.always_leaves())
 }
 
 fn is_plain_case_type(type_name: &str) -> bool {

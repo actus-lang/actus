@@ -14,7 +14,7 @@ fn analyze_source(
 #[test]
 fn resolves_generic_parameters_and_applied_types_in_declarations() {
     analyze_source(
-        "struct Box[T] { item: T, } enum Option[T] { Some(T), None, } verb consume[T](erg item: Box[T]) -> Box[T] { }",
+        "struct Box[T] { item: T, } enum Option[T] { Some(T), None, } verb consume[T](erg item: Box[T]) -> Box[T] { loop { } }",
     )
         .expect("generic parameters and applications should resolve");
 }
@@ -65,7 +65,7 @@ fn rejects_region_arity_errors_before_element_validation() {
 #[test]
 fn resolves_generic_enum_payloads_and_verb_return_types() {
     analyze_source(
-        "struct Box[T] { item: T, } enum Result[T, E] { Ok(T), Err(E), } verb wrap[T, E](erg item: T) -> Result[Box[T], E] { }",
+        "struct Box[T] { item: T, } enum Result[T, E] { Ok(T), Err(E), } verb wrap[T, E](erg item: T) -> Result[Box[T], E] { loop { } }",
     )
     .expect("generic payloads and return applications should resolve");
 }
@@ -375,4 +375,51 @@ fn a_type_that_an_argument_gives_performs_the_roles_of_the_bound() {
     ] {
         assert_eq!(constraint_mismatch(body), None, "{body}");
     }
+}
+
+/// REQ-TYPE-0048
+#[test]
+fn a_call_gives_a_type_whose_size_the_verb_can_ask_for() {
+    const VERBS: &str = "struct Row[X] { erg x: X, n: Int, } struct Plain { n: Int, u: u8, } \
+        struct Named { erg b: Buffer, } enum E { A, B, } \
+        verb size[T](abs t: T) -> Int { return size_of[T]() as Int; } \
+        verb align[T](abs t: T) -> Int { return align_of[Row[T]]() as Int; } \
+        verb through[U](abs u: U) -> Int { return size(t: abs u); } \
+        verb row[U](abs u: Row[U]) -> Int { return size(t: abs u); } \
+        verb other[T](abs t: T) -> Int { return 1; } ";
+    let code = |body: &str| {
+        let source = format!("{VERBS} verb main() {{ {body} }}");
+        analyze_source(&source).err().map(|error| match error.kind {
+            SemanticErrorKind::InvalidRegionElementType { element } => element,
+            other => panic!("{body}: {other:?}"),
+        })
+    };
+    for body in [
+        "erg s = size_of[Int]() + size_of[Row[Int]]() + align_of[Plain]() + size_of[Array[Bool, 3]]();",
+        "erg n = 3; erg s = size(t: abs n) + align(t: abs n) + through(u: abs n);",
+        "erg r = Row[Plain] { x: Plain { n: 1, u: 1u8, }, n: 1, }; erg s = size(t: abs r) + row(u: abs r);",
+        "erg b = Buffer[2]; erg s = other(t: abs b);",
+    ] {
+        assert_eq!(code(body), None, "{body}");
+    }
+    for (body, element) in [
+        ("erg s = size_of[Buffer]();", "Buffer"),
+        ("erg s = size_of[Row[Named]]();", "Row[Named]"),
+        ("erg s = size_of[E]();", "E"),
+        ("erg b = Buffer[2]; erg s = size(t: abs b);", "Buffer"),
+        ("erg b = Buffer[2]; erg s = align(t: abs b);", "Row[Buffer]"),
+        ("erg b = Named { b: Buffer[2], }; erg s = through(u: abs b);", "Named"),
+        ("erg r = Row[Buffer] { x: Buffer[2], n: 1, }; erg s = row(u: abs r);", "Row[Buffer]"),
+    ] {
+        assert_eq!(code(body).as_deref(), Some(element), "{body}");
+    }
+}
+
+/// A dynamic object is of no type that performs the role.
+/// REQ-TYPE-0042
+#[test]
+fn a_dynamic_object_is_named_as_one() {
+    let body = "verb pass(abs source: dynamic Reader) -> Int { return pull(source: abs source); }";
+    let found = constraint_mismatch(body).map(|(_, constraint, argument)| (constraint, argument));
+    assert_eq!(found, Some(("Reader".to_owned(), "dynamic Reader".to_owned())));
 }

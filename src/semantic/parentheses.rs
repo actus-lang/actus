@@ -28,8 +28,8 @@ impl Rewriting for Parentheses {
 
     fn expression(&mut self, expression: &mut Expr) {
         while let Expr::Grouping { expression: inner, span } = expression {
-            let placeholder = Expr::BoolLiteral { value: false, span: *span };
-            *expression = std::mem::replace(inner, placeholder);
+            let vacated = Expr::BoolLiteral { value: false, span: *span };
+            *expression = std::mem::replace(inner, vacated);
         }
     }
 }

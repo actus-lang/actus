@@ -116,7 +116,7 @@ fn hoist_indexes(target: &mut Place, value: &Expr, value_steps: bool, steps: &mu
         changes.push(value.changed_bindings());
     }
     for (position, index) in indexes.into_iter().enumerate() {
-        hoist_inside(index, steps);
+        hoist_inside(index, &PartUse::Scalar(None), steps);
         if position < settled {
             let later = changes[position + 1..].iter().flatten().cloned().collect();
             steps.settle(index, &PartUse::Scalar(None), &later);
@@ -133,11 +133,13 @@ fn hoist_indexes(target: &mut Place, value: &Expr, value_steps: bool, steps: &mu
 fn hoist(expression: &mut Expr, keep_root_conditional: bool, steps: &mut Steps<'_, '_>) {
     rewrite_logical_tries(expression);
     match expression {
-        Expr::Try { expression: operand, .. } => hoist_inside(operand, steps),
+        Expr::Try { expression: operand, .. } => {
+            hoist_inside(operand, &PartUse::Scalar(None), steps)
+        }
         Expr::If { .. } | Expr::Case { .. } if keep_root_conditional => {
             hoist_parts(expression, steps)
         }
-        _ => hoist_inside(expression, steps),
+        _ => hoist_inside(expression, &PartUse::Scalar(None), steps),
     }
 }
 
@@ -155,18 +157,24 @@ fn hoist_all(mut expressions: Vec<&mut Expr>, steps: &mut Steps<'_, '_>) {
 
 /// Rewrites the nested `?`s of `expression` in evaluation order, binding
 /// each one to a generated local. A conditional with a `?` on one of its paths
-/// is bound as a whole, after its condition or subject.
-fn hoist_inside(expression: &mut Expr, steps: &mut Steps<'_, '_>) {
+/// is bound as a whole, after its condition or subject, to a local that takes
+/// part as the conditional does (`part_use`): one that stands where a
+/// participant is observed only observes.
+/// REQ-VIEW-0109
+fn hoist_inside(expression: &mut Expr, part_use: &PartUse, steps: &mut Steps<'_, '_>) {
     if !contains_try(expression) {
         return;
     }
-    let bound_whole = matches!(expression, Expr::Try { .. }) || has_conditional_try(expression);
+    let conditional = has_conditional_try(expression);
     match expression {
-        Expr::Try { expression: operand, .. } => hoist_inside(operand, steps),
+        Expr::Try { expression: operand, .. } => {
+            hoist_inside(operand, &PartUse::Scalar(None), steps);
+            steps.bind(expression);
+        }
         _ => hoist_parts(expression, steps),
     }
-    if bound_whole {
-        steps.bind(expression);
+    if conditional {
+        steps.bind_as(expression, part_use);
     }
 }
 
@@ -202,7 +210,7 @@ fn hoist_in_order(
             hoist_parts(part, steps);
             return;
         }
-        hoist_inside(part, steps);
+        hoist_inside(part, &uses[index], steps);
         if index < last {
             let later: HashSet<String> =
                 changes[index + 1..=last].iter().flatten().cloned().collect();
@@ -236,9 +244,9 @@ fn rewrite_logical_tries(expression: &mut Expr) {
         && operator.is_logical()
         && contains_any_try(right)
     {
-        let placeholder = || Expr::BoolLiteral { value: false, span: *span };
-        let left = std::mem::replace(left.as_mut(), placeholder());
-        let right = std::mem::replace(right.as_mut(), placeholder());
+        let vacated = || Expr::BoolLiteral { value: false, span: *span };
+        let left = std::mem::replace(left.as_mut(), vacated());
+        let right = std::mem::replace(right.as_mut(), vacated());
         *expression = Expr::short_circuit(left, *operator, right, *span);
     }
     for operand in try_parts_mut(expression) {

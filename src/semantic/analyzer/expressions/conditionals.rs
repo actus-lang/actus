@@ -30,6 +30,8 @@ impl Analyzer {
                 span: expression_span(condition),
             });
         }
+        let returned = self.returned_arms == Some(expression_span(expression));
+        let returns_nothing = returned && !self.returns_value();
         self.visit_if_branches(expression, then_branch, else_branch.as_ref())?;
         // A statement `if` has no unterminated tail (the parser requires `;`),
         // so this only rejects the value of an `if` expression.
@@ -37,7 +39,9 @@ impl Analyzer {
         if let Some(IfBranch::Block(block)) = else_branch {
             self.reject_void_block_value(block)?;
         }
-        self.validate_if_result(then_branch, else_branch.as_ref(), expression)?;
+        let used = !self.discarded_expression && !returns_nothing;
+        let used = used || self.expected_expression_type.is_some();
+        self.validate_if_result(then_branch, else_branch.as_ref(), used, expression)?;
         self.record_if_result_type(then_branch, else_branch.as_ref(), expression)?;
         self.model.conditional_facts.push(super::super::model::ConditionalFact {
             span: expression_span(expression),
@@ -291,14 +295,18 @@ impl Analyzer {
         Ok(())
     }
 
+    /// The branches of an `if` yield values of one type, and, where its value is `used`, every
+    /// branch yields one, unless it leaves the verb or the loop.
+    /// REQ-OWN-0097
     fn validate_if_result(
         &self,
         then_branch: &crate::ast::Block,
         else_branch: Option<&IfBranch>,
+        used: bool,
         expression: &Expr,
     ) -> Result<(), SemanticError> {
         let Some(else_branch) = else_branch else {
-            if self.expected_expression_type.is_some() {
+            if used {
                 return Err(self.if_type_mismatch("value", "Void", expression));
             }
             return Ok(());
@@ -308,29 +316,28 @@ impl Analyzer {
             IfBranch::Block(block) => block_tail_type(self, block),
             IfBranch::ElseIf(nested) => self.expression_type_name(nested),
         };
-        if then_type.is_none() && else_type.is_none() {
-            // A used value needs a branch that yields one, unless every
-            // branch leaves; a typed position reports it at the use site.
-            let leaves = then_branch.always_leaves() || else_branch.always_leaves();
-            if !self.discarded_expression && self.expected_expression_type.is_none() && !leaves {
-                return Err(self.if_type_mismatch("value", "Void", expression));
+        // A branch that leaves yields nothing.
+        let missing = match (then_branch.always_leaves(), else_branch.always_leaves()) {
+            (true, true) => return Ok(()),
+            (true, false) => else_type.is_none(),
+            (false, true) => then_type.is_none(),
+            // A typed position reports at the use site that no branch yields a value.
+            (false, false) if then_type.is_none() && else_type.is_none() => {
+                self.expected_expression_type.is_none()
             }
-            return Ok(());
+            (false, false) if then_type == else_type => return Ok(()),
+            (false, false) => {
+                return Err(self.if_type_mismatch(
+                    then_type.as_deref().unwrap_or("Void"),
+                    else_type.as_deref().unwrap_or("Void"),
+                    expression,
+                ));
+            }
+        };
+        match missing && used {
+            true => Err(self.if_type_mismatch("value", "Void", expression)),
+            false => Ok(()),
         }
-        if then_type == else_type {
-            return Ok(());
-        }
-        if then_type.is_none() && then_branch.always_leaves() {
-            return Ok(());
-        }
-        if else_type.is_none() && else_branch.always_leaves() {
-            return Ok(());
-        }
-        Err(self.if_type_mismatch(
-            then_type.as_deref().unwrap_or("Void"),
-            else_type.as_deref().unwrap_or("Void"),
-            expression,
-        ))
     }
 
     /// The type of the tail of an `if` arm. An unsuffixed integer literal

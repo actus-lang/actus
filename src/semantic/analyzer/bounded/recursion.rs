@@ -85,12 +85,12 @@ impl Analyzer {
                 Ok(Cost { iterations: None, ..empty_cost() }
                     .sequence(self.bounded_block_cost(block)?))
             }
-            Stmt::ForRange { start, end, body, span, .. } => {
-                self.range_cost(start, end, body, *span)
-            }
-            Stmt::ForArray { collection, body, span, .. } => {
-                self.array_cost(collection, body, *span)
-            }
+            Stmt::ForRange { start, end, body, span, .. } => Ok(self
+                .evaluated_cost([start, end.as_ref()])?
+                .sequence(self.range_cost(start, end, body, *span)?)),
+            Stmt::ForArray { collection, body, span, .. } => Ok(self
+                .bounded_expr_cost(collection)?
+                .sequence(self.array_cost(collection, body, *span)?)),
             Stmt::If { condition, then_branch, else_branch, .. } => {
                 let condition = self.bounded_expr_cost(condition)?;
                 let then_cost = self.bounded_block_cost(then_branch)?;
@@ -104,8 +104,9 @@ impl Analyzer {
                     ..empty_cost()
                 }))
             }
-            Stmt::Assignment { value, .. } | Stmt::CompoundAssignment { value, .. } => {
-                self.bounded_expr_cost(value)
+            Stmt::Assignment { target, value, .. }
+            | Stmt::CompoundAssignment { target, value, .. } => {
+                self.evaluated_cost(target.indexes().into_iter().chain([value]))
             }
             Stmt::Expression { expression, .. } => self.bounded_expr_cost(expression),
             Stmt::Return { value, .. } => {
@@ -114,6 +115,16 @@ impl Analyzer {
             Stmt::Block(block) => self.bounded_block_cost(block),
             Stmt::Drop { .. } | Stmt::Break { .. } | Stmt::Continue { .. } => Ok(empty_cost()),
         }
+    }
+
+    /// The cost of `parts`, which are evaluated one after the other.
+    fn evaluated_cost<'e>(
+        &self,
+        parts: impl IntoIterator<Item = &'e Expr>,
+    ) -> Result<Cost, SemanticError> {
+        parts
+            .into_iter()
+            .try_fold(empty_cost(), |cost, part| Ok(cost.sequence(self.bounded_expr_cost(part)?)))
     }
 
     fn range_cost(
@@ -178,7 +189,8 @@ impl Analyzer {
                 condition_cost.sequence(select_branch(then_cost, else_cost))
             }
             Expr::Case { subject, branches, .. } => {
-                let subject = self.bounded_expr_cost(subject)?;
+                let guards = branches.iter().filter_map(|branch| branch.guard.as_deref());
+                let subject = self.evaluated_cost([subject.as_ref()].into_iter().chain(guards))?;
                 let branches = branches.iter().try_fold(empty_cost(), |cost, branch| {
                     let branch_cost = match &branch.body {
                         crate::ast::CaseBody::Expression(expression) => {
@@ -207,11 +219,11 @@ impl Analyzer {
                     Ok(cost.sequence(self.bounded_expr_cost(&field.value)?))
                 })?
             }
-            Expr::BufferLiteral { length, .. } => Cost {
+            Expr::BufferLiteral { length, .. } => self.bounded_expr_cost(length)?.sequence(Cost {
                 allocations: Some(1),
                 allocation_bytes: integer_value(length),
                 ..empty_cost()
-            },
+            }),
             _ => empty_cost(),
         };
         Ok(cost)

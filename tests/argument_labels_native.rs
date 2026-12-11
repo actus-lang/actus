@@ -17,6 +17,7 @@ perform Mix for P { verb mix(abs self: P, erg k: Int, erg l: Int) -> Int { retur
 verb say(erg n: Int) -> Int { println(int: n); return n; }
 verb digits(erg a: Int, erg b: Int, erg d: Int) -> Int { return a * 10000 + b * 100 + d; }
 verb lend(ins a: Int, abs p: P, erg n: Int) -> Int { a += p.n; return a * 100 + n; }
+verb given[T](erg n: Int, abs x: T) -> Int { return n * 10; }
 verb pair[T](abs left: T, abs right: T, erg k: Int) -> Int { return k + 0; }
 verb moved(dat p: P, abs q: P) -> Int { return p.n * 10 + q.n; }
 verb through(abs m: dynamic Mix) -> Int { return mix(self: abs m, l: say(n: 1), k: say(n: 2)); }
@@ -56,6 +57,11 @@ fn each_argument_goes_to_the_parameter_that_its_label_names() {
             "generic",
             "erg x = 1; erg y = 2; println(int: pair(k: 9, right: abs x, left: abs y));",
             "9",
+        ),
+        (
+            "inferred",
+            "erg p = P { b: Buffer[2], n: 5, }; println(int: given(x: abs p, n: 4));",
+            "40",
         ),
         (
             "intrinsic",

@@ -87,10 +87,20 @@ impl Analyzer {
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
         let views = origin.roots().any(|root| root == OriginRoot::Binding(index));
-        if !views || type_name.is_some_and(|type_name| !self.may_view(type_name, type_name)) {
+        if !views {
             return Ok(());
         }
-        Err(SemanticError { kind: SemanticErrorKind::ViewOfReplaced(place.to_owned()), span })
+        let error =
+            SemanticError { kind: SemanticErrorKind::ViewOfReplaced(place.to_owned()), span };
+        let of_any_place = type_name.is_none_or(|type_name| self.holds_a_place(type_name));
+        let of_its_type = type_name.is_none_or(|type_name| self.may_view(type_name, type_name));
+        if origin.is_any_place() && of_any_place || !origin.is_any_place() && of_its_type {
+            return Err(error);
+        }
+        if of_any_place {
+            self.reject_if_foreign(origin, error);
+        }
+        Ok(())
     }
 
     /// Whether the binding `source` ends before `holder` does: its scope is a deeper one, or the

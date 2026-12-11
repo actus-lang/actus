@@ -12,6 +12,10 @@ pub enum ConstantError {
     RuntimeDependency {
         name: String,
     },
+    /// A binding takes the name of a constant, or of a constant parameter (REQ-MOD-0030).
+    NameTaken {
+        name: String,
+    },
     RemainderByZero,
     /// A trapping arithmetic operation on integer literals overflows its type
     /// (ADR-0115).

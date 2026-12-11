@@ -240,3 +240,187 @@ verb main() -> Int {
     let files = [("src/main.act", main), ("src/lib/lib.act", LIBRARY)];
     checked_runs::assert_project_prints("instances", &files, "33 44 33004 44003 94");
 }
+
+/// REQ-VIEW-0115, REQ-TYPE-0041
+#[test]
+fn a_value_that_holds_a_view_goes_through_generic_verbs() {
+    let source = "
+struct S { n: Int, erg b: Buffer, }
+struct K { abs seen: S, n: Int, }
+struct Held[T] { erg value: T, n: Int, }
+verb wrap[T](dat v: T) -> Held[T] { return Held[T] { value: v, n: 4, }; }
+verb same[T](dat v: T) -> T { return v; }
+verb put[T](ins h: Held[T], dat v: T) { h.value = v; }
+verb some[T](dat v: T) -> Option[T] { return Option[T].Some(v); }
+verb outer[T](dat v: T, dat w: T) -> Held[T] {
+    erg h = wrap(v: dat v);
+    put(h: ins h, v: dat w);
+    return h;
+}
+verb see(abs k: K) -> Int { return k.seen.n * 10 + k.n; }
+verb main() -> Int {
+    erg s = S { n: 3, b: Buffer[3], };
+    erg t = S { n: 5, b: Buffer[3], };
+    erg h = wrap(v: dat K { seen: s, n: 1, });
+    println(int: see(k: abs h.value));
+    put(h: ins h, v: dat K { seen: t, n: 2, });
+    println(int: see(k: abs h.value));
+    erg k = same(v: dat K { seen: s, n: 3, });
+    println(int: see(k: abs k));
+    erg o = some(v: dat K { seen: t, n: 4, });
+    println(int: case abs o { Option.Some(x) => see(k: abs x), Option.None => 0, });
+    erg both = outer(v: dat K { seen: s, n: 5, }, w: dat K { seen: t, n: 6, });
+    println(int: see(k: abs both.value) + both.n);
+    return 0;
+}
+";
+    assert_prints("generic-views", source, "31 52 33 54 60");
+}
+
+/// A role method and a generic verb may have one name: the receiver tells which a call means.
+/// REQ-TYPE-0041
+#[test]
+fn a_role_method_has_the_name_of_a_generic_verb() {
+    let source = "
+struct S { n: Int, }
+role Go { verb go(abs self: Self) -> Int; }
+perform Go for S { verb go(abs self: S) -> Int { return self.n + 100; } }
+verb go[T](dat v: T) -> Int { return 7; }
+verb both[T: Go](abs a: T, dat b: T) -> Int { return go(self: abs a) * 10 + go(v: dat b); }
+verb main() -> Int {
+    erg s = S { n: 1, };
+    println(int: go(self: abs s));
+    println(int: both(a: abs s, b: dat S { n: 2, }));
+    println(int: go(v: dat s));
+    return 0;
+}
+";
+    assert_prints("same-name", source, "101 1017 7");
+}
+
+/// REQ-TYPE-0047
+#[test]
+fn a_generic_call_gives_another_one_its_type() {
+    let source = "
+struct R[X] { erg x: X, n: Int, }
+role Tell { verb tell(abs self: Self) -> Int; }
+perform Tell for Buffer { verb tell(abs self: Buffer) -> Int { return buffer_length(buffer: abs self); } }
+verb id[X](dat x: X) -> X { return x; }
+verb lend[X](dat x: X) -> R[X] { return R[X] { x: x, n: 2, }; }
+verb opened[Y](dat o: R[Y]) -> Y { erg y = o.x; return y; }
+verb some[X](dat x: X) -> Option[X] { return Option[X].Some(x); }
+verb or[Y](dat o: Option[Y], dat d: Y) -> Y { return case dat o { Option.Some(v) => v, Option.None => d, }; }
+verb both[Z](dat z: Z) -> Z { return opened(o: dat lend(x: dat id(x: dat z))); }
+verb show[X: Tell](abs x: X) -> Int { return tell(self: abs x); }
+verb main() -> Int {
+    println(int: id(x: id(x: id(x: 4))));
+    println(int: opened(o: dat lend(x: 5)));
+    println(int: opened(o: dat lend[Int](x: 6)) + opened[Int](o: dat lend(x: 1)));
+    println(int: or(d: 7, o: dat some(x: 8)));
+    println(int: both(z: 9) + lend(x: dat lend(x: 5)).x.n);
+    erg four = 4;
+    println(int: id(x: id(x: four) + 1) + id(x: -id(x: four)) + id(x: (four * 2)));
+    println(int: if id(x: four > 3) { 1 } else { 0 });
+    println(int: id(x: 1 + 2));
+    erg wide: u8 = id(x: id(x: 200u8));
+    println(int: wide as Int);
+    erg bytes = Buffer[3];
+    erg made = both(z: dat bytes);
+    println(int: show(x: abs made));
+    return 0;
+}
+";
+    assert_prints("nested-generic-calls", source, "4 5 7 8 11 9 1 3 200 3");
+}
+
+/// REQ-MOD-0030
+#[test]
+fn a_constant_parameter_stands_before_a_constant_of_its_name() {
+    let source = "
+const N: Int = 9;
+struct Row[N: Usize] { a: Array[Int, N], }
+verb f[N: Usize](abs a: Array[Int, N]) -> Int { return N as Int + g(); }
+verb h[N: Usize](abs r: Row[N]) -> Int { return f(a: abs r.a) + N as Int; }
+verb g() -> Int { return N; }
+verb main() -> Int {
+    erg a = Array[Int, 5]();
+    println(int: f(a: abs a));
+    erg r = Row[3] { a: Array[Int, 3](), };
+    println(int: h(r: abs r));
+    return 0;
+}
+";
+    assert_prints("constant-parameter", source, "14 15");
+}
+
+/// REQ-TYPE-0048
+#[test]
+fn a_generic_verb_asks_for_the_size_of_what_it_is_given() {
+    let source = "
+struct Row[X] { erg x: X, }
+verb row[X](abs x: X) -> Int { return size_of[Row[X]]() as Int * 10 + align_of[Row[X]]() as Int; }
+verb again[X](abs x: X) -> Int { return row(x: abs x) + size_of[X]() as Int; }
+verb main() -> Int {
+    println(int: row(x: abs 3u8));
+    println(int: again(x: abs 3));
+    println(int: size_of[Row[Row[u64]]]() as Int);
+    return 0;
+}
+";
+    assert_prints("sizes", source, "11 48 8");
+}
+
+/// REQ-CG-0047
+#[test]
+fn every_instance_has_a_name_of_its_own() {
+    let source = "
+struct A { x: u8, }
+struct A_B { x: u16, }
+struct B_C { x: u32, }
+struct C { x: u64, }
+struct Row[X] { erg x: X, }
+struct Row_Int_ { x: u8, }
+verb sz[X, Y](abs x: X, abs y: Y) -> Int { return size_of[X]() as Int * 10 + size_of[Y]() as Int; }
+verb outer[X, Y](abs x: X, abs y: Y) -> Int { return sz(x: abs x, y: abs y); }
+verb one[X](abs x: X) -> Int { return size_of[X]() as Int; }
+verb one__Int(abs x: Int) -> Int { return 77; }
+verb copy__A(abs value: A) -> Int { return 5; }
+verb main() -> Int {
+    erg a = A { x: 1u8, }; erg b = A_B { x: 1u16, }; erg c = B_C { x: 1u32, }; erg d = C { x: 1u64, };
+    println(int: sz(x: abs a, y: abs c)); println(int: sz(x: abs b, y: abs d));
+    println(int: outer(x: abs a, y: abs c)); println(int: outer(x: abs b, y: abs d));
+    erg r = Row[Int] { x: 1, }; erg s = Row_Int_ { x: 1u8, };
+    println(int: one(x: abs r)); println(int: one(x: abs s));
+    println(int: one(x: abs 3)); println(int: one__Int(x: abs 3)); println(int: copy__A(value: abs a));
+    return 0;
+}
+";
+    assert_prints("instance-names", source, "14 28 14 28 4 1 4 77 5");
+}
+
+/// The length of a buffer is a part of the body of an instance.
+///
+/// REQ-TYPE-0041
+#[test]
+fn a_length_is_a_part_of_an_instance() {
+    let source = "
+struct Held { erg bytes: Buffer, }
+verb same[T](dat x: T) -> T { return x; }
+verb four[T](abs x: T) -> Int { return 4; }
+verb filled[T](abs x: T) -> Buffer { return Buffer[four(x: abs x) + 1]; }
+verb row[N: Usize](abs cells: Array[Int, N]) -> Buffer { return Buffer[N as Int]; }
+verb main() -> Int {
+    erg a = Buffer[same(x: 2)];
+    erg b = Held { bytes: Buffer[same[Int](x: 3)], };
+    erg c = filled(x: 4u8);
+    erg cells = Array[Int, 6]();
+    erg d = row(cells: abs cells);
+    println(int: buffer_length(buffer: abs a));
+    println(int: buffer_length(buffer: abs b.bytes));
+    println(int: buffer_length(buffer: abs c));
+    println(int: buffer_length(buffer: abs d));
+    return 0;
+}
+";
+    assert_prints("instance-lengths", source, "2 3 5 6");
+}

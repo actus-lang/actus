@@ -405,10 +405,12 @@ part that uses the owner.
 
 ## 2026-12-10: the statements and the paths of an arm
 
-- [REQ-PARSE-0007] An `if` at the start of a statement in an arm of a value is
-  the value of the arm, or begins it, when the arm ends with it. Any other one
-  is a statement, as it is in the body of a verb:
+- [REQ-PARSE-0007] An `if` at the start of a statement in an arm of an `if` that
+  has a value is the value of the arm, or begins it, when the arm ends with it.
+  Any other one is a statement, as it is in the body of a verb:
   `if c { if d { x = 1; } x + 1 } else { 2 }`. It was a syntax error, `E0003`.
+  The block of a `case` arm gives its value with a last statement that ends
+  with `;`, and an `if` in it is a statement.
 - An arm is lowered as a block, so a `?` may stand in a conditional, a loop or
   an `if` statement inside it (REQ-TYPE-0010), and in the length of a buffer.
 - An `else if` without a last `else`, or with an arm that does not leave, does

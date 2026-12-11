@@ -205,7 +205,10 @@ fn ownership_semantic_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
 fn ownership_binding_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
     Some(match kind {
         SemanticErrorKind::DuplicateBinding { .. } => DiagnosticCode::DUPLICATE_BINDING,
-        SemanticErrorKind::ShadowedBinding { .. } => DiagnosticCode::SHADOWED_BINDING,
+        SemanticErrorKind::ShadowedBinding { .. }
+        | SemanticErrorKind::Constant(ConstantError::NameTaken { .. }) => {
+            DiagnosticCode::SHADOWED_BINDING
+        }
         SemanticErrorKind::UndeclaredIdentifier { .. } => DiagnosticCode::UNDECLARED_IDENTIFIER,
         SemanticErrorKind::InvalidBorrowTarget { .. } => DiagnosticCode::INVALID_BORROW_TARGET,
         SemanticErrorKind::FreshOwnerInViewField(_) => DiagnosticCode::FRESH_OWNER_IN_VIEW_FIELD,

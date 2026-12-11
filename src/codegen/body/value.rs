@@ -95,7 +95,7 @@ impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
         carried: &[CarriedBinding],
         (arms, valueless): (&mut Vec<IfArm>, &mut Vec<BackendBlock>),
     ) -> Result<(), BackendContractError> {
-        if arm_leaves(branch) {
+        if branch.always_leaves() {
             let (block, _) = self.lower_arm_with_state(carried, |lowering| {
                 lowering.return_branch(id, branch, span)
             })?;
@@ -298,6 +298,7 @@ impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
         branch: &Block,
         span: SourceSpan,
     ) -> Result<BackendBlock, BackendContractError> {
+        let leaves = branch.always_leaves();
         let mut branch = branch.clone();
         let Some(last) = branch.statements.last_mut() else {
             return Err(unsupported(span, "value-producing if branch is empty"));
@@ -313,22 +314,11 @@ impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
             Stmt::Expression { expression, .. } if !self.returns_unit() => {
                 *last = Stmt::Return { value: Some(expression.clone()), span: exit_span };
             }
-            Stmt::Return { .. } | Stmt::Break { .. } | Stmt::Continue { .. } => {}
-            _ if self.returns_unit() => branch.statements.push(exit),
+            _ if self.returns_unit() && !leaves => branch.statements.push(exit),
             _ => {}
         }
         self.lower_block(id, &branch, None)
     }
-}
-
-/// Whether an arm leaves with `return`, `break` or `continue` as its last
-/// statement, so it never hands a value to the conditional it is an arm of.
-/// REQ-CG-0011, BUG-0226
-pub(super) fn arm_leaves(arm: &Block) -> bool {
-    matches!(
-        arm.statements.last(),
-        Some(Stmt::Return { .. } | Stmt::Break { .. } | Stmt::Continue { .. })
-    )
 }
 
 /// The parameters of the merge block: the value of the `if`, then the state

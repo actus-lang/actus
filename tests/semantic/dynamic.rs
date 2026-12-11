@@ -1,6 +1,8 @@
 use actus::lexer::scan;
 use actus::parser::parse;
-use actus::semantic::{DynamicRoleType, FatPointerLayout, SemanticErrorKind, analyze};
+use actus::semantic::{
+    DynamicRoleType, FatPointerLayout, ScalarViewTypeError, SemanticErrorKind, analyze,
+};
 
 fn analyze_source(
     source: &str,
@@ -118,6 +120,30 @@ fn rejects_passing_a_dynamic_object_to_a_parameter_of_another_role() {
         error.kind,
         SemanticErrorKind::DynamicRoleMismatch { role, .. } if role == "Reader"
     ));
+}
+
+/// REQ-TYPE-0049
+#[test]
+fn a_scalar_is_no_dynamic_object() {
+    let verbs = "role Count { verb count(abs self: Self) -> Int; } struct Row { n: Int, } \
+        perform Count for Int { verb count(abs self: Int) -> Int { return self; } } \
+        perform Count for Row { verb count(abs self: Row) -> Int { return self.n; } } \
+        verb total(abs of: dynamic Count) -> Int { return count(self: abs of); } \
+        verb more(abs of: dynamic Count) -> Int { return total(of: abs of); }";
+    let analyzed = |body: &str| analyze_source(&format!("{verbs} verb main() {{ {body} }}"));
+    for body in ["erg s = total(of: abs 4);", "erg n = 4; erg s = more(of: abs n);"] {
+        let error = analyzed(body).expect_err(body);
+        assert!(
+            matches!(
+                &error.kind,
+                SemanticErrorKind::ScalarViewType(ScalarViewTypeError::DynamicObject { type_name })
+                    if type_name == "Int"
+            ),
+            "{body}: {error:?}"
+        );
+    }
+    let row = "erg r = Row { n: 1, }; erg s = more(of: abs r); erg n = count(self: abs 4);";
+    analyzed(row).expect(row);
 }
 
 #[test]

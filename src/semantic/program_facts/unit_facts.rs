@@ -2,8 +2,11 @@
 //! defines. Declarations are named by identity (ADR-0108, ADR-0141), so the
 //! facts of two units about one declaration meet, whatever each unit calls it.
 
+use std::collections::BTreeSet;
+
 use crate::ast::{DeclarationId, GenericParam, Role, TypeName};
 use crate::lexer::SourceSpan;
+use crate::semantic::errors::SemanticError;
 
 /// REQ-MOD-0022: the bodies a unit defines, the drop contracts it performs and
 /// the parts of the types it knows.
@@ -18,6 +21,8 @@ pub struct UnitFacts {
     pub(crate) declared: Vec<(TypeName, SourceSpan)>,
     /// The types that the unit writes or makes outside its generic verbs.
     pub(crate) held: Vec<TypeName>,
+    /// The C functions that the unit declares and that may give a view.
+    pub(crate) foreign: Vec<BodyId>,
 }
 
 /// Which body a fact is about.
@@ -50,6 +55,16 @@ pub(crate) struct Body {
     pub(crate) calls: Vec<Call>,
     /// The types that a generic verb writes or makes.
     pub(crate) held: Vec<TypeName>,
+    /// Whether what the body gives may be a view or hold one.
+    pub(crate) gives_view: bool,
+    pub(crate) foreign_view_checks: Vec<ForeignViewCheck>,
+}
+
+/// A place of a body where `error` is one when one of `calls` gives a foreign view.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct ForeignViewCheck {
+    pub(crate) calls: BTreeSet<SourceSpan>,
+    pub(crate) error: SemanticError,
 }
 
 /// An owner that ends inside a body: its type, where the body creates or

@@ -114,7 +114,9 @@ int32_t count_seen(const struct seen *seen) {
 ```
 
 The C function that keeps a header does not own the bytes: they end with their
-owner.
+owner. A view that a C function gives is taken for one of any byte of what its
+`abs` participants are (REQ-VIEW-0116), so it is not kept in a place that holds
+those participants when an assignment ends them.
 
 The runtime bridges of `std::region` and `std::volatile` follow the same
 contract, on hosted and freestanding targets: a checked region or volatile read

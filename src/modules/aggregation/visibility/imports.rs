@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
@@ -47,16 +48,16 @@ pub(in crate::modules::aggregation) fn validate_import_visibility(
         own_types: &own_types,
         own_constants: &own_constants,
         unit,
+        bindings: RefCell::default(),
+        parameters: RefCell::default(),
     };
     for declaration in &program.declarations {
-        let block = match declaration {
-            TopLevelDecl::Verb(verb) => Some(&verb.body),
-            TopLevelDecl::Perform(perform) => perform.methods.first().map(|method| &method.body),
-            _ => None,
+        let verbs = match declaration {
+            TopLevelDecl::Verb(verb) => std::slice::from_ref(verb),
+            TopLevelDecl::Perform(perform) => perform.methods.as_slice(),
+            _ => &[],
         };
-        if let Some(block) = block {
-            expression_checks::check_block(block, &context)?;
-        }
+        verbs.iter().try_for_each(|verb| expression_checks::check_verb_body(verb, &context))?;
         check_signatures(declaration, &context)?;
     }
     Ok(())
@@ -74,30 +75,34 @@ fn check_signatures(
 ) -> Result<(), ModuleError> {
     let check = |ty: &TypeName| check_type_tree(ty, context);
     let check_callable = |generics: &[GenericParam], params: &[Param], ret: Option<&ReturnType>| {
-        generics.iter().try_for_each(|generic| check_generic(generic, &check))?;
-        params.iter().try_for_each(|param| check(&param.ty))?;
-        ret.map_or(Ok(()), |ret| check(&ret.ty))
+        context.with_parameters(generics, || {
+            generics.iter().try_for_each(|generic| check_generic(generic, &check))?;
+            params.iter().try_for_each(|param| check(&param.ty))?;
+            ret.map_or(Ok(()), |ret| check(&ret.ty))
+        })
     };
     match declaration {
         TopLevelDecl::Verb(verb) => {
             check_callable(&verb.generic_parameters, &verb.params, verb.return_type.as_ref())
         }
         TopLevelDecl::Struct(structure) => {
-            structure
-                .generic_parameters
-                .iter()
-                .try_for_each(|generic| check_generic(generic, &check))?;
-            structure.fields.iter().try_for_each(|field| check(&field.ty))
+            let generics = &structure.generic_parameters;
+            context.with_parameters(generics, || {
+                generics.iter().try_for_each(|generic| check_generic(generic, &check))?;
+                structure.fields.iter().try_for_each(|field| check(&field.ty))
+            })
         }
         TopLevelDecl::Enum(value) => {
-            value
-                .generic_parameters
-                .iter()
-                .try_for_each(|generic| check_generic(generic, &check))?;
-            value.variants.iter().try_for_each(|variant| match &variant.payload {
-                EnumPayload::Unit => Ok(()),
-                EnumPayload::Tuple(types) => types.iter().try_for_each(&check),
-                EnumPayload::Struct(fields) => fields.iter().try_for_each(|field| check(&field.ty)),
+            let generics = &value.generic_parameters;
+            context.with_parameters(generics, || {
+                generics.iter().try_for_each(|generic| check_generic(generic, &check))?;
+                value.variants.iter().try_for_each(|variant| match &variant.payload {
+                    EnumPayload::Unit => Ok(()),
+                    EnumPayload::Tuple(types) => types.iter().try_for_each(&check),
+                    EnumPayload::Struct(fields) => {
+                        fields.iter().try_for_each(|field| check(&field.ty))
+                    }
+                })
             })
         }
         TopLevelDecl::Perform(perform) => {

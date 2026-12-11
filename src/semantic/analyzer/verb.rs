@@ -3,7 +3,6 @@ use crate::ast::{VerbDecl, lookup_builtin_type};
 use super::super::analyzer::Analyzer;
 use super::super::errors::{RealtimeError, SemanticError, SemanticErrorKind};
 use super::type_contains_float;
-use super::validation::block_guarantees_return;
 
 impl Analyzer {
     pub(super) fn analyze_verb_body(&mut self, verb: &VerbDecl) -> Result<(), SemanticError> {
@@ -74,14 +73,6 @@ impl Analyzer {
             .then(|| lookup_builtin_type(&type_name.name))
             .flatten()
         });
-        self.current_return_is_builtin_result =
-            self.current_return_type_name.as_ref().is_some_and(|type_name| {
-                matches!(
-                    type_name.resolved.as_ref(),
-                    Some(identity)
-                        if matches!(identity.identity(), crate::ast::DeclarationIdentity::Builtin { name } if name == "Result")
-                )
-            });
     }
 
     pub(super) fn validate_restricted_float_signature(
@@ -140,10 +131,9 @@ impl Analyzer {
         Ok(())
     }
 
+    /// REQ-OWN-0097: every path of a verb that returns a value ends with a `return`.
     fn validate_missing_return(&self, verb: &VerbDecl) -> Result<(), SemanticError> {
-        let requires_return_value =
-            self.current_return_type.is_some() || self.current_return_is_builtin_result;
-        if requires_return_value && !block_guarantees_return(&verb.body) {
+        if self.returns_value() && !verb.body.always_leaves() {
             return Err(SemanticError {
                 kind: SemanticErrorKind::MissingReturnValue,
                 span: verb.body.span,

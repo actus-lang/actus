@@ -139,3 +139,28 @@ fn a_performed_method_that_calls_itself_stays_recursive() {
     assert_eq!(code, "E1130");
     assert!(message.contains("recursive call path"), "{message}");
 }
+
+/// The call of `leaf` costs its own call and the one that `leaf` allows, wherever it stands.
+///
+/// REQ-EFF-0007
+#[test]
+fn every_part_that_a_verb_evaluates_is_counted() {
+    let leaf = "meta bounded(max_calls: 0u32) verb leaf() -> Int { return 1; } ";
+    for (label, body) in [
+        ("index", "a[leaf()] = 1;"),
+        ("compound index", "a[leaf()] += 1;"),
+        ("guard", "erg n = case c { _ if leaf() == 1 => 4, _ => 5, };"),
+        ("bound", "for erg i in 0..leaf() { }"),
+        ("length", "erg b = Buffer[leaf()];"),
+        ("condition", "if leaf() == 1 { }"),
+    ] {
+        let verb = |limit: u32| {
+            format!(
+                "{leaf}meta bounded(max_calls: {limit}u32) meta effect(\"allocation\") \
+                 verb run(erg c: Int, ins a: Array[Int, 3]) {{ {body} }} verb main() -> Int {{ return 0; }}"
+            )
+        };
+        assert_eq!(diagnostic(&verb(1)), accepted(), "{label}");
+        assert_eq!(diagnostic(&verb(0)).0, "E1130", "{label}");
+    }
+}

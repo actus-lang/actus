@@ -800,3 +800,19 @@ verb main() -> Int {
 "#;
     assert_project_runs("choice", &[("src/main.act", main)], "4 8 4 4 -5 -14 14 5 10 5 5 -15 -4 4");
 }
+
+/// The contents of a box are no dynamic object when they are a scalar.
+///
+/// REQ-TYPE-0049
+#[test]
+fn a_box_of_a_scalar_is_no_dynamic_object() {
+    let main = "import { open std::boxed, };
+unsafe extern \"C\" verb fixture_number() -> Boxed[Int];
+role Count { verb count(abs self: Self) -> Int; }
+perform Count for Int { verb count(abs self: Int) -> Int { return self; } }
+verb total(abs of: dynamic Count) -> Int { return count(self: abs of); }
+verb main() -> Int { erg n = fixture_number(); return total(of: abs n); }
+";
+    let errors = check_errors("scalar-object", &[("src/main.act", main)]);
+    assert!(errors.contains("error[E1147] at 6:"), "{errors}");
+}

@@ -117,6 +117,15 @@ covers this, with REQ-OWN-0011 for moves.
 error-propagation path must resolve its ownership state before leaving a
 scope.
 
+[REQ-OWN-0097] A block leaves the verb or the loop that it stands in when one of
+its statements does on every path: a `return`, a `break` or a `continue`, a
+conditional whose every arm leaves, a block that leaves, and a `loop` that no
+`break` ends. Nothing after it is reached from it, so it takes no part in a
+branch join and hands no value to a conditional. An arm that does not leave
+hands one to a conditional whose value is used; one that hands none, and an `if`
+without an `else`, is `E1025`. The body of a verb that returns a value leaves; a
+path that ends without a `return` is `E1028`.
+
 [REQ-CLEAN-0002] Cleanup is emitted exactly once for each remaining owned
 resource.
 

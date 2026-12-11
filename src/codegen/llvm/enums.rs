@@ -3,8 +3,9 @@ use std::collections::BTreeMap;
 use llvm_sys::LLVMIntPredicate;
 use llvm_sys::LLVMTypeKind::LLVMPointerTypeKind;
 use llvm_sys::core::{
-    LLVMBuildGEP2, LLVMBuildICmp, LLVMBuildLoad2, LLVMBuildMemMove, LLVMBuildStore, LLVMConstInt,
-    LLVMConstNull, LLVMGetTypeKind, LLVMInt8TypeInContext, LLVMSetAlignment, LLVMTypeOf,
+    LLVMBuildGEP2, LLVMBuildICmp, LLVMBuildLoad2, LLVMBuildMemMove, LLVMBuildMemSet,
+    LLVMBuildStore, LLVMConstInt, LLVMConstNull, LLVMGetTypeKind, LLVMInt8TypeInContext,
+    LLVMSetAlignment, LLVMTypeOf,
 };
 use llvm_sys::prelude::{LLVMBuilderRef, LLVMContextRef, LLVMTypeRef, LLVMValueRef};
 
@@ -217,7 +218,16 @@ fn initialize_enum_constructor(
     let temporary =
         crate::codegen::llvm::memory::entry_slot(builder, enum_type, c"enum.construct")?;
     unsafe { LLVMSetAlignment(temporary, layout.layout.alignment) };
-    if unsafe { LLVMBuildStore(builder, LLVMConstNull(enum_type), temporary) }.is_null() {
+    let zero = unsafe { LLVMConstInt(LLVMInt8TypeInContext(context), 0, 0) };
+    let size = unsafe {
+        LLVMConstInt(
+            llvm_sys::core::LLVMInt64TypeInContext(context),
+            u64::from(layout.layout.size),
+            0,
+        )
+    };
+    let alignment = layout.layout.alignment;
+    if unsafe { LLVMBuildMemSet(builder, temporary, zero, size, alignment) }.is_null() {
         return Err(BackendEmitError(
             "LLVM failed to initialize enum constructor value".to_owned(),
         ));

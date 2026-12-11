@@ -87,3 +87,29 @@ verb main() -> Int {
 ";
     assert_prints("option-view", source, "4 5 5 9 0");
 }
+
+/// An enum is built in its place, whatever its size is.
+/// REQ-TYPE-0038
+#[test]
+fn an_enum_holds_a_large_payload() {
+    let source = "
+struct W { a: Array[u8, 400000], n: Int, }
+enum E { One(W), Two(Int), }
+verb f(erg k: Int) -> Option[W] {
+    if k == 0 { return Option[W].None; }
+    erg w = W { a: Array[u8, 400000](), n: 5, };
+    w.a[399999] = 7u8;
+    return Option[W].Some(w);
+}
+verb main() -> Int {
+    for erg i in 0..2 {
+        erg x = f(k: i);
+        println(int: case abs x { Option.Some(v) => v.n * 10 + v.a[399999] as Int, Option.None => 0, });
+    }
+    erg e = E.Two(4);
+    println(int: case abs e { E.One(w) => w.n, E.Two(n) => n, });
+    return 0;
+}
+";
+    assert_prints("large-payload", source, "0 57 4");
+}

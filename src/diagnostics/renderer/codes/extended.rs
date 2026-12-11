@@ -1,17 +1,15 @@
-use crate::semantic::{
-    ArenaHolderError, ConstantError, LocalArenaEscape, RoleMethodError, ScalarViewTypeError,
-    SemanticErrorKind,
-};
+use crate::semantic::{ArenaHolderError, LocalArenaEscape, RoleMethodError, SemanticErrorKind};
 
-use super::{console_form, dotted_call, duplicate_performance, packing};
+use super::{console_form, constants, dotted_call, duplicate_performance, packing, scalar_view};
 
 pub(super) fn extended_semantic_message(kind: &SemanticErrorKind) -> Option<String> {
     dynamic_role_message(kind)
-        .or_else(|| constant_message(kind))
+        .or_else(|| constants::message(kind))
         .or_else(|| enum_semantic_message(kind))
         .or_else(|| guard_semantic_message(kind))
         .or_else(|| struct_semantic_message(kind))
         .or_else(|| packing::message(kind))
+        .or_else(|| scalar_view::message(kind))
         .or_else(|| console_form::message(kind))
         .or_else(|| dotted_call::message(kind))
         .or_else(|| duplicate_performance::message(kind))
@@ -47,22 +45,6 @@ fn dynamic_role_message(kind: &SemanticErrorKind) -> Option<String> {
     Some(message)
 }
 
-fn constant_message(kind: &SemanticErrorKind) -> Option<String> {
-    let message = match kind {
-        SemanticErrorKind::DuplicateConstantName { name } => {
-            format!("duplicate constant declaration `{name}`")
-        }
-        SemanticErrorKind::Constant(ConstantError::Cycle { name }) => {
-            format!("constant `{name}` participates in a cyclic initializer")
-        }
-        SemanticErrorKind::AssignToConstant { name } => format!(
-            "cannot assign to constant `{name}`: constants are fixed at compile time; declare an `erg` binding for a value that changes"
-        ),
-        _ => return None,
-    };
-    Some(message)
-}
-
 fn serialization_message(kind: &SemanticErrorKind) -> Option<String> {
     let SemanticErrorKind::InvalidSerializationContract { contract, reason } = kind else {
         return None;
@@ -81,29 +63,12 @@ fn operator_semantic_message(kind: &SemanticErrorKind) -> Option<String> {
         SemanticErrorKind::PrimitiveCastOutOfRange { target, literal } => {
             format!("literal `{literal}` is outside the range of `{target}` in a cast")
         }
-        SemanticErrorKind::Constant(ConstantError::RemainderByZero) => {
-            "constant remainder divisor is zero".to_owned()
-        }
-        SemanticErrorKind::Constant(ConstantError::ArithmeticOverflow { operator, ty })
-            if operator == "/" =>
-        {
-            format!("constant `/` overflows `{ty}`; the minimum value divided by `-1` does not fit")
-        }
-        SemanticErrorKind::Constant(ConstantError::ArithmeticOverflow { operator, ty }) => format!(
-            "constant `{operator}` overflows `{ty}`; use `{operator}%` to wrap or `{operator}|` to saturate"
-        ),
         SemanticErrorKind::MixedIntegerOperands { operator, left, right } => format!(
             "operands of `{operator}` must have the same integer type, found `{left}` and `{right}`; convert one side explicitly with `as`"
         ),
         SemanticErrorKind::VoidValue { callee } => format!(
             "`{callee}` returns nothing, so its call has no value to bind or use; call it as a statement on its own"
         ),
-        SemanticErrorKind::Constant(ConstantError::ShiftCountOutOfRange { count, width }) => {
-            format!("constant shift count `{count}` is outside the valid range `0..{width}`")
-        }
-        SemanticErrorKind::Constant(ConstantError::RuntimeDependency { name }) => {
-            format!("constant `{name}` must use a compile-time expression")
-        }
         _ => return None,
     };
     Some(message)
@@ -166,7 +131,7 @@ fn array_semantic_message(kind: &SemanticErrorKind) -> Option<String> {
             format!("array capacity `{capacity}` must be a positive compile-time integer")
         }
         SemanticErrorKind::InvalidRegionElementType { element } => {
-            format!("region element type `{element}` must have a fixed native size")
+            format!("type `{element}` has no fixed size, which `Region` and `size_of` need")
         }
         SemanticErrorKind::InvalidIndexType { found } => {
             format!("array index must be an integer, found `{found}`")
@@ -338,25 +303,6 @@ fn struct_field_message(kind: &SemanticErrorKind) -> Option<String> {
         SemanticErrorKind::InvalidStructFieldRole { struct_name, field, role } => {
             format!(
                 "struct field `{field}` in `{struct_name}` cannot persist the `{role}` ownership role"
-            )
-        }
-        SemanticErrorKind::ScalarViewField { struct_name, field, type_name } => {
-            format!(
-                "field `{field}` of `{struct_name}` is an `abs` view of the scalar type `{type_name}`; a scalar is copied, so declare a plain field"
-            )
-        }
-        SemanticErrorKind::ScalarViewType(ScalarViewTypeError::Argument { type_name }) => {
-            format!(
-                "`abs {type_name}` is not a view: a scalar is a value (ADR-0126); write `{type_name}`"
-            )
-        }
-        SemanticErrorKind::ScalarViewType(ScalarViewTypeError::Instantiation {
-            declaration,
-            parameter,
-            type_name,
-        }) => {
-            format!(
-                "`{declaration}` holds `abs {parameter}`, but `{parameter}` is the scalar `{type_name}`; a scalar is a value, not a view (ADR-0126)"
             )
         }
         SemanticErrorKind::FrozenStructField { struct_name, field } => {

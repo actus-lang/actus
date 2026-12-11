@@ -17,7 +17,8 @@ use super::graph::{
 };
 use crate::semantic::analyzer::canonical_type_name;
 use crate::semantic::program_facts::{
-    Body, BodyId, Call, Callee, DropContract, Release, Storage, TypeShape, identity_key,
+    Body, BodyId, Call, Callee, DropContract, ForeignViewCheck, Release, Storage, TypeShape,
+    identity_key,
 };
 use crate::semantic::{
     CleanupAction, ReceiverCallTarget, ReplacedPlace, TypeSubstitution, UnitFacts, VerbBody,
@@ -72,7 +73,28 @@ impl Analyzer {
         let outside = |(owner, _): &&(Option<String>, TypeName)| owner.is_none();
         let held = self.held_types.iter().filter(outside).map(|(_, held)| held.clone());
         let (held, declared) = (held.collect(), types.declared);
-        UnitFacts { bodies, contracts, types: types.shapes, declared, held }
+        let foreign = self.foreign_functions(program);
+        UnitFacts { bodies, contracts, types: types.shapes, declared, held, foreign }
+    }
+
+    /// The C functions that `program` declares and that may give a view.
+    /// REQ-VIEW-0116
+    fn foreign_functions(&self, program: &Program) -> Vec<BodyId> {
+        let functions = program.declarations.iter().filter_map(|declaration| match declaration {
+            TopLevelDecl::ExternalVerb(verb) if !verb.module_import && verb.abi.is_some() => {
+                let gives_view = self.may_give_view(verb.return_type.as_ref(), &[]);
+                verb.identity.filter(|_| gives_view).map(BodyId::Verb)
+            }
+            _ => None,
+        });
+        functions.collect()
+    }
+
+    /// What of the body `name` at `span` depends on the foreign views of the program.
+    fn foreign_view_checks_of(&self, name: &str, span: SourceSpan) -> Vec<ForeignViewCheck> {
+        let checks = self.foreign_view_checks.borrow();
+        let own = checks.iter().filter(|(body, _)| body.name == name && body.span == span);
+        own.map(|(_, check)| check.clone()).collect()
     }
 
     fn unit_calls(&self, program: &Program) -> UnitCalls {
@@ -109,6 +131,8 @@ impl Analyzer {
             releases: self.releases_of(&verb.name, verb.span),
             calls: self.calls_of(&verb.name, verb, owner, calls),
             held: self.held_by(owner).into_iter().chain(view).collect(),
+            gives_view: self.may_give_view(verb.return_type.as_ref(), &verb.generic_parameters),
+            foreign_view_checks: self.foreign_view_checks_of(&verb.name, verb.span),
         }
     }
 
@@ -123,6 +147,8 @@ impl Analyzer {
             releases: self.releases_of(&method.name, method.span),
             calls: self.calls_of(&node, method, None, calls),
             held: Vec::new(),
+            gives_view: self.may_give_view(method.return_type.as_ref(), &[]),
+            foreign_view_checks: self.foreign_view_checks_of(&method.name, method.span),
         }
     }
 

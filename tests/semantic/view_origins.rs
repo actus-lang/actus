@@ -273,3 +273,35 @@ fn a_field_is_lent_when_another_one_has_left() {
         ),
     ]);
 }
+
+/// REQ-VIEW-0115
+#[test]
+fn a_call_of_a_generic_verb_takes_the_views_that_it_hands_over_for_kept() {
+    let verbs = "struct Held[X] { erg value: X, n: Int, } \
+        verb wrap[X](dat v: X) -> Held[X] { return Held[X] { value: v, n: 4, }; } \
+        verb put[X](ins h: Held[X], dat v: X) { h.value = v; } \
+        verb end_of[X](dat v: X) -> Int { return 3; }";
+    let start = "erg s = mk(n: 1); erg t = mk(n: 2);";
+    let wrap = "erg h = wrap(v: dat H { t: s, n: 1, });";
+    let put = "put(h: ins h, v: dat H { t: t, n: 2, });";
+    let see = "println(int: see(t: abs h.value.t));";
+    for (body, expected) in [
+        (format!("{start} {wrap} {see} {put} {see}"), "accepted"),
+        (format!("{start} {wrap} s = mk(n: 3); {see}"), "E1011"),
+        (format!("{start} {wrap} {put} t = mk(n: 3); {see}"), "E1011"),
+        (
+            format!(
+                "{start} {wrap} {{ erg u = mk(n: 4); put(h: ins h, v: dat H {{ t: u, n: 2, }}); }} {see}"
+            ),
+            "E1018",
+        ),
+        (
+            format!("{start} println(int: end_of(v: dat H {{ t: s, n: 1, }})); s = mk(n: 3);"),
+            "accepted",
+        ),
+    ] {
+        assert_eq!(outcome(&format!("{verbs} verb main() {{ {body} }}")), expected, "{body}");
+    }
+    let lent = "verb f(ins h: Held[H], abs t: T) { put(h: ins h, v: dat H { t: t, n: 2, }); }";
+    assert_eq!(outcome(&format!("{verbs} {lent} verb main() {{ }}")), "E1018");
+}

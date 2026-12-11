@@ -186,8 +186,8 @@ mod tests {
             bindings,
             [(
                 "actus_mod_5_alpha".to_owned(),
-                "wrap__Int".to_owned(),
-                "actus_mod_5_alpha__verb_wrap_5f_5fInt".to_owned()
+                "wrap%Int".to_owned(),
+                "actus_mod_5_alpha__verb_wrap_25Int".to_owned()
             )]
         );
     }

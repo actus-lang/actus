@@ -37,7 +37,7 @@ fn generic_specialization_preserves_structured_contracts() {
     let TopLevelDecl::Verb(verb) = &specialized.declarations[0] else {
         panic!("expected specialized verb")
     };
-    assert_eq!(verb.name, "identity__Int");
+    assert_eq!(verb.name, "identity%Int");
     assert_eq!(
         verb.contract
             .as_ref()
@@ -94,6 +94,6 @@ fn an_imported_specialization_is_named_by_its_verb_not_by_the_call_spelling() {
 
     let specialized = specialize_external_verb(&imported, &instance).expect("specialize");
 
-    assert_eq!(specialized.native_symbol.as_deref(), Some("pick__Int"));
+    assert_eq!(specialized.native_symbol.as_deref(), Some("pick%Int"));
     assert_eq!(specialized.provider_namespace.as_deref(), Some("actus_mod_4_math"));
 }

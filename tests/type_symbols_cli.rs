@@ -238,7 +238,7 @@ fn symbols_of_shared_types_do_not_depend_on_the_local_name_of_a_package() {
         assert!(before.contains("home_2fwire_3a_3aAnimal"), "{backend}: {before}");
         assert!(before.contains("work_2fwire_3a_3aAnimal"), "{backend}: {before}");
         // A type with one declaration keeps its bare name.
-        assert!(before.contains("pass_5fthrough_5f_5fCount"), "{backend}: {before}");
+        assert!(before.contains("pass_5fthrough_25Count"), "{backend}: {before}");
     }
 }
 
@@ -291,8 +291,8 @@ fn a_same_named_type_in_another_package_leaves_the_other_symbols_alone() {
         let (after, _) = together.object(backend);
         // `Animal` has one declaration alone and two together; the instance over `Count`
         // and the verbs of the package are the same either way.
-        assert!(before.contains("actus_root__verb_pass_5fthrough_5f_5fCount"), "{before}");
-        assert!(after.contains("actus_root__verb_pass_5fthrough_5f_5fCount"), "{after}");
+        assert!(before.contains("actus_root__verb_pass_5fthrough_25Count"), "{before}");
+        assert!(after.contains("actus_root__verb_pass_5fthrough_25Count"), "{after}");
         assert!(before.contains("actus_mod_11_home_2fwire__verb_say"), "{before}");
         assert!(after.contains("actus_mod_11_home_2fwire__verb_say"), "{after}");
         assert!(before.contains("Speaker_Animal"), "{backend}: {before}");

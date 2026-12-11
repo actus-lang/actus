@@ -1,12 +1,13 @@
 use crate::ast::{
     Capability, DispatchMode, Effect, MetaAttribute, Param, Program, Role, RoleMethod,
-    TopLevelDecl, lookup_builtin_type,
+    TopLevelDecl, TypeName, lookup_builtin_type,
 };
 
 use super::analyzer::Analyzer;
 use super::calls::VerbSignature;
-use super::errors::{SemanticError, SemanticErrorKind};
+use super::errors::{ScalarViewTypeError, SemanticError, SemanticErrorKind};
 use super::model::{DynamicRoleType, FatPointerLayout};
+use crate::lexer::SourceSpan;
 
 impl Analyzer {
     pub(super) fn mark_dynamic_role_performances(&mut self, role: &str, method: &str) {
@@ -28,6 +29,27 @@ impl Analyzer {
         let crate::ast::Expr::Identifier { name, span } = expression else { return None };
         let index = self.binding(name, *span).ok()?;
         self.binding_dynamic_roles.get(&index).cloned()
+    }
+
+    /// A dynamic object of `role` stands for a participant: the value of the type `participant`
+    /// or, when a box does not perform the role, its contents. A scalar is no participant.
+    /// REQ-TYPE-0049
+    pub(super) fn validate_dynamic_object(
+        &self,
+        role: &str,
+        mut participant: TypeName,
+        span: SourceSpan,
+    ) -> Result<(), SemanticError> {
+        while !self.has_performance(role, &participant)
+            && let Some(contents) = participant.boxed_contents()
+        {
+            participant = contents.clone();
+        }
+        if !self.type_name_is_scalar(&participant.name) {
+            return Ok(());
+        }
+        let object = ScalarViewTypeError::DynamicObject { type_name: participant.name };
+        Err(SemanticError { kind: SemanticErrorKind::ScalarViewType(object), span })
     }
 }
 

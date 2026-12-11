@@ -447,6 +447,48 @@ fn a_write_to_a_field_or_the_whole_of_a_lent_binding_overlaps_the_loan() {
     }
 }
 
+/// REQ-VIEW-0053, REQ-VIEW-0046, REQ-VIEW-0097
+#[test]
+fn every_two_arguments_name_two_places() {
+    let verbs = "struct Row { n: Int, erg b: Buffer, } \
+        struct Table { rows: Array[Option[Row], 2], more: Array[Option[Row], 2], count: Int, seen: Array[Int, 3], erg a: Buffer, erg b: Buffer, } \
+        verb two(ins x: Array[Option[Row], 2], abs y: Option[Row]) -> Int { return 0; } \
+        verb one(ins x: Option[Row], abs y: Option[Row]) -> Int { return 0; } \
+        verb back(abs y: Option[Row], ins x: Array[Option[Row], 2]) -> Int { return 0; } \
+        verb three(ins x: Buffer, abs y: Buffer, abs z: Buffer) -> Int { return 0; } \
+        verb last(abs y: Buffer, abs z: Buffer, ins x: Buffer) -> Int { return 0; } \
+        verb count(ins t: Table, abs n: Int) -> Int { return n; } \
+        verb sum(ins x: Array[Int, 3], abs n: Int) -> Int { return n; } \
+        verb wrote(ins x: Array[Option[Row], 2], erg n: Int) -> Int { return n; } ";
+    let analyzed = |call: &str| {
+        analyze_source(&format!(
+            "{verbs} verb f(ins t: Table) -> Int {{ return {call}; }} verb main() -> Int {{ return 0; }}"
+        ))
+    };
+    for call in [
+        "two(x: ins t.rows, y: abs t.rows[0])",
+        "two(x: ins t.rows, y: abs t.rows[t.count])",
+        "back(y: abs t.rows[0], x: ins t.rows)",
+        "one(x: ins t.rows[0], y: abs t.rows[1])",
+        "three(x: ins t.a, y: abs t.b, z: abs t.a)",
+        "last(y: abs t.a, z: abs t.b, x: ins t.a)",
+        "wrote(x: ins t.rows, n: if true { t.rows[0] = Option[Row].None; 1 } else { 2 })",
+    ] {
+        assert_loan_alias(analyzed(call), "t");
+    }
+    for call in [
+        "two(x: ins t.rows, y: abs t.more[0])",
+        "one(x: ins t.rows[0], y: abs t.more[0])",
+        "three(x: ins t.a, y: abs t.b, z: abs t.b)",
+        "count(t: ins t, n: t.count)",
+        "count(t: ins t, n: abs t.seen[1])",
+        "sum(x: ins t.seen, n: t.seen[1])",
+        "wrote(x: ins t.rows, n: if true { t.more[0] = Option[Row].None; 1 } else { 2 })",
+    ] {
+        analyzed(call).unwrap_or_else(|error| panic!("{call}: {:?}", error.kind));
+    }
+}
+
 /// REQ-VIEW-0046, REQ-VIEW-0053, BUG-0213
 #[test]
 fn disjoint_fields_and_element_places_still_do_not_overlap() {

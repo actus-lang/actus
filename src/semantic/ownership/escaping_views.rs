@@ -44,8 +44,16 @@ impl Analyzer {
         viewed.iter().any(|view| owned.iter().any(|place| self.may_be_one_type(view, place)))
     }
 
+    /// Whether a value of `type_name` has a place that a view can be of, and not views alone.
+    pub(super) fn holds_a_place(&self, type_name: &TypeName) -> bool {
+        self.viewed_and_owned(type_name).1.iter().any(|part| part.language_enum().is_none())
+    }
+
     /// The types that the views in a value of `type_name` are of, and the types that it owns.
-    fn viewed_and_owned(&self, type_name: &TypeName) -> (HashSet<TypeName>, HashSet<TypeName>) {
+    pub(super) fn viewed_and_owned(
+        &self,
+        type_name: &TypeName,
+    ) -> (HashSet<TypeName>, HashSet<TypeName>) {
         let (mut viewed, mut owned) = (HashSet::new(), HashSet::new());
         let mut parts = vec![type_name.clone()];
         while let Some(part) = parts.pop() {
@@ -162,6 +170,38 @@ impl Analyzer {
         Ok(())
     }
 
+    /// Records what the generic verb `declared` may leave in the participants that the call lends
+    /// it: a value of a type parameter that another argument hands it, with the views in it. The
+    /// verb does not know them, so the caller takes every one for left.
+    /// REQ-VIEW-0115
+    pub(in crate::semantic) fn record_views_left_by(
+        &mut self,
+        declared: &crate::semantic::calls::VerbSignature,
+        arguments: &[Argument],
+    ) -> Result<(), SemanticError> {
+        let is_parameter =
+            |name: &str| declared.generic_parameters.iter().any(|parameter| parameter.name == name);
+        let generic = arguments
+            .iter()
+            .enumerate()
+            .filter_map(|(position, argument)| {
+                let (_, role, ty) = declared.parameter_of(position, argument)?;
+                names_any(ty, &is_parameter).then_some((role, &argument.expression))
+            })
+            .collect::<Vec<_>>();
+        for (position, (role, lent)) in generic.iter().enumerate() {
+            let held = self.resolved_type_name(lent).filter(|ty| self.type_holds_view(ty));
+            let Some(held) = held.filter(|_| **role == Role::Ins) else { continue };
+            for (other, (role, value)) in generic.iter().enumerate() {
+                if other != position && **role != Role::Abs {
+                    self.keep_temporary_views(value);
+                    self.record_place_views((lent, None), &held, value)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// A value that leaves the verb may hold only views of what the caller knows: of the verb's
     /// own `abs` parameters, and of what a participant that the caller lent or handed over holds
     /// (ADR-0021, ADR-0046 2.3). A view of a participant of the verb or of a value that nothing
@@ -220,7 +260,8 @@ impl Analyzer {
     /// REQ-VIEW-0104: what is stored in a place of the `ins` participant `participant` goes back
     /// to the caller with it, so it holds only what the participant held: no view of a participant
     /// of the action, neither of one that it observes nor of one that it owns, and of no value
-    /// that nothing holds.
+    /// that nothing holds. An instance of a generic verb stores what it was handed for a value of
+    /// a type parameter; its caller knows what such a value holds (REQ-VIEW-0115).
     fn reject_views_left_in(
         &mut self,
         participant: usize,
@@ -241,11 +282,30 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         let types = (self.resolved_type_name(value), self.binding_type_names.get(&participant));
         let views_it = match types {
-            (Some(value), Some(participant)) => self.may_view(&value, participant),
+            (Some(value), Some(participant)) => {
+                origin.is_any_place() || self.may_view(&value, participant)
+            }
             _ => true,
         };
+        let foreign = self.view_of_origin_left(participant, (origin, true), value);
+        match self.view_of_origin_left(participant, (origin, views_it), value) {
+            Some(error) => return Err(error),
+            None => foreign.into_iter().for_each(|error| self.reject_if_foreign(origin, error)),
+        }
+        Ok(())
+    }
+
+    /// The error of a view in `value` of `origin` that is left in the participant `participant`,
+    /// where `views_it` says whether one may be a view of a place of the participant itself.
+    /// REQ-VIEW-0104
+    fn view_of_origin_left(
+        &self,
+        participant: usize,
+        (origin, views_it): (&Origin, bool),
+        value: &Expr,
+    ) -> Option<SemanticError> {
         let left = origin.roots().find_map(|root| match root {
-            OriginRoot::Handed(index) if index == participant => None,
+            OriginRoot::Handed(index) if index == participant || self.accepted => None,
             OriginRoot::Binding(index) if index == participant && !views_it => None,
             OriginRoot::Parameter(index)
             | OriginRoot::Binding(index)
@@ -253,9 +313,8 @@ impl Analyzer {
             OriginRoot::Temporary(_) => Some(None),
             OriginRoot::Carried { .. } => None,
         });
-        let Some(origin) = left else { return Ok(()) };
         let lent = self.model.bindings[participant].name.clone();
-        Err(self.view_left_in(lent, value, origin))
+        left.map(|origin| self.view_left_in(lent, value, origin))
     }
 
     /// Records what `value`, which the binding `index` is declared with or assigned, carries into
@@ -290,15 +349,26 @@ impl Analyzer {
             let beside = || fields_of(value).iter().zip(fields).any(|(one, other)| one != other);
             return root == participant && beside();
         }
-        let observed = |part: &&Expr| {
-            let scalar =
-                self.expression_type_name(part).is_some_and(|name| self.type_name_is_scalar(&name));
-            !scalar && may_name(part, participant)
-        };
-        let parts = value.evaluated_parts().into_iter().filter(observed).collect::<Vec<_>>();
+        let parts = value.evaluated_parts().into_iter();
+        let parts = parts.filter(|part| self.may_name(part, participant)).collect::<Vec<_>>();
         !chooses(value)
             && !parts.is_empty()
             && parts.into_iter().all(|part| self.names_beside(part, participant, fields))
+    }
+
+    /// Whether the place `value`, or a part of it, may be one of `participant` that a view
+    /// observes. A scalar is none.
+    fn may_name(&self, value: &Expr, participant: &str) -> bool {
+        if self.is_scalar_argument(value) {
+            return false;
+        }
+        match value.place_root() {
+            Some(root) => root == participant,
+            None => {
+                let mut parts = value.evaluated_parts().into_iter();
+                chooses(value) || parts.any(|part| self.may_name(part, participant))
+            }
+        }
     }
 
     /// Records the views that `value` adds to the binding that `target` starts from: it is stored
@@ -334,17 +404,6 @@ impl Analyzer {
     }
 }
 
-/// Whether the place `value`, or a part of it, may be one of `participant`.
-fn may_name(value: &Expr, participant: &str) -> bool {
-    match value.place_root() {
-        Some(root) => root == participant,
-        None => {
-            let mut parts = value.evaluated_parts().into_iter();
-            chooses(value) || parts.any(|part| may_name(part, participant))
-        }
-    }
-}
-
 /// Whether `value` is one of an arm, which the evaluated parts do not tell.
 fn chooses(value: &Expr) -> bool {
     matches!(value, Expr::If { .. } | Expr::Case { .. })
@@ -367,8 +426,13 @@ fn fields_of(place: &Expr) -> Vec<&str> {
 
 /// Whether the type parameter `parameter` is a part of the type `type_name`.
 fn mentions(type_name: &TypeName, parameter: &str) -> bool {
-    type_name.name == parameter
-        || type_name.arguments.iter().any(|argument| mentions(argument, parameter))
+    names_any(type_name, &|name| name == parameter)
+}
+
+/// Whether `type_name`, or a part of it, is one of the names that `is_parameter` tells.
+pub(super) fn names_any(type_name: &TypeName, is_parameter: &dyn Fn(&str) -> bool) -> bool {
+    is_parameter(&type_name.name)
+        || type_name.arguments.iter().any(|argument| names_any(argument, is_parameter))
 }
 
 /// Whether a struct field of this role holds a view.
