@@ -710,3 +710,13 @@ program changes its check result.
 A `?` in an arm of a conditional value that stands in an argument
 (`f(n: if c { s? } else { 0 })`) passed `check` and did not build. It is a
 statement of its arm (REQ-CLEAN-0048), as in a field.
+
+A `?` in the right operand of `&&` or `||` hands its `Result` over on one path
+only. REQ-CLEAN-0046 writes it as an `if`, and the rule of an `if`
+(REQ-OWN-0013) rejected it with `E1061` also when the `Result` owns nothing
+that an exit releases. The operator's own rule, REQ-OWN-0018, holds: only an
+owner of a resource has to be in one state on both paths. `if c && s? > 2` with
+an `s` of type `Result[Int, Int]` is accepted, and `s` is moved after it; with
+a `Result` that holds an owner it is `E1061`. A `?` inside an arm of an `if` or
+a `case` moves the `Result` in that arm, so the branches have to agree
+(REQ-OWN-0013), as for any other hand-over.

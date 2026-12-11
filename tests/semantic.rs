@@ -126,6 +126,8 @@ mod misleading_messages;
 mod move_only_fields;
 #[path = "semantic/move_out_of_view.rs"]
 mod move_out_of_view;
+#[path = "semantic/operator_paths.rs"]
+mod operator_paths;
 #[path = "semantic/origins.rs"]
 mod origins;
 #[path = "semantic/owned_temporaries.rs"]

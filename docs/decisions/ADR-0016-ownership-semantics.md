@@ -185,7 +185,9 @@ named as that value is moved out before the branch's own release.
 
 [REQ-OWN-0018] The right operand of `&&` and `||` runs on one path only and is
 checked like a branch: if it moves or drops an owner of a resource, the path
-that skips it disagrees and the program is rejected (`E1061`).
+that skips it disagrees and the program is rejected (`E1061`). A `Result` that
+a `?` in the right operand takes is such an owner when its payload or its
+error holds a resource; any other is moved after the operator (ADR-0125).
 
 [REQ-CLEAN-0004] Assigning a new value to an owner releases the value it held,
 unless the assigned expression consumed it, and makes the owner live again.

@@ -171,6 +171,11 @@ impl Analyzer {
         if let Expr::Cast { target, .. } = expression {
             return Some(super::super::analyzer::canonical_type_name(target));
         }
+        if let Expr::Try { .. } = expression {
+            return self
+                .resolved_type_name(expression)
+                .map(|payload| super::super::analyzer::canonical_type_name(&payload));
+        }
         self.binding_type_name(expression)
             .or_else(|| self.constant_type_name(expression))
             .or_else(|| self.index_type_name(expression))

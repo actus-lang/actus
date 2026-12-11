@@ -120,9 +120,22 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         let skipped = self.snapshot_binding_states();
         self.visit_consumed_expression(right)?;
-        for (index, (before, _)) in skipped.iter().enumerate() {
+        let acted = self.snapshot_binding_prefix(skipped.len());
+        self.reject_conditional_release(&skipped, &acted, expression_span(right))
+    }
+
+    /// Rejects the path of an `&&` or an `||` that evaluates the right
+    /// operand, when it leaves an owner of a resource in another state
+    /// (`acted`) than the path that skips the operand does (`skipped`).
+    /// REQ-OWN-0018
+    fn reject_conditional_release(
+        &self,
+        skipped: &[BranchState],
+        acted: &[BranchState],
+        span: SourceSpan,
+    ) -> Result<(), SemanticError> {
+        for (index, ((before, _), (after, _))) in skipped.iter().zip(acted).enumerate() {
             let binding = &self.model.bindings[index];
-            let after = &binding.ownership;
             let holds_resource = binding.ty == Some(crate::ast::BuiltinType::Buffer)
                 || self
                     .binding_type_names
@@ -136,11 +149,35 @@ impl Analyzer {
                         expected: describe_ownership(before).to_owned(),
                         found: describe_ownership(after).to_owned(),
                     },
-                    span: expression_span(right),
+                    span,
                 });
             }
         }
         Ok(())
+    }
+
+    /// The state after an `&&` or an `||` whose right operand holds a `?` and
+    /// which is written as an `if` (REQ-CLEAN-0046): the rule of the operator
+    /// stays the one of REQ-OWN-0018, and a binding that owns no resource is in
+    /// the state that the right operand leaves it in.
+    fn join_operand_states(
+        &self,
+        before: &[BranchState],
+        then_state: &[BranchState],
+        else_state: &[BranchState],
+        expression: &Expr,
+    ) -> Result<Vec<BranchState>, SemanticError> {
+        let span = expression_span(expression);
+        self.reject_conditional_release(before, then_state, span)?;
+        self.reject_conditional_release(before, else_state, span)?;
+        let paths = before.iter().zip(then_state.iter().zip(else_state));
+        Ok(paths
+            .map(
+                |(before, (then_state, else_state))| {
+                    if then_state == before { else_state.clone() } else { then_state.clone() }
+                },
+            )
+            .collect())
     }
 
     /// Analyses one branch block of an `if` in a scope of its own (ADR-0125).
@@ -233,6 +270,11 @@ impl Analyzer {
             (true, false) => self.restore_binding_states(else_state, &joined),
             (false, true) => self.restore_binding_states(then_state, &joined),
             (true, true) => self.restore_binding_states(initial_state, &joined),
+            (false, false) if expression.is_short_circuit() => {
+                let acted =
+                    self.join_operand_states(initial_state, then_state, else_state, expression)?;
+                self.restore_binding_states(&acted, &joined);
+            }
             (false, false) => {
                 self.validate_branch_join(
                     &[then_state.to_vec(), else_state.to_vec()],

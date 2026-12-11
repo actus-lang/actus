@@ -2,8 +2,8 @@ use super::if_arms::{IfArms, normalize_if, normalize_if_statement, normalize_val
 use super::known_types::KnownTypes;
 use crate::ast::{
     Argument, ArgumentRoleResolution, Block, CaseBody, DispatchMode, Expr, LanguageEnum, Param,
-    Program, ReturnAccess, ReturnType, Role, SerializeDecl, SerializeSection, Stmt, TopLevelDecl,
-    TypeName, VerbDecl,
+    Place, Program, ReturnAccess, ReturnType, Role, SerializeDecl, SerializeSection, Stmt,
+    TopLevelDecl, TypeName, VerbDecl,
 };
 use crate::lexer::SourceSpan;
 use std::collections::HashMap;
@@ -182,15 +182,13 @@ pub(super) fn normalize_statement(
             normalize_owner_declaration(name, resolved_type.as_ref(), initializer, context, locals)
         }
         Stmt::Assignment { target, value, .. } => {
-            let mut target_expression = target.to_expr();
-            normalize_expression(&mut target_expression, None, context, locals);
-            // A value assigned to a binding or a field is expected at its type.
-            let expected = context.known.expression_type(&target_expression, locals);
+            normalize_indexes(target, context, locals);
+            // A value assigned to a place is expected at its type.
+            let expected = context.known.expression_type(&target.to_expr(), locals);
             normalize_expression(value, expected.as_ref(), context, locals);
         }
         Stmt::CompoundAssignment { target, value, .. } => {
-            let mut target_expression = target.to_expr();
-            normalize_expression(&mut target_expression, None, context, locals);
+            normalize_indexes(target, context, locals);
             normalize_expression(value, None, context, locals);
         }
         Stmt::Expression { expression, .. } => {
@@ -223,6 +221,16 @@ pub(super) fn normalize_statement(
         | Stmt::Break { .. }
         | Stmt::Continue { .. }
         | Stmt::Drop { .. } => {}
+    }
+}
+
+fn normalize_indexes(
+    target: &mut Place,
+    context: &Context<'_>,
+    locals: &mut HashMap<String, TypeName>,
+) {
+    for index in target.indexes_mut() {
+        normalize_expression(index, None, context, locals);
     }
 }
 
