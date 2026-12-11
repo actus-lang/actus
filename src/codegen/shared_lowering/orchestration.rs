@@ -6,6 +6,7 @@ use crate::target::{EntryContract, TargetSpec};
 
 use super::declarations::{SharedDeclarations, build_backend_externals, scalar_external_symbols};
 use super::errors::unsupported;
+use super::external_callees::external_callees;
 use super::layout::ProgramLayouts;
 use super::performance::lower_shared_functions;
 use super::runtime::{
@@ -278,7 +279,7 @@ pub(crate) fn lower_program_to_backend_module_with_layouts_and_context(
         layouts,
         &declarations,
         (&cleanup_plans, &schedule),
-        &external_symbols,
+        &external_callees(&external_symbols, &declarations.intrinsics),
         bindings,
     )?;
     let mut module = BackendModule {

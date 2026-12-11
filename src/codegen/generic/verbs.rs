@@ -23,6 +23,9 @@ pub(crate) fn specialize_program(
     let mut external_instances = HashSet::new();
     for declaration in &program.declarations {
         match declaration {
+            // An intrinsic has no body, so the unit that declares it has nothing to specialize.
+            TopLevelDecl::ExternalVerb(verb)
+                if verb.intrinsic().is_some() && !verb.module_import => {}
             TopLevelDecl::Verb(verb) if !verb.generic_parameters.is_empty() => {
                 for specialized in specialize_verbs(verb, instances)? {
                     declarations.push(TopLevelDecl::Verb(specialized));

@@ -227,13 +227,13 @@ fn parse_message(error: &ParseError) -> String {
         ParseErrorKind::ForeignLoopKeyword { name } => foreign_loop_message(name),
         ParseErrorKind::UnknownMetadata { name } => format!("unknown metadata attribute `{name}`"),
         ParseErrorKind::UnsupportedTargetPlatform { name } => {
-            format!("unsupported target platform `{name}`")
+            unsupported_message("target platform", name)
         }
-        ParseErrorKind::UnsupportedCapability { name } => {
-            format!("unsupported capability `{name}`")
-        }
+        ParseErrorKind::UnsupportedCapability { name } => unsupported_message("capability", name),
+        ParseErrorKind::UnknownIntrinsic { name } => unknown_intrinsic_message(name),
+        ParseErrorKind::IntrinsicVerbBody { name } => intrinsic_body_message(name),
         ParseErrorKind::UnsupportedRepresentation { name } => {
-            format!("unsupported representation `{name}`")
+            unsupported_message("representation", name)
         }
         ParseErrorKind::ConflictingTargetPlatforms { first, second } => {
             format!("conflicting target platforms `{first}` and `{second}`")
@@ -259,7 +259,7 @@ fn parse_message(error: &ParseError) -> String {
         ParseErrorKind::MustUseRequiresReturn => {
             "must-use metadata can only be attached to a verb with a return value".to_owned()
         }
-        ParseErrorKind::UnsupportedEffect { name } => format!("unsupported effect `{name}`"),
+        ParseErrorKind::UnsupportedEffect { name } => unsupported_message("effect", name),
         ParseErrorKind::InvalidBoundedLimit { reason } => {
             format!("invalid bounded execution limit: {reason}")
         }
@@ -272,6 +272,21 @@ fn parse_message(error: &ParseError) -> String {
         }
         ParseErrorKind::ValueWithoutReturn => VALUE_WITHOUT_RETURN_MESSAGE.to_owned(),
     }
+}
+
+fn unsupported_message(what: &str, name: &str) -> String {
+    format!("unsupported {what} `{name}`")
+}
+
+fn unknown_intrinsic_message(name: &str) -> String {
+    format!("unknown intrinsic `{name}`: the language performs no action of that name")
+}
+
+fn intrinsic_body_message(name: &str) -> String {
+    format!(
+        "the intrinsic verb `{name}` has a body: the language performs an intrinsic, so its \
+         declaration ends with `;`"
+    )
 }
 
 fn invalid_stack_limit_message(reason: &str) -> String {

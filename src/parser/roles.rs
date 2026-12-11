@@ -94,6 +94,7 @@ impl Parser {
             };
             let method_doc = method_doc.or_else(|| self.take_doc_string_group());
             self.reject_duplicate_metadata(&metadata)?;
+            self.reject_intrinsic_metadata(&metadata)?;
             methods.push(self.parse_verb_with_metadata(false, metadata, method_doc)?);
         }
         let end = self.expect_simple(TokenKind::RightBrace, "`}`")?.span.end;

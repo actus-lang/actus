@@ -1,6 +1,6 @@
 use crate::semantic::{
-    ArrayCopyError, BranchConstruct, EscapingFieldView, RealtimeError, RoleMethodError,
-    SemanticErrorKind, ZeroedElementsError,
+    ArrayCopyError, BranchConstruct, EscapingFieldView, IntrinsicDeclarationError, RealtimeError,
+    RoleMethodError, SemanticErrorKind, ZeroedElementsError,
 };
 
 use super::extended;
@@ -246,6 +246,7 @@ fn ownership_contract_message(kind: &SemanticErrorKind) -> Option<String> {
         }
         SemanticErrorKind::ZeroedElements(error) => zeroed_elements_message(error),
         SemanticErrorKind::OversizedValue(error) => oversized_value_message(error),
+        SemanticErrorKind::Intrinsic(error) => intrinsic_message(error),
         SemanticErrorKind::EndlessInstances(error) => endless_instances_message(error),
         _ => return role_contract_message(kind),
     })
@@ -304,6 +305,16 @@ fn zeroed_elements_message(error: &ZeroedElementsError) -> String {
         Some((verb, parameter)) => format!(
             "`{verb}` makes an array that zeroes values of its type parameter `{parameter}`, and \
              a zeroed `{element}` would hold {part}"
+        ),
+    }
+}
+
+/// A declaration of an intrinsic verb that is rejected (REQ-TYPE-0045).
+fn intrinsic_message(error: &IntrinsicDeclarationError) -> String {
+    match error {
+        IntrinsicDeclarationError::OutsideStandardLibrary { verb } => format!(
+            "`{verb}` is declared as an intrinsic, an action that the language performs; only \
+             the standard library declares one"
         ),
     }
 }

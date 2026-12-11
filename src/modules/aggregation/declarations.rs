@@ -192,7 +192,7 @@ fn caller_declaration(
             contract: verb.contract.clone(),
             unsafe_boundary: false,
             module_import: true,
-            abi: ForeignAbi::C,
+            abi: Some(ForeignAbi::C),
             metadata: verb.metadata.clone(),
             name: qualified_name(namespace, &verb.name),
             native_symbol: namespace.map(|_| verb.name.clone()),

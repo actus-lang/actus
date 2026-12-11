@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
 
-use crate::ast::{ExternalVerbDecl, PerformDecl, Program, TopLevelDecl, TypeName, VerbDecl};
+use crate::ast::{
+    ExternalVerbDecl, IntrinsicVerb, PerformDecl, Program, TopLevelDecl, TypeName, VerbDecl,
+};
 
 use super::dynamic_dispatch::DynamicDispatch;
 use super::errors::unsupported;
@@ -15,10 +17,14 @@ use crate::codegen::lower_verb_signature;
 
 pub(crate) struct SharedDeclarations<'program> {
     pub(crate) verbs: Vec<&'program VerbDecl>,
+    /// The verbs that a function performs, in C or in another unit.
     pub(crate) externals: Vec<&'program ExternalVerbDecl>,
+    /// The signatures of `externals`.
+    pub(crate) external_signatures: Vec<BackendSignature>,
+    /// The verbs that the language performs, by the name that a call writes.
+    pub(crate) intrinsics: BTreeMap<String, IntrinsicVerb>,
     pub(crate) performances: Vec<(&'program PerformDecl, &'program VerbDecl)>,
     pub(crate) performance_signatures: Vec<BackendSignature>,
-    pub(crate) external_signatures: Vec<BackendSignature>,
     pub(crate) return_types: BTreeMap<String, Option<BackendValueType>>,
     pub(crate) return_nominal_types: BTreeMap<String, Option<TypeName>>,
     pub(crate) return_payload_types: BTreeMap<String, [Option<BackendValueType>; 2]>,
@@ -72,12 +78,23 @@ impl<'program> SharedDeclarations<'program> {
             &mut dynamic,
             layouts,
         );
+        let (mut externals, mut external_signatures) = (Vec::new(), Vec::new());
+        let mut intrinsics = BTreeMap::new();
+        for (external, signature) in inputs.externals.into_iter().zip(inputs.external_signatures) {
+            if let Some(intrinsic) = external.intrinsic() {
+                intrinsics.insert(external.name.clone(), intrinsic);
+            } else {
+                externals.push(external);
+                external_signatures.push(signature);
+            }
+        }
         Ok(Self {
             verbs: inputs.verbs,
-            externals: inputs.externals,
+            externals,
+            external_signatures,
+            intrinsics,
             performances: inputs.performances,
             performance_signatures: inputs.performance_signatures,
-            external_signatures: inputs.external_signatures,
             return_types,
             return_nominal_types,
             return_payload_types,

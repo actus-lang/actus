@@ -33,15 +33,18 @@ impl Analyzer {
                 signature: verb.signature(),
                 imported: false,
             }),
-            TopLevelDecl::ExternalVerb(verb) => self.register_signature(SignatureRegistration {
-                name: &verb.name,
-                params: &verb.params,
-                return_type: verb.return_type.as_ref(),
-                generic_parameters: &verb.generic_parameters,
-                span: verb.span,
-                signature: verb.signature(),
-                imported: verb.module_import,
-            }),
+            TopLevelDecl::ExternalVerb(verb) => {
+                self.register_signature(SignatureRegistration {
+                    name: &verb.name,
+                    params: &verb.params,
+                    return_type: verb.return_type.as_ref(),
+                    generic_parameters: &verb.generic_parameters,
+                    span: verb.span,
+                    signature: verb.signature(),
+                    imported: verb.module_import,
+                })?;
+                self.validate_intrinsic_declaration(verb)
+            }
             _ => Ok(()),
         }
     }
@@ -160,6 +163,7 @@ fn equivalent_signature(left: &VerbSignature, right: &VerbSignature) -> bool {
         && left.realtime == right.realtime
         && left.bounded == right.bounded
         && left.generic_parameters == right.generic_parameters
+        && left.intrinsic == right.intrinsic
 }
 
 /// Builds the E1022 kind for a verb declared with a reserved name. A free

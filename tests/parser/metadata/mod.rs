@@ -19,6 +19,7 @@ mod copy;
 mod effect;
 mod error_locations;
 mod fault;
+mod intrinsic;
 mod limitless;
 mod must_use;
 mod repr;

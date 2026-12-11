@@ -226,6 +226,23 @@ fn an_explicit_discard_keeps_its_drop_form() {
     assert_both(source, source);
 }
 
+/// An intrinsic verb is written with its attribute and without a body.
+///
+/// REQ-TYPE-0044
+#[test]
+fn an_intrinsic_verb_keeps_its_attribute_and_its_semicolon() {
+    let written = concat!(
+        "\"\"\"Builds a value in a block.\"\"\"\n",
+        "meta effect(\"allocation\")\n",
+        "meta intrinsic(\"box\")\n",
+        "open verb box[T](dat value: T) -> Result[Boxed[T], BoxedError];\n",
+    );
+    assert_both(written, written);
+    let spaced = "meta   effect( \"allocation\" )  meta intrinsic ( \"box\" ) verb box ( ) ;";
+    let expected = "meta effect(\"allocation\")\nmeta intrinsic(\"box\")\nverb box();\n";
+    assert_both(spaced, expected);
+}
+
 /// BUG-0275, REQ-TYPE-0034
 #[test]
 fn the_type_of_a_binding_keeps_its_roles() {

@@ -108,6 +108,8 @@ mod integer_comparisons;
 mod integer_operands;
 #[path = "semantic/intrinsic_roles.rs"]
 mod intrinsic_roles;
+#[path = "semantic/intrinsic_verbs.rs"]
+mod intrinsic_verbs;
 #[path = "semantic/literal_contexts.rs"]
 mod literal_contexts;
 #[path = "semantic/literal_range.rs"]

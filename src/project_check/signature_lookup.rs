@@ -115,7 +115,7 @@ impl<'a> VerbParts<'a> {
         Self {
             name: &verb.name,
             is_open: verb.is_open,
-            external: true,
+            external: verb.intrinsic().is_none(),
             imported_alias: verb.module_import,
             generic_parameters: &verb.generic_parameters,
             params: &verb.params,

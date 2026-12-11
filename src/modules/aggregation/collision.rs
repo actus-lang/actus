@@ -4,7 +4,7 @@ use crate::ast::{
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct ExternalContract {
-    abi: ForeignAbi,
+    abi: Option<ForeignAbi>,
     unsafe_boundary: bool,
     generic_parameters: Vec<String>,
     parameters: Vec<String>,
@@ -13,6 +13,10 @@ pub(super) struct ExternalContract {
 
 pub(super) fn external_contract(declaration: &TopLevelDecl) -> Option<ExternalContract> {
     let TopLevelDecl::ExternalVerb(verb) = declaration else { return None };
+    // An intrinsic is an action of the language and has no C symbol.
+    if verb.intrinsic().is_some() {
+        return None;
+    }
     Some(ExternalContract {
         abi: verb.abi,
         unsafe_boundary: verb.unsafe_boundary,

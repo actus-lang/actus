@@ -80,5 +80,6 @@ fn declaration_matches_target(
         crate::ast::MetaAttribute::Volatile => true,
         crate::ast::MetaAttribute::ZeroOnDrop => true,
         crate::ast::MetaAttribute::Copy => true,
+        crate::ast::MetaAttribute::Intrinsic(_) => true,
     })
 }

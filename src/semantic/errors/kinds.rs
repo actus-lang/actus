@@ -487,8 +487,8 @@ pub enum SemanticErrorKind {
     MissingReturnValue,
     PackLayout(PackLayoutError), // A pack whose storage, fields or bit layout is invalid.
     ZeroedElements(super::ZeroedElementsError), // An array that has no zeroed elements (`E1166`).
-    /// An `abs` role written on a scalar type argument or enum payload.
-    ScalarViewType(ScalarViewTypeError),
+    Intrinsic(super::IntrinsicDeclarationError), // A `meta intrinsic` (`E1167`).
+    ScalarViewType(ScalarViewTypeError), // An `abs` role on a scalar type argument or payload.
     ArenaHolder(ArenaHolderError),
     Realtime(RealtimeError), // A verb that violates a `realtime` guarantee.
     RoleMethod(RoleMethodError), // A role method whose contract differs from its declaration.

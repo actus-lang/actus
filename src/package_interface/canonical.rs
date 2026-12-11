@@ -51,9 +51,11 @@ impl TypeNames<'_> {
                 (verb.name.clone(), ItemShape::Verb(self.signature(parts, &verb.metadata, false)?))
             }
             TopLevelDecl::ExternalVerb(verb) => {
+                // An intrinsic is an action, like a verb with a body.
+                let native = verb.intrinsic().is_none();
                 let parts =
                     (&verb.generic_parameters[..], &verb.params[..], verb.return_type.as_ref());
-                (verb.name.clone(), ItemShape::Verb(self.signature(parts, &verb.metadata, true)?))
+                (verb.name.clone(), ItemShape::Verb(self.signature(parts, &verb.metadata, native)?))
             }
             TopLevelDecl::Struct(definition) => (
                 declared_name(definition.identity, &definition.name),

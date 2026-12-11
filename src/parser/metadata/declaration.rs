@@ -24,11 +24,9 @@ impl Parser {
         let is_open = self.match_simple(TokenKind::Open);
         ensure_type_metadata_target(self, &metadata)?;
         if self.check_simple(&TokenKind::Verb) {
-            let verb = self.parse_verb_with_metadata(is_open, metadata.clone(), doc)?;
-            let must_use = self.must_use_span(&metadata);
-            ensure_must_use_return(&metadata, verb.return_type.is_some(), must_use)?;
-            return Ok(TopLevelDecl::Verb(verb));
+            return self.parse_metadata_verb(is_open, metadata, doc);
         }
+        self.reject_intrinsic_metadata(&metadata)?;
         if self.check_simple(&TokenKind::Struct) {
             ensure_repr_type_metadata(self, &metadata)?;
             return Ok(TopLevelDecl::Struct(
@@ -74,6 +72,24 @@ impl Parser {
         })
     }
 
+    /// A verb with attributes: one with a body, or one that the language performs.
+    fn parse_metadata_verb(
+        &mut self,
+        is_open: bool,
+        metadata: Vec<MetaAttribute>,
+        doc: Option<String>,
+    ) -> Result<TopLevelDecl, ParseError> {
+        let must_use = self.must_use_span(&metadata);
+        if super::intrinsic::has_intrinsic(&metadata) {
+            let verb = self.parse_intrinsic_verb(is_open, metadata, doc)?;
+            ensure_must_use_return(&verb.metadata, verb.return_type.is_some(), must_use)?;
+            return Ok(TopLevelDecl::ExternalVerb(verb));
+        }
+        let verb = self.parse_verb_with_metadata(is_open, metadata.clone(), doc)?;
+        ensure_must_use_return(&metadata, verb.return_type.is_some(), must_use)?;
+        Ok(TopLevelDecl::Verb(verb))
+    }
+
     fn validate_metadata_target(&self, metadata: &[MetaAttribute]) -> Result<(), ParseError> {
         if has_fault(metadata) && !has_test(metadata) {
             return Err(ParseError {
@@ -85,7 +101,9 @@ impl Parser {
             });
         }
         if has_test_or_fault(metadata)
-            && (self.check_simple(&TokenKind::Unsafe) || self.check_simple(&TokenKind::Extern))
+            && (self.check_simple(&TokenKind::Unsafe)
+                || self.check_simple(&TokenKind::Extern)
+                || super::intrinsic::has_intrinsic(metadata))
         {
             return Err(ParseError {
                 code: ParseErrorCode::TestMetadataRequiresVerb,

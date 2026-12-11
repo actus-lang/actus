@@ -202,6 +202,7 @@ impl Analyzer {
             realtime: signature.realtime,
             bounded: signature.bounded.clone(),
             identity: signature.identity,
+            intrinsic: signature.intrinsic,
         })
     }
 }

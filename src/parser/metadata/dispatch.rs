@@ -23,6 +23,7 @@ impl Parser {
             "volatile" => Ok(vec![MetaAttribute::Volatile]),
             "zero_on_drop" => Ok(vec![MetaAttribute::ZeroOnDrop]),
             "copy" => Ok(vec![MetaAttribute::Copy]),
+            "intrinsic" => self.parse_intrinsic_metadata(),
             name => Err(ParseError {
                 code: ParseErrorCode::UnknownMetadata,
                 kind: ParseErrorKind::UnknownMetadata { name: name.to_owned() },

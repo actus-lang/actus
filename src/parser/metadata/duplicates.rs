@@ -2,54 +2,32 @@ use crate::ast::MetaAttribute;
 use crate::lexer::SourceSpan;
 use crate::parser::{ParseError, ParseErrorCode, ParseErrorKind, Parser};
 
+/// An attribute by its name, and whether an attribute is that one.
+type NamedAttribute = (&'static str, fn(&MetaAttribute) -> bool);
+
+/// The attributes that a declaration has at most once.
+const WRITTEN_ONCE: [NamedAttribute; 7] = [
+    ("test", |attribute| matches!(attribute, MetaAttribute::Test)),
+    ("must_use", |attribute| matches!(attribute, MetaAttribute::MustUse(_))),
+    ("volatile", |attribute| matches!(attribute, MetaAttribute::Volatile)),
+    ("zero_on_drop", |attribute| matches!(attribute, MetaAttribute::ZeroOnDrop)),
+    ("copy", |attribute| matches!(attribute, MetaAttribute::Copy)),
+    ("stack_limit", |attribute| matches!(attribute, MetaAttribute::StackLimit(_))),
+    ("intrinsic", |attribute| matches!(attribute, MetaAttribute::Intrinsic(_))),
+];
+
 impl Parser {
     pub(in crate::parser) fn reject_duplicate_basic_metadata(
         &self,
         metadata: &[MetaAttribute],
     ) -> Result<(), ParseError> {
-        let duplicate =
-            if metadata.iter().filter(|attribute| matches!(attribute, MetaAttribute::Test)).count()
-                > 1
-            {
-                Some("test")
-            } else if metadata
-                .iter()
-                .filter(|attribute| matches!(attribute, MetaAttribute::MustUse(_)))
-                .count()
-                > 1
-            {
-                Some("must_use")
-            } else if metadata
-                .iter()
-                .filter(|attribute| matches!(attribute, MetaAttribute::Volatile))
-                .nth(1)
-                .is_some()
-            {
-                Some("volatile")
-            } else if metadata
-                .iter()
-                .filter(|attribute| matches!(attribute, MetaAttribute::ZeroOnDrop))
-                .nth(1)
-                .is_some()
-            {
-                Some("zero_on_drop")
-            } else if metadata
-                .iter()
-                .filter(|attribute| matches!(attribute, MetaAttribute::Copy))
-                .nth(1)
-                .is_some()
-            {
-                Some("copy")
-            } else if metadata
-                .iter()
-                .filter(|attribute| matches!(attribute, MetaAttribute::StackLimit(_)))
-                .nth(1)
-                .is_some()
-            {
-                Some("stack_limit")
-            } else {
-                duplicate_repr_metadata(metadata)
-            };
+        let written_twice = |(name, is): &NamedAttribute| {
+            metadata.iter().filter(|attribute| is(attribute)).nth(1).map(|_| *name)
+        };
+        let duplicate = WRITTEN_ONCE
+            .iter()
+            .find_map(written_twice)
+            .or_else(|| duplicate_repr_metadata(metadata));
         let Some(name) = duplicate else { return Ok(()) };
         Err(ParseError {
             code: ParseErrorCode::DuplicateMetadata,

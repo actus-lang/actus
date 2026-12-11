@@ -2,8 +2,8 @@ use crate::diagnostics::DiagnosticCode;
 use crate::lexer::{LexError, LexErrorKind};
 use crate::parser::ParseErrorCode;
 use crate::semantic::{
-    ArenaHolderError, ArrayCopyError, ConstantError, RealtimeError, RoleMethodError,
-    SemanticErrorKind,
+    ArenaHolderError, ArrayCopyError, ConstantError, IntrinsicDeclarationError, RealtimeError,
+    RoleMethodError, SemanticErrorKind,
 };
 
 use super::packing;
@@ -56,6 +56,8 @@ pub(crate) fn parse_code(code: ParseErrorCode) -> DiagnosticCode {
         ParseErrorCode::InvalidBoundedLimit => DiagnosticCode::PARSE_INVALID_BOUNDED_LIMIT,
         ParseErrorCode::InvalidStackLimit => DiagnosticCode::PARSE_INVALID_STACK_LIMIT,
         ParseErrorCode::UnsupportedCapability => DiagnosticCode::PARSE_UNSUPPORTED_CAPABILITY,
+        ParseErrorCode::UnknownIntrinsic => DiagnosticCode::PARSE_UNKNOWN_INTRINSIC,
+        ParseErrorCode::IntrinsicVerbBody => DiagnosticCode::PARSE_INTRINSIC_VERB_BODY,
         ParseErrorCode::UnsupportedRepresentation => {
             DiagnosticCode::PARSE_UNSUPPORTED_REPRESENTATION
         }
@@ -374,8 +376,17 @@ fn role_semantic_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
             DiagnosticCode::CONCRETE_ROLE_RECEIVER
         }
         SemanticErrorKind::OversizedValue(_) => DiagnosticCode::OVERSIZED_VALUE,
+        SemanticErrorKind::Intrinsic(error) => intrinsic_declaration_code(error),
         SemanticErrorKind::EndlessInstances(_) => DiagnosticCode::ENDLESS_INSTANCES,
         SemanticErrorKind::ZeroedElements(_) => DiagnosticCode::ZEROED_ELEMENTS,
         _ => return None,
     })
+}
+
+fn intrinsic_declaration_code(error: &IntrinsicDeclarationError) -> DiagnosticCode {
+    match error {
+        IntrinsicDeclarationError::OutsideStandardLibrary { .. } => {
+            DiagnosticCode::INTRINSIC_OUTSIDE_STD
+        }
+    }
 }

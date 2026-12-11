@@ -1,9 +1,12 @@
 use crate::ast::abi::ForeignAbi;
+use crate::ast::intrinsic::IntrinsicVerb;
 use crate::ast::stmt::Block;
 use crate::lexer::SourceSpan;
 
 use super::types::{GenericParam, ReturnType, Role, TypeName};
 
+/// A verb declared without a body: a C function, a verb of another module, or an action that the
+/// language performs (`meta intrinsic`, ADR-0134).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ExternalVerbDecl {
     pub is_open: bool,
@@ -11,7 +14,8 @@ pub struct ExternalVerbDecl {
     pub contract: Option<VerbContract>,
     pub unsafe_boundary: bool,
     pub module_import: bool,
-    pub abi: ForeignAbi,
+    /// The calling convention of a native function; `None` for an intrinsic, which has none.
+    pub abi: Option<ForeignAbi>,
     pub metadata: Vec<MetaAttribute>,
     pub name: String,
     /// Native ABI symbol used when generic specialization changes the Actus name.
@@ -28,6 +32,17 @@ pub struct ExternalVerbDecl {
     /// Canonical identity of the verb this declaration names (ADR-0108);
     /// an imported alias carries the identity of its source verb.
     pub identity: Option<super::DeclarationId>,
+}
+
+impl ExternalVerbDecl {
+    /// REQ-TYPE-0043: the action of the language that this verb declares; `None` for a verb
+    /// that a body or a native function performs.
+    pub fn intrinsic(&self) -> Option<IntrinsicVerb> {
+        self.metadata.iter().find_map(|attribute| match attribute {
+            MetaAttribute::Intrinsic(intrinsic) => Some(*intrinsic),
+            _ => None,
+        })
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -88,6 +103,8 @@ pub enum MetaAttribute {
     Volatile,
     ZeroOnDrop,
     Copy,
+    /// REQ-TYPE-0043: the verb is an action that the language performs.
+    Intrinsic(IntrinsicVerb),
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]

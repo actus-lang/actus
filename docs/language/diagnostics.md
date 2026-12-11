@@ -31,6 +31,8 @@ fails the run is an `error`; strict mode makes every finding an error
 | `E0003`–`E0004` | Parser token and end-of-input errors |
 | `E0005`–`E0009` | Parser declaration, keyword, and metadata errors |
 | `E0010`–`E0023` | Parser target, metadata scope, contract, effect, capability, representation, and limit errors |
+| `E0029` | Unknown name in `meta intrinsic("<name>")`; the language performs no action of that name (REQ-TYPE-0043) |
+| `E0030` | Body on a verb marked `meta intrinsic`; the language performs it, so its declaration ends with `;` (REQ-TYPE-0044) |
 | `E1001`–`E1028` | Bindings, ownership, calls, types, and returns |
 | `E1029`–`E1033` | Struct declarations and initialization |
 | `E1034`–`E1035` | Struct mutation and field borrow conflicts |
@@ -66,6 +68,7 @@ fails the run is an `error`; strict mode makes every finding an error
 | `E1160` | Value that makes a fresh owner (a buffer literal, an owned call result, a literal that owns a resource, or an `if` or `case` with a branch that makes one) written as an `abs` field of a struct literal or an `abs` enum payload; the holder only observes, so no participant would own it. Bind it to an `erg` binding first (REQ-VIEW-0098) |
 | `E1163` | Receiver of a role declaration written with a type (`abs self: File`) instead of `self: Self`; the receiver of a role is any type that performs it, and a `perform` writes the type (REQ-TYPE-0032) |
 | `E1166` | Array constructor whose zeroed elements would hold a view of nothing; let each element hold an `Option` of it (REQ-VIEW-0108) |
+| `E1167` | Verb marked `meta intrinsic` outside the standard library (REQ-TYPE-0045) |
 | `E1170` | Type whose values would take more than 2147483647 bytes, the most that a value can take; the message names the type and its size (REQ-TYPE-0038) |
 | `E1171` | Call in a generic verb that calls the verb again for ever larger types, so the program would need verbs without end (REQ-TYPE-0037) |
 | `E1090` | Cast between types that are not both integer types |

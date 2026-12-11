@@ -8,6 +8,7 @@ use super::super::{
     BackendSymbolBindings, BackendValueType, SymbolIdentity,
 };
 use super::expression::SharedExpressionProvider;
+use super::external_callees::ExternalCallee;
 use super::{SharedDeclarations, lower_shared_verb};
 
 struct PerformanceLoweringContext<'a, 'program, L: BackendLayoutProvider + ?Sized> {
@@ -15,7 +16,7 @@ struct PerformanceLoweringContext<'a, 'program, L: BackendLayoutProvider + ?Size
     layouts: &'a L,
     declarations: &'a SharedDeclarations<'program>,
     cleanup: super::CleanupInputs<'a>,
-    external_symbols: &'a BTreeMap<String, SymbolIdentity>,
+    external_callees: &'a BTreeMap<String, ExternalCallee>,
     bindings: Option<&'a BackendSymbolBindings>,
 }
 
@@ -58,7 +59,7 @@ pub(super) fn lower_shared_functions(
     layouts: &impl BackendLayoutProvider,
     declarations: &SharedDeclarations<'_>,
     cleanup: super::CleanupInputs<'_>,
-    external_symbols: &BTreeMap<String, SymbolIdentity>,
+    external_callees: &BTreeMap<String, ExternalCallee>,
     bindings: Option<&BackendSymbolBindings>,
 ) -> Result<Vec<BackendFunction>, BackendContractError> {
     let context = PerformanceLoweringContext {
@@ -66,7 +67,7 @@ pub(super) fn lower_shared_functions(
         layouts,
         declarations,
         cleanup,
-        external_symbols,
+        external_callees,
         bindings,
     };
     let mut functions =
@@ -84,7 +85,7 @@ pub(super) fn lower_shared_functions(
             &declarations.performance_symbols,
             &declarations.parameter_modes,
             &declarations.parameters,
-            external_symbols,
+            external_callees,
             bindings,
             &declarations.dynamic,
         )?);
@@ -119,7 +120,7 @@ fn lower_shared_performance<L: BackendLayoutProvider>(
         &context.declarations.parameter_modes,
         &context.declarations.parameters,
         &context.declarations.performance_symbols,
-        context.external_symbols,
+        context.external_callees,
         context.bindings,
         &context.declarations.dynamic,
         context.cleanup.1.verb(&method.name, method.span),

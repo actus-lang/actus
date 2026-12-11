@@ -250,6 +250,9 @@ pub(super) fn validate_configuration_source(
 fn runtime_declaration(declaration: &TopLevelDecl) -> Option<(&'static str, SourceSpan)> {
     match declaration {
         TopLevelDecl::Verb(value) => Some(("verb", value.span)),
+        TopLevelDecl::ExternalVerb(value) if value.intrinsic().is_some() => {
+            Some(("verb", value.span))
+        }
         TopLevelDecl::ExternalVerb(value) => Some(("external verb", value.span)),
         TopLevelDecl::Role(value) => Some(("role", value.span)),
         TopLevelDecl::Perform(value) => Some(("perform", value.span)),

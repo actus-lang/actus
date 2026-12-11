@@ -21,6 +21,7 @@ mod generated_locals;
 mod generics;
 mod history;
 mod intrinsic_arguments;
+mod intrinsic_verbs;
 mod intrinsics;
 mod loans;
 mod methods;
@@ -68,9 +69,9 @@ pub(crate) use dotted_calls::{dotted_call_reached_analysis, report_dotted_calls}
 pub use errors::{
     ArenaHolderError, ArrayCopyError, BranchConstruct, ConsoleFormRewrite, ConstantError,
     DottedCallRewrite, DuplicatePerformance, EndlessInstances, EscapingFieldView, FreshViewOwner,
-    LocalArenaEscape, OversizedValue, PackLayoutError, RealtimeError, RoleMethodError,
-    ScalarViewTypeError, SemanticError, SemanticErrorKind, UnhandledCarrier, UnhandledValue,
-    UnusedBinding, ValueFieldMove, ZeroedElementsError,
+    IntrinsicDeclarationError, LocalArenaEscape, OversizedValue, PackLayoutError, RealtimeError,
+    RoleMethodError, ScalarViewTypeError, SemanticError, SemanticErrorKind, UnhandledCarrier,
+    UnhandledValue, UnusedBinding, ValueFieldMove, ZeroedElementsError,
 };
 pub use facts::{
     BindingFact, DeclarationFact, FactsUnavailable, IndexedTypeFact, PackFact, PackFieldFact,

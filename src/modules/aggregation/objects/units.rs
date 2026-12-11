@@ -33,7 +33,7 @@ pub(super) fn dependency_declaration(
             contract: verb.contract.clone(),
             unsafe_boundary: false,
             module_import: true,
-            abi: ForeignAbi::C,
+            abi: Some(ForeignAbi::C),
             metadata: verb.metadata.clone(),
             name: namespace
                 .map_or_else(|| verb.name.clone(), |value| format!("{value}::{}", verb.name)),

@@ -126,6 +126,18 @@ fn the_interface_text_has_one_line_for_every_kind_of_public_declaration() {
     assert_eq!(text, expected, "a private verb is not part of the interface");
 }
 
+/// An intrinsic is an action a package offers, like any verb.
+///
+/// REQ-PKG-0047, REQ-TYPE-0043
+#[test]
+fn an_intrinsic_verb_is_a_verb_of_the_interface() {
+    let source = "meta effect(\"allocation\")\nmeta intrinsic(\"box\")\n\
+        open verb made[T](dat value: T) -> Option[T];\n";
+    let text = Package::new(&[("src/blocks/blocks.act", source)]).interface().text();
+    let line = "verb blocks::made[T](dat value: T) -> builtin::Option[T] effects(allocation)\n";
+    assert!(text.contains(&format!("\n{line}")), "{text}");
+}
+
 /// REQ-PKG-0048
 #[test]
 fn the_hash_is_the_sha256_of_the_text_and_is_stable() {

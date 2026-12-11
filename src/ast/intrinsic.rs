@@ -19,6 +19,34 @@ pub enum IntrinsicKind {
     AlignOf,
 }
 
+/// An action that the language performs and the standard library declares, as the verb
+/// `meta intrinsic("<name>")` without a body (ADR-0134). The declaration carries this value from the
+/// parser on, so every later stage matches on it and compares no name.
+///
+/// REQ-TYPE-0043
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum IntrinsicVerb {
+    /// REQ-STD-0018: builds a value in a block of its own and returns the owner of the block.
+    Box,
+}
+
+impl IntrinsicVerb {
+    /// The name that `meta intrinsic("<name>")` writes.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Box => "box",
+        }
+    }
+
+    /// The intrinsic that `meta intrinsic("<name>")` names.
+    pub fn parse(name: &str) -> Option<Self> {
+        match name {
+            "box" => Some(Self::Box),
+            _ => None,
+        }
+    }
+}
+
 /// The parameters of an intrinsic as a call writes them: `parameters` are the labels, and
 /// `roles[i]` is the role the call writes for the participant of `parameters[i]`, or `None` for a
 /// scalar value, which carries no role (ADR-0126). The checker binds the labels and the editor shows

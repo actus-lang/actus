@@ -169,7 +169,7 @@ fn module_scope_program(program: &Program) -> Program {
                 contract: verb.contract.clone(),
                 unsafe_boundary: false,
                 module_import: true,
-                abi: ForeignAbi::C,
+                abi: Some(ForeignAbi::C),
                 metadata: verb.metadata.clone(),
                 name: verb.name.clone(),
                 native_symbol: None,

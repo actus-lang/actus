@@ -190,9 +190,12 @@ impl Formatter<'_> {
         if verb.unsafe_boundary {
             self.output.push_str("unsafe ");
         }
-        self.output.push_str("extern \"");
-        self.output.push_str(verb.abi.name());
-        self.output.push_str("\" verb ");
+        if let Some(abi) = verb.abi {
+            self.output.push_str("extern \"");
+            self.output.push_str(abi.name());
+            self.output.push_str("\" ");
+        }
+        self.output.push_str("verb ");
         self.output.push_str(&verb.name);
         self.generic_parameters(&verb.generic_parameters);
         self.signature(&verb.params, &verb.return_type, 1);

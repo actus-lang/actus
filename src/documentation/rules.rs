@@ -97,7 +97,7 @@ fn validate_external(verb: &ExternalVerbDecl, issues: &mut Vec<DocumentationIssu
         verb.span,
         &verb.params,
         verb.return_type.as_ref(),
-        true,
+        verb.intrinsic().is_none(),
         issues,
     );
 }
