@@ -12,3 +12,4 @@ mod view_lifetimes;
 mod view_reads;
 
 pub(crate) use returns::returned_arms_span;
+pub(in crate::semantic) use view_reads::path_prefix;

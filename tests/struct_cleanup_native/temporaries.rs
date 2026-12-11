@@ -133,7 +133,8 @@ verb row() -> Row { return Row { first: track(id: 1), pair: Pair { a: track(id: 
 maybe: Option[Tracker].Some(track(id: 4)), bytes: Buffer[4], n: 8, }; } \
 verb large() -> Large { return Large { pad: Array[u8, 70000](), left: pair(), right: track(id: 6), \
 wide: Wide { pad: Array[u8, 70000](), only: track(id: 7), }, }; } \
-verb first() -> Tracker { return row().first; } ";
+verb first() -> Tracker { return row().first; } \
+verb seen(erg t: Tracker) -> Int { return t.id + 50; } ";
     for (label, body, expected) in [
         ("erg", "erg t = row().first; println(int: t.id + 50);", "4 3 2 51 9 1"),
         ("deep", "erg t = row().pair.b; println(int: t.id + 50);", "4 2 1 53 9 3"),
@@ -159,6 +160,14 @@ verb first() -> Tracker { return row().first; } ";
             "4 3 2 1 51 9 2 1",
         ),
         ("payload", "erg o = Option[Tracker].Some(row().first); drop(o);", "4 3 2 1 9"),
+        ("dat", "sink_tracker(t: dat row().first);", "4 3 2 1 9"),
+        ("no role", "sink_tracker(t: row().pair.b);", "4 2 1 3 9"),
+        ("erg argument", "println(int: seen(t: erg row().first));", "4 3 2 1 51 9"),
+        (
+            "reassigned",
+            "erg t = track(id: 5); t = row().first; println(int: t.id + 50);",
+            "4 3 2 5 51 9 1",
+        ),
         (
             "literal",
             "erg t = Pair { a: track(id: 5), b: track(id: 6), }.b; println(int: t.id + 50);",

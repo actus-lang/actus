@@ -1,4 +1,4 @@
-use crate::ast::{Expr, Role};
+use crate::ast::{Expr, Role, StructFieldRole};
 use crate::lexer::SourceSpan;
 
 use crate::semantic::analyzer::Analyzer;
@@ -25,18 +25,18 @@ impl Analyzer {
     /// (`E1010`) or an `ins` loan (`E1082`) is rejected. REQ-DIAG-0003: the message names the path
     /// and the fix. REQ-VIEW-0038: a scalar is not judged. REQ-OWN-0083, BUG-0238: a field of a
     /// type parameter's type is judged like an aggregate. REQ-OWN-0086, BUG-0255: so is an
-    /// element of a type parameter's type.
+    /// element of a type parameter's type. REQ-VIEW-0100: a view is also what a call returns, and
+    /// what a field on the way holds.
     pub(in crate::semantic) fn reject_move_out_of_view(
         &self,
         expression: &Expr,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
         let Some(path) = view_read_path(expression) else { return Ok(()) };
-        let Some(index) = self.root_binding_index(expression) else { return Ok(()) };
-        let loan = match self.model.bindings[index].role {
-            Role::Abs => false,
-            Role::Ins => true,
-            _ => return self.reject_move_out_of_element(expression, path, span),
+        let loan = match self.view_read_through(expression) {
+            Some(Role::Ins) => true,
+            Some(_) => false,
+            None => return self.reject_move_out_of_element(expression, path, span),
         };
         // A field or an element whose type is a type parameter of the generic verb moves
         // like an aggregate, so its read by value through the view is judged too.
@@ -47,6 +47,37 @@ impl Analyzer {
             .resolved_type_name(expression)
             .is_some_and(|type_name| self.type_is_copy(&type_name));
         Err(SemanticError { kind: SemanticErrorKind::MoveOutOfView { path, loan, copyable }, span })
+    }
+
+    /// The role, `abs` or `ins`, of the view that the path `expression` reads through: the
+    /// binding or the result of a call that it starts from, or a field on the way. `None` when
+    /// every part of the path belongs to an owner.
+    /// REQ-VIEW-0037, REQ-VIEW-0100
+    fn view_read_through(&self, expression: &Expr) -> Option<Role> {
+        let object = match expression {
+            Expr::FieldAccess { object, .. } => object,
+            Expr::Index { target, .. } => target,
+            Expr::Identifier { name, span } => {
+                let role = &self.model.bindings[self.binding(name, *span).ok()?].role;
+                return matches!(role, Role::Abs | Role::Ins).then(|| role.clone());
+            }
+            value => return self.abs_view_result(value).map(|_| Role::Abs),
+        };
+        let held = match object.as_ref() {
+            Expr::FieldAccess { object, field, .. } => self.view_field_role(object, field),
+            _ => None,
+        };
+        held.or_else(|| self.view_read_through(object))
+    }
+
+    /// The role of the field `field` of `object` when the field holds a view.
+    fn view_field_role(&self, object: &Expr, field: &str) -> Option<Role> {
+        let name = self.expression_struct_type(object)?;
+        match self.struct_field(&name, field)?.role {
+            StructFieldRole::Abs => Some(Role::Abs),
+            StructFieldRole::Ins => Some(Role::Ins),
+            StructFieldRole::Erg | StructFieldRole::Value => None,
+        }
     }
 
     /// Rejects reading a struct, enum, pack, array or resource BY VALUE out of
@@ -63,8 +94,9 @@ impl Analyzer {
     /// REQ-OWN-0031, REQ-OWN-0032: a by-value read of an array element is rejected in every
     /// position that stores or hands over a value (`E1010`). REQ-DIAG-0004: the message names the
     /// path and the fix. REQ-VIEW-0039: a scalar element is never judged. REQ-OWN-0056: the array
-    /// stays the owner of its elements, so none moves out of it. REQ-OWN-0087, BUG-0257: an element
-    /// of a type parameter's type is judged like an aggregate.
+    /// stays the owner of its elements, so none moves out of it. REQ-CLEAN-0090: the array of
+    /// a value that nothing holds is no exception. REQ-OWN-0087, BUG-0257: an element of a type
+    /// parameter's type is judged like an aggregate.
     fn reject_move_out_of_element(
         &self,
         expression: &Expr,
@@ -91,14 +123,12 @@ fn passes_through_element(expression: &Expr) -> bool {
     }
 }
 
-/// The source spelling of a field or element path rooted at a binding, such as
-/// `p.header` or `o.items[0].inner`; `None` for a plain binding or any other
-/// expression. A non-literal index is written `[..]`.
+/// The source spelling of a field or element path, such as `p.header`,
+/// `o.items[0].inner` or `page().header`; `None` for an expression that reads
+/// no field and no element. A non-literal index is written `[..]`.
 fn view_read_path(expression: &Expr) -> Option<String> {
     match expression {
-        Expr::FieldAccess { object, field, .. } => {
-            Some(format!("{}.{field}", path_prefix(object)?))
-        }
+        Expr::FieldAccess { object, field, .. } => Some(format!("{}.{field}", path_prefix(object))),
         Expr::Index { target, index, .. } => {
             let element = match index.as_ref() {
                 Expr::Integer { value, suffix, .. } => {
@@ -106,15 +136,19 @@ fn view_read_path(expression: &Expr) -> Option<String> {
                 }
                 _ => "..".to_owned(),
             };
-            Some(format!("{}[{element}]", path_prefix(target)?))
+            Some(format!("{}[{element}]", path_prefix(target)))
         }
         _ => None,
     }
 }
 
-fn path_prefix(expression: &Expr) -> Option<String> {
+/// The source spelling of what a path starts from or passes through.
+pub(in crate::semantic) fn path_prefix(expression: &Expr) -> String {
     match expression {
-        Expr::Identifier { name, .. } => Some(name.clone()),
-        _ => view_read_path(expression),
+        Expr::Identifier { name, .. } => name.clone(),
+        Expr::Call { callee, arguments, .. } if arguments.is_empty() => format!("{callee}()"),
+        Expr::Call { callee, .. } => format!("{callee}(..)"),
+        Expr::StructLit { name, .. } => format!("{name} {{ .. }}"),
+        _ => view_read_path(expression).unwrap_or_else(|| "(..)".to_owned()),
     }
 }

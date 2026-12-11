@@ -4,6 +4,7 @@ use crate::lexer::SourceSpan;
 use super::super::analyzer::Analyzer;
 use super::super::errors::{SemanticError, SemanticErrorKind};
 use super::super::history::{OwnershipCause, Transition};
+use super::super::ownership::path_prefix;
 use super::super::state::OwnershipState;
 use super::VerbSignature;
 use super::shapes::argument_span;
@@ -108,6 +109,9 @@ impl Analyzer {
             self.reject_move_out_of_view(expression, span)?;
         }
         if let Expr::FieldAccess { object, field, .. } = expression {
+            if Self::reads_temporary(expression) {
+                return self.validate_struct_field_move(object, field, span);
+            }
             return self.move_struct_field(object, field, span, cause);
         }
         if matches!(expression, Expr::Call { callee, .. } if matches!(callee.as_str(), "Ok" | "Err"))
@@ -213,7 +217,7 @@ impl Analyzer {
         };
         let index = self.binding(name, object_span)?;
         self.reject_ins_dat_transfer(index, name, span)?;
-        self.validate_struct_field_move(name, object, field, span)?;
+        self.validate_struct_field_move(object, field, span)?;
         self.ensure_holder_field_movable(object, field, span)?;
         let field_path = format_field_path(object, field);
         self.apply_struct_field_move(index, name, field_path, span, cause)
@@ -310,7 +314,6 @@ impl Analyzer {
     /// REQ-OWN-0084: a value field is part of its struct and leaves only with it (`E1010`).
     fn validate_struct_field_move(
         &self,
-        root: &str,
         object: &Expr,
         field: &str,
         span: SourceSpan,
@@ -347,7 +350,7 @@ impl Analyzer {
             crate::ast::StructFieldRole::Erg => return Ok(()),
             crate::ast::StructFieldRole::Value => {
                 SemanticErrorKind::MoveOutOfValueField(crate::semantic::ValueFieldMove {
-                    path: format!("{root}.{}", format_field_path(object, field)),
+                    path: format!("{}.{field}", path_prefix(object)),
                     owner_type: struct_name,
                     field: field.to_owned(),
                     field_type: struct_field.ty.to_string(),

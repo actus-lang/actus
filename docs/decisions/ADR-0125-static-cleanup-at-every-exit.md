@@ -676,9 +676,12 @@ Only a read that yields a scalar (`pair().count`) released the value it read.
   result of a call or a struct literal, that yields an owner takes it out of
   that value. The rest of the value is
   released as a partly moved owner (REQ-CLEAN-0019) when the read is evaluated.
-  What the read yields is an owner like the result of a call: a binding, a
-  field or an argument receives it, an `abs` binding holds it, and a statement
-  that discards it releases it with the rest.
+  What the read yields is an owner like the result of a call: a binding, an
+  assignment, a field, a payload or an `erg` or `dat` argument receives it, an
+  `abs` binding holds it, and a statement that discards it releases it with the
+  rest. What may be read is decided as for a value that a binding holds: an
+  `erg` field leaves (REQ-OWN-0084), an element stays in its array
+  (REQ-OWN-0056), and a view gives nothing away (REQ-VIEW-0100).
 
 A branch of an `if` or a `case` that takes an owner out of such a value yields
 a fresh owner, so an `abs` binding whose other branches yield none is rejected

@@ -274,6 +274,8 @@ impl Analyzer {
                 .is_some_and(|name| self.type_name_is_scalar(&name))
     }
 
+    /// Whether the argument is an owner that an `erg` parameter can take over.
+    /// REQ-OWN-0095: a field of an owner is one.
     fn is_active_owner_argument(&self, expression: &Expr) -> bool {
         // The result of a written copy is a new owned value (ADR-0126).
         if let Expr::Call { callee, arguments, .. } = expression
@@ -282,9 +284,14 @@ impl Analyzer {
             return true;
         }
         // Any other expression of scalar type is a value (ADR-0126), and a
-        // fresh owned value belongs to nobody else (ADR-0129); a binding
-        // keeps the checks of its ownership state below.
-        if self.is_scalar_value_expression(expression) || self.is_fresh_owned_value(expression) {
+        // fresh owned value belongs to nobody else (ADR-0129), and neither does
+        // a field of a value that nothing holds (ADR-0125), whose move is
+        // checked where it is made; a binding keeps the checks of its ownership
+        // state below.
+        if self.is_scalar_value_expression(expression)
+            || self.is_fresh_owned_value(expression)
+            || Self::reads_temporary(expression)
+        {
             return true;
         }
         // A view is not an owner, so an `erg` parameter cannot take it over.
@@ -292,15 +299,17 @@ impl Analyzer {
             return false;
         }
         let Some(index) = self.root_binding_index(expression) else { return false };
-        let role_allowed = matches!(self.model.bindings[index].role, Role::Erg | Role::Dat)
-            || (self.model.bindings[index].role == Role::Ins
-                && matches!(expression, Expr::FieldAccess { .. })
-                && self.expression_type_name(expression).is_some_and(|name| is_scalar_name(&name)));
-        role_allowed
-            && matches!(self.model.bindings[index].ownership, OwnershipState::Active)
+        // A field that its owner still holds is an owner of its own, so the
+        // move of another field does not matter; the move of this one is
+        // checked where it is made.
+        let held = match &self.model.bindings[index].ownership {
+            OwnershipState::Active => true,
+            OwnershipState::PartiallyMoved { .. } => matches!(expression, Expr::FieldAccess { .. }),
+            OwnershipState::Moved | OwnershipState::Dropped => false,
+        };
+        matches!(self.model.bindings[index].role, Role::Erg | Role::Dat)
+            && held
             && matches!(self.model.bindings[index].access, AccessState::Mutable)
-            && (!matches!(expression, Expr::FieldAccess { .. })
-                || self.expression_type(expression).is_some())
     }
 
     pub(in crate::semantic) fn is_borrow_argument(&self, expression: &Expr) -> bool {

@@ -125,6 +125,12 @@ impl Analyzer {
             || self.reads_view_field(object)
     }
 
+    /// Whether `expression` reads a field or an element of a value that nothing holds.
+    /// REQ-CLEAN-0090
+    pub(in crate::semantic) fn reads_temporary(expression: &Expr) -> bool {
+        TemporaryRead::of(expression).is_some()
+    }
+
     /// Whether `expression` takes an owner out of a value that nothing holds: what it yields is
     /// an owner of its own, like the result of a call.
     /// REQ-CLEAN-0090

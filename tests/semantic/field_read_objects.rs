@@ -76,7 +76,7 @@ fn a_field_read_of_a_fresh_object_is_accepted() {
 /// REQ-OWN-0006
 #[test]
 fn a_field_is_read_from_a_conditional_value_where_its_type_is_expected() {
-    let source = "struct Node { id: Int, } struct Pair { a: Node, n: Int, } struct Held { node: Node, } \
+    let source = "struct Node { id: Int, } struct Pair { erg a: Node, n: Int, } struct Held { node: Node, } \
 verb pair() -> Pair { return Pair { a: Node { id: 1, }, n: 2, }; } \
 verb main() -> Int { erg k = 1; \
 erg first = Held { node: (case k { 1 => pair(), _ => pair(), }).a, }; \
@@ -85,4 +85,69 @@ return first.node.id + second.id; }";
     let (tokens, errors) = scan(source);
     assert!(errors.is_empty(), "unexpected lexer errors: {errors:?}");
     analyze(&parse(tokens).expect("source should parse")).expect("the read starts at a `Pair`");
+}
+
+/// A field of a value that nothing holds leaves it by the rules of a field of a binding: an `erg`
+/// field does, a value field and an element do not.
+///
+/// REQ-CLEAN-0090, REQ-OWN-0084, REQ-OWN-0056
+#[test]
+fn only_an_erg_field_leaves_a_value_that_nothing_holds() {
+    const VERBS: &str = "struct V { b: Buffer, erg c: Buffer, erg xs: Array[Buffer, 2], } \
+verb make() -> V { return V { b: Buffer[1], c: Buffer[2], xs: Array[Buffer, 2](), }; } \
+verb take(dat b: Buffer) {} verb own(erg b: Buffer) {} ";
+    let outcome = |body: &str| {
+        let source = format!("{PRELUDE}{VERBS}verb main() {{ {body} }}");
+        let (tokens, errors) = scan(&source);
+        assert!(errors.is_empty(), "unexpected lexer errors: {errors:?}");
+        analyze(&parse(tokens).expect("source should parse"))
+            .map(|_| ())
+            .map_err(|error| error.kind)
+    };
+    for body in [
+        "erg x = FIELD;",
+        "take(b: dat FIELD);",
+        "own(b: erg FIELD);",
+        "erg x = Buffer[1]; x = FIELD;",
+    ] {
+        let written = |field: &str| outcome(&body.replace("FIELD", field));
+        assert_eq!(written("make().c"), Ok(()), "{body}");
+        assert!(
+            matches!(written("make().b"), Err(SemanticErrorKind::MoveOutOfValueField(_))),
+            "{body}: {:?}",
+            written("make().b")
+        );
+        assert!(
+            matches!(&written("make().xs[0]"), Err(SemanticErrorKind::MoveOutOfElement(path, _))
+                if path == "make().xs[0]"),
+            "{body}: {:?}",
+            written("make().xs[0]")
+        );
+    }
+}
+
+/// A field is handed to an `erg` parameter as it is to a `dat` one: the owner keeps the rest, and
+/// gives each field away once.
+///
+/// REQ-OWN-0095
+#[test]
+fn a_field_is_handed_to_an_erg_parameter() {
+    const VERBS: &str = "struct N { n: Int, } struct D { erg l: N, erg r: N, v: N, } \
+verb own(erg x: N) -> Int { return x.n; } verb any[T](erg x: T) {} \
+verb make() -> D { return D { l: N { n: 1, }, r: N { n: 2, }, v: N { n: 3, }, }; } ";
+    let outcome = |body: &str| {
+        let source = format!("{VERBS}verb main() -> Int {{ erg d = make(); {body} return 0; }}");
+        let (tokens, errors) = scan(&source);
+        assert!(errors.is_empty(), "unexpected lexer errors: {errors:?}");
+        analyze(&parse(tokens).expect("source should parse"))
+            .map(|_| ())
+            .map_err(|error| error.kind)
+    };
+    assert_eq!(outcome("own(x: erg d.l); any(x: erg d.r);"), Ok(()));
+    let twice = outcome("own(x: erg d.l); own(x: erg d.l);");
+    assert!(matches!(twice, Err(SemanticErrorKind::UseAfterMove { .. })), "{twice:?}");
+    let value = outcome("own(x: erg d.v);");
+    assert!(matches!(value, Err(SemanticErrorKind::MoveOutOfValueField(_))), "{value:?}");
+    let frozen = outcome("abs view = ref d.l; own(x: erg d.r); println(int: view.n);");
+    assert!(matches!(frozen, Err(SemanticErrorKind::InvalidArgumentRole { .. })), "{frozen:?}");
 }

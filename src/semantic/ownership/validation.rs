@@ -143,10 +143,7 @@ impl Analyzer {
         cause: OwnershipCause,
     ) -> Result<(), SemanticError> {
         self.reject_move_out_of_view(expression, span)?;
-        if matches!(expression, Expr::FieldAccess { .. })
-            && self.root_binding_index(expression).is_some()
-            && self.moves_as_owned_value(expression)
-        {
+        if matches!(expression, Expr::FieldAccess { .. }) && self.moves_as_owned_value(expression) {
             return self.move_dat_argument(expression, span, cause);
         }
         self.initialize_owner(expression, span, cause)
