@@ -42,13 +42,17 @@ impl Analyzer {
         let binding_index = self.binding(name, object_span)?;
         self.validate_assignment_owner(binding_index, name, field, span)?;
         self.reject_write_to_pending_place(object, field, span)?;
-        // A field that was moved out may be given a value again (ADR-0125).
-        if !self.assignment_restores_field(binding_index, object, field) {
+        // A field that was moved out may be given a value again (ADR-0125): the path to it is
+        // not read.
+        let restores = self.assignment_restores_field(binding_index, object, field);
+        if !restores {
             self.ensure_mutable(binding_index, name, object_span)?;
         }
         if !matches!(object, Expr::Identifier { .. }) {
             self.validate_mutable_field_path(object, span)?;
-            self.visit_expression(object)?;
+            if !restores {
+                self.visit_expression(object)?;
+            }
         }
         let Some(struct_name) =
             self.place_struct_type(object).or_else(|| self.place_pack_type(object))
