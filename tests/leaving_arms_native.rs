@@ -232,3 +232,35 @@ fn nothing_runs_after_an_arm_that_has_left() {
         assert_run(&format!("after-{label}"), body, expected);
     }
 }
+
+/// A `?` stands in any statement of an arm, and the owners of the arm and of the verb are released
+/// when it leaves.
+///
+/// REQ-TYPE-0010, REQ-CLEAN-0048
+#[test]
+fn a_try_in_a_statement_of_an_arm_leaves_the_verb() {
+    for (label, body, expected) in [
+        (
+            "if",
+            "erg x = if c < 9 { erg q = node(id: 2); if c == 1 { load(n: 101)?; } else { println(int: 5); } q.id } else { 0 }; println(int: x);",
+            "-2 -1 101 5 -2 2 -1 70",
+        ),
+        (
+            "loop",
+            "erg x = case c { 9 => 0, _ => { erg n = 0; for erg i in 0..3 { erg q = node(id: 4 + i); n += load(n: 100 + i - c)?; } n; }, }; println(int: x);",
+            "-4 -5 -6 -1 101 -4 -5 -6 297 -1 70",
+        ),
+        (
+            "operand",
+            "if c < 9 && (c == 2 || load(n: 100 + c)? > 3) { println(int: 6); }",
+            "-1 101 6 -1 70",
+        ),
+        (
+            "buffer",
+            "erg b = Buffer[load(n: 102 - c)?]; println(int: buffer_length(buffer: abs b));",
+            "-1 101 100 -1 70",
+        ),
+    ] {
+        assert_run(&format!("arm-try-{label}"), body, expected);
+    }
+}

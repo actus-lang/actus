@@ -1,7 +1,7 @@
 use super::contracts;
 use crate::ast::{DispatchMode, LimitlessScope, MetaAttribute, Param, Program, Role, VerbDecl};
 use crate::lexer::{SourceSpan, Token, TokenKind};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ParseErrorKind {
@@ -96,6 +96,9 @@ pub struct Parser {
     /// order of the attributes, so metadata errors point at the offending
     /// `meta` line instead of the declaration after it.
     pub(super) metadata_spans: Vec<SourceSpan>,
+    /// Whether the `if` at a token is written as an expression, for each one
+    /// in a block that has a value that was looked at.
+    pub(super) value_ifs: HashMap<usize, bool>,
 }
 
 struct VerbSignature {
@@ -114,6 +117,7 @@ impl Parser {
             block_header: None,
             verb_returns_value: false,
             metadata_spans: Vec::new(),
+            value_ifs: HashMap::new(),
         }
     }
 

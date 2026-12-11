@@ -112,3 +112,50 @@ println(int: (if k == 1 { a } else { b })[k]);",
         assert_run(&format!("fresh-{label}"), body, expected);
     }
 }
+
+/// An arm of a value holds statements of every kind before its value.
+///
+/// REQ-PARSE-0007
+#[test]
+fn an_arm_of_a_value_begins_with_an_if_statement() {
+    for (label, body, expected) in [
+        (
+            "then",
+            "erg x = if k == 1 { if k == 1 { k = 3; } k + 1 } else { 2 }; println(int: x);",
+            "4",
+        ),
+        (
+            "else",
+            "erg x = if k == 2 { 1 } else { if k == 2 { k = 3; } else { k = 4; } erg z = k; z + 1 }; println(int: x);",
+            "5",
+        ),
+        (
+            "after",
+            "erg x = if k == 1 { erg z = 4; if k == 1 { z = 6; } z + k } else { 2 }; println(int: x);",
+            "7",
+        ),
+        (
+            "terminated",
+            "erg x = if k == 1 { if k == 1 { k = 4; }; k + 1 } else { 2 }; println(int: x);",
+            "5",
+        ),
+        (
+            "value",
+            "erg x = if k == 1 { if k == 1 { 3 } else { 4 } } else { 2 }; println(int: x);",
+            "3",
+        ),
+        (
+            "operand",
+            "erg x = if k == 1 { if k == 1 { 3 } else { 4 } + 5 } else { 2 }; println(int: x);",
+            "8",
+        ),
+        (
+            "case",
+            "erg x = case k { 1 => { if k == 1 { k = 3; } k + 1; }, _ => 2, }; println(int: x);",
+            "4",
+        ),
+        ("printed", "println(int: case k { 1 => { k = 22; k % 9; }, _ => { 2; }, });", "4"),
+    ] {
+        assert_run(&format!("arm-{label}"), body, expected);
+    }
+}

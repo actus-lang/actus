@@ -389,3 +389,14 @@ about the field.
 
 Newly rejected: such a literal, or such a constructor, with a `?` in a later
 part that uses the owner.
+
+## 2026-12-10: the statements and the paths of an arm
+
+- [REQ-PARSE-0007] An `if` at the start of a statement in an arm of a value is
+  the value of the arm, or begins it, when the arm ends with it. Any other one
+  is a statement, as it is in the body of a verb:
+  `if c { if d { x = 1; } x + 1 } else { 2 }`. It was a syntax error, `E0003`.
+- An arm is lowered as a block, so a `?` may stand in a conditional, a loop or
+  an `if` statement inside it (REQ-TYPE-0010), and in the length of a buffer.
+
+Newly accepted are such arms.

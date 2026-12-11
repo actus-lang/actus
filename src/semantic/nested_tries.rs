@@ -249,12 +249,11 @@ fn is_constructor_call(expression: &Expr) -> bool {
 /// Whether a `?` in a part of `expression` is rewritten. The arguments of a
 /// verb or a method are places that their roles bind, and a value produced in
 /// place of one is rejected with or without a `?`, so a `?` there is left for
-/// the analyzer to judge as it is, and so is one in the length of a buffer.
-/// The operand of a `?` is rewritten with the `?`.
+/// the analyzer to judge as it is. The operand of a `?` is rewritten with the `?`.
 fn rewrites_parts(expression: &Expr) -> bool {
     match expression {
         Expr::Call { .. } => is_constructor_call(expression),
-        Expr::BufferLiteral { .. } | Expr::Try { .. } => false,
+        Expr::Try { .. } => false,
         _ => true,
     }
 }
