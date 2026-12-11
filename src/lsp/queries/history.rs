@@ -73,7 +73,6 @@ const fn cause_kind(cause: &OwnershipCause) -> &'static str {
         OwnershipCause::ViewRefrozen { .. } => "viewRefrozen",
         OwnershipCause::Loan { .. } => "loan",
         OwnershipCause::LoanEnded { .. } => "loanEnded",
-        OwnershipCause::FieldLoansEnded => "fieldLoansEnded",
         OwnershipCause::BranchStart(_) => "branchStart",
         OwnershipCause::BranchJoin(_) => "branchJoin",
         OwnershipCause::Guard => "guard",

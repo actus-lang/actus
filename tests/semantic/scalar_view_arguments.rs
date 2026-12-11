@@ -135,6 +135,31 @@ fn a_declaration_that_hands_a_scalar_on_to_a_view_is_rejected() {
     }
 }
 
+/// A generic verb that returns a view of what it is given takes no scalar, from another generic
+/// verb either.
+///
+/// REQ-VIEW-0016, REQ-VIEW-0060
+#[test]
+fn a_generic_verb_returns_no_view_of_a_scalar() {
+    const VERBS: &str = "verb same[T](abs a: T) -> abs T { return ref a; } \
+        verb through[T](abs a: T) -> Int { abs v = ref same(a: abs a); return 1; } \
+        verb main() {} ";
+    for (body, code) in [
+        (
+            "verb f(abs b: Buffer) -> Int { abs v = ref same(a: abs b); return through(a: abs b); }",
+            None,
+        ),
+        ("verb f(erg n: Int) -> Int { abs v = ref same(a: abs n); return v; }", Some("E1066")),
+        ("verb f(erg n: Int) -> Int { return through(a: abs n); }", Some("E1147")),
+    ] {
+        let program = parse(scan(&format!("{VERBS} {body}")).0).expect(body);
+        let found = analyze(&program).err();
+        let found =
+            found.map(|error| actus::diagnostics::semantic_diagnostic(&error).code().to_owned());
+        assert_eq!(found.as_deref(), code, "{body}");
+    }
+}
+
 /// REQ-VIEW-0016
 #[test]
 fn an_abs_buffer_argument_stays_accepted() {

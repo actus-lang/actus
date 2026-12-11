@@ -50,7 +50,6 @@ impl Analyzer {
         expression: &Expr,
         dropped: bool,
     ) -> Result<(), SemanticError> {
-        self.record_origin(expression);
         match expression {
             Expr::BoolLiteral { value, span } => self.visit_bool_literal(*value, *span),
             Expr::BufferLiteral { length, .. } => self.visit_buffer_literal(length),

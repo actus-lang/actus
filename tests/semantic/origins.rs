@@ -1,6 +1,6 @@
 use actus::lexer::scan;
 use actus::parser::parse;
-use actus::semantic::{Origin, SemanticErrorKind, analyze};
+use actus::semantic::{SemanticErrorKind, analyze};
 
 fn analyze_source(
     source: &str,
@@ -13,14 +13,8 @@ fn analyze_source(
 /// REQ-VIEW-0057, REQ-VIEW-0058, REQ-VIEW-0062, REQ-VIEW-0072
 #[test]
 fn accepts_direct_and_derived_single_origin_returns() {
-    let direct = analyze_source("verb view(abs input: Buffer) -> abs Buffer { return input; }")
+    analyze_source("verb view(abs input: Buffer) -> abs Buffer { return input; }")
         .expect("direct abs return should preserve its source");
-    assert!(
-        direct
-            .expression_origins
-            .iter()
-            .any(|record| { record.origin == Origin::AbsParameter { parameter_index: 0 } })
-    );
 
     analyze_source(
         "struct Packet { field: Buffer, } verb view(abs self: Packet) -> abs Buffer { return self.field; }",

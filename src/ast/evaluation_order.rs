@@ -268,6 +268,19 @@ impl Block {
 }
 
 impl Block {
+    /// The span of the first statement of the block that may change the
+    /// binding `name` on some path: one that assigns, lends, hands over or
+    /// drops it.
+    pub fn first_change(&self, name: &str) -> Option<SourceSpan> {
+        self.statements.iter().find_map(|statement| {
+            let mut changed = HashSet::new();
+            statement_changes(statement, &mut changed);
+            changed.contains(name).then(|| nested_change(statement, name))
+        })
+    }
+}
+
+impl Block {
     /// Whether the block leaves the verb or the loop it stands in on every
     /// path, so that nothing after it runs: it ends with a `return`, a
     /// `break` or a `continue`, or with an `if` whose branches all do.
@@ -349,6 +362,33 @@ fn statement_leaves(statement: &Stmt, in_loop: bool) -> bool {
         Stmt::ForArray { collection, body, .. } => collection.may_leave() || block(body, true),
         Stmt::Drop { .. } => false,
     }
+}
+
+/// The change of `name` in `statement`, in the block of it that makes the
+/// change first.
+fn nested_change(statement: &Stmt, name: &str) -> SourceSpan {
+    let (blocks, span) = match statement {
+        Stmt::If { then_branch, else_branch, span, .. } => {
+            let nested = match else_branch {
+                Some(IfBranch::Block(block)) => vec![then_branch, block],
+                _ => vec![then_branch],
+            };
+            (nested, *span)
+        }
+        Stmt::Loop(body) | Stmt::Block(body) => (vec![body], body.span),
+        Stmt::ForRange { body, span, .. } | Stmt::ForArray { body, span, .. } => {
+            (vec![body], *span)
+        }
+        Stmt::OwnerDecl { span, .. }
+        | Stmt::Assignment { span, .. }
+        | Stmt::CompoundAssignment { span, .. }
+        | Stmt::Expression { span, .. }
+        | Stmt::Return { span, .. }
+        | Stmt::Break { span }
+        | Stmt::Continue { span }
+        | Stmt::Drop { span, .. } => (Vec::new(), *span),
+    };
+    blocks.into_iter().find_map(|block| block.first_change(name)).unwrap_or(span)
 }
 
 fn expression_changes(expression: &Expr, changed: &mut HashSet<String>) {

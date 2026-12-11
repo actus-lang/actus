@@ -183,7 +183,7 @@ impl Analyzer {
                 self.binding_enum_type_applications.insert(index, type_name.clone());
             }
         }
-        self.record_pattern_view_provenance(index, type_name, mode, subject);
+        self.record_pattern_views(index, type_name, mode, subject);
         Ok(())
     }
 }

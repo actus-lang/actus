@@ -106,27 +106,6 @@ impl Analyzer {
     /// REQ-VIEW-0070: a view ends with its caller scope. REQ-VIEW-0071: its owner thaws once every view ends.
     pub(super) fn leave_scope(&mut self) {
         let frame = self.scopes.pop().expect("scope stack cannot be empty");
-        let scope_depth = self.scopes.len() + 1;
-        let released = self
-            .active_field_loans
-            .iter()
-            .filter(|(_, _, depth)| *depth == scope_depth)
-            .map(|(index, _, _)| *index)
-            .collect::<Vec<_>>();
-        self.active_field_loans.retain(|(_, _, depth)| *depth != scope_depth);
-        for index in released {
-            if !self.active_field_loans.iter().any(|(owner, _, _)| *owner == index) {
-                self.model.record_access(
-                    index,
-                    AccessState::Mutable,
-                    Transition::new(
-                        OwnershipEventKind::Returned,
-                        OwnershipCause::FieldLoansEnded,
-                        end_of(frame.span),
-                    ),
-                );
-            }
-        }
         // A view ends with its block: the owner it froze is released by its own
         // binding index, never by name, so an owner of the same name in another
         // verb or an outer scope is not mistaken for it.

@@ -304,7 +304,6 @@ mod tests {
             history: Default::default(),
             borrows: Vec::new(),
             exclusive_loans: Vec::new(),
-            expression_origins: Vec::new(),
             argument_roles: Vec::new(),
             cleanup_plans: vec![ScopeCleanup {
                 depth: 1,
@@ -358,7 +357,6 @@ mod tests {
             history: Default::default(),
             borrows: Vec::new(),
             exclusive_loans: Vec::new(),
-            expression_origins: Vec::new(),
             argument_roles: Vec::new(),
             cleanup_plans: vec![ScopeCleanup {
                 depth: 1,

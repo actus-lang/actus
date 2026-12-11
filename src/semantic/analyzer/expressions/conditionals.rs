@@ -72,7 +72,7 @@ impl Analyzer {
         if then_returns || then_branch.always_leaves() {
             self.end_leaving_holder_borrows(watermark, then_branch.span);
         }
-        let mut arm_views = self.block_tail_view_origins(then_branch);
+        let mut origin = self.block_origin(then_branch);
         let then_state = self.snapshot_binding_prefix(binding_count);
         let else_span = else_span(then_branch, else_branch);
         self.restore_for_else(&initial_state, else_span);
@@ -80,7 +80,7 @@ impl Analyzer {
         let else_returns = match else_branch {
             Some(IfBranch::Block(block)) => {
                 let returns = self.visit_branch_block(block, returning)?;
-                arm_views.extend(self.block_tail_view_origins(block));
+                origin = origin.with(self.block_origin(block));
                 returns
             }
             Some(IfBranch::ElseIf(nested)) => {
@@ -88,7 +88,7 @@ impl Analyzer {
                     self.returned_arms = Some(expression_span(nested));
                 }
                 self.visit_consumed_expression(nested)?;
-                arm_views.extend(self.value_view_origins(nested));
+                origin = origin.with(self.conditional_origin(expression_span(nested)));
                 returning
             }
             None => false,
@@ -96,7 +96,7 @@ impl Analyzer {
         if else_returns || else_branch.is_some_and(IfBranch::always_leaves) {
             self.end_leaving_holder_borrows(watermark, else_span);
         }
-        self.record_conditional_views(expression_span(expression), arm_views);
+        self.record_conditional_origin(expression_span(expression), origin);
         let else_state = self.snapshot_binding_prefix(binding_count);
         self.join_if_states(
             &initial_state,

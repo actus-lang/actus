@@ -181,12 +181,12 @@ verb main() -> Int { return f(); }",
         "local-array",
         "verb f() -> Int {
     erg keep: Buffer = Buffer[1];
-    erg xs: Array[Hv, 2] = Array[Hv, 2]();
+    erg xs = Array[Option[Hv], 2]();
     {
         erg local: Buffer = Buffer[4];
-        xs[0] = Hv { b: local, };
+        xs[0] = Option[Hv].Some(Hv { b: local, });
     }
-    return buffer_length(buffer: abs xs[0].b);
+    return case abs xs[0] { Option.Some(held) => buffer_length(buffer: abs held.b), Option.None => 0, };
 }
 verb main() -> Int { return f(); }",
         "E1018",
@@ -214,11 +214,11 @@ fn check_freezes_the_source_of_a_view_stored_in_an_element() {
     assert_rejected(
         "element-freeze",
         "verb f() -> Int {
-    erg xs: Array[Hv, 2] = Array[Hv, 2]();
+    erg xs = Array[Option[Hv], 2]();
     erg local: Buffer = Buffer[4];
-    xs[0] = Hv { b: local, };
+    xs[0] = Option[Hv].Some(Hv { b: local, });
     drop(local);
-    return buffer_length(buffer: abs xs[0].b);
+    return case abs xs[0] { Option.Some(held) => buffer_length(buffer: abs held.b), Option.None => 0, };
 }
 verb main() -> Int { return f(); }",
         "E1009",

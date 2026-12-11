@@ -208,5 +208,7 @@ mod unwritten_hand_over;
 mod value_field_moves;
 #[path = "semantic/view_lifetimes.rs"]
 mod view_lifetimes;
+#[path = "semantic/view_origins.rs"]
+mod view_origins;
 #[path = "semantic/void_values.rs"]
 mod void_values;

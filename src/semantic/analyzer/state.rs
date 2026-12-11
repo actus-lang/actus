@@ -4,7 +4,8 @@ use crate::ast::{BuiltinType, Capability, Effect, EnumDef, ReturnAccess, RoleDec
 use crate::lexer::SourceSpan;
 use crate::semantic::OwnershipCause;
 
-use super::super::model::{Origin, SemanticModel};
+use super::super::model::SemanticModel;
+use super::super::origins::{ConditionalOrigin, Origin};
 
 pub(crate) struct ScopeFrame {
     pub(crate) span: crate::lexer::SourceSpan,
@@ -30,7 +31,6 @@ pub(crate) struct Analyzer {
     pub(crate) scopes: Vec<ScopeFrame>,
     pub(crate) next_borrow_id: usize,
     pub(crate) next_loan_id: usize,
-    pub(crate) active_field_loans: Vec<(usize, String, usize)>,
     /// The binding and field path that each call being analysed lends with
     /// `ins`, while its arguments are analysed (REQ-VIEW-0046).
     pub(crate) pending_call_loans: Vec<(usize, String)>,
@@ -55,6 +55,8 @@ pub(crate) struct Analyzer {
     /// any other use, so a move of one of them is never used by the next
     /// iteration: the loop only leaves it in two states (BUG-0246).
     pub(crate) loop_assigned_first: Vec<HashSet<String>>,
+    /// For each enclosing loop, the views that places outside it keep.
+    pub(crate) loop_views: Vec<super::loop_views::LoopViews>,
     /// The span of the latest move or drop of each binding, for the diagnostic
     /// that reports a move carried into the next loop iteration.
     pub(crate) ownership_change_spans: HashMap<usize, SourceSpan>,
@@ -62,15 +64,18 @@ pub(crate) struct Analyzer {
     pub(crate) current_return_type_name: Option<crate::ast::TypeName>,
     pub(crate) current_return_is_builtin_result: bool,
     pub(crate) current_return_access: Option<ReturnAccess>,
-    pub(crate) current_abs_origins: HashMap<String, usize>,
+    /// The `abs` parameters that a view returned by the verb may observe.
+    pub(crate) view_sources: Vec<usize>,
+    /// What each `abs` binding observes (REQ-VIEW-0102).
     pub(crate) binding_origins: HashMap<usize, Origin>,
-    /// The origin of every view that an aggregate binding holds, so a returned
+    /// What the views observe that the value of a binding holds, so a returned
     /// or stored value can be checked against its sources (ADR-0046 2.3).
-    pub(crate) binding_held_views: HashMap<usize, Vec<Origin>>,
-    /// The origin of every view that the value of an `if` or `case` holds,
-    /// the union over its arms. Each arm is read while its own scope, and the
-    /// pattern variables of it, are still live (ADR-0046 2.3).
-    pub(crate) conditional_view_origins: HashMap<ExpressionCacheKey, Vec<Origin>>,
+    pub(crate) binding_held_views: HashMap<usize, Origin>,
+    /// What the value of each analysed `if` and `case` observes and holds (ADR-0046 2.3).
+    pub(crate) conditional_origins: HashMap<ExpressionCacheKey, ConditionalOrigin>,
+    /// The signature that each analysed call of the program took: of a verb, a role method, a C
+    /// function or the instance of a generic verb.
+    pub(crate) call_signatures: HashMap<ExpressionCacheKey, super::super::calls::VerbSignature>,
     /// The borrows that freeze the source of a view at the scope of the
     /// binding that holds it, which is not always the scope that stored it
     /// (ADR-0046 2.3). A branch join gives them back after it.
@@ -177,9 +182,9 @@ pub(crate) struct Analyzer {
     /// (REQ-EFF-0004).
     pub(crate) current_performance_target: Option<String>,
     /// The signature of the role method that each call `name(self: ROLE x,
-    /// ...)` of the verb being analysed resolved to, by the span and the name
-    /// of the call, so the bounded budget costs the call by the contract of
-    /// that method and not by its name (REQ-EFF-0004, BUG-0204).
+    /// ...)` of the verb being analysed resolved to, by the span and the name of the call, so the bounded
+    /// budget costs the call by the contract of that method and not by its
+    /// name (REQ-EFF-0004, BUG-0204).
     pub(crate) receiver_call_signatures:
         HashMap<(usize, usize, String), super::super::calls::VerbSignature>,
     /// Every binding that a name resolved to since the verb began (REQ-TYPE-0023). A binding is

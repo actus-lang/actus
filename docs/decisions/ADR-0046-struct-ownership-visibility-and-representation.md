@@ -803,3 +803,66 @@ passed `actus check` and stopped the build with an internal message.
   pointer-sized part counts 8 bytes, so every target rejects the same programs.
   The storage of an `Arena[N]` is such a value: its `N` bytes, and the word that
   counts the used ones.
+
+### 2026-12-11: what a view observes
+
+A participant that only observes another one is safe as long as the place it
+observes is there and stays what it was. Everything that keeps it so reads one
+fact, what the view observes: the freeze of the participant it observes, the
+rejection of a view that outlives that participant, and the choice of what a
+verb may return. The fact was found in three places, each for some of the ways
+to make a view, and where none of them knew the way the answer was "nothing is
+observed". The result of a role method, of a generic verb and of a
+conditional, a view in a pack or a deep type, and what a loop left in a place
+outside it were such ways: the program was accepted, and the view observed a
+place that had ended, moved or been written again.
+
+- [REQ-VIEW-0102] What a value observes follows from the expression that makes
+  it, for every expression. A place, and a part of it, is the participant that
+  it starts from, or what that one observes when it only observes. The result of
+  a call declared `-> abs`, of a verb, a role method, a generic verb or a C
+  function, observes what its `abs` arguments do; an `if` or a `case`, what any
+  of its arms does; a variable of a `case` that observes, what its subject does.
+  Every other value is made where it is written, and the binding that receives it
+  keeps it. The views that a value holds observe what its `abs` fields and
+  payloads were given, what its binding was given, and for a call what every
+  argument observes and holds. A value whose answer is not known is an internal
+  error, never a program that is accepted.
+- [REQ-VIEW-0103] A type holds a view when it is written with `abs`, or when any
+  part of it, at any depth, is or has an `abs` field or payload.
+- [REQ-VIEW-0104] A participant that was lent with `ins` goes back to the caller
+  with everything that it holds, and the caller does not see what was put into
+  it. A view of a participant of the action, of one that it only observes as
+  well, of one that it owns, or of a value that the action makes, is not stored in
+  it (`E1018`).
+- [REQ-VIEW-0105] Participants are released in the order opposite to their
+  declaration. A participant that is declared after a holder of the same scope
+  ends before the holder, so the holder keeps no view of it when the release of
+  the holder runs a drop contract that could read it (`E1018`).
+- [REQ-VIEW-0106] A participant that was lent with `ins` can be observed while
+  the action lasts, by `ref` or through a value that holds a view, and is frozen
+  like an owner until the last view ends.
+- [REQ-VIEW-0107] A view that a turn of a loop stores in a place outside the loop
+  lives on: in the next turn, and after the loop when the body ends or leaves with
+  `break` or `continue`. What the view observes is frozen there, so a change that
+  the body makes before it stores the view is rejected as well (`E1011`).
+
+[REQ-OWN-0096] A field of an owner whose other field has left can be lent with
+`ins`: it is a participant of its own that the owner still holds. A frozen owner
+lends no field.
+
+Newly rejected, each of which read a place that was gone or had changed:
+
+```text
+abs v = ref shown(self: abs o);  o = make();  see(x: abs v);       E1011
+erg h = any[View](x: dat view(x: abs o));  drop(o);  h.seen        E1009
+out.kept = Hv { b: src, };            out is an ins participant    E1018
+erg kept = Keeper { ... };  erg b = make();  kept.b = some(x: abs b);
+                                      Keeper has a drop contract   E1018
+loop { change(x: ins o);  keep = some(x: abs o); }                 E1011
+abs v = ref p.part;  change(x: ins p);    p is an ins participant  E1016
+```
+
+Newly accepted: `abs v = ref p;` and `abs v = ref p.part;` of an `ins`
+participant `p`, a verb that returns the `abs` result of a role method of its
+`abs` parameter, and an `ins` loan of a field of a partly moved owner.

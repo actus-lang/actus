@@ -17,6 +17,8 @@ pub struct EscapingFieldView {
     /// The end of the scope that ends `origin`: the last character of its block, or of the
     /// temporary value.
     pub scope_end: SourceSpan,
+    /// The `ins` participant that keeps the value when the call ends, if one does.
+    pub left_in: Option<String>,
 }
 
 /// The origin name of a value that no binding holds.

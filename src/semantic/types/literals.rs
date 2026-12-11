@@ -69,7 +69,6 @@ impl Analyzer {
                 matches!(primitive_type(name), Some(PrimitiveType::Integer { .. }))
             })
         {
-            self.record_origin(operand);
             self.record_literal_fact("integer", value, suffix, *span);
             return Ok(());
         }

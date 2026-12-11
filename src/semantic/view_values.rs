@@ -9,7 +9,6 @@ use crate::lexer::SourceSpan;
 
 use super::analyzer::Analyzer;
 use super::errors::{BranchConstruct, FreshViewOwner, SemanticError, SemanticErrorKind};
-use super::model::{Origin, OriginRoot};
 
 impl Analyzer {
     /// REQ-VIEW-0091, REQ-VIEW-0059, REQ-VIEW-0094: the value of `expression` is an `abs` view,
@@ -43,6 +42,9 @@ impl Analyzer {
         arguments: &[Argument],
         span: SourceSpan,
     ) -> bool {
+        if let Some(signature) = self.call_signature(span) {
+            return signature.return_access == Some(ReturnAccess::Abs);
+        }
         if self.makes_raw_slice_view(callee) {
             return true;
         }
@@ -104,35 +106,6 @@ impl Analyzer {
             }),
             None => Ok(()),
         }
-    }
-
-    /// REQ-VIEW-0094: an `abs` binding or an `abs` field that holds an `if` or `case` value
-    /// observes every origin of the views its branches yield, so each of those owners stays
-    /// frozen until the holder ends, whichever branch runs. Any other value freezes nothing here.
-    pub(in crate::semantic) fn freeze_branch_view_origins(
-        &mut self,
-        expression: &Expr,
-        span: SourceSpan,
-    ) -> Result<(), SemanticError> {
-        let mut unwrapped = expression;
-        while let Expr::Grouping { expression, .. } = unwrapped {
-            unwrapped = expression;
-        }
-        if !matches!(unwrapped, Expr::If { .. } | Expr::Case { .. }) {
-            return Ok(());
-        }
-        let mut owners = Vec::new();
-        for (_, value) in self.branch_views(unwrapped) {
-            for owner in owner_roots(self.origin_of(value)) {
-                if !owners.contains(&owner) {
-                    owners.push(owner);
-                }
-            }
-        }
-        for binding_index in owners {
-            self.register_origin_borrow(&Origin::Binding { binding_index }, span)?;
-        }
-        Ok(())
     }
 }
 
@@ -303,7 +276,7 @@ fn describe_fresh(value: &Expr) -> String {
 }
 
 /// The value a `ref` initializer borrows, through parentheses.
-fn borrowed_value(expression: &Expr) -> &Expr {
+pub(super) fn borrowed_value(expression: &Expr) -> &Expr {
     match expression {
         Expr::Borrow { expression, .. } | Expr::Grouping { expression, .. } => {
             borrowed_value(expression)
@@ -322,21 +295,6 @@ fn borrow_name(expression: &Expr) -> Option<String> {
             _ => "ref view".to_owned(),
         }),
         _ => None,
-    }
-}
-
-/// The owners that an origin names.
-fn owner_roots(origin: Origin) -> Vec<usize> {
-    match origin {
-        Origin::Binding { binding_index } => vec![binding_index],
-        Origin::Multiple { roots } => roots
-            .into_iter()
-            .filter_map(|root| match root {
-                OriginRoot::Binding(index) => Some(index),
-                OriginRoot::Parameter(_) => None,
-            })
-            .collect(),
-        _ => Vec::new(),
     }
 }
 

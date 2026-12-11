@@ -3,7 +3,6 @@ use crate::lexer::SourceSpan;
 use crate::semantic::OwnershipCause;
 
 use super::super::errors::{RealtimeError, SemanticError, SemanticErrorKind};
-use super::is_origin_return_expression;
 use super::{Analyzer, type_name_text_contains_float};
 
 impl Analyzer {
@@ -357,12 +356,7 @@ impl Analyzer {
             return Ok(());
         }
         let index = self.binding(name, span)?;
-        let origin = self.origin_of(initializer);
-        self.binding_origins.insert(index, origin.clone());
-        if is_origin_return_expression(initializer) {
-            self.register_origin_borrow(&origin, span)?;
-        }
-        Ok(())
+        self.observe_in_binding(index, initializer, span)
     }
 
     fn record_owner_type_links(

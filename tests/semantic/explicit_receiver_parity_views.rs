@@ -91,13 +91,13 @@ fn an_abs_result_of_a_plain_verb_keeps_the_origin_of_its_parameter() {
     assert_outcome("plain", &source, "accepted");
 }
 
-/// REQ-VIEW-0064
+/// REQ-VIEW-0102
 #[test]
-fn an_abs_result_of_a_role_method_has_no_known_origin() {
+fn an_abs_result_of_a_role_method_keeps_the_origin_of_its_receiver() {
     let source = format!(
         "{VIEWS}verb ok(abs s: Src) -> abs Buffer {{ return head(self: abs s); }} verb main() {{ }}"
     );
-    assert_outcome("performed", &source, "E1066");
+    assert_outcome("performed", &source, "accepted");
 }
 
 /// REQ-OWN-0041

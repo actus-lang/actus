@@ -4,8 +4,8 @@ use crate::lexer::SourceSpan;
 use super::analyzer::Analyzer;
 use super::errors::{SemanticError, SemanticErrorKind};
 use super::history::{OwnershipCause, OwnershipEventKind, Transition};
-use super::model::{BorrowRecord, Origin};
-use super::state::{AccessState, OwnershipState};
+use super::model::BorrowRecord;
+use super::state::AccessState;
 
 impl Analyzer {
     pub(super) fn borrow_case_subject(
@@ -62,9 +62,13 @@ impl Analyzer {
             Expr::Borrow { expression, .. } => (true, expression.as_ref()),
             other => (false, other),
         };
-        // An `if` or `case` value freezes the origins of the views its branches yield.
+        // A value that is no place freezes what the views observe that it yields.
         let Some((name, _)) = borrow_base(source) else {
-            return self.freeze_branch_view_origins(source, span);
+            let depth = self.scopes.len();
+            for owner in self.viewed_by(source).bindings() {
+                self.freeze_owner(owner, depth, None, span)?;
+            }
+            return Ok(());
         };
         // A constant, a unit variant, or a fresh value has no binding to freeze.
         let Some(owner_index) = self.root_binding_index(source) else { return Ok(()) };
@@ -81,17 +85,14 @@ impl Analyzer {
         self.register_borrow_of(source, span)
     }
 
-    /// REQ-VIEW-0002: `ref x` freezes `x`. REQ-VIEW-0094: `ref` of an `if` or `case` value freezes
-    /// every origin of the views its branches yield.
+    /// REQ-VIEW-0002: `ref x` freezes `x`. A value that is no place is observed once the binding
+    /// that observes it is declared (`observe_in_binding`).
     fn register_borrow_of(
         &mut self,
         expression: &Expr,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        // `ref` of an `if` or `case` freezes the origins of the views its branches yield.
-        let Some((name, owner_span)) = borrow_base(expression) else {
-            return self.freeze_branch_view_origins(expression, span);
-        };
+        let Some((name, owner_span)) = borrow_base(expression) else { return Ok(()) };
         let owner_index = self.binding(name, *owner_span)?;
         let arena_reference = self.binding_arena_provenance.contains_key(&owner_index);
         let field = borrow_field(expression);
@@ -150,9 +151,8 @@ impl Analyzer {
         name: &str,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        if !matches!(self.model.bindings[owner_index].role, Role::Erg | Role::Dat)
-            && !(arena_reference
-                && matches!(self.model.bindings[owner_index].role, Role::Abs | Role::Ins))
+        if !matches!(self.model.bindings[owner_index].role, Role::Erg | Role::Dat | Role::Ins)
+            && !(arena_reference && self.model.bindings[owner_index].role == Role::Abs)
             && !(reference_field && self.model.bindings[owner_index].role == Role::Abs)
         {
             return Err(SemanticError {
@@ -192,30 +192,29 @@ impl Analyzer {
         Ok(())
     }
 
+    /// Records what the `abs` binding `index` observes, and freezes it for as long as the binding
+    /// lives: the owners that its value, which is no place, is a view of.
     /// REQ-VIEW-0066: the caller records the borrow of a returned view and freezes the source owner.
     /// REQ-OWN-0055: the returned view does not transfer ownership; the source owner stays active.
     /// REQ-VIEW-0092: an `abs` binding of a view made by `raw_slice` freezes its buffer the same way.
-    pub(super) fn register_origin_borrow(
+    /// REQ-VIEW-0094: so does every origin of the views that an `if` or a `case` yields.
+    pub(super) fn observe_in_binding(
         &mut self,
-        origin: &Origin,
+        index: usize,
+        initializer: &Expr,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        let Some(owner_index) = self.origin_binding_index(origin) else { return Ok(()) };
-        let owner = self.model.bindings[owner_index].name.clone();
-        if !matches!(self.model.bindings[owner_index].role, Role::Erg | Role::Dat) {
-            return Err(SemanticError {
-                kind: SemanticErrorKind::InvalidBorrowTarget { name: owner },
-                span,
-            });
+        let origin = self.record_view_origin(index, initializer);
+        if borrow_base(super::view_values::borrowed_value(initializer)).is_some() {
+            return Ok(());
         }
-        // What the call observes was read where it is written; another field may have left.
-        if !matches!(
-            self.model.bindings[owner_index].ownership,
-            OwnershipState::PartiallyMoved { .. }
-        ) {
-            self.ensure_readable(owner_index, &owner, span)?;
+        let depth = self.binding_scope_depth[&index];
+        for owner in origin.bindings().into_iter().filter(|owner| *owner != index) {
+            if self.binding_scope_depth[&owner] > depth {
+                return Err(self.escaping_field_view(initializer, Some(owner), span));
+            }
+            self.freeze_owner(owner, depth, None, span)?;
         }
-        self.add_borrow(&owner, None, owner_index, span);
         Ok(())
     }
 

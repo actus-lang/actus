@@ -85,17 +85,6 @@ pub(super) fn block_guarantees_return(block: &Block) -> bool {
     block.statements.iter().any(statement_guarantees_return)
 }
 
-pub(crate) fn is_origin_return_expression(expression: &Expr) -> bool {
-    match expression {
-        Expr::Borrow { expression, .. } | Expr::Grouping { expression, .. } => {
-            is_origin_return_expression(expression)
-        }
-        Expr::Call { .. } => true,
-        Expr::Constructor { arguments, .. } => !arguments.is_empty(),
-        _ => false,
-    }
-}
-
 fn statement_guarantees_return(statement: &Stmt) -> bool {
     match statement {
         Stmt::Return { .. } => true,

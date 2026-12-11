@@ -2,6 +2,7 @@ use crate::ast::{Argument, DispatchMode, Expr, Role};
 use crate::lexer::SourceSpan;
 
 use super::VerbSignature;
+use super::paths::paths_overlap;
 use super::shapes::{argument_span, argument_type_matches, expression_span};
 use crate::semantic::analyzer::Analyzer;
 use crate::semantic::errors::{SemanticError, SemanticErrorKind};
@@ -363,23 +364,22 @@ impl Analyzer {
     pub(in crate::semantic) fn is_exclusive_owner(&self, expression: &Expr) -> bool {
         let Some(index) = self.root_binding_index(expression) else { return false };
         matches!(self.model.bindings[index].role, Role::Erg | Role::Dat | Role::Ins)
-            && matches!(self.model.bindings[index].ownership, OwnershipState::Active)
-            && (matches!(self.model.bindings[index].access, AccessState::Mutable)
-                || self.field_loan_available(expression, index))
+            && self.can_be_lent(expression, index)
     }
 
-    pub(in crate::semantic) fn field_loan_available(
-        &self,
-        expression: &Expr,
-        index: usize,
-    ) -> bool {
-        let Some(path) = field_loan_path(expression) else { return false };
-        !path.is_empty()
-            && self
-                .active_field_loans
-                .iter()
-                .filter(|(owner, _, _)| *owner == index)
-                .all(|(_, active, _)| !paths_overlap(active, &path))
+    /// Whether the place `expression` of the binding `index` can be lent with `ins`: no view
+    /// observes the binding, and it holds the place. A field that the binding still holds can be
+    /// lent when another one has left (REQ-OWN-0096).
+    /// REQ-VIEW-0054, REQ-VIEW-0047
+    pub(in crate::semantic) fn can_be_lent(&self, expression: &Expr, index: usize) -> bool {
+        let binding = &self.model.bindings[index];
+        let held = match &binding.ownership {
+            OwnershipState::Active => true,
+            OwnershipState::PartiallyMoved { fields } => lent_path(expression)
+                .is_some_and(|path| fields.iter().all(|moved| !paths_overlap(moved, &path))),
+            OwnershipState::Moved | OwnershipState::Dropped => false,
+        };
+        held && !binding.access.is_frozen()
     }
 
     pub(in crate::semantic) fn root_binding_index(&self, expression: &Expr) -> Option<usize> {
@@ -394,19 +394,25 @@ impl Analyzer {
     }
 }
 
-fn field_loan_path(expression: &Expr) -> Option<String> {
+/// The path of fields that the place `expression` starts with, up to the first element: `node`
+/// for `page.node`, `rows` for `page.rows[i].name`. `None` for a whole binding and for an element
+/// of one.
+fn lent_path(expression: &Expr) -> Option<String> {
     match expression {
-        Expr::Identifier { .. } => Some(String::new()),
-        Expr::FieldAccess { object, field, .. } => {
-            let prefix = field_loan_path(object)?;
-            Some(if prefix.is_empty() { field.clone() } else { format!("{prefix}.{field}") })
-        }
+        Expr::FieldAccess { object, field, .. } => match object.as_ref() {
+            Expr::Identifier { .. } => Some(field.clone()),
+            object if passes_through_element(object) => lent_path(object),
+            object => lent_path(object).map(|path| format!("{path}.{field}")),
+        },
+        Expr::Index { target, .. } => lent_path(target),
         _ => None,
     }
 }
 
-fn paths_overlap(left: &str, right: &str) -> bool {
-    left == right
-        || left.strip_prefix(right).is_some_and(|suffix| suffix.starts_with('.'))
-        || right.strip_prefix(left).is_some_and(|suffix| suffix.starts_with('.'))
+fn passes_through_element(place: &Expr) -> bool {
+    match place {
+        Expr::Index { .. } => true,
+        Expr::FieldAccess { object, .. } => passes_through_element(object),
+        _ => false,
+    }
 }

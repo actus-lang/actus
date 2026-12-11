@@ -174,10 +174,10 @@ impl Analyzer {
         signature: &VerbSignature,
         role_method: Option<&ReceiverCallTarget>,
     ) -> Result<(), SemanticError> {
+        self.call_signatures.insert(self.expression_cache_key(span), signature.clone());
         self.reject_void_call_value(callee, signature, span)?;
         self.validate_effects(callee, signature, role_method, span)?;
-        let discarded = self.discarded_expression;
-        self.discarded_expression = false;
+        let discarded = std::mem::replace(&mut self.discarded_expression, false);
         let parameter_indices = self.bind_arguments(callee, signature, arguments, span)?;
         let resolved_arguments =
             self.resolve_argument_roles(callee, arguments, &parameter_indices, signature, span);

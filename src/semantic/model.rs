@@ -32,28 +32,6 @@ pub struct ExclusiveLoan {
     pub origin_span: SourceSpan,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum Origin {
-    None,
-    AbsParameter { parameter_index: usize },
-    Derived { root_parameter: usize },
-    Binding { binding_index: usize },
-    Unknown,
-    Multiple { roots: Vec<OriginRoot> },
-}
-
-#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub enum OriginRoot {
-    Parameter(usize),
-    Binding(usize),
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct OriginRecord {
-    pub span: SourceSpan,
-    pub origin: Origin,
-}
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ArgumentRoleSource {
     Explicit,
@@ -237,7 +215,6 @@ pub struct SemanticModel {
     pub history: OwnershipHistory,
     pub borrows: Vec<BorrowRecord>,
     pub exclusive_loans: Vec<ExclusiveLoan>,
-    pub expression_origins: Vec<OriginRecord>,
     pub argument_roles: Vec<ArgumentRoleFact>,
     pub cleanup_plans: Vec<super::cleanup::ScopeCleanup>,
     pub explicit_drops: Vec<ExplicitDrop>,

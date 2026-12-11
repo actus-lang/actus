@@ -1,5 +1,6 @@
 use crate::semantic::{
-    ArrayCopyError, BranchConstruct, RealtimeError, RoleMethodError, SemanticErrorKind,
+    ArrayCopyError, BranchConstruct, EscapingFieldView, RealtimeError, RoleMethodError,
+    SemanticErrorKind,
 };
 
 use super::extended;
@@ -269,6 +270,28 @@ fn oversized_value_message(error: &crate::semantic::OversizedValue) -> String {
     )
 }
 
+/// A view that outlives what it observes (REQ-DIAG-0001, REQ-VIEW-0104).
+fn escaping_view_message(escape: &EscapingFieldView) -> String {
+    let origin = &escape.origin;
+    let holder = if escape.field_path.is_empty() {
+        "the value".to_owned()
+    } else {
+        format!("field `{}`", escape.field_path)
+    };
+    let (viewed, end) = if escape.is_temporary() {
+        ("a temporary value".to_owned(), "its statement")
+    } else {
+        (format!("`{origin}`"), "the block that declares it")
+    };
+    let kept = match &escape.left_in {
+        Some(lent) => {
+            format!("and `{lent}`, which is lent with `ins`, keeps it after the call")
+        }
+        None => format!("which ends with {end}"),
+    };
+    format!("borrow `{origin}` cannot escape its scope: {holder} holds a view of {viewed}, {kept}")
+}
+
 /// The contract of a role method: what its implementation preserves from the role's declaration,
 /// and the receiver the declaration writes (REQ-TYPE-0032).
 fn role_contract_message(kind: &SemanticErrorKind) -> Option<String> {
@@ -335,23 +358,7 @@ fn ownership_loan_message(kind: &SemanticErrorKind) -> Option<String> {
         SemanticErrorKind::BorrowedReturn { name } => {
             format!("borrow `{name}` cannot escape its scope")
         }
-        SemanticErrorKind::EscapingFieldView(escape) => {
-            let origin = &escape.origin;
-            let holder = if escape.field_path.is_empty() {
-                "the value".to_owned()
-            } else {
-                format!("field `{}`", escape.field_path)
-            };
-            let (viewed, end) = if escape.is_temporary() {
-                ("a temporary value".to_owned(), "its statement")
-            } else {
-                (format!("`{origin}`"), "the block that declares it")
-            };
-            format!(
-                "borrow `{origin}` cannot escape its scope: {holder} holds a view of {viewed}, \
-                 which ends with {end}"
-            )
-        }
+        SemanticErrorKind::EscapingFieldView(escape) => escaping_view_message(escape),
         SemanticErrorKind::EscapingLoan { name } => {
             format!("exclusive loan `{name}` cannot escape its call scope")
         }

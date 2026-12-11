@@ -146,6 +146,9 @@ impl Analyzer {
     }
 
     pub(crate) fn expression_type_name(&self, expression: &Expr) -> Option<String> {
+        if let Expr::Borrow { expression, .. } = expression {
+            return self.expression_type_name(expression);
+        }
         if let Some(type_name) = self.literal_type_name(expression) {
             return Some(type_name);
         }

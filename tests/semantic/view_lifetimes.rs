@@ -104,34 +104,35 @@ fn a_view_of_an_inner_local_cannot_be_stored_in_an_outer_place() {
         ),
         (
             "element",
-            "erg xs: Array[Hv, 2] = Array[Hv, 2](); \
-             { erg local: Buffer = Buffer[4]; xs[0] = Hv { b: local, }; }",
+            "erg xs: Array[Option[Hv], 2] = Array[Option[Hv], 2](); \
+             { erg local: Buffer = Buffer[4]; xs[0] = Option[Hv].Some(Hv { b: local, }); }",
         ),
     ] {
         assert_eq!(escaped_name(label, analyze_main(body)), "local", "{label}");
     }
 }
 
+/// REQ-VIEW-0104
 #[test]
-fn a_view_stored_through_an_ins_element_must_come_from_an_abs_parameter() {
+fn a_view_cannot_stay_in_an_element_of_an_ins_participant() {
     let result = analyze_program(
         "verb f(ins out: Array[Hv, 2]) { erg local: Buffer = Buffer[4]; \
          out[0] = Hv { b: local, }; } verb main() {}",
     );
-    assert_eq!(escaped_name("ins element", result), "local");
-    analyze_program(
+    assert_eq!(escaped_name("a local", result), "local");
+    let result = analyze_program(
         "verb f(ins out: Array[Hv, 2], abs source: Buffer) { out[0] = Hv { b: source, }; } \
          verb main() {}",
-    )
-    .expect("a view of an abs parameter may be stored through an ins element");
+    );
+    assert_eq!(escaped_name("an abs parameter", result), "source");
 }
 
 /// REQ-VIEW-0023, REQ-VIEW-0081
 #[test]
 fn a_view_stored_in_an_element_freezes_its_source() {
     let error = analyze_main(
-        "erg xs: Array[Hv, 2] = Array[Hv, 2](); erg local: Buffer = Buffer[4]; \
-         xs[0] = Hv { b: local, }; drop(local);",
+        "erg xs: Array[Option[Hv], 2] = Array[Option[Hv], 2](); erg local: Buffer = Buffer[4]; \
+         xs[0] = Option[Hv].Some(Hv { b: local, }); drop(local);",
     )
     .expect_err("the source of a stored view must stay frozen");
     assert!(matches!(error, SemanticErrorKind::DropFrozen { name, .. } if name == "local"));
@@ -163,8 +164,8 @@ fn a_source_that_lives_as_long_as_its_holder_is_accepted() {
         ),
         (
             "element from the holder's scope",
-            "erg xs: Array[Hv, 2] = Array[Hv, 2](); erg local: Buffer = Buffer[4]; \
-             { xs[0] = Hv { b: local, }; } println(int: 1);",
+            "erg xs: Array[Option[Hv], 2] = Array[Option[Hv], 2](); erg local: Buffer = Buffer[4]; \
+             { xs[0] = Option[Hv].Some(Hv { b: local, }); } println(int: 1);",
         ),
         (
             "case dat value kept in the verb",

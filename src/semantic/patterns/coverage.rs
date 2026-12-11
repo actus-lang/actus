@@ -11,6 +11,7 @@ use super::diagnostics::{
 use super::errors::{BranchConstruct, SemanticError, SemanticErrorKind, describe_branch_state};
 use super::state::{AccessState, OwnershipState};
 use crate::semantic::history::{OwnershipEventKind, Transition, end_of, start_of};
+use crate::semantic::origins::ConditionalOrigin;
 
 /// What the arms of a `case` yield.
 #[derive(Default)]
@@ -85,7 +86,7 @@ impl Analyzer {
         branch_count: usize,
         case_span: SourceSpan,
     ) -> Result<Vec<Vec<(OwnershipState, AccessState)>>, SemanticError> {
-        let (mut branch_results, mut arm_views) = (Vec::new(), Vec::new());
+        let (mut branch_results, mut origin) = (Vec::new(), ConditionalOrigin::default());
         let mut value = ArmValue::default();
         let (mut seen, mut wildcard_seen) = (HashSet::new(), false);
         // A statement `case` discards the value of its arms, and so does the
@@ -107,7 +108,7 @@ impl Analyzer {
             let watermark = self.next_borrow_id;
             self.enter_case_arm(branch, mode, subject)?;
             let leaves = self.visit_case_arm(branch, returning, value_tail)?;
-            arm_views.extend(self.case_body_view_origins(&branch.body));
+            origin = origin.with(self.case_body_origin(&branch.body));
             if leaves || case_branch_diverges(&branch.body) {
                 self.end_leaving_holder_borrows(watermark, branch.span);
             }
@@ -123,7 +124,7 @@ impl Analyzer {
         if value_used && valueless_arm {
             self.reject_valueless_arm(value.name.as_deref(), case_span)?;
         }
-        self.record_conditional_views(case_span, arm_views);
+        self.record_conditional_origin(case_span, origin);
         if let Some(name) = value.name.or(value.written.filter(|_| value_used)) {
             let spelled = super::calls::parse_type_name_key(&name, case_span);
             self.record_case_type(&name, value.resolved, spelled, case_span);

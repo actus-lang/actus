@@ -83,10 +83,9 @@ pub use history::{
 pub(crate) use methods::ReceiverDecisions;
 pub use model::{
     ArgumentRoleFact, ArgumentRoleSource, Binding, BorrowRecord, ConditionalFact, DynamicRoleType,
-    ExclusiveLoan, ExplicitDrop, FatPointerLayout, GenericInstance, LiteralFact, Origin,
-    OriginRecord, OriginRoot, PackFieldContract, PackLayoutContract, ReachablePerformance,
-    ReceiverCallFact, ReceiverCallTarget, SemanticModel, SerializationContract, VerbBody,
-    VerbReceiverCall,
+    ExclusiveLoan, ExplicitDrop, FatPointerLayout, GenericInstance, LiteralFact, PackFieldContract,
+    PackLayoutContract, ReachablePerformance, ReceiverCallFact, ReceiverCallTarget, SemanticModel,
+    SerializationContract, VerbBody, VerbReceiverCall,
 };
 pub(crate) use name_suggestion::closest_name;
 pub use program_facts::UnitFacts;
