@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 type Files<'a> = [(&'a str, &'a str)];
 
 /// Whether `actus` with `arguments` accepts a project of `files`, and what it
-/// writes.
+/// writes, with the paths of Windows written like the others.
 fn run(arguments: &[&str], files: &Files<'_>) -> (bool, String) {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let next = NEXT.fetch_add(1, Ordering::Relaxed);
@@ -30,7 +30,7 @@ fn run(arguments: &[&str], files: &Files<'_>) -> (bool, String) {
         .output()
         .expect("run actus");
     let _ = fs::remove_dir_all(&root);
-    (output.status.success(), String::from_utf8_lossy(&output.stderr).into_owned())
+    (output.status.success(), String::from_utf8_lossy(&output.stderr).replace('\\', "/"))
 }
 
 fn check(main: &str) -> (bool, String) {

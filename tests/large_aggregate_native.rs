@@ -123,7 +123,7 @@ fn a_value_larger_than_the_memory_of_the_process_ends_the_program() {
         let result = run_with_args(arguments.map(str::to_owned).into_iter().chain(paths));
         assert_eq!(result, 0, "{backend} build should pass");
         let run = std::process::Command::new("sh")
-            .args(["-c", "ulimit -v 700000 -c 0 && exec \"$0\""])
+            .args(["-c", "ulimit -c 0 && ulimit -v 700000 && exec \"$0\""])
             .arg(&output)
             .output()
             .expect("run the program");

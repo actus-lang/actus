@@ -81,7 +81,8 @@ impl Project {
         Self::new(&files, call)
     }
 
-    /// Whether `actus` accepted the project, and what it wrote.
+    /// Whether `actus` accepted the project, and what it wrote, with the paths of
+    /// Windows written like the others.
     fn run(&self, arguments: &[&str]) -> (bool, String) {
         let output = Command::new(env!("CARGO_BIN_EXE_actus"))
             .args(arguments)
@@ -89,7 +90,7 @@ impl Project {
             .output()
             .expect("run actus");
         let written = [output.stdout, output.stderr].concat();
-        (output.status.success(), String::from_utf8_lossy(&written).into_owned())
+        (output.status.success(), String::from_utf8_lossy(&written).replace('\\', "/"))
     }
 
     /// What a server started with `argument` writes for the bytes `input`.
