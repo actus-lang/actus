@@ -117,3 +117,157 @@ println(int: 6); { println(int: 7); } return Result[Int, Fail].Ok(n + 1); } ";
         "6\n7\n8\n9\n",
     );
 }
+
+/// A value that nothing holds and that an owner is taken out of ends without
+/// it when the read is evaluated; the owner belongs to whoever received it.
+/// `row()` owns the trackers 1 to 4, `Large` more bytes than a frame holds.
+///
+/// REQ-CLEAN-0090, REQ-CLEAN-0040
+#[test]
+fn an_owner_taken_out_of_a_value_that_nothing_holds_leaves_the_rest_to_end() {
+    let verbs = "struct Row { erg first: Tracker, erg pair: Pair, erg maybe: Option[Tracker], \
+erg bytes: Buffer, n: Int, } \
+struct Large { pad: Array[u8, 70000], erg left: Pair, erg right: Tracker, erg wide: Wide, } \
+struct Wide { pad: Array[u8, 70000], erg only: Tracker, } \
+verb row() -> Row { return Row { first: track(id: 1), pair: Pair { a: track(id: 2), b: track(id: 3), }, \
+maybe: Option[Tracker].Some(track(id: 4)), bytes: Buffer[4], n: 8, }; } \
+verb large() -> Large { return Large { pad: Array[u8, 70000](), left: pair(), right: track(id: 6), \
+wide: Wide { pad: Array[u8, 70000](), only: track(id: 7), }, }; } \
+verb first() -> Tracker { return row().first; } \
+verb seen(erg t: Tracker) -> Int { return t.id + 50; } ";
+    for (label, body, expected) in [
+        ("erg", "erg t = row().first; println(int: t.id + 50);", "4 3 2 51 9 1"),
+        ("deep", "erg t = row().pair.b; println(int: t.id + 50);", "4 2 1 53 9 3"),
+        ("struct", "erg t = (row()).pair; println(int: t.b.id + 50);", "4 1 53 9 3 2"),
+        (
+            "buffer",
+            "erg t = row().bytes; println(int: buffer_length(buffer: abs t));",
+            "4 3 2 1 4 9",
+        ),
+        ("enum", "erg t = row().maybe; drop(t);", "3 2 1 4 9"),
+        ("scalar", "println(int: row().n + row().pair.a.id);", "4 3 2 1 4 3 2 1 10 9"),
+        ("discarded", "row().pair;", "4 3 2 1 9"),
+        ("held", "abs t = ref row().pair; println(int: t.a.id + 50);", "4 1 52 9 3 2"),
+        ("returned", "erg t = first(); println(int: t.id + 50);", "4 3 2 51 9 1"),
+        (
+            "field",
+            "erg p = Pair { a: row().first, b: row().pair.a, }; println(int: p.b.id + 50);",
+            "4 3 2 4 3 1 52 9 2 1",
+        ),
+        (
+            "assigned",
+            "erg p = pair(); p.a = row().first; println(int: p.a.id + 50);",
+            "4 3 2 1 51 9 2 1",
+        ),
+        ("payload", "erg o = Option[Tracker].Some(row().first); drop(o);", "4 3 2 1 9"),
+        ("dat", "sink_tracker(t: dat row().first);", "4 3 2 1 9"),
+        ("no role", "sink_tracker(t: row().pair.b);", "4 2 1 3 9"),
+        ("erg argument", "println(int: seen(t: erg row().first));", "4 3 2 1 51 9"),
+        (
+            "reassigned",
+            "erg t = track(id: 5); t = row().first; println(int: t.id + 50);",
+            "4 3 2 5 51 9 1",
+        ),
+        (
+            "literal",
+            "erg t = Pair { a: track(id: 5), b: track(id: 6), }.b; println(int: t.id + 50);",
+            "5 56 9 6",
+        ),
+        (
+            "branches",
+            "erg n = 1; erg t = if n == 1 { row().first } else { row().pair.a }; println(int: t.id + 50);",
+            "4 3 2 51 9 1",
+        ),
+        (
+            "held branches",
+            "erg n = 2; abs t = ref case n { 1 => row().first, _ => row().pair.b, }; println(int: t.id + 50);",
+            "4 2 1 53 9 3",
+        ),
+        (
+            "root",
+            "erg n = 1; erg t = (if n == 1 { pair() } else { pair() }).b; println(int: t.id + 50);",
+            "1 52 9 2",
+        ),
+        (
+            "scalar root",
+            "erg n = 1; println(int: (if n == 1 { pair() } else { pair() }).b.id + 50);",
+            "2 1 52 9",
+        ),
+        (
+            "loop",
+            "for erg i in 0..2 { erg t = row().first; println(int: t.id + i + 50); }",
+            "4 3 2 51 1 4 3 2 52 1 9",
+        ),
+        ("large", "erg t = large().left; println(int: t.b.id + 50);", "7 6 52 9 2 1"),
+        ("large field", "erg t = large().wide; println(int: t.only.id + 50);", "6 2 1 57 9 7"),
+        ("large held", "abs t = ref large().wide; println(int: t.only.id + 50);", "6 2 1 57 9 7"),
+        (
+            "large literal",
+            "erg t = Wide { pad: Array[u8, 70000](), only: track(id: 7), }.only; println(int: t.id);",
+            "7 9 7",
+        ),
+    ] {
+        let expected = format!("{}\n", expected.replace(' ', "\n"));
+        let label = format!("taken-{}", label.replace(' ', "-"));
+        check_temporaries(&label, verbs, &format!("{body} println(int: 9);"), &expected);
+    }
+}
+
+/// Parentheses change nothing: an owner or a field in them is handed over, observed, released and
+/// read as it is without them.
+///
+/// REQ-PARSE-0006
+#[test]
+fn parentheses_around_a_participant_change_nothing() {
+    let verbs = "verb id(abs t: Tracker) -> Int { return t.id + 50; } \
+verb own(erg t: Tracker) -> Int { return t.id + 60; } \
+verb made() -> Pair { erg p = pair(); return (p); } ";
+    for (label, body, expected) in [
+        ("owner", "erg p = pair(); erg q = (p); println(int: q.a.id);", "1 9 2 1"),
+        ("field", "erg p = pair(); erg t = (p.a); println(int: t.id + 50);", "51 9 1 2"),
+        ("owner of a field", "erg p = pair(); erg t = (p).a; println(int: t.id + 50);", "51 9 1 2"),
+        (
+            "assigned",
+            "erg p = pair(); erg q = pair(); q = ((p)); println(int: q.b.id);",
+            "2 1 2 9 2 1",
+        ),
+        ("argument", "erg p = pair(); println(int: count_pair(p: dat (p)));", "2 1 5 9"),
+        ("erg argument", "erg p = pair(); println(int: own(t: erg (p).a));", "1 61 9 2"),
+        ("erg arguments", "erg p = pair(); own(t: erg p.b); own(t: erg (p.a));", "2 1 9"),
+        (
+            "observed",
+            "erg p = pair(); println(int: id(t: abs (p.a)) + id(t: abs (p).b));",
+            "103 9 2 1",
+        ),
+        ("literal", "erg t = track(id: 4); erg p = Pair { a: (t), b: (track(id: 5)), };", "9 5 4"),
+        ("payload", "erg t = track(id: 4); erg o = Option[Tracker].Some((t)); drop(o);", "4 9"),
+        ("returned", "erg p = made(); println(int: p.a.id);", "1 9 2 1"),
+        ("discarded", "(pair());", "2 1 9"),
+        ("arm", "erg n = 1; erg q = if n == 1 { (pair()) } else { ((pair())) };", "9 2 1"),
+        (
+            "subject",
+            "erg p = pair(); erg o = Option[Pair].Some(p); \
+case dat (o) { Option.Some(q) => { println(int: q.a.id); }, Option.None => {}, };",
+            "1 2 1 9",
+        ),
+    ] {
+        let expected = format!("{}\n", expected.replace(' ', "\n"));
+        let label = format!("parentheses-{}", label.replace(' ', "-"));
+        check_temporaries(&label, verbs, &format!("{body} println(int: 9);"), &expected);
+    }
+}
+
+/// Each specialization of a generic verb ends the values that nothing holds.
+///
+/// REQ-CLEAN-0090, REQ-CLEAN-0040
+#[test]
+fn every_specialization_ends_the_values_that_nothing_holds() {
+    let verbs = "struct Kept[T] { erg item: T, erg by: Tracker, } \
+verb keep[T](dat item: T) -> Kept[T] { return Kept[T] { item: item, by: track(id: 5), }; } \
+verb back[T](dat item: T) -> T { return keep(item: dat item).item; } \
+verb gone[T](dat item: T) -> Int { return keep(item: dat item).by.id; } ";
+    let body = "erg a = back(item: dat track(id: 1)); erg b = back(item: dat pair()); \
+println(int: gone(item: dat track(id: 3))); println(int: gone(item: dat pair())); \
+println(int: a.id + b.b.id);";
+    check_temporaries("taken-generic", verbs, body, "5\n5\n5\n3\n5\n5\n2\n1\n5\n3\n2\n1\n1\n");
+}

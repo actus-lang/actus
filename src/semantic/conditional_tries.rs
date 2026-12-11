@@ -12,71 +12,74 @@
 //! The lowering gives every such statement `?` its early return with the exit
 //! list the analyzer planned for it (ADR-0125), on both back ends.
 
-use crate::ast::{Argument, Block, CaseBody, CaseBranch, Expr, IfBranch, Stmt};
+use crate::ast::{Argument, Block, CaseBody, CaseBranch, Expr, IfBranch, Role, Stmt};
 use crate::lexer::SourceSpan;
 
-/// Prepares the arms of the conditional that is the whole value of
-/// `statement` (an `erg` initializer, a returned value, an assigned value or
-/// an expression statement) when one of them holds a `?`, and returns the arm
-/// blocks, which the caller normalizes as blocks.
+/// The blocks of the conditional values in the expressions of `statement`,
+/// which the caller normalizes like any other block, with the arms that hold
+/// a `?` prepared.
 ///
-/// The arms of a value an owner receives (`erg x = if ..`, `x = case ..`)
-/// are lowered statement by statement into the block that ends with the
-/// value, so their value is bound when it is a `?`. The arms of a returned
-/// value or of a `case` statement are lowered as blocks of their own; their
-/// statements are only normalized, and a conditional written as an arm is
-/// prepared in the same way.
-/// REQ-CLEAN-0047, REQ-CLEAN-0048: a conditional with a `?` in an arm is bound as a whole and each
-/// arm becomes a block of its own.
-pub(super) fn value_arms<'a>(
+/// The arms of a value an owner receives (`erg x = if ..`, `x = case ..`),
+/// or that code generation binds first, as one that stands in an argument, a
+/// field or a payload (`nested_tries::hoist_in_order`), are lowered statement
+/// by statement into the block that ends with the value, so their value is
+/// bound when it is a `?`. The arms of a returned value or of a `case`
+/// statement are lowered as blocks of their own; their statements are only
+/// normalized, and a conditional written as an arm is prepared in the same
+/// way.
+/// REQ-CLEAN-0047, REQ-CLEAN-0048, BUG-0217: a conditional with a `?` in an arm is bound as a
+/// whole and each arm becomes a block of its own.
+pub(super) fn value_blocks<'a>(
     statement: &'a mut Stmt,
     fresh_name: &mut dyn FnMut() -> String,
 ) -> Vec<&'a mut Block> {
-    let (root, linear) = match statement {
-        Stmt::OwnerDecl { initializer: value, .. } => (observed_conditional(value), true),
-        Stmt::Assignment { value, .. } => (value, true),
-        Stmt::Return { value: Some(value), .. } | Stmt::Expression { expression: value, .. } => {
-            (value, false)
+    let mut blocks = Vec::new();
+    match statement {
+        Stmt::OwnerDecl { initializer, .. } => {
+            nested_arms(observed_conditional(initializer), true, fresh_name, &mut blocks)
         }
-        _ => return Vec::new(),
-    };
-    let mut arms = Vec::new();
-    if expression_has_try(root) {
-        if matches!(root, Expr::If { .. } | Expr::Case { .. }) {
-            conditional_arms(root, linear, fresh_name, &mut arms);
-        } else {
-            field_arms(root, fresh_name, &mut arms);
+        Stmt::Return { value: Some(value), .. } | Stmt::Expression { expression: value, .. } => {
+            nested_arms(value, false, fresh_name, &mut blocks)
+        }
+        statement => {
+            for value in super::generated_locals::values_mut(statement) {
+                nested_arms(value, true, fresh_name, &mut blocks);
+            }
         }
     }
-    arms
+    blocks
 }
 
-/// REQ-CLEAN-0048, BUG-0217: prepares the arms of every conditional with a `?`
-/// that the rewrite kept as the value of a field or a payload
-/// (`nested_tries::hoist_in_order`), in nested struct literals and
-/// constructors too. The conditional is bound later, by the lowering, to a
-/// binding that receives its value, so its arms are prepared like the arms of
-/// a value an owner receives.
-fn field_arms<'a>(
-    expression: &'a mut Expr,
+/// The blocks of the `else if` chain `nested` of an `if` statement.
+pub(super) fn arm_blocks<'a>(
+    nested: &'a mut Expr,
     fresh_name: &mut dyn FnMut() -> String,
-    arms: &mut Vec<&'a mut Block>,
+) -> Vec<&'a mut Block> {
+    let mut blocks = Vec::new();
+    nested_arms(nested, false, fresh_name, &mut blocks);
+    blocks
+}
+
+/// Collects the blocks of `expression`, when it is a conditional value, and of
+/// every conditional value inside it.
+fn nested_arms<'a>(
+    expression: &'a mut Expr,
+    linear: bool,
+    fresh_name: &mut dyn FnMut() -> String,
+    blocks: &mut Vec<&'a mut Block>,
 ) {
-    if !super::nested_tries::holds_field_values(expression) {
-        return;
-    }
-    let values: Vec<&mut Expr> = match expression {
-        Expr::StructLit { fields, .. } => fields.iter_mut().map(|field| &mut field.value).collect(),
-        Expr::Constructor { arguments, .. } | Expr::Call { arguments, .. } => {
-            arguments.iter_mut().map(|argument| &mut argument.expression).collect()
+    match expression {
+        Expr::If { .. } | Expr::Case { .. } => {
+            conditional_arms(expression, linear, fresh_name, blocks)
         }
-        _ => Vec::new(),
-    };
-    for value in values {
-        if super::nested_tries::is_conditional_with_try(value) {
-            conditional_arms(value, true, fresh_name, arms);
-        } else {
-            field_arms(value, fresh_name, arms);
+        Expr::Binary { left, right, .. } => {
+            nested_arms(left, true, fresh_name, blocks);
+            nested_arms(right, true, fresh_name, blocks);
+        }
+        _ => {
+            for part in expression.evaluated_parts_mut() {
+                nested_arms(part, true, fresh_name, blocks);
+            }
         }
     }
 }
@@ -110,15 +113,17 @@ fn ungrouped(mut expression: &Expr) -> &Expr {
 }
 
 /// Collects the arm blocks of the conditional `root` into `arms`, preparing
-/// them as `value_arms` describes.
+/// those of one with a `?` as `value_blocks` describes.
 fn conditional_arms<'a>(
     root: &'a mut Expr,
     linear: bool,
     fresh_name: &mut dyn FnMut() -> String,
     arms: &mut Vec<&'a mut Block>,
 ) {
+    let linear = linear && expression_has_try(root);
     match root {
-        Expr::If { then_branch, else_branch, .. } => {
+        Expr::If { condition, then_branch, else_branch, .. } => {
+            nested_arms(condition, true, fresh_name, arms);
             if linear {
                 split_else_if_value(else_branch);
             }
@@ -131,29 +136,36 @@ fn conditional_arms<'a>(
                 None => {}
             }
         }
-        Expr::Case { branches, .. } => {
+        Expr::Case { subject, branches, .. } => {
+            nested_arms(subject, true, fresh_name, arms);
             for branch in branches {
-                if let CaseBody::Expression(value) = &mut branch.body
-                    && expression_has_try(value)
-                {
-                    if !linear && matches!(value.as_ref(), Expr::If { .. } | Expr::Case { .. }) {
-                        let CaseBody::Expression(value) = &mut branch.body else { unreachable!() };
-                        conditional_arms(value, linear, fresh_name, arms);
-                        continue;
-                    }
-                    let span = super::nested_tries::expression_span(value);
-                    let expression = value.as_ref().clone();
-                    branch.body = CaseBody::Block(Block {
-                        statements: vec![Stmt::Expression { expression, span }],
-                        span,
-                    });
-                }
-                if let CaseBody::Block(block) = &mut branch.body {
-                    arms.push(prepare_arm(block, linear, fresh_name));
-                }
+                case_arm(branch, linear, fresh_name, arms);
             }
         }
         _ => {}
+    }
+}
+
+/// The blocks of one arm of a `case`. An arm written as an expression that
+/// holds a `?` becomes a block.
+fn case_arm<'a>(
+    branch: &'a mut CaseBranch,
+    linear: bool,
+    fresh_name: &mut dyn FnMut() -> String,
+    arms: &mut Vec<&'a mut Block>,
+) {
+    if let CaseBody::Expression(value) = &mut branch.body {
+        let conditional = matches!(value.as_ref(), Expr::If { .. } | Expr::Case { .. });
+        if expression_has_try(value) && (linear || !conditional) {
+            let span = super::nested_tries::expression_span(value);
+            let expression = value.as_ref().clone();
+            let statements = vec![Stmt::Expression { expression, span }];
+            branch.body = CaseBody::Block(Block { statements, span });
+        }
+    }
+    match &mut branch.body {
+        CaseBody::Expression(value) => nested_arms(value, linear, fresh_name, arms),
+        CaseBody::Block(block) => arms.push(prepare_arm(block, linear, fresh_name)),
     }
 }
 
@@ -176,11 +188,18 @@ fn bind_tail<'a>(block: &'a mut Block, fresh_name: &mut dyn FnMut() -> String) -
         && (matches!(expression, Expr::Try { .. })
             || super::nested_tries::has_conditional_try(expression))
     {
-        let (value, span) = (expression.clone(), *span);
-        block.statements.pop();
-        let mut prefix = Vec::new();
-        let read = super::nested_tries::bind(value, span, fresh_name, &mut prefix);
-        block.statements.extend(prefix);
+        let (initializer, span) = (expression.clone(), *span);
+        let at = super::nested_tries::expression_span(&initializer);
+        let name = fresh_name();
+        *block.statements.last_mut().expect("the tail of the arm") = Stmt::OwnerDecl {
+            role: Role::Erg,
+            name: name.clone(),
+            ty: None,
+            resolved_type: None,
+            initializer,
+            span: at,
+        };
+        let read = Expr::Identifier { name, span };
         block.statements.push(Stmt::Expression { expression: read, span });
     }
     block
@@ -192,13 +211,13 @@ fn bind_tail<'a>(block: &'a mut Block, fresh_name: &mut dyn FnMut() -> String) -
 /// REQ-CLEAN-0049: an `else if` that holds a `?` becomes an `else` block holding the inner `if`.
 pub(super) fn split_else_if(else_branch: &mut Option<IfBranch>) {
     let Some(IfBranch::ElseIf(nested)) = else_branch else { return };
-    if !expression_has_try(nested) {
-        return;
-    }
     let Expr::If { condition, then_branch, else_branch: inner, span } = nested.as_ref().clone()
     else {
         return;
     };
+    if !expression_has_try(nested) && !condition.may_leave() {
+        return;
+    }
     let statement = Stmt::If { condition: *condition, then_branch, else_branch: inner, span };
     *else_branch = Some(IfBranch::Block(Block { statements: vec![statement], span }));
 }
@@ -301,10 +320,11 @@ pub(super) fn statement_try_span(statement: &Stmt) -> Option<SourceSpan> {
     let block = |block: &Block| block.statements.iter().find_map(statement_try_span);
     match statement {
         Stmt::OwnerDecl { initializer: value, .. }
-        | Stmt::Assignment { value, .. }
-        | Stmt::CompoundAssignment { value, .. }
         | Stmt::Expression { expression: value, .. }
         | Stmt::Return { value: Some(value), .. } => expression_try_span(value),
+        Stmt::Assignment { target, value, .. } | Stmt::CompoundAssignment { target, value, .. } => {
+            target.indexes().into_iter().chain([value]).find_map(expression_try_span)
+        }
         Stmt::If { condition, then_branch, else_branch, .. } => expression_try_span(condition)
             .or_else(|| block(then_branch))
             .or_else(|| else_branch.as_ref().and_then(branch_try_span)),

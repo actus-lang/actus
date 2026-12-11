@@ -3,13 +3,16 @@ mod array_capacity;
 mod borrowing;
 mod calls;
 mod cleanup;
+mod conditional_reads;
 mod conditional_tries;
 mod console_form;
 mod copy_types;
+mod declared_parts;
 mod dotted_calls;
 mod dynamic;
 mod enums;
 mod errors;
+mod evaluation_steps;
 mod facts;
 mod fix_suggestions;
 mod generated_locals;
@@ -25,6 +28,7 @@ mod nested_tries;
 mod origins;
 mod ownership;
 mod packs;
+mod parentheses;
 mod patterns;
 mod pending_loans;
 mod print_validation;
@@ -68,6 +72,7 @@ pub use facts::{
     TargetPlatform, layout_endianness_label,
 };
 pub(crate) use fix_suggestions::{SuggestedFix, SuggestionApplicability, suggest_semantic_fixes};
+use generated_locals::is_generated_declaration;
 pub(crate) use generated_locals::normalize_program as normalize_generated_locals;
 pub(crate) use generics::substitution::TypeSubstitution;
 pub use history::{

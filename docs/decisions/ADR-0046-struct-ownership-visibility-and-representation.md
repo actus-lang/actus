@@ -683,6 +683,19 @@ No program changes its check result; only the message of a move out of a
 value field changes. An owner whose `erg` fields were moved out by earlier
 statements can now be assigned a whole value as well (ADR-0132, 2026-12-09).
 
+### 2026-12-10: a field handed to an `erg` parameter
+
+`seal(page: dat book.cover)` was accepted and `own(page: erg book.cover)` was
+`E1016`, unless the field was a `Buffer`. A call hands its `dat` and its `erg`
+participants over alike (ADR-0124), and the `erg` field is a participant of its
+own (2.2), whichever of the two roles takes it.
+
+[REQ-OWN-0095] An `erg` field of an owner is handed to an `erg` parameter as
+it is to a `dat` one: it leaves the owner, which keeps its other fields, also
+when another field has left before.
+
+Newly accepted are such calls; nothing is newly rejected.
+
 ### 2026-12-09: a view held by a temporary ends with the temporary (bug #101)
 
 `len(v: dat V { b: a, }); append(ins a, 1u8);` was rejected with `E1016`: the

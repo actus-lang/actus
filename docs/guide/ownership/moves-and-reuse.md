@@ -134,6 +134,11 @@ verb main() {
 }
 ```
 
+An `erg` field of a value that no binding holds, such as the result of a call,
+is handed over in the same way: `release(held: dat load().first)` takes the
+field and releases the rest of the value. What a call returns as an `abs` view
+gives nothing away (`E1010`).
+
 Only an `erg` field can be moved out. A field without a role is a value field,
 part of its struct: it leaves only with the whole struct, and a move out of it
 is `E1010`, whose message names the field and says to declare it `erg`.

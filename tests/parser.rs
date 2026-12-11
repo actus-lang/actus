@@ -1,3 +1,5 @@
+#[path = "parser/block_headers.rs"]
+mod block_headers;
 #[path = "parser/cast_precedence.rs"]
 mod cast_precedence;
 #[path = "parser/contract_sections.rs"]

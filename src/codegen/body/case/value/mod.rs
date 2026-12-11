@@ -7,5 +7,3 @@ use super::super::{
     BackendInstruction, BackendValueId, BodyLowering,
 };
 use values::CaseBranchValue;
-
-pub(in crate::codegen::body) use values::CaseOwnerInput;

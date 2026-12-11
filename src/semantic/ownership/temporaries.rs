@@ -5,7 +5,7 @@
 //! (`pair().a.id`, `make()[0u32]`, `W { b: buf, n: 3, }.n`) are temporaries: nothing owns them, so the analyzer records their release right
 //! after the expression that last reads them, and code generation runs it.
 
-use crate::ast::Expr;
+use crate::ast::{Expr, StructFieldRole};
 use crate::lexer::SourceSpan;
 
 use crate::semantic::analyzer::Analyzer;
@@ -27,25 +27,36 @@ impl Analyzer {
         expression: &Expr,
         statement_span: SourceSpan,
     ) {
-        let (Expr::Call { span, .. } | Expr::Try { span, .. }) = expression else { return };
-        if statement_span.end == span.end {
+        if statement_span.end == expression_span(expression).end {
             return;
         }
-        self.record_temporary(expression, *span, *span);
+        match expression {
+            Expr::Call { span, .. } | Expr::Try { span, .. } => {
+                self.record_temporary(expression, (*span, *span), None);
+            }
+            // The field that the statement reads is discarded with the rest.
+            _ => {
+                if let Some(read) = TemporaryRead::of(expression) {
+                    self.record_temporary(read.value, read.spans(expression), None);
+                }
+            }
+        }
     }
 
     /// REQ-TYPE-0020: records the release of the value of the operand of `drop(operand);`, a
     /// temporary like the one of a call that is a statement of its own.
     pub(in crate::semantic) fn release_dropped_value(&mut self, operand: &Expr) {
         let span = expression_span(operand);
-        self.record_temporary(operand, span, span);
+        self.record_temporary(operand, (span, span), None);
     }
 
     /// Takes back the release that `release_discarded_value` recorded for
     /// `expression` when it turns out to be the value of its block: the tail
     /// of an `if` branch or a `case` arm, which its receiver owns.
     pub(in crate::semantic) fn keep_tail_value(&mut self, expression: &Expr) {
-        let (Expr::Call { span, .. } | Expr::Try { span, .. }) = expression else { return };
+        let (Expr::Call { span, .. } | Expr::Try { span, .. }) = expression else {
+            return self.release_read_temporary(expression);
+        };
         self.model
             .temporary_releases
             .retain(|temporary| temporary.span != *span || temporary.release_after != *span);
@@ -72,53 +83,122 @@ impl Analyzer {
         self.visit_consumed_expression(base)
     }
 
-    /// Records the release of the call that the field or element read
+    /// Records the release of the value that the field or element read
     /// `expression` starts from, once the read is evaluated. Only the
-    /// outermost read of a path releases it: the read of a value that would
-    /// move (a struct, an enum, a resource) is an inner step of a longer
-    /// path, or a move out of a temporary, which is rejected elsewhere.
+    /// outermost read of a path releases it: the read of a longer path takes
+    /// the place of the one recorded for a part of it. A read that yields a
+    /// scalar, or a view the value holds, ends the whole value; one that
+    /// yields an owner takes it out of the value, which ends without it.
     /// REQ-CLEAN-0040, REQ-CLEAN-0041: a call read through a field or an element is released after
     /// the outermost read.
+    /// REQ-CLEAN-0090: an owner that is read is taken out of the value.
     pub(in crate::semantic) fn release_read_temporary(&mut self, expression: &Expr) {
-        let Some(call) = temporary_root(expression) else { return };
-        if self.is_move_only_aggregate(expression) || self.resolved_type_name(expression).is_none()
-        {
+        let Some(read) = TemporaryRead::of(expression) else { return };
+        if self.resolved_type_name(expression).is_none() {
             return;
         }
-        let (Expr::Call { span, .. } | Expr::StructLit { span, .. }) = call else { return };
-        self.record_temporary(call, *span, expression_span(expression));
+        let taken = self.field_taken_by(&read, expression);
+        if taken.is_none() && read.path.is_none() && self.moves_as_owned_value(expression) {
+            // An owner does not leave its array: the move is rejected where it is made.
+            return;
+        }
+        self.record_temporary(read.value, read.spans(expression), taken);
     }
 
-    /// Records that the temporary `call` at `span`, when its type holds a
-    /// resource, is released after the expression at `release_after`. An
-    /// expression the analyzer visits twice is recorded once.
+    /// The path of the owner that `expression`, the read `read`, takes out of the value it
+    /// starts from; `None` for a scalar and for a view, which have no owner to take.
+    fn field_taken_by(&self, read: &TemporaryRead<'_>, expression: &Expr) -> Option<String> {
+        let path = read.path.as_ref()?;
+        if !self.moves_as_owned_value(expression) || self.reads_view_field(expression) {
+            return None;
+        }
+        Some(path.clone())
+    }
+
+    /// Whether the field path `expression` passes through a view that a struct holds.
+    fn reads_view_field(&self, expression: &Expr) -> bool {
+        let Expr::FieldAccess { object, field, .. } = expression.ungrouped() else { return false };
+        let role = self
+            .expression_struct_type(object)
+            .and_then(|name| self.struct_field(&name, field).map(|field| field.role.clone()));
+        matches!(role, Some(StructFieldRole::Abs | StructFieldRole::Ins))
+            || self.reads_view_field(object)
+    }
+
+    /// Whether `expression` reads a field or an element of a value that nothing holds.
+    /// REQ-CLEAN-0090
+    pub(in crate::semantic) fn reads_temporary(expression: &Expr) -> bool {
+        TemporaryRead::of(expression).is_some()
+    }
+
+    /// Whether `expression` takes an owner out of a value that nothing holds: what it yields is
+    /// an owner of its own, like the result of a call.
+    /// REQ-CLEAN-0090
+    pub(in crate::semantic) fn takes_from_temporary(&self, expression: &Expr) -> bool {
+        TemporaryRead::of(expression).is_some_and(|read| {
+            self.abs_view_result(read.value).is_none()
+                && self.field_taken_by(&read, expression).is_some()
+        })
+    }
+
+    /// Records that the temporary `value`, when its type holds a resource, is
+    /// released after the second of the `spans`, without the field `taken`;
+    /// the first is its own. An expression the analyzer visits twice is
+    /// recorded once in a verb, as its last visit tells.
     /// REQ-VIEW-0091, REQ-VIEW-0059, REQ-CLEAN-0063: an `abs` view (a `raw_slice` result, a verb's
     /// `abs` result) owns nothing and is never released.
-    fn record_temporary(&mut self, call: &Expr, span: SourceSpan, release_after: SourceSpan) {
-        let Some(type_name) = self.resolved_type_name(call) else { return };
-        if !self.type_holds_resource(&type_name)
-            || self.abs_view_result(call).is_some()
-            || self.model.temporary_releases.iter().any(|temporary| temporary.span == span)
-        {
+    fn record_temporary(
+        &mut self,
+        value: &Expr,
+        (span, release_after): (SourceSpan, SourceSpan),
+        taken: Option<String>,
+    ) {
+        let Some(type_name) = self.resolved_type_name(value) else { return };
+        if !self.type_owns_released_resource(&type_name) || self.abs_view_result(value).is_some() {
             return;
         }
-        self.model.temporary_releases.push(TemporaryRelease { span, release_after, type_name });
+        let start = self.model.verb_cleanups.last().map_or(0, |record| record.temporaries.start);
+        let release = TemporaryRelease { span, release_after, type_name, taken };
+        let recorded = &mut self.model.temporary_releases[start..];
+        match recorded.iter_mut().find(|temporary| temporary.span == span) {
+            Some(recorded) => *recorded = release,
+            None => self.model.temporary_releases.push(release),
+        }
     }
 }
 
-/// The call or struct literal a field or element path starts from (`pair()`
-/// in `pair().a.id`), or `None` when the path starts at a binding or anything
-/// else.
-fn temporary_root(expression: &Expr) -> Option<&Expr> {
-    let base = match expression {
-        Expr::FieldAccess { object, .. } => object.as_ref(),
-        Expr::Index { target, .. } => target.as_ref(),
-        _ => return None,
-    };
-    match base {
-        Expr::Call { .. } | Expr::StructLit { .. } => Some(base),
-        Expr::FieldAccess { .. } | Expr::Index { .. } => temporary_root(base),
-        _ => None,
+/// The read of a field or an element of a value that no binding holds.
+struct TemporaryRead<'a> {
+    /// The value that the path starts from: `pair()` in `pair().a.id`.
+    value: &'a Expr,
+    /// The path of fields, `a.id`; `None` when it passes through an element.
+    path: Option<String>,
+}
+
+impl<'a> TemporaryRead<'a> {
+    /// `None` when the path starts at a binding or anything else.
+    fn of(expression: &'a Expr) -> Option<Self> {
+        let (base, field) = match expression.ungrouped() {
+            Expr::FieldAccess { object, field, .. } => (object, Some(field)),
+            Expr::Index { target, .. } => (target, None),
+            _ => return None,
+        };
+        match base.ungrouped() {
+            Expr::FieldAccess { .. } | Expr::Index { .. } => {
+                let Self { value, path } = Self::of(base)?;
+                let path = path.zip(field).map(|(path, field)| format!("{path}.{field}"));
+                Some(Self { value, path })
+            }
+            value @ (Expr::Call { .. } | Expr::StructLit { .. }) => {
+                Some(Self { value, path: field.cloned() })
+            }
+            _ => None,
+        }
+    }
+
+    /// The span of the value and of the read `expression` of it.
+    fn spans(&self, expression: &Expr) -> (SourceSpan, SourceSpan) {
+        (expression_span(self.value), expression_span(expression.ungrouped()))
     }
 }
 

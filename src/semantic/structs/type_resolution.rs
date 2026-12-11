@@ -31,6 +31,7 @@ impl Analyzer {
             Expr::Call { callee, .. } => self.call_signature_name(callee)
                 .and_then(|name| self.signatures.get(&name))
                 .and_then(|signature| signature.return_type_name.clone()),
+            Expr::Case { span, .. } if let Some(named) = self.named_case_type(*span) => Some(named),
             Expr::Case { subject, branches, .. } => branches.iter().find_map(|branch| match &branch.body {
                 crate::ast::CaseBody::Expression(expression)
                     if let Expr::Identifier { name, .. } = expression.as_ref()
@@ -64,6 +65,13 @@ impl Analyzer {
 }
 
 impl Analyzer {
+    /// The type that the analysis of the `case` at `span` found its arms to yield, when it
+    /// names a declaration.
+    fn named_case_type(&self, span: crate::lexer::SourceSpan) -> Option<TypeName> {
+        let recorded = self.case_result_types.get(&self.expression_cache_key(span))?;
+        recorded.resolved.is_some().then(|| recorded.clone())
+    }
+
     /// The type of the value of `block`: its tail expression when it is
     /// written without `;`. A tail call followed by `;` is a statement, so an
     /// `if` statement whose branches end in calls has no value.

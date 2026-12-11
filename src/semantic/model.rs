@@ -121,8 +121,6 @@ pub struct ReceiverCallFact {
     pub span: SourceSpan,
     pub callee: String,
     pub target: ReceiverCallTarget,
-    /// The parameter names of the method after `self`, in declaration order.
-    pub parameters: Vec<String>,
 }
 
 /// A call `name(self: ROLE x, ...)` that resolved to the plain verb `name`,

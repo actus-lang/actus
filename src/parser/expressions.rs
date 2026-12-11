@@ -124,6 +124,10 @@ impl Parser {
         Ok(name)
     }
 
+    /// Whether the `[` after a name opens type arguments: a call, a struct literal or a member of
+    /// the type follows its `]`. Otherwise it opens the index of an element, which may stand
+    /// before the block of an `if`, a `for` or a `case`.
+    /// REQ-PARSE-0005, BUG-0279
     fn should_parse_type_arguments(&self) -> bool {
         if !self.check_simple(&TokenKind::LeftBracket) {
             return false;
@@ -145,10 +149,12 @@ impl Parser {
         }
         let Some(closing) = closing else { return false };
         let Some(next) = self.tokens.get(closing + 1) else { return false };
-        if matches!(next.kind, TokenKind::LeftParen | TokenKind::LeftBrace) {
-            return true;
+        match next.kind {
+            TokenKind::LeftParen => true,
+            TokenKind::LeftBrace => self.struct_literal_follows(closing + 1),
+            TokenKind::Dot => self.type_argument_starts_with_type_name(),
+            _ => false,
         }
-        matches!(next.kind, TokenKind::Dot) && self.type_argument_starts_with_type_name()
     }
 
     fn type_argument_starts_with_type_name(&self) -> bool {
@@ -240,9 +246,7 @@ impl Parser {
             .next()
             .and_then(|segment| segment.chars().next())
             .is_some_and(char::is_uppercase);
-        if !self.case_subject
-            && (is_type_name || !type_arguments.is_empty())
-            && self.looks_like_struct_literal()
+        if (is_type_name || !type_arguments.is_empty()) && self.struct_literal_follows(self.cursor)
         {
             self.expect_simple(TokenKind::LeftBrace, "`{`")?;
             return self.parse_struct_literal(name, type_arguments, span.start);
@@ -270,20 +274,6 @@ impl Parser {
         self.expect_simple(TokenKind::Dot, "`.`")?;
         let field_token = self.take_identifier("field name after `.`")?;
         self.parse_member_access(target, field_token, Some(written))
-    }
-
-    fn looks_like_struct_literal(&self) -> bool {
-        if !self.check_simple(&TokenKind::LeftBrace) {
-            return false;
-        }
-        let Some(first) = self.tokens.get(self.cursor + 1) else { return false };
-        if matches!(first.kind, TokenKind::RightBrace) {
-            return true;
-        }
-        matches!(
-            (&first.kind, self.tokens.get(self.cursor + 2).map(|token| &token.kind)),
-            (TokenKind::Identifier(_), Some(TokenKind::Colon))
-        )
     }
 
     fn parse_field_access(&mut self, mut expression: Expr) -> Result<Expr, ParseError> {

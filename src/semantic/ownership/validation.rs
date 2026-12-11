@@ -38,6 +38,25 @@ impl Analyzer {
         Ok(())
     }
 
+    /// Hands over the participant that a `?` is written after. Both ways out
+    /// of `r?` take the payload of `r`: the `Ok` value goes on, the `Err`
+    /// value leaves the verb. `r`, a binding or a field, moves as it does in
+    /// `erg x = r;`.
+    /// REQ-OWN-0093, BUG-0281
+    pub(in crate::semantic) fn consume_try_operand(
+        &mut self,
+        operand: &Expr,
+        span: SourceSpan,
+    ) -> Result<(), SemanticError> {
+        match operand {
+            Expr::Grouping { expression, .. } => self.consume_try_operand(expression, span),
+            Expr::Identifier { .. } | Expr::FieldAccess { .. } | Expr::Index { .. } => {
+                self.consume_owned_source(operand, span, OwnershipCause::Try)
+            }
+            _ => Ok(()),
+        }
+    }
+
     fn validate_dat_case_subject(
         &self,
         subject: &Expr,
@@ -124,10 +143,7 @@ impl Analyzer {
         cause: OwnershipCause,
     ) -> Result<(), SemanticError> {
         self.reject_move_out_of_view(expression, span)?;
-        if matches!(expression, Expr::FieldAccess { .. })
-            && self.root_binding_index(expression).is_some()
-            && self.moves_as_owned_value(expression)
-        {
+        if matches!(expression, Expr::FieldAccess { .. }) && self.moves_as_owned_value(expression) {
             return self.move_dat_argument(expression, span, cause);
         }
         self.initialize_owner(expression, span, cause)

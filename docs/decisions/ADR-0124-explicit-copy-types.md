@@ -219,6 +219,22 @@ is declared `meta copy` because its callers hold it through `abs` views. The
 standard library did not rely on the hole. A downstream application relied on it at two sites,
 which now write the copy. No program that the rule accepted rightly changes.
 
+### 2026-12-10: a view on the way to the field
+
+REQ-VIEW-0037 looked only at the binding that a path starts from. A path also
+reads through a view when it starts from the `abs` result of a call
+(`page(of: abs book).title`), and when a field on the way observes its value
+(`holder.seen.title`, with `abs seen` in the holder). The participant that the
+read would take the value from is the owner that is observed, and it takes no
+part in the action: its state cannot change. Such a read was accepted, the
+owner kept the value that the reader had taken, and both released it.
+
+- [REQ-VIEW-0100] The rule of REQ-VIEW-0037 holds wherever a path reads through
+  a view: the binding it starts from, the `abs` result of a call it starts
+  from, or an `abs` or `ins` field on the way.
+
+Newly rejected are the programs that released a value twice.
+
 ## Alternatives considered
 
 ### Copy every plain struct implicitly

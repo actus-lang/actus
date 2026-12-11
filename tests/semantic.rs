@@ -38,6 +38,8 @@ mod case_view_scope;
 mod casts;
 #[path = "semantic/conditional_assignment_values.rs"]
 mod conditional_assignment_values;
+#[path = "semantic/conditional_reads.rs"]
+mod conditional_reads;
 #[path = "semantic/conditional_values.rs"]
 mod conditional_values;
 #[path = "semantic/console_form.rs"]
@@ -124,6 +126,8 @@ mod misleading_messages;
 mod move_only_fields;
 #[path = "semantic/move_out_of_view.rs"]
 mod move_out_of_view;
+#[path = "semantic/operator_paths.rs"]
+mod operator_paths;
 #[path = "semantic/origins.rs"]
 mod origins;
 #[path = "semantic/owned_temporaries.rs"]
@@ -184,6 +188,8 @@ mod temporaries;
 mod temporary_holder_views;
 #[path = "semantic/try_arm_fields.rs"]
 mod try_arm_fields;
+#[path = "semantic/try_operands.rs"]
+mod try_operands;
 #[path = "semantic/try_positions.rs"]
 mod try_positions;
 #[path = "semantic/type_error_locations.rs"]

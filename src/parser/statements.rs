@@ -66,7 +66,10 @@ impl Parser {
         if self.match_simple(TokenKind::Repeat) {
             return self.parse_for_range_statement();
         }
-        if allow_statement_conditionals && self.match_simple(TokenKind::If) {
+        if self.check_simple(&TokenKind::If)
+            && (allow_statement_conditionals || !self.yields_the_value_of_its_block())
+        {
+            self.match_simple(TokenKind::If);
             let statement = self.parse_if_statement(self.previous().span)?;
             self.match_simple(TokenKind::Semicolon);
             return Ok(statement);
@@ -99,6 +102,30 @@ impl Parser {
             (Err(_), Some(error)) => Err(error),
             (statement, _) => statement,
         }
+    }
+
+    /// Whether the `if` at the cursor, in a block that has a value, is written
+    /// as an expression: the value of the block, or the start of a longer
+    /// expression. Any other `if` there is a statement, as it is in the body
+    /// of a verb.
+    /// REQ-PARSE-0007
+    fn yields_the_value_of_its_block(&mut self) -> bool {
+        let start = self.cursor;
+        if let Some(yields) = self.value_ifs.get(&start) {
+            return *yields;
+        }
+        let header = self.block_header;
+        let yields = match self.parse_expression() {
+            Ok(Expr::If { else_branch, .. }) => {
+                let terminated = self.match_simple(TokenKind::Semicolon);
+                self.check_simple(&TokenKind::RightBrace) || terminated && else_branch.is_some()
+            }
+            // What is wrong with the `if` is reported where it is parsed.
+            Ok(_) | Err(_) => true,
+        };
+        (self.cursor, self.block_header) = (start, header);
+        self.value_ifs.insert(start, yields);
+        yields
     }
 
     fn foreign_loop_keyword(&self) -> Option<ParseError> {
@@ -142,7 +169,7 @@ impl Parser {
             if self.match_simple(TokenKind::Colon) { Some(self.parse_type_name()?) } else { None };
         let ty = written_type.as_ref().map(crate::ast::TypeName::spelling);
         self.expect_simple(TokenKind::In, "`in`")?;
-        let range_start = self.parse_expression()?;
+        let range_start = self.parse_header_expression()?;
         let binding = ForBinding {
             role,
             name,
@@ -151,7 +178,7 @@ impl Parser {
             span: SourceSpan::new(role_token.span.start, name_token.span.end),
         };
         if self.match_simple(TokenKind::DotDot) {
-            let range_end = self.parse_expression()?;
+            let range_end = self.parse_header_expression()?;
             let body = self.parse_block()?;
             let span = SourceSpan::new(start, body.span.end);
             return Ok(Stmt::ForRange {

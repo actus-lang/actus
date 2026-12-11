@@ -61,6 +61,7 @@ const fn cause_kind(cause: &OwnershipCause) -> &'static str {
         OwnershipCause::ElementAssignment => "elementAssignment",
         OwnershipCause::FieldAssignment { .. } => "fieldAssignment",
         OwnershipCause::CaseSubject => "caseSubject",
+        OwnershipCause::Try => "try",
         OwnershipCause::Return => "return",
         OwnershipCause::BlockValue => "blockValue",
         OwnershipCause::FieldInitializer { .. } => "fieldInitializer",

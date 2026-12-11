@@ -18,10 +18,7 @@ impl Parser {
         } else {
             CaseMode::Plain
         };
-        let previous_case_subject = self.case_subject;
-        self.case_subject = true;
-        let subject = self.parse_expression()?;
-        self.case_subject = previous_case_subject;
+        let subject = self.parse_header_expression()?;
         self.expect_simple(TokenKind::LeftBrace, "`{`")?;
         let mut branches = Vec::new();
         while !self.check_simple(&TokenKind::RightBrace) {

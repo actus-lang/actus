@@ -1,4 +1,3 @@
-mod arm_tries;
 mod case;
 mod contract;
 mod control_flow;
@@ -7,6 +6,7 @@ mod loops;
 mod lowering;
 mod provider;
 mod reassigned_owners;
+mod statement_blocks;
 mod statements;
 mod try_exits;
 mod try_value;

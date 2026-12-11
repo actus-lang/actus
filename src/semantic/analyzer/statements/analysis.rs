@@ -239,6 +239,9 @@ impl Analyzer {
         self.validate_owner_binding(name, declared_type_name.as_ref(), initializer, span)?;
         self.initialize_owner_binding(role, initializer, span)?;
         let binding_index = self.bind_owner_binding(role, name, binding_type, span)?;
+        if crate::semantic::is_generated_declaration(initializer, span) {
+            self.generated_bindings.insert(binding_index);
+        }
         self.record_owner_metadata(
             role,
             name,

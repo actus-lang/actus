@@ -24,6 +24,10 @@ impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
         continuation_id: BackendBlockId,
         instructions: &mut Vec<BackendInstruction>,
     ) -> Result<IfLowering, BackendContractError> {
+        let then_id = self.allocate_block();
+        let else_id = self.allocate_block();
+        // The branches start from the state that the condition leaves.
+        self.lower_condition(condition, then_id, else_id, span, instructions)?;
         let carried = self.collect_if_carried_bindings(then_branch, else_branch)?;
         let initial = carried
             .iter()
@@ -33,9 +37,6 @@ impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
                     .map(|value| (binding.name.clone(), value))
             })
             .collect::<BTreeMap<_, _>>();
-        let then_id = self.allocate_block();
-        let else_id = self.allocate_block();
-        self.lower_condition(condition, then_id, else_id, span, instructions)?;
         let (then_block, _then_values, then_terminates) =
             self.lower_if_then_with_edges(then_id, then_branch, continuation_id, &carried, span)?;
         self.blocks.push(then_block);
@@ -167,7 +168,7 @@ impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
             .collect()
     }
 
-    fn lower_condition(
+    pub(super) fn lower_condition(
         &mut self,
         condition: &Expr,
         then_id: BackendBlockId,
@@ -286,23 +287,8 @@ impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
         match branch {
             None => Ok(BackendBlock { parameters: Vec::new(), id, instructions: Vec::new() }),
             Some(IfBranch::Block(block)) => self.lower_block(id, block, Some(continuation_id)),
-            Some(IfBranch::ElseIf(nested)) => {
-                let Expr::If { condition, then_branch, else_branch, span: nested_span } =
-                    nested.as_ref()
-                else {
-                    return Err(unsupported(span, "else-if expression"));
-                };
-                let mut instructions = Vec::new();
-                let _ = self.lower_if(
-                    condition,
-                    then_branch,
-                    else_branch.as_ref(),
-                    *nested_span,
-                    continuation_id,
-                    &mut instructions,
-                )?;
-                Ok(BackendBlock { parameters: Vec::new(), id, instructions })
-            }
+            // The normalization makes an `else if` an `else` block.
+            Some(IfBranch::ElseIf(_)) => Err(unsupported(span, "else-if expression")),
         }
     }
 
@@ -324,22 +310,7 @@ impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
         for scope in &self.carried_scopes {
             names.extend(scope.iter().cloned());
         }
-        names.sort();
-        names.dedup();
-        Ok(names
-            .into_iter()
-            .filter_map(|name| {
-                let value = self.provider.binding_value(&name)?;
-                let ty = self.provider.value_type(value)?;
-                Some(loops::CarriedBinding {
-                    name,
-                    value,
-                    ty,
-                    nominal_type: self.provider.nominal_type(value),
-                    owns_heap_block: self.provider.owns_heap_block(value),
-                })
-            })
-            .collect())
+        Ok(self.carried_bindings(names))
     }
 
     pub(super) fn allocate_block(&mut self) -> BackendBlockId {

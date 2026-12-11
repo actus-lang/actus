@@ -1,7 +1,7 @@
 use super::contracts;
 use crate::ast::{DispatchMode, LimitlessScope, MetaAttribute, Param, Program, Role, VerbDecl};
 use crate::lexer::{SourceSpan, Token, TokenKind};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ParseErrorKind {
@@ -86,7 +86,9 @@ pub struct Parser {
     pub(super) tokens: Vec<Token>,
     pub(super) cursor: usize,
     pub(super) enum_names: HashSet<String>,
-    pub(super) case_subject: bool,
+    /// The first token of the header expression being parsed, after which the
+    /// block of an `if`, a `for` or a `case` begins.
+    pub(super) block_header: Option<usize>,
     /// Whether the verb body being parsed declares a return value, so a final
     /// expression without `;` there is a value missing its `return` (ADR-0118).
     pub(super) verb_returns_value: bool,
@@ -94,6 +96,9 @@ pub struct Parser {
     /// order of the attributes, so metadata errors point at the offending
     /// `meta` line instead of the declaration after it.
     pub(super) metadata_spans: Vec<SourceSpan>,
+    /// Whether the `if` at a token is written as an expression, for each one
+    /// in a block that has a value that was looked at.
+    pub(super) value_ifs: HashMap<usize, bool>,
 }
 
 struct VerbSignature {
@@ -109,9 +114,10 @@ impl Parser {
             tokens,
             cursor: 0,
             enum_names: HashSet::new(),
-            case_subject: false,
+            block_header: None,
             verb_returns_value: false,
             metadata_spans: Vec::new(),
+            value_ifs: HashMap::new(),
         }
     }
 

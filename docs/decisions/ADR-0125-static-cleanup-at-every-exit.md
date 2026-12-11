@@ -163,7 +163,8 @@ A `?` inside an expression (`Pair { a: track(id: one), b: load()? }`,
 one per statement: each operand that is evaluated before the `?` and produces a
 value is bound, in evaluation order, to a generated `erg` local, then the `?`
 itself is bound to one, and the statement reads those locals. The order of
-evaluation does not change.
+evaluation does not change (ADR-0133, REQ-CG-0038): the read of a scalar is
+such an operand, and a place that names a participant stays (REQ-CG-0039).
 
 [REQ-CLEAN-0043] The generated locals are ordinary owners, so the exit list of
 the `?` releases exactly the values already evaluated, and a generated local
@@ -173,8 +174,8 @@ the statement moves is not released again.
 payload of an enum constructor, the fields of a struct literal, the operands of
 an arithmetic or comparison operator, the left operand of `&&` and `||`, the
 condition of an `if` (the first one of an `else if` chain), the subject of a
-`case`, the bounds of a `for`, the value of a compound assignment and the
-operand of a field read, an index, a cast, a borrow or a unary operator.
+`case`, the bounds of a `for`, the target and the value of an assignment and
+the operand of a field read, an index, a cast, a borrow or a unary operator.
 
 [REQ-CLEAN-0045] A value that a nested `?` yields lives in its generated local
 until the end of the scope, like any owner.
@@ -210,9 +211,7 @@ value reaches the merge from its last block.
 [REQ-TYPE-0010] What cannot return early from where it stands is rejected with
 `E1016` instead of being lowered: a `?` in an argument of a verb, a method or
 an intrinsic (an argument must be a place its role binds, with or without a
-`?`), in a `case` guard, in the index of an assigned element, and in a
-conditional, a loop or an `if` statement nested in the arm of a conditional
-whose value an owner receives (those arms are lowered statement by statement).
+`?`) and in a `case` guard.
 The fix is to bind the value first, `erg value = load()?;`.
 
 [REQ-CG-0008] The expression lowering no longer accepts a `?`: one that reached
@@ -658,3 +657,67 @@ of its own type, so REQ-CLEAN-0052 rejects it with `E1157`, also when a
 generic verb or a verb of another module that it lends `self` to does so
 (REQ-CLEAN-0086). The program was accepted before, when the old value was
 leaked. No other program changes its check result.
+
+### 2026-12-10: an owner taken out of a value that nothing holds
+
+```actus
+erg node = pair().left;
+```
+
+`pair()` makes a `Pair`, and nothing holds it. The action takes one owner out
+of it, `left`, and hands it to `node`. The rest of the `Pair` is still a value
+that nothing holds, so REQ-CLEAN-0040 says when it ends: with the expression
+that last reads it. It was never released.
+Only a read that yields a scalar (`pair().count`) released the value it read.
+
+- [REQ-CLEAN-0090] A field read of a value that nothing holds, such as the
+  result of a call or a struct literal, that yields an owner takes it out of
+  that value. The rest of the value is
+  released as a partly moved owner (REQ-CLEAN-0019) when the read is evaluated.
+  What the read yields is an owner like the result of a call: a binding, an
+  assignment, a field, a payload or an `erg` or `dat` argument receives it, an
+  `abs` binding holds it, and a statement that discards it releases it with the
+  rest. What may be read is decided as for a value that a binding holds: an
+  `erg` field leaves (REQ-OWN-0084), an element stays in its array
+  (REQ-OWN-0056), and a view gives nothing away (REQ-VIEW-0100).
+
+A branch of an `if` or a `case` that takes an owner out of such a value yields
+a fresh owner, so an `abs` binding whose other branches yield none is rejected
+like any other mix (REQ-CLEAN-0082). No other program changes its check result.
+
+### 2026-12-10: an arm that leaves in the middle of a statement
+
+```actus
+erg pair = Pair { left: node(), n: if k == 1 { return 7; } else { 4 }, };
+```
+
+`node()` is evaluated first. When `k` is 1 the arm leaves the verb, and the
+value that `node` made belongs to nobody: no literal was made that would hold
+it. It was never released. The same holds for an argument, for a payload, for
+`break` and `continue`, and for a `?` in an arm.
+
+- [REQ-CLEAN-0091] A value that a statement has made belongs to the statement
+  until the action it is made for acts, or the literal or the constructor that
+  takes it is complete. A part that leaves the verb or the loop before that, an
+  arm of a conditional value with a `return`, a `break`, a `continue` or a `?`,
+  releases it by its exit list.
+
+Before analysis such a value is bound to a generated `erg` local, like the
+operands before a nested `?` (REQ-CLEAN-0042, REQ-CLEAN-0043), and so is the
+owner that a field or a payload before the arm takes over. The literal or the
+constructor takes the locals over once all of its parts were evaluated. No
+program changes its check result.
+
+A `?` in an arm of a conditional value that stands in an argument
+(`f(n: if c { s? } else { 0 })`) passed `check` and did not build. It is a
+statement of its arm (REQ-CLEAN-0048), as in a field.
+
+A `?` in the right operand of `&&` or `||` hands its `Result` over on one path
+only. REQ-CLEAN-0046 writes it as an `if`, and the rule of an `if`
+(REQ-OWN-0013) rejected it with `E1061` also when the `Result` owns nothing
+that an exit releases. The operator's own rule, REQ-OWN-0018, holds: only an
+owner of a resource has to be in one state on both paths. `if c && s? > 2` with
+an `s` of type `Result[Int, Int]` is accepted, and `s` is moved after it; with
+a `Result` that holds an owner it is `E1061`. A `?` inside an arm of an `if` or
+a `case` moves the `Result` in that arm, so the branches have to agree
+(REQ-OWN-0013), as for any other hand-over.

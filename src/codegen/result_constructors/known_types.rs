@@ -8,7 +8,8 @@
 use std::collections::HashMap;
 
 use crate::ast::{
-    Argument, Expr, GenericParam, Param, Program, ReturnType, StructDef, TopLevelDecl, TypeName,
+    Argument, Expr, GenericParam, LanguageEnum, Param, Program, ReturnType, StructDef,
+    TopLevelDecl, TypeName,
 };
 
 /// What a verb or a role method takes and gives, as its declaration writes it.
@@ -119,8 +120,17 @@ impl KnownTypes {
         match expression {
             Expr::Identifier { name, .. } => locals.get(name).cloned(),
             Expr::Grouping { expression, .. } => self.expression_type(expression, locals),
+            Expr::Try { expression, .. } => {
+                let result = self.expression_type(expression, locals)?;
+                (result.language_enum() == Some(LanguageEnum::Result))
+                    .then(|| result.arguments.first().cloned())?
+            }
             Expr::FieldAccess { object, field, .. } => {
                 self.field_type(&self.expression_type(object, locals)?, field)
+            }
+            Expr::Index { target, .. } => element_type(&self.expression_type(target, locals)?),
+            Expr::Call { resolved_type: Some(made), .. } if made.is_language_type("Array") => {
+                Some(made.clone())
             }
             Expr::Call { callee, generic_arguments, arguments, .. } => {
                 self.call_type(callee, generic_arguments, arguments, locals)
@@ -256,6 +266,14 @@ impl KnownTypes {
         }
         bindings
     }
+}
+
+/// The type of an element of an array of the type `owner`.
+fn element_type(owner: &TypeName) -> Option<TypeName> {
+    if !owner.is_language_type("Array") {
+        return None;
+    }
+    owner.arguments.first().cloned()
 }
 
 /// The verb a call of `callee` names: the parser names a call with generic arguments after the

@@ -87,6 +87,9 @@ pub struct TemporaryRelease {
     pub span: SourceSpan,
     pub release_after: SourceSpan,
     pub type_name: TypeName,
+    /// The path of the field that the expression at `release_after` takes out
+    /// of the value, which is released without it (REQ-CLEAN-0090).
+    pub taken: Option<String>,
 }
 
 /// The place whose value an assignment releases before it stores the new one

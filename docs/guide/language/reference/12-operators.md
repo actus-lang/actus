@@ -23,7 +23,7 @@ Precedence, from tightest to loosest:
 | 13 | `||` |
 
 Binary operators and `as` are left-associative. Parentheses override
-precedence. A prefix operator binds tighter than `as`: `-1 as u8` is
+precedence and change nothing else: `(a)` is the participant `a`. A prefix operator binds tighter than `as`: `-1 as u8` is
 `(-1) as u8` (rejected at compile time with `E1091`), `-128 as i8` is the valid
 `(-128) as i8`, and `-x as i64` negates `x` before the cast. Write
 `-(x as i64)` to cast first. `as` binds tighter than every binary operator, so
@@ -67,6 +67,23 @@ values and enums whose variants carry no payload.
 `&&` and `||` require booleans and short-circuit the right side. `!` requires
 and returns `Bool`. Do not use bitwise operators as boolean operators unless
 the operands are explicitly integer masks.
+
+### Order of evaluation
+
+Every part of a statement is evaluated once, in the order it is written: the
+operands of an operator, the arguments of a call, the fields of a literal, the
+payload of a constructor, the index of an element, the indexes of an assigned
+place and then its value (ADR-0133). A scalar is read where it is written:
+
+```text
+erg c = 1;
+erg x = c + bump(x: ins c) * 10;    # bump adds 5: 1 + 6 * 10 = 61
+```
+
+A participant that an argument names takes part when the call acts, after all
+the arguments were evaluated: `look(p: abs p, n: poke(p: ins p))` observes what
+`poke` left. A compound assignment reads its target before it evaluates its
+value.
 
 ### Bitwise and shift operators
 

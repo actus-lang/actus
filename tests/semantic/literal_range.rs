@@ -218,3 +218,28 @@ fn constant_literal_outside_its_type_range_is_e1068() {
         assert_eq!(code, "E1068", "{source}");
     }
 }
+
+/// The subject of a `case` is an `Int` when it is a literal without a suffix.
+///
+/// REQ-TYPE-0035
+#[test]
+fn a_literal_in_the_subject_of_a_case_fits_its_type() {
+    for template in [
+        "verb main() { erg a = case {L} { 1 => 1, _ => 2, }; }",
+        "verb main() { case {L} { 1 => { }, _ => { }, }; }",
+        "verb main() { erg a = case ({L}) { 1 => 1, _ => 2, }; }",
+    ] {
+        for (literal, expected) in [
+            ("3000000000", Some("E1068")),
+            ("-2147483649", Some("E1068")),
+            ("256u8", Some("E1068")),
+            ("2147483647", None),
+            ("-2147483648", None),
+            ("255u8", None),
+        ] {
+            let source = fill(template, "", literal);
+            let code = error_code(&source).map(|(code, _)| code);
+            assert_eq!(code.as_deref(), expected, "{source}");
+        }
+    }
+}

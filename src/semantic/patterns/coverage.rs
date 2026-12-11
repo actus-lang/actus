@@ -12,6 +12,17 @@ use super::errors::{BranchConstruct, SemanticError, SemanticErrorKind, describe_
 use super::state::{AccessState, OwnershipState};
 use crate::semantic::history::{OwnershipEventKind, Transition, end_of, start_of};
 
+/// What the arms of a `case` yield.
+#[derive(Default)]
+struct ArmValue {
+    /// The type that the arms agree on.
+    name: Option<String>,
+    /// The type of the first value, also when the arm writes a `;` after it.
+    written: Option<String>,
+    /// The first type that the analysis of an arm resolved.
+    resolved: Option<crate::ast::TypeName>,
+}
+
 impl Analyzer {
     /// `case abs` freezes its subject for the case scope (REQ-VIEW-0005, REQ-VIEW-0007), `case dat`
     /// consumes it first (REQ-OWN-0008), every arm starts from the same snapshot (REQ-OWN-0007,
@@ -74,11 +85,9 @@ impl Analyzer {
         branch_count: usize,
         case_span: SourceSpan,
     ) -> Result<Vec<Vec<(OwnershipState, AccessState)>>, SemanticError> {
-        let mut branch_results = Vec::new();
-        let mut arm_views = Vec::new();
-        let mut result_type: Option<String> = None;
-        let mut seen = HashSet::new();
-        let mut wildcard_seen = false;
+        let (mut branch_results, mut arm_views) = (Vec::new(), Vec::new());
+        let mut value = ArmValue::default();
+        let (mut seen, mut wildcard_seen) = (HashSet::new(), false);
         // A statement `case` discards the value of its arms, and so does the
         // `return case` of a verb that returns nothing.
         let returned_nothing = !self.returns_value() && self.returned_expression == Some(case_span);
@@ -102,7 +111,8 @@ impl Analyzer {
             if leaves || case_branch_diverges(&branch.body) {
                 self.end_leaving_holder_borrows(watermark, branch.span);
             }
-            self.merge_arm_type(&mut result_type, branch)?;
+            self.merge_arm_type(&mut value.name, branch)?;
+            self.note_arm_value(&mut value, &branch.body);
             valueless_arm |=
                 !case_branch_diverges(&branch.body) && !case_branch_has_value(self, &branch.body);
             self.leave_scope();
@@ -111,15 +121,43 @@ impl Analyzer {
             }
         }
         if value_used && valueless_arm {
-            self.reject_valueless_arm(result_type.as_deref(), case_span)?;
+            self.reject_valueless_arm(value.name.as_deref(), case_span)?;
         }
         self.record_conditional_views(case_span, arm_views);
-        if let Some(result_type) = result_type
-            && let Some(type_name) = super::calls::parse_type_name_key(&result_type, case_span)
-        {
-            self.case_result_types.insert(self.expression_cache_key(case_span), type_name);
+        if let Some(name) = value.name.or(value.written.filter(|_| value_used)) {
+            let spelled = super::calls::parse_type_name_key(&name, case_span);
+            self.record_case_type(&name, value.resolved, spelled, case_span);
         }
         Ok(branch_results)
+    }
+
+    /// Records the type of the value of the `case` at `span`, which is called `name`: the type
+    /// that the analysis of an arm found, or the one that the name spells.
+    /// REQ-CLEAN-0048
+    fn record_case_type(
+        &mut self,
+        name: &str,
+        found: Option<crate::ast::TypeName>,
+        spelled: Option<crate::ast::TypeName>,
+        span: SourceSpan,
+    ) {
+        let found = found.filter(|found| super::analyzer::canonical_type_name(found) == name);
+        if let Some(type_name) = found.or(spelled) {
+            self.case_result_types.insert(self.expression_cache_key(span), type_name);
+        }
+    }
+
+    /// Notes the type of the value that the arm `body` yields in `value`. It is read while the
+    /// scope of the arm is open: the last expression may name a binding of the arm.
+    /// REQ-CLEAN-0048
+    fn note_arm_value(&self, value: &mut ArmValue, body: &CaseBody) {
+        let Some((tail, _)) = case_body_tail(body) else { return };
+        if value.resolved.is_none() {
+            value.resolved = self.resolved_type_name(tail);
+        }
+        if value.written.is_none() {
+            value.written = self.expression_type_name(tail).filter(|name| name != "Void");
+        }
     }
 
     /// Joins the type of the value of `branch` into the type of the `case`;
@@ -417,10 +455,7 @@ fn if_yields_value(
 }
 
 fn case_branch_diverges(body: &CaseBody) -> bool {
-    let CaseBody::Block(block) = body else { return false };
-    block.statements.last().is_some_and(|statement| {
-        matches!(statement, Stmt::Return { .. } | Stmt::Break { .. } | Stmt::Continue { .. })
-    })
+    matches!(body, CaseBody::Block(block) if block.always_leaves())
 }
 
 fn is_plain_case_type(type_name: &str) -> bool {

@@ -310,3 +310,49 @@ fn an_owner_still_moves_a_field_out_of_itself() {
     accepted("verb take(dat v: Header) { } verb get(erg p: Parser) { take(v: dat p.header); }");
     accepted("verb get(dat p: Parser) -> Plain { return p.plain; }");
 }
+
+/// A view on the way gives nothing away either: the `abs` result of a call that the path starts
+/// from, and an `abs` field that it passes through, of a binding or of a call result.
+///
+/// REQ-VIEW-0100
+#[test]
+fn a_field_of_a_returned_or_a_held_view_is_rejected() {
+    const VIEWS: &str = "struct Seen { abs parser: Parser, n: Int, } \
+verb whole(abs p: Parser) -> abs Parser { return ref p; } \
+verb seen(abs p: Parser) -> Seen { return Seen { parser: p, n: 1, }; } \
+verb take(dat b: Buffer) {} verb make() -> Outer { return make(); } \
+struct Pair { erg l: Buffer, erg r: Buffer, } ";
+    for (label, body, path) in [
+        ("binding", "erg b = whole(p: abs o.inner).buf;", "whole(..).buf"),
+        ("argument", "take(b: dat whole(p: abs o.inner).buf);", "whole(..).buf"),
+        (
+            "literal",
+            "erg q = Pair { l: whole(p: abs o.inner).buf, r: Buffer[1], };",
+            "whole(..).buf",
+        ),
+        ("payload", "erg q = Option[Buffer].Some(whole(p: abs o.inner).buf);", "whole(..).buf"),
+        ("assignment", "erg q = Buffer[1]; q = whole(p: abs o.inner).buf;", "whole(..).buf"),
+        ("held", "erg s = Seen { parser: o.inner, n: 1, }; erg b = s.parser.buf;", "s.parser.buf"),
+        (
+            "held by a call result",
+            "erg b = seen(p: abs o.inner).parser.buf;",
+            "seen(..).parser.buf",
+        ),
+    ] {
+        let body = format!("{VIEWS} verb run(dat o: Outer) {{ {body} }}");
+        let (code, message, _) = diagnostic(&format!("{PRELUDE}{body} verb main() {{ }}"));
+        assert_eq!(code, "E1010", "{label}: {message}");
+        assert!(
+            message.starts_with(&format!("cannot read `{path}` by value")),
+            "{label}: {message}"
+        );
+    }
+    let returned =
+        format!("{VIEWS} verb run(abs p: Parser) -> Buffer {{ return whole(p: abs p).buf; }}");
+    let (code, message, _) = diagnostic(&format!("{PRELUDE}{returned} verb main() {{ }}"));
+    assert_eq!(code, "E1010", "return: {message}");
+    accepted(&format!(
+        "{VIEWS} verb run(abs p: Parser) -> Int {{ abs b = ref whole(p: abs p).buf; \
+         return whole(p: abs p).n + seen(p: abs p).parser.n; }}"
+    ));
+}

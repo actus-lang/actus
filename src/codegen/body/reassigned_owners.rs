@@ -8,26 +8,21 @@
 
 use super::loops::carried::collect_assignment_names;
 use super::{BackendExpressionProvider, BackendInstruction, BodyLowering};
-use crate::ast::{Block, CaseBody, CaseBranch, CaseMode, Pattern, Role, Stmt, VariantPayload};
+use crate::ast::{CaseBody, CaseBranch, CaseMode, Pattern, Role, Stmt, VariantPayload};
 use crate::lexer::SourceSpan;
 
 impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
-    /// Puts the value of the owner that `statements[index]` declares into a
-    /// heap block of its own when a later statement of the block assigns to
-    /// the owner.
+    /// Puts the value of the owner that `declaration` declares into a heap
+    /// block of its own, for an owner that a later statement assigns to.
     /// REQ-CG-0026, BUG-0272
     pub(super) fn own_reassigned_owner(
         &mut self,
-        statements: &[Stmt],
-        index: usize,
+        declaration: &Stmt,
         instructions: &mut Vec<BackendInstruction>,
     ) {
-        let Some(Stmt::OwnerDecl { role: Role::Erg, name, span, .. }) = statements.get(index)
-        else {
-            return;
-        };
-        let later = Block { statements: statements[index + 1..].to_vec(), span: *span };
-        self.own_reassigned_value(name, &later, *span, instructions);
+        if let Stmt::OwnerDecl { role: Role::Erg, name, span, .. } = declaration {
+            self.own_value(name, *span, instructions);
+        }
     }
 
     /// Puts each value that the pattern of `branch` takes out of a `case dat`
@@ -49,23 +44,19 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
             }
             VariantPayload::Named(fields) => fields.iter().map(|item| &item.binding.name).collect(),
         };
-        for name in names {
-            self.own_reassigned_value(name, body, branch.span, instructions);
+        let mut assigned = Vec::new();
+        collect_assignment_names(body, &mut assigned);
+        for name in names.into_iter().filter(|name| assigned.contains(name)) {
+            self.own_value(name, branch.span, instructions);
         }
     }
 
-    fn own_reassigned_value(
+    fn own_value(
         &mut self,
         name: &str,
-        later: &Block,
         span: SourceSpan,
         instructions: &mut Vec<BackendInstruction>,
     ) {
-        let mut assigned = Vec::new();
-        collect_assignment_names(later, &mut assigned);
-        if !assigned.iter().any(|assigned| assigned == name) {
-            return;
-        }
         if let Some(value) = self.provider.binding_value(name) {
             let owned = self.provider.own_heap_block(value, span, instructions);
             self.provider.set_binding_value(name, owned);

@@ -11,6 +11,8 @@ use super::context::{
     BoundCaseInput, CaseBodyInput, CaseBranchBlocks, CaseBranchInput, CaseBranchesInput,
     GuardedCaseInput,
 };
+use super::hoist::Hoister;
+use super::nested::normalize_condition;
 use super::returns::case_return_block;
 
 impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
@@ -66,6 +68,7 @@ fn lower_case_branches<P: BackendExpressionProvider>(
     input: CaseBranchesInput<'_>,
 ) -> Result<BackendBlock, BackendContractError> {
     let CaseBranchesInput { subject, branches, mode, span, fallthrough, mut instructions } = input;
+    let subject = lowering.provider.lower_expression(subject, &mut instructions)?;
     let scalar_loan_bindings = lowering.provider.snapshot_scalar_loan_bindings();
     let mut current_id = id;
     let mut entry_instructions = None;
@@ -125,7 +128,7 @@ pub(super) fn lower_case_branch<P: BackendExpressionProvider>(
         fallthrough,
         preserve_loop_bindings,
     } = input;
-    let (subject_value, matched) = lower_case_condition(lowering, subject, branch, instructions)?;
+    let matched = lower_case_condition(lowering, subject, branch, instructions)?;
     instructions.push(BackendInstruction::Branch {
         condition: matched,
         then_block: matched_id,
@@ -139,7 +142,7 @@ pub(super) fn lower_case_branch<P: BackendExpressionProvider>(
         id: matched_id,
         branch,
         span,
-        subject: subject_value,
+        subject,
         mode,
         fallthrough,
         guard_failure: following_id.unwrap_or(else_block),
@@ -302,82 +305,85 @@ fn lower_guarded_case_branch<P: BackendExpressionProvider>(
     lowering: &mut BodyLowering<'_, P>,
     input: GuardedCaseInput<'_>,
 ) -> Result<BackendBlock, BackendContractError> {
-    let GuardedCaseInput { id, branch, span, fallthrough, guard_failure, mut guard_instructions } =
+    let GuardedCaseInput { id, branch, span, fallthrough, guard_failure, guard_instructions } =
         input;
-    let body_id = lowering.allocate_block();
-    let guard_failure_id = lowering.allocate_block();
-    let condition = lowering.provider.lower_expression(
-        branch.guard.as_ref().expect("guarded case branch"),
-        &mut guard_instructions,
-    )?;
-    guard_instructions.push(BackendInstruction::Branch {
-        condition,
-        then_block: body_id,
-        else_block: guard_failure_id,
-        then_arguments: Vec::new(),
-        else_arguments: Vec::new(),
-        span: branch.span,
-    });
+    let guard = branch.guard.as_ref().expect("guarded case branch");
+    let (tested, body_id) =
+        lowering.lower_case_guard(id, guard, branch.span, guard_failure, guard_instructions)?;
     let body = case_return_block(lowering, body_id, branch, span, fallthrough)?;
-    lowering.blocks.push(BackendBlock {
-        parameters: Vec::new(),
-        id: guard_failure_id,
-        instructions: vec![BackendInstruction::Jump {
-            target: guard_failure,
-            arguments: Vec::new(),
-            span: branch.span,
-        }],
-    });
     lowering.blocks.push(body);
-    Ok(BackendBlock { parameters: Vec::new(), id, instructions: guard_instructions })
+    Ok(tested)
 }
-/// The subject of a `case` and whether the pattern of `branch` matches it. A
+
+impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
+    /// Lowers the guard of an arm in the arm's block `id`, after the payload
+    /// was bound, like the condition of an `if`: the right operand of an `&&`
+    /// or an `||` runs only when the left one does not decide. A guard that
+    /// fails goes on to `guard_failure`, the next arm. Returns the block that
+    /// ends with the test, and the id of the block where the arm's body starts.
+    /// REQ-OWN-0012, BUG-0239
+    pub(super) fn lower_case_guard(
+        &mut self,
+        id: BackendBlockId,
+        guard: &Expr,
+        span: SourceSpan,
+        guard_failure: BackendBlockId,
+        instructions: Vec<BackendInstruction>,
+    ) -> Result<(BackendBlock, BackendBlockId), BackendContractError> {
+        let body_id = self.allocate_block();
+        let failure_id = self.allocate_block();
+        let mut hoister = Hoister::new(&*self.provider);
+        let guard = normalize_condition(guard, &mut hoister);
+        let steps = hoister.owners;
+        let mut tested = self.lower_arm_statements(id, &steps, instructions)?;
+        self.lower_condition(&guard, body_id, failure_id, span, tested.instructions())?;
+        self.blocks.push(BackendBlock {
+            parameters: Vec::new(),
+            id: failure_id,
+            instructions: vec![BackendInstruction::Jump {
+                target: guard_failure,
+                arguments: Vec::new(),
+                span,
+            }],
+        });
+        Ok((tested.current, body_id))
+    }
+}
+
+/// Whether the pattern of `branch` matches the subject of its `case`. A
 /// wildcard matches every value wherever it stands: one that is not the last
 /// arm has a guard, which the arm's body block decides (REQ-OWN-0012,
 /// BUG-0240).
 pub(in crate::codegen::body) fn lower_case_condition<P: BackendExpressionProvider>(
     lowering: &mut BodyLowering<'_, P>,
-    subject: &Expr,
+    subject: BackendValueId,
     branch: &crate::ast::CaseBranch,
     instructions: &mut Vec<BackendInstruction>,
-) -> Result<(BackendValueId, BackendValueId), BackendContractError> {
+) -> Result<BackendValueId, BackendContractError> {
     match &branch.pattern {
-        Pattern::Variant { variant, .. } => {
-            let subject_value = lowering.provider.lower_expression(subject, instructions)?;
-            let condition = lowering.provider.lower_enum_variant_condition_value(
-                subject_value,
-                variant,
-                branch.span,
-                instructions,
-            )?;
-            Ok((subject_value, condition))
-        }
-        Pattern::Wildcard { .. } => {
-            let subject_value = lowering.provider.lower_expression(subject, instructions)?;
-            let condition = lowering.provider.lower_expression(
-                &Expr::BoolLiteral { value: true, span: branch.span },
-                instructions,
-            )?;
-            Ok((subject_value, condition))
-        }
+        Pattern::Variant { variant, .. } => lowering.provider.lower_enum_variant_condition_value(
+            subject,
+            variant,
+            branch.span,
+            instructions,
+        ),
+        Pattern::Wildcard { .. } => lowering
+            .provider
+            .lower_expression(&Expr::BoolLiteral { value: true, span: branch.span }, instructions),
         Pattern::Literal { value, .. } => {
-            let subject_value = lowering.provider.lower_expression(subject, instructions)?;
-            let expected = literal_case_expression(
-                value,
-                lowering.provider.value_type(subject_value),
-                branch.span,
-            )?;
+            let expected =
+                literal_case_expression(value, lowering.provider.value_type(subject), branch.span)?;
             let expected_value = lowering.provider.lower_expression(&expected, instructions)?;
             let condition = lowering.provider.allocate_value(BackendValueType::Bool);
             instructions.push(BackendInstruction::IntegerCompare {
                 result: condition,
                 operation: super::super::super::BackendIntegerCompareOp::Equals,
-                left: subject_value,
+                left: subject,
                 right: expected_value,
                 signed: true,
                 span: branch.span,
             });
-            Ok((subject_value, condition))
+            Ok(condition)
         }
     }
 }

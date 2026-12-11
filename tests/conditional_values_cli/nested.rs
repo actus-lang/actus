@@ -223,3 +223,85 @@ fn a_nested_conditional_takes_the_integer_type_of_its_position() {
         }
     }
 }
+
+/// A conditional value in an argument of the call that a `?` ends, in every
+/// place of the `?`: only the branch that is taken acts, and the owner that
+/// it hands over is released once on both ways out.
+///
+/// REQ-CG-0009, REQ-CG-0011
+#[test]
+fn a_conditional_value_stands_in_the_call_under_a_try() {
+    const VERBS: &str = "struct Node { erg id: Int, erg bytes: Buffer, } \
+perform Drop for Node { verb drop(ins self: Node) { println(int: self.id); } } \
+struct Held { erg node: Node, n: Int, } \
+verb node(erg id: Int) -> Node { println(int: id + 100); return Node { id: id, bytes: Buffer[2], }; } \
+verb keep(dat held: Held) -> Result[Node, Int] { \
+if held.n == 7 { return Err(held.n); } return Ok(held.node); } \
+verb check(erg n: Int) -> Result[Int, Int] { if n == 7 { return Err(n); } return Ok(n); } \
+verb report(dat r: Result[Int, Int]) { \
+case dat r { Result.Ok(n) => { println(int: n); }, Result.Err(n) => { println(int: -n); }, }; } ";
+    for (label, body, expected) in [
+        (
+            "binding",
+            "erg x = check(n: if c == 1 { side(n: 4) } else { side(n: 7) })?; return Ok(x);",
+            ["4", "4", "7", "-7"].as_slice(),
+        ),
+        (
+            "assignment",
+            "erg x = 0; x = check(n: case c { 1 => side(n: 4), _ => side(n: 7), })?; return Ok(x);",
+            &["4", "4", "7", "-7"],
+        ),
+        (
+            "statement",
+            "check(n: if c == 1 { side(n: 4) } else { side(n: 7) })?; return Ok(9);",
+            &["4", "9", "7", "-7"],
+        ),
+        (
+            "operand",
+            "erg x = 1 + check(n: if c == 1 { side(n: 4) } else { side(n: 7) })? * 2; return Ok(x);",
+            &["4", "9", "7", "-7"],
+        ),
+        (
+            "condition",
+            "if check(n: case c { 1 => side(n: 4), _ => side(n: 7), })? == 4 { return Ok(5); } return Ok(6);",
+            &["4", "5", "7", "-7"],
+        ),
+        (
+            "owner",
+            "erg x = keep(held: dat Held { node: if c == 1 { node(id: 1) } else { node(id: 2) }, n: case c { 1 => 4, _ => 7, }, })?; return Ok(x.id);",
+            &["101", "1", "1", "102", "2", "-7"],
+        ),
+    ] {
+        let source = format!(
+            "{VERBS}verb run(erg c: Int) -> Result[Int, Int] {{ {body} }} \
+verb main() -> Int {{ report(r: dat run(c: 1)); report(r: dat run(c: 2)); return 0; }}"
+        );
+        assert_output(&format!("under-try-{label}"), &source, expected);
+    }
+}
+
+/// The operands of a literal or a constructor that stands before a conditional
+/// value are evaluated before it, and the value is built where it stands.
+///
+/// REQ-CG-0009, REQ-CG-0011
+#[test]
+fn the_operands_of_a_literal_before_a_conditional_value_are_evaluated_first() {
+    const TYPES: &str = "struct Two { a: Int, b: Int, } struct Deep { two: Two, o: Option[Int], n: Int, } \
+verb sum(dat d: Deep) -> Int { return d.two.a * 100 + d.two.b * 10 + d.n; } ";
+    for (label, body) in [
+        (
+            "literal",
+            "erg deep = Deep { two: Two { a: side(n: 1), b: side(n: 2), }, o: Option[Int].Some(side(n: 3)), n: if c == 0 { side(n: 4) } else { side(n: 5) }, }; show(n: sum(d: dat deep));",
+        ),
+        (
+            "argument",
+            "show(n: sum(d: dat Deep { two: Two { a: side(n: 1), b: side(n: 2), }, o: Option[Int].Some(side(n: 3)), n: case c { 0 => side(n: 4), _ => side(n: 5), }, }));",
+        ),
+    ] {
+        assert_output(
+            &format!("literal-order-{label}"),
+            &format!("{TYPES}verb main() -> Int {{ {LOCALS}{body} return 0; }}"),
+            &["1", "2", "3", "4", "124"],
+        );
+    }
+}

@@ -14,7 +14,6 @@ pub(super) struct RangeSetup {
     pub(super) carried: Vec<super::CarriedBinding>,
     pub(super) ids: LoopValues,
     pub(super) blocks: LoopBlocks,
-    pub(super) instructions: Vec<BackendInstruction>,
 }
 
 pub(super) struct RangeBodyInput<'a> {
@@ -37,7 +36,7 @@ impl<P: super::super::BackendExpressionProvider> BodyLowering<'_, P> {
         end: &Expr,
         body: &Block,
         span: SourceSpan,
-        mut instructions: Vec<BackendInstruction>,
+        instructions: &mut Vec<BackendInstruction>,
     ) -> Result<RangeSetup, BackendContractError> {
         if !self.provider.supports_range_loops() {
             return Err(unsupported(span, "range loop"));
@@ -48,10 +47,10 @@ impl<P: super::super::BackendExpressionProvider> BodyLowering<'_, P> {
             Some(name) => {
                 let index_type = range_binding_type(Some(name), span)?;
                 let start = typed_bound(start, index_type);
-                (index_type, self.provider.lower_expression(&start, &mut instructions)?)
+                (index_type, self.provider.lower_expression(&start, instructions)?)
             }
             None => {
-                let start_value = self.provider.lower_expression(start, &mut instructions)?;
+                let start_value = self.provider.lower_expression(start, instructions)?;
                 let start_type = self.provider.value_type(start_value);
                 (
                     range_binding_type(None, span).map(|default| start_type.unwrap_or(default))?,
@@ -63,7 +62,7 @@ impl<P: super::super::BackendExpressionProvider> BodyLowering<'_, P> {
             return Err(unsupported(span, "range binding must have an integer type"));
         }
         let end = typed_bound(end, index_type);
-        let end_value = self.provider.lower_expression(&end, &mut instructions)?;
+        let end_value = self.provider.lower_expression(&end, instructions)?;
         let carried = self.collect_carried_bindings(body, span)?;
         let ids = self.allocate_loop_values(index_type, &carried);
         let blocks = self.allocate_loop_blocks();
@@ -72,7 +71,7 @@ impl<P: super::super::BackendExpressionProvider> BodyLowering<'_, P> {
             arguments: initial_loop_arguments(start_value, index_type, &carried, span),
             span,
         });
-        Ok(RangeSetup { index_type, end_value, carried, ids, blocks, instructions })
+        Ok(RangeSetup { index_type, end_value, carried, ids, blocks })
     }
 }
 

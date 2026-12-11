@@ -88,13 +88,15 @@ A loop repeats one action. An owner that the body assigns, or lends as `ins`,
 takes part in every iteration and leaves the loop active, holding the value of
 the last iteration that ran.
 
-[REQ-CG-0023] Every binding that the body of a loop assigns or lends as `ins`
-is carried through the loop's header, every `continue` and back edge, and every
+[REQ-CG-0023] Every binding that the body of a loop assigns, and every scalar
+and box that it lends as `ins`, is carried through the loop's header, every `continue` and back edge, and every
 exit, by `break` or by the condition of a range, whatever its type. The
 loop-carried values of the header were only booleans, integers, structs and
 pointers: a `Result`, an `Option`, a declared enum and a float that the body
 assigned kept, after the loop, the value they had before it, on `loop`,
 `for`/`repeat` over a range and `for` over an array, on both back ends.
+Any other participant that is lent stays in the place that holds it, as in the
+branch of a conditional (REQ-CG-0010).
 
 An aggregate or an enum is passed between blocks as the address of its bytes,
 and the storage an instruction writes is the same on every iteration. The
@@ -228,3 +230,37 @@ The ADR is implemented only when evidence exists for:
 - native execution tests for both successful paths and runtime traps;
 - parser, semantic, codegen, source-limit, and full repository quality checks.
 
+## Amendments
+
+### 2026-12-10: an element before a block (bug #279)
+
+`case abs places[1] { ... }`, `if ready[i] { ... }` and
+`for erg n in 0..counts[2] { ... }` name an element and then begin a block. The
+parser took the brackets for type arguments, because `Name[T] { ... }` is also
+the form of a struct literal, and rejected the program with `E0003`.
+
+- [REQ-PARSE-0005] Brackets after a name and before a `{` hold type arguments
+  only when the braces hold the fields of a struct literal: `field: value`, or
+  nothing. Otherwise they hold the index of an element, and the `{` begins the
+  block of the `if`, the `for` or the `case`. At the end of the header of an
+  `if` or a `for`, or of the subject of a `case`, outside every bracket that
+  it opened, the `{` always begins that block when it is empty.
+
+A struct literal in the subject of a `case` was never taken for one: the
+subject `weigh(page: abs Page { count: 4, })` was rejected with `E0003`. The
+same rule reads it. No accepted program changes its meaning.
+
+### 2026-12-10: many statements with branches in one verb
+
+A verb with 200 `if` statements took half a minute to build, eight times as
+long as one with 100: the check that a cleanup only releases a value that is
+always made before it compared every block with every other one, again and
+again. Each statement with branches was lowered inside the lowering of the one
+before it, so a verb with a thousand of them exhausted the stack of the
+compiler.
+
+- [REQ-CG-0041] The number of statements that follow one another in a block has
+  no limit: code generation lowers them one after the other, not one inside
+  the other.
+
+No program changes its check result or what it does.

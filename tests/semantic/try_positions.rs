@@ -2,9 +2,8 @@
 //! `?` in a value arm, on the right of `&&` or `||`, in a condition, a `case`
 //! subject or a compound assignment is accepted and becomes a statement of its
 //! own; a `?` that cannot return early from where it stands, in an argument
-//! of a verb or an intrinsic, in the index of an assigned element, or in a
-//! conditional nested in the arm of a conditional value, is rejected with
-//! `E1016`, never accepted and lowered as the whole `Result`.
+//! of a verb or an intrinsic or in a `case` guard, is rejected with `E1016`,
+//! never accepted and lowered as the whole `Result`.
 use actus::lexer::scan;
 use actus::parser::parse;
 use actus::semantic::analyze;
@@ -57,6 +56,24 @@ fn a_try_on_one_path_or_in_a_condition_is_accepted() {
         ),
         ("case subject", format!("erg x: Int = case count(ok: ok)? {{ 10 => 1, _ => 2, }}; {ok}")),
         ("compound assignment", format!("erg x: Int = 0; x += count(ok: ok)?; {ok}")),
+        (
+            "operand inside an operand",
+            format!(
+                "erg n: Int = 2; erg l: Bool = false; erg b: Bool = n > 1 && (l || flag(ok: ok)?); {ok}"
+            ),
+        ),
+        (
+            "statements of an arm",
+            format!(
+                "erg n: Int = 2; erg x = if n > 1 {{ if flag(ok: ok)? {{ count(ok: ok)?; }} \
+                 for erg i in 0..2 {{ n += count(ok: ok)?; }} n }} else {{ 3 }}; {ok}"
+            ),
+        ),
+        ("buffer length", format!("erg b = Buffer[count(ok: ok)?]; {ok}")),
+        (
+            "element index",
+            format!("erg xs: Array[Int, 20] = Array[Int, 20](); xs[count(ok: ok)?] = 1; {ok}"),
+        ),
     ] {
         if let Err((code, message, _)) = analyze_run(&body) {
             panic!("{label}: expected acceptance, found {code}: {message}");
@@ -74,16 +91,10 @@ fn a_try_that_cannot_return_early_from_its_place_is_rejected_with_e1016() {
             "an argument of `print`",
         ),
         (
-            "element index",
-            "erg xs: Array[Int, 20] = Array[Int, 20](); xs[count(ok: ok)?] = 1; \
+            "argument in an element index",
+            "erg xs: Array[Int, 20] = Array[Int, 20](); xs[count(ok: flag(ok: ok)?)?] = 1; \
 return Result[Int, Fail].Ok(1);",
-            "the index of an assigned element",
-        ),
-        (
-            "conditional in a value arm",
-            "erg n: Int = 2; erg l: Bool = false; erg b: Bool = n > 1 && (l || flag(ok: ok)?); \
-return Result[Int, Fail].Ok(1);",
-            "a conditional or a loop nested in the arm of a conditional value",
+            "an argument of `count`",
         ),
     ] {
         let (code, message, spanned) =

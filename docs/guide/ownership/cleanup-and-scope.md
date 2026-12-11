@@ -40,14 +40,19 @@ element (`E1010`); borrow it with `abs` or assign a new value in its place.
 A value that no binding receives is released as soon as it is no longer read:
 the result of a call that a statement discards (`make();`) at the end of the
 statement, and a call that a field or an element is read from
-(`pair().a.id`) after that read. A `?` nested in an expression
+(`pair().a.id`) after that read. A read that takes an owner out of such a
+value (`erg left = pair().a;`) hands that owner over and releases the rest of
+the value after it. A `?` nested in an expression
 (`Pair { a: track(id: one), b: load()? }`) releases, when it fails, every value
 the statement already evaluated: the compiler binds those values and the `?`
 to hidden owners in evaluation order, and the exit of the `?` releases the
 ones that are live. A `?` that runs on one path only, in the arm of an `if` or
 a `case` or on the right of `&&` and `||`, stays on its path: it returns, and
 releases what is live, only when that path runs, and a skipped arm or right
-operand runs nothing. A `?` that cannot return early from where it stands, such
+operand runs nothing. An arm of a conditional value that leaves with `return`,
+`break` or `continue` releases the same values
+(`Pair { a: track(id: one), b: if late { return; } else { two }, }`).
+A `?` that cannot return early from where it stands, such
 as one in an argument (`print(int: load()?)`), is rejected (`E1016`); bind the
 value first with `erg value = load()?;`.
 

@@ -1,6 +1,5 @@
 use crate::ast::{
-    BinaryOp, CaseBody, EnumPayload, Expr, IfBranch, PrimitiveType, Stmt, TypeName, UnaryOp,
-    primitive_type,
+    BinaryOp, CaseBody, EnumPayload, Expr, PrimitiveType, Stmt, TypeName, UnaryOp, primitive_type,
 };
 use crate::lexer::SourceSpan;
 
@@ -162,13 +161,11 @@ impl Analyzer {
         target: &Expr,
         index: &Expr,
     ) -> Result<TypeName, SemanticError> {
-        let target_type = self
-            .resolved_type_name(target)
-            .map(|type_name| self.normalize_imported_type_name(&type_name))
-            .ok_or_else(|| SemanticError {
-                kind: SemanticErrorKind::NonIndexableTarget { found: "unknown".to_owned() },
-                span: expression_span(target),
-            })?;
+        let target_type = self.resolved_type_name(target).ok_or_else(|| SemanticError {
+            kind: SemanticErrorKind::NonIndexableTarget { found: "unknown".to_owned() },
+            span: expression_span(target),
+        })?;
+        let target_type = self.normalize_imported_type_name(&target_type);
         if target_type.name == "Buffer" && target_type.arguments.is_empty() {
             self.validate_default_integer_literal(index)?;
             self.validate_integer_index(index)?;
@@ -257,19 +254,25 @@ impl Analyzer {
         self.ensure_readable(index, name, span)
     }
 
+    /// REQ-TYPE-0036: the `Bool` that a comparison is to yield is not expected of its operands.
     fn visit_binary_expression(
         &mut self,
         left: &Expr,
         operator: &BinaryOp,
         right: &Expr,
     ) -> Result<(), SemanticError> {
-        self.visit_consumed_expression(left)?;
-        if matches!(operator, BinaryOp::LogicalAnd | BinaryOp::LogicalOr) {
-            self.visit_conditional_operand(right)?;
-        } else {
-            self.visit_consumed_expression(right)?;
-        }
-        self.validate_binary_operator(*operator, left, right)
+        let expected = self.expected_expression_type.clone();
+        self.expected_expression_type = expected.clone().filter(|_| !operator.is_comparison());
+        let visited = self.visit_consumed_expression(left).and_then(|()| {
+            if operator.is_logical() {
+                self.visit_conditional_operand(right)
+            } else {
+                self.visit_consumed_expression(right)
+            }
+        });
+        let valid = visited.and_then(|()| self.validate_binary_operator(*operator, left, right));
+        self.expected_expression_type = expected;
+        valid
     }
 
     pub(in crate::semantic::analyzer) fn validate_binary_operator(
@@ -350,7 +353,8 @@ impl Analyzer {
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
         self.visit_consumed_expression(expression)?;
-        self.validate_try_expression(expression, span)
+        self.validate_try_expression(expression, span)?;
+        self.consume_try_operand(expression, span)
     }
 
     fn visit_struct_literal(
@@ -375,12 +379,18 @@ impl Analyzer {
         field: &str,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        self.validate_field_access(object, field, span)?;
-        self.visit_field_read_object(object)?;
-        self.ensure_indexed_path_readable(object)?;
-        self.ensure_field_access_readable(object, field, span)
+        // The type that the field is expected to have is not the type of the value it is read from.
+        let expected = self.expected_expression_type.take();
+        let result = self
+            .validate_field_access(object, field, span)
+            .and_then(|()| self.visit_field_read_object(object))
+            .and_then(|()| self.ensure_indexed_path_readable(object))
+            .and_then(|()| self.ensure_field_access_readable(object, field, span));
+        self.expected_expression_type = expected;
+        result
     }
 
+    /// REQ-TYPE-0035: an integer literal in the subject fits its type.
     fn visit_case_expression(
         &mut self,
         mode: crate::ast::CaseMode,
@@ -389,6 +399,8 @@ impl Analyzer {
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
         self.visit_consumed_expression(subject)?;
+        // Nothing gives an unsuffixed literal subject a type, so it is an `Int`.
+        self.validate_default_integer_literal(subject)?;
         let result = self.validate_case_patterns(mode, subject, branches, span);
         if result.is_ok()
             && let Some(expected) = self.expected_expression_type.as_ref()
@@ -415,7 +427,8 @@ impl Analyzer {
             });
         };
         let Some(operand) = self.enum_type_application(expression) else {
-            return Err(try_type_mismatch(span, expected, "unknown"));
+            let found = self.expression_type_name(expression);
+            return Err(try_type_mismatch(span, expected, found.as_deref().unwrap_or("unknown")));
         };
         if !self.try_is_compatible(expression) {
             return Err(try_type_mismatch(span, expected, &canonical_type_name(&operand)));
@@ -457,7 +470,7 @@ impl Analyzer {
 pub(crate) fn case_branch_type(analyzer: &Analyzer, body: &CaseBody) -> Option<String> {
     match body {
         CaseBody::Expression(expression) => analyzer.expression_type_name(expression),
-        CaseBody::Block(block) if block_diverges(block) => None,
+        CaseBody::Block(block) if block.always_leaves() => None,
         CaseBody::Block(block) => block_tail_type(analyzer, block),
     }
 }
@@ -468,24 +481,4 @@ fn block_tail_type(analyzer: &Analyzer, block: &crate::ast::Block) -> Option<Str
     };
     (span.end == expression_span(expression).end)
         .then(|| analyzer.expression_type_name(expression))?
-}
-
-fn block_diverges(block: &crate::ast::Block) -> bool {
-    block.statements.last().is_some_and(statement_diverges)
-}
-
-fn statement_diverges(statement: &Stmt) -> bool {
-    match statement {
-        Stmt::Return { .. } | Stmt::Break { .. } | Stmt::Continue { .. } => true,
-        Stmt::If { then_branch, else_branch, .. } => {
-            block_diverges(then_branch)
-                && else_branch.as_ref().is_some_and(|branch| match branch {
-                    IfBranch::Block(block) => block_diverges(block),
-                    IfBranch::ElseIf(expression) => {
-                        matches!(expression.as_ref(), Expr::If { .. })
-                    }
-                })
-        }
-        _ => false,
-    }
 }

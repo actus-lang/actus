@@ -1,6 +1,7 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use super::super::{BackendBlock, BackendBlockId, BackendParameter};
+use super::dominators::DominatorTree;
 use super::{BackendContractError, BackendInstruction, BackendValueId};
 
 #[derive(Clone, Copy, Debug)]
@@ -15,7 +16,7 @@ pub(super) fn validate_cleanup_value_dominance(
     blocks: &[BackendBlock],
 ) -> Result<(), BackendContractError> {
     let definitions = collect_value_definitions(entry, parameters, blocks);
-    let dominators = calculate_dominators(entry, blocks);
+    let dominators = DominatorTree::of(entry, blocks);
     for block in blocks {
         for (instruction, operation) in block.instructions.iter().enumerate() {
             let Some(operand) = operation.cleanup_operand() else {
@@ -26,10 +27,7 @@ pub(super) fn validate_cleanup_value_dominance(
             };
             let valid = definition.block == block.id
                 && (definition.instruction == usize::MAX || definition.instruction < instruction)
-                || definition.block != block.id
-                    && dominators
-                        .get(&block.id)
-                        .is_some_and(|blocks| blocks.contains(&definition.block));
+                || definition.block != block.id && dominators.dominates(definition.block, block.id);
             if !valid {
                 return Err(BackendContractError::InvalidCleanupOperand);
             }
@@ -100,51 +98,6 @@ fn instruction_result(instruction: &BackendInstruction) -> Option<BackendValueId
         | BackendInstruction::DynamicCall { result, .. } => *result,
         _ => None,
     }
-}
-
-fn calculate_dominators(
-    entry: BackendBlockId,
-    blocks: &[BackendBlock],
-) -> BTreeMap<BackendBlockId, BTreeSet<BackendBlockId>> {
-    let ids = blocks.iter().map(|block| block.id).collect::<BTreeSet<_>>();
-    let mut predecessors =
-        blocks.iter().map(|block| (block.id, BTreeSet::new())).collect::<BTreeMap<_, _>>();
-    for block in blocks {
-        for target in block_targets(block) {
-            if ids.contains(&target) {
-                predecessors.entry(target).or_default().insert(block.id);
-            }
-        }
-    }
-    let mut dominators = ids
-        .iter()
-        .map(|id| (*id, if *id == entry { BTreeSet::from([*id]) } else { ids.clone() }))
-        .collect::<BTreeMap<_, _>>();
-    loop {
-        let mut changed = false;
-        for id in ids.iter().filter(|id| **id != entry) {
-            let Some(preds) = predecessors.get(id) else { continue };
-            let Some(first) = preds.iter().next() else { continue };
-            let mut next = dominators[first].clone();
-            for predecessor in preds.iter().skip(1) {
-                next = next.intersection(&dominators[predecessor]).copied().collect();
-            }
-            next.insert(*id);
-            changed |= dominators[id] != next;
-            dominators.insert(*id, next);
-        }
-        if !changed {
-            return dominators;
-        }
-    }
-}
-
-fn block_targets(block: &BackendBlock) -> Vec<BackendBlockId> {
-    block.instructions.last().map_or_else(Vec::new, |instruction| match instruction {
-        BackendInstruction::Branch { then_block, else_block, .. } => vec![*then_block, *else_block],
-        BackendInstruction::Jump { target, .. } => vec![*target],
-        _ => Vec::new(),
-    })
 }
 
 #[cfg(test)]

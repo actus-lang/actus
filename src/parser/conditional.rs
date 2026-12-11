@@ -29,7 +29,7 @@ impl Parser {
         &mut self,
         allow_statement_conditionals: bool,
     ) -> Result<(Expr, crate::ast::Block, Option<IfBranch>, usize), ParseError> {
-        let condition = self.parse_expression()?;
+        let condition = self.parse_header_expression()?;
         let then_branch = if allow_statement_conditionals {
             self.parse_block_with_statement_conditionals(true)?
         } else {

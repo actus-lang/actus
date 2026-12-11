@@ -1,120 +1,60 @@
-//! The shapes that the hoisting pass looks at (ADR-0133): which expressions
-//! hold a conditional value that a select may not compute, which have an
-//! effect, which arguments may be bound, and the small rewrites of operands,
-//! places and logical operators that the pass applies.
+//! The shapes that the hoisting pass looks at (ADR-0133): which parts of an
+//! expression have to become steps of their own.
 
-use crate::ast::{Argument, BinaryOp, Block, Expr, IfBranch, Place, Role, Stmt};
+use crate::ast::{Expr, Place};
 use crate::codegen::select_safe::selects_safely;
 use crate::lexer::SourceSpan;
 
-pub(super) fn two(parts: Vec<Expr>) -> [Expr; 2] {
-    let mut parts = parts.into_iter();
-    [parts.next().expect("two operands"), parts.next().expect("two operands")]
-}
-
-pub(super) fn collect_indices<'a>(target: &'a Place, indices: &mut Vec<&'a Expr>) {
-    match target {
-        Place::Binding { .. } => {}
-        Place::Field { object, .. } => collect_indices(object, indices),
-        Place::Index { target, index, .. } => {
-            collect_indices(target, indices);
-            indices.push(index);
-        }
-    }
-}
-
-/// `target` with its index expressions replaced by `values`, in the order
-/// `collect_indices` found them.
-pub(super) fn replace_indices(target: &Place, values: &mut impl Iterator<Item = Expr>) -> Place {
-    match target {
-        Place::Binding { .. } => target.clone(),
-        Place::Field { object, field, span } => Place::Field {
-            object: Box::new(replace_indices(object, values)),
-            field: field.clone(),
-            span: *span,
-        },
-        Place::Index { target, span, .. } => {
-            let inner = replace_indices(target, values);
-            let index = values.next().expect("one value per index");
-            Place::Index { target: Box::new(inner), index: Box::new(index), span: *span }
-        }
-    }
-}
-
-/// Whether a conditional value that a select may not compute, or any `case`,
-/// is evaluated as part of `expression`; a conditional inside a branch is
-/// handled where the branch is.
-pub(super) fn needs_hoist(expression: &Expr) -> bool {
+/// Whether `expression` holds a part that has to become a step of its own: a
+/// conditional value that a select may not compute, any `case`, an `&&` or an
+/// `||` whose right operand may not be evaluated on both paths, or a part that
+/// lends what a part before it names. A part inside a branch of a conditional
+/// is handled where the branch is.
+pub(super) fn needs_step(expression: &Expr) -> bool {
     match expression {
         Expr::Case { .. } => true,
-        Expr::If { condition, .. } => !selects_safely(expression) || needs_hoist(condition),
-        Expr::Binary { left, right, .. } | Expr::Index { target: left, index: right, .. } => {
-            needs_hoist(left) || needs_hoist(right)
+        Expr::If { condition, .. } => !selects_safely(expression) || needs_step(condition),
+        Expr::Binary { left, operator, right, .. } if operator.is_logical() => {
+            needs_step(left) || !right.is_harmless_value()
         }
-        Expr::Grouping { expression, .. }
-        | Expr::Unary { expression, .. }
-        | Expr::Cast { expression, .. }
-        | Expr::Borrow { expression, .. }
-        | Expr::BufferLiteral { length: expression, .. }
-        | Expr::FieldAccess { object: expression, .. } => needs_hoist(expression),
-        Expr::Call { arguments, .. } | Expr::Constructor { arguments, .. } => {
-            arguments.iter().any(|argument| needs_hoist(&argument.expression))
+        _ => {
+            lends_named_participant(expression)
+                || expression.evaluated_parts().into_iter().any(needs_step)
         }
-        Expr::StructLit { fields, .. } => fields.iter().any(|field| needs_hoist(&field.value)),
-        _ => false,
     }
 }
 
-/// Whether evaluating `expression` can have an effect, read a binding that a
-/// branch writes or trap: everything but a literal, a binding read, a struct
-/// literal or a borrow.
-pub(super) fn is_effectful(expression: &Expr) -> bool {
-    matches!(
-        expression,
-        Expr::Call { .. }
-            | Expr::Constructor { .. }
-            | Expr::Binary { .. }
-            | Expr::Unary { .. }
-            | Expr::Cast { .. }
-            | Expr::Index { .. }
-            | Expr::FieldAccess { .. }
-            | Expr::If { .. }
-            | Expr::Case { .. }
-    )
-}
-
-/// An argument that may be bound to a temporary: a value, not a place that
-/// the call borrows, lends or moves out of a binding.
-pub(super) fn argument_is_bindable(argument: &Argument) -> bool {
-    match &argument.role {
-        None => true,
-        Some(Role::Erg | Role::Dat) => {
-            matches!(argument.expression, Expr::Call { .. } | Expr::Constructor { .. })
-        }
-        Some(Role::Abs | Role::Ins) => false,
-    }
-}
-
-/// `left && right` as `if left { right } else { false }`, and `left || right`
-/// as `if left { true } else { right }`.
-pub(super) fn logical_as_if(
-    left: &Expr,
-    operator: BinaryOp,
-    right: &Expr,
-    span: SourceSpan,
-) -> Expr {
-    let (then_value, else_value) = match operator {
-        BinaryOp::LogicalAnd => (right.clone(), Expr::BoolLiteral { value: false, span }),
-        _ => (Expr::BoolLiteral { value: true, span }, right.clone()),
+/// Whether a part of `expression` lends, or takes over, a participant that a
+/// part before it names: an argument with a role, or the place an index
+/// reads. A box is the address of its block, so the block that the earlier
+/// part names may end while the later one acts.
+/// REQ-CG-0039
+fn lends_named_participant(expression: &Expr) -> bool {
+    let named: Vec<(&Expr, bool)> = match expression {
+        Expr::Call { arguments, .. } => arguments
+            .iter()
+            .map(|argument| (&argument.expression, argument.role.is_some()))
+            .collect(),
+        Expr::Index { target, index, .. } => vec![(target, true), (index, false)],
+        _ => return false,
     };
-    let branch =
-        |expression| Block { statements: vec![Stmt::Expression { expression, span }], span };
-    Expr::If {
-        condition: Box::new(left.clone()),
-        then_branch: branch(then_value),
-        else_branch: Some(IfBranch::Block(branch(else_value))),
-        span,
-    }
+    named.iter().enumerate().any(|(index, (part, names))| {
+        let Some(root) = part.place_root().filter(|_| *names) else { return false };
+        named[index + 1..].iter().any(|(later, _)| changes_by_acting(later, root))
+    })
+}
+
+/// Whether `part` is more than the place `root` and evaluating it changes
+/// `root`.
+fn changes_by_acting(part: &Expr, root: &str) -> bool {
+    part.place_root().is_none() && part.changed_bindings().contains(root)
+}
+
+/// Whether evaluating `value` changes the participant that the assigned
+/// `target` is a part of.
+/// REQ-CG-0039
+pub(super) fn lends_named_part(target: &Place, value: &Expr) -> bool {
+    !matches!(target, Place::Binding { .. }) && value.changed_bindings().contains(target.root())
 }
 
 pub(super) fn expression_span(expression: &Expr) -> SourceSpan {

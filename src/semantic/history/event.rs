@@ -53,6 +53,8 @@ pub enum OwnershipCause {
     FieldAssignment { field: String },
     /// The subject of a `case dat`.
     CaseSubject,
+    /// The operand of a `?`, whose payload the action takes.
+    Try,
     /// A `return` of the binding.
     Return,
     /// The binding is the value of a block, an `if` branch or a `case` arm.

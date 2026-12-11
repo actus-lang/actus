@@ -126,9 +126,12 @@ fn lower_named_enum_payload(
         .payload
         .ok_or_else(|| unsupported(span, "named enum payload has no neutral layout"))?;
     let mut lowered_fields = Vec::new();
-    for field in fields {
-        let argument = field_argument(&field.name, arguments)
-            .ok_or_else(|| unsupported(span, "named enum payload argument is unavailable"))?;
+    // The values are made in the order in which the arguments are written.
+    for (index, argument) in arguments.iter().enumerate() {
+        let field = fields
+            .iter()
+            .find(|field| argument.fills_payload(index, &field.name))
+            .ok_or_else(|| unsupported(span, "named enum payload field is unavailable"))?;
         let value = provider.lower_expression(&argument.expression, instructions)?;
         let ty = provider
             .backend_value_type(&field.ty)
@@ -168,16 +171,4 @@ fn construct_named_payload(
     }
     provider.remember_heap_owned_aggregate(result, payload_layout);
     result
-}
-
-fn field_argument<'a>(
-    field: &str,
-    arguments: &'a [crate::ast::Argument],
-) -> Option<&'a crate::ast::Argument> {
-    field
-        .parse::<usize>()
-        .ok()
-        .and_then(|index| arguments.get(index))
-        .filter(|argument| argument.name.is_none())
-        .or_else(|| arguments.iter().find(|argument| argument.name.as_deref() == Some(field)))
 }

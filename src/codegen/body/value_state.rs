@@ -1,9 +1,9 @@
-//! The scalar state that the branches of an `if` value leave behind
+//! The state that the branches of an `if` value leave behind
 //! (ADR-0133, REQ-CG-0010, bug #146).
 //!
-//! The scalars of a body are values of the backend contract that a name is
-//! bound to, so a branch that assigns, adds to or lends a scalar declared
-//! outside it binds the name to a new value inside that branch only. The
+//! A name of a body is bound to a value of the backend contract, so a branch
+//! that assigns a participant declared outside it, or adds to or lends a
+//! scalar, binds the name to a new value inside that branch only. The
 //! merge block of the `if` value takes one parameter for each such name and
 //! every arm hands it the value it left, which makes the state after the
 //! conditional the state of the branch that was taken, as it is after an `if`
@@ -27,10 +27,10 @@ use crate::lexer::SourceSpan;
 pub(super) type ArmState = Vec<BackendValueId>;
 
 impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
-    /// The scalars declared outside the `if` value that one of its branches
-    /// assigns, adds to or lends as `ins`, in name order. The branches of an
-    /// `else if` chain are all searched.
-    /// REQ-CG-0010: these are the names the merge block carries.
+    /// The participants declared outside the `if` value that one of its
+    /// branches assigns, and the scalars that one lends as `ins`, in
+    /// name order. The branches of an `else if` chain are all searched.
+    /// REQ-CG-0010, BUG-0276: these are the names the merge block carries.
     pub(super) fn if_value_carried(
         &self,
         then_branch: &Block,
@@ -38,9 +38,18 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
     ) -> Vec<CarriedBinding> {
         let mut names = Vec::new();
         collect_assignment_names(then_branch, &mut names);
-        collect_ins_argument_names(then_branch, &mut names);
         collect_else_assignment_names(else_branch, &mut names);
-        collect_else_ins_argument_names(else_branch, &mut names);
+        let mut lent = Vec::new();
+        collect_ins_argument_names(then_branch, &mut lent);
+        collect_else_ins_argument_names(else_branch, &mut lent);
+        names.extend(self.scalar_names(lent));
+        self.carried_bindings(names)
+    }
+
+    /// The bindings of `names` that are declared outside the branches, in name
+    /// order, with the values they have before the branches.
+    /// REQ-CG-0010
+    pub(super) fn carried_bindings(&self, mut names: Vec<String>) -> Vec<CarriedBinding> {
         names.sort();
         names.dedup();
         names
@@ -48,7 +57,7 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
             .filter_map(|name| {
                 let value = self.provider.binding_value(&name)?;
                 let ty = self.provider.value_type(value)?;
-                is_scalar_type(ty).then(|| CarriedBinding {
+                Some(CarriedBinding {
                     name,
                     value,
                     ty,
@@ -85,7 +94,7 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
     }
 
     /// Binds every carried name to `values`.
-    fn rebind_carried_scalars(&mut self, carried: &[CarriedBinding], values: &[BackendValueId]) {
+    fn rebind_carried(&mut self, carried: &[CarriedBinding], values: &[BackendValueId]) {
         for (binding, value) in carried.iter().zip(values) {
             self.provider.set_binding_value(&binding.name, *value);
         }
@@ -104,7 +113,7 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
         let entry = self.carried_values(carried);
         let lowered = lower(self);
         let state = self.carried_values(carried);
-        self.rebind_carried_scalars(carried, &entry);
+        self.rebind_carried(carried, &entry);
         Ok((lowered?, state))
     }
 
@@ -121,7 +130,7 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
             .iter()
             .map(|binding| {
                 let value = self.provider.allocate_value(binding.ty);
-                self.provider.set_binding_value(&binding.name, value);
+                self.bind_carried_value(binding, value);
                 BackendBlockParameter { value, ty: binding.ty, span }
             })
             .collect()

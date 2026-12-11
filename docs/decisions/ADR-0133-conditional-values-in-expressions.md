@@ -249,3 +249,167 @@ now matches every subject wherever it stands, and its guard decides whether
 the arm is taken (REQ-PARSE-0001, REQ-OWN-0012), for an integer, an enum with
 or without payloads, an `Option` and a `Result` subject alike. Newly built:
 these programs, which `check` already accepted. No language rule changes.
+
+## 2026-12-10: an owner that a branch of an `if` value replaces (bug #276)
+
+`erg v = if full { page = blank(); 1 } else { 2 };` passed `check` and stopped
+code generation on both back ends. The branch that replaces `page` leaves it
+active with the new value, the other branch leaves it active with the old one,
+and after the conditional `page` is what the taken branch left (REQ-CG-0010).
+Only the scalars that a branch writes were carried out of the branches; a
+struct, an array, an enum and a `Buffer` now are too, as they were out of an
+`if` statement and a `case`. Newly built: these programs. No language rule
+changes.
+
+## 2026-12-10: a read of a conditional value belongs to its arms
+
+```actus
+println(int: (case k { 1 => p, _ => q(), }).count);
+```
+
+The read is one action. It takes part with the value of the arm that is taken:
+on the first path it observes the owner `p`, on the second it reads a value
+that `q` has just made. The analysis saw one value instead, the value of the
+whole `case`, which nothing holds, and released it after the read: `p` was
+released there and again by its own owner. Where code generation bound the
+conditional first, the same expression moved `p` and was rejected with
+`E1061`. One expression had two meanings, by where it stood.
+
+[REQ-CG-0036] A read of a conditional value by a path of fields and elements
+belongs to the arms of the conditional: `(case k { 1 => p, _ => q(), }).count` is
+`case k { 1 => p.count, _ => q().count, }`, for an `if`, for a nested
+conditional and for an arm that is a block, whose last expression is read
+before the owners of the block end. Each arm then follows the rules of a read
+of what the arm names or makes: the read of a scalar only observes an owner, a
+field that is taken moves out of its owner, and a value that the arm makes is a
+temporary of the arm (REQ-CLEAN-0040, REQ-CLEAN-0090).
+
+The expression is written that way before the analysis, so no later phase sees
+a read of a conditional. Only the path is written once for each arm: a path
+neither acts nor declares a name.
+
+A participant of an action is not read but takes part in it, so it is chosen
+before the action: `abs v = ref if c { p } else { q };`, then
+`tell(s: abs v)`. A conditional in the place of an argument or of the receiver
+of a role method stays `E1061` or `E1016`, unless its arms make the value.
+
+Newly accepted: a read of a scalar through a conditional whose arms name
+owners, wherever it stands (`erg z = 1 + (case k { 1 => p, _ => q, }).count;`
+was `E1061`). Newly rejected:
+a field that is taken out of the owner that one arm names
+(`(case k { 1 => p, _ => q, }).t` is `E1061`, and `E1010` when `p` is only
+observed); both freed the value twice.
+
+## 2026-12-10: a call hands each argument to the parameter its label names
+
+`digits(b: 1, a: 2)` handed 1 to `a`: the analysis matches an argument to the
+parameter of its label, and code generation passed the arguments in the order
+they were written.
+
+[REQ-CG-0037] The arguments of a call are evaluated in the order they are
+written, and each is handed to the parameter that its label names.
+
+## 2026-12-10: every part is evaluated once, in the order it is written
+
+`c + bump(x: ins c)? * 10` was 66 and must be 61: `c` is 1 where it is written,
+and `bump` adds 5 to it afterwards. A part that has to run before its statement,
+a conditional value or a `?`, was moved in front of it, and a part written
+before it was bound first only when it looked as if it had an effect. The read
+of a scalar, a field, an index of an assigned element and a literal inside a
+literal did not, and what followed changed them. An `&&` or an `||` in an
+argument, an assignment or an operand evaluated both operands. The subject of a
+`case` was evaluated once for each arm.
+
+A scalar is a value (ADR-0126): the action reads it where it is written. A
+participant is not read there. Its place is named, and the participant takes
+part, in the role that the place is named with, when the action acts.
+
+[REQ-CG-0038] Every part of a statement is evaluated once, in the order it is
+written, whether the part beside it is a plain value, a conditional value, a
+`?` or both: the operands of an operator, the arguments of a call, the fields
+of a literal, the payload of a constructor, the base and the index of an
+element, the indexes of an assigned place and the value that it takes, the
+bounds of a `for` and the subject of a `case`. A compound assignment reads its
+target before it evaluates its value. What is written before a part that runs
+in a step of its own is settled before that step: a value is held, and a place
+that the step does not change is read where it stands.
+
+[REQ-CG-0039] An action takes the participants that its arguments name when it
+acts, after every part of the statement was evaluated, and an assignment takes
+its place then: `look(p: abs p, n: poke(p: ins p))` observes what `poke` left,
+and `two(p: dat p, n: poke(p: ins p))` hands that value over. A part that
+borrows or replaces a participant that an earlier part names is therefore a
+step of its own. The place may be the contents of a box, whose block the
+earlier part must not keep.
+
+[REQ-CG-0040] The right operand of `&&` and `||` is an alternative, like the
+arm of an `if`: it is evaluated only when the left operand does not decide, in
+every position.
+
+What an earlier part means when a later one changes its participant, and what
+the analysis says about it today:
+
+| written first | changed by a later part | |
+| --- | --- | --- |
+| a scalar, also as `abs c` | `ins c`, or assigned in an arm | read before the change |
+| an argument `abs p` or `dat p` | `ins p` | the action sees the changed `p` |
+| an argument `ins p` | `ins p` | `E1065` |
+| an argument `dat p` | any use of `p` | accepted before the action, `E1005` after it |
+| a field or a payload that takes `p` over | any use of `p` | `E1005`, with or without a `?` in a later field |
+| a field that observes `p` | `ins p` | `E1016` or `E1035` |
+| an `enum` without payloads, as `abs m` | `ins m` | read before the change, because it is passed as one word |
+
+No program changes its check result. The order of evaluation of the programs
+above changes to the one written.
+
+## 2026-12-10: the state that a condition leaves
+
+`if bump(x: ins x) > 100 { x = 0; }` left `x` as it was before the condition:
+the branches started from the state that the participants had before the
+condition was evaluated, not from the one that it left. So did the arms of a
+`case` whose subject lends a participant. The right operand of an `&&` in a
+condition that lends a scalar did not build, and neither did an `else if` chain
+whose branches assign different participants
+(`if a { y = 1; } else if b { x = 2; }`). What a conditional value inside an
+expression of a loop assigned was lost at the end of the iteration. All follow
+from REQ-CG-0010, which now holds there as well. Newly built and newly right:
+these programs. `check` is unchanged.
+
+## 2026-12-10: a literal takes what it names where it is written
+
+`S { a: p, n: load(x: abs p) }` is `E1005`: the field `a` takes `p`, and
+nothing is there for the next field to observe. The same literal with
+`load(x: abs p)?` was accepted, because the `?` became a step before the
+literal and the field stayed behind it. The sibling that has a `?` says nothing
+about the field.
+
+- [REQ-OWN-0094] A field of a literal and a payload of a constructor take the
+  owner that they name where they are written, whatever is written after them
+  and whether it has a `?`.
+
+Newly rejected: such a literal, or such a constructor, with a `?` in a later
+part that uses the owner.
+
+## 2026-12-10: the statements and the paths of an arm
+
+- [REQ-PARSE-0007] An `if` at the start of a statement in an arm of a value is
+  the value of the arm, or begins it, when the arm ends with it. Any other one
+  is a statement, as it is in the body of a verb:
+  `if c { if d { x = 1; } x + 1 } else { 2 }`. It was a syntax error, `E0003`.
+- An arm is lowered as a block, so a `?` may stand in a conditional, a loop or
+  an `if` statement inside it (REQ-TYPE-0010), and in the length of a buffer.
+- An `else if` without a last `else`, or with an arm that does not leave, does
+  not leave (REQ-OWN-0013). `if a { } else if b { return; } else { drop(p); }`
+  was accepted because the whole `else` was taken to leave: `p` was released
+  twice on its last path. The same chain with a move in its first branch leaked
+  on another. Both are `E1061`, as the same `if` in an `else` block is.
+- `erg x = if c { return 1; } else { return 2; };` hands `x` nothing, so
+  nothing is released. It passed `check` and did not build.
+- The index of an assigned element is a part of the statement like any other
+  (REQ-CG-0038), so a `?` in it leaves before the place changes:
+  `a[load(n: 1)? + 1] = load(n: 2)?`. It was `E1016` when the value held no
+  `?`, and an index that only contains its `?` beside one that does passed
+  `check` and did not build.
+
+Newly accepted are all of them but the third; newly rejected are
+chains whose paths leave an owner in two states.

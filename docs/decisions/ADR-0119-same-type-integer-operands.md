@@ -104,3 +104,15 @@ generated arithmetic has the type that semantic analysis reports.
   reports `E1140`, like a compound assignment to a binding.
 - `E1140` is documented in `docs/language/diagnostics.md`. The operator
   reference and the user guide describe the rule.
+
+## 2026-12-10: a literal in the subject of a `case`
+
+`case 3000000000 { .. }` was accepted: a literal was checked against its type
+where a place, a parameter, an operand or a field gave it one, and the subject
+of a `case` gives none.
+
+[REQ-TYPE-0035] An integer literal fits its type wherever it stands. One that
+has no suffix and takes no type from its place is an `Int`; the subject of a
+`case` is such a place. Another value is `E1068`.
+
+Newly rejected: such a subject.

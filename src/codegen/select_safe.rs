@@ -2,37 +2,28 @@
 //!
 //! A select computes both branch values before it chooses one. That is only
 //! harmless when neither branch has a statement and every branch value is a
-//! literal or the read of a binding: nothing the untaken branch holds can
-//! read, index, divide, add, call, print or trap. Every other conditional
-//! value is lowered with branches, so that only the taken branch acts.
+//! integer or `Bool` literal, or a comparison of literals and the reads of
+//! bindings: nothing the untaken branch holds can index, divide, add, call,
+//! print or trap. Every other conditional value is lowered with branches, so
+//! that only the taken branch acts; the value of a binding may be one that no
+//! select can hold.
 
-use crate::ast::{Block, Expr, IfBranch, Stmt, UnaryOp};
-
-/// Whether `expression` is a literal or the read of a binding, evaluated
-/// without any effect or trap.
-pub(super) fn is_harmless_value(expression: &Expr) -> bool {
-    match expression {
-        Expr::Identifier { .. }
-        | Expr::Integer { .. }
-        | Expr::BoolLiteral { .. }
-        | Expr::FloatLiteral { .. }
-        | Expr::StringLiteral { .. } => true,
-        Expr::Grouping { expression, .. } => is_harmless_value(expression),
-        Expr::Unary { operator: UnaryOp::Negate, expression, .. } => {
-            matches!(expression.as_ref(), Expr::Integer { .. } | Expr::FloatLiteral { .. })
-        }
-        Expr::Unary { operator: UnaryOp::LogicalNot, expression, .. } => {
-            is_harmless_value(expression)
-        }
-        _ => false,
-    }
-}
+use crate::ast::{Block, Expr, IfBranch, Stmt};
 
 /// The only value of a branch that is exactly one expression statement.
 fn single_value(block: &Block) -> Option<&Expr> {
     match block.statements.as_slice() {
         [Stmt::Expression { expression, .. }] => Some(expression),
         _ => None,
+    }
+}
+
+/// Whether a select can hold `value`: a harmless integer or `Bool`.
+fn is_selectable(value: &Expr) -> bool {
+    match value {
+        Expr::Identifier { .. } | Expr::FloatLiteral { .. } | Expr::StringLiteral { .. } => false,
+        Expr::Grouping { expression, .. } => is_selectable(expression),
+        _ => value.is_harmless_value(),
     }
 }
 
@@ -46,5 +37,5 @@ pub(super) fn selects_safely(expression: &Expr) -> bool {
     };
     [then_branch, else_block]
         .into_iter()
-        .all(|block| single_value(block).is_some_and(is_harmless_value))
+        .all(|block| single_value(block).is_some_and(is_selectable))
 }

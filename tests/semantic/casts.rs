@@ -59,7 +59,7 @@ fn constant_cast_overflow_renders_a_diagnostic_at_the_literal() {
         ("verb main() { erg a: u8 = 300 as u8; }", "300", "u8", "300"),
         ("verb main() { erg a: u8 = 256 as u8; }", "256", "u8", "256"),
         ("verb main() { erg a: i8 = 200 as i8; }", "200", "i8", "200"),
-        ("verb main() { erg a: u16 = (-5) as u16; }", "-5", "u16", "(-5)"),
+        ("verb main() { erg a: u16 = (-5) as u16; }", "-5", "u16", "-5"),
         ("verb main() { erg a: Int = 3000000000 as Int; }", "3000000000", "Int", "3000000000"),
         ("verb main() { print(int: (300 as u8) as Int); }", "300", "u8", "300"),
         ("verb main() { erg a: u8 = -1 as u8; }", "-1", "u8", "-1"),

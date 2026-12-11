@@ -2,10 +2,10 @@ use super::super::{
     BackendBlock, BackendBlockId, BackendContractError, BackendEdgeArgument, BackendFailure,
     BackendInstruction, BackendIntegerBinaryOp, BackendValueId, SymbolIdentity,
 };
-use super::contract::{statement_span, terminates, unsupported, unsupported_name};
+use super::contract::{statement_span, unsupported, unsupported_name};
 use super::provider::{BackendBodyProvider, BackendExpressionProvider};
 use super::statements::lower_expression_statement;
-use crate::ast::{Block, CompoundAssignmentOp, Expr, Place, Stmt, VerbDecl};
+use crate::ast::{CompoundAssignmentOp, Expr, Place, Stmt, VerbDecl};
 use crate::lexer::SourceSpan;
 use crate::semantic::LoopExitKind;
 use std::collections::BTreeMap;
@@ -41,37 +41,27 @@ pub fn lower_verb_body_with_expressions(
     Ok(order_blocks(lowering.blocks, entry))
 }
 
+/// The blocks from the entry on, each before its successors that no earlier
+/// block leads to; the blocks that no path reaches come last.
 fn order_blocks(blocks: Vec<BackendBlock>, entry: BackendBlockId) -> Vec<BackendBlock> {
-    fn visit(
-        id: BackendBlockId,
-        blocks: &[BackendBlock],
-        visited: &mut std::collections::BTreeSet<BackendBlockId>,
-        order: &mut Vec<BackendBlockId>,
-    ) {
-        if !visited.insert(id) {
-            return;
-        }
-        order.push(id);
-        let Some(block) = blocks.iter().find(|block| block.id == id) else { return };
-        let successors = match block.instructions.last() {
-            Some(BackendInstruction::Branch { then_block, else_block, .. }) => {
-                vec![*then_block, *else_block]
+    let ids = blocks.iter().map(|block| block.id).collect::<Vec<_>>();
+    let mut waiting = blocks.into_iter().map(|block| (block.id, block)).collect::<BTreeMap<_, _>>();
+    let mut ordered = Vec::with_capacity(ids.len());
+    for start in std::iter::once(entry).chain(ids) {
+        let mut next = vec![start];
+        while let Some(id) = next.pop() {
+            let Some(block) = waiting.remove(&id) else { continue };
+            match block.instructions.last() {
+                Some(BackendInstruction::Branch { then_block, else_block, .. }) => {
+                    next.extend([*else_block, *then_block]);
+                }
+                Some(BackendInstruction::Jump { target, .. }) => next.push(*target),
+                _ => {}
             }
-            Some(BackendInstruction::Jump { target, .. }) => vec![*target],
-            _ => Vec::new(),
-        };
-        for successor in successors {
-            visit(successor, blocks, visited, order);
+            ordered.push(block);
         }
     }
-
-    let mut visited = std::collections::BTreeSet::new();
-    let mut ids = Vec::with_capacity(blocks.len());
-    visit(entry, &blocks, &mut visited, &mut ids);
-    for block in &blocks {
-        visit(block.id, &blocks, &mut visited, &mut ids);
-    }
-    ids.into_iter().filter_map(|id| blocks.iter().find(|block| block.id == id).cloned()).collect()
+    ordered
 }
 
 pub(in crate::codegen) struct BodyLowering<'a, P> {
@@ -147,115 +137,6 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
     pub(super) fn restore_loop_bindings(&mut self, bindings: Vec<(String, BackendValueId)>) {
         for (name, value) in bindings {
             self.provider.set_binding_value(&name, value);
-        }
-    }
-
-    pub(in crate::codegen) fn lower_block(
-        &mut self,
-        id: BackendBlockId,
-        block: &Block,
-        fallthrough: Option<BackendBlockId>,
-    ) -> Result<BackendBlock, BackendContractError> {
-        self.provider.enter_scope(block.span);
-        self.open_scopes.push((block.span, fallthrough));
-        let result = self.lower_block_in_scope(id, block, fallthrough);
-        self.open_scopes.pop();
-        self.provider.exit_scope_without_cleanup()?;
-        result
-    }
-
-    /// REQ-CLEAN-0076: records the value of each binding when the block is entered, for its cleanup.
-    pub(super) fn lower_block_in_scope(
-        &mut self,
-        id: BackendBlockId,
-        block: &Block,
-        fallthrough: Option<BackendBlockId>,
-    ) -> Result<BackendBlock, BackendContractError> {
-        self.block_bindings.insert(id, self.provider.snapshot_bindings());
-        let normalized = super::case::nested::normalize_block(block);
-        let block = &normalized;
-        let mut instructions = Vec::new();
-        for (index, statement) in block.statements.iter().enumerate() {
-            if is_case_condition(statement) {
-                return self.lower_case_condition_statement(
-                    id,
-                    block,
-                    index,
-                    statement,
-                    fallthrough,
-                );
-            }
-            if is_try_statement(statement) {
-                return self.lower_try_statement(
-                    id,
-                    block,
-                    index,
-                    statement,
-                    fallthrough,
-                    instructions,
-                );
-            }
-            if is_structured_statement(statement)
-                && let Some(result) = self.lower_structured_statement(
-                    id,
-                    block,
-                    index,
-                    statement,
-                    fallthrough,
-                    std::mem::take(&mut instructions),
-                )?
-            {
-                return Ok(result);
-            }
-            self.lower_statement(statement, &mut instructions)?;
-            self.own_reassigned_owner(&block.statements, index, &mut instructions);
-            if terminates(instructions.last()) {
-                break;
-            }
-        }
-        Ok(self.finish_block(id, block.span, fallthrough, instructions))
-    }
-
-    fn finish_block(
-        &mut self,
-        id: BackendBlockId,
-        span: SourceSpan,
-        fallthrough: Option<BackendBlockId>,
-        mut instructions: Vec<BackendInstruction>,
-    ) -> BackendBlock {
-        if !terminates(instructions.last())
-            && let Some(target) = fallthrough
-        {
-            self.emit_fallthrough_cleanup(Some(target), &mut instructions);
-            self.block_exit_bindings.insert(id, self.provider.snapshot_bindings());
-            instructions.push(BackendInstruction::Jump { target, arguments: Vec::new(), span });
-        } else if !terminates(instructions.last()) && self.implicit_unit_return {
-            self.emit_fallthrough_cleanup(None, &mut instructions);
-            self.provider.append_parameter_writebacks(&mut instructions);
-            instructions.push(BackendInstruction::Return { value: None, span });
-        }
-        BackendBlock { parameters: Vec::new(), id, instructions }
-    }
-
-    /// Ends every open scope that a fallthrough to `target` leaves, innermost
-    /// first: the scopes lowered with that fallthrough. A scope that the
-    /// lowering opened twice under one span ends once.
-    pub(super) fn emit_fallthrough_cleanup(
-        &mut self,
-        target: Option<BackendBlockId>,
-        instructions: &mut Vec<BackendInstruction>,
-    ) {
-        let mut ended = Vec::new();
-        for (span, scope_target) in self.open_scopes.iter().rev() {
-            if *scope_target != target {
-                break;
-            }
-            if !ended.contains(span) {
-                ended.push(*span);
-            }
-        }
-        for span in ended {
-            self.provider.emit_scope_end(span, instructions);
         }
     }
 
@@ -418,35 +299,4 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
             self.provider.lower_integer_binary(operation, current, value, span, instructions)?;
         self.provider.assign_owner(name, result, span, instructions)
     }
-}
-
-pub(super) fn is_structured_statement(statement: &Stmt) -> bool {
-    matches!(
-        statement,
-        Stmt::Loop(_)
-            | Stmt::ForRange { .. }
-            | Stmt::ForArray { .. }
-            | Stmt::Block(_)
-            | Stmt::If { .. }
-            | Stmt::OwnerDecl { initializer: Expr::If { .. }, .. }
-            | Stmt::Return { value: Some(Expr::If { .. }), .. }
-            | Stmt::Return { value: Some(Expr::Case { .. }), .. }
-            | Stmt::Expression { expression: Expr::Case { .. }, .. }
-            | Stmt::OwnerDecl { initializer: Expr::Case { .. }, .. }
-            | Stmt::Assignment { value: Expr::Case { .. }, .. }
-    )
-}
-
-pub(super) fn is_case_condition(statement: &Stmt) -> bool {
-    matches!(statement, Stmt::If { condition: Expr::Case { .. }, .. })
-}
-
-fn is_try_statement(statement: &Stmt) -> bool {
-    matches!(
-        statement,
-        Stmt::OwnerDecl { initializer: Expr::Try { .. }, .. }
-            | Stmt::Assignment { value: Expr::Try { .. }, .. }
-            | Stmt::Return { value: Some(Expr::Try { .. }), .. }
-            | Stmt::Expression { expression: Expr::Try { .. }, .. }
-    )
 }

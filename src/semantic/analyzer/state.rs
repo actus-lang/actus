@@ -2,6 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::ast::{BuiltinType, Capability, Effect, EnumDef, ReturnAccess, RoleDecl, StructDef};
 use crate::lexer::SourceSpan;
+use crate::semantic::OwnershipCause;
 
 use super::super::model::{Origin, SemanticModel};
 
@@ -109,6 +110,11 @@ pub(crate) struct Analyzer {
     pub(crate) field_arena_provenance: HashMap<(usize, String), usize>,
     pub(crate) expression_arena_provenance: HashMap<ExpressionCacheKey, usize>,
     pub(crate) next_arena_id: usize,
+    /// The generated locals: the bindings that the rewriting of a statement into steps declares.
+    pub(crate) generated_bindings: HashSet<usize>,
+    /// For each literal and constructor being analysed, the parts that it takes from generated
+    /// locals once all of its parts were evaluated (REQ-CLEAN-0091).
+    pub(crate) taken_parts: Vec<Vec<(crate::ast::Expr, SourceSpan, OwnershipCause)>>,
     /// Bindings that are parameters of the verb being analyzed.
     pub(crate) parameter_bindings: HashSet<usize>,
     pub(crate) generic_scopes: Vec<HashSet<String>>,

@@ -45,7 +45,9 @@ impl Analyzer {
             return Ok(());
         }
         if self.is_built_in_console_call(callee, arguments) {
-            return self.visit_intrinsic_call(callee, arguments, span).map(|_| ());
+            return self.with_used_values(|analyzer| {
+                analyzer.visit_intrinsic_call(callee, arguments, span).map(|_| ())
+            });
         }
         if crate::ast::is_flush_call(callee, arguments) {
             return self.reject_output_call_value(callee, span);
@@ -56,15 +58,35 @@ impl Analyzer {
         {
             return result;
         }
-        if let Some(result) = self.visit_explicit_intrinsic_form(callee, arguments, span) {
-            return result;
-        }
-        if let Some(result) =
-            self.visit_special_call(callee, arguments, resolved_type, generic_arguments, span)?
-        {
+        let intrinsic = self.with_used_values(|analyzer| {
+            match analyzer.visit_explicit_intrinsic_form(callee, arguments, span) {
+                Some(result) => Ok(Some(result)),
+                None => analyzer.visit_special_call(
+                    callee,
+                    arguments,
+                    resolved_type,
+                    generic_arguments,
+                    span,
+                ),
+            }
+        })?;
+        if let Some(result) = intrinsic {
             return result;
         }
         self.visit_regular_call(callee, arguments, resolved_type, generic_arguments, span)
+    }
+
+    /// Runs `visit`, the visit of an action of the language, whose arguments are used also when a
+    /// statement discards what the action gives.
+    /// REQ-TYPE-0019
+    fn with_used_values<T>(
+        &mut self,
+        visit: impl FnOnce(&mut Self) -> Result<T, SemanticError>,
+    ) -> Result<T, SemanticError> {
+        let discarded = std::mem::replace(&mut self.discarded_expression, false);
+        let result = visit(self);
+        self.discarded_expression = discarded;
+        result
     }
 
     /// Whether a console call (`print`, `eprint`, `println` or `eprintln`) is the

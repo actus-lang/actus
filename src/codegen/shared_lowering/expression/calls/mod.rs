@@ -7,4 +7,5 @@ mod print;
 mod resolution;
 mod runtime;
 
+pub(super) use arguments::parameter_is_scalar;
 pub(super) use lowering::{callee_for, lower_call, lower_unit_call};

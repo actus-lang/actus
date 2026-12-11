@@ -337,6 +337,9 @@ fn validate_aggregate_construct(
     fields: &[BackendAggregateField],
 ) -> Result<(), BackendContractError> {
     layout.validate()?;
+    // The order of the fields is the order in which their values were made.
+    let mut fields = fields.iter().collect::<Vec<_>>();
+    fields.sort_by_key(|field| field.offset);
     let mut previous_end = 0u32;
     for field in fields {
         field.layout.validate()?;

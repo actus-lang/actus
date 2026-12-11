@@ -94,6 +94,7 @@ pub(crate) struct VerbExits {
     revivals: Vec<SourceSpan>,
     places: Vec<(SourceSpan, PlaceRelease)>,
     temporaries: Vec<(SourceSpan, SourceSpan, PlaceRelease)>,
+    taken_fields: Vec<SourceSpan>,
 }
 
 impl VerbExits {
@@ -146,6 +147,11 @@ impl VerbExits {
         self.temporaries.iter().find(|(at, _, _)| *at == span).map(|(_, _, release)| release)
     }
 
+    /// Whether the expression at `span` takes an owner out of a temporary (REQ-CLEAN-0090).
+    pub(crate) fn takes_field(&self, span: SourceSpan) -> bool {
+        self.taken_fields.contains(&span)
+    }
+
     /// The temporaries released once the expression at `span` is evaluated,
     /// each with the span of the expression that produced it.
     pub(crate) fn temporaries_released_after(
@@ -195,6 +201,7 @@ impl CleanupSchedule {
                 places: resolver.places(&model.place_replacements[record.places.clone()])?,
                 temporaries: resolver
                     .temporaries(&model.temporary_releases[record.temporaries.clone()])?,
+                taken_fields: taken_fields(&model.temporary_releases[record.temporaries.clone()]),
             };
             verbs.push((record.name.clone(), record.span, exits));
         }
@@ -208,6 +215,12 @@ impl CleanupSchedule {
             .find(|(candidate, at, _)| candidate == name && *at == span)
             .map(|(_, _, exits)| exits)
     }
+}
+
+/// The reads that take an owner out of one of the `temporaries`.
+fn taken_fields(temporaries: &[TemporaryRelease]) -> Vec<SourceSpan> {
+    let taking = temporaries.iter().filter(|temporary| temporary.taken.is_some());
+    taking.map(|temporary| temporary.release_after).collect()
 }
 
 struct Resolver<'a, 'program> {
@@ -311,8 +324,9 @@ impl Resolver<'_, '_> {
     ) -> Result<Vec<(SourceSpan, SourceSpan, PlaceRelease)>, BackendContractError> {
         let mut releases = Vec::new();
         for temporary in temporaries {
-            let steps = self.layouts.release_steps(Some(&temporary.type_name), None, &[])?;
-            if steps.is_empty() {
+            let taken = temporary.taken.as_slice();
+            let steps = self.layouts.release_steps(Some(&temporary.type_name), None, taken)?;
+            if steps.is_empty() && taken.is_empty() {
                 continue;
             }
             let action = LoweredCleanupInstruction::DropBinding {
