@@ -378,7 +378,11 @@ pub(super) fn emit_steps_when(
         }
         let mut walk = super::release_path::ReleasePath::new(value, condition, span);
         walk.follow(provider, &step.path, instructions);
-        let (base, condition) = (walk.base(), walk.condition());
+        let (mut base, condition) = (walk.base(), walk.condition());
+        if matches!(&step.release, StepRelease::Bridge(one) if one.performance_symbol.is_some()) {
+            // A drop contract takes its receiver at its address.
+            base = super::calls::word_address(provider, base, span, instructions);
+        }
         let action = action.clone();
         instructions.push(match &step.release {
             StepRelease::Bridge(descriptor) => {

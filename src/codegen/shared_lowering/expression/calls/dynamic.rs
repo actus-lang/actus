@@ -50,6 +50,7 @@ pub(super) fn to_dynamic_object(
     let vtable = vtable_of(provider, &target, role).ok_or_else(|| {
         unsupported(span, format!("`{}` has no vtable for role `{role}`", target.name))
     })?;
+    let value = word_address(provider, value, span, instructions);
     let by_address = matches!(
         provider.value_type(value),
         Some(
@@ -78,6 +79,21 @@ pub(super) fn to_dynamic_object(
     });
     provider.remember_dynamic_object(result, role);
     Ok(result)
+}
+
+/// The address of `value`: a place in the frame that holds the value, when it is one word.
+pub(in crate::codegen::shared_lowering::expression) fn word_address(
+    provider: &mut SharedExpressionProvider<'_>,
+    value: BackendValueId,
+    span: SourceSpan,
+    instructions: &mut Vec<BackendInstruction>,
+) -> BackendValueId {
+    let Some(ty @ BackendValueType::Integer { .. }) = provider.value_type(value) else {
+        return value;
+    };
+    let result = provider.allocate_value(BackendValueType::Pointer);
+    instructions.push(BackendInstruction::ScalarLoanMaterialize { result, value, ty, span });
+    result
 }
 
 /// The vtable of `role` for a value of the type `target`. A box that does not

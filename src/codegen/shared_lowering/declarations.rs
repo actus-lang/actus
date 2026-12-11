@@ -373,11 +373,20 @@ pub(super) fn lower_external_signature(
 ) -> Result<BackendSignature, BackendContractError> {
     let symbol = SymbolIdentity::external_raw(&external.name)
         .map_err(|error| unsupported(external.span, error.to_string()))?;
-    let parameters = external
+    let mut parameters = external
         .params
         .iter()
         .map(|parameter| lower_parameter(parameter, layouts))
         .collect::<Result<Vec<_>, _>>()?;
+    if is_c_function(external) {
+        // A C function takes every enum that carries nothing as its number.
+        let observed = parameters.iter_mut().filter(|one| one.role == crate::ast::Role::Abs);
+        for parameter in observed {
+            if let BackendPassingMode::ExclusiveScalarLoan { .. } = parameter.passing {
+                parameter.passing = BackendPassingMode::Direct;
+            }
+        }
+    }
     let mut return_value = lower_return(external.return_type.as_ref(), layouts)?;
     // A C function that returns `-> abs Buffer` returns the handle itself; only a verb of an
     // Actus unit fills the header slot of its caller.

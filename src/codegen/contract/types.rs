@@ -405,6 +405,7 @@ fn validate_parameter(parameter: &BackendParameter) -> Result<(), BackendContrac
                 | BackendPassingMode::Indirect { .. }
                 | BackendPassingMode::Borrowed { .. }
                 | BackendPassingMode::RuntimeBridge { .. }
+                | BackendPassingMode::ExclusiveScalarLoan { .. }
         ),
         Role::Ins => {
             matches!(&parameter.passing, BackendPassingMode::ExclusiveLoan { .. })

@@ -35,7 +35,9 @@ pub(crate) struct VtableSpec {
 /// such as a buffer or a box.
 fn takes_one_address(receiver: &crate::codegen::BackendParameter) -> bool {
     match receiver.passing {
-        BackendPassingMode::Borrowed { .. } => true,
+        BackendPassingMode::Borrowed { .. } | BackendPassingMode::ExclusiveScalarLoan { .. } => {
+            true
+        }
         BackendPassingMode::Direct => receiver.ty == crate::codegen::BackendValueType::Pointer,
         _ => false,
     }

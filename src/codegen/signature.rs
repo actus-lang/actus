@@ -227,8 +227,22 @@ pub(crate) fn lower_parameter(
         });
     }
     let (ty, layout) = lower_type(&parameter.ty, layouts)?;
-    let passing = passing_for(parameter.role.clone(), ty, layout, parameter.span)?;
+    let passing = if is_word_receiver(parameter, layouts) {
+        BackendPassingMode::ExclusiveScalarLoan { ty }
+    } else {
+        passing_for(parameter.role.clone(), ty, layout, parameter.span)?
+    };
     Ok(BackendParameter { name: parameter.name.clone(), role: parameter.role.clone(), ty, passing })
+}
+
+/// Whether the parameter is the observed receiver of a method and an enum that carries nothing.
+/// Its value is one word, and a receiver is taken at its address, so that a dynamic object can
+/// stand for it.
+/// REQ-CG-0012
+fn is_word_receiver(parameter: &Param, layouts: &impl BackendLayoutProvider) -> bool {
+    parameter.name == "self"
+        && parameter.role == Role::Abs
+        && layouts.enum_layout_for(&parameter.ty).is_some_and(|layout| layout.payload.is_none())
 }
 
 /// How a verb hands its result to its caller.
