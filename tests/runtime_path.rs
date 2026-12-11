@@ -1,8 +1,8 @@
 use actus::runtime::{
-    ActusBuffer, ActusPath, ActusPathComponent, ActusPathComponents, PathErrorCode, PosixRoot,
-    WindowsRoot, actus_path_ascii_to_native, actus_path_components, actus_path_ends_with,
-    actus_path_extension, actus_path_file_name, actus_path_file_stem, actus_path_has_root,
-    actus_path_is_absolute, actus_path_is_relative, actus_path_next_component,
+    ActusBuffer, ActusOptionalPathComponent, ActusPath, ActusPathComponent, ActusPathComponents,
+    PathErrorCode, PosixRoot, WindowsRoot, actus_path_ascii_to_native, actus_path_components,
+    actus_path_ends_with, actus_path_extension, actus_path_file_name, actus_path_file_stem,
+    actus_path_has_root, actus_path_is_absolute, actus_path_is_relative, actus_path_next_component,
     actus_path_normalize, actus_path_parent, actus_path_starts_with, actus_path_validate_storage,
     actus_posix_is_separator, actus_posix_root_kind, actus_windows_is_separator,
     actus_windows_root_kind, components, extension, file_name, file_stem, posix_root,
@@ -121,6 +121,18 @@ fn component_iterator_is_borrowed_and_platform_aware() {
     assert_eq!(actus_windows_is_separator(92), 1);
 }
 
+/// A result slot that no C function has written.
+fn empty_slot() -> ActusOptionalPathComponent {
+    let component = ActusPathComponent { source: std::ptr::null(), offset: 0, length: 0 };
+    ActusOptionalPathComponent { tag: u32::MAX, component }
+}
+
+/// The offset and the length of the component that `slot` holds.
+fn found(slot: &ActusOptionalPathComponent) -> Option<(i32, i32)> {
+    assert!(slot.tag <= 1, "the slot is written");
+    (slot.tag == 1).then_some((slot.component.offset, slot.component.length))
+}
+
 #[test]
 fn c_abi_component_writers_use_caller_slots_and_source_offsets() {
     let (storage, mut buffer) = bytes_buffer(b"/usr/archive.tar.gz\0");
@@ -131,32 +143,27 @@ fn c_abi_component_writers_use_caller_slots_and_source_offsets() {
         capacity: storage.capacity() as i32,
         terminated: 1,
     };
-    let mut component = ActusPathComponent { source: std::ptr::null(), offset: 0, length: 0 };
-    assert!(std::ptr::eq(unsafe { actus_path_parent(&mut component, &path) }, &component));
-    assert_eq!((component.offset, component.length), (1, 3));
-    assert!(std::ptr::eq(component.source, &path));
-    assert!(std::ptr::eq(unsafe { actus_path_file_name(&mut component, &path) }, &component));
-    assert_eq!((component.offset, component.length), (5, 14));
-    assert!(std::ptr::eq(unsafe { actus_path_file_stem(&mut component, &path) }, &component));
-    assert_eq!((component.offset, component.length), (5, 11));
-    assert!(std::ptr::eq(unsafe { actus_path_extension(&mut component, &path) }, &component));
-    assert_eq!((component.offset, component.length), (17, 2));
+    let mut slot = empty_slot();
+    unsafe { actus_path_parent(&mut slot, &path) };
+    assert_eq!(found(&slot), Some((1, 3)));
+    assert!(std::ptr::eq(slot.component.source, &path));
+    unsafe { actus_path_file_name(&mut slot, &path) };
+    assert_eq!(found(&slot), Some((5, 14)));
+    unsafe { actus_path_file_stem(&mut slot, &path) };
+    assert_eq!(found(&slot), Some((5, 11)));
+    unsafe { actus_path_extension(&mut slot, &path) };
+    assert_eq!(found(&slot), Some((17, 2)));
 
     let mut iterator = ActusPathComponents { source: std::ptr::null(), offset: 0, limit: 0 };
     unsafe { actus_path_components(&mut iterator, &path) };
     assert!(std::ptr::eq(iterator.source, &path));
     assert_eq!(iterator.limit, 19);
-    assert!(std::ptr::eq(
-        unsafe { actus_path_next_component(&mut component, &mut iterator) },
-        &component,
-    ));
-    assert_eq!((component.offset, component.length), (1, 3));
-    assert!(std::ptr::eq(
-        unsafe { actus_path_next_component(&mut component, &mut iterator) },
-        &component,
-    ));
-    assert_eq!((component.offset, component.length), (5, 14));
-    assert!(unsafe { actus_path_next_component(&mut component, &mut iterator) }.is_null());
+    unsafe { actus_path_next_component(&mut slot, &mut iterator) };
+    assert_eq!(found(&slot), Some((1, 3)));
+    unsafe { actus_path_next_component(&mut slot, &mut iterator) };
+    assert_eq!(found(&slot), Some((5, 14)));
+    unsafe { actus_path_next_component(&mut slot, &mut iterator) };
+    assert_eq!(found(&slot), None);
     assert_eq!(storage[0], b'/');
 }
 
@@ -183,11 +190,11 @@ fn c_abi_component_writers_handle_windows_units_without_utf8_conversion() {
         capacity: storage.capacity() as i32,
         terminated: 1,
     };
-    let mut component = ActusPathComponent { source: std::ptr::null(), offset: 0, length: 0 };
-    assert!(std::ptr::eq(unsafe { actus_path_file_name(&mut component, &path) }, &component));
-    assert_eq!((component.offset, component.length), (7, 3));
-    assert!(std::ptr::eq(unsafe { actus_path_parent(&mut component, &path) }, &component));
-    assert_eq!((component.offset, component.length), (3, 3));
+    let mut slot = empty_slot();
+    unsafe { actus_path_file_name(&mut slot, &path) };
+    assert_eq!(found(&slot), Some((7, 3)));
+    unsafe { actus_path_parent(&mut slot, &path) };
+    assert_eq!(found(&slot), Some((3, 3)));
 }
 
 #[test]
@@ -200,9 +207,11 @@ fn c_abi_component_writers_reject_root_only_and_embedded_null_paths() {
         capacity: root_storage.capacity() as i32,
         terminated: 1,
     };
-    let mut component = ActusPathComponent { source: std::ptr::null(), offset: 0, length: 0 };
-    assert!(unsafe { actus_path_parent(&mut component, &root) }.is_null());
-    assert!(unsafe { actus_path_file_name(&mut component, &root) }.is_null());
+    let mut slot = empty_slot();
+    unsafe { actus_path_parent(&mut slot, &root) };
+    assert_eq!(found(&slot), None);
+    unsafe { actus_path_file_name(&mut slot, &root) };
+    assert_eq!(found(&slot), None);
 
     let (invalid_storage, mut invalid_buffer) = bytes_buffer(b"a\0b\0");
     let invalid = ActusPath {
@@ -212,7 +221,8 @@ fn c_abi_component_writers_reject_root_only_and_embedded_null_paths() {
         capacity: invalid_storage.capacity() as i32,
         terminated: 1,
     };
-    assert!(unsafe { actus_path_file_name(&mut component, &invalid) }.is_null());
+    unsafe { actus_path_file_name(&mut slot, &invalid) };
+    assert_eq!(found(&slot), None);
 }
 
 #[test]

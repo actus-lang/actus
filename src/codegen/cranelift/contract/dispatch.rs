@@ -19,7 +19,6 @@ pub(super) struct LoweringState<'a> {
     pub(super) declarations: &'a BTreeMap<String, Declaration>,
     pub(super) blocks: &'a BTreeMap<crate::codegen::BackendBlockId, Block>,
     pub(super) return_slot: Option<cranelift_codegen::ir::Value>,
-    pub(super) return_value_ids: &'a std::collections::BTreeSet<BackendValueId>,
     pub(super) values: &'a mut ValueMap,
     pub(super) aggregate_values: &'a mut AggregateValueMap,
     pub(super) function: &'a BackendFunction,
@@ -75,20 +74,14 @@ fn lower_non_scalar(
         BackendInstruction::EnumDiscriminant { .. }
         | BackendInstruction::EnumPayload { .. }
         | BackendInstruction::EnumPayloadBinding { .. }
-        | BackendInstruction::EnumConstruct { .. } => enums::lower(
-            module,
-            builder,
-            instruction,
-            state.return_slot,
-            state.return_value_ids,
-            state.values,
-        ),
+        | BackendInstruction::EnumConstruct { .. } => {
+            enums::lower(module, builder, instruction, state.values)
+        }
         BackendInstruction::Call { .. } => lower_call(
             module,
             builder,
             instruction,
             state.declarations,
-            state.return_slot,
             state.values,
             state.aggregate_values,
         ),
@@ -140,7 +133,6 @@ fn lower_dynamic(
             builder,
             instruction,
             state.declarations,
-            state.return_slot,
             (state.values, state.aggregate_values),
         ),
     }

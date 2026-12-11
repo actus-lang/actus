@@ -133,7 +133,12 @@ fn validate_dynamic_instruction(
 }
 
 fn validate_scalar_loan_type(ty: super::BackendValueType) -> Result<(), BackendContractError> {
-    if matches!(ty, super::BackendValueType::Bool | super::BackendValueType::Integer { .. }) {
+    if matches!(
+        ty,
+        super::BackendValueType::Bool
+            | super::BackendValueType::Integer { .. }
+            | super::BackendValueType::NichePointerOption { .. }
+    ) {
         validate_value_type(ty)
     } else {
         Err(BackendContractError::InvalidValueType)

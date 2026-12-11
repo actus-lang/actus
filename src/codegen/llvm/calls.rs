@@ -137,10 +137,6 @@ fn record_call_result(
     values: &mut BTreeMap<BackendValueId, LLVMValueRef>,
 ) -> Result<(), BackendEmitError> {
     let Some(result) = result else { return Ok(()) };
-    if declaration.borrowed_view_return {
-        values.insert(result, call);
-        return Ok(());
-    }
     if let Some(slot) = return_slot {
         values.insert(result, slot);
     } else if declaration.returns_void {

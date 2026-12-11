@@ -105,22 +105,12 @@ fn lower_function_body(
     builder.switch_to_block(entry);
     let (return_slot, mut values, mut aggregate_values) =
         initialize_values(&mut builder, entry, function)?;
-    let return_value_ids = function
-        .blocks
-        .iter()
-        .flat_map(|block| block.instructions.iter())
-        .filter_map(|instruction| match instruction {
-            BackendInstruction::Return { value: Some(value), .. } => Some(*value),
-            _ => None,
-        })
-        .collect::<BTreeSet<_>>();
     append_block_parameters_for_entry(&mut builder, &entry, module, function)?;
     bind_block_parameters(&builder, &blocks, function, &mut values)?;
     let mut state = dispatch::LoweringState {
         declarations,
         blocks: &blocks,
         return_slot,
-        return_value_ids: &return_value_ids,
         values: &mut values,
         aggregate_values: &mut aggregate_values,
         function,

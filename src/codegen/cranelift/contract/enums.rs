@@ -14,8 +14,6 @@ pub(super) fn lower(
     module: &ObjectModule,
     builder: &mut FunctionBuilder<'_>,
     instruction: &BackendInstruction,
-    return_slot: Option<cranelift_codegen::ir::Value>,
-    return_value_ids: &std::collections::BTreeSet<BackendValueId>,
     values: &mut BTreeMap<BackendValueId, cranelift_codegen::ir::Value>,
 ) -> Result<(), BackendEmitError> {
     match instruction {
@@ -25,28 +23,20 @@ pub(super) fn lower(
         BackendInstruction::EnumPayload { .. } | BackendInstruction::EnumPayloadBinding { .. } => {
             lower_payload(module, builder, instruction, values)
         }
-        BackendInstruction::EnumConstruct { .. } => lower_construct(
-            module,
-            builder,
-            instruction,
-            return_slot.filter(|_| {
-                matches!(
-                    instruction,
-                    BackendInstruction::EnumConstruct { result, .. }
-                        if return_value_ids.contains(result)
-                )
-            }),
-            values,
-        ),
+        BackendInstruction::EnumConstruct { .. } => {
+            lower_construct(module, builder, instruction, values)
+        }
         _ => Err(BackendEmitError("Cranelift enum instruction expected".to_owned())),
     }
 }
 
+/// Builds an enum value in storage of its own. What the verb returns is copied into the caller's
+/// slot where it is returned, so a value that another path returns does not take its place.
+/// REQ-CG-0042
 fn lower_construct(
     module: &ObjectModule,
     builder: &mut FunctionBuilder<'_>,
     instruction: &BackendInstruction,
-    return_slot: Option<cranelift_codegen::ir::Value>,
     values: &mut BTreeMap<BackendValueId, cranelift_codegen::ir::Value>,
 ) -> Result<(), BackendEmitError> {
     let BackendInstruction::EnumConstruct { discriminant, payload, layout, payload_type, .. } =
@@ -59,17 +49,13 @@ fn lower_construct(
     }
     let alignment = u8::try_from(layout.layout.alignment)
         .map_err(|_| BackendEmitError("Cranelift enum alignment exceeds u8".to_owned()))?;
-    let slot = if let Some(return_slot) = return_slot {
-        return_slot
-    } else {
-        let stack_slot =
-            builder.func.create_sized_stack_slot(cranelift_codegen::ir::StackSlotData::new(
-                cranelift_codegen::ir::StackSlotKind::ExplicitSlot,
-                layout.layout.size,
-                alignment.trailing_zeros() as u8,
-            ));
-        builder.ins().stack_addr(module.isa().pointer_type(), stack_slot, 0)
-    };
+    let stack_slot =
+        builder.func.create_sized_stack_slot(cranelift_codegen::ir::StackSlotData::new(
+            cranelift_codegen::ir::StackSlotKind::ExplicitSlot,
+            layout.layout.size,
+            alignment.trailing_zeros() as u8,
+        ));
+    let slot = builder.ins().stack_addr(module.isa().pointer_type(), stack_slot, 0);
     let discriminant_type = integer_type_for(layout.discriminant_size)?;
     let discriminant_value = builder.ins().iconst(discriminant_type, i64::from(*discriminant));
     builder.ins().store(
@@ -228,14 +214,9 @@ fn lower_payload_value(
             let ty = scalar_type(payload_type)?;
             builder.ins().load(ty, MemFlagsData::new(), subject, offset as i32)
         }
-        BackendValueType::Pointer => builder.ins().load(
-            module.isa().pointer_type(),
-            MemFlagsData::new(),
-            subject,
-            offset as i32,
-        ),
-        BackendValueType::NichePointerOption { .. } => subject,
-        BackendValueType::Region { .. } => builder.ins().load(
+        BackendValueType::Pointer
+        | BackendValueType::NichePointerOption { .. }
+        | BackendValueType::Region { .. } => builder.ins().load(
             module.isa().pointer_type(),
             MemFlagsData::new(),
             subject,
@@ -285,6 +266,7 @@ fn is_scalar_payload(ty: BackendValueType) -> bool {
         BackendValueType::Bool
             | BackendValueType::Integer { .. }
             | BackendValueType::Pointer
+            | BackendValueType::NichePointerOption { .. }
             | BackendValueType::Region { .. }
     )
 }

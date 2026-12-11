@@ -178,6 +178,14 @@ compiler runs on, so a program for a 32-bit target read the payload of
 `Result[Region[T], RegionError]` four bytes after the place where a bridge of
 the target writes it.
 
+2026-12-11, on REQ-CG-0032: two values that a verb returns on different paths
+are two participants, and only one of them leaves the verb. The Cranelift back end
+built every enum value of the returned type in the caller's result slot, so the
+second one took the place of the first, which had been made and was returned.
+
+- [REQ-CG-0042] A value is built in storage of its own and is copied into the
+  result slot of the caller where it is returned.
+
 ### What this retires
 
 The freestanding rejection of ADR-0081 is replaced by REQ-TYPE-0031, which

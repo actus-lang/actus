@@ -18,8 +18,6 @@ pub(super) struct Declaration {
     pub(super) parameter_types: Vec<Vec<Type>>,
     pub(super) return_fragments: usize,
     pub(super) return_slot: Option<crate::codegen::BackendLayout>,
-    pub(super) niche_pointer_return: bool,
-    pub(super) borrowed_view_return: bool,
 }
 
 type NativeValue = cranelift_codegen::ir::Value;
@@ -54,14 +52,6 @@ pub(super) fn declaration(
             .collect::<Result<_, _>>()?,
         return_fragments: return_fragment_count(return_value)?,
         return_slot,
-        niche_pointer_return: matches!(
-            return_value.ty,
-            BackendValueType::NichePointerOption { .. }
-        ),
-        borrowed_view_return: matches!(
-            return_value.ty,
-            BackendValueType::NichePointerOption { payload_layout: Some(_), .. }
-        ),
     })
 }
 
@@ -88,10 +78,7 @@ fn return_fragment_count(
         crate::codegen::BackendReturnMode::Direct => {
             Ok(usize::from(!matches!(return_value.ty, BackendValueType::Unit)))
         }
-        crate::codegen::BackendReturnMode::ReturnSlot { .. } => Ok(usize::from(matches!(
-            return_value.ty,
-            BackendValueType::NichePointerOption { payload_layout: Some(_), .. }
-        ))),
+        crate::codegen::BackendReturnMode::ReturnSlot { .. } => Ok(0),
     }
 }
 
@@ -105,7 +92,6 @@ pub(super) fn lower_call(
     builder: &mut FunctionBuilder<'_>,
     instruction: &BackendInstruction,
     declarations: &BTreeMap<String, Declaration>,
-    function_return_slot: Option<cranelift_codegen::ir::Value>,
     values: &mut BTreeMap<BackendValueId, cranelift_codegen::ir::Value>,
     aggregate_values: &mut BTreeMap<BackendValueId, Vec<cranelift_codegen::ir::Value>>,
 ) -> Result<(), BackendEmitError> {
@@ -124,13 +110,8 @@ pub(super) fn lower_call(
         values,
         aggregate_values,
     )?;
-    let (return_slot, native_arguments) = prepare_call_arguments(
-        module,
-        builder,
-        native_arguments,
-        declaration,
-        function_return_slot,
-    )?;
+    let (return_slot, native_arguments) =
+        prepare_call_arguments(module, builder, native_arguments, declaration)?;
     let call = builder.ins().call(reference, &native_arguments);
     record_call_results(builder, call, result, return_slot, declaration, values, aggregate_values)?;
     Ok(())
@@ -141,25 +122,16 @@ pub(super) fn prepare_call_arguments(
     builder: &mut FunctionBuilder<'_>,
     native_arguments: Vec<cranelift_codegen::ir::Value>,
     declaration: &Declaration,
-    function_return_slot: Option<cranelift_codegen::ir::Value>,
 ) -> Result<
     (Option<cranelift_codegen::ir::Value>, Vec<cranelift_codegen::ir::Value>),
     BackendEmitError,
 > {
-    let address = if declaration.niche_pointer_return {
-        if let Some(address) = function_return_slot {
-            Some(address)
-        } else if let Some(layout) = declaration.return_slot {
+    let address = match declaration.return_slot {
+        Some(layout) => {
             let slot = create_return_slot(builder, layout)?;
             Some(builder.ins().stack_addr(module.isa().pointer_type(), slot, 0))
-        } else {
-            None
         }
-    } else if let Some(layout) = declaration.return_slot {
-        let slot = create_return_slot(builder, layout)?;
-        Some(builder.ins().stack_addr(module.isa().pointer_type(), slot, 0))
-    } else {
-        None
+        None => None,
     };
     let Some(address) = address else {
         return Ok((None, native_arguments));
@@ -273,13 +245,6 @@ pub(super) fn record_call_results(
         }
         return Ok(());
     };
-    if declaration.borrowed_view_return {
-        let value = builder.inst_results(call).first().copied().ok_or_else(|| {
-            BackendEmitError("Cranelift borrowed view call result is unavailable".to_owned())
-        })?;
-        values.insert(*result, value);
-        return Ok(());
-    }
     if let Some(return_slot) = return_slot {
         values.insert(*result, return_slot);
         return Ok(());

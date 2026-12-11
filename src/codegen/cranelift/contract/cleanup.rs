@@ -82,8 +82,6 @@ fn declare_aggregate_allocator(
             parameter_types: vec![Vec::new(), Vec::new()],
             return_fragments: 1,
             return_slot: None,
-            niche_pointer_return: false,
-            borrowed_view_return: false,
         },
     );
     Ok(())
@@ -117,8 +115,6 @@ fn declare_cleanup_bridge(
             parameter_fragments,
             return_fragments,
             return_slot: None,
-            niche_pointer_return: false,
-            borrowed_view_return: false,
         },
     );
     Ok(())

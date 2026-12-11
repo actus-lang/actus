@@ -63,7 +63,6 @@ pub(super) fn backend_value_type(
         if layout.niche_pointer {
             return Some(super::super::BackendValueType::NichePointerOption {
                 layout: layout.layout,
-                payload_layout: None,
             });
         }
         if layout.payload.is_none() {
