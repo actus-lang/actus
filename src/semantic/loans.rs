@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use super::analyzer::Analyzer;
 use super::calls::VerbSignature;
 use super::calls::shapes::argument_span;
@@ -13,25 +11,31 @@ type PendingExclusiveLoan = (usize, usize, String, usize, crate::lexer::SourceSp
 
 impl Analyzer {
     /// REQ-VIEW-0053: one root resource cannot receive overlapping loans in one call; a loan or a
-    /// view of the whole binding overlaps every field of it (BUG-0213).
+    /// view of the whole binding overlaps every field of it (BUG-0213). A scalar that is observed
+    /// is read as a value, which no loan overlaps.
     fn validate_exclusive_aliases(
         &self,
         arguments: &[Argument],
         parameter_indices: &[usize],
         signature: &VerbSignature,
     ) -> Result<(), SemanticError> {
-        let mut roots: HashMap<usize, (String, String)> = HashMap::new();
+        let mut named: Vec<(usize, String, &Role)> = Vec::new();
         for (argument, parameter_index) in arguments.iter().zip(parameter_indices) {
             let role = &signature.params[*parameter_index].1;
             if !matches!(role, Role::Ins | Role::Abs) {
                 continue;
             }
             let Some(root) = self.root_binding_index(&argument.expression) else { continue };
+            if *role == Role::Abs && self.is_scalar_argument(&argument.expression) {
+                continue;
+            }
             let path = loan_place_path(&argument.expression);
-            if let Some((previous_path, previous_role)) = roots.get(&root)
-                && paths_overlap(previous_path, &path)
-                && (previous_role == "ins" || *role == Role::Ins)
-            {
+            let overlaps = named.iter().any(|(other, other_path, other_role)| {
+                *other == root
+                    && paths_overlap(other_path, &path)
+                    && (**other_role == Role::Ins || *role == Role::Ins)
+            });
+            if overlaps {
                 return Err(SemanticError {
                     kind: SemanticErrorKind::ExclusiveLoanAlias {
                         name: self.model.bindings[root].name.clone(),
@@ -39,7 +43,7 @@ impl Analyzer {
                     span: argument_span(argument),
                 });
             }
-            roots.insert(root, (path, role_name(role).to_owned()));
+            named.push((root, path, role));
         }
         Ok(())
     }
@@ -78,7 +82,7 @@ impl Analyzer {
             {
                 continue;
             }
-            let path = field_loan_path(&argument.expression).unwrap_or_default();
+            let path = loan_place_path(&argument.expression);
             let conflict = seen.iter().find(|(other, other_path, other_role)| {
                 *other == root
                     && (**other_role == Role::Abs) != (*role == Role::Abs)
@@ -207,25 +211,29 @@ impl Analyzer {
     }
 }
 
-pub(super) fn field_loan_path(expression: &crate::ast::Expr) -> Option<String> {
-    match expression {
-        crate::ast::Expr::Identifier { .. } => Some(String::new()),
-        crate::ast::Expr::FieldAccess { object, field, .. } => {
-            let prefix = field_loan_path(object)?;
-            Some(if prefix.is_empty() { field.clone() } else { format!("{prefix}.{field}") })
+/// The path that a loan, a view or a write takes of its root binding: the fields up to the first
+/// element, empty for the whole binding. An element is not told from the other elements of its
+/// array.
+/// REQ-VIEW-0053
+pub(super) fn loan_place_path(place: &Expr) -> String {
+    match place {
+        Expr::FieldAccess { object, field, .. } if !object.is_element_place() => {
+            field_path(&loan_place_path(object), field)
         }
-        _ => None,
+        Expr::FieldAccess { object: place, .. }
+        | Expr::Index { target: place, .. }
+        | Expr::Grouping { expression: place, .. } => loan_place_path(place),
+        _ => String::new(),
     }
 }
 
-/// The path that a loan or a write takes of its root binding: the field path, empty for the whole
-/// binding, or [`ELEMENT_PLACE`] for a place reached through an element, which is not split by
-/// element and overlaps only the whole binding and other element places.
-pub(super) fn loan_place_path(expression: &crate::ast::Expr) -> String {
-    field_loan_path(expression).unwrap_or_else(|| ELEMENT_PLACE.to_owned())
+/// The path of the field `field` of the place at `path`.
+pub(super) fn field_path(path: &str, field: &str) -> String {
+    match path.is_empty() {
+        true => field.to_owned(),
+        false => format!("{path}.{field}"),
+    }
 }
-
-pub(super) const ELEMENT_PLACE: &str = "[]";
 
 /// REQ-VIEW-0046, REQ-VIEW-0053: an empty path is the whole binding and overlaps every field path
 /// of it (BUG-0213); two field paths overlap when one is the other or a field inside it.
@@ -235,12 +243,4 @@ pub(super) fn paths_overlap(left: &str, right: &str) -> bool {
         || left == right
         || left.strip_prefix(right).is_some_and(|suffix| suffix.starts_with('.'))
         || right.strip_prefix(left).is_some_and(|suffix| suffix.starts_with('.'))
-}
-
-fn role_name(role: &Role) -> &'static str {
-    match role {
-        Role::Abs => "abs",
-        Role::Ins => "ins",
-        _ => "other",
-    }
 }

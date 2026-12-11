@@ -5,7 +5,7 @@ use super::analyzer::Analyzer;
 use super::calls::VerbSignature;
 use super::calls::shapes::argument_span;
 use super::errors::{SemanticError, SemanticErrorKind};
-use super::loans::{ELEMENT_PLACE, field_loan_path, loan_place_path, paths_overlap};
+use super::loans::{field_path, loan_place_path, paths_overlap};
 use crate::ast::{Argument, Expr, Role};
 use crate::lexer::SourceSpan;
 
@@ -75,12 +75,9 @@ impl Analyzer {
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
         let Some(root) = self.root_binding_index(object) else { return Ok(()) };
-        let path = match (field_loan_path(object), field.is_empty()) {
-            (Some(path), true) => path,
-            (Some(path), false) if path.is_empty() => field.to_owned(),
-            (Some(path), false) => format!("{path}.{field}"),
-            (None, true) => ELEMENT_PLACE.to_owned(),
-            (None, false) => field.to_owned(),
+        let path = match loan_place_path(object) {
+            path if field.is_empty() || object.is_element_place() => path,
+            path => field_path(&path, field),
         };
         self.reject_write_to_pending_loan(root, &path, span)
     }
