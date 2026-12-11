@@ -260,3 +260,42 @@ Only the scalars that a branch writes were carried out of the branches; a
 struct, an array, an enum and a `Buffer` now are too, as they were out of an
 `if` statement and a `case`. Newly built: these programs. No language rule
 changes.
+
+## 2026-12-10: a read of a conditional value belongs to its arms
+
+```actus
+println(int: (case k { 1 => p, _ => q(), }).count);
+```
+
+The read is one action. It takes part with the value of the arm that is taken:
+on the first path it observes the owner `p`, on the second it reads a value
+that `q` has just made. The analysis saw one value instead, the value of the
+whole `case`, which nothing holds, and released it after the read: `p` was
+released there and again by its own owner. Where code generation bound the
+conditional first, the same expression moved `p` and was rejected with
+`E1061`. One expression had two meanings, by where it stood.
+
+[REQ-CG-0036] A read of a conditional value by a path of fields and elements
+belongs to the arms of the conditional: `(case k { 1 => p, _ => q(), }).count` is
+`case k { 1 => p.count, _ => q().count, }`, for an `if`, for a nested
+conditional and for an arm that is a block, whose last expression is read
+before the owners of the block end. Each arm then follows the rules of a read
+of what the arm names or makes: the read of a scalar only observes an owner, a
+field that is taken moves out of its owner, and a value that the arm makes is a
+temporary of the arm (REQ-CLEAN-0040, REQ-CLEAN-0090).
+
+The expression is written that way before the analysis, so no later phase sees
+a read of a conditional. Only the path is written once for each arm: a path
+neither acts nor declares a name.
+
+A participant of an action is not read but takes part in it, so it is chosen
+before the action: `abs v = ref if c { p } else { q };`, then
+`tell(s: abs v)`. A conditional in the place of an argument or of the receiver
+of a role method stays `E1061` or `E1016`, unless its arms make the value.
+
+Newly accepted: a read of a scalar through a conditional whose arms name
+owners, wherever it stands (`erg z = 1 + (case k { 1 => p, _ => q, }).count;`
+was `E1061`). Newly rejected:
+a field that is taken out of the owner that one arm names
+(`(case k { 1 => p, _ => q, }).t` is `E1061`, and `E1010` when `p` is only
+observed); both freed the value twice.

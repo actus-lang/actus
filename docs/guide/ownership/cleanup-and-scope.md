@@ -40,7 +40,9 @@ element (`E1010`); borrow it with `abs` or assign a new value in its place.
 A value that no binding receives is released as soon as it is no longer read:
 the result of a call that a statement discards (`make();`) at the end of the
 statement, and a call that a field or an element is read from
-(`pair().a.id`) after that read. A `?` nested in an expression
+(`pair().a.id`) after that read. A read that takes an owner out of such a
+value (`erg left = pair().a;`) hands that owner over and releases the rest of
+the value after it. A `?` nested in an expression
 (`Pair { a: track(id: one), b: load()? }`) releases, when it fails, every value
 the statement already evaluated: the compiler binds those values and the `?`
 to hidden owners in evaluation order, and the exit of the `?` releases the

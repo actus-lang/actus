@@ -1,6 +1,7 @@
 mod abi;
 mod constant_value;
 mod decl;
+mod evaluation_order;
 mod expr;
 mod intrinsic;
 mod language_types;
@@ -8,6 +9,7 @@ mod pattern;
 mod registry;
 mod stmt;
 mod types;
+mod written_value;
 
 pub use abi::ForeignAbi;
 pub use constant_value::evaluate_constant_expression;

@@ -31,10 +31,15 @@ pub(super) fn lower_expression(
     expression: &Expr,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<BackendValueId, BackendContractError> {
-    let value = lower_expression_kind(provider, expression, instructions)?;
+    let mut value = lower_expression_kind(provider, expression, instructions)?;
     // A value no binding receives is released after the expression that
     // last reads it (ADR-0125, bug #128).
-    super::cleanup::track_temporaries(provider, expression_span(expression), value, instructions);
+    let span = expression_span(expression);
+    if provider.exits.is_some_and(|exits| exits.takes_field(span)) {
+        // The value that held the owner ends below; the owner is read out of it first.
+        value = provider.materialize_aggregate_assignment(value, span, instructions)?;
+    }
+    super::cleanup::track_temporaries(provider, span, value, instructions);
     Ok(value)
 }
 

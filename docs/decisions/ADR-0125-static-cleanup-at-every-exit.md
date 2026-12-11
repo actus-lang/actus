@@ -658,3 +658,27 @@ of its own type, so REQ-CLEAN-0052 rejects it with `E1157`, also when a
 generic verb or a verb of another module that it lends `self` to does so
 (REQ-CLEAN-0086). The program was accepted before, when the old value was
 leaked. No other program changes its check result.
+
+### 2026-12-10: an owner taken out of a value that nothing holds
+
+```actus
+erg node = pair().left;
+```
+
+`pair()` makes a `Pair`, and nothing holds it. The action takes one owner out
+of it, `left`, and hands it to `node`. The rest of the `Pair` is still a value
+that nothing holds, so REQ-CLEAN-0040 says when it ends: with the expression
+that last reads it. It was never released.
+Only a read that yields a scalar (`pair().count`) released the value it read.
+
+- [REQ-CLEAN-0090] A field read of a value that nothing holds, such as the
+  result of a call or a struct literal, that yields an owner takes it out of
+  that value. The rest of the value is
+  released as a partly moved owner (REQ-CLEAN-0019) when the read is evaluated.
+  What the read yields is an owner like the result of a call: a binding, a
+  field or an argument receives it, an `abs` binding holds it, and a statement
+  that discards it releases it with the rest.
+
+A branch of an `if` or a `case` that takes an owner out of such a value yields
+a fresh owner, so an `abs` binding whose other branches yield none is rejected
+like any other mix (REQ-CLEAN-0082). No other program changes its check result.

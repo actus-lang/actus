@@ -38,6 +38,8 @@ mod case_view_scope;
 mod casts;
 #[path = "semantic/conditional_assignment_values.rs"]
 mod conditional_assignment_values;
+#[path = "semantic/conditional_reads.rs"]
+mod conditional_reads;
 #[path = "semantic/conditional_values.rs"]
 mod conditional_values;
 #[path = "semantic/console_form.rs"]

@@ -166,7 +166,10 @@ impl Analyzer {
         let value = borrowed_value(initializer);
         let mut arms = Vec::new();
         branch_arms(value, None, &mut arms);
-        let fresh = arms.iter().filter(|(value, block)| self.arm_makes_fresh_owner(value, *block));
+        let fresh = arms.iter().filter(|(value, block)| {
+            self.arm_makes_fresh_owner(value, *block)
+                || self.takes_from_temporary(borrowed_value(value))
+        });
         let fresh = fresh.count();
         if fresh == 0 {
             return Ok(());
@@ -346,7 +349,7 @@ fn branch_values<'a>(expression: &'a Expr, values: &mut Vec<&'a Expr>) {
 }
 
 /// Collects the values an expression yields, each with the block whose value it is, if any.
-fn branch_arms<'a>(
+pub(super) fn branch_arms<'a>(
     expression: &'a Expr,
     block: Option<&'a Block>,
     arms: &mut Vec<(&'a Expr, Option<&'a Block>)>,

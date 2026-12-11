@@ -25,6 +25,7 @@ pub(crate) fn normalize_program(program: &crate::ast::Program) -> crate::ast::Pr
     let signatures = signatures(program);
     let constants = constant_names(program);
     let mut normalized = program.clone();
+    super::conditional_reads::distribute_reads(&mut normalized);
     let mut context = NormalizationContext {
         signatures: &signatures,
         constants: &constants,
@@ -312,7 +313,7 @@ fn is_scalar_type(name: &str) -> bool {
     )
 }
 
-fn is_pure_scalar(expression: &Expr) -> bool {
+pub(super) fn is_pure_scalar(expression: &Expr) -> bool {
     match expression {
         Expr::Integer { .. } | Expr::FloatLiteral { .. } | Expr::BoolLiteral { .. } => true,
         Expr::Grouping { expression, .. }

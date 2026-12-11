@@ -3,6 +3,7 @@ mod array_capacity;
 mod borrowing;
 mod calls;
 mod cleanup;
+mod conditional_reads;
 mod conditional_tries;
 mod console_form;
 mod copy_types;
