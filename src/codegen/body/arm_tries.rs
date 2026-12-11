@@ -59,7 +59,7 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
             return self.lower_arm_block(id, statements, span, instructions);
         }
         let mut tail = ArmTail { id, parameters: Vec::new(), instructions, diverged: false };
-        for statement in statements {
+        for (index, statement) in statements.iter().enumerate() {
             match statement {
                 Stmt::OwnerDecl {
                     name, ty, initializer: Expr::Try { expression, span }, ..
@@ -87,6 +87,7 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
                 }
                 _ => self.lower_statement(statement, &mut tail.instructions)?,
             }
+            self.own_reassigned_owner(statements, index, &mut tail.instructions);
         }
         Ok(tail)
     }

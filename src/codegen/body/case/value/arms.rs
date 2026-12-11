@@ -80,6 +80,7 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
                 branch.span,
                 instructions,
             )?;
+            self.own_reassigned_payload(branch, arm.mode, instructions);
         }
         let Some(guard) = &branch.guard else { return Ok(arm.id) };
         let guard_instructions = std::mem::take(instructions);

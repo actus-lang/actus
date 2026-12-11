@@ -271,6 +271,7 @@ fn bind_case_payload<P: BackendExpressionProvider>(
             branch.span,
             &mut instructions,
         )?;
+        lowering.own_reassigned_payload(branch, mode, &mut instructions);
     }
     Ok(instructions)
 }

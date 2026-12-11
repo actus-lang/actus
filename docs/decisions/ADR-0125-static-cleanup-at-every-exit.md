@@ -609,3 +609,28 @@ freed while `t` was still read.
   the storage of its old owner.
 
 No program changes its check result.
+
+### 2026-12-10: a place takes the payload of a `?` (bugs #272, #273)
+
+`k = load()?;` is one action on `k` and one way out of the verb. On the `Err`
+path the verb ends while `k` still holds its old value; on the `Ok` path `k`
+gives its old value up and is active with the payload. Two cases did not
+follow this. In a loop, what came round to the next iteration was the old
+value that the assignment had already released, so it was released again. When
+the place was a field (`s.k = load()?;`) the analysis planned no exit list for
+the `Err` path and the program did not build.
+
+- [REQ-CLEAN-0088] An assignment whose value is a `?` leaves the verb on the
+  `Err` path with the exit list of that `?`, in which the place is in the
+  state it had before the assignment. On the `Ok` path the place, a binding, a
+  field or an element, takes the payload like any other assigned value, and
+  holds it on every path and in every iteration that follows.
+
+REQ-CG-0026 now also says when the payload of an enum is given a block: a
+payload that an owner takes with a `?` or a `case dat` is already in storage
+that belongs to the verb, the enum's own, and stays there. When a later
+statement assigns to the owner, the value that replaces it is in a heap block,
+so the payload is copied into one when it is bound and the owner holds a block
+on every path.
+
+No program changes its check result.

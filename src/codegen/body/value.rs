@@ -202,6 +202,7 @@ impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
         let state_parameters = self.merge_state_parameters(&carried, span);
         let mut merge_instructions = Vec::new();
         self.provider.bind_owner(name, result, declared_type, span, &mut merge_instructions)?;
+        self.own_reassigned_owner(&block.statements, index, &mut merge_instructions);
         let continuation =
             Block { statements: block.statements[index + 1..].to_vec(), span: block.span };
         let mut continuation_block =

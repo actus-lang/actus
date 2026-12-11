@@ -106,6 +106,8 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
         }
     }
 
+    /// REQ-CLEAN-0088, BUG-0272: the `Ok` path binds the payload to a generated owner and the
+    /// assignment takes it from there, so `target` holds the new value in what follows.
     fn lower_try_assignment_statement(
         &mut self,
         id: BackendBlockId,
@@ -118,23 +120,15 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
         let Stmt::Assignment { target, value: value @ Expr::Try { .. }, span } = statement else {
             unreachable!();
         };
-        let previous = match target {
-            Place::Binding { name, .. } => self.provider.binding_value(name),
-            _ => None,
-        };
         let synthetic = synthetic_try_assignment_block(block, index, target, value, *span);
-        let result = self.lower_try_owner_statement(
+        self.lower_try_owner_statement(
             id,
             &synthetic,
             index,
             &synthetic.statements[index],
             fallthrough,
             instructions,
-        );
-        if let (Place::Binding { name, .. }, Some(previous)) = (target, previous) {
-            self.provider.set_binding_value(name, previous);
-        }
-        result
+        )
     }
 
     fn lower_try_expression_statement(
@@ -355,7 +349,12 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
         );
         let result = self.provider.allocate_value(context.payload_type);
         self.provider.copy_value_metadata(context.payload_value, result);
-        let binding_instructions = self.bind_try_owner(context.target, result, context.span)?;
+        let mut binding_instructions = self.bind_try_owner(context.target, result, context.span)?;
+        self.own_reassigned_owner(
+            &context.block.statements,
+            context.index,
+            &mut binding_instructions,
+        );
         let continuation = Block {
             statements: context.block.statements[context.index + 1..].to_vec(),
             span: context.block.span,

@@ -6,6 +6,7 @@ mod if_flow;
 mod loops;
 mod lowering;
 mod provider;
+mod reassigned_owners;
 mod statements;
 mod try_exits;
 mod try_value;
