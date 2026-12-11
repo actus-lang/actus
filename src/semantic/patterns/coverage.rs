@@ -368,6 +368,7 @@ impl Analyzer {
         visited?;
         if !value_arm && let CaseBody::Expression(expression) = &branch.body {
             self.reject_discarded_unhandled(expression)?;
+            self.record_discarded_value(expression);
         }
         if (value_used || returning)
             && let Some((expression, span)) = tail

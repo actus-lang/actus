@@ -105,8 +105,9 @@ pub(crate) struct VerbExits {
     revivals: Vec<SourceSpan>,
     places: Vec<(SourceSpan, PlaceRelease)>,
     temporaries: Vec<(SourceSpan, SourceSpan, PlaceRelease)>,
-    taken_fields: Vec<SourceSpan>,
+    read_parts: Vec<SourceSpan>,
     observing_bindings: Vec<SourceSpan>,
+    copied_views: Vec<SourceSpan>,
 }
 
 impl VerbExits {
@@ -126,10 +127,8 @@ impl VerbExits {
         span: SourceSpan,
         kind: &LoopExitKind,
     ) -> Option<&[ScopeRelease]> {
-        self.loops
-            .iter()
-            .find(|(at, exit, _)| *at == span && exit == kind)
-            .map(|(_, _, scopes)| scopes.as_slice())
+        let exit = self.loops.iter().find(|(at, exit, _)| *at == span && exit == kind);
+        exit.map(|(_, _, scopes)| scopes.as_slice())
     }
 
     /// What the explicit `drop` at `span` releases.
@@ -159,14 +158,20 @@ impl VerbExits {
         self.observing_bindings.contains(&span)
     }
 
+    /// Whether the view at `span` gives an `abs` binding a copy of what it observes.
+    pub(crate) fn copies_view(&self, span: SourceSpan) -> bool {
+        self.copied_views.contains(&span)
+    }
+
     /// The release of the temporary produced by the expression at `span`.
     pub(crate) fn temporary(&self, span: SourceSpan) -> Option<&PlaceRelease> {
         self.temporaries.iter().find(|(at, _, _)| *at == span).map(|(_, _, release)| release)
     }
 
-    /// Whether the expression at `span` takes an owner out of a temporary (REQ-CLEAN-0090).
-    pub(crate) fn takes_field(&self, span: SourceSpan) -> bool {
-        self.taken_fields.contains(&span)
+    /// Whether the expression at `span` reads a part of a temporary that ends after the read
+    /// (REQ-CLEAN-0090).
+    pub(crate) fn reads_temporary(&self, span: SourceSpan) -> bool {
+        self.read_parts.contains(&span)
     }
 
     /// The temporaries released once the expression at `span` is evaluated,
@@ -218,8 +223,9 @@ impl CleanupSchedule {
                 places: resolver.places(&model.place_replacements[record.places.clone()])?,
                 temporaries: resolver
                     .temporaries(&model.temporary_releases[record.temporaries.clone()])?,
-                taken_fields: taken_fields(&model.temporary_releases[record.temporaries.clone()]),
+                read_parts: read_parts(&model.temporary_releases[record.temporaries.clone()]),
                 observing_bindings: model.observing_bindings[record.observing.clone()].to_vec(),
+                copied_views: model.copied_views[record.copied.clone()].to_vec(),
             };
             verbs.push((record.name.clone(), record.span, exits));
         }
@@ -228,17 +234,15 @@ impl CleanupSchedule {
 
     /// The exits of the verb body `name` declared at `span`.
     pub(crate) fn verb(&self, name: &str, span: SourceSpan) -> Option<&VerbExits> {
-        self.verbs
-            .iter()
-            .find(|(candidate, at, _)| candidate == name && *at == span)
-            .map(|(_, _, exits)| exits)
+        let verb = self.verbs.iter().find(|(found, at, _)| found == name && *at == span);
+        verb.map(|(_, _, exits)| exits)
     }
 }
 
-/// The reads that take an owner out of one of the `temporaries`.
-fn taken_fields(temporaries: &[TemporaryRelease]) -> Vec<SourceSpan> {
-    let taking = temporaries.iter().filter(|temporary| temporary.taken.is_some());
-    taking.map(|temporary| temporary.release_after).collect()
+/// The reads of a part of one of the `temporaries`.
+fn read_parts(temporaries: &[TemporaryRelease]) -> Vec<SourceSpan> {
+    let reads = temporaries.iter().filter(|temporary| temporary.span != temporary.release_after);
+    reads.map(|temporary| temporary.release_after).collect()
 }
 
 struct Resolver<'a, 'program> {
@@ -320,14 +324,12 @@ impl Resolver<'_, '_> {
                     self.layouts.release_steps(Some(element_type), None, &[])?
                 }
             };
-            if steps.is_empty() {
-                continue;
+            if !steps.is_empty() {
+                let binding_index = place.binding_index;
+                let name = self.name(binding_index)?;
+                let action = LoweredCleanupInstruction::DropBinding { binding_index, name };
+                releases.push((place.span, PlaceRelease { action, steps }));
             }
-            let action = LoweredCleanupInstruction::DropBinding {
-                binding_index: place.binding_index,
-                name: self.name(place.binding_index)?,
-            };
-            releases.push((place.span, PlaceRelease { action, steps }));
         }
         Ok(releases)
     }

@@ -27,10 +27,24 @@ pub(super) fn own_large_value(
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> BackendValueId {
+    match provider.is_heap_owned_aggregate(value) {
+        true => value,
+        false => copy_large_value(provider, value, span, instructions),
+    }
+}
+
+/// `value`, copied into a heap block of its own when it is a large aggregate.
+/// REQ-CG-0026
+pub(super) fn copy_large_value(
+    provider: &mut SharedExpressionProvider<'_>,
+    value: BackendValueId,
+    span: SourceSpan,
+    instructions: &mut Vec<BackendInstruction>,
+) -> BackendValueId {
     let Some(BackendValueType::Aggregate { layout }) = provider.value_type(value) else {
         return value;
     };
-    if layout.size < LARGE_AGGREGATE_THRESHOLD || provider.is_heap_owned_aggregate(value) {
+    if layout.size < LARGE_AGGREGATE_THRESHOLD {
         return value;
     }
     let copy = provider.allocate_value(BackendValueType::Aggregate { layout });
@@ -77,7 +91,7 @@ pub(super) fn bound_value(
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<BackendValueId, BackendContractError> {
-    if provider.exits.is_some_and(|exits| exits.observes(span)) {
+    if provider.observes(span) {
         return Ok(value);
     }
     provider.materialize_aggregate_assignment(value, span, instructions)

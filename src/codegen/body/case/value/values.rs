@@ -140,7 +140,8 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
         }
         // The merge owns the heap block of a large aggregate when every arm
         // hands it a block of its own.
-        if branch_values.iter().all(|branch| self.provider.owns_heap_block(branch.value)) {
+        let owns = |branch: &CaseBranchValue| self.provider.owns_heap_block(branch.value);
+        if !self.provider.observes(span) && branch_values.iter().all(owns) {
             self.provider.remember_owned_heap_block(result);
         }
         // Only unsuffixed literals gave the branch values their integer type.
