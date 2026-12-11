@@ -227,3 +227,52 @@ fn an_abs_binding_holds_only_a_field_that_can_leave() {
     let value = analyze_body("abs v = ref row().v;").expect_err("a value field").kind;
     assert!(matches!(value, SemanticErrorKind::MoveOutOfValueField(_)), "{value:?}");
 }
+
+/// A conditional that is given to a view lends the owner that its arm names.
+/// REQ-VIEW-0109, REQ-VIEW-0098
+#[test]
+fn a_conditional_lends_the_owners_it_names_to_a_view() {
+    let owners = "erg p = made(); erg q = made();";
+    let chosen = "if c { p } else { q }";
+    for (label, body) in [
+        (
+            "field",
+            format!(
+                "{owners} erg h = OuterOwn {{ h: {chosen}, }}; erg x = buffer_length(buffer: abs h.h.b); abs y = ref p.b;"
+            ),
+        ),
+        (
+            "arm that leaves",
+            format!(
+                "{owners} erg h = OuterOwn {{ h: if c {{ p }} else {{ return; }}, }}; erg x = buffer_length(buffer: abs h.h.b);"
+            ),
+        ),
+        (
+            "same owner",
+            format!(
+                "{owners} {{ erg h = OuterOwn {{ h: if c {{ p }} else {{ p }}, }}; erg x = buffer_length(buffer: abs h.h.b); }} p = made();"
+            ),
+        ),
+        (
+            "payload",
+            format!(
+                "{owners} {{ erg h = Option[abs Own].Some({chosen}); erg x = case abs h {{ Option.Some(y) => buffer_length(buffer: abs y.b), Option.None => 0, }}; }} p = made();"
+            ),
+        ),
+    ] {
+        analyze_body(&body).unwrap_or_else(|error| panic!("{label}: {error:?}"));
+    }
+    for (label, change, code) in
+        [("handed over", "erg x = p;", "MoveFrozen"), ("replaced", "q = made();", "MutateFrozen")]
+    {
+        let body = format!("{owners} erg h = OuterOwn {{ h: {chosen}, }}; {change}");
+        let error = analyze_body(&body).expect_err(label);
+        assert!(format!("{error:?}").contains(code), "{label}: {error:?}");
+    }
+    assert_rejected(&[(
+        "one arm makes an owner",
+        "erg p = made(); erg h = OuterOwn { h: if c { p } else { made() }, };",
+        "the `abs` field `h` of `OuterOwn`",
+        "the call to `made`",
+    )]);
+}

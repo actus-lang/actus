@@ -13,7 +13,7 @@ use std::collections::HashSet;
 
 use crate::ast::{Expr, Role, Stmt, TypeName};
 
-use super::conditional_reads::{observe_chosen, reads_chosen_element};
+use super::conditional_reads::{is_conditional_value, observe_chosen, reads_chosen_element};
 use super::generated_locals::NormalizationContext;
 use super::nested_tries::expression_span;
 
@@ -63,9 +63,11 @@ impl Steps<'_, '_> {
     /// [`Steps::bind`] for a value that takes part as `part_use`. The type it
     /// is expected at gives the literals in the arms of a conditional value
     /// their type, and the view that a verb gives is observed by an `abs`
-    /// local.
+    /// local, as is what a conditional chooses for a view.
+    /// REQ-VIEW-0109
     fn bind_as(&mut self, value: &mut Expr, part_use: &PartUse) {
-        let views = self.context.declared.gives_view(value, part_use);
+        let chosen = matches!(part_use, PartUse::Participant) && is_conditional_value(value);
+        let views = chosen || self.context.declared.gives_view(value, part_use);
         self.bind_in_role(value, part_use.expected(), views);
     }
 
@@ -115,7 +117,7 @@ impl Steps<'_, '_> {
                 self.settle(expression, &PartUse::Participant, changed)
             }
             _ if part.place_root().is_some() => self.settle_place(part, part_use, changed),
-            _ => self.bind_as(part, part_use),
+            _ => self.hold(part, part_use),
         }
     }
 

@@ -149,6 +149,11 @@ fn the_indexes_of_an_assigned_place_are_evaluated_in_order() {
             "for erg i in 0..2 { a[try_bump(x: ins c)? - 5] = i; } println(int: a[1] + a[6]);",
             "1",
         ),
+        (
+            "chosen",
+            "erg d = Array[Int, 10](); erg x = (if c == 1 { a } else { d })[try_bump(x: ins c)? - 4]; println(int: x);",
+            "20",
+        ),
         ("error", "a[say(n: 2) + fails()?] = say(n: 3); println(int: 4);", "2"),
         ("error-value", "a[fails()?] = say(n: 3);", ""),
         ("leaves", "a[if c == 1 { println(int: 8); return Ok(0); } else { 2 }] = say(n: 3);", "8"),

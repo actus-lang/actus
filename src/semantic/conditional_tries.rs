@@ -15,6 +15,8 @@
 use crate::ast::{Argument, Block, CaseBody, CaseBranch, Expr, IfBranch, Role, Stmt};
 use crate::lexer::SourceSpan;
 
+use super::conditional_reads::chooses_before_index;
+
 /// The blocks of the conditional values in the expressions of `statement`,
 /// which the caller normalizes like any other block, with the arms that hold
 /// a `?` prepared.
@@ -124,9 +126,7 @@ fn conditional_arms<'a>(
     match root {
         Expr::If { condition, then_branch, else_branch, .. } => {
             nested_arms(condition, true, fresh_name, arms);
-            if linear {
-                split_else_if_value(else_branch);
-            }
+            split_else_if_value(else_branch, linear);
             arms.push(prepare_arm(then_branch, linear, fresh_name));
             match else_branch {
                 Some(IfBranch::Block(block)) => arms.push(prepare_arm(block, linear, fresh_name)),
@@ -156,7 +156,8 @@ fn case_arm<'a>(
 ) {
     if let CaseBody::Expression(value) = &mut branch.body {
         let conditional = matches!(value.as_ref(), Expr::If { .. } | Expr::Case { .. });
-        if expression_has_try(value) && (linear || !conditional) {
+        let tries = expression_has_try(value) && (linear || !conditional);
+        if tries || chooses_before_index(value) {
             let span = super::nested_tries::expression_span(value);
             let expression = value.as_ref().clone();
             let statements = vec![Stmt::Expression { expression, span }];
@@ -215,7 +216,8 @@ pub(super) fn split_else_if(else_branch: &mut Option<IfBranch>) {
     else {
         return;
     };
-    if !expression_has_try(nested) && !condition.may_leave() {
+    let acts = condition.may_leave() || chooses_before_index(&condition);
+    if !expression_has_try(nested) && !acts {
         return;
     }
     let statement = Stmt::If { condition: *condition, then_branch, else_branch: inner, span };
@@ -228,10 +230,13 @@ pub(super) fn split_else_if(else_branch: &mut Option<IfBranch>) {
 /// any other. A split `else if` becomes an `else` block whose value is the inner `if`, so the
 /// block yields what the inner `if` yields; as a statement the inner `if` would yield nothing, and
 /// the branches would disagree on their type.
-fn split_else_if_value(else_branch: &mut Option<IfBranch>) {
+///
+/// The same holds for a condition that chooses a value in a step of its own (REQ-CG-0036).
+fn split_else_if_value(else_branch: &mut Option<IfBranch>, linear: bool) {
     let Some(IfBranch::ElseIf(nested)) = else_branch else { return };
     let Expr::If { condition, .. } = nested.as_ref() else { return };
-    if !expression_has_try(condition) {
+    let tries = linear && expression_has_try(condition);
+    if !tries && !chooses_before_index(condition) {
         return;
     }
     split_else_if(else_branch);

@@ -393,7 +393,8 @@ lives.
   taken names: `ref case k { 1 => p, _ => q, }` is
   `ref case k { 1 => ref p, _ => ref q, }`. An owner that the arm itself
   declares, or that the pattern of a `case dat` binds, still leaves the arm as
-  its value.
+  its value. A conditional that is given to an `abs` field or payload is
+  observed in the same way.
 
 The other rules of such a value stay: a branch that makes a fresh owner beside
 one that names an owner is rejected with the `E1061` of branches that disagree

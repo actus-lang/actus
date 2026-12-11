@@ -288,7 +288,9 @@ The expression is written that way before the analysis, so no later phase sees
 a read of a conditional. Only the path is written once for each arm: a path
 neither acts nor declares a name. Nothing that acts is written twice, so an
 element whose index acts (`(if c { p } else { q })[next()]`) is read from the
-value that is chosen, once that is bound to a view of its own.
+value that is chosen, once that is bound to a view of its own, on the path that
+reaches it: in the arm, in the right operand of `&&` or `||`, or in the condition
+of the `else if` that it stands in.
 
 What the analysis finds at a place of a verb, the exits of a scope, a release, what
 a conditional observes, the instance that a call reaches, is found again by

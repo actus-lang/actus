@@ -20,6 +20,8 @@ use crate::ast::{Block, CaseBody, Expr, IfBranch, Program, Rewriting, Stmt};
 use crate::lexer::SourceSpan;
 
 use super::calls::shapes::expression_span;
+use super::declared_parts::DeclaredParts;
+use super::evaluation_steps::PartUse;
 use super::generated_locals::is_pure_scalar;
 
 /// REQ-CG-0036: gives every read of a conditional value in the verbs of
@@ -92,9 +94,47 @@ pub(super) fn reads_chosen_element(expression: &Expr) -> bool {
     }
 }
 
+/// Whether evaluating `expression` reads such an element, so that a step binds the value that is
+/// chosen first.
+/// REQ-CG-0036
+pub(super) fn chooses_before_index(expression: &Expr) -> bool {
+    reads_chosen_element(expression)
+        || expression.evaluated_parts().into_iter().any(chooses_before_index)
+}
+
+/// Lets a field or a payload of `expression` that observes a participant observe the one that a
+/// conditional value chooses.
+/// REQ-VIEW-0109
+pub(super) struct ObservedParts<'a> {
+    pub(super) declared: &'a DeclaredParts,
+}
+
+impl Rewriting for ObservedParts<'_> {
+    fn expression(&mut self, expression: &mut Expr) {
+        match expression {
+            Expr::StructLit { name, fields, .. } => {
+                for field in fields {
+                    if matches!(self.declared.field_use(name, &field.name), PartUse::Participant) {
+                        observe_chosen(&mut field.value);
+                    }
+                }
+            }
+            Expr::Constructor { enum_type, variant, arguments, .. } => {
+                let uses = self.declared.payload_uses(enum_type, variant, arguments);
+                for (argument, part_use) in arguments.iter_mut().zip(uses) {
+                    if matches!(part_use, PartUse::Participant) {
+                        observe_chosen(&mut argument.expression);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 /// Whether `expression` is a conditional value: a `case`, or an `if` with an
 /// `else`, that yields a value.
-fn is_conditional_value(expression: &Expr) -> bool {
+pub(super) fn is_conditional_value(expression: &Expr) -> bool {
     match expression {
         Expr::Case { .. } => true,
         Expr::If { else_branch, .. } => match else_branch {
