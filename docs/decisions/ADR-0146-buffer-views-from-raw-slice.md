@@ -379,3 +379,24 @@ c true:   held.b observes a      a, b = Active + Frozen   nothing to release
 c false:  held.b observes b      a, b = Active + Frozen   nothing to release
 check fails: returns early       a, b released at the exit, held never built
 ```
+
+## 2026-12-10: `ref` of a conditional observes the owner that an arm names
+
+`abs v = ref case k { 1 => p, _ => q, };` was rejected with `E1061`, "moved on
+one path": the value of an arm leaves the arm, so `p` was taken as handed over.
+Nothing is handed over here. `ref` observes, and it observes the value of the
+arm that is taken (ADR-0133, REQ-CG-0036), so on the first path `v` observes
+`p` and on the second it observes `q`. Both stay active and frozen while `v`
+lives.
+
+- [REQ-VIEW-0109] `ref` of an `if` or a `case` observes what the arm that is
+  taken names: `ref case k { 1 => p, _ => q, }` is
+  `ref case k { 1 => ref p, _ => ref q, }`. An owner that the arm itself
+  declares, or that the pattern of a `case dat` binds, still leaves the arm as
+  its value.
+
+The other rules of such a value stay: a branch that makes a fresh owner beside
+one that names an owner is rejected with the `E1061` of branches that disagree
+(REQ-VIEW-0094), now with the message about the binding and not about `p`.
+Newly accepted: an `abs` binding and an `abs` field of a conditional whose arms
+name owners.

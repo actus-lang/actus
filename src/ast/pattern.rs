@@ -47,3 +47,20 @@ pub enum LiteralPattern {
     Integer(String),
     Bool(bool),
 }
+
+impl Pattern {
+    /// The names that the pattern binds.
+    pub fn binding_names(&self) -> impl Iterator<Item = &str> {
+        let payload = match self {
+            Self::Variant { payload, .. } => Some(payload),
+            Self::Literal { .. } | Self::Wildcard { .. } => None,
+        };
+        let (positional, named) = match payload {
+            Some(VariantPayload::Positional(bindings)) => (bindings.as_slice(), &[][..]),
+            Some(VariantPayload::Named(fields)) => (&[][..], fields.as_slice()),
+            Some(VariantPayload::Unit) | None => (&[][..], &[][..]),
+        };
+        let named = named.iter().map(|field| &field.binding);
+        positional.iter().chain(named).map(|binding| binding.name.as_str())
+    }
+}

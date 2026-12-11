@@ -9,6 +9,10 @@
 //! value that the arm makes is a temporary of the arm. The same holds for an
 //! element, and for a path of both. Only the path is written once for each
 //! arm, and a path neither acts nor declares a name.
+//!
+//! `ref case k { 1 => p, _ => q, }` observes the value of the arm that is
+//! taken as well, so an arm that names an owner of the verb only lends it to
+//! the observer: the arm is written `ref p` (REQ-VIEW-0109).
 
 use crate::ast::{Block, CaseBody, Expr, IfBranch, Program, Rewriting, Stmt};
 use crate::lexer::SourceSpan;
@@ -27,6 +31,11 @@ struct ConditionalReads;
 impl Rewriting for ConditionalReads {
     fn expression(&mut self, expression: &mut Expr) {
         distribute(expression);
+        if let Expr::Borrow { expression, .. } = expression
+            && is_conditional_value(expression)
+        {
+            observe_arms(expression, &mut Vec::new());
+        }
     }
 }
 
@@ -130,10 +139,82 @@ fn block_value(block: &mut Block, rewrite: &mut dyn FnMut(&mut Expr)) {
 fn with_span(mut expression: Expr, at: SourceSpan) -> Expr {
     if let Expr::FieldAccess { span, .. }
     | Expr::Index { span, .. }
+    | Expr::Call { span, .. }
     | Expr::If { span, .. }
     | Expr::Case { span, .. } = &mut expression
     {
         *span = at;
     }
     expression
+}
+
+/// Writes `ref` before the value of every arm of `conditional` that names an
+/// owner declared outside the arm, or a part of a value that nothing holds. An
+/// owner that the arm itself declares, or that its pattern binds (`inner`),
+/// leaves the arm as its value.
+/// REQ-VIEW-0109
+fn observe_arms(conditional: &mut Expr, inner: &mut Vec<String>) {
+    match conditional {
+        Expr::If { then_branch, else_branch, .. } => {
+            observe_block(then_branch, inner);
+            observe_branch(else_branch.as_mut(), inner);
+        }
+        Expr::Case { branches, .. } => {
+            for branch in branches {
+                let declared = inner.len();
+                inner.extend(branch.pattern.binding_names().map(str::to_owned));
+                match &mut branch.body {
+                    CaseBody::Expression(value) => observe_value(value, inner),
+                    CaseBody::Block(block) => observe_block(block, inner),
+                }
+                inner.truncate(declared);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn observe_branch(branch: Option<&mut IfBranch>, inner: &mut Vec<String>) {
+    match branch {
+        Some(IfBranch::Block(block)) => observe_block(block, inner),
+        Some(IfBranch::ElseIf(nested)) => observe_arms(nested, inner),
+        None => {}
+    }
+}
+
+fn observe_block(block: &mut Block, inner: &mut Vec<String>) {
+    let declared = inner.len();
+    inner.extend(block.statements.iter().filter_map(|statement| match statement {
+        Stmt::OwnerDecl { name, .. } => Some(name.clone()),
+        _ => None,
+    }));
+    match block.statements.last_mut() {
+        Some(Stmt::Expression { expression, span })
+            if span.end == expression_span(expression).end =>
+        {
+            observe_value(expression, inner);
+        }
+        Some(Stmt::If { then_branch, else_branch, .. }) => {
+            observe_block(then_branch, inner);
+            observe_branch(else_branch.as_mut(), inner);
+        }
+        _ => {}
+    }
+    inner.truncate(declared);
+}
+
+fn observe_value(value: &mut Expr, inner: &mut Vec<String>) {
+    if is_conditional_value(value) {
+        return observe_arms(value, inner);
+    }
+    let observed = match value.place_root() {
+        Some(root) => !inner.iter().any(|name| name == root),
+        None => matches!(value.ungrouped(), Expr::FieldAccess { .. } | Expr::Index { .. }),
+    };
+    if !observed {
+        return;
+    }
+    let span = expression_span(value);
+    let place = std::mem::replace(value, Expr::BoolLiteral { value: false, span });
+    *value = Expr::Borrow { expression: Box::new(place), span };
 }

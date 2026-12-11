@@ -92,6 +92,29 @@ fn a_value_holds_no_view_of_what_ends_before_it() {
     ]);
 }
 
+/// REQ-VIEW-0102, REQ-VIEW-0026, REQ-VIEW-0109, REQ-VIEW-0094
+#[test]
+fn a_variable_of_a_case_that_observes_is_a_view_of_the_subject() {
+    let subject = "erg e = Option[T].Some(mk(n: 3)); erg q = mk(n: 8);";
+    let view = "abs z = ref case abs e { Option.Some(x) => x, Option.None => q, };";
+    assert_outcomes(&[
+        (&format!("{subject} {view} e = Option[T].None; println(int: see(t: abs z));"), "E1011"),
+        (&format!("{subject} {view} q = mk(n: 4); println(int: see(t: abs z));"), "E1011"),
+        (
+            &format!(
+                "{subject} {{ {view} println(int: see(t: abs z)); }} e = Option[T].None; q = mk(n: 4);"
+            ),
+            "accepted",
+        ),
+        (
+            &format!(
+                "{subject} erg o = Option[abs T].None; case abs e {{ Option.Some(x) => {{ o = some(t: abs x); }}, Option.None => {{ }}, }}; drop(e); println(int: case abs o {{ Option.Some(t) => t.n, Option.None => 0, }});"
+            ),
+            "E1009",
+        ),
+    ]);
+}
+
 /// REQ-VIEW-0103
 #[test]
 fn a_type_holds_a_view_at_any_depth() {
