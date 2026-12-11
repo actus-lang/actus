@@ -213,6 +213,50 @@ verb seen(erg t: Tracker) -> Int { return t.id + 50; } ";
     }
 }
 
+/// Parentheses change nothing: an owner or a field in them is handed over, observed, released and
+/// read as it is without them.
+///
+/// REQ-PARSE-0006
+#[test]
+fn parentheses_around_a_participant_change_nothing() {
+    let verbs = "verb id(abs t: Tracker) -> Int { return t.id + 50; } \
+verb own(erg t: Tracker) -> Int { return t.id + 60; } \
+verb made() -> Pair { erg p = pair(); return (p); } ";
+    for (label, body, expected) in [
+        ("owner", "erg p = pair(); erg q = (p); println(int: q.a.id);", "1 9 2 1"),
+        ("field", "erg p = pair(); erg t = (p.a); println(int: t.id + 50);", "51 9 1 2"),
+        ("owner of a field", "erg p = pair(); erg t = (p).a; println(int: t.id + 50);", "51 9 1 2"),
+        (
+            "assigned",
+            "erg p = pair(); erg q = pair(); q = ((p)); println(int: q.b.id);",
+            "2 1 2 9 2 1",
+        ),
+        ("argument", "erg p = pair(); println(int: count_pair(p: dat (p)));", "2 1 5 9"),
+        ("erg argument", "erg p = pair(); println(int: own(t: erg (p).a));", "1 61 9 2"),
+        ("erg arguments", "erg p = pair(); own(t: erg p.b); own(t: erg (p.a));", "2 1 9"),
+        (
+            "observed",
+            "erg p = pair(); println(int: id(t: abs (p.a)) + id(t: abs (p).b));",
+            "103 9 2 1",
+        ),
+        ("literal", "erg t = track(id: 4); erg p = Pair { a: (t), b: (track(id: 5)), };", "9 5 4"),
+        ("payload", "erg t = track(id: 4); erg o = Option[Tracker].Some((t)); drop(o);", "4 9"),
+        ("returned", "erg p = made(); println(int: p.a.id);", "1 9 2 1"),
+        ("discarded", "(pair());", "2 1 9"),
+        ("arm", "erg n = 1; erg q = if n == 1 { (pair()) } else { ((pair())) };", "9 2 1"),
+        (
+            "subject",
+            "erg p = pair(); erg o = Option[Pair].Some(p); \
+case dat (o) { Option.Some(q) => { println(int: q.a.id); }, Option.None => {}, };",
+            "1 2 1 9",
+        ),
+    ] {
+        let expected = format!("{}\n", expected.replace(' ', "\n"));
+        let label = format!("parentheses-{}", label.replace(' ', "-"));
+        check_temporaries(&label, verbs, &format!("{body} println(int: 9);"), &expected);
+    }
+}
+
 /// Each specialization of a generic verb ends the values that nothing holds.
 ///
 /// REQ-CLEAN-0090, REQ-CLEAN-0040

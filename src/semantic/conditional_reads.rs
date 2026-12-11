@@ -10,7 +10,7 @@
 //! element, and for a path of both. Only the path is written once for each
 //! arm, and a path neither acts nor declares a name.
 
-use crate::ast::{Block, CaseBody, Expr, IfBranch, Place, Program, Stmt, TopLevelDecl};
+use crate::ast::{Block, CaseBody, Expr, IfBranch, Program, Rewriting, Stmt};
 use crate::lexer::SourceSpan;
 
 use super::calls::shapes::expression_span;
@@ -19,114 +19,15 @@ use super::generated_locals::is_pure_scalar;
 /// REQ-CG-0036: gives every read of a conditional value in the verbs of
 /// `program` to the arms of the conditional.
 pub(super) fn distribute_reads(program: &mut Program) {
-    for declaration in &mut program.declarations {
-        match declaration {
-            TopLevelDecl::Verb(verb) => block_reads(&mut verb.body),
-            TopLevelDecl::Perform(perform) => {
-                for method in &mut perform.methods {
-                    block_reads(&mut method.body);
-                }
-            }
-            _ => {}
-        }
-    }
+    program.rewrite(&mut ConditionalReads);
 }
 
-fn block_reads(block: &mut Block) {
-    block.statements.iter_mut().for_each(statement_reads);
-}
+struct ConditionalReads;
 
-fn statement_reads(statement: &mut Stmt) {
-    match statement {
-        Stmt::OwnerDecl { initializer: value, .. }
-        | Stmt::Expression { expression: value, .. }
-        | Stmt::Return { value: Some(value), .. } => expression_reads(value),
-        Stmt::Assignment { target, value, .. } | Stmt::CompoundAssignment { target, value, .. } => {
-            place_reads(target);
-            expression_reads(value);
-        }
-        Stmt::If { condition, then_branch, else_branch, .. } => {
-            expression_reads(condition);
-            block_reads(then_branch);
-            else_branch.iter_mut().for_each(branch_reads);
-        }
-        Stmt::Loop(block) | Stmt::Block(block) => block_reads(block),
-        Stmt::ForRange { start, end, body, .. } => {
-            expression_reads(start);
-            expression_reads(end);
-            block_reads(body);
-        }
-        Stmt::ForArray { collection, body, .. } => {
-            expression_reads(collection);
-            block_reads(body);
-        }
-        Stmt::Return { value: None, .. }
-        | Stmt::Break { .. }
-        | Stmt::Continue { .. }
-        | Stmt::Drop { .. } => {}
+impl Rewriting for ConditionalReads {
+    fn expression(&mut self, expression: &mut Expr) {
+        distribute(expression);
     }
-}
-
-fn place_reads(place: &mut Place) {
-    match place {
-        Place::Binding { .. } => {}
-        Place::Field { object, .. } => place_reads(object),
-        Place::Index { target, index, .. } => {
-            place_reads(target);
-            expression_reads(index);
-        }
-    }
-}
-
-fn branch_reads(branch: &mut IfBranch) {
-    match branch {
-        IfBranch::Block(block) => block_reads(block),
-        IfBranch::ElseIf(nested) => expression_reads(nested),
-    }
-}
-
-fn expression_reads(expression: &mut Expr) {
-    match expression {
-        Expr::BufferLiteral { length: part, .. }
-        | Expr::Grouping { expression: part, .. }
-        | Expr::Unary { expression: part, .. }
-        | Expr::Cast { expression: part, .. }
-        | Expr::Borrow { expression: part, .. }
-        | Expr::Try { expression: part, .. }
-        | Expr::FieldAccess { object: part, .. } => expression_reads(part),
-        Expr::Binary { left, right, .. } | Expr::Index { target: left, index: right, .. } => {
-            expression_reads(left);
-            expression_reads(right);
-        }
-        Expr::Call { arguments, .. } | Expr::Constructor { arguments, .. } => {
-            arguments.iter_mut().for_each(|argument| expression_reads(&mut argument.expression));
-        }
-        Expr::StructLit { fields, .. } => {
-            fields.iter_mut().for_each(|field| expression_reads(&mut field.value));
-        }
-        Expr::If { condition, then_branch, else_branch, .. } => {
-            expression_reads(condition);
-            block_reads(then_branch);
-            else_branch.iter_mut().for_each(branch_reads);
-        }
-        Expr::Case { subject, branches, .. } => {
-            expression_reads(subject);
-            for branch in branches {
-                branch.guard.iter_mut().for_each(|guard| expression_reads(guard));
-                match &mut branch.body {
-                    CaseBody::Expression(value) => expression_reads(value),
-                    CaseBody::Block(block) => block_reads(block),
-                }
-            }
-        }
-        Expr::DottedCall { .. }
-        | Expr::Identifier { .. }
-        | Expr::Integer { .. }
-        | Expr::BoolLiteral { .. }
-        | Expr::FloatLiteral { .. }
-        | Expr::StringLiteral { .. } => {}
-    }
-    distribute(expression);
 }
 
 /// Gives `expression`, when it reads a conditional value, to the arms of it.
@@ -135,9 +36,6 @@ fn distribute(expression: &mut Expr) {
     let Some(read) = read_value_mut(expression) else { return };
     let placeholder = Expr::BoolLiteral { value: false, span: expression_span(read) };
     let mut conditional = std::mem::replace(read, placeholder);
-    while let Expr::Grouping { expression, .. } = conditional {
-        conditional = *expression;
-    }
     let reading = expression.clone();
     each_value(&mut conditional, &mut |value| {
         let span = SourceSpan::new(expression_span(value).start, whole.end);
@@ -170,7 +68,7 @@ fn read_slot(expression: &mut Expr) -> Option<&mut Expr> {
 /// Whether `expression` is a conditional value: a `case`, or an `if` with an
 /// `else`, that yields a value.
 fn is_conditional_value(expression: &Expr) -> bool {
-    match expression.ungrouped() {
+    match expression {
         Expr::Case { .. } => true,
         Expr::If { else_branch, .. } => match else_branch {
             Some(IfBranch::Block(_)) => true,

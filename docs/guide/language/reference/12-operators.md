@@ -23,7 +23,7 @@ Precedence, from tightest to loosest:
 | 13 | `||` |
 
 Binary operators and `as` are left-associative. Parentheses override
-precedence. A prefix operator binds tighter than `as`: `-1 as u8` is
+precedence and change nothing else: `(a)` is the participant `a`. A prefix operator binds tighter than `as`: `-1 as u8` is
 `(-1) as u8` (rejected at compile time with `E1091`), `-128 as i8` is the valid
 `(-128) as i8`, and `-x as i64` negates `x` before the cast. Write
 `-(x as i64)` to cast first. `as` binds tighter than every binary operator, so

@@ -82,6 +82,17 @@ Binary operators remain left-associative unless a later language decision
 explicitly defines another associativity. Parentheses always override the
 precedence table.
 
+[REQ-PARSE-0006] Parentheses do nothing else. An expression in parentheses
+means what it means without them, wherever it stands: `(a)` names the same
+participant as `a`, `erg b = (a);` hands `a` over, and `ref (a.field)` observes
+the field. The analysis and code generation take a program without its
+parentheses; only the formatter keeps them.
+
+(2026-12-10: `erg b = (a);`, `b = (a);`, `erg c = (a).field;` and
+`erg c = (a.field);` left `a` an owner of the value that they had handed over,
+and the value was released twice; an owner observed through `ref (a.field)`
+was not frozen.)
+
 ### Native lowering and diagnostics
 
 The semantic analyzer validates operand families before code generation.

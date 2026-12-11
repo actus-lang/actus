@@ -126,6 +126,23 @@ verb take(dat b: Buffer) {} verb own(erg b: Buffer) {} ";
     }
 }
 
+/// `ref (a.b)` observes the field and freezes its owner, as `ref a.b` does.
+///
+/// REQ-PARSE-0006
+#[test]
+fn a_view_of_a_field_in_parentheses_freezes_its_owner() {
+    for view in ["w.b", "(w.b)", "(w).b", "((w).b)"] {
+        let body = format!(
+            "erg w = wrap(b: dat buf); abs v = ref {view}; w.n = 4; println(int: length(b: abs v));"
+        );
+        let error = analyze_main(&body).expect_err(view);
+        assert!(
+            matches!(error, SemanticErrorKind::FieldBorrowConflict { .. }),
+            "{view}: {error:?}"
+        );
+    }
+}
+
 /// A field is handed to an `erg` parameter as it is to a `dat` one: the owner keeps the rest, and
 /// gives each field away once.
 ///

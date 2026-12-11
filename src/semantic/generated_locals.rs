@@ -73,6 +73,7 @@ pub(crate) fn normalize_program(program: &crate::ast::Program) -> crate::ast::Pr
     let constants = constant_names(program);
     let declared = DeclaredParts::of(program);
     let mut normalized = program.clone();
+    super::parentheses::remove_parentheses(&mut normalized);
     super::conditional_reads::distribute_reads(&mut normalized);
     let mut context = NormalizationContext {
         signatures: &signatures,
