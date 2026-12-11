@@ -921,6 +921,13 @@ by a drop contract.
   nothing. Such a view of one part in another freezes the participant for as long
   as it lives.
 
+- [REQ-VIEW-0115] A generic verb does not know whether a value of its type
+  parameter holds a view. It may return what it was handed, or put it into a
+  participant that it was lent, and the call that gives the type parameter a type
+  that holds a view takes it so: the result, and every participant lent with `ins`
+  whose type names the type parameter, hold the views of the arguments that were
+  handed over or lent for it.
+
 A participant that was handed over with `dat` or `erg` may hold views. The caller
 knows what they observe, and hands them over with the participant, so a verb
 may return such a participant and what it holds:

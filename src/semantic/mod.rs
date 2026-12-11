@@ -56,7 +56,7 @@ mod zeroed_elements;
 
 pub use analyzer::analyze;
 pub(crate) use analyzer::validate_bounded_recursion;
-pub(crate) use analyzer::{analyze_decided, analyze_resolved};
+pub(crate) use analyzer::{analyze_accepted, analyze_decided, analyze_resolved};
 pub(crate) use analyzer::{
     validate_stack_limit_dynamic_dispatch, validate_stack_limit_native_claims,
     validate_stack_limit_recursion,

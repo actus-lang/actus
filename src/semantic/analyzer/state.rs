@@ -32,6 +32,9 @@ pub(crate) type ExpressionCacheKey = (usize, usize, usize);
 
 #[derive(Default)]
 pub(crate) struct Analyzer {
+    /// Whether the program was accepted before, and this is the analysis of it for its
+    /// lowering, with the instances of its generic verbs in their place.
+    pub(crate) accepted: bool,
     pub(crate) model: SemanticModel,
     pub(crate) scopes: Vec<ScopeFrame>,
     pub(crate) next_borrow_id: usize,

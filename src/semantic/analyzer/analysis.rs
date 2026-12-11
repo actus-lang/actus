@@ -47,10 +47,26 @@ pub(crate) fn analyze_decided(
     program: &Program,
     decisions: &ReceiverDecisions,
 ) -> Result<SemanticModel, SemanticError> {
+    analyze_with(Analyzer::new(), program, decisions)
+}
+
+/// [`analyze_decided`] of the verbs and the instances of generic verbs of a program that was
+/// accepted.
+pub(crate) fn analyze_accepted(
+    program: &Program,
+    decisions: &ReceiverDecisions,
+) -> Result<SemanticModel, SemanticError> {
+    analyze_with(Analyzer { accepted: true, ..Analyzer::new() }, program, decisions)
+}
+
+fn analyze_with(
+    mut analyzer: Analyzer,
+    program: &Program,
+    decisions: &ReceiverDecisions,
+) -> Result<SemanticModel, SemanticError> {
     crate::semantic::report_dotted_calls(program)?;
     let normalized = crate::semantic::normalize_generated_locals(program);
     crate::semantic::assert_distinct_places(&normalized);
-    let mut analyzer = Analyzer::new();
     analyzer.receiver_decisions = decisions.clone();
     let model = analyzer.analyze(&normalized)?;
     // A `?` that no rule above rejected and that is not a statement of its

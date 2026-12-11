@@ -162,6 +162,38 @@ impl Analyzer {
         Ok(())
     }
 
+    /// Records what the generic verb `declared` may leave in the participants that the call lends
+    /// it: a value of a type parameter that another argument hands it, with the views in it. The
+    /// verb does not know them, so the caller takes every one for left.
+    /// REQ-VIEW-0115
+    pub(in crate::semantic) fn record_views_left_by(
+        &mut self,
+        declared: &crate::semantic::calls::VerbSignature,
+        arguments: &[Argument],
+    ) -> Result<(), SemanticError> {
+        let is_parameter =
+            |name: &str| declared.generic_parameters.iter().any(|parameter| parameter.name == name);
+        let generic = arguments
+            .iter()
+            .enumerate()
+            .filter_map(|(position, argument)| {
+                let (_, role, ty) = declared.parameter_of(position, argument)?;
+                names_any(ty, &is_parameter).then_some((role, &argument.expression))
+            })
+            .collect::<Vec<_>>();
+        for (position, (role, lent)) in generic.iter().enumerate() {
+            let held = self.resolved_type_name(lent).filter(|ty| self.type_holds_view(ty));
+            let Some(held) = held.filter(|_| **role == Role::Ins) else { continue };
+            for (other, (role, value)) in generic.iter().enumerate() {
+                if other != position && **role != Role::Abs {
+                    self.keep_temporary_views(value);
+                    self.record_place_views((lent, None), &held, value)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// A value that leaves the verb may hold only views of what the caller knows: of the verb's
     /// own `abs` parameters, and of what a participant that the caller lent or handed over holds
     /// (ADR-0021, ADR-0046 2.3). A view of a participant of the verb or of a value that nothing
@@ -220,7 +252,8 @@ impl Analyzer {
     /// REQ-VIEW-0104: what is stored in a place of the `ins` participant `participant` goes back
     /// to the caller with it, so it holds only what the participant held: no view of a participant
     /// of the action, neither of one that it observes nor of one that it owns, and of no value
-    /// that nothing holds.
+    /// that nothing holds. An instance of a generic verb stores what it was handed for a value of
+    /// a type parameter; its caller knows what such a value holds (REQ-VIEW-0115).
     fn reject_views_left_in(
         &mut self,
         participant: usize,
@@ -245,7 +278,7 @@ impl Analyzer {
             _ => true,
         };
         let left = origin.roots().find_map(|root| match root {
-            OriginRoot::Handed(index) if index == participant => None,
+            OriginRoot::Handed(index) if index == participant || self.accepted => None,
             OriginRoot::Binding(index) if index == participant && !views_it => None,
             OriginRoot::Parameter(index)
             | OriginRoot::Binding(index)
@@ -367,8 +400,13 @@ fn fields_of(place: &Expr) -> Vec<&str> {
 
 /// Whether the type parameter `parameter` is a part of the type `type_name`.
 fn mentions(type_name: &TypeName, parameter: &str) -> bool {
-    type_name.name == parameter
-        || type_name.arguments.iter().any(|argument| mentions(argument, parameter))
+    names_any(type_name, &|name| name == parameter)
+}
+
+/// Whether `type_name`, or a part of it, is one of the names that `is_parameter` tells.
+fn names_any(type_name: &TypeName, is_parameter: &dyn Fn(&str) -> bool) -> bool {
+    is_parameter(&type_name.name)
+        || type_name.arguments.iter().any(|argument| names_any(argument, is_parameter))
 }
 
 /// Whether a struct field of this role holds a view.

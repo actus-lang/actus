@@ -240,3 +240,39 @@ verb main() -> Int {
     let files = [("src/main.act", main), ("src/lib/lib.act", LIBRARY)];
     checked_runs::assert_project_prints("instances", &files, "33 44 33004 44003 94");
 }
+
+/// REQ-VIEW-0115, REQ-TYPE-0041
+#[test]
+fn a_value_that_holds_a_view_goes_through_generic_verbs() {
+    let source = "
+struct S { n: Int, erg b: Buffer, }
+struct K { abs seen: S, n: Int, }
+struct Held[T] { erg value: T, n: Int, }
+verb wrap[T](dat v: T) -> Held[T] { return Held[T] { value: v, n: 4, }; }
+verb same[T](dat v: T) -> T { return v; }
+verb put[T](ins h: Held[T], dat v: T) { h.value = v; }
+verb some[T](dat v: T) -> Option[T] { return Option[T].Some(v); }
+verb outer[T](dat v: T, dat w: T) -> Held[T] {
+    erg h = wrap(v: dat v);
+    put(h: ins h, v: dat w);
+    return h;
+}
+verb see(abs k: K) -> Int { return k.seen.n * 10 + k.n; }
+verb main() -> Int {
+    erg s = S { n: 3, b: Buffer[3], };
+    erg t = S { n: 5, b: Buffer[3], };
+    erg h = wrap(v: dat K { seen: s, n: 1, });
+    println(int: see(k: abs h.value));
+    put(h: ins h, v: dat K { seen: t, n: 2, });
+    println(int: see(k: abs h.value));
+    erg k = same(v: dat K { seen: s, n: 3, });
+    println(int: see(k: abs k));
+    erg o = some(v: dat K { seen: t, n: 4, });
+    println(int: case abs o { Option.Some(x) => see(k: abs x), Option.None => 0, });
+    erg both = outer(v: dat K { seen: s, n: 5, }, w: dat K { seen: t, n: 6, });
+    println(int: see(k: abs both.value) + both.n);
+    return 0;
+}
+";
+    assert_prints("generic-views", source, "31 52 33 54 60");
+}

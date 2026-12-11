@@ -110,16 +110,8 @@ impl Analyzer {
         generic_arguments: &[TypeName],
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        let mut explicit_type_application = resolved_type.cloned().or_else(|| {
-            (!generic_arguments.is_empty()).then(|| {
-                TypeName::unresolved(
-                    callee.split_once('[').map_or(callee, |(base, _)| base),
-                    generic_arguments.to_vec(),
-                    None,
-                    crate::semantic::generics::type_arguments_span(generic_arguments, span),
-                )
-            })
-        });
+        let mut explicit_type_application =
+            written_type_application(callee, resolved_type, generic_arguments, span);
         let written_name = explicit_type_application.as_ref().map(|type_name| &*type_name.name);
         let lookup_name = self.qualified_call_lookup_name(written_name.unwrap_or(callee), span)?;
         let Some(mut signature) = self.signatures.get(&lookup_name).cloned() else {
@@ -131,6 +123,7 @@ impl Analyzer {
                 span,
             });
         };
+        let declared = signature.clone();
         if !signature.generic_parameters.is_empty() {
             if let Some(type_name) = explicit_type_application.as_mut() {
                 resolve_generic_call_types(type_name, &signature, &lookup_name);
@@ -153,7 +146,10 @@ impl Analyzer {
             });
         }
         match signature.intrinsic {
-            None => self.visit_call_with_signature(&lookup_name, arguments, span, &signature, None),
+            None => {
+                self.visit_call_with_signature(&lookup_name, arguments, span, &signature, None)?;
+                self.record_views_left_by(&declared, arguments)
+            }
             Some(IntrinsicVerb::Box) => {
                 self.visit_box_call(&lookup_name, arguments, span, &signature)
             }
@@ -250,4 +246,23 @@ fn resolve_generic_call_types(
             type_name.span,
         );
     }
+}
+
+/// The callee with the types that the call writes for its type parameters, when it writes any.
+fn written_type_application(
+    callee: &str,
+    resolved_type: Option<&TypeName>,
+    generic_arguments: &[TypeName],
+    span: SourceSpan,
+) -> Option<TypeName> {
+    resolved_type.cloned().or_else(|| {
+        (!generic_arguments.is_empty()).then(|| {
+            TypeName::unresolved(
+                callee.split_once('[').map_or(callee, |(base, _)| base),
+                generic_arguments.to_vec(),
+                None,
+                crate::semantic::generics::type_arguments_span(generic_arguments, span),
+            )
+        })
+    })
 }

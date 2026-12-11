@@ -93,7 +93,7 @@ pub(crate) fn lower_program_to_backend_module_for_target_with_context(
 ) -> Result<BackendModule, BackendContractError> {
     let pointer_width = target.pointer_width;
     let layouts = ProgramLayouts::new(program, namespace, package, module_path, pointer_width);
-    let semantic = crate::semantic::analyze_decided(program, decisions).map_err(|error| {
+    let semantic = crate::semantic::analyze_accepted(program, decisions).map_err(|error| {
         let diagnostic = crate::diagnostics::semantic_diagnostic(&error);
         unsupported(
             crate::lexer::SourceSpan::new(0, 0),
@@ -316,7 +316,7 @@ fn analyze_after_validation(
     program: &Program,
     decisions: &ReceiverDecisions,
 ) -> Result<crate::semantic::SemanticModel, BackendContractError> {
-    crate::semantic::analyze_decided(program, decisions).map_err(|error| {
+    crate::semantic::analyze_accepted(program, decisions).map_err(|error| {
         let diagnostic = crate::diagnostics::semantic_diagnostic(&error);
         unsupported(
             crate::lexer::SourceSpan::new(0, 0),
