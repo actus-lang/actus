@@ -7,10 +7,11 @@ use super::super::errors::{SemanticError, SemanticErrorKind};
 use super::Analyzer;
 use super::call_edges::{CallContext, block_calls, role_key};
 use super::call_names::CallNames;
+use crate::semantic::program_facts::{declaration_key, identity_key};
 
 pub(super) type CallGraph = HashMap<String, Vec<(String, SourceSpan)>>;
 
-/// Whether the performance node `perform::Role::Target::method` implements
+/// Whether the performance node `perform::Role::RoleKey::TargetKey::method` implements
 /// `target`, which is `method` or `Role::method` (text after `@method::`).
 fn performs_method(node: &str, target: &str) -> bool {
     match target.split_once("::") {
@@ -288,13 +289,13 @@ pub(super) fn unresolved_call_graph(program: &Program, names: &CallNames) -> Cal
     for declaration in &program.declarations {
         match declaration {
             TopLevelDecl::Verb(verb) => {
-                let context = CallContext::new(None, &verb.params, names);
+                let context = CallContext::new(None, verb, names);
                 graph.insert(verb.name.clone(), block_calls(&verb.body, &context));
             }
             TopLevelDecl::Perform(perform) if !perform.module_import => {
                 for method in &perform.methods {
                     let node = performance_node(perform, &method.name);
-                    let context = CallContext::new(Some(node_prefix(&node)), &method.params, names);
+                    let context = CallContext::new(Some(node_prefix(&node)), method, names);
                     graph.insert(node.clone(), block_calls(&method.body, &context));
                 }
             }
@@ -382,8 +383,19 @@ fn visit_dynamic_targets(
     Ok(())
 }
 
+/// The node of the method `method` that `perform` performs: one for each role and each type it is
+/// performed for, by their identities, so `Row[Int]` and `Row[Buffer]` have nodes of their own
+/// (REQ-TYPE-0041).
 pub(super) fn performance_node(perform: &crate::ast::PerformDecl, method: &str) -> String {
-    format!("perform::{}::{}::{method}", role_key(&perform.role_name), perform.target.name)
+    let role = role_key(&perform.role_name);
+    let identity = performed_role_key(perform);
+    format!("perform::{role}::{identity}::{}::{method}", identity_key(&perform.target))
+}
+
+/// The identity of the role that `perform` performs.
+pub(super) fn performed_role_key(perform: &crate::ast::PerformDecl) -> String {
+    let named = || role_key(&perform.role_name).to_owned();
+    perform.role_type.as_ref().map_or_else(named, declaration_key)
 }
 
 fn node_prefix(node: &str) -> &str {

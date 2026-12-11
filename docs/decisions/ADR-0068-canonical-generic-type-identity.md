@@ -220,3 +220,32 @@ was `E1031`, because the field was looked for before the call was analysed.
   type arguments.
 
 Newly accepted are the programs that read such a field (bug #278).
+
+## Correction of 2026-12-11: what the body of an instance means
+
+A generic verb is one action, and each instance of it is that action for the
+participants that the call gives it. The role that a participant performs, the
+verb that a call reaches and the value that a part of the body makes belong to
+the participant, so they are the instance's own. The compiler kept some of them
+by the place in the source, which all instances share, and by the name of a
+verb, and so used the answer of one instance for another:
+
+- a call `wt(self: abs t)` of a generic verb `show[T: Tell]` reached the method
+  of the first type that the program gave `show`, for every type;
+- a call that a generic verb makes of another one without writing the types was
+  found by the name of the verb that it calls, so a verb that calls
+  `use(v: dat x)` and `use(v: dat y)` for two of its parameters did not build,
+  and neither did a constant parameter that is handed on twice;
+- two performances of one role for `Row[Int]` and `Row[Buffer]` were one place
+  in the call graph, and a program with two drop contracts of that kind ended
+  the compiler.
+
+The rule is:
+
+- [REQ-TYPE-0041] What the analysis finds in the body of one instance of a
+  generic verb holds for that instance. A call `name(self: ROLE x)` is the
+  method performed for the type that the instance has for `x`, and the
+  performances of one role for two types of one generic declaration are two
+  actions.
+
+Newly accepted are the programs of the second and the third kind.

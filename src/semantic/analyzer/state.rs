@@ -174,9 +174,9 @@ pub(crate) struct Analyzer {
     /// (REQ-EFF-0004).
     pub(crate) current_performance_target: Option<String>,
     /// The signature of the role method that each call `name(self: ROLE x,
-    /// ...)` resolved to, by the span and the name of the call, so the bounded
-    /// budget costs the call by the contract of that method and not by its
-    /// name (REQ-EFF-0004, BUG-0204).
+    /// ...)` of the verb being analysed resolved to, by the span and the name
+    /// of the call, so the bounded budget costs the call by the contract of
+    /// that method and not by its name (REQ-EFF-0004, BUG-0204).
     pub(crate) receiver_call_signatures:
         HashMap<(usize, usize, String), super::super::calls::VerbSignature>,
     /// Every binding that a name resolved to since the verb began (REQ-TYPE-0023). A binding is

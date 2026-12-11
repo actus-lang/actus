@@ -5,8 +5,11 @@ use crate::ast::{Program, TopLevelDecl};
 use crate::lexer::SourceSpan;
 
 use super::super::super::errors::{SemanticError, SemanticErrorKind};
-use super::super::super::model::{ReceiverCallFact, ReceiverCallTarget, VerbReceiverCall};
+use super::super::super::model::{
+    ReceiverCallFact, ReceiverCallTarget, VerbBody, VerbReceiverCall,
+};
 use super::call_edges::role_key;
+use crate::semantic::program_facts::identity_key;
 
 /// A call `name(self: ROLE x, ...)` whose name is both a verb that takes `self`
 /// and a role method: the graph holds both of its targets.
@@ -25,17 +28,18 @@ pub(super) struct CallNames {
     /// Verbs whose first parameter is `self` that are also role methods: the
     /// name of the verb to the `Role::name` of each role method.
     collisions: HashMap<String, Vec<String>>,
-    /// What each call `name(self: ROLE x, ...)` resolved to, by span and name
-    /// (REQ-TYPE-0012); empty before types are resolved.
-    resolved: HashMap<(usize, usize, String), ResolvedTarget>,
+    /// What each call `name(self: ROLE x, ...)` resolved to, by the body that
+    /// makes it, its span and its name (REQ-TYPE-0012, REQ-TYPE-0041); empty
+    /// before types are resolved.
+    resolved: HashMap<(VerbBody, usize, usize, String), ResolvedTarget>,
     notes: RefCell<Vec<CollisionNote>>,
 }
 
 /// What the analysis resolved a call `name(self: ROLE x, ...)` to.
-#[derive(Clone, PartialEq)]
+#[derive(PartialEq)]
 enum ResolvedTarget {
     Verb,
-    /// The method of a `perform` for the type of this name (last segment).
+    /// The method of a `perform` for the type of this identity.
     Performed(String),
     /// The method of the role that bounds a generic or `dynamic` receiver.
     Dispatched,
@@ -68,18 +72,22 @@ impl CallNames {
         let role_methods = role_method_calls.iter().map(|fact| {
             let target = match &fact.target {
                 ReceiverCallTarget::Performed(type_name) => {
-                    ResolvedTarget::Performed(role_key(&type_name.name).to_owned())
+                    ResolvedTarget::Performed(identity_key(type_name))
                 }
                 ReceiverCallTarget::Bound(_) | ReceiverCallTarget::Dynamic => {
                     ResolvedTarget::Dispatched
                 }
             };
-            ((fact.span, &fact.callee), target)
+            ((&fact.body, fact.span, &fact.callee), target)
         });
-        let verbs = verb_calls.iter().map(|call| ((call.span, &call.callee), ResolvedTarget::Verb));
+        let verbs = verb_calls
+            .iter()
+            .map(|call| ((&call.body, call.span, &call.callee), ResolvedTarget::Verb));
         let resolved = verbs
             .chain(role_methods)
-            .map(|((span, callee), target)| ((span.start, span.end, callee.clone()), target))
+            .map(|((body, span, callee), target)| {
+                ((body.clone(), span.start, span.end, callee.clone()), target)
+            })
             .collect();
         Self { resolved, ..Self::new(program) }
     }
@@ -93,36 +101,41 @@ impl CallNames {
     /// A call of `callee` at `span` whose name collides and that no analysis
     /// resolved (before types are known) may take the verb or a role method,
     /// and the graph holds an edge to each.
-    pub(super) fn takes_either(&self, callee: &str, span: SourceSpan) -> bool {
-        self.collisions.contains_key(callee) && self.target(callee, span).is_none()
+    pub(super) fn takes_either(&self, body: &VerbBody, callee: &str, span: SourceSpan) -> bool {
+        self.collisions.contains_key(callee) && self.target(body, callee, span).is_none()
     }
 
     /// REQ-EFF-0004: the call of `callee` at `span` whose name collides
     /// resolved to the verb and not to a role method, so it is an ordinary
     /// call.
-    pub(super) fn takes_verb(&self, callee: &str, span: SourceSpan) -> bool {
+    pub(super) fn takes_verb(&self, body: &VerbBody, callee: &str, span: SourceSpan) -> bool {
         self.collisions.contains_key(callee)
-            && self.target(callee, span) == Some(ResolvedTarget::Verb)
+            && self.target(body, callee, span) == Some(&ResolvedTarget::Verb)
     }
 
     /// REQ-EFF-0004, BUG-0205: the type whose performed method a call
-    /// `name(self: ROLE x, ...)` resolved to, by the last segment of its name;
+    /// `name(self: ROLE x, ...)` resolved to, by its identity;
     /// `None` when the call took a verb or a role method of a generic or
     /// `dynamic` receiver, or when no analysis resolved it.
-    pub(super) fn performed_type(&self, callee: &str, span: SourceSpan) -> Option<&str> {
-        match self.resolved.get(&(span.start, span.end, callee.to_owned())) {
+    pub(super) fn performed_type(
+        &self,
+        body: &VerbBody,
+        callee: &str,
+        span: SourceSpan,
+    ) -> Option<&str> {
+        match self.target(body, callee, span) {
             Some(ResolvedTarget::Performed(type_name)) => Some(type_name),
             _ => None,
         }
     }
 
     /// Whether an analysis resolved the call of `callee` at `span`.
-    pub(super) fn is_resolved(&self, callee: &str, span: SourceSpan) -> bool {
-        self.target(callee, span).is_some()
+    pub(super) fn is_resolved(&self, body: &VerbBody, callee: &str, span: SourceSpan) -> bool {
+        self.target(body, callee, span).is_some()
     }
 
-    fn target(&self, callee: &str, span: SourceSpan) -> Option<ResolvedTarget> {
-        self.resolved.get(&(span.start, span.end, callee.to_owned())).cloned()
+    fn target(&self, body: &VerbBody, callee: &str, span: SourceSpan) -> Option<&ResolvedTarget> {
+        self.resolved.get(&(body.clone(), span.start, span.end, callee.to_owned()))
     }
 
     /// BUG-0162: remembers that the call at `span` may take the verb or a role

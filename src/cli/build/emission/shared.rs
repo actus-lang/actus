@@ -71,7 +71,7 @@ pub(super) fn generic_inputs(
             )
         ))
     })?;
-    let mut unique_instances = Vec::new();
+    let mut recorded = Vec::new();
     let mut combined_program =
         crate::ast::Program { file_metadata: Vec::new(), declarations: Vec::new() };
     for unit in object_plan.units() {
@@ -81,36 +81,15 @@ pub(super) fn generic_inputs(
         )
         .map_err(semantic_failure)?;
         let expansion_program = crate::codegen::normalize_program(&targeted);
-        combined_program.declarations.extend(expansion_program.declarations.clone());
-        let generic_instances = crate::semantic::analyze_resolved(&expansion_program)
-            .map_err(semantic_failure)?
-            .generic_instances;
-        let expanded_instances =
-            crate::codegen::expand_generic_instances(&expansion_program, &generic_instances)?;
-        for instance in expanded_instances {
-            if !unique_instances.iter().any(|known: &crate::semantic::GenericInstance| {
-                known.identity() == instance.identity()
-                    && known.caller == instance.caller
-                    && known.call_span == instance.call_span
-            }) {
-                unique_instances.push(instance);
-            }
-        }
+        let model =
+            crate::semantic::analyze_resolved(&expansion_program).map_err(semantic_failure)?;
+        recorded.extend(model.generic_instances);
+        combined_program.declarations.extend(expansion_program.declarations);
     }
-    let expanded_instances =
-        crate::codegen::expand_generic_instances(&combined_program, &unique_instances)?;
-    for instance in expanded_instances {
-        if !unique_instances.iter().any(|known: &crate::semantic::GenericInstance| {
-            known.identity() == instance.identity()
-                && known.caller == instance.caller
-                && known.call_span == instance.call_span
-        }) {
-            unique_instances.push(instance);
-        }
-    }
+    let instances = crate::codegen::expand_generic_instances(&combined_program, &recorded)?;
     let generic_types =
-        unique_instances.iter().flat_map(|instance| instance.arguments.iter().cloned()).collect();
-    Ok((generic_types, unique_instances))
+        instances.iter().flat_map(|instance| instance.arguments.iter().cloned()).collect();
+    Ok((generic_types, instances))
 }
 
 pub(super) fn lower_program(

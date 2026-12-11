@@ -102,6 +102,15 @@ pub struct GenericInstance {
     pub caller_verb: Option<crate::ast::DeclarationId>,
 }
 
+/// The body of a verb or of a performed method. The instances of a generic verb have the spans of
+/// the one body that the source writes, and each has a name of its own, so a fact about a place
+/// in a body names the body too (REQ-TYPE-0041).
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub struct VerbBody {
+    pub name: String,
+    pub span: SourceSpan,
+}
+
 /// What a call `name(self: ROLE x, ...)` resolved to (REQ-TYPE-0012).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ReceiverCallTarget {
@@ -118,6 +127,8 @@ pub enum ReceiverCallTarget {
 /// of its receiver.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ReceiverCallFact {
+    /// The body that makes the call.
+    pub body: VerbBody,
     pub span: SourceSpan,
     pub callee: String,
     pub target: ReceiverCallTarget,
@@ -131,6 +142,8 @@ pub struct ReceiverCallFact {
 /// (REQ-MOD-0004).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct VerbReceiverCall {
+    /// The body that makes the call.
+    pub body: VerbBody,
     pub span: SourceSpan,
     pub callee: String,
 }

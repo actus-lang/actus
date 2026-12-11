@@ -9,7 +9,7 @@ use crate::ast::{
     Argument, Block, CaseBody, Expr, IfBranch, PerformDecl, Place, Program, Stmt, TopLevelDecl,
     TypeName, VerbDecl,
 };
-use crate::semantic::{ReceiverCallFact, ReceiverCallTarget};
+use crate::semantic::{ReceiverCallFact, ReceiverCallTarget, VerbBody};
 
 use super::parameter_metadata::{CalleeParameters, callee_parameters};
 use super::{BackendPassingMode, BackendSignature, BackendValueType};
@@ -75,33 +75,32 @@ fn register(
 }
 
 /// REQ-TYPE-0012: gives each call that the analysis resolved to a performed
-/// method the callee name of that method. A program without such a call is
-/// returned unchanged.
+/// method the callee name of that method.
 pub(crate) fn name_performed_callees(program: &Program, facts: &[ReceiverCallFact]) -> Program {
     let mut named = program.clone();
-    if facts.is_empty() {
-        return named;
+    let mut bodies = HashMap::<&VerbBody, Namer<'_>>::new();
+    for fact in facts {
+        let call = (fact.span.start, fact.span.end, fact.callee.as_str());
+        bodies.entry(&fact.body).or_default().facts.insert(call, fact);
     }
-    let namer = Namer {
-        facts: facts
-            .iter()
-            .map(|fact| ((fact.span.start, fact.span.end, fact.callee.as_str()), fact))
-            .collect(),
+    let name_calls = |verb: &mut VerbDecl| {
+        let body = VerbBody { name: verb.name.clone(), span: verb.span };
+        if let Some(namer) = bodies.get(&body) {
+            namer.block(&mut verb.body);
+        }
     };
     for declaration in &mut named.declarations {
         match declaration {
-            TopLevelDecl::Verb(verb) => namer.block(&mut verb.body),
-            TopLevelDecl::Perform(perform) => {
-                for method in &mut perform.methods {
-                    namer.block(&mut method.body);
-                }
-            }
+            TopLevelDecl::Verb(verb) => name_calls(verb),
+            TopLevelDecl::Perform(perform) => perform.methods.iter_mut().for_each(name_calls),
             _ => {}
         }
     }
     named
 }
 
+/// The calls of one body that resolved to a role method.
+#[derive(Default)]
 struct Namer<'a> {
     facts: HashMap<(usize, usize, &'a str), &'a ReceiverCallFact>,
 }

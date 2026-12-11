@@ -1,4 +1,5 @@
 mod identity;
+mod instances;
 mod specializations;
 mod type_names;
 mod verb_body;
@@ -8,4 +9,5 @@ mod verbs;
 mod tests;
 
 pub(crate) use identity::specialized_symbol_bindings;
-pub(crate) use verbs::{expand_generic_instances, specialize_program};
+pub(crate) use instances::expand_generic_instances;
+pub(crate) use verbs::specialize_program;

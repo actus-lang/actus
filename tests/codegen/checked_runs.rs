@@ -41,23 +41,46 @@ fn execute(binary: &Path) -> Output {
 pub fn assert_prints(label: &str, source: &str, expected: &str) {
     cli_objects::on_every_backend(|backend| {
         let root = fixture_root(label, backend);
-        let (input, binary) = (root.join("main.act"), root.join("program"));
-        fs::write(&input, source).expect("write the source");
-        let build = Command::new(env!("CARGO_BIN_EXE_actus"))
-            .arg("build")
-            .arg(&input)
-            .args(["--backend", backend, "--emit", "exe", "-o"])
-            .arg(&binary)
-            .current_dir(&root)
-            .output()
-            .expect("start the build");
-        let errors = String::from_utf8_lossy(&build.stderr).into_owned();
-        assert!(build.status.success(), "{label} on {backend}: {errors}");
-        let output = execute(&binary);
-        let _ = fs::remove_dir_all(&root);
-        let printed = String::from_utf8_lossy(&output.stdout).lines().collect::<Vec<_>>().join(" ");
-        let errors = String::from_utf8_lossy(&output.stderr);
-        assert_eq!(printed, expected, "{label} on {backend}: {errors}");
-        assert_eq!(output.status.code(), Some(0), "{label} on {backend}: {errors}");
+        fs::write(root.join("main.act"), source).expect("write the source");
+        assert_run(&root, label, (backend, &["main.act"]), expected);
     });
+}
+
+const MANIFEST: &str = "[package]\nname = \"m\"\nversion = \"0.1.0\"\nedition = \"alpha\"\n\
+    entry = \"main\"\n\n[build]\nruntime = \"std\"\n";
+
+/// [`assert_prints`] for a project of the source files `files`.
+pub fn assert_project_prints(label: &str, files: &[(&str, &str)], expected: &str) {
+    cli_objects::on_every_backend(|backend| {
+        let root = fixture_root(label, backend);
+        for (path, content) in files.iter().chain(&[("Actus.toml", MANIFEST)]) {
+            let path = root.join(path);
+            fs::create_dir_all(path.parent().expect("parent")).expect("create directory");
+            fs::write(path, content).expect("write the source");
+        }
+        let lock = actus::configuration::ActusLock::sync(&root.join("Actus.toml"));
+        lock.expect("write Actus.lock");
+        assert_run(&root, label, (backend, &[]), expected);
+    });
+}
+
+/// Builds the program in `root` on `backend` and runs it.
+fn assert_run(root: &Path, label: &str, (backend, input): (&str, &[&str]), expected: &str) {
+    let binary = root.join("program");
+    let build = Command::new(env!("CARGO_BIN_EXE_actus"))
+        .arg("build")
+        .args(input)
+        .args(["--backend", backend, "--emit", "exe", "-o"])
+        .arg(&binary)
+        .current_dir(root)
+        .output()
+        .expect("start the build");
+    let errors = String::from_utf8_lossy(&build.stderr).into_owned();
+    assert!(build.status.success(), "{label} on {backend}: {errors}");
+    let output = execute(&binary);
+    let _ = fs::remove_dir_all(root);
+    let printed = String::from_utf8_lossy(&output.stdout).lines().collect::<Vec<_>>().join(" ");
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(printed, expected, "{label} on {backend}: {errors}");
+    assert_eq!(output.status.code(), Some(0), "{label} on {backend}: {errors}");
 }

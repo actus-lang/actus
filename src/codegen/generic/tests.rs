@@ -3,7 +3,6 @@
 use super::verbs::{specialize_external_verb, specialize_program};
 use crate::ast::{TopLevelDecl, TypeIdentity, TypeName};
 use crate::semantic::GenericInstance;
-use std::collections::HashMap;
 
 fn fixture_type(name: &str, role: Option<crate::ast::Role>, end: usize) -> TypeName {
     TypeName::unresolved(name, Vec::new(), role, crate::lexer::SourceSpan::new(0, end))
@@ -93,8 +92,7 @@ fn an_imported_specialization_is_named_by_its_verb_not_by_the_call_spelling() {
         caller_verb: None,
     };
 
-    let specialized =
-        specialize_external_verb(&imported, &instance, &[], &HashMap::new()).expect("specialize");
+    let specialized = specialize_external_verb(&imported, &instance).expect("specialize");
 
     assert_eq!(specialized.native_symbol.as_deref(), Some("pick__Int"));
     assert_eq!(specialized.provider_namespace.as_deref(), Some("actus_mod_4_math"));

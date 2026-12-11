@@ -4,7 +4,7 @@ use crate::lexer::SourceSpan;
 use super::super::analyzer::{Analyzer, canonical_type_name};
 use super::super::calls::VerbSignature;
 use super::super::errors::{SemanticError, SemanticErrorKind};
-use super::super::model::{ReceiverCallFact, ReceiverCallTarget, VerbReceiverCall};
+use super::super::model::{ReceiverCallFact, ReceiverCallTarget, VerbBody, VerbReceiverCall};
 
 /// The kind of role method a call `name(self: ROLE x, ...)` resolved to.
 enum ReceiverMethodKind {
@@ -238,30 +238,31 @@ impl Analyzer {
             .is_some_and(|type_name| {
                 self.plain_verb_takes_type(callee, &canonical_type_name(&type_name))
             });
-        let known = self
-            .model
-            .verb_receiver_calls
-            .iter()
-            .any(|call| call.span == span && call.callee == callee);
-        if takes_verb && !known {
-            self.model
-                .verb_receiver_calls
-                .push(VerbReceiverCall { span, callee: callee.to_owned() });
+        let Some(body) = self.current_body().filter(|_| takes_verb) else { return };
+        let call = VerbReceiverCall { body, span, callee: callee.to_owned() };
+        if !self.model.verb_receiver_calls.contains(&call) {
+            self.model.verb_receiver_calls.push(call);
         }
     }
 
     fn record_receiver_call(&mut self, callee: &str, span: SourceSpan, method: &ReceiverMethod) {
-        let known =
-            self.model.receiver_calls.iter().any(|fact| fact.span == span && fact.callee == callee);
-        if known {
-            return;
-        }
-        self.model.receiver_calls.push(ReceiverCallFact {
+        let Some(body) = self.current_body() else { return };
+        let fact = ReceiverCallFact {
+            body,
             span,
             callee: callee.to_owned(),
             target: receiver_call_target(&method.kind),
             role: method.kind.role().to_owned(),
-        });
+        };
+        if !self.model.receiver_calls.contains(&fact) {
+            self.model.receiver_calls.push(fact);
+        }
+    }
+
+    /// The body that is being analysed; `None` in the initializer of a constant.
+    fn current_body(&self) -> Option<VerbBody> {
+        let record = self.model.verb_cleanups.last()?;
+        Some(VerbBody { name: record.name.clone(), span: record.span })
     }
 }
 

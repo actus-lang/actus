@@ -1,14 +1,16 @@
 use std::collections::HashMap;
 
-use crate::ast::{Block, Expr, IfBranch, Stmt};
+use crate::ast::{Block, Expr, IfBranch, Stmt, VerbDecl};
 use crate::lexer::SourceSpan;
 
+use super::super::super::model::VerbBody;
 use super::call_names::CallNames;
 
 /// What a call-graph walk knows about the body it walks.
 pub(super) struct CallContext<'a> {
     /// `perform::Role::Target` of a performance body; `None` for a plain verb.
     performance_prefix: Option<&'a str>,
+    body: VerbBody,
     /// The `dynamic` parameters of the body: parameter name to role name.
     dynamic_roles: HashMap<&'a str, &'a str>,
     /// The verbs that take `self`: a call `name(self: ROLE x)` of one of them
@@ -19,15 +21,17 @@ pub(super) struct CallContext<'a> {
 impl<'a> CallContext<'a> {
     pub(super) fn new(
         performance_prefix: Option<&'a str>,
-        params: &'a [crate::ast::Param],
+        verb: &'a VerbDecl,
         names: &'a CallNames,
     ) -> Self {
-        let dynamic_roles = params
+        let dynamic_roles = verb
+            .params
             .iter()
             .filter(|param| param.dispatch == crate::ast::DispatchMode::Dynamic)
             .map(|param| (param.name.as_str(), param.ty.name.as_str()))
             .collect();
-        Self { performance_prefix, dynamic_roles, names }
+        let body = VerbBody { name: verb.name.clone(), span: verb.span };
+        Self { performance_prefix, body, dynamic_roles, names }
     }
 
     /// The call target of `method(self: ROLE receiver, ...)`: the role when
@@ -41,10 +45,10 @@ impl<'a> CallContext<'a> {
     /// resolved keeps the method of the same `perform`.
     fn method_target(&self, receiver: &Expr, method: &str, span: SourceSpan) -> String {
         if let Some(prefix) = self.performance_prefix {
-            if let Some(type_name) = self.names.performed_type(method, span) {
+            if let Some(type_name) = self.names.performed_type(&self.body, method, span) {
                 return format!("@performed::{type_name}::{method}");
             }
-            if !self.names.is_resolved(method, span) {
+            if !self.names.is_resolved(&self.body, method, span) {
                 return format!("{prefix}::{method}");
             }
         }
@@ -166,7 +170,7 @@ fn explicit_receiver<'e>(
     if callee.contains("::")
         || callee.contains('[')
         || context.names.self_verbs.contains(callee)
-        || context.names.takes_verb(callee, span)
+        || context.names.takes_verb(&context.body, callee, span)
     {
         return None;
     }
@@ -188,7 +192,7 @@ fn explicit_receiver_calls(
     context: &CallContext<'_>,
 ) -> Vec<(String, SourceSpan)> {
     let mut calls = method_expression_calls(receiver, callee, arguments, span, context);
-    if context.names.takes_either(callee, span) {
+    if context.names.takes_either(&context.body, callee, span) {
         calls.insert(0, (callee.to_owned(), span));
         context.names.note_collision(callee, span);
     }

@@ -12,14 +12,15 @@ use crate::lexer::SourceSpan;
 use super::Analyzer;
 use super::call_edges::role_key;
 use super::call_names::CallNames;
-use super::graph::{CallGraph, call_graph, performance_node, unresolved_call_graph};
+use super::graph::{
+    CallGraph, call_graph, performance_node, performed_role_key, unresolved_call_graph,
+};
 use crate::semantic::analyzer::canonical_type_name;
 use crate::semantic::program_facts::{
-    Body, BodyId, Call, Callee, DropContract, Release, Storage, TypeShape, declaration_key,
-    identity_key,
+    Body, BodyId, Call, Callee, DropContract, Release, Storage, TypeShape, identity_key,
 };
 use crate::semantic::{
-    CleanupAction, ReceiverCallTarget, ReplacedPlace, TypeSubstitution, UnitFacts,
+    CleanupAction, ReceiverCallTarget, ReplacedPlace, TypeSubstitution, UnitFacts, VerbBody,
 };
 
 /// The calls of a unit as its facts are built from them.
@@ -30,7 +31,7 @@ struct UnitCalls {
     /// The same calls before the methods are resolved.
     unresolved: CallGraph,
     /// What each verb and performed method is, by call-graph node.
-    nodes: HashMap<String, BodyId>,
+    nodes: HashMap<String, (BodyId, String)>,
     /// The type arguments of each call of a generic verb, by the generic verb
     /// whose body makes the call (none outside one), the callee and the call.
     arguments: HashMap<(Option<String>, String, usize, usize), Vec<TypeName>>,
@@ -96,11 +97,11 @@ impl Analyzer {
     fn verb_body(&self, verb: &VerbDecl, calls: &UnitCalls) -> Body {
         let owner = (!verb.generic_parameters.is_empty()).then_some(verb.name.as_str());
         Body {
-            id: calls.nodes[&verb.name].clone(),
+            id: calls.nodes[&verb.name].0.clone(),
             spelling: None,
             parameters: verb.generic_parameters.clone(),
             releases: self.releases_of(&verb.name, verb.span),
-            calls: self.calls_of(&verb.name, owner, calls),
+            calls: self.calls_of(&verb.name, verb, owner, calls),
             held: self.held_by(owner),
         }
     }
@@ -110,24 +111,31 @@ impl Analyzer {
         let target = canonical_type_name(&perform.target);
         let role = role_key(&perform.role_name);
         Body {
-            id: calls.nodes[&node].clone(),
+            id: calls.nodes[&node].0.clone(),
             spelling: Some(format!("`{target}`'s `{role}::{}`", method.name)),
             parameters: Vec::new(),
             releases: self.releases_of(&method.name, method.span),
-            calls: self.calls_of(&node, None, calls),
+            calls: self.calls_of(&node, method, None, calls),
             held: Vec::new(),
         }
     }
 
-    /// The calls of the body `node`, which is the generic verb `owner` if it is
+    /// The calls of the body `node` of `verb`, which is the generic verb `owner` if it is
     /// one, in source order. A call of a role method also reaches the
     /// performances of other units that can answer it (REQ-CLEAN-0086).
-    fn calls_of(&self, node: &str, owner: Option<&str>, calls: &UnitCalls) -> Vec<Call> {
+    fn calls_of(
+        &self,
+        node: &str,
+        verb: &VerbDecl,
+        owner: Option<&str>,
+        calls: &UnitCalls,
+    ) -> Vec<Call> {
+        let body = VerbBody { name: verb.name.clone(), span: verb.span };
         let of = |graph: &CallGraph| graph.get(node).cloned().unwrap_or_default();
         let resolved = of(&calls.graph);
         let mut found = Vec::new();
         for (callee, span) in of(&calls.unresolved) {
-            if let Some(call) = self.method_call(&callee, span) {
+            if let Some(call) = self.method_call(&body, &callee, span) {
                 found.push(call);
                 continue;
             }
@@ -141,15 +149,17 @@ impl Analyzer {
         found
     }
 
-    /// The role method that the call with the target `callee` at `span`
-    /// resolved to.
-    fn method_call(&self, callee: &str, span: SourceSpan) -> Option<Call> {
+    /// The role method that the call with the target `callee` at `span` of `body` resolved to.
+    /// Two instances of a generic verb make the same call in two bodies.
+    ///
+    /// REQ-TYPE-0041
+    fn method_call(&self, body: &VerbBody, callee: &str, span: SourceSpan) -> Option<Call> {
         let method = callee.rsplit("::").next().unwrap_or(callee);
         let fact = self
             .model
             .receiver_calls
             .iter()
-            .find(|fact| fact.span == span && fact.callee == method)?;
+            .find(|fact| fact.body == *body && fact.span == span && fact.callee == method)?;
         let target = match &fact.target {
             ReceiverCallTarget::Performed(type_name) | ReceiverCallTarget::Bound(type_name) => {
                 Some(type_name.clone())
@@ -317,14 +327,14 @@ impl UnitCalls {
     /// `owner`; `None` for one that reaches no body, such as an intrinsic.
     fn call(&self, callee: &str, owner: Option<&str>, span: SourceSpan) -> Option<Call> {
         let verb = callee.split_once('[').map_or(callee, |(verb, _)| verb);
-        let (node, id) = match self.nodes.get(verb) {
-            Some(id) => (verb, id),
+        let (node, (id, spelling)) = match self.nodes.get(verb) {
+            Some(called) => (verb, called),
             None => (callee, self.nodes.get(callee)?),
         };
         let key = (owner.map(str::to_owned), node.to_owned(), span.start, span.end);
         Some(Call {
             callee: Callee::Body(id.clone()),
-            spelling: callee_name(node),
+            spelling: spelling.clone(),
             arguments: self.arguments.get(&key).cloned().unwrap_or_default(),
             span,
         })
@@ -332,23 +342,27 @@ impl UnitCalls {
 }
 
 /// What each verb and performed method that a body of `program` may call is,
-/// by call-graph node.
-fn unit_nodes(program: &Program) -> HashMap<String, BodyId> {
+/// by call-graph node, with its name as the source writes it: a verb is its
+/// name, a performed method `Type.method`.
+fn unit_nodes(program: &Program) -> HashMap<String, (BodyId, String)> {
     let mut nodes = HashMap::new();
     for declaration in &program.declarations {
         match declaration {
             TopLevelDecl::Verb(verb) => {
                 let generated = || BodyId::Generated(verb.name.clone());
-                nodes.insert(verb.name.clone(), verb.identity.map_or_else(generated, BodyId::Verb));
+                let id = verb.identity.map_or_else(generated, BodyId::Verb);
+                nodes.insert(verb.name.clone(), (id, verb.name.clone()));
             }
             TopLevelDecl::ExternalVerb(verb) => {
                 let Some(identity) = verb.identity else { continue };
-                nodes.entry(verb.name.clone()).or_insert(BodyId::Verb(identity));
+                let called = (BodyId::Verb(identity), verb.name.clone());
+                nodes.entry(verb.name.clone()).or_insert(called);
             }
             TopLevelDecl::Perform(perform) if !perform.module_import => {
                 for method in &perform.methods {
                     let node = performance_node(perform, &method.name);
-                    nodes.insert(node, performed_id(perform, &method.name));
+                    let spelling = format!("{}.{}", perform.target.name, method.name);
+                    nodes.insert(node, (performed_id(perform, &method.name), spelling));
                 }
             }
             _ => {}
@@ -358,10 +372,7 @@ fn unit_nodes(program: &Program) -> HashMap<String, BodyId> {
 }
 
 fn performed_id(perform: &PerformDecl, method: &str) -> BodyId {
-    let role = perform
-        .role_type
-        .as_ref()
-        .map_or_else(|| role_key(&perform.role_name).to_owned(), declaration_key);
+    let role = performed_role_key(perform);
     BodyId::Performed { role, target: identity_key(&perform.target), method: method.to_owned() }
 }
 
@@ -372,18 +383,4 @@ fn drop_contract(perform: &PerformDecl) -> Option<DropContract> {
         spelling: canonical_type_name(&perform.target),
         body: performed_id(perform, "drop"),
     })
-}
-
-/// The name of a call-graph node as the source writes it: a verb is its name,
-/// a performed method `Type.method`.
-fn callee_name(node: &str) -> String {
-    match node.strip_prefix("perform::") {
-        Some(rest) => {
-            let mut parts = rest.rsplitn(3, "::");
-            let method = parts.next().unwrap_or(rest);
-            let target = parts.next().unwrap_or(rest);
-            format!("{target}.{method}")
-        }
-        None => node.to_owned(),
-    }
 }
