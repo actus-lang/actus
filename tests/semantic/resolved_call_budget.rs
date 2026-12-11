@@ -164,3 +164,65 @@ fn every_part_that_a_verb_evaluates_is_counted() {
         assert_eq!(diagnostic(&verb(0)).0, "E1130", "{label}");
     }
 }
+
+const LEAF: &str = "const TWO: Int = 2; meta bounded(max_calls: 0u32, max_iterations: 0u32) \
+verb leaf() -> Int { return 1; } ";
+
+/// A verb with `contract` and `body`, which may call `leaf` and takes `n` and `rows`.
+fn run(contract: &str, body: &str) -> String {
+    format!(
+        "{LEAF}meta bounded({contract}) meta effect(\"allocation\") \
+         verb run(erg n: Int, abs rows: Array[Array[Int, 2], 3]) {{ {body} }} \
+         verb main() -> Int {{ return 0; }}"
+    )
+}
+
+/// What a turn costs is counted for every turn, and has no limit when only a run tells how many
+/// there are; what no turn costs is zero.
+///
+/// REQ-EFF-0009
+#[test]
+fn a_loop_of_an_unknown_count_has_no_budget_of_what_it_does() {
+    for body in [
+        "for erg i in 0..n { leaf(); }",
+        "for erg i in 0..n { erg b = Buffer[4]; }",
+        "for erg i in 0..4 { for erg j in 0..n { leaf(); } }",
+    ] {
+        let limits = "max_calls: 900u32, max_allocations: 900u32";
+        let (code, message) = diagnostic(&run(limits, body));
+        assert_eq!(code, "E1130", "{body}");
+        assert!(message.contains("unbounded path"), "{body}: {message}");
+        let other = match body.contains("leaf") {
+            true => "max_allocations: 0u32",
+            false => "max_calls: 0u32",
+        };
+        assert_eq!(diagnostic(&run(other, body)), accepted(), "{body}");
+    }
+}
+
+/// Literals, constants and the type of an array tell how many turns a loop takes.
+///
+/// REQ-EFF-0009
+#[test]
+fn the_count_of_a_loop_is_computed() {
+    for (header, count) in
+        [("0..(2 + 2)", 4), ("TWO..(TWO * 4)", 6), ("-2..3", 5), ("5..TWO", 0), ("rows", 3)]
+    {
+        let verb = |limit: u32| {
+            let limits = format!("max_calls: {limit}u32, max_iterations: {limit}u32");
+            run(&limits, &format!("for erg i in {header} {{ leaf(); }}"))
+        };
+        assert_eq!(diagnostic(&verb(count)), accepted(), "{header}");
+        if count > 0 {
+            assert_eq!(diagnostic(&verb(count - 1)).0, "E1130", "{header}");
+        }
+    }
+}
+
+/// REQ-EFF-0010
+#[test]
+fn a_value_that_the_language_makes_is_not_a_call() {
+    let body = "erg a = Array[Int, 3](); erg s = Arena[64](); erg o = Option[Int].Some(1); \
+                erg k = case abs o { Option.Some(v) => v, _ => 0, };";
+    assert_eq!(diagnostic(&run("max_calls: 0u32, max_call_depth: 0u32", body)), accepted());
+}

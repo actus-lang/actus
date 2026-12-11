@@ -1,5 +1,8 @@
-use crate::ast::{Block, BoundedContract, Expr, IfBranch, Stmt, VerbDecl};
+use crate::ast::{
+    Block, BoundedContract, Expr, IfBranch, Stmt, VerbDecl, evaluate_constant_expression,
+};
 use crate::lexer::SourceSpan;
+use crate::semantic::packs::evaluate_constant_name;
 
 use super::super::errors::{SemanticError, SemanticErrorKind};
 use super::Analyzer;
@@ -7,8 +10,8 @@ use super::Analyzer;
 #[derive(Clone, Copy)]
 struct Cost {
     iterations: Option<u64>,
-    calls: u64,
-    call_depth: u64,
+    calls: Option<u64>,
+    call_depth: Option<u64>,
     allocations: Option<u64>,
     allocation_bytes: Option<u64>,
     io_bytes: Option<u64>,
@@ -21,12 +24,32 @@ impl Cost {
             iterations: self
                 .iterations
                 .and_then(|left| other.iterations.map(|right| left.saturating_add(right))),
-            calls: self.calls.saturating_add(other.calls),
-            call_depth: self.call_depth.max(other.call_depth),
+            calls: add_known(self.calls, other.calls),
+            call_depth: max_known(self.call_depth, other.call_depth),
             allocations: add_known(self.allocations, other.allocations),
             allocation_bytes: add_known(self.allocation_bytes, other.allocation_bytes),
             io_bytes: add_known(self.io_bytes, other.io_bytes),
             stack_bytes: add_known(self.stack_bytes, other.stack_bytes),
+        }
+    }
+
+    /// The cost of a loop that repeats this one `count` times, or a number of times that only a
+    /// run of the program tells: then what the body costs once has no limit, and what it does
+    /// not cost is not cost by any number of turns.
+    /// REQ-EFF-0009
+    fn repeated(self, count: Option<u64>) -> Self {
+        let times = |once: Option<u64>| match (once, count) {
+            (Some(0), _) => Some(0),
+            (Some(once), Some(count)) => Some(once.saturating_mul(count)),
+            (None, _) | (_, None) => None,
+        };
+        Self {
+            iterations: add_known(count, times(self.iterations)),
+            calls: times(self.calls),
+            allocations: times(self.allocations),
+            allocation_bytes: times(self.allocation_bytes),
+            io_bytes: times(self.io_bytes),
+            ..self
         }
     }
 }
@@ -44,16 +67,11 @@ impl Analyzer {
             cost.iterations,
             verb.span,
         )?;
-        validate_limit(
-            "max_calls",
-            contract.max_calls.map(u64::from),
-            Some(cost.calls),
-            verb.span,
-        )?;
+        validate_limit("max_calls", contract.max_calls.map(u64::from), cost.calls, verb.span)?;
         validate_limit(
             "max_call_depth",
             contract.max_call_depth.map(u64::from),
-            Some(cost.call_depth),
+            cost.call_depth,
             verb.span,
         )?;
         validate_limit(
@@ -81,16 +99,15 @@ impl Analyzer {
 
     fn bounded_statement_cost(&self, statement: &Stmt) -> Result<Cost, SemanticError> {
         match statement {
-            Stmt::Loop(block) => {
-                Ok(Cost { iterations: None, ..empty_cost() }
-                    .sequence(self.bounded_block_cost(block)?))
+            Stmt::Loop(block) => Ok(self.bounded_block_cost(block)?.repeated(None)),
+            Stmt::ForRange { start, end, body, .. } => {
+                let turns = self.bounded_block_cost(body)?.repeated(self.range_count(start, end));
+                Ok(self.evaluated_cost([start, end.as_ref()])?.sequence(turns))
             }
-            Stmt::ForRange { start, end, body, span, .. } => Ok(self
-                .evaluated_cost([start, end.as_ref()])?
-                .sequence(self.range_cost(start, end, body, *span)?)),
-            Stmt::ForArray { collection, body, span, .. } => Ok(self
-                .bounded_expr_cost(collection)?
-                .sequence(self.array_cost(collection, body, *span)?)),
+            Stmt::ForArray { collection, body, .. } => {
+                let turns = self.bounded_block_cost(body)?.repeated(self.array_count(collection));
+                Ok(self.bounded_expr_cost(collection)?.sequence(turns))
+            }
             Stmt::If { condition, then_branch, else_branch, .. } => {
                 let condition = self.bounded_expr_cost(condition)?;
                 let then_cost = self.bounded_block_cost(then_branch)?;
@@ -127,59 +144,40 @@ impl Analyzer {
             .try_fold(empty_cost(), |cost, part| Ok(cost.sequence(self.bounded_expr_cost(part)?)))
     }
 
-    fn range_cost(
-        &self,
-        start: &Expr,
-        end: &Expr,
-        body: &Block,
-        span: SourceSpan,
-    ) -> Result<Cost, SemanticError> {
-        let Some(count) = range_count(start, end) else { return Ok(unknown_loop(span)) };
-        let body_cost = self.bounded_block_cost(body)?;
-        Ok(Cost {
-            iterations: body_cost
-                .iterations
-                .map(|value| count.saturating_add(value.saturating_mul(count))),
-            calls: body_cost.calls.saturating_mul(count),
-            call_depth: body_cost.call_depth,
-            allocations: scale_known(body_cost.allocations, count),
-            allocation_bytes: scale_known(body_cost.allocation_bytes, count),
-            io_bytes: scale_known(body_cost.io_bytes, count),
-            stack_bytes: body_cost.stack_bytes,
-        })
+    /// The number of turns of a loop from `start` to `end`.
+    /// REQ-EFF-0009
+    fn range_count(&self, start: &Expr, end: &Expr) -> Option<u64> {
+        let (start, end) = (self.known_integer(start)?, self.known_integer(end)?);
+        u64::try_from(end.checked_sub(start)?.max(0)).ok()
     }
 
-    fn array_cost(
-        &self,
-        collection: &Expr,
-        body: &Block,
-        span: SourceSpan,
-    ) -> Result<Cost, SemanticError> {
-        let Some(type_name) = self.expression_type_name(collection) else {
-            return Ok(unknown_loop(span));
-        };
-        let Some(count) = array_capacity(&type_name) else { return Ok(unknown_loop(span)) };
-        let body_cost = self.bounded_block_cost(body)?;
-        Ok(Cost {
-            iterations: body_cost
-                .iterations
-                .map(|value| count.saturating_add(value.saturating_mul(count))),
-            calls: body_cost.calls.saturating_mul(count),
-            call_depth: body_cost.call_depth,
-            allocations: scale_known(body_cost.allocations, count),
-            allocation_bytes: scale_known(body_cost.allocation_bytes, count),
-            io_bytes: scale_known(body_cost.io_bytes, count),
-            stack_bytes: body_cost.stack_bytes,
+    /// The number of elements of the array `collection`.
+    fn array_count(&self, collection: &Expr) -> Option<u64> {
+        let mut array = self.resolved_type_name(collection)?;
+        self.normalize_array_capacities(&mut array).ok()?;
+        match (array.name.as_str(), array.arguments.as_slice()) {
+            ("Array", [_, capacity]) => capacity.name.parse().ok(),
+            _ => None,
+        }
+    }
+
+    /// The value of `expression`, which literals and constants tell.
+    fn known_integer(&self, expression: &Expr) -> Option<i128> {
+        evaluate_constant_expression(expression, &mut |name| {
+            evaluate_constant_name(name, &self.constant_initializers, &mut Vec::new())
         })
     }
 
     /// The cost of an expression. BUG-0168: a constructor is not a call; it
     /// costs what its payload costs and counts no call, whether the variant has
-    /// a payload or not.
+    /// a payload or not. An array and an arena are made by the language too.
     fn bounded_expr_cost(&self, expression: &Expr) -> Result<Cost, SemanticError> {
         let cost = match expression {
-            Expr::Call { callee, arguments, span, .. } => {
-                call_cost(self, callee, *span, arguments_cost(self, arguments)?)
+            Expr::Call { callee, arguments, .. } if is_constructor(callee) => {
+                arguments_cost(self, arguments)?
+            }
+            Expr::Call { arguments, span, .. } => {
+                call_cost(self, *span, arguments_cost(self, arguments)?)
             }
             Expr::Constructor { arguments, .. } => arguments_cost(self, arguments)?,
             Expr::If { condition, then_branch, else_branch, .. } => {
@@ -221,7 +219,9 @@ impl Analyzer {
             }
             Expr::BufferLiteral { length, .. } => self.bounded_expr_cost(length)?.sequence(Cost {
                 allocations: Some(1),
-                allocation_bytes: integer_value(length),
+                allocation_bytes: self
+                    .known_integer(length)
+                    .and_then(|bytes| bytes.try_into().ok()),
                 ..empty_cost()
             }),
             _ => empty_cost(),
@@ -240,18 +240,13 @@ fn bounded_metadata(metadata: &[crate::ast::MetaAttribute]) -> Option<&BoundedCo
 fn empty_cost() -> Cost {
     Cost {
         iterations: Some(0),
-        calls: 0,
-        call_depth: 0,
+        calls: Some(0),
+        call_depth: Some(0),
         allocations: Some(0),
         allocation_bytes: Some(0),
         io_bytes: Some(0),
         stack_bytes: Some(0),
     }
-}
-
-fn unknown_loop(span: SourceSpan) -> Cost {
-    let _ = span;
-    Cost { iterations: None, ..empty_cost() }
 }
 
 fn max_known(left: Option<u64>, right: Option<u64>) -> Option<u64> {
@@ -265,15 +260,11 @@ fn add_known(left: Option<u64>, right: Option<u64>) -> Option<u64> {
     left.and_then(|left| right.map(|right| left.saturating_add(right)))
 }
 
-fn scale_known(value: Option<u64>, factor: u64) -> Option<u64> {
-    value.map(|value| value.saturating_mul(factor))
-}
-
 fn select_branch(left: Cost, right: Cost) -> Cost {
     Cost {
         iterations: max_known(left.iterations, right.iterations),
-        calls: left.calls.max(right.calls),
-        call_depth: left.call_depth.max(right.call_depth),
+        calls: max_known(left.calls, right.calls),
+        call_depth: max_known(left.call_depth, right.call_depth),
         allocations: max_known(left.allocations, right.allocations),
         allocation_bytes: max_known(left.allocation_bytes, right.allocation_bytes),
         io_bytes: max_known(left.io_bytes, right.io_bytes),
@@ -298,17 +289,22 @@ fn arguments_cost(
     })
 }
 
+/// Whether `callee` makes a value of the language itself, which is not a call.
+/// REQ-EFF-0010
+fn is_constructor(callee: &str) -> bool {
+    callee.starts_with("Array[") || callee.starts_with("Arena[") || matches!(callee, "Ok" | "Err")
+}
+
 /// REQ-EFF-0004, BUG-0204: the cost of a call is the contract of the
 /// declaration it resolved to: the role method that a call `name(self: ROLE x,
 /// ...)` takes (REQ-TYPE-0012), otherwise the verb of that name. A call that
 /// names no declaration (an intrinsic) costs one call of depth one.
-fn call_cost(analyzer: &Analyzer, callee: &str, span: SourceSpan, arguments: Cost) -> Cost {
-    let role_method =
-        analyzer.receiver_call_signatures.get(&(span.start, span.end, callee.to_owned()));
-    let Some(signature) = role_method.or_else(|| signature_for_call(analyzer, callee)) else {
+fn call_cost(analyzer: &Analyzer, span: SourceSpan, arguments: Cost) -> Cost {
+    let key = analyzer.expression_cache_key(span);
+    let Some(signature) = analyzer.call_signatures.get(&key) else {
         return Cost {
-            calls: arguments.calls.saturating_add(1),
-            call_depth: arguments.call_depth.saturating_add(1),
+            calls: add_known(arguments.calls, Some(1)),
+            call_depth: add_known(arguments.call_depth, Some(1)),
             ..arguments
         };
     };
@@ -322,12 +318,13 @@ fn call_cost(analyzer: &Analyzer, callee: &str, span: SourceSpan, arguments: Cos
             arguments.iterations,
             bounded.and_then(|value| value.max_iterations.map(u64::from)),
         ),
-        calls: arguments
-            .calls
-            .saturating_add(1)
-            .saturating_add(bounded.and_then(|value| value.max_calls).map_or(0, u64::from)),
-        call_depth: arguments.call_depth.saturating_add(1).max(
-            bounded.and_then(|value| value.max_call_depth).map_or(0, u64::from).saturating_add(1),
+        calls: add_known(
+            add_known(arguments.calls, Some(1)),
+            Some(bounded.and_then(|value| value.max_calls).map_or(0, u64::from)),
+        ),
+        call_depth: max_known(
+            add_known(arguments.call_depth, Some(1)),
+            Some(bounded.and_then(|value| value.max_call_depth).map_or(0, u64::from) + 1),
         ),
         allocations: if allocation {
             add_known(
@@ -357,18 +354,6 @@ fn call_cost(analyzer: &Analyzer, callee: &str, span: SourceSpan, arguments: Cos
     }
 }
 
-fn signature_for_call<'a>(
-    analyzer: &'a Analyzer,
-    callee: &str,
-) -> Option<&'a super::super::calls::VerbSignature> {
-    analyzer.signatures.get(callee).or_else(|| {
-        let suffix = format!("::{callee}");
-        let mut matches = analyzer.signatures.iter().filter(|(name, _)| name.ends_with(&suffix));
-        let (name, _) = matches.next()?;
-        matches.next().is_none().then(|| &analyzer.signatures[name])
-    })
-}
-
 fn validate_limit(
     name: &str,
     limit: Option<u64>,
@@ -394,22 +379,6 @@ fn bounded_error(dimension: &str, limit: u64, required: &str, span: SourceSpan) 
         },
         span,
     }
-}
-
-fn range_count(start: &Expr, end: &Expr) -> Option<u64> {
-    let (start, end) = (integer_value(start)?, integer_value(end)?);
-    Some(end.saturating_sub(start))
-}
-
-fn integer_value(expression: &Expr) -> Option<u64> {
-    match expression {
-        Expr::Integer { value, .. } => value.parse().ok(),
-        _ => None,
-    }
-}
-
-fn array_capacity(type_name: &str) -> Option<u64> {
-    type_name.strip_prefix("Array[")?.split(',').nth(1)?.trim_end_matches(']').parse().ok()
 }
 
 fn type_size(type_name: &str) -> Option<u64> {

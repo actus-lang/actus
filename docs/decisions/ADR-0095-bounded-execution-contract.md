@@ -173,3 +173,17 @@ a verb that called another one there kept a budget that it did not have.
 - [REQ-EFF-0007] The budget of `meta bounded` finds a call, an allocation and a
   loop wherever it stands in a statement: in an operand, an argument, an index, a
   length, an arm or the header of a loop.
+
+## 2026-12-11: what is not known is not zero
+
+A loop whose count only a run tells was counted as no turn at all: the calls and
+the allocations of its body were dropped from the budget. The count of a loop
+over an array of arrays was the one of the inner array, a bound that constants
+compute (`0..(2 + 2)`) had no value, and an array that is made was a call.
+
+- [REQ-EFF-0009] A loop costs what its body costs, times its turns. Where only a
+  run tells how many turns there are, what one turn costs has no limit, and what
+  it does not cost stays zero. Literals and constants tell the bounds of a
+  range, and the type of an array tells its elements.
+- [REQ-EFF-0010] A value that the language itself makes, of an enum, an array or
+  an arena, is not a call.

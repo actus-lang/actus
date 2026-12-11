@@ -24,8 +24,11 @@ out-of-width fields.
 The compiler calculates a conservative worst-case budget. Sequential work is
 added, branches use the largest reachable branch, and nested loops multiply
 their proven iteration counts by the largest body budget. Fixed-array loops use
-the array's static capacity. Calls are counted conservatively at the call site
-and repeated for every proven loop iteration.
+the array's static capacity, and the bounds of a range may be literals or
+constants. Calls are counted conservatively at the call site and repeated for
+every proven loop iteration. A loop whose count only a run tells has no limit of
+anything that its body does: of its turns, its calls and its allocations.
+Making a value of an enum, an array or an arena is not a call.
 
 All budget arithmetic is checked. Overflow, an unknown bound, or a computed
 budget greater than `max_iterations` is a compile-time error.

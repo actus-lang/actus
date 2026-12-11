@@ -53,8 +53,6 @@ impl Analyzer {
             Err(error) => return Some(Err(error)),
         };
         self.record_receiver_call(callee, span, &method);
-        self.receiver_call_signatures
-            .insert((span.start, span.end, callee.to_owned()), method.signature.clone());
         match &method.kind {
             ReceiverMethodKind::Performed { target, role, .. } => {
                 self.mark_reachable_performance(target, callee, role);

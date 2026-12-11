@@ -20,7 +20,6 @@ impl Analyzer {
         self.begin_verb_cleanup(&verb.name, verb.span);
         self.unhandled_candidates.clear();
         self.used_bindings.get_mut().clear();
-        self.receiver_call_signatures.clear();
         self.enter_scope(verb.body.span);
         self.bind_parameters(&verb.params)?;
         self.visit_block(&verb.body)?;
