@@ -194,7 +194,7 @@ impl Analyzer {
     }
 
     fn call_type_name(&self, expression: &Expr) -> Option<String> {
-        let (name, span) = match expression {
+        let span = match expression {
             Expr::Call { callee, resolved_type: Some(type_name), .. }
                 if Self::is_type_constructor_callee(callee) =>
             {
@@ -202,19 +202,14 @@ impl Analyzer {
                 self.normalize_array_capacities(&mut type_name).ok();
                 return Some(super::super::analyzer::canonical_type_name(&type_name));
             }
-            Expr::Call { callee, span, .. } => (callee, span),
+            Expr::Call { span, .. } => span,
             _ => return None,
         };
-        if let Some(type_name) =
-            self.inferred_expression_types.get(&self.expression_cache_key(*span))
-        {
-            return Some(super::super::analyzer::canonical_type_name(type_name));
-        }
-        let name = self.call_signature_name(name)?;
-        self.signatures
-            .get(&name)
-            .and_then(|signature| signature.return_type_name.as_ref())
-            .map(super::super::analyzer::canonical_type_name)
+        let analysed = self.inferred_expression_types.get(&self.expression_cache_key(*span));
+        analysed
+            .cloned()
+            .or_else(|| self.called_type(expression))
+            .map(|type_name| super::super::analyzer::canonical_type_name(&type_name))
     }
 
     fn is_type_constructor_callee(callee: &str) -> bool {

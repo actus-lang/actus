@@ -156,6 +156,24 @@ impl Analyzer {
         }
     }
 
+    /// The type of the value that `call`, a call of a verb that was not analysed, gives.
+    /// REQ-TYPE-0047
+    pub(in crate::semantic) fn called_type(&self, call: &Expr) -> Option<TypeName> {
+        let Expr::Call { callee, resolved_type, generic_arguments, arguments, span } = call else {
+            return None;
+        };
+        let mut written =
+            written_type_application(callee, resolved_type.as_ref(), generic_arguments, *span);
+        let spelled = written.as_ref().map_or(callee.as_str(), |type_name| &type_name.name);
+        let name = self.call_signature_name(spelled)?;
+        let signature = self.signatures.get(&name)?;
+        if let Some(type_name) = written.as_mut() {
+            resolve_generic_call_types(type_name, signature, &name);
+        }
+        let written = written.as_ref().map(|type_name| type_name.arguments.as_slice());
+        self.returned_type(signature, written, arguments)
+    }
+
     fn visit_scalar_copy_call(
         &mut self,
         callee: &str,

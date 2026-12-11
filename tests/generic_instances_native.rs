@@ -297,3 +297,38 @@ verb main() -> Int {
 ";
     assert_prints("same-name", source, "101 1017 7");
 }
+
+/// REQ-TYPE-0047
+#[test]
+fn a_generic_call_gives_another_one_its_type() {
+    let source = "
+struct R[X] { erg x: X, n: Int, }
+role Tell { verb tell(abs self: Self) -> Int; }
+perform Tell for Buffer { verb tell(abs self: Buffer) -> Int { return buffer_length(buffer: abs self); } }
+verb id[X](dat x: X) -> X { return x; }
+verb lend[X](dat x: X) -> R[X] { return R[X] { x: x, n: 2, }; }
+verb opened[Y](dat o: R[Y]) -> Y { erg y = o.x; return y; }
+verb some[X](dat x: X) -> Option[X] { return Option[X].Some(x); }
+verb or[Y](dat o: Option[Y], dat d: Y) -> Y { return case dat o { Option.Some(v) => v, Option.None => d, }; }
+verb both[Z](dat z: Z) -> Z { return opened(o: dat lend(x: dat id(x: dat z))); }
+verb show[X: Tell](abs x: X) -> Int { return tell(self: abs x); }
+verb main() -> Int {
+    println(int: id(x: id(x: id(x: 4))));
+    println(int: opened(o: dat lend(x: 5)));
+    println(int: opened(o: dat lend[Int](x: 6)) + opened[Int](o: dat lend(x: 1)));
+    println(int: or(d: 7, o: dat some(x: 8)));
+    println(int: both(z: 9) + lend(x: dat lend(x: 5)).x.n);
+    erg four = 4;
+    println(int: id(x: id(x: four) + 1) + id(x: -id(x: four)) + id(x: (four * 2)));
+    println(int: if id(x: four > 3) { 1 } else { 0 });
+    println(int: id(x: 1 + 2));
+    erg wide: u8 = id(x: id(x: 200u8));
+    println(int: wide as Int);
+    erg bytes = Buffer[3];
+    erg made = both(z: dat bytes);
+    println(int: show(x: abs made));
+    return 0;
+}
+";
+    assert_prints("nested-generic-calls", source, "4 5 7 8 11 9 1 3 200 3");
+}

@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use crate::ast::{Argument, GenericParam, GenericParamKind, Role, TypeIdentity, TypeName};
+use crate::ast::{Argument, Expr, GenericParam, GenericParamKind, Role, TypeIdentity, TypeName};
 use crate::lexer::SourceSpan;
 
 use super::analyzer::Analyzer;
@@ -31,14 +31,10 @@ impl Analyzer {
                 &signature.generic_parameters,
                 explicit_arguments,
             )?;
-            signature
-                .generic_parameters
-                .iter()
-                .zip(explicit_arguments)
-                .map(|(parameter, argument)| (parameter.name.clone(), argument.clone()))
-                .collect()
+            written_bindings(signature, explicit_arguments)
         } else {
-            let bindings = self.infer_generic_bindings(signature, arguments);
+            let expected = self.expected_expression_type.as_ref();
+            let bindings = self.infer_generic_bindings(signature, arguments, expected);
             self.validate_inferred_arguments(&signature.generic_parameters, &bindings, span)?;
             bindings
         };
@@ -110,13 +106,17 @@ impl Analyzer {
         &self,
         signature: &VerbSignature,
         arguments: &[Argument],
+        expected: Option<&TypeName>,
     ) -> HashMap<String, TypeName> {
         let mut bindings = HashMap::new();
         for (position, argument) in arguments.iter().enumerate() {
             let Some((_, role, parameter_type)) = signature.parameter_of(position, argument) else {
                 continue;
             };
-            let Some(found) = self.resolved_type_name(&argument.expression) else {
+            let argument = &argument.expression;
+            let Some(found) =
+                self.resolved_type_name(argument).or_else(|| self.computed_type(argument))
+            else {
                 continue;
             };
             let found = self.inferred_participant(role, parameter_type, found, signature);
@@ -129,12 +129,43 @@ impl Analyzer {
                 &mut bindings,
             );
         }
-        if let (Some(expected), Some(return_type)) =
-            (&self.expected_expression_type, &signature.return_type_name)
-        {
+        if let (Some(expected), Some(return_type)) = (expected, &signature.return_type_name) {
             unify_generic_type(return_type, expected, &signature.generic_parameters, &mut bindings);
         }
         bindings
+    }
+
+    /// The type of the number or the `Bool` that the operator of `expression` computes.
+    /// REQ-TYPE-0047
+    fn computed_type(&self, expression: &Expr) -> Option<TypeName> {
+        let operator = match expression {
+            Expr::Grouping { expression, .. } => return self.computed_type(expression),
+            Expr::Unary { .. } | Expr::Binary { .. } => expression,
+            _ => return None,
+        };
+        self.expression_type_name(operator)
+            .map(|name| TypeName::builtin(name, Vec::new(), None, operator.span()))
+    }
+
+    /// The type of the value that a call of `signature` gives, with the type arguments `written`
+    /// or the ones that its arguments give; `None` when they leave a type parameter open.
+    /// REQ-TYPE-0047
+    pub(in crate::semantic) fn returned_type(
+        &self,
+        signature: &VerbSignature,
+        written: Option<&[TypeName]>,
+        arguments: &[Argument],
+    ) -> Option<TypeName> {
+        let returned = signature.return_type_name.as_ref()?;
+        let bindings = match written {
+            Some(written) => written_bindings(signature, written),
+            None => self.infer_generic_bindings(signature, arguments, None),
+        };
+        let open = |parameter: &GenericParam| !bindings.contains_key(&parameter.name);
+        match signature.generic_parameters.iter().any(open) {
+            true => None,
+            false => Some(substitute_type(returned, &bindings)),
+        }
     }
 
     /// REQ-TYPE-0042: the type that an argument gives a type parameter performs the roles that
@@ -230,6 +261,12 @@ impl Analyzer {
             intrinsic: signature.intrinsic,
         })
     }
+}
+
+/// What the type arguments `written` give the type parameters of `signature`.
+fn written_bindings(signature: &VerbSignature, written: &[TypeName]) -> HashMap<String, TypeName> {
+    let parameters = signature.generic_parameters.iter().zip(written);
+    parameters.map(|(parameter, written)| (parameter.name.clone(), written.clone())).collect()
 }
 
 fn unify_generic_type(

@@ -30,9 +30,7 @@ impl Analyzer {
             Expr::Cast { target, .. } => Some(target.clone()),
             Expr::Try { expression, .. } => self.enum_type_application(expression)
                 .and_then(|result| result.arguments.first().cloned()),
-            Expr::Call { callee, .. } => self.call_signature_name(callee)
-                .and_then(|name| self.signatures.get(&name))
-                .and_then(|signature| signature.return_type_name.clone()),
+            Expr::Call { .. } => self.called_type(expression),
             Expr::Case { span, .. } if let Some(named) = self.named_case_type(*span) => Some(named),
             Expr::Case { subject, branches, .. } => branches.iter().find_map(|branch| match &branch.body {
                 crate::ast::CaseBody::Expression(expression)
