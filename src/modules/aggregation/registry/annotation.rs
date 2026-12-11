@@ -80,6 +80,7 @@ impl DeclarationRegistry {
     }
 
     /// REQ-TYPE-0026: a binding's written type follows the spelling of its type.
+    /// REQ-TYPE-0034, BUG-0275: with the roles of its type arguments.
     fn annotate_stmt(&self, scope: Scope<'_>, statement: &mut crate::ast::Stmt) {
         use crate::ast::Stmt;
 
@@ -96,11 +97,11 @@ impl DeclarationRegistry {
                     if let Some(carried) = &carried {
                         crate::ast::copy_source_spans(carried, &mut type_name);
                     }
-                    let written = type_name.to_string();
+                    let written = type_name.spelling();
                     self.resolve_scoped_type_name(scope, &mut type_name);
                     // The spelling the binding carries follows its type.
                     if ty.as_deref() == Some(written.as_str()) {
-                        *ty = Some(type_name.to_string());
+                        *ty = Some(type_name.spelling());
                     }
                     *resolved_type = Some(type_name);
                 }

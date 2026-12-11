@@ -91,6 +91,24 @@ impl fmt::Display for TypeName {
 }
 
 impl TypeName {
+    /// The type as a program writes it, with the roles of its type arguments:
+    /// `Option[abs Page]`.
+    /// REQ-TYPE-0034
+    pub fn spelling(&self) -> String {
+        let role = match &self.reference_role {
+            None => "",
+            Some(Role::Abs) => "abs ",
+            Some(Role::Ins) => "ins ",
+            Some(Role::Erg) => "erg ",
+            Some(Role::Dat) => "dat ",
+        };
+        if self.arguments.is_empty() {
+            return format!("{role}{}", self.name);
+        }
+        let arguments = self.arguments.iter().map(Self::spelling).collect::<Vec<_>>().join(", ");
+        format!("{role}{}[{arguments}]", self.name)
+    }
+
     pub fn unresolved(
         name: impl Into<String>,
         arguments: Vec<TypeName>,
