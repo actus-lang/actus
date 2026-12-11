@@ -1,6 +1,7 @@
+use std::cell::RefCell;
 use std::collections::HashSet;
 
-use crate::ast::{Block, CaseBody, Expr, IfBranch, Stmt};
+use crate::ast::{Block, CaseBody, Expr, GenericParam, IfBranch, Stmt, VerbDecl};
 
 use super::super::types::ModuleError;
 use super::super::unit::ModuleUnit;
@@ -23,6 +24,10 @@ pub(super) struct VisibilityContext<'a> {
     pub(super) own_types: &'a HashSet<String>,
     pub(super) own_constants: &'a HashSet<String>,
     pub(super) unit: &'a ModuleUnit,
+    /// The bindings in scope: parameters, locals and the variables of patterns.
+    pub(super) bindings: RefCell<Vec<String>>,
+    /// The type and the constant parameters in scope.
+    pub(super) parameters: RefCell<Vec<String>>,
 }
 
 impl VisibilityContext<'_> {
@@ -36,30 +41,89 @@ impl VisibilityContext<'_> {
         own: &HashSet<String>,
         private: &HashSet<String>,
     ) -> bool {
-        own.contains(name) || (private.contains(name) && (self.offers)(name))
+        own.contains(name)
+            || self.parameters.borrow().iter().any(|parameter| parameter == name)
+            || (private.contains(name) && (self.offers)(name))
+    }
+
+    /// Declares a binding until the scope around it ends.
+    fn bind(&self, name: &str) {
+        self.bindings.borrow_mut().push(name.to_owned());
+    }
+
+    /// Whether `name` is a binding in scope.
+    fn is_bound(&self, name: &str) -> bool {
+        self.bindings.borrow().iter().any(|binding| binding == name)
+    }
+
+    /// Checks a scope, whose bindings end with it.
+    fn scope(&self, check: impl FnOnce() -> Result<(), ModuleError>) -> Result<(), ModuleError> {
+        let outer = self.bindings.borrow().len();
+        let checked = check();
+        self.bindings.borrow_mut().truncate(outer);
+        checked
+    }
+
+    /// Checks a part of a declaration that has the type and constant parameters `generics`.
+    pub(super) fn with_parameters(
+        &self,
+        generics: &[GenericParam],
+        check: impl FnOnce() -> Result<(), ModuleError>,
+    ) -> Result<(), ModuleError> {
+        let outer = self.parameters.borrow().len();
+        let names = generics.iter().map(|parameter| parameter.name.clone());
+        self.parameters.borrow_mut().extend(names);
+        let checked = check();
+        self.parameters.borrow_mut().truncate(outer);
+        checked
     }
 }
 
-pub(super) fn check_block(
-    block: &Block,
+/// Checks the body of `verb`. A name that a binding in scope has is the binding's, whatever the
+/// imported unit declares.
+/// REQ-MOD-0020
+pub(super) fn check_verb_body(
+    verb: &VerbDecl,
     context: &VisibilityContext<'_>,
 ) -> Result<(), ModuleError> {
-    check_block_with_context(block, context)
+    context.with_parameters(&verb.generic_parameters, || {
+        context.scope(|| {
+            verb.params.iter().for_each(|parameter| context.bind(&parameter.name));
+            check_block_with_context(&verb.body, context)
+        })
+    })
 }
 
 fn check_block_with_context(
     block: &Block,
     context: &VisibilityContext<'_>,
 ) -> Result<(), ModuleError> {
+    context.scope(|| check_statements(block, context))
+}
+
+/// The body of a loop over `binding`.
+fn check_loop_body(
+    binding: &crate::ast::ForBinding,
+    body: &Block,
+    context: &VisibilityContext<'_>,
+) -> Result<(), ModuleError> {
+    context.scope(|| {
+        context.bind(&binding.name);
+        check_block_with_context(body, context)
+    })
+}
+
+fn check_statements(block: &Block, context: &VisibilityContext<'_>) -> Result<(), ModuleError> {
     for statement in &block.statements {
         match statement {
-            Stmt::OwnerDecl { initializer, ty, resolved_type, span, .. } => {
+            Stmt::OwnerDecl { name, initializer, ty, resolved_type, span, .. } => {
                 match (resolved_type, ty) {
                     (Some(type_name), _) => check_type(type_name, context, *span)?,
                     (None, Some(type_name)) => check_type_name(type_name, context, *span)?,
                     (None, None) => {}
                 }
                 check_expr_with_context(initializer, context)?;
+                context.bind(name);
             }
             Stmt::Assignment { target, value, .. } => {
                 check_expr_with_context(&target.to_expr(), context)?;
@@ -79,18 +143,18 @@ fn check_block_with_context(
                 check_binding_type(binding, context)?;
                 check_expr_with_context(start, context)?;
                 check_expr_with_context(end, context)?;
-                check_block_with_context(body, context)?;
+                check_loop_body(binding, body, context)?;
             }
             Stmt::ForArray { binding, collection, body, .. } => {
                 check_binding_type(binding, context)?;
                 check_expr_with_context(collection, context)?;
-                check_block_with_context(body, context)?;
+                check_loop_body(binding, body, context)?;
             }
             Stmt::If { condition, then_branch, else_branch, .. } => {
                 check_expr_with_context(condition, context)?;
                 check_block_with_context(then_branch, context)?;
-                if let Some(IfBranch::Block(block)) = else_branch {
-                    check_block_with_context(block, context)?;
+                if let Some(else_branch) = else_branch {
+                    check_else(else_branch, context)?;
                 }
             }
             Stmt::Drop { .. } => {}
@@ -109,6 +173,7 @@ fn check_expr_with_context(
         Expr::Grouping { expression, .. }
         | Expr::Unary { expression, .. }
         | Expr::Borrow { expression, .. }
+        | Expr::BufferLiteral { length: expression, .. }
         | Expr::Try { expression, .. } => check_expr_with_context(expression, context)?,
         Expr::Cast { .. } => check_cast(expression, context)?,
         Expr::Binary { .. } => check_binary(expression, context)?,
@@ -119,7 +184,8 @@ fn check_expr_with_context(
         Expr::If { .. } => check_if_expression(expression, context)?,
         Expr::Identifier { name, span } => {
             let own = |name: &str| {
-                context.is_own(name, context.own_types, context.private_types)
+                context.is_bound(name)
+                    || context.is_own(name, context.own_types, context.private_types)
                     || context.is_own(name, context.own_constants, context.private_constants)
             };
             if let Some(name) = super::imported_spelling(name, context.namespace, own) {
@@ -134,7 +200,6 @@ fn check_expr_with_context(
         }
         Expr::Integer { .. }
         | Expr::BoolLiteral { .. }
-        | Expr::BufferLiteral { .. }
         | Expr::FloatLiteral { .. }
         | Expr::StringLiteral { .. } => {}
     }
@@ -342,17 +407,19 @@ fn check_case_branches(
     branches: &[crate::ast::CaseBranch],
     context: &VisibilityContext<'_>,
 ) -> Result<(), ModuleError> {
-    for branch in branches {
+    branches.iter().try_for_each(|branch| {
         check_pattern(&branch.pattern, context)?;
-        if let Some(guard) = &branch.guard {
-            check_expr_with_context(guard, context)?;
-        }
-        match &branch.body {
-            CaseBody::Expression(value) => check_expr_with_context(value, context)?,
-            CaseBody::Block(block) => check_block_with_context(block, context)?,
-        }
-    }
-    Ok(())
+        context.scope(|| {
+            branch.pattern.binding_names().for_each(|name| context.bind(name));
+            if let Some(guard) = &branch.guard {
+                check_expr_with_context(guard, context)?;
+            }
+            match &branch.body {
+                CaseBody::Expression(value) => check_expr_with_context(value, context),
+                CaseBody::Block(block) => check_block_with_context(block, context),
+            }
+        })
+    })
 }
 
 fn check_pattern(
@@ -375,10 +442,14 @@ fn check_if_expression(
     check_expr_with_context(condition, context)?;
     check_block_with_context(then_branch, context)?;
     if let Some(else_branch) = else_branch {
-        match else_branch {
-            IfBranch::Block(block) => check_block_with_context(block, context)?,
-            IfBranch::ElseIf(expression) => check_if_expression(expression, context)?,
-        }
+        check_else(else_branch, context)?;
     }
     Ok(())
+}
+
+fn check_else(else_branch: &IfBranch, context: &VisibilityContext<'_>) -> Result<(), ModuleError> {
+    match else_branch {
+        IfBranch::Block(block) => check_block_with_context(block, context),
+        IfBranch::ElseIf(nested) => check_if_expression(nested, context),
+    }
 }

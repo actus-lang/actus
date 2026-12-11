@@ -135,3 +135,79 @@ fn private_name_behind_an_unrelated_qualifier_is_still_unknown() {
     }
     fs::remove_dir_all(root).expect("remove fixture");
 }
+
+/// A private declaration is reported wherever a verb or a performed method names it.
+/// REQ-MOD-0020
+#[test]
+fn a_private_verb_is_private_in_every_block_of_every_method() {
+    let text = "import m;\n\"\"\"A number.\"\"\"\nstruct N { \"\"\"The number.\"\"\" n: Int, }\n\
+        \"\"\"Two actions on a number.\"\"\"\nrole Two { \"\"\"The first.\"\"\" verb first(abs self: Self) -> Int; \
+        \"\"\"The second.\"\"\" verb second(abs self: Self) -> Int; }\n\
+        \"\"\"The two actions.\"\"\"\nperform Two for N {\n\
+        \"\"\"Returns the number.\"\"\" verb first(abs self: N) -> Int { return self.n; }\n\
+        \"\"\"Returns a number.\"\"\" verb second(abs self: N) -> Int { return SECOND; }\n}\n\
+        \"\"\"Entry point that returns a number.\"\"\"\nverb main() -> Int { erg k = 3; \
+        if k == 1 { return 1; } else if k == 2 { return ELSE_IF; } else if CONDITION { return 2; } return 0; }\n";
+    let program = |changes: [&str; 3]| {
+        text.replace("SECOND", changes[0])
+            .replace("ELSE_IF", changes[1])
+            .replace("CONDITION", changes[2])
+    };
+    for (label, changes) in [
+        ("method", ["m::helper()", "4", "k == 3"]),
+        ("else-if", ["4", "m::helper()", "k == 3"]),
+        ("condition", ["4", "4", "m::helper() == 3"]),
+        ("length", ["buffer_length(buffer: abs Buffer[m::K])", "4", "k == 3"]),
+        ("method-type", ["m::Hidden { n: 4, }.n", "4", "k == 3"]),
+        ("else-if-type", ["4", "m::Hidden { n: 4, }.n", "k == 3"]),
+    ] {
+        let root = project(label, &program(changes));
+        let hidden = "\"\"\"A number.\"\"\"\nstruct Hidden { \"\"\"The number.\"\"\" n: Int, }\n";
+        fs::write(root.join("src/m/hidden.act"), hidden).expect("write hidden");
+        for (success, stderr) in both(&root) {
+            assert!(!success, "{label}: {stderr}");
+            assert!(stderr.contains("error[E1109]"), "{label}: {stderr}");
+        }
+        fs::remove_dir_all(root).expect("remove fixture");
+    }
+    let root = project("accepted", &program(["m::shown()", "m::shown()", "m::shown() == 3"]));
+    for (success, stderr) in both(&root) {
+        assert!(success, "{stderr}");
+    }
+    fs::remove_dir_all(root).expect("remove fixture");
+}
+
+/// A name means the binding in scope that has it, wherever it stands: the private constant
+/// `hidden` of the module is not meant.
+/// REQ-MOD-0020
+#[test]
+fn a_binding_has_its_name_whatever_a_module_keeps_private() {
+    let text = "import m;\n\"\"\"A number.\"\"\"\nstruct N { \"\"\"The number.\"\"\" n: Int, }\n\
+        \"\"\"Two actions on a number.\"\"\"\nrole Two { \"\"\"The first.\"\"\" verb first(abs self: Self) -> Int; \
+        \"\"\"The second.\"\"\" verb second(abs self: Self, erg hidden: Int) -> Int; }\n\
+        \"\"\"The two actions.\"\"\"\nperform Two for N {\n\
+        \"\"\"Returns the number.\"\"\" verb first(abs self: N) -> Int { return self.n; }\n\
+        \"\"\"Returns the other.\"\"\" verb second(abs self: N, erg hidden: Int) -> Int { return hidden; }\n}\n\
+        \"\"\"The length of a row.\"\"\"\nverb length[hidden: Usize](abs row: Array[Int, hidden]) -> Int \
+        { erg total = 0; for erg i: Int in 0..(hidden as Int) { total += row[i]; } return total; }\n\
+        \"\"\"The same value.\"\"\"\nverb same[Secret](dat value: Secret) -> Secret { return value; }\n\
+        \"\"\"Returns the number of the choice.\"\"\"\nverb chosen(abs o: Option[Int]) -> Int \
+        { return case abs o { Option.Some(hidden) if hidden > 1 => hidden, _ => 0, }; }\n\
+        \"\"\"Entry point that returns a number.\"\"\"\nverb main() -> Int { erg k = 3; erg o = Option[Int].Some(4); \
+        erg n = N { n: 1, }; \
+        if k == 1 { return 1; } else if k == 3 { erg hidden = 1; k += hidden; } \
+        for erg hidden: Int in 0..2 { k += hidden; } \
+        { erg hidden = 3; erg b = Buffer[hidden]; k += buffer_length(buffer: abs b) + hidden; } \
+        return k + chosen(o: abs o) + second(self: abs n, hidden: 2) + same(value: 1) SCOPE; }\n";
+    let secret = "\"\"\"A number.\"\"\"\nstruct Secret { \"\"\"The number.\"\"\" n: Int, }\n\
+        \"\"\"A number.\"\"\"\nconst hidden: Int = 5;\n";
+    for (label, scope, accepted) in [("own", "", true), ("outside", "+ hidden", false)] {
+        let root = project(label, &text.replace("SCOPE", scope));
+        fs::write(root.join("src/m/secret.act"), secret).expect("write secret");
+        for (success, stderr) in both(&root) {
+            assert_eq!(success, accepted, "{label}: {stderr}");
+            assert_eq!(stderr.contains("error[E1109]"), !accepted, "{label}: {stderr}");
+        }
+        fs::remove_dir_all(root).expect("remove fixture");
+    }
+}
