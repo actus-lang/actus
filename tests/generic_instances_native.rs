@@ -397,3 +397,30 @@ verb main() -> Int {
 ";
     assert_prints("instance-names", source, "14 28 14 28 4 1 4 77 5");
 }
+
+/// The length of a buffer is a part of the body of an instance.
+///
+/// REQ-TYPE-0041
+#[test]
+fn a_length_is_a_part_of_an_instance() {
+    let source = "
+struct Held { erg bytes: Buffer, }
+verb same[T](dat x: T) -> T { return x; }
+verb four[T](abs x: T) -> Int { return 4; }
+verb filled[T](abs x: T) -> Buffer { return Buffer[four(x: abs x) + 1]; }
+verb row[N: Usize](abs cells: Array[Int, N]) -> Buffer { return Buffer[N as Int]; }
+verb main() -> Int {
+    erg a = Buffer[same(x: 2)];
+    erg b = Held { bytes: Buffer[same[Int](x: 3)], };
+    erg c = filled(x: 4u8);
+    erg cells = Array[Int, 6]();
+    erg d = row(cells: abs cells);
+    println(int: buffer_length(buffer: abs a));
+    println(int: buffer_length(buffer: abs b.bytes));
+    println(int: buffer_length(buffer: abs c));
+    println(int: buffer_length(buffer: abs d));
+    return 0;
+}
+";
+    assert_prints("instance-lengths", source, "2 3 5 6");
+}

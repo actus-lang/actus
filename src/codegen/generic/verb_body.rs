@@ -1,4 +1,4 @@
-use crate::ast::{Block, Expr, Param, ReturnType, Stmt};
+use crate::ast::{Block, Expr, ForBinding, Param, ReturnType, Stmt};
 use crate::semantic::TypeSubstitution;
 
 use super::type_names::canonical_type_name;
@@ -57,20 +57,31 @@ fn specialize_statement(statement: &Stmt, substitution: &TypeSubstitution) -> St
         }
         Stmt::Loop(block) => Stmt::Loop(specialize_block(block, substitution)),
         Stmt::ForRange { binding, start, end, body, span } => Stmt::ForRange {
-            binding: binding.clone(),
+            binding: specialize_for_binding(binding, substitution),
             start: specialize_expression(start, substitution),
             end: Box::new(specialize_expression(end, substitution)),
             body: specialize_block(body, substitution),
             span: *span,
         },
         Stmt::ForArray { binding, collection, body, span } => Stmt::ForArray {
-            binding: binding.clone(),
+            binding: specialize_for_binding(binding, substitution),
             collection: specialize_expression(collection, substitution),
             body: specialize_block(body, substitution),
             span: *span,
         },
         Stmt::Block(block) => Stmt::Block(specialize_block(block, substitution)),
-        _ => statement.clone(),
+        Stmt::Return { value: None, .. }
+        | Stmt::Break { .. }
+        | Stmt::Continue { .. }
+        | Stmt::Drop { .. } => statement.clone(),
+    }
+}
+
+fn specialize_for_binding(binding: &ForBinding, substitution: &TypeSubstitution) -> ForBinding {
+    ForBinding {
+        ty: binding.ty.as_ref().map(|name| specialize_type_annotation(name, substitution)),
+        written_type: binding.written_type.as_ref().map(|written| substitution.apply(written)),
+        ..binding.clone()
     }
 }
 
@@ -170,40 +181,42 @@ fn specialize_expression(expression: &Expr, substitution: &TypeSubstitution) -> 
             target: substitution.apply(target),
             span: *span,
         },
-        Expr::Binary { .. }
-        | Expr::Call { .. }
-        | Expr::Constructor { .. }
-        | Expr::StructLit { .. }
-        | Expr::FieldAccess { .. }
-        | Expr::Index { .. }
-        | Expr::If { .. }
-        | Expr::Case { .. } => specialize_complex_expression(expression, substitution),
-        _ => expression.clone(),
-    }
-}
-
-fn specialize_complex_expression(expression: &Expr, substitution: &TypeSubstitution) -> Expr {
-    match expression {
+        Expr::BufferLiteral { length, span } => Expr::BufferLiteral {
+            length: Box::new(specialize_expression(length, substitution)),
+            span: *span,
+        },
         Expr::Binary { .. } => specialize_binary(expression, substitution),
         Expr::Call { .. } => specialize_call(expression, substitution),
         Expr::Constructor { .. } => specialize_constructor(expression, substitution),
         Expr::StructLit { .. } => specialize_struct_literal(expression, substitution),
         Expr::FieldAccess { .. } => specialize_field_access(expression, substitution),
-        Expr::Index { target, index, span } => Expr::Index {
-            target: Box::new(specialize_expression(target, substitution)),
-            index: Box::new(specialize_expression(index, substitution)),
-            span: *span,
-        },
-        Expr::If { condition, then_branch, else_branch, span } => Expr::If {
-            condition: Box::new(specialize_expression(condition, substitution)),
-            then_branch: specialize_block(then_branch, substitution),
-            else_branch: else_branch
-                .as_ref()
-                .map(|branch| specialize_if_branch(branch, substitution)),
-            span: *span,
-        },
+        Expr::Index { .. } => specialize_index(expression, substitution),
+        Expr::If { .. } => specialize_if(expression, substitution),
         Expr::Case { .. } => specialize_case(expression, substitution),
-        _ => expression.clone(),
+        Expr::Integer { .. }
+        | Expr::BoolLiteral { .. }
+        | Expr::FloatLiteral { .. }
+        | Expr::StringLiteral { .. } => expression.clone(),
+        Expr::DottedCall { .. } => crate::semantic::dotted_call_reached_analysis(),
+    }
+}
+
+fn specialize_index(expression: &Expr, substitution: &TypeSubstitution) -> Expr {
+    let Expr::Index { target, index, span } = expression else { unreachable!() };
+    Expr::Index {
+        target: Box::new(specialize_expression(target, substitution)),
+        index: Box::new(specialize_expression(index, substitution)),
+        span: *span,
+    }
+}
+
+fn specialize_if(expression: &Expr, substitution: &TypeSubstitution) -> Expr {
+    let Expr::If { condition, then_branch, else_branch, span } = expression else { unreachable!() };
+    Expr::If {
+        condition: Box::new(specialize_expression(condition, substitution)),
+        then_branch: specialize_block(then_branch, substitution),
+        else_branch: else_branch.as_ref().map(|branch| specialize_if_branch(branch, substitution)),
+        span: *span,
     }
 }
 
