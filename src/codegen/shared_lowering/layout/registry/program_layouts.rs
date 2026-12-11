@@ -3,8 +3,9 @@ use super::*;
 /// Program-backed layouts used by the backend-neutral signature contract.
 ///
 /// The provider owns no target backend types. It derives nominal struct layout
-/// from the Actus declarations and uses the host pointer width only for
-/// reference roles and runtime handles, matching the existing neutral ABI.
+/// from the Actus declarations. A view and a runtime handle are one pointer of
+/// the target that the program is built for.
+/// REQ-CG-0022, REQ-FFI-0001
 pub(crate) struct ProgramLayouts<'program> {
     pub(in crate::codegen::shared_lowering::layout) structs:
         BTreeMap<&'program str, &'program StructDef>,
@@ -22,6 +23,7 @@ impl<'program> ProgramLayouts<'program> {
         namespace: &str,
         package: &str,
         module_path: &str,
+        pointer_width: PointerWidth,
     ) -> Self {
         let structs = program
             .declarations
@@ -58,7 +60,7 @@ impl<'program> ProgramLayouts<'program> {
             imported_namespaces,
             declaration_identities,
             drop_symbols: BTreeMap::new(),
-            pointer_bytes: usize::BITS / 8,
+            pointer_bytes: u32::from(pointer_width.bytes()),
         };
         // A drop contract is keyed like every other lookup of a type, by the type as this
         // program holds it.
@@ -147,13 +149,11 @@ impl<'program> ProgramLayouts<'program> {
     ) -> Option<BackendLayout> {
         let normalized = self.normalize_type_name(type_name);
         let type_name = &normalized;
-        if is_niche_pointer_option(type_name) {
-            return Some(self.pointer_layout());
-        }
         if matches!(
             type_name.name.as_str(),
             "Arena" | "Buffer" | "Region" | "String" | "VolatileAddress" | "VolatileWriteAddress"
-        ) {
+        ) || is_niche_pointer_option(type_name)
+        {
             return Some(self.pointer_layout());
         }
         if type_name.name == "Int" {
@@ -174,11 +174,12 @@ impl<'program> ProgramLayouts<'program> {
         if type_name.name == "Array" {
             return self.array_layout(type_name, visiting);
         }
-        if type_name.name == "Option" && type_name.arguments.len() == 1 {
-            return self.generic_option_layout(type_name, visiting).map(|layout| layout.layout);
-        }
-        if type_name.name == "Result" && type_name.arguments.len() == 2 {
-            return self.stored_result_layout(type_name, visiting);
+        match type_name.language_enum() {
+            Some(LanguageEnum::Option) => {
+                return self.generic_option_layout(type_name, visiting).map(|layout| layout.layout);
+            }
+            Some(LanguageEnum::Result) => return self.stored_result_layout(type_name, visiting),
+            None => {}
         }
         if self
             .structs

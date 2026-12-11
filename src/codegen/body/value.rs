@@ -202,6 +202,7 @@ impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
         let state_parameters = self.merge_state_parameters(&carried, span);
         let mut merge_instructions = Vec::new();
         self.provider.bind_owner(name, result, declared_type, span, &mut merge_instructions)?;
+        self.own_reassigned_owner(&block.statements, index, &mut merge_instructions);
         let continuation =
             Block { statements: block.statements[index + 1..].to_vec(), span: block.span };
         let mut continuation_block =
@@ -287,6 +288,8 @@ impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
             return Err(unsupported(span, "if value branch returns before its value"));
         }
         let value = self.provider.lower_expression(expression, &mut tail.instructions)?;
+        let value =
+            self.provider.take_moved_value(expression, value, span, &mut tail.instructions)?;
         // The branch hands its value to the merge block here, which ends its scope.
         self.provider.emit_scope_end(branch.span, &mut tail.instructions);
         self.provider.exit_scope(branch.span, &mut tail.instructions)?;

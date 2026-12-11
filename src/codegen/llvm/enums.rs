@@ -8,6 +8,7 @@ use llvm_sys::core::{
 };
 use llvm_sys::prelude::{LLVMBuilderRef, LLVMContextRef, LLVMTypeRef, LLVMValueRef};
 
+use super::super::abi::{OPTION_NONE, OPTION_SOME};
 use super::super::{
     BackendEmitError, BackendEnumLayout, BackendInstruction, BackendValueId, BackendValueType,
 };
@@ -162,14 +163,15 @@ fn emit_niche_discriminant(
     if is_none.is_null() {
         return Err(BackendEmitError("LLVM failed to inspect niche Option".to_owned()));
     }
-    let zero = unsafe { LLVMConstInt(integer_type(context, layout.discriminant_size)?, 0, 0) };
-    let one = unsafe { LLVMConstInt(integer_type(context, layout.discriminant_size)?, 1, 0) };
+    let tag_type = integer_type(context, layout.discriminant_size)?;
+    let none = unsafe { LLVMConstInt(tag_type, u64::from(OPTION_NONE), 0) };
+    let some = unsafe { LLVMConstInt(tag_type, u64::from(OPTION_SOME), 0) };
     let selected = unsafe {
         llvm_sys::core::LLVMBuildSelect(
             builder,
             is_none,
-            zero,
-            one,
+            none,
+            some,
             c"option.discriminant".as_ptr(),
         )
     };

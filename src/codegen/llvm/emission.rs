@@ -67,8 +67,17 @@ impl ObjectOptimizationLevel {
 /// Emits the supported Actus backend-neutral contract slice as LLVM IR.
 pub fn emit_module(module: &BackendModule) -> Result<String, BackendEmitError> {
     validate_integer_only_signature(module)?;
-    let (_context, owned_module) =
-        lower_module(module, usize::BITS as u8, crate::target::EntryContract::Hosted)?;
+    let (_context, owned_module) = lower_module(module, None)?;
+    verify_module(owned_module.raw)?;
+    print_module(owned_module.raw)
+}
+
+/// Emits a module as the LLVM IR of the program that is built for `target`.
+pub fn emit_module_for_target(
+    module: &BackendModule,
+    target: &TargetSpec,
+) -> Result<String, BackendEmitError> {
+    let (_context, owned_module) = lower_module(module, Some(target))?;
     verify_module(owned_module.raw)?;
     print_module(owned_module.raw)
 }
@@ -134,8 +143,7 @@ pub fn emit_object_with_configuration_and_options(
     position_independent: bool,
     options: ObjectEmissionOptions,
 ) -> Result<(), BackendEmitError> {
-    let (_context, owned_module) =
-        lower_module(module, target.pointer_width.bits(), target.entry_contract())?;
+    let (_context, owned_module) = lower_module(module, Some(target))?;
     verify_module(owned_module.raw)?;
     super::object::emit_object(owned_module.raw, target, output, position_independent, options)?;
     Ok(())
@@ -207,8 +215,7 @@ pub fn emit_object_bytes_with_local_symbols(
     verify_no_float: bool,
     options: ObjectEmissionOptions,
 ) -> Result<Vec<u8>, BackendEmitError> {
-    let (_context, owned_module) =
-        lower_module(module, target.pointer_width.bits(), target.entry_contract())?;
+    let (_context, owned_module) = lower_module(module, Some(target))?;
     super::linkage::localize(owned_module.raw, local_symbols)?;
     verify_module(owned_module.raw)?;
     if verify_no_float {

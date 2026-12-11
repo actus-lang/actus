@@ -1,6 +1,5 @@
 use crate::ast::{Argument, Expr, Role};
 use crate::lexer::SourceSpan;
-use crate::semantic::OwnershipCause;
 
 use super::analyzer::Analyzer;
 use super::errors::{SemanticError, SemanticErrorKind};
@@ -151,58 +150,6 @@ impl Analyzer {
             &argument.expression,
             argument_span(argument),
         )
-    }
-
-    /// Moves every argument that a `dat` or `erg` parameter takes over.
-    fn move_transferred_arguments(
-        &mut self,
-        callee: &str,
-        arguments: &[Argument],
-        parameter_indices: &[usize],
-        signature: &VerbSignature,
-    ) -> Result<(), SemanticError> {
-        for (argument, parameter_index) in arguments.iter().zip(parameter_indices) {
-            let parameter_role = signature.params[*parameter_index].1.clone();
-            match parameter_role {
-                Role::Dat => {
-                    let cause = OwnershipCause::DatArgument {
-                        callee: callee.to_owned(),
-                        parameter: signature.params[*parameter_index].0.clone(),
-                    };
-                    self.move_dat_argument(&argument.expression, argument_span(argument), cause)?;
-                }
-                // An `erg` parameter is a new owner inside the callee, which
-                // cleans it up at its scope end (ADR-0016, ADR-0059). A struct,
-                // an enum or an argument that holds a resource therefore
-                // leaves the caller as for `dat` (ADR-0124); a scalar is read
-                // and stays usable.
-                Role::Erg
-                    if self.argument_moves_source(
-                        &argument.expression,
-                        &signature.params[*parameter_index].2,
-                    ) =>
-                {
-                    let cause = OwnershipCause::ErgArgument {
-                        callee: callee.to_owned(),
-                        parameter: signature.params[*parameter_index].0.clone(),
-                    };
-                    self.consume_owned_source(
-                        &argument.expression,
-                        argument_span(argument),
-                        cause,
-                    )?;
-                }
-                _ => {}
-            }
-            if matches!(parameter_role, Role::Dat | Role::Erg) {
-                self.reject_unwritten_hand_over(
-                    callee,
-                    &signature.params[*parameter_index].0,
-                    argument,
-                )?;
-            }
-        }
-        Ok(())
     }
 
     /// Analyses every argument expression against its parameter type.
@@ -398,7 +345,7 @@ impl Analyzer {
         });
     }
 
-    fn validate_call_argument(
+    pub(super) fn validate_call_argument(
         &self,
         callee: &str,
         argument: &Argument,

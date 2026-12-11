@@ -41,7 +41,7 @@ pub(crate) use orchestration::lower_program_to_backend_module;
 pub(crate) use orchestration::lower_program_to_backend_module_for_target_with_context;
 #[cfg(test)]
 pub(super) use orchestration::lower_program_to_backend_module_with_layouts;
-pub use orchestration::lower_scalar_program;
+pub use orchestration::{lower_scalar_program, lower_scalar_program_for_target};
 pub(crate) use receiver_calls::name_performed_callees;
 
 #[cfg(test)]

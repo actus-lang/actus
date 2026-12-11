@@ -1,11 +1,14 @@
 use super::super::super::{
-    BackendContractError, BackendExpressionProvider, BackendInstruction, BackendValueId,
-    BackendValueType,
+    BackendAggregateField, BackendContractError, BackendExpressionProvider, BackendInstruction,
+    BackendLayout, BackendValueId, BackendValueType,
 };
 use super::super::SharedExpressionProvider;
 use super::super::errors::{expression_span, unsupported};
 use crate::ast::{Argument, Expr, TypeName};
 use crate::lexer::SourceSpan;
+
+/// The action that puts a value in an arena, unless a verb of the name is declared.
+pub(super) const PLACE: &str = "place";
 
 pub(super) fn lower_constructor(
     provider: &mut SharedExpressionProvider<'_>,
@@ -44,8 +47,8 @@ pub(super) fn is_explicit_place_call(
     let Expr::Call { callee, arguments, .. } = expression else {
         return false;
     };
-    callee == "place"
-        && provider.return_type_for("place").is_none()
+    callee == PLACE
+        && provider.return_type_for(PLACE).is_none()
         && explicit_place_operands(arguments).is_some_and(|(arena, _)| {
             receiver_type(provider, arena).is_some_and(|type_name| type_name.name == "Arena")
         })
@@ -100,38 +103,124 @@ fn lower_placement(
     let value_type = provider
         .value_type(value)
         .ok_or_else(|| unsupported(span, "arena placement value has no backend type"))?;
-    let value_name = provider
-        .nominal_type(value)
-        .cloned()
-        .ok_or_else(|| unsupported(span, "arena placement value has no nominal type"))?;
-    let value_layout = provider
+    let value_name = provider.nominal_type(value).cloned();
+    let place = ArenaSpace { arena, capacity, pointer_width, span };
+    if matches!(value_type, BackendValueType::Aggregate { .. } | BackendValueType::Enum { .. }) {
+        return place_stored_value(provider, &place, value, value_name, instructions);
+    }
+    place_one_word(provider, &place, (value, value_type), value_name, instructions)
+}
+
+/// The arena that a placement puts its value in.
+struct ArenaSpace {
+    arena: BackendValueId,
+    capacity: u32,
+    pointer_width: u8,
+    span: SourceSpan,
+}
+
+impl ArenaSpace {
+    /// Copies the bytes of `layout` at the address `value` into the arena; the result is their
+    /// address there.
+    fn place(
+        &self,
+        provider: &mut SharedExpressionProvider<'_>,
+        value: BackendValueId,
+        layout: BackendLayout,
+        instructions: &mut Vec<BackendInstruction>,
+    ) -> BackendValueId {
+        let result = provider.allocate_value(BackendValueType::Pointer);
+        instructions.push(BackendInstruction::ArenaPlace {
+            result,
+            arena: self.arena,
+            value,
+            capacity: self.capacity,
+            value_layout: layout,
+            alignment: layout.alignment,
+            pointer_width: self.pointer_width,
+            span: self.span,
+        });
+        result
+    }
+}
+
+/// Places a struct, an array or an enum, whose value is the address of its bytes. The result is
+/// their address in the arena; the nominal type is kept for its fields and variants.
+fn place_stored_value(
+    provider: &mut SharedExpressionProvider<'_>,
+    space: &ArenaSpace,
+    value: BackendValueId,
+    value_name: Option<TypeName>,
+    instructions: &mut Vec<BackendInstruction>,
+) -> Result<BackendValueId, BackendContractError> {
+    let value_name = value_name
+        .ok_or_else(|| unsupported(space.span, "arena placement value has no nominal type"))?;
+    let layout = provider
         .layouts
         .layout_for(&value_name)
-        .ok_or_else(|| unsupported(span, "arena placement value has no neutral layout"))?;
-    if !matches!(value_type, BackendValueType::Aggregate { .. }) {
-        return Err(unsupported(
-            span,
-            "arena.place currently requires a fixed-size aggregate value",
-        ));
+        .ok_or_else(|| unsupported(space.span, "arena placement value has no neutral layout"))?;
+    let result = space.place(provider, value, layout, instructions);
+    // The bytes of a large value are in the arena now; the block that brought them is not.
+    super::cleanup::release_moved_storage(provider, value, space.span, instructions);
+    if let Some(ty @ BackendValueType::Enum { .. }) = provider.value_type(value) {
+        provider.remember_value(result, ty);
     }
-    let result = provider.allocate();
-    // Arena placement returns an address into the arena. The placed value's
-    // nominal type is retained separately for field resolution, while the
-    // backend value itself is a pointer and must be stored as one when it is
-    // embedded in another aggregate.
-    provider.remember_value(result, BackendValueType::Pointer);
     provider.remember_nominal_type(result, value_name);
-    instructions.push(BackendInstruction::ArenaPlace {
+    Ok(result)
+}
+
+/// Places a value of one word: a scalar, or a handle such as a buffer. The result is the
+/// word that the arena holds.
+fn place_one_word(
+    provider: &mut SharedExpressionProvider<'_>,
+    space: &ArenaSpace,
+    (value, ty): (BackendValueId, BackendValueType),
+    value_name: Option<TypeName>,
+    instructions: &mut Vec<BackendInstruction>,
+) -> Result<BackendValueId, BackendContractError> {
+    let layout = word_layout(ty, space)?;
+    let held = provider.allocate_value(BackendValueType::Aggregate { layout });
+    let fields = vec![BackendAggregateField { offset: 0, layout, value, ty }];
+    let span = space.span;
+    instructions.push(BackendInstruction::AggregateConstruct {
+        result: held,
+        layout,
+        fields,
+        span,
+    });
+    let base = space.place(provider, held, layout, instructions);
+    let result = provider.allocate_value(ty);
+    if let Some(value_name) = value_name {
+        provider.remember_nominal_type(result, value_name);
+    }
+    instructions.push(BackendInstruction::AggregateFieldLoad {
         result,
-        arena,
-        value,
-        capacity,
-        value_layout,
-        alignment: value_layout.alignment,
-        pointer_width,
+        base,
+        aggregate_layout: layout,
+        offset: 0,
+        field_layout: layout,
+        ty,
         span,
     });
     Ok(result)
+}
+
+/// The layout of a value of one word.
+fn word_layout(
+    ty: BackendValueType,
+    space: &ArenaSpace,
+) -> Result<BackendLayout, BackendContractError> {
+    let bytes = match ty {
+        BackendValueType::Bool => 1,
+        BackendValueType::Integer { width, .. } | BackendValueType::Float { width } => {
+            u32::from(width) / 8
+        }
+        BackendValueType::Pointer => u32::from(space.pointer_width),
+        BackendValueType::NichePointerOption { layout, .. }
+        | BackendValueType::Region { layout } => return Ok(layout),
+        _ => return Err(unsupported(space.span, "arena placement value has no layout")),
+    };
+    Ok(BackendLayout { size: bytes, alignment: bytes })
 }
 
 /// The type of the arena that `place` is called on: a binding, or a field

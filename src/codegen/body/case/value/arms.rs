@@ -40,7 +40,8 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
         let (mut current, mut parameters) = (id, Vec::new());
         let value = match &branch.body {
             CaseBody::Expression(expression) => {
-                self.provider.lower_expression(expression, &mut instructions)?
+                let value = self.provider.lower_expression(expression, &mut instructions)?;
+                self.provider.take_moved_value(expression, value, span, &mut instructions)?
             }
             CaseBody::Block(block) => {
                 // A `?` statement of the arm splits it (bug #130): the arm
@@ -79,6 +80,7 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
                 branch.span,
                 instructions,
             )?;
+            self.own_reassigned_payload(branch, arm.mode, instructions);
         }
         let Some(guard) = &branch.guard else { return Ok(arm.id) };
         let guard_instructions = std::mem::take(instructions);
@@ -167,6 +169,8 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
             _ => return Err(unsupported(span, "case value block requires a tail expression")),
         };
         let value = self.provider.lower_expression(&expression, &mut tail.instructions)?;
+        let value =
+            self.provider.take_moved_value(&expression, value, span, &mut tail.instructions)?;
         Ok((CaseBlockValue::Value(value), tail))
     }
 }

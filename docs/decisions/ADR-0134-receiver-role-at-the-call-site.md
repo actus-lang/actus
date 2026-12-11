@@ -70,8 +70,8 @@ enum constructor (`Mode.Idle`, `Option[Int].Some(1)`); a module path keeps
 ### Intrinsics
 
 [REQ-OWN-0081] The arena intrinsic is written `place(arena: ins a, value:
-v)`: placing a value changes the arena, so the arena is lent for the call. The
-buffer view is written `raw_slice(buffer: abs b, start: s, length: n)`: the
+dat v)`: placing a value changes the arena, so the arena is lent for the call,
+and the value is handed over (REQ-OWN-0092). The buffer view is written `raw_slice(buffer: abs b, start: s, length: n)`: the
 buffer is only read, and the result is a view of it.
 
 [REQ-TYPE-0014] The names of the intrinsics `place`, `raw_slice` and `copy`
@@ -82,7 +82,7 @@ name, because it is called with `self:` and is chosen by the role. This retires
 REQ-TYPE-0007 of ADR-0059.
 
 An intrinsic is an action the language itself defines. If a top-level verb of
-the same name could be declared, the call `place(arena: ins a, value: v)` would
+the same name could be declared, the call `place(arena: ins a, value: dat v)` would
 mean another action depending on a declaration elsewhere, and the reader could
 no longer learn from the call what the action does to each participant.
 Reserving the name keeps one meaning per call.
@@ -221,3 +221,30 @@ difference:
 
 The sentence "An argument written without a role keeps the checks of each
 intrinsic" of REQ-OWN-0088 now holds for scalars only.
+
+### 2026-12-10: the value of `place` is handed over (bug #280)
+
+Two participants take part in `place(arena: ins a, value: dat n)`. The arena
+is lent and comes back with the value in it. The value goes into the arena:
+before the action `n` is active, after it `n` is moved, and the owner of the
+value is the binding that takes the result. The call wrote `dat` and nothing
+was handed over: `n` stayed active, and both `n` and the placed value were
+released.
+
+- [REQ-OWN-0092] The parameter `value` of `place` is a `dat` parameter. Its
+  argument follows the rules of every other: a participant is written with
+  `dat` (REQ-OWN-0078), and what moves at a `dat` argument moves here; a
+  scalar and a fresh value have no source to move.
+
+Newly rejected, each of which released its value twice or read it after it
+was handed over:
+
+- a use of `n` after `place(arena: ins a, value: dat n)` (`E1005`);
+- a participant without its role, or with another one: `value: n`,
+  `value: abs n`, `value: erg n`, `value: ins n` (`E1016`);
+- a participant that its verb does not own: an `abs` or `ins` parameter, a
+  frozen binding, an array element (`E1010`, `E1082`, `E1011`).
+
+Newly built: `place(...)` as a statement, whose value ends with the statement;
+and a placed scalar, enum or `Buffer`, which passed `actus check` and stopped
+the build.

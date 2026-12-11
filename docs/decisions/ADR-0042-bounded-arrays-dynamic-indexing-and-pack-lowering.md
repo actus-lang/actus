@@ -292,3 +292,22 @@ an ABI boundary.
   model.
 - This ADR does not permit user code to bypass bounds checks through ordinary
   indexing syntax.
+
+### 2026-12-10: the value of an element that was never written (bug #277)
+
+`Array[T, N]()` hands its owner `N` elements that no verb has written yet. Every
+byte of the array is zero, so what such an element holds is decided by what
+zero means in its type. For `Option[T]` the answer was an accident: the tag of
+`Some` was 0, so `Array[Option[Int], 2]()` held two values `Some(0)` that no
+verb had handed over, and `Array[Option[Buffer], 2]()` held two owners of
+nothing. An element that nobody wrote has no participant in it, and `None`
+is the value that says so.
+
+[REQ-TYPE-0033] The elements of a new `Array[T, N]()` are zeroed values, at every
+depth: a scalar is 0 (`false` for a `Bool`), a struct and an array are zeroed
+part by part, an enum of the program is its first variant with a zeroed
+payload, and an `Option` is `None`, whatever its payload type is.
+
+No code makes the elements `None`: the tag of `None` is 0 (REQ-CG-0033), so the
+zeroed bytes are `None`. The size of the code therefore does not depend on
+`N`, and no place that zeroes a value can forget an `Option` inside it.

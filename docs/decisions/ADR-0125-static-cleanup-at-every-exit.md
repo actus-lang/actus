@@ -592,3 +592,69 @@ No program is newly accepted or rejected. A program whose importer held an
 owner of such a type now runs the contract where it was skipped. Every drop
 contract of the standard library is `open`; no example or test relied on the
 skipped contract.
+
+### 2026-12-10: a participant leaves the storage of its old owner (bug #282)
+
+`erg t = s.o;` hands the field over: before it `s.o` is active in `s`, after it
+`s.o` is moved and `t` is active. Where `t` is held was not said, and an enum, or
+any value that a `return` or an arm of an `if` or a `case` handed over, stayed
+in the storage of `s`. The old owner still writes and releases that storage:
+an assignment `s.o = ...` changed `t`, and when `s` was held in a block of its
+own (a struct of 64 KiB or more, or the contents of a box) the block was
+freed while `t` was still read.
+
+- [REQ-CG-0034] A struct, an array or an enum that moves out of a field or an
+  element is held in storage of its new owner, the binding, the result or
+  the value of the conditional, before anything writes, releases or frees
+  the storage of its old owner.
+
+No program changes its check result.
+
+### 2026-12-10: a place takes the payload of a `?` (bugs #272, #273)
+
+`k = load()?;` is one action on `k` and one way out of the verb. On the `Err`
+path the verb ends while `k` still holds its old value; on the `Ok` path `k`
+gives its old value up and is active with the payload. Two cases did not
+follow this. In a loop, what came round to the next iteration was the old
+value that the assignment had already released, so it was released again. When
+the place was a field (`s.k = load()?;`) the analysis planned no exit list for
+the `Err` path and the program did not build.
+
+- [REQ-CLEAN-0088] An assignment whose value is a `?` leaves the verb on the
+  `Err` path with the exit list of that `?`, in which the place is in the
+  state it had before the assignment. On the `Ok` path the place, a binding, a
+  field or an element, takes the payload like any other assigned value, and
+  holds it on every path and in every iteration that follows.
+
+REQ-CG-0026 now also says when the payload of an enum is given a block: a
+payload that an owner takes with a `?` or a `case dat` is already in storage
+that belongs to the verb, the enum's own, and stays there. When a later
+statement assigns to the owner, the value that replaces it is in a heap block,
+so the payload is copied into one when it is bound and the owner holds a block
+on every path.
+
+No program changes its check result.
+
+### 2026-12-10: the whole value of an `ins` participant is replaced (bug #274)
+
+```actus
+verb reset(ins page: Page) { page = Page { count: 0, title: Buffer[1], }; }
+```
+
+`page` is lent to `reset` and comes back to its owner: after the call the
+owner holds what the verb left in the place, and the owner releases that value
+once. The value the place held before the assignment is in the hands of
+`reset` when it is replaced, and nobody else can reach it afterwards. The
+assignment is therefore where it ends. It was never released, with its drop
+contract, when the place was a struct, an array, an enum or a `Buffer`.
+
+- [REQ-CLEAN-0089] An assignment to a participant lent with `ins` releases the
+  value the place held, by REQ-CLEAN-0035, and stores the new one; the place
+  still belongs to the caller. The place of a `Buffer` is its handle: the
+  handle stays the caller's, and the bytes it held are released.
+
+A drop contract that assigns to its whole `self` starts the release of a value
+of its own type, so REQ-CLEAN-0052 rejects it with `E1157`, also when a
+generic verb or a verb of another module that it lends `self` to does so
+(REQ-CLEAN-0086). The program was accepted before, when the old value was
+leaked. No other program changes its check result.

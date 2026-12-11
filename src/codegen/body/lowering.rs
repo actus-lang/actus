@@ -208,6 +208,7 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
                 return Ok(result);
             }
             self.lower_statement(statement, &mut instructions)?;
+            self.own_reassigned_owner(&block.statements, index, &mut instructions);
             if terminates(instructions.last()) {
                 break;
             }

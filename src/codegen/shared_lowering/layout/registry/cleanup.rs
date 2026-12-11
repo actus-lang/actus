@@ -159,7 +159,7 @@ impl ProgramLayouts<'_> {
     ) -> Option<BackendCleanupResolvedDescriptor> {
         let type_name = type_name?;
         let payload = type_name.arguments.first()?;
-        if type_name.name != "Result" || payload.name != "Region" {
+        if type_name.language_enum() != Some(LanguageEnum::Result) || payload.name != "Region" {
             return None;
         }
         let enum_layout = self.enum_layout_for(type_name)?;

@@ -155,3 +155,15 @@ does not exist, or that the calling module cannot see, at any depth, such as
 `Secret`, as in every other type position). The unqualified
 `pass[Option[Secret]]();` was already rejected with `E1109`. No program in the
 tests, examples, documentation, standard library or downstream application changes.
+
+### 2026-12-10: a call that a generic verb makes
+
+- [REQ-CG-0035] A call that a generic verb makes with a type that names a type
+  parameter or a constant parameter of that verb is specialized once for each
+  type that the verb itself is given. Whether a type names a parameter is
+  told by its identity, so the parameters of the two verbs may have any names
+  and a type of the program may have the name of a parameter.
+
+Before this note the parameter was looked for by name among the parameters of
+the verb that is called: `zeroed[Option[U]]()` in `free[U]` was taken for an
+instance of `zeroed[T]` with the type `U`, which the build then did not know.

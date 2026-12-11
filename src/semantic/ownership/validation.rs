@@ -186,18 +186,20 @@ impl Analyzer {
     /// REQ-CLEAN-0055: such an assignment releases nothing.
     /// REQ-CLEAN-0085: one to a partly moved owner releases the fields it still owns.
     /// REQ-CLEAN-0068: an arena binding keeps its provenance and the arena it replaces is released.
+    /// REQ-CLEAN-0089, BUG-0274: so is the value of a participant lent with `ins`, whose place the
+    /// caller owns. A type parameter is judged for the worst case, a resource.
     /// REQ-CG-0024: the assignment to a moved or dropped owner is recorded, so that code
     /// generation builds the new value in storage of its own.
     pub(in crate::semantic) fn replace_owned_value(&mut self, index: usize, span: SourceSpan) {
         let binding = &self.model.bindings[index];
-        if !matches!(binding.role, Role::Erg | Role::Dat) {
+        if binding.role == Role::Abs {
             return;
         }
         let holds_resource = binding.ty == Some(crate::ast::BuiltinType::Buffer)
             || self
                 .binding_type_names
                 .get(&index)
-                .is_some_and(|type_name| self.type_holds_resource(type_name));
+                .is_some_and(|type_name| self.type_owns_released_resource(type_name));
         let moved_fields = match &binding.ownership {
             OwnershipState::Active => Some(Vec::new()),
             OwnershipState::PartiallyMoved { fields } => Some(fields.clone()),

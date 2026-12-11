@@ -5,6 +5,10 @@ impl BackendLayoutProvider for ProgramLayouts<'_> {
         self.type_layout(type_name, &mut Vec::new())
     }
 
+    fn type_key(&self, type_name: &TypeName) -> String {
+        self.lookup_key(type_name)
+    }
+
     fn enum_layout_for(
         &self,
         type_name: &TypeName,
@@ -14,27 +18,20 @@ impl BackendLayoutProvider for ProgramLayouts<'_> {
         if let Some(layout) = self.niche_option_layout(type_name) {
             return Some(layout);
         }
-        if type_name.name == "Option" && type_name.arguments.len() == 1 {
-            return self.generic_option_layout(type_name, &mut Vec::new());
+        match type_name.language_enum() {
+            Some(LanguageEnum::Option) => self.generic_option_layout(type_name, &mut Vec::new()),
+            Some(LanguageEnum::Result) => self.result_layout(type_name, &mut Vec::new()),
+            None => self.named_enum_layout(type_name, &mut Vec::new()),
         }
-        if type_name.name == "Result" && type_name.arguments.len() == 2 {
-            return self.result_layout(type_name, &mut Vec::new());
-        }
-        self.named_enum_layout(type_name, &mut Vec::new())
     }
 
     fn enum_variant(&self, type_name: &TypeName, variant: &str) -> Option<(u32, bool)> {
         let normalized = self.normalize_type_name(type_name);
         let type_name = &normalized;
-        if let Some(variant) = niche_option_variant(type_name, variant) {
-            return Some(variant);
-        }
-        if type_name.name == "Option" && type_name.arguments.len() == 1 {
-            return match variant {
-                "Some" => Some((0, false)),
-                "None" => Some((1, true)),
-                _ => None,
-            };
+        if let Some(language_enum) = type_name.language_enum() {
+            let (_, tag) =
+                language_variants(language_enum).into_iter().find(|(name, _)| *name == variant)?;
+            return Some((tag, variant == "None"));
         }
         let definition = self.enums.get(type_name.name.as_str())?;
         let (index, definition) = definition
@@ -55,22 +52,6 @@ impl BackendLayoutProvider for ProgramLayouts<'_> {
             return fields;
         }
         named_enum_payload_fields(self, &normalized, variant)
-    }
-
-    fn enum_variant_for_layout(
-        &self,
-        layout: super::super::super::super::abi::BackendEnumLayout,
-        variant: &str,
-    ) -> Option<(u32, bool)> {
-        if layout.niche_pointer {
-            return niche_pointer_variant(variant);
-        }
-        self.enums.values().find_map(|definition| {
-            let type_name = self.declaration_type_name(&definition.name, definition.span);
-            (self.enum_layout_for(&type_name) == Some(layout))
-                .then(|| self.enum_variant(&type_name, variant))
-                .flatten()
-        })
     }
 
     fn type_for_layout(&self, layout: BackendLayout) -> Option<TypeName> {
@@ -175,20 +156,12 @@ fn builtin_enum_payload_fields(
     type_name: &TypeName,
     variant: &str,
 ) -> Option<Option<Vec<super::super::super::super::BackendEnumPayloadField>>> {
-    let index = match type_name.name.as_str() {
-        "Option" if type_name.arguments.len() == 1 => match variant {
-            "None" => return Some(Some(Vec::new())),
-            "Some" => 0,
-            _ => return Some(None),
-        },
-        "Result" if type_name.arguments.len() == 2 => match variant {
-            "Ok" => 0,
-            "Err" => 1,
-            _ => return Some(None),
-        },
-        _ => return None,
+    type_name.language_enum()?;
+    let ty = match (variant, type_name.arguments.as_slice()) {
+        ("None", _) => return Some(Some(Vec::new())),
+        ("Some", [payload]) | ("Ok", [payload, _]) | ("Err", [_, payload]) => payload.clone(),
+        _ => return Some(None),
     };
-    let ty = type_name.arguments[index].clone();
     let layout = layouts.payload_storage_layout(&ty, &mut Vec::new())?;
     Some(Some(vec![super::super::super::super::BackendEnumPayloadField {
         name: "0".to_owned(),

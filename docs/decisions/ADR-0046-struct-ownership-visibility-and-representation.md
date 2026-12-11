@@ -738,3 +738,21 @@ after the binding is handed on (`len(v: dat h);`); a holder and a loan of its
 source in the same call (`both(v: dat V { b: a, }, x: ins a)`, `E1016`); a
 literal that views and moves the same source (`V2 { b: a, c: a, }`, `E1011`);
 and a binding declared before an `if` that takes a view in a branch.
+
+### 2026-12-10: the type written on a binding keeps its roles (bug #275)
+
+`erg seen: Option[abs Page] = find(...);` says that `seen` owns an `Option`
+whose payload only observes a `Page`. The `abs` was read and then lost: the
+binding was taken for an `Option[Page]`, which owns the page, and `actus fmt`
+wrote the line back without the role. What a program says about a participant
+is its role, so it must not be lost on the way.
+
+- [REQ-TYPE-0034] The type written on a binding has the roles that its type
+  arguments are written with, in every check of the binding, in code
+  generation and in the source that `actus fmt` writes.
+
+```text
+erg seen: Option[abs Page] = find(page: abs page);      accepted; was E1027
+erg seen: Option[abs Page] = Option[Page].Some(page);   E1027; was accepted
+erg seen: Option[abs Int] = Option[Int].Some(4);        E1147 (REQ-VIEW-0016); was accepted
+```

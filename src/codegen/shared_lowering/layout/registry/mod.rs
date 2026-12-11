@@ -1,8 +1,10 @@
 use std::collections::BTreeMap;
 
+use target_lexicon::PointerWidth;
+
 use crate::ast::{
-    BuiltinType, EnumDef, EnumPayload, PackDecl, Program, Role, StructDef, StructFieldRole,
-    TopLevelDecl, TypeName, primitive_type,
+    BuiltinType, EnumDef, EnumPayload, LanguageEnum, PackDecl, Program, Role, StructDef,
+    StructFieldRole, TopLevelDecl, TypeName, primitive_type,
 };
 
 use super::super::super::BackendFieldLayout;
@@ -20,7 +22,8 @@ mod program_symbols;
 mod provider;
 mod release;
 
-use options::{is_niche_pointer_option, niche_option_variant, niche_pointer_variant};
+use super::super::super::abi::language_variants;
+use options::is_niche_pointer_option;
 use program_symbols::{collect_drop_symbols, collect_imported_namespaces};
 
 pub(crate) use program_layouts::ProgramLayouts;

@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 
+use super::super::abi::{OPTION_NONE, OPTION_SOME};
 use super::super::{BackendAggregateField, BackendBlock, BackendBlockId, BackendParameter};
 use super::cleanup::validate_cleanup_operand;
 use super::{BackendContractError, BackendInstruction, validate_value_type};
@@ -309,8 +310,8 @@ fn validate_enum_construct(
 ) -> Result<(), BackendContractError> {
     layout.validate()?;
     if layout.niche_pointer {
-        if discriminant == 0 && payload_type.is_some()
-            || discriminant == 1 && payload_type.is_none()
+        if discriminant == OPTION_NONE && payload_type.is_some()
+            || discriminant == OPTION_SOME && payload_type.is_none()
         {
             return Err(BackendContractError::InvalidEnumLayout(
                 "niche Option constructor payload does not match its variant",

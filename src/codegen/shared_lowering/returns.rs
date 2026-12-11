@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use crate::ast::{ExternalVerbDecl, PerformDecl, TypeName, VerbDecl};
+use crate::ast::{ExternalVerbDecl, LanguageEnum, PerformDecl, TypeName, VerbDecl};
 
 use super::scalar_types::backend_value_type;
 use super::{BackendLayoutProvider, BackendSignature, BackendValueType};
@@ -93,7 +93,7 @@ fn result_payload_types(
     layouts: &impl BackendLayoutProvider,
 ) -> Option<[Option<BackendValueType>; 2]> {
     let type_name = type_name?;
-    (type_name.name == "Result" && type_name.arguments.len() == 2).then(|| {
+    (type_name.language_enum() == Some(LanguageEnum::Result)).then(|| {
         [
             backend_value_type(layouts, &type_name.arguments[0]),
             backend_value_type(layouts, &type_name.arguments[1]),

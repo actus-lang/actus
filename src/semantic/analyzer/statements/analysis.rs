@@ -382,7 +382,7 @@ impl Analyzer {
         }
     }
 
-    pub(super) fn plan_try_unwind(&mut self, expression: &Expr) {
+    pub(in crate::semantic) fn plan_try_unwind(&mut self, expression: &Expr) {
         if let Expr::Try { span, .. } = expression {
             self.plan_return_unwind(*span);
         }

@@ -133,7 +133,8 @@ fn hoist_inside(
 
 /// Rewrites the operands `operands`, evaluated in this order: the operands
 /// before the last one that holds a `?` are bound when they produce a value,
-/// so they still run first, and the `?`s of that last one are rewritten.
+/// so they still run first, and the `?`s inside each operand are rewritten
+/// before the operand is bound.
 ///
 /// REQ-CLEAN-0047, REQ-VIEW-0098, BUG-0217: when the operands are the fields
 /// of a struct literal or the payload of a constructor (`fields`), a last
@@ -151,6 +152,7 @@ fn hoist_in_order(
 ) {
     let Some(last) = operands.iter().rposition(|operand| contains_try(operand)) else { return };
     for operand in operands.iter_mut().take(last) {
+        hoist_inside(operand, fresh_name, prefix);
         if produces_value(operand) {
             let span = expression_span(operand);
             let value = std::mem::replace(*operand, Expr::Identifier { name: String::new(), span });

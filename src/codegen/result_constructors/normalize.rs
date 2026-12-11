@@ -1,9 +1,9 @@
 use super::if_arms::{IfArms, normalize_if, normalize_if_statement, normalize_value_block};
 use super::known_types::KnownTypes;
 use crate::ast::{
-    Argument, ArgumentRoleResolution, Block, CaseBody, DispatchMode, Expr, Param, Program,
-    ReturnAccess, ReturnType, Role, SerializeDecl, SerializeSection, Stmt, TopLevelDecl, TypeName,
-    VerbDecl,
+    Argument, ArgumentRoleResolution, Block, CaseBody, DispatchMode, Expr, LanguageEnum, Param,
+    Program, ReturnAccess, ReturnType, Role, SerializeDecl, SerializeSection, Stmt, TopLevelDecl,
+    TypeName, VerbDecl,
 };
 use crate::lexer::SourceSpan;
 use std::collections::HashMap;
@@ -350,7 +350,7 @@ fn normalize_call(
 ) {
     let Expr::Call { callee, generic_arguments, arguments, .. } = expression else { return };
     let Some(result_type) =
-        expected.filter(|type_name| type_name.name == "Result" && type_name.arguments.len() == 2)
+        expected.filter(|type_name| type_name.language_enum() == Some(LanguageEnum::Result))
     else {
         normalize_arguments((callee, generic_arguments), arguments, context, locals);
         return;

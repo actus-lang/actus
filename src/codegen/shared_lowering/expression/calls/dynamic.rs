@@ -47,7 +47,7 @@ pub(super) fn to_dynamic_object(
         .cloned()
         .ok_or_else(|| unsupported(span, "dynamic object source has no concrete type"))?;
     let dispatch = provider.dispatch;
-    let vtable = dispatch.vtable(role, &target.canonical_lookup_key()).ok_or_else(|| {
+    let vtable = dispatch.vtable(role, &provider.layouts.type_key(&target)).ok_or_else(|| {
         unsupported(span, format!("`{}` has no vtable for role `{role}`", target.name))
     })?;
     let by_address = matches!(

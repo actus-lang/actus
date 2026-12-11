@@ -112,7 +112,8 @@ impl Analyzer {
     }
 
     /// REQ-TYPE-0002: the value must have the declared field type. REQ-CLEAN-0017: the owned
-    /// payload the field held is replaced by `replace_owned_field`.
+    /// payload the field held is replaced by `replace_owned_field`. REQ-CLEAN-0088, BUG-0273: the exit
+    /// list of a `?` is planned while the field still holds its old value.
     fn validate_struct_field_assignment(
         &mut self,
         object: &Expr,
@@ -151,6 +152,7 @@ impl Analyzer {
                 OwnershipCause::FieldAssignment { field: field.to_owned() },
             )?;
         }
+        self.plan_try_unwind(value);
         if !matches!(
             struct_field.role,
             crate::ast::StructFieldRole::Abs | crate::ast::StructFieldRole::Ins
@@ -182,7 +184,9 @@ impl Analyzer {
             });
         }
         self.visit_expression(value)?;
-        self.validate_expected_literal(value, &field_definition.ty)
+        self.validate_expected_literal(value, &field_definition.ty)?;
+        self.plan_try_unwind(value);
+        Ok(())
     }
 
     fn record_field_arena_provenance(

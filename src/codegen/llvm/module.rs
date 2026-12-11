@@ -19,18 +19,24 @@ use super::declarations::{
     FunctionDeclaration, apply_freestanding_attribute, declare_cleanup_bridge, declare_function,
 };
 use crate::codegen::{BackendCleanupBridge, BackendInstruction};
-use crate::target::EntryContract;
+use crate::target::{EntryContract, TargetSpec};
 
+/// Lowers `module` for `target`, or, without one, as text for the tests of the
+/// instructions it has, for a hosted 64-bit target.
 pub(super) fn lower_module(
     module: &BackendModule,
-    pointer_width: u8,
-    entry_contract: EntryContract,
+    target: Option<&TargetSpec>,
 ) -> Result<(LlvmContext, LlvmModule), BackendEmitError> {
     module.validate().map_err(|error| BackendEmitError(error.to_string()))?;
     let context = LlvmContext::new()?;
     let module_name = CString::new("actus.module")
         .map_err(|_| BackendEmitError("LLVM module name contains NUL".to_owned()))?;
     let owned_module = LlvmModule::new(context.raw, module_name.as_ptr())?;
+    let pointer_width = target.map_or(64, |target| target.pointer_width.bits());
+    let entry_contract = target.map_or(EntryContract::Hosted, TargetSpec::entry_contract);
+    if let Some(target) = target {
+        super::object::set_target(owned_module.raw, target)?;
+    }
     let declarations =
         declare_module_functions(context.raw, owned_module.raw, module, pointer_width)?;
     if entry_contract == EntryContract::Freestanding {

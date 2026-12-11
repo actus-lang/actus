@@ -84,6 +84,17 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
         heap_blocks::own_large_value(self, value, span, instructions)
     }
 
+    /// REQ-CG-0034: the value leaves the storage of the owner it moved out of.
+    fn take_moved_value(
+        &mut self,
+        expression: &Expr,
+        value: BackendValueId,
+        span: SourceSpan,
+        instructions: &mut Vec<BackendInstruction>,
+    ) -> Result<BackendValueId, BackendContractError> {
+        heap_blocks::take_moved_value(self, expression, value, span, instructions)
+    }
+
     fn mark_literal_typed(&mut self, value: BackendValueId) {
         self.literal_typed.insert(value);
     }
@@ -311,8 +322,7 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
     ) -> Result<(), BackendContractError> {
         if let Expr::Constructor { variant: method, arguments, enum_type: result_type, span } =
             expression
-            && result_type.name == "Result"
-            && result_type.arguments.len() == 2
+            && result_type.language_enum() == Some(crate::ast::LanguageEnum::Result)
             && matches!(method.as_str(), "Ok" | "Err")
             && arguments.len() == 1
         {
@@ -403,7 +413,7 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
     }
 
     fn call_produces_value(&self, callee: &str) -> bool {
-        self.return_types.get(callee).is_some_and(Option::is_some)
+        self.return_types.get(callee).map_or(callee == super::super::arena::PLACE, Option::is_some)
     }
 
     fn lower_array_element(

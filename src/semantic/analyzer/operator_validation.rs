@@ -245,9 +245,6 @@ fn integer_width(name: &str) -> Option<u16> {
     if name == "Int" {
         return Some(32);
     }
-    if name == "Usize" {
-        return Some(usize::BITS as u16);
-    }
     match primitive_type(name) {
         Some(PrimitiveType::Integer { width, .. }) => Some(u16::from(width)),
         _ => None,

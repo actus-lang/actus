@@ -6,6 +6,7 @@
 //! copies it into the caller's return slot. A move hands the block over
 //! unchanged.
 
+use crate::ast::Expr;
 use crate::codegen::{
     BackendContractError, BackendExpressionProvider, BackendInstruction, BackendValueId,
     BackendValueType, LARGE_AGGREGATE_THRESHOLD,
@@ -80,7 +81,31 @@ pub(super) fn returned_value(
     if !provider.returns_owned_value {
         return Ok(value);
     }
+    // A moved field is still in the storage of its owner, which the return releases.
+    let value = provider.materialize_aggregate_assignment(value, span, instructions)?;
     Ok(own_large_value(provider, value, span, instructions))
+}
+
+/// The value that `expression` moved, in storage of its own: a struct, an
+/// array or an enum read out of a field or an element is still in the storage
+/// of the owner it moved out of.
+/// REQ-CG-0034
+pub(super) fn take_moved_value(
+    provider: &mut SharedExpressionProvider<'_>,
+    expression: &Expr,
+    value: BackendValueId,
+    span: SourceSpan,
+    instructions: &mut Vec<BackendInstruction>,
+) -> Result<BackendValueId, BackendContractError> {
+    match expression {
+        Expr::Grouping { expression, .. } => {
+            take_moved_value(provider, expression, value, span, instructions)
+        }
+        Expr::FieldAccess { .. } | Expr::Index { .. } => {
+            provider.materialize_aggregate_assignment(value, span, instructions)
+        }
+        _ => Ok(value),
+    }
 }
 
 impl SharedExpressionProvider<'_> {

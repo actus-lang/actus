@@ -67,6 +67,7 @@ impl Analyzer {
         let found = self
             .expression_struct_type(initializer)
             .or_else(|| self.expression_pack_type(initializer))
+            .or_else(|| self.expression_type_name(initializer))
             .unwrap_or_else(|| "unknown".to_owned());
         self.ensure_named_binding_type(name, expected, found, span)
     }
@@ -134,7 +135,7 @@ impl Analyzer {
                 kind: SemanticErrorKind::BindingTypeMismatch {
                     binding: name.to_owned(),
                     expected: expected.spec().name.to_owned(),
-                    found: "unknown".to_owned(),
+                    found: self.expression_type_name(value).unwrap_or_else(|| "unknown".to_owned()),
                 },
                 span,
             });

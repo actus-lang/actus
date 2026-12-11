@@ -1,6 +1,7 @@
 use crate::ast::{CaseMode, VariantPayload};
 use crate::lexer::SourceSpan;
 
+use super::super::super::abi::RESULT_ERR;
 use super::super::super::{
     BackendCaseMode, BackendContractError, BackendExpressionProvider, BackendInstruction,
     BackendValueId, BackendValueType,
@@ -31,7 +32,7 @@ pub(super) fn bind_enum_variant_payload(
     let Some(payload) = payload else {
         return Err(unsupported(span, "enum case payload binding"));
     };
-    enum_case_discriminant(provider, subject, variant, span)?;
+    constructors::variant_tag(provider, subject, variant, span)?;
     let layout = neutral_enum_layout(provider, subject, span)?;
     let fields = provider
         .nominal_type(subject)
@@ -128,11 +129,11 @@ pub(super) fn lower_try_error_value(
     let result = provider.allocate();
     provider.remember_value(result, BackendValueType::Enum { layout });
     if let Some((_, payload_type)) = payload {
-        provider.remember_enum_payload(result, 1, payload_type);
+        provider.remember_enum_payload(result, RESULT_ERR, payload_type);
     }
     instructions.push(BackendInstruction::EnumConstruct {
         result,
-        discriminant: 1,
+        discriminant: RESULT_ERR,
         payload: payload.map(|(value, _)| value),
         layout,
         payload_type: payload.map(|(_, payload_type)| payload_type),
@@ -176,34 +177,6 @@ fn try_error_payload(
         span,
     });
     Ok(Some((payload, payload_type)))
-}
-
-fn enum_case_discriminant(
-    provider: &SharedExpressionProvider<'_>,
-    subject: BackendValueId,
-    variant: &str,
-    span: SourceSpan,
-) -> Result<u32, BackendContractError> {
-    let niche_option =
-        matches!(provider.value_type(subject), Some(BackendValueType::NichePointerOption { .. }));
-    let discriminant = match variant {
-        "Ok" => Ok(0),
-        "Err" => Ok(1),
-        "Some" if niche_option => Ok(1),
-        "None" if niche_option => Ok(0),
-        "Some" => Ok(0),
-        "None" => Ok(1),
-        _ => {
-            let layout = neutral_enum_layout(provider, subject, span)?;
-            provider
-                .nominal_type(subject)
-                .and_then(|type_name| provider.enum_variant(type_name, variant))
-                .or_else(|| provider.enum_variant_for_layout(layout, variant))
-                .map(|(id, _)| id)
-                .ok_or_else(|| unsupported(span, "unknown enum case variant"))
-        }
-    }?;
-    Ok(discriminant)
 }
 
 fn neutral_enum_layout(

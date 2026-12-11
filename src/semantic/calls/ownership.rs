@@ -1,12 +1,85 @@
-use crate::ast::{Expr, Role};
+use crate::ast::{Argument, Expr, Role};
 use crate::lexer::SourceSpan;
 
 use super::super::analyzer::Analyzer;
 use super::super::errors::{SemanticError, SemanticErrorKind};
 use super::super::history::{OwnershipCause, Transition};
 use super::super::state::OwnershipState;
+use super::VerbSignature;
+use super::shapes::argument_span;
 
 impl Analyzer {
+    /// Hands the argument `index` of `arguments`, the arguments of `callee` in
+    /// the order of `signature`, over to its `dat` parameter: the role and the
+    /// aliases are checked and the source is moved as at any other `dat`
+    /// argument.
+    /// REQ-OWN-0092, BUG-0280
+    pub(in crate::semantic) fn hand_over_argument(
+        &mut self,
+        callee: &str,
+        arguments: &[Argument],
+        index: usize,
+        signature: &VerbSignature,
+    ) -> Result<(), SemanticError> {
+        let argument = &arguments[index];
+        self.validate_call_argument(callee, argument, index, signature)?;
+        let indices = (0..arguments.len()).collect::<Vec<_>>();
+        self.validate_argument_aliases(arguments, &indices, signature)?;
+        self.move_transferred_arguments(callee, std::slice::from_ref(argument), &[index], signature)
+    }
+
+    /// Moves every argument that a `dat` or `erg` parameter takes over.
+    pub(super) fn move_transferred_arguments(
+        &mut self,
+        callee: &str,
+        arguments: &[Argument],
+        parameter_indices: &[usize],
+        signature: &VerbSignature,
+    ) -> Result<(), SemanticError> {
+        for (argument, parameter_index) in arguments.iter().zip(parameter_indices) {
+            let parameter_role = signature.params[*parameter_index].1.clone();
+            match parameter_role {
+                Role::Dat => {
+                    let cause = OwnershipCause::DatArgument {
+                        callee: callee.to_owned(),
+                        parameter: signature.params[*parameter_index].0.clone(),
+                    };
+                    self.move_dat_argument(&argument.expression, argument_span(argument), cause)?;
+                }
+                // An `erg` parameter is a new owner inside the callee, which
+                // cleans it up at its scope end (ADR-0016, ADR-0059). A struct,
+                // an enum or an argument that holds a resource therefore
+                // leaves the caller as for `dat` (ADR-0124); a scalar is read
+                // and stays usable.
+                Role::Erg
+                    if self.argument_moves_source(
+                        &argument.expression,
+                        &signature.params[*parameter_index].2,
+                    ) =>
+                {
+                    let cause = OwnershipCause::ErgArgument {
+                        callee: callee.to_owned(),
+                        parameter: signature.params[*parameter_index].0.clone(),
+                    };
+                    self.consume_owned_source(
+                        &argument.expression,
+                        argument_span(argument),
+                        cause,
+                    )?;
+                }
+                _ => {}
+            }
+            if matches!(parameter_role, Role::Dat | Role::Erg) {
+                self.reject_unwritten_hand_over(
+                    callee,
+                    &signature.params[*parameter_index].0,
+                    argument,
+                )?;
+            }
+        }
+        Ok(())
+    }
+
     /// REQ-VIEW-0067: an `abs` view cannot be passed to a `dat` parameter.
     pub(crate) fn move_dat_argument(
         &mut self,

@@ -142,27 +142,32 @@ impl<'a> SharedExpressionProvider<'a> {
         if !self.is_aggregate_place(value) {
             return Ok(value);
         }
-        let BackendValueType::Aggregate { layout } = self.value_type(value).ok_or_else(|| {
+        let ty = self.value_type(value).ok_or_else(|| {
             super::super::errors::unsupported(span, "aggregate assignment value has no layout")
-        })?
-        else {
-            return Err(super::super::errors::unsupported(
-                span,
-                "aggregate assignment value has an invalid type",
-            ));
+        })?;
+        // An enum is kept in the frame, whatever its size is.
+        let (layout, frame) = match ty {
+            BackendValueType::Aggregate { layout } => (layout, false),
+            BackendValueType::Enum { layout } => (layout.layout, true),
+            _ => {
+                return Err(super::super::errors::unsupported(
+                    span,
+                    "aggregate assignment value has an invalid type",
+                ));
+            }
         };
-        let copy = self.allocate_value(BackendValueType::Aggregate { layout });
-        if let Some(type_name) = self.nominal_type(value).cloned() {
-            self.remember_nominal_type(copy, type_name);
-        }
+        let copy = self.allocate_value(ty);
+        super::state::copy_value_metadata(self, value, copy);
         instructions.push(BackendInstruction::AggregateCopy {
             result: copy,
             source: value,
             layout,
-            frame: false,
+            frame,
             span,
         });
-        self.remember_heap_owned_aggregate(copy, layout);
+        if !frame {
+            self.remember_heap_owned_aggregate(copy, layout);
+        }
         Ok(copy)
     }
     pub(in crate::codegen::shared_lowering) fn scalar_loan_prologue(
@@ -249,13 +254,6 @@ impl<'a> SharedExpressionProvider<'a> {
         type_name: &crate::ast::TypeName,
     ) -> Option<super::super::super::BackendValueType> {
         super::super::scalar_types::backend_value_type(self.layouts, type_name)
-    }
-    pub(in crate::codegen::shared_lowering) fn enum_variant_for_layout(
-        &self,
-        layout: super::super::super::BackendEnumLayout,
-        variant: &str,
-    ) -> Option<(u32, bool)> {
-        self.layouts.enum_variant_for_layout(layout, variant)
     }
     pub(in crate::codegen::shared_lowering) fn remember_nominal_type(
         &mut self,

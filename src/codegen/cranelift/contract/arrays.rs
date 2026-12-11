@@ -36,8 +36,7 @@ pub(super) fn lower_array_element_load(
     let index = coerce_array_index(builder, index, pointer_type);
     let offset = builder.ins().imul_imm_u(index, i64::from(element_layout.size));
     let address = builder.ins().iadd(base, offset);
-    if matches!(element_type, BackendValueType::Aggregate { .. } | BackendValueType::Region { .. })
-    {
+    if is_stored_in_place(*element_type) {
         values.insert(*result, address);
         return Ok(());
     }
@@ -82,8 +81,7 @@ pub(super) fn lower_array_element_store(
     let index = coerce_array_index(builder, index, pointer_type);
     let offset = builder.ins().imul_imm_u(index, i64::from(element_layout.size));
     let address = builder.ins().iadd(base, offset);
-    if matches!(element_type, BackendValueType::Aggregate { .. } | BackendValueType::Region { .. })
-    {
+    if is_stored_in_place(*element_type) {
         store_array_aggregate(module, builder, address, value, *element_layout, pointer_type)?;
         return Ok(());
     }
@@ -141,4 +139,16 @@ fn coerce_array_index(
     } else {
         builder.ins().ireduce(pointer_type, index)
     }
+}
+
+/// Whether an element of type `ty` is the bytes of its value, which the value
+/// of an access is the address of, and not one machine word: an enum is laid
+/// out in the array like a struct (REQ-CG-0022).
+fn is_stored_in_place(ty: BackendValueType) -> bool {
+    matches!(
+        ty,
+        BackendValueType::Aggregate { .. }
+            | BackendValueType::Region { .. }
+            | BackendValueType::Enum { .. }
+    )
 }

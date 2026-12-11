@@ -1,6 +1,7 @@
-use crate::ast::{Expr, TypeName};
+use crate::ast::{Expr, LanguageEnum, TypeName};
 use crate::lexer::SourceSpan;
 
+use super::super::abi::{OPTION_NONE, OPTION_SOME, RESULT_ERR, RESULT_OK};
 use super::super::{
     BackendContractError, BackendEnumLayout, BackendExpressionProvider, BackendInstruction,
     BackendIntegerCompareOp, BackendValueId, BackendValueType,
@@ -20,42 +21,49 @@ pub(super) fn lower_constructor(
         return Err(unsupported(expression_span(expression), "constructor expected"));
     };
     let result_type = enum_type.clone();
-    if result_type.name == "Option" && result_type.arguments.len() == 1 {
-        let layout = provider
-            .enum_layout(&result_type)
-            .ok_or_else(|| unsupported(*span, "Option has no neutral layout"))?;
-        return if layout.niche_pointer {
-            lower_niche_option_constructor(
-                provider,
-                &result_type,
-                method,
-                arguments,
-                *span,
-                instructions,
-            )
-        } else {
-            lower_regular_option_constructor(
-                provider,
-                &result_type,
-                layout,
-                method,
-                arguments,
-                *span,
-                instructions,
-            )
-        };
+    match result_type.language_enum() {
+        Some(LanguageEnum::Option) => {
+            lower_option_constructor(provider, &result_type, method, arguments, *span, instructions)
+        }
+        Some(LanguageEnum::Result) => {
+            lower_result_constructor(provider, &result_type, method, arguments, *span, instructions)
+        }
+        None => {
+            lower_named_unit_enum(provider, &result_type, method, arguments, *span, instructions)
+        }
     }
-    if result_type.name != "Result" || result_type.arguments.len() != 2 {
-        return lower_named_unit_enum(
+}
+
+fn lower_option_constructor(
+    provider: &mut SharedExpressionProvider<'_>,
+    option_type: &TypeName,
+    method: &str,
+    arguments: &[crate::ast::Argument],
+    span: SourceSpan,
+    instructions: &mut Vec<BackendInstruction>,
+) -> Result<BackendValueId, BackendContractError> {
+    let layout = provider
+        .enum_layout(option_type)
+        .ok_or_else(|| unsupported(span, "Option has no neutral layout"))?;
+    if layout.niche_pointer {
+        return lower_niche_option_constructor(
             provider,
-            &result_type,
+            option_type,
             method,
             arguments,
-            *span,
+            span,
             instructions,
         );
     }
-    lower_result_constructor(provider, &result_type, method, arguments, *span, instructions)
+    lower_regular_option_constructor(
+        provider,
+        option_type,
+        layout,
+        method,
+        arguments,
+        span,
+        instructions,
+    )
 }
 
 fn lower_regular_option_constructor(
@@ -68,11 +76,11 @@ fn lower_regular_option_constructor(
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<BackendValueId, BackendContractError> {
     let (discriminant, payload) = match method {
-        "None" if arguments.is_empty() => (1, None),
+        "None" if arguments.is_empty() => (OPTION_NONE, None),
         "Some" if arguments.len() == 1 => {
             let payload = provider.lower_expression(&arguments[0].expression, instructions)?;
             let declared = option_type.arguments.first();
-            (0, Some(coerce_payload(provider, payload, declared, span, instructions)?))
+            (OPTION_SOME, Some(coerce_payload(provider, payload, declared, span, instructions)?))
         }
         _ => return Err(unsupported(span, "invalid Option constructor")),
     };
@@ -115,10 +123,10 @@ fn lower_niche_option_constructor(
         .filter(|layout| layout.niche_pointer)
         .ok_or_else(|| unsupported(span, "Option payload is not a pointer reference"))?;
     let (discriminant, payload) = match method {
-        "None" if arguments.is_empty() => (0, None),
+        "None" if arguments.is_empty() => (OPTION_NONE, None),
         "Some" if arguments.len() == 1 => {
             let payload = provider.lower_expression(&arguments[0].expression, instructions)?;
-            (1, Some(payload))
+            (OPTION_SOME, Some(payload))
         }
         _ => return Err(unsupported(span, "invalid pointer Option constructor")),
     };
@@ -132,7 +140,7 @@ fn lower_niche_option_constructor(
         let payload_type = provider
             .value_type(payload)
             .ok_or_else(|| unsupported(span, "Option payload type is unavailable"))?;
-        provider.remember_enum_payload(result, 1, payload_type);
+        provider.remember_enum_payload(result, discriminant, payload_type);
         instructions.push(BackendInstruction::EnumConstruct {
             result,
             discriminant,
@@ -164,9 +172,9 @@ fn lower_result_constructor(
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<BackendValueId, BackendContractError> {
-    let discriminant = match method {
-        "Ok" => 0,
-        "Err" => 1,
+    let (discriminant, declared) = match (method, result_type.arguments.as_slice()) {
+        ("Ok", [declared, _]) => (RESULT_OK, declared),
+        ("Err", [_, declared]) => (RESULT_ERR, declared),
         _ => return Err(unsupported(span, "unknown Result constructor")),
     };
     let [argument] = arguments else {
@@ -182,10 +190,8 @@ fn lower_result_constructor(
         return construct_result_unit(provider, result_type, discriminant, span, instructions);
     }
     let payload = provider.lower_expression(&argument.expression, instructions)?;
-    let declared = result_type.arguments.get(discriminant as usize);
-    let payload = coerce_payload(provider, payload, declared, span, instructions)?;
-    let declared_view = declared.is_some_and(|declared| declared.reference_role.is_some());
-    let payload_type = if declared_view {
+    let payload = coerce_payload(provider, payload, Some(declared), span, instructions)?;
+    let payload_type = if declared.reference_role.is_some() {
         BackendValueType::Pointer
     } else {
         provider
@@ -227,11 +233,9 @@ pub(super) fn lower_result_constructor_payload(
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<BackendValueId, BackendContractError> {
-    let discriminant = match method {
-        "Ok" => 0,
-        "Err" => 1,
-        _ => return Err(unsupported(span, "unknown Result constructor")),
-    };
+    let (discriminant, _) = provider
+        .enum_variant(result_type, method)
+        .ok_or_else(|| unsupported(span, "unknown Result constructor"))?;
     let layout = provider
         .enum_layout(result_type)
         .ok_or_else(|| unsupported(span, "Result payload layout is unavailable"))?;
@@ -323,8 +327,7 @@ pub(super) fn lower_enum_variant_condition_value(
         .value_type(subject_value)
         .ok_or_else(|| unsupported(span, "enum case subject is not a neutral enum value"))?;
     let layout = enum_subject_layout(provider, subject_value, subject_type, span)?;
-    let discriminant =
-        enum_case_discriminant(provider, subject_value, layout, subject_type, variant, span)?;
+    let discriminant = variant_tag(provider, subject_value, variant, span)?;
     let integer = BackendValueType::Integer { signed: false, width: 32 };
     let actual = if matches!(subject_type, BackendValueType::Integer { .. }) {
         subject_value
@@ -402,27 +405,18 @@ pub(super) fn enum_case_layout(
     }
 }
 
-fn enum_case_discriminant(
+/// REQ-CG-0033: the tag that says the enum value `subject` holds `variant`. The type of
+/// the value decides: a variant of a program's enum may have the name of a variant of `Option`
+/// or `Result`.
+pub(super) fn variant_tag(
     provider: &SharedExpressionProvider<'_>,
     subject: BackendValueId,
-    layout: BackendEnumLayout,
-    subject_type: BackendValueType,
     variant: &str,
     span: SourceSpan,
 ) -> Result<u32, BackendContractError> {
-    let niche_option = matches!(subject_type, BackendValueType::NichePointerOption { .. });
-    match variant {
-        "Ok" => Ok(0),
-        "Err" => Ok(1),
-        "Some" if niche_option => Ok(1),
-        "None" if niche_option => Ok(0),
-        "Some" => Ok(0),
-        "None" => Ok(1),
-        _ => provider
-            .nominal_type(subject)
-            .and_then(|type_name| provider.enum_variant(type_name, variant))
-            .or_else(|| provider.enum_variant_for_layout(layout, variant))
-            .map(|(id, _)| id)
-            .ok_or_else(|| unsupported(span, "unknown enum case variant")),
-    }
+    provider
+        .nominal_type(subject)
+        .and_then(|type_name| provider.enum_variant(type_name, variant))
+        .map(|(tag, _)| tag)
+        .ok_or_else(|| unsupported(span, format!("no type says which variant `{variant}` is")))
 }

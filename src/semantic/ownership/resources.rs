@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use crate::ast::{
     BuiltinType, EnumPayload, EnumVariant, Expr, PrimitiveType, Role, StructFieldRole, TypeName,
     primitive_type,
@@ -6,9 +8,9 @@ use crate::ast::{
 use crate::semantic::TypeSubstitution;
 use crate::semantic::analyzer::Analyzer;
 
-/// Nesting depth at which a recursive declaration is assumed not to hold a
-/// resource, so a self-referential struct or enum cannot loop forever.
-const RESOURCE_SEARCH_DEPTH: usize = 8;
+/// The types a search has entered. A type that is met again adds nothing: what it holds was
+/// searched, or is being searched, so a declaration that holds a view of itself ends the search.
+type Searched = HashSet<TypeName>;
 
 impl Analyzer {
     /// Whether a value of this type owns a cleanup obligation (ADR-0059): a
@@ -16,7 +18,7 @@ impl Analyzer {
     /// enum, or generic instance that contains one. A view (`abs` or `ins`
     /// reference) never owns. Plain data aggregates are not resources.
     pub(in crate::semantic) fn type_holds_resource(&self, type_name: &TypeName) -> bool {
-        self.type_holds_resource_within(type_name, 0)
+        self.type_holds_resource_within(type_name, &mut Searched::new())
     }
 
     /// Whether the named type is a scalar (ADR-0126): `Int`, `Bool`, `Usize`,
@@ -91,13 +93,17 @@ impl Analyzer {
     /// owner keeps, so a struct whose fields are all `abs`, or hold no resource, owns nothing to
     /// release; type arguments count only where a field or payload that is not a view holds them.
     pub(in crate::semantic) fn type_owns_released_resource(&self, type_name: &TypeName) -> bool {
-        self.type_owns_released_resource_within(type_name, 0)
+        self.type_owns_released_resource_within(type_name, &mut Searched::new())
     }
 
-    fn type_owns_released_resource_within(&self, type_name: &TypeName, depth: usize) -> bool {
+    fn type_owns_released_resource_within(
+        &self,
+        type_name: &TypeName,
+        searched: &mut Searched,
+    ) -> bool {
         let type_name = &self.normalize_imported_type_name(type_name);
-        if depth > RESOURCE_SEARCH_DEPTH
-            || matches!(type_name.reference_role, Some(Role::Abs | Role::Ins))
+        if matches!(type_name.reference_role, Some(Role::Abs | Role::Ins))
+            || !searched.insert(type_name.clone())
         {
             return false;
         }
@@ -121,7 +127,7 @@ impl Analyzer {
                 return type_name
                     .arguments
                     .iter()
-                    .any(|argument| self.type_owns_released_resource_within(argument, depth + 1));
+                    .any(|argument| self.type_owns_released_resource_within(argument, searched));
             };
         let Ok(substitution) =
             TypeSubstitution::for_type(name, parameters, &type_name.arguments, type_name.span)
@@ -129,18 +135,18 @@ impl Analyzer {
             return self.type_holds_resource(type_name);
         };
         owned_types.into_iter().any(|owned| {
-            self.type_owns_released_resource_within(&substitution.apply(owned), depth + 1)
+            self.type_owns_released_resource_within(&substitution.apply(owned), searched)
         })
     }
 
-    fn type_holds_resource_within(&self, type_name: &TypeName, depth: usize) -> bool {
+    fn type_holds_resource_within(&self, type_name: &TypeName, searched: &mut Searched) -> bool {
         // A type named through an import alias (`path::Path`) is the declaration
         // it names, so a resource is recognised however it is spelled: a value
         // of it moves when it is stored or passed to an owner, and the callee
         // that receives it releases it (ADR-0125).
         let type_name = &self.normalize_imported_type_name(type_name);
-        if depth > RESOURCE_SEARCH_DEPTH
-            || matches!(type_name.reference_role, Some(Role::Abs | Role::Ins))
+        if matches!(type_name.reference_role, Some(Role::Abs | Role::Ins))
+            || !searched.insert(type_name.clone())
         {
             return false;
         }
@@ -151,7 +157,7 @@ impl Analyzer {
         if type_name
             .arguments
             .iter()
-            .any(|argument| self.type_holds_resource_within(argument, depth + 1))
+            .any(|argument| self.type_holds_resource_within(argument, searched))
         {
             return true;
         }
@@ -159,16 +165,16 @@ impl Analyzer {
             return definition
                 .fields
                 .iter()
-                .any(|field| self.type_holds_resource_within(&field.ty, depth + 1));
+                .any(|field| self.type_holds_resource_within(&field.ty, searched));
         }
         let Some(definition) = self.enum_types.get(name) else { return false };
         definition.variants.iter().any(|variant| match &variant.payload {
             EnumPayload::Unit => false,
             EnumPayload::Tuple(types) => {
-                types.iter().any(|ty| self.type_holds_resource_within(ty, depth + 1))
+                types.iter().any(|ty| self.type_holds_resource_within(ty, searched))
             }
             EnumPayload::Struct(fields) => {
-                fields.iter().any(|field| self.type_holds_resource_within(&field.ty, depth + 1))
+                fields.iter().any(|field| self.type_holds_resource_within(&field.ty, searched))
             }
         })
     }

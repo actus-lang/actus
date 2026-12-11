@@ -155,6 +155,19 @@ pub(super) fn emit_replacement(
     }
 }
 
+/// Runs the release planned for the value that the assignment at `span`
+/// replaces on `value`, which holds what is left of it.
+pub(in crate::codegen::shared_lowering) fn emit_replacement_of(
+    provider: &mut SharedExpressionProvider<'_>,
+    value: BackendValueId,
+    span: SourceSpan,
+    instructions: &mut Vec<BackendInstruction>,
+) {
+    if let Some(owner) = provider.exits.and_then(|exits| exits.replacement(span)) {
+        emit_steps(provider, value, &owner.action, &owner.steps, span, instructions);
+    }
+}
+
 /// Releases the value a field or an array element held before the
 /// assignment at `span` stores a new one into it. `place` is the value the
 /// steps address: the field's owner for a field, the old element for an
@@ -201,7 +214,7 @@ pub(super) fn track_temporaries(
 /// there, so its parts are owned by the destination now; only the block that
 /// held them is left, and nothing else releases it. A value that does not own
 /// a heap block, such as a place inside another value, is left alone.
-pub(super) fn release_moved_storage(
+pub(in crate::codegen::shared_lowering) fn release_moved_storage(
     provider: &mut SharedExpressionProvider<'_>,
     value: BackendValueId,
     span: SourceSpan,

@@ -140,7 +140,7 @@ impl Parser {
         let name = identifier_text(&name_token.kind);
         let written_type =
             if self.match_simple(TokenKind::Colon) { Some(self.parse_type_name()?) } else { None };
-        let ty = written_type.as_ref().map(format_type_name);
+        let ty = written_type.as_ref().map(crate::ast::TypeName::spelling);
         self.expect_simple(TokenKind::In, "`in`")?;
         let range_start = self.parse_expression()?;
         let binding = ForBinding {
@@ -354,7 +354,7 @@ impl Parser {
         Ok(Stmt::OwnerDecl {
             role,
             name,
-            ty: declared_type.as_ref().map(format_type_name),
+            ty: declared_type.as_ref().map(crate::ast::TypeName::spelling),
             resolved_type: declared_type,
             initializer,
             span: SourceSpan::new(start, end),
@@ -398,15 +398,4 @@ impl Parser {
         };
         Ok(initializer)
     }
-}
-
-fn format_type_name(type_name: &crate::ast::TypeName) -> String {
-    if type_name.arguments.is_empty() {
-        return type_name.name.clone();
-    }
-    format!(
-        "{}[{}]",
-        type_name.name,
-        type_name.arguments.iter().map(format_type_name).collect::<Vec<_>>().join(", ")
-    )
 }

@@ -225,3 +225,15 @@ fn an_explicit_discard_keeps_its_drop_form() {
     let source = "verb main() {\n    drop(load(path: abs name));\n    drop(buffer);\n}\n";
     assert_both(source, source);
 }
+
+/// BUG-0275, REQ-TYPE-0034
+#[test]
+fn the_type_of_a_binding_keeps_its_roles() {
+    let written = concat!(
+        "verb main() -> Int {\n",
+        "    erg seen: Result[Option[abs Page], Fault] = find(page: abs held);\n",
+        "    return 0;\n",
+        "}\n",
+    );
+    assert_both(written, written);
+}

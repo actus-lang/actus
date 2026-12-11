@@ -7,13 +7,12 @@
 //! value holds. An array releases its elements, last element first. Each step
 //! addresses its part of the value by an offset from the owner's root, so a
 //! step never needs a value of its own.
+//!
+//! The parts are followed to the end. They are finite, because analysis rejects
+//! a declaration that holds itself in place (REQ-TYPE-0003).
 
 use super::*;
 use crate::codegen::shared_lowering::exits::{CleanupGuard, CleanupStep};
-
-/// How deep a value's parts are followed; a self-referential declaration
-/// cannot be stored by value, so this only bounds a malformed program.
-const RELEASE_DEPTH: usize = 8;
 
 /// Where the parts of one owner are collected: the owner's layout, which every
 /// field step is relative to, and the steps found so far.
@@ -50,7 +49,7 @@ impl ProgramLayouts<'_> {
         }
         let Some(root_layout) = self.value_layout(&root) else { return Ok(Vec::new()) };
         let mut walk = ReleaseWalk { root_layout, steps: Vec::new() };
-        self.collect_release(&mut walk, &root, 0, &[], (moved_fields, ""), 0);
+        self.collect_release(&mut walk, &root, 0, &[], (moved_fields, ""));
         walk.steps.extend(self.release_storage(&root, root_layout));
         validated(walk.steps)
     }
@@ -70,7 +69,7 @@ impl ProgramLayouts<'_> {
         let Some(root_layout) = self.value_layout(&owner_type) else { return Ok(Vec::new()) };
         let Some(slot) = self.field_for(&owner_type, field) else { return Ok(Vec::new()) };
         let mut walk = ReleaseWalk { root_layout, steps: Vec::new() };
-        self.collect_release(&mut walk, &slot.ty, slot.offset, &[], (moved_fields, ""), 0);
+        self.collect_release(&mut walk, &slot.ty, slot.offset, &[], (moved_fields, ""));
         validated(walk.steps)
     }
 
@@ -95,7 +94,7 @@ impl ProgramLayouts<'_> {
         let mut walk = ReleaseWalk { root_layout: layout.layout, steps: Vec::new() };
         for payload in fields.iter().filter(|payload| payload.name == field) {
             let offset = layout.payload_offset + payload.offset;
-            self.collect_release(&mut walk, &payload.ty, offset, &[], (&[], ""), 0);
+            self.collect_release(&mut walk, &payload.ty, offset, &[], (&[], ""));
         }
         validated(walk.steps)
     }
@@ -111,11 +110,9 @@ impl ProgramLayouts<'_> {
         offset: u32,
         guards: &[CleanupGuard],
         moved: (&[String], &str),
-        depth: usize,
     ) {
         let type_name = self.normalize_type_name(type_name);
-        if depth > RELEASE_DEPTH || matches!(type_name.reference_role, Some(Role::Abs | Role::Ins))
-        {
+        if matches!(type_name.reference_role, Some(Role::Abs | Role::Ins)) {
             return;
         }
         match type_name.name.as_str() {
@@ -129,15 +126,15 @@ impl ProgramLayouts<'_> {
                 let descriptor = self.cleanup_descriptor(bridge, walk.root_layout, Some(field));
                 walk.steps.push(CleanupStep { descriptor, guards: guards.to_vec() });
             }
-            "Array" => self.collect_array_release(walk, &type_name, offset, guards, depth),
+            "Array" => self.collect_array_release(walk, &type_name, offset, guards),
             _ if self.enum_layout_for(&type_name).is_some()
                 && (self.enums.contains_key(type_name.name.as_str())
-                    || matches!(type_name.name.as_str(), "Option" | "Result")) =>
+                    || type_name.language_enum().is_some()) =>
             {
-                self.collect_enum_release(walk, &type_name, offset, guards, depth);
+                self.collect_enum_release(walk, &type_name, offset, guards);
             }
             _ if self.structs.contains_key(type_name.name.as_str()) => {
-                self.collect_struct_release(walk, &type_name, offset, guards, moved, depth);
+                self.collect_struct_release(walk, &type_name, offset, guards, moved);
             }
             _ => self.push_drop_contract(walk, &type_name, offset, guards),
         }
@@ -151,14 +148,13 @@ impl ProgramLayouts<'_> {
         type_name: &TypeName,
         offset: u32,
         guards: &[CleanupGuard],
-        depth: usize,
     ) {
         let [element, capacity] = type_name.arguments.as_slice() else { return };
         let Ok(capacity) = capacity.name.parse::<u32>() else { return };
         let Some(layout) = self.value_layout(element) else { return };
         for index in (0..capacity).rev() {
             let element_offset = offset + index * layout.size;
-            self.collect_release(walk, element, element_offset, guards, (&[], ""), depth + 1);
+            self.collect_release(walk, element, element_offset, guards, (&[], ""));
         }
     }
 
@@ -172,7 +168,6 @@ impl ProgramLayouts<'_> {
         type_name: &TypeName,
         offset: u32,
         guards: &[CleanupGuard],
-        depth: usize,
     ) {
         let Some(layout) = self.enum_layout_for(type_name) else { return };
         if layout.niche_pointer {
@@ -191,42 +186,20 @@ impl ProgramLayouts<'_> {
             });
             for field in fields.iter().rev() {
                 let field_offset = offset + layout.payload_offset + field.offset;
-                let next = depth + 1;
-                self.collect_release(
-                    walk,
-                    &field.ty,
-                    field_offset,
-                    &variant_guards,
-                    (&[], ""),
-                    next,
-                );
+                self.collect_release(walk, &field.ty, field_offset, &variant_guards, (&[], ""));
             }
         }
     }
 
     /// Every variant of an enum with the tag that selects it.
     fn enum_variants(&self, type_name: &TypeName) -> Vec<(String, u32)> {
-        match type_name.name.as_str() {
-            "Result" => vec![("Ok".to_owned(), 0), ("Err".to_owned(), 1)],
-            "Option" => ["Some", "None"]
-                .into_iter()
-                .filter_map(|variant| {
-                    self.enum_variant(type_name, variant).map(|(tag, _)| (variant.to_owned(), tag))
-                })
-                .collect(),
-            _ => self
-                .enums
-                .get(type_name.name.as_str())
-                .map(|definition| {
-                    definition
-                        .variants
-                        .iter()
-                        .enumerate()
-                        .map(|(index, variant)| (variant.name.clone(), index as u32))
-                        .collect()
-                })
-                .unwrap_or_default(),
+        if let Some(language_enum) = type_name.language_enum() {
+            let variants = language_variants(language_enum);
+            return variants.map(|(variant, tag)| (variant.to_owned(), tag)).to_vec();
         }
+        let definition = self.enums.get(type_name.name.as_str());
+        let variants = definition.into_iter().flat_map(|definition| &definition.variants);
+        variants.map(|variant| variant.name.clone()).zip(0..).collect()
     }
 
     /// Releases a struct: its own drop contract unless a part of it was moved
@@ -244,7 +217,6 @@ impl ProgramLayouts<'_> {
         offset: u32,
         guards: &[CleanupGuard],
         (moved, path): (&[String], &str),
-        depth: usize,
     ) {
         let Some(definition) = self.structs.get(type_name.name.as_str()) else { return };
         let inside = |candidate: &String| {
@@ -264,8 +236,7 @@ impl ProgramLayouts<'_> {
             }
             let Some(slot) = self.field_for(type_name, &field.name) else { continue };
             let field_offset = offset + slot.offset;
-            let next = depth + 1;
-            self.collect_release(walk, &slot.ty, field_offset, guards, (moved, &field_path), next);
+            self.collect_release(walk, &slot.ty, field_offset, guards, (moved, &field_path));
         }
     }
 

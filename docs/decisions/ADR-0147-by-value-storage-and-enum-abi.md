@@ -142,6 +142,20 @@ stored like any by-value participant (REQ-CG-0031). `Option[abs T]` and
 `Option[ins T]` are one pointer, null for `None`. No enum value is ever held
 in a block that no owner names.
 
+[REQ-CG-0033] The tag of `Option.None` is 0 and of `Option.Some` 1; the tag of
+`Result.Ok` is 0 and of `Result.Err` 1. An enum that a program declares counts
+its variants from 0 in declaration order, whatever their names are, and the
+type of a value, never the name of a variant, says which rule holds.
+
+2026-12-10, on REQ-CG-0033: the order of `Option` is deliberate. `None` says
+that no participant is there, and a value whose bytes are all zero holds none:
+a null `Option[abs T]` is `None`, and so is every `Option` inside a zeroed
+value, at any depth and for any payload (REQ-TYPE-0033). Before this note an
+`Option` with a tag had the opposite order, so a zeroed one was a `Some` that
+nobody made (bug #277). `Result` has no such reading and keeps `Ok` first. No
+released version documents the tags, and the fixture of the C contract changed
+with them.
+
 [REQ-FFI-0001] The C function behind an `unsafe extern "C"` verb that returns
 an aggregate (a declared enum, `Option[T]`, `Result[T, E]`, an array, a pack or
 a struct) writes its result into a result slot that the caller provides,
@@ -156,6 +170,13 @@ target support (ADR-0077).
 `Buffer`; returning it directly hands the same participant to the caller
 without a second storage, so handles return directly and aggregates through
 the caller's slot. No standard-library bridge returns a bare `Region`.
+
+2026-12-10, on REQ-CG-0022 and REQ-FFI-0001: a pointer in a value (a handle
+or a view) has the size and the alignment of a pointer of the target that
+the program is built for. The layouts used the pointer of the machine that the
+compiler runs on, so a program for a 32-bit target read the payload of
+`Result[Region[T], RegionError]` four bytes after the place where a bridge of
+the target writes it.
 
 ### What this retires
 

@@ -1,16 +1,18 @@
 use std::collections::HashSet;
 
-use crate::ast::{Argument, Expr, Role};
+use crate::ast::{Argument, Expr, Role, TypeName};
 use crate::lexer::SourceSpan;
 
 use super::super::analyzer::Analyzer;
+use super::super::calls::VerbSignature;
 use super::super::errors::{SemanticError, SemanticErrorKind};
 use super::dispatch::expression_span;
 
 impl Analyzer {
-    /// REQ-OWN-0081: `place(arena: ins a, value: v)` places `v` in the arena `a` exactly as
-    /// `a.place(value: v)` does. The arena is lent with `ins` because placing changes it, and the
-    /// role is written like that of every argument (`E1016` for another role or none).
+    /// REQ-OWN-0081: `place(arena: ins a, value: dat v)` places `v` in the arena `a`. The arena is
+    /// lent with `ins` because placing changes it, and the role is written like that of every
+    /// argument (`E1016` for another role or none).
+    /// REQ-OWN-0092, BUG-0280: the value is handed over to the arena.
     pub(in crate::semantic) fn visit_explicit_arena_place(
         &mut self,
         arguments: &[Argument],
@@ -29,26 +31,28 @@ impl Analyzer {
                 span: expression_span(&arena.expression),
             });
         };
-        self.visit_arena_place(&arena.expression, arena_id, std::slice::from_ref(value), span)
+        let placed = self.visit_arena_place(&arena.expression, arena_id, value, span)?;
+        let parameter = |name: &str, role| (name.to_owned(), role, placed.clone());
+        let signature = VerbSignature::of_action(vec![
+            parameter("arena", Role::Ins),
+            parameter("value", Role::Dat),
+        ]);
+        self.hand_over_argument("place", &[arena.clone(), value.clone()], 1, &signature)
     }
 
+    /// Analyses the arena and the value of a placement and returns the type of the value.
     /// REQ-VIEW-0074: a value placed in an arena carries its provenance; mixing arenas is rejected.
     fn visit_arena_place(
         &mut self,
         receiver: &Expr,
         arena_id: usize,
-        arguments: &[crate::ast::Argument],
+        value: &Argument,
         span: SourceSpan,
-    ) -> Result<(), SemanticError> {
+    ) -> Result<TypeName, SemanticError> {
         self.visit_consumed_expression(receiver)?;
-        if arguments.len() != 1 {
-            return Err(SemanticError {
-                kind: SemanticErrorKind::WrongArgumentCount { callee: "place".to_owned() },
-                span,
-            });
-        }
-        let argument = &arguments[0].expression;
+        let argument = &value.expression;
         self.visit_consumed_expression(argument)?;
+        self.validate_default_integer_literal(argument)?;
         let source_arenas = self.arena_provenances(argument);
         if source_arenas.iter().any(|source_arena| *source_arena != arena_id) {
             return Err(SemanticError {
@@ -63,9 +67,9 @@ impl Analyzer {
             });
         };
         let type_name = self.normalize_imported_type_name(&type_name);
-        self.inferred_expression_types.insert(self.expression_cache_key(span), type_name);
+        self.inferred_expression_types.insert(self.expression_cache_key(span), type_name.clone());
         self.expression_arena_provenance.insert(self.expression_cache_key(span), arena_id);
-        Ok(())
+        Ok(type_name)
     }
 
     pub(super) fn arena_provenance(&self, expression: &Expr) -> Option<usize> {

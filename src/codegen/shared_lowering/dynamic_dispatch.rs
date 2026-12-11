@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::ast::{DispatchMode, Param, PerformDecl, Program, TopLevelDecl, VerbDecl};
 
 use super::declarations::DeclarationInputs;
-use super::{BackendPassingMode, BackendSignature, SymbolIdentity};
+use super::{BackendLayoutProvider, BackendPassingMode, BackendSignature, SymbolIdentity};
 
 /// A performance of a role method with the namespace its symbol lives in.
 pub(super) struct Performer<'a> {
@@ -55,6 +55,7 @@ impl DynamicDispatch {
         program: &Program,
         performance_context: Option<(&str, &Program)>,
         inputs: &DeclarationInputs<'_>,
+        layouts: &impl BackendLayoutProvider,
     ) -> Self {
         let own = inputs.performances.iter().zip(&inputs.performance_signatures).map(
             |((perform, method), signature)| Performer {
@@ -78,7 +79,7 @@ impl DynamicDispatch {
         let programs = std::iter::once(program)
             .chain(performance_context.map(|(_, context)| context))
             .collect::<Vec<_>>();
-        let mut dispatch = Self::new(&performers, &programs);
+        let mut dispatch = Self::new(&performers, &programs, layouts);
         for verb in &inputs.verbs {
             dispatch.register_callee(&verb.name, &verb.params);
         }
@@ -92,20 +93,24 @@ impl DynamicDispatch {
     /// REQ-CG-0012: the vtables and carriers of the performances in
     /// `performers`; the methods of each role come from its declaration in
     /// `programs`, or are the methods every performer has.
-    pub(super) fn new(performers: &[Performer<'_>], programs: &[&Program]) -> Self {
+    pub(super) fn new(
+        performers: &[Performer<'_>],
+        programs: &[&Program],
+        layouts: &impl BackendLayoutProvider,
+    ) -> Self {
         let role_methods = role_method_names(performers, programs);
         let mut groups: BTreeMap<(String, String), Vec<&Performer<'_>>> = BTreeMap::new();
         for performer in performers {
             let key = (
                 plain_role(&performer.perform.role_name).to_owned(),
-                performer.perform.target.canonical_lookup_key(),
+                layouts.type_key(&performer.perform.target),
             );
             groups.entry(key).or_default().push(performer);
         }
         let mut dispatch = Self::default();
         for ((role, target), group) in groups {
             let Some(methods) = role_methods.get(&role) else { continue };
-            dispatch.add_vtable(&role, &target, &group, methods);
+            dispatch.add_vtable(&role, target, &group, methods);
         }
         dispatch
     }
@@ -113,7 +118,7 @@ impl DynamicDispatch {
     fn add_vtable(
         &mut self,
         role: &str,
-        target: &str,
+        target: String,
         group: &[&Performer<'_>],
         methods: &BTreeSet<String>,
     ) {
@@ -147,7 +152,7 @@ impl DynamicDispatch {
                 self.carriers.entry((role.to_owned(), performer.method.name.clone())).or_insert(
                     CarrierSpec {
                         callee: super::receiver_calls::performance_callee(
-                            target,
+                            &performer.perform.target.canonical_lookup_key(),
                             &performer.method.name,
                         ),
                         symbol: performer.signature.symbol.clone(),
@@ -157,10 +162,8 @@ impl DynamicDispatch {
             }
         }
         let slots = slots.iter().map(|performer| performer.signature.symbol.clone()).collect();
-        self.vtables.insert(
-            (role.to_owned(), target.to_owned()),
-            VtableSpec { symbol, slots, receiver_by_address },
-        );
+        self.vtables
+            .insert((role.to_owned(), target), VtableSpec { symbol, slots, receiver_by_address });
     }
 
     /// The role of each of `parameters` that takes a dynamic object, as the
@@ -184,6 +187,7 @@ impl DynamicDispatch {
         self.parameter_roles.get(name).map_or(&[], Vec::as_slice)
     }
 
+    /// The vtable of `role` for the type of the key `target` (`BackendLayoutProvider::type_key`).
     pub(crate) fn vtable(&self, role: &str, target: &str) -> Option<&VtableSpec> {
         self.vtables.get(&(plain_role(role).to_owned(), target.to_owned()))
     }

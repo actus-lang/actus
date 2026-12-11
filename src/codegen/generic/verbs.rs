@@ -234,11 +234,20 @@ fn append_specialized_nested_instance(
     true
 }
 
+/// Whether `type_name` still names a type parameter: one of `parameters`, or one of another
+/// generic verb, which its identity tells. A call that a generic verb makes with a type of its
+/// own parameter (`zero[Option[U]]()` in `fresh[U]`) is an instance only once the caller is.
+/// REQ-CG-0035
 pub(super) fn contains_generic_parameter(
     type_name: &TypeName,
     parameters: &[crate::ast::GenericParam],
 ) -> bool {
-    parameters.iter().any(|parameter| parameter.name == type_name.name)
+    let is_parameter = match type_name.resolved_identity() {
+        Some(identity) if identity.is_type_parameter() => true,
+        Some(identity) if identity.declared_package().is_some() => false,
+        _ => parameters.iter().any(|parameter| parameter.name == type_name.name),
+    };
+    is_parameter
         || type_name
             .arguments
             .iter()

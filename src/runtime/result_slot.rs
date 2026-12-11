@@ -9,6 +9,8 @@
 use std::mem::size_of;
 use std::ptr;
 
+use super::result_tags::{RESULT_ERR, RESULT_OK};
+
 /// The layout of one `Result[T, E]` that a runtime bridge writes: a `u32` tag
 /// at offset 0 and the payload of either variant at `payload_offset`, in a
 /// slot of `size` bytes (REQ-CG-0022).
@@ -53,9 +55,6 @@ pub const RUNTIME_RESULT_LAYOUTS: [(&str, RuntimeResultLayout); 8] = [
     ("Result[u64, VolatileError]", RESULT_U64_LAYOUT),
     ("Result[Void, VolatileError]", RESULT_WORD_LAYOUT),
 ];
-
-const RESULT_OK: u32 = 0;
-const RESULT_ERR: u32 = 1;
 
 /// Writes `Ok(payload)` into `slot`: the tag and the payload's own bytes, no
 /// byte outside `layout`. A null slot receives nothing.

@@ -5,7 +5,7 @@ use actus::ast::Role;
 use actus::codegen::cranelift::emit_contract_module_object;
 use actus::codegen::link_objects;
 use actus::codegen::llvm::{
-    ObjectEmissionOptions, emit_module, emit_object,
+    ObjectEmissionOptions, emit_module, emit_module_for_target, emit_object,
     emit_object_bytes_with_configuration_and_float_policy,
     emit_object_with_configuration_and_options,
 };
@@ -15,7 +15,7 @@ use actus::codegen::{
     BackendEnumLayout, BackendExternal, BackendFailure, BackendFunction, BackendInstruction,
     BackendLayout, BackendModule, BackendParameter, BackendPassingMode, BackendReturn,
     BackendReturnMode, BackendValueId, BackendValueType, LoweredCleanupInstruction, SymbolIdentity,
-    SymbolKind, lower_scalar_program,
+    SymbolKind, lower_scalar_program, lower_scalar_program_for_target,
 };
 use actus::configuration::CompilerConfiguration;
 #[cfg(feature = "cranelift")]

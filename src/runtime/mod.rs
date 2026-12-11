@@ -10,6 +10,7 @@ mod path;
 mod process;
 mod region;
 mod result_slot;
+mod result_tags;
 mod serialization;
 mod stream;
 mod time;
@@ -126,6 +127,7 @@ pub use result_slot::{
     RESULT_REGION_LAYOUT, RESULT_U64_LAYOUT, RESULT_WORD_LAYOUT, RUNTIME_RESULT_LAYOUTS,
     RuntimeResultLayout,
 };
+pub(crate) use result_tags::{RESULT_ERR, RESULT_OK};
 pub use serialization::{
     actus_buffer_crc32, actus_buffer_crc32_matches, actus_buffer_validate_fixed_frame, crc32,
     validate_fixed_frame,

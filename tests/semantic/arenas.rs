@@ -251,3 +251,100 @@ fn hands_on_the_arena_that_an_owning_parameter_holds() {
     analyze_source("verb pass(dat held: Arena[64]) -> Arena[64] { return held; }")
         .expect("a dat arena parameter can be returned to the caller");
 }
+
+/// A program in which `node` is an owner of a `Node` and `arena` an arena.
+fn analyze_placement(body: &str) -> Result<actus::semantic::SemanticModel, SemanticErrorKind> {
+    analyze_source(&format!(
+        "struct Node {{ erg bytes: Buffer, n: Int, }} struct Pair {{ erg left: Node, erg right: Node, }} \
+         struct Plain {{ n: Int, }} \
+         verb make() -> Node {{ return Node {{ bytes: Buffer[1], n: 1, }}; }} \
+         verb main() {{ erg arena: Arena[256] = Arena[256](); erg node = make(); \
+         erg pair = Pair {{ left: make(), right: make(), }}; erg plain = Plain {{ n: 1, }}; {body} }}"
+    ))
+}
+
+/// BUG-0280, REQ-OWN-0092
+#[test]
+fn a_placed_participant_is_handed_over() {
+    for body in [
+        "erg at = place(arena: ins arena, value: dat node); println(int: at.n);",
+        "erg at = place(arena: ins arena, value: dat node); node = make(); println(int: node.n);",
+        "erg at = place(arena: ins arena, value: dat pair.left); println(int: pair.right.n + at.n);",
+        "erg at = place(arena: ins arena, value: dat make()); println(int: at.n);",
+        "erg at = place(arena: ins arena, value: make()); println(int: at.n);",
+        "erg n = 4; erg at = place(arena: ins arena, value: dat n); println(int: at + n);",
+        "erg n = 4; erg at = place(arena: ins arena, value: n); println(int: at + n);",
+    ] {
+        analyze_placement(body).unwrap_or_else(|error| panic!("{body}: {error:?}"));
+    }
+    for body in [
+        "erg at = place(arena: ins arena, value: dat node); println(int: at.n + node.n);",
+        "erg at = place(arena: ins arena, value: dat node); drop(node);",
+        "erg at = place(arena: ins arena, value: dat pair.left); println(int: pair.left.n + at.n);",
+        "erg at = place(arena: ins arena, value: dat plain); println(int: at.n + plain.n);",
+        "loop { erg at = place(arena: ins arena, value: dat node); println(int: at.n); }",
+    ] {
+        let error = analyze_placement(body).expect_err(body);
+        assert!(
+            matches!(
+                error,
+                SemanticErrorKind::UseAfterMove { .. }
+                    | SemanticErrorKind::MovedInPreviousIteration { .. }
+            ),
+            "{body}: {error:?}"
+        );
+    }
+}
+
+/// BUG-0280, REQ-OWN-0092, REQ-OWN-0078
+#[test]
+fn a_placed_participant_is_written_with_dat() {
+    for role in ["", "abs ", "erg ", "ins "] {
+        let body =
+            format!("erg at = place(arena: ins arena, value: {role}node); println(int: at.n);");
+        let error = analyze_placement(&body).expect_err(&body);
+        assert!(
+            matches!(&error, SemanticErrorKind::InvalidArgumentRole { callee, parameter }
+                if callee == "place" && parameter == "value"),
+            "{body}: {error:?}"
+        );
+    }
+}
+
+/// BUG-0280, REQ-OWN-0092
+#[test]
+fn a_participant_that_is_not_owned_is_not_placed() {
+    for (role, place) in [("abs", "dat seen"), ("ins", "dat seen")] {
+        let source = format!(
+            "struct Node {{ erg bytes: Buffer, n: Int, }} verb keep({role} seen: Node) {{ \
+             erg arena: Arena[256] = Arena[256](); \
+             erg at = place(arena: ins arena, value: {place}); println(int: at.n); }}"
+        );
+        let error = analyze_source(&source).expect_err(role);
+        assert!(
+            matches!(
+                error,
+                SemanticErrorKind::InvalidDatArgument { .. }
+                    | SemanticErrorKind::EscapingLoan { .. }
+            ),
+            "{role}: {error:?}"
+        );
+    }
+    let frozen = "abs seen = ref node; erg at = place(arena: ins arena, value: dat node); \
+                  println(int: at.n + seen.n);";
+    let error = analyze_placement(frozen).expect_err(frozen);
+    assert!(matches!(error, SemanticErrorKind::MoveFrozen { .. }), "{error:?}");
+}
+
+/// The value of a placement is an `Int` when it is an integer literal without a suffix.
+///
+/// BUG-0280, REQ-OWN-0092, REQ-TYPE-0029
+#[test]
+fn a_placed_literal_fits_its_type() {
+    let placed = |value: &str| {
+        analyze_placement(&format!("erg at = place(arena: ins arena, value: {value}); drop(at);"))
+    };
+    placed("2147483647").expect("the largest `Int` is placed");
+    let error = placed("2147483648").expect_err("no `Int` holds the literal");
+    assert!(matches!(error, SemanticErrorKind::NumericLiteralOutOfRange { .. }), "{error:?}");
+}
