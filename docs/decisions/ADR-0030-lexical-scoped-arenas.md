@@ -29,6 +29,12 @@ never declared `ins`, because `ins` is an instrument lent for one call
 `ins node = arena.place(...)`, and that form is now rejected with a fix that
 writes `erg`.
 
+[REQ-OWN-0098] The value that a placement gives is a participant like any
+other. Its owner hands it on with `dat`, stores it in a field, an element or a
+payload, lends it, observes it, gives it another value and ends it, and each of
+these is what it is for the same value in the frame of the verb: the arena
+tells where the value lies, not what it is.
+
 [REQ-VIEW-0073] References cannot outlive the arena's lexical scope and cannot
 be stored in an owner with a longer lifetime.
 

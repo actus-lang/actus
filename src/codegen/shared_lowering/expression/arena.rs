@@ -106,7 +106,7 @@ fn lower_placement(
     let value_name = provider.nominal_type(value).cloned();
     let place = ArenaSpace { arena, capacity, pointer_width, span };
     if matches!(value_type, BackendValueType::Aggregate { .. } | BackendValueType::Enum { .. }) {
-        return place_stored_value(provider, &place, value, value_name, instructions);
+        return place_stored_value(provider, &place, (value, value_type), value_name, instructions);
     }
     place_one_word(provider, &place, (value, value_type), value_name, instructions)
 }
@@ -145,11 +145,13 @@ impl ArenaSpace {
 }
 
 /// Places a struct, an array or an enum, whose value is the address of its bytes. The result is
-/// their address in the arena; the nominal type is kept for its fields and variants.
+/// the value at its address in the arena, a participant like any other: it is stored, matched and
+/// handed on by its type.
+/// REQ-OWN-0098
 fn place_stored_value(
     provider: &mut SharedExpressionProvider<'_>,
     space: &ArenaSpace,
-    value: BackendValueId,
+    (value, value_type): (BackendValueId, BackendValueType),
     value_name: Option<TypeName>,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<BackendValueId, BackendContractError> {
@@ -162,9 +164,7 @@ fn place_stored_value(
     let result = space.place(provider, value, layout, instructions);
     // The bytes of a large value are in the arena now; the block that brought them is not.
     super::cleanup::release_moved_storage(provider, value, space.span, instructions);
-    if let Some(ty @ BackendValueType::Enum { .. }) = provider.value_type(value) {
-        provider.remember_value(result, ty);
-    }
+    provider.remember_value(result, value_type);
     provider.remember_nominal_type(result, value_name);
     Ok(result)
 }
