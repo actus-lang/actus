@@ -2,6 +2,8 @@
 
 use std::collections::BTreeMap;
 
+use target_lexicon::PointerWidth;
+
 use super::SharedExpressionProvider;
 use crate::ast::{Expr, Program, Stmt, TopLevelDecl, VerbDecl};
 use crate::codegen::body::BackendExpressionProvider;
@@ -45,7 +47,7 @@ fn lower_alone(
     program: &Program,
     expression: &Expr,
 ) -> (Result<crate::codegen::BackendValueId, BackendContractError>, Vec<BackendInstruction>) {
-    let layouts = ProgramLayouts::new(program, "test", "test", "root");
+    let layouts = ProgramLayouts::new(program, "test", "test", "root", PointerWidth::U64);
     let (return_types, return_nominal_types, return_payload_types) =
         (BTreeMap::new(), BTreeMap::new(), BTreeMap::new());
     let (parameter_modes, parameter_types) = (BTreeMap::new(), BTreeMap::new());

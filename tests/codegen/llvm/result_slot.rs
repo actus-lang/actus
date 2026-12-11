@@ -1,4 +1,5 @@
 use super::*;
+use actus::ast::Program;
 
 /// The LLVM IR of `source`, lowered with `main` as its entry.
 fn llvm_ir_of(source: &str) -> String {
@@ -45,4 +46,51 @@ fn a_foreign_enum_result_uses_no_enum_heap_bridge() {
     let ir = llvm_ir_of(FOREIGN_RESULTS);
     assert!(!ir.contains("actus_enum_"), "{ir}");
     assert!(!ir.contains("malloc"), "{ir}");
+}
+
+/// The LLVM IR of `program` for `target`, with the verb `entry` as its entry.
+pub(super) fn llvm_ir_for(target: &str, program: &Program, entry: &str) -> String {
+    let target = actus::target::TargetSpec::parse(target).expect("target");
+    let module = lower_scalar_program_for_target("actus_root", program, Some(entry), &target)
+        .expect("target fixture should lower through the shared contract");
+    emit_module_for_target(&module, &target).expect("LLVM should emit the target fixture")
+}
+
+const POINTER_RESULT: &str = r#"
+struct Held { tag: u8, erg bytes: Buffer, last: u8, }
+unsafe extern "C" verb probe_bytes(erg value: Int) -> Result[Buffer, Int];
+unsafe extern "C" verb probe_held(erg value: Int) -> Held;
+verb boot() -> Int {
+    erg held = probe_held(value: 1);
+    erg result = probe_bytes(value: 1);
+    return case dat result { Result.Ok(bytes) => bytes[0] as Int, Result.Err(error) => error, };
+}
+"#;
+
+/// A pointer in a result has the size and the alignment of a pointer of the
+/// target, so the slot and the offset of the payload are the ones that a C
+/// function of the target uses, whatever machine the compiler runs on.
+///
+/// REQ-CG-0022, REQ-FFI-0001
+#[test]
+fn a_result_is_read_where_the_target_writes_it() {
+    let expected = [
+        ("thumbv7em-none-eabihf", ["%slot1 = alloca [3 x i32], align 4", "i64 4", "align 4"]),
+        ("x86_64-unknown-linux-gnu", ["%slot1 = alloca [3 x i64], align 8", "i64 8", "align 8"]),
+    ];
+    let (tokens, errors) = scan(POINTER_RESULT);
+    assert!(errors.is_empty(), "target fixture should lex: {errors:?}");
+    let program = parse(tokens).expect("target fixture should parse");
+    for (target, [held, offset, alignment]) in expected {
+        let ir = llvm_ir_for(target, &program, "boot");
+        for line in [
+            format!("declare void @probe_bytes(ptr {alignment}, i32)"),
+            "%slot3 = alloca [2 x i".to_owned(),
+            held.to_owned(),
+            format!("%enum.field1 = getelementptr i8, ptr %slot3, {offset}"),
+            format!("%payload = load ptr, ptr %enum.field1, {alignment}"),
+        ] {
+            assert!(ir.contains(&line), "{target}: no `{line}`: {ir}");
+        }
+    }
 }

@@ -28,8 +28,9 @@ pub use identity::{LlvmIdentity, ToolchainIdentity, strict_identity_error, toolc
 pub use object::{StackSizeParseError, StackSizeRecord, parse_stack_sizes};
 
 pub use emission::{
-    ObjectEmissionOptions, ObjectOptimizationLevel, emit_module, emit_object, emit_object_bytes,
-    emit_object_bytes_with_configuration, emit_object_bytes_with_configuration_and_float_policy,
+    ObjectEmissionOptions, ObjectOptimizationLevel, emit_module, emit_module_for_target,
+    emit_object, emit_object_bytes, emit_object_bytes_with_configuration,
+    emit_object_bytes_with_configuration_and_float_policy,
     emit_object_bytes_with_configuration_and_options_and_float_policy,
     emit_object_bytes_with_local_symbols, emit_object_with_configuration,
     emit_object_with_configuration_and_options,

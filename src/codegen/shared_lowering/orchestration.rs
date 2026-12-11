@@ -1,3 +1,5 @@
+use target_lexicon::PointerWidth;
+
 use crate::ast::{Program, TopLevelDecl, TypeName};
 use crate::target::{EntryContract, TargetSpec};
 
@@ -43,6 +45,19 @@ pub(crate) fn lower_program_to_backend_module(
     )
 }
 
+/// [`lower_scalar_program`] for a program that is built for `target`.
+#[doc(hidden)]
+pub fn lower_scalar_program_for_target(
+    namespace: &str,
+    program: &Program,
+    entry_name: Option<&str>,
+    target: &TargetSpec,
+) -> Result<BackendModule, BackendContractError> {
+    let mut standalone = program.clone();
+    crate::modules::DeclarationRegistry::resolve_standalone(&mut standalone);
+    lower_program_to_backend_module_for_target(namespace, &standalone, entry_name, None, target)
+}
+
 pub(crate) fn lower_program_to_backend_module_for_target(
     namespace: &str,
     program: &Program,
@@ -74,7 +89,8 @@ pub(crate) fn lower_program_to_backend_module_for_target_with_context(
     package: &str,
     module_path: &str,
 ) -> Result<BackendModule, BackendContractError> {
-    let layouts = ProgramLayouts::new(program, namespace, package, module_path);
+    let pointer_width = target.pointer_width;
+    let layouts = ProgramLayouts::new(program, namespace, package, module_path, pointer_width);
     let analysis_program = contextual_analysis_program(program, performance_context);
     let semantic = crate::semantic::analyze_resolved(&analysis_program).map_err(|error| {
         let diagnostic = crate::diagnostics::semantic_diagnostic(&error);
@@ -90,7 +106,7 @@ pub(crate) fn lower_program_to_backend_module_for_target_with_context(
     reject_floating_point_on_freestanding(&analysis_program, &semantic, target, entry_contract)?;
     reject_implicit_large_aggregate_allocation(
         &semantic,
-        &ProgramLayouts::new(&analysis_program, namespace, package, module_path),
+        &ProgramLayouts::new(&analysis_program, namespace, package, module_path, pointer_width),
         target,
         entry_contract,
     )?;
@@ -104,6 +120,7 @@ pub(crate) fn lower_program_to_backend_module_for_target_with_context(
         &analysis_program,
         package,
         module_path,
+        pointer_width,
     )?;
     for function in &mut module.functions {
         function.hosted_entry_return = entry_contract == EntryContract::Hosted
@@ -255,6 +272,7 @@ pub(crate) fn lower_program_to_backend_module_with_layouts(
         &standalone,
         crate::modules::aggregation::registry::STANDALONE_PACKAGE_IDENTITY,
         crate::modules::aggregation::registry::standalone_module_path(),
+        PointerWidth::U64,
     )
 }
 
@@ -268,18 +286,18 @@ pub(crate) fn lower_program_to_backend_module_with_layouts_and_context(
     analysis_program: &Program,
     package: &str,
     module_path: &str,
+    pointer_width: PointerWidth,
 ) -> Result<BackendModule, BackendContractError> {
-    let declaration_layouts =
-        ProgramLayouts::new(analysis_program, namespace, package, module_path);
+    let program_layouts =
+        ProgramLayouts::new(analysis_program, namespace, package, module_path, pointer_width);
     let semantic = analyze_after_validation(analysis_program)?;
     // A call that resolved to a role method is lowered as the method of its
     // receiver.
     let program = &super::name_performed_callees(program, &semantic.receiver_calls);
     let declarations =
-        SharedDeclarations::new(namespace, program, &declaration_layouts, performance_context)?;
-    let cleanup_provider = ProgramLayouts::new(analysis_program, namespace, package, module_path);
-    let cleanup_plans = super::lower_semantic_cleanup_with_provider(&semantic, &cleanup_provider)?;
-    let schedule = super::exits::CleanupSchedule::build(&semantic, &cleanup_provider)?;
+        SharedDeclarations::new(namespace, program, &program_layouts, performance_context)?;
+    let cleanup_plans = super::lower_semantic_cleanup_with_provider(&semantic, &program_layouts)?;
+    let schedule = super::exits::CleanupSchedule::build(&semantic, &program_layouts)?;
     let external_symbols = scalar_external_symbols(namespace, &declarations.externals, bindings)?;
     let functions = lower_shared_functions(
         namespace,

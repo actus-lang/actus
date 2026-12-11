@@ -171,6 +171,32 @@ fn read_uleb128(data: &[u8], mut offset: usize) -> Result<(u64, usize), StackSiz
     Err(StackSizeParseError::TruncatedRecord { offset })
 }
 
+/// Says in `module` which target it is built for, before anything is lowered
+/// into it: the alignment that a load or a store of a pointer claims is the
+/// one of the target, not of the machine the compiler runs on.
+pub(super) fn set_target(
+    module: llvm_sys::prelude::LLVMModuleRef,
+    target: &TargetSpec,
+) -> Result<(), BackendEmitError> {
+    let machine = TargetMachine::new(target, true, ObjectEmissionOptions::default())?;
+    let triple = target_triple(target)?;
+    let data_layout = unsafe { LLVMCreateTargetDataLayout(machine.raw) };
+    if data_layout.is_null() {
+        return Err(BackendEmitError("LLVM failed to create target data layout".to_owned()));
+    }
+    unsafe {
+        LLVMSetTarget(module, triple.as_ptr());
+        llvm_sys::target::LLVMSetModuleDataLayout(module, data_layout);
+        llvm_sys::target::LLVMDisposeTargetData(data_layout);
+    }
+    Ok(())
+}
+
+fn target_triple(target: &TargetSpec) -> Result<CString, BackendEmitError> {
+    CString::new(target.triple().to_string())
+        .map_err(|_| BackendEmitError("LLVM target triple contains NUL".to_owned()))
+}
+
 pub(super) fn emit_object(
     module: llvm_sys::prelude::LLVMModuleRef,
     target: &TargetSpec,
@@ -178,30 +204,13 @@ pub(super) fn emit_object(
     position_independent: bool,
     options: ObjectEmissionOptions,
 ) -> Result<(), BackendEmitError> {
-    initialize_targets()?;
-    let triple = CString::new(target.triple().to_string())
-        .map_err(|_| BackendEmitError("LLVM target triple contains NUL".to_owned()))?;
     let output = output
         .to_str()
         .ok_or_else(|| BackendEmitError("LLVM object path is not valid UTF-8".to_owned()))?;
     let output = CString::new(output)
         .map_err(|_| BackendEmitError("LLVM object path contains NUL".to_owned()))?;
-    let machine = TargetMachine::new(
-        triple.as_c_str(),
-        position_independent,
-        target.object_format == BinaryFormat::Elf,
-        options,
-    )?;
-    let data_layout = unsafe { LLVMCreateTargetDataLayout(machine.raw) };
-    if data_layout.is_null() {
-        return Err(BackendEmitError("LLVM failed to create target data layout".to_owned()));
-    }
-    unsafe { LLVMSetTarget(module, triple.as_ptr()) };
-    unsafe { llvm_sys::target::LLVMSetModuleDataLayout(module, data_layout) };
-    if let Err(error) = run_pipeline(module, &machine, options.optimization_level) {
-        unsafe { llvm_sys::target::LLVMDisposeTargetData(data_layout) };
-        return Err(error);
-    }
+    let machine = TargetMachine::new(target, position_independent, options)?;
+    run_pipeline(module, &machine, options.optimization_level)?;
     let mut error = ptr::null_mut();
     let failed = unsafe {
         LLVMTargetMachineEmitToFile(
@@ -212,7 +221,6 @@ pub(super) fn emit_object(
             &mut error,
         ) != 0
     };
-    unsafe { llvm_sys::target::LLVMDisposeTargetData(data_layout) };
     if failed {
         return Err(BackendEmitError(format_llvm_error(error, "LLVM object emission failed")));
     }
@@ -225,25 +233,8 @@ pub(super) fn emit_object_bytes(
     position_independent: bool,
     options: ObjectEmissionOptions,
 ) -> Result<Vec<u8>, BackendEmitError> {
-    initialize_targets()?;
-    let triple = CString::new(target.triple().to_string())
-        .map_err(|_| BackendEmitError("LLVM target triple contains NUL".to_owned()))?;
-    let machine = TargetMachine::new(
-        triple.as_c_str(),
-        position_independent,
-        target.object_format == BinaryFormat::Elf,
-        options,
-    )?;
-    let data_layout = unsafe { LLVMCreateTargetDataLayout(machine.raw) };
-    if data_layout.is_null() {
-        return Err(BackendEmitError("LLVM failed to create target data layout".to_owned()));
-    }
-    unsafe { LLVMSetTarget(module, triple.as_ptr()) };
-    unsafe { llvm_sys::target::LLVMSetModuleDataLayout(module, data_layout) };
-    if let Err(error) = run_pipeline(module, &machine, options.optimization_level) {
-        unsafe { llvm_sys::target::LLVMDisposeTargetData(data_layout) };
-        return Err(error);
-    }
+    let machine = TargetMachine::new(target, position_independent, options)?;
+    run_pipeline(module, &machine, options.optimization_level)?;
     let mut error = ptr::null_mut();
     let mut buffer = ptr::null_mut();
     let failed = unsafe {
@@ -255,7 +246,6 @@ pub(super) fn emit_object_bytes(
             &mut buffer,
         ) != 0
     };
-    unsafe { llvm_sys::target::LLVMDisposeTargetData(data_layout) };
     if failed {
         if !buffer.is_null() {
             unsafe { LLVMDisposeMemoryBuffer(buffer) };
@@ -361,11 +351,13 @@ struct TargetMachine {
 
 impl TargetMachine {
     fn new(
-        triple: &std::ffi::CStr,
+        target: &TargetSpec,
         position_independent: bool,
-        is_elf: bool,
         options: super::emission::ObjectEmissionOptions,
     ) -> Result<Self, BackendEmitError> {
+        initialize_targets()?;
+        let triple = target_triple(target)?;
+        let is_elf = target.object_format == BinaryFormat::Elf;
         let mut llvm_target = ptr::null_mut();
         let mut error = ptr::null_mut();
         let failed =

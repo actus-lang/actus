@@ -1,3 +1,5 @@
+use target_lexicon::PointerWidth;
+
 use super::{
     BackendLayout, BackendLayoutProvider, ProgramLayouts,
     lower_program_to_backend_module_with_layouts,
@@ -22,7 +24,7 @@ fn lowers_result_layouts_for_scalar_and_region_payloads() {
             crate::ast::TopLevelDecl::Verb(verb) => verb,
             _ => unreachable!(),
         },
-        &ProgramLayouts::new(&program, "test", "test", "root"),
+        &ProgramLayouts::new(&program, "test", "test", "root", PointerWidth::U64),
     )
     .expect("scalar Result signature should lower");
     let region = super::super::signature::lower_verb_signature(
@@ -31,7 +33,7 @@ fn lowers_result_layouts_for_scalar_and_region_payloads() {
             crate::ast::TopLevelDecl::Verb(verb) => verb,
             _ => unreachable!(),
         },
-        &ProgramLayouts::new(&program, "test", "test", "root"),
+        &ProgramLayouts::new(&program, "test", "test", "root", PointerWidth::U64),
     )
     .expect("Region Result signature should lower");
 
@@ -72,7 +74,7 @@ fn derives_array_layout_from_pack_storage_in_the_neutral_contract() {
     let (tokens, errors) = crate::lexer::scan(source);
     assert!(errors.is_empty(), "pack layout fixture should lex: {errors:?}");
     let program = crate::parser::parse(tokens).expect("pack layout fixture should parse");
-    let layouts = ProgramLayouts::new(&program, "test", "test", "root");
+    let layouts = ProgramLayouts::new(&program, "test", "test", "root", PointerWidth::U64);
     let array = crate::semantic::parse_type_name_key(
         "Array[Register, 2]",
         crate::lexer::SourceSpan::new(0, 0),
@@ -87,7 +89,7 @@ fn exposes_pack_bit_field_metadata_to_the_neutral_contract() {
     let (tokens, errors) = crate::lexer::scan(source);
     assert!(errors.is_empty(), "pack field fixture should lex: {errors:?}");
     let program = crate::parser::parse(tokens).expect("pack field fixture should parse");
-    let layouts = ProgramLayouts::new(&program, "test", "test", "root");
+    let layouts = ProgramLayouts::new(&program, "test", "test", "root", PointerWidth::U64);
     let register =
         crate::semantic::parse_type_name_key("Register", crate::lexer::SourceSpan::new(0, 0))
             .expect("pack type should parse");
@@ -460,7 +462,7 @@ fn two_structs_of_one_spelled_name_have_their_own_layouts() {
     for (definition, spelling) in structs.zip(spellings) {
         definition.name = spelling.to_owned();
     }
-    let layouts = ProgramLayouts::new(&program, "test", "test", "root");
+    let layouts = ProgramLayouts::new(&program, "test", "test", "root", PointerWidth::U64);
     let layout = |name: &str| {
         let type_name =
             crate::semantic::parse_type_name_key(name, crate::lexer::SourceSpan::new(0, 0))
@@ -477,7 +479,7 @@ fn a_view_return_fills_a_slot_of_the_caller_unless_a_c_function_returns_it() {
     let source = "verb head(abs input: Buffer) -> abs Buffer { return input; } \
                   unsafe extern \"C\" verb view_of(abs input: Buffer) -> abs Buffer;";
     let program = parse(scan(source).0).expect("view return fixture should parse");
-    let layouts = ProgramLayouts::new(&program, "test", "test", "root");
+    let layouts = ProgramLayouts::new(&program, "test", "test", "root", PointerWidth::U64);
     let crate::ast::TopLevelDecl::Verb(verb) = &program.declarations[0] else { panic!() };
     let crate::ast::TopLevelDecl::ExternalVerb(c) = &program.declarations[1] else { panic!() };
     let slot = BackendReturnMode::ReturnSlot { layout: BackendLayout { size: 24, alignment: 8 } };

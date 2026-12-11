@@ -3,8 +3,9 @@ use super::*;
 /// Program-backed layouts used by the backend-neutral signature contract.
 ///
 /// The provider owns no target backend types. It derives nominal struct layout
-/// from the Actus declarations and uses the host pointer width only for
-/// reference roles and runtime handles, matching the existing neutral ABI.
+/// from the Actus declarations. A view and a runtime handle are one pointer of
+/// the target that the program is built for.
+/// REQ-CG-0022, REQ-FFI-0001
 pub(crate) struct ProgramLayouts<'program> {
     pub(in crate::codegen::shared_lowering::layout) structs:
         BTreeMap<&'program str, &'program StructDef>,
@@ -22,6 +23,7 @@ impl<'program> ProgramLayouts<'program> {
         namespace: &str,
         package: &str,
         module_path: &str,
+        pointer_width: PointerWidth,
     ) -> Self {
         let structs = program
             .declarations
@@ -58,7 +60,7 @@ impl<'program> ProgramLayouts<'program> {
             imported_namespaces,
             declaration_identities,
             drop_symbols: BTreeMap::new(),
-            pointer_bytes: usize::BITS / 8,
+            pointer_bytes: u32::from(pointer_width.bytes()),
         };
         // A drop contract is keyed like every other lookup of a type, by the type as this
         // program holds it.

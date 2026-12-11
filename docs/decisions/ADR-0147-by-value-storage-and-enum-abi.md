@@ -171,6 +171,13 @@ target support (ADR-0077).
 without a second storage, so handles return directly and aggregates through
 the caller's slot. No standard-library bridge returns a bare `Region`.
 
+2026-12-10, on REQ-CG-0022 and REQ-FFI-0001: a pointer in a value (a handle
+or a view) has the size and the alignment of a pointer of the target that
+the program is built for. The layouts used the pointer of the machine that the
+compiler runs on, so a program for a 32-bit target read the payload of
+`Result[Region[T], RegionError]` four bytes after the place where a bridge of
+the target writes it.
+
 ### What this retires
 
 The freestanding rejection of ADR-0081 is replaced by REQ-TYPE-0031, which
