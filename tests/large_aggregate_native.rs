@@ -99,3 +99,37 @@ fn freestanding_target_rejects_implicit_large_aggregate_allocation() {
         let _ = fs::remove_dir_all(root);
     }
 }
+
+/// A value that is too large for a frame and for the memory of the process
+/// ends the program with a message; nothing is written to a block that does
+/// not exist.
+///
+/// REQ-CLEAN-0031
+#[cfg(all(target_os = "linux", feature = "cranelift", feature = "llvm"))]
+#[test]
+fn a_value_larger_than_the_memory_of_the_process_ends_the_program() {
+    use std::os::unix::process::ExitStatusExt;
+
+    let source = "struct Sheet { pad: Array[u8, 900000000], n: Int, }\nverb main() -> Int {\n    \
+        erg sheet = Sheet { pad: Array[u8, 900000000](), n: 4, };\n    return sheet.n;\n}\n";
+    for backend in ["cranelift", "llvm"] {
+        let root = std::env::temp_dir()
+            .join(format!("actus-large-aggregate-memory-{backend}-{}", unique_suffix()));
+        let (input, output) = (root.join("main.act"), root.join("main.bin"));
+        fs::create_dir_all(&root).expect("create fixture directory");
+        fs::write(&input, source).expect("write source");
+        let arguments = ["build", "--backend", backend, "--emit", "exe", "-o"];
+        let paths = [&output, &input].map(|path| path.display().to_string());
+        let result = run_with_args(arguments.map(str::to_owned).into_iter().chain(paths));
+        assert_eq!(result, 0, "{backend} build should pass");
+        let run = std::process::Command::new("sh")
+            .args(["-c", "ulimit -v 700000 -c 0 && exec \"$0\""])
+            .arg(&output)
+            .output()
+            .expect("run the program");
+        let _ = fs::remove_dir_all(root);
+        let errors = String::from_utf8_lossy(&run.stderr);
+        assert_eq!(run.status.signal(), Some(6), "{backend}: {:?} {errors}", run.status);
+        assert!(errors.contains("memory allocation of 900000"), "{backend}: {errors}");
+    }
+}
