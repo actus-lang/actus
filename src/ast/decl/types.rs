@@ -36,6 +36,11 @@ impl DeclarationIdentity {
         }
     }
 
+    /// Whether the name is the type parameter of a declaration.
+    pub fn is_type_parameter(&self) -> bool {
+        matches!(self, Self::GenericParameter { .. })
+    }
+
     pub fn key(&self) -> String {
         match self {
             Self::Declaration(path) => {
