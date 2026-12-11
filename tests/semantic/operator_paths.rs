@@ -32,3 +32,23 @@ fn a_try_in_the_right_operand_hands_a_result_over_on_one_path() {
         assert_outcome(body, &in_verb(body), expected);
     }
 }
+
+/// The type that is expected of a comparison, `Bool`, is not expected of its
+/// operands.
+///
+/// REQ-TYPE-0036
+#[test]
+fn a_conditional_operand_of_a_comparison_has_the_type_of_its_arms() {
+    for (body, expected) in [
+        ("erg x: Bool = (if c { 3 } else { 4 }) == 3;", "accepted"),
+        ("erg x: Bool = 3 < (case c { true => 3, false => 4, });", "accepted"),
+        ("if (if c { 3 } else { 4 }) == 3 { return Result[Int, Int].Ok(1); }", "accepted"),
+        (
+            "erg x: Bool = 3 >= (case c { true => { return Result[Int, Int].Ok(1); }, false => { erg v = 1; v; }, });",
+            "accepted",
+        ),
+        ("erg x = c && (if c { 3 } else { 4 }) == 3;", "accepted"),
+    ] {
+        assert_outcome(body, &in_verb(body), expected);
+    }
+}

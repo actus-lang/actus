@@ -255,19 +255,25 @@ impl Analyzer {
         self.ensure_readable(index, name, span)
     }
 
+    /// REQ-TYPE-0036: the `Bool` that a comparison is to yield is not expected of its operands.
     fn visit_binary_expression(
         &mut self,
         left: &Expr,
         operator: &BinaryOp,
         right: &Expr,
     ) -> Result<(), SemanticError> {
-        self.visit_consumed_expression(left)?;
-        if matches!(operator, BinaryOp::LogicalAnd | BinaryOp::LogicalOr) {
-            self.visit_conditional_operand(right)?;
-        } else {
-            self.visit_consumed_expression(right)?;
-        }
-        self.validate_binary_operator(*operator, left, right)
+        let expected = self.expected_expression_type.clone();
+        self.expected_expression_type = expected.clone().filter(|_| !operator.is_comparison());
+        let visited = self.visit_consumed_expression(left).and_then(|()| {
+            if operator.is_logical() {
+                self.visit_conditional_operand(right)
+            } else {
+                self.visit_consumed_expression(right)
+            }
+        });
+        let valid = visited.and_then(|()| self.validate_binary_operator(*operator, left, right));
+        self.expected_expression_type = expected;
+        valid
     }
 
     pub(in crate::semantic::analyzer) fn validate_binary_operator(
@@ -380,6 +386,7 @@ impl Analyzer {
         self.ensure_field_access_readable(object, field, span)
     }
 
+    /// REQ-TYPE-0035: an integer literal in the subject fits its type.
     fn visit_case_expression(
         &mut self,
         mode: crate::ast::CaseMode,
@@ -388,6 +395,8 @@ impl Analyzer {
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
         self.visit_consumed_expression(subject)?;
+        // Nothing gives an unsuffixed literal subject a type, so it is an `Int`.
+        self.validate_default_integer_literal(subject)?;
         let result = self.validate_case_patterns(mode, subject, branches, span);
         if result.is_ok()
             && let Some(expected) = self.expected_expression_type.as_ref()

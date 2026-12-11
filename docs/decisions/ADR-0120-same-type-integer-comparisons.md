@@ -96,3 +96,15 @@ Cranelift.
   ADR-0119.
 - `docs/language/diagnostics.md`, the operator reference and the user guide
   describe the rule.
+
+## 2026-12-10: the operands of a comparison do not take its type
+
+`tb(b: (if k == 1 { 3 } else { 4 }) == 3)` was rejected with `E1025`, "expected
+`Bool`, found `Int`": the type that the parameter expects of the comparison was
+expected of its operands too, when one of them was a conditional value.
+
+[REQ-TYPE-0036] The type that is expected of a comparison is not expected of
+its operands.
+
+Newly accepted: a conditional value as the operand of a comparison whose own
+type is declared.
