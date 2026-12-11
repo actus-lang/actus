@@ -119,7 +119,7 @@ impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
         }
     }
 
-    fn reset_bindings(&mut self, bindings: &BTreeMap<String, BackendValueId>) {
+    pub(super) fn reset_bindings(&mut self, bindings: &BTreeMap<String, BackendValueId>) {
         for (name, value) in bindings {
             self.provider.set_binding_value(name, *value);
         }
