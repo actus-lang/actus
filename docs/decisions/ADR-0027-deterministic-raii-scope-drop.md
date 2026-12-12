@@ -32,6 +32,13 @@ perform Drop for File {
 }
 ```
 
+[REQ-CLEAN-0094] The drop contract is part of what a type says about the end of
+its owners, so it belongs to a type that a program declares. The language
+declares its own types and says how a value of each ends (REQ-CLEAN-0027): a
+drop contract for a scalar, a `Buffer`, an `Arena`, an `Array`, an `Option`, a
+`Result` or any other type of the language is `E1169`. A struct that owns such a
+value has a contract of its own, which runs before the value ends.
+
 [REQ-CLEAN-0008] The only cleanup form is
 `perform Drop for T { verb drop(ins self: T) { ... } }`.
 

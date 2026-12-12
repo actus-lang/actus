@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use crate::ast::{Program, TopLevelDecl};
@@ -100,7 +100,7 @@ fn opening(unit: &ModuleUnit, module: &str, entry: &str) -> Opening {
         .collect();
     let mut reached: Vec<&ModuleSource> =
         members.iter().filter(|(file, _)| file.is_none()).map(|(_, source)| *source).collect();
-    let mut seen = HashSet::new();
+    let mut seen = BTreeSet::new();
     let mut unit_only = None;
     let mut index = 0;
     while let Some(source) = reached.get(index).copied() {

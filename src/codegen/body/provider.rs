@@ -80,6 +80,18 @@ pub trait BackendExpressionProvider {
         false
     }
 
+    /// Empties the arena that `place` has, when the assignment of `value` to it at `span` does
+    /// that and nothing else (REQ-CLEAN-0068).
+    fn refill_arena(
+        &mut self,
+        _place: &crate::ast::Place,
+        _value: &Expr,
+        _span: SourceSpan,
+        _instructions: &mut Vec<BackendInstruction>,
+    ) -> Result<bool, BackendContractError> {
+        Ok(false)
+    }
+
     /// `value` in a heap block of its own: a large aggregate that owns no
     /// block is copied into a new one, with the copy appended to
     /// `instructions`; any other value is returned as it is (REQ-CG-0028).

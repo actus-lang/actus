@@ -1,4 +1,4 @@
-use crate::ast::{Argument, Expr};
+use crate::ast::{Argument, Expr, Role};
 use crate::codegen::{
     BackendContractError, BackendExpressionProvider, BackendInstruction, BackendValueId,
     BackendValueType,
@@ -78,6 +78,10 @@ pub(super) fn lower_scalar_loan_argument(
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<(BackendValueId, Option<ScalarLoanWriteback>), BackendContractError> {
     let (value, writeback) = match &argument.expression {
+        // What is only observed comes back as it was.
+        observed if argument.role != Some(Role::Ins) => {
+            (provider.lower_expression(observed, instructions)?, None)
+        }
         Expr::Identifier { name, .. } => (
             provider.lower_expression(&argument.expression, instructions)?,
             Some(ScalarLoanWriteback {

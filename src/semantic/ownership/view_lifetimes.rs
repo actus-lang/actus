@@ -166,6 +166,7 @@ impl Analyzer {
         views: bool,
         subject: &Expr,
     ) {
+        self.record_pattern_arena(index, subject);
         let held = self.views_in(subject);
         if self.model.bindings[index].role == Role::Abs {
             let observed = if views { held.clone() } else { self.viewed_by(subject) };

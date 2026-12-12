@@ -688,3 +688,24 @@ fn target_and_runtime_layers_exclude_cranelift_implementation_types() {
         );
     }
 }
+
+/// What the compiler reports and builds does not change from run to run: what it knows about a
+/// program has an order. A map from a path to the text of an open document is only looked up.
+///
+/// REQ-DIAG-0029, BUG-0269
+#[test]
+fn the_compiler_keeps_nothing_in_the_order_of_a_hash() {
+    for phase in ["lexer", "parser", "ast", "semantic", "codegen", "modules", "diagnostics"] {
+        for path in rust_sources(&repository_path("src").join(phase)) {
+            let source = fs::read_to_string(&path).expect("a source file should be readable");
+            for line in source.lines().filter(|line| !line.contains("use std::collections")) {
+                let line = line
+                    .replace("HashMap<PathBuf, String>", "")
+                    .replace("HashMap<std::path::PathBuf, String>", "")
+                    .replace("&HashMap::new()", "");
+                let unordered = line.contains("HashMap") || line.contains("HashSet");
+                assert!(!unordered, "{} reads `{line}`", path.display());
+            }
+        }
+    }
+}

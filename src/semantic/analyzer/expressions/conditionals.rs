@@ -148,7 +148,7 @@ impl Analyzer {
             if before != after && holds_resource {
                 return Err(SemanticError {
                     kind: SemanticErrorKind::BranchStateMismatch {
-                        name: binding.name.clone(),
+                        name: self.written_name(index),
                         construct: BranchConstruct::ShortCircuit,
                         expected: describe_ownership(before).to_owned(),
                         found: describe_ownership(after).to_owned(),

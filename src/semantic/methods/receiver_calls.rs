@@ -1,4 +1,4 @@
-use crate::ast::{Argument, DispatchMode, Expr, RoleMethod, TypeName};
+use crate::ast::{Argument, DeclarationId, DispatchMode, Expr, RoleMethod, TypeName};
 use crate::lexer::SourceSpan;
 
 use super::super::analyzer::{Analyzer, canonical_type_name};
@@ -53,8 +53,6 @@ impl Analyzer {
             Err(error) => return Some(Err(error)),
         };
         self.record_receiver_call(callee, span, &method);
-        self.receiver_call_signatures
-            .insert((span.start, span.end, callee.to_owned()), method.signature.clone());
         match &method.kind {
             ReceiverMethodKind::Performed { target, role, .. } => {
                 self.mark_reachable_performance(target, callee, role);
@@ -115,6 +113,9 @@ impl Analyzer {
         candidates.retain(|method| decisions.allows_role(callee, span, method.kind.role()));
         let plain =
             self.plain_verb_takes_type(callee, &actual) && decisions.allows_verb(callee, span);
+        if plain && let Some(own) = self.signatures.get(callee).filter(|verb| !verb.external) {
+            candidates.retain(|method| !self.is_foreign_role(method.kind.role(), own));
+        }
         if candidates.is_empty() || (candidates.len() == 1 && !plain) {
             return Ok(candidates.pop());
         }
@@ -130,6 +131,15 @@ impl Analyzer {
             },
             span,
         })
+    }
+
+    /// Whether another module than the one of the verb `own` declares `role`. A module that
+    /// declares a verb calls it by its name, whatever the types it uses perform elsewhere.
+    /// REQ-TYPE-0051
+    fn is_foreign_role(&self, role: &str, own: &VerbSignature) -> bool {
+        let module = |identity: Option<DeclarationId>| identity?.identity().declared_module();
+        let declared = self.role_types.get(role).and_then(|role| module(role.identity));
+        declared.is_some() && declared != module(own.identity)
     }
 
     /// The type a call `callee(self: ROLE receiver, ...)` is resolved by: the

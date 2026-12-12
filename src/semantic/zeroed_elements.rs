@@ -8,7 +8,7 @@
 //! what each call gives for them. The two are joined over the calls of a
 //! program and, in a plan, over the calls of every module (ADR-0147).
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::BTreeSet;
 
 use crate::ast::{
     DeclarationId, DeclarationIdentity, EnumPayload, GenericParam, GenericParamKind, LanguageEnum,
@@ -122,7 +122,7 @@ impl Analyzer {
         is_parameter: &dyn Fn(&str) -> bool,
     ) -> ZeroedValue {
         let mut value = ZeroedValue::default();
-        let mut entered = HashSet::new();
+        let mut entered = BTreeSet::new();
         let mut pending = vec![type_name.clone()];
         while let Some(part) = pending.pop() {
             if !entered.insert(part.clone()) {
@@ -132,6 +132,8 @@ impl Analyzer {
                 value.part = Some(ZeroedPart::View);
             } else if part.boxed_contents().is_some() {
                 value.part = Some(ZeroedPart::Box);
+            } else if part.is_language_type("Arena") {
+                value.part = Some(ZeroedPart::Arena);
             } else if !is_declared(&part) && is_parameter(&part.name) {
                 value.parameters.insert(part.name);
             } else {
@@ -189,9 +191,9 @@ pub(crate) fn reject_zeroed_instances<'a>(
 ) -> Result<(), SemanticError> {
     let facts = models.map(|model| &model.zeroed_parameters).collect::<Vec<_>>();
     let mut zeroed =
-        facts.iter().flat_map(|facts| facts.zeroed.iter().cloned()).collect::<HashSet<_>>();
+        facts.iter().flat_map(|facts| facts.zeroed.iter().cloned()).collect::<BTreeSet<_>>();
     let arguments = || facts.iter().flat_map(|facts| &facts.arguments);
-    let is_zeroed = |zeroed: &HashSet<(String, String)>, argument: &TypeArgument| {
+    let is_zeroed = |zeroed: &BTreeSet<(String, String)>, argument: &TypeArgument| {
         zeroed.contains(&(argument.callee.clone(), argument.parameter.clone()))
     };
     loop {

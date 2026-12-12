@@ -283,3 +283,20 @@ self-hosting without adding a garbage collector or weakening deterministic
 ownership. Robotics programs receive fixed-size mathematical values and
 zero-copy views, while low-level memory access remains explicitly separated
 behind the unsafe boundary defined by ADR-0012.
+
+## 2026-12-11: no order comes from a hash
+
+Bug #269. The compiler kept the declarations of a program in hash maps and read
+some of them in the order of the map, which changes from run to run: of two
+roles with a mistake, either one could be the first that is reported.
+
+- [REQ-DIAG-0029] What the compiler reports, and what it builds, is the same in
+  every run. No part of the compiler that reads a program keeps what it knows in
+  a collection without an order. The checks run in a fixed order, and within one
+  check, of two declarations with a mistake the one that stands first in the
+  source is reported; a mistake that an earlier check finds is reported before
+  one of an earlier declaration that a later check finds.
+- [REQ-DIAG-0030] A message names a binding as the program writes it. A binding
+  that the analysis makes for a step of an expression, such as the operands
+  before a `?`, is named by what the program wrote in its place: `if ..`,
+  `case ..`, `name(..)`, `Name { .. }` or the path.

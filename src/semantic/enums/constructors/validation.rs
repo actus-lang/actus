@@ -1,5 +1,5 @@
 use crate::semantic::OwnershipCause;
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 
 use crate::ast::{Argument, EnumPayload, Expr, PrimitiveType, Role, TypeName, primitive_type};
 use crate::lexer::SourceSpan;
@@ -109,7 +109,7 @@ impl Analyzer {
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
         self.validate_variant_count(enum_name, variant, fields.len(), arguments, span)?;
-        let mut seen = HashSet::new();
+        let mut seen = BTreeSet::new();
         for argument in arguments {
             let Some(name) = &argument.name else {
                 return Err(SemanticError {
@@ -218,6 +218,9 @@ impl Analyzer {
         self.reject_move_out_of_view(expression, span)?;
         let owns = payload_type.reference_role.is_none() && self.type_moves_on_store(payload_type);
         if owns {
+            if payload_type.is_language_type("Arena") {
+                self.ensure_given_arena_free(expression, span)?;
+            }
             return self.take_part(expression, span, OwnershipCause::Payload);
         }
         Ok(())

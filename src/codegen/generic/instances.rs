@@ -5,7 +5,7 @@
 //! the call for its own type arguments, so the same call reaches one instance of the callee for
 //! each instance of the caller.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use crate::ast::{Program, TypeIdentity};
 use crate::codegen::BackendEmitError;
@@ -25,7 +25,7 @@ pub(crate) fn expand_generic_instances(
     let (mut instances, calls): (Vec<_>, Vec<_>) =
         recorded.iter().cloned().partition(|instance| instance.caller.is_none());
     let mut pending = instances.iter().cloned().collect::<VecDeque<_>>();
-    let mut expanded = HashSet::new();
+    let mut expanded = BTreeSet::new();
     while let Some(caller) = pending.pop_front() {
         let name = specialized_generic_name(&caller);
         if !expanded.insert((name.clone(), caller.verb)) {
@@ -62,7 +62,7 @@ fn instance_of(
 }
 
 /// The name of the instance that a call reaches, by the name it calls and where it is.
-pub(super) type CallBindings = HashMap<(String, usize, usize), String>;
+pub(super) type CallBindings = BTreeMap<(String, usize, usize), String>;
 
 /// The calls of the body of one verb: of the instance named `caller`, or of a verb that has no
 /// type parameters.

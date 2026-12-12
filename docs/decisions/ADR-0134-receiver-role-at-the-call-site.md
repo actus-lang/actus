@@ -289,3 +289,15 @@ was handed over:
 Newly built: `place(...)` as a statement, whose value ends with the statement;
 and a placed scalar, enum or `Buffer`, which passed `actus check` and stopped
 the build.
+
+## 2026-12-11: a verb of the module and a role of another one
+
+A module that declares `verb go(abs self: lib::Cell)` could not call it when `lib`
+had a role with a method `go` that `lib::Cell` performs: E1153, and a role that a
+library adds could take a verb of a program away. The name of a verb is its
+module's (REQ-MOD-0026), and what a participant performs elsewhere does not take
+part in it.
+
+- [REQ-TYPE-0051] Of a verb that the calling module declares and the method of a
+  role that another module declares, a call `name(self: ROLE x, ...)` takes the
+  verb.

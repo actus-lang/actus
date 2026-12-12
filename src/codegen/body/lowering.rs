@@ -238,6 +238,9 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
         span: SourceSpan,
         instructions: &mut Vec<BackendInstruction>,
     ) -> Result<(), BackendContractError> {
+        if self.provider.refill_arena(target, value, span, instructions)? {
+            return Ok(());
+        }
         match target {
             Place::Binding { name, .. } => {
                 if matches!(value, Expr::StructLit { .. }) {

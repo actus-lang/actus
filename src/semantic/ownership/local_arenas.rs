@@ -5,33 +5,37 @@
 //! a released frame. Only an arena received as an `erg` or `dat` parameter is
 //! the caller's storage and can be handed back (REQ-OWN-0002).
 
-use crate::ast::{Argument, CaseBody, Expr, Role, Stmt};
+use crate::ast::{Argument, BindingOrigin, Expr, Role, TypeName};
 use crate::lexer::SourceSpan;
 
-use crate::semantic::analyzer::Analyzer;
+use crate::semantic::analyzer::{Analyzer, canonical_type_name};
 use crate::semantic::errors::{
     ArenaHolderError, LocalArenaEscape, SemanticError, SemanticErrorKind,
 };
+use crate::semantic::state::OwnershipState;
 
 /// A verb-local arena found in an expression, and the value that holds it.
-pub(in crate::semantic) struct LocalArena {
+#[derive(Clone, Debug)]
+pub(crate) struct LocalArena {
     arena: String,
     holder: Option<String>,
+    /// The depth of the scope that made it.
+    depth: usize,
 }
 
 impl LocalArena {
     /// Names the outermost value that holds the arena.
     fn held_by(self, holder: String) -> Self {
-        Self { arena: self.arena, holder: Some(holder) }
+        Self { holder: Some(holder), ..self }
     }
 
     fn escape(self, destination: Option<String>, span: SourceSpan) -> SemanticError {
-        let (arena, holder) = (self.arena, self.holder);
-        let escape = LocalArenaEscape { arena, holder, destination };
-        SemanticError {
-            kind: SemanticErrorKind::ArenaHolder(ArenaHolderError::LocalArena(escape)),
-            span,
-        }
+        let error = ArenaHolderError::LocalArena(self.escape_to(destination));
+        SemanticError { kind: SemanticErrorKind::ArenaHolder(error), span }
+    }
+
+    fn escape_to(self, destination: Option<String>) -> LocalArenaEscape {
+        LocalArenaEscape { arena: self.arena, holder: self.holder, destination }
     }
 }
 
@@ -74,10 +78,8 @@ impl Analyzer {
     /// REQ-OWN-0001, REQ-OWN-0002: assigning an arena this verb created to a
     /// whole parameter binding. An `erg` or `dat` parameter no longer names the
     /// caller's storage afterwards, so it can no longer be handed back. An
-    /// `ins` arena parameter is unaffected: the assignment releases the caller's
-    /// arena in place and binds the new one to the callee's own name only. An
-    /// `ins` holder parameter would keep the pointer, so it is E1077.
-    /// REQ-CLEAN-0069: assigning a new arena to an `ins` arena parameter stays accepted.
+    /// `ins` holder parameter would keep the pointer, so it is E1077; an `ins`
+    /// arena is not assigned at all (REQ-VIEW-0117).
     pub(in crate::semantic) fn check_local_arena_assignment(
         &mut self,
         binding_index: usize,
@@ -95,20 +97,124 @@ impl Analyzer {
         Ok(())
     }
 
+    /// Gives the whole binding `name`, which holds arenas, the value `value`. Returns whether it
+    /// keeps its storage: an `Arena[N]()` empties the arena that the binding holds, or held until
+    /// it was dropped.
+    /// REQ-CLEAN-0068
+    pub(in crate::semantic) fn give_arena(
+        &mut self,
+        (index, name): (usize, &str),
+        value: &Expr,
+        span: SourceSpan,
+    ) -> Result<bool, SemanticError> {
+        let held = self.binding_type_names[&index].clone();
+        self.reject_replaced_loan(index, &held, span)?;
+        let moved = self.model.bindings[index].ownership == OwnershipState::Moved;
+        self.refill_arena((index, name.to_owned()), value, moved, span)
+    }
+
+    /// Gives the field `object.field` of a holder, whose replacement is planned, the value
+    /// `value`.
+    pub(in crate::semantic) fn replace_field_arena(
+        &mut self,
+        (object, field): (&Expr, &str),
+        value: &Expr,
+        span: SourceSpan,
+    ) -> Result<(), SemanticError> {
+        let Some(held) = self.arena_field_type(object, field).cloned() else { return Ok(()) };
+        let Some(index) = self.root_binding_index(object) else { return Ok(()) };
+        self.reject_replaced_loan(index, &held, span)?;
+        let destination = format!("{}.{field}", place_label(object));
+        let moved = self.model.place_replacements.last().is_none_or(|place| place.span != span);
+        self.refill_arena((index, destination), value, moved, span)?;
+        self.replace_held_arena(index);
+        Ok(())
+    }
+
+    /// Gives an element of `target`, of the type `element`, the value `value`.
+    pub(in crate::semantic) fn replace_element_arena(
+        &mut self,
+        target: &Expr,
+        element: &TypeName,
+        value: &Expr,
+        span: SourceSpan,
+    ) -> Result<(), SemanticError> {
+        let Some(index) = self.root_binding_index(target) else { return Ok(()) };
+        let name = self.model.bindings[index].name.clone();
+        if !self.type_holds_arena(element) {
+            return self.validate_arena_provenance_target(index, &name, value, span);
+        }
+        self.reject_replaced_loan(index, element, span)?;
+        self.ensure_arena_references_inactive(index, &name, span)?;
+        self.ensure_placed_owners_ended(index, span)?;
+        let destination = format!("{}[..]", place_label(target));
+        self.refill_arena((index, destination), value, false, span)?;
+        self.replace_held_arena(index);
+        Ok(())
+    }
+
+    /// The binding `index` holds another arena in one of its parts.
+    fn replace_held_arena(&mut self, index: usize) {
+        let replaced = self.binding_arena_provenance.remove(&index);
+        self.replace_arena(index, replaced);
+    }
+
+    /// Stores `value` in a place of the binding `index` that holds an arena. An `Arena[N]()`
+    /// empties the arena that the place has, unless that one moved away; any other value brings
+    /// its own storage, which is made once for every turn of a loop, so it cannot leave the turn.
+    /// Returns whether the arena is emptied.
+    /// REQ-CLEAN-0068, REQ-OWN-0102
+    fn refill_arena(
+        &mut self,
+        (index, destination): (usize, String),
+        value: &Expr,
+        moved: bool,
+        span: SourceSpan,
+    ) -> Result<bool, SemanticError> {
+        let fresh =
+            matches!(value.ungrouped(), Expr::Call { callee, .. } if is_arena_constructor(callee));
+        if fresh && !moved {
+            return Ok(true);
+        }
+        let Some(made) = self.local_arena_in(value) else { return Ok(false) };
+        let depth = self.binding_scope_depth[&index];
+        let leaves = self.loop_boundaries.iter().any(|turn| depth <= *turn && *turn < made.depth);
+        if !leaves {
+            return Ok(false);
+        }
+        let error = ArenaHolderError::TurnArena(made.escape_to(Some(destination)));
+        Err(SemanticError { kind: SemanticErrorKind::ArenaHolder(error), span })
+    }
+
     fn binding_is_bare_arena(&self, index: usize) -> bool {
         self.binding_type_names.get(&index).is_some_and(|type_name| type_name.name == "Arena")
     }
 
     /// The arena this verb created that `expression` holds, if any: a fresh
-    /// `Arena[N]()`, a struct literal or an enum payload that holds one, a
-    /// call that gives one to its result, or a binding that owns one.
-    fn local_arena_in(&self, expression: &Expr) -> Option<LocalArena> {
+    /// `Arena[N]()`, a struct literal, a payload, an arm of a conditional or a
+    /// `?` that holds one, a call that gives one to its result, or a binding,
+    /// or a part of one, that owns one.
+    pub(in crate::semantic) fn local_arena_in(&self, expression: &Expr) -> Option<LocalArena> {
         match expression {
+            Expr::Integer { .. }
+            | Expr::BoolLiteral { .. }
+            | Expr::FloatLiteral { .. }
+            | Expr::StringLiteral { .. }
+            | Expr::BufferLiteral { .. }
+            | Expr::Binary { .. }
+            | Expr::Unary { .. }
+            | Expr::Cast { .. }
+            | Expr::Borrow { .. } => None,
             Expr::Call { callee, .. } if is_arena_constructor(callee) => {
-                Some(LocalArena { arena: format!("{callee}()"), holder: None })
+                let (arena, depth) = (format!("{callee}()"), self.scopes.len());
+                Some(LocalArena { arena, holder: None, depth })
             }
-            Expr::Identifier { name, span } => self.local_arena_binding(name, *span),
-            Expr::Grouping { expression, .. } => self.local_arena_in(expression),
+            Expr::Identifier { .. } | Expr::FieldAccess { .. } | Expr::Index { .. } => {
+                self.local_arena_place(expression)
+            }
+            Expr::Grouping { expression, .. } | Expr::Try { expression, .. } => {
+                self.local_arena_in(expression)
+            }
             Expr::StructLit { name, fields, .. } => fields
                 .iter()
                 .find_map(|field| self.local_arena_in(&field.value))
@@ -116,20 +222,14 @@ impl Analyzer {
             Expr::Call { callee, arguments, .. } if self.call_passes_arenas_on(expression) => self
                 .local_arena_in_arguments(arguments)
                 .map(|found| found.held_by(format!("{callee}(..)"))),
+            Expr::Call { .. } => None,
             Expr::Constructor { variant, arguments, .. } => self
                 .local_arena_in_arguments(arguments)
                 .map(|found| found.held_by(format!("{variant}(..)"))),
-            Expr::Case { branches, .. } => branches.iter().find_map(|branch| match &branch.body {
-                CaseBody::Expression(value) => self.local_arena_in(value),
-                CaseBody::Block(block) => {
-                    block.statements.iter().find_map(|statement| match statement {
-                        Stmt::Return { value: Some(value), .. }
-                        | Stmt::Expression { expression: value, .. } => self.local_arena_in(value),
-                        _ => None,
-                    })
-                }
-            }),
-            _ => None,
+            Expr::If { span, .. } | Expr::Case { span, .. } => {
+                self.conditional_origin(*span).local_arena
+            }
+            Expr::DottedCall { .. } => crate::semantic::dotted_call_reached_analysis(),
         }
     }
 
@@ -141,14 +241,24 @@ impl Analyzer {
             .find_map(|argument| self.local_arena_in(&argument.expression))
     }
 
-    /// A binding that owns an arena (or a holder of one) and is not the
-    /// caller's storage: a local, or a parameter that was assigned a local.
-    fn local_arena_binding(&self, name: &str, span: SourceSpan) -> Option<LocalArena> {
-        let index = self.binding(name, span).ok()?;
-        let owns = matches!(self.model.bindings[index].role, Role::Erg | Role::Dat)
-            && self.binding_holds_arena(index);
-        let caller_storage = self.is_arena_owner_parameter(index);
-        (owns && !caller_storage).then(|| LocalArena { arena: name.to_owned(), holder: None })
+    /// A binding, or a part of one, that owns an arena (or a holder of one)
+    /// and is not the caller's storage: of a local, or of a parameter that was
+    /// assigned a local.
+    fn local_arena_place(&self, place: &Expr) -> Option<LocalArena> {
+        let index = self.root_binding_index(place)?;
+        let holds = self.resolved_type_name(place).is_some_and(|ty| self.type_holds_arena(&ty));
+        if !holds || !self.is_arena_owner(index) || self.is_arena_owner_parameter(index) {
+            return None;
+        }
+        let depth = self.binding_scope_depth[&index];
+        let arena = match self.model.bindings[index].origin {
+            BindingOrigin::Written => place_label(place),
+            BindingOrigin::Analysis | BindingOrigin::Lowering => {
+                let held = self.resolved_type_name(place).as_ref().map(canonical_type_name);
+                held.unwrap_or_else(|| place_label(place))
+            }
+        };
+        Some(LocalArena { arena, holder: None, depth })
     }
 
     /// Whether a call gives its arguments on to a result that holds an arena:

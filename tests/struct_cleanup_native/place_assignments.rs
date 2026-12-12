@@ -171,3 +171,19 @@ println(int: 9);"
         "101\n2\n1\n9\n3\n11\n",
     );
 }
+
+/// The path to a field that was moved out is not read when the field is given a value again.
+///
+/// REQ-CLEAN-0038
+#[test]
+fn a_field_of_a_field_that_was_moved_out_is_owned_again() {
+    check_places(
+        "moved-nested",
+        &format!(
+            "{DEEP} sink_tracker(t: dat d.p.a); d.p.a = Tracker {{ id: 4, }}; println(int: 9); \
+             sink_tracker(t: dat d.p.b); d.p = Pair {{ a: Tracker {{ id: 5, }}, b: Tracker {{ id: 6, }}, }}; \
+             println(int: 8);"
+        ),
+        "1\n9\n2\n4\n8\n3\n6\n5\n",
+    );
+}

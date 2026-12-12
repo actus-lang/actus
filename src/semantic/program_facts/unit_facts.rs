@@ -26,7 +26,7 @@ pub struct UnitFacts {
 }
 
 /// Which body a fact is about.
-#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) enum BodyId {
     Verb(DeclarationId),
     /// A verb the compiler generated, which has no identity and is called by
@@ -48,6 +48,8 @@ pub(crate) struct Body {
     /// A performed method as a message names it; `None` for a verb, which a
     /// message names as its caller spells it.
     pub(crate) spelling: Option<String>,
+    /// The contracts of the body that no call may return to on its way.
+    pub(crate) path_contracts: Vec<PathContract>,
     /// The type parameters of a generic verb.
     pub(crate) parameters: Vec<GenericParam>,
     pub(crate) releases: Vec<Release>,
@@ -65,6 +67,14 @@ pub(crate) struct Body {
 pub(crate) struct ForeignViewCheck {
     pub(crate) calls: BTreeSet<SourceSpan>,
     pub(crate) error: SemanticError,
+}
+
+/// A contract of a body that gives the calls it leads to a longest path (REQ-EFF-0006).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum PathContract {
+    Bounded,
+    StackLimit,
+    Realtime,
 }
 
 /// An owner that ends inside a body: its type, where the body creates or

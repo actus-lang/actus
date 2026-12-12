@@ -5,9 +5,9 @@
 //! path ends in `break` or `return` after the move.
 use actus::lexer::scan;
 use actus::parser::parse;
-use actus::semantic::{SemanticError, SemanticErrorKind, analyze};
+use actus::semantic::{BranchConstruct, SemanticError, SemanticErrorKind, analyze};
 
-const PRELUDE: &str = "struct Holder { held: Buffer, } struct Owned { erg held: Buffer, } \
+const PRELUDE: &str = "struct Holder { held: Buffer, } struct Owned { erg held: Buffer, } struct Two { erg a: Buffer, erg b: Buffer, } \
 enum Slot { Full(Buffer), Empty, } verb eat(dat packet: Buffer) { drop(packet); } ";
 
 fn analyze_main(body: &str) -> (String, Result<actus::semantic::SemanticModel, SemanticError>) {
@@ -143,4 +143,97 @@ fn a_move_before_a_break_of_a_for_loop_is_rejected_at_the_loop() {
         "{:?}",
         error.kind
     );
+}
+
+/// REQ-OWN-0104
+#[test]
+fn a_value_that_a_turn_gives_and_keeps_is_rejected_at_the_assignment() {
+    for (label, body, assigned) in [
+        ("dropped", "drop(x); for erg i in 0..3 { x = Buffer[1]; }", "x = Buffer[1];"),
+        (
+            "moved",
+            "eat(packet: dat x); loop { x = Buffer[1]; if n > 2 { break; } }",
+            "x = Buffer[1];",
+        ),
+        (
+            "continue",
+            "drop(x); loop { n += 1; if n > 1 { x = Buffer[1]; continue; } break; }",
+            "x = Buffer[1];",
+        ),
+        (
+            "field",
+            "erg o = Owned { held: x, }; eat(packet: dat o.held); for erg i in 0..3 { o.held = Buffer[1]; }",
+            "o.held = Buffer[1];",
+        ),
+        (
+            "owner of a moved field",
+            "erg o = Owned { held: x, }; eat(packet: dat o.held); for erg i in 0..3 { o = Owned { held: Buffer[1], }; }",
+            "o = Owned { held: Buffer[1], };",
+        ),
+    ] {
+        let (source, result) = analyze_main(&format!("{SOURCE}{body}"));
+        let error = result.expect_err(label);
+        assert!(
+            matches!(
+                &error.kind,
+                SemanticErrorKind::BranchStateMismatch {
+                    construct: BranchConstruct::LoopIteration,
+                    ..
+                }
+            ),
+            "{label}: {:?}",
+            error.kind
+        );
+        assert_eq!(&source[error.span.start..error.span.end], assigned, "{label}");
+    }
+    for body in [
+        "drop(x); for erg i in 0..3 { x = Buffer[1]; eat(packet: dat x); }",
+        "drop(x); loop { x = Buffer[1]; break; } drop(x);",
+        "drop(x); x = Buffer[2]; for erg i in 0..3 { x = Buffer[1]; }",
+        "drop(x); for erg i in 0..3 { x = Buffer[1]; return; }",
+    ] {
+        let (_, result) = analyze_main(&format!("{SOURCE}{body}"));
+        result.unwrap_or_else(|error| panic!("{body}: {:?}", error.kind));
+    }
+}
+
+/// A `for` loop may run no turn, so what its turns do on their way out of the
+/// verb is not done after it.
+///
+/// REQ-OWN-0014
+#[test]
+fn a_binding_is_after_a_for_loop_as_it_was_before() {
+    let (_, result) = analyze_main(&format!(
+        "{SOURCE}for erg i in 0..n {{ eat(packet: dat x); return; }} drop(x);"
+    ));
+    result.expect("the value is there when no turn runs");
+    let (_, result) = analyze_main(&format!(
+        "{SOURCE}drop(x); for erg i in 0..n {{ x = Buffer[1]; return; }} eat(packet: dat x);"
+    ));
+    let error = result.expect_err("no turn gives the value");
+    assert!(matches!(&error.kind, SemanticErrorKind::UseAfterDrop { .. }), "{:?}", error.kind);
+}
+
+/// REQ-OWN-0013
+#[test]
+fn paths_that_move_the_same_fields_agree() {
+    let (_, result) = analyze_main(
+        "erg n = 1; erg p = Two { a: Buffer[1], b: Buffer[1], }; \
+         if n == 1 { eat(packet: dat p.a); eat(packet: dat p.b); } \
+         else { eat(packet: dat p.b); eat(packet: dat p.a); }",
+    );
+    result.expect("both paths move both fields");
+}
+
+/// A statement after a `break` is reached by no path, so it ends no turn.
+/// REQ-OWN-0104
+#[test]
+fn a_statement_after_a_break_ends_no_turn() {
+    for body in [
+        "drop(x); for erg i in 0..3 { break; x = Buffer[1]; }",
+        "drop(x); loop { n += 1; if n > 2 { break; } continue; x = Buffer[1]; }",
+    ] {
+        let (source, result) = analyze_main(&format!("{SOURCE}{body}"));
+        assert!(result.is_ok(), "{source}: {result:?}");
+    }
 }

@@ -136,7 +136,24 @@ returned whole to hand the arena back, and a value placed in it follows the
 rules of a local arena.
 
 Assigning a new arena to an arena binding (`arena = Arena[64]();`) releases the
-arena it replaces and keeps the binding a placing owner.
+arena it replaces: it empties the arena, so a loop can use one arena in every
+turn. The values placed in it before have ended, and reading one is `E1079`.
+
+```actus
+verb main() -> Int {
+    erg scratch = Arena[64]();
+    erg total = 0;
+    for erg turn: Int in 0..100 {
+        erg node = place(arena: ins scratch, value: Node { value: turn, });
+        total += node.value;
+        scratch = Arena[64]();
+    }
+    return total;
+}
+```
+
+A verb does not give an arena that it was lent with `ins` a new value: the
+caller may still read what it placed there (`E1079`).
 
 ## Arenas stay in their verb
 
@@ -184,8 +201,14 @@ verb main() -> Int {
 
 Assigning a new arena to an `erg` or `dat` arena parameter replaces the
 caller's storage with an arena of this verb, so the parameter can no longer be
-returned. Assigning to an `ins` arena parameter only releases the arena the
-caller lent.
+returned. An `ins` arena parameter is not assigned: it goes back to the caller
+with everything that the caller placed in it (`E1079`).
+
+The storage of an arena that a turn of a loop makes is the same in every turn,
+so such an arena, alone or in a value, is not stored in a place outside the loop
+(`E1077`); `arena = Arena[N]();` is, because it empties the arena that is there.
+An array constructor makes no arenas (`E1166`): its elements hold an
+`Option` of them.
 
 ## Lifetime and cleanup
 
@@ -231,8 +254,13 @@ owner that is still live at the end of a scope releases the arena, exactly
 once. The next section shows what the struct that took it can do.
 
 A value placed in the arena, such as `node`, must not be read after the arena
-was moved away or dropped. Do not copy a reference into a separate owner to
-bypass the lifetime check.
+was moved away, dropped or replaced. A placed value that is moved into a field,
+a payload, an element or a verb is copied there, and the copy does not depend on
+the arena; a name that it moves to, `erg y = x;`, is the same place and does.
+Do not copy a reference into a separate
+owner to bypass the lifetime check. A value that still has something to release,
+such as a `Buffer`, ends before its arena does: `drop` it, or hand it on, before
+the arena is dropped, replaced or given to a verb (`E1079`).
 
 Arena cleanup is deterministic and follows Actus scope cleanup. It does not
 scan the program for unreachable objects and does not reclaim individual nodes

@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 
 use crate::ast::{EnumPayload, GenericParam, Param, Program, ReturnType, TopLevelDecl, TypeName};
@@ -187,7 +187,7 @@ fn offers_name(
 }
 
 /// The names of the importer's own declarations of the given kinds.
-fn own_names(program: &Program, kinds: &[&str]) -> HashSet<String> {
+fn own_names(program: &Program, kinds: &[&str]) -> BTreeSet<String> {
     program
         .declarations
         .iter()
@@ -209,7 +209,7 @@ pub(super) fn unqualified<'a>(name: &'a str, namespace: Option<&str>) -> &'a str
     }
 }
 
-fn private_names(unit: &ModuleUnit, kinds: &[&str]) -> HashSet<String> {
+fn private_names(unit: &ModuleUnit, kinds: &[&str]) -> BTreeSet<String> {
     unit.implementation()
         .declarations
         .iter()
@@ -227,7 +227,7 @@ fn private_names(unit: &ModuleUnit, kinds: &[&str]) -> HashSet<String> {
 
 pub(super) fn check_type_name(
     name: &str,
-    private_types: &HashSet<String>,
+    private_types: &BTreeSet<String>,
     module_path: &str,
     unit: &ModuleUnit,
     span: SourceSpan,
@@ -237,7 +237,7 @@ pub(super) fn check_type_name(
 
 pub(super) fn reject_private(
     name: &str,
-    private_names: &HashSet<String>,
+    private_names: &BTreeSet<String>,
     module_path: &str,
     unit: &ModuleUnit,
     span: SourceSpan,

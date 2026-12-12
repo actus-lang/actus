@@ -1,6 +1,8 @@
-use crate::semantic::{ArenaHolderError, LocalArenaEscape, RoleMethodError, SemanticErrorKind};
+use crate::semantic::{BranchConstruct, RoleMethodError, SemanticErrorKind};
 
-use super::{console_form, constants, dotted_call, duplicate_performance, packing, scalar_view};
+use super::{
+    arenas, console_form, constants, dotted_call, duplicate_performance, packing, scalar_view,
+};
 
 pub(super) fn extended_semantic_message(kind: &SemanticErrorKind) -> Option<String> {
     dynamic_role_message(kind)
@@ -14,7 +16,7 @@ pub(super) fn extended_semantic_message(kind: &SemanticErrorKind) -> Option<Stri
         .or_else(|| dotted_call::message(kind))
         .or_else(|| duplicate_performance::message(kind))
         .or_else(|| serialization_message(kind))
-        .or_else(|| arena_semantic_message(kind))
+        .or_else(|| arenas::message(kind))
         .or_else(|| array_semantic_message(kind))
         .or_else(|| operator_semantic_message(kind))
         .or_else(|| type_semantic_message(kind))
@@ -69,57 +71,6 @@ fn operator_semantic_message(kind: &SemanticErrorKind) -> Option<String> {
         SemanticErrorKind::VoidValue { callee } => format!(
             "`{callee}` returns nothing, so its call has no value to bind or use; call it as a statement on its own"
         ),
-        _ => return None,
-    };
-    Some(message)
-}
-
-/// The E1077 message for an arena a verb created that leaves the verb: it
-/// names the arena, the holder that holds it and the place it is stored into.
-fn local_arena_escape_message(escape: &LocalArenaEscape) -> String {
-    let arena = &escape.arena;
-    let subject = match &escape.holder {
-        Some(holder) => format!("`{holder}` holds arena `{arena}`, which is local to this verb"),
-        None => format!("arena `{arena}` is local to this verb"),
-    };
-    match &escape.destination {
-        Some(destination) => {
-            format!("{subject}, and cannot be stored into `{destination}`, which the caller owns")
-        }
-        None => format!("{subject}, and cannot be returned"),
-    }
-}
-
-fn arena_semantic_message(kind: &SemanticErrorKind) -> Option<String> {
-    let message = match kind {
-        SemanticErrorKind::InvalidArenaCapacity { capacity } => {
-            format!("arena capacity `{capacity}` must be a positive compile-time byte count")
-        }
-        SemanticErrorKind::ArenaReferenceEscape { name } => {
-            format!("arena-derived reference `{name}` cannot escape its arena scope")
-        }
-        SemanticErrorKind::ArenaHolder(ArenaHolderError::LocalArena(escape)) => {
-            local_arena_escape_message(escape)
-        }
-        SemanticErrorKind::CrossArenaReference { name } => {
-            format!("value `{name}` belongs to a different arena provenance")
-        }
-        SemanticErrorKind::ArenaReferenceLive { arena, reference } => {
-            format!("cannot move or drop arena `{arena}` while reference `{reference}` is live")
-        }
-        SemanticErrorKind::ArenaReferenceReleased { arena, reference } => {
-            format!("`{reference}` is used after arena `{arena}` was moved or dropped")
-        }
-        SemanticErrorKind::ArenaHolder(ArenaHolderError::FieldRole { struct_name, field }) => {
-            format!(
-                "field `{field}` of `{struct_name}` holds an arena, so it must be declared `erg`"
-            )
-        }
-        SemanticErrorKind::ArenaHolder(ArenaHolderError::SelfReference { holder, field }) => {
-            format!(
-                "field `{field}` of `{holder}` cannot hold a value placed in the arena of `{holder}` or a view of one"
-            )
-        }
         _ => return None,
     };
     Some(message)
@@ -344,6 +295,11 @@ fn type_role_declaration_message(kind: &SemanticErrorKind) -> Option<String> {
         SemanticErrorKind::MissingRoleMethod { role, method } => {
             format!("performance for role `{role}` is missing method `{method}`")
         }
+        SemanticErrorKind::RoleMethod(RoleMethodError::LanguageDropContract { type_name }) => {
+            format!(
+                "`{type_name}` is a type of the language, which says how its value ends, so it has no drop contract; write the contract for a struct that owns the value"
+            )
+        }
         SemanticErrorKind::RoleMethod(RoleMethodError::Mismatch { role, method }) => {
             format!("method `{method}` does not satisfy role `{role}`")
         }
@@ -443,4 +399,34 @@ fn effect_list(effects: &[crate::ast::Effect]) -> String {
         return "none".to_owned();
     }
     effects.iter().map(|effect| format!("`{}`", effect.name())).collect::<Vec<_>>().join(", ")
+}
+
+/// E1061 for a binding that a loop body assigns before any use and then moves
+/// or drops: no iteration uses the moved value, but the loop entry and the end
+/// of an iteration leave the binding in two states (REQ-OWN-0050, BUG-0246).
+/// So do they for one that held nothing and is given a value (REQ-OWN-0104).
+pub(super) fn loop_iteration_message(kind: &SemanticErrorKind) -> Option<String> {
+    let SemanticErrorKind::BranchStateMismatch {
+        name,
+        construct: BranchConstruct::LoopIteration,
+        expected,
+        found,
+    } = kind
+    else {
+        return None;
+    };
+    let remedy = match found.as_str() {
+        "still owned" => {
+            format!("move or drop `{name}` later in the body, or give it its value before the loop")
+        }
+        _ => format!(
+            "give `{name}` a new value later in the body, after it is {found}, or declare it \
+             inside the loop"
+        ),
+    };
+    Some(format!(
+        "this loop leaves `{name}` in different states: {expected} when the loop is entered, \
+         {found} at the end of an iteration, so its state after the loop depends on how many \
+         iterations run and is not known from the text; {remedy}"
+    ))
 }

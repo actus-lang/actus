@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::sync::{OnceLock, RwLock};
@@ -20,11 +20,11 @@ struct InternedDeclaration {
     stable_hash: u64,
 }
 
-type Interner = RwLock<HashMap<DeclarationIdentity, &'static InternedDeclaration>>;
+type Interner = RwLock<BTreeMap<DeclarationIdentity, &'static InternedDeclaration>>;
 
 fn interner() -> &'static Interner {
     static INTERNER: OnceLock<Interner> = OnceLock::new();
-    INTERNER.get_or_init(|| RwLock::new(HashMap::new()))
+    INTERNER.get_or_init(|| RwLock::new(BTreeMap::new()))
 }
 
 /// One key is one identity, and `dependency_key_segments` of a declaration path

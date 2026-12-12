@@ -239,10 +239,11 @@ fn realtime_role_contract_is_preserved_by_implementations() {
     assert_eq!(semantic_diagnostic(&error).code(), "E1128");
 }
 
+/// REQ-EFF-0011
 #[test]
 fn bounded_contract_proves_ranges_and_call_budgets() {
     analyze_source(
-        "meta bounded(max_iterations: 0u32) verb leaf() -> Int { return 0; } meta bounded(max_iterations: 4u32, max_calls: 4u32, max_call_depth: 1u32) verb main() -> Int { for erg index: u32 in 0u32..4u32 { leaf(); } return 0; }",
+        "meta bounded(max_iterations: 0u32, max_calls: 0u32, max_call_depth: 0u32) verb leaf() -> Int { return 0; } meta bounded(max_iterations: 4u32, max_calls: 4u32, max_call_depth: 1u32) verb main() -> Int { for erg index: u32 in 0u32..4u32 { leaf(); } return 0; }",
     )
     .expect("the exact bounded range and call budget should pass");
 
@@ -295,7 +296,7 @@ fn bounded_contract_proves_ranges_and_call_budgets() {
     .expect("a bounded callee contract should propagate to its caller");
 
     analyze_source(
-        "meta bounded(max_iterations: 0u32) unsafe extern \"C\" verb host() -> Int; meta bounded(max_calls: 1u32) verb main() -> Int { host(); return 0; }",
+        "meta bounded(max_iterations: 0u32, max_calls: 0u32) unsafe extern \"C\" verb host() -> Int; meta bounded(max_calls: 1u32) verb main() -> Int { host(); return 0; }",
     )
     .expect("a native boundary with an explicit bound should be callable");
 
@@ -339,7 +340,7 @@ fn bounded_contract_proves_ranges_and_call_budgets() {
     .expect("generic specializations must preserve bounded contracts");
 
     analyze_source(
-        "struct File { value: Int, } role Writer { meta bounded(max_iterations: 0u32) verb write(abs self: Self) -> Int; } perform Writer for File { meta bounded(max_iterations: 0u32) verb write(abs self: File) -> Int { return self.value; } } meta bounded(max_calls: 1u32, max_call_depth: 1u32) verb send(abs writer: dynamic Writer) -> Int { return write(self: abs writer); }",
+        "struct File { value: Int, } role Writer { meta bounded(max_iterations: 0u32, max_calls: 0u32, max_call_depth: 0u32) verb write(abs self: Self) -> Int; } perform Writer for File { meta bounded(max_iterations: 0u32, max_calls: 0u32, max_call_depth: 0u32) verb write(abs self: File) -> Int { return self.value; } } meta bounded(max_calls: 1u32, max_call_depth: 1u32) verb send(abs writer: dynamic Writer) -> Int { return write(self: abs writer); }",
     )
     .expect("dynamic method boundaries must preserve bounded role contracts");
 

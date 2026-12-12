@@ -1,6 +1,7 @@
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 
 use crate::ast::{Argument, EnumPayload, Expr, Role, StructField, StructFieldRole, TypeName};
+use crate::lexer::SourceSpan;
 
 use crate::semantic::TypeSubstitution;
 use crate::semantic::analyzer::{Analyzer, WaitingCheck, expression_span};
@@ -14,7 +15,7 @@ impl Analyzer {
     /// it, at any depth, is one (ADR-0046 2.3).
     /// REQ-VIEW-0103
     pub(in crate::semantic) fn type_holds_view(&self, type_name: &TypeName) -> bool {
-        self.some_part(type_name, &mut HashSet::new(), &|part| {
+        self.some_part(type_name, &mut BTreeSet::new(), &|part| {
             part.reference_role.is_some()
                 || self.struct_types.get(&part.name).is_some_and(|definition| {
                     definition.fields.iter().any(|field| is_view_field(&field.role))
@@ -27,8 +28,8 @@ impl Analyzer {
     /// REQ-VIEW-0105
     pub(in crate::semantic) fn release_acts(&self, type_name: &TypeName) -> bool {
         let contracts = self.drop_types.iter().map(|name| name.split('[').next().unwrap_or(name));
-        let contracts = contracts.collect::<HashSet<_>>();
-        self.some_part(type_name, &mut HashSet::new(), &|part| {
+        let contracts = contracts.collect::<BTreeSet<_>>();
+        self.some_part(type_name, &mut BTreeSet::new(), &|part| {
             part.reference_role.is_none()
                 && contracts.contains(part.name.as_str())
                 && self.type_holds_view(part)
@@ -53,8 +54,8 @@ impl Analyzer {
     pub(super) fn viewed_and_owned(
         &self,
         type_name: &TypeName,
-    ) -> (HashSet<TypeName>, HashSet<TypeName>) {
-        let (mut viewed, mut owned) = (HashSet::new(), HashSet::new());
+    ) -> (BTreeSet<TypeName>, BTreeSet<TypeName>) {
+        let (mut viewed, mut owned) = (BTreeSet::new(), BTreeSet::new());
         let mut parts = vec![type_name.clone()];
         while let Some(part) = parts.pop() {
             if part.reference_role.is_some() {
@@ -100,10 +101,10 @@ impl Analyzer {
 
     /// Whether `found` holds for `type_name` or for a part that a value of it owns, at any depth.
     /// The parts of a declaration are searched once.
-    fn some_part<'a>(
+    pub(in crate::semantic) fn some_part<'a>(
         &'a self,
         type_name: &'a TypeName,
-        searched: &mut HashSet<&'a str>,
+        searched: &mut BTreeSet<&'a str>,
         found: &dyn Fn(&TypeName) -> bool,
     ) -> bool {
         if found(type_name) {
@@ -179,23 +180,16 @@ impl Analyzer {
         declared: &crate::semantic::calls::VerbSignature,
         arguments: &[Argument],
     ) -> Result<(), SemanticError> {
-        let is_parameter =
-            |name: &str| declared.generic_parameters.iter().any(|parameter| parameter.name == name);
-        let generic = arguments
-            .iter()
-            .enumerate()
-            .filter_map(|(position, argument)| {
-                let (_, role, ty) = declared.parameter_of(position, argument)?;
-                names_any(ty, &is_parameter).then_some((role, &argument.expression))
-            })
-            .collect::<Vec<_>>();
+        let generic = declared.generic_participants(arguments);
         for (position, (role, lent)) in generic.iter().enumerate() {
+            let lent = &lent.expression;
             let held = self.resolved_type_name(lent).filter(|ty| self.type_holds_view(ty));
             let Some(held) = held.filter(|_| **role == Role::Ins) else { continue };
             for (other, (role, value)) in generic.iter().enumerate() {
                 if other != position && **role != Role::Abs {
-                    self.keep_temporary_views(value);
-                    self.record_place_views((lent, None), &held, value)?;
+                    self.keep_temporary_views(&value.expression);
+                    let mark = self.next_borrow_id;
+                    self.record_place_views((lent, None), &held, (&value.expression, mark))?;
                 }
             }
         }
@@ -332,6 +326,8 @@ impl Analyzer {
         let name = &self.model.bindings[index].name;
         let replaced = (name.as_str(), self.binding_type_names.get(&index));
         self.reject_view_of_replaced(index, replaced, &origin, expression_span(value))?;
+        // The value that ends has no place that a view in the new one can be of.
+        let origin = origin.without(OriginRoot::Binding(index));
         self.wait_for_carried(&origin, || WaitingCheck::Held {
             binding: index,
             value: value.clone(),
@@ -377,15 +373,19 @@ impl Analyzer {
         &mut self,
         (target, field): (&Expr, Option<&str>),
         part: &TypeName,
-        value: &Expr,
+        (value, mark): (&Expr, usize),
     ) -> Result<(), SemanticError> {
         let Some(index) = self.root_binding_index(target) else { return Ok(()) };
-        if self.model.bindings[index].role == Role::Ins {
-            return self.reject_views_left_in(index, value);
-        }
-        let origin = self.views_in(value);
+        let span = expression_span(value);
         let mut fields = fields_of(target);
         fields.extend(field.filter(|_| !target.is_element_place()));
+        let renewal = (index, value, fields.as_slice());
+        if self.model.bindings[index].role == Role::Ins {
+            self.reject_views_left_in(index, value)?;
+            self.end_views_of_other_places(renewal, mark, span);
+            return Ok(());
+        }
+        let origin = self.views_in(value);
         if !self.names_beside(value, &self.model.bindings[index].name, &fields) {
             let target = path_prefix(target);
             let place = field.map_or(format!("{target}[..]"), |field| format!("{target}.{field}"));
@@ -396,11 +396,72 @@ impl Analyzer {
             binding: index,
             value: value.clone(),
         });
+        let origin = match self.renews_part(renewal, &origin) {
+            false => origin,
+            true => origin.without(OriginRoot::Binding(index)),
+        };
         self.hold_own_place(index, &origin, value)?;
         self.hold_views_in_binding(index, &origin, value)?;
         let held = self.binding_held_views.remove(&index).unwrap_or_default();
         self.binding_held_views.insert(index, held.with(origin));
+        self.end_views_of_other_places(renewal, mark, span);
         Ok(())
+    }
+
+    /// Whether `value`, stored in the part `fields` of the binding `index`, is a renewal of that
+    /// part: it names the binding only at the part or inside it, and by their types no view in it
+    /// can be of another place of the binding. A view that a C function gives may be of any place
+    /// of what its call observes (REQ-VIEW-0116), so of a participant that is only the part it can
+    /// observe only the part, which the check of the replaced part covers. An element is no such
+    /// part: which one an index names only a run tells.
+    /// REQ-VIEW-0114, REQ-VIEW-0116
+    fn renews_part(
+        &self,
+        (index, value, fields): (usize, &Expr, &[&str]),
+        origin: &Origin,
+    ) -> bool {
+        let name = &self.model.bindings[index].name;
+        !fields.is_empty()
+            && self.names_within(value, name, fields)
+            && !self.may_view_binding(index, value, origin)
+    }
+
+    /// Whether `value` names `participant`, and only at the place reached through `fields` or
+    /// inside it.
+    fn names_within(&self, value: &Expr, participant: &str, fields: &[&str]) -> bool {
+        if let Some(root) = value.place_root() {
+            let path = fields_of(value);
+            return root == participant && path.len() >= fields.len() && path.starts_with(fields);
+        }
+        let parts = value.evaluated_parts().into_iter();
+        let parts = parts.filter(|part| self.may_name(part, participant)).collect::<Vec<_>>();
+        !chooses(value)
+            && !parts.is_empty()
+            && parts.into_iter().all(|part| self.names_within(part, participant, fields))
+    }
+
+    /// Whether a view in `value`, whose views observe `origin`, may be of a place of the binding
+    /// `index`: its type tells, or it is a foreign view.
+    /// REQ-VIEW-0114
+    fn may_view_binding(&self, index: usize, value: &Expr, origin: &Origin) -> bool {
+        let types = (self.resolved_type_name(value), self.binding_type_names.get(&index));
+        origin.is_any_place()
+            || types.0.zip(types.1).is_none_or(|(value, binding)| self.may_view(&value, binding))
+    }
+
+    /// Ends the views of the binding `index` that `value`, given to a part of it, took since
+    /// `mark`, when no view in it can be of a place of the binding: the part is renewed from
+    /// itself, as `w.q = next(q: abs w.q);` does.
+    /// REQ-VIEW-0114
+    fn end_views_of_other_places(
+        &mut self,
+        renewal: (usize, &Expr, &[&str]),
+        mark: usize,
+        span: SourceSpan,
+    ) {
+        if self.renews_part(renewal, &self.views_in(renewal.1)) {
+            self.end_views_of_replaced(renewal.0, mark, span);
+        }
     }
 }
 
@@ -426,13 +487,7 @@ fn fields_of(place: &Expr) -> Vec<&str> {
 
 /// Whether the type parameter `parameter` is a part of the type `type_name`.
 fn mentions(type_name: &TypeName, parameter: &str) -> bool {
-    names_any(type_name, &|name| name == parameter)
-}
-
-/// Whether `type_name`, or a part of it, is one of the names that `is_parameter` tells.
-pub(super) fn names_any(type_name: &TypeName, is_parameter: &dyn Fn(&str) -> bool) -> bool {
-    is_parameter(&type_name.name)
-        || type_name.arguments.iter().any(|argument| names_any(argument, is_parameter))
+    type_name.names_any(&|name| name == parameter)
 }
 
 /// Whether a struct field of this role holds a view.

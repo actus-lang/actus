@@ -2,7 +2,7 @@
 //! before it is analysed: what a field or a payload takes, what a parameter
 //! is expected at, and what a call gives (`evaluation_steps`).
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use crate::ast::{
     Argument, EnumPayload, Expr, Param, Program, ReturnAccess, ReturnType, Role, StructFieldRole,
@@ -31,15 +31,15 @@ struct DeclaredVerb {
 /// The fields of the structs and packs, the payloads of the enums and the
 /// verbs of a program, by name.
 pub(super) struct DeclaredParts {
-    fields: HashMap<String, HashMap<String, PartUse>>,
-    payloads: HashMap<(String, String), Vec<(String, PartUse)>>,
-    verbs: HashMap<String, DeclaredVerb>,
+    fields: BTreeMap<String, BTreeMap<String, PartUse>>,
+    payloads: BTreeMap<(String, String), Vec<(String, PartUse)>>,
+    verbs: BTreeMap<String, DeclaredVerb>,
 }
 
 impl DeclaredParts {
     pub(super) fn of(program: &Program) -> Self {
         let mut declared =
-            Self { fields: HashMap::new(), payloads: HashMap::new(), verbs: HashMap::new() };
+            Self { fields: BTreeMap::new(), payloads: BTreeMap::new(), verbs: BTreeMap::new() };
         for declaration in &program.declarations {
             declared.add(declaration);
         }
@@ -131,7 +131,8 @@ impl DeclaredParts {
         match self.gives(value) {
             [only] => *only == Gives::View,
             several => {
-                let observed = matches!(part_use, PartUse::Participant | PartUse::Base);
+                let observed =
+                    matches!(part_use, PartUse::Participant | PartUse::Observed | PartUse::Base);
                 observed && several.contains(&Gives::View)
             }
         }
@@ -187,7 +188,8 @@ impl DeclaredParts {
             .iter()
             .enumerate()
             .map(|(index, argument)| match argument.role {
-                Some(Role::Abs | Role::Ins) => PartUse::Participant,
+                Some(Role::Abs) => PartUse::Observed,
+                Some(Role::Ins) => PartUse::Participant,
                 Some(Role::Erg | Role::Dat) | None => {
                     let label = argument.name.as_ref();
                     let parameter = label

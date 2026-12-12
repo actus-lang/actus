@@ -84,7 +84,7 @@ pub struct GenericInstance {
 /// The body of a verb or of a performed method. The instances of a generic verb have the spans of
 /// the one body that the source writes, and each has a name of its own, so a fact about a place
 /// in a body names the body too (REQ-TYPE-0041).
-#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct VerbBody {
     pub name: String,
     pub span: SourceSpan,
@@ -182,7 +182,7 @@ pub struct SerializationContract {
     pub checksum_offset: u16,
 }
 
-#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct ReachablePerformance {
     pub role_name: String,
     pub target_type: String,
@@ -257,8 +257,8 @@ pub struct SemanticModel {
     pub reachable_performances: Vec<ReachablePerformance>,
     pub dynamic_roles: Vec<DynamicRoleType>,
     pub drop_types: Vec<String>,
-    pub binding_type_names: std::collections::HashMap<usize, TypeName>,
-    pub arena_provenance: std::collections::HashMap<usize, usize>,
+    pub binding_type_names: std::collections::BTreeMap<usize, TypeName>,
+    pub arena_provenance: std::collections::BTreeMap<usize, usize>,
     pub literal_facts: Vec<LiteralFact>,
     pub conditional_facts: Vec<ConditionalFact>,
     /// The calls that resolved to a role method by the type of their `self`

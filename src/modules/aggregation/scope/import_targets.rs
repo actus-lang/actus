@@ -6,7 +6,7 @@
 //! export, name nothing that can take part, and the failure says what the
 //! source most likely meant.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::BTreeSet;
 
 use crate::ast::{ImportDecl, TopLevelDecl};
 use crate::lexer::SourceSpan;
@@ -106,7 +106,7 @@ pub(super) fn reject_invalid_selection(
     import: &ImportDecl,
     exports: Option<&BTreeSet<String>>,
 ) -> Result<(), ModuleError> {
-    let mut seen = HashSet::new();
+    let mut seen = BTreeSet::new();
     for name in &import.selected {
         let cause = if !seen.insert(name.as_str()) {
             ImportTargetCause::SelectedTwice

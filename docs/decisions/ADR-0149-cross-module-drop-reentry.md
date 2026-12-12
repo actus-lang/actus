@@ -279,4 +279,19 @@ differ from the plan above.
   method of that name which the unit performs. Across units it reaches the
   methods of its role, by identity.
 
-REQ-EFF-0006 is not implemented yet.
+REQ-EFF-0006 was left for later.
+
+## 2026-12-11: the recursion contracts are implemented
+
+REQ-EFF-0006 is implemented in `src/semantic/program_facts/recursive_paths.rs`.
+The diagnostic stands at the action of the verb with the contract that the path
+begins with.
+
+The end of an owner is an action too, and it is an action of the verb in which
+the owner ends: the drop contract runs there, whatever module declares it. A
+verb that ends an owner whose drop contract calls itself again and again has no
+longest path, like one that makes the call itself.
+
+- [REQ-EFF-0008] A path of calls of a verb with a recursion contract goes on
+  through the drop contracts of the values that end in it, in one module and
+  across modules.

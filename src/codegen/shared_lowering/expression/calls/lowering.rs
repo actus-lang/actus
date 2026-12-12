@@ -1,6 +1,6 @@
 use super::super::super::super::{
-    BackendContractError, BackendExpressionProvider, BackendInstruction, BackendValueId,
-    BackendValueType,
+    BackendContractError, BackendExpressionProvider, BackendInstruction, BackendPassingMode,
+    BackendValueId, BackendValueType,
 };
 use super::super::super::errors::{expression_span, unsupported};
 use super::super::SharedExpressionProvider;
@@ -147,12 +147,7 @@ fn lower_user_call(
         provider.remember_value(result, result_type);
         remember_return_metadata(provider, result, callee);
     }
-    instructions.push(BackendInstruction::Call {
-        callee: provider.callee_for(callee, span)?,
-        arguments,
-        result,
-        span,
-    });
+    push_call(provider, callee, (arguments, result), span, instructions)?;
     loan::append_scalar_loan_writebacks(provider, writebacks, span, instructions);
     result.ok_or_else(|| unsupported(span, format!("unit call `{callee}` cannot produce a value")))
 }
@@ -243,12 +238,46 @@ pub(in crate::codegen::shared_lowering::expression) fn lower_unit_call(
         return Ok(());
     }
     let lowered = arguments::lower_arguments(provider, callee, arguments, *span, instructions)?;
-    instructions.push(BackendInstruction::Call {
-        callee: provider.callee_for(callee, *span)?,
-        arguments: lowered.values,
-        result: None,
-        span: *span,
-    });
+    push_call(provider, callee, (lowered.values, None), *span, instructions)?;
     loan::append_scalar_loan_writebacks(provider, lowered.writebacks, *span, instructions);
+    super::super::cleanup::release_temporaries(provider, *span, instructions);
     Ok(())
+}
+
+/// Calls the function that performs `callee`. A C function reads a large value that it takes
+/// over where it is and does not know its heap block, so the block is freed after the call.
+/// REQ-CLEAN-0095
+fn push_call(
+    provider: &mut SharedExpressionProvider<'_>,
+    callee: &str,
+    (arguments, result): (Vec<BackendValueId>, Option<BackendValueId>),
+    span: SourceSpan,
+    instructions: &mut Vec<BackendInstruction>,
+) -> Result<(), BackendContractError> {
+    let symbol = provider.callee_for(callee, span)?;
+    let blocks = taken_blocks(provider, callee, &arguments);
+    instructions.push(BackendInstruction::Call { callee: symbol, arguments, result, span });
+    for block in blocks {
+        super::super::cleanup::release_heap_block(provider, block, span, instructions);
+    }
+    Ok(())
+}
+
+/// The `arguments` that `callee` takes over, when it is a C function.
+fn taken_blocks(
+    provider: &SharedExpressionProvider<'_>,
+    callee: &str,
+    arguments: &[BackendValueId],
+) -> Vec<BackendValueId> {
+    if !resolution::is_c_function(provider, callee) {
+        return Vec::new();
+    }
+    let modes = provider.parameter_modes.get(callee).map_or(&[][..], Vec::as_slice);
+    let taken = arguments.iter().zip(modes).filter(|(_, mode)| {
+        matches!(
+            mode,
+            BackendPassingMode::Indirect { .. } | BackendPassingMode::OwnershipTransfer { .. }
+        )
+    });
+    taken.map(|(value, _)| *value).collect()
 }

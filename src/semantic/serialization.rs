@@ -11,7 +11,7 @@ impl Analyzer {
         &mut self,
         program: &Program,
     ) -> Result<(), SemanticError> {
-        let mut generated_names = std::collections::HashSet::new();
+        let mut generated_names = std::collections::BTreeSet::new();
         for declaration in &program.declarations {
             let TopLevelDecl::Serialize(contract) = declaration else { continue };
             for name in generated_api_names(contract) {

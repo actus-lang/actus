@@ -1,7 +1,7 @@
 use super::contracts;
 use crate::ast::{DispatchMode, LimitlessScope, MetaAttribute, Param, Program, Role, VerbDecl};
 use crate::lexer::{SourceSpan, Token, TokenKind};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ParseErrorKind {
@@ -89,7 +89,7 @@ fn contract_error_message(error: contracts::ContractParseError) -> String {
 pub struct Parser {
     pub(super) tokens: Vec<Token>,
     pub(super) cursor: usize,
-    pub(super) enum_names: HashSet<String>,
+    pub(super) enum_names: BTreeSet<String>,
     /// The first token of the header expression being parsed, after which the
     /// block of an `if`, a `for` or a `case` begins.
     pub(super) block_header: Option<usize>,
@@ -102,7 +102,7 @@ pub struct Parser {
     pub(super) metadata_spans: Vec<SourceSpan>,
     /// Whether the `if` at a token is written as an expression, for each one
     /// in a block that has a value that was looked at.
-    pub(super) value_ifs: HashMap<usize, bool>,
+    pub(super) value_ifs: BTreeMap<usize, bool>,
 }
 
 struct VerbSignature {
@@ -117,11 +117,11 @@ impl Parser {
         Self {
             tokens,
             cursor: 0,
-            enum_names: HashSet::new(),
+            enum_names: BTreeSet::new(),
             block_header: None,
             verb_returns_value: false,
             metadata_spans: Vec::new(),
-            value_ifs: HashMap::new(),
+            value_ifs: BTreeMap::new(),
         }
     }
 

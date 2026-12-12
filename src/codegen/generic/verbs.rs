@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 
 use crate::ast::{
     ExternalVerbDecl, GenericParam, PerformDecl, Program, TopLevelDecl, TypeName, VerbDecl,
@@ -20,7 +20,7 @@ pub(crate) fn specialize_program(
 ) -> Result<Program, BackendEmitError> {
     let calls = call_bindings(instances, None);
     let mut declarations = Vec::with_capacity(program.declarations.len());
-    let mut external_instances = HashSet::new();
+    let mut external_instances = BTreeSet::new();
     for declaration in &program.declarations {
         match declaration {
             // An intrinsic has no body, so the unit that declares it has nothing to specialize.
@@ -92,7 +92,7 @@ fn specialize_external_verbs(
     instances: &[GenericInstance],
 ) -> Result<Vec<ExternalVerbDecl>, BackendEmitError> {
     let mut specialized = Vec::new();
-    let mut names = HashSet::new();
+    let mut names = BTreeSet::new();
     for instance in
         instances.iter().filter(|instance| super::identity::matches_external(instance, verb))
     {
@@ -145,7 +145,7 @@ fn specialize_verbs(
     instances: &[GenericInstance],
 ) -> Result<Vec<VerbDecl>, BackendEmitError> {
     let mut specialized = Vec::new();
-    let mut names = HashSet::new();
+    let mut names = BTreeSet::new();
     for instance in
         instances.iter().filter(|instance| super::identity::matches_verb(instance, verb))
     {

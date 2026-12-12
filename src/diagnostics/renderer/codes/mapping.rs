@@ -150,12 +150,15 @@ fn expression_value_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
         }
         SemanticErrorKind::InvalidArenaCapacity { .. } => DiagnosticCode::INVALID_ARENA_CAPACITY,
         SemanticErrorKind::ArenaReferenceEscape { .. }
-        | SemanticErrorKind::ArenaHolder(ArenaHolderError::LocalArena(_)) => {
-            DiagnosticCode::ARENA_REFERENCE_ESCAPE
-        }
+        | SemanticErrorKind::ArenaHolder(
+            ArenaHolderError::LocalArena(_) | ArenaHolderError::TurnArena(_),
+        ) => DiagnosticCode::ARENA_REFERENCE_ESCAPE,
         SemanticErrorKind::CrossArenaReference { .. } => DiagnosticCode::CROSS_ARENA_REFERENCE,
         SemanticErrorKind::ArenaReferenceLive { .. }
-        | SemanticErrorKind::ArenaReferenceReleased { .. } => DiagnosticCode::ARENA_REFERENCE_LIVE,
+        | SemanticErrorKind::ArenaReferenceReleased { .. }
+        | SemanticErrorKind::ArenaHolder(
+            ArenaHolderError::LentArena { .. } | ArenaHolderError::GenericLoan { .. },
+        ) => DiagnosticCode::ARENA_REFERENCE_LIVE,
         SemanticErrorKind::ArenaHolder(ArenaHolderError::FieldRole { .. }) => {
             DiagnosticCode::ARENA_FIELD_ROLE
         }
@@ -384,8 +387,9 @@ fn role_semantic_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
         SemanticErrorKind::Boxed(BoxedFormError::ViewContents { .. }) => {
             DiagnosticCode::BOXED_VIEW_CONTENTS
         }
-        SemanticErrorKind::Boxed(BoxedFormError::DropContract { .. }) => {
-            DiagnosticCode::BOXED_DROP_CONTRACT
+        SemanticErrorKind::Boxed(BoxedFormError::DropContract { .. })
+        | SemanticErrorKind::RoleMethod(RoleMethodError::LanguageDropContract { .. }) => {
+            DiagnosticCode::LANGUAGE_DROP_CONTRACT
         }
         SemanticErrorKind::OversizedValue(_) => DiagnosticCode::OVERSIZED_VALUE,
         SemanticErrorKind::EndlessInstances(_) => DiagnosticCode::ENDLESS_INSTANCES,

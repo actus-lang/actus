@@ -2,9 +2,11 @@
 //! holders, the role of an arena field (E1148), and the rule that a holder
 //! cannot hold a value placed in its own arena (E1149).
 
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 
-use crate::ast::{Expr, Role, StructDef, StructField, StructFieldInit, StructFieldRole, TypeName};
+use crate::ast::{
+    Argument, Expr, Role, StructDef, StructField, StructFieldInit, StructFieldRole, TypeName,
+};
 use crate::lexer::SourceSpan;
 
 use super::super::analyzer::Analyzer;
@@ -33,72 +35,45 @@ pub(super) fn validate_arena_field_role(
 }
 
 impl Analyzer {
-    /// Whether a struct owns an arena: an `erg` field of an arena type, or a
-    /// field that owns a struct that does.
+    /// Whether a struct owns an arena: a field that is no view holds one.
     /// REQ-OWN-0042: a struct that holds an arena is the arena's owner.
     pub(in crate::semantic) fn struct_holds_arena(&self, struct_name: &str) -> bool {
-        self.struct_holds_arena_within(struct_name, &mut HashSet::new())
-    }
-
-    /// `searched` holds the structs the search has entered; one that is met again adds nothing.
-    fn struct_holds_arena_within(&self, struct_name: &str, searched: &mut HashSet<String>) -> bool {
-        let Some(definition) = self.struct_types.get(struct_name) else { return false };
-        if !searched.insert(struct_name.to_owned()) {
-            return false;
-        }
-        definition.fields.iter().any(|field| {
-            // The contents of a box are owned by the struct that owns the box.
-            let mut owned = &field.ty;
-            while let Some(contents) = owned.boxed_contents() {
-                owned = contents;
-            }
-            field.role != StructFieldRole::Abs
-                && field.role != StructFieldRole::Ins
-                && (owned.name == "Arena" || self.struct_holds_arena_within(&owned.name, searched))
+        self.struct_types.get(struct_name).is_some_and(|definition| {
+            definition.fields.iter().any(|field| {
+                !matches!(field.role, StructFieldRole::Abs | StructFieldRole::Ins)
+                    && self.type_holds_arena(&field.ty)
+            })
         })
     }
 
-    /// Whether a value of `type_name` is an arena or owns one: a holder, or an
-    /// enum such as `Option[Holder]` whose payload type is a holder.
+    /// Whether a value of `type_name` is an arena or owns one, at any depth: in a field, a
+    /// payload, an element or a box.
+    /// REQ-OWN-0042
     pub(in crate::semantic) fn type_holds_arena(&self, type_name: &TypeName) -> bool {
-        type_name.name == "Arena" || self.type_holds_holder(type_name)
+        self.some_part(type_name, &mut BTreeSet::new(), &|part| {
+            part.reference_role.is_none() && part.is_language_type("Arena")
+        })
     }
 
-    /// Whether `type_name` is a holder struct, or a generic type that has one
-    /// as an owned argument. A bare arena is not a holder.
-    fn type_holds_holder(&self, type_name: &TypeName) -> bool {
-        if matches!(type_name.reference_role, Some(Role::Abs | Role::Ins)) {
-            return false;
-        }
-        self.struct_holds_arena(&type_name.name)
-            || type_name.arguments.iter().any(|argument| self.type_holds_holder(argument))
-    }
-
-    /// The provenance of an enum or `Result` constructor call: the arena that
-    /// the payload takes along when the payload is a holder, so the new owner
-    /// holds it (ADR-0130 3). A bare arena in a payload keeps its established
-    /// rule (a placed value is not readable once the arena moved into it).
+    /// The arenas that the payload `arguments` of the constructor `variant` bring into its value:
+    /// those of a holder, so the new owner holds it (ADR-0130 3). A placed value is copied into
+    /// the payload (REQ-OWN-0103). A bare arena in a payload keeps its established rule: a placed
+    /// value is not readable once the arena moved into it. What a payload that is a view observes
+    /// is told by its origin.
     pub(in crate::semantic) fn payload_arena_provenances(
         &self,
-        expression: &Expr,
-    ) -> std::collections::HashSet<usize> {
-        let arguments = match expression {
-            Expr::Call { callee, arguments, .. }
-                if matches!(callee.as_str(), "Some" | "Ok" | "Err") =>
-            {
-                arguments
-            }
-            Expr::Constructor { arguments, .. } => arguments,
-            _ => return std::collections::HashSet::new(),
+        enum_type: &TypeName,
+        variant: &str,
+        arguments: &[Argument],
+    ) -> BTreeSet<usize> {
+        let is_arena = |value: &Expr| {
+            self.resolved_type_name(value).is_some_and(|ty| ty.is_language_type("Arena"))
         };
-        arguments
-            .iter()
-            .filter(|argument| {
-                self.resolved_type_name(&argument.expression)
-                    .is_some_and(|type_name| self.type_holds_holder(&type_name))
-            })
-            .flat_map(|argument| self.arena_provenances(&argument.expression))
-            .collect()
+        let values = arguments.iter().enumerate().filter(|(position, argument)| {
+            !is_arena(&argument.expression)
+                && !self.payload_is_view(enum_type, variant, *position, argument)
+        });
+        values.flat_map(|(_, argument)| self.held_arena_provenances(&argument.expression)).collect()
     }
 
     /// Whether a binding is an arena or a holder of one, which carries the
@@ -110,7 +85,11 @@ impl Analyzer {
     }
 
     /// The type of the field `object.field` when it is an arena or a holder.
-    fn arena_field_type(&self, object: &Expr, field: &str) -> Option<&TypeName> {
+    pub(in crate::semantic) fn arena_field_type(
+        &self,
+        object: &Expr,
+        field: &str,
+    ) -> Option<&TypeName> {
         let struct_name = self.place_struct_type(object)?;
         let field = self.struct_field(&struct_name, field)?;
         self.type_holds_arena(&field.ty).then_some(&field.ty)
@@ -164,7 +143,7 @@ impl Analyzer {
         if !self.struct_holds_arena(struct_name) {
             return Ok(());
         }
-        let mut own_arenas = std::collections::HashSet::new();
+        let mut own_arenas = BTreeSet::new();
         let mut stored = Vec::new();
         for initializer in fields {
             let holds_arena = self
@@ -218,6 +197,7 @@ impl Analyzer {
         let arenas = self.arena_provenances(value);
         if self.arena_field_type(object, field).is_some() {
             self.ensure_arena_references_inactive(index, name, span)?;
+            self.ensure_placed_owners_ended(index, span)?;
             if arenas.iter().any(|arena| *arena != holder_arena) {
                 return Err(SemanticError {
                     kind: SemanticErrorKind::CrossArenaReference { name: field.to_owned() },

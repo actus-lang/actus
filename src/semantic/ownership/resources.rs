@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 
 use crate::ast::{
     BuiltinType, EnumPayload, EnumVariant, Expr, PrimitiveType, Role, StructFieldRole, TypeName,
@@ -10,7 +10,7 @@ use crate::semantic::analyzer::Analyzer;
 
 /// The types a search has entered. A type that is met again adds nothing: what it holds was
 /// searched, or is being searched, so a declaration that holds a view of itself ends the search.
-type Searched = HashSet<TypeName>;
+type Searched = BTreeSet<TypeName>;
 
 impl Analyzer {
     /// Whether a value of this type owns a cleanup obligation (ADR-0059): a

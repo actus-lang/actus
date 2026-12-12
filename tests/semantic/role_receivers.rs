@@ -69,3 +69,23 @@ fn a_role_without_a_performance_is_checked_too() {
         verb main() -> Int { return 0; }\n";
     assert_eq!(analyze_source(source), concrete("write", "File"));
 }
+
+/// Of two declarations with a mistake, the first one of the source is reported, in every run:
+/// two roles, two structs and two enums, each pair in another order than that of their names.
+///
+/// REQ-DIAG-0029, BUG-0269
+#[test]
+fn the_first_declaration_with_a_mistake_is_reported() {
+    let role = |name: &str| format!("role {name} {{ verb write(abs it: Self) -> Int; }}\n");
+    let structure = |name: &str| format!("struct {name} {{ twin: Int, twin: Int, }}\n");
+    let empty = |name: &str| format!("enum {name} {{ }}\n");
+    let declarations: [&dyn Fn(&str) -> String; 3] = [&role, &structure, &empty];
+    for declaration in declarations {
+        let main = "verb main() -> Int { return 0; }\n";
+        let source = format!("{}{}{main}", declaration("Zinc"), declaration("Alum"));
+        for _ in 0..12 {
+            let (_, message) = analyze_source(&source).expect("the mistake should be reported");
+            assert!(message.contains("Zinc"), "{message}");
+        }
+    }
+}

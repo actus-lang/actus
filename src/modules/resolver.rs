@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use super::package_sources::{PackageRole, PackageSourceIdentity};
@@ -405,7 +405,7 @@ fn discover_children(
     let sibling_names = siblings
         .iter()
         .filter_map(|path| path.file_stem().and_then(|stem| stem.to_str()))
-        .collect::<HashSet<_>>();
+        .collect::<BTreeSet<_>>();
     let entries =
         list_source_directory(session, directory).map_err(|error| io_error(directory, error))?;
     let mut children = Vec::new();

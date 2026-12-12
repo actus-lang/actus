@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 
 use crate::ast::{Program, StructDef, TopLevelDecl, TypeName};
 use crate::lexer::SourceSpan;
@@ -21,7 +21,8 @@ impl Analyzer {
             }
             self.struct_types.insert(definition.name.clone(), definition.clone());
         }
-        let definitions = self.struct_types.values().cloned().collect::<Vec<_>>();
+        let mut definitions = self.struct_types.values().cloned().collect::<Vec<_>>();
+        definitions.sort_by_key(|definition| definition.span.start);
         for definition in definitions {
             self.validate_struct_definition(&definition)?;
         }
@@ -33,7 +34,7 @@ impl Analyzer {
         self.current_generic_owner =
             (!definition.generic_parameters.is_empty()).then(|| definition.name.clone());
         let result = self.with_generic_scope(&definition.generic_parameters, |analyzer| {
-            let mut field_names = HashSet::new();
+            let mut field_names = BTreeSet::new();
             for field in &definition.fields {
                 if !field_names.insert(field.name.clone()) {
                     return Err(SemanticError {

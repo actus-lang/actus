@@ -1,7 +1,7 @@
 //! The declarations of a program that the fix of a dotted call reads: the
 //! verbs and methods a name could mean.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use crate::ast::{Param, Program, Role, TopLevelDecl};
 
@@ -36,13 +36,13 @@ impl Candidate {
 /// (a performed role method is the candidate its role declares).
 #[derive(Default)]
 pub(super) struct Declarations {
-    candidates: HashMap<String, Vec<Candidate>>,
+    candidates: BTreeMap<String, Vec<Candidate>>,
 }
 
 impl Declarations {
     pub(super) fn of(program: &Program) -> Self {
         let mut declarations = Self::default();
-        let mut role_methods = HashMap::<&str, Vec<&str>>::new();
+        let mut role_methods = BTreeMap::<&str, Vec<&str>>::new();
         for declaration in &program.declarations {
             match declaration {
                 TopLevelDecl::Verb(verb) => declarations.add(&verb.name, &verb.params),

@@ -1,5 +1,5 @@
 use crate::semantic::OwnershipCause;
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 
 use crate::ast::{Expr, StructDef, StructField, StructFieldInit, TypeName, lookup_builtin_type};
 use crate::lexer::SourceSpan;
@@ -43,7 +43,7 @@ impl Analyzer {
         fields: &[StructFieldInit],
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        let mut initialized = HashSet::new();
+        let mut initialized = BTreeSet::new();
         for initializer in fields {
             if !initialized.insert(initializer.name.clone()) {
                 return Err(SemanticError {
@@ -118,7 +118,7 @@ impl Analyzer {
         &self,
         name: &str,
         definition: &StructDef,
-        initialized: &HashSet<String>,
+        initialized: &BTreeSet<String>,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
         for field in &definition.fields {

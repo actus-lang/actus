@@ -49,13 +49,21 @@ pub unsafe extern "C" fn actus_secure_zero(pointer: *mut u8, size: usize) {
     std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
 }
 
+/// `length` bytes of the value zero; `None` when there is no storage for them.
+fn zeroed_bytes(length: usize) -> Option<Vec<u8>> {
+    if length == 0 {
+        return Some(Vec::new());
+    }
+    let layout = std::alloc::Layout::array::<u8>(length).ok()?;
+    let storage = unsafe { std::alloc::alloc_zeroed(layout) };
+    (!storage.is_null()).then(|| unsafe { Vec::from_raw_parts(storage, length, length) })
+}
+
+/// A buffer of `length` bytes, each of them zero; null when there is no storage for it.
+/// REQ-TYPE-0050
 #[unsafe(no_mangle)]
 pub extern "C" fn actus_buffer_allocate(length: usize) -> BufferHandle {
-    let mut data = Vec::<u8>::new();
-    if data.try_reserve_exact(length).is_err() {
-        return std::ptr::null_mut();
-    }
-    unsafe { data.set_len(length) };
+    let Some(data) = zeroed_bytes(length) else { return std::ptr::null_mut() };
     let data = ManuallyDrop::new(data);
     Box::into_raw(Box::new(ActusBuffer {
         data: data.as_ptr() as *mut u8,

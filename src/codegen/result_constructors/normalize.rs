@@ -6,7 +6,7 @@ use crate::ast::{
     TopLevelDecl, TypeName, VerbDecl,
 };
 use crate::lexer::SourceSpan;
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 /// Rewrites contextual `Ok` and `Err` calls into the existing enum-constructor
 /// representation before native lowering. The rewrite is compile-time only;
@@ -164,7 +164,7 @@ pub(super) fn normalize_block(
     block: &mut Block,
     expected: Option<&TypeName>,
     context: &Context<'_>,
-    locals: &mut HashMap<String, TypeName>,
+    locals: &mut BTreeMap<String, TypeName>,
 ) {
     for statement in &mut block.statements {
         normalize_statement(statement, expected, context, locals);
@@ -175,7 +175,7 @@ pub(super) fn normalize_statement(
     statement: &mut Stmt,
     return_type: Option<&TypeName>,
     context: &Context<'_>,
-    locals: &mut HashMap<String, TypeName>,
+    locals: &mut BTreeMap<String, TypeName>,
 ) {
     match statement {
         Stmt::OwnerDecl { name, resolved_type, initializer, .. } => {
@@ -227,7 +227,7 @@ pub(super) fn normalize_statement(
 fn normalize_indexes(
     target: &mut Place,
     context: &Context<'_>,
-    locals: &mut HashMap<String, TypeName>,
+    locals: &mut BTreeMap<String, TypeName>,
 ) {
     for index in target.indexes_mut() {
         normalize_expression(index, None, context, locals);
@@ -244,7 +244,7 @@ fn normalize_owner_declaration(
     declared_type: Option<&TypeName>,
     initializer: &mut Expr,
     context: &Context<'_>,
-    locals: &mut HashMap<String, TypeName>,
+    locals: &mut BTreeMap<String, TypeName>,
 ) {
     normalize_expression(initializer, declared_type, context, locals);
     let owner_type =
@@ -258,7 +258,7 @@ pub(super) fn normalize_expression(
     expression: &mut Expr,
     expected: Option<&TypeName>,
     context: &Context<'_>,
-    locals: &mut HashMap<String, TypeName>,
+    locals: &mut BTreeMap<String, TypeName>,
 ) {
     match expression {
         Expr::Call { .. } => normalize_call(expression, expected, context, locals),
@@ -315,7 +315,7 @@ fn normalize_dotted_call(
     target: &mut Expr,
     arguments: &mut [Argument],
     context: &Context<'_>,
-    locals: &mut HashMap<String, TypeName>,
+    locals: &mut BTreeMap<String, TypeName>,
 ) {
     normalize_expression(target, None, context, locals);
     for argument in arguments {
@@ -327,7 +327,7 @@ fn normalize_binary(
     left: &mut Expr,
     right: &mut Expr,
     context: &Context<'_>,
-    locals: &mut HashMap<String, TypeName>,
+    locals: &mut BTreeMap<String, TypeName>,
 ) {
     normalize_expression(left, None, context, locals);
     normalize_expression(right, None, context, locals);
@@ -338,7 +338,7 @@ fn normalize_binary(
 fn normalize_struct_fields(
     literal: &mut Expr,
     context: &Context<'_>,
-    locals: &mut HashMap<String, TypeName>,
+    locals: &mut BTreeMap<String, TypeName>,
 ) {
     let literal_type = context.known.expression_type(literal, locals);
     let Expr::StructLit { fields, .. } = literal else { return };
@@ -354,7 +354,7 @@ fn normalize_call(
     expression: &mut Expr,
     expected: Option<&TypeName>,
     context: &Context<'_>,
-    locals: &mut HashMap<String, TypeName>,
+    locals: &mut BTreeMap<String, TypeName>,
 ) {
     let Expr::Call { callee, generic_arguments, arguments, .. } = expression else { return };
     let Some(result_type) =
@@ -374,7 +374,7 @@ fn rewrite_result_call(
     expression: &mut Expr,
     result_type: &TypeName,
     context: &Context<'_>,
-    locals: &mut HashMap<String, TypeName>,
+    locals: &mut BTreeMap<String, TypeName>,
 ) {
     let Expr::Call { callee, arguments, span, .. } = expression else { return };
     let payload_index = usize::from(callee == "Err");
@@ -401,7 +401,7 @@ fn normalize_case(
     expression: &mut Expr,
     expected: Option<&TypeName>,
     context: &Context<'_>,
-    locals: &mut HashMap<String, TypeName>,
+    locals: &mut BTreeMap<String, TypeName>,
 ) {
     let Expr::Case { subject, branches, .. } = expression else { return };
     normalize_expression(subject, None, context, locals);
@@ -426,7 +426,7 @@ fn normalize_arguments(
     (callee, generic_arguments): (&str, &[TypeName]),
     arguments: &mut [Argument],
     context: &Context<'_>,
-    locals: &mut HashMap<String, TypeName>,
+    locals: &mut BTreeMap<String, TypeName>,
 ) {
     let Some(parameters) =
         context.known.call_parameters(callee, generic_arguments, arguments, locals)

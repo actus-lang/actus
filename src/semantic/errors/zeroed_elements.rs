@@ -7,6 +7,8 @@ pub enum ZeroedPart {
     View,
     /// REQ-STD-0021: a box would be an owner without a block.
     Box,
+    /// REQ-OWN-0099: an arena would have no storage.
+    Arena,
 }
 
 /// An array constructor whose zeroed elements, of the type `element`, hold `part`.

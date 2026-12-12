@@ -4,7 +4,7 @@
 //! number of verbs, with a type that holds its own type parameter makes one
 //! more instance with each of them.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::ast::{DeclarationIdentity, TypeName};
 use crate::lexer::SourceSpan;
@@ -37,7 +37,7 @@ impl ProgramFacts<'_> {
     /// other program come to an end.
     pub(super) fn reject_endless_instances(&self) -> Result<(), SemanticError> {
         let gifts = self.gifts();
-        let mut given: HashMap<Parameter, Vec<Parameter>> = HashMap::new();
+        let mut given: BTreeMap<Parameter, Vec<Parameter>> = BTreeMap::new();
         for gift in &gifts {
             given.entry(gift.from).or_default().push(gift.to);
         }
@@ -61,7 +61,7 @@ impl ProgramFacts<'_> {
     /// the order they are reached.
     fn gifts(&self) -> Vec<Gift> {
         let mut gifts = Vec::new();
-        let mut reached = HashSet::new();
+        let mut reached = BTreeSet::new();
         let mut open = self.plain_bodies().collect::<Vec<_>>();
         while let Some(place) = open.pop() {
             for call in &self.body(place).calls {
@@ -99,8 +99,8 @@ impl ProgramFacts<'_> {
 }
 
 /// Whether what `gift` gives is given on until it is given to `gift` again.
-fn comes_back(gift: &Gift, given: &HashMap<Parameter, Vec<Parameter>>) -> bool {
-    let mut reached = HashSet::new();
+fn comes_back(gift: &Gift, given: &BTreeMap<Parameter, Vec<Parameter>>) -> bool {
+    let mut reached = BTreeSet::new();
     let mut open = vec![gift.to];
     while let Some(parameter) = open.pop() {
         if parameter == gift.from {

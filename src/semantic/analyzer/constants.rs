@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 
 use crate::ast::{ConstantDecl, DeclarationId, Expr, Program, TopLevelDecl};
 
@@ -118,7 +118,7 @@ impl Analyzer {
     /// other constants is not part of it.
     fn constant_in_cycle(&self, name: &str) -> bool {
         let mut pending = vec![name.to_owned()];
-        let mut visited = HashSet::new();
+        let mut visited = BTreeSet::new();
         while let Some(current) = pending.pop() {
             let Some(initializer) = self.constant_initializers.get(&current) else { continue };
             for dependency in constant_dependencies(initializer, &self.constants) {
@@ -136,7 +136,7 @@ impl Analyzer {
 
 fn is_compile_time_expression(
     expression: &Expr,
-    constants: &std::collections::HashMap<String, crate::ast::TypeName>,
+    constants: &std::collections::BTreeMap<String, crate::ast::TypeName>,
 ) -> bool {
     match expression {
         Expr::BoolLiteral { .. } | Expr::Integer { .. } | Expr::FloatLiteral { .. } => true,
@@ -173,17 +173,17 @@ fn declared_name(constant: &ConstantDecl) -> &str {
 
 fn constant_dependencies(
     expression: &Expr,
-    constants: &std::collections::HashMap<String, crate::ast::TypeName>,
-) -> HashSet<String> {
-    let mut dependencies = HashSet::new();
+    constants: &std::collections::BTreeMap<String, crate::ast::TypeName>,
+) -> BTreeSet<String> {
+    let mut dependencies = BTreeSet::new();
     collect_dependencies(expression, constants, &mut dependencies);
     dependencies
 }
 
 fn collect_dependencies(
     expression: &Expr,
-    constants: &std::collections::HashMap<String, crate::ast::TypeName>,
-    dependencies: &mut HashSet<String>,
+    constants: &std::collections::BTreeMap<String, crate::ast::TypeName>,
+    dependencies: &mut BTreeSet<String>,
 ) {
     match expression {
         Expr::Identifier { name, .. } => {

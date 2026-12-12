@@ -14,6 +14,7 @@ impl Analyzer {
         value: &Expr,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
+        let mark = self.next_borrow_id;
         let struct_name = self.validate_assignment_target(object, field, span)?;
         if self.pack_field(&struct_name, field).is_some() {
             return self.validate_pack_field_assignment(&struct_name, field, value, span);
@@ -22,7 +23,8 @@ impl Analyzer {
         let part =
             self.validate_struct_field_assignment(object, &struct_name, field, value, span)?;
         self.record_field_arena_provenance(object, field, value, span)?;
-        self.record_place_views((object, Some(field)), &part, value)
+        self.replace_field_arena((object, field), value, span)?;
+        self.record_place_views((object, Some(field)), &part, (value, mark))
     }
 
     fn validate_assignment_target(
@@ -41,13 +43,17 @@ impl Analyzer {
         let binding_index = self.binding(name, object_span)?;
         self.validate_assignment_owner(binding_index, name, field, span)?;
         self.reject_write_to_pending_place(object, field, span)?;
-        // A field that was moved out may be given a value again (ADR-0125).
-        if !self.assignment_restores_field(binding_index, object, field) {
+        // A field that was moved out may be given a value again (ADR-0125): the path to it is
+        // not read.
+        let restores = self.assignment_restores_field(binding_index, object, field);
+        if !restores {
             self.ensure_mutable(binding_index, name, object_span)?;
         }
         if !matches!(object, Expr::Identifier { .. }) {
             self.validate_mutable_field_path(object, span)?;
-            self.visit_expression(object)?;
+            if !restores {
+                self.visit_expression(object)?;
+            }
         }
         let Some(struct_name) =
             self.place_struct_type(object).or_else(|| self.place_pack_type(object))
@@ -192,6 +198,9 @@ impl Analyzer {
         Ok(())
     }
 
+    /// Records the arena that the field `object.field` holds after the assignment of `value`: an
+    /// arena, or one that a holder brings. A placed value is copied into the field.
+    /// REQ-OWN-0103
     fn record_field_arena_provenance(
         &mut self,
         object: &Expr,
@@ -203,9 +212,12 @@ impl Analyzer {
         let binding_index = self.binding(name, object_span)?;
         self.validate_holder_field_assignment(object, field, value, span)?;
         self.reject_local_arena_in_parameter_place(object, &format!(".{field}"), value, span)?;
-        self.validate_arena_provenance_target(binding_index, name, value, span)?;
+        // A placed value is copied into the field.
+        let arenas = self.held_arena_provenances(value);
+        if !arenas.is_empty() {
+            self.validate_arena_provenance_target(binding_index, name, value, span)?;
+        }
         self.field_arena_provenance.remove(&(binding_index, field.to_owned()));
-        let arenas = self.arena_provenances(value);
         if arenas.len() > 1 {
             return Err(SemanticError {
                 kind: SemanticErrorKind::CrossArenaReference { name: field.to_owned() },

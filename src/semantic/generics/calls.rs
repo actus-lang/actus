@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use crate::ast::{Argument, Expr, GenericParam, GenericParamKind, Role, TypeIdentity, TypeName};
 use crate::lexer::SourceSpan;
@@ -67,7 +67,7 @@ impl Analyzer {
         &mut self,
         name: &str,
         signature: &VerbSignature,
-        bindings: &HashMap<String, TypeName>,
+        bindings: &BTreeMap<String, TypeName>,
         span: SourceSpan,
     ) {
         let arguments = signature
@@ -107,8 +107,8 @@ impl Analyzer {
         signature: &VerbSignature,
         arguments: &[Argument],
         expected: Option<&TypeName>,
-    ) -> HashMap<String, TypeName> {
-        let mut bindings = HashMap::new();
+    ) -> BTreeMap<String, TypeName> {
+        let mut bindings = BTreeMap::new();
         for (position, argument) in arguments.iter().enumerate() {
             let Some((_, role, parameter_type)) = signature.parameter_of(position, argument) else {
                 continue;
@@ -173,7 +173,7 @@ impl Analyzer {
     fn validate_inferred_arguments(
         &self,
         parameters: &[GenericParam],
-        bindings: &HashMap<String, TypeName>,
+        bindings: &BTreeMap<String, TypeName>,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
         for parameter in parameters {
@@ -221,7 +221,7 @@ impl Analyzer {
         &self,
         name: &str,
         signature: &VerbSignature,
-        bindings: HashMap<String, TypeName>,
+        bindings: BTreeMap<String, TypeName>,
         span: SourceSpan,
     ) -> Result<VerbSignature, SemanticError> {
         for parameter in &signature.generic_parameters {
@@ -264,7 +264,7 @@ impl Analyzer {
 }
 
 /// What the type arguments `written` give the type parameters of `signature`.
-fn written_bindings(signature: &VerbSignature, written: &[TypeName]) -> HashMap<String, TypeName> {
+fn written_bindings(signature: &VerbSignature, written: &[TypeName]) -> BTreeMap<String, TypeName> {
     let parameters = signature.generic_parameters.iter().zip(written);
     parameters.map(|(parameter, written)| (parameter.name.clone(), written.clone())).collect()
 }
@@ -273,7 +273,7 @@ fn unify_generic_type(
     pattern: &TypeName,
     concrete: &TypeName,
     parameters: &[GenericParam],
-    bindings: &mut HashMap<String, TypeName>,
+    bindings: &mut BTreeMap<String, TypeName>,
 ) {
     if parameters.iter().any(|parameter| parameter.name == pattern.name) {
         bindings.entry(pattern.name.clone()).or_insert_with(|| concrete.clone());
@@ -290,7 +290,7 @@ fn unify_generic_type(
 /// `type_name` with the type that each parameter is bound to in its place, in the role that
 /// `type_name` writes: `Option[abs T]` is `Option[abs Buffer]`.
 /// REQ-TYPE-0042
-fn substitute_type(type_name: &TypeName, bindings: &HashMap<String, TypeName>) -> TypeName {
+fn substitute_type(type_name: &TypeName, bindings: &BTreeMap<String, TypeName>) -> TypeName {
     if let Some(concrete) = bindings.get(&type_name.name) {
         let role = type_name.reference_role.clone().or_else(|| concrete.reference_role.clone());
         return TypeName { reference_role: role, ..concrete.clone() };

@@ -1,6 +1,6 @@
 //! The units that a program needs, and the declarations of them that its imports bring.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap};
 
 use crate::ast::{Program, TopLevelDecl};
 
@@ -18,12 +18,12 @@ pub(super) fn collect_root_imports(
     importer_module_path: Option<&str>,
     resolver: &ModuleResolver,
     overlays: &HashMap<std::path::PathBuf, String>,
-    imported_paths: &mut HashSet<String>,
+    imported_paths: &mut BTreeSet<String>,
     units: &mut Vec<ModuleUnit>,
     local_declarations: &mut Vec<TopLevelDecl>,
     caller_declarations: &mut Vec<TopLevelDecl>,
-    appended_symbols: &mut HashSet<(String, String, String, Option<String>)>,
-    friend_modules: &HashSet<String>,
+    appended_symbols: &mut BTreeSet<(String, String, String, Option<String>)>,
+    friend_modules: &BTreeSet<String>,
 ) -> Result<(), ModuleError> {
     for declaration in &program.declarations {
         let TopLevelDecl::Import(import) = declaration else {
@@ -72,14 +72,14 @@ fn collect_unit(
     importer: &Program,
     resolver: &ModuleResolver,
     overlays: &HashMap<std::path::PathBuf, String>,
-    imported_paths: &mut HashSet<String>,
+    imported_paths: &mut BTreeSet<String>,
     units: &mut Vec<ModuleUnit>,
     caller_declarations: &mut Vec<TopLevelDecl>,
-    appended_symbols: &mut HashSet<(String, String, String, Option<String>)>,
+    appended_symbols: &mut BTreeSet<(String, String, String, Option<String>)>,
     namespace: Option<&str>,
     open_import: bool,
     selected: &[String],
-    friend_modules: &HashSet<String>,
+    friend_modules: &BTreeSet<String>,
 ) -> Result<(), ModuleError> {
     let unit = load_unit(
         module_path,
@@ -106,7 +106,7 @@ fn collect_unit(
     Ok(())
 }
 
-pub(super) fn is_friend(module_path: &str, friend_modules: &HashSet<String>) -> bool {
+pub(super) fn is_friend(module_path: &str, friend_modules: &BTreeSet<String>) -> bool {
     friend_modules
         .iter()
         .any(|friend| module_path == friend || module_path.starts_with(&format!("{friend}::")))
@@ -124,12 +124,12 @@ fn load_unit(
     importer: &Program,
     resolver: &ModuleResolver,
     overlays: &HashMap<std::path::PathBuf, String>,
-    imported_paths: &mut HashSet<String>,
+    imported_paths: &mut BTreeSet<String>,
     units: &mut Vec<ModuleUnit>,
     caller_declarations: &mut Vec<TopLevelDecl>,
-    appended_symbols: &mut HashSet<(String, String, String, Option<String>)>,
+    appended_symbols: &mut BTreeSet<(String, String, String, Option<String>)>,
     namespace: Option<&str>,
-    friend_modules: &HashSet<String>,
+    friend_modules: &BTreeSet<String>,
 ) -> Result<ModuleUnit, ModuleError> {
     let unit = super::super::unit::load_module_unit_with_overlays(resolver, module_path, overlays)?;
     let friend = is_friend(module_path, friend_modules);
@@ -159,7 +159,7 @@ fn append_unit_declarations(
     unit: &ModuleUnit,
     module_path: &str,
     caller_declarations: &mut Vec<TopLevelDecl>,
-    appended_symbols: &mut HashSet<(String, String, String, Option<String>)>,
+    appended_symbols: &mut BTreeSet<(String, String, String, Option<String>)>,
     namespace: Option<&str>,
     friend: bool,
     open_import: bool,
@@ -193,7 +193,7 @@ fn append_friend_unit_declarations(
     unit: &ModuleUnit,
     module_path: &str,
     caller_declarations: &mut Vec<TopLevelDecl>,
-    appended_symbols: &mut HashSet<(String, String, String, Option<String>)>,
+    appended_symbols: &mut BTreeSet<(String, String, String, Option<String>)>,
     namespace: Option<&str>,
     open_import: bool,
     selected: &[String],
@@ -236,7 +236,7 @@ fn append_public_unit_declarations(
     unit: &ModuleUnit,
     module_path: &str,
     caller_declarations: &mut Vec<TopLevelDecl>,
-    appended_symbols: &mut HashSet<(String, String, String, Option<String>)>,
+    appended_symbols: &mut BTreeSet<(String, String, String, Option<String>)>,
     namespace: Option<&str>,
     open_import: bool,
     selected: &[String],
@@ -267,11 +267,11 @@ fn collect_imported_units(
     unit: &ModuleUnit,
     resolver: &ModuleResolver,
     overlays: &HashMap<std::path::PathBuf, String>,
-    imported_paths: &mut HashSet<String>,
+    imported_paths: &mut BTreeSet<String>,
     units: &mut Vec<ModuleUnit>,
     caller_declarations: &mut Vec<TopLevelDecl>,
-    appended_symbols: &mut HashSet<(String, String, String, Option<String>)>,
-    friend_modules: &HashSet<String>,
+    appended_symbols: &mut BTreeSet<(String, String, String, Option<String>)>,
+    friend_modules: &BTreeSet<String>,
 ) -> Result<(), ModuleError> {
     for declaration in &unit.implementation().declarations {
         let TopLevelDecl::Import(import) = declaration else { continue };

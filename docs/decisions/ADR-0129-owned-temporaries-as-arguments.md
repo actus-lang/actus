@@ -95,3 +95,19 @@ does not already show, and scalars are already accepted the other way.
 
 Rejected. A view or an element read out of an owner is not owned by the
 argument, so moving it would break ADR-0021 and ADR-0124.
+
+## 2026-12-11: a fresh value may be observed
+
+Bug: `area(of: abs Row { w: 2, h: 3, })` and `area(of: abs row())` were E1016. A
+fresh value is a participant like any other: the call that observes it is the
+only place that knows it. It is Active while the verb observes it, nothing moves,
+and it ends when the action ends, like the value of a call that a field is read
+from (REQ-CLEAN-0040).
+
+- [REQ-OWN-0105] A fresh owned value may take part as `abs`, with its role
+  written. The verb that writes the call owns it, and it is released after the
+  call, the last of several first.
+- A call that gives a view, or a value that holds one, observes no fresh value:
+  what it gives would outlive the value. It stays E1016.
+
+A new buffer, `Buffer[4]`, is observed the same way.

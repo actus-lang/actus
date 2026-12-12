@@ -1,6 +1,9 @@
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 
-use crate::ast::{Effect, Param, PerformDecl, RoleDecl, RoleMethod, TopLevelDecl, TypeName};
+use crate::ast::{
+    DeclarationIdentity, Effect, Param, PerformDecl, RoleDecl, RoleMethod, TopLevelDecl, TypeName,
+    primitive_type,
+};
 use crate::lexer::SourceSpan;
 
 use super::analyzer::{Analyzer, type_contains_float};
@@ -25,7 +28,8 @@ impl Analyzer {
     }
 
     pub(super) fn validate_role_declarations(&mut self) -> Result<(), SemanticError> {
-        let roles = self.role_types.values().cloned().collect::<Vec<_>>();
+        let mut roles = self.role_types.values().cloned().collect::<Vec<_>>();
+        roles.sort_by_key(|role| role.span.start);
         for role in &roles {
             self.validate_role_methods(role)?;
         }
@@ -33,7 +37,7 @@ impl Analyzer {
     }
 
     fn validate_role_methods(&mut self, role: &RoleDecl) -> Result<(), SemanticError> {
-        let mut names = HashSet::new();
+        let mut names = BTreeSet::new();
         for method in &role.methods {
             if !names.insert(method.name.clone()) {
                 return Err(role_error(
@@ -192,7 +196,7 @@ impl Analyzer {
         role: &RoleDecl,
         perform: &PerformDecl,
     ) -> Result<(), SemanticError> {
-        let mut methods = HashSet::new();
+        let mut methods = BTreeSet::new();
         self.validate_unique_performance_methods(perform, &mut methods)?;
         for required in &role.methods {
             let Some(implementation) =
@@ -345,7 +349,7 @@ impl Analyzer {
     fn validate_unique_performance_methods(
         &self,
         perform: &PerformDecl,
-        names: &mut HashSet<String>,
+        names: &mut BTreeSet<String>,
     ) -> Result<(), SemanticError> {
         for method in &perform.methods {
             if !names.insert(method.name.clone()) {
@@ -370,11 +374,20 @@ impl Analyzer {
     }
 
     /// REQ-CLEAN-0007: registers the cleanup contract of a type. REQ-CLEAN-0008: the contract is
-    /// `verb drop(ins self: T)` and nothing else.
+    /// `verb drop(ins self: T)` and nothing else. REQ-CLEAN-0094, REQ-STD-0025: the language says
+    /// how a value of one of its types ends.
     fn validate_drop_performance(&mut self, perform: &PerformDecl) -> Result<(), SemanticError> {
         if let Some(contents) = perform.target.boxed_contents() {
             let contents = contents.to_string();
             let kind = SemanticErrorKind::Boxed(BoxedFormError::DropContract { contents });
+            return Err(role_error(kind, perform.target.span));
+        }
+        if matches!(perform.target.resolved_identity(), Some(DeclarationIdentity::Builtin { .. }))
+            || primitive_type(&perform.target.name).is_some()
+        {
+            let type_name = perform.target.to_string();
+            let kind =
+                SemanticErrorKind::RoleMethod(RoleMethodError::LanguageDropContract { type_name });
             return Err(role_error(kind, perform.target.span));
         }
         let Some(method) = perform.methods.iter().find(|method| method.name == "drop") else {

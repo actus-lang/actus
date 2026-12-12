@@ -17,6 +17,7 @@ impl Analyzer {
         value: &Expr,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
+        let mark = self.next_borrow_id;
         self.validate_index_assignment_owner(target)?;
         self.reject_write_to_pending_place(target, "", span)?;
         self.visit_expression(target)?;
@@ -29,8 +30,9 @@ impl Analyzer {
         self.visit_expression_with_expected(value, Some(&element))?;
         self.validate_index_value(target, index, value)?;
         self.reject_local_arena_in_parameter_place(target, "[..]", value, span)?;
+        self.replace_element_arena(target, &element, value, span)?;
         self.reject_move_out_of_view(value, super::super::validation::expression_span(value))?;
-        self.record_place_views((target, None), &element, value)?;
+        self.record_place_views((target, None), &element, (value, mark))?;
         // A struct, enum or resource stored in an element moves (ADR-0124).
         if self.argument_moves_source(value, &element) {
             self.consume_owned_source(

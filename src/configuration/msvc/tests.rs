@@ -1,7 +1,7 @@
 //! Unit tests of the Windows library discovery. They use temporary directory
 //! trees and a fixed probe, so they run on every host (ADR-0138).
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -65,7 +65,7 @@ impl Drop for Tree {
 
 #[derive(Default)]
 struct FixedProbe {
-    variables: HashMap<String, String>,
+    variables: BTreeMap<String, String>,
     installation: Option<PathBuf>,
     kits_root: Option<PathBuf>,
 }

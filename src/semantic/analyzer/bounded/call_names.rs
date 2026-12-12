@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::ast::{Program, TopLevelDecl};
 use crate::lexer::SourceSpan;
@@ -26,11 +26,11 @@ pub(super) struct CallNames {
     pub(super) self_verbs: BTreeSet<String>,
     /// Verbs whose first parameter is `self` that are also role methods: the
     /// name of the verb to the `Role::name` of each role method.
-    collisions: HashMap<String, Vec<String>>,
+    collisions: BTreeMap<String, Vec<String>>,
     /// What each call `name(self: ROLE x, ...)` resolved to, by the body that
     /// makes it, its span and its name (REQ-TYPE-0012, REQ-TYPE-0041); empty
     /// before types are resolved.
-    resolved: HashMap<(VerbBody, usize, usize, String), ResolvedTarget>,
+    resolved: BTreeMap<(VerbBody, usize, usize, String), ResolvedTarget>,
     notes: RefCell<Vec<CollisionNote>>,
 }
 
@@ -49,7 +49,7 @@ impl CallNames {
     /// take the verb or the role method.
     pub(super) fn new(program: &Program) -> Self {
         let mut self_verbs = BTreeSet::new();
-        let mut collisions = HashMap::new();
+        let mut collisions = BTreeMap::new();
         for name in self_verb_names(program) {
             let owners = role_method_owners(program, &name);
             if owners.is_empty() {
@@ -58,7 +58,7 @@ impl CallNames {
                 collisions.insert(name, owners);
             }
         }
-        Self { self_verbs, collisions, resolved: HashMap::new(), notes: RefCell::new(Vec::new()) }
+        Self { self_verbs, collisions, resolved: BTreeMap::new(), notes: RefCell::new(Vec::new()) }
     }
 
     /// REQ-EFF-0004: the names once types are resolved, with the target that

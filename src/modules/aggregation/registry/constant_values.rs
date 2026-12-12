@@ -5,7 +5,7 @@
 //! the value of the constant into the position, once, in the scope that
 //! declares it.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use crate::ast::{
     ConstantDecl, DeclarationId, DeclarationIdentity, Expr, PackField, Program, TopLevelDecl,
@@ -67,7 +67,7 @@ impl DeclarationRegistry {
             TopLevelDecl::Constant(constant) => Some((constant.identity?, constant.name.clone())),
             _ => None,
         });
-        let mut held = HashMap::new();
+        let mut held = BTreeMap::new();
         copies.for_each(|(identity, name)| {
             held.entry(identity).or_insert(name);
         });
@@ -102,7 +102,7 @@ impl DeclarationRegistry {
         &self,
         module_path: &str,
         expression: &mut Expr,
-        held: &mut HashMap<DeclarationId, String>,
+        held: &mut BTreeMap<DeclarationId, String>,
         missing: &mut Vec<DeclarationId>,
     ) {
         match expression {

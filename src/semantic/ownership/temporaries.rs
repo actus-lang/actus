@@ -52,6 +52,12 @@ impl Analyzer {
         self.record_temporary(operand, (span, span), None);
     }
 
+    /// Records the release of `value`, which nothing holds, after the expression at `span`.
+    /// REQ-CLEAN-0040
+    pub(in crate::semantic) fn release_after(&mut self, value: &Expr, span: SourceSpan) {
+        self.record_temporary(value, (expression_span(value), span), None);
+    }
+
     /// Takes back the release that `release_discarded_value` recorded for
     /// `expression` when it turns out to be the value of its block: the tail
     /// of an `if` branch or a `case` arm, which its receiver owns.
@@ -266,6 +272,25 @@ impl Analyzer {
             .collect::<Vec<_>>();
         ended.sort_unstable();
         for borrow_id in ended {
+            self.temporary_view_borrows.remove(&borrow_id);
+            self.release_temporary_borrow(borrow_id, span);
+        }
+    }
+
+    /// Ends the views of the binding `index` that the value which an assignment gives it took since
+    /// `mark`: no part of the value that it replaces has the type of a view in the new one
+    /// (REQ-VIEW-0114), so they observe nothing that is left.
+    /// REQ-VIEW-0114
+    pub(in crate::semantic) fn end_views_of_replaced(
+        &mut self,
+        index: usize,
+        mark: usize,
+        span: SourceSpan,
+    ) {
+        let owners = &self.borrow_owner_indices;
+        let of_index = |id: &usize| *id >= mark && owners.get(id) == Some(&index);
+        let ended = self.temporary_view_borrows.iter().copied().filter(of_index);
+        for borrow_id in ended.collect::<Vec<_>>() {
             self.temporary_view_borrows.remove(&borrow_id);
             self.release_temporary_borrow(borrow_id, span);
         }

@@ -48,6 +48,16 @@ impl Analyzer {
         self.model.bindings[index].origin == BindingOrigin::Analysis
     }
 
+    /// The binding `index` as a message names it: its name, or for a binding that the analysis
+    /// made, what the program wrote in its place.
+    /// REQ-DIAG-0030
+    pub(in crate::semantic) fn written_name(&self, index: usize) -> String {
+        match self.written_names.get(&index) {
+            Some(written) => written.clone(),
+            None => self.model.bindings[index].name.clone(),
+        }
+    }
+
     /// REQ-TYPE-0023: resolving a name is a mention of the binding, which counts as its use.
     pub(super) fn binding(&self, name: &str, span: SourceSpan) -> Result<usize, SemanticError> {
         let index = self
@@ -66,7 +76,7 @@ impl Analyzer {
     pub(super) fn enter_scope(&mut self, span: SourceSpan) {
         self.scopes.push(ScopeFrame {
             span,
-            bindings: std::collections::HashMap::new(),
+            bindings: std::collections::BTreeMap::new(),
             borrow_ids: Vec::new(),
             declaration_indices: Vec::new(),
             payload_cleanup: Vec::new(),
@@ -82,7 +92,7 @@ impl Analyzer {
     /// REQ-OWN-0085: a binding declared in the branch ends here, and so does every view it holds.
     pub(super) fn leave_branch_scope(&mut self, tail: Option<&Expr>) {
         if let Some(tail) = tail {
-            let mut names = std::collections::HashSet::new();
+            let mut names = std::collections::BTreeSet::new();
             super::written_names::expression_names(tail, &mut names);
             let frame = self.scopes.last().expect("branch scope cannot be empty");
             if names.iter().any(|name| frame.bindings.contains_key(name)) {

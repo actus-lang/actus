@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::ast::{Program, TopLevelDecl};
 use crate::lexer::SourceSpan;
@@ -9,7 +9,7 @@ use super::call_edges::{CallContext, block_calls, role_key};
 use super::call_names::CallNames;
 use crate::semantic::program_facts::{declaration_key, identity_key};
 
-pub(super) type CallGraph = HashMap<String, Vec<(String, SourceSpan)>>;
+pub(super) type CallGraph = BTreeMap<String, Vec<(String, SourceSpan)>>;
 
 /// Whether the performance node `perform::Role::RoleKey::TargetKey::method` implements
 /// `target`, which is `method` or `Role::method` (text after `@method::`).
@@ -139,7 +139,7 @@ impl Analyzer {
                 &graph,
                 &external_claims,
                 &imported_claims,
-                &mut HashSet::new(),
+                &mut BTreeSet::new(),
             )?;
         }
         Ok(())
@@ -165,7 +165,7 @@ impl Analyzer {
         let performance_nodes =
             graph.keys().filter(|name| name.starts_with("perform::")).cloned().collect::<Vec<_>>();
         for root in stack_limit_roots(program) {
-            visit_dynamic_targets(&root, &graph, &performance_nodes, &mut HashSet::new())?;
+            visit_dynamic_targets(&root, &graph, &performance_nodes, &mut BTreeSet::new())?;
         }
         Ok(())
     }
@@ -218,9 +218,9 @@ fn validate_recursion_from(
     error: fn(SourceSpan) -> SemanticError,
 ) -> Result<(), SemanticError> {
     let graph = call_graph(program, names);
-    let mut finished = HashSet::new();
+    let mut finished = BTreeSet::new();
     for root in contract_roots(program, declares) {
-        visit_graph(&root, &graph, (&mut HashSet::new(), &mut finished), error)?;
+        visit_graph(&root, &graph, (&mut BTreeSet::new(), &mut finished), error)?;
     }
     Ok(())
 }
@@ -237,9 +237,9 @@ fn needs_resolved_types(program: &Program, names: &CallNames) -> bool {
             .any(|(callee, _)| callee.starts_with("perform::"))
 }
 
-fn external_stack_claims(program: &Program) -> (HashMap<String, bool>, HashMap<String, bool>) {
-    let mut native = HashMap::new();
-    let mut imported = HashMap::new();
+fn external_stack_claims(program: &Program) -> (BTreeMap<String, bool>, BTreeMap<String, bool>) {
+    let mut native = BTreeMap::new();
+    let mut imported = BTreeMap::new();
     for declaration in &program.declarations {
         let TopLevelDecl::ExternalVerb(verb) = declaration else { continue };
         if verb.unsafe_boundary {
@@ -254,9 +254,9 @@ fn external_stack_claims(program: &Program) -> (HashMap<String, bool>, HashMap<S
 fn visit_native_claims(
     name: &str,
     graph: &CallGraph,
-    external_claims: &HashMap<String, bool>,
-    imported_claims: &HashMap<String, bool>,
-    visited: &mut HashSet<String>,
+    external_claims: &BTreeMap<String, bool>,
+    imported_claims: &BTreeMap<String, bool>,
+    visited: &mut BTreeSet<String>,
 ) -> Result<(), SemanticError> {
     if !visited.insert(name.to_owned()) {
         return Ok(());
@@ -286,7 +286,7 @@ pub(super) fn call_graph(program: &Program, names: &CallNames) -> CallGraph {
 }
 
 pub(super) fn unresolved_call_graph(program: &Program, names: &CallNames) -> CallGraph {
-    let mut graph = HashMap::new();
+    let mut graph = BTreeMap::new();
     for declaration in &program.declarations {
         match declaration {
             TopLevelDecl::Verb(verb) => {
@@ -361,7 +361,7 @@ fn visit_dynamic_targets(
     name: &str,
     graph: &CallGraph,
     performance_nodes: &[String],
-    visited: &mut HashSet<String>,
+    visited: &mut BTreeSet<String>,
 ) -> Result<(), SemanticError> {
     if !visited.insert(name.to_owned()) {
         return Ok(());
@@ -408,7 +408,7 @@ fn node_prefix(node: &str) -> &str {
 fn visit_graph(
     name: &str,
     graph: &CallGraph,
-    (active, finished): (&mut HashSet<String>, &mut HashSet<String>),
+    (active, finished): (&mut BTreeSet<String>, &mut BTreeSet<String>),
     recursion_error: fn(SourceSpan) -> SemanticError,
 ) -> Result<(), SemanticError> {
     if finished.contains(name) {

@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::ops::Deref;
 
 use crate::ast::{
@@ -13,7 +13,7 @@ use crate::lexer::SourceSpan;
 /// first.
 #[derive(Clone)]
 struct Inlining {
-    values: HashMap<String, Expr>,
+    values: BTreeMap<String, Expr>,
     expanding: RefCell<Vec<String>>,
 }
 
@@ -32,9 +32,9 @@ impl Inlining {
 }
 
 impl Deref for Inlining {
-    type Target = HashMap<String, Expr>;
+    type Target = BTreeMap<String, Expr>;
 
-    fn deref(&self) -> &HashMap<String, Expr> {
+    fn deref(&self) -> &BTreeMap<String, Expr> {
         &self.values
     }
 }
@@ -54,7 +54,7 @@ pub(super) fn inline_constants(program: &mut Program) {
             }
             _ => None,
         })
-        .collect::<HashMap<_, _>>();
+        .collect::<BTreeMap<_, _>>();
     let constants = Inlining { values: constants, expanding: RefCell::default() };
     for declaration in &mut program.declarations {
         inline_declaration_types(declaration, &constants);
@@ -172,7 +172,7 @@ fn inline_pack_storage(storage: &mut PackStorage, constants: &Inlining) {
 
 fn evaluate_constant_name(
     name: &str,
-    constants: &HashMap<String, Expr>,
+    constants: &BTreeMap<String, Expr>,
     path: &mut Vec<String>,
 ) -> Option<i128> {
     if path.iter().any(|entry| entry == name) {

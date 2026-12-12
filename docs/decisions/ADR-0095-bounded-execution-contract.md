@@ -173,3 +173,33 @@ a verb that called another one there kept a budget that it did not have.
 - [REQ-EFF-0007] The budget of `meta bounded` finds a call, an allocation and a
   loop wherever it stands in a statement: in an operand, an argument, an index, a
   length, an arm or the header of a loop.
+
+## 2026-12-11: what is not known is not zero
+
+A loop whose count only a run tells was counted as no turn at all: the calls and
+the allocations of its body were dropped from the budget. The count of a loop
+over an array of arrays was the one of the inner array, a bound that constants
+compute (`0..(2 + 2)`) had no value, and an array that is made was a call.
+
+- [REQ-EFF-0009] A loop costs what its body costs, times its turns. Where only a
+  run tells how many turns there are, what one turn costs has no limit, and what
+  it does not cost stays zero. Literals and constants tell the bounds of a
+  range, and the type of an array tells its elements.
+- [REQ-EFF-0010] A value that the language itself makes, of an enum, an array or
+  an arena, is not a call.
+
+## 2026-12-11: a limit that a callee does not declare is not known
+
+A called verb that declared `meta bounded` without `max_calls` or
+`max_call_depth` was counted as one that makes no call and has no depth. The
+budget of the caller then held a number that nothing proved. The callee is a
+participant in the caller's action, and what the caller knows of the callee's
+action is the contract that the callee declares.
+
+- [REQ-EFF-0011] The calls and the depth of a call are those that the contract
+  of its callee declares: of a verb, of the role method that it takes, of a
+  generic verb, in any module. A dimension that the contract does not declare is
+  not known, so a `meta bounded` limit of that dimension in the caller is
+  `E1130`, and the message names the callee and the dimension that it should
+  declare. A call of an intrinsic costs one call of depth one, and what the
+  language makes itself is no call (REQ-EFF-0010).

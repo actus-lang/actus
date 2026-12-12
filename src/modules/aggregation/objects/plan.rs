@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 
 use crate::ast::{PerformDecl, Program, TopLevelDecl};
 
@@ -33,7 +33,7 @@ impl ModuleObjectPlan {
     /// REQ-MOD-0028
     pub(crate) fn with_every_type(&self, program: &Program) -> Program {
         let mut declarations = program.declarations.clone();
-        let mut known = declarations.iter().filter_map(type_key).collect::<HashSet<_>>();
+        let mut known = declarations.iter().filter_map(type_key).collect::<BTreeSet<_>>();
         for declaration in self.units.iter().flat_map(|unit| &unit.program.declarations) {
             if type_key(declaration).is_some_and(|key| known.insert(key)) {
                 declarations.push(declaration.clone());
@@ -80,7 +80,7 @@ fn module_is_reachable_from_friend_scope(
 ) -> bool {
     let target = module.identity().module_path();
     let mut pending = compilation.friend_modules().iter().cloned().collect::<Vec<_>>();
-    let mut visited = HashSet::new();
+    let mut visited = BTreeSet::new();
     while let Some(current) = pending.pop() {
         if !visited.insert(current.clone()) {
             continue;
@@ -133,7 +133,7 @@ fn implementation_declarations(
         .cloned()
         .collect::<Vec<_>>();
     let mut declaration_identities =
-        local_declarations.iter().filter_map(declaration_key).collect::<HashSet<_>>();
+        local_declarations.iter().filter_map(declaration_key).collect::<BTreeSet<_>>();
     append_imported_declarations(
         module,
         compilation,
@@ -164,7 +164,7 @@ fn implementation_declarations(
 fn append_friend_import_aliases(
     module: &super::super::unit::ModuleUnit,
     compilation: &ModuleCompilationPlan,
-    declaration_identities: &mut HashSet<(String, String)>,
+    declaration_identities: &mut BTreeSet<(String, String)>,
     declarations: &mut Vec<TopLevelDecl>,
 ) {
     let local = module
@@ -207,7 +207,7 @@ fn append_friend_import_aliases(
 
 fn append_shared_internal_declarations(
     compilation: &ModuleCompilationPlan,
-    declaration_identities: &mut HashSet<(String, String)>,
+    declaration_identities: &mut BTreeSet<(String, String)>,
     declarations: &mut Vec<TopLevelDecl>,
 ) {
     if compilation.friend_modules().is_empty() {
@@ -240,7 +240,7 @@ fn append_shared_internal_declarations(
 fn append_imported_declarations(
     module: &super::super::unit::ModuleUnit,
     compilation: &ModuleCompilationPlan,
-    declaration_identities: &mut HashSet<(String, String)>,
+    declaration_identities: &mut BTreeSet<(String, String)>,
     declarations: &mut Vec<TopLevelDecl>,
 ) {
     let own = module.identity().module_path();
@@ -259,7 +259,7 @@ fn append_imported_declarations(
         );
         pending.push(dependency);
     }
-    let mut visited = HashSet::new();
+    let mut visited = BTreeSet::new();
     while let Some(dependency) = pending.pop() {
         let path = dependency.identity().module_path();
         if path == own || !visited.insert(path) {
@@ -286,7 +286,7 @@ fn append_dependency_declarations(
     namespace: Option<&str>,
     open_import: bool,
     selected: &[String],
-    declaration_identities: &mut HashSet<(String, String)>,
+    declaration_identities: &mut BTreeSet<(String, String)>,
     declarations: &mut Vec<TopLevelDecl>,
 ) {
     let module_path = module.identity().module_path();
@@ -322,7 +322,7 @@ fn append_dependency_declaration(
     open_import: bool,
     selected: &[String],
     friend: bool,
-    declaration_identities: &mut HashSet<(String, String)>,
+    declaration_identities: &mut BTreeSet<(String, String)>,
     declarations: &mut Vec<TopLevelDecl>,
 ) {
     if !selected.is_empty()
@@ -357,7 +357,7 @@ fn append_dependency_declaration(
 
 fn append_declaration_if_new(
     declaration: TopLevelDecl,
-    declaration_identities: &mut HashSet<(String, String)>,
+    declaration_identities: &mut BTreeSet<(String, String)>,
     declarations: &mut Vec<TopLevelDecl>,
 ) {
     let Some(identity) = declaration_key(&declaration) else { return };

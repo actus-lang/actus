@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 
 use crate::ast::{ExternalVerbDecl, ForeignAbi, TopLevelDecl};
 
@@ -15,7 +15,7 @@ pub(super) fn append_internal_declarations(
     unit: &ModuleUnit,
     module_path: &str,
     namespace: Option<&str>,
-    appended_symbols: &mut HashSet<(String, String, String, Option<String>)>,
+    appended_symbols: &mut BTreeSet<(String, String, String, Option<String>)>,
 ) {
     for declaration in &unit.implementation().declarations {
         if matches!(
@@ -61,7 +61,7 @@ pub(super) fn append_types(
     unit: &ModuleUnit,
     module_path: &str,
     friend: bool,
-    appended_symbols: &mut HashSet<(String, String, String, Option<String>)>,
+    appended_symbols: &mut BTreeSet<(String, String, String, Option<String>)>,
 ) {
     for declaration in &unit.implementation().declarations {
         let Some((kind, name)) = export_identity(declaration) else { continue };
@@ -82,7 +82,7 @@ pub(super) fn append_public_declarations(
     module_path: &str,
     namespace: Option<&str>,
     selected: &[String],
-    appended_symbols: &mut HashSet<(String, String, String, Option<String>)>,
+    appended_symbols: &mut BTreeSet<(String, String, String, Option<String>)>,
 ) {
     for declaration in &unit.implementation().declarations {
         let Some((kind, name)) = export_identity(declaration) else { continue };

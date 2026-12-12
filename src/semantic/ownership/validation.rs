@@ -197,8 +197,14 @@ impl Analyzer {
     /// REQ-CLEAN-0089, BUG-0274: so is the value of a participant lent with `ins`, whose place the
     /// caller owns. A type parameter is judged for the worst case, a resource.
     /// REQ-CG-0024: the assignment to a moved or dropped owner is recorded, so that code
-    /// generation builds the new value in storage of its own.
-    pub(in crate::semantic) fn replace_owned_value(&mut self, index: usize, span: SourceSpan) {
+    /// generation builds the new value in storage of its own, unless it `keeps_storage`
+    /// (REQ-CLEAN-0068).
+    pub(in crate::semantic) fn replace_owned_value(
+        &mut self,
+        index: usize,
+        keeps_storage: bool,
+        span: SourceSpan,
+    ) {
         let binding = &self.model.bindings[index];
         if binding.role == Role::Abs {
             return;
@@ -215,8 +221,13 @@ impl Analyzer {
         };
         let released = moved_fields.filter(|_| holds_resource);
         let was_owned = matches!(binding.ownership, OwnershipState::Active);
-        if matches!(binding.ownership, OwnershipState::Moved | OwnershipState::Dropped) {
+        if matches!(binding.ownership, OwnershipState::Moved | OwnershipState::Dropped)
+            && !keeps_storage
+        {
             self.model.reviving_assignments.push(span);
+        }
+        if !was_owned {
+            self.ownership_change_spans.insert(index, span);
         }
         if let Some(moved_fields) = released {
             self.model.replacement_drops.push(crate::semantic::model::ExplicitDrop {
@@ -328,10 +339,10 @@ impl Analyzer {
         self.ensure_writable_role_and_access(index, name, span)
     }
 
-    /// Checks that a whole assignment to the binding `index` is allowed. A
-    /// binding whose value was moved, moved in part or dropped passes the
-    /// ownership check, because the assignment reads nothing and gives the
-    /// binding a new value; every other check is the one of a live binding:
+    /// Checks that a whole assignment to the binding `index` is allowed. No
+    /// ownership state stands against it, nor does the end of the arena that
+    /// the value was placed in, because the assignment reads nothing and gives
+    /// the binding a new value; every other check is the one of a live binding:
     /// not `abs`, not frozen. Only `visit_assignment` calls it, so every other
     /// write to a moved binding stays rejected by `ensure_mutable`.
     /// REQ-OWN-0049: a moved, partly moved or dropped binding can be assigned like a live one.
@@ -342,12 +353,6 @@ impl Analyzer {
         name: &str,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        if !matches!(
-            self.model.bindings[index].ownership,
-            OwnershipState::Moved | OwnershipState::PartiallyMoved { .. } | OwnershipState::Dropped
-        ) {
-            self.ensure_readable(index, name, span)?;
-        }
         self.ensure_writable_role_and_access(index, name, span)
     }
 
@@ -406,6 +411,7 @@ impl Analyzer {
         }
         self.ensure_arena_alive(index, name, span)?;
         self.ensure_arena_references_inactive(index, name, span)?;
+        self.ensure_placed_owners_ended(index, span)?;
         // Dropping a partially moved owner releases only the paths that are
         // still owned (ADR-0016 invariant 3); the moved paths are recorded so
         // that the backends skip exactly those.

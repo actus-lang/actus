@@ -5,7 +5,7 @@
 //! arguments nor the types of its arguments settle is not known, and the place keeps no
 //! expected type, as before.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use crate::ast::{
     Argument, Expr, GenericParam, LanguageEnum, Param, Program, ReturnType, StructDef,
@@ -35,15 +35,15 @@ impl Signature {
 /// The declarations of a program that give a place or a value its type: the verbs, the
 /// methods that a `perform` gives a type, by name, and the structs.
 pub(super) struct KnownTypes {
-    verbs: HashMap<String, Signature>,
-    methods: HashMap<String, Vec<(TypeName, Signature)>>,
-    structs: HashMap<String, StructDef>,
+    verbs: BTreeMap<String, Signature>,
+    methods: BTreeMap<String, Vec<(TypeName, Signature)>>,
+    structs: BTreeMap<String, StructDef>,
 }
 
 impl KnownTypes {
     pub(super) fn collect(program: &Program) -> Self {
         let mut known =
-            Self { verbs: HashMap::new(), methods: HashMap::new(), structs: HashMap::new() };
+            Self { verbs: BTreeMap::new(), methods: BTreeMap::new(), structs: BTreeMap::new() };
         for declaration in &program.declarations {
             match declaration {
                 TopLevelDecl::Verb(verb) => {
@@ -94,7 +94,7 @@ impl KnownTypes {
         callee: &str,
         generic_arguments: &[TypeName],
         arguments: &[Argument],
-        locals: &HashMap<String, TypeName>,
+        locals: &BTreeMap<String, TypeName>,
     ) -> Option<Vec<(String, Option<TypeName>)>> {
         let signature = self.verbs.get(verb_name(callee, generic_arguments))?;
         let bindings = self.generic_bindings(signature, generic_arguments, arguments, locals);
@@ -115,7 +115,7 @@ impl KnownTypes {
     pub(super) fn expression_type(
         &self,
         expression: &Expr,
-        locals: &HashMap<String, TypeName>,
+        locals: &BTreeMap<String, TypeName>,
     ) -> Option<TypeName> {
         match expression {
             Expr::Identifier { name, .. } => locals.get(name).cloned(),
@@ -165,7 +165,7 @@ impl KnownTypes {
     fn conditional_type(
         &self,
         expression: &Expr,
-        locals: &HashMap<String, TypeName>,
+        locals: &BTreeMap<String, TypeName>,
     ) -> Option<TypeName> {
         let mut values = Vec::new();
         arm_values(expression, &mut values);
@@ -191,7 +191,7 @@ impl KnownTypes {
             .iter()
             .map(|parameter| parameter.name.clone())
             .zip(owner.arguments.iter().cloned())
-            .collect::<HashMap<_, _>>();
+            .collect::<BTreeMap<_, _>>();
         let generic = structure.generic_parameters.iter().map(|parameter| parameter.name.clone());
         settled(declared, &bindings, &generic.collect::<Vec<_>>())
     }
@@ -205,7 +205,7 @@ impl KnownTypes {
         callee: &str,
         generic_arguments: &[TypeName],
         arguments: &[Argument],
-        locals: &HashMap<String, TypeName>,
+        locals: &BTreeMap<String, TypeName>,
     ) -> Option<TypeName> {
         if let Some(signature) = self.verbs.get(verb_name(callee, generic_arguments)) {
             return self.signature_return(signature, generic_arguments, arguments, locals);
@@ -219,7 +219,7 @@ impl KnownTypes {
         let (target, signature) =
             methods.iter().find(|(target, _)| target.name == receiver.name)?;
         let returned = self.signature_return(signature, generic_arguments, arguments, locals)?;
-        let receiver_type = HashMap::from([("Self".to_owned(), target.clone())]);
+        let receiver_type = BTreeMap::from([("Self".to_owned(), target.clone())]);
         Some(substitute(&returned, &receiver_type))
     }
 
@@ -230,7 +230,7 @@ impl KnownTypes {
         signature: &Signature,
         generic_arguments: &[TypeName],
         arguments: &[Argument],
-        locals: &HashMap<String, TypeName>,
+        locals: &BTreeMap<String, TypeName>,
     ) -> Option<TypeName> {
         let returned = signature.return_type.as_ref()?;
         let bindings = self.generic_bindings(signature, generic_arguments, arguments, locals);
@@ -244,14 +244,14 @@ impl KnownTypes {
         signature: &Signature,
         generic_arguments: &[TypeName],
         arguments: &[Argument],
-        locals: &HashMap<String, TypeName>,
-    ) -> HashMap<String, TypeName> {
+        locals: &BTreeMap<String, TypeName>,
+    ) -> BTreeMap<String, TypeName> {
         let mut bindings = signature
             .generic_parameters
             .iter()
             .cloned()
             .zip(generic_arguments.iter().cloned())
-            .collect::<HashMap<_, _>>();
+            .collect::<BTreeMap<_, _>>();
         if generic_arguments.is_empty() {
             for (index, argument) in arguments.iter().enumerate() {
                 let parameter = argument
@@ -294,7 +294,7 @@ fn unify(
     pattern: &TypeName,
     concrete: &TypeName,
     generic_parameters: &[String],
-    bindings: &mut HashMap<String, TypeName>,
+    bindings: &mut BTreeMap<String, TypeName>,
 ) {
     if generic_parameters.contains(&pattern.name) {
         bindings.entry(pattern.name.clone()).or_insert_with(|| concrete.clone());
@@ -313,7 +313,7 @@ fn unify(
 /// generic parameter of the caller of the same name, `T` in `take[Result[T, Int]]`.
 fn settled(
     declared: &TypeName,
-    bindings: &HashMap<String, TypeName>,
+    bindings: &BTreeMap<String, TypeName>,
     generic_parameters: &[String],
 ) -> Option<TypeName> {
     let unbound = generic_parameters
@@ -324,7 +324,7 @@ fn settled(
     (!mentions(declared, &unbound)).then(|| substitute(declared, bindings))
 }
 
-fn substitute(type_name: &TypeName, bindings: &HashMap<String, TypeName>) -> TypeName {
+fn substitute(type_name: &TypeName, bindings: &BTreeMap<String, TypeName>) -> TypeName {
     if type_name.arguments.is_empty()
         && let Some(concrete) = bindings.get(&type_name.name)
     {

@@ -281,7 +281,7 @@ pub(crate) fn lower_program_to_backend_module_with_layouts_and_context(
         layouts,
         &declarations,
         (&cleanup_plans, &schedule),
-        &external_callees(&external_symbols, &declarations.intrinsics),
+        &external_callees(&external_symbols, &declarations.externals, &declarations.intrinsics),
         bindings,
     )?;
     let mut module = BackendModule {

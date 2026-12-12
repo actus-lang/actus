@@ -28,7 +28,7 @@
 //! a place its role binds, so a value produced there, with or without a `?`,
 //! keeps its rejection (`try_positions`).
 
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 
 use crate::ast::{Expr, Place, Stmt};
 use crate::lexer::SourceSpan;
@@ -212,7 +212,7 @@ fn hoist_in_order(
         }
         hoist_inside(part, &uses[index], steps);
         if index < last {
-            let later: HashSet<String> =
+            let later: BTreeSet<String> =
                 changes[index + 1..=last].iter().flatten().cloned().collect();
             steps.settle(part, &uses[index], &later);
         }

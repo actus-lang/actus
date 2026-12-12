@@ -77,3 +77,20 @@ for erg i in 0..3 { drop(b); b = Buffer[4]; } println(int: 9);",
         "9\n",
     );
 }
+
+/// A `for` loop whose body always leaves may run no turn.
+///
+/// REQ-OWN-0014, REQ-OWN-0104
+#[test]
+fn a_value_that_no_turn_gave_is_not_released() {
+    for (label, turns, expected) in [("no-turn", "0", "1\n9\n"), ("one-turn", "2", "1\n5\n")] {
+        check(
+            label,
+            &format!(
+                "erg t: Tracker = Tracker {{ id: 1, }}; sink_tracker(t: dat t); erg n = {turns}; \
+for erg i in 0..n {{ t = Tracker {{ id: 5, }}; return 5; }} println(int: 9);"
+            ),
+            expected,
+        );
+    }
+}

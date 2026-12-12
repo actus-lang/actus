@@ -32,8 +32,7 @@ const PRELUDE: &str = "struct Node { value: Int, } struct Hv { erg a: Arena[64],
 verb give(erg a: Arena[64]) -> Arena[64] { return a; } \
 verb hand_back(dat held: Arena[64]) -> Arena[64] { return held; } \
 verb give_holder(erg h: Hv) -> Hv { return h; } \
-verb hand_holder(dat h: Hv) -> Hv { return h; } \
-verb replace(ins a: Arena[64]) { a = Arena[64](); } ";
+verb hand_holder(dat h: Hv) -> Hv { return h; } ";
 
 fn check(label: &str, source: &str) -> Output {
     let input = std::env::temp_dir()
@@ -112,13 +111,6 @@ fn accepted_programs() -> Vec<(&'static str, String)> {
             format!(
                 "erg h = Hv {{ a: Arena[64](), }}; erg g = hand_holder(h: dat h); {holder_places}"
             ),
-        ),
-        (
-            "ins-arena-replaced",
-            "erg b = Arena[64](); erg first = place(arena: ins b, value: Node { value: 1, }); \
-             replace(a: ins b); erg x = place(arena: ins b, value: Node { value: 20, }); \
-             erg y = place(arena: ins b, value: Node { value: 22, }); return x.value + y.value;"
-                .to_owned(),
         ),
         (
             "local-holder-field-replaced",

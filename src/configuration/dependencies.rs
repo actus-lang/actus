@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -29,7 +29,7 @@ pub(crate) struct DependencyGraph {
 
 pub(crate) fn resolve(manifest_path: &Path) -> Result<DependencyGraph, ConfigurationError> {
     let mut graph = DependencyGraph::default();
-    let mut visiting = HashSet::new();
+    let mut visiting = BTreeSet::new();
     let compiler_std_manifest = super::resolution::compiler_owned_std_canonical_root()
         .and_then(|source_root| source_root.parent().map(|package| package.join("Actus.toml")));
     visit_manifest(manifest_path, &mut graph, &mut visiting, compiler_std_manifest.as_deref())?;
@@ -40,7 +40,7 @@ pub(crate) fn resolve(manifest_path: &Path) -> Result<DependencyGraph, Configura
 fn visit_manifest(
     manifest_path: &Path,
     graph: &mut DependencyGraph,
-    visiting: &mut HashSet<PathBuf>,
+    visiting: &mut BTreeSet<PathBuf>,
     compiler_std_manifest: Option<&Path>,
 ) -> Result<(), ConfigurationError> {
     let canonical = canonical_manifest_path(manifest_path)?;
@@ -70,7 +70,7 @@ fn visit_dependency_sources(
     canonical: &Path,
     dependencies: BTreeMap<String, DependencySource>,
     graph: &mut DependencyGraph,
-    visiting: &mut HashSet<PathBuf>,
+    visiting: &mut BTreeSet<PathBuf>,
     compiler_std_manifest: Option<&Path>,
 ) -> Result<(), ConfigurationError> {
     for (name, source) in dependencies {
@@ -116,7 +116,7 @@ fn visit_local_dependency(
     relative_path: String,
     version: Option<String>,
     graph: &mut DependencyGraph,
-    visiting: &mut HashSet<PathBuf>,
+    visiting: &mut BTreeSet<PathBuf>,
     compiler_std_manifest: Option<&Path>,
 ) -> Result<(), ConfigurationError> {
     let (package_root, dependency_manifest, child) =

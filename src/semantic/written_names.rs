@@ -2,19 +2,19 @@
 //! reads, assigns, drops or passes. The compiler names its own locals with a
 //! name outside this set, so source code can never name one (ADR-0066).
 
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 
 use crate::ast::{Block, CaseBody, Expr, IfBranch, Stmt};
 
 /// REQ-OWN-0066: adds to `names` every name written in `block`.
-pub(super) fn collect_written_names(block: &Block, names: &mut HashSet<String>) {
+pub(super) fn collect_written_names(block: &Block, names: &mut BTreeSet<String>) {
     for statement in &block.statements {
         statement_names(statement, names);
     }
 }
 
 /// Adds to `names` every name written in `statement`, at every depth.
-pub(super) fn statement_names(statement: &Stmt, names: &mut HashSet<String>) {
+pub(super) fn statement_names(statement: &Stmt, names: &mut BTreeSet<String>) {
     match statement {
         Stmt::OwnerDecl { name, initializer, .. } => {
             names.insert(name.clone());
@@ -50,7 +50,7 @@ pub(super) fn statement_names(statement: &Stmt, names: &mut HashSet<String>) {
     }
 }
 
-fn if_branch_names(branch: Option<&IfBranch>, names: &mut HashSet<String>) {
+fn if_branch_names(branch: Option<&IfBranch>, names: &mut BTreeSet<String>) {
     match branch {
         Some(IfBranch::Block(block)) => collect_written_names(block, names),
         Some(IfBranch::ElseIf(expression)) => expression_names(expression, names),
@@ -59,7 +59,7 @@ fn if_branch_names(branch: Option<&IfBranch>, names: &mut HashSet<String>) {
 }
 
 /// Adds to `names` every name written in `expression`, at every depth.
-pub(super) fn expression_names(expression: &Expr, names: &mut HashSet<String>) {
+pub(super) fn expression_names(expression: &Expr, names: &mut BTreeSet<String>) {
     match expression {
         Expr::Identifier { name, .. } => {
             names.insert(name.clone());

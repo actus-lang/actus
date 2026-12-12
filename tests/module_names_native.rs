@@ -393,3 +393,35 @@ verb main() -> Int {
     let files = [("src/main.act", main), ("src/far/far.act", far)];
     assert_project_prints("method-name", &files, "102 106");
 }
+
+/// A module calls the verb that it declares, whatever the types of another module perform there.
+///
+/// REQ-TYPE-0051
+#[test]
+fn a_verb_of_the_module_stands_before_a_method_of_another_module() {
+    let cells = "\"\"\"Cells.\"\"\"
+open role Tell { verb go(abs self: Self) -> Int; verb say(abs self: Self) -> Int; }
+\"\"\"One cell.\"\"\"
+open struct Cell { n: Int, }
+perform Tell for Cell { verb go(abs self: Cell) -> Int { return 9; } verb say(abs self: Cell) -> Int { return self.n; } }
+\"\"\"What a participant tells.\"\"\"
+open verb show[T: Tell](abs t: T) -> Int { return go(self: abs t) * 10 + say(self: abs t); }
+";
+    for import in ["cells", "open cells"] {
+        let cell = if import == "cells" { "cells::Cell" } else { "Cell" };
+        let main = format!(
+            "import {{ {import}, }};
+verb go(abs self: {cell}) -> Int {{ return 5; }}
+verb main() -> Int {{
+    erg c = {cell} {{ n: 4, }};
+    println(int: go(self: abs c));
+    println(int: say(self: abs c));
+    println(int: cells::show(t: abs c));
+    return 0;
+}}
+"
+        );
+        let files = [("src/main.act", main.as_str()), ("src/cells/cells.act", cells)];
+        assert_project_prints("own-verb", &files, "5 4 94");
+    }
+}

@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 
 use crate::ast::{Block, CaseBody, Expr, GenericParam, IfBranch, Stmt, VerbDecl};
 
@@ -7,9 +7,9 @@ use super::super::types::ModuleError;
 use super::super::unit::ModuleUnit;
 
 pub(super) struct VisibilityContext<'a> {
-    pub(super) private_verbs: &'a HashSet<String>,
-    pub(super) private_types: &'a HashSet<String>,
-    pub(super) private_constants: &'a HashSet<String>,
+    pub(super) private_verbs: &'a BTreeSet<String>,
+    pub(super) private_types: &'a BTreeSet<String>,
+    pub(super) private_constants: &'a BTreeSet<String>,
     pub(super) module_path: &'a str,
     /// The local namespace the importer binds for this module, so a
     /// qualified call `namespace::verb` is checked like an unqualified one.
@@ -17,12 +17,12 @@ pub(super) struct VisibilityContext<'a> {
     /// The verbs, the types and the constants the importer declares itself: an
     /// unqualified name of one of them names that declaration, never a
     /// private one of the imported unit (BUG-0254).
-    pub(super) own_verbs: &'a HashSet<String>,
+    pub(super) own_verbs: &'a BTreeSet<String>,
     /// Whether the importer has a name from another module that it opens or
     /// selects it from.
     pub(super) offers: &'a dyn Fn(&str) -> bool,
-    pub(super) own_types: &'a HashSet<String>,
-    pub(super) own_constants: &'a HashSet<String>,
+    pub(super) own_types: &'a BTreeSet<String>,
+    pub(super) own_constants: &'a BTreeSet<String>,
     pub(super) unit: &'a ModuleUnit,
     /// The bindings in scope: parameters, locals and the variables of patterns.
     pub(super) bindings: RefCell<Vec<String>>,
@@ -38,8 +38,8 @@ impl VisibilityContext<'_> {
     pub(super) fn is_own(
         &self,
         name: &str,
-        own: &HashSet<String>,
-        private: &HashSet<String>,
+        own: &BTreeSet<String>,
+        private: &BTreeSet<String>,
     ) -> bool {
         own.contains(name)
             || self.parameters.borrow().iter().any(|parameter| parameter == name)

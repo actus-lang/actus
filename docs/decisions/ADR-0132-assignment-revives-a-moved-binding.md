@@ -64,6 +64,20 @@ A loop body that moves a binding and assigns it again before the end of the
 iteration leaves it live on the back edge, so the loop is accepted and every
 iteration releases at most the value it received.
 
+[REQ-OWN-0104] Where a turn of a loop begins, a binding declared before the loop
+is in one state: the one that it had where the loop was entered. A binding that
+is moved or dropped there, or moved in part, and that a turn gives a value
+which it still has where the turn ends, would hold nothing in the first turn and
+a value in every other, and only a flag could tell whether the assignment has a
+value to release. It is the same `E1061`. The turn hands the value on or ends it,
+or the binding gets its value before the loop. A turn that leaves the loop with
+`break` or `return` may keep the value, and a statement after a `break`, a
+`continue` or a `return`, which no path reaches, ends no turn.
+
+A `for` loop may run no turn, so after one without a `break` every binding is as
+it was where the loop was entered (REQ-OWN-0014), also when its body always
+leaves.
+
 ### What stays rejected
 
 [REQ-VIEW-0047] An assignment to a binding that a live view freezes is still

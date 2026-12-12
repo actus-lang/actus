@@ -816,3 +816,41 @@ verb main() -> Int { erg n = fixture_number(); return total(of: abs n); }
     let errors = check_errors("scalar-object", &[("src/main.act", main)]);
     assert!(errors.contains("error[E1147] at 6:"), "{errors}");
 }
+
+/// A field of a box that was moved out is owned again when it is given a value.
+///
+/// REQ-CLEAN-0038, REQ-STD-0020
+#[test]
+fn a_field_of_a_box_in_a_box_is_owned_again() {
+    let main = format!(
+        "import {{ open std::boxed, }};\n{}{MAIN}",
+        r#"
+struct Inner { erg x: Buffer, n: Int, }
+struct Outer { erg i: Inner, erg j: Buffer, }
+struct Boxy { erg i: Boxed[Inner], n: Int, }
+verb len(abs b: Buffer) -> Int { return buffer_length(buffer: abs b) as Int; }
+verb eat(dat b: Buffer) {}
+meta effect("allocation")
+verb run() -> Result[Int, BoxedError] {
+    erg o = Outer { i: Inner { x: Buffer[1], n: 1, }, j: Buffer[2], };
+    eat(b: dat o.i.x);
+    o.i.x = Buffer[3];
+    println(int: len(b: abs o.i.x));
+    erg b = box(value: dat Outer { i: Inner { x: Buffer[4], n: 1, }, j: Buffer[5], })?;
+    eat(b: dat b.i.x);
+    b.i.x = Buffer[6];
+    println(int: len(b: abs b.i.x));
+    erg i = box(value: dat Inner { x: Buffer[7], n: 4, })?;
+    erg c = box(value: dat Boxy { i: i, n: 3, })?;
+    eat(b: dat c.i.x);
+    c.i.x = Buffer[8];
+    println(int: len(b: abs c.i.x));
+    erg old = c.i;
+    c.i = box(value: dat Inner { x: Buffer[9], n: 4, })?;
+    println(int: len(b: abs c.i.x) + len(b: abs old.x));
+    return Result[Int, BoxedError].Ok(0);
+}
+"#
+    );
+    assert_project_runs("owned-again", &[("src/main.act", &main)], "3 6 8 17");
+}

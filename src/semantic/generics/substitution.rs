@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use crate::ast::{GenericParam, GenericParamKind, TypeName};
 use crate::lexer::SourceSpan;
@@ -11,9 +11,9 @@ use crate::semantic::errors::{SemanticError, SemanticErrorKind};
 /// or allocate a backend representation.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct TypeSubstitution {
-    bindings: HashMap<String, TypeName>,
-    const_bindings: HashMap<String, String>,
-    call_bindings: HashMap<(String, usize, usize), String>,
+    bindings: BTreeMap<String, TypeName>,
+    const_bindings: BTreeMap<String, String>,
+    call_bindings: BTreeMap<(String, usize, usize), String>,
 }
 
 impl TypeSubstitution {
@@ -33,8 +33,8 @@ impl TypeSubstitution {
                 span,
             });
         }
-        let mut bindings = HashMap::new();
-        let mut const_bindings = HashMap::new();
+        let mut bindings = BTreeMap::new();
+        let mut const_bindings = BTreeMap::new();
         for (parameter, argument) in parameters.iter().zip(arguments) {
             match &parameter.kind {
                 GenericParamKind::Type => {
@@ -45,14 +45,14 @@ impl TypeSubstitution {
                 }
             }
         }
-        Ok(Self { bindings, const_bindings, call_bindings: HashMap::new() })
+        Ok(Self { bindings, const_bindings, call_bindings: BTreeMap::new() })
     }
 
     /// The same substitution with the instance that each generic call of the body reaches, by the
     /// name it calls and where it is.
     pub(crate) fn with_call_bindings(
         self,
-        call_bindings: HashMap<(String, usize, usize), String>,
+        call_bindings: BTreeMap<(String, usize, usize), String>,
     ) -> Self {
         Self { call_bindings, ..self }
     }

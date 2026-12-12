@@ -159,7 +159,6 @@ impl Analyzer {
     pub(in crate::semantic) fn record_held_value(
         &mut self,
         role: &Role,
-        name: &str,
         initializer: &Expr,
         binding_index: usize,
     ) -> Result<(), SemanticError> {
@@ -183,7 +182,8 @@ impl Analyzer {
                 Expr::Case { .. } => BranchConstruct::Case,
                 _ => BranchConstruct::If,
             };
-            let kind = SemanticErrorKind::HeldBranchMismatch { name: name.to_owned(), construct };
+            let name = self.written_name(binding_index);
+            let kind = SemanticErrorKind::HeldBranchMismatch { name, construct };
             return Err(SemanticError { kind, span: crate::parser::expression_span(value) });
         }
         for (arm, _) in arms {
@@ -308,7 +308,7 @@ impl Analyzer {
 
     /// Whether `value` makes a fresh owner (`makes_fresh_owner`), or reads one out of a value
     /// that nothing holds (REQ-CLEAN-0090).
-    fn yields_fresh_owner(&self, value: &Expr) -> bool {
+    pub(super) fn yields_fresh_owner(&self, value: &Expr) -> bool {
         !self.is_view_value(value)
             && (self.makes_fresh_owner(value) || self.reads_fresh_value(borrowed_value(value)))
     }

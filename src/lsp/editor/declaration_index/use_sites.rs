@@ -1,7 +1,7 @@
 //! The places of a program that name a declaration: the type positions of its
 //! declarations, and the verb calls and type uses of its bodies.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use crate::ast::{
     DeclarationId, DeclarationIdentity, EnumPayload, GenericParam, PackStorage, Param, Program,
@@ -15,7 +15,7 @@ pub(super) struct UseCollector {
     pub(super) uses: Vec<(SourceSpan, DeclarationId)>,
     /// The verbs a program can call by the name it writes: its own and the aliases
     /// of the verbs it imports, each with the identity of the declaration.
-    pub(super) callees: HashMap<String, DeclarationId>,
+    pub(super) callees: BTreeMap<String, DeclarationId>,
 }
 
 /// The uses of every type position and every verb call of `program`.
@@ -29,7 +29,7 @@ pub(super) fn collect_uses(program: &Program) -> Vec<(SourceSpan, DeclarationId)
     collector.uses
 }
 
-fn callees_of(program: &Program) -> HashMap<String, DeclarationId> {
+fn callees_of(program: &Program) -> BTreeMap<String, DeclarationId> {
     program
         .declarations
         .iter()

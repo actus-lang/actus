@@ -20,7 +20,7 @@
 //! that a conditional value inside a branch is bound in that branch and runs
 //! only when the branch is taken.
 
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 
 use super::super::BackendExpressionProvider;
 use super::hoist_shapes::{expression_span, lends_named_part, needs_step};
@@ -155,7 +155,7 @@ impl<'a, P: BackendExpressionProvider> Hoister<'a, P> {
     /// literal and a constructor do nothing themselves, so they are built
     /// where they stand, from settled parts.
     /// REQ-CG-0038, REQ-CG-0039
-    fn settle(&mut self, part: &mut Expr, part_use: PartUse, changed: &HashSet<String>) {
+    fn settle(&mut self, part: &mut Expr, part_use: PartUse, changed: &BTreeSet<String>) {
         if part.is_compile_time_constant() {
             return;
         }
@@ -174,7 +174,7 @@ impl<'a, P: BackendExpressionProvider> Hoister<'a, P> {
         }
     }
 
-    fn settle_place(&mut self, place: &mut Expr, part_use: PartUse, changed: &HashSet<String>) {
+    fn settle_place(&mut self, place: &mut Expr, part_use: PartUse, changed: &BTreeSet<String>) {
         if part_use == PartUse::Value {
             let reads_changed = place.place_root().is_some_and(|root| changed.contains(root));
             if reads_changed || place.is_element_place() {

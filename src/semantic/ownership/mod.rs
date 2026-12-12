@@ -13,6 +13,8 @@ mod view_field_paths;
 mod view_lifetimes;
 mod view_reads;
 
+pub(crate) use arena_release::{EndedArenas, LoopArenas};
 pub(crate) use held_views::{HeldViews, union};
+pub(crate) use local_arenas::LocalArena;
 pub(crate) use returns::returned_arms_span;
 pub(in crate::semantic) use view_reads::path_prefix;

@@ -4,7 +4,7 @@ use super::super::super::{
 };
 use super::super::SharedExpressionProvider;
 use super::super::errors::{expression_span, unsupported};
-use crate::ast::{Argument, Expr, TypeName};
+use crate::ast::{Argument, Expr, Place, TypeName};
 use crate::lexer::SourceSpan;
 
 /// The action that puts a value in an arena, unless a verb of the name is declared.
@@ -106,9 +106,37 @@ fn lower_placement(
     let value_name = provider.nominal_type(value).cloned();
     let place = ArenaSpace { arena, capacity, pointer_width, span };
     if matches!(value_type, BackendValueType::Aggregate { .. } | BackendValueType::Enum { .. }) {
-        return place_stored_value(provider, &place, value, value_name, instructions);
+        return place_stored_value(provider, &place, (value, value_type), value_name, instructions);
     }
     place_one_word(provider, &place, (value, value_type), value_name, instructions)
+}
+
+/// Empties the arena that `place` has, when `value` is an `Arena[N]()` and the place holds an
+/// arena: one that moved away took its storage along.
+/// REQ-CLEAN-0068
+pub(super) fn refill(
+    provider: &mut SharedExpressionProvider<'_>,
+    (place, value): (&Place, &Expr),
+    span: SourceSpan,
+    instructions: &mut Vec<BackendInstruction>,
+) -> Result<bool, BackendContractError> {
+    let fresh =
+        matches!(value.ungrouped(), Expr::Call { callee, .. } if callee.starts_with("Arena["));
+    let holds = provider.exits.is_some_and(|exits| match place {
+        Place::Binding { .. } => !exits.revives(span),
+        Place::Field { .. } | Place::Index { .. } => exits.place_replacement(span).is_some(),
+    });
+    if !fresh || !holds {
+        return Ok(false);
+    }
+    let place = place.to_expr();
+    let arena_type = receiver_type(provider, &place)
+        .ok_or_else(|| unsupported(span, "arena place has no nominal type"))?;
+    let capacity = arena_capacity(&arena_type, span)?;
+    let width = u32::from(pointer_width(provider, &arena_type, span)?);
+    let arena = provider.lower_expression(&place, instructions)?;
+    super::cleanup::empty_arena(provider, arena, (capacity, width), span, instructions);
+    Ok(true)
 }
 
 /// The arena that a placement puts its value in.
@@ -145,11 +173,13 @@ impl ArenaSpace {
 }
 
 /// Places a struct, an array or an enum, whose value is the address of its bytes. The result is
-/// their address in the arena; the nominal type is kept for its fields and variants.
+/// the value at its address in the arena, a participant like any other: it is stored, matched and
+/// handed on by its type.
+/// REQ-OWN-0098
 fn place_stored_value(
     provider: &mut SharedExpressionProvider<'_>,
     space: &ArenaSpace,
-    value: BackendValueId,
+    (value, value_type): (BackendValueId, BackendValueType),
     value_name: Option<TypeName>,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<BackendValueId, BackendContractError> {
@@ -162,9 +192,7 @@ fn place_stored_value(
     let result = space.place(provider, value, layout, instructions);
     // The bytes of a large value are in the arena now; the block that brought them is not.
     super::cleanup::release_moved_storage(provider, value, space.span, instructions);
-    if let Some(ty @ BackendValueType::Enum { .. }) = provider.value_type(value) {
-        provider.remember_value(result, ty);
-    }
+    provider.remember_value(result, value_type);
     provider.remember_nominal_type(result, value_name);
     Ok(result)
 }
@@ -223,9 +251,9 @@ fn word_layout(
     Ok(BackendLayout { size: bytes, alignment: bytes })
 }
 
-/// The type of the arena that `place` is called on: a binding, or a field
-/// path through an arena holder (ADR-0130). A path that enters a box reads its
-/// contents (REQ-STD-0020).
+/// The type of the arena that `place` is called on: a binding, or a path of
+/// fields and elements through an arena holder (ADR-0130). A path that enters a
+/// box reads its contents (REQ-STD-0020).
 fn receiver_type(provider: &SharedExpressionProvider<'_>, receiver: &Expr) -> Option<TypeName> {
     match receiver {
         Expr::Identifier { name, .. } => {
@@ -238,6 +266,11 @@ fn receiver_type(provider: &SharedExpressionProvider<'_>, receiver: &Expr) -> Op
             }
             provider.layouts.field_for(&holder, field).map(|metadata| metadata.ty.clone())
         }
+        Expr::Index { target, .. } => {
+            let array = receiver_type(provider, target)?;
+            array.arguments.into_iter().next()
+        }
+        Expr::Grouping { expression, .. } => receiver_type(provider, expression),
         _ => None,
     }
 }

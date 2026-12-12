@@ -2,7 +2,7 @@
 //! that type, which a participant of the call owns or observes. A C function can hand out a view
 //! of the bytes of any participant, and so can the verb that calls it.
 
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 
 use crate::ast::{EnumPayload, GenericParam, ReturnAccess, ReturnType, TypeName};
 
@@ -11,8 +11,6 @@ use crate::semantic::calls::VerbSignature;
 use crate::semantic::errors::SemanticError;
 use crate::semantic::origins::Origin;
 use crate::semantic::program_facts::ForeignViewCheck;
-
-use super::escaping_views::names_any;
 
 impl Analyzer {
     /// Whether a view that a call of `signature` gives may be one of any place of what the call
@@ -54,14 +52,14 @@ impl Analyzer {
         returned.is_some_and(|returned| {
             returned.access == ReturnAccess::Abs
                 || self.type_holds_view(&returned.ty)
-                || names_any(&returned.ty, &is_parameter)
+                || returned.ty.names_any(&is_parameter)
         })
     }
 
     /// The names of `types`, of their arguments and of every part that a value of one of them
     /// owns or observes, at any depth.
-    fn names_in(&self, types: Vec<&TypeName>) -> HashSet<String> {
-        let mut names = HashSet::new();
+    fn names_in(&self, types: Vec<&TypeName>) -> BTreeSet<String> {
+        let mut names = BTreeSet::new();
         let mut open = types;
         while let Some(type_name) = open.pop() {
             open.extend(&type_name.arguments);

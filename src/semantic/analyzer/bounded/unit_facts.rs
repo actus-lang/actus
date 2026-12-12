@@ -1,11 +1,11 @@
 //! REQ-MOD-0022: the facts of the unit under analysis that the checks of the
 //! whole program read (ADR-0149).
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use crate::ast::{
-    DeclarationId, EnumPayload, GenericParam, PerformDecl, Program, Repr, ReturnAccess, Role,
-    StructField, StructFieldRole, TopLevelDecl, TypeName, VerbDecl,
+    DeclarationId, EnumPayload, GenericParam, MetaAttribute, PerformDecl, Program, Repr,
+    ReturnAccess, Role, StructField, StructFieldRole, TopLevelDecl, TypeName, VerbDecl,
 };
 use crate::lexer::SourceSpan;
 
@@ -17,8 +17,8 @@ use super::graph::{
 };
 use crate::semantic::analyzer::canonical_type_name;
 use crate::semantic::program_facts::{
-    Body, BodyId, Call, Callee, DropContract, ForeignViewCheck, Release, Storage, TypeShape,
-    identity_key,
+    Body, BodyId, Call, Callee, DropContract, ForeignViewCheck, PathContract, Release, Storage,
+    TypeShape, identity_key,
 };
 use crate::semantic::{
     CleanupAction, ReceiverCallTarget, ReplacedPlace, TypeSubstitution, UnitFacts, VerbBody,
@@ -32,10 +32,10 @@ struct UnitCalls {
     /// The same calls before the methods are resolved.
     unresolved: CallGraph,
     /// What each verb and performed method is, by call-graph node.
-    nodes: HashMap<String, (BodyId, String)>,
+    nodes: BTreeMap<String, (BodyId, String)>,
     /// The type arguments of each call of a generic verb, by the generic verb
     /// whose body makes the call (none outside one), the callee and the call.
-    arguments: HashMap<(Option<String>, String, usize, usize), Vec<TypeName>>,
+    arguments: BTreeMap<(Option<String>, String, usize, usize), Vec<TypeName>>,
 }
 
 /// The types and shapes of the structs and enums that a unit knows.
@@ -127,6 +127,7 @@ impl Analyzer {
         Body {
             id: calls.nodes[&verb.name].0.clone(),
             spelling: None,
+            path_contracts: path_contracts(&verb.metadata),
             parameters: verb.generic_parameters.clone(),
             releases: self.releases_of(&verb.name, verb.span),
             calls: self.calls_of(&verb.name, verb, owner, calls),
@@ -143,6 +144,7 @@ impl Analyzer {
         Body {
             id: calls.nodes[&node].0.clone(),
             spelling: Some(format!("`{target}`'s `{role}::{}`", method.name)),
+            path_contracts: path_contracts(&method.metadata),
             parameters: Vec::new(),
             releases: self.releases_of(&method.name, method.span),
             calls: self.calls_of(&node, method, None, calls),
@@ -377,8 +379,8 @@ impl UnitCalls {
 /// What each verb and performed method that a body of `program` may call is,
 /// by call-graph node, with its name as the source writes it: a verb is its
 /// name, a performed method `Type.method`.
-fn unit_nodes(program: &Program) -> HashMap<String, (BodyId, String)> {
-    let mut nodes = HashMap::new();
+fn unit_nodes(program: &Program) -> BTreeMap<String, (BodyId, String)> {
+    let mut nodes = BTreeMap::new();
     for declaration in &program.declarations {
         match declaration {
             TopLevelDecl::Verb(verb) => {
@@ -416,4 +418,15 @@ fn drop_contract(perform: &PerformDecl) -> Option<DropContract> {
         spelling: canonical_type_name(&perform.target),
         body: performed_id(perform, "drop"),
     })
+}
+
+/// The contracts among `metadata` that no path of calls may return to.
+fn path_contracts(metadata: &[MetaAttribute]) -> Vec<PathContract> {
+    let contracts = metadata.iter().filter_map(|attribute| match attribute {
+        MetaAttribute::Bounded(_) => Some(PathContract::Bounded),
+        MetaAttribute::StackLimit(_) => Some(PathContract::StackLimit),
+        MetaAttribute::Realtime => Some(PathContract::Realtime),
+        _ => None,
+    });
+    contracts.collect()
 }

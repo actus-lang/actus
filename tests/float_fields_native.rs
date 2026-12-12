@@ -39,3 +39,33 @@ verb main() -> Int {
 ";
     checked_runs::assert_prints("floats", program, "0 0 0 0 0 0 0 0 3 0 4");
 }
+
+/// A float that is lent is changed where it stands: a binding, a field, an element, and through
+/// the verb that lends it on.
+///
+/// REQ-COPY-0017, REQ-COPY-0029
+#[test]
+fn a_float_is_lent() {
+    let program = "
+struct P { a: f64, erg b: Buffer, c: f32, }
+verb set(ins x: f64) { x = 4.5; }
+verb put(ins x: f64, erg y: f64) { x = y; }
+verb pass(ins x: f64) { put(x: ins x, y: 2.5); }
+verb low(ins x: f32, erg n: Int) { if n > 1 { x = 0.5f32; return; } x = -x; }
+verb say(erg v: f64, erg w: f64) -> Int { if v < w { return 1; } if w < v { return 2; } return 0; }
+verb say32(erg v: f32, erg w: f32) -> Int { if v < w { return 1; } if w < v { return 2; } return 0; }
+verb main() -> Int {
+    erg x: f64 = 1.5;
+    set(x: ins x); println(int: say(v: x, w: 4.5));
+    pass(x: ins x); println(int: say(v: x, w: 2.5));
+    erg p = P { a: 1.5, b: Buffer[1], c: 2.0f32, };
+    set(x: ins p.a); println(int: say(v: p.a, w: 4.5));
+    low(x: ins p.c, n: 1); println(int: say32(v: p.c, w: -2.0f32));
+    low(x: ins p.c, n: 2); println(int: say32(v: p.c, w: 0.5f32));
+    erg r = Array[f64, 3]();
+    pass(x: ins r[1]); println(int: say(v: r[1], w: 2.5)); println(int: say(v: r[0], w: 2.5));
+    return 0;
+}
+";
+    checked_runs::assert_prints("lent-floats", program, "0 0 0 0 0 0 1");
+}

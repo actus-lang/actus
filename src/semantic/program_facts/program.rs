@@ -1,7 +1,7 @@
 //! The units of a program read together: the bodies, the calls between them
 //! and the types they know, found by identity in whichever unit has them.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::ast::{GenericParam, TypeName};
 use crate::lexer::SourceSpan;
@@ -12,7 +12,7 @@ use super::unit_facts::{Body, BodyId, Call, Callee, TypeShape, UnitFacts, identi
 
 /// Runs the checks that read the `units` of a program together.
 /// REQ-TYPE-0037, REQ-TYPE-0038, REQ-TYPE-0048, REQ-VIEW-0016, REQ-VIEW-0116,
-/// REQ-CLEAN-0086
+/// REQ-CLEAN-0086, REQ-EFF-0006
 pub(crate) fn check_program<'a>(
     units: impl IntoIterator<Item = &'a UnitFacts>,
 ) -> Result<(), SemanticError> {
@@ -23,11 +23,12 @@ pub(crate) fn check_program<'a>(
     program.reject_unsized_elements()?;
     program.reject_oversized_values()?;
     program.reject_reentered_drop_contracts()?;
-    program.reject_foreign_views()
+    program.reject_foreign_views()?;
+    program.reject_recursive_paths()
 }
 
 /// A body of the program, by the unit that defines it and its place there.
-#[derive(Clone, Copy, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(super) struct BodyPlace {
     pub(super) unit: usize,
     pub(super) body: usize,
@@ -37,14 +38,14 @@ pub(super) struct BodyPlace {
 pub(super) struct ProgramFacts<'a> {
     pub(super) units: &'a [&'a UnitFacts],
     /// The bodies with a name that every unit may use.
-    pub(super) bodies: HashMap<&'a BodyId, BodyPlace>,
+    pub(super) bodies: BTreeMap<&'a BodyId, BodyPlace>,
     /// The drop contract of each type that has one, by identity key.
-    pub(super) contracts: HashMap<&'a str, BodyPlace>,
+    pub(super) contracts: BTreeMap<&'a str, BodyPlace>,
     /// The methods that types perform, by role and method name, with the
     /// identity key of the type.
-    methods: HashMap<(&'a str, &'a str), Vec<(&'a str, BodyPlace)>>,
+    methods: BTreeMap<(&'a str, &'a str), Vec<(&'a str, BodyPlace)>>,
     /// The declared types, by declaration key.
-    pub(super) types: HashMap<&'a str, &'a TypeShape>,
+    pub(super) types: BTreeMap<&'a str, &'a TypeShape>,
 }
 
 /// A body the search enters, and for a generic verb the type arguments of the
@@ -83,7 +84,7 @@ pub(super) struct Step {
 }
 
 /// The bodies that a search has entered, each with its type arguments.
-pub(super) type Entered = HashSet<(BodyPlace, String)>;
+pub(super) type Entered = BTreeSet<(BodyPlace, String)>;
 
 /// A check of a type of the program, at a place, which a generic verb makes when it has a name.
 pub(super) type TypeCheck<'a> =
@@ -122,10 +123,10 @@ impl<'a> ProgramFacts<'a> {
     pub(super) fn of(units: &'a [&'a UnitFacts]) -> Self {
         let mut program = Self {
             units,
-            bodies: HashMap::new(),
-            contracts: HashMap::new(),
-            methods: HashMap::new(),
-            types: HashMap::new(),
+            bodies: BTreeMap::new(),
+            contracts: BTreeMap::new(),
+            methods: BTreeMap::new(),
+            types: BTreeMap::new(),
         };
         for (unit, facts) in units.iter().enumerate() {
             for (body, found) in facts.bodies.iter().enumerate() {

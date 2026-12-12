@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
 use crate::ast::Program;
@@ -61,7 +61,7 @@ where
     F: FnMut(&Path) -> Result<String, ModuleError>,
 {
     let mut declarations = Vec::new();
-    let mut locations = HashMap::new();
+    let mut locations = BTreeMap::new();
     for (source_index, source_path) in source_paths.into_iter().enumerate() {
         let source = read_source(&source_path)?;
         let program = crate::session::parse_source(session, &source_path, &source)
@@ -99,7 +99,7 @@ fn append_open_child_implementations(
             crate::ast::TopLevelDecl::OpenSibling(open) => Some(open.name.clone()),
             _ => None,
         })
-        .collect::<std::collections::HashSet<_>>();
+        .collect::<std::collections::BTreeSet<_>>();
     for child in resolved.children() {
         let child_name = child.module_path().rsplit("::").next().unwrap_or_default();
         if opened_children.contains(child_name) {

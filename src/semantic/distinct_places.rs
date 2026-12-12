@@ -5,7 +5,7 @@
 //! would let one answer stand for both, so the places of a body are checked
 //! to be distinct after every rewriting (REQ-CG-0044).
 
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 
 use crate::ast::{
     Block, CaseBody, CaseBranch, Expr, IfBranch, Program, Stmt, TopLevelDecl, VerbDecl,
@@ -15,7 +15,7 @@ use crate::lexer::SourceSpan;
 use super::calls::shapes::expression_span;
 
 /// What is looked up at a place.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 enum Found {
     Scope,
     Exit,
@@ -36,13 +36,13 @@ pub(super) fn assert_distinct_places(program: &Program) {
 }
 
 fn check_body(verb: &VerbDecl) {
-    let mut places = Places { verb: &verb.name, found: HashSet::new() };
+    let mut places = Places { verb: &verb.name, found: BTreeSet::new() };
     places.block(&verb.body);
 }
 
 struct Places<'a> {
     verb: &'a str,
-    found: HashSet<(Found, SourceSpan)>,
+    found: BTreeSet<(Found, SourceSpan)>,
 }
 
 impl Places<'_> {

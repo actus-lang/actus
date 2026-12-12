@@ -7,7 +7,7 @@
 //! REQ-MOD-0001). Imports are not inherited by child modules, whether they
 //! name a module of the unit or another unit (REQ-MOD-0005).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::ast::{ImportDecl, TopLevelDecl};
 use crate::semantic::SemanticModel;
@@ -18,12 +18,12 @@ use super::references::{Reference, program_references};
 use super::tree::{ModuleTree, child_toward, is_ancestor};
 
 /// Exports of the other units of the plan, by module path.
-type UnitExports<'a> = HashMap<&'a str, &'a ModuleExports>;
+type UnitExports<'a> = BTreeMap<&'a str, &'a ModuleExports>;
 
 /// Names of the methods of every role declared by a unit of the plan. A call
 /// that passes `self` to such a name may be a role dispatch, which is
 /// resolved by the role of the receiver and not by an import.
-type RoleMethodNames<'a> = HashSet<&'a str>;
+type RoleMethodNames<'a> = BTreeSet<&'a str>;
 
 /// An unqualified call `name(self: ROLE x, ...)` that a plain import of
 /// another unit, or an import written in another module of the unit, would put

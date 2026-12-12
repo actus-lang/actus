@@ -7,6 +7,10 @@
 /// its role declares.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum RoleMethodError {
+    /// REQ-CLEAN-0094 (`E1169`): a drop contract for a type that the language declares.
+    LanguageDropContract {
+        type_name: String,
+    },
     Mismatch {
         role: String,
         method: String,

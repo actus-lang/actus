@@ -30,4 +30,9 @@ impl TypeName {
             _ => None,
         }
     }
+
+    /// Whether the type, or a part of it, has one of the names that `is_one` tells.
+    pub fn names_any(&self, is_one: &dyn Fn(&str) -> bool) -> bool {
+        is_one(&self.name) || self.arguments.iter().any(|argument| argument.names_any(is_one))
+    }
 }

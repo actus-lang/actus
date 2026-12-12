@@ -1,5 +1,5 @@
 use crate::semantic::OwnershipCause;
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 
 use crate::ast::{Block, CaseBody, CaseBranch, Expr, IfBranch, Stmt, primitive_type};
 use crate::lexer::SourceSpan;
@@ -88,7 +88,7 @@ impl Analyzer {
     ) -> Result<Vec<Vec<(OwnershipState, AccessState)>>, SemanticError> {
         let (mut branch_results, mut origin) = (Vec::new(), ConditionalOrigin::default());
         let mut value = ArmValue::default();
-        let (mut seen, mut wildcard_seen) = (HashSet::new(), false);
+        let (mut seen, mut wildcard_seen) = (BTreeSet::new(), false);
         // A statement `case` discards the value of its arms, and so does the
         // `return case` of a verb that returns nothing.
         let returned_nothing = !self.returns_value() && self.returned_expression == Some(case_span);
@@ -246,7 +246,7 @@ impl Analyzer {
 
     fn validate_branch_order(
         &self,
-        seen: &mut HashSet<String>,
+        seen: &mut BTreeSet<String>,
         wildcard_seen: &mut bool,
         branch: &CaseBranch,
     ) -> Result<(), SemanticError> {
@@ -302,7 +302,7 @@ impl Analyzer {
         for states in branch_results.iter().skip(1) {
             for (index, (expected, found)) in expected_states.iter().zip(states).enumerate() {
                 if expected.0 != found.0 || !self.same_branch_access(&expected.1, &found.1) {
-                    let name = self.model.bindings[index].name.clone();
+                    let name = self.written_name(index);
                     return Err(SemanticError {
                         kind: SemanticErrorKind::BranchStateMismatch {
                             name,

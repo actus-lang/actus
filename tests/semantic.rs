@@ -4,6 +4,8 @@ mod abs_field_views;
 mod abs_view_results;
 #[path = "semantic/arena_cleanup.rs"]
 mod arena_cleanup;
+#[path = "semantic/arena_ends.rs"]
+mod arena_ends;
 #[path = "semantic/arena_holders.rs"]
 mod arena_holders;
 #[path = "semantic/arenas.rs"]

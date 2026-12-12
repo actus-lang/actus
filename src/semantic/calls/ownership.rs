@@ -280,8 +280,10 @@ impl Analyzer {
         if fields.iter().any(|moved| paths_overlap(moved, &field_path)) {
             return Err(SemanticError { kind: self.use_after_move(index), span });
         }
+        // In one order, whatever the order of the moves: paths that moved the same fields agree.
         let mut updated = fields;
         updated.push(field_path);
+        updated.sort_unstable();
         self.model.record_ownership(
             index,
             OwnershipState::PartiallyMoved { fields: updated },

@@ -26,7 +26,9 @@ pub(super) fn callee_for(
         return Ok(provider.current_symbol.clone());
     }
     let external = match external_callee(provider, callee) {
-        Some(ExternalCallee::Function(symbol)) => Some(symbol.clone()),
+        Some(ExternalCallee::Function(symbol) | ExternalCallee::CFunction(symbol)) => {
+            Some(symbol.clone())
+        }
         Some(ExternalCallee::Intrinsic(intrinsic)) => {
             return Err(unsupported(
                 span,
@@ -73,8 +75,13 @@ pub(super) fn intrinsic_callee(
 ) -> Option<IntrinsicVerb> {
     match external_callee(provider, callee) {
         Some(ExternalCallee::Intrinsic(intrinsic)) => Some(*intrinsic),
-        Some(ExternalCallee::Function(_)) | None => None,
+        Some(ExternalCallee::Function(_) | ExternalCallee::CFunction(_)) | None => None,
     }
+}
+
+/// Whether `callee` is a C function.
+pub(super) fn is_c_function(provider: &SharedExpressionProvider<'_>, callee: &str) -> bool {
+    matches!(external_callee(provider, callee), Some(ExternalCallee::CFunction(_)))
 }
 
 /// REQ-TYPE-0012: the symbol of the performed method that a call resolved to.

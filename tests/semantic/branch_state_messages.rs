@@ -100,3 +100,20 @@ fn an_else_if_leaves_only_when_every_path_of_it_does() {
         assert_eq!(outcome(chain), "accepted", "{chain}");
     }
 }
+
+/// A binding that the analysis made for a step of an expression is named by what the program
+/// wrote there.
+/// REQ-DIAG-0030
+#[test]
+fn a_made_binding_is_named_as_the_program_writes_it() {
+    let (code, message) = semantic_error(
+        "struct S { n: Int, erg b: Buffer, } struct H { abs g: S, k: Int, } \
+         verb tr(erg n: Int) -> Result[Int, Int] { return Result[Int, Int].Ok(n); } \
+         verb f(erg c: Int) -> Result[Int, Int] { erg q = S { n: 1, b: Buffer[2], }; \
+         erg z = H { g: if c == 0 { S { n: 3, b: Buffer[2], } } else { q }, k: tr(n: 5)?, }; \
+         return Result[Int, Int].Ok(q.n + z.k); } verb main() -> Int { return 0; }",
+    );
+    assert_eq!(code, "E1061");
+    assert!(message.contains("leave `if ..` in different states"), "{message}");
+    assert!(!message.contains("__actus"), "{message}");
+}

@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 
 use crate::ast::TopLevelDecl;
 
@@ -9,7 +9,7 @@ use crate::ast::TopLevelDecl;
 /// specialized definition wins, and an imported instance is kept once.
 pub(super) fn unique_instances(
     declarations: Vec<TopLevelDecl>,
-    external_instances: &HashSet<String>,
+    external_instances: &BTreeSet<String>,
 ) -> Vec<TopLevelDecl> {
     let defined = declarations
         .iter()
@@ -17,8 +17,8 @@ pub(super) fn unique_instances(
             TopLevelDecl::Verb(verb) => Some(verb.name.clone()),
             _ => None,
         })
-        .collect::<HashSet<_>>();
-    let mut kept = HashSet::new();
+        .collect::<BTreeSet<_>>();
+    let mut kept = BTreeSet::new();
     declarations
         .into_iter()
         .filter(|declaration| match declaration {
@@ -59,7 +59,7 @@ mod tests {
              unsafe extern \"C\" verb own__64() -> Int; \
              verb own__64() -> Int { return 0; }",
         );
-        let instances = HashSet::from(["gen__64".to_owned(), "own__64".to_owned()]);
+        let instances = BTreeSet::from(["gen__64".to_owned(), "own__64".to_owned()]);
         assert_eq!(
             names(&unique_instances(program, &instances)),
             ["extern gen__64", "verb own__64"]
@@ -72,7 +72,7 @@ mod tests {
             "unsafe extern \"C\" verb write() -> Int; unsafe extern \"C\" verb write() -> Int;",
         );
         assert_eq!(
-            names(&unique_instances(program, &HashSet::new())),
+            names(&unique_instances(program, &BTreeSet::new())),
             ["extern write", "extern write"]
         );
     }

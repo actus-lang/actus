@@ -5,7 +5,7 @@
 //! registry version; its own registry dependencies join the graph, under the
 //! chain of path packages that leads to it.
 
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -34,7 +34,7 @@ pub fn registry_requirements_with_effects(
 ) -> Result<(Vec<RootRequirement>, AllowedEffects), ConfigurationError> {
     let mut requirements = Vec::new();
     let mut allowed = AllowedEffects::none();
-    let mut stack = HashSet::new();
+    let mut stack = BTreeSet::new();
     let mut walk = Walk { requirements: &mut requirements, allowed: &mut allowed };
     collect(manifest_path, &mut Vec::new(), &mut stack, &mut walk)?;
     Ok((requirements, allowed))
@@ -49,7 +49,7 @@ struct Walk<'a> {
 fn collect(
     manifest_path: &Path,
     via: &mut Vec<String>,
-    stack: &mut HashSet<PathBuf>,
+    stack: &mut BTreeSet<PathBuf>,
     walk: &mut Walk<'_>,
 ) -> Result<(), ConfigurationError> {
     let canonical = fs::canonicalize(manifest_path).map_err(|error| {

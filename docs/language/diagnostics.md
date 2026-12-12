@@ -69,10 +69,10 @@ fails the run is an `error`; strict mode makes every finding an error
 | `E1163` | Receiver of a role declaration written with a type (`abs self: File`) instead of `self: Self`; the receiver of a role is any type that performs it, and a `perform` writes the type (REQ-TYPE-0032) |
 | `E1164` | Argument of `box` that is not a struct literal or an array constructor; the value is written directly into the block, so it cannot be held anywhere first (REQ-STD-0019) |
 | `E1165` | View as the type argument of `Boxed` (`Boxed[abs T]`); a box owns its contents (REQ-STD-0021) |
-| `E1166` | Array constructor whose zeroed elements would hold a box without a block, or a view of nothing; let each element hold an `Option` of it (REQ-STD-0021, REQ-VIEW-0108) |
+| `E1166` | Array constructor whose zeroed elements would hold a box without a block, an arena without storage, or a view of nothing; let each element hold an `Option` of it (REQ-STD-0021, REQ-OWN-0099, REQ-VIEW-0108) |
 | `E1167` | Verb marked `meta intrinsic` outside the standard library (REQ-TYPE-0045) |
 | `E1168` | Declaration of an intrinsic whose type parameters, parameters, result or attributes are not those of the action the language performs (REQ-TYPE-0046) |
-| `E1169` | Drop contract performed for `Boxed[T]`; the release of a box ends its contents and frees the block, so the contract is written for `T` (REQ-STD-0025) |
+| `E1169` | Drop contract performed for a type of the language, such as `Buffer`, `Array[T, N]`, `Option[T]` or `Boxed[T]`: the language says how its value ends, so the contract belongs to a struct that owns the value, or to the contents of the box (REQ-CLEAN-0094, REQ-STD-0025) |
 | `E1170` | Type whose values would take more than 2147483647 bytes, the most that a value can take; the message names the type and its size (REQ-TYPE-0038) |
 | `E1171` | Call in a generic verb that calls the verb again for ever larger types, so the program would need verbs without end (REQ-TYPE-0037) |
 | `E1090` | Cast between types that are not both integer types |
