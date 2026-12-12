@@ -6,11 +6,18 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 
-/// The contract, and the code that a recursive path of a verb with it is reported by.
-const CONTRACTS: [(&str, &str); 3] = [
-    ("meta bounded(max_iterations: 9u32)", "E1130"),
-    ("meta stack_limit(bytes: 4096u32)", "E1858"),
-    ("meta realtime", "E1129"),
+/// The contract, the code that a recursive path of a verb with it is reported by, and the build
+/// section of the project. Only LLVM proves a frame size, for `thumbv7em-none-eabihf` on every host
+/// (ADR-0103), so the `stack_limit` row is checked there and only in a compiler with LLVM.
+const CONTRACTS: &[(&str, &str, &str)] = &[
+    ("meta bounded(max_iterations: 9u32)", "E1130", ""),
+    #[cfg(feature = "llvm")]
+    (
+        "meta stack_limit(bytes: 4096u32)",
+        "E1858",
+        "\n[build]\nbackend = \"llvm\"\ntarget = \"thumbv7em-none-eabihf\"\n",
+    ),
+    ("meta realtime", "E1129", ""),
 ];
 const MAIN: &str = "import { a, };\nverb main() -> Int {\n    return a::ping(n: 3);\n}\n";
 
@@ -25,14 +32,15 @@ impl Drop for Project {
 
 /// What `actus check` writes about the project of `files`, where `contract` stands for `META`,
 /// and whether it accepts it.
-fn check(label: &str, contract: &str, files: &[(&str, &str)]) -> (bool, String) {
+fn check(label: &str, (contract, build): (&str, &str), files: &[(&str, &str)]) -> (bool, String) {
     let root = std::env::temp_dir().join(format!("actus-paths-{}-{label}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     let project = Project(root);
-    let manifest =
-        "[package]\nname = \"m\"\nversion = \"0.1.0\"\nedition = \"alpha\"\nentry = \"main\"\n";
+    let manifest = format!(
+        "[package]\nname = \"m\"\nversion = \"0.1.0\"\nedition = \"alpha\"\nentry = \"main\"\n{build}"
+    );
     let lock = "lockfile_version = 4\nruntime = \"core\"\npackage = []\n";
-    let all = [("Actus.toml", manifest), ("Actus.lock", lock)];
+    let all = [("Actus.toml", manifest.as_str()), ("Actus.lock", lock)];
     for (path, text) in all.into_iter().chain(files.iter().copied()) {
         let path = project.0.join(path);
         fs::create_dir_all(path.parent().expect("parent")).expect("create directory");
@@ -70,11 +78,11 @@ fn chain(end: &str) -> [(&'static str, String); 7] {
 /// REQ-EFF-0006
 #[test]
 fn a_path_that_returns_from_another_module_is_recursive() {
-    for (contract, code) in CONTRACTS {
+    for &(contract, code, build) in CONTRACTS {
         for (end, recursive) in [("a::ping(n: n - 1)", true), ("a::leaf(n: n - 1)", false)] {
             let files = chain(end);
             let files = files.iter().map(|(path, text)| (*path, text.as_str())).collect::<Vec<_>>();
-            let (accepted, errors) = check("chain", contract, &files);
+            let (accepted, errors) = check("chain", (contract, build), &files);
             assert_eq!(accepted, !recursive, "{contract} {end}: {errors}");
             assert_eq!(errors.contains(code), recursive, "{contract} {end}: {errors}");
         }
@@ -92,7 +100,7 @@ fn the_end_of_an_owner_is_a_step_of_a_path() {
                  verb ping(erg n: Int) -> Int {\n    erg node = Node { id: n, };\n    return node.id;\n}\n";
     let ends = "open verb again(erg n: Int) {\n    if n > 0 { again(n: n - 1); }\n}\nopen verb \
                 once(erg n: Int) {\n    if n > 9 { return; }\n}\n";
-    for (contract, code) in CONTRACTS {
+    for &(contract, code, build) in CONTRACTS {
         for (call, recursive) in [("again", true), ("once", false)] {
             let verbs = format!("import {{ b, }};\n{}", verbs.replace("CALL", call));
             let files = [
@@ -102,7 +110,7 @@ fn the_end_of_an_owner_is_a_step_of_a_path() {
                 ("src/b/b.act", "open verbs;\n"),
                 ("src/b/verbs.act", ends),
             ];
-            let (accepted, errors) = check("ends", contract, &files);
+            let (accepted, errors) = check("ends", (contract, build), &files);
             assert_eq!(accepted, !recursive, "{contract} {call}: {errors}");
             assert_eq!(errors.contains(code), recursive, "{contract} {call}: {errors}");
         }
