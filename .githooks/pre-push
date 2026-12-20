@@ -2,6 +2,18 @@
 
 set -eu
 
+# A push that changes only documentation (docs/ and Markdown files) against
+# origin/main runs the tests that read documentation, as CI does; any other
+# push runs every check.
+changed=$(git diff --name-only origin/main...HEAD 2>/dev/null || echo "unknown")
+if [ -n "$changed" ] && ! printf '%s\n' "$changed" | grep -qvE '^docs/|\.md$'; then
+    echo "Only documentation changed: running the documentation tests..."
+    cargo test --all-features --test traceability --test guide_examples \
+        --test diagnostic_catalog --test diagnostic_format --test cli_explain \
+        --test conformance_exit_status_cli --test actus_packaging -- --test-threads=1
+    exit 0
+fi
+
 echo "Running Clippy..."
 cargo clippy --all-targets --all-features -- -D warnings
 
