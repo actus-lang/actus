@@ -13,7 +13,7 @@ rename places, reset and refill arenas and read, and a model tells what each rea
 the program is E1079. Each read prints the number the value was made with, on both back ends and
 under valgrind. A failure is kept as OUT/<kind>/<seed>.act with a .log beside it.
 """
-import argparse, collections, concurrent.futures as cf, os, random, re, shutil, subprocess, tempfile
+import argparse, collections, concurrent.futures as cf, os, random, re, shutil, subprocess, sys, tempfile
 
 ACTUS = os.environ.get('ACTUS') or shutil.which('actus') or 'actus'
 WORK = os.environ.get('WORK') or os.path.join(tempfile.gettempdir(), 'actus-fuzz-arenas')
@@ -319,5 +319,6 @@ def main():
                 if not verdict.startswith('reject'): print(seed, verdict, log.replace('\n', ' ')[:300], flush=True)
             if (seed + 1 - lo) % 100 == 0: print('...', seed + 1 - lo, dict(tally), flush=True)
     print('total', dict(tally))
+    if any(v != 'ok' and not v.startswith('reject') for v in tally): sys.exit(1)
 
 if __name__ == '__main__': main()

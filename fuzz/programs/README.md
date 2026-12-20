@@ -46,3 +46,9 @@ always gives the same program, so a failure is reproduced with `--one SEED`.
 - Any other verdict is a fault: the build failed, the back ends disagree, the
   output differs from the model, an owner was released twice or never, or
   valgrind reported an error.
+
+A run of seeds exits with status 1 when any verdict is a fault and with 0
+otherwise. The `Program generators` job of CI runs 50 seeds of each script
+under valgrind on every pull request that changes code. The seeds are taken
+from the commit, so every run tests new programs. The kept failures are
+uploaded as the `generator-failures` artifact.

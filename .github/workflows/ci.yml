@@ -541,6 +541,85 @@ jobs:
             if [ -d target ]; then du -sh target; else echo 'target/ not present'; fi
           } >> "$GITHUB_STEP_SUMMARY"
 
+  program-generators:
+    name: Program generators
+    needs: changes
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Prepare LLVM archive cache key
+        if: needs.changes.outputs.code == 'true'
+        id: llvm_archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          read -r file sha < <(python3 - 'toolchains/llvm/llvm-23.1.2.json' <<'PY'
+          import json, sys
+          record = json.load(open(sys.argv[1]))['archives']['x86_64-unknown-linux-gnu']
+          print(record['file'], record['sha256'])
+          PY
+          )
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "ACTUS_LLVM_ARCHIVE_CACHE=$RUNNER_TEMP/actus-llvm-archive/$file" >> "$GITHUB_ENV"
+
+      - name: Restore LLVM archive cache
+        if: needs.changes.outputs.code == 'true'
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ runner.temp }}/actus-llvm-archive
+          key: llvm-archive-${{ steps.llvm_archive.outputs.sha }}
+
+      - name: Bootstrap verified LLVM
+        if: needs.changes.outputs.code == 'true'
+        shell: bash
+        run: ./scripts/bootstrap_llvm.sh
+
+      - name: Export LLVM build environment
+        if: needs.changes.outputs.code == 'true'
+        shell: bash
+        run: |
+          prefix="$GITHUB_WORKSPACE/.actus-toolchain/llvm-23.1.2"
+          echo "LLVM_CONFIG_PATH=$prefix/bin/llvm-config" >> "$GITHUB_ENV"
+          echo "LLVM_SYS_231_PREFIX=$prefix" >> "$GITHUB_ENV"
+          test "$("$prefix/bin/llvm-config" --version)" = 23.1.2
+
+      - name: Build the compiler with both back ends
+        if: needs.changes.outputs.code == 'true'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y valgrind
+          cargo build --features cranelift --bin actus
+
+      - name: Run the program generators
+        if: needs.changes.outputs.code == 'true'
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          # fuzz/programs: every generator runs 50 new seeds, taken from the
+          # commit, under valgrind. Any verdict that is not `ok` or a
+          # rejection fails the step; a seed is reproduced with `--one SEED`.
+          export ACTUS="$GITHUB_WORKSPACE/target/debug/actus"
+          base=$(( 0x${GITHUB_SHA:0:7} ))
+          echo "seeds $base..$(( base + 50 ))" >> "$GITHUB_STEP_SUMMARY"
+          status=0
+          for generator in ownership order views arenas; do
+            WORK="$RUNNER_TEMP/generators/$generator" python3 "fuzz/programs/$generator.py" \
+              --seeds "$base..$(( base + 50 ))" --jobs 4 \
+              --out "$RUNNER_TEMP/generator-failures/$generator" || status=1
+          done
+          exit "$status"
+
+      - name: Upload kept failures
+        if: needs.changes.outputs.code == 'true' && failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: generator-failures
+          path: ${{ runner.temp }}/generator-failures
+          if-no-files-found: ignore
+
   arm32-target:
     name: ARM32 Thumb LLVM target contract
     needs: changes

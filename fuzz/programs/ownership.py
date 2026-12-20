@@ -928,4 +928,5 @@ def main():
             n = sum(cnt.values())
             if n % 100 == 0: print(f'[{n} {time.time()-t0:.0f}s]', dict(cnt), flush=True)
     print('DONE', dict(cnt))
+    if any(k not in ('ok', 'nogen', 'skipped') and not k.startswith('reject') for k in cnt): sys.exit(1)
 if __name__ == '__main__': main()

@@ -502,7 +502,7 @@ def run(seed, valgrind=True):
         t = text('check.out')
         if 'panicked' in t or rc == 'timeout': return 'check-panic', t[:1500]
         first = next((l for l in t.splitlines() if 'error[' in l), t[:200])
-        return 'reject ' + first.split('error[')[-1][:5] if 'error[' in first else 'reject ?', first
+        return ('reject ' + first.split('error[')[-1][:5], first) if 'error[' in first else ('check-crash', t[:1500])
     for b in ('llvm', 'cranelift'):
         rc = sh([ACTUS, 'build', '--backend', b, '--emit', 'exe', '-o', 'p_' + b], d, 'build.out', 120)
         if rc != 0: return 'build-' + b, text('build.out')[:1500]
@@ -540,6 +540,7 @@ def main():
             if not v.startswith('reject'): print(s, v, d.replace('\n', ' ')[:300], flush=True)
         if (s + 1 - lo) % 50 == 0: print('...', s + 1 - lo, dict(tally), flush=True)
     print('total', dict(tally))
+    if any(v not in ('ok', 'skip') and not v.startswith('reject') for v in tally): sys.exit(1)
 
 sys.setrecursionlimit(5000)
 if __name__ == '__main__': main()
