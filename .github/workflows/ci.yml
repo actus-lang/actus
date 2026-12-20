@@ -10,8 +10,37 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    name: Detect changed paths
+    runs-on: ubuntu-24.04
+    outputs:
+      code: ${{ steps.paths.outputs.code }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - name: Decide whether code changed
+        id: paths
+        shell: bash
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          # A push to main, or a change of anything but documentation, runs
+          # every check. A pull request that changes only docs/ or Markdown
+          # runs the tests that read documentation (see the checks job).
+          if [ "${GITHUB_EVENT_NAME}" != "pull_request" ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if git diff --name-only "$BASE" HEAD | grep -qvE '^docs/|\.md$'; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=false" >> "$GITHUB_OUTPUT"
+          fi
+
   checks:
     name: Rust checks (${{ matrix.os }})
+    needs: changes
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -23,7 +52,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Set up MSVC developer environment
-        if: runner.os == 'Windows'
+        if: needs.changes.outputs.code == 'true' && (runner.os == 'Windows')
         shell: pwsh
         run: |
           $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
@@ -57,7 +86,7 @@ jobs:
           }
 
       - name: Prepare LLVM archive cache key (Unix)
-        if: runner.os != 'Windows'
+        if: (needs.changes.outputs.code == 'true' || runner.os == 'Linux') && (runner.os != 'Windows')
         id: llvm_archive_unix
         shell: bash
         run: |
@@ -79,7 +108,7 @@ jobs:
           echo "ACTUS_LLVM_ARCHIVE_CACHE=$RUNNER_TEMP/actus-llvm-archive/$file" >> "$GITHUB_ENV"
 
       - name: Prepare LLVM archive cache key (Windows)
-        if: runner.os == 'Windows'
+        if: (needs.changes.outputs.code == 'true' || runner.os == 'Linux') && (runner.os == 'Windows')
         id: llvm_archive_windows
         shell: pwsh
         run: |
@@ -88,7 +117,7 @@ jobs:
           "ACTUS_LLVM_ARCHIVE_CACHE=$env:RUNNER_TEMP/actus-llvm-archive/$($record.file)" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Restore LLVM archive cache (Unix)
-        if: runner.os != 'Windows'
+        if: (needs.changes.outputs.code == 'true' || runner.os == 'Linux') && (runner.os != 'Windows')
         id: llvm_archive_cache_unix
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
@@ -96,7 +125,7 @@ jobs:
           key: llvm-archive-${{ steps.llvm_archive_unix.outputs.sha }}
 
       - name: Restore LLVM archive cache (Windows)
-        if: runner.os == 'Windows'
+        if: (needs.changes.outputs.code == 'true' || runner.os == 'Linux') && (runner.os == 'Windows')
         id: llvm_archive_cache_windows
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
@@ -104,31 +133,31 @@ jobs:
           key: llvm-archive-${{ steps.llvm_archive_windows.outputs.sha }}
 
       - name: Bootstrap verified LLVM (Unix)
-        if: runner.os != 'Windows'
+        if: (needs.changes.outputs.code == 'true' || runner.os == 'Linux') && (runner.os != 'Windows')
         shell: bash
         run: ./scripts/bootstrap_llvm.sh
 
       - name: Bootstrap verified LLVM (Windows)
-        if: runner.os == 'Windows'
+        if: (needs.changes.outputs.code == 'true' || runner.os == 'Linux') && (runner.os == 'Windows')
         shell: pwsh
         run: ./scripts/bootstrap_llvm.ps1
 
       - name: Save LLVM archive cache (Unix)
-        if: success() && runner.os != 'Windows' && steps.llvm_archive_cache_unix.outputs.cache-hit != 'true'
+        if: (needs.changes.outputs.code == 'true' || runner.os == 'Linux') && (success() && runner.os != 'Windows' && steps.llvm_archive_cache_unix.outputs.cache-hit != 'true')
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ runner.temp }}/actus-llvm-archive
           key: llvm-archive-${{ steps.llvm_archive_unix.outputs.sha }}
 
       - name: Save LLVM archive cache (Windows)
-        if: success() && runner.os == 'Windows' && steps.llvm_archive_cache_windows.outputs.cache-hit != 'true'
+        if: (needs.changes.outputs.code == 'true' || runner.os == 'Linux') && (success() && runner.os == 'Windows' && steps.llvm_archive_cache_windows.outputs.cache-hit != 'true')
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ runner.temp }}/actus-llvm-archive
           key: llvm-archive-${{ steps.llvm_archive_windows.outputs.sha }}
 
       - name: Export LLVM build environment (Unix)
-        if: runner.os != 'Windows'
+        if: (needs.changes.outputs.code == 'true' || runner.os == 'Linux') && (runner.os != 'Windows')
         shell: bash
         run: |
           prefix="$GITHUB_WORKSPACE/.actus-toolchain/llvm-23.1.2"
@@ -138,7 +167,7 @@ jobs:
           test "$("$prefix/bin/llvm-config" --version)" = 23.1.2
 
       - name: Export LLVM build environment (Windows)
-        if: runner.os == 'Windows'
+        if: (needs.changes.outputs.code == 'true' || runner.os == 'Linux') && (runner.os == 'Windows')
         shell: pwsh
         run: |
           $prefix = Join-Path $env:GITHUB_WORKSPACE '.actus-toolchain\llvm-23.1.2'
@@ -153,8 +182,12 @@ jobs:
             throw "bundled Windows COFF linker is missing: $linker"
           }
 
+      - name: Run documentation checks
+        if: needs.changes.outputs.code != 'true' && runner.os == 'Linux'
+        run: cargo test --all-features --test traceability --test guide_examples --test diagnostic_catalog --test diagnostic_format --test cli_explain --test conformance_exit_status_cli --test actus_packaging -- --test-threads=1
+
       - name: Poison system ARM tools (Linux)
-        if: runner.os == 'Linux'
+        if: needs.changes.outputs.code == 'true' && (runner.os == 'Linux')
         shell: bash
         run: |
           poison="$RUNNER_TEMP/poisoned-tools"; mkdir -p "$poison"
@@ -167,28 +200,35 @@ jobs:
           test "$(command -v clang)" = "$poison/clang"
 
       - name: Check formatting
+        if: needs.changes.outputs.code == 'true'
         run: cargo fmt --all -- --check
 
       - name: Check compilation
+        if: needs.changes.outputs.code == 'true'
         run: cargo check --all-targets --all-features
 
       - name: Run Clippy
+        if: needs.changes.outputs.code == 'true'
         run: cargo clippy --all-targets --all-features -- -D warnings
 
       - name: Run tests
+        if: needs.changes.outputs.code == 'true'
         run: cargo test --all-targets --all-features -- --test-threads=1
 
       - name: Run LLVM bridge and ABI contracts
+        if: needs.changes.outputs.code == 'true'
         run: cargo test --test llvm_backend --all-features -- --test-threads=1
 
       - name: Run LSP contract suite
+        if: needs.changes.outputs.code == 'true'
         run: cargo test --test lsp --all-features -- --test-threads=1
 
       - name: Run Region native gate
+        if: needs.changes.outputs.code == 'true'
         run: cargo test --test std_region_native --all-features -- --test-threads=1
 
       - name: Assert static LLVM linkage (Linux)
-        if: runner.os == 'Linux'
+        if: needs.changes.outputs.code == 'true' && (runner.os == 'Linux')
         shell: bash
         run: |
           set -euo pipefail
@@ -228,7 +268,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Assert static LLVM linkage (macOS)
-        if: runner.os == 'macOS'
+        if: needs.changes.outputs.code == 'true' && (runner.os == 'macOS')
         shell: bash
         run: |
           set -euo pipefail
@@ -268,7 +308,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Assert static LLVM linkage (Windows)
-        if: runner.os == 'Windows'
+        if: needs.changes.outputs.code == 'true' && (runner.os == 'Windows')
         shell: pwsh
         run: |
           cargo clean -p actus
@@ -305,6 +345,7 @@ jobs:
           $dependencies | Out-File $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
 
       - name: Record Region cross-target evidence
+        if: needs.changes.outputs.code == 'true'
         shell: bash
         run: |
           {
@@ -314,6 +355,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Record LSP platform evidence
+        if: needs.changes.outputs.code == 'true'
         shell: bash
         run: |
           {
@@ -322,18 +364,20 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Check source limits
-        if: runner.os != 'Windows'
+        if: needs.changes.outputs.code == 'true' && (runner.os != 'Windows')
         run: ./scripts/check_source_limits.sh
 
       - name: Scan tracked files for secrets
-        if: runner.os != 'Windows'
+        if: needs.changes.outputs.code == 'true' && (runner.os != 'Windows')
         run: ./scripts/check_secrets.sh
 
       - name: Check standard library conformance
+        if: needs.changes.outputs.code == 'true'
         shell: bash
         run: ./scripts/check_stdlib.sh
 
       - name: Run coordinated publication capability fixture
+        if: needs.changes.outputs.code == 'true'
         shell: bash
         run: |
           cargo build --features test-fault-injection --bin actus
@@ -341,7 +385,7 @@ jobs:
           ../../target/debug/actus test --file tests/fs_publication_coordinator.act --strict
 
       - name: Record disk and target usage (Unix)
-        if: always() && runner.os != 'Windows'
+        if: needs.changes.outputs.code == 'true' && (always() && runner.os != 'Windows')
         shell: bash
         run: |
           {
@@ -351,7 +395,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Record disk and target usage (Windows)
-        if: always() && runner.os == 'Windows'
+        if: needs.changes.outputs.code == 'true' && (always() && runner.os == 'Windows')
         shell: pwsh
         run: |
           "## Disk and target usage (Windows)" | Out-File $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
@@ -365,25 +409,30 @@ jobs:
 
   cranelift-only:
     name: Cranelift-only feature contract
+    needs: changes
     runs-on: ubuntu-24.04
     steps:
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Check compilation without LLVM
+        if: needs.changes.outputs.code == 'true'
         run: cargo check --no-default-features --features cranelift --all-targets
 
       - name: Run Cranelift-only tests
+        if: needs.changes.outputs.code == 'true'
         run: cargo test --no-default-features --features cranelift --all-targets -- --test-threads=1
 
   llvm-only:
     name: LLVM-only feature contract
+    needs: changes
     runs-on: ubuntu-24.04
     steps:
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Prepare LLVM archive cache key
+        if: needs.changes.outputs.code == 'true'
         id: llvm_archive
         shell: bash
         run: |
@@ -398,6 +447,7 @@ jobs:
           echo "ACTUS_LLVM_ARCHIVE_CACHE=$RUNNER_TEMP/actus-llvm-archive/$file" >> "$GITHUB_ENV"
 
       - name: Restore LLVM archive cache
+        if: needs.changes.outputs.code == 'true'
         id: llvm_archive_cache
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
@@ -405,17 +455,19 @@ jobs:
           key: llvm-archive-${{ steps.llvm_archive.outputs.sha }}
 
       - name: Bootstrap verified LLVM
+        if: needs.changes.outputs.code == 'true'
         shell: bash
         run: ./scripts/bootstrap_llvm.sh
 
       - name: Save LLVM archive cache
-        if: success() && steps.llvm_archive_cache.outputs.cache-hit != 'true'
+        if: needs.changes.outputs.code == 'true' && (success() && steps.llvm_archive_cache.outputs.cache-hit != 'true')
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ runner.temp }}/actus-llvm-archive
           key: llvm-archive-${{ steps.llvm_archive.outputs.sha }}
 
       - name: Export LLVM build environment
+        if: needs.changes.outputs.code == 'true'
         shell: bash
         run: |
           prefix="$GITHUB_WORKSPACE/.actus-toolchain/llvm-23.1.2"
@@ -424,6 +476,7 @@ jobs:
           test "$("$prefix/bin/llvm-config" --version)" = 23.1.2
 
       - name: Prove LLVM tests do not depend on PATH
+        if: needs.changes.outputs.code == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -437,6 +490,7 @@ jobs:
           echo 'system clang/arm-none-eabi/rust-lld are poisoned; ARM tests must use the bundled toolchain'
 
       - name: Poison system ARM tools
+        if: needs.changes.outputs.code == 'true'
         shell: bash
         run: |
           poison="$RUNNER_TEMP/poisoned-tools"; mkdir -p "$poison"
@@ -449,6 +503,7 @@ jobs:
           test "$(command -v clang)" = "$poison/clang"
 
       - name: Verify LLVM installation
+        if: needs.changes.outputs.code == 'true'
         shell: bash
         run: |
           prefix="$GITHUB_WORKSPACE/.actus-toolchain/llvm-23.1.2"
@@ -456,12 +511,15 @@ jobs:
           test "$("$prefix/bin/llvm-config" --version)" = "23.1.2"
 
       - name: Check LLVM compiler surface
+        if: needs.changes.outputs.code == 'true'
         run: cargo check --no-default-features --features llvm --lib --bin actus
 
       - name: Run LLVM backend integration suite
+        if: needs.changes.outputs.code == 'true'
         run: cargo test --no-default-features --features llvm --test llvm_backend -- --test-threads=1 --skip objects::executes_a_bundled_thumb_image_under_qemu
 
       - name: Run benchmark gate against C
+        if: needs.changes.outputs.code == 'true'
         shell: bash
         run: |
           # ADR-0114: Callgrind instruction counts of the release kernels
@@ -474,7 +532,7 @@ jobs:
           python3 scripts/benchmark_gate.py --actus target/debug/actus --cc /usr/bin/clang
 
       - name: Record disk and target usage
-        if: always()
+        if: needs.changes.outputs.code == 'true' && (always())
         shell: bash
         run: |
           {
@@ -485,12 +543,14 @@ jobs:
 
   arm32-target:
     name: ARM32 Thumb LLVM target contract
+    needs: changes
     runs-on: ubuntu-24.04
     steps:
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Prepare LLVM archive cache key
+        if: needs.changes.outputs.code == 'true'
         id: llvm_archive
         shell: bash
         run: |
@@ -505,6 +565,7 @@ jobs:
           echo "ACTUS_LLVM_ARCHIVE_CACHE=$RUNNER_TEMP/actus-llvm-archive/$file" >> "$GITHUB_ENV"
 
       - name: Restore LLVM archive cache
+        if: needs.changes.outputs.code == 'true'
         id: llvm_archive_cache
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
@@ -512,17 +573,19 @@ jobs:
           key: llvm-archive-${{ steps.llvm_archive.outputs.sha }}
 
       - name: Bootstrap verified LLVM
+        if: needs.changes.outputs.code == 'true'
         shell: bash
         run: ./scripts/bootstrap_llvm.sh
 
       - name: Save LLVM archive cache
-        if: success() && steps.llvm_archive_cache.outputs.cache-hit != 'true'
+        if: needs.changes.outputs.code == 'true' && (success() && steps.llvm_archive_cache.outputs.cache-hit != 'true')
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ runner.temp }}/actus-llvm-archive
           key: llvm-archive-${{ steps.llvm_archive.outputs.sha }}
 
       - name: Export LLVM build environment
+        if: needs.changes.outputs.code == 'true'
         shell: bash
         run: |
           prefix="$GITHUB_WORKSPACE/.actus-toolchain/llvm-23.1.2"
@@ -532,6 +595,7 @@ jobs:
           test "$("$prefix/bin/llvm-config" --version)" = 23.1.2
 
       - name: Poison system ARM tools
+        if: needs.changes.outputs.code == 'true'
         shell: bash
         run: |
           poison="$RUNNER_TEMP/poisoned-tools"; mkdir -p "$poison"
@@ -544,6 +608,7 @@ jobs:
           test "$(command -v clang)" = "$poison/clang"
 
       - name: Install QEMU ARM32 system emulator
+        if: needs.changes.outputs.code == 'true'
         timeout-minutes: 20
         env:
           DEBIAN_FRONTEND: noninteractive
@@ -552,24 +617,28 @@ jobs:
           sudo env DEBIAN_FRONTEND="$DEBIAN_FRONTEND" apt-get -o DPkg::Lock::Timeout=300 install --no-install-recommends --yes qemu-system-arm
 
       - name: Verify target toolchain
+        if: needs.changes.outputs.code == 'true'
         shell: bash
         run: |
           llvm-config --version
           test "$(llvm-config --version)" = "23.1.2"
 
       - name: Run target contract tests
+        if: needs.changes.outputs.code == 'true'
         run: cargo test --all-features --test target -- --test-threads=1
 
       - name: Run QEMU ARM32 execution test
+        if: needs.changes.outputs.code == 'true'
         env:
           ACTUS_REQUIRE_QEMU: '1'
         run: cargo test --no-default-features --features llvm --test llvm_backend objects::executes_a_bundled_thumb_image_under_qemu -- --exact --nocapture --test-threads=1
 
       - name: Run ARM32 LLVM object and link tests (excluding QEMU)
+        if: needs.changes.outputs.code == 'true'
         run: cargo test --no-default-features --features llvm --test llvm_backend -- --test-threads=1 --skip objects::executes_a_bundled_thumb_image_under_qemu
 
       - name: Record disk and target usage
-        if: always()
+        if: needs.changes.outputs.code == 'true' && (always())
         shell: bash
         run: |
           {
@@ -580,6 +649,7 @@ jobs:
 
   contributor-bootstrap:
     name: Contributor bootstrap (${{ matrix.os }})
+    needs: changes
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -591,7 +661,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Prepare LLVM archive cache key (Unix)
-        if: runner.os != 'Windows'
+        if: needs.changes.outputs.code == 'true' && (runner.os != 'Windows')
         id: llvm_archive_unix
         shell: bash
         run: |
@@ -621,7 +691,7 @@ jobs:
           echo "ACTUS_LLVM_ARCHIVE_CACHE=$cache_path" >> "$GITHUB_ENV"
 
       - name: Prepare LLVM archive cache key (Windows)
-        if: runner.os == 'Windows'
+        if: needs.changes.outputs.code == 'true' && (runner.os == 'Windows')
         id: llvm_archive_windows
         shell: pwsh
         run: |
@@ -632,7 +702,7 @@ jobs:
           "ACTUS_LLVM_ARCHIVE_CACHE=$cachePath" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Restore LLVM archive cache (Unix)
-        if: runner.os != 'Windows'
+        if: needs.changes.outputs.code == 'true' && (runner.os != 'Windows')
         id: llvm_archive_cache_unix
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
@@ -640,7 +710,7 @@ jobs:
           key: llvm-archive-${{ steps.llvm_archive_unix.outputs.sha256 }}
 
       - name: Restore LLVM archive cache (Windows)
-        if: runner.os == 'Windows'
+        if: needs.changes.outputs.code == 'true' && (runner.os == 'Windows')
         id: llvm_archive_cache_windows
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
@@ -648,31 +718,31 @@ jobs:
           key: llvm-archive-${{ steps.llvm_archive_windows.outputs.sha256 }}
 
       - name: Bootstrap verified LLVM (Unix)
-        if: runner.os != 'Windows'
+        if: needs.changes.outputs.code == 'true' && (runner.os != 'Windows')
         shell: bash
         run: ./scripts/bootstrap_llvm.sh
 
       - name: Bootstrap verified LLVM (Windows)
-        if: runner.os == 'Windows'
+        if: needs.changes.outputs.code == 'true' && (runner.os == 'Windows')
         shell: pwsh
         run: ./scripts/bootstrap_llvm.ps1
 
       - name: Save LLVM archive cache (Unix)
-        if: success() && runner.os != 'Windows' && steps.llvm_archive_cache_unix.outputs.cache-hit != 'true'
+        if: needs.changes.outputs.code == 'true' && (success() && runner.os != 'Windows' && steps.llvm_archive_cache_unix.outputs.cache-hit != 'true')
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ runner.temp }}/actus-llvm-archive
           key: llvm-archive-${{ steps.llvm_archive_unix.outputs.sha256 }}
 
       - name: Save LLVM archive cache (Windows)
-        if: success() && runner.os == 'Windows' && steps.llvm_archive_cache_windows.outputs.cache-hit != 'true'
+        if: needs.changes.outputs.code == 'true' && (success() && runner.os == 'Windows' && steps.llvm_archive_cache_windows.outputs.cache-hit != 'true')
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ runner.temp }}/actus-llvm-archive
           key: llvm-archive-${{ steps.llvm_archive_windows.outputs.sha256 }}
 
       - name: Prove Cargo uses the bundled LLVM (Unix)
-        if: runner.os != 'Windows'
+        if: needs.changes.outputs.code == 'true' && (runner.os != 'Windows')
         shell: bash
         run: |
           prefix="$GITHUB_WORKSPACE/.actus-toolchain/llvm-23.1.2"
@@ -684,7 +754,7 @@ jobs:
           llvm-config --version
 
       - name: Prove Cargo uses the bundled LLVM (Windows)
-        if: runner.os == 'Windows'
+        if: needs.changes.outputs.code == 'true' && (runner.os == 'Windows')
         shell: pwsh
         run: |
           $prefix = Join-Path $env:GITHUB_WORKSPACE '.actus-toolchain\llvm-23.1.2'
@@ -702,7 +772,7 @@ jobs:
           Write-Host "Bundled llvm-config: $llvmConfig ($version)"
 
       - name: Reject a corrupted manifest before extraction (Unix)
-        if: runner.os != 'Windows'
+        if: needs.changes.outputs.code == 'true' && (runner.os != 'Windows')
         shell: bash
         run: |
           temporary_manifest="$RUNNER_TEMP/llvm-corrupt.json"
@@ -724,7 +794,7 @@ jobs:
           test ! -e "$corrupt_cache"
 
       - name: Reject a corrupted manifest before extraction (Windows)
-        if: runner.os == 'Windows'
+        if: needs.changes.outputs.code == 'true' && (runner.os == 'Windows')
         shell: pwsh
         run: |
           $temporaryManifest = Join-Path $env:RUNNER_TEMP 'llvm-corrupt.json'
@@ -743,20 +813,21 @@ jobs:
           Remove-Item Env:ACTUS_LLVM_ARCHIVE_CACHE -ErrorAction SilentlyContinue
 
       - name: Prove idempotent bootstrap (Unix)
-        if: runner.os != 'Windows'
+        if: needs.changes.outputs.code == 'true' && (runner.os != 'Windows')
         shell: bash
         run: ./scripts/bootstrap_llvm.sh --offline
 
       - name: Prove idempotent bootstrap (Windows)
-        if: runner.os == 'Windows'
+        if: needs.changes.outputs.code == 'true' && (runner.os == 'Windows')
         shell: pwsh
         run: ./scripts/bootstrap_llvm.ps1 -Offline
 
       - name: Check contributor build surface
+        if: needs.changes.outputs.code == 'true'
         run: cargo check --all-targets --all-features
 
       - name: Verify bundled LLVM identity (Unix)
-        if: runner.os != 'Windows'
+        if: needs.changes.outputs.code == 'true' && (runner.os != 'Windows')
         shell: bash
         run: |
           identity="$(cargo run --quiet --bin actus -- --version --format json)"
@@ -784,7 +855,7 @@ jobs:
           PY
 
       - name: Verify bundled LLVM identity (Windows)
-        if: runner.os == 'Windows'
+        if: needs.changes.outputs.code == 'true' && (runner.os == 'Windows')
         shell: pwsh
         run: |
           $identity = & cargo run --quiet --bin actus -- --version --format json | ConvertFrom-Json
@@ -796,4 +867,5 @@ jobs:
           if ($identity.llvm.release_tag -ne $manifest.release_tag) { throw 'LLVM release identity mismatch' }
 
       - name: Run LLVM backend tests
+        if: needs.changes.outputs.code == 'true'
         run: cargo test --test llvm_backend --all-features -- --test-threads=1
