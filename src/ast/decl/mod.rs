@@ -5,6 +5,7 @@ mod declaration_path;
 mod interning;
 mod top_level;
 mod type_equality;
+mod type_interning;
 mod type_keys;
 mod types;
 
@@ -24,6 +25,7 @@ pub use top_level::{
     ConstantDecl, ImportDecl, OpenSiblingDecl, PerformDecl, Program, RoleDecl, RoleMethod,
     TopLevelDecl,
 };
+pub use type_interning::{HeldType, Holding, TypeId, UninternedType};
 pub(crate) use type_keys::{
     TypeNameParseMode, copy_source_spans, parse_type_name_key, parse_type_name_with_mode,
 };

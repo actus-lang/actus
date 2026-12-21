@@ -123,9 +123,10 @@ The role vocabulary maps onto it directly, and stays on participants:
 - a **call** lists its arguments as (operand, role) pairs, the role written at
   the call site (`f(x: dat b)`), and its result's role (owned or an `abs` view
   with its origins);
-- a **type** carries no role. `Option[abs T]` today puts a role inside a type
-  argument; in MIR the type is `Option[T]` and the view is a property of the
-  participant that holds it (see Open questions);
+- a **type** carries no role. A role belongs to the place where a value takes
+  part, and inside a type that place is a slot: the `abs` of `Option[abs T]`
+  belongs to the payload slot of the `Option`, as the `abs` of a view field
+  belongs to the field (see "M1: types");
 - a **scalar** is a value (ADR-0126): its operands are copies and carry no
   role and no state.
 
@@ -173,8 +174,9 @@ generated serialization verb, and one per generic instance after
 monomorphization. A body has locals, basic blocks and a return slot.
 
 [R2] **Types.** An interned type id per type, built from `DeclarationId`s and
-resolved arguments. A type parameter of a generic body is `Param(n)`. No type
-is a string; no type holds a role.
+resolved arguments. A type parameter of a generic body is the identity of that
+parameter of its declaration. No type is a string; no type holds a role: each
+argument records how its slot holds the type (see "M1: types").
 
 [R3] **Locals are participants.** Each local records its type, its kind
 (parameter with its declared role, binding with its role and written name,
@@ -325,6 +327,33 @@ Comparison only: rustc names a HIR node by its owner and a local index for
 the same structural reason, that tables are kept per body. The reason here is
 [R1] and the model above.
 
+## M1: types
+
+**Who holds a role.** A type names what a value is. A role says how a value
+takes part, so it belongs to the place where the value takes part: a parameter,
+an argument, a binding, a field, a payload. A type argument is such a place
+too. In `Option[abs Page]` the payload slot of the `Option` observes a `Page`
+that another owner keeps; nothing is said about `Page` itself, and there is no
+type "`abs Page`". A struct says the same of a view field, `abs page: Page`.
+The spelling is used at any depth and with different roles side by side
+(`Array[Option[abs T], 4]`, `Result[Option[abs Page], IoError]`), so one
+property of the participant that has the whole value cannot say it: the array
+above is owned, and each of its elements observes.
+
+- [REQ-CG-0049] A type is the declaration it names (a declared type, a
+  builtin, a type parameter, the value of a capacity) and, for each of its
+  type arguments, the type the slot holds and how the slot holds it: it owns
+  the value, observes it (`abs`) or is lent it (`ins`). A type holds no role of
+  its own; the role written before a whole type is how the slot or the
+  participant that has it holds it. One type has one identity, whatever path,
+  spelling or source span names it, and a name that is not resolved to a
+  declaration has none. `erg` and `dat` are roles of an action and never stand
+  in a slot.
+
+The source does not change: `Option[abs Page]` stays the spelling of an
+`Option` whose payload observes a `Page`. This closes the open question of
+`Option[abs T]` below.
+
 ## Programs that change
 
 None by intent. Each step is a refactoring with a parity gate. Where the
@@ -370,9 +399,8 @@ least three times per build; after M6 once.
 
 ## Open questions
 
-- **`Option[abs T]`.** The type spelling holds a role today. In MIR the view
-  belongs to the participant; whether the source spelling changes (a role on
-  the binding, `abs o: Option[T]`) is a language decision for its own ADR.
+- **`Option[abs T]`.** Decided on 2026-12-21 (see "M1: types"): the role
+  belongs to the slot of the type argument, and the source spelling stays.
 - **Where type checking lives.** This ADR keeps it on the AST. Moving it onto
   a typed tree of its own is not needed for any bug class above.
 
