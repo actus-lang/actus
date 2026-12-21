@@ -56,31 +56,33 @@ fn lower_expression_kind(
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<BackendValueId, BackendContractError> {
     match expression {
-        Expr::Identifier { name, span } => provider
+        Expr::Identifier { name, span, .. } => provider
             .binding_value(name)
             .ok_or_else(|| unsupported(*span, format!("unknown scalar binding `{name}`"))),
-        Expr::Integer { value, suffix, span } => {
+        Expr::Integer { value, suffix, span, .. } => {
             lower_integer_literal(provider, value, suffix.as_deref(), *span, instructions)
         }
-        Expr::FloatLiteral { value, suffix, span } => super::literals::lower_float_literal(
+        Expr::FloatLiteral { value, suffix, span, .. } => super::literals::lower_float_literal(
             provider,
             value,
             suffix.as_deref(),
             *span,
             instructions,
         ),
-        Expr::BoolLiteral { value, span } => {
+        Expr::BoolLiteral { value, span, .. } => {
             lower_bool_literal(provider, *value, *span, instructions)
         }
-        Expr::StringLiteral { value, span } => lower_string(provider, value, *span, instructions),
-        Expr::BufferLiteral { length, span } => {
+        Expr::StringLiteral { value, span, .. } => {
+            lower_string(provider, value, *span, instructions)
+        }
+        Expr::BufferLiteral { length, span, .. } => {
             super::literals::lower_buffer_literal(provider, length, *span, instructions)
         }
         Expr::Grouping { expression, .. } => lower_expression(provider, expression, instructions),
-        Expr::Borrow { expression, span } => {
+        Expr::Borrow { expression, span, .. } => {
             lower_borrow(provider, expression, *span, instructions)
         }
-        Expr::Cast { expression, target, span } => {
+        Expr::Cast { expression, target, span, .. } => {
             if matches!(expression.as_ref(), Expr::Integer { .. }) {
                 provider.lower_constant_cast(expression, target, *span, instructions)
             } else {
@@ -144,7 +146,7 @@ fn lower_scalar_if(
     expression: &Expr,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<BackendValueId, BackendContractError> {
-    let Expr::If { condition, then_branch, else_branch, span } = expression else {
+    let Expr::If { condition, then_branch, else_branch, span, .. } = expression else {
         unreachable!("scalar-if lowering received a non-if expression")
     };
     let Some(crate::ast::Stmt::Expression { expression: then_expression, .. }) =
@@ -211,7 +213,7 @@ fn lower_constant_if(
     expression: &Expr,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<BackendValueId, BackendContractError> {
-    let Expr::If { condition, then_branch, else_branch, span } = expression else {
+    let Expr::If { condition, then_branch, else_branch, span, .. } = expression else {
         unreachable!("constant-if lowering received a non-if expression")
     };
     let selected = match condition.as_ref() {

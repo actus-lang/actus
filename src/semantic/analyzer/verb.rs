@@ -9,6 +9,7 @@ impl Analyzer {
         self.next_expression_scope += 1;
         self.current_expression_scope = self.next_expression_scope;
         self.configure_return_state(verb);
+        self.operand_node_ids = verb.node_ids.clone();
         self.validate_restricted_float_signature(verb)?;
         self.view_sources.clear();
         self.binding_origins.clear();

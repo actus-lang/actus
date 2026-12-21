@@ -272,6 +272,59 @@ split into sub-steps by construct (straight-line code, calls, conditionals,
 loops, `?`, generics, performances, serialization) so that the parity gate
 can run per construct.
 
+## M1: node identities
+
+Step M1 gives the nodes of the AST identities, so that the facts the type
+checker records (M1) and the MIR builder reads (M2) name a node and not a
+source span. A span cannot name a node: a node the compiler makes stands at
+the span of the node it was made from, which is why the analysis keys its
+tables by scope and span today.
+
+**Who owns a node.** The model describes one action at a time: a verb is an
+action, and the participants and the steps written in its body belong to it.
+The MIR has one body per verb ([R1]), so a node belongs to the declaration it
+is written in: a verb, a method of a `perform`, a constant (its initializer) or
+a pack (the default values of its fields). An identity is unique inside its
+owner and means nothing outside it; a fact is recorded under the owner and the
+identity.
+
+- [REQ-CG-0048] Every expression, statement, block, place, pattern, pattern
+  binding, `case` branch and `for` binding of a declaration has an identity
+  that the declaration gave it when the node was made. A node keeps its
+  identity for as long as it exists, and no two nodes of one owner share one.
+  A `loop` and a block statement are their block and have its identity; a
+  place read as an expression is the same node and keeps its identity.
+
+What follows from the rule for the passes that make nodes, until M3 and M5
+delete them:
+
+- A node that is rebuilt, or that changes its form where it stands (an `&&`
+  written as an `if`, a dotted spelling resolved to a constructor), is the
+  same node and keeps its identity.
+- A node that a pass adds to a body (a generated local, a hoisted statement, a
+  block made from an arm) takes a new identity from the owner of the body.
+- A copy of a node, in the same owner or in another one (the initializer of a
+  constant inlined into a verb), is made of new nodes: each takes a new
+  identity from the owner that receives it.
+- A body copied whole into a new declaration (an instance of a generic verb)
+  has a new owner and keeps its identities.
+- An operand that the analysis or the lowering makes in order to act on it
+  once, and that never becomes part of a body (the zero an array loop counts
+  from, the literal a pattern is compared with), takes an identity past those
+  the owner gave to the nodes of its body, so it never equals one of them. No
+  fact about such an operand outlives the action it was made for. The lowering
+  makes none once it reads the MIR (M3); the analysis makes none after M4.
+
+There is no "not yet numbered" identity and no pass that numbers a program
+afterwards: such a state would let a fact be recorded under an identity that
+names nothing. `Program::node_identity_faults` reports every node that breaks
+the rule, and the phases assert in test builds that it reports none, so every
+test program of the repository checks the rule at every phase boundary.
+
+Comparison only: rustc names a HIR node by its owner and a local index for
+the same structural reason, that tables are kept per body. The reason here is
+[R1] and the model above.
+
 ## Programs that change
 
 None by intent. Each step is a refactoring with a parity gate. Where the

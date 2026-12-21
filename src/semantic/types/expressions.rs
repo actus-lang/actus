@@ -45,7 +45,7 @@ impl Analyzer {
                 ..
             } => Some(BuiltinType::Bool),
             Expr::Binary { .. } => Some(BuiltinType::Int),
-            Expr::Identifier { name, span } => {
+            Expr::Identifier { name, span, .. } => {
                 self.binding(name, *span).ok().and_then(|index| self.model.bindings[index].ty)
             }
             Expr::Call { callee, span, .. } => self.call_expression_type(callee, *span),
@@ -292,7 +292,7 @@ impl Analyzer {
     }
 
     fn binding_type_name(&self, expression: &Expr) -> Option<String> {
-        let Expr::Identifier { name, span } = expression else { return None };
+        let Expr::Identifier { name, span, .. } = expression else { return None };
         let index = self.binding(name, *span).ok()?;
         self.binding_type_names.get(&index).map(|type_name| {
             let normalized = type_name.clone();
@@ -341,7 +341,7 @@ impl Analyzer {
 }
 
 fn block_tail_builtin_type(analyzer: &Analyzer, block: &crate::ast::Block) -> Option<BuiltinType> {
-    let crate::ast::Stmt::Expression { expression, span } = block.statements.last()? else {
+    let crate::ast::Stmt::Expression { expression, span, .. } = block.statements.last()? else {
         return None;
     };
     (span.end == expression_span(expression).end)
@@ -350,7 +350,7 @@ fn block_tail_builtin_type(analyzer: &Analyzer, block: &crate::ast::Block) -> Op
 }
 
 fn block_tail_type_name(analyzer: &Analyzer, block: &crate::ast::Block) -> Option<String> {
-    let crate::ast::Stmt::Expression { expression, span } = block.statements.last()? else {
+    let crate::ast::Stmt::Expression { expression, span, .. } = block.statements.last()? else {
         return None;
     };
     (span.end == expression_span(expression).end)

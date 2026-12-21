@@ -66,6 +66,7 @@ fn analyze_with(
 ) -> Result<SemanticModel, SemanticError> {
     crate::semantic::report_dotted_calls(program)?;
     let normalized = crate::semantic::normalize_generated_locals(program);
+    normalized.assert_node_identities("after the rewriting before analysis");
     crate::semantic::assert_distinct_places(&normalized);
     analyzer.receiver_decisions = decisions.clone();
     let model = analyzer.analyze(&normalized)?;

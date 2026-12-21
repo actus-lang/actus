@@ -10,7 +10,7 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
         &mut self,
         callee: &str,
         arguments: &[Argument],
-        span: crate::lexer::SourceSpan,
+        (span, id): (crate::lexer::SourceSpan, crate::ast::NodeId),
         instructions: &mut Vec<crate::codegen::BackendInstruction>,
     ) -> Result<(), crate::codegen::BackendContractError> {
         let expression = crate::ast::Expr::Call {
@@ -19,6 +19,7 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
             generic_arguments: Vec::new(),
             arguments: arguments.to_vec(),
             span,
+            id,
         };
         calls::lower_unit_call(self, &expression, instructions)
     }
@@ -324,8 +325,9 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
         expression: &Expr,
         instructions: &mut Vec<BackendInstruction>,
     ) -> Result<(), BackendContractError> {
-        if let Expr::Constructor { variant: method, arguments, enum_type: result_type, span } =
-            expression
+        if let Expr::Constructor {
+            variant: method, arguments, enum_type: result_type, span, ..
+        } = expression
             && result_type.language_enum() == Some(crate::ast::LanguageEnum::Result)
             && matches!(method.as_str(), "Ok" | "Err")
             && arguments.len() == 1

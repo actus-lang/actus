@@ -101,6 +101,7 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
     /// Lowers the block arm of a `case` value: its statements, then its
     /// value, or, for an arm that leaves with `return`, `break` or `continue`,
     /// its statements only, as an arm that hands no value to the merge.
+    /// REQ-CG-0048: a tail `if` read as the value of the arm is the same node.
     /// REQ-CG-0011, BUG-0226
     fn lower_case_value_block(
         &mut self,
@@ -126,11 +127,12 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
         }
         let expression = match last {
             Stmt::Expression { expression, .. } => expression.clone(),
-            Stmt::If { condition, then_branch, else_branch, span: if_span } => Expr::If {
+            Stmt::If { condition, then_branch, else_branch, span: if_span, id } => Expr::If {
                 condition: Box::new(condition.clone()),
                 then_branch: then_branch.clone(),
                 else_branch: else_branch.clone(),
                 span: *if_span,
+                id: *id,
             },
             _ => return Err(unsupported(span, "case value block requires a tail expression")),
         };

@@ -7,10 +7,15 @@ mod expr;
 mod intrinsic;
 mod language_types;
 mod leaving_paths;
+mod node_census;
+mod node_id;
+mod node_renumbering;
 mod pattern;
 mod registry;
 mod rewriting;
 mod stmt;
+#[cfg(test)]
+mod tests;
 mod types;
 mod written_value;
 
@@ -40,6 +45,8 @@ pub use intrinsic::{
     lookup_call_intrinsic, lookup_intrinsic,
 };
 pub use language_types::LanguageEnum;
+pub use node_census::{NodeIdentityFault, NodeIdentityFaultKind};
+pub use node_id::{NodeId, NodeIds};
 pub use pattern::{LiteralPattern, NamedPattern, Pattern, PatternBinding, VariantPayload};
 pub use registry::RegistryStatus;
 pub(crate) use rewriting::Rewriting;

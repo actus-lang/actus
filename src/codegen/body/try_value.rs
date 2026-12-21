@@ -130,6 +130,9 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
         Ok(())
     }
 
+    /// Reads the payload of the `Ok` that the `?` at `span` found. REQ-CG-0048: the binding of
+    /// the payload is not written in the verb, so it takes an identity that follows those of
+    /// the verb.
     fn lower_try_payload(
         &mut self,
         source: super::BackendValueId,
@@ -139,7 +142,8 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
         BackendContractError,
     > {
         let payload_name = format!("payload {}..{}", span.start, span.end);
-        let payload = PatternBinding { name: payload_name.clone(), span };
+        let payload =
+            PatternBinding { name: payload_name.clone(), span, id: self.node_ids.fresh() };
         let mut instructions = Vec::new();
         self.provider.enter_scope(span);
         self.provider.bind_enum_variant_payload(

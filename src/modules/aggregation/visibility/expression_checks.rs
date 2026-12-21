@@ -182,7 +182,7 @@ fn check_expr_with_context(
         Expr::FieldAccess { .. } | Expr::Index { .. } => check_access(expression, context)?,
         Expr::Case { .. } => check_case(expression, context)?,
         Expr::If { .. } => check_if_expression(expression, context)?,
-        Expr::Identifier { name, span } => {
+        Expr::Identifier { name, span, .. } => {
             let own = |name: &str| {
                 context.is_bound(name)
                     || context.is_own(name, context.own_types, context.private_types)
@@ -298,7 +298,7 @@ fn written_span(
 /// REQ-MOD-0026: an unqualified call of a verb that the importer declares or opens names that
 /// one, never a private verb of the imported unit.
 fn check_call(expression: &Expr, context: &VisibilityContext<'_>) -> Result<(), ModuleError> {
-    let Expr::Call { callee, generic_arguments, resolved_type, span, arguments } = expression
+    let Expr::Call { callee, generic_arguments, resolved_type, span, arguments, .. } = expression
     else {
         unreachable!()
     };
@@ -339,7 +339,7 @@ fn check_struct_literal(
 }
 
 fn check_cast(expression: &Expr, context: &VisibilityContext<'_>) -> Result<(), ModuleError> {
-    let Expr::Cast { expression, target, span } = expression else { unreachable!() };
+    let Expr::Cast { expression, target, span, .. } = expression else { unreachable!() };
     check_type(target, context, *span)?;
     check_expr_with_context(expression, context)
 }

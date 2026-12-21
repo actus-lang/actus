@@ -25,7 +25,7 @@ use std::collections::BTreeSet;
 use super::super::BackendExpressionProvider;
 use super::hoist_shapes::{expression_span, lends_named_part, needs_step};
 use super::nested::{normalize_case_branches, normalize_value_block, normalize_value_if_branch};
-use crate::ast::{Argument, BindingOrigin, Expr, Place, Role, Stmt};
+use crate::ast::{Argument, BindingOrigin, Expr, NodeIds, Place, Role, Stmt};
 use crate::codegen::select_safe::selects_safely;
 use crate::lexer::SourceSpan;
 
@@ -42,6 +42,9 @@ enum PartUse {
 /// Hoists the conditional values of one statement.
 pub(super) struct Hoister<'a, P> {
     provider: &'a P,
+    /// REQ-CG-0048: the identities that follow those of the verb being
+    /// lowered, which the nodes that the hoisting adds take theirs from.
+    pub(super) ids: &'a mut NodeIds,
     /// The bindings to declare before the statement, in evaluation order.
     pub(super) owners: Vec<Stmt>,
     /// The conditional that is the whole value of the statement is received
@@ -52,14 +55,14 @@ pub(super) struct Hoister<'a, P> {
 }
 
 impl<'a, P: BackendExpressionProvider> Hoister<'a, P> {
-    pub(super) fn new(provider: &'a P) -> Self {
-        Self { provider, owners: Vec::new(), value_root: false }
+    pub(super) fn new(provider: &'a P, ids: &'a mut NodeIds) -> Self {
+        Self { provider, ids, owners: Vec::new(), value_root: false }
     }
 
     /// A hoister for a statement that binds or assigns the value of a
     /// conditional.
-    pub(super) fn for_value(provider: &'a P) -> Self {
-        Self { provider, owners: Vec::new(), value_root: true }
+    pub(super) fn for_value(provider: &'a P, ids: &'a mut NodeIds) -> Self {
+        Self { provider, ids, owners: Vec::new(), value_root: true }
     }
 
     /// `expression` with every conditional value inside it bound first.
@@ -77,12 +80,15 @@ impl<'a, P: BackendExpressionProvider> Hoister<'a, P> {
         rewritten
     }
 
+    /// REQ-CG-0048: an `&&` or an `||` that becomes an `if` keeps its
+    /// identity, and its operands keep theirs.
     fn rewrite(&mut self, expression: &mut Expr, root: bool) {
-        if let Expr::Binary { left, operator, right, span } = expression
+        if let Expr::Binary { left, operator, right, span, id } = expression
             && operator.is_logical()
             && (root || !right.is_harmless_value())
         {
-            *expression = Expr::short_circuit(*left.clone(), *operator, *right.clone(), *span);
+            let operation = (left.take(), *operator, right.take());
+            *expression = Expr::short_circuit(operation, (*span, *id), self.ids);
         }
         if matches!(expression, Expr::If { .. } | Expr::Case { .. }) {
             self.conditional_value(expression, root);
@@ -210,7 +216,7 @@ impl<'a, P: BackendExpressionProvider> Hoister<'a, P> {
     pub(super) fn received(&mut self, mut value: Expr, span: SourceSpan) -> Expr {
         if matches!(value, Expr::Case { .. } | Expr::Try { .. }) {
             let name = self.step_name(span);
-            let read = Expr::Identifier { name: name.clone(), span };
+            let read = Expr::Identifier { name: name.clone(), span, id: self.ids.fresh() };
             let initializer = std::mem::replace(&mut value, read);
             self.declare(name, initializer, span);
         }
@@ -223,10 +229,13 @@ impl<'a, P: BackendExpressionProvider> Hoister<'a, P> {
     }
 
     /// Binds `value` to a new temporary and leaves the read of it.
+    /// REQ-CG-0048: the value keeps its identity as the initializer of the
+    /// temporary; the read and the declaration are new nodes.
     fn bind(&mut self, value: &mut Expr) {
         let span = expression_span(value);
         let name = self.step_name(span);
-        let initializer = std::mem::replace(value, Expr::Identifier { name: name.clone(), span });
+        let read = Expr::Identifier { name: name.clone(), span, id: self.ids.fresh() };
+        let initializer = std::mem::replace(value, read);
         self.declare(name, initializer, span);
     }
 
@@ -239,6 +248,7 @@ impl<'a, P: BackendExpressionProvider> Hoister<'a, P> {
             resolved_type: None,
             initializer,
             span,
+            id: self.ids.fresh(),
         });
     }
 
@@ -278,10 +288,10 @@ impl<'a, P: BackendExpressionProvider> Hoister<'a, P> {
             Expr::If { condition, then_branch, else_branch, .. } => {
                 self.rewrite(condition, false);
                 if value_branches {
-                    *then_branch = normalize_value_block(self.provider, then_branch);
+                    *then_branch = normalize_value_block(self.provider, then_branch, self.ids);
                     *else_branch = else_branch
                         .as_ref()
-                        .map(|branch| normalize_value_if_branch(self.provider, branch));
+                        .map(|branch| normalize_value_if_branch(self.provider, branch, self.ids));
                 }
             }
             Expr::Case { subject, branches, .. } => {
@@ -291,7 +301,7 @@ impl<'a, P: BackendExpressionProvider> Hoister<'a, P> {
                     self.bind(subject);
                 }
                 if value_branches {
-                    *branches = normalize_case_branches(self.provider, branches);
+                    *branches = normalize_case_branches(self.provider, branches, self.ids);
                 }
             }
             _ => {}

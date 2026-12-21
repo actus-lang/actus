@@ -231,8 +231,14 @@ impl DeclarationRegistry {
     }
 
     fn annotate_call(&self, scope: Scope<'_>, expression: &mut crate::ast::Expr) {
-        let crate::ast::Expr::Call { callee, resolved_type, generic_arguments, arguments, span } =
-            expression
+        let crate::ast::Expr::Call {
+            callee,
+            resolved_type,
+            generic_arguments,
+            arguments,
+            span,
+            ..
+        } = expression
         else {
             unreachable!()
         };
@@ -282,7 +288,7 @@ impl DeclarationRegistry {
 
     /// REQ-TYPE-0026: a struct literal names its type by the spelling of its identity.
     fn annotate_struct_literal(&self, scope: Scope<'_>, expression: &mut crate::ast::Expr) {
-        let Expr::StructLit { name, type_arguments, resolved_type, fields, span } = expression
+        let Expr::StructLit { name, type_arguments, resolved_type, fields, span, .. } = expression
         else {
             unreachable!()
         };
@@ -399,7 +405,8 @@ fn receiver_type_name(
         }
         Expr::Index { target, index, .. } => {
             let Expr::Identifier { name, .. } = target.as_ref() else { return None };
-            let Expr::Identifier { name: argument, span: argument_span } = index.as_ref() else {
+            let Expr::Identifier { name: argument, span: argument_span, .. } = index.as_ref()
+            else {
                 return None;
             };
             let mut type_name = crate::ast::parse_type_name_with_mode(

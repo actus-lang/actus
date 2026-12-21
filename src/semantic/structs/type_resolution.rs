@@ -25,7 +25,7 @@ impl Analyzer {
             Expr::StructLit { resolved_type, .. } => Some(resolved_type.clone().expect(
                 "internal compiler error: struct literal reached semantic analysis without a resolved type",
             )),
-            Expr::Identifier { name, span } => self.identifier_type_name(name, *span),
+            Expr::Identifier { name, span, .. } => self.identifier_type_name(name, *span),
             Expr::Grouping { expression, .. } | Expr::Borrow { expression, .. } => self.resolved_type_name(expression),
             Expr::Cast { target, .. } => Some(target.clone()),
             Expr::Try { expression, .. } => self.enum_type_application(expression)
@@ -77,7 +77,7 @@ impl Analyzer {
     /// `if` statement whose branches end in calls has no value.
     fn block_value_type(&self, block: &crate::ast::Block) -> Option<TypeName> {
         match block.statements.last() {
-            Some(crate::ast::Stmt::Expression { expression, span })
+            Some(crate::ast::Stmt::Expression { expression, span, .. })
                 if span.end == crate::semantic::analyzer::expression_span(expression).end =>
             {
                 self.resolved_type_name(expression)

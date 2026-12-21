@@ -11,7 +11,7 @@ impl Analyzer {
         subject: &Expr,
         pattern: &Pattern,
     ) -> Result<(), SemanticError> {
-        let Expr::Identifier { name, span } = subject else { return Ok(()) };
+        let Expr::Identifier { name, span, .. } = subject else { return Ok(()) };
         let binding_index = self.binding(name, *span)?;
         let Pattern::Variant { enum_name, variant, payload, span, .. } = pattern else {
             // A wildcard branch consumes the subject without naming a variant:

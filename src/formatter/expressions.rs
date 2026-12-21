@@ -21,7 +21,7 @@ impl Formatter<'_> {
             Expr::BoolLiteral { value, .. } => {
                 self.output.push_str(if *value { "true" } else { "false" });
             }
-            Expr::StringLiteral { value, span } => self.string_literal(value, *span),
+            Expr::StringLiteral { value, span, .. } => self.string_literal(value, *span),
             Expr::Grouping { expression, .. } => self.grouping(expression),
             Expr::Unary { operator, expression, .. } => self.unary(operator, expression),
             Expr::Cast { expression, target, .. } => {

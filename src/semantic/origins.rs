@@ -161,7 +161,7 @@ impl Analyzer {
             | Expr::Binary { .. }
             | Expr::Unary { .. }
             | Expr::Cast { .. } => Origin::none(),
-            Expr::Identifier { name, span } => self.viewed_by_binding(name, *span),
+            Expr::Identifier { name, span, .. } => self.viewed_by_binding(name, *span),
             Expr::Borrow { expression, .. } | Expr::Grouping { expression, .. } => {
                 self.viewed_by(expression)
             }
@@ -211,7 +211,7 @@ impl Analyzer {
             | Expr::Grouping { expression, .. }
             | Expr::Try { expression, .. } => self.views_in(expression),
             Expr::If { span, .. } | Expr::Case { span, .. } => self.conditional_origin(*span).held,
-            Expr::Identifier { name, span } => self.views_in_binding(name, *span),
+            Expr::Identifier { name, span, .. } => self.views_in_binding(name, *span),
             Expr::FieldAccess { object: base, .. } | Expr::Index { target: base, .. } => {
                 self.views_in(base)
             }

@@ -125,7 +125,7 @@ impl Analyzer {
         {
             return Ok(());
         }
-        let Expr::Identifier { name, span: identifier_span } = expression else {
+        let Expr::Identifier { name, span: identifier_span, .. } = expression else {
             return Err(SemanticError {
                 kind: SemanticErrorKind::InvalidDatArgument {
                     name: self.describe_rejected_dat_argument(expression),
@@ -369,7 +369,7 @@ impl Analyzer {
 
 fn root_binding(expression: &Expr) -> Option<(&String, SourceSpan)> {
     match expression {
-        Expr::Identifier { name, span } => Some((name, *span)),
+        Expr::Identifier { name, span, .. } => Some((name, *span)),
         Expr::FieldAccess { object, .. } => root_binding(object),
         _ => None,
     }

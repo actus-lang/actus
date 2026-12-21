@@ -48,7 +48,7 @@ impl Analyzer {
 
     fn validate_index_assignment_owner(&self, target: &Expr) -> Result<(), SemanticError> {
         match target {
-            Expr::Identifier { name, span } => {
+            Expr::Identifier { name, span, .. } => {
                 self.reject_constant_assignment(name, *span)?;
                 let binding = self.binding(name, *span)?;
                 self.ensure_mutable(binding, name, *span)

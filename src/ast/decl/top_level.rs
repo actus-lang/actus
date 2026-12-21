@@ -32,6 +32,8 @@ pub struct ConstantDecl {
     pub name: String,
     pub ty: TypeName,
     pub initializer: crate::ast::Expr,
+    /// REQ-CG-0048: the identities given to the nodes of the initializer.
+    pub node_ids: crate::ast::NodeIds,
     pub span: SourceSpan,
     /// The declaration that this is, or that this is a copy of; set by plan annotation.
     pub identity: Option<crate::ast::DeclarationId>,

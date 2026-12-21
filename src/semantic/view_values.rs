@@ -118,7 +118,7 @@ impl Analyzer {
         {
             return borrow_name(value);
         }
-        let Expr::Identifier { name, span } = value else { return None };
+        let Expr::Identifier { name, span, .. } = value else { return None };
         let index = self.named_binding(name, *span)?;
         (self.model.bindings[index].role == Role::Abs && self.moves_as_owned_value(value))
             .then(|| name.clone())
@@ -303,7 +303,7 @@ impl Analyzer {
             })
         };
         self.yields_fresh_owner(value)
-            || matches!(value, Expr::Identifier { name, span } if owner_of_arm(name, *span))
+            || matches!(value, Expr::Identifier { name, span, .. } if owner_of_arm(name, *span))
     }
 
     /// Whether `value` makes a fresh owner (`makes_fresh_owner`), or reads one out of a value

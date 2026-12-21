@@ -24,9 +24,12 @@ impl Analyzer {
         result
     }
 
+    /// REQ-CG-0048: an `if` statement is visited as the `if` expression it is, with its identity.
     fn visit_statement(&mut self, statement: &Stmt) -> Result<(), SemanticError> {
         match statement {
-            Stmt::OwnerDecl { origin, role, name, ty, resolved_type, initializer, span } => {
+            Stmt::OwnerDecl {
+                origin, role, name, ty, resolved_type, initializer, span, ..
+            } => {
                 if (self.current_realtime || self.current_deterministic)
                     && ty.as_ref().is_some_and(|name| type_name_text_contains_float(name))
                 {
@@ -42,21 +45,22 @@ impl Analyzer {
                 let declaration = (*origin, role, name.as_str());
                 self.visit_owner_decl(declaration, resolved_type.as_ref(), initializer, *span)
             }
-            Stmt::Assignment { target, value, span } => {
+            Stmt::Assignment { target, value, span, .. } => {
                 self.visit_place_assignment(target, value, *span)
             }
-            Stmt::CompoundAssignment { target, operator, value, span } => {
+            Stmt::CompoundAssignment { target, operator, value, span, .. } => {
                 self.visit_compound_assignment(target, *operator, value, *span)
             }
-            Stmt::Expression { expression, span } => {
+            Stmt::Expression { expression, span, .. } => {
                 self.visit_expression_statement(expression, *span)
             }
-            Stmt::If { condition, then_branch, else_branch, span } => {
+            Stmt::If { condition, then_branch, else_branch, span, id } => {
                 let expression = Expr::If {
                     condition: Box::new(condition.clone()),
                     then_branch: then_branch.clone(),
                     else_branch: else_branch.clone(),
                     span: *span,
+                    id: *id,
                 };
                 let expected = self.expected_expression_type.take();
                 // An `if` statement discards the values of its branches.
@@ -66,17 +70,17 @@ impl Analyzer {
                 self.expected_expression_type = expected;
                 result
             }
-            Stmt::Return { value, span } => self.visit_return(value.as_ref(), *span),
+            Stmt::Return { value, span, .. } => self.visit_return(value.as_ref(), *span),
             Stmt::Loop(block) => self.visit_loop(block),
-            Stmt::ForRange { binding, start, end, body, span } => {
+            Stmt::ForRange { binding, start, end, body, span, .. } => {
                 self.visit_for_range(binding, start, end, body, *span)
             }
-            Stmt::ForArray { binding, collection, body, span } => {
+            Stmt::ForArray { binding, collection, body, span, .. } => {
                 self.visit_for_array(binding, collection, body, *span)
             }
-            Stmt::Break { span } => self.visit_loop_control(true, *span),
-            Stmt::Continue { span } => self.visit_loop_control(false, *span),
-            Stmt::Drop { name, span } => self.drop_binding(name, *span),
+            Stmt::Break { span, .. } => self.visit_loop_control(true, *span),
+            Stmt::Continue { span, .. } => self.visit_loop_control(false, *span),
+            Stmt::Drop { name, span, .. } => self.drop_binding(name, *span),
             Stmt::Block(block) => self.visit_nested_block(block),
         }
     }
@@ -88,7 +92,7 @@ impl Analyzer {
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
         match target {
-            Place::Binding { name, span: target_span } => {
+            Place::Binding { name, span: target_span, .. } => {
                 self.reject_constant_assignment(name, *target_span)?;
                 self.visit_assignment(name, value, span)
             }

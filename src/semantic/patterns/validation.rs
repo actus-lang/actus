@@ -96,7 +96,7 @@ impl Analyzer {
     /// before the analysis (REQ-TYPE-0016).
     fn validate_guard_access(&self, expression: &Expr) -> Result<(), SemanticError> {
         match expression {
-            Expr::Identifier { name, span } => {
+            Expr::Identifier { name, span, .. } => {
                 if self.is_const_generic_parameter(name) {
                     return Ok(());
                 }
@@ -247,7 +247,7 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         match pattern {
             Pattern::Wildcard { .. } => Ok(()),
-            Pattern::Literal { value, span } => {
+            Pattern::Literal { value, span, .. } => {
                 self.validate_literal_pattern(value, subject_type, *span)
             }
             Pattern::Variant { enum_name, variant, payload, span, .. } => {

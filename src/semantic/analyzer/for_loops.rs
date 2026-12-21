@@ -83,6 +83,9 @@ impl Analyzer {
         }
     }
 
+    /// A loop over an array counts its elements from zero. REQ-CG-0048: the zero that the loop
+    /// counts from is not written in the verb, so it takes an identity that follows those of
+    /// the verb.
     pub(super) fn visit_for_array(
         &mut self,
         binding: &ForBinding,
@@ -103,8 +106,12 @@ impl Analyzer {
                 span,
             });
         }
-        let zero =
-            Expr::Integer { value: "0".to_owned(), suffix: binding.ty.clone(), span: binding.span };
+        let zero = Expr::Integer {
+            value: "0".to_owned(),
+            suffix: binding.ty.clone(),
+            span: binding.span,
+            id: self.operand_node_ids.fresh(),
+        };
         self.visit_for_range(binding, &zero, &zero, body, span)
     }
 }

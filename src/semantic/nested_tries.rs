@@ -30,7 +30,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::ast::{Expr, Place, Stmt};
+use crate::ast::{Expr, NodeIds, Place, Stmt};
 use crate::lexer::SourceSpan;
 
 use super::conditional_reads::chooses_before_index;
@@ -48,7 +48,9 @@ use super::evaluation_steps::{PartUse, Steps};
 /// REQ-CLEAN-0042, REQ-CLEAN-0044: settles the operands evaluated before a nested `?`, in
 /// evaluation order.
 pub(super) fn hoist_statement(statement: &mut Stmt, steps: &mut Steps<'_, '_>) {
-    super::generated_locals::values_mut(statement).into_iter().for_each(split_chosen_operands);
+    for value in super::generated_locals::values_mut(statement) {
+        split_chosen_operands(value, &mut steps.context.node_ids);
+    }
     if let Stmt::CompoundAssignment { .. } = statement {
         separate_compound_assignment(statement, steps);
     }
@@ -69,7 +71,7 @@ pub(super) fn hoist_statement(statement: &mut Stmt, steps: &mut Steps<'_, '_>) {
             hoist_all(vec![value], steps)
         }
         Stmt::If { condition, else_branch, .. } => {
-            super::conditional_tries::split_else_if(else_branch);
+            super::conditional_tries::split_else_if(else_branch, &mut steps.context.node_ids);
             hoist_all(vec![condition], steps)
         }
         Stmt::ForRange { start, end, .. } => hoist_all(vec![start, end.as_mut()], steps),
@@ -82,22 +84,29 @@ pub(super) fn hoist_statement(statement: &mut Stmt, steps: &mut Steps<'_, '_>) {
 /// of `value` runs before the statement and changes what `target` is a part
 /// of, the statement is written `target = target op value`, whose parts are
 /// evaluated in that order.
+///
+/// REQ-CG-0048: the statement, its target and its value keep their identities. The read of the
+/// target is written a second time, so it is a copy with new identities, and the operation is a
+/// new node.
 /// REQ-CG-0038
 fn separate_compound_assignment(statement: &mut Stmt, steps: &mut Steps<'_, '_>) {
-    let Stmt::CompoundAssignment { target, operator, value, span } = statement else { return };
+    let Stmt::CompoundAssignment { target, operator, value, span, id } = statement else { return };
     if !contains_try(value) && !steps.holds_owners(value)
         || !value.changed_bindings().contains(target.root())
     {
         return;
     }
     hoist_indexes(target, value, true, steps);
+    let mut read = target.to_expr();
+    read.renumber(&mut steps.context.node_ids);
     let value = Expr::Binary {
-        left: Box::new(target.to_expr()),
+        left: Box::new(read),
         operator: operator.binary_operator(),
         right: Box::new(value.clone()),
         span: *span,
+        id: steps.context.node_id(),
     };
-    *statement = Stmt::Assignment { target: target.clone(), value, span: *span };
+    *statement = Stmt::Assignment { target: target.clone(), value, span: *span, id: *id };
 }
 
 /// Rewrites every `?` in the indexes of the place `target`, which an
@@ -107,7 +116,7 @@ fn separate_compound_assignment(statement: &mut Stmt, steps: &mut Steps<'_, '_>)
 fn hoist_indexes(target: &mut Place, value: &Expr, value_steps: bool, steps: &mut Steps<'_, '_>) {
     let mut indexes = target.indexes_mut();
     for index in &mut indexes {
-        rewrite_logical_tries(index);
+        rewrite_logical_tries(index, &mut steps.context.node_ids);
     }
     let last = indexes.iter().rposition(|index| contains_try(index));
     let settled = if value_steps { indexes.len() } else { last.unwrap_or(0) };
@@ -131,7 +140,7 @@ fn hoist_indexes(target: &mut Place, value: &Expr, value_steps: bool, steps: &mu
 /// `keep_root_conditional` holds, because the statement lowers its arms as
 /// blocks; only its condition or subject is rewritten then.
 fn hoist(expression: &mut Expr, keep_root_conditional: bool, steps: &mut Steps<'_, '_>) {
-    rewrite_logical_tries(expression);
+    rewrite_logical_tries(expression, &mut steps.context.node_ids);
     match expression {
         Expr::Try { expression: operand, .. } => {
             hoist_inside(operand, &PartUse::Scalar(None), steps)
@@ -149,7 +158,7 @@ fn hoist(expression: &mut Expr, keep_root_conditional: bool, steps: &mut Steps<'
 /// expression.
 fn hoist_all(mut expressions: Vec<&mut Expr>, steps: &mut Steps<'_, '_>) {
     for expression in &mut expressions {
-        rewrite_logical_tries(expression);
+        rewrite_logical_tries(expression, &mut steps.context.node_ids);
     }
     let uses = vec![PartUse::Scalar(None); expressions.len()];
     hoist_in_order(expressions, &uses, false, steps);
@@ -239,34 +248,34 @@ fn holds_field_values(expression: &Expr) -> bool {
 /// `if` that evaluates `r` only on its own path, here and in every operand
 /// that is always evaluated.
 /// REQ-CLEAN-0046: `l && r` and `l || r` with a `?` in `r` are written as an `if`.
-fn rewrite_logical_tries(expression: &mut Expr) {
-    if let Expr::Binary { left, operator, right, span } = expression
+/// REQ-CG-0048: the `if` keeps the identity of the operator, and the operands keep theirs.
+fn rewrite_logical_tries(expression: &mut Expr, ids: &mut NodeIds) {
+    if let Expr::Binary { left, operator, right, span, id } = expression
         && operator.is_logical()
         && contains_any_try(right)
     {
-        let vacated = || Expr::BoolLiteral { value: false, span: *span };
-        let left = std::mem::replace(left.as_mut(), vacated());
-        let right = std::mem::replace(right.as_mut(), vacated());
-        *expression = Expr::short_circuit(left, *operator, right, *span);
+        let operation = (left.take(), *operator, right.take());
+        *expression = Expr::short_circuit(operation, (*span, *id), ids);
     }
     for operand in try_parts_mut(expression) {
-        rewrite_logical_tries(operand);
+        rewrite_logical_tries(operand, ids);
     }
 }
 
 /// Rewrites `l && r` and `l || r` whose right operand chooses a value in a step of its own into
 /// the `if` that takes the step only on the path of `r`.
 /// REQ-CG-0036, REQ-CG-0038
-fn split_chosen_operands(expression: &mut Expr) {
-    if let Expr::Binary { left, operator, right, span } = expression
+/// REQ-CG-0048: the `if` keeps the identity of the operator, and the operands keep theirs.
+fn split_chosen_operands(expression: &mut Expr, ids: &mut NodeIds) {
+    if let Expr::Binary { left, operator, right, span, id } = expression
         && operator.is_logical()
         && chooses_before_index(right)
     {
-        *expression =
-            Expr::short_circuit(left.as_ref().clone(), *operator, right.as_ref().clone(), *span);
+        let operation = (left.take(), *operator, right.take());
+        *expression = Expr::short_circuit(operation, (*span, *id), ids);
     }
     for part in expression.evaluated_parts_mut() {
-        split_chosen_operands(part);
+        split_chosen_operands(part, ids);
     }
 }
 

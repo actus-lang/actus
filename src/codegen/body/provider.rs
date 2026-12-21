@@ -426,11 +426,14 @@ pub trait BackendExpressionProvider {
         false
     }
 
+    /// Lowers the call of `callee` with `arguments`, written at `span`, whose value nothing
+    /// takes. REQ-CG-0048: `id` is the identity of the call, which a provider that reads the
+    /// call as an expression gives to that expression.
     fn lower_unit_call(
         &mut self,
         callee: &str,
         arguments: &[crate::ast::Argument],
-        span: SourceSpan,
+        (span, _id): (SourceSpan, crate::ast::NodeId),
         instructions: &mut Vec<BackendInstruction>,
     ) -> Result<(), BackendContractError> {
         let values = arguments

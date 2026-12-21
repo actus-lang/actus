@@ -64,7 +64,12 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
         block: &Block,
         fallthrough: Option<BackendBlockId>,
     ) -> Result<BackendBlock, BackendContractError> {
-        let block = normalize_block(&*self.provider, block);
+        let block = normalize_block(&*self.provider, block, &mut self.node_ids);
+        debug_assert!(
+            block.node_identity_faults("the verb being lowered", &self.node_ids).is_empty(),
+            "REQ-CG-0048 does not hold after the hoisting of a block: {:?}",
+            block.node_identity_faults("the verb being lowered", &self.node_ids)
+        );
         self.record_entry_bindings(id);
         let mut open = OpenBlock::new(id, Vec::new());
         self.lower_statements(&mut open, &block.statements)?;
@@ -170,24 +175,26 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
                 Expr::Case { .. } => {
                     self.lower_case_owner(open, (name, ty.as_deref()), initializer, *span)?
                 }
-                Expr::Try { expression, span } => {
+                Expr::Try { expression, span, .. } => {
                     self.lower_try(open, expression, *span, Some((name, ty.as_deref())))?
                 }
                 _ => return Ok(false),
             },
-            Stmt::Return { value: Some(value), span } => match value {
+            Stmt::Return { value: Some(value), span, .. } => match value {
                 Expr::If { .. } => self.lower_if_return_statement(open, value, *span)?,
                 Expr::Case { .. } => self.lower_case_return_statement(open, value, *span)?,
-                Expr::Try { expression, span: at } => {
+                Expr::Try { expression, span: at, .. } => {
                     self.lower_try_return(open, *span, expression, *at)?
                 }
                 _ => return Ok(false),
             },
-            Stmt::Expression { expression, span } => match expression {
+            Stmt::Expression { expression, span, .. } => match expression {
                 Expr::Case { .. } => {
                     self.lower_case_expression_statement(open, expression, *span)?
                 }
-                Expr::Try { expression, span } => self.lower_try(open, expression, *span, None)?,
+                Expr::Try { expression, span, .. } => {
+                    self.lower_try(open, expression, *span, None)?
+                }
                 _ => return Ok(false),
             },
             _ => return Ok(false),

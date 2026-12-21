@@ -103,6 +103,10 @@ pub struct Parser {
     /// Whether the `if` at a token is written as an expression, for each one
     /// in a block that has a value that was looked at.
     pub(super) value_ifs: BTreeMap<usize, bool>,
+    /// REQ-CG-0048: the identities given so far to the nodes of the
+    /// declaration being parsed. The declaration takes them when it is
+    /// complete, so the next declaration numbers its nodes from the start.
+    pub(super) node_ids: crate::ast::NodeIds,
 }
 
 struct VerbSignature {
@@ -113,6 +117,12 @@ struct VerbSignature {
 }
 
 impl Parser {
+    /// REQ-CG-0048: the identity of the node being built, inside the
+    /// declaration being parsed.
+    pub(super) fn node_id(&mut self) -> crate::ast::NodeId {
+        self.node_ids.fresh()
+    }
+
     pub fn new(tokens: Vec<Token>) -> Self {
         Self {
             tokens,
@@ -122,6 +132,7 @@ impl Parser {
             verb_returns_value: false,
             metadata_spans: Vec::new(),
             value_ifs: BTreeMap::new(),
+            node_ids: crate::ast::NodeIds::default(),
         }
     }
 
@@ -373,6 +384,7 @@ impl Parser {
             body,
             span,
             identity: None,
+            node_ids: std::mem::take(&mut self.node_ids),
         })
     }
 

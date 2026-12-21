@@ -19,7 +19,13 @@ impl Parser {
             self.advance_required("binary operator")?;
             let right = self.parse_binary_expression(precedence + 1)?;
             let span = SourceSpan::new(expression_span(&left).start, expression_span(&right).end);
-            left = Expr::Binary { left: Box::new(left), operator, right: Box::new(right), span };
+            left = Expr::Binary {
+                left: Box::new(left),
+                operator,
+                right: Box::new(right),
+                span,
+                id: self.node_id(),
+            };
         }
         Ok(left)
     }
@@ -31,7 +37,8 @@ impl Parser {
         while self.match_simple(TokenKind::As) {
             let target = self.parse_type_name()?;
             let span = SourceSpan::new(expression_span(&expression).start, target.span.end);
-            expression = Expr::Cast { expression: Box::new(expression), target, span };
+            expression =
+                Expr::Cast { expression: Box::new(expression), target, span, id: self.node_id() };
             expression = self.parse_field_access(expression)?;
         }
         Ok(expression)
@@ -46,14 +53,20 @@ impl Parser {
             TokenKind::LeftParen => self.parse_grouped_prefix(token.span),
             TokenKind::Identifier(name) => self.parse_identifier_expression(name, token.span),
             TokenKind::Integer { value, suffix } => {
-                Ok(Expr::Integer { value, suffix, span: token.span })
+                Ok(Expr::Integer { value, suffix, span: token.span, id: self.node_id() })
             }
-            TokenKind::True => Ok(Expr::BoolLiteral { value: true, span: token.span }),
-            TokenKind::False => Ok(Expr::BoolLiteral { value: false, span: token.span }),
+            TokenKind::True => {
+                Ok(Expr::BoolLiteral { value: true, span: token.span, id: self.node_id() })
+            }
+            TokenKind::False => {
+                Ok(Expr::BoolLiteral { value: false, span: token.span, id: self.node_id() })
+            }
             TokenKind::FloatLiteral { value, suffix } => {
-                Ok(Expr::FloatLiteral { value, suffix, span: token.span })
+                Ok(Expr::FloatLiteral { value, suffix, span: token.span, id: self.node_id() })
             }
-            TokenKind::StringLiteral(value) => Ok(Expr::StringLiteral { value, span: token.span }),
+            TokenKind::StringLiteral(value) => {
+                Ok(Expr::StringLiteral { value, span: token.span, id: self.node_id() })
+            }
             TokenKind::Ref => self.parse_borrow_prefix(token.span),
             TokenKind::Case => self.parse_case_expression(),
             TokenKind::If => self.parse_if_expression(token.span),
@@ -73,7 +86,7 @@ impl Parser {
     ) -> Result<Expr, ParseError> {
         let expression = self.parse_primary_expression()?;
         let span = SourceSpan::new(start.start, expression_span(&expression).end);
-        Ok(Expr::Unary { operator, expression: Box::new(expression), span })
+        Ok(Expr::Unary { operator, expression: Box::new(expression), span, id: self.node_id() })
     }
 
     fn parse_grouped_prefix(&mut self, start: SourceSpan) -> Result<Expr, ParseError> {
@@ -82,13 +95,14 @@ impl Parser {
         Ok(Expr::Grouping {
             expression: Box::new(expression),
             span: SourceSpan::new(start.start, end),
+            id: self.node_id(),
         })
     }
 
     fn parse_borrow_prefix(&mut self, start: SourceSpan) -> Result<Expr, ParseError> {
         let expression = self.parse_primary_expression()?;
         let span = SourceSpan::new(start.start, expression_span(&expression).end);
-        Ok(Expr::Borrow { expression: Box::new(expression), span })
+        Ok(Expr::Borrow { expression: Box::new(expression), span, id: self.node_id() })
     }
 
     fn parse_identifier_expression(
@@ -204,6 +218,7 @@ impl Parser {
         Ok(Some(Expr::BufferLiteral {
             length: Box::new(length),
             span: SourceSpan::new(span.start, end),
+            id: self.node_id(),
         }))
     }
 
@@ -227,6 +242,7 @@ impl Parser {
                 generic_arguments: type_arguments.to_vec(),
                 arguments,
                 span: SourceSpan::new(span.start, end),
+                id: self.node_id(),
             }));
         }
         Ok(None)
@@ -254,7 +270,7 @@ impl Parser {
         if !type_arguments.is_empty() {
             return Err(self.error_at_current("a struct literal after type arguments"));
         }
-        Ok(Expr::Identifier { name, span })
+        Ok(Expr::Identifier { name, span, id: self.node_id() })
     }
 
     /// `Option[Int].Some(1)` or `Option[Int].None`: the target is a type
@@ -267,8 +283,11 @@ impl Parser {
         type_arguments: Vec<crate::ast::TypeName>,
         span: SourceSpan,
     ) -> Result<Expr, ParseError> {
-        let target =
-            Expr::Identifier { name: format_type_application(&name, &type_arguments), span };
+        let target = Expr::Identifier {
+            name: format_type_application(&name, &type_arguments),
+            span,
+            id: self.node_id(),
+        };
         let written_span = SourceSpan::new(span.start, self.previous().span.end);
         let written = crate::ast::TypeName::unresolved(name, type_arguments, None, written_span);
         self.expect_simple(TokenKind::Dot, "`.`")?;
@@ -282,14 +301,19 @@ impl Parser {
                 let index = self.parse_expression()?;
                 let end = self.expect_simple(TokenKind::RightBracket, "`]`")?.span.end;
                 let span = SourceSpan::new(expression_span(&expression).start, end);
-                expression =
-                    Expr::Index { target: Box::new(expression), index: Box::new(index), span };
+                expression = Expr::Index {
+                    target: Box::new(expression),
+                    index: Box::new(index),
+                    span,
+                    id: self.node_id(),
+                };
                 continue;
             }
             if self.match_simple(TokenKind::Question) {
                 let span =
                     SourceSpan::new(expression_span(&expression).start, self.previous().span.end);
-                expression = Expr::Try { expression: Box::new(expression), span };
+                expression =
+                    Expr::Try { expression: Box::new(expression), span, id: self.node_id() };
                 continue;
             }
             if !self.match_simple(TokenKind::Dot) {
@@ -322,6 +346,7 @@ impl Parser {
                 name: field,
                 arguments,
                 span: SourceSpan::new(start, end),
+                id: self.node_id(),
             });
         }
         let span = SourceSpan::new(expression_span(&expression).start, field_token.span.end);
@@ -330,6 +355,7 @@ impl Parser {
             field,
             resolved_type: target_type,
             span,
+            id: self.node_id(),
         })
     }
 

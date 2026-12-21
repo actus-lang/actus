@@ -219,13 +219,13 @@ impl Analyzer {
             };
         // An unterminated tail, or any tail of a returned `if`, is the value of the branch, not a
         // discard (see `mark_value_tail`).
-        if let Some(Stmt::Expression { expression, span }) = tail
+        if let Some(Stmt::Expression { expression, span, .. }) = tail
             && (returning || span.end == expression_span(expression).end)
         {
             self.mark_value_tail(expression);
         }
         self.visit_block(block)?;
-        if let Some(Stmt::Expression { expression, span }) = tail
+        if let Some(Stmt::Expression { expression, span, .. }) = tail
             && (returning || span.end == expression_span(expression).end)
         {
             self.consume_value_tail(expression, *span, OwnershipCause::BlockValue)?;
@@ -407,7 +407,7 @@ impl Analyzer {
 }
 
 fn block_tail_type(analyzer: &Analyzer, block: &crate::ast::Block) -> Option<String> {
-    let Some(Stmt::Expression { expression, span }) = block.statements.last() else {
+    let Some(Stmt::Expression { expression, span, .. }) = block.statements.last() else {
         return None;
     };
     (span.end == expression_span(expression).end).then(|| analyzer.arm_tail_type(expression))?

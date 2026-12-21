@@ -20,9 +20,11 @@ impl Analyzer {
             Expr::Grouping { expression, .. } | Expr::Borrow { expression, .. } => {
                 self.expression_enum_type(expression)
             }
-            Expr::Identifier { name, span } => self.binding(name, *span).ok().and_then(|index| {
-                self.binding_enum_types.get(&index).map(|type_name| type_name.name.clone())
-            }),
+            Expr::Identifier { name, span, .. } => {
+                self.binding(name, *span).ok().and_then(|index| {
+                    self.binding_enum_types.get(&index).map(|type_name| type_name.name.clone())
+                })
+            }
             Expr::Case { branches, .. } => branches.iter().find_map(|branch| match &branch.body {
                 crate::ast::CaseBody::Expression(expression) => {
                     self.expression_enum_type(expression)

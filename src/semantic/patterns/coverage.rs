@@ -402,7 +402,7 @@ fn case_body_tail(body: &CaseBody) -> Option<(&Expr, SourceSpan)> {
             Some((expression.as_ref(), crate::parser::expression_span(expression)))
         }
         CaseBody::Block(block) => match block.statements.last() {
-            Some(Stmt::Expression { expression, span }) => Some((expression, *span)),
+            Some(Stmt::Expression { expression, span, .. }) => Some((expression, *span)),
             _ => None,
         },
     }

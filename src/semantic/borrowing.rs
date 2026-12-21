@@ -293,7 +293,7 @@ fn invalid_case_role(mode: &str, subject: &str, span: SourceSpan) -> SemanticErr
 
 fn borrow_base(expression: &Expr) -> Option<(&String, &SourceSpan)> {
     match expression {
-        Expr::Identifier { name, span } => Some((name, span)),
+        Expr::Identifier { name, span, .. } => Some((name, span)),
         Expr::FieldAccess { object, .. } => borrow_base(object),
         Expr::Index { target, .. } => borrow_base(target),
         _ => None,

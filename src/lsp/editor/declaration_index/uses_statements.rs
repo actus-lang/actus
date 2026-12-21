@@ -75,7 +75,7 @@ impl UseCollector {
 
     fn expression(&mut self, expression: &Expr) {
         match expression {
-            Expr::Call { callee, resolved_type, generic_arguments, arguments, span } => {
+            Expr::Call { callee, resolved_type, generic_arguments, arguments, span, .. } => {
                 self.callee(callee, *span);
                 self.optional_type(resolved_type.as_ref());
                 generic_arguments.iter().for_each(|ty| self.type_name(ty));
@@ -85,7 +85,7 @@ impl UseCollector {
                 self.type_name(enum_type);
                 self.arguments(arguments);
             }
-            Expr::StructLit { name, type_arguments, resolved_type, fields, span } => {
+            Expr::StructLit { name, type_arguments, resolved_type, fields, span, .. } => {
                 self.struct_literal(name, resolved_type.as_ref(), *span);
                 type_arguments.iter().for_each(|ty| self.type_name(ty));
                 fields.iter().for_each(|field| self.expression(&field.value));

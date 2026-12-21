@@ -42,7 +42,7 @@ impl Parser {
             )?);
         }
         let end = self.expect_simple(TokenKind::RightBrace, "`}`")?.span.end;
-        Ok(Block { statements, span: SourceSpan::new(start, end) })
+        Ok(Block { statements, span: SourceSpan::new(start, end), id: self.node_id() })
     }
 
     pub(super) fn parse_statement(&mut self) -> Result<Stmt, ParseError> {
@@ -176,6 +176,7 @@ impl Parser {
             ty,
             written_type,
             span: SourceSpan::new(role_token.span.start, name_token.span.end),
+            id: self.node_id(),
         };
         if self.match_simple(TokenKind::DotDot) {
             let range_end = self.parse_header_expression()?;
@@ -187,11 +188,12 @@ impl Parser {
                 end: Box::new(range_end),
                 body,
                 span,
+                id: self.node_id(),
             });
         }
         let body = self.parse_block()?;
         let span = SourceSpan::new(start, body.span.end);
-        Ok(Stmt::ForArray { binding, collection: range_start, body, span })
+        Ok(Stmt::ForArray { binding, collection: range_start, body, span, id: self.node_id() })
     }
 
     fn parse_expression_statement(
@@ -208,15 +210,16 @@ impl Parser {
         if allow_implicit_final_expression {
             let span = expression_span(&expression);
             if self.check_simple(&TokenKind::RightBrace) {
-                return Ok(Stmt::Expression { expression, span });
+                return Ok(Stmt::Expression { expression, span, id: self.node_id() });
             }
             if self.match_simple(TokenKind::Semicolon) {
                 if self.check_simple(&TokenKind::RightBrace) {
-                    return Ok(Stmt::Expression { expression, span });
+                    return Ok(Stmt::Expression { expression, span, id: self.node_id() });
                 }
                 return Ok(Stmt::Expression {
                     expression,
                     span: SourceSpan::new(span.start, self.previous().span.end),
+                    id: self.node_id(),
                 });
             }
         }
@@ -232,7 +235,7 @@ impl Parser {
         }
         let start = expression_span(&expression).start;
         let end = self.expect_simple(TokenKind::Semicolon, "`;`")?.span.end;
-        Ok(Stmt::Expression { expression, span: SourceSpan::new(start, end) })
+        Ok(Stmt::Expression { expression, span: SourceSpan::new(start, end), id: self.node_id() })
     }
 
     fn match_compound_assignment(&mut self) -> Option<CompoundAssignmentOp> {
@@ -268,7 +271,7 @@ impl Parser {
         let end = self.expect_simple(TokenKind::Semicolon, "`;`")?.span.end;
         let span = SourceSpan::new(expression_span(&expression).start, end);
         let target = self.parse_place(expression, span)?;
-        Ok(Stmt::CompoundAssignment { target, operator, value, span })
+        Ok(Stmt::CompoundAssignment { target, operator, value, span, id: self.node_id() })
     }
 
     fn parse_assignment(&mut self, expression: Expr) -> Result<Stmt, ParseError> {
@@ -276,18 +279,26 @@ impl Parser {
         let end = self.expect_simple(TokenKind::Semicolon, "`;`")?.span.end;
         let span = SourceSpan::new(expression_span(&expression).start, end);
         let target = self.parse_place(expression, span)?;
-        Ok(Stmt::Assignment { target, value, span })
+        Ok(Stmt::Assignment { target, value, span, id: self.node_id() })
     }
 
-    fn parse_place(&self, expression: Expr, span: SourceSpan) -> Result<Place, ParseError> {
+    fn parse_place(&mut self, expression: Expr, span: SourceSpan) -> Result<Place, ParseError> {
         match expression {
-            Expr::Identifier { name, span } => Ok(Place::Binding { name, span }),
-            Expr::FieldAccess { object, field, span, .. } => {
-                Ok(Place::Field { object: Box::new(self.parse_place(*object, span)?), field, span })
+            Expr::Identifier { name, span, .. } => {
+                Ok(Place::Binding { name, span, id: self.node_id() })
             }
-            Expr::Index { target, index, span } => {
-                Ok(Place::Index { target: Box::new(self.parse_place(*target, span)?), index, span })
-            }
+            Expr::FieldAccess { object, field, span, .. } => Ok(Place::Field {
+                object: Box::new(self.parse_place(*object, span)?),
+                field,
+                span,
+                id: self.node_id(),
+            }),
+            Expr::Index { target, index, span, .. } => Ok(Place::Index {
+                target: Box::new(self.parse_place(*target, span)?),
+                index,
+                span,
+                id: self.node_id(),
+            }),
             _ => Err(ParseError {
                 code: ParseErrorCode::UnexpectedToken,
                 kind: ParseErrorKind::UnexpectedToken {
@@ -305,14 +316,18 @@ impl Parser {
             .then(|| self.parse_expression())
             .transpose()?;
         let end = self.expect_simple(TokenKind::Semicolon, "`;`")?.span.end;
-        Ok(Stmt::Return { value, span: SourceSpan::new(start, end) })
+        Ok(Stmt::Return { value, span: SourceSpan::new(start, end), id: self.node_id() })
     }
 
     fn parse_loop_control_statement(&mut self, is_break: bool) -> Result<Stmt, ParseError> {
         let start = self.previous().span.start;
         let end = self.expect_simple(TokenKind::Semicolon, "`;`")?.span.end;
         let span = SourceSpan::new(start, end);
-        Ok(if is_break { Stmt::Break { span } } else { Stmt::Continue { span } })
+        Ok(if is_break {
+            Stmt::Break { span, id: self.node_id() }
+        } else {
+            Stmt::Continue { span, id: self.node_id() }
+        })
     }
 
     /// `drop(name);` releases the binding `name` (REQ-CLEAN-0034). `drop(value);` is the
@@ -332,7 +347,7 @@ impl Parser {
         let name = identifier_text(&self.take_identifier("binding name")?.kind);
         self.expect_simple(TokenKind::RightParen, "`)`")?;
         let end = self.expect_simple(TokenKind::Semicolon, "`;`")?.span.end;
-        Ok(Stmt::Drop { name, span: SourceSpan::new(start, end) })
+        Ok(Stmt::Drop { name, span: SourceSpan::new(start, end), id: self.node_id() })
     }
 
     /// The statement `drop(value);` after its `(`, or `None` (with the cursor put back) when the
@@ -366,8 +381,13 @@ impl Parser {
             generic_arguments: Vec::new(),
             arguments: vec![argument],
             span: SourceSpan::new(start, close),
+            id: self.node_id(),
         };
-        Ok(Some(Stmt::Expression { expression: call, span: SourceSpan::new(start, end) }))
+        Ok(Some(Stmt::Expression {
+            expression: call,
+            span: SourceSpan::new(start, end),
+            id: self.node_id(),
+        }))
     }
 
     fn parse_owner_declaration(&mut self) -> Result<Stmt, ParseError> {
@@ -386,6 +406,7 @@ impl Parser {
             resolved_type: declared_type,
             initializer,
             span: SourceSpan::new(start, end),
+            id: self.node_id(),
         })
     }
 
@@ -420,7 +441,7 @@ impl Parser {
             self.expect_simple(TokenKind::Ref, "`ref`")?;
             let expression = self.parse_expression()?;
             let span = SourceSpan::new(start, expression_span(&expression).end);
-            Expr::Borrow { expression: Box::new(expression), span }
+            Expr::Borrow { expression: Box::new(expression), span, id: self.node_id() }
         } else {
             self.parse_expression()?
         };

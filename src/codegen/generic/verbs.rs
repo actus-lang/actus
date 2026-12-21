@@ -56,7 +56,9 @@ pub(crate) fn specialize_program(
         }
     }
     let declarations = super::specializations::unique_instances(declarations, &external_instances);
-    Ok(Program { file_metadata: program.file_metadata.clone(), declarations })
+    let specialized = Program { file_metadata: program.file_metadata.clone(), declarations };
+    specialized.assert_node_identities("after generic specialization");
+    Ok(specialized)
 }
 
 /// BUG-0230: the non-generic verb or performed method `verb`
@@ -179,6 +181,7 @@ fn specialize_verb(
         body: specialize_block(&verb.body, &substitution),
         span: verb.span,
         identity: None,
+        node_ids: verb.node_ids.clone(),
     })
 }
 

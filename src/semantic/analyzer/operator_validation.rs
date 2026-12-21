@@ -157,13 +157,7 @@ fn constant_overflow_error(
     ) {
         return None;
     }
-    let expression = Expr::Binary {
-        left: Box::new(left.clone()),
-        operator,
-        right: Box::new(right.clone()),
-        span: expression_span(right),
-    };
-    let value = literal_arithmetic_value(&expression)?;
+    let value = literal_operation_value(operator, left, right)?;
     let (minimum, maximum) = integer_range(left_type)?;
     (value < minimum || value > maximum).then(|| SemanticError {
         kind: SemanticErrorKind::Constant(ConstantError::ArithmeticOverflow {
@@ -184,16 +178,21 @@ fn literal_arithmetic_value(expression: &Expr) -> Option<i128> {
             literal_arithmetic_value(expression)?.checked_neg()
         }
         Expr::Binary { left, operator, right, .. } => {
-            let left = literal_arithmetic_value(left)?;
-            let right = literal_arithmetic_value(right)?;
-            match operator {
-                BinaryOp::Add => left.checked_add(right),
-                BinaryOp::Subtract => left.checked_sub(right),
-                BinaryOp::Multiply => left.checked_mul(right),
-                BinaryOp::Divide => left.checked_div(right),
-                _ => None,
-            }
+            literal_operation_value(*operator, left, right)
         }
+        _ => None,
+    }
+}
+
+/// [`literal_arithmetic_value`] of `left operator right`.
+fn literal_operation_value(operator: BinaryOp, left: &Expr, right: &Expr) -> Option<i128> {
+    let left = literal_arithmetic_value(left)?;
+    let right = literal_arithmetic_value(right)?;
+    match operator {
+        BinaryOp::Add => left.checked_add(right),
+        BinaryOp::Subtract => left.checked_sub(right),
+        BinaryOp::Multiply => left.checked_mul(right),
+        BinaryOp::Divide => left.checked_div(right),
         _ => None,
     }
 }

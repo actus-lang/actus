@@ -83,7 +83,7 @@ impl Analyzer {
         if self.type_moves_on_store(declared) {
             return true;
         }
-        let Expr::Identifier { name, span } = expression else { return false };
+        let Expr::Identifier { name, span, .. } = expression else { return false };
         self.binding(name, *span)
             .ok()
             .and_then(|index| self.binding_type_names.get(&index))

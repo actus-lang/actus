@@ -116,7 +116,7 @@ pub(in crate::codegen::shared_lowering::expression) fn lower_aggregate_expressio
         Expr::FieldAccess { object, field, span, .. } => {
             fields::lower_field_access_expression(provider, object, field, *span, instructions)
         }
-        Expr::Index { target, index, span } => {
+        Expr::Index { target, index, span, .. } => {
             arrays::lower_array_element(provider, target, index, *span, instructions)
         }
         _ => Err(unsupported(expression_span(expression), "aggregate expression expected")),

@@ -74,6 +74,8 @@ pub struct PackDecl {
     pub metadata: Vec<MetaAttribute>,
     pub endianness: LayoutEndianness,
     pub fields: Vec<PackField>,
+    /// REQ-CG-0048: the identities given to the nodes of the default values of the fields.
+    pub node_ids: crate::ast::NodeIds,
     /// The identity of this declaration, set by plan annotation (REQ-TYPE-0025).
     pub identity: Option<super::DeclarationId>,
     pub span: SourceSpan,

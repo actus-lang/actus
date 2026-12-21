@@ -12,7 +12,8 @@ impl Analyzer {
         &mut self,
         expression: &Expr,
     ) -> Result<(), SemanticError> {
-        let Expr::Call { callee, resolved_type, generic_arguments, arguments, span } = expression
+        let Expr::Call { callee, resolved_type, generic_arguments, arguments, span, .. } =
+            expression
         else {
             unreachable!("the call visitor received an expression that is not a call")
         };
@@ -160,7 +161,8 @@ impl Analyzer {
     /// The type of the value that `call`, a call of a verb that was not analysed, gives.
     /// REQ-TYPE-0047
     pub(in crate::semantic) fn called_type(&self, call: &Expr) -> Option<TypeName> {
-        let Expr::Call { callee, resolved_type, generic_arguments, arguments, span } = call else {
+        let Expr::Call { callee, resolved_type, generic_arguments, arguments, span, .. } = call
+        else {
             return None;
         };
         let mut written =

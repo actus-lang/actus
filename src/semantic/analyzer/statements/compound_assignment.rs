@@ -5,6 +5,8 @@ use super::super::errors::SemanticError;
 use super::Analyzer;
 
 impl Analyzer {
+    /// Visits `target op= value`. REQ-CG-0048: the target read as the left operand of the
+    /// operator is the place itself, so the operand has the identity of the place.
     pub(super) fn visit_compound_assignment(
         &mut self,
         target: &Place,
@@ -14,35 +16,37 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         let binary_operator = operator.binary_operator();
         match target {
-            Place::Binding { name, span: target_span } => {
+            Place::Binding { name, span: target_span, id } => {
                 self.reject_constant_assignment(name, *target_span)?;
                 let binding = self.binding(name, span)?;
                 self.ensure_mutable(binding, name, span)?;
                 self.reject_write_to_pending_loan(binding, "", span)?;
-                let left = Expr::Identifier { name: name.clone(), span };
+                let left = Expr::Identifier { name: name.clone(), span, id: *id };
                 let expected = self.integer_place_type(&left);
                 self.visit_expression_with_expected(value, expected.as_ref())?;
                 self.validate_binary_operator(binary_operator, &left, value)
             }
-            Place::Field { object, field, .. } => {
+            Place::Field { object, field, id, .. } => {
                 let object_expression = object.to_expr();
                 let left = Expr::FieldAccess {
                     object: Box::new(object_expression.clone()),
                     field: field.clone(),
                     resolved_type: None,
                     span,
+                    id: *id,
                 };
                 self.precheck_compound_operands(binary_operator, &left, value)?;
                 let placed = self.validate_field_assignment(&object_expression, field, value, span);
                 self.compound_place_result(placed, binary_operator, &left, value)?;
                 self.validate_binary_operator(binary_operator, &left, value)
             }
-            Place::Index { target, index, .. } => {
+            Place::Index { target, index, id, .. } => {
                 let target_expression = target.to_expr();
                 let left = Expr::Index {
                     target: Box::new(target_expression.clone()),
                     index: index.clone(),
                     span,
+                    id: *id,
                 };
                 self.precheck_compound_operands(binary_operator, &left, value)?;
                 let placed = self.visit_index_assignment(&target_expression, index, value, span);

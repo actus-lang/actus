@@ -178,8 +178,8 @@ fn statement_span(statement: &Stmt) -> crate::lexer::SourceSpan {
         | Stmt::Expression { span, .. }
         | Stmt::If { span, .. }
         | Stmt::Return { span, .. }
-        | Stmt::Break { span }
-        | Stmt::Continue { span }
+        | Stmt::Break { span, .. }
+        | Stmt::Continue { span, .. }
         | Stmt::Drop { span, .. } => *span,
         Stmt::Loop(block) | Stmt::Block(block) => block.span,
         Stmt::ForRange { span, .. } => *span,
@@ -212,7 +212,7 @@ fn compound_operator_text(operator: CompoundAssignmentOp) -> &'static str {
 /// last statement it is the block's value.
 fn block_value(statement: &Stmt) -> Option<&crate::ast::Expr> {
     match statement {
-        Stmt::Expression { expression, span }
+        Stmt::Expression { expression, span, .. }
             if span.end == crate::parser::expression_span(expression).end =>
         {
             Some(expression)

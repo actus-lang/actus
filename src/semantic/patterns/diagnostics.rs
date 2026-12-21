@@ -7,7 +7,7 @@ pub(in crate::semantic) fn pattern_span(pattern: &Pattern) -> SourceSpan {
     match pattern {
         Pattern::Variant { span, .. }
         | Pattern::Literal { span, .. }
-        | Pattern::Wildcard { span } => *span,
+        | Pattern::Wildcard { span, .. } => *span,
     }
 }
 

@@ -17,7 +17,7 @@ pub(super) fn lower_constructor(
     expression: &Expr,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<BackendValueId, BackendContractError> {
-    let Expr::Constructor { variant: method, arguments, enum_type, span } = expression else {
+    let Expr::Constructor { variant: method, arguments, enum_type, span, .. } = expression else {
         return Err(unsupported(expression_span(expression), "constructor expected"));
     };
     let result_type = enum_type.clone();

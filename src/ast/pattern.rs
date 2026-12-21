@@ -1,6 +1,7 @@
 use crate::lexer::SourceSpan;
 
 use super::decl::TypeName;
+use super::node_id::NodeId;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Pattern {
@@ -12,13 +13,16 @@ pub enum Pattern {
         variant: String,
         payload: VariantPayload,
         span: SourceSpan,
+        id: NodeId,
     },
     Literal {
         value: LiteralPattern,
         span: SourceSpan,
+        id: NodeId,
     },
     Wildcard {
         span: SourceSpan,
+        id: NodeId,
     },
 }
 
@@ -33,6 +37,7 @@ pub enum VariantPayload {
 pub struct PatternBinding {
     pub name: String,
     pub span: SourceSpan,
+    pub id: NodeId,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -49,6 +54,13 @@ pub enum LiteralPattern {
 }
 
 impl Pattern {
+    /// REQ-CG-0048: the identity of the pattern inside its owner.
+    pub fn id(&self) -> NodeId {
+        match self {
+            Self::Variant { id, .. } | Self::Literal { id, .. } | Self::Wildcard { id, .. } => *id,
+        }
+    }
+
     /// The names that the pattern binds.
     pub fn binding_names(&self) -> impl Iterator<Item = &str> {
         let payload = match self {

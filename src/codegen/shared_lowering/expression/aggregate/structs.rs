@@ -14,7 +14,8 @@ pub(super) fn lower_struct_literal_expression(
     expression: &Expr,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<BackendValueId, BackendContractError> {
-    let Expr::StructLit { name, type_arguments, resolved_type, fields, span } = expression else {
+    let Expr::StructLit { name, type_arguments, resolved_type, fields, span, .. } = expression
+    else {
         return Err(unsupported(expression_span(expression), "struct literal expected"));
     };
     lower_struct_literal(

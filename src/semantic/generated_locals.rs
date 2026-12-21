@@ -1,7 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::ast::{
-    Argument, BindingOrigin, Block, Expr, IfBranch, Param, Role, Stmt, TopLevelDecl, TypeName,
+    Argument, BindingOrigin, Block, Expr, IfBranch, NodeId, NodeIds, Param, Role, Stmt,
+    TopLevelDecl, TypeName,
 };
 use crate::parser::expression_span;
 
@@ -25,6 +26,9 @@ pub(super) struct NormalizationContext<'a> {
     used_names: BTreeSet<String>,
     /// The generated locals declared so far.
     generated: BTreeSet<String>,
+    /// REQ-CG-0048: the identities of the verb or the method being normalized, which the
+    /// statements and the expressions that the normalization adds to it take theirs from.
+    pub(super) node_ids: NodeIds,
 }
 
 impl NormalizationContext<'_> {
@@ -39,6 +43,12 @@ impl NormalizationContext<'_> {
                 return candidate;
             }
         }
+    }
+
+    /// REQ-CG-0048: the identity of a node that the normalization adds to the verb or the
+    /// method being normalized.
+    pub(super) fn node_id(&mut self) -> NodeId {
+        self.node_ids.fresh()
     }
 
     /// Whether `expression` is the read of a constant.
@@ -75,21 +85,28 @@ pub(crate) fn normalize_program(program: &crate::ast::Program) -> crate::ast::Pr
         counter: 0,
         used_names: source_names(program),
         generated: BTreeSet::new(),
+        node_ids: NodeIds::default(),
     };
     for declaration in &mut normalized.declarations {
         match declaration {
-            TopLevelDecl::Verb(verb) => {
-                normalize_block(&mut verb.body, &mut context);
-            }
+            TopLevelDecl::Verb(verb) => normalize_verb(verb, &mut context),
             TopLevelDecl::Perform(perform) => {
                 for method in &mut perform.methods {
-                    normalize_block(&mut method.body, &mut context);
+                    normalize_verb(method, &mut context);
                 }
             }
             _ => {}
         }
     }
     normalized
+}
+
+/// REQ-CG-0048: normalizes the body of `verb` with the identities of `verb`, so that every node
+/// the normalization adds to the body is a node of `verb`.
+fn normalize_verb(verb: &mut crate::ast::VerbDecl, context: &mut NormalizationContext<'_>) {
+    context.node_ids = std::mem::take(&mut verb.node_ids);
+    normalize_block(&mut verb.body, context);
+    verb.node_ids = std::mem::take(&mut context.node_ids);
 }
 
 /// REQ-OWN-0066: every name the program writes, so that no generated local takes one of them
@@ -158,8 +175,7 @@ fn normalize_block(block: &mut Block, context: &mut NormalizationContext<'_>) {
         normalize_statement(&mut statement, context, &mut generated);
         // The arms of a conditional value are blocks of their own (bug #130).
         for owner in generated.iter_mut().chain(std::iter::once(&mut statement)) {
-            let name = &mut || context.generated_name();
-            for block in super::conditional_tries::value_blocks(owner, name) {
+            for block in super::conditional_tries::value_blocks(owner, context) {
                 normalize_block(block, context);
             }
         }
@@ -256,8 +272,7 @@ fn normalize_if(
     match else_branch {
         Some(IfBranch::Block(block)) => normalize_block(block, context),
         Some(IfBranch::ElseIf(nested)) => {
-            let name = &mut || context.generated_name();
-            for block in super::conditional_tries::arm_blocks(nested, name) {
+            for block in super::conditional_tries::arm_blocks(nested, context) {
                 normalize_block(block, context);
             }
         }
@@ -314,6 +329,9 @@ fn normalize_expression(
 /// REQ-OWN-0068: it never changes the ownership state of an input binding. REQ-CLEAN-0072: it is
 /// released with the call scope. An argument behind one that acts is evaluated where it stands
 /// (REQ-CG-0038).
+///
+/// REQ-CG-0048: the value of the argument keeps its identity as the initializer of the local;
+/// the declaration of the local and the read of it are new nodes.
 fn materialize_arguments(
     callee: &str,
     arguments: &mut [Argument],
@@ -347,8 +365,9 @@ fn materialize_arguments(
             resolved_type: None,
             initializer,
             span,
+            id: context.node_id(),
         });
-        argument.expression = Expr::Identifier { name, span };
+        argument.expression = Expr::Identifier { name, span, id: context.node_id() };
     }
 }
 

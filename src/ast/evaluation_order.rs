@@ -15,7 +15,8 @@ use std::collections::BTreeSet;
 use crate::lexer::SourceSpan;
 
 use super::{
-    Argument, BinaryOp, Block, CaseBody, Expr, IfBranch, Place, Role, Stmt, UnaryOp, WrittenValue,
+    Argument, BinaryOp, Block, CaseBody, Expr, IfBranch, NodeId, NodeIds, Place, Role, Stmt,
+    UnaryOp, WrittenValue,
 };
 
 impl Expr {
@@ -80,17 +81,31 @@ impl Expr {
     /// own, so they stand at empty ranges: at the start of the right operand,
     /// and at the end of the left one. Each is the place of one block only
     /// (REQ-CG-0044).
+    ///
+    /// REQ-CG-0048: the `if` is the operator in another form, so it keeps the
+    /// identity of the operator, `id`. Its blocks, the statements of these and
+    /// the constant are new nodes, which take their identities from `ids`.
     /// REQ-CG-0040
-    pub fn short_circuit(left: Expr, operator: BinaryOp, right: Expr, span: SourceSpan) -> Expr {
+    pub fn short_circuit(
+        (left, operator, right): (Expr, BinaryOp, Expr),
+        (span, id): (SourceSpan, NodeId),
+        ids: &mut NodeIds,
+    ) -> Expr {
         let (decided, undecided) = (left.span().end, right.span().start);
         let (decided, undecided) =
             (SourceSpan::new(decided, decided), SourceSpan::new(undecided, undecided));
-        let arm = |expression: Expr, place| {
+        let mut arm = |expression: Expr, place| {
             let span = expression.span();
-            Block { statements: vec![Stmt::Expression { expression, span }], span: place }
+            let statement = Stmt::Expression { expression, span, id: ids.fresh() };
+            Block { statements: vec![statement], span: place, id: ids.fresh() }
         };
         let evaluated = arm(right, undecided);
-        let constant = |value| arm(Self::BoolLiteral { value, span: decided }, decided);
+        let mut constant = |value| {
+            let literal = Self::BoolLiteral { value, span: decided, id: ids.fresh() };
+            let statement =
+                Stmt::Expression { expression: literal, span: decided, id: ids.fresh() };
+            Block { statements: vec![statement], span: decided, id: ids.fresh() }
+        };
         let (then_branch, else_branch) = match operator {
             BinaryOp::LogicalAnd => (evaluated, constant(false)),
             _ => (constant(true), evaluated),
@@ -100,7 +115,17 @@ impl Expr {
             then_branch,
             else_branch: Some(IfBranch::Block(else_branch)),
             span,
+            id,
         }
+    }
+
+    /// Takes the expression out of the place it stands in, which a caller
+    /// fills again before anything reads it. REQ-CG-0048: until then the place
+    /// holds a node without a meaning that has the identity of the expression
+    /// taken, so no identity of the owner is given twice and none is spent.
+    pub(crate) fn take(&mut self) -> Expr {
+        let vacated = Self::BoolLiteral { value: false, span: self.span(), id: self.id() };
+        std::mem::replace(self, vacated)
     }
 
     /// Whether the expression is an `&&` or an `||` written as
@@ -273,8 +298,8 @@ fn nested_change(statement: &Stmt, name: &str) -> SourceSpan {
         | Stmt::CompoundAssignment { span, .. }
         | Stmt::Expression { span, .. }
         | Stmt::Return { span, .. }
-        | Stmt::Break { span }
-        | Stmt::Continue { span }
+        | Stmt::Break { span, .. }
+        | Stmt::Continue { span, .. }
         | Stmt::Drop { span, .. } => (Vec::new(), *span),
     };
     blocks.into_iter().find_map(|block| block.first_change(name)).unwrap_or(span)

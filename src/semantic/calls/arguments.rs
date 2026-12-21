@@ -252,7 +252,7 @@ impl Analyzer {
 
     pub(in crate::semantic) fn is_owner_argument(&self, expression: &Expr) -> bool {
         let index = match expression {
-            Expr::Identifier { name, span } => self.binding(name, *span).ok(),
+            Expr::Identifier { name, span, .. } => self.binding(name, *span).ok(),
             Expr::FieldAccess { .. } => self.root_binding_index(expression),
             _ => None,
         };
@@ -315,7 +315,7 @@ impl Analyzer {
 
     pub(in crate::semantic) fn is_borrow_argument(&self, expression: &Expr) -> bool {
         match expression {
-            Expr::Identifier { name, span } => {
+            Expr::Identifier { name, span, .. } => {
                 let Ok(index) = self.binding(name, *span) else { return false };
                 self.model.bindings[index].role == Role::Abs
                     && !matches!(
@@ -385,7 +385,7 @@ impl Analyzer {
 
     pub(in crate::semantic) fn root_binding_index(&self, expression: &Expr) -> Option<usize> {
         let (name, span) = match expression {
-            Expr::Identifier { name, span } => (name, span),
+            Expr::Identifier { name, span, .. } => (name, span),
             Expr::FieldAccess { object, .. } => return self.root_binding_index(object),
             Expr::Index { target, .. } => return self.root_binding_index(target),
             Expr::Borrow { expression, .. } => return self.root_binding_index(expression),

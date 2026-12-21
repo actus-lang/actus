@@ -77,15 +77,20 @@ impl Steps<'_, '_> {
 
     /// [`Steps::bind_as`] with a local that observes the value when `views`
     /// holds, and owns it otherwise.
+    ///
+    /// REQ-CG-0048: the value keeps its identity as the initializer of the
+    /// local; the read of the local, its declaration and the `ref` before a
+    /// value that is observed are new nodes.
     fn bind_in_role(&mut self, value: &mut Expr, expected: Option<&TypeName>, views: bool) {
         let span = expression_span(value);
         let name = self.context.generated_name();
-        let mut held = std::mem::replace(value, Expr::Identifier { name: name.clone(), span });
+        let read = Expr::Identifier { name: name.clone(), span, id: self.context.node_id() };
+        let mut held = std::mem::replace(value, read);
         let mut role = Role::Erg;
         if views {
             role = Role::Abs;
-            observe_chosen(&mut held);
-            held = Expr::Borrow { expression: Box::new(held), span };
+            observe_chosen(&mut held, &mut self.context.node_ids);
+            held = Expr::Borrow { expression: Box::new(held), span, id: self.context.node_id() };
         }
         let conditional = matches!(held, Expr::If { .. } | Expr::Case { .. });
         let expected = expected.filter(|_| conditional);
@@ -97,6 +102,7 @@ impl Steps<'_, '_> {
             resolved_type: expected.cloned(),
             initializer: held,
             span,
+            id: self.context.node_id(),
         });
     }
 

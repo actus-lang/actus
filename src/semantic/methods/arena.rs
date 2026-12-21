@@ -131,7 +131,7 @@ impl Analyzer {
             | Expr::Binary { .. }
             | Expr::Unary { .. }
             | Expr::Cast { .. } => BTreeSet::new(),
-            Expr::Identifier { name, span } => self
+            Expr::Identifier { name, span, .. } => self
                 .named_binding(name, *span)
                 .and_then(|index| self.binding_arena_provenance.get(&index).copied())
                 .into_iter()

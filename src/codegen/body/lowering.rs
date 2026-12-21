@@ -30,6 +30,7 @@ pub fn lower_verb_body_with_expressions(
         loop_targets: Vec::new(),
         carried_scopes: Vec::new(),
         open_scopes: Vec::new(),
+        node_ids: verb.node_ids.clone(),
         implicit_unit_return: verb
             .return_type
             .as_ref()
@@ -77,6 +78,11 @@ pub(in crate::codegen) struct BodyLowering<'a, P> {
     /// Falling through to that block leaves the scope, so that is where its
     /// cleanup runs (ADR-0125).
     pub(super) open_scopes: Vec<(SourceSpan, Option<BackendBlockId>)>,
+    /// REQ-CG-0048: the identities that follow those of the verb being
+    /// lowered. The lowering works on its own copy of the body: a node that it
+    /// adds to the copy, or makes to lower a part of a statement, takes its
+    /// identity from here, so it is never the identity of a node of the verb.
+    pub(super) node_ids: crate::ast::NodeIds,
     implicit_unit_return: bool,
 }
 
@@ -147,13 +153,13 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
                 let value = self.provider.lower_expression(initializer, instructions)?;
                 self.provider.bind_owner(name, value, ty.as_deref(), *span, instructions)?;
             }
-            Stmt::Assignment { target, value, span } => {
+            Stmt::Assignment { target, value, span, .. } => {
                 self.lower_assignment(target, value, *span, instructions)?;
             }
-            Stmt::CompoundAssignment { target, operator, value, span } => {
+            Stmt::CompoundAssignment { target, operator, value, span, .. } => {
                 self.lower_compound_assignment(target, *operator, value, *span, instructions)?;
             }
-            Stmt::Return { value, span } => {
+            Stmt::Return { value, span, .. } => {
                 let Some(expression) = value else {
                     self.provider.emit_return_cleanup(*span, instructions)?;
                     self.provider.append_parameter_writebacks(instructions);
@@ -173,13 +179,13 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
                         .push(BackendInstruction::Return { value: Some(value), span: *span });
                 }
             }
-            Stmt::Expression { expression, span } => {
+            Stmt::Expression { expression, span, .. } => {
                 lower_expression_statement(self.provider, expression, *span, instructions)?;
             }
-            Stmt::Break { span } | Stmt::Continue { span } => {
+            Stmt::Break { span, .. } | Stmt::Continue { span, .. } => {
                 self.lower_loop_control(statement, *span, instructions)?;
             }
-            Stmt::Drop { name, span } => {
+            Stmt::Drop { name, span, .. } => {
                 self.provider.drop_binding(name, *span, instructions)?;
             }
             _ => return Err(unsupported(statement_span(statement), unsupported_name(statement))),
@@ -220,7 +226,8 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
         names
             .iter()
             .map(|name| {
-                let expression = Expr::Identifier { name: name.clone(), span };
+                let id = self.node_ids.fresh();
+                let expression = Expr::Identifier { name: name.clone(), span, id };
                 let value = self.provider.lower_expression(&expression, &mut Vec::new())?;
                 let ty = self
                     .provider
@@ -266,7 +273,7 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
         span: SourceSpan,
         instructions: &mut Vec<BackendInstruction>,
     ) -> Result<(), BackendContractError> {
-        let Place::Binding { name, span: target_span } = target else {
+        let Place::Binding { name, .. } = target else {
             let Place::Index { target, index, .. } = target else {
                 let Place::Field { object, field, .. } = target else {
                     return Err(unsupported(span, "compound assignment target"));
@@ -289,10 +296,7 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
                 instructions,
             );
         };
-        let current = self.provider.lower_expression(
-            &Place::Binding { name: name.clone(), span: *target_span }.to_expr(),
-            instructions,
-        )?;
+        let current = self.provider.lower_expression(&target.to_expr(), instructions)?;
         let value = self.provider.lower_expression(value, instructions)?;
         let operation = BackendIntegerBinaryOp::from_compound(operator);
         let result =

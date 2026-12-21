@@ -109,7 +109,7 @@ impl Analyzer {
         block: &crate::ast::Block,
     ) -> Result<(), SemanticError> {
         match block.statements.last() {
-            Some(Stmt::Expression { expression, span })
+            Some(Stmt::Expression { expression, span, .. })
                 if span.end == expression_span(expression).end =>
             {
                 self.reject_void_value(expression)

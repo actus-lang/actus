@@ -59,7 +59,7 @@ impl Analyzer {
         subject: &Expr,
         span: SourceSpan,
     ) -> Result<usize, SemanticError> {
-        let Expr::Identifier { name, span: subject_span } = subject else {
+        let Expr::Identifier { name, span: subject_span, .. } = subject else {
             return Err(SemanticError {
                 kind: SemanticErrorKind::InvalidCaseRole {
                     mode: "dat".to_owned(),
@@ -162,7 +162,7 @@ impl Analyzer {
             }
             // An element cannot leave its array by value (bug #126).
             Expr::Index { .. } => return self.reject_move_out_of_view(expression, span),
-            Expr::Identifier { name, span } => match self.binding(name, *span) {
+            Expr::Identifier { name, span, .. } => match self.binding(name, *span) {
                 Ok(index) => index,
                 Err(_) => return Ok(()),
             },
@@ -264,7 +264,9 @@ impl Analyzer {
         span: SourceSpan,
     ) -> Result<Option<usize>, SemanticError> {
         self.reject_view_as_owner(expression, span)?;
-        let Expr::Identifier { name, span: identifier_span } = expression else { return Ok(None) };
+        let Expr::Identifier { name, span: identifier_span, .. } = expression else {
+            return Ok(None);
+        };
         if self.is_constant_name(name) || self.is_const_generic_parameter(name) {
             return Ok(None);
         }

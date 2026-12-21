@@ -264,13 +264,16 @@ fn unknown_type_resolves_to_diagnostic_identity() {
 #[test]
 fn annotates_type_constructor_callee_arguments() {
     let span = crate::lexer::SourceSpan::new(1, 10);
+    let mut node_ids = crate::ast::NodeIds::default();
     let call = crate::ast::Expr::Call {
         callee: "Array[u32,2]".to_owned(),
         resolved_type: None,
         generic_arguments: Vec::new(),
         arguments: Vec::new(),
         span,
+        id: node_ids.fresh(),
     };
+    let statement = crate::ast::Stmt::Expression { expression: call, span, id: node_ids.fresh() };
     let mut program = crate::ast::Program {
         file_metadata: Vec::new(),
         declarations: vec![crate::ast::TopLevelDecl::Verb(crate::ast::VerbDecl {
@@ -282,12 +285,10 @@ fn annotates_type_constructor_callee_arguments() {
             generic_parameters: Vec::new(),
             params: Vec::new(),
             return_type: None,
-            body: crate::ast::Block {
-                statements: vec![crate::ast::Stmt::Expression { expression: call, span }],
-                span,
-            },
+            body: crate::ast::Block { statements: vec![statement], span, id: node_ids.fresh() },
             span,
             identity: None,
+            node_ids,
         })],
     };
     DeclarationRegistry::resolve_standalone(&mut program);

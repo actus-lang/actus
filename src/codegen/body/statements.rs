@@ -40,7 +40,8 @@ pub(super) fn lower_expression_statement(
             provider.lower_expression(expression, instructions).map(|_| ())?;
             return Ok(());
         }
-        provider.lower_unit_call(callee, arguments, expression.span(), instructions)?;
+        let place = (expression.span(), expression.id());
+        provider.lower_unit_call(callee, arguments, place, instructions)?;
         return Ok(());
     }
     provider.lower_discarded_expression(expression, instructions)

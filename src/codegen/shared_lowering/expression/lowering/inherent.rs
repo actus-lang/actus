@@ -21,15 +21,17 @@ impl SharedExpressionProvider<'_> {
         self.return_type_for(callee).is_some_and(|return_type| return_type.is_none())
     }
 
+    /// Lowers a unary operation. REQ-CG-0048: the negation of an integer literal is lowered as
+    /// one constant, which is the negation itself and has its identity.
     pub(in crate::codegen::shared_lowering::expression) fn lower_unary(
         &mut self,
         expression: &Expr,
         instructions: &mut Vec<BackendInstruction>,
     ) -> Result<BackendValueId, BackendContractError> {
-        let Expr::Unary { operator, expression, span } = expression else {
+        let Expr::Unary { operator, expression, span, id } = expression else {
             return Err(unsupported(expression_span(expression), "unary expression expected"));
         };
-        if let (UnaryOp::Negate, Expr::Integer { value, suffix, span: literal_span }) =
+        if let (UnaryOp::Negate, Expr::Integer { value, suffix, span: literal_span, .. }) =
             (operator, expression.as_ref())
         {
             // `-N` is one constant, so the type minimum needs no runtime negation.
@@ -37,6 +39,7 @@ impl SharedExpressionProvider<'_> {
                 value: format!("-{value}"),
                 suffix: suffix.clone(),
                 span: *literal_span,
+                id: *id,
             };
             return self.lower_expression(&negated, instructions);
         }
@@ -91,7 +94,7 @@ impl SharedExpressionProvider<'_> {
         expression: &Expr,
         instructions: &mut Vec<BackendInstruction>,
     ) -> Result<BackendValueId, BackendContractError> {
-        let Expr::Binary { left, operator, right, span } = expression else {
+        let Expr::Binary { left, operator, right, span, .. } = expression else {
             return Err(unsupported(expression_span(expression), "binary expression expected"));
         };
         let (left_literal, right_literal) =

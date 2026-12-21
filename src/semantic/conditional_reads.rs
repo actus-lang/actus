@@ -16,7 +16,7 @@
 //! taken as well, so an arm that names an owner of the verb only lends it to
 //! the observer: the arm is written `ref p` (REQ-VIEW-0109).
 
-use crate::ast::{Block, CaseBody, Expr, IfBranch, Program, Rewriting, Stmt};
+use crate::ast::{Block, CaseBody, Expr, IfBranch, NodeIds, Program, Rewriting, Stmt};
 use crate::lexer::SourceSpan;
 
 use super::calls::shapes::expression_span;
@@ -33,10 +33,10 @@ pub(super) fn distribute_reads(program: &mut Program) {
 struct ConditionalReads;
 
 impl Rewriting for ConditionalReads {
-    fn expression(&mut self, expression: &mut Expr) {
-        distribute(expression);
+    fn expression(&mut self, expression: &mut Expr, ids: &mut NodeIds) {
+        distribute(expression, ids);
         if let Expr::Borrow { expression, .. } = expression {
-            observe_chosen(expression);
+            observe_chosen(expression, ids);
         }
     }
 }
@@ -44,9 +44,9 @@ impl Rewriting for ConditionalReads {
 /// Lets each arm of `value`, when it is a conditional value, lend the owner it
 /// names.
 /// REQ-VIEW-0109
-pub(super) fn observe_chosen(value: &mut Expr) {
+pub(super) fn observe_chosen(value: &mut Expr, ids: &mut NodeIds) {
     if is_conditional_value(value) {
-        observe_arms(value, &mut Vec::new());
+        observe_arms(value, &mut Vec::new(), ids);
     }
 }
 
@@ -62,19 +62,23 @@ pub(super) fn observes_an_arm(value: &mut Expr) -> bool {
 }
 
 /// Gives `expression`, when it reads a conditional value, to the arms of it.
-fn distribute(expression: &mut Expr) {
+///
+/// REQ-CG-0048: the conditional and the value of each arm keep their
+/// identities. The read is written once for each arm, so each arm holds a copy
+/// of it, whose nodes take new identities.
+fn distribute(expression: &mut Expr, ids: &mut NodeIds) {
     let whole = expression_span(expression);
     let Some(read) = read_value_mut(expression) else { return };
-    let vacated = Expr::BoolLiteral { value: false, span: expression_span(read) };
-    let mut conditional = std::mem::replace(read, vacated);
+    let mut conditional = read.take();
     let reading = expression.clone();
     each_value(&mut conditional, &mut |value| {
         let span = SourceSpan::new(expression_span(value).start, whole.end);
         let mut read = with_span(reading.clone(), span);
+        read.renumber(ids);
         if let Some(slot) = read_slot(&mut read) {
-            *slot = std::mem::replace(value, Expr::BoolLiteral { value: false, span });
+            *slot = value.take();
         }
-        distribute(&mut read);
+        distribute(&mut read, ids);
         *value = read;
     });
     *expression = with_span(conditional, whole);
@@ -121,12 +125,12 @@ pub(super) struct ObservedParts<'a> {
 }
 
 impl Rewriting for ObservedParts<'_> {
-    fn expression(&mut self, expression: &mut Expr) {
+    fn expression(&mut self, expression: &mut Expr, ids: &mut NodeIds) {
         match expression {
             Expr::StructLit { name, fields, .. } => {
                 for field in fields {
                     if matches!(self.declared.field_use(name, &field.name), PartUse::Participant) {
-                        observe_chosen(&mut field.value);
+                        observe_chosen(&mut field.value, ids);
                     }
                 }
             }
@@ -134,7 +138,7 @@ impl Rewriting for ObservedParts<'_> {
                 let uses = self.declared.payload_uses(enum_type, variant, arguments);
                 for (argument, part_use) in arguments.iter_mut().zip(uses) {
                     if matches!(part_use, PartUse::Participant) {
-                        observe_chosen(&mut argument.expression);
+                        observe_chosen(&mut argument.expression, ids);
                     }
                 }
             }
@@ -190,7 +194,7 @@ fn branch_value(branch: Option<&mut IfBranch>, rewrite: &mut dyn FnMut(&mut Expr
 /// without `;`, or the value of an `if` in its place.
 fn block_value(block: &mut Block, rewrite: &mut dyn FnMut(&mut Expr)) {
     match block.statements.last_mut() {
-        Some(Stmt::Expression { expression, span })
+        Some(Stmt::Expression { expression, span, .. })
             if span.end == expression_span(expression).end =>
         {
             rewrite(expression);
@@ -222,19 +226,19 @@ fn with_span(mut expression: Expr, at: SourceSpan) -> Expr {
 /// owner that the arm itself declares, or that its pattern binds (`inner`),
 /// leaves the arm as its value.
 /// REQ-VIEW-0109
-fn observe_arms(conditional: &mut Expr, inner: &mut Vec<String>) {
+fn observe_arms(conditional: &mut Expr, inner: &mut Vec<String>, ids: &mut NodeIds) {
     match conditional {
         Expr::If { then_branch, else_branch, .. } => {
-            observe_block(then_branch, inner);
-            observe_branch(else_branch.as_mut(), inner);
+            observe_block(then_branch, inner, ids);
+            observe_branch(else_branch.as_mut(), inner, ids);
         }
         Expr::Case { branches, .. } => {
             for branch in branches {
                 let declared = inner.len();
                 inner.extend(branch.pattern.binding_names().map(str::to_owned));
                 match &mut branch.body {
-                    CaseBody::Expression(value) => observe_value(value, inner),
-                    CaseBody::Block(block) => observe_block(block, inner),
+                    CaseBody::Expression(value) => observe_value(value, inner, ids),
+                    CaseBody::Block(block) => observe_block(block, inner, ids),
                 }
                 inner.truncate(declared);
             }
@@ -243,38 +247,38 @@ fn observe_arms(conditional: &mut Expr, inner: &mut Vec<String>) {
     }
 }
 
-fn observe_branch(branch: Option<&mut IfBranch>, inner: &mut Vec<String>) {
+fn observe_branch(branch: Option<&mut IfBranch>, inner: &mut Vec<String>, ids: &mut NodeIds) {
     match branch {
-        Some(IfBranch::Block(block)) => observe_block(block, inner),
-        Some(IfBranch::ElseIf(nested)) => observe_arms(nested, inner),
+        Some(IfBranch::Block(block)) => observe_block(block, inner, ids),
+        Some(IfBranch::ElseIf(nested)) => observe_arms(nested, inner, ids),
         None => {}
     }
 }
 
-fn observe_block(block: &mut Block, inner: &mut Vec<String>) {
+fn observe_block(block: &mut Block, inner: &mut Vec<String>, ids: &mut NodeIds) {
     let declared = inner.len();
     inner.extend(block.statements.iter().filter_map(|statement| match statement {
         Stmt::OwnerDecl { name, .. } => Some(name.clone()),
         _ => None,
     }));
     match block.statements.last_mut() {
-        Some(Stmt::Expression { expression, span })
+        Some(Stmt::Expression { expression, span, .. })
             if span.end == expression_span(expression).end =>
         {
-            observe_value(expression, inner);
+            observe_value(expression, inner, ids);
         }
         Some(Stmt::If { then_branch, else_branch, .. }) => {
-            observe_block(then_branch, inner);
-            observe_branch(else_branch.as_mut(), inner);
+            observe_block(then_branch, inner, ids);
+            observe_branch(else_branch.as_mut(), inner, ids);
         }
         _ => {}
     }
     inner.truncate(declared);
 }
 
-fn observe_value(value: &mut Expr, inner: &mut Vec<String>) {
+fn observe_value(value: &mut Expr, inner: &mut Vec<String>, ids: &mut NodeIds) {
     if is_conditional_value(value) {
-        return observe_arms(value, inner);
+        return observe_arms(value, inner, ids);
     }
     let observed = match value.place_root() {
         Some(root) => !inner.iter().any(|name| name == root),
@@ -284,6 +288,6 @@ fn observe_value(value: &mut Expr, inner: &mut Vec<String>) {
         return;
     }
     let span = expression_span(value);
-    let place = std::mem::replace(value, Expr::BoolLiteral { value: false, span });
-    *value = Expr::Borrow { expression: Box::new(place), span };
+    let place = value.take();
+    *value = Expr::Borrow { expression: Box::new(place), span, id: ids.fresh() };
 }

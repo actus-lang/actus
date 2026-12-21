@@ -1,6 +1,7 @@
 use crate::lexer::SourceSpan;
 
 use super::decl::TypeName;
+use super::node_id::NodeId;
 
 use super::pattern::Pattern;
 use super::stmt::Block;
@@ -10,56 +11,68 @@ pub enum Expr {
     Identifier {
         name: String,
         span: SourceSpan,
+        id: NodeId,
     },
     Integer {
         value: String,
         suffix: Option<String>,
         span: SourceSpan,
+        id: NodeId,
     },
     BoolLiteral {
         value: bool,
         span: SourceSpan,
+        id: NodeId,
     },
     BufferLiteral {
         length: Box<Expr>,
         span: SourceSpan,
+        id: NodeId,
     },
     FloatLiteral {
         value: String,
         suffix: Option<String>,
         span: SourceSpan,
+        id: NodeId,
     },
     StringLiteral {
         value: String,
         span: SourceSpan,
+        id: NodeId,
     },
     Grouping {
         expression: Box<Expr>,
         span: SourceSpan,
+        id: NodeId,
     },
     Unary {
         operator: UnaryOp,
         expression: Box<Expr>,
         span: SourceSpan,
+        id: NodeId,
     },
     Cast {
         expression: Box<Expr>,
         target: TypeName,
         span: SourceSpan,
+        id: NodeId,
     },
     Binary {
         left: Box<Expr>,
         operator: BinaryOp,
         right: Box<Expr>,
         span: SourceSpan,
+        id: NodeId,
     },
     Borrow {
         expression: Box<Expr>,
         span: SourceSpan,
+        id: NodeId,
     },
     Try {
         expression: Box<Expr>,
         span: SourceSpan,
+        id: NodeId,
     },
     Call {
         callee: String,
@@ -67,6 +80,7 @@ pub enum Expr {
         generic_arguments: Vec<TypeName>,
         arguments: Vec<Argument>,
         span: SourceSpan,
+        id: NodeId,
     },
     /// The spelling `target.name(arguments)` as the parser wrote it, before
     /// names are resolved (REQ-PARSE-0004). A target that names an enum type
@@ -84,6 +98,7 @@ pub enum Expr {
         name: String,
         arguments: Vec<Argument>,
         span: SourceSpan,
+        id: NodeId,
     },
     /// A value of an enum type built from one of its variants: `Shape.Circle(2)`,
     /// `Option[Int].Some(1)`, `Result[Int, IoError].Ok(n)` or, without a
@@ -100,6 +115,7 @@ pub enum Expr {
         /// The payload; a variant without one has no arguments.
         arguments: Vec<Argument>,
         span: SourceSpan,
+        id: NodeId,
     },
     StructLit {
         name: String,
@@ -107,6 +123,7 @@ pub enum Expr {
         resolved_type: Option<TypeName>,
         fields: Vec<StructFieldInit>,
         span: SourceSpan,
+        id: NodeId,
     },
     FieldAccess {
         object: Box<Expr>,
@@ -117,23 +134,27 @@ pub enum Expr {
         /// of an owner does (BUG-0179).
         resolved_type: Option<TypeName>,
         span: SourceSpan,
+        id: NodeId,
     },
     Index {
         target: Box<Expr>,
         index: Box<Expr>,
         span: SourceSpan,
+        id: NodeId,
     },
     Case {
         mode: CaseMode,
         subject: Box<Expr>,
         branches: Vec<CaseBranch>,
         span: SourceSpan,
+        id: NodeId,
     },
     If {
         condition: Box<Expr>,
         then_branch: Block,
         else_branch: Option<IfBranch>,
         span: SourceSpan,
+        id: NodeId,
     },
 }
 
@@ -156,6 +177,7 @@ pub struct CaseBranch {
     pub guard: Option<Box<Expr>>,
     pub body: CaseBody,
     pub span: SourceSpan,
+    pub id: NodeId,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -343,6 +365,32 @@ impl Expr {
             | Self::Case { span, .. }
             | Self::Cast { span, .. }
             | Self::If { span, .. } => *span,
+        }
+    }
+
+    /// REQ-CG-0048: the identity of the expression inside its owner.
+    pub fn id(&self) -> NodeId {
+        match self {
+            Self::Identifier { id, .. }
+            | Self::Integer { id, .. }
+            | Self::BoolLiteral { id, .. }
+            | Self::BufferLiteral { id, .. }
+            | Self::FloatLiteral { id, .. }
+            | Self::StringLiteral { id, .. }
+            | Self::Grouping { id, .. }
+            | Self::Unary { id, .. }
+            | Self::Binary { id, .. }
+            | Self::Borrow { id, .. }
+            | Self::Try { id, .. }
+            | Self::Call { id, .. }
+            | Self::DottedCall { id, .. }
+            | Self::Constructor { id, .. }
+            | Self::StructLit { id, .. }
+            | Self::FieldAccess { id, .. }
+            | Self::Index { id, .. }
+            | Self::Case { id, .. }
+            | Self::Cast { id, .. }
+            | Self::If { id, .. } => *id,
         }
     }
 }

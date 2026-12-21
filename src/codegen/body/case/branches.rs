@@ -332,7 +332,7 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
     ) -> Result<(BackendBlock, BackendBlockId), BackendContractError> {
         let body_id = self.allocate_block();
         let failure_id = self.allocate_block();
-        let mut hoister = Hoister::new(&*self.provider);
+        let mut hoister = Hoister::new(&*self.provider, &mut self.node_ids);
         let guard = normalize_condition(guard, &mut hoister);
         let steps = hoister.owners;
         let mut tested = self.lower_arm_statements(id, &steps, instructions)?;
@@ -367,12 +367,15 @@ pub(in crate::codegen::body) fn lower_case_condition<P: BackendExpressionProvide
             branch.span,
             instructions,
         ),
-        Pattern::Wildcard { .. } => lowering
-            .provider
-            .lower_expression(&Expr::BoolLiteral { value: true, span: branch.span }, instructions),
+        Pattern::Wildcard { .. } => {
+            let id = lowering.node_ids.fresh();
+            let matched = Expr::BoolLiteral { value: true, span: branch.span, id };
+            lowering.provider.lower_expression(&matched, instructions)
+        }
         Pattern::Literal { value, .. } => {
-            let expected =
-                literal_case_expression(value, lowering.provider.value_type(subject), branch.span)?;
+            let subject_type = lowering.provider.value_type(subject);
+            let place = (branch.span, lowering.node_ids.fresh());
+            let expected = literal_case_expression(value, subject_type, place)?;
             let expected_value = lowering.provider.lower_expression(&expected, instructions)?;
             let condition = lowering.provider.allocate_value(BackendValueType::Bool);
             instructions.push(BackendInstruction::IntegerCompare {
@@ -388,13 +391,16 @@ pub(in crate::codegen::body) fn lower_case_condition<P: BackendExpressionProvide
     }
 }
 
+/// The literal of `pattern` as the expression that the subject is compared with, at `span`.
+/// REQ-CG-0048: the expression is not written in the verb; `id` is an identity that follows
+/// those of the verb.
 fn literal_case_expression(
     pattern: &LiteralPattern,
     subject_type: Option<BackendValueType>,
-    span: SourceSpan,
+    (span, id): (SourceSpan, crate::ast::NodeId),
 ) -> Result<Expr, BackendContractError> {
     match pattern {
-        LiteralPattern::Bool(value) => Ok(Expr::BoolLiteral { value: *value, span }),
+        LiteralPattern::Bool(value) => Ok(Expr::BoolLiteral { value: *value, span, id }),
         LiteralPattern::Integer(value) => {
             let Some(BackendValueType::Integer { signed, width }) = subject_type else {
                 return Err(unsupported(span, "integer case pattern requires an integer subject"));
@@ -403,6 +409,7 @@ fn literal_case_expression(
                 value: value.clone(),
                 suffix: Some(integer_suffix(signed, width)),
                 span,
+                id,
             })
         }
     }

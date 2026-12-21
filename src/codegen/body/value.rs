@@ -195,7 +195,7 @@ impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
         carried: &[CarriedBinding],
         (arms, valueless): (&mut Vec<IfArm>, &mut Vec<BackendBlock>),
     ) -> Result<(), BackendContractError> {
-        let Expr::If { condition, then_branch, else_branch, span } = nested else {
+        let Expr::If { condition, then_branch, else_branch, span, .. } = nested else {
             return Err(unsupported(crate::parser::expression_span(nested), "`else if` expected"));
         };
         let mut instructions = Vec::new();
@@ -292,6 +292,9 @@ impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
         Ok(BackendBlock { parameters: Vec::new(), id, instructions })
     }
 
+    /// Lowers a branch of a returned `if` as a block that leaves the verb. REQ-CG-0048: a tail
+    /// that is returned is the same statement, and the `return` that is added after the branch
+    /// takes an identity that follows those of the verb.
     fn return_branch(
         &mut self,
         id: BackendBlockId,
@@ -309,10 +312,10 @@ impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
         // as statements and then returns. A branch the lowering synthesised
         // has no list and leaves through the `return` statement at `span`.
         let exit_span = if self.provider.has_return_exit(branch.span) { branch.span } else { span };
-        let exit = Stmt::Return { value: None, span: exit_span };
+        let exit = Stmt::Return { value: None, span: exit_span, id: self.node_ids.fresh() };
         match last {
-            Stmt::Expression { expression, .. } if !self.returns_unit() => {
-                *last = Stmt::Return { value: Some(expression.clone()), span: exit_span };
+            Stmt::Expression { expression, id, .. } if !self.returns_unit() => {
+                *last = Stmt::Return { value: Some(expression.clone()), span: exit_span, id: *id };
             }
             _ if self.returns_unit() && !leaves => branch.statements.push(exit),
             _ => {}

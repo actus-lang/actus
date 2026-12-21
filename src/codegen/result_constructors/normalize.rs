@@ -1,8 +1,8 @@
 use super::if_arms::{IfArms, normalize_if, normalize_if_statement, normalize_value_block};
 use super::known_types::KnownTypes;
 use crate::ast::{
-    Argument, ArgumentRoleResolution, Block, CaseBody, DispatchMode, Expr, LanguageEnum, Param,
-    Place, Program, ReturnAccess, ReturnType, Role, SerializeDecl, SerializeSection, Stmt,
+    Argument, ArgumentRoleResolution, Block, CaseBody, DispatchMode, Expr, LanguageEnum, NodeIds,
+    Param, Place, Program, ReturnAccess, ReturnType, Role, SerializeDecl, SerializeSection, Stmt,
     TopLevelDecl, TypeName, VerbDecl,
 };
 use crate::lexer::SourceSpan;
@@ -18,6 +18,7 @@ pub(crate) fn normalize_program(program: &Program) -> Program {
     super::super::serialization::append_generated_serialization_encoders(&mut normalized);
     super::super::serialization::append_generated_serialization_decoders(&mut normalized);
     super::super::serialization::append_generated_serialization_migrations(&mut normalized);
+    normalized.assert_node_identities("after the serialization verbs are generated");
     let known = KnownTypes::collect(&normalized);
     for declaration in &mut normalized.declarations {
         match declaration {
@@ -31,6 +32,7 @@ pub(crate) fn normalize_program(program: &Program) -> Program {
         }
     }
     super::super::constants::inline_constants(&mut normalized);
+    normalized.assert_node_identities("after the normalization for code generation");
     normalized
 }
 fn append_generated_serialization_validators(program: &mut Program) {
@@ -46,17 +48,23 @@ fn append_generated_serialization_validators(program: &mut Program) {
         program.declarations.push(TopLevelDecl::Verb(generated_validator(&contract)));
     }
 }
+/// REQ-CG-0048: the generated verb owns its nodes, which take their identities from it.
 fn generated_validator(contract: &SerializeDecl) -> VerbDecl {
     let span = contract.span;
+    let mut node_ids = NodeIds::default();
+    let ids = &mut node_ids;
     let buffer = TypeName::builtin("Buffer", Vec::new(), None, span);
     let version = TypeName::builtin("u16", Vec::new(), None, span);
     let call = Expr::Call {
         callee: "validate_fixed_frame".to_owned(),
         resolved_type: None,
         generic_arguments: Vec::new(),
-        arguments: validator_arguments(contract, span),
+        arguments: validator_arguments(contract, span, ids),
         span,
+        id: ids.fresh(),
     };
+    let returned = Stmt::Return { value: Some(call), span, id: ids.fresh() };
+    let body = Block { statements: vec![returned], span, id: ids.fresh() };
     VerbDecl {
         is_open: false,
         doc: Some("Compiler-generated fixed-frame serialization wrapper.".to_owned()),
@@ -85,12 +93,17 @@ fn generated_validator(contract: &SerializeDecl) -> VerbDecl {
             ty: TypeName::builtin("Int", Vec::new(), None, span),
             span,
         }),
-        body: Block { statements: vec![Stmt::Return { value: Some(call), span }], span },
+        body,
         span,
         identity: None,
+        node_ids,
     }
 }
-fn validator_arguments(contract: &SerializeDecl, span: SourceSpan) -> Vec<Argument> {
+fn validator_arguments(
+    contract: &SerializeDecl,
+    span: SourceSpan,
+    ids: &mut NodeIds,
+) -> Vec<Argument> {
     let fields =
         contract.sections.iter().fold((None, None, None), |state, section| match section {
             SerializeSection::Version { offset, .. } => (Some(*offset), state.1, state.2),
@@ -110,19 +123,20 @@ fn validator_arguments(contract: &SerializeDecl, span: SourceSpan) -> Vec<Argume
         return Vec::new();
     };
     vec![
-        named_argument("buffer", Role::Abs, identifier("frame", span)),
+        named_argument("buffer", Role::Abs, identifier("frame", span, ids)),
         integer_argument(
             "little",
             u16::from(contract.endianness == crate::ast::LayoutEndianness::Little),
             span,
+            ids,
         ),
-        integer_argument("version_offset", version_offset, span),
-        named_argument("expected_version", Role::Abs, identifier("expected_version", span)),
-        integer_argument("payload_offset", payload_offset, span),
-        integer_argument("payload_length", payload_length, span),
-        integer_argument("checksum_start", checksum_start, span),
-        integer_argument("checksum_end", checksum_end, span),
-        integer_argument("checksum_offset", checksum_offset, span),
+        integer_argument("version_offset", version_offset, span, ids),
+        named_argument("expected_version", Role::Abs, identifier("expected_version", span, ids)),
+        integer_argument("payload_offset", payload_offset, span, ids),
+        integer_argument("payload_length", payload_length, span, ids),
+        integer_argument("checksum_start", checksum_start, span, ids),
+        integer_argument("checksum_end", checksum_end, span, ids),
+        integer_argument("checksum_offset", checksum_offset, span, ids),
     ]
 }
 fn named_argument(name: &str, role: Role, expression: Expr) -> Argument {
@@ -134,11 +148,12 @@ fn named_argument(name: &str, role: Role, expression: Expr) -> Argument {
         expression,
     }
 }
-fn integer_argument(name: &str, value: u16, span: SourceSpan) -> Argument {
-    named_argument(name, Role::Abs, Expr::Integer { value: value.to_string(), suffix: None, span })
+fn integer_argument(name: &str, value: u16, span: SourceSpan, ids: &mut NodeIds) -> Argument {
+    let literal = Expr::Integer { value: value.to_string(), suffix: None, span, id: ids.fresh() };
+    named_argument(name, Role::Abs, literal)
 }
-fn identifier(name: &str, span: SourceSpan) -> Expr {
-    Expr::Identifier { name: name.to_owned(), span }
+fn identifier(name: &str, span: SourceSpan, ids: &mut NodeIds) -> Expr {
+    Expr::Identifier { name: name.to_owned(), span, id: ids.fresh() }
 }
 /// What every expression of one verb body is normalized against: the types
 /// that the declarations of the program give (BUG-0227), and the return type
@@ -370,13 +385,14 @@ fn normalize_call(
     rewrite_result_call(expression, result_type, context, locals);
 }
 
+/// REQ-CG-0048: the constructor is the call in another form, so it keeps the identity of the call.
 fn rewrite_result_call(
     expression: &mut Expr,
     result_type: &TypeName,
     context: &Context<'_>,
     locals: &mut BTreeMap<String, TypeName>,
 ) {
-    let Expr::Call { callee, arguments, span, .. } = expression else { return };
+    let Expr::Call { callee, arguments, span, id, .. } = expression else { return };
     let payload_index = usize::from(callee == "Err");
     normalize_expression(
         &mut arguments[0].expression,
@@ -391,6 +407,7 @@ fn rewrite_result_call(
         variant,
         arguments: rewritten_arguments,
         span: *span,
+        id: *id,
     };
 }
 

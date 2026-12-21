@@ -195,6 +195,10 @@ pub(crate) struct Analyzer {
     pub(crate) current_realtime: bool,
     pub(crate) current_bounded: Option<crate::ast::BoundedContract>,
     pub(crate) current_verb_name: Option<String>,
+    /// REQ-CG-0048: the identities that follow those of the verb being analysed. An operand that
+    /// the analysis makes to judge a statement, and that is no node of the verb, takes its
+    /// identity from here, so it is never the identity of a node of the verb.
+    pub(crate) operand_node_ids: crate::ast::NodeIds,
     /// The canonical target type of the `perform` whose method is being
     /// analysed; `None` while a plain verb is analysed. The direct-recursion
     /// checks read it to tell the method from a verb of the same name

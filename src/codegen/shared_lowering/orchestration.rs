@@ -91,6 +91,7 @@ pub(crate) fn lower_program_to_backend_module_for_target_with_context(
     package: &str,
     module_path: &str,
 ) -> Result<BackendModule, BackendContractError> {
+    program.assert_node_identities("before lowering");
     let pointer_width = target.pointer_width;
     let layouts = ProgramLayouts::new(program, namespace, package, module_path, pointer_width);
     let semantic = crate::semantic::analyze_accepted(program, decisions).map_err(|error| {

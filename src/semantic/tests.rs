@@ -209,3 +209,30 @@ fn generated_read_does_not_hide_a_prior_move() {
     );
     assert!(crate::semantic::analyze(&program).is_err());
 }
+
+/// REQ-CG-0048
+#[test]
+fn the_rewriting_before_analysis_gives_every_node_an_identity_of_its_own() {
+    let program = parse_source(
+        "enum Fault { Bad, } struct Pair { erg left: Int, erg right: Int, } \
+         verb read(abs value: Int) -> Int { return value; } \
+         verb load() -> Result[Int, Fault] { return Ok(1); } \
+         verb ready() -> Result[Bool, Fault] { return Ok(true); } \
+         verb main(abs flag: Bool, abs key: Int) -> Result[Int, Fault] { \
+             erg pair = Pair { left: read(value: abs (key + 1)), right: load()? + load()?, }; \
+             erg both: Bool = flag && ready()?; \
+             erg either: Bool = (flag || ready()?) && both; \
+             erg chosen: Int = (case key { 1 => pair, _ => Pair { left: 0, right: 0, }, }).left; \
+             erg sum: Int = read(value: abs (chosen + 2)) + if both { load()? } else { 0 }; \
+             sum += if either { load()? } else if ready()? { 1 } else { 2 }; \
+             return Ok(sum); \
+         }",
+    );
+    let nodes = |program: &crate::ast::Program| match program.declarations.last() {
+        Some(TopLevelDecl::Verb(main)) => main.node_ids.count(),
+        _ => panic!("expected main verb"),
+    };
+    let normalized = normalize_program(&program);
+    assert!(nodes(&normalized) > nodes(&program), "the rewriting adds nodes to `main`");
+    assert_eq!(normalized.node_identity_faults(), Vec::new());
+}

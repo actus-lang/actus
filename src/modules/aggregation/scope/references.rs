@@ -252,7 +252,7 @@ impl Collector {
 
     fn expr(&mut self, expression: &Expr) {
         match expression {
-            Expr::Identifier { name, span } => self.spelling(name, *span),
+            Expr::Identifier { name, span, .. } => self.spelling(name, *span),
             Expr::Call { callee, generic_arguments, arguments, span, .. } => {
                 let first = self.references.len();
                 // The generic arguments are recorded at their own spans below.

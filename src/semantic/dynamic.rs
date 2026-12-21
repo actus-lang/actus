@@ -26,7 +26,7 @@ impl Analyzer {
         &self,
         expression: &crate::ast::Expr,
     ) -> Option<String> {
-        let crate::ast::Expr::Identifier { name, span } = expression else { return None };
+        let crate::ast::Expr::Identifier { name, span, .. } = expression else { return None };
         let index = self.binding(name, *span).ok()?;
         self.binding_dynamic_roles.get(&index).cloned()
     }

@@ -57,7 +57,7 @@ impl Analyzer {
         let object = match expression {
             Expr::FieldAccess { object, .. } => object,
             Expr::Index { target, .. } => target,
-            Expr::Identifier { name, span } => {
+            Expr::Identifier { name, span, .. } => {
                 let role = &self.model.bindings[self.named_binding(name, *span)?].role;
                 return matches!(role, Role::Abs | Role::Ins).then(|| role.clone());
             }

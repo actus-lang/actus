@@ -368,6 +368,7 @@ impl Parser {
             initializer,
             span: SourceSpan::new(start, end),
             identity: None,
+            node_ids: std::mem::take(&mut self.node_ids),
         })
     }
 

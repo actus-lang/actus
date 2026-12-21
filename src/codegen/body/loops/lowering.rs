@@ -18,12 +18,15 @@ use super::state::{CarriedBinding, LoopValues};
 use super::storage::HeaderStorage;
 
 impl<P: super::super::BackendExpressionProvider> BodyLowering<'_, P> {
+    /// Lowers a loop over an array as a loop over its indexes, from zero to its capacity.
+    /// REQ-CG-0048: the two bounds are not written in the verb, so they take identities that
+    /// follow those of the verb.
     pub(in crate::codegen::body) fn lower_for_array_statement(
         &mut self,
         open: &mut OpenBlock,
         statement: &Stmt,
     ) -> Result<(), BackendContractError> {
-        let Stmt::ForArray { binding, collection, body, span } = statement else {
+        let Stmt::ForArray { binding, collection, body, span, .. } = statement else {
             return Err(unsupported(SourceSpan::new(0, 0), "for loop"));
         };
         let span = *span;
@@ -32,12 +35,14 @@ impl<P: super::super::BackendExpressionProvider> BodyLowering<'_, P> {
         }
         let collection_value = self.provider.lower_expression(collection, open.instructions())?;
         let capacity = self.provider.array_capacity(collection_value, span)?;
-        let bound = |value: String| Expr::Integer { value, suffix: Some("u32".to_owned()), span };
-        self.lower_range(
-            open,
-            (binding, body, span),
-            (&bound("0".to_owned()), &bound(capacity.to_string())),
-        )
+        let mut bound = |value: String| Expr::Integer {
+            value,
+            suffix: Some("u32".to_owned()),
+            span,
+            id: self.node_ids.fresh(),
+        };
+        let (start, end) = (bound("0".to_owned()), bound(capacity.to_string()));
+        self.lower_range(open, (binding, body, span), (&start, &end))
     }
 
     pub(in crate::codegen::body) fn lower_for_range_statement(
@@ -45,7 +50,7 @@ impl<P: super::super::BackendExpressionProvider> BodyLowering<'_, P> {
         open: &mut OpenBlock,
         statement: &Stmt,
     ) -> Result<(), BackendContractError> {
-        let Stmt::ForRange { binding, start, end, body, span } = statement else {
+        let Stmt::ForRange { binding, start, end, body, span, .. } = statement else {
             return Err(unsupported(SourceSpan::new(0, 0), "for loop"));
         };
         self.lower_range(open, (binding, body, *span), (start, end))
@@ -143,7 +148,8 @@ impl<P: super::super::BackendExpressionProvider> BodyLowering<'_, P> {
         names
             .into_iter()
             .filter_map(|name| {
-                let expression = Expr::Identifier { name: name.clone(), span };
+                let id = self.node_ids.fresh();
+                let expression = Expr::Identifier { name: name.clone(), span, id };
                 let value = self.provider.lower_expression(&expression, &mut Vec::new()).ok()?;
                 let ty = self.provider.value_type(value)?;
                 if !is_loop_carried_type(ty) {

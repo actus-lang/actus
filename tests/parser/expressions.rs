@@ -54,7 +54,7 @@ fn parses_case_variants_literals_and_wildcard_with_spans() {
         "enum Color { Red, } verb main() -> Int { return case value { Color.Red => 1, true => 2, _ => 0, }; }",
     );
     let TopLevelDecl::Verb(verb) = &program.declarations[1] else { panic!("expected verb") };
-    let Stmt::Return { value: Some(Expr::Case { mode, subject, branches, span }), .. } =
+    let Stmt::Return { value: Some(Expr::Case { mode, subject, branches, span, .. }), .. } =
         &verb.body.statements[0]
     else {
         panic!("expected case expression");
@@ -407,7 +407,7 @@ fn parses_bounded_array_types_and_indexed_assignments() {
     };
     assert!(matches!(
         &arguments[0].expression,
-        Expr::Index { target, index, span }
+        Expr::Index { target, index, span, .. }
             if matches!(index.as_ref(), Expr::Integer { value, .. } if value == "0")
                 && matches!(target.as_ref(), Expr::Index { target, index, .. }
                     if matches!(target.as_ref(), Expr::Identifier { name, .. } if name == "table")

@@ -12,10 +12,11 @@
 //! The lowering gives every such statement `?` its early return with the exit
 //! list the analyzer planned for it (ADR-0125), on both back ends.
 
-use crate::ast::{Argument, Block, CaseBody, CaseBranch, Expr, IfBranch, Role, Stmt};
+use crate::ast::{Argument, Block, CaseBody, CaseBranch, Expr, IfBranch, NodeIds, Role, Stmt};
 use crate::lexer::SourceSpan;
 
 use super::conditional_reads::{chooses_before_index, observes_an_arm};
+use super::generated_locals::NormalizationContext;
 
 /// The blocks of the conditional values in the expressions of `statement`,
 /// which the caller normalizes like any other block, with the arms that hold
@@ -33,23 +34,21 @@ use super::conditional_reads::{chooses_before_index, observes_an_arm};
 /// whole and each arm becomes a block of its own.
 pub(super) fn value_blocks<'a>(
     statement: &'a mut Stmt,
-    fresh_name: &mut dyn FnMut() -> String,
+    context: &mut NormalizationContext<'_>,
 ) -> Vec<&'a mut Block> {
     let mut blocks = Vec::new();
     match statement {
         Stmt::OwnerDecl { initializer, .. } => {
-            nested_arms(observed_conditional(initializer), true, fresh_name, &mut blocks)
+            nested_arms(observed_conditional(initializer), true, context, &mut blocks)
         }
-        Stmt::Return { value: Some(value), .. } => {
-            nested_arms(value, false, fresh_name, &mut blocks)
-        }
+        Stmt::Return { value: Some(value), .. } => nested_arms(value, false, context, &mut blocks),
         Stmt::Expression { expression: value, .. } => {
             let linear = observes_an_arm(value);
-            nested_arms(value, linear, fresh_name, &mut blocks)
+            nested_arms(value, linear, context, &mut blocks)
         }
         statement => {
             for value in super::generated_locals::values_mut(statement) {
-                nested_arms(value, true, fresh_name, &mut blocks);
+                nested_arms(value, true, context, &mut blocks);
             }
         }
     }
@@ -59,10 +58,10 @@ pub(super) fn value_blocks<'a>(
 /// The blocks of the `else if` chain `nested` of an `if` statement.
 pub(super) fn arm_blocks<'a>(
     nested: &'a mut Expr,
-    fresh_name: &mut dyn FnMut() -> String,
+    context: &mut NormalizationContext<'_>,
 ) -> Vec<&'a mut Block> {
     let mut blocks = Vec::new();
-    nested_arms(nested, false, fresh_name, &mut blocks);
+    nested_arms(nested, false, context, &mut blocks);
     blocks
 }
 
@@ -71,20 +70,20 @@ pub(super) fn arm_blocks<'a>(
 fn nested_arms<'a>(
     expression: &'a mut Expr,
     linear: bool,
-    fresh_name: &mut dyn FnMut() -> String,
+    context: &mut NormalizationContext<'_>,
     blocks: &mut Vec<&'a mut Block>,
 ) {
     match expression {
         Expr::If { .. } | Expr::Case { .. } => {
-            conditional_arms(expression, linear, fresh_name, blocks)
+            conditional_arms(expression, linear, context, blocks)
         }
         Expr::Binary { left, right, .. } => {
-            nested_arms(left, true, fresh_name, blocks);
-            nested_arms(right, true, fresh_name, blocks);
+            nested_arms(left, true, context, blocks);
+            nested_arms(right, true, context, blocks);
         }
         _ => {
             for part in expression.evaluated_parts_mut() {
-                nested_arms(part, true, fresh_name, blocks);
+                nested_arms(part, true, context, blocks);
             }
         }
     }
@@ -123,27 +122,25 @@ fn ungrouped(mut expression: &Expr) -> &Expr {
 fn conditional_arms<'a>(
     root: &'a mut Expr,
     linear: bool,
-    fresh_name: &mut dyn FnMut() -> String,
+    context: &mut NormalizationContext<'_>,
     arms: &mut Vec<&'a mut Block>,
 ) {
     let linear = linear && expression_has_try(root);
     match root {
         Expr::If { condition, then_branch, else_branch, .. } => {
-            nested_arms(condition, true, fresh_name, arms);
-            split_else_if_value(else_branch, linear);
-            arms.push(prepare_arm(then_branch, linear, fresh_name));
+            nested_arms(condition, true, context, arms);
+            split_else_if_value(else_branch, linear, &mut context.node_ids);
+            arms.push(prepare_arm(then_branch, linear, context));
             match else_branch {
-                Some(IfBranch::Block(block)) => arms.push(prepare_arm(block, linear, fresh_name)),
-                Some(IfBranch::ElseIf(nested)) => {
-                    conditional_arms(nested, linear, fresh_name, arms)
-                }
+                Some(IfBranch::Block(block)) => arms.push(prepare_arm(block, linear, context)),
+                Some(IfBranch::ElseIf(nested)) => conditional_arms(nested, linear, context, arms),
                 None => {}
             }
         }
         Expr::Case { subject, branches, .. } => {
-            nested_arms(subject, true, fresh_name, arms);
+            nested_arms(subject, true, context, arms);
             for branch in branches {
-                case_arm(branch, linear, fresh_name, arms);
+                case_arm(branch, linear, context, arms);
             }
         }
         _ => {}
@@ -152,10 +149,13 @@ fn conditional_arms<'a>(
 
 /// The blocks of one arm of a `case`. An arm written as an expression that
 /// holds a `?` becomes a block.
+///
+/// REQ-CG-0048: the value of the arm keeps its identity; the block and its
+/// statement are new nodes.
 fn case_arm<'a>(
     branch: &'a mut CaseBranch,
     linear: bool,
-    fresh_name: &mut dyn FnMut() -> String,
+    context: &mut NormalizationContext<'_>,
     arms: &mut Vec<&'a mut Block>,
 ) {
     if let CaseBody::Expression(value) = &mut branch.body {
@@ -164,13 +164,14 @@ fn case_arm<'a>(
         if tries || chooses_before_index(value) {
             let span = super::nested_tries::expression_span(value);
             let expression = value.as_ref().clone();
-            let statements = vec![Stmt::Expression { expression, span }];
-            branch.body = CaseBody::Block(Block { statements, span });
+            let statement = Stmt::Expression { expression, span, id: context.node_id() };
+            let block = Block { statements: vec![statement], span, id: context.node_id() };
+            branch.body = CaseBody::Block(block);
         }
     }
     match &mut branch.body {
-        CaseBody::Expression(value) => nested_arms(value, linear, fresh_name, arms),
-        CaseBody::Block(block) => arms.push(prepare_arm(block, linear, fresh_name)),
+        CaseBody::Expression(value) => nested_arms(value, linear, context, arms),
+        CaseBody::Block(block) => arms.push(prepare_arm(block, linear, context)),
     }
 }
 
@@ -179,9 +180,9 @@ fn case_arm<'a>(
 fn prepare_arm<'a>(
     block: &'a mut Block,
     linear: bool,
-    fresh_name: &mut dyn FnMut() -> String,
+    context: &mut NormalizationContext<'_>,
 ) -> &'a mut Block {
-    if linear { bind_tail(block, fresh_name) } else { block }
+    if linear { bind_tail(block, context) } else { block }
 }
 
 /// Binds the value of the arm `block`, its tail expression, to a generated
@@ -189,16 +190,19 @@ fn prepare_arm<'a>(
 /// the `?` is a statement of the arm. A `?` nested deeper in the value is
 /// bound when the arm is normalized, and the value stays the tail. The local observes a value
 /// that an arm observes.
+///
+/// REQ-CG-0048: the tail stays the statement it was and the value keeps its
+/// identity; the declaration of the local and the read of it are new nodes.
 /// REQ-VIEW-0109
-fn bind_tail<'a>(block: &'a mut Block, fresh_name: &mut dyn FnMut() -> String) -> &'a mut Block {
-    if let Some(Stmt::Expression { expression, span }) = block.statements.last()
+fn bind_tail<'a>(block: &'a mut Block, context: &mut NormalizationContext<'_>) -> &'a mut Block {
+    if let Some(Stmt::Expression { expression, span, id }) = block.statements.last()
         && (matches!(expression, Expr::Try { .. })
             || super::nested_tries::has_conditional_try(expression)
                 && !observes_an_arm(&mut expression.clone()))
     {
-        let (initializer, span) = (expression.clone(), *span);
+        let (initializer, span, tail) = (expression.clone(), *span, *id);
         let at = super::nested_tries::expression_span(&initializer);
-        let name = fresh_name();
+        let name = context.generated_name();
         *block.statements.last_mut().expect("the tail of the arm") = Stmt::OwnerDecl {
             origin: crate::ast::BindingOrigin::Analysis,
             role: Role::Erg,
@@ -207,9 +211,10 @@ fn bind_tail<'a>(block: &'a mut Block, fresh_name: &mut dyn FnMut() -> String) -
             resolved_type: None,
             initializer,
             span: at,
+            id: context.node_id(),
         };
-        let read = Expr::Identifier { name, span };
-        block.statements.push(Stmt::Expression { expression: read, span });
+        let read = Expr::Identifier { name, span, id: context.node_id() };
+        block.statements.push(Stmt::Expression { expression: read, span, id: tail });
     }
     block
 }
@@ -218,9 +223,10 @@ fn bind_tail<'a>(block: &'a mut Block, fresh_name: &mut dyn FnMut() -> String) -
 /// holds a `?` anywhere, so the inner `if` is a statement of a block that is
 /// normalized like any other.
 /// REQ-CLEAN-0049: an `else if` that holds a `?` becomes an `else` block holding the inner `if`.
-pub(super) fn split_else_if(else_branch: &mut Option<IfBranch>) {
+/// REQ-CG-0048: the inner `if` keeps its identity as a statement; the block is a new node.
+pub(super) fn split_else_if(else_branch: &mut Option<IfBranch>, ids: &mut NodeIds) {
     let Some(IfBranch::ElseIf(nested)) = else_branch else { return };
-    let Expr::If { condition, then_branch, else_branch: inner, span } = nested.as_ref().clone()
+    let Expr::If { condition, then_branch, else_branch: inner, span, id } = nested.as_ref().clone()
     else {
         return;
     };
@@ -228,8 +234,9 @@ pub(super) fn split_else_if(else_branch: &mut Option<IfBranch>) {
     if !expression_has_try(nested) && !acts {
         return;
     }
-    let statement = Stmt::If { condition: *condition, then_branch, else_branch: inner, span };
-    *else_branch = Some(IfBranch::Block(Block { statements: vec![statement], span }));
+    let statement = Stmt::If { condition: *condition, then_branch, else_branch: inner, span, id };
+    let block = Block { statements: vec![statement], span, id: ids.fresh() };
+    *else_branch = Some(IfBranch::Block(block));
 }
 
 /// REQ-CLEAN-0049, BUG-0219: the `else if` of a conditional whose value an owner receives is
@@ -240,24 +247,27 @@ pub(super) fn split_else_if(else_branch: &mut Option<IfBranch>) {
 /// the branches would disagree on their type.
 ///
 /// The same holds for a condition that chooses a value in a step of its own (REQ-CG-0036).
-fn split_else_if_value(else_branch: &mut Option<IfBranch>, linear: bool) {
+///
+/// REQ-CG-0048: the inner `if` keeps its identity as the value of the block; the statement that
+/// holds it is a new node.
+fn split_else_if_value(else_branch: &mut Option<IfBranch>, linear: bool, ids: &mut NodeIds) {
     let Some(IfBranch::ElseIf(nested)) = else_branch else { return };
     let Expr::If { condition, .. } = nested.as_ref() else { return };
     let tries = linear && expression_has_try(condition);
     if !tries && !chooses_before_index(condition) {
         return;
     }
-    split_else_if(else_branch);
+    split_else_if(else_branch, ids);
     let Some(IfBranch::Block(block)) = else_branch else { return };
     let [Stmt::If { .. }] = block.statements.as_slice() else { return };
-    let Some(Stmt::If { condition, then_branch, else_branch: inner, span }) =
+    let Some(Stmt::If { condition, then_branch, else_branch: inner, span, id }) =
         block.statements.pop()
     else {
         return;
     };
     let expression =
-        Expr::If { condition: Box::new(condition), then_branch, else_branch: inner, span };
-    block.statements.push(Stmt::Expression { expression, span });
+        Expr::If { condition: Box::new(condition), then_branch, else_branch: inner, span, id };
+    block.statements.push(Stmt::Expression { expression, span, id: ids.fresh() });
 }
 
 /// Whether a `?` appears anywhere in `expression`, on any path, including the

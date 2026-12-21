@@ -39,7 +39,7 @@ impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
         open: &mut OpenBlock,
         statement: &Stmt,
     ) -> Result<(), BackendContractError> {
-        let Stmt::If { condition, then_branch, else_branch, span } = statement else {
+        let Stmt::If { condition, then_branch, else_branch, span, .. } = statement else {
             unreachable!()
         };
         let continuation = self.allocate_block();

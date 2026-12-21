@@ -76,13 +76,21 @@ impl<P: super::super::BackendExpressionProvider> BodyLowering<'_, P> {
 }
 
 /// `bound` with an integer literal given the suffix of `index_type`, so a
-/// plain literal takes the binding's type instead of `Int`.
+/// plain literal takes the binding's type instead of `Int`. REQ-CG-0048: it is the same literal,
+/// so it keeps its identity.
 fn typed_bound(bound: &Expr, index_type: BackendValueType) -> Expr {
-    let (Expr::Integer { value, suffix: None, span }, BackendValueType::Integer { signed, width }) =
-        (bound, index_type)
+    let (
+        Expr::Integer { value, suffix: None, span, id },
+        BackendValueType::Integer { signed, width },
+    ) = (bound, index_type)
     else {
         return bound.clone();
     };
     let sign = if signed { 'i' } else { 'u' };
-    Expr::Integer { value: value.clone(), suffix: Some(format!("{sign}{width}")), span: *span }
+    Expr::Integer {
+        value: value.clone(),
+        suffix: Some(format!("{sign}{width}")),
+        span: *span,
+        id: *id,
+    }
 }

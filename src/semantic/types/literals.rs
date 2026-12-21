@@ -23,26 +23,25 @@ impl Analyzer {
         Ok(())
     }
 
+    /// Checks that `literal`, an integer literal, fits the type its suffix names.
     pub(crate) fn validate_typed_integer_literal(
         &self,
-        value: &str,
-        suffix: Option<&str>,
-        span: crate::lexer::SourceSpan,
+        literal: &Expr,
     ) -> Result<(), SemanticError> {
-        let Some(suffix) = suffix else { return Ok(()) };
-        let expected = TypeName::builtin(suffix, Vec::new(), None, span);
-        let expression =
-            Expr::Integer { value: value.to_owned(), suffix: Some(suffix.to_owned()), span };
+        let Expr::Integer { value, suffix: Some(suffix), span, .. } = literal else {
+            return Ok(());
+        };
+        let expected = TypeName::builtin(suffix, Vec::new(), None, *span);
         if primitive_type(suffix).is_none() {
             return Err(SemanticError {
                 kind: SemanticErrorKind::NumericLiteralOutOfRange {
-                    ty: suffix.to_owned(),
-                    literal: value.to_owned(),
+                    ty: suffix.clone(),
+                    literal: value.clone(),
                 },
-                span,
+                span: *span,
             });
         }
-        self.validate_expected_literal(&expression, &expected)
+        self.validate_expected_literal(literal, &expected)
     }
 
     pub(crate) fn validate_typed_integer_expression(
@@ -63,7 +62,7 @@ impl Analyzer {
         operator: crate::ast::UnaryOp,
         operand: &Expr,
     ) -> Result<(), SemanticError> {
-        if let (crate::ast::UnaryOp::Negate, Expr::Integer { value, suffix, span }) =
+        if let (crate::ast::UnaryOp::Negate, Expr::Integer { value, suffix, span, .. }) =
             (operator, operand)
             && suffix.as_deref().is_some_and(|name| {
                 matches!(primitive_type(name), Some(PrimitiveType::Integer { .. }))

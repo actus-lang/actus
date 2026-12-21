@@ -38,7 +38,7 @@ impl Analyzer {
         }
         let returned_expression = unwrap_grouping(expression);
         self.reject_owned_view_return(returned_expression)?;
-        let Expr::Identifier { name, span } = returned_expression else {
+        let Expr::Identifier { name, span, .. } = returned_expression else {
             // A returned field path (`return batch.index;`) leaves with the
             // value, so its owner releases only the fields it still holds.
             if matches!(returned_expression, Expr::FieldAccess { .. }) {
@@ -155,7 +155,7 @@ impl Analyzer {
             return Ok(());
         }
         let name = match unwrap_grouping(expression) {
-            Expr::Identifier { name, span } => {
+            Expr::Identifier { name, span, .. } => {
                 // Returning the arena an `erg` or `dat` parameter owns hands
                 // the arena itself to the caller; it is not a derived value.
                 if self.binding(name, *span).is_ok_and(|index| self.is_arena_owner_parameter(index))

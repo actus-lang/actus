@@ -56,6 +56,8 @@ pub struct VerbDecl {
     pub params: Vec<Param>,
     pub return_type: Option<ReturnType>,
     pub body: Block,
+    /// REQ-CG-0048: the identities given to the nodes of the body.
+    pub node_ids: crate::ast::NodeIds,
     pub span: SourceSpan,
     /// Canonical identity of the verb (ADR-0108), set by plan annotation.
     pub identity: Option<super::DeclarationId>,

@@ -51,40 +51,40 @@ impl Analyzer {
         dropped: bool,
     ) -> Result<(), SemanticError> {
         match expression {
-            Expr::BoolLiteral { value, span } => self.visit_bool_literal(*value, *span),
+            Expr::BoolLiteral { value, span, .. } => self.visit_bool_literal(*value, *span),
             Expr::BufferLiteral { length, .. } => self.visit_buffer_literal(length),
-            Expr::Identifier { name, span } => self.visit_identifier(name, *span),
+            Expr::Identifier { name, span, .. } => self.visit_identifier(name, *span),
             Expr::Binary { left, operator, right, .. } => {
                 self.visit_binary_expression(left, operator, right)
             }
             Expr::Grouping { expression, .. } => self.visit_grouped_expression(expression, dropped),
-            Expr::Unary { operator, expression, span } => {
-                self.visit_unary_expression(*operator, expression, *span)
+            Expr::Unary { operator, expression: operand, .. } => {
+                self.visit_unary_expression(expression, *operator, operand)
             }
-            Expr::Cast { expression, target, span } => {
+            Expr::Cast { expression, target, span, .. } => {
                 self.visit_consumed_expression(expression)?;
                 self.validate_primitive_cast(expression, target, *span)
             }
             Expr::Borrow { expression, .. } => self.visit_consumed_expression(expression),
-            Expr::Try { expression, span } => self.visit_try_expression(expression, *span),
+            Expr::Try { expression, span, .. } => self.visit_try_expression(expression, *span),
             Expr::Call { .. } => self.visit_call_expression(expression),
             Expr::DottedCall { .. } => crate::semantic::dotted_call_reached_analysis(),
-            Expr::Constructor { enum_type, variant, arguments, span } => {
+            Expr::Constructor { enum_type, variant, arguments, span, .. } => {
                 self.validate_enum_constructor(enum_type, variant, arguments, *span)
             }
-            Expr::StructLit { name, type_arguments, resolved_type, fields, span } => self
+            Expr::StructLit { name, type_arguments, resolved_type, fields, span, .. } => self
                 .visit_struct_literal(name, type_arguments, resolved_type.as_ref(), fields, *span),
             Expr::FieldAccess { .. } | Expr::Index { .. } => self.visit_place_read(expression),
-            Expr::Case { mode, subject, branches, span } => {
+            Expr::Case { mode, subject, branches, span, .. } => {
                 self.visit_case_expression(*mode, subject, branches, *span)
             }
             Expr::If { .. } => self.visit_if_expression(expression),
-            Expr::Integer { value, suffix, span } => {
-                self.validate_typed_integer_literal(value, suffix.as_deref(), *span)?;
+            Expr::Integer { value, suffix, span, .. } => {
+                self.validate_typed_integer_literal(expression)?;
                 self.record_literal_fact("integer", value, suffix, *span);
                 Ok(())
             }
-            Expr::FloatLiteral { value, suffix, span } => {
+            Expr::FloatLiteral { value, suffix, span, .. } => {
                 self.reject_restricted_float(*span)?;
                 self.validate_typed_float_literal(value, suffix.as_deref(), *span)?;
                 self.record_literal_fact("float", value, suffix, *span);
@@ -112,16 +112,16 @@ impl Analyzer {
         Ok(())
     }
 
+    /// Visits `unary`, the operator `operator` applied to `operand`.
     fn visit_unary_expression(
         &mut self,
+        unary: &Expr,
         operator: UnaryOp,
-        expression: &Expr,
-        span: SourceSpan,
+        operand: &Expr,
     ) -> Result<(), SemanticError> {
-        self.visit_unary_operand(operator, expression)?;
-        self.validate_unary_operator(operator, expression)?;
-        let unary = Expr::Unary { operator, expression: Box::new(expression.clone()), span };
-        self.validate_typed_integer_expression(&unary)
+        self.visit_unary_operand(operator, operand)?;
+        self.validate_unary_operator(operator, operand)?;
+        self.validate_typed_integer_expression(unary)
     }
 
     fn visit_bool_literal(&mut self, value: bool, span: SourceSpan) -> Result<(), SemanticError> {
@@ -477,7 +477,7 @@ pub(crate) fn case_branch_type(analyzer: &Analyzer, body: &CaseBody) -> Option<S
 }
 
 fn block_tail_type(analyzer: &Analyzer, block: &crate::ast::Block) -> Option<String> {
-    let Some(Stmt::Expression { expression, span }) = block.statements.last() else {
+    let Some(Stmt::Expression { expression, span, .. }) = block.statements.last() else {
         return None;
     };
     (span.end == expression_span(expression).end)

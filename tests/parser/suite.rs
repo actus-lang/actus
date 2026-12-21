@@ -104,7 +104,7 @@ fn preserves_a_semicolon_terminated_final_expression_value() {
     else {
         panic!("expected value-producing if expression")
     };
-    let Stmt::Expression { expression: Expr::Integer { span, .. }, span: statement_span } =
+    let Stmt::Expression { expression: Expr::Integer { span, .. }, span: statement_span, .. } =
         &then_branch.statements[0]
     else {
         panic!("expected final integer expression")
