@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 use super::ConfigurationError;
 
-pub(crate) use crate::registry::DEFAULT_REGISTRY_URL;
+pub(crate) use crate::packages::registry::DEFAULT_REGISTRY_URL;
 
 /// The only URL schemes of a registry base URL.
 const REGISTRY_URL_SCHEMES: [&str; 2] = ["https://", "file://"];

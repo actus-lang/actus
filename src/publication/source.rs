@@ -3,7 +3,7 @@ use std::path::Path;
 use std::process::Command;
 
 use super::error::PublishError;
-use crate::packaging::archived_files;
+use crate::packages::archive::archived_files;
 
 /// Where a package is published from: the commit and the directory of the
 /// package inside its work tree.

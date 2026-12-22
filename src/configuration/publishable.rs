@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use super::ConfigurationError;
 use super::dependency_source::{DependencySource, dependency_sources};
 use super::manifest;
-use crate::package_identity::{RuntimeProfile, Version};
-use crate::registry::DEFAULT_REGISTRY_URL;
+use crate::packages::identity::{RuntimeProfile, Version};
+use crate::packages::registry::DEFAULT_REGISTRY_URL;
 
 /// A registry dependency of a package, as an index line records it.
 #[derive(Clone, Debug, Eq, PartialEq)]

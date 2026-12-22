@@ -26,10 +26,10 @@ mod upgrade;
 mod vendor;
 
 pub use crate::codegen::BackendKind;
-pub use crate::package_identity::{
+pub use crate::packages::identity::{
     PackageName, PreReleaseIdentifier, Version, VersionConstraint, VersionError,
 };
-pub use crate::registry::RootRequirement;
+pub use crate::packages::registry::RootRequirement;
 pub use crate::target::{EntryContract, LinkerFlavor, RelocationModel, SymbolVisibility};
 pub use add_dependency::{AddReport, AddRequest, add_dependency};
 pub use loading::package_identity;

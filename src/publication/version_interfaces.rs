@@ -11,9 +11,9 @@ use std::path::Path;
 use super::error::PublishError;
 use crate::configuration::{CompilerConfiguration, LoadPolicy, manifest_path_in_directory};
 use crate::modules::ModuleResolver;
-use crate::package_identity::Version;
-use crate::package_interface::{InterfaceError, PackageInterface, resolved_package_interface};
-use crate::registry::RegistryContext;
+use crate::packages::identity::Version;
+use crate::packages::interface::{InterfaceError, PackageInterface, resolved_package_interface};
+use crate::packages::registry::RegistryContext;
 use crate::session::CompilationSession;
 
 /// The interface of the package whose manifest is `manifest`, the version

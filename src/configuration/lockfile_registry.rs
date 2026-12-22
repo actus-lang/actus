@@ -12,10 +12,10 @@ use serde::{Deserialize, Serialize};
 
 use super::lockfile::LockfileError;
 use super::registries::DEFAULT_REGISTRY_URL;
-use crate::integrity::is_sha256_checksum;
-use crate::package_identity::Version;
-use crate::package_identity::VersionConstraint;
-use crate::package_identity::{PackageName, is_module_name};
+use crate::packages::identity::Version;
+use crate::packages::identity::VersionConstraint;
+use crate::packages::identity::{PackageName, is_module_name};
+use crate::packages::integrity::is_sha256_checksum;
 
 /// The prefix of the `source` of a registry package: `registry+<base URL>`.
 pub const REGISTRY_SOURCE_PREFIX: &str = "registry+";

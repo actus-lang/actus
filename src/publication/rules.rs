@@ -1,7 +1,7 @@
 use super::error::PublishError;
 use crate::configuration::{PackageKind, PublishableManifest};
-use crate::package_identity::{PackageName, Version};
-use crate::registry::IndexEntry;
+use crate::packages::identity::{PackageName, Version};
+use crate::packages::registry::IndexEntry;
 
 /// The manifest must be the package that is published: its name is the `<name>`
 /// of the package, it is a library (`kind = "library"`, ADR-0140), and it depends

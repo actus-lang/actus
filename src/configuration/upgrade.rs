@@ -10,8 +10,8 @@ use super::lockfile::LockfileError;
 use super::manifest;
 use super::manifest_edit::set_dependency_version;
 use super::resolved_lock::{LockReport, sync_resolved_lock_with_report};
-use crate::package_identity::Version;
-use crate::registry::{IndexEntry, IndexSource};
+use crate::packages::identity::Version;
+use crate::packages::registry::{IndexEntry, IndexSource};
 
 /// What `--upgrade` did to one dependency.
 ///

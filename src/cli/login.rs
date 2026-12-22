@@ -2,7 +2,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use crate::cli::terminal_output::{errln, outln};
-use crate::registry::{
+use crate::packages::registry::{
     CredentialStore, CurlHttp, DEFAULT_REGISTRY_URL, ServiceHttp, create_session, has_expired,
     login_client_id, registry_service, request_device_code, revoke_session, wait_for_github_token,
 };

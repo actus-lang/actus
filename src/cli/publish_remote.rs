@@ -2,11 +2,11 @@ use std::path::{Path, PathBuf};
 
 use crate::cli::terminal_output::{errln, outln};
 use crate::configuration::publishable_manifest;
-use crate::package_identity::Version;
+use crate::packages::identity::Version;
+use crate::packages::registry::{DEFAULT_REGISTRY_URL, RegistryContext};
 use crate::publication::{
     ProcessGates, PublishError, PublishReport, PublishRequest, publish_package,
 };
-use crate::registry::{DEFAULT_REGISTRY_URL, RegistryContext};
 
 use super::publish::RemoteOptions;
 

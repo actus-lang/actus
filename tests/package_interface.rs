@@ -7,13 +7,13 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use actus::ast::Effect;
 use actus::configuration::Version;
-use actus::integrity::sha256_checksum;
-use actus::package_interface::{
+use actus::packages::integrity::sha256_checksum;
+use actus::packages::interface::{
     ChangeKind, InterfaceChange, PackageInterface, VersionStep, change_step, compare_interfaces,
     release_step, required_step,
 };
+use actus::packages::registry::RegistryContext;
 use actus::publication::published_version_interface;
-use actus::registry::RegistryContext;
 
 /// An edit of the text of a source file.
 type Edit = fn(&str) -> String;

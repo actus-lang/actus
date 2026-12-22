@@ -458,12 +458,19 @@ fn compiler_layers_do_not_import_reverse_pipeline_or_backend_logic() {
 #[test]
 fn registry_and_package_identity_do_not_depend_on_configuration() {
     assert_layer_excludes(
-        "src/registry",
-        &["crate::configuration", "super::super::configuration", "crate::cli"],
+        "src/packages/registry",
+        &["crate::configuration", "super::configuration", "crate::cli"],
     );
     assert_layer_excludes(
-        "src/package_identity",
-        &["crate::configuration", "crate::registry", "crate::cli"],
+        "src/packages/identity",
+        &[
+            "crate::configuration",
+            "super::configuration",
+            "packages::registry",
+            "super::registry",
+            "packages::{",
+            "crate::cli",
+        ],
     );
 }
 
@@ -473,19 +480,33 @@ fn registry_and_package_identity_do_not_depend_on_configuration() {
 #[test]
 fn the_package_interface_and_the_registry_do_not_depend_on_each_other() {
     assert_layer_excludes(
-        "src/package_interface",
-        &["crate::registry", "crate::configuration", "crate::cli", "crate::lsp"],
+        "src/packages/interface",
+        &[
+            "packages::registry",
+            "super::registry",
+            "packages::{",
+            "crate::configuration",
+            "super::configuration",
+            "crate::cli",
+            "crate::lsp",
+        ],
     );
-    assert_layer_excludes("src/registry", &["crate::package_interface"]);
+    assert_layer_excludes(
+        "src/packages/registry",
+        &["packages::interface", "super::interface", "packages::{"],
+    );
 }
 
 /// ADR-0139: publishing builds on the registry, the configuration and the
 /// package interface; none of them knows about it, and it does not print.
 #[test]
 fn publication_is_used_by_the_command_line_and_by_nothing_below_it() {
-    for layer in
-        ["src/registry", "src/package_interface", "src/package_identity", "src/configuration"]
-    {
+    for layer in [
+        "src/packages/registry",
+        "src/packages/interface",
+        "src/packages/identity",
+        "src/configuration",
+    ] {
         assert_layer_excludes(layer, &["crate::publication"]);
     }
     assert_layer_excludes(

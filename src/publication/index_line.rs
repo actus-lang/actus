@@ -1,8 +1,8 @@
 use serde_json::json;
 
 use crate::configuration::PublishableManifest;
-use crate::package_identity::{PackageName, Version};
-use crate::package_interface::PackageInterface;
+use crate::packages::identity::{PackageName, Version};
+use crate::packages::interface::PackageInterface;
 
 /// The index line of the new version, one JSON object with its fields in
 /// alphabetical order so the line is the same each time it is written:

@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use super::ConfigurationError;
 use super::dependency_source::{DependencySource, dependency_sources};
 use super::manifest;
-use crate::registry::{AllowedEffects, RootRequirement};
+use crate::packages::registry::{AllowedEffects, RootRequirement};
 
 /// The registry dependencies of the manifest at `manifest_path` and, through
 /// `path` dependencies, of every local package it reaches, in the order they

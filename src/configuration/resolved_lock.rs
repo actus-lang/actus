@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use super::lockfile::{ActusLock, LockfileError};
 use super::lockfile_registry::{LockedEdge, LockedRegistryPackage, REGISTRY_SOURCE_PREFIX};
 use super::registry_requirements::registry_requirements_with_effects;
-use crate::registry::{
+use crate::packages::registry::{
     DEFAULT_REGISTRY_URL, IndexSource, ResolvedPackage, resolve_with_allowed_effects,
 };
 
@@ -42,7 +42,7 @@ pub fn generate_resolved_lock(
 ///
 /// REQ-PKG-0068
 fn require_compiler_for_selected(packages: &[ResolvedPackage]) -> Result<(), String> {
-    let running = crate::package_identity::Version::parse(env!("CARGO_PKG_VERSION"))
+    let running = crate::packages::identity::Version::parse(env!("CARGO_PKG_VERSION"))
         .map_err(|error| error.to_string())?;
     match packages.iter().find(|package| package.entry.compiler > running) {
         Some(package) => Err(format!(
@@ -106,7 +106,7 @@ fn yanked_moves(old: &ActusLock, new: &ActusLock, source: &dyn IndexSource) -> V
         if after.version == before.version {
             continue;
         }
-        let Ok(package) = crate::package_identity::PackageName::parse(&before.package) else {
+        let Ok(package) = crate::packages::identity::PackageName::parse(&before.package) else {
             continue;
         };
         let Ok(entries) = source.versions(before.registry_url(), &package) else { continue };

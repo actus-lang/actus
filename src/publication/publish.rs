@@ -11,9 +11,9 @@ use super::rules::{check_look_alike, check_manifest, check_version_is_new};
 use super::source::{Source, read_source};
 use super::version_interfaces::published_version_interface;
 use crate::configuration::publishable_manifest;
-use crate::package_identity::{PackageName, Version};
-use crate::packaging::create_package_archive;
-use crate::registry::RegistryContext;
+use crate::packages::archive::create_package_archive;
+use crate::packages::identity::{PackageName, Version};
+use crate::packages::registry::RegistryContext;
 
 /// What a publication is asked to do.
 #[derive(Clone, Debug)]
@@ -101,7 +101,7 @@ fn build_and_write(
     package: &PackageName,
     manifest: &crate::configuration::PublishableManifest,
     existing: &super::index_state::ExistingIndex,
-    interface: &crate::package_interface::PackageInterface,
+    interface: &crate::packages::interface::PackageInterface,
     scratch: &Path,
     source: &Source,
 ) -> Result<PublishReport, PublishError> {

@@ -1,6 +1,6 @@
 use super::error::PublishError;
-use crate::package_identity::PackageName;
-use crate::registry::{IndexEntry, IndexError, RegistryConfig, RegistryReader};
+use crate::packages::identity::PackageName;
+use crate::packages::registry::{IndexEntry, IndexError, RegistryConfig, RegistryReader};
 
 /// What the registry already holds about the package and its owner.
 pub(super) struct ExistingIndex {

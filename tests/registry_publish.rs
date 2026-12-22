@@ -13,11 +13,11 @@ use std::path::Path;
 use std::process::Command;
 
 use actus::configuration::{RuntimeProfile, Version};
-use actus::integrity::sha256_checksum;
+use actus::packages::integrity::sha256_checksum;
+use actus::packages::registry::RegistryContext;
 use actus::publication::{
     GateRunner, PublishRequest, publish_package, published_version_interface,
 };
-use actus::registry::RegistryContext;
 use publish_world::{FRAME, World, stderr, stdout};
 
 /// The same verb with another role for its parameter.

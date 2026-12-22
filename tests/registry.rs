@@ -4,8 +4,10 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use actus::packaging::create_package_archive;
-use actus::registry::{LocalRegistry, PackageCache, PackageIndex, PackageRecord, TrustPolicy};
+use actus::packages::archive::create_package_archive;
+use actus::packages::registry::{
+    LocalRegistry, PackageCache, PackageIndex, PackageRecord, TrustPolicy,
+};
 
 struct Fixture {
     root: PathBuf,

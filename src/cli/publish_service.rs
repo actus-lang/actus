@@ -4,7 +4,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::cli::terminal_output::{errln, outln};
 use crate::configuration::publishable_manifest;
-use crate::registry::{
+use crate::packages::registry::{
     Accepted, CredentialStore, CurlHttp, Outcome, STATUS_LIMIT, ServiceHttp, has_expired,
     registry_service, submit_publication, wait_for_outcome,
 };

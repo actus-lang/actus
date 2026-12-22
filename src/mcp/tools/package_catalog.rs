@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 
-use crate::registry::{Catalog, CatalogEntry, read_catalog};
+use crate::packages::registry::{Catalog, CatalogEntry, read_catalog};
 
 use super::outcome::ToolOutcome;
 use super::schema::object;

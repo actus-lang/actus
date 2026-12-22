@@ -100,9 +100,9 @@ impl CompilerConfiguration {
     /// REQ-PKG-0084
     pub(crate) fn from_archived_manifest(
         path: &Path,
-        context: &crate::registry::RegistryContext,
+        context: &crate::packages::registry::RegistryContext,
     ) -> Result<Self, ConfigurationError> {
-        use crate::registry::{IndexSource, OfflineIndexSource, ReaderIndexSource};
+        use crate::packages::registry::{IndexSource, OfflineIndexSource, ReaderIndexSource};
         let in_manifest = |error: ConfigurationError| error.in_manifest(path);
         let manifest = manifest::read(path)?;
         let source: &dyn IndexSource =

@@ -2,7 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use super::ConfigurationError;
-use crate::integrity::{ChecksumHasher, sha256_checksum};
+use crate::packages::integrity::{ChecksumHasher, sha256_checksum};
 
 /// The sha256 checksum of the files of a package directory, in sorted order.
 ///

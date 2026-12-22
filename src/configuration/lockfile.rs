@@ -6,7 +6,7 @@ use super::ConfigurationError;
 use super::lockfile_registry::{
     Identity, LockedRegistryPackage, normalize, out_of_date, validate_registry_packages,
 };
-use crate::integrity::is_sha256_checksum;
+use crate::packages::integrity::is_sha256_checksum;
 
 const LOCKFILE_VERSION: u32 = 4;
 
@@ -283,7 +283,7 @@ impl ActusLock {
                     .registry_entry(&edge.target())
                     .ok_or_else(Self::out_of_date_against_manifest)?;
                 let requirement =
-                    crate::package_identity::VersionConstraint::parse(&edge.requirement)
+                    crate::packages::identity::VersionConstraint::parse(&edge.requirement)
                         .map_err(|error| out_of_date(error.to_string()))?;
                 check_requirement(&requirement, target, &edge.name)?;
                 pending.push(edge.target());
@@ -388,11 +388,11 @@ fn split_unresolved(packages: &[LockedPackage]) -> (Vec<&LockedPackage>, Vec<&Lo
 }
 
 fn check_requirement(
-    requirement: &crate::package_identity::VersionConstraint,
+    requirement: &crate::packages::identity::VersionConstraint,
     entry: &LockedRegistryPackage,
     local_name: &str,
 ) -> Result<(), LockfileError> {
-    let version = crate::package_identity::Version::parse(&entry.version)
+    let version = crate::packages::identity::Version::parse(&entry.version)
         .map_err(|error| out_of_date(error.to_string()))?;
     if requirement.matches(&version) {
         return Ok(());

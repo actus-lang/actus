@@ -28,7 +28,7 @@ pub(crate) enum MissingLockfile {
 #[derive(Clone, Debug)]
 pub(crate) struct LoadPolicy {
     missing_lockfile: MissingLockfile,
-    registry: crate::registry::RegistryContext,
+    registry: crate::packages::registry::RegistryContext,
 }
 
 impl Default for LoadPolicy {
@@ -39,11 +39,11 @@ impl Default for LoadPolicy {
 }
 
 impl LoadPolicy {
-    pub(crate) fn require(registry: crate::registry::RegistryContext) -> Self {
+    pub(crate) fn require(registry: crate::packages::registry::RegistryContext) -> Self {
         Self { missing_lockfile: MissingLockfile::Require, registry }
     }
 
-    pub(crate) fn ignore(registry: crate::registry::RegistryContext) -> Self {
+    pub(crate) fn ignore(registry: crate::packages::registry::RegistryContext) -> Self {
         Self { missing_lockfile: MissingLockfile::Ignore, registry }
     }
 
@@ -51,17 +51,17 @@ impl LoadPolicy {
         self.missing_lockfile
     }
 
-    pub(crate) fn registry(&self) -> &crate::registry::RegistryContext {
+    pub(crate) fn registry(&self) -> &crate::packages::registry::RegistryContext {
         &self.registry
     }
 
     /// The policy of the public loading functions that take no policy: a
     /// context without a cache, which never downloads.
     pub(crate) fn require_without_registry() -> Self {
-        Self::require(crate::registry::RegistryContext::default())
+        Self::require(crate::packages::registry::RegistryContext::default())
     }
 
     pub(crate) fn ignore_without_registry() -> Self {
-        Self::ignore(crate::registry::RegistryContext::default())
+        Self::ignore(crate::packages::registry::RegistryContext::default())
     }
 }

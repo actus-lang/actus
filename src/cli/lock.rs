@@ -6,7 +6,9 @@ use crate::lexer::SourceSpan;
 use std::path::Path;
 
 use crate::configuration::{LockReport, LockfileError, UpgradeChange};
-use crate::registry::{IndexSource, OfflineIndexSource, ReaderIndexSource, RegistryContext};
+use crate::packages::registry::{
+    IndexSource, OfflineIndexSource, ReaderIndexSource, RegistryContext,
+};
 
 /// What `actus lock` was asked to do.
 #[derive(Default)]

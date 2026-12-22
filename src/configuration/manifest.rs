@@ -4,7 +4,7 @@ use serde::Deserialize;
 
 use super::ConfigurationError;
 use super::dependency_source::DependencySpec;
-pub use crate::package_identity::RuntimeProfile;
+pub use crate::packages::identity::RuntimeProfile;
 
 pub(crate) const MANIFEST_FILE_NAME: &str = "Actus.toml";
 pub(crate) const LOCK_FILE_NAME: &str = "Actus.lock";

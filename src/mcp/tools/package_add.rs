@@ -12,8 +12,8 @@ use crate::configuration::{
     ActusLock, AddRequest, LockedRegistryPackage, add_dependency, manifest_path_in_directory,
 };
 use crate::mcp::protocol::RpcError;
-use crate::package_identity::PackageName;
-use crate::registry::{
+use crate::packages::identity::PackageName;
+use crate::packages::registry::{
     DEFAULT_REGISTRY_URL, IndexEntry, IndexError, IndexSource, ReaderIndexSource,
 };
 

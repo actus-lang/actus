@@ -12,8 +12,8 @@ use std::process::{Command, Output};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use actus::configuration::ActusLock;
-use actus::integrity::sha256_checksum;
-use actus::packaging::create_package_archive;
+use actus::packages::archive::create_package_archive;
+use actus::packages::integrity::sha256_checksum;
 
 /// A `file://` registry, a cache home and a project, in one temporary
 /// directory that is removed when the test ends.

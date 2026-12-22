@@ -123,7 +123,7 @@ What the code relies on (all at `1ccc03cd`):
   collision check, the semantic maps and the call-site symbol lookup) still use
   the bare name.
 - **Tools.** The package interface of ADR-0139 already keys declarations by
-  `kind module::name` (`src/package_interface/model.rs`), so it is unaffected.
+  `kind module::name` (`src/packages/interface/model.rs`), so it is unaffected.
   The language server and the MCP `signature` tool find a declaration by
   comparing `name` with the spelling under the cursor
   (`src/lsp/editor/definition.rs`, `signature_help.rs`,

@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use actus::configuration::{Version, VersionConstraint};
-use actus::packaging::{create_package_archive, verify_archive_checksum};
+use actus::packages::archive::{create_package_archive, verify_archive_checksum};
 
 struct Fixture {
     root: PathBuf,

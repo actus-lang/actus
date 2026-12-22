@@ -20,10 +20,10 @@ use super::lockfile_policy::{LoadPolicy, MissingLockfile};
 use super::lockfile_registry::{LockedRegistryPackage, normalize};
 use super::manifest;
 use super::registry_requirements::registry_requirements_with_effects;
-use crate::package_identity::PackageName;
-use crate::package_identity::Version;
-use crate::package_interface::package_effect_set;
-use crate::registry::{
+use crate::packages::identity::PackageName;
+use crate::packages::identity::Version;
+use crate::packages::interface::package_effect_set;
+use crate::packages::registry::{
     AllowedEffects, ArchiveRequest, PackageFetcher, RegistryContext, RegistryReader,
     RootRequirement,
 };

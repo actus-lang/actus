@@ -9,8 +9,8 @@ use super::manifest;
 use super::manifest_edit::add_dependency_line;
 use super::registries::registry_base_url;
 use super::resolved_lock::{LockReport, sync_resolved_lock_with_report};
-use crate::package_identity::{PackageName, VersionConstraint, is_module_name};
-use crate::registry::IndexSource;
+use crate::packages::identity::{PackageName, VersionConstraint, is_module_name};
+use crate::packages::registry::IndexSource;
 
 /// What `actus add` was asked to add.
 #[derive(Clone, Debug, Eq, PartialEq)]

@@ -17,8 +17,8 @@ pub(super) fn validate_minimum_compiler(
 ) -> Result<(), ConfigurationError> {
     let Some(text) = manifest.package.minimum_compiler.as_deref() else { return Ok(()) };
     let (Ok(needed), Ok(running)) = (
-        crate::package_identity::Version::parse(text),
-        crate::package_identity::Version::parse(env!("CARGO_PKG_VERSION")),
+        crate::packages::identity::Version::parse(text),
+        crate::packages::identity::Version::parse(env!("CARGO_PKG_VERSION")),
     ) else {
         return Ok(());
     };

@@ -1,11 +1,11 @@
 use super::error::PublishError;
 use super::index_state::ExistingIndex;
 use super::version_interfaces::earlier_version_interface;
-use crate::package_identity::{PackageName, Version};
-use crate::package_interface::{
+use crate::packages::identity::{PackageName, Version};
+use crate::packages::interface::{
     InterfaceChange, PackageInterface, change_step, compare_interfaces, release_step, required_step,
 };
-use crate::registry::{ArchiveRequest, PackageFetcher, RegistryContext};
+use crate::packages::registry::{ArchiveRequest, PackageFetcher, RegistryContext};
 
 /// The interface check of ADR-0139 [R13]: the interface of the new version is
 /// compared with that of the highest earlier version of the same major that is
@@ -69,7 +69,7 @@ fn require_step(
     }
     let list = changes.iter().map(|change| format!("  {change}")).collect::<Vec<_>>().join("\n");
     let step = format!("{needed:?}").to_lowercase();
-    let advice = if needed == crate::package_interface::VersionStep::Major {
+    let advice = if needed == crate::packages::interface::VersionStep::Major {
         "a breaking change needs a new major version".to_owned()
     } else {
         format!("raise the version of {package} by a {step} step or more")

@@ -2,8 +2,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use super::error::PublishError;
-use crate::package_identity::{PackageName, Version};
-use crate::registry::RegistryConfig;
+use crate::packages::identity::{PackageName, Version};
+use crate::packages::registry::RegistryConfig;
 
 /// The files of a publication, relative to the output directory.
 pub(super) struct OutputFiles {

@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use actus::configuration::{ActusLock, LockedPackage, generate_resolved_lock, sync_resolved_lock};
-use actus::registry::ReaderIndexSource;
+use actus::packages::registry::ReaderIndexSource;
 
 struct Fixture {
     root: PathBuf,

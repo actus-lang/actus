@@ -6,8 +6,8 @@ use std::fs;
 use std::path::Path;
 
 use super::lockfile::{ActusLock, LockfileError};
-use crate::package_identity::{PackageName, Version};
-use crate::registry::{ArchiveRequest, PackageFetcher, RegistryContext};
+use crate::packages::identity::{PackageName, Version};
+use crate::packages::registry::{ArchiveRequest, PackageFetcher, RegistryContext};
 
 /// Checks `Actus.lock` next to `manifest`: it must match the manifests
 /// (REQ-PKG-0037), and the cache entry of each of its registry packages that

@@ -7,9 +7,9 @@ use std::path::{Path, PathBuf};
 use super::lockfile::{ActusLock, LockfileError};
 use super::manifest_edit::set_vendor_directory;
 use super::registry_packages::vendored_archive;
-use crate::integrity::sha256_checksum;
-use crate::package_identity::{PackageName, Version};
-use crate::registry::{ArchiveRequest, PackageFetcher, RegistryContext, RegistryReader};
+use crate::packages::identity::{PackageName, Version};
+use crate::packages::integrity::sha256_checksum;
+use crate::packages::registry::{ArchiveRequest, PackageFetcher, RegistryContext, RegistryReader};
 
 /// What `actus vendor` did.
 ///

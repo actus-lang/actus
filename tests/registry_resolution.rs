@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use actus::configuration::{
     PackageName, RootRequirement, RuntimeProfile, Version, VersionConstraint, registry_requirements,
 };
-use actus::registry::{
+use actus::packages::registry::{
     IndexEntry, IndexError, IndexSource, PackageIdentity, ReaderIndexSource, ResolveError,
     ResolveErrorKind, ResolvedGraph, resolve,
 };
@@ -38,7 +38,7 @@ fn identity(text: &str) -> PackageIdentity {
 fn entry(name: &str, number: &str, deps: &[(&str, &str, &str)], yanked: bool) -> IndexEntry {
     let dependencies = deps
         .iter()
-        .map(|(local, package_name, requirement)| actus::registry::IndexDependency {
+        .map(|(local, package_name, requirement)| actus::packages::registry::IndexDependency {
             local_name: (*local).to_owned(),
             package: package(package_name),
             requirement: VersionConstraint::parse(requirement).expect("a requirement"),

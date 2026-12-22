@@ -3,8 +3,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::configuration::{CompilerConfiguration, package_identity};
-use crate::packaging::create_package_archive;
-use crate::registry::{LocalRegistry, PackageCache, PackageRecord, TrustPolicy};
+use crate::packages::archive::create_package_archive;
+use crate::packages::registry::{LocalRegistry, PackageCache, PackageRecord, TrustPolicy};
 
 struct PublishOptions {
     input: PathBuf,
