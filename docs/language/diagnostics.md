@@ -158,7 +158,9 @@ Several existing codes name their problem precisely rather than generically:
 - `E1025` names `integer` as the expected operand type when an arithmetic,
   bitwise or shift operator is given a floating-point or `Bool` left operand
   (Actus arithmetic is integer-only), and never reports the same type as both
-  expected and found.
+  expected and found. For the binding of a `for` over a range it also expects
+  `integer`, and names a declared type or a type parameter that has the name
+  of an integer type by its identity, such as `demo::Usize`.
 - `E0009` is also reported for `while`, which is not an Actus keyword; the
   message names `loop`, `for` and `repeat`.
 

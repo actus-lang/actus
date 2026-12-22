@@ -307,6 +307,24 @@ mod interned_types {
         assert_ne!(short.ty, HeldType::of(&builtin("Int", Vec::new(), None)).expect("resolved").ty);
     }
 
+    /// REQ-TYPE-0053
+    #[test]
+    fn only_a_declaration_and_a_type_parameter_have_a_name_that_the_program_gave() {
+        let declared =
+            DeclarationIdentity::Declaration(DeclarationPath::decoded("pkg", "store", "Usize"));
+        let parameter = DeclarationIdentity::generic_parameter("pkg::store::count", "Int");
+
+        assert_eq!(declared.declared_name(), Some("Usize"));
+        assert_eq!(parameter.declared_name(), Some("Int"));
+        for named_by_the_language in [
+            DeclarationIdentity::Builtin { name: "Usize".to_owned() },
+            DeclarationIdentity::constant("4"),
+            DeclarationIdentity::Unknown { spelling: "Usize".to_owned() },
+        ] {
+            assert_eq!(named_by_the_language.declared_name(), None, "{named_by_the_language:?}");
+        }
+    }
+
     /// REQ-CG-0049
     #[test]
     fn a_role_belongs_to_the_holder_and_never_to_the_type() {

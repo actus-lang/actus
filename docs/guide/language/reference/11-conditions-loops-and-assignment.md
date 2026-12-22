@@ -71,6 +71,13 @@ type of `start`, and `Int` when `start` is a plain literal, so
 `for erg index in 0..8` counts with `Int`. Empty and reversed ranges execute zero times. Values that overflow
 the declared bound type are rejected during semantic analysis.
 
+The type that the loop counts with is an integer type of the language: `Int`,
+`Usize`, or `u1` to `u128` and `i1` to `i128`. It is the type that the written
+name names, not the name: a struct, an enum or a type parameter is rejected
+with `E1025` at the binding, also when the program names it `Int` or `Usize`.
+The message then names what it found by its identity, such as `demo::Usize`,
+so that it is not read as the type of the language.
+
 The collection form is index iteration over a statically known `Array[T, N]`.
 It also supports pack fields backed by fixed arrays. The compiler derives the
 finite bound from the array layout; the loop does not discover a runtime

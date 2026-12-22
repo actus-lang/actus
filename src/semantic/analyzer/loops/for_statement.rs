@@ -1,7 +1,7 @@
-use crate::ast::{Block, Expr, ForBinding, Role};
+use crate::ast::{Block, DeclarationIdentity, Expr, ForBinding, Role, TypeName};
 use crate::lexer::SourceSpan;
 
-use crate::semantic::analyzer::Analyzer;
+use crate::semantic::analyzer::{Analyzer, is_integer_type_name};
 use crate::semantic::errors::{SemanticError, SemanticErrorKind};
 
 impl Analyzer {
@@ -24,13 +24,7 @@ impl Analyzer {
                 span: binding.span,
             });
         }
-        let parsed_type = self.for_range_type(binding, start)?;
-        let type_name = crate::ast::TypeName::builtin(
-            parsed_type.name.clone(),
-            parsed_type.arguments.clone(),
-            parsed_type.reference_role.clone(),
-            parsed_type.span,
-        );
+        let type_name = self.for_range_type(binding, start)?;
         self.visit_expression_with_expected(start, Some(&type_name))?;
         self.visit_expression_with_expected(end, Some(&type_name))?;
         self.enter_scope(body.span);
@@ -47,40 +41,40 @@ impl Analyzer {
         result
     }
 
-    /// The integer type of a range binding: its annotation, or without one
-    /// the type of the range's start, which is `Int` for a plain literal.
+    /// The integer type that a range binding counts with: the type that the binding declares,
+    /// or without one the type of the range's start, which is `Int` for a plain literal.
+    /// REQ-TYPE-0053: the type is taken with the identity of what its name names, and it is an
+    /// integer type of the language. A type that the program declares and a type parameter are
+    /// rejected, also when they have the name of an integer type; the message then names the
+    /// found type by its identity, which tells it from the type of the language. A start that
+    /// has no value, because every arm of it leaves, counts with `Int`: the loop never runs.
     fn for_range_type(
         &mut self,
         binding: &ForBinding,
         start: &Expr,
-    ) -> Result<crate::ast::TypeName, SemanticError> {
-        let declared = match binding.ty.as_deref() {
-            Some(name) => name.to_owned(),
+    ) -> Result<TypeName, SemanticError> {
+        let counted = match &binding.written_type {
+            Some(written) => written.clone(),
             None => {
                 self.visit_expression(start)?;
-                self.expression_type_name(start).unwrap_or_else(|| "Int".to_owned())
+                self.resolved_type_name(start)
+                    .or_else(|| self.builtin_type_name(start, binding.span))
+                    .unwrap_or_else(|| TypeName::builtin("Int", Vec::new(), None, binding.span))
             }
         };
-        let parsed_type = crate::semantic::calls::parse_type_name_key(&declared, binding.span);
-        let is_integer = |parsed: &crate::ast::TypeName| {
-            parsed.name == "Int"
-                || matches!(
-                    crate::ast::primitive_type(&parsed.name),
-                    Some(crate::ast::PrimitiveType::Integer { .. })
-                )
-        };
-        match parsed_type {
-            Some(parsed) if is_integer(&parsed) => Ok(parsed),
-            other => Err(SemanticError {
-                kind: SemanticErrorKind::TypeMismatch {
-                    callee: "for".to_owned(),
-                    parameter: "range binding".to_owned(),
-                    expected: "integer".to_owned(),
-                    found: other.map_or(declared, |parsed| parsed.name),
-                },
-                span: binding.span,
-            }),
+        if is_language_integer(&counted) {
+            return Ok(TypeName { span: binding.span, ..counted });
         }
+        let found = found_type_text(&counted);
+        Err(SemanticError {
+            kind: SemanticErrorKind::TypeMismatch {
+                callee: "for".to_owned(),
+                parameter: "range binding".to_owned(),
+                expected: "integer".to_owned(),
+                found,
+            },
+            span: binding.span,
+        })
     }
 
     /// A loop over an array counts its elements from zero. REQ-CG-0048: the zero that the loop
@@ -113,5 +107,29 @@ impl Analyzer {
             id: self.operand_node_ids.fresh(),
         };
         self.visit_for_range(binding, &zero, &zero, body, span)
+    }
+}
+
+/// REQ-TYPE-0053: whether `type_name` is an integer type of the language by the identity of
+/// what its name names: `Int`, `Usize`, or `u1` to `u128` and `i1` to `i128`.
+fn is_language_integer(type_name: &TypeName) -> bool {
+    let Some(DeclarationIdentity::Builtin { name }) = type_name.resolved_identity() else {
+        return false;
+    };
+    is_integer_type_name(name)
+}
+
+/// REQ-TYPE-0053: how the message names the type `found` that is not an integer of the
+/// language. A declared type or a type parameter with the name of an integer type is named by
+/// its identity, so that it is not read as the type of the language; any other type is named
+/// as the program spells it.
+fn found_type_text(found: &TypeName) -> String {
+    let named_like_an_integer = found
+        .resolved_identity()
+        .and_then(DeclarationIdentity::declared_name)
+        .is_some_and(is_integer_type_name);
+    match found.resolved {
+        Some(identity) if named_like_an_integer => identity.canonical_key().to_owned(),
+        _ => found.name.clone(),
     }
 }

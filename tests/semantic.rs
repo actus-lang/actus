@@ -102,6 +102,8 @@ mod explicit_receiver_parity_views;
 mod field_read_objects;
 #[path = "semantic/float_negation.rs"]
 mod float_negation;
+#[path = "semantic/for_range_types.rs"]
+mod for_range_types;
 #[path = "semantic/fresh_view_fields.rs"]
 mod fresh_view_fields;
 #[path = "semantic/generics.rs"]
