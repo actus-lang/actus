@@ -3,11 +3,13 @@ use std::collections::BTreeSet;
 use crate::ast::{Block, CaseBody, Expr, IfBranch, Place, Stmt};
 use crate::lexer::SourceSpan;
 
-use super::super::errors::{BranchConstruct, SemanticError, SemanticErrorKind, describe_ownership};
-use super::super::history::{OwnershipCause, OwnershipEventKind, Transition, end_of};
-use super::super::ownership::LoopArenas;
-use super::super::state::OwnershipState;
-use super::Analyzer;
+use crate::semantic::analyzer::Analyzer;
+use crate::semantic::errors::{
+    BranchConstruct, SemanticError, SemanticErrorKind, describe_ownership,
+};
+use crate::semantic::history::{OwnershipCause, OwnershipEventKind, Transition, end_of};
+use crate::semantic::ownership::LoopArenas;
+use crate::semantic::state::OwnershipState;
 
 impl Analyzer {
     /// Records the ownership of every binding declared before a loop, so the

@@ -1,22 +1,22 @@
 use crate::ast::{Expr, GenericParam, TopLevelDecl};
 
-use super::DeclarationRegistry;
+use crate::modules::aggregation::registry::DeclarationRegistry;
 
 /// Where a type spelling is resolved: the module, and the generic parameters
 /// of the declaration being annotated together with their owner's key.
 #[derive(Clone, Copy)]
-pub(super) struct Scope<'a> {
-    pub(super) module_path: &'a str,
-    pub(super) generic_owner: &'a str,
-    pub(super) generic_parameters: &'a [GenericParam],
+pub(in crate::modules::aggregation::registry) struct Scope<'a> {
+    pub(in crate::modules::aggregation::registry) module_path: &'a str,
+    pub(in crate::modules::aggregation::registry) generic_owner: &'a str,
+    pub(in crate::modules::aggregation::registry) generic_parameters: &'a [GenericParam],
 }
 
 impl<'a> Scope<'a> {
-    pub(super) fn module(module_path: &'a str) -> Self {
+    pub(in crate::modules::aggregation::registry) fn module(module_path: &'a str) -> Self {
         Self { module_path, generic_owner: "", generic_parameters: &[] }
     }
 
-    pub(super) fn generic(
+    pub(in crate::modules::aggregation::registry) fn generic(
         self,
         generic_owner: &'a str,
         generic_parameters: &'a [GenericParam],
@@ -36,7 +36,11 @@ impl DeclarationRegistry {
         }
     }
 
-    pub(super) fn annotate_declaration(&self, scope: Scope<'_>, declaration: &mut TopLevelDecl) {
+    pub(in crate::modules::aggregation::registry) fn annotate_declaration(
+        &self,
+        scope: Scope<'_>,
+        declaration: &mut TopLevelDecl,
+    ) {
         match declaration {
             TopLevelDecl::Constant(value) => {
                 value.identity =
@@ -456,7 +460,7 @@ pub(super) fn annotate_callable(
     }
 }
 
-impl super::declarations::DeclarationRegistry {
+impl crate::modules::aggregation::registry::declarations::DeclarationRegistry {
     /// The canonical identity of the verb `spelling` names: only a declared
     /// verb has one, an unresolved or ambiguous spelling has none.
     fn verb_id(&self, module_path: &str, spelling: &str) -> Option<crate::ast::DeclarationId> {

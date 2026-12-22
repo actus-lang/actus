@@ -17,7 +17,6 @@ mod parameter_metadata;
 mod performance;
 mod receiver_calls;
 mod returns;
-mod runtime;
 mod runtime_externals;
 mod scalar_types;
 

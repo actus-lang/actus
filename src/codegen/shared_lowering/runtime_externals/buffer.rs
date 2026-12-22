@@ -3,9 +3,9 @@ use crate::codegen::{
     BackendReturnMode, BackendValueType, SymbolIdentity,
 };
 
-use super::errors::unsupported;
+use crate::codegen::shared_lowering::errors::unsupported;
 
-pub(super) fn append_buffer_runtime_externals(
+pub(in crate::codegen::shared_lowering) fn append_buffer_runtime_externals(
     externals: &mut Vec<BackendExternal>,
     required_symbols: &std::collections::BTreeSet<String>,
 ) -> Result<(), BackendContractError> {

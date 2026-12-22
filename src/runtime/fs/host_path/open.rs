@@ -1,9 +1,9 @@
 use std::path::Path;
 
-use super::super::contract::ABI_HANDLE_FAILURE;
-use super::super::path::ActusPath;
-use super::path_bridge::with_host_path;
-use super::{MODE_CREATE, handle_to_actus};
+use super::super::super::contract::ABI_HANDLE_FAILURE;
+use super::super::super::path::ActusPath;
+use super::super::{MODE_CREATE, handle_to_actus};
+use super::bridge::with_host_path;
 
 #[cfg(unix)]
 const O_CLOEXEC: i32 = 0o2000000;
@@ -54,7 +54,9 @@ pub unsafe extern "C" fn actus_file_open_options_path(
 fn open_host_path(path: &Path, mode: u32) -> i64 {
     #[cfg(actus_test_faults)]
     if mode == MODE_CREATE
-        && super::test_faults::take_fault(super::test_faults::FAULT_STAGING_OPEN_FAILURE)
+        && super::super::test_faults::take_fault(
+            super::super::test_faults::FAULT_STAGING_OPEN_FAILURE,
+        )
     {
         return ABI_HANDLE_FAILURE;
     }

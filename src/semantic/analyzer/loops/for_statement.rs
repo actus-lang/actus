@@ -1,13 +1,13 @@
 use crate::ast::{Block, Expr, ForBinding, Role};
 use crate::lexer::SourceSpan;
 
-use super::super::errors::{SemanticError, SemanticErrorKind};
-use super::Analyzer;
+use crate::semantic::analyzer::Analyzer;
+use crate::semantic::errors::{SemanticError, SemanticErrorKind};
 
 impl Analyzer {
     /// REQ-OWN-0065: the range binding must be `erg`. REQ-CLEAN-0071: `break`, `continue` and `return`
     /// use the cleanup plan of the loop.
-    pub(super) fn visit_for_range(
+    pub(in crate::semantic::analyzer) fn visit_for_range(
         &mut self,
         binding: &ForBinding,
         start: &Expr,
@@ -61,7 +61,7 @@ impl Analyzer {
                 self.expression_type_name(start).unwrap_or_else(|| "Int".to_owned())
             }
         };
-        let parsed_type = super::super::calls::parse_type_name_key(&declared, binding.span);
+        let parsed_type = crate::semantic::calls::parse_type_name_key(&declared, binding.span);
         let is_integer = |parsed: &crate::ast::TypeName| {
             parsed.name == "Int"
                 || matches!(
@@ -86,7 +86,7 @@ impl Analyzer {
     /// A loop over an array counts its elements from zero. REQ-CG-0048: the zero that the loop
     /// counts from is not written in the verb, so it takes an identity that follows those of
     /// the verb.
-    pub(super) fn visit_for_array(
+    pub(in crate::semantic::analyzer) fn visit_for_array(
         &mut self,
         binding: &ForBinding,
         collection: &Expr,

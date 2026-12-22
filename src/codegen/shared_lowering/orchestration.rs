@@ -9,11 +9,11 @@ use super::errors::unsupported;
 use super::external_callees::external_callees;
 use super::layout::ProgramLayouts;
 use super::performance::lower_shared_functions;
-use super::runtime::{
+use super::runtime_externals;
+use super::runtime_externals::{
     append_boxed_allocate_external, append_buffer_allocate_external, append_buffer_drop_external,
     append_console_externals, append_performance_externals, referenced_runtime_symbols,
 };
-use super::runtime_externals;
 use super::{
     BackendContractError, BackendLayoutProvider, BackendModule, BackendSymbolBindings,
     BackendValueType,

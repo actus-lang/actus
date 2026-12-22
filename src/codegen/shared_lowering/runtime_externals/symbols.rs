@@ -1,5 +1,5 @@
-use super::errors::unsupported;
-use super::{
+use crate::codegen::shared_lowering::errors::unsupported;
+use crate::codegen::shared_lowering::{
     BackendContractError, BackendExternal, BackendFunction, BackendInstruction, BackendLayout,
     BackendParameter, BackendPassingMode, BackendReturn, BackendReturnMode, BackendValueType,
     SymbolIdentity, SymbolKind,
@@ -35,12 +35,12 @@ fn append_print_externals(
                 name: "value".to_owned(),
                 role: crate::ast::Role::Erg,
                 ty,
-                passing: super::BackendPassingMode::Direct,
+                passing: crate::codegen::shared_lowering::BackendPassingMode::Direct,
             }],
-            return_value: super::BackendReturn {
+            return_value: crate::codegen::shared_lowering::BackendReturn {
                 role: None,
                 ty: BackendValueType::Integer { signed: true, width: 32 },
-                passing: super::BackendReturnMode::Direct,
+                passing: crate::codegen::shared_lowering::BackendReturnMode::Direct,
             },
         });
     }
@@ -306,7 +306,7 @@ pub(crate) fn append_buffer_drop_external(
 pub(crate) fn append_boxed_allocate_external(
     externals: &mut Vec<BackendExternal>,
     required_symbols: &std::collections::BTreeSet<String>,
-    layouts: &super::layout::ProgramLayouts<'_>,
+    layouts: &crate::codegen::shared_lowering::layout::ProgramLayouts<'_>,
 ) -> Result<(), BackendContractError> {
     let symbol = crate::runtime::BOXED_ALLOCATE_SYMBOL;
     if !required_symbols.contains(symbol) {
@@ -350,12 +350,12 @@ fn buffer_allocate_external() -> Result<BackendExternal, BackendContractError> {
             name: "length".to_owned(),
             role: crate::ast::Role::Erg,
             ty: BackendValueType::Integer { signed: false, width: 64 },
-            passing: super::BackendPassingMode::Direct,
+            passing: crate::codegen::shared_lowering::BackendPassingMode::Direct,
         }],
-        return_value: super::BackendReturn {
+        return_value: crate::codegen::shared_lowering::BackendReturn {
             role: Some(crate::ast::Role::Erg),
             ty: BackendValueType::Pointer,
-            passing: super::BackendReturnMode::Direct,
+            passing: crate::codegen::shared_lowering::BackendReturnMode::Direct,
         },
     })
 }

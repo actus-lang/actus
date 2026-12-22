@@ -5,7 +5,7 @@
 
 use std::io::Write;
 
-use super::console::{stdout, write_format_value};
+use super::print::{stdout, write_format_value};
 
 /// Writes `bytes` to stdout or stderr with no newline; returns 0, or -1 when the write fails.
 fn write_bytes(bytes: &[u8], stderr: bool) -> i32 {

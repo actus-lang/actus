@@ -1,13 +1,13 @@
-use super::contract::unsupported;
-use super::loops::CarriedBinding;
-use super::statement_blocks::OpenBlock;
-use super::value_state::{ArmState, state_arguments};
-use super::{
+use super::arm_state::{ArmState, state_arguments};
+use crate::ast::{Block, Expr, IfBranch, Stmt};
+use crate::codegen::BackendValueType;
+use crate::codegen::body::contract::unsupported;
+use crate::codegen::body::loops::CarriedBinding;
+use crate::codegen::body::statement_blocks::OpenBlock;
+use crate::codegen::body::{
     BackendBlock, BackendBlockId, BackendBlockParameter, BackendContractError, BackendEdgeArgument,
     BackendInstruction, BackendValueId, BodyLowering,
 };
-use crate::ast::{Block, Expr, IfBranch, Stmt};
-use crate::codegen::BackendValueType;
 use crate::lexer::SourceSpan;
 
 type IfArm = (BackendBlock, BackendValueId, ArmState);
@@ -24,12 +24,12 @@ struct IfOwnerInput<'a> {
     carried: Vec<CarriedBinding>,
 }
 
-impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
+impl<P: crate::codegen::body::BackendExpressionProvider> BodyLowering<'_, P> {
     /// Lowers `erg name = if ..` with real branches, and merges the state
     /// that the taken branch leaves the scalars it writes in. An arm that
     /// leaves with `return`, `break` or `continue` hands no value to the merge.
     /// REQ-CG-0009, REQ-CG-0010, REQ-CG-0011, BUG-0226
-    pub(super) fn lower_if_owner_statement(
+    pub(in crate::codegen::body) fn lower_if_owner_statement(
         &mut self,
         open: &mut OpenBlock,
         statement: &Stmt,
@@ -252,7 +252,7 @@ impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
     /// Lowers `return if ..`: each branch returns on its own from the state
     /// the scalars had before the conditional.
     /// REQ-CG-0010
-    pub(super) fn lower_if_return(
+    pub(in crate::codegen::body) fn lower_if_return(
         &mut self,
         id: BackendBlockId,
         expression: &Expr,
@@ -363,7 +363,7 @@ fn append_if_owner_branch(
     });
 }
 
-impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
+impl<P: crate::codegen::body::BackendExpressionProvider> BodyLowering<'_, P> {
     /// The value at which the arms `arms` of an `if` value meet, with the
     /// type metadata of the first arm. It owns the heap block of a large
     /// aggregate when every arm hands it a block of its own, which every arm
@@ -400,7 +400,9 @@ impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
 /// left as they are: an owner that takes the merge copies it once. The arms of
 /// a view hand over nothing: each is the place that it observes.
 /// REQ-CG-0028, REQ-CG-0026, REQ-CG-0043
-pub(super) fn hand_over_arm_blocks<P: super::BackendExpressionProvider + ?Sized>(
+pub(in crate::codegen::body) fn hand_over_arm_blocks<
+    P: crate::codegen::body::BackendExpressionProvider + ?Sized,
+>(
     provider: &mut P,
     arms: Vec<(&mut Vec<BackendInstruction>, &mut BackendValueId)>,
     span: SourceSpan,

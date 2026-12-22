@@ -10,10 +10,10 @@
 use crate::ast::{Block, Expr, Role};
 use crate::lexer::SourceSpan;
 
-use super::super::errors::{SemanticError, SemanticErrorKind};
-use super::super::views::{HeldViews, union};
-use super::super::views::{Origin, OriginRoot};
-use super::Analyzer;
+use crate::semantic::analyzer::Analyzer;
+use crate::semantic::errors::{SemanticError, SemanticErrorKind};
+use crate::semantic::views::{HeldViews, union};
+use crate::semantic::views::{Origin, OriginRoot};
 
 /// The borrows that the body of a loop makes for places outside it, and what these places hold.
 pub(crate) struct LoopViews {
@@ -102,7 +102,7 @@ impl Analyzer {
 
     /// Records the views that live on into the next turn of the innermost
     /// loop, at a `continue` and at the end of its body.
-    pub(super) fn carry_loop_views(&mut self) {
+    pub(in crate::semantic::analyzer) fn carry_loop_views(&mut self) {
         let (kept, held) = (self.views_kept_outside(), self.binding_held_views.clone());
         if let Some(views) = self.loop_views.last_mut() {
             views.carried.extend(kept);

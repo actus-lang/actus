@@ -4,8 +4,8 @@
 
 use crate::ast::{GenericParam, GenericParamKind};
 
-use super::DeclarationRegistry;
-use super::annotation::{Scope, annotate_callable};
+use super::callables::{Scope, annotate_callable};
+use crate::modules::aggregation::registry::DeclarationRegistry;
 
 impl DeclarationRegistry {
     /// REQ-TYPE-0025: stamps the identity of a struct and resolves its fields.
@@ -223,8 +223,10 @@ impl DeclarationRegistry {
 /// REQ-TYPE-0026: one spelling per type identity.
 #[cfg(test)]
 mod tests {
-    use super::super::{DeclarationRegistry, ROOT_MODULE_PATH, provider_declaration_id};
     use crate::ast::{Program, TopLevelDecl};
+    use crate::modules::aggregation::registry::{
+        DeclarationRegistry, ROOT_MODULE_PATH, provider_declaration_id,
+    };
     use crate::semantic::SemanticErrorKind;
     use crate::session::{CompilationSession, parse_source};
 

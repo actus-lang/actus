@@ -1,21 +1,21 @@
 // Conditional control-flow lowering for body blocks.
 
-use super::contract::{ensure_jump, terminates_without_continuation, unsupported};
-use super::loops;
-use super::loops::carried::{
+use crate::ast::{Block, Expr, IfBranch};
+use crate::codegen::body::contract::{ensure_jump, terminates_without_continuation, unsupported};
+use crate::codegen::body::loops;
+use crate::codegen::body::loops::carried::{
     collect_assignment_names, collect_else_assignment_names, collect_else_ins_argument_names,
     collect_ins_argument_names,
 };
-use super::{
+use crate::codegen::body::{
     BackendBlock, BackendBlockId, BackendBlockParameter, BackendContractError, BackendEdgeArgument,
     BackendInstruction, BackendValueId, BodyLowering,
 };
-use crate::ast::{Block, Expr, IfBranch};
 use crate::lexer::SourceSpan;
 use std::collections::BTreeMap;
 
-impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
-    pub(super) fn lower_if(
+impl<P: crate::codegen::body::BackendExpressionProvider> BodyLowering<'_, P> {
+    pub(in crate::codegen::body) fn lower_if(
         &mut self,
         condition: &Expr,
         then_branch: &Block,
@@ -121,7 +121,10 @@ impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
         }
     }
 
-    pub(super) fn reset_bindings(&mut self, bindings: &BTreeMap<String, BackendValueId>) {
+    pub(in crate::codegen::body) fn reset_bindings(
+        &mut self,
+        bindings: &BTreeMap<String, BackendValueId>,
+    ) {
         for (name, value) in bindings {
             self.provider.set_binding_value(name, *value);
         }
@@ -170,7 +173,7 @@ impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
             .collect()
     }
 
-    pub(super) fn lower_condition(
+    pub(in crate::codegen::body) fn lower_condition(
         &mut self,
         condition: &Expr,
         then_id: BackendBlockId,
@@ -315,17 +318,17 @@ impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
         Ok(self.carried_bindings(names))
     }
 
-    pub(super) fn allocate_block(&mut self) -> BackendBlockId {
+    pub(in crate::codegen::body) fn allocate_block(&mut self) -> BackendBlockId {
         let id = BackendBlockId(self.next_block);
         self.next_block += 1;
         id
     }
 }
 
-fn is_scalar_carried(ty: super::super::BackendValueType) -> bool {
+fn is_scalar_carried(ty: crate::codegen::BackendValueType) -> bool {
     matches!(
         ty,
-        super::super::BackendValueType::Bool | super::super::BackendValueType::Integer { .. }
+        crate::codegen::BackendValueType::Bool | crate::codegen::BackendValueType::Integer { .. }
     )
 }
 
@@ -344,9 +347,9 @@ fn generated_blocks_reach_continuation(
         })
 }
 
-pub(super) struct IfLowering {
-    pub(super) terminates: bool,
-    pub(super) parameters: Vec<BackendBlockParameter>,
+pub(in crate::codegen::body) struct IfLowering {
+    pub(in crate::codegen::body) terminates: bool,
+    pub(in crate::codegen::body) parameters: Vec<BackendBlockParameter>,
 }
 
 /// Gives every edge from `block` to the if continuation one argument per

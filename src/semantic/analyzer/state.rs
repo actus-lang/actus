@@ -62,9 +62,9 @@ pub(crate) struct Analyzer {
     /// join of these (ADR-0016).
     pub(crate) loop_break_ownership: Vec<Vec<Vec<crate::semantic::state::OwnershipState>>>,
     /// For each enclosing loop, the names that its body uses (BUG-0246).
-    pub(crate) loop_names: Vec<super::loop_moves::LoopNames>,
+    pub(crate) loop_names: Vec<super::loops::LoopNames>,
     /// For each enclosing loop, the views that places outside it keep.
-    pub(crate) loop_views: Vec<super::loop_views::LoopViews>,
+    pub(crate) loop_views: Vec<super::loops::LoopViews>,
     /// The span of the latest move, drop or revival of each binding, for the
     /// diagnostic that reports a change carried into the next loop iteration.
     pub(crate) ownership_change_spans: BTreeMap<usize, SourceSpan>,

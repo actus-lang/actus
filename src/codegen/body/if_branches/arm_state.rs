@@ -9,17 +9,17 @@
 //! conditional the state of the branch that was taken, as it is after an `if`
 //! statement.
 
-use super::loops::CarriedBinding;
-use super::loops::carried::{
+use crate::ast::{Block, IfBranch};
+use crate::codegen::BackendValueType;
+use crate::codegen::body::loops::CarriedBinding;
+use crate::codegen::body::loops::carried::{
     collect_assignment_names, collect_else_assignment_names, collect_else_ins_argument_names,
     collect_ins_argument_names,
 };
-use super::{
+use crate::codegen::body::{
     BackendBlockParameter, BackendEdgeArgument, BackendExpressionProvider, BackendValueId,
     BodyLowering,
 };
-use crate::ast::{Block, IfBranch};
-use crate::codegen::BackendValueType;
 use crate::lexer::SourceSpan;
 
 /// The values of the carried names at the end of an arm, in the order of the
@@ -49,7 +49,10 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
     /// The bindings of `names` that are declared outside the branches, in name
     /// order, with the values they have before the branches.
     /// REQ-CG-0010
-    pub(super) fn carried_bindings(&self, mut names: Vec<String>) -> Vec<CarriedBinding> {
+    pub(in crate::codegen::body) fn carried_bindings(
+        &self,
+        mut names: Vec<String>,
+    ) -> Vec<CarriedBinding> {
         names.sort();
         names.dedup();
         names
@@ -73,7 +76,7 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
     /// call, which the statement that merges its branches has to carry; any
     /// other participant keeps the value it has.
     /// REQ-CG-0010, REQ-STD-0020
-    pub(super) fn scalar_names(&self, names: Vec<String>) -> Vec<String> {
+    pub(in crate::codegen::body) fn scalar_names(&self, names: Vec<String>) -> Vec<String> {
         names
             .into_iter()
             .filter(|name| {
@@ -115,8 +118,8 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
     pub(super) fn lower_arm_with_state<T>(
         &mut self,
         carried: &[CarriedBinding],
-        lower: impl FnOnce(&mut Self) -> Result<T, super::BackendContractError>,
-    ) -> Result<(T, ArmState), super::BackendContractError> {
+        lower: impl FnOnce(&mut Self) -> Result<T, crate::codegen::body::BackendContractError>,
+    ) -> Result<(T, ArmState), crate::codegen::body::BackendContractError> {
         let entry = self.carried_values(carried);
         let lowered = lower(self);
         let state = self.carried_values(carried);

@@ -1,11 +1,11 @@
 use std::io::Write;
 
-use super::contract::{
+use super::super::contract::{
     PRINT_FORMAT_MAX_BYTES, STRING_COPY_STATUS_CAPACITY, STRING_COPY_STATUS_INVALID_UTF8,
     STRING_STATUS_INVALID_UTF8, STRING_STATUS_NULL, STRING_STATUS_OUT_OF_BOUNDS,
 };
-use super::stream::write_buffer;
-use super::types::{ActusBuffer, BufferHandle};
+use super::super::stream::write_buffer;
+use super::super::types::{ActusBuffer, BufferHandle};
 
 /// The process stdout, with a flush registered for process exit.
 ///
@@ -13,7 +13,7 @@ use super::types::{ActusBuffer, BufferHandle};
 /// program's `main` returns straight to the C runtime, so output that does not
 /// end in a newline would stay in the buffer and be lost. The first use
 /// registers a flush that the C runtime runs when the process exits.
-pub(super) fn stdout() -> std::io::Stdout {
+pub(in super::super) fn stdout() -> std::io::Stdout {
     static FLUSH_AT_EXIT: std::sync::Once = std::sync::Once::new();
     FLUSH_AT_EXIT.call_once(|| {
         unsafe extern "C" {

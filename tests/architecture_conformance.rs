@@ -304,7 +304,7 @@ fn pr_b3_allowlisted(relative: &str, function: &str) -> bool {
     matches!(
         (relative, function),
         ("src/semantic/patterns/coverage.rs", "validate_case_branches")
-            | ("src/semantic/analyzer/for_loops.rs", "for_range_type")
+            | ("src/semantic/analyzer/loops/for_statement.rs", "for_range_type")
             | (
                 "src/semantic/analyzer/statements/inferred_types.rs",
                 "record_inferred_binding_type"

@@ -1,5 +1,4 @@
 mod annotation;
-mod annotation_types;
 mod constant_values;
 mod constructors;
 mod declarations;

@@ -1,8 +1,8 @@
 use super::super::contract::ABI_STATUS_FAILURE;
 use super::super::path::ActusPath;
 use super::super::types::BufferHandle;
+use super::host_path::with_host_paths;
 use super::operations::{path_pair, same_file_identity};
-use super::path_bridge::with_host_paths;
 
 const COPY_STATUS_ALREADY_EXISTS: i32 = -2;
 
