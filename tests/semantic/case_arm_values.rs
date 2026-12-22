@@ -166,3 +166,48 @@ case dat o { Option.None => { erg a: Int = 1; }, Option.Some(_) => { erg b: Int 
 return 0; }";
     assert_eq!(analyze_source(source), None);
 }
+
+const NESTED_ARMS: &str = "case c { true => { note(); }, false => { note(); }, };";
+
+fn nested(result: &str, outer: &str) -> String {
+    format!(
+        "verb note() {{ }} verb id(erg x: u32) -> u32 {{ return x; }} \
+verb pick(erg c: Bool) -> {result} {{ {outer} }} verb main() -> Int {{ return 0; }}"
+    )
+}
+
+/// BUG-0286, REQ-TYPE-0054
+#[test]
+fn a_case_that_ends_an_arm_of_a_returned_case_hands_the_value_over_in_each_arm() {
+    let outer =
+        format!("return case c {{ true => {{ {NESTED_ARMS} }}, false => {{ return 2u32; }}, }};");
+    assert_rejected("returned case", &nested("u32", &outer), "case", "u32");
+    let outer = format!("return if c {{ {NESTED_ARMS} }} else {{ return 2u32; }};");
+    assert_rejected("returned if", &nested("u32", &outer), "case", "u32");
+}
+
+/// BUG-0286, REQ-TYPE-0054
+#[test]
+fn a_case_that_ends_an_arm_of_a_received_case_hands_the_value_over_in_each_arm() {
+    let argument = format!(
+        "return id(x: case c {{ true => {{ {NESTED_ARMS} }}, false => {{ return 2u32; }}, }});"
+    );
+    assert_rejected("argument", &nested("u32", &argument), "case", "u32");
+    let empty = "return case c { true => { case c { true => { }, false => { }, }; }, \
+false => { return 2u32; }, };";
+    assert_rejected("empty arms", &nested("u32", empty), "case", "u32");
+    let one_arm = "return case c { true => { case c { true => { note(); }, \
+false => { return 3u32; }, }; }, false => { return 2u32; }, };";
+    assert_rejected("one arm stays", &nested("u32", one_arm), "case", "u32");
+}
+
+/// REQ-TYPE-0054, REQ-TYPE-0019
+#[test]
+fn a_case_that_ends_an_arm_and_hands_the_value_over_in_each_arm_is_accepted() {
+    let valued = "return case c { true => { case c { true => { 7u32; }, \
+false => { return 3u32; }, }; }, false => { return 2u32; }, };";
+    assert_eq!(analyze_source(&nested("u32", valued)), None);
+    let statement =
+        format!("case c {{ true => {{ {NESTED_ARMS} }}, false => {{ note(); }}, }}; return 1;");
+    assert_eq!(analyze_source(&nested("Int", &statement)), None);
+}

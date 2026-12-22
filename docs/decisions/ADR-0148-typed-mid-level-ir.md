@@ -407,6 +407,15 @@ no control at all, when every path leaves. A record says which.
   same way. An arm that leaves hands the place nothing and is not compared. A
   program is judged without its parentheses (REQ-PARSE-0006), so they have no
   record.
+- [REQ-TYPE-0054] An `if` or a `case` whose value a place receives hands that
+  value over through every arm that stays: an arm that stays and hands
+  nothing over is `E1025` at the conditional. A `case` that ends an arm as the
+  value of that arm (REQ-TYPE-0019 in ADR-0090) is received by the same place,
+  although it is written as a statement, so the rule holds for it at every
+  depth. Before, such a `case` was checked as a statement whose value nobody
+  takes: `return case c { true => { case c { true => { note(); }, false => {
+  note(); }, }; }, false => { return 2u32; }, };` passed the check, and the
+  caller owned a value that no arm handed over (BUG-0286, GitHub issue #223).
 
 The default value of a pack field is not analysed today and has no record;
 REQ-CG-0050 is extended to packs when GitHub issue #218 is done.

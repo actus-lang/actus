@@ -96,6 +96,8 @@ impl Analyzer {
         Ok(())
     }
 
+    /// REQ-TYPE-0054, BUG-0286: a `case` whose value is used, also one that ends an arm as its value,
+    /// hands the value over in every arm that stays.
     #[allow(clippy::too_many_arguments)]
     fn validate_case_branches(
         &mut self,
@@ -142,7 +144,8 @@ impl Analyzer {
             }
         }
         self.join_held_views(views);
-        if value_used && valueless_arm {
+        // A `case` that ends a valued arm is that value.
+        if (value_used || value_tail) && valueless_arm {
             self.reject_valueless_arm(value.name.as_deref(), case_span)?;
         }
         self.record_conditional_origin(case_span, origin);
@@ -218,7 +221,7 @@ impl Analyzer {
             .then_some(expected)
     }
 
-    /// Rejects a `case` whose value is used while an arm yields none, the
+    /// REQ-TYPE-0054: rejects a `case` whose value is used while an arm yields none, the
     /// way an `if` does (E1025). `arm_type` is the type of the valued arms;
     /// without one the declared type of the position is the expected type.
     fn reject_valueless_arm(
