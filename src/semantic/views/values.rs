@@ -9,11 +9,11 @@ use crate::ast::{
 };
 use crate::lexer::SourceSpan;
 
-use super::analyzer::Analyzer;
-use super::errors::{
+use super::reads::path_prefix;
+use crate::semantic::analyzer::Analyzer;
+use crate::semantic::errors::{
     BranchConstruct, FreshViewOwner, HeldBranchMismatch, SemanticError, SemanticErrorKind,
 };
-use super::ownership::path_prefix;
 
 /// What is known of a value that an arm of an `if` or a `case` yields.
 #[derive(Clone, Debug)]
@@ -23,7 +23,7 @@ pub(crate) struct ArmValue {
     /// Whether the value makes a fresh owner.
     fresh: bool,
     /// The name of the `ins` loan that the value is, if it is one.
-    pub(super) loan: Option<String>,
+    pub(in crate::semantic) loan: Option<String>,
 }
 
 impl Analyzer {
@@ -97,7 +97,7 @@ impl Analyzer {
     }
 
     /// What is known of `value`, which an arm of an analysed `if` or `case` yields.
-    pub(super) fn arm_value(&self, value: &Expr) -> &ArmValue {
+    pub(in crate::semantic) fn arm_value(&self, value: &Expr) -> &ArmValue {
         let span = crate::parser::expression_span(value);
         self.arm_values.get(&self.expression_cache_key(span)).unwrap_or_else(|| {
             panic!(
@@ -315,7 +315,7 @@ impl Analyzer {
 
     /// Whether `value` makes a fresh owner (`makes_fresh_owner`), or reads one out of a value
     /// that nothing holds (REQ-CLEAN-0090).
-    pub(super) fn yields_fresh_owner(&self, value: &Expr) -> bool {
+    pub(in crate::semantic) fn yields_fresh_owner(&self, value: &Expr) -> bool {
         !self.is_view_value(value)
             && (self.makes_fresh_owner(value) || self.reads_fresh_value(borrowed_value(value)))
     }
@@ -381,7 +381,7 @@ fn describe_fresh(value: &Expr) -> String {
 }
 
 /// The value a `ref` initializer borrows, through parentheses.
-pub(super) fn borrowed_value(expression: &Expr) -> &Expr {
+pub(in crate::semantic) fn borrowed_value(expression: &Expr) -> &Expr {
     match expression {
         Expr::Borrow { expression, .. } | Expr::Grouping { expression, .. } => {
             borrowed_value(expression)
@@ -404,7 +404,7 @@ fn borrow_name(expression: &Expr) -> Option<String> {
 }
 
 /// Collects the values an expression yields, each with the block whose value it is, if any.
-pub(super) fn branch_arms<'a>(
+pub(in crate::semantic) fn branch_arms<'a>(
     expression: &'a Expr,
     block: Option<&'a Block>,
     arms: &mut Vec<(&'a Expr, Option<&'a Block>)>,

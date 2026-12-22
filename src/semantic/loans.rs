@@ -27,7 +27,7 @@ impl Analyzer {
             Expr::Grouping { expression, .. } => self.loan_of_an_arm(expression),
             Expr::If { .. } | Expr::Case { .. } => {
                 let mut arms = Vec::new();
-                super::view_values::branch_arms(expression, None, &mut arms);
+                super::views::branch_arms(expression, None, &mut arms);
                 arms.into_iter().find_map(|(value, _)| self.arm_value(value).loan.clone())
             }
             _ => None,

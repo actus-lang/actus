@@ -7,26 +7,26 @@ use std::collections::BTreeSet;
 use crate::ast::{Block, CaseBody, Expr, Role, Stmt};
 use crate::lexer::SourceSpan;
 
-use super::analyzer::Analyzer;
-use super::calls::shapes::expression_span;
-use super::errors::SemanticError;
 use super::origins::Origin;
-use super::ownership::LocalArena;
+use crate::semantic::analyzer::Analyzer;
+use crate::semantic::calls::shapes::expression_span;
+use crate::semantic::errors::SemanticError;
+use crate::semantic::ownership::LocalArena;
 
 /// What the value of an `if` or a `case` observes and holds, the union over its arms, each read
 /// while its own bindings are live.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct ConditionalOrigin {
-    pub(super) viewed: Origin,
-    pub(super) held: Origin,
+    pub(in crate::semantic) viewed: Origin,
+    pub(in crate::semantic) held: Origin,
     /// The arenas that the value lies in or holds.
-    pub(super) arenas: BTreeSet<usize>,
+    pub(in crate::semantic) arenas: BTreeSet<usize>,
     /// An arena made by the verb that an arm yields, alone or in a value.
-    pub(super) local_arena: Option<LocalArena>,
+    pub(in crate::semantic) local_arena: Option<LocalArena>,
 }
 
 impl ConditionalOrigin {
-    pub(super) fn with(mut self, other: Self) -> Self {
+    pub(in crate::semantic) fn with(mut self, other: Self) -> Self {
         self.arenas.extend(other.arenas);
         Self {
             viewed: self.viewed.with(other.viewed),
@@ -84,7 +84,7 @@ impl Analyzer {
 
     /// [`Analyzer::arm_origin`] of the value of `block`: its last expression, or the `if` in its
     /// place.
-    pub(super) fn block_origin(
+    pub(in crate::semantic) fn block_origin(
         &mut self,
         block: &Block,
     ) -> Result<ConditionalOrigin, SemanticError> {
@@ -95,7 +95,7 @@ impl Analyzer {
         }
     }
 
-    pub(super) fn case_body_origin(
+    pub(in crate::semantic) fn case_body_origin(
         &mut self,
         body: &CaseBody,
     ) -> Result<ConditionalOrigin, SemanticError> {
@@ -106,7 +106,7 @@ impl Analyzer {
     }
 
     /// Keeps what the `if` or `case` at `span` observes and holds, the union over its arms.
-    pub(super) fn record_conditional_origin(
+    pub(in crate::semantic) fn record_conditional_origin(
         &mut self,
         span: SourceSpan,
         origin: ConditionalOrigin,
@@ -115,7 +115,7 @@ impl Analyzer {
     }
 
     /// What the `if` or `case` at `span`, which was analysed, observes and holds.
-    pub(super) fn conditional_origin(&self, span: SourceSpan) -> ConditionalOrigin {
+    pub(in crate::semantic) fn conditional_origin(&self, span: SourceSpan) -> ConditionalOrigin {
         self.conditional_origins.get(&self.expression_cache_key(span)).cloned().unwrap_or_else(
             || panic!("internal compiler error: the conditional at {span:?} is not analysed"),
         )

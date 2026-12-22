@@ -4,18 +4,18 @@ use crate::ast::{
 };
 use crate::lexer::SourceSpan;
 
-use super::analyzer::Analyzer;
-use super::errors::{ArrayCopyError, SemanticError, SemanticErrorKind};
+use crate::semantic::analyzer::Analyzer;
+use crate::semantic::errors::{ArrayCopyError, SemanticError, SemanticErrorKind};
 
 /// REQ-TYPE-0014, REQ-TYPE-0017: the intrinsic names `place`, `raw_slice` and `copy` and the
 /// console names `print`, `eprint`, `println`, `eprintln` and `flush` are reserved for every
 /// top-level verb, like the other intrinsic names.
-pub(super) fn is_reserved_name(name: &str) -> bool {
+pub(in crate::semantic) fn is_reserved_name(name: &str) -> bool {
     matches!(name, "allocate" | "place" | "raw_slice") || lookup_intrinsic(name).is_some()
 }
 
 impl Analyzer {
-    pub(super) fn visit_intrinsic_call(
+    pub(in crate::semantic) fn visit_intrinsic_call(
         &mut self,
         callee: &str,
         arguments: &[Argument],
@@ -24,7 +24,7 @@ impl Analyzer {
         self.visit_intrinsic_call_with_types(callee, arguments, span, &[])
     }
 
-    pub(super) fn visit_intrinsic_call_with_types(
+    pub(in crate::semantic) fn visit_intrinsic_call_with_types(
         &mut self,
         callee: &str,
         arguments: &[Argument],
@@ -316,7 +316,7 @@ impl Analyzer {
             let element = array.and_then(|array| array.arguments.into_iter().next());
             let kind = match element {
                 Some(element) => {
-                    let element = super::analyzer::canonical_type_name(&element);
+                    let element = crate::semantic::analyzer::canonical_type_name(&element);
                     SemanticErrorKind::ArrayCopy(Box::new(ArrayCopyError::Elements { element }))
                 }
                 None => SemanticErrorKind::InvalidIntrinsicArgument {

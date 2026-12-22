@@ -30,12 +30,12 @@ up by source span.
    unit, copies the declarations it imports into the importer (an imported
    verb becomes a bodiless `ExternalVerbDecl`) and annotates identities.
 2. **Rewrite before analysis.** `analyze_resolved` first runs
-   `normalize_generated_locals` (`src/semantic/generated_locals.rs`), which
+   `normalize_generated_locals` (`src/semantic/normalization/generated_locals.rs`), which
    rewrites each statement: generated `erg` locals for `abs` arguments
    (ADR-0066), every `?` nested in an expression hoisted into a generated
-   local in evaluation order (`nested_tries.rs`), every arm of a conditional
+   local in evaluation order (`normalization/tries/nested.rs`), every arm of a conditional
    that holds a `?` turned into a block, and an `else if` with a `?` in its
-   condition split into nested blocks (`conditional_tries.rs`).
+   condition split into nested blocks (`normalization/tries/conditional.rs`).
 3. **Analyse.** The `Analyzer` walks the rewritten AST and produces a
    `SemanticModel`: about 30 side tables (bindings, ownership history,
    borrows, loans, origins, argument roles, cleanup plans, explicit,
@@ -209,8 +209,8 @@ reader (bug #211 cannot recur).
 `SwitchTag` with an early-return edge), `&&`/`||` (branches), `if` and `case`
 values (a merge block that receives the arm's value), `break`/`continue`
 (edges to loop exits), and arms that leave (no edge to the merge). This
-replaces `nested_tries`, `conditional_tries`, the `?` part of
-`generated_locals`, and the hoisting of `src/codegen/body/case`. The
+replaces `normalization::tries::nested`, `normalization::tries::conditional`, the `?` part of
+`normalization::generated_locals`, and the hoisting of `src/codegen/body/case`. The
 evaluation order is the order of the graph.
 
 [R8] **Constructor typing, once.** The type checker resolves every contextual
@@ -667,7 +667,7 @@ listed here.
 
 - **Tests.** The parity harness (M3, M4) is new test infrastructure (about
   1 500 lines). Tests that assert generated names or rewrite shapes
-  (`nested_tries`, `conditional_tries`, `hoist` unit tests, `result_constructors`
+  (`tries::nested`, `tries::conditional`, `hoist` unit tests, `result_constructors`
   tests) are replaced by MIR snapshot tests. Native and diagnostic tests do
   not change.
 - **Docs.** AGENTS.md section 1 and 2 (pipeline and source structure);

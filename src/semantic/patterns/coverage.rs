@@ -11,8 +11,8 @@ use super::diagnostics::{
 };
 use super::errors::{BranchConstruct, Conditional, SemanticError, SemanticErrorKind};
 use super::state::{AccessState, OwnershipState};
-use crate::semantic::conditional_origins::ConditionalOrigin;
 use crate::semantic::history::{OwnershipEventKind, Transition, end_of, start_of};
+use crate::semantic::views::ConditionalOrigin;
 
 /// What the arms of a `case` yield.
 #[derive(Default)]

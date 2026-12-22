@@ -185,7 +185,7 @@ impl Analyzer {
 }
 
 /// The types every payload of the variants holds.
-pub(super) fn enum_payload_types(variants: &[EnumVariant]) -> Vec<&TypeName> {
+pub(in crate::semantic) fn enum_payload_types(variants: &[EnumVariant]) -> Vec<&TypeName> {
     variants
         .iter()
         .flat_map(|variant| match &variant.payload {

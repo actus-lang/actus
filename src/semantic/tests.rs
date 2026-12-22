@@ -1,8 +1,8 @@
 //! Unit tests of the semantic module: choosing the closest name, and the
 //! generated locals of scalar arguments.
 
-use super::generated_locals::normalize_program;
 use super::name_suggestion::closest_name;
+use super::normalization::normalize_program;
 use crate::ast::{Expr, Role, Stmt, TopLevelDecl};
 
 #[test]

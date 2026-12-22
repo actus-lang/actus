@@ -3,8 +3,8 @@ use std::collections::BTreeSet;
 use crate::ast::{Argument, Role, lookup_call_intrinsic};
 use crate::lexer::SourceSpan;
 
-use super::analyzer::{Analyzer, expression_span};
-use super::errors::{SemanticError, SemanticErrorKind};
+use crate::semantic::analyzer::{Analyzer, expression_span};
+use crate::semantic::errors::{SemanticError, SemanticErrorKind};
 
 impl Analyzer {
     /// Binds the arguments of an intrinsic call to the parameters of its table, in parameter
@@ -132,7 +132,7 @@ impl Analyzer {
     /// place, which no intrinsic does. REQ-COPY-0028: a scalar given to a parameter that observes
     /// it, such as the value of `copy`, is a value too, and `abs`, `erg` or `dat` written for it
     /// reads it.
-    pub(super) fn check_written_intrinsic_role(
+    pub(in crate::semantic) fn check_written_intrinsic_role(
         &self,
         callee: &str,
         parameter: &str,

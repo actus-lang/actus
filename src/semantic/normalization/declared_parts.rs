@@ -37,7 +37,7 @@ pub(super) struct DeclaredParts {
 }
 
 impl DeclaredParts {
-    pub(super) fn of(program: &Program) -> Self {
+    pub(in crate::semantic) fn of(program: &Program) -> Self {
         let mut declared =
             Self { fields: BTreeMap::new(), payloads: BTreeMap::new(), verbs: BTreeMap::new() };
         for declaration in &program.declarations {
@@ -127,7 +127,7 @@ impl DeclaredParts {
 
     /// Whether `value`, which takes part as `part_use` says, is a view: what observes a
     /// participant or reads a part of it takes no scalar, and what takes a value takes no view.
-    pub(super) fn gives_view(&self, value: &Expr, part_use: &PartUse) -> bool {
+    pub(in crate::semantic) fn gives_view(&self, value: &Expr, part_use: &PartUse) -> bool {
         match self.gives(value) {
             [only] => *only == Gives::View,
             several => {

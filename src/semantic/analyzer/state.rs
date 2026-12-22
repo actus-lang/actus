@@ -4,12 +4,12 @@ use crate::ast::{BuiltinType, Capability, Effect, EnumDef, ReturnAccess, RoleDec
 use crate::lexer::SourceSpan;
 use crate::semantic::OwnershipCause;
 
-use super::super::conditional_origins::ConditionalOrigin;
 use super::super::model::SemanticModel;
-use super::super::origins::Origin;
 use super::super::ownership::{EndedArenas, LoopArenas};
 use super::super::program_facts::ForeignViewCheck;
-use super::super::view_values::ArmValue;
+use super::super::views::ArmValue;
+use super::super::views::ConditionalOrigin;
+use super::super::views::Origin;
 
 pub(crate) struct ScopeFrame {
     pub(crate) span: crate::lexer::SourceSpan,

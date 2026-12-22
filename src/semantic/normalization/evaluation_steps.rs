@@ -15,7 +15,7 @@ use crate::ast::{Expr, Role, Stmt, TypeName};
 
 use super::conditional_reads::{is_conditional_value, observe_chosen, reads_chosen_element};
 use super::generated_locals::NormalizationContext;
-use super::nested_tries::expression_span;
+use super::tries::expression_span;
 
 /// How a part of an expression takes part in it. The type that a part is
 /// expected at is `None` when the declarations do not give one.
@@ -53,13 +53,13 @@ impl PartUse {
 
 /// The statements that run before the statement being rewritten.
 pub(super) struct Steps<'a, 'context> {
-    pub(super) context: &'a mut NormalizationContext<'context>,
-    pub(super) statements: Vec<Stmt>,
+    pub(in crate::semantic) context: &'a mut NormalizationContext<'context>,
+    pub(in crate::semantic) statements: Vec<Stmt>,
 }
 
 impl Steps<'_, '_> {
     /// Binds `value` to a new generated `erg` local and leaves the read of it.
-    pub(super) fn bind(&mut self, value: &mut Expr) {
+    pub(in crate::semantic) fn bind(&mut self, value: &mut Expr) {
         self.bind_as(value, &PartUse::Scalar(None));
     }
 
@@ -113,7 +113,7 @@ impl Steps<'_, '_> {
     /// place stays where it is, and is read or handed over when the statement
     /// acts.
     /// REQ-CG-0038, REQ-CG-0039, REQ-OWN-0094
-    pub(super) fn settle(
+    pub(in crate::semantic) fn settle(
         &mut self,
         part: &mut Expr,
         part_use: &PartUse,

@@ -11,8 +11,8 @@ use crate::ast::{Block, Expr, Role};
 use crate::lexer::SourceSpan;
 
 use super::super::errors::{SemanticError, SemanticErrorKind};
-use super::super::origins::{Origin, OriginRoot};
-use super::super::ownership::{HeldViews, union};
+use super::super::views::{HeldViews, union};
+use super::super::views::{Origin, OriginRoot};
 use super::Analyzer;
 
 /// The borrows that the body of a loop makes for places outside it, and what these places hold.

@@ -257,7 +257,7 @@ impl Analyzer {
                 .any(|(role, other)| **role != Role::Abs && !std::ptr::eq(*other, *lent));
             if **role == Role::Ins && replaceable && holds() {
                 let kind = SemanticErrorKind::ArenaHolder(ArenaHolderError::GenericLoan {
-                    argument: crate::semantic::ownership::path_prefix(&lent.expression),
+                    argument: crate::semantic::views::path_prefix(&lent.expression),
                     callee: callee.to_owned(),
                 });
                 return Err(SemanticError { kind, span: argument_span(lent) });

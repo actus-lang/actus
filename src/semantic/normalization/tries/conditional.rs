@@ -15,8 +15,8 @@
 use crate::ast::{Argument, Block, CaseBody, CaseBranch, Expr, IfBranch, NodeIds, Role, Stmt};
 use crate::lexer::SourceSpan;
 
-use super::conditional_reads::{chooses_before_index, observes_an_arm};
-use super::generated_locals::NormalizationContext;
+use crate::semantic::normalization::conditional_reads::{chooses_before_index, observes_an_arm};
+use crate::semantic::normalization::generated_locals::NormalizationContext;
 
 /// The blocks of the conditional values in the expressions of `statement`,
 /// which the caller normalizes like any other block, with the arms that hold
@@ -32,7 +32,7 @@ use super::generated_locals::NormalizationContext;
 /// way.
 /// REQ-CLEAN-0047, REQ-CLEAN-0048, BUG-0217: a conditional with a `?` in an arm is bound as a
 /// whole and each arm becomes a block of its own.
-pub(super) fn value_blocks<'a>(
+pub(in crate::semantic::normalization) fn value_blocks<'a>(
     statement: &'a mut Stmt,
     context: &mut NormalizationContext<'_>,
 ) -> Vec<&'a mut Block> {
@@ -47,7 +47,7 @@ pub(super) fn value_blocks<'a>(
             nested_arms(value, linear, context, &mut blocks)
         }
         statement => {
-            for value in super::generated_locals::values_mut(statement) {
+            for value in crate::semantic::normalization::generated_locals::values_mut(statement) {
                 nested_arms(value, true, context, &mut blocks);
             }
         }
@@ -56,7 +56,7 @@ pub(super) fn value_blocks<'a>(
 }
 
 /// The blocks of the `else if` chain `nested` of an `if` statement.
-pub(super) fn arm_blocks<'a>(
+pub(in crate::semantic::normalization) fn arm_blocks<'a>(
     nested: &'a mut Expr,
     context: &mut NormalizationContext<'_>,
 ) -> Vec<&'a mut Block> {
@@ -162,7 +162,7 @@ fn case_arm<'a>(
         let conditional = matches!(value.as_ref(), Expr::If { .. } | Expr::Case { .. });
         let tries = expression_has_try(value) && (linear || !conditional);
         if tries || chooses_before_index(value) {
-            let span = super::nested_tries::expression_span(value);
+            let span = super::nested::expression_span(value);
             let expression = value.as_ref().clone();
             let statement = Stmt::Expression { expression, span, id: context.node_id() };
             let block = Block { statements: vec![statement], span, id: context.node_id() };
@@ -197,11 +197,11 @@ fn prepare_arm<'a>(
 fn bind_tail<'a>(block: &'a mut Block, context: &mut NormalizationContext<'_>) -> &'a mut Block {
     if let Some(Stmt::Expression { expression, span, id }) = block.statements.last()
         && (matches!(expression, Expr::Try { .. })
-            || super::nested_tries::has_conditional_try(expression)
+            || super::nested::has_conditional_try(expression)
                 && !observes_an_arm(&mut expression.clone()))
     {
         let (initializer, span, tail) = (expression.clone(), *span, *id);
-        let at = super::nested_tries::expression_span(&initializer);
+        let at = super::nested::expression_span(&initializer);
         let name = context.generated_name();
         *block.statements.last_mut().expect("the tail of the arm") = Stmt::OwnerDecl {
             origin: crate::ast::BindingOrigin::Analysis,

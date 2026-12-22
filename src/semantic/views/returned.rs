@@ -4,17 +4,20 @@
 use crate::ast::{Expr, ReturnAccess, Role, TypeName};
 use crate::lexer::SourceSpan;
 
-use super::analyzer::{Analyzer, WaitingCheck};
-use super::calls::VerbSignature;
-use super::calls::shapes::expression_span;
-use super::errors::{SemanticError, SemanticErrorKind};
 use super::origins::{Origin, OriginRoot};
+use crate::semantic::analyzer::{Analyzer, WaitingCheck};
+use crate::semantic::calls::VerbSignature;
+use crate::semantic::calls::shapes::expression_span;
+use crate::semantic::errors::{SemanticError, SemanticErrorKind};
 
 impl Analyzer {
     /// REQ-VIEW-0057, REQ-VIEW-0059: an `abs` return has exactly one non-scalar `abs` source parameter.
     /// REQ-VIEW-0061: two or more are rejected. REQ-VIEW-0064: a local or mixed origin is rejected.
     /// REQ-VIEW-0093: a view made by `raw_slice` is returned under the same rule.
-    pub(super) fn validate_abs_return(&mut self, expression: &Expr) -> Result<(), SemanticError> {
+    pub(in crate::semantic) fn validate_abs_return(
+        &mut self,
+        expression: &Expr,
+    ) -> Result<(), SemanticError> {
         let origin = self.viewed_by(expression);
         let carried = origin.carried();
         if carried.is_none() {
@@ -26,7 +29,7 @@ impl Analyzer {
     }
 
     /// [`Analyzer::validate_abs_return`] of a view of `origin`.
-    pub(super) fn validate_returned_origin(
+    pub(in crate::semantic) fn validate_returned_origin(
         &self,
         origin: &Origin,
         expression: &Expr,
@@ -61,7 +64,7 @@ pub(super) fn is_view_source(parameter_type: &TypeName) -> bool {
 
 /// REQ-VIEW-0057, REQ-VIEW-0060: the instance of a generic verb that the call at `call` reaches
 /// returns a view of its one `abs` parameter that is no scalar, like a verb that writes its types.
-pub(super) fn validate_instance_view(
+pub(in crate::semantic) fn validate_instance_view(
     signature: &VerbSignature,
     call: SourceSpan,
 ) -> Result<(), SemanticError> {

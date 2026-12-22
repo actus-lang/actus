@@ -7,10 +7,10 @@
 use crate::ast::{Expr, Role, TypeName};
 use crate::lexer::SourceSpan;
 
+use super::origins::{Origin, OriginRoot};
 use crate::semantic::analyzer::{Analyzer, expression_span};
 use crate::semantic::errors::{SemanticError, SemanticErrorKind};
 use crate::semantic::history::{OwnershipCause, OwnershipEventKind, Transition, end_of};
-use crate::semantic::origins::{Origin, OriginRoot};
 use crate::semantic::state::{AccessState, OwnershipState};
 
 impl Analyzer {

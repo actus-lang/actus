@@ -21,20 +21,20 @@ type SignatureMap = BTreeMap<String, Vec<ParameterSpec>>;
 pub(super) struct NormalizationContext<'a> {
     signatures: &'a SignatureMap,
     constants: &'a BTreeSet<String>,
-    pub(super) declared: &'a DeclaredParts,
+    pub(in crate::semantic) declared: &'a DeclaredParts,
     counter: usize,
     used_names: BTreeSet<String>,
     /// The generated locals declared so far.
     generated: BTreeSet<String>,
     /// REQ-CG-0048: the identities of the verb or the method being normalized, which the
     /// statements and the expressions that the normalization adds to it take theirs from.
-    pub(super) node_ids: NodeIds,
+    pub(in crate::semantic) node_ids: NodeIds,
 }
 
 impl NormalizationContext<'_> {
     /// A name for a new generated local, which no source name and no earlier
     /// generated local uses.
-    pub(super) fn generated_name(&mut self) -> String {
+    pub(in crate::semantic) fn generated_name(&mut self) -> String {
         loop {
             let candidate = format!("__actus_generated_{}", self.counter);
             self.counter += 1;
@@ -118,13 +118,13 @@ fn source_names(program: &crate::ast::Program) -> BTreeSet<String> {
             TopLevelDecl::Verb(verb) => {
                 names.insert(verb.name.clone());
                 names.extend(verb.params.iter().map(|param| param.name.clone()));
-                super::written_names::collect_written_names(&verb.body, &mut names);
+                crate::semantic::written_names::collect_written_names(&verb.body, &mut names);
             }
             TopLevelDecl::Perform(perform) => {
                 for method in &perform.methods {
                     names.insert(method.name.clone());
                     names.extend(method.params.iter().map(|param| param.name.clone()));
-                    super::written_names::collect_written_names(&method.body, &mut names);
+                    crate::semantic::written_names::collect_written_names(&method.body, &mut names);
                 }
             }
             _ => {}
@@ -175,7 +175,7 @@ fn normalize_block(block: &mut Block, context: &mut NormalizationContext<'_>) {
         normalize_statement(&mut statement, context, &mut generated);
         // The arms of a conditional value are blocks of their own (bug #130).
         for owner in generated.iter_mut().chain(std::iter::once(&mut statement)) {
-            for block in super::conditional_tries::value_blocks(owner, context) {
+            for block in super::tries::value_blocks(owner, context) {
                 normalize_block(block, context);
             }
         }
@@ -193,7 +193,7 @@ fn normalize_statement(
     // A `?` nested in the value of a statement is bound first (bugs #128, #130), and what an
     // arm of a conditional value that leaves finds made is bound before it.
     let mut steps = Steps { context: &mut *context, statements: Vec::new() };
-    super::nested_tries::hoist_statement(statement, &mut steps);
+    super::tries::hoist_statement(statement, &mut steps);
     for mut hoisted in std::mem::take(&mut steps.statements) {
         steps.hold_all(values_mut(&mut hoisted));
         steps.statements.push(hoisted);
@@ -268,7 +268,7 @@ fn normalize_if(
     match else_branch {
         Some(IfBranch::Block(block)) => normalize_block(block, context),
         Some(IfBranch::ElseIf(nested)) => {
-            for block in super::conditional_tries::arm_blocks(nested, context) {
+            for block in super::tries::arm_blocks(nested, context) {
                 normalize_block(block, context);
             }
         }

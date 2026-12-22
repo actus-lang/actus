@@ -5,9 +5,9 @@
 
 use crate::ast::{Expr, TypeName};
 
-use super::analyzer::Analyzer;
-use super::calls::shapes::expression_span;
-use super::view_values::branch_arms;
+use super::values::branch_arms;
+use crate::semantic::analyzer::Analyzer;
+use crate::semantic::calls::shapes::expression_span;
 
 impl Analyzer {
     /// REQ-STD-0020: whether `value`, where a view of `expected` is taken, is

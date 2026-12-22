@@ -33,8 +33,8 @@ use std::collections::BTreeSet;
 use crate::ast::{Expr, NodeIds, Place, Stmt};
 use crate::lexer::SourceSpan;
 
-use super::conditional_reads::chooses_before_index;
-use super::evaluation_steps::{PartUse, Steps};
+use crate::semantic::normalization::conditional_reads::chooses_before_index;
+use crate::semantic::normalization::evaluation_steps::{PartUse, Steps};
 
 /// Rewrites the nested `?`s of `statement` and adds the statements that must
 /// run before it to `steps`. A conditional that is the whole value of the
@@ -47,8 +47,11 @@ use super::evaluation_steps::{PartUse, Steps};
 /// statement, so every `?` in them is bound.
 /// REQ-CLEAN-0042, REQ-CLEAN-0044: settles the operands evaluated before a nested `?`, in
 /// evaluation order.
-pub(super) fn hoist_statement(statement: &mut Stmt, steps: &mut Steps<'_, '_>) {
-    for value in super::generated_locals::values_mut(statement) {
+pub(in crate::semantic::normalization) fn hoist_statement(
+    statement: &mut Stmt,
+    steps: &mut Steps<'_, '_>,
+) {
+    for value in crate::semantic::normalization::generated_locals::values_mut(statement) {
         split_chosen_operands(value, &mut steps.context.node_ids);
     }
     if let Stmt::CompoundAssignment { .. } = statement {
@@ -56,7 +59,7 @@ pub(super) fn hoist_statement(statement: &mut Stmt, steps: &mut Steps<'_, '_>) {
     }
     match statement {
         Stmt::OwnerDecl { initializer: value, .. } => {
-            hoist(super::conditional_tries::observed_conditional(value), true, steps)
+            hoist(super::conditional::observed_conditional(value), true, steps)
         }
         Stmt::Return { value, .. } | Stmt::Expression { expression: value, .. } => {
             hoist(value, true, steps)
@@ -71,7 +74,7 @@ pub(super) fn hoist_statement(statement: &mut Stmt, steps: &mut Steps<'_, '_>) {
             hoist_all(vec![value], steps)
         }
         Stmt::If { condition, else_branch, .. } => {
-            super::conditional_tries::split_else_if(else_branch, &mut steps.context.node_ids);
+            super::conditional::split_else_if(else_branch, &mut steps.context.node_ids);
             hoist_all(vec![condition], steps)
         }
         Stmt::ForRange { start, end, .. } => hoist_all(vec![start, end.as_mut()], steps),
@@ -317,12 +320,10 @@ fn contains_try(expression: &Expr) -> bool {
 pub(super) fn has_conditional_try(expression: &Expr) -> bool {
     match expression {
         Expr::If { then_branch, else_branch, .. } => {
-            super::conditional_tries::block_has_try(then_branch)
-                || else_branch.as_ref().is_some_and(super::conditional_tries::branch_has_try)
+            super::conditional::block_has_try(then_branch)
+                || else_branch.as_ref().is_some_and(super::conditional::branch_has_try)
         }
-        Expr::Case { branches, .. } => {
-            branches.iter().any(super::conditional_tries::case_branch_has_try)
-        }
+        Expr::Case { branches, .. } => branches.iter().any(super::conditional::case_branch_has_try),
         Expr::Binary { operator, right, .. } if operator.is_logical() => contains_any_try(right),
         _ => false,
     }
@@ -330,9 +331,9 @@ pub(super) fn has_conditional_try(expression: &Expr) -> bool {
 
 /// Whether a `?` appears anywhere in `expression`, on any path.
 fn contains_any_try(expression: &Expr) -> bool {
-    super::conditional_tries::expression_has_try(expression)
+    super::conditional::expression_has_try(expression)
 }
 
-pub(super) fn expression_span(expression: &Expr) -> SourceSpan {
+pub(in crate::semantic) fn expression_span(expression: &Expr) -> SourceSpan {
     crate::semantic::calls::shapes::expression_span(expression)
 }

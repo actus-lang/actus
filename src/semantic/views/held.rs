@@ -9,11 +9,11 @@
 
 use std::collections::BTreeMap;
 
+use super::origins::Origin;
 use crate::lexer::SourceSpan;
 use crate::semantic::analyzer::Analyzer;
-use crate::semantic::origins::Origin;
 
-use super::EndedArenas;
+use crate::semantic::ownership::EndedArenas;
 
 /// What each binding holds of views on one path.
 pub(crate) type HeldViews = BTreeMap<usize, Origin>;

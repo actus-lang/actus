@@ -10,7 +10,7 @@ use crate::lexer::SourceSpan;
 use crate::semantic::analyzer::canonical_type_name;
 use crate::semantic::analyzer::validation::expression_span;
 use crate::semantic::calls::shapes::integer_literal_takes_type;
-use crate::semantic::conditional_origins::ConditionalOrigin;
+use crate::semantic::views::ConditionalOrigin;
 
 use crate::semantic::analyzer::arm_joins::{ArmEnd, BranchState};
 

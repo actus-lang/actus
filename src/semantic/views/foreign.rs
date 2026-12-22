@@ -6,10 +6,10 @@ use std::collections::BTreeSet;
 
 use crate::ast::{EnumPayload, GenericParam, ReturnAccess, ReturnType, TypeName};
 
+use super::origins::Origin;
 use crate::semantic::analyzer::Analyzer;
 use crate::semantic::calls::VerbSignature;
 use crate::semantic::errors::SemanticError;
-use crate::semantic::origins::Origin;
 use crate::semantic::program_facts::ForeignViewCheck;
 
 impl Analyzer {

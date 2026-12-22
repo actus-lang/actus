@@ -200,7 +200,7 @@ impl Analyzer {
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
         let origin = self.record_view_origin(index, initializer);
-        if borrow_base(super::view_values::borrowed_value(initializer)).is_some() {
+        if borrow_base(super::views::borrowed_value(initializer)).is_some() {
             return Ok(());
         }
         let depth = self.binding_scope_depth[&index];

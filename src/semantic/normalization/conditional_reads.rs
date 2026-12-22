@@ -19,10 +19,10 @@
 use crate::ast::{Block, CaseBody, Expr, IfBranch, NodeIds, Program, Rewriting, Stmt};
 use crate::lexer::SourceSpan;
 
-use super::calls::shapes::expression_span;
 use super::declared_parts::DeclaredParts;
 use super::evaluation_steps::PartUse;
 use super::generated_locals::is_pure_scalar;
+use crate::semantic::calls::shapes::expression_span;
 
 /// REQ-CG-0036: gives every read of a conditional value in the verbs of
 /// `program` to the arms of the conditional.
@@ -121,7 +121,7 @@ pub(super) fn chooses_before_index(expression: &Expr) -> bool {
 /// conditional value chooses.
 /// REQ-VIEW-0109
 pub(super) struct ObservedParts<'a> {
-    pub(super) declared: &'a DeclaredParts,
+    pub(in crate::semantic) declared: &'a DeclaredParts,
 }
 
 impl Rewriting for ObservedParts<'_> {

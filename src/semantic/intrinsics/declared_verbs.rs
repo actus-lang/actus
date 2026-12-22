@@ -10,8 +10,8 @@ use crate::ast::{
     IntrinsicVerb, MetaAttribute, ReturnAccess, Role, TypeName,
 };
 
-use super::analyzer::Analyzer;
-use super::errors::{IntrinsicDeclarationError, SemanticError, SemanticErrorKind};
+use crate::semantic::analyzer::Analyzer;
+use crate::semantic::errors::{IntrinsicDeclarationError, SemanticError, SemanticErrorKind};
 
 /// The package whose declarations the compiler owns; no other package takes the name.
 const STANDARD_LIBRARY: &str = "std";

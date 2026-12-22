@@ -14,11 +14,11 @@ use crate::ast::{
 };
 use crate::lexer::SourceSpan;
 
-use super::TypeSubstitution;
-use super::analyzer::Analyzer;
-use super::calls::VerbSignature;
-use super::ownership::HeldViews;
-use super::returned_views::is_view_source;
+use super::held::HeldViews;
+use super::returned::is_view_source;
+use crate::semantic::TypeSubstitution;
+use crate::semantic::analyzer::Analyzer;
+use crate::semantic::calls::VerbSignature;
 
 /// A participant that a view observes.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -51,11 +51,11 @@ pub(crate) struct Origin {
 }
 
 impl Origin {
-    pub(super) fn of(root: OriginRoot) -> Self {
+    pub(in crate::semantic) fn of(root: OriginRoot) -> Self {
         Self { roots: BTreeSet::from([root]), ..Self::none() }
     }
 
-    pub(super) fn none() -> Self {
+    pub(in crate::semantic) fn none() -> Self {
         Self::default()
     }
 
@@ -63,7 +63,7 @@ impl Origin {
         self.roots.iter().copied()
     }
 
-    pub(super) fn bindings(&self) -> Vec<usize> {
+    pub(in crate::semantic) fn bindings(&self) -> Vec<usize> {
         self.roots()
             .filter_map(|root| match root {
                 OriginRoot::Binding(index) => Some(index),
@@ -72,7 +72,7 @@ impl Origin {
             .collect()
     }
 
-    pub(super) fn with(mut self, other: Self) -> Self {
+    pub(in crate::semantic) fn with(mut self, other: Self) -> Self {
         self.roots.extend(other.roots);
         self.any_place |= other.any_place;
         self.calls.extend(other.calls);
@@ -92,7 +92,7 @@ impl Origin {
         self.any_place
     }
 
-    pub(super) fn calls(&self) -> &BTreeSet<SourceSpan> {
+    pub(in crate::semantic) fn calls(&self) -> &BTreeSet<SourceSpan> {
         &self.calls
     }
 
@@ -102,24 +102,24 @@ impl Origin {
     }
 
     /// The origin without the participant `root`.
-    pub(super) fn without(&self, root: OriginRoot) -> Self {
+    pub(in crate::semantic) fn without(&self, root: OriginRoot) -> Self {
         self.of_roots(self.roots().filter(|other| *other != root).collect())
     }
 
     /// The part of the origin that is known when a loop was analysed.
-    pub(super) fn carried(&self) -> Self {
+    pub(in crate::semantic) fn carried(&self) -> Self {
         let carried = self.roots().filter(|root| matches!(root, OriginRoot::Carried { .. }));
         self.of_roots(carried.collect())
     }
 
-    pub(super) fn is_none(&self) -> bool {
+    pub(in crate::semantic) fn is_none(&self) -> bool {
         self.roots.is_empty()
     }
 
     /// The origin, where `head` is what the bindings hold where a turn of the loop at `level`
     /// begins.
     /// REQ-VIEW-0110
-    pub(super) fn in_every_turn(&self, level: usize, head: &HeldViews) -> Self {
+    pub(in crate::semantic) fn in_every_turn(&self, level: usize, head: &HeldViews) -> Self {
         let roots = self.roots().map(|root| match root {
             OriginRoot::Carried { level: found, binding } if found == level => {
                 head[&binding].clone()
@@ -152,7 +152,7 @@ impl Analyzer {
     /// and of `raw_slice`, is a place of what the call observes (REQ-VIEW-0062, REQ-VIEW-0065,
     /// REQ-VIEW-0072); a conditional is a place of what any arm is (REQ-VIEW-0094); every other
     /// value is made where it is written, and nothing holds it.
-    pub(super) fn viewed_by(&self, value: &Expr) -> Origin {
+    pub(in crate::semantic) fn viewed_by(&self, value: &Expr) -> Origin {
         match value {
             Expr::Integer { .. }
             | Expr::BoolLiteral { .. }
@@ -193,7 +193,7 @@ impl Analyzer {
     /// literal and the `abs` payload of a constructor, what a binding was given, the union over
     /// the arms of a conditional (REQ-VIEW-0025), and for the result of a call what every
     /// participant that it observes is and what every participant holds (REQ-VIEW-0020).
-    pub(super) fn views_in(&self, value: &Expr) -> Origin {
+    pub(in crate::semantic) fn views_in(&self, value: &Expr) -> Origin {
         let holds = |ty: TypeName| self.type_holds_view(&ty);
         if !self.resolved_type_name(value).is_none_or(holds) {
             return Origin::none();
@@ -262,7 +262,7 @@ impl Analyzer {
     }
 
     /// The binding that `name` names; none for a constant, which is the same in every place.
-    pub(super) fn named_binding(&self, name: &str, span: SourceSpan) -> Option<usize> {
+    pub(in crate::semantic) fn named_binding(&self, name: &str, span: SourceSpan) -> Option<usize> {
         if self.is_constant_name(name) || self.is_const_generic_parameter(name) {
             return None;
         }
@@ -366,7 +366,7 @@ impl Analyzer {
             .collect()
     }
 
-    pub(super) fn payload_is_view(
+    pub(in crate::semantic) fn payload_is_view(
         &self,
         enum_type: &TypeName,
         variant: &str,
@@ -403,11 +403,11 @@ impl Analyzer {
 
     /// Whether `value` is a view by its type, as the payload of an `Option[abs T]` is.
     /// REQ-VIEW-0112
-    pub(super) fn is_view_value(&self, value: &Expr) -> bool {
+    pub(in crate::semantic) fn is_view_value(&self, value: &Expr) -> bool {
         self.resolved_type_name(value).is_some_and(|ty| ty.reference_role.is_some())
     }
 
-    pub(super) fn is_scalar_value(&self, value: &Expr) -> bool {
+    pub(in crate::semantic) fn is_scalar_value(&self, value: &Expr) -> bool {
         self.expression_type_name(value).is_some_and(|name| self.names_value_type(&name))
     }
 
@@ -427,7 +427,7 @@ impl Analyzer {
 impl Analyzer {
     /// What a view of the parameter `parameter`, and the views that it holds, observe.
     /// REQ-VIEW-0058: an `abs self` receiver is the source. REQ-VIEW-0060: a scalar is not an origin.
-    pub(super) fn record_parameter_origin(
+    pub(in crate::semantic) fn record_parameter_origin(
         &mut self,
         binding: usize,
         parameter: &Param,
@@ -455,7 +455,11 @@ impl Analyzer {
     /// Records what the `abs` binding `index` observes: what `initializer` does, and itself
     /// when it keeps a value that nothing else holds.
     /// REQ-VIEW-0102
-    pub(super) fn record_view_origin(&mut self, index: usize, initializer: &Expr) -> Origin {
+    pub(in crate::semantic) fn record_view_origin(
+        &mut self,
+        index: usize,
+        initializer: &Expr,
+    ) -> Origin {
         let origin = self.viewed_by(initializer).kept_by(index);
         self.binding_origins.insert(index, origin.clone());
         origin

@@ -4,8 +4,8 @@ use crate::lexer::SourceSpan;
 use super::super::analyzer::Analyzer;
 use super::super::errors::{SemanticError, SemanticErrorKind};
 use super::super::history::{OwnershipCause, Transition};
-use super::super::ownership::path_prefix;
 use super::super::state::OwnershipState;
+use super::super::views::path_prefix;
 use super::VerbSignature;
 use super::shapes::argument_span;
 
