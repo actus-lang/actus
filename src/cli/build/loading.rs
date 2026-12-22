@@ -4,7 +4,7 @@ use std::path::Path;
 
 use crate::configuration::CompilerConfiguration;
 use crate::modules::{
-    ModuleCompilationPlan, ModuleResolver, build_compilation_plan, validate_compilation_plan,
+    ModuleCompilationPlan, ModuleResolver, analyze_compilation_plan, build_compilation_plan,
 };
 use crate::session::CompilationSession;
 
@@ -78,6 +78,8 @@ fn resolve_build_program(
     }
 }
 
+/// Validates `plan` and returns what the analysis recorded about its programs, or reports the
+/// failure and returns `None`.
 pub(super) fn validate_plan(
     hint: &ExplainHint,
     input: &str,
@@ -85,11 +87,13 @@ pub(super) fn validate_plan(
     plan: &ModuleCompilationPlan,
     configuration: &CompilerConfiguration,
     session: &CompilationSession,
-) -> bool {
+) -> Option<crate::modules::AnalyzedPlan> {
     let backend = configuration.native_backend().backend().name();
-    if let Err(error) = validate_compilation_plan(plan, configuration.target(), backend) {
-        report_module_failure(hint, session, Path::new(input), source, &error);
-        return false;
+    match analyze_compilation_plan(plan, configuration.target(), backend) {
+        Ok(analyzed) => Some(analyzed),
+        Err(error) => {
+            report_module_failure(hint, session, Path::new(input), source, &error);
+            None
+        }
     }
-    true
 }

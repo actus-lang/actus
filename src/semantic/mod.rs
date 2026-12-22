@@ -23,6 +23,7 @@ mod fix_suggestions;
 mod generated_locals;
 mod generics;
 mod history;
+mod implied_releases;
 mod intrinsic_arguments;
 mod intrinsic_verbs;
 mod intrinsics;
@@ -70,12 +71,12 @@ pub use cleanup::{
 use distinct_places::assert_distinct_places;
 pub(crate) use dotted_calls::{dotted_call_reached_analysis, report_dotted_calls};
 pub use errors::{
-    ArenaHolderError, ArrayCopyError, BoxedFormError, BranchConstruct, ConsoleFormRewrite,
-    ConstantError, DottedCallRewrite, DuplicatePerformance, EndlessInstances, EscapingFieldView,
-    FreshViewOwner, IntrinsicDeclarationError, LocalArenaEscape, OversizedValue, PackLayoutError,
-    RealtimeError, ReturnFault, RoleMethodError, ScalarViewTypeError, SemanticError,
-    SemanticErrorKind, UnhandledCarrier, UnhandledValue, UnusedBinding, ValueFieldMove,
-    ZeroedElementsError, ZeroedPart,
+    ArenaHolderError, ArrayCopyError, BoxedFormError, BranchConstruct, BranchReleaseFault,
+    Conditional, ConsoleFormRewrite, ConstantError, DottedCallRewrite, DuplicatePerformance,
+    EndlessInstances, EscapingFieldView, FreshViewOwner, IntrinsicDeclarationError,
+    LocalArenaEscape, OversizedValue, PackLayoutError, RealtimeError, ReturnFault, RoleMethodError,
+    ScalarViewTypeError, SemanticError, SemanticErrorKind, UnhandledCarrier, UnhandledValue,
+    UnusedBinding, ValueFieldMove, ZeroedElementsError, ZeroedPart,
 };
 pub use expression_types::{
     Agreement, BodyTypes, NodeYield, ProgramTypes, TypeFault, TypeFaultKind,
@@ -95,9 +96,10 @@ pub use history::{
 pub(crate) use methods::ReceiverDecisions;
 pub use model::{
     ArgumentRoleFact, ArgumentRoleSource, Binding, BorrowRecord, ConditionalFact, DynamicRoleType,
-    ExclusiveLoan, ExplicitDrop, FatPointerLayout, GenericInstance, LiteralFact, PackFieldContract,
-    PackLayoutContract, ReachablePerformance, ReceiverCallFact, ReceiverCallTarget, SemanticModel,
-    SerializationContract, VerbBody, VerbReceiverCall,
+    ExclusiveLoan, ExplicitDrop, FatPointerLayout, GenericInstance, ImpliedRelease, LiteralFact,
+    PackFieldContract, PackLayoutContract, ReachablePerformance, ReceiverCallFact,
+    ReceiverCallTarget, ReleasePlace, SemanticModel, SerializationContract, VerbBody,
+    VerbReceiverCall,
 };
 pub(crate) use name_suggestion::closest_name;
 pub use program_facts::UnitFacts;

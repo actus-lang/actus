@@ -26,7 +26,9 @@ mod zeroed_elements;
 pub use arena_holder::ArenaHolderError;
 pub use array_copy::ArrayCopyError;
 pub use boxed_form::BoxedFormError;
-pub use branch_join::{BranchConstruct, describe_branch_state, describe_ownership};
+pub use branch_join::{
+    BranchConstruct, BranchReleaseFault, Conditional, describe_branch_state, describe_ownership,
+};
 pub use console_form::ConsoleFormRewrite;
 pub use constant::ConstantError;
 pub use dotted_call::DottedCallRewrite;

@@ -1,7 +1,7 @@
 use target_lexicon::PointerWidth;
 
 use crate::ast::{Program, Role, TopLevelDecl, TypeName};
-use crate::semantic::ReceiverDecisions;
+use crate::semantic::{Analysis, ReceiverDecisions};
 use crate::target::{EntryContract, TargetSpec};
 
 use super::declarations::{SharedDeclarations, build_backend_externals, scalar_external_symbols};
@@ -269,10 +269,10 @@ pub(crate) fn lower_program_to_backend_module_with_layouts_and_context(
 ) -> Result<BackendModule, BackendContractError> {
     let program_layouts =
         ProgramLayouts::new(program, namespace, package, module_path, pointer_width);
-    let semantic = analyze_after_validation(program, decisions)?;
+    let Analysis { model: semantic, program, .. } = analyze_after_validation(program, decisions)?;
     // A call that resolved to a role method is lowered as the method of its
     // receiver.
-    let program = &super::name_performed_callees(program, &semantic.receiver_calls);
+    let program = &super::name_performed_callees(&program, &semantic.receiver_calls);
     let declarations = SharedDeclarations::new(namespace, program, &program_layouts)?;
     let cleanup_plans = super::lower_semantic_cleanup_with_provider(&semantic, &program_layouts)?;
     let schedule = super::exits::CleanupSchedule::build(&semantic, &program_layouts)?;
@@ -314,11 +314,13 @@ pub(crate) fn lower_program_to_backend_module_with_layouts_and_context(
     Ok(module)
 }
 
+/// REQ-CG-0053, REQ-OWN-0112: the program that is lowered is the one the analysis judged, which
+/// holds the `drop` statements of the short form of a conditional (ADR-0153).
 fn analyze_after_validation(
     program: &Program,
     decisions: &ReceiverDecisions,
-) -> Result<crate::semantic::SemanticModel, BackendContractError> {
-    let analysis = crate::semantic::analyze_accepted(program, decisions).map_err(|error| {
+) -> Result<Analysis, BackendContractError> {
+    crate::semantic::analyze_accepted(program, decisions).map_err(|error| {
         let diagnostic = crate::diagnostics::semantic_diagnostic(&error);
         unsupported(
             crate::lexer::SourceSpan::new(0, 0),
@@ -328,8 +330,7 @@ fn analyze_after_validation(
                 diagnostic.message()
             ),
         )
-    })?;
-    Ok(analysis.model)
+    })
 }
 
 fn remove_defined_function_externals(module: &mut BackendModule) {

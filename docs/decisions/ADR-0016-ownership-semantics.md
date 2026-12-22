@@ -117,6 +117,13 @@ covers this, with REQ-OWN-0011 for moves.
 error-propagation path must resolve its ownership state before leaving a
 scope.
 
+ADR-0153 says when the arms of an `if` or a `case` agree at their join: an
+owner that some arms hand over and the others release is in one state
+(REQ-OWN-0109), and an arm that still holds an owner that another arm ended
+releases it where the arm ends (REQ-OWN-0111). Every other disagreement of the
+arms, and every disagreement of the paths that leave a loop, is `E1061`
+(REQ-OWN-0115).
+
 [REQ-OWN-0097] A block leaves the verb or the loop that it stands in when one of
 its statements does on every path: a `return`, a `break` or a `continue`, a
 conditional whose every arm leaves, a block that leaves, and a `loop` that no

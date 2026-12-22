@@ -91,13 +91,13 @@ fn a_dat_receiver_moved_in_a_loop_body_is_rejected() {
     assert_outcome("plain", &in_main("loop { erg x: Int = plain_eat(self: dat f); }"), "E1005");
 }
 
-/// REQ-OWN-0016
+/// REQ-OWN-0016, REQ-OWN-0116
 #[test]
 fn a_dat_receiver_moved_on_one_branch_is_rejected_after_the_join() {
     assert_outcome(
         "one branch",
         &in_main("if true { erg x: Int = eat(self: dat f); } erg y: Int = bump(self: ins f);"),
-        "E1061",
+        "E1173",
     );
     assert_outcome(
         "both branches",

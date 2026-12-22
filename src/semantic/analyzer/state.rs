@@ -68,6 +68,13 @@ pub(crate) struct Analyzer {
     /// The span of the latest move, drop or revival of each binding, for the
     /// diagnostic that reports a change carried into the next loop iteration.
     pub(crate) ownership_change_spans: BTreeMap<usize, SourceSpan>,
+    /// The owners that no path holds because a conditional handed them over on one path and
+    /// released them on another, on the path that is analysed, with that conditional
+    /// (REQ-OWN-0116). An owner leaves the map when it is given a value again.
+    pub(crate) ended_apart: BTreeMap<usize, crate::semantic::Conditional>,
+    /// The releases that the short form of the conditionals analysed so far means: the arms
+    /// that get a `drop` statement (REQ-OWN-0111).
+    pub(crate) arm_releases: Vec<crate::semantic::implied_releases::ArmRelease>,
     pub(crate) current_return_type_name: Option<crate::ast::TypeName>,
     pub(crate) current_return_access: Option<ReturnAccess>,
     /// The `abs` parameters that a view returned by the verb may observe.
@@ -167,6 +174,11 @@ pub(crate) struct Analyzer {
     /// The byte ranges of the expressions that are the value of an arm of a `case` or an `if` whose value
     /// is used: such a tail is received by the construct, not discarded (REQ-TYPE-0019).
     pub(crate) value_tail_spans: std::collections::BTreeSet<(usize, usize)>,
+    /// The spans of the `if` statements that are the value of the block they end, as the last
+    /// statement of an arm of a `case` whose value is used, and of the expressions and the
+    /// `if` statements that end their arms. A release of the short form of a conditional is
+    /// written before such a value (REQ-OWN-0111).
+    pub(crate) valued_if_tails: std::collections::BTreeSet<(usize, usize)>,
     /// The span of the `case` or `if` whose value a `return` returns. Each of
     /// its arms leaves the verb by a `return` of its own, so each arm gets an
     /// exit list of its own (ADR-0125); the `case` or `if` takes it.

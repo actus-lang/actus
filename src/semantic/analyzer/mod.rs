@@ -1,4 +1,5 @@
 mod analysis;
+pub(in crate::semantic) mod arm_joins;
 mod bounded;
 mod constants;
 mod declarations;

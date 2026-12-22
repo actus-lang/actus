@@ -199,6 +199,7 @@ impl Analyzer {
     /// REQ-CG-0024: the assignment to a moved or dropped owner is recorded, so that code
     /// generation builds the new value in storage of its own, unless it `keeps_storage`
     /// (REQ-CLEAN-0068).
+    /// REQ-OWN-0116: the owner holds a value again on this path, whatever the paths before it did.
     pub(in crate::semantic) fn replace_owned_value(
         &mut self,
         index: usize,
@@ -221,6 +222,7 @@ impl Analyzer {
         };
         let released = moved_fields.filter(|_| holds_resource);
         let was_owned = matches!(binding.ownership, OwnershipState::Active);
+        self.ended_apart.remove(&index);
         if matches!(binding.ownership, OwnershipState::Moved | OwnershipState::Dropped)
             && !keeps_storage
         {

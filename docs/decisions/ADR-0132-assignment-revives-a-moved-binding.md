@@ -54,11 +54,14 @@ released once, like any value of an owner: by the next assignment, a move, a
 ### Branches and loops
 
 [REQ-OWN-0050] A binding that is moved or dropped on some paths into a join
-and live on others is still rejected at the join (E1061), before any later
-assignment, because the release of the old value would then depend on the
-path taken at run time and Actus keeps no drop flag (ADR-0125). An
-assignment on each path that moved or dropped the binding makes the paths
-agree, and the join accepts it.
+and live on others never reaches a later assignment in two states, because
+the release of the old value would then depend on the path taken at run time
+and Actus keeps no drop flag (ADR-0125). At the join of the paths that leave
+a loop it is rejected (E1061), before any later assignment. At the join of
+the arms of an `if` or a `case` the arms that still hold it release it where
+they end (ADR-0153, REQ-OWN-0111), so the binding holds no value on any path
+and a later assignment gives it one. An assignment on each path that moved or
+dropped the binding makes the paths agree, and the join accepts it.
 
 A loop body that moves a binding and assigns it again before the end of the
 iteration leaves it live on the back edge, so the loop is accepted and every

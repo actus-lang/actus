@@ -71,6 +71,7 @@ pub(crate) fn semantic_code(kind: &SemanticErrorKind) -> &'static str {
         return semantic_code(cause);
     }
     packing::code(kind)
+        .or_else(|| super::branch_release::code(kind))
         .or_else(|| role_semantic_code(kind))
         .or_else(|| type_semantic_code(kind))
         .or_else(|| ownership_semantic_code(kind))

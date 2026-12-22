@@ -18,6 +18,7 @@ mod conformance_mode;
 mod document;
 mod document_analysis;
 mod finding;
+mod implied_release_findings;
 mod module_failure;
 mod open_sources;
 mod package_sources;
@@ -40,6 +41,7 @@ pub(crate) use configuration_input::{
 pub(crate) use conformance_mode::ConformanceMode;
 pub(crate) use document_analysis::{DocumentPackage, analyze_document_package};
 pub(crate) use finding::{Finding, FindingOrigin};
+pub(crate) use implied_release_findings::implied_release_findings;
 pub(crate) use module_failure::{file_failure_finding, module_failure_finding};
 pub(crate) use open_sources::OpenSources;
 pub(crate) use package_sources::{package_source_findings, source_limit_findings};

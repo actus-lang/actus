@@ -2,7 +2,9 @@ use crate::ast::{Expr, IfBranch, PrimitiveType, Stmt, primitive_type};
 use crate::semantic::OwnershipCause;
 use crate::semantic::history::{OwnershipEventKind, Transition, end_of, start_of};
 
-use super::super::errors::{BranchConstruct, SemanticError, SemanticErrorKind, describe_ownership};
+use super::super::errors::{
+    BranchConstruct, Conditional, SemanticError, SemanticErrorKind, describe_ownership,
+};
 use super::Analyzer;
 use crate::lexer::SourceSpan;
 use crate::semantic::analyzer::canonical_type_name;
@@ -10,8 +12,7 @@ use crate::semantic::analyzer::validation::expression_span;
 use crate::semantic::calls::shapes::integer_literal_takes_type;
 use crate::semantic::conditional_origins::ConditionalOrigin;
 
-/// The ownership and access state of one binding at the end of a branch.
-type BranchState = (crate::semantic::state::OwnershipState, crate::semantic::state::AccessState);
+use crate::semantic::analyzer::arm_joins::{ArmEnd, BranchState};
 
 impl Analyzer {
     pub(in crate::semantic::analyzer) fn visit_if_expression(
@@ -67,15 +68,18 @@ impl Analyzer {
         if returning {
             self.returned_arms = None;
         }
+        self.note_valued_arms(expression_span(expression), then_branch, else_branch);
         let initial_state = self.snapshot_binding_states();
         let binding_count = initial_state.len();
+        let initial_apart = self.ended_apart.clone();
         let mut views = self.fork_held_views();
         let (then_returns, mut origin) = self.visit_branch_block(then_branch, returning)?;
         let leaves = then_returns || then_branch.always_leaves();
         self.end_held_views(&mut views, leaves, then_branch.span);
-        let then_state = self.snapshot_binding_prefix(binding_count);
+        let then_end = (self.arm_end(0, binding_count), leaves);
         let else_span = else_span(then_branch, else_branch);
         self.restore_for_else(&initial_state, else_span);
+        self.ended_apart.clone_from(&initial_apart);
         let else_returns = match else_branch {
             Some(IfBranch::Block(block)) => {
                 let (returns, yields) = self.visit_branch_block(block, returning)?;
@@ -96,15 +100,8 @@ impl Analyzer {
         self.end_held_views(&mut views, leaves, else_span);
         self.join_held_views(views);
         self.record_conditional_origin(expression_span(expression), origin);
-        let else_state = self.snapshot_binding_prefix(binding_count);
-        self.join_if_states(
-            &initial_state,
-            (&then_state, then_returns),
-            (&else_state, else_returns),
-            then_branch,
-            else_branch,
-            expression,
-        )
+        let else_end = (self.arm_end(1, binding_count), leaves);
+        self.join_if_states((&initial_state, initial_apart), then_end, else_end, expression)
     }
 
     /// The right operand of `&&` and `||` runs on one path only, so it is a
@@ -213,18 +210,23 @@ impl Analyzer {
                 }
                 _ => false,
             };
-        // An unterminated tail, or any tail of a returned `if`, is the value of the branch, not a
-        // discard (see `mark_value_tail`).
-        if let Some(Stmt::Expression { expression, span, .. }) = tail
-            && (returning || span.end == expression_span(expression).end)
-        {
+        // An unterminated tail, any tail of a returned `if`, and the tail of an `if` that is the
+        // value of the arm that it ends (`note_valued_arms`) is the value of the branch, not a
+        // discard (see `mark_value_tail`): the value leaves the branch in each case.
+        let value = match tail {
+            Some(Stmt::Expression { expression, span, .. }) => {
+                let tail_span = expression_span(expression);
+                let valued = self.valued_if_tails.contains(&(tail_span.start, tail_span.end));
+                (returning || valued || span.end == tail_span.end).then_some((expression, *span))
+            }
+            _ => None,
+        };
+        if let Some((expression, _)) = value {
             self.mark_value_tail(expression);
         }
         self.visit_block(block)?;
-        if let Some(Stmt::Expression { expression, span, .. }) = tail
-            && (returning || span.end == expression_span(expression).end)
-        {
-            self.consume_value_tail(expression, *span, OwnershipCause::BlockValue)?;
+        if let Some((expression, span)) = value {
+            self.consume_value_tail(expression, span, OwnershipCause::BlockValue)?;
         }
         let leaves = returning && (nested || !block.always_leaves());
         if leaves && !nested {
@@ -250,44 +252,42 @@ impl Analyzer {
     }
 
     /// REQ-OWN-0013: the paths of an `if` agree on the state of every binding before the join.
+    /// REQ-OWN-0109, REQ-OWN-0111: an owner that the arms that stay end on some paths only is
+    /// joined by `join_arms`. Each arm comes with whether it leaves (REQ-OWN-0097).
     fn join_if_states(
         &mut self,
-        initial_state: &[(
-            crate::semantic::state::OwnershipState,
-            crate::semantic::state::AccessState,
-        )],
-        (then_state, then_returns): (&[BranchState], bool),
-        (else_state, else_returns): (&[BranchState], bool),
-        then_branch: &crate::ast::Block,
-        else_branch: Option<&IfBranch>,
+        (initial_state, initial_apart): (
+            &[BranchState],
+            std::collections::BTreeMap<usize, Conditional>,
+        ),
+        (then_end, then_diverges): (ArmEnd, bool),
+        (else_end, else_diverges): (ArmEnd, bool),
         expression: &Expr,
     ) -> Result<(), SemanticError> {
-        let then_diverges = then_returns || then_branch.always_leaves();
-        let else_diverges = else_returns || else_branch.is_some_and(IfBranch::always_leaves);
+        let span = expression_span(expression);
         let joined = Transition::new(
             OwnershipEventKind::Joined,
             OwnershipCause::BranchJoin(BranchConstruct::If),
-            end_of(expression_span(expression)),
+            end_of(span),
         );
-        match (then_diverges, else_diverges) {
-            (true, false) => self.restore_binding_states(else_state, &joined),
-            (false, true) => self.restore_binding_states(then_state, &joined),
-            (true, true) => self.restore_binding_states(initial_state, &joined),
-            (false, false) if expression.is_short_circuit() => {
-                let acted =
-                    self.join_operand_states(initial_state, then_state, else_state, expression)?;
-                self.restore_binding_states(&acted, &joined);
-            }
-            (false, false) => {
-                self.validate_branch_join(
-                    &[then_state.to_vec(), else_state.to_vec()],
-                    BranchConstruct::If,
-                    expression_span(expression),
-                )?;
-                self.restore_binding_states(then_state, &joined);
+        if !then_diverges && !else_diverges && expression.is_short_circuit() {
+            let (then_state, else_state) = (&then_end.states, &else_end.states);
+            let acted =
+                self.join_operand_states(initial_state, then_state, else_state, expression)?;
+            self.restore_binding_states(&acted, &joined);
+        } else {
+            let mut arms = Vec::new();
+            arms.extend((!then_diverges).then_some(then_end));
+            arms.extend((!else_diverges).then_some(else_end));
+            match self.join_arms(&arms, Conditional::If, span)? {
+                Some(states) => self.restore_binding_states(&states, &joined),
+                None => {
+                    self.restore_binding_states(initial_state, &joined);
+                    self.ended_apart = initial_apart;
+                }
             }
         }
-        self.refreeze_holder_borrows(expression_span(expression));
+        self.refreeze_holder_borrows(span);
         Ok(())
     }
 

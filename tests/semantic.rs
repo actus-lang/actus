@@ -22,6 +22,8 @@ mod borrowing;
 mod boxed;
 #[path = "semantic/branch_local_views.rs"]
 mod branch_local_views;
+#[path = "semantic/branch_releases.rs"]
+mod branch_releases;
 #[path = "semantic/branch_state_messages.rs"]
 mod branch_state_messages;
 #[path = "semantic/branch_value_types.rs"]

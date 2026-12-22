@@ -169,7 +169,8 @@ Rejected before and after, with another diagnostic:
   arms leave the participant in different states, and the join rule rejects
   it as before. Such a verb hands the participant over in both arms or
   declares a result. Whether the join at the end of a body may differ is not
-  decided here.
+  decided here. ADR-0153 decides the join of such arms: the arm that still
+  holds the participant releases it where it ends.
 - A returned `case` or `if` with an arm that hands nothing over in a verb
   that returns a value (`E1025`, GitHub issue #223).
 - "No result" and `Void` in the match of a role contract and in the `Drop`

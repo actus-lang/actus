@@ -76,6 +76,7 @@ fails the run is an `error`; strict mode makes every finding an error
 | `E1170` | Type whose values would take more than 2147483647 bytes, the most that a value can take; the message names the type and its size (REQ-TYPE-0038) |
 | `E1171` | Call in a generic verb that calls the verb again for ever larger types, so the program would need verbs without end (REQ-TYPE-0037) |
 | `E1172` | `return` in a verb that declares no result, or `Void`: the verb hands nothing to its caller and ends at the end of its body; remove the `return` and choose what runs with `if` and `else` (REQ-OWN-0107) |
+| `E1173` | Use of an owner after an `if` or a `case` that handed it over on one path and released it on another, in the explicit form or the short form: no path holds it there (REQ-OWN-0116) |
 | `E1090` | Cast between types that are not both integer types |
 | `E1091` | Integer literal in a cast is outside the range of the target type |
 | `E1116`–`E1118` | Dynamic role dispatch and constant declaration validation |
@@ -100,6 +101,7 @@ fails the run is an `error`; strict mode makes every finding an error
 | `E1882` | Strict mode rejects a manually selected freestanding linker |
 | `E1883` | A hosted Windows link found neither `LIB` nor the MSVC toolset and Windows SDK libraries |
 | `E1801` | Package manifest name is not a valid or unique identity namespace |
+| `E1820` | Strict mode: the short form of a conditional, in which an owner is handed over or released on one path and still held where another path ends; write `drop(name);` on that path (REQ-OWN-0117) |
 
 Diagnostics are represented independently from terminal rendering. Every
 diagnostic carries a source span, and the CLI renderer converts it to a
@@ -176,6 +178,13 @@ and `E1845`. The content checks `E1841` and `E1842` are keyword based and not
 reliable yet, so they are not reported by the CLI; they come with phase 56.
 `E1843` is not
 assigned and is not reported. Without `--strict` documentation is never checked.
+
+The strict semantic check `E1820` (ADR-0153) is reported by `actus check` and
+`actus build` with `--strict`, for every production source file of the package
+and the entry file: a conditional that hands an owner over or releases it on one
+path and leaves it held where another path ends is accepted without `--strict`,
+where the owner is released at the end of that path, and in strict mode the
+release must be written as `drop(name);`.
 
 The source-limit validator measures code-bearing lines. Blank lines, Rust-style
 `//` and `/* ... */` comments, and Actus `#` comments do not count; inline

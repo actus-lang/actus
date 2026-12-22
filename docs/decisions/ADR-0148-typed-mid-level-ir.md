@@ -469,6 +469,11 @@ Decided with the owner on 2026-12-22, as part of this step:
   (`E1134`) come first (REQ-TYPE-0052 in ADR-0074).
 - The constructor of a builtin type refuses a name that the one list does not
   have, in builds with debug assertions (REQ-CG-0049).
+- A participant that is handed over or released on one path of an `if` or a
+  `case` and still held where another path ends is released there, as the
+  explicit form with `drop` says (ADR-0153, REQ-OWN-0109 to REQ-OWN-0117).
+  Such a program was `E1061`. A later use is `E1173`, and `--strict` asks for
+  the explicit form with `E1820`.
 
 ## Programs that change
 

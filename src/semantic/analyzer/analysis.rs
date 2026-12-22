@@ -1,6 +1,7 @@
 use super::state::Analyzer;
 use crate::ast::Program;
 use crate::semantic::expression_types::{ProgramTypes, TypeFault};
+use crate::semantic::implied_releases::{WrittenRelease, rejected_release, write_releases};
 use crate::semantic::methods::ReceiverDecisions;
 
 pub(crate) fn validate_bounded_recursion(
@@ -99,6 +100,30 @@ pub fn analyze_program(program: &Program) -> Result<Analysis, SemanticError> {
     analyze_resolved(&resolved)
 }
 
+/// REQ-OWN-0113: the fault to report for `error`, which the analysis found in the program that
+/// holds the statements `written`. `earlier` is the fault that it found before the last of
+/// them were written, when it found one there. The same fault again is a fault of the program
+/// in both of its forms and is reported as the program wrote it: it is the same when it says
+/// the same of the same participant, at the same place or, where a rule points at the last
+/// statement that ended an owner (REQ-OWN-0050), at a statement that was written. Any other
+/// fault of a program that holds written statements came with them, and is the fault of a
+/// `drop` that the short form means.
+fn fault_of_the_judged_program(
+    error: SemanticError,
+    earlier: Option<SemanticError>,
+    written: &[WrittenRelease],
+) -> SemanticError {
+    let at_written = |error: &SemanticError| written.iter().any(|entry| entry.span == error.span);
+    match earlier {
+        Some(earlier)
+            if earlier.kind == error.kind && (earlier.span == error.span || at_written(&error)) =>
+        {
+            earlier
+        }
+        _ => rejected_release(error, written),
+    }
+}
+
 /// Analyzes a program whose types a compilation plan already annotated.
 pub(crate) fn analyze_resolved(program: &Program) -> Result<Analysis, SemanticError> {
     analyze_decided(program, &ReceiverDecisions::default())
@@ -110,7 +135,7 @@ pub(crate) fn analyze_decided(
     program: &Program,
     decisions: &ReceiverDecisions,
 ) -> Result<Analysis, SemanticError> {
-    analyze_with(Analyzer::new(), program, decisions)
+    analyze_with(false, program, decisions)
 }
 
 /// [`analyze_decided`] of the verbs and the instances of generic verbs of a program that was
@@ -119,29 +144,59 @@ pub(crate) fn analyze_accepted(
     program: &Program,
     decisions: &ReceiverDecisions,
 ) -> Result<Analysis, SemanticError> {
-    analyze_with(Analyzer { accepted: true, ..Analyzer::new() }, program, decisions)
+    analyze_with(true, program, decisions)
 }
 
 /// REQ-CG-0053: judges `program` after the rewrites of the analysis and
 /// returns that rewritten program with what was recorded about its nodes.
+///
+/// REQ-OWN-0112: a conditional in its short form (ADR-0153) is judged as its explicit form. The
+/// analysis that finds a release that the short form means writes the `drop` statement into the
+/// program and judges the program again; the model returned is the one of the program that
+/// holds every such statement, and it lists them. REQ-OWN-0113: a fault that the analysis finds
+/// only once the statements stand is the fault of one of them, and a fault that it finds after
+/// a short form whose statements are not written yet is judged again once they stand
+/// (`fault_of_the_judged_program`).
 fn analyze_with(
-    mut analyzer: Analyzer,
+    accepted: bool,
     program: &Program,
     decisions: &ReceiverDecisions,
 ) -> Result<Analysis, SemanticError> {
     crate::semantic::report_dotted_calls(program)?;
-    let normalized = crate::semantic::normalize_generated_locals(program);
-    normalized.assert_node_identities("after the rewriting before analysis");
-    crate::semantic::assert_distinct_places(&normalized);
-    analyzer.receiver_decisions = decisions.clone();
-    let model = analyzer.analyze(&normalized)?;
+    let mut judged = crate::semantic::normalize_generated_locals(program);
+    let mut written: Vec<WrittenRelease> = Vec::new();
+    // The fault of the program as it stood before the statements written last.
+    let mut earlier = None;
+    let model = loop {
+        judged.assert_node_identities("after the rewriting before analysis");
+        crate::semantic::assert_distinct_places(&judged);
+        let analyzer =
+            Analyzer { accepted, receiver_decisions: decisions.clone(), ..Analyzer::new() };
+        let (result, short) = analyzer.analyze(&judged);
+        earlier = match result {
+            Ok(mut model) if short.releases.is_empty() => {
+                model.implied_releases = written.into_iter().map(|entry| entry.release).collect();
+                break model;
+            }
+            Ok(_) => None,
+            Err(error) if short.releases.is_empty() || earlier.is_some() => {
+                return Err(fault_of_the_judged_program(error, earlier, &written));
+            }
+            Err(error) if written.is_empty() => Some(error),
+            Err(error) => return Err(rejected_release(error, &written)),
+        };
+        let statements = write_releases(&mut judged, &short);
+        // Every release names an arm of a conditional of the program that was judged.
+        assert!(!statements.is_empty(), "no arm for the releases {:?}", short.releases);
+        written.extend(statements);
+    };
     // A `?` that no rule above rejected and that is not a statement of its
     // own would not return early when lowered (bug #130).
-    if let Some((span, place)) = crate::semantic::misplaced_try(&normalized) {
+    if let Some((span, place)) = crate::semantic::misplaced_try(&judged) {
         return Err(SemanticError {
             kind: super::errors::SemanticErrorKind::MisplacedTry(place),
             span,
         });
     }
-    Ok(Analysis { program: normalized, model, types: ProgramTypes::default() })
+    Ok(Analysis { program: judged, model, types: ProgramTypes::default() })
 }

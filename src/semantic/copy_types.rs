@@ -31,8 +31,14 @@ impl Analyzer {
 
     /// The error of a use of the binding `index` after its value moved. An array was copied if the
     /// program had written so (REQ-OWN-0035).
+    /// REQ-OWN-0116: an owner that a conditional handed over on one path and released on
+    /// another is reported as that (`E1173`).
     pub(in crate::semantic) fn use_after_move(&self, index: usize) -> SemanticErrorKind {
         let name = self.model.bindings[index].name.clone();
+        if let Some(construct) = self.ended_apart.get(&index).copied() {
+            let fault = crate::semantic::BranchReleaseFault::UseAfter { name, construct };
+            return SemanticErrorKind::BranchRelease(fault);
+        }
         match self.uncopied_element(index) {
             Some(element) => SemanticErrorKind::ArrayCopy(Box::new(ArrayCopyError::UseAfterMove {
                 name,

@@ -14,6 +14,8 @@
 mod arenas;
 #[path = "struct_cleanup_native/arrays.rs"]
 mod arrays;
+#[path = "struct_cleanup_native/branch_releases.rs"]
+mod branch_releases;
 #[path = "struct_cleanup_native/element_copies.rs"]
 mod element_copies;
 #[path = "struct_cleanup_native/enums.rs"]

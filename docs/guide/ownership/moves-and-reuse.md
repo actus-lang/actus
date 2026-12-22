@@ -223,9 +223,11 @@ each `break`, and for a `for` loop also its normal exit. So a value moved or
 dropped before the only `break` of a `loop` is moved after it and a later use is
 `E1005`. A `break` belongs to its innermost loop, and a `return` never reaches
 the code after the loop. When the paths leave a value in different states the
-loop is rejected with `E1061`, as for the branches of an `if`; a value moved
-before a `break` of a `for` loop is such a case, because the normal exit keeps
-it:
+loop is rejected with `E1061`; a value moved before a `break` of a `for` loop is
+such a case, because the normal exit keeps it. The arms of an `if` or a `case`
+differ: an arm that still holds what another arm handed over releases it where
+the arm ends (see [Cleanup and scope](cleanup-and-scope.md)); a path that
+leaves a loop releases nothing that the program did not write:
 
 ```actus fails=E1005
 verb finish(dat data: Buffer) {

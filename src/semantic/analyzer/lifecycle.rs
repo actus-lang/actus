@@ -1,16 +1,31 @@
 use super::super::errors::SemanticError;
 use super::Analyzer;
 use crate::ast::Program;
+use crate::semantic::implied_releases::ShortForms;
 
 impl Analyzer {
     pub(super) fn new() -> Self {
         Self::default()
     }
 
+    /// Analyses `program` and returns its model, or the first fault, together with what the
+    /// analysis found of the short forms of its conditionals up to there (REQ-OWN-0111): the
+    /// releases that are not written yet, and the value tails, which are the spans of the
+    /// expressions, and of the `if` statements, that are the value of the block they end
+    /// (REQ-TYPE-0019) and decide where a release is written.
     pub(super) fn analyze(
         mut self,
         program: &Program,
-    ) -> Result<super::super::model::SemanticModel, SemanticError> {
+    ) -> (Result<super::super::model::SemanticModel, SemanticError>, ShortForms) {
+        let judged = self.judge(program);
+        let mut value_tails = std::mem::take(&mut self.value_tail_spans);
+        value_tails.append(&mut self.valued_if_tails);
+        let short = ShortForms { releases: std::mem::take(&mut self.arm_releases), value_tails };
+        (judged.and_then(|()| self.finish()), short)
+    }
+
+    /// Runs every check of `program` up to the first fault.
+    fn judge(&mut self, program: &Program) -> Result<(), SemanticError> {
         self.register_enums(program)?;
         self.register_roles(program)?;
         self.register_constants(program)?;
@@ -31,6 +46,11 @@ impl Analyzer {
         self.validate_call_graph_after_types(program)?;
         self.model.unit_facts = self.unit_facts(program);
         self.record_zeroed_arguments();
+        Ok(())
+    }
+
+    /// The model of a program that `judge` accepted, after the checks of the whole program.
+    fn finish(self) -> Result<super::super::model::SemanticModel, SemanticError> {
         let model = self.finalize_model();
         crate::semantic::check_program([&model.unit_facts])?;
         crate::semantic::reject_zeroed_instances(std::iter::once(&model))?;

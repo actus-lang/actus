@@ -5,10 +5,11 @@ use crate::ast::{Block, CaseBody, CaseBranch, Expr, IfBranch, Stmt, primitive_ty
 use crate::lexer::SourceSpan;
 
 use super::analyzer::Analyzer;
+use super::analyzer::arm_joins::ArmEnd;
 use super::diagnostics::{
     duplicate_pattern, is_wildcard, pattern_name, pattern_span, unreachable_pattern,
 };
-use super::errors::{BranchConstruct, SemanticError, SemanticErrorKind, describe_branch_state};
+use super::errors::{BranchConstruct, Conditional, SemanticError, SemanticErrorKind};
 use super::state::{AccessState, OwnershipState};
 use crate::semantic::conditional_origins::ConditionalOrigin;
 use crate::semantic::history::{OwnershipEventKind, Transition, end_of, start_of};
@@ -27,7 +28,7 @@ struct ArmValue {
 impl Analyzer {
     /// `case abs` freezes its subject for the case scope (REQ-VIEW-0005, REQ-VIEW-0007), `case dat`
     /// consumes it first (REQ-OWN-0008), every arm starts from the same snapshot (REQ-OWN-0007,
-    /// REQ-OWN-0010) and the arms are joined by `validate_branch_join`.
+    /// REQ-OWN-0010) and the arms are joined by `join_arms`.
     pub(in crate::semantic) fn validate_case_patterns(
         &mut self,
         mode: crate::ast::CaseMode,
@@ -61,14 +62,13 @@ impl Analyzer {
             branch_count,
             span,
         )?;
-        self.validate_branch_join(&branch_results, BranchConstruct::Case, span)?;
-        if let Some(joined_state) = branch_results.first() {
+        if let Some(joined_state) = self.join_arms(&branch_results, Conditional::Case, span)? {
             let joined = Transition::new(
                 OwnershipEventKind::Joined,
                 OwnershipCause::BranchJoin(BranchConstruct::Case),
                 end_of(span),
             );
-            self.restore_binding_states(joined_state, &joined);
+            self.restore_binding_states(&joined_state, &joined);
         }
         self.leave_scope();
         self.refreeze_holder_borrows(span);
@@ -85,8 +85,9 @@ impl Analyzer {
         branch_state: &[(OwnershipState, AccessState)],
         branch_count: usize,
         case_span: SourceSpan,
-    ) -> Result<Vec<Vec<(OwnershipState, AccessState)>>, SemanticError> {
+    ) -> Result<Vec<ArmEnd>, SemanticError> {
         let (mut branch_results, mut origin) = (Vec::new(), ConditionalOrigin::default());
+        let initial_apart = self.ended_apart.clone();
         let mut value = ArmValue::default();
         let (mut seen, mut wildcard_seen) = (BTreeSet::new(), false);
         // A statement `case` discards the value of its arms.
@@ -95,13 +96,14 @@ impl Analyzer {
         let value_tail = self.value_tail_spans.contains(&(case_span.start, case_span.end));
         let mut valueless_arm = false;
         let mut views = self.fork_held_views();
-        for branch in branches {
+        for (arm, branch) in branches.iter().enumerate() {
             let arm_start = Transition::new(
                 OwnershipEventKind::Restored,
                 OwnershipCause::BranchStart(BranchConstruct::Case),
                 start_of(branch.span),
             );
             self.restore_binding_states(branch_state, &arm_start);
+            self.ended_apart.clone_from(&initial_apart);
             self.validate_branch_order(&mut seen, &mut wildcard_seen, branch)?;
             self.validate_pattern(&branch.pattern, subject_type, subject)?;
             self.enter_case_arm(branch, mode, subject)?;
@@ -115,7 +117,7 @@ impl Analyzer {
                 !branch.body.always_leaves() && !case_branch_has_value(self, &branch.body);
             self.leave_scope();
             if !leaves {
-                branch_results.push(self.snapshot_binding_prefix(branch_count));
+                branch_results.push(self.arm_end(arm, branch_count));
             }
         }
         self.join_held_views(views);
@@ -288,34 +290,6 @@ impl Analyzer {
         self.snapshot_binding_states().into_iter().take(count).collect()
     }
 
-    /// REQ-OWN-0010, REQ-OWN-0013: the branches of an `if` or a `case` must leave every binding in
-    /// the same state (E1061).
-    pub(in crate::semantic) fn validate_branch_join(
-        &self,
-        branch_results: &[Vec<(OwnershipState, AccessState)>],
-        construct: BranchConstruct,
-        span: SourceSpan,
-    ) -> Result<(), SemanticError> {
-        let Some(expected_states) = branch_results.first() else { return Ok(()) };
-        for states in branch_results.iter().skip(1) {
-            for (index, (expected, found)) in expected_states.iter().zip(states).enumerate() {
-                if expected.0 != found.0 || !self.same_branch_access(&expected.1, &found.1) {
-                    let name = self.written_name(index);
-                    return Err(SemanticError {
-                        kind: SemanticErrorKind::BranchStateMismatch {
-                            name,
-                            construct,
-                            expected: describe_branch_state(&expected.0, &expected.1),
-                            found: describe_branch_state(&found.0, &found.1),
-                        },
-                        span,
-                    });
-                }
-            }
-        }
-        Ok(())
-    }
-
     /// Analyses the body of one arm inside its scope. The value of the arm
     /// leaves it when the `case` value is used (the `case` is no statement),
     /// so an owner named as that value is moved out before the arm's scope
@@ -328,6 +302,7 @@ impl Analyzer {
     /// (ADR-0125). Returns whether the arm left the verb that way, so that it
     /// takes no part in the join.
     /// REQ-OWN-0017: the value of the arm is moved out before the arm releases its owners.
+    /// REQ-OWN-0111: an `if` statement that ends an arm with a value is that value.
     fn visit_case_arm(
         &mut self,
         branch: &CaseBranch,
@@ -358,6 +333,13 @@ impl Analyzer {
         let value_arm = value_used || returning || value_tail;
         if value_arm && let Some((expression, _)) = tail {
             self.mark_value_tail(expression);
+        }
+        // An `if` statement that ends such an arm is its value too.
+        if value_arm
+            && let CaseBody::Block(block) = &branch.body
+            && let Some(Stmt::If { span, .. }) = block.statements.last()
+        {
+            self.valued_if_tails.insert((span.start, span.end));
         }
         let discarded = self.discarded_expression;
         self.discarded_expression = discarded && !value_tail;

@@ -28,9 +28,12 @@ pub(super) fn check_input(
     session: &CompilationSession,
     findings: &mut Vec<Finding>,
 ) -> i32 {
-    // The analysis is only validated here: its models are dropped at once.
-    let valid = analyze_input(configuration, input_path, explicit, session, findings).is_some();
-    if valid { finish_check(session, input_path, configuration, mode, findings) } else { 1 }
+    match analyze_input(configuration, input_path, explicit, session, findings) {
+        Some(analyzed) => {
+            finish_check(session, (input_path, &analyzed), configuration, mode, findings)
+        }
+        None => 1,
+    }
 }
 
 /// What one analysis of an input needs besides the configuration and the
@@ -251,15 +254,24 @@ fn analyze_check_program(
     }
 }
 
-/// The strict package checks, once the program is valid.
+/// The strict package checks, once the program is valid: the source limits and the
+/// documentation of the package, and the conditionals in their short form that the analysis
+/// of `analyzed` found (REQ-OWN-0117).
 fn finish_check(
     session: &CompilationSession,
-    input: &Path,
+    (input, analyzed): (&Path, &AnalyzedPlan),
     configuration: &CompilerConfiguration,
     mode: ConformanceMode,
     findings: &mut Vec<Finding>,
 ) -> i32 {
-    let package_findings = package_source_findings(session, Some(input), configuration, mode);
+    let mut package_findings = package_source_findings(session, Some(input), configuration, mode);
+    package_findings.extend(super::implied_release_findings(
+        session,
+        analyzed,
+        Some(input),
+        configuration,
+        mode,
+    ));
     if !package_findings.is_empty() {
         findings.extend(package_findings);
         return 1;

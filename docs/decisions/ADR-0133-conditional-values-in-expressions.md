@@ -417,7 +417,9 @@ part that uses the owner.
   not leave (REQ-OWN-0013). `if a { } else if b { return; } else { drop(p); }`
   was accepted because the whole `else` was taken to leave: `p` was released
   twice on its last path. The same chain with a move in its first branch leaked
-  on another. Both are `E1061`, as the same `if` in an `else` block is.
+  on another. Both are `E1061`, as the same `if` in an `else` block is. (Since
+  ADR-0153 both are accepted, with the release of `p` written at the end of
+  each path of the chain that still holds it.)
 - `erg x = if c { return 1; } else { return 2; };` hands `x` nothing, so
   nothing is released. It passed `check` and did not build.
 - The index of an assigned element is a part of the statement like any other

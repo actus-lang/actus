@@ -259,9 +259,8 @@ pub enum SemanticErrorKind {
         callee: String,
         candidates: Vec<String>,
     },
-    /// A call written `receiver.verb(...)`, which does not call a verb
-    /// (REQ-OWN-0079, REQ-DIAG-0013). `rewrite` is how the one form is written
-    /// when the call resolves, and is what the fix of the error uses.
+    /// A call written `receiver.verb(...)`, which does not call a verb (REQ-OWN-0079,
+    /// REQ-DIAG-0013). `rewrite` is the one form of a call that resolves; the fix uses it.
     DottedCallForm {
         method: String,
         rewrite: Option<DottedCallRewrite>,
@@ -484,6 +483,7 @@ pub enum SemanticErrorKind {
     },
     ViewOfReplaced(String), // A place assigned a value that may observe its old one (`E1011`).
     Return(super::ReturnFault), // A verb that ends or returns against its signature.
+    BranchRelease(super::BranchReleaseFault), // An owner that a conditional ends on some paths only.
     PackLayout(PackLayoutError), // A pack whose storage, fields or bit layout is invalid.
     Boxed(super::BoxedFormError), // A form of `Boxed[T]` or `box` (`E1164`, `E1165`, `E1169`).
     ZeroedElements(super::ZeroedElementsError), // An array that has no zeroed elements (`E1166`).

@@ -62,7 +62,11 @@ verb show(erg count: Int) {
 }
 ```
 
-See ADR-0152.
+A participant that only one of the paths hands over is released on the other
+paths, where their arm ends; write `drop(name);` there to show it, as strict
+mode requires (see [Cleanup and scope](../ownership/cleanup-and-scope.md)).
+
+See ADR-0152 and ADR-0153.
 
 ## Declaring a role
 

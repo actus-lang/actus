@@ -34,6 +34,14 @@ impl Program {
     }
 }
 
+impl super::VerbDecl {
+    /// Applies `rewriting` to the body of the verb or the method, with its identities
+    /// (REQ-CG-0048).
+    pub(crate) fn rewrite_body(&mut self, rewriting: &mut dyn Rewriting) {
+        self.body.rewrite(rewriting, &mut self.node_ids);
+    }
+}
+
 impl Block {
     fn rewrite(&mut self, rewriting: &mut dyn Rewriting, ids: &mut NodeIds) {
         for statement in &mut self.statements {

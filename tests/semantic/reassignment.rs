@@ -84,14 +84,17 @@ fn a_loop_body_that_moves_without_assigning_again_is_still_rejected() {
     assert!(matches!(error, SemanticErrorKind::MovedInPreviousIteration { .. }), "{error:?}");
 }
 
-/// REQ-OWN-0050
+/// REQ-OWN-0050, REQ-OWN-0111
 #[test]
-fn a_binding_moved_on_one_path_is_rejected_at_the_join_before_the_assignment() {
-    let error = analyze_main(
+fn a_binding_moved_on_one_path_is_released_on_the_other_before_the_assignment() {
+    let model = analyze_main(
         "erg b: Buffer = Buffer[1]; if true { erg r = take(b: dat b); } b = Buffer[2];",
     )
-    .expect_err("the paths disagree");
-    assert!(matches!(error, SemanticErrorKind::BranchStateMismatch { .. }), "{error:?}");
+    .expect("the path that still holds `b` releases it");
+    let released = model.implied_releases.iter().map(|release| release.arm).collect::<Vec<_>>();
+    assert_eq!(released, [1], "the `else` that the `if` lacks");
+    assert_eq!(ownership_of(&model, "b"), OwnershipState::Active);
+    assert_eq!(model.reviving_assignments.len(), 1);
 }
 
 /// REQ-OWN-0050

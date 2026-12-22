@@ -90,6 +90,52 @@ pub struct VerbBody {
     pub span: SourceSpan,
 }
 
+/// A `drop(name);` that the short form of a conditional means (ADR-0153, REQ-OWN-0111): the
+/// arms of the conditional at `conditional` end the owner `name` on some paths only, and the
+/// analysis wrote the statement into the arm `arm`, which still held the owner. One arm of an
+/// `if` that is an `else if` chain holds one statement for each of its paths.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ImpliedRelease {
+    /// The body that holds the conditional.
+    pub body: VerbBody,
+    /// Whether the conditional is an `if` or a `case`.
+    pub construct: super::errors::Conditional,
+    /// The span of the conditional.
+    pub conditional: SourceSpan,
+    /// The arm that still held the owner: of an `if`, `0` is the block after the condition and
+    /// `1` the `else` part, written or not; of a `case`, the position of the arm.
+    pub arm: usize,
+    /// The owner, as the program names it.
+    pub name: String,
+    /// Where the statement stands in the path that still held the owner.
+    pub place: ReleasePlace,
+    /// The part of the source that `place` speaks of: the block, the `if` that lacks an `else`,
+    /// or the expression that the arm of a `case` is.
+    pub at: SourceSpan,
+}
+
+/// Where a `drop` that the short form of a conditional means stands (REQ-OWN-0111).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ReleasePlace {
+    /// The last statement of a block that the program wrote.
+    EndOfBlock,
+    /// In a block that the program wrote, directly before the value that the block ends in.
+    BeforeValue,
+    /// The only statement of the `else` block that an `if` lacked.
+    NewElse,
+    /// After the expression that an arm of a `case` statement is; the arm became a block.
+    AfterArmExpression,
+    /// Before the expression that is the value of an arm of a `case`; the arm became a block.
+    BeforeArmValue,
+}
+
+impl ReleasePlace {
+    /// Whether the statement stands before the value of its path, which is evaluated after it.
+    pub fn is_before_value(self) -> bool {
+        matches!(self, Self::BeforeValue | Self::BeforeArmValue)
+    }
+}
+
 /// What a call `name(self: ROLE x, ...)` resolved to (REQ-TYPE-0012).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ReceiverCallTarget {
@@ -219,6 +265,9 @@ pub struct SemanticModel {
     pub argument_roles: Vec<ArgumentRoleFact>,
     pub cleanup_plans: Vec<super::cleanup::ScopeCleanup>,
     pub explicit_drops: Vec<ExplicitDrop>,
+    /// The `drop` statements that the analysis wrote for the short form of a conditional
+    /// (ADR-0153). Each is also an entry of `explicit_drops`, like a `drop` of the source.
+    pub implied_releases: Vec<ImpliedRelease>,
     /// Assignments to a live owner: the value the owner held is released
     /// before the new one is stored (ADR-0125). `span` is the assignment's.
     pub replacement_drops: Vec<ExplicitDrop>,

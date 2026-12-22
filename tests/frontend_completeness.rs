@@ -584,14 +584,27 @@ fn value_producing_conditionals_still_require_matching_branches() {
     ));
 }
 
+/// REQ-OWN-0013, REQ-OWN-0115
 #[test]
 fn conditional_branches_must_join_ownership_state() {
     let mismatch = expect_semantic_error(
-        "verb main() { erg bytes = Buffer[1]; if 1 < 2 { drop(bytes); } else { append(ins bytes, 1); }; }",
+        "struct Pack { erg bytes: Buffer, n: Int, } verb main() { erg held = Pack { bytes: Buffer[1], n: 1, }; if 1 < 2 { erg part = held.bytes; } else { println(int: held.n); }; }",
     );
     assert!(
-        matches!(mismatch.kind, SemanticErrorKind::BranchStateMismatch { ref name, .. } if name == "bytes")
+        matches!(mismatch.kind, SemanticErrorKind::BranchStateMismatch { ref name, .. } if name == "held")
     );
+}
+
+/// REQ-OWN-0111
+#[test]
+fn a_branch_that_still_holds_an_owner_released_on_the_other_releases_it() {
+    let model = analyze_source(
+        "verb main() { erg bytes = Buffer[1]; if 1 < 2 { drop(bytes); } else { append(ins bytes, 1); }; }",
+    )
+    .expect("the holding branch releases the owner");
+    let releases: Vec<(usize, &str)> =
+        model.implied_releases.iter().map(|release| (release.arm, release.name.as_str())).collect();
+    assert_eq!(releases, [(1, "bytes")]);
 }
 
 #[test]
