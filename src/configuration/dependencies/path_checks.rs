@@ -6,12 +6,12 @@
 use std::fs;
 use std::path::Path;
 
-use super::ConfigurationError;
-use super::manifest::{ActusManifest, source_root};
-use super::types::PackageKind;
+use crate::configuration::ConfigurationError;
+use crate::configuration::manifest::{ActusManifest, source_root};
+use crate::configuration::types::PackageKind;
 
 /// The message for the key `std`, which `runtime = "std"` makes a reserved name.
-pub(super) const STD_KEY_MESSAGE: &str = "dependency alias `std` conflicts with the builtin standard library; `runtime = \"std\"` supplies `std::<module>`";
+pub(in crate::configuration) const STD_KEY_MESSAGE: &str = "dependency alias `std` conflicts with the builtin standard library; `runtime = \"std\"` supplies `std::<module>`";
 
 /// REQ-PKG-0072: the standard library of the compiler is no dependency of a
 /// manifest; `runtime = "std"` supplies its modules as `std::<module>`. The key
@@ -66,7 +66,7 @@ pub(super) fn require_library(
 /// A package-relative path as a diagnostic writes it: its parts joined with `/` on
 /// every platform, as the dependency path is written in the manifest, so the message
 /// is the same on Windows as elsewhere.
-pub(super) fn slash_separated(path: &Path) -> String {
+pub(in crate::configuration) fn slash_separated(path: &Path) -> String {
     path.components()
         .map(|part| part.as_os_str().to_string_lossy().into_owned())
         .collect::<Vec<_>>()

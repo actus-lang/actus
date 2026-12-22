@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 
-use super::ConfigurationError;
+use crate::configuration::ConfigurationError;
 
 pub(crate) use crate::packages::registry::DEFAULT_REGISTRY_URL;
 

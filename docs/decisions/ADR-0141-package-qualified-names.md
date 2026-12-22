@@ -994,7 +994,7 @@ Requirements implemented so far, each with its tests and the code that cites it
 | REQ-MOD-0010 | 8: `semantic/tests.rs`, `tests/identical_declarations_cli.rs`, `tests/module_constants_cli.rs`, `tests/modules/imports.rs` | `codegen/constants.rs`, `declarations.rs`, `plan/validation.rs`, `semantic/analyzer/constants.rs` |
 | REQ-CG-0016 | 4: `shared_lowering/tests.rs`, `symbols/tests.rs`, `tests/modules/plan.rs` | `shared_lowering/declarations.rs`, `symbols/bindings.rs` |
 | REQ-CG-0017 | 2: `codegen/generic/identity.rs`, `codegen/generic/tests.rs` | `generic/identity.rs`, `generic/verbs.rs` |
-| REQ-CG-0018 | 6: `identity.rs`, `tests/package_symbols_cli.rs`, `tests/path_dependency_key_cli.rs`, `tests/registry_lock_build.rs` | `configuration/accessors.rs`, `configuration/dependencies.rs`, `identity.rs`, `modules/package_sources.rs`, `modules/resolver.rs` |
+| REQ-CG-0018 | 6: `identity.rs`, `tests/package_symbols_cli.rs`, `tests/path_dependency_key_cli.rs`, `tests/registry_lock_build.rs` | `configuration/accessors.rs`, `configuration/dependencies/graph.rs`, `identity.rs`, `modules/package_sources.rs`, `modules/resolver.rs` |
 | REQ-TYPE-0025 | 6: `tests/modules/type_identity.rs`, `tests/std_unit_roles_cli.rs` | `ast/decl/data.rs`, `ast/decl/top_level.rs`, `ast/pattern.rs`, `declarations.rs`, `registry/annotation_types.rs`, `registry/identity.rs`, ... |
 | REQ-TYPE-0026 | 12: `codegen/shared_lowering/tests.rs`, `registry/annotation_types.rs`, `tests/qualified_dynamic_role_cli.rs` | `codegen/shared_lowering/layout/registry/program_layouts.rs`, `registry/annotation.rs`, `registry/annotation_types.rs`, `registry/declarations.rs`, `registry/spelling.rs`, `semantic/analyzer/lifecycle.rs`, ... |
 | REQ-TYPE-0027 | 4: `tests/type_coexistence_cli.rs` | `registry/spelling.rs` |
@@ -1005,9 +1005,9 @@ Requirements implemented so far, each with its tests and the code that cites it
 | REQ-MOD-0014 | 14: `registry/constant_value_tests.rs`, `semantic/tests.rs`, `tests/constant_identity_cli.rs`, `tests/lsp/shared_names.rs`, `tests/mcp_shared_names.rs` | `ast/constant_value.rs`, `registry/constant_values.rs` |
 | REQ-CG-0019 | 1: `tests/modules/plan.rs` | `objects/types.rs` |
 | REQ-CG-0020 | 9: `ast/decl/declaration_path.rs`, `ast/decl/interning.rs`, `tests/path_dependency_key_cli.rs`, `tests/type_symbols_cli.rs` | `ast/decl/declaration_path.rs`, `ast/decl/interning.rs`, `ast/decl/top_level.rs`, `ast/decl/types.rs`, `codegen/generic/type_names.rs`, `modules/package_sources.rs` |
-| REQ-PKG-0070 | 9: `ast/decl/declaration_path.rs`, `tests/package_symbols_cli.rs`, `tests/path_dependency_key_cli.rs` | `ast/decl/declaration_path.rs`, `configuration/dependency_source.rs`, `registry/declarations.rs`, `unit.rs`, `modules/package_roots.rs`, `modules/package_sources.rs` |
-| REQ-PKG-0071 | 6: `tests/path_dependency_library_cli.rs` | `configuration/path_dependency_checks.rs` |
-| REQ-PKG-0072 | 2: `tests/configuration.rs`, `tests/path_dependency_library_cli.rs` | `configuration/path_dependency_checks.rs` |
+| REQ-PKG-0070 | 9: `ast/decl/declaration_path.rs`, `tests/package_symbols_cli.rs`, `tests/path_dependency_key_cli.rs` | `ast/decl/declaration_path.rs`, `configuration/manifest/dependency_source.rs`, `registry/declarations.rs`, `unit.rs`, `modules/package_roots.rs`, `modules/package_sources.rs` |
+| REQ-PKG-0071 | 6: `tests/path_dependency_library_cli.rs` | `configuration/dependencies/path_checks.rs` |
+| REQ-PKG-0072 | 2: `tests/configuration.rs`, `tests/path_dependency_library_cli.rs` | `configuration/dependencies/path_checks.rs` |
 | REQ-DIAG-0016 | 4: `tests/lsp/manifest_failure.rs` | `lsp/editor/package_failure.rs`, `project/check/document_analysis.rs`, `project/check/finding.rs` |
 | REQ-DIAG-0017 | 1: `tests/lsp/manifest_failure.rs` | `lsp/editor/diagnostics.rs` |
 | REQ-DIAG-0018 | 6: `lsp/editor/declaration_index/tests.rs` | `lsp/editor/declaration_index/entries.rs`, `lsp/editor/declaration_index/index.rs`, `lsp/editor/declaration_index/mod.rs`, `lsp/editor/declaration_index/use_sites.rs`, `lsp/editor/definition.rs`, `lsp/editor/package_analysis.rs` |

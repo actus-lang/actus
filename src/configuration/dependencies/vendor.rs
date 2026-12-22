@@ -4,9 +4,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use super::lockfile::{ActusLock, LockfileError};
-use super::manifest_edit::set_vendor_directory;
 use super::registry_packages::vendored_archive;
+use crate::configuration::lockfile::{ActusLock, LockfileError};
+use crate::configuration::manifest::set_vendor_directory;
 use crate::packages::identity::{PackageName, Version};
 use crate::packages::integrity::sha256_checksum;
 use crate::packages::registry::{ArchiveRequest, PackageFetcher, RegistryContext, RegistryReader};

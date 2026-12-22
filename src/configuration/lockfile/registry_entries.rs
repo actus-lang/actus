@@ -10,8 +10,8 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
-use super::lockfile::LockfileError;
-use super::registries::DEFAULT_REGISTRY_URL;
+use super::model::LockfileError;
+use crate::configuration::manifest::DEFAULT_REGISTRY_URL;
 use crate::packages::identity::Version;
 use crate::packages::identity::VersionConstraint;
 use crate::packages::identity::{PackageName, is_module_name};
@@ -80,7 +80,7 @@ impl LockedRegistryPackage {
 
 impl LockedEdge {
     /// The package this edge points at: its registry base URL and full name.
-    pub(super) fn target_identity(&self) -> Identity {
+    pub(in crate::configuration) fn target_identity(&self) -> Identity {
         self.target()
     }
 
@@ -89,7 +89,7 @@ impl LockedEdge {
     }
 }
 
-pub(super) fn normalize(url: &str) -> String {
+pub(in crate::configuration) fn normalize(url: &str) -> String {
     url.trim_end_matches('/').to_owned()
 }
 

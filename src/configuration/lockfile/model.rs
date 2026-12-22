@@ -2,10 +2,10 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use super::ConfigurationError;
-use super::lockfile_registry::{
+use super::registry_entries::{
     Identity, LockedRegistryPackage, normalize, out_of_date, validate_registry_packages,
 };
+use crate::configuration::ConfigurationError;
 use crate::packages::integrity::is_sha256_checksum;
 
 const LOCKFILE_VERSION: u32 = 4;
@@ -25,9 +25,9 @@ pub struct LockedPackage {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct ActusLock {
     pub lockfile_version: u32,
-    pub runtime: super::manifest::RuntimeProfile,
+    pub runtime: crate::configuration::manifest::RuntimeProfile,
     #[serde(default, skip_serializing_if = "source_limits_are_enabled")]
-    pub source_limits: super::manifest::SourceLimitMode,
+    pub source_limits: crate::configuration::manifest::SourceLimitMode,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub runtime_version: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -54,8 +54,8 @@ pub struct LockfileError {
     configuration: Option<Box<ConfigurationError>>,
 }
 
-fn source_limits_are_enabled(mode: &super::manifest::SourceLimitMode) -> bool {
-    *mode == super::manifest::SourceLimitMode::Enabled
+fn source_limits_are_enabled(mode: &crate::configuration::manifest::SourceLimitMode) -> bool {
+    *mode == crate::configuration::manifest::SourceLimitMode::Enabled
 }
 
 impl std::fmt::Display for LockfileError {
@@ -89,7 +89,10 @@ impl LockfileError {
     /// The configuration failure that describes this one: on the manifest or
     /// the environment when they caused it, otherwise on the lockfile at
     /// `lock_path`, with the code `E1800`.
-    pub(super) fn into_configuration(self, lock_path: &Path) -> ConfigurationError {
+    pub(in crate::configuration) fn into_configuration(
+        self,
+        lock_path: &Path,
+    ) -> ConfigurationError {
         match self.configuration {
             Some(error) => *error,
             None => {
@@ -117,8 +120,8 @@ impl ActusLock {
         });
         Self {
             lockfile_version: LOCKFILE_VERSION,
-            runtime: super::manifest::RuntimeProfile::Core,
-            source_limits: super::manifest::SourceLimitMode::Enabled,
+            runtime: crate::configuration::manifest::RuntimeProfile::Core,
+            source_limits: crate::configuration::manifest::SourceLimitMode::Enabled,
             runtime_version: None,
             runtime_checksum: None,
             packages,
@@ -191,10 +194,10 @@ impl ActusLock {
     /// The lockfile of the manifest with each registry dependency standing
     /// as an unresolved entry. Only the validation and the resolution use it;
     /// it is never written.
-    pub(super) fn generate_path_lock(path: &Path) -> Result<Self, LockfileError> {
-        let manifest = super::manifest::read(path)
+    pub(in crate::configuration) fn generate_path_lock(path: &Path) -> Result<Self, LockfileError> {
+        let manifest = crate::configuration::manifest::read(path)
             .map_err(|error| LockfileError::from_configuration(error, path))?;
-        let graph = super::dependencies::resolve(path)
+        let graph = crate::configuration::dependencies::resolve(path)
             .map_err(|error| LockfileError::from_configuration(error, path))?;
         let packages = graph
             .packages
@@ -210,12 +213,16 @@ impl ActusLock {
         let mut lockfile = Self::from_packages(packages);
         lockfile.runtime = manifest.build.runtime.unwrap_or_default();
         lockfile.source_limits = manifest.package.source_limits.unwrap_or_default();
-        if lockfile.runtime == super::manifest::RuntimeProfile::Std {
-            let source_root = super::resolution::runtime_source_root(lockfile.runtime)
-                .map_err(|error| LockfileError::from_configuration(error, path))?;
-            (lockfile.runtime_version, lockfile.runtime_checksum) =
-                super::resolution::runtime_identity(lockfile.runtime, source_root.as_deref())
+        if lockfile.runtime == crate::configuration::manifest::RuntimeProfile::Std {
+            let source_root =
+                crate::configuration::resolution::runtime_source_root(lockfile.runtime)
                     .map_err(|error| LockfileError::from_configuration(error, path))?;
+            (lockfile.runtime_version, lockfile.runtime_checksum) =
+                crate::configuration::resolution::runtime_identity(
+                    lockfile.runtime,
+                    source_root.as_deref(),
+                )
+                .map_err(|error| LockfileError::from_configuration(error, path))?;
         }
         Ok(lockfile)
     }
@@ -262,7 +269,7 @@ impl ActusLock {
 
     /// REQ-PKG-0037
     fn validate_resolved(&self, path: &Path) -> Result<(), LockfileError> {
-        let requirements = super::registry_requirements::registry_requirements(path)
+        let requirements = crate::configuration::dependencies::registry_requirements(path)
             .map_err(|error| LockfileError::from_configuration(error, path))?;
         let mut reached: std::collections::BTreeSet<Identity> = std::collections::BTreeSet::new();
         let mut pending = Vec::new();
@@ -322,13 +329,13 @@ impl ActusLock {
     pub fn is_needed(&self) -> bool {
         !self.packages.is_empty()
             || !self.registry_packages.is_empty()
-            || self.runtime == super::manifest::RuntimeProfile::Std
-            || self.source_limits == super::manifest::SourceLimitMode::Limitless
+            || self.runtime == crate::configuration::manifest::RuntimeProfile::Std
+            || self.source_limits == crate::configuration::manifest::SourceLimitMode::Limitless
     }
 
     /// The failure of a needed `Actus.lock` that does not exist, reported on
     /// the lockfile.
-    pub(super) fn missing() -> LockfileError {
+    pub(in crate::configuration) fn missing() -> LockfileError {
         LockfileError::new("Actus.lock is missing; run `actus lock` to create it")
     }
 

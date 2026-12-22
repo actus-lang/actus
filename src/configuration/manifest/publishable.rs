@@ -3,9 +3,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use super::ConfigurationError;
 use super::dependency_source::{DependencySource, dependency_sources};
-use super::manifest;
+use crate::configuration::ConfigurationError;
+use crate::configuration::manifest;
 use crate::packages::identity::{RuntimeProfile, Version};
 use crate::packages::registry::DEFAULT_REGISTRY_URL;
 
@@ -39,7 +39,7 @@ pub struct PublishableManifest {
     /// The source root of the package.
     pub source_root: PathBuf,
     /// Whether the package is a program or a library (`entry`).
-    pub kind: super::PackageKind,
+    pub kind: crate::configuration::PackageKind,
     /// The registries the manifest names, by name.
     pub registries: std::collections::BTreeMap<String, String>,
 }
@@ -87,7 +87,9 @@ pub fn publishable_manifest(path: &Path) -> Result<PublishableManifest, Configur
         repository: manifest.package.repository.clone(),
         description: manifest.package.description.clone(),
         source_root: manifest::source_root(&manifest, directory),
-        kind: super::PackageKind::from_manifest_value(manifest.package.kind.as_deref())?,
+        kind: crate::configuration::PackageKind::from_manifest_value(
+            manifest.package.kind.as_deref(),
+        )?,
         registries: manifest.registries.clone(),
     })
 }

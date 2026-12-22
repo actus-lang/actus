@@ -4,11 +4,11 @@
 use std::fs;
 use std::path::Path;
 
-use super::lockfile::LockfileError;
-use super::manifest;
-use super::manifest_edit::add_dependency_line;
-use super::registries::registry_base_url;
-use super::resolved_lock::{LockReport, sync_resolved_lock_with_report};
+use crate::configuration::lockfile::LockfileError;
+use crate::configuration::lockfile::{LockReport, sync_resolved_lock_with_report};
+use crate::configuration::manifest;
+use crate::configuration::manifest::add_dependency_line;
+use crate::configuration::manifest::registry_base_url;
 use crate::packages::identity::{PackageName, VersionConstraint, is_module_name};
 use crate::packages::registry::IndexSource;
 

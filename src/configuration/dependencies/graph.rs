@@ -2,10 +2,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use super::ConfigurationError;
-use super::checksum::content_checksum;
-use super::dependency_source::{DependencySource, RegistryDependency, dependency_sources};
-use super::manifest::{ActusManifest, source_root};
+use crate::configuration::ConfigurationError;
+use crate::configuration::checksum::content_checksum;
+use crate::configuration::manifest::{ActusManifest, source_root};
+use crate::configuration::manifest::{DependencySource, RegistryDependency, dependency_sources};
 
 #[derive(Clone, Debug)]
 pub(crate) struct DependencyPackage {
@@ -30,8 +30,9 @@ pub(crate) struct DependencyGraph {
 pub(crate) fn resolve(manifest_path: &Path) -> Result<DependencyGraph, ConfigurationError> {
     let mut graph = DependencyGraph::default();
     let mut visiting = BTreeSet::new();
-    let compiler_std_manifest = super::resolution::compiler_owned_std_canonical_root()
-        .and_then(|source_root| source_root.parent().map(|package| package.join("Actus.toml")));
+    let compiler_std_manifest =
+        crate::configuration::resolution::compiler_owned_std_canonical_root()
+            .and_then(|source_root| source_root.parent().map(|package| package.join("Actus.toml")));
     visit_manifest(manifest_path, &mut graph, &mut visiting, compiler_std_manifest.as_deref())?;
     graph.packages.sort_by(|left, right| left.name.cmp(&right.name));
     Ok(graph)
@@ -50,7 +51,8 @@ fn visit_manifest(
             canonical.display()
         )));
     }
-    let manifest = super::manifest::read_with_compiler_std(&canonical, compiler_std_manifest)?;
+    let manifest =
+        crate::configuration::manifest::read_with_compiler_std(&canonical, compiler_std_manifest)?;
     let dependencies = dependency_sources(&manifest)?;
     visit_dependency_sources(&canonical, dependencies, graph, visiting, compiler_std_manifest)?;
     visiting.remove(&canonical);
@@ -121,13 +123,13 @@ fn visit_local_dependency(
 ) -> Result<(), ConfigurationError> {
     let (package_root, dependency_manifest, child) =
         load_local_dependency(parent_manifest, &name, &relative_path, compiler_std_manifest)?;
-    super::path_dependency_checks::reject_compiler_owned_std(
+    super::path_checks::reject_compiler_owned_std(
         &name,
         &relative_path,
         &dependency_manifest,
         compiler_std_manifest,
     )?;
-    super::path_dependency_checks::require_library(&name, &relative_path, &child, &package_root)?;
+    super::path_checks::require_library(&name, &relative_path, &child, &package_root)?;
     validate_dependency_version(&name, version.as_deref(), &child.package.version)?;
     let child_source_root = dependency_source_root(&name, &child, &package_root)?;
     graph.roots.insert(name.clone(), child_source_root.clone());
@@ -180,14 +182,18 @@ fn load_local_dependency(
 ) -> Result<(PathBuf, PathBuf, ActusManifest), ConfigurationError> {
     let package_root =
         parent_manifest.parent().unwrap_or_else(|| Path::new(".")).join(relative_path);
-    let Some(dependency_manifest) = super::manifest::manifest_in_directory(&package_root) else {
+    let Some(dependency_manifest) =
+        crate::configuration::manifest::manifest_in_directory(&package_root)
+    else {
         return Err(ConfigurationError::new(format!(
             "InvalidDependencyPath: dependency `{name}` has no Actus.toml at `{}`",
             package_root.display()
         )));
     };
-    let child =
-        super::manifest::read_with_compiler_std(&dependency_manifest, compiler_std_manifest)?;
+    let child = crate::configuration::manifest::read_with_compiler_std(
+        &dependency_manifest,
+        compiler_std_manifest,
+    )?;
     Ok((package_root, dependency_manifest, child))
 }
 

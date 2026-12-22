@@ -2,8 +2,8 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
-use super::ConfigurationError;
 use super::dependency_source::DependencySpec;
+use crate::configuration::ConfigurationError;
 pub use crate::packages::identity::RuntimeProfile;
 
 pub(crate) const MANIFEST_FILE_NAME: &str = "Actus.toml";
@@ -255,7 +255,7 @@ pub(crate) fn read_with_compiler_std(
         };
         let offset = error.span().map(|span| span.start);
         // The parser's message does not always name the key it is about.
-        let key = offset.and_then(|offset| super::report::key_at(&source, offset));
+        let key = offset.and_then(|offset| crate::configuration::report::key_at(&source, offset));
         let failure = match key {
             Some(key) if !failure.message.contains(key.rsplit('.').next().unwrap_or(&key)) => {
                 ConfigurationError { message: format!("{} in `{key}`", failure.message), ..failure }
@@ -330,9 +330,12 @@ fn validate_package(
 ///
 /// REQ-PKG-0059
 fn validate_package_kind(manifest: &ActusManifest) -> Result<(), ConfigurationError> {
-    let kind = super::types::PackageKind::from_manifest_value(manifest.package.kind.as_deref())
-        .map_err(|error| error.at_key("package.kind"))?;
-    if kind == super::types::PackageKind::Library && manifest.package.entry.is_some() {
+    let kind = crate::configuration::types::PackageKind::from_manifest_value(
+        manifest.package.kind.as_deref(),
+    )
+    .map_err(|error| error.at_key("package.kind"))?;
+    if kind == crate::configuration::types::PackageKind::Library && manifest.package.entry.is_some()
+    {
         return Err(ConfigurationError::new(
             "a library has no entry verb: remove `entry` or remove `kind = \"library\"`".to_owned(),
         )

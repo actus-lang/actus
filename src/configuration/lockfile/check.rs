@@ -5,7 +5,7 @@
 use std::fs;
 use std::path::Path;
 
-use super::lockfile::{ActusLock, LockfileError};
+use super::model::{ActusLock, LockfileError};
 use crate::packages::identity::{PackageName, Version};
 use crate::packages::registry::{ArchiveRequest, PackageFetcher, RegistryContext};
 

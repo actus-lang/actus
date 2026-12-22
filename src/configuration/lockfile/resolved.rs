@@ -4,9 +4,9 @@
 
 use std::path::{Path, PathBuf};
 
-use super::lockfile::{ActusLock, LockfileError};
-use super::lockfile_registry::{LockedEdge, LockedRegistryPackage, REGISTRY_SOURCE_PREFIX};
-use super::registry_requirements::registry_requirements_with_effects;
+use super::model::{ActusLock, LockfileError};
+use super::registry_entries::{LockedEdge, LockedRegistryPackage, REGISTRY_SOURCE_PREFIX};
+use crate::configuration::dependencies::registry_requirements_with_effects;
 use crate::packages::registry::{
     DEFAULT_REGISTRY_URL, IndexSource, ResolvedPackage, resolve_with_allowed_effects,
 };

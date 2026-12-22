@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 use toml::Spanned;
 
-use super::ConfigurationError;
+use crate::configuration::ConfigurationError;
 
 #[derive(Deserialize)]
 struct Document {

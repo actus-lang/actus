@@ -1,8 +1,8 @@
 //! The value checks of the optional `[package]` keys `minimum_compiler` (ADR-0139
 //! rule R11), `repository` (ADR-0142 rule O8) and `description` (ADR-0144 rule S1).
 
-use super::ConfigurationError;
-use super::manifest::ActusManifest;
+use super::model::ActusManifest;
+use crate::configuration::ConfigurationError;
 
 const PREFIX: &str = "https://github.com/";
 const FORM: &str = "https://github.com/<account>/<repository>";

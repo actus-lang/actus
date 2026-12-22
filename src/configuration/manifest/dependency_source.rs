@@ -11,10 +11,10 @@ use std::fmt::Formatter;
 use serde::Deserialize;
 use serde::de::{MapAccess, Visitor, value::MapAccessDeserializer};
 
-use super::ConfigurationError;
-use super::manifest::ActusManifest;
+use super::model::ActusManifest;
 use super::registries::registry_base_url;
 use crate::ast::Effect;
+use crate::configuration::ConfigurationError;
 use crate::packages::identity::VersionConstraint;
 use crate::packages::identity::{PackageName, is_module_name};
 

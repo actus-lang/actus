@@ -9,9 +9,9 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use super::ConfigurationError;
-use super::dependency_source::{DependencySource, dependency_sources};
-use super::manifest;
+use crate::configuration::ConfigurationError;
+use crate::configuration::manifest;
+use crate::configuration::manifest::{DependencySource, dependency_sources};
 use crate::packages::registry::{AllowedEffects, RootRequirement};
 
 /// The registry dependencies of the manifest at `manifest_path` and, through

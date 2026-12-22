@@ -13,13 +13,13 @@ use std::collections::{BTreeMap, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use super::ConfigurationError;
-use super::dependencies::{DependencyGraph, DependencyPackage};
-use super::lockfile::ActusLock;
-use super::lockfile_policy::{LoadPolicy, MissingLockfile};
-use super::lockfile_registry::{LockedRegistryPackage, normalize};
-use super::manifest;
-use super::registry_requirements::registry_requirements_with_effects;
+use super::graph::{DependencyGraph, DependencyPackage};
+use super::requirements::registry_requirements_with_effects;
+use crate::configuration::ConfigurationError;
+use crate::configuration::lockfile::ActusLock;
+use crate::configuration::lockfile::{LoadPolicy, MissingLockfile};
+use crate::configuration::lockfile::{LockedRegistryPackage, normalize};
+use crate::configuration::manifest;
 use crate::packages::identity::PackageName;
 use crate::packages::identity::Version;
 use crate::packages::interface::package_effect_set;
@@ -77,7 +77,7 @@ struct Fetched {
 /// is missing, adds none.
 ///
 /// REQ-PKG-0035, REQ-PKG-0036
-pub(super) fn attach(
+pub(in crate::configuration) fn attach(
     manifest_path: &Path,
     graph: &mut DependencyGraph,
     policy: &LoadPolicy,
@@ -126,7 +126,7 @@ fn attach_packages(
 /// never reads it either.
 ///
 /// REQ-PKG-0084
-pub(super) fn attach_resolved(
+pub(in crate::configuration) fn attach_resolved(
     manifest_path: &Path,
     graph: &mut DependencyGraph,
     lock: &ActusLock,

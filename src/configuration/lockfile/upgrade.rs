@@ -5,11 +5,11 @@
 use std::fs;
 use std::path::Path;
 
-use super::dependency_source::{DependencySource, dependency_sources};
-use super::lockfile::LockfileError;
-use super::manifest;
-use super::manifest_edit::set_dependency_version;
-use super::resolved_lock::{LockReport, sync_resolved_lock_with_report};
+use super::model::LockfileError;
+use super::resolved::{LockReport, sync_resolved_lock_with_report};
+use crate::configuration::manifest;
+use crate::configuration::manifest::set_dependency_version;
+use crate::configuration::manifest::{DependencySource, dependency_sources};
 use crate::packages::identity::Version;
 use crate::packages::registry::{IndexEntry, IndexSource};
 
