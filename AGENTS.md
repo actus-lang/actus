@@ -34,35 +34,43 @@ The source tree should follow this structure as the compiler grows:
 
 ```text
 src/
+├── lib.rs
 ├── main.rs
-├── cli/
-│   └── mod.rs
+├── bin/
 ├── lexer/
-│   ├── mod.rs
-│   ├── token.rs
-│   └── scanner.rs
 ├── parser/
-│   ├── mod.rs
-│   ├── grammar.rs
-│   └── parser.rs
 ├── ast/
-│   ├── mod.rs
-│   ├── expr.rs
-│   ├── stmt.rs
-│   └── decl.rs
-├── diagnostics/
-│   ├── mod.rs
-│   ├── error.rs
-│   └── renderer.rs
 ├── semantic/
-│   ├── mod.rs
-│   ├── scopes.rs
-│   ├── bindings.rs
-│   ├── ownership.rs
-│   └── borrowing.rs
-└── codegen/
-    ├── mod.rs
-    └── c99.rs
+├── codegen/
+├── diagnostics/
+├── modules/
+├── session/
+│   ├── compilation.rs
+│   ├── file_access.rs
+│   ├── overlays.rs
+│   ├── parsed.rs
+│   ├── queries.rs
+│   └── source_map.rs
+├── configuration/
+├── conformance/
+├── packages/
+│   ├── identity/
+│   ├── interface/
+│   ├── registry/
+│   ├── archive.rs
+│   └── integrity.rs
+├── project/
+│   ├── check/
+│   ├── fix/
+│   ├── publication/
+│   └── artifact_metadata.rs
+├── cli/
+├── lsp/
+├── mcp/
+├── formatter/
+├── target/
+├── runtime/
+└── ffi/
 ```
 
 This structure is a guide for the initial implementation and may grow with new, clearly justified modules.
@@ -95,8 +103,16 @@ The source-layout contract is defined by
   `implementation`, `entry`, `core`, `base`, `impl`, or `stuff`), parent-name
   duplicates, or Rust keywords as source filenames.
 - Private source unit tests belong in the owning module's `tests.rs`; mirrored
-  integration tests belong in `tests/`. Existing public paths stay stable via
-  deliberate `pub use` facades.
+  integration tests belong in `tests/`. When one `tests.rs` would pass the
+  file size cap, further test files named `<subject>_tests.rs` sit beside it.
+- A module has one path: when a module moves, `use` lines in `src` and `tests`
+  are rewritten and no alias for the old path is kept.
+- Only module directories, `lib.rs`, `main.rs` and `bin/` sit at the top of
+  `src`.
+- Siblings that share a first word (the text before the first underscore, a
+  final `s` ignored) form one module: two directories, a file beside a
+  directory, or three or more files. A pair of files is grouped when imports
+  show one family in a directory that holds other families.
 - Layout-only changes must preserve logic, ABI, diagnostics, snapshots, and
   CLI output.
 
@@ -324,6 +340,9 @@ The rules below build that trace while the compiler is still small.
 - **Existing ADRs gain identifiers when they change.** Do not invent
   identifiers for rules a change does not touch; a dedicated traceability
   pass will cover the rest.
+- **Source-layout rules have no identifiers.** The rules of ADR-0106 are rules
+  for the repository, not requirements on the compiler; the architecture
+  conformance test enforces them.
 - **Reporting.** The traceability checker `tests/traceability.rs` (ADR-0131)
   runs with `cargo test` and reports rules without tests, tests and code
   citing unknown identifiers, and retired identifiers still cited.
