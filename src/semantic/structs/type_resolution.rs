@@ -5,7 +5,8 @@ use super::super::analyzer::Analyzer;
 impl Analyzer {
     /// The type of `expression`, with the identity of what its name names.
     /// REQ-CG-0049: a literal has the builtin type that its form names. Parentheses are not a
-    /// literal: they have the type of what they hold, with the identity it has there.
+    /// literal: they have the type of what they hold, with the identity it has there. An
+    /// operator has the type that it computes, with the identity of its operand (REQ-TYPE-0047).
     pub(crate) fn resolved_type_name(&self, expression: &Expr) -> Option<TypeName> {
         if let Some(tail) = self.branch_tail(expression) {
             return tail.resolved.clone();
@@ -34,6 +35,7 @@ impl Analyzer {
             )),
             Expr::Identifier { name, span, .. } => self.identifier_type_name(name, *span),
             Expr::Grouping { expression, .. } | Expr::Borrow { expression, .. } => self.resolved_type_name(expression),
+            Expr::Unary { expression: operand, .. } | Expr::Binary { left: operand, .. } => self.computed_type(expression, operand),
             Expr::Cast { target, .. } => Some(target.clone()),
             Expr::Try { expression, .. } => self.enum_type_application(expression)
                 .and_then(|result| result.arguments.first().cloned()),

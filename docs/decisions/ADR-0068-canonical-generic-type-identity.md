@@ -265,4 +265,20 @@ analysed.
 - [REQ-TYPE-0047] A call of a generic verb gives what the verb declares, with the
   types that the call writes or that its arguments give. Another generic call
   takes its own types from that, however deep the calls stand in one another,
-  also from the value that an operator computes of one (`id(x: id(x: a) + 1)`).
+  also from the value that an operator computes of one (`id(x: id(x: a) + 1)`),
+  and from a binding without a written type that holds such a value
+  (`erg c = -a; id(x: c)`).
+
+## 2026-12-22: a binding of an operator's value
+
+An operator computes a value of its operand's type, and a binding without a
+written type has the type of the value that it is given. With
+`verb id[X](dat x: X) -> X { return x; }`,
+`verb neg[T: Numeric](erg a: T) -> T { erg c = -a; return id(x: c); }` ended
+the compiler: "type `T` reached semantic analysis unresolved" (BUG-0285, GitHub
+issue #222). The type of `-a` was known by the name `T` alone, the binding took
+that name without the identity of the type parameter, and the call of `id`
+found a `T` that names no declaration. The type of an operator's value now has
+the identity of its operand wherever it is asked: for a binding, for an arm of
+an `if` or a `case`, and for an argument. REQ-TYPE-0047 names the binding, and
+the programs are listed in ADR-0148.

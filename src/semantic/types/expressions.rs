@@ -234,6 +234,15 @@ impl Analyzer {
         }
     }
 
+    /// The name of the type that the operator `expression` computes, from its operands alone.
+    /// [`Analyzer::resolved_type_name`] asks here for an operator, and `expression_type_name`
+    /// asks it in turn, so this does not ask either of them about `expression` itself.
+    pub(in crate::semantic) fn operator_type_name(&self, expression: &Expr) -> Option<String> {
+        self.unary_type_name(expression)
+            .or_else(|| self.binary_type_name(expression))
+            .or_else(|| self.expression_type(expression).map(|ty| ty.spec().name.to_owned()))
+    }
+
     fn unary_type_name(&self, expression: &Expr) -> Option<String> {
         let Expr::Unary { operator, expression, .. } = expression else { return None };
         if matches!(operator, crate::ast::UnaryOp::LogicalNot) {

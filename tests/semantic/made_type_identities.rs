@@ -149,6 +149,54 @@ fn the_copy_of_a_value_that_an_operator_computes_is_a_value_of_the_parameter() {
     }
 }
 
+/// A binding without a written type has the type of the value that it is given, and an
+/// operator computes a value of its operand's type: the binding of `-a` over a number of the
+/// type parameter `T` is a value of `T`, with the identity of the parameter, whatever the
+/// operand is and wherever the binding goes next. The binding had the name `T` without that
+/// identity, and the generic call that took it ended the compiler with "type `T` reached
+/// semantic analysis unresolved", in release 0.8.0 as well.
+///
+/// BUG-0285, REQ-TYPE-0047, REQ-CG-0049
+#[test]
+fn a_binding_of_a_value_that_an_operator_computes_is_a_value_of_the_parameter() {
+    let computed = [
+        "-a",
+        "(-a)",
+        "-(-a)",
+        "-id(x: a)",
+        "-copy(value: a)",
+        "-(if flag { a } else { b })",
+        "-(case flag { true => a, false => b, })",
+        "if flag { -a } else { -b }",
+        "case flag { true => -a, false => -b, }",
+    ];
+    let bodies = [
+        "erg c = COMPUTED; return id(x: c);",
+        "erg c = COMPUTED; erg d = c; return id(x: d);",
+        "erg c = COMPUTED; erg d = if flag { c } else { a }; return id(x: d);",
+        "erg c = COMPUTED; erg d = case flag { true => c, false => a, }; return id(x: d);",
+        "erg c = a; loop { erg d = COMPUTED; c = id(x: d); break; } return c;",
+    ];
+    for role in ["erg", "abs", "dat"] {
+        for (value, body) in computed.iter().flat_map(|value| bodies.map(|body| (value, body))) {
+            let body = body.replace("COMPUTED", value);
+            let source = format!(
+                "{IDENTITY}verb f[T: Numeric]({role} a: T, {role} b: T, erg flag: Bool) -> T \
+                 {{ {body} }} verb main() -> Int {{ return f(a: 3, b: 2, flag: true); }}"
+            );
+            let model = analyzed(&source).unwrap_or_else(|error| panic!("{role}, {body}: {error}"));
+            let given = given_to_id(&model, "f");
+
+            assert_eq!(given.len(), body.matches("id(").count(), "{role}, {body}");
+            let parameter = |given: &TypeName| {
+                given.resolved_identity().is_some_and(|it| it.is_type_parameter())
+            };
+            assert!(given.iter().all(parameter), "{role}, {body}: {given:?}");
+            assert!(every_given_type_names_declarations(&model), "{role}, {body}");
+        }
+    }
+}
+
 /// The fault of an operator over a participant is reported where the operator stands, whatever
 /// the type of the participant is written with: a declared type, a declared type with type
 /// arguments, or a type of the language. An addition points at its first operand, whose type

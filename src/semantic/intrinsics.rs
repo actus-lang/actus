@@ -354,7 +354,7 @@ impl Analyzer {
             if crate::ast::names_builtin_type(name) {
                 return Some(TypeName::builtin(name, Vec::new(), None, span));
             }
-            let held = self.held_type(operand)?;
+            let held = self.resolved_type_name(operand)?;
             Some(TypeName { reference_role: None, span, ..held })
         })
     }

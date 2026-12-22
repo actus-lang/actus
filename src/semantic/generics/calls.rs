@@ -114,7 +114,7 @@ impl Analyzer {
                 continue;
             };
             let argument = &argument.expression;
-            let Some(found) = self.held_type(argument) else { continue };
+            let Some(found) = self.resolved_type_name(argument) else { continue };
             let found = self.inferred_participant(role, parameter_type, found, signature);
             // The role of the argument belongs to the participant, and the parameter names its own.
             let found = TypeName { reference_role: None, ..found };
@@ -131,32 +131,25 @@ impl Analyzer {
         bindings
     }
 
-    /// The type of the value of `expression` with the identity of what its name names: the type
-    /// that the analysis resolved for it or, for an operator, the type that the operator computes.
-    /// REQ-CG-0049
-    pub(in crate::semantic) fn held_type(&self, expression: &Expr) -> Option<TypeName> {
-        self.resolved_type_name(expression).or_else(|| self.computed_type(expression))
-    }
-
-    /// The type of the number or the `Bool` that the operator of `expression` computes.
+    /// The type of the number or the `Bool` that `operator` computes; `operand` is the operand
+    /// that gives the operator its type. It is the answer of [`Analyzer::resolved_type_name`]
+    /// for an operator, so a place that keeps the type of a computed value keeps its identity
+    /// (BUG-0285).
     /// REQ-TYPE-0047
     /// REQ-CG-0049: a name of the one list is the builtin type of that name. Any other name is
-    /// the type of the operand that gives the operator its type, with the identity that the
-    /// operand has: a type parameter or a declared type. A name outside the list is never made a
-    /// builtin type.
-    fn computed_type(&self, expression: &Expr) -> Option<TypeName> {
-        let (operator, operand) = match expression {
-            Expr::Grouping { expression, .. } => return self.computed_type(expression),
-            Expr::Unary { expression: operand, .. } => (expression, operand),
-            Expr::Binary { left, .. } => (expression, left),
-            _ => return None,
-        };
-        let name = self.expression_type_name(operator)?;
+    /// the type of the operand, with the identity that the operand has: a type parameter or a
+    /// declared type. A name outside the list is never made a builtin type.
+    pub(in crate::semantic) fn computed_type(
+        &self,
+        operator: &Expr,
+        operand: &Expr,
+    ) -> Option<TypeName> {
+        let name = self.operator_type_name(operator)?;
         let span = operator.span();
         if crate::ast::names_builtin_type(&name) {
             return Some(TypeName::builtin(name, Vec::new(), None, span));
         }
-        let held = self.held_type(operand)?;
+        let held = self.resolved_type_name(operand)?;
         if super::analyzer::canonical_type_name(&held) != name {
             return None;
         }

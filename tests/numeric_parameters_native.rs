@@ -86,6 +86,94 @@ fn a_float_is_read_as_a_value() {
     assert_reads("f64", ["2.5", "-3.25", "4.0", "0.5"]);
 }
 
+/// `NUMBER` is the type of number, `A` and `B` are two numbers, and `C` and `D` are `-A` and `-B`.
+const BOUND: &str = "
+struct Holder[T] { item: T, }
+enum Fault { Bad, }
+verb id[X](dat x: X) -> X { return x; }
+verb look[X](abs x: X) -> Int { return 1; }
+verb wrap[X](dat x: X) -> Holder[X] { return Holder[X] { item: x, }; }
+verb may[X](dat x: X) -> Result[X, Fault] { return Result[X, Fault].Ok(x); }
+verb some[X](dat x: X) -> Option[X] { return Option[X].Some(x); }
+verb bound[T: Numeric](erg a: T) -> T { erg c = -a; return id(x: c); }
+verb seen[T: Numeric](abs a: T) -> T { erg c = -a; erg d = c; return id(x: d); }
+verb given[T: Numeric](dat a: T) -> T { erg c = (-a); return id(x: c); }
+verb twice[T: Numeric](erg a: T) -> T { erg c = -(-a); return id(x: c); }
+verb called[T: Numeric](erg a: T) -> T { erg c = -id(x: a); return id(x: c); }
+verb copied[T: Numeric](erg a: T) -> T { erg c = -copy(value: a); return id(x: c); }
+verb field[T: Numeric](erg a: T) -> T { erg c = -wrap(x: a).item; erg h = wrap(x: c); return h.item; }
+verb chosen[T: Numeric](erg a: T, erg b: T, erg flag: Bool) -> T {
+    erg c = -(if flag { a } else { b }); erg d = if flag { c } else { a }; return id(x: d);
+}
+verb matched[T: Numeric](erg a: T, erg b: T, erg flag: Bool) -> T {
+    erg c = -(case flag { true => a, false => b, });
+    erg d = case flag { true => c, false => a, };
+    return id(x: d);
+}
+verb arms[T: Numeric](erg a: T, erg b: T, erg flag: Bool) -> T {
+    erg c = if flag { -a } else { -b }; erg o = some(x: c);
+    return case dat o { Option.Some(v) => v, Option.None => a, };
+}
+verb cases[T: Numeric](erg a: T, erg b: T, erg flag: Bool) -> T {
+    erg c = case flag { true => -a, false => -b, }; erg r = may(x: c);
+    return case dat r { Result.Ok(v) => v, Result.Err(_) => a, };
+}
+verb looped[T: Numeric](erg a: T) -> T { erg c = a; loop { erg d = -a; c = id(x: d); break; } return c; }
+verb looked[T: Numeric](erg a: T) -> Int { erg c = -a; return look(x: abs c); }
+verb same(erg found: NUMBER, erg expected: NUMBER) -> Int {
+    if found < expected { return 0; }
+    if expected < found { return 0; }
+    return 1;
+}
+verb main() -> Int {
+    erg a: NUMBER = A; erg b: NUMBER = B; erg c: NUMBER = C; erg d: NUMBER = D;
+    print(int: same(found: bound(a: a), expected: c));
+    print(int: same(found: seen(a: a), expected: c));
+    print(int: same(found: given(a: a), expected: c));
+    print(int: same(found: twice(a: a), expected: a));
+    print(int: same(found: called(a: b), expected: d));
+    print(int: same(found: copied(a: b), expected: d));
+    print(int: same(found: field(a: a), expected: c));
+    print(int: same(found: chosen(a: a, b: b, flag: true), expected: c));
+    print(int: same(found: chosen(a: a, b: b, flag: false), expected: a));
+    print(int: same(found: matched(a: a, b: b, flag: true), expected: c));
+    print(int: same(found: matched(a: a, b: b, flag: false), expected: a));
+    print(int: same(found: arms(a: a, b: b, flag: true), expected: c));
+    print(int: same(found: arms(a: a, b: b, flag: false), expected: d));
+    print(int: same(found: cases(a: a, b: b, flag: true), expected: c));
+    print(int: same(found: cases(a: a, b: b, flag: false), expected: d));
+    print(int: same(found: looped(a: a), expected: c));
+    println(int: looked(a: a));
+    return 0;
+}
+";
+
+/// A binding without a written type that an operator's value initialises is a number of the
+/// operand's type, so it is handed on to a generic verb, bound again, chosen by a conditional
+/// and placed in a field or a payload like any number of the type parameter. The compiler ended
+/// on each of these verbs: "type `T` reached semantic analysis unresolved".
+///
+/// BUG-0285, REQ-TYPE-0047
+#[test]
+fn a_binding_of_a_negated_number_is_handed_on_as_a_number() {
+    let numbers = [
+        ("Int", ["7", "-3", "-7", "3"]),
+        ("i8", ["7", "-3", "-7", "3"]),
+        ("i16", ["7", "-3", "-7", "3"]),
+        ("i32", ["7", "-3", "-7", "3"]),
+        ("i64", ["7", "-3", "-7", "3"]),
+        ("f32", ["2.5f32", "-0.5f32", "-2.5f32", "0.5f32"]),
+        ("f64", ["2.5", "-0.5", "-2.5", "0.5"]),
+    ];
+    for (number, literals) in numbers {
+        let mut program = BOUND.replace("NUMBER", number);
+        for (name, literal) in ["= A;", "= B;", "= C;", "= D;"].iter().zip(literals) {
+            program = program.replace(name, &format!("= {literal};"));
+        }
+        assert_prints(number, &program, "11111111111111111");
+    }
+}
+
 /// A module makes views of what it is given, so no module gives it a number.
 ///
 /// REQ-VIEW-0016

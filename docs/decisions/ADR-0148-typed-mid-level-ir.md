@@ -421,8 +421,9 @@ name of that list, and the compiler checks it: the constructor of a builtin
 type (`TypeName::builtin`) asserts in builds with debug assertions that the
 name is one of the list, so every test program of the repository checks the
 rule wherever a builtin type is made. Two places make the type of a value
-from the name of its type: the value of an operator in an argument of a
-generic call, and the copy of a value. There a name of the list is the builtin type
+from the name of its type: the value of an operator, wherever its type is asked (an argument of a
+generic call, a binding without a written type, an arm of an `if` or a
+`case`), and the copy of a value. There a name of the list is the builtin type
 of that name, and any other name is the type of the operand, with the identity
 the operand gives it: a number of a `Numeric` type parameter is a value of the
 parameter, and an operator over a participant of a declared type is reported
@@ -450,6 +451,10 @@ Decided with the owner on 2026-12-22, as part of this step:
 - A region whose element has no fixed size stays rejected (`E1088`) where it
   is written in a generic declaration and in a type argument (REQ-TYPE-0048 in
   ADR-0074).
+- The program of GitHub issue #222 is accepted (BUG-0285, REQ-TYPE-0047 in
+  ADR-0068). It ended the compiler. A binding without a written type that
+  holds the value of an operator over a number of a type parameter is a value
+  of that parameter.
 - The constructor of a builtin type refuses a name that the one list does not
   have, in builds with debug assertions (REQ-CG-0049).
 
@@ -485,6 +490,17 @@ listed here.
   calls `measure(value: v)` with `erg v = 5u7;`. The check passed before and
   after. The build stopped with an internal error ("performed method has no
   static symbol") and now gives a program that prints `7`.
+- A binding without a written type that holds the value of an operator over a
+  number of a type parameter, and that a generic verb then takes. With
+  `verb id[X](dat x: X) -> X { return x; }`,
+  `verb neg[T: Numeric](erg a: T) -> T { erg c = -a; return id(x: c); }`
+  ended the compiler at the check: "type `T` reached semantic analysis
+  unresolved" (BUG-0285, GitHub issue #222, REQ-TYPE-0047 in ADR-0068). The
+  binding had the name `T` without the identity of the type parameter. It now
+  builds, and `neg(a: 7)` gives `-7`. The same holds for `(-a)`, `-(-a)`,
+  `-id(x: a)`, `-copy(value: a)`, the negation of a field, of an `if` and of a
+  `case`, and an `if` or a `case` whose every arm is a negation, whether the
+  binding is given to a generic verb, bound again or chosen by a conditional.
 
 **Rejected now, accepted before.**
 
