@@ -19,7 +19,7 @@ use super::calls::VerbSignature;
 use super::calls::shapes::expression_span;
 use super::cleanup::{BoxCall, TemporaryRelease};
 use super::errors::{BoxedFormError, SemanticError, SemanticErrorKind};
-use super::generics::{ResolvedType, arity_error};
+use super::generics::{ElementSizes, ResolvedType, arity_error};
 
 impl Analyzer {
     /// REQ-STD-0018: checks the type `Boxed[T]`: it owns one `T`, so its one
@@ -28,6 +28,7 @@ impl Analyzer {
     pub(in crate::semantic) fn resolve_boxed_type(
         &self,
         type_name: &TypeName,
+        sizes: ElementSizes,
     ) -> Option<Result<ResolvedType, SemanticError>> {
         match type_name.resolved_identity() {
             Some(DeclarationIdentity::Builtin { name }) if name == BOXED_TYPE_NAME => {}
@@ -44,7 +45,7 @@ impl Analyzer {
             });
             return Some(Err(SemanticError { kind, span: contents.span }));
         }
-        Some(self.resolve_type_reference(contents).map(|resolved| ResolvedType::Applied {
+        Some(self.resolve_written_type(contents, sizes).map(|resolved| ResolvedType::Applied {
             name: BOXED_TYPE_NAME.to_owned(),
             arguments: vec![resolved],
         }))

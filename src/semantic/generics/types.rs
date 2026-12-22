@@ -17,6 +17,14 @@ pub(in crate::semantic) enum ResolvedType {
     Applied { name: String, arguments: Vec<ResolvedType> },
 }
 
+/// Whether resolving a written type asks the element of each region in it for a fixed size
+/// (REQ-TYPE-0052).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(in crate::semantic) enum ElementSizes {
+    Unasked,
+    Asked,
+}
+
 impl Analyzer {
     pub(in crate::semantic) fn with_generic_scope<T>(
         &mut self,
@@ -106,9 +114,24 @@ impl Analyzer {
         self.record_held_type(type_name)
     }
 
+    /// REQ-TYPE-0052: a written type is checked as a type, whole, before the size of any
+    /// element in it is asked: a fault in how any part of it is written is the one reported, and
+    /// only a type that is well formed throughout is asked for the fixed sizes that its regions
+    /// need (REQ-TYPE-0048).
     pub(crate) fn resolve_type_reference(
         &self,
         type_name: &TypeName,
+    ) -> Result<ResolvedType, SemanticError> {
+        self.resolve_written_type(type_name, ElementSizes::Unasked)?;
+        self.resolve_written_type(type_name, ElementSizes::Asked)
+    }
+
+    /// Resolves `type_name` and every type written inside it. `sizes` says whether the element
+    /// of a region is asked for a fixed size on the way (REQ-TYPE-0052).
+    pub(in crate::semantic) fn resolve_written_type(
+        &self,
+        type_name: &TypeName,
+        sizes: ElementSizes,
     ) -> Result<ResolvedType, SemanticError> {
         assert!(
             type_name.resolved.is_some(),
@@ -119,14 +142,14 @@ impl Analyzer {
         let name = type_name.name.as_str();
         match name {
             "Arena" => return self.resolve_arena_type(type_name),
-            "Array" => return self.resolve_array_type(type_name),
-            "Region" => return self.resolve_region_type(type_name),
+            "Array" => return self.resolve_array_type(type_name, sizes),
+            "Region" => return self.resolve_region_type(type_name, sizes),
             "VolatileAddress" | "VolatileWriteAddress" => {
                 return self.resolve_volatile_address_type(type_name);
             }
             _ => {}
         }
-        if let Some(boxed) = self.resolve_boxed_type(type_name) {
+        if let Some(boxed) = self.resolve_boxed_type(type_name, sizes) {
             return boxed;
         }
         if let Some(generic) = self.resolve_generic_parameter(type_name)? {
@@ -153,7 +176,7 @@ impl Analyzer {
                 ) {
                     Ok(ResolvedType::Concrete(argument.name.clone()))
                 } else {
-                    self.resolve_type_reference(argument)
+                    self.resolve_written_type(argument, sizes)
                 }
             })
             .collect::<Result<Vec<_>, _>>()?;
@@ -168,7 +191,11 @@ impl Analyzer {
         })
     }
 
-    fn resolve_array_type(&self, type_name: &TypeName) -> Result<ResolvedType, SemanticError> {
+    fn resolve_array_type(
+        &self,
+        type_name: &TypeName,
+        sizes: ElementSizes,
+    ) -> Result<ResolvedType, SemanticError> {
         if type_name.arguments.len() != 2 {
             return Err(arity_error("Array", 2, type_name.arguments.len(), type_name.span));
         }
@@ -201,7 +228,7 @@ impl Analyzer {
                 span: capacity.span,
             });
         }
-        let resolved_element = self.resolve_type_reference(element)?;
+        let resolved_element = self.resolve_written_type(element, sizes)?;
         let resolved_capacity = named_const_capacity
             .map(|value| value.to_string())
             .unwrap_or_else(|| capacity.name.clone());
@@ -211,19 +238,26 @@ impl Analyzer {
         })
     }
 
-    fn resolve_region_type(&self, type_name: &TypeName) -> Result<ResolvedType, SemanticError> {
+    /// REQ-TYPE-0052: the element is checked as a type first, and it is asked whether its size
+    /// is fixed (REQ-TYPE-0048) only when `sizes` asks, which is after the whole written type
+    /// was found well formed.
+    fn resolve_region_type(
+        &self,
+        type_name: &TypeName,
+        sizes: ElementSizes,
+    ) -> Result<ResolvedType, SemanticError> {
         if type_name.arguments.len() != 1 {
             return Err(arity_error("Region", 1, type_name.arguments.len(), type_name.span));
         }
         let element = &type_name.arguments[0];
-        if is_unsized_language_type(element) {
+        let resolved_element = self.resolve_written_type(element, sizes)?;
+        if sizes == ElementSizes::Asked && is_unsized_language_type(element) {
             let name = canonical_type_name(element);
             return Err(SemanticError {
                 kind: SemanticErrorKind::InvalidRegionElementType { element: name },
                 span: element.span,
             });
         }
-        let resolved_element = self.resolve_type_reference(element)?;
         Ok(ResolvedType::Applied { name: "Region".to_owned(), arguments: vec![resolved_element] })
     }
 

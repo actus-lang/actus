@@ -455,6 +455,10 @@ Decided with the owner on 2026-12-22, as part of this step:
   ADR-0068). It ended the compiler. A binding without a written type that
   holds the value of an operator over a number of a type parameter is a value
   of that parameter.
+- On a program that is rejected already, a fault in how a type is written is
+  reported before the fault that the type has no fixed size (`E1088`): a wrong
+  number of type arguments (`E1053`) and a target that is not `meta volatile`
+  (`E1134`) come first (REQ-TYPE-0052 in ADR-0074).
 - The constructor of a builtin type refuses a name that the one list does not
   have, in builds with debug assertions (REQ-CG-0049).
 
@@ -544,16 +548,34 @@ listed here.
   action on numbers and `s` is a participant of another type, so the fault is
   at the operator. The type exists; the old message said it did not. A
   declared type without type arguments was reported this way already.
-- A type of the language that is not well formed, where a fixed size is
-  needed. `size_of[Map[Int, Int]]()` and `Region[Map[Int, Int]]` were
-  ``E1053 wrong number of type arguments for `Map`: expected 0, found 2`` and
-  are ``E1088 type `Map[Int,Int]` has no fixed size, which `Region` and `size_of` need``.
-  The same holds for `Region` without its element, for `VolatileWriteAddress`
-  without its target, for `SerializationError[Int]` and `f64[Int]`, and for
-  `VolatileAddress[R]` where `R` is not `meta volatile` (it was `E1134`). The
-  size of a type of the language was asked before its form already, for
-  `Option`, `Buffer[8]` and `String[Int]`; it now is for every name of the
-  list.
+- A written type that is not well formed, where a fixed size is needed
+  (REQ-TYPE-0052 in ADR-0074). The written type is checked as a type, whole,
+  before the size of any element in it is asked. `size_of[Map[Int, Int]]()`
+  and `Region[Map[Int, Int]]` are
+  ``E1053 wrong number of type arguments for `Map`: expected 0, found 2``, as
+  in release 0.8.0, and `VolatileAddress[R]` where `R` is not `meta volatile`
+  is `E1134`. Release 0.8.0 asked the size first for some names, and these
+  were ``E1088 type `Option` has no fixed size, which `Region` and `size_of` need``:
+  `Option`, `Option[Int, Int]`, `Boxed`, `Boxed[Int, Int]`, `Result[Int]`,
+  `Buffer[8]`, `String[Int]`, `Int[Int]` and `Usize[Int]` (now `E1053`),
+  `Arena` without a capacity, `Arena[0]`, `Arena[Int]` and `Arena[1, 2]` (now
+  `E1076`), and `Box`, with or without type arguments (now
+  ``E1023 unknown type `Box` ``). A fault inside the type is reported the same
+  way: `Option[Map[Int, Int]]` is `E1053`, `Option[Nope]` is
+  ``E1023 unknown type `Nope` `` (`E1052` inside a generic declaration), and
+  `Option[VolatileAddress[R]]` is `E1134`. Each is the diagnostic the same
+  type gets in a binding or a parameter. A region that stands before the
+  faulty part does not hide it: `Result[Region[Buffer], Map[Int, Int]]` was
+  `E1088` and is `E1053`, in `size_of`, a parameter, a field and a written
+  type argument. `Buffer`, `String`, `Option[Int]`, `Result[Int, E]`,
+  `Arena[64]`, `Boxed[R]` and an enum are well formed, and each gets the
+  answer it got before.
+- `E1088` names the element that has no fixed size. With `struct Row[T] { v: T, }`,
+  `size_of[Region[Region[u32]]]()` and `size_of[Row[Region[Map]]]()` named
+  the whole written type (``type `Region[Region[u32]]` has no fixed size``).
+  They now name the element of the region, `Region[u32]` and `Map`, and point
+  at it. Release 0.8.0 named the element already where it was `Buffer`,
+  `String` or `Option[Int]`.
 - A region of `Map`, `Void`, `SerializationError`, a volatile address or
   another region, in a program that has a second fault later in the same
   verb. The size is asked where the type is written, so `E1088` is the fault
