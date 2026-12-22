@@ -4,7 +4,7 @@
 //! recorded about them both take the nodes from here, so the two cannot
 //! disagree about what a node of an owner is.
 
-use super::{
+use crate::ast::{
     Block, CaseBody, CaseBranch, Expr, ForBinding, IfBranch, NodeId, Owner, OwnerBody, Pattern,
     PatternBinding, Place, Stmt, VariantPayload,
 };

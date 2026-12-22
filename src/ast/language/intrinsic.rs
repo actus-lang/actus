@@ -199,4 +199,4 @@ pub fn explicit_discard_operand(expression: &crate::ast::Expr) -> Option<&crate:
     }
 }
 
-use super::{RegistryStatus, Role};
+use crate::ast::{RegistryStatus, Role};

@@ -4,7 +4,7 @@
 use std::cmp::Ordering;
 use std::hash::{Hash, Hasher};
 
-use super::{DeclarationId, Role, TypeName};
+use crate::ast::decl::{DeclarationId, Role, TypeName};
 
 impl PartialEq for TypeName {
     fn eq(&self, other: &Self) -> bool {

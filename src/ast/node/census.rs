@@ -2,13 +2,13 @@
 
 use std::collections::BTreeMap;
 
-use super::{Block, Node, NodeId, NodeIds, Program};
+use crate::ast::{Block, Node, NodeId, NodeIds, Program};
 
 /// A node whose identity breaks REQ-CG-0048.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct NodeIdentityFault {
     /// The verb, the method (`Role for Type::name`), the constant or the pack
-    /// that owns the node, by the name its [`super::Owner`] has.
+    /// that owns the node, by the name its [`crate::ast::Owner`] has.
     pub owner: String,
     pub id: NodeId,
     pub kind: NodeIdentityFaultKind,

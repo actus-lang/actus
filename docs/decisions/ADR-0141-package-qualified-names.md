@@ -111,7 +111,7 @@ What the code relies on (all at `1ccc03cd`):
   two generic verbs of one name.
 - **ADR-0108 identity is already package + module path + name.**
   `DeclarationIdentity::Declaration(DeclarationPath { package, module_path,
-  name })` (`src/ast/decl/types.rs`), key `package::module::name`. The package
+  name })` (`src/ast/decl/types/model.rs`), key `package::module::name`. The package
   of a module is `module_package_identity`: `std` for `std::*`, the first path
   segment when it is a dependency key (that is, the local name), otherwise the
   identity of the root package (`src/modules/package_sources.rs`). Identity is
@@ -1004,7 +1004,7 @@ Requirements implemented so far, each with its tests and the code that cites it
 | REQ-MOD-0013 | 8: `tests/duplicate_performance_cli.rs`, `tests/lsp/shared_names.rs`, `tests/mcp_shared_names.rs`, `tests/type_coexistence_cli.rs` | `codegen/shared_lowering/dynamic_dispatch.rs`, `plan/validation.rs`, `registry/annotation_types.rs`, `scope/ambiguity.rs` |
 | REQ-MOD-0014 | 14: `registry/constant_value_tests.rs`, `semantic/tests.rs`, `tests/constant_identity_cli.rs`, `tests/lsp/shared_names.rs`, `tests/mcp_shared_names.rs` | `ast/constant_value.rs`, `registry/constant_values.rs` |
 | REQ-CG-0019 | 1: `tests/modules/plan.rs` | `objects/types.rs` |
-| REQ-CG-0020 | 9: `ast/decl/declaration_path.rs`, `ast/decl/interning.rs`, `tests/path_dependency_key_cli.rs`, `tests/type_symbols_cli.rs` | `ast/decl/declaration_path.rs`, `ast/decl/interning.rs`, `ast/decl/top_level.rs`, `ast/decl/types.rs`, `codegen/generic/type_names.rs`, `modules/package_sources.rs` |
+| REQ-CG-0020 | 9: `ast/decl/declaration_path.rs`, `ast/decl/interning.rs`, `tests/path_dependency_key_cli.rs`, `tests/type_symbols_cli.rs` | `ast/decl/declaration_path.rs`, `ast/decl/interning.rs`, `ast/decl/top_level.rs`, `ast/decl/types/model.rs`, `codegen/generic/type_names.rs`, `modules/package_sources.rs` |
 | REQ-PKG-0070 | 9: `ast/decl/declaration_path.rs`, `tests/package_symbols_cli.rs`, `tests/path_dependency_key_cli.rs` | `ast/decl/declaration_path.rs`, `configuration/manifest/dependency_source.rs`, `registry/declarations.rs`, `unit.rs`, `modules/package_roots.rs`, `modules/package_sources.rs` |
 | REQ-PKG-0071 | 6: `tests/path_dependency_library_cli.rs` | `configuration/dependencies/path_checks.rs` |
 | REQ-PKG-0072 | 2: `tests/configuration.rs`, `tests/path_dependency_library_cli.rs` | `configuration/dependencies/path_checks.rs` |

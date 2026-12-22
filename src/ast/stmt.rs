@@ -3,7 +3,7 @@ use crate::lexer::SourceSpan;
 use super::decl::Role;
 use super::expr::Expr;
 use super::expr::IfBranch;
-use super::node_id::NodeId;
+use super::node::NodeId;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Block {

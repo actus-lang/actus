@@ -14,8 +14,8 @@ use std::sync::{OnceLock, RwLock};
 
 use crate::lexer::SourceSpan;
 
-use super::interning::DeclarationId;
-use super::types::{DeclarationIdentity, Role, TypeName};
+use super::model::{DeclarationIdentity, Role, TypeName};
+use crate::ast::decl::interning::DeclarationId;
 
 /// How a slot or a participant holds a value of a type.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]

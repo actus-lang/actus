@@ -1,5 +1,5 @@
 use crate::ast::abi::ForeignAbi;
-use crate::ast::intrinsic::IntrinsicVerb;
+use crate::ast::language::IntrinsicVerb;
 use crate::ast::stmt::Block;
 use crate::lexer::SourceSpan;
 

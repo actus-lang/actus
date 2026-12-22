@@ -1,7 +1,7 @@
 use crate::lexer::SourceSpan;
 
 use super::decl::TypeName;
-use super::node_id::NodeId;
+use super::node::NodeId;
 
 use super::pattern::Pattern;
 use super::stmt::Block;

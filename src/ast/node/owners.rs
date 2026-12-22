@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 use std::fmt;
 
-use super::{ConstantDecl, NodeIds, PackDecl, PerformDecl, Program, TopLevelDecl, VerbDecl};
+use crate::ast::{ConstantDecl, NodeIds, PackDecl, PerformDecl, Program, TopLevelDecl, VerbDecl};
 
 /// The place of an owner in its program: the position of its declaration and,
 /// for a method of a `perform`, the position of the method inside it.

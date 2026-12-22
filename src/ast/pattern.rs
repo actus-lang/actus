@@ -1,7 +1,7 @@
 use crate::lexer::SourceSpan;
 
 use super::decl::TypeName;
-use super::node_id::NodeId;
+use super::node::NodeId;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Pattern {

@@ -1,6 +1,6 @@
 use crate::lexer::SourceSpan;
 
-use super::{DeclarationIdentity, DeclarationPath, Role, TypeName};
+use crate::ast::decl::{DeclarationIdentity, DeclarationPath, Role, TypeName};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum TypeNameParseMode {

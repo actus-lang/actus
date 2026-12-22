@@ -1,7 +1,7 @@
 use crate::ast::expr::Expr;
 use crate::lexer::SourceSpan;
 
-use super::super::types::{PrimitiveType, primitive_type};
+use super::super::language::{PrimitiveType, primitive_type};
 use super::callable::{MetaAttribute, Repr};
 use super::types::{GenericParam, Role, TypeName};
 

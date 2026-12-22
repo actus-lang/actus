@@ -72,4 +72,4 @@ pub fn lookup_builtin_type(name: &str) -> Option<BuiltinType> {
         _ => None,
     }
 }
-use super::RegistryStatus;
+use crate::ast::RegistryStatus;

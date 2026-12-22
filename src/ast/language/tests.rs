@@ -2,8 +2,8 @@
 //! a name that nothing has resolved names, and the narrower list of the types
 //! that a call constructs.
 
-use super::language_types::CALLED_TYPE_NAMES;
-use super::{
+use super::declared_types::CALLED_TYPE_NAMES;
+use crate::ast::{
     DeclarationIdentity, DeclarationPath, TypeName, is_type_constructor_callee, names_builtin_type,
 };
 use crate::lexer::SourceSpan;

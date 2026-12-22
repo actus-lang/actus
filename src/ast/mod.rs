@@ -1,30 +1,19 @@
 mod abi;
-mod boxed;
 mod constant_value;
 mod decl;
 mod evaluation_order;
 mod expr;
-mod intrinsic;
-#[cfg(test)]
-mod language_type_tests;
-mod language_types;
+mod language;
 mod leaving_paths;
-mod node_census;
-mod node_id;
-mod node_owners;
-mod node_renumbering;
-mod node_walk;
+mod node;
 mod pattern;
-mod registry;
 mod rewriting;
 mod stmt;
 #[cfg(test)]
 mod tests;
-mod types;
 mod written_value;
 
 pub use abi::ForeignAbi;
-pub use boxed::BOXED_TYPE_NAME;
 pub use constant_value::evaluate_constant_expression;
 pub use decl::{
     BoundedContract, Capability, ConstantDecl, DeclarationId, DeclarationIdentity, DeclarationPath,
@@ -45,21 +34,22 @@ pub use expr::{
     Argument, ArgumentRoleResolution, BinaryOp, CaseBody, CaseBranch, CaseMode, Expr, IfBranch,
     StructFieldInit, UnaryOp,
 };
-pub use intrinsic::{
+pub use language::BOXED_TYPE_NAME;
+pub use language::LanguageEnum;
+pub use language::RegistryStatus;
+pub use language::{
+    BuiltinType, BuiltinTypeSpec, PrimitiveType, lookup_builtin_type, primitive_type,
+};
+pub use language::{
     IntrinsicKind, IntrinsicSpec, IntrinsicVerb, explicit_discard_operand, is_flush_call,
     lookup_call_intrinsic, lookup_intrinsic,
 };
-pub use language_types::LanguageEnum;
-pub(crate) use language_types::{
-    is_type_constructor_callee, language_declares_type, names_builtin_type,
-};
-pub use node_census::{NodeIdentityFault, NodeIdentityFaultKind};
-pub use node_id::{NodeId, NodeIds};
-pub use node_owners::{Owner, OwnerBody, OwnerId};
-pub use node_walk::Node;
+pub(crate) use language::{is_type_constructor_callee, language_declares_type, names_builtin_type};
+pub use node::Node;
+pub use node::{NodeId, NodeIds};
+pub use node::{NodeIdentityFault, NodeIdentityFaultKind};
+pub use node::{Owner, OwnerBody, OwnerId};
 pub use pattern::{LiteralPattern, NamedPattern, Pattern, PatternBinding, VariantPayload};
-pub use registry::RegistryStatus;
 pub(crate) use rewriting::Rewriting;
 pub use stmt::{BindingOrigin, Block, CompoundAssignmentOp, ForBinding, Place, Stmt};
-pub use types::{BuiltinType, BuiltinTypeSpec, PrimitiveType, lookup_builtin_type, primitive_type};
 pub use written_value::WrittenValue;

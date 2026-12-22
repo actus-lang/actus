@@ -1,6 +1,6 @@
 //! What makes a type the standard owner `Boxed[T]` (ADR-0147).
 
-use super::{DeclarationIdentity, TypeName};
+use crate::ast::{DeclarationIdentity, TypeName};
 
 /// The name of the owner of a block, which the compiler declares.
 pub const BOXED_TYPE_NAME: &str = "Boxed";

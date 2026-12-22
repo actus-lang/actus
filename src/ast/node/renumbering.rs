@@ -6,7 +6,7 @@
 //! or in another owner (the value of a constant read in a verb), every node of
 //! the copy takes a new identity from the owner that receives it.
 
-use super::{
+use crate::ast::{
     Block, CaseBody, Expr, IfBranch, NodeId, NodeIds, Pattern, Place, Stmt, VariantPayload,
 };
 

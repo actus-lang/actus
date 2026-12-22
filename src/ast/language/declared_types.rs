@@ -1,7 +1,7 @@
 //! What makes a type one that the language declares. A program may declare a
 //! type that has the same name, so the identity of the type decides.
 
-use super::{
+use crate::ast::{
     BOXED_TYPE_NAME, DeclarationIdentity, TypeName, is_builtin_enum_name, lookup_builtin_type,
     primitive_type,
 };

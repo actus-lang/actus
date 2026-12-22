@@ -2,8 +2,8 @@ use std::fmt;
 
 use crate::lexer::SourceSpan;
 
-use super::declaration_path::DeclarationPath;
-use super::interning::DeclarationId;
+use crate::ast::decl::declaration_path::DeclarationPath;
+use crate::ast::decl::interning::DeclarationId;
 
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum Role {
