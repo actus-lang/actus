@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -257,6 +258,70 @@ fn assert_no_parent_name_duplicates(directory: &Path) {
     }
 }
 
+/// ADR-0106: the top of `src` holds module directories (`bin/` among them),
+/// `lib.rs` and `main.rs`; no other file is placed directly in `src`.
+fn assert_only_modules_at_source_root(source: &Path) {
+    let mut loose: Vec<String> = fs::read_dir(source)
+        .expect("source root should be readable")
+        .filter_map(Result::ok)
+        .filter(|entry| !entry.path().is_dir())
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name != "lib.rs" && name != "main.rs")
+        .collect();
+    loose.sort();
+    assert!(loose.is_empty(), "files at the top of src that belong in a module: {loose:?}");
+}
+
+/// The first word of a file or directory name: the text before its first
+/// underscore, with a final `s` ignored, so `types` and `type_keys` share the
+/// word `type` (ADR-0106).
+fn first_word(name: &str) -> &str {
+    let word = name.split('_').next().unwrap_or(name);
+    word.strip_suffix('s').unwrap_or(word)
+}
+
+/// Collects, for `directory` and every directory below it, the siblings that
+/// share a first word and so form one module: three or more entries, or two
+/// when at least one is a directory. `mod.rs`, `tests.rs`, `lib.rs` and
+/// `main.rs` are not counted. A directory is written with a final `/`.
+fn first_word_families(directory: &Path, families: &mut Vec<String>) {
+    let mut groups: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for entry in fs::read_dir(directory).expect("source directory should be readable") {
+        let path = entry.expect("source directory entry").path();
+        if path.is_dir() {
+            first_word_families(&path, families);
+            let name = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
+            groups.entry(first_word(name).to_owned()).or_default().push(format!("{name}/"));
+        } else if path.extension().is_some_and(|extension| extension == "rs") {
+            let stem = path.file_stem().and_then(|name| name.to_str()).unwrap_or_default();
+            if !["mod", "tests", "lib", "main"].contains(&stem) {
+                groups.entry(first_word(stem).to_owned()).or_default().push(stem.to_owned());
+            }
+        }
+    }
+    for (word, mut members) in groups {
+        let has_directory = members.iter().any(|member| member.ends_with('/'));
+        if members.len() >= 3 || (members.len() >= 2 && has_directory) {
+            members.sort();
+            families.push(format!("{}: `{word}`: {members:?}", source_relative(directory)));
+        }
+    }
+}
+
+/// ADR-0106: siblings that share a first word form one module. Two sibling
+/// directories, a file beside a directory, or three or more sibling files
+/// never share a first word. There is no allowlist.
+fn assert_no_first_word_families(source: &Path) {
+    let mut families = Vec::new();
+    first_word_families(source, &mut families);
+    families.sort();
+    assert!(
+        families.is_empty(),
+        "siblings that share a first word belong in one module:\n{}",
+        families.join("\n")
+    );
+}
+
 fn rust_sources(directory: &Path) -> Vec<PathBuf> {
     let mut files = Vec::new();
     for entry in fs::read_dir(directory).expect("Rust source directory should be readable") {
@@ -369,6 +434,8 @@ fn source_layout_facades_and_boundaries_are_enforced() {
     assert_no_source_pairs(&source);
     assert_no_single_file_modules(&source);
     assert_no_parent_name_duplicates(&source);
+    assert_only_modules_at_source_root(&source);
+    assert_no_first_word_families(&source);
 }
 
 #[test]
