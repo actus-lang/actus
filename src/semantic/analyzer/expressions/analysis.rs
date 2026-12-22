@@ -391,15 +391,7 @@ impl Analyzer {
         self.visit_consumed_expression(subject)?;
         // Nothing gives an unsuffixed literal subject a type, so it is an `Int`.
         self.validate_default_integer_literal(subject)?;
-        let result = self.validate_case_patterns(mode, subject, branches, span);
-        if result.is_ok()
-            && let Some(expected) = self.expected_expression_type.as_ref()
-        {
-            // The role of a view is the one of the place that observes the value.
-            let yielded = TypeName { reference_role: None, ..expected.clone() };
-            self.case_result_types.insert(self.expression_cache_key(span), yielded);
-        }
-        result
+        self.validate_case_patterns(mode, subject, branches, span)
     }
 
     fn validate_try_expression(

@@ -7,4 +7,7 @@ mod validation;
 
 pub(crate) use guard_watch::GuardWatch;
 
-use crate::semantic::{analyzer, calls, errors, state};
+use crate::semantic::{analyzer, errors, state};
+
+#[cfg(test)]
+mod tests;

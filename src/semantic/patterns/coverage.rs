@@ -1,7 +1,7 @@
 use crate::semantic::OwnershipCause;
 use std::collections::BTreeSet;
 
-use crate::ast::{Block, CaseBody, CaseBranch, Expr, IfBranch, Stmt, primitive_type};
+use crate::ast::{Block, CaseBody, CaseBranch, Expr, IfBranch, Stmt, TypeName, primitive_type};
 use crate::lexer::SourceSpan;
 
 use super::analyzer::Analyzer;
@@ -16,13 +16,34 @@ use crate::semantic::views::ConditionalOrigin;
 
 /// What the arms of a `case` yield.
 #[derive(Default)]
-struct ArmValue {
-    /// The type that the arms agree on.
-    name: Option<String>,
-    /// The type of the first value, also when the arm writes a `;` after it.
-    written: Option<String>,
-    /// The first type that the analysis of an arm resolved.
-    resolved: Option<crate::ast::TypeName>,
+pub(super) struct ArmValue {
+    /// The spelling of the type that the arms agree on.
+    pub(super) name: Option<String>,
+    /// That type as the first arm that has it gives it, with the identity of what it names.
+    pub(super) agreed: Option<TypeName>,
+    /// The spelling of the type of the first value, also when the arm writes a `;` after it.
+    pub(super) written: Option<String>,
+    /// That type as its arm gives it, with the identity of what it names.
+    pub(super) first: Option<TypeName>,
+}
+
+impl ArmValue {
+    /// The type of the value of the `case`. A place that declares the type `expected` receives
+    /// a value of that type, held by the role of the place and not by one of the type. Without
+    /// such a place it is the type that the arms agree on, or, when the value is used, the
+    /// type of the first value that an arm writes.
+    /// REQ-CLEAN-0048
+    /// REQ-CG-0049: the type is the one that an arm gave, with the identity of what it names.
+    /// It is never read back from the spelling of the type, so two declarations that are
+    /// spelled alike stay two types.
+    pub(super) fn yielded(self, expected: Option<&TypeName>, value_used: bool) -> Option<TypeName> {
+        match expected {
+            Some(expected) => Some(TypeName { reference_role: None, ..expected.clone() }),
+            None if self.name.is_some() => self.agreed,
+            None if value_used => self.first,
+            None => None,
+        }
+    }
 }
 
 impl Analyzer {
@@ -111,8 +132,8 @@ impl Analyzer {
             origin = origin.with(self.case_body_origin(&branch.body)?);
             let leaves = leaves || branch.body.always_leaves();
             self.end_held_views(&mut views, leaves, branch.span);
-            self.merge_arm_type(&mut value.name, branch)?;
-            self.note_arm_value(&mut value, &branch.body);
+            self.merge_arm_type(&mut value, branch, case_span)?;
+            self.note_arm_value(&mut value, &branch.body, case_span);
             valueless_arm |=
                 !branch.body.always_leaves() && !case_branch_has_value(self, &branch.body);
             self.leave_scope();
@@ -125,48 +146,39 @@ impl Analyzer {
             self.reject_valueless_arm(value.name.as_deref(), case_span)?;
         }
         self.record_conditional_origin(case_span, origin);
-        if let Some(name) = value.name.or(value.written.filter(|_| value_used)) {
-            let spelled = super::calls::parse_type_name_key(&name, case_span);
-            self.record_case_type(&name, value.resolved, spelled, case_span);
+        let yielded = value.yielded(self.expected_expression_type.as_ref(), value_used);
+        if let Some(type_name) = yielded {
+            self.case_result_types.insert(self.expression_cache_key(case_span), type_name);
         }
         Ok(branch_results)
-    }
-
-    /// Records the type of the value of the `case` at `span`, which is called `name`: the type
-    /// that the analysis of an arm found, or the one that the name spells.
-    /// REQ-CLEAN-0048
-    fn record_case_type(
-        &mut self,
-        name: &str,
-        found: Option<crate::ast::TypeName>,
-        spelled: Option<crate::ast::TypeName>,
-        span: SourceSpan,
-    ) {
-        let found = found.filter(|found| super::analyzer::canonical_type_name(found) == name);
-        if let Some(type_name) = found.or(spelled) {
-            self.case_result_types.insert(self.expression_cache_key(span), type_name);
-        }
     }
 
     /// Notes the type of the value that the arm `body` yields in `value`. It is read while the
     /// scope of the arm is open: the last expression may name a binding of the arm.
     /// REQ-CLEAN-0048
-    fn note_arm_value(&self, value: &mut ArmValue, body: &CaseBody) {
+    fn note_arm_value(&self, value: &mut ArmValue, body: &CaseBody, case_span: SourceSpan) {
         let Some((tail, _)) = case_body_tail(body) else { return };
-        if value.resolved.is_none() {
-            value.resolved = self.resolved_type_name(tail);
-        }
         if value.written.is_none() {
             value.written = self.expression_type_name(tail).filter(|name| name != "Void");
+            value.first = value.written.as_ref().and_then(|_| self.arm_value_type(tail, case_span));
         }
     }
 
-    /// Joins the type of the value of `branch` into the type of the `case`;
+    /// The type of `tail`, the value of an arm of the `case` at `case_span`, with the identity
+    /// of what it names: the one that the analysis resolved, or the builtin type of a value
+    /// that has no other, like the number that an intrinsic gives.
+    /// REQ-CG-0049
+    fn arm_value_type(&self, tail: &Expr, case_span: SourceSpan) -> Option<TypeName> {
+        self.resolved_type_name(tail).or_else(|| self.builtin_type_name(tail, case_span))
+    }
+
+    /// Joins the type of the value of `branch` into the type of the `case` at `case_span`;
     /// an arm of another type is a type mismatch (E1025).
     fn merge_arm_type(
         &self,
-        result_type: &mut Option<String>,
+        value: &mut ArmValue,
         branch: &CaseBranch,
+        case_span: SourceSpan,
     ) -> Result<(), SemanticError> {
         let Some(candidate) = self
             .arm_literal_type(&branch.body)
@@ -174,7 +186,7 @@ impl Analyzer {
         else {
             return Ok(());
         };
-        if let Some(expected) = result_type.as_ref()
+        if let Some(expected) = value.name.as_ref()
             && expected != &candidate
         {
             return Err(SemanticError {
@@ -187,7 +199,11 @@ impl Analyzer {
                 span: branch.span,
             });
         }
-        *result_type = Some(candidate);
+        value.name = Some(candidate);
+        if value.agreed.is_none() {
+            value.agreed = case_body_tail(&branch.body)
+                .and_then(|(tail, _)| self.arm_value_type(tail, case_span));
+        }
         Ok(())
     }
 
