@@ -234,6 +234,11 @@ pub(crate) fn print_uses_label(arguments: &[Argument]) -> bool {
     })
 }
 
+/// Says what each name of the type application `type_name` of a call of `signature` names, when
+/// nothing has said so yet.
+/// REQ-CG-0049: such a name is the builtin type of that name when the one list of the builtin
+/// names has it ([`TypeName::or_builtin_by_name`]), and otherwise a type parameter of the verb
+/// when the verb declares it.
 fn resolve_generic_call_types(
     type_name: &mut TypeName,
     signature: &super::VerbSignature,
@@ -242,19 +247,9 @@ fn resolve_generic_call_types(
     for argument in &mut type_name.arguments {
         resolve_generic_call_types(argument, signature, lookup_name);
     }
-    if type_name.resolved.is_some() {
-        return;
-    }
-    if crate::ast::lookup_builtin_type(&type_name.name).is_some()
-        || crate::ast::primitive_type(&type_name.name).is_some()
-    {
-        *type_name = TypeName::builtin(
-            type_name.name.clone(),
-            type_name.arguments.clone(),
-            type_name.reference_role.clone(),
-            type_name.span,
-        );
-    } else if signature.generic_parameters.iter().any(|parameter| parameter.name == type_name.name)
+    *type_name = type_name.clone().or_builtin_by_name();
+    if type_name.resolved.is_none()
+        && signature.generic_parameters.iter().any(|parameter| parameter.name == type_name.name)
     {
         *type_name = TypeName::resolved(
             crate::ast::DeclarationIdentity::generic_parameter(lookup_name, type_name.name.clone()),

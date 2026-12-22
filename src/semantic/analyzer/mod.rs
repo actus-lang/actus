@@ -14,7 +14,7 @@ mod validation;
 mod verb;
 
 use crate::semantic::{calls, cleanup, errors, model};
-pub use analysis::analyze;
+pub use analysis::{Analysis, analyze, analyze_program};
 pub(crate) use analysis::{analyze_accepted, analyze_decided, analyze_resolved};
 pub(crate) use analysis::{
     validate_bounded_recursion, validate_stack_limit_dynamic_dispatch,

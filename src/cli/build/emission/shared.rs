@@ -93,7 +93,7 @@ pub(super) fn built_units(
         .map_err(semantic_failure)?;
         let expansion_program = crate::codegen::normalize_program(&targeted);
         let model =
-            crate::semantic::analyze_resolved(&expansion_program).map_err(semantic_failure)?;
+            crate::semantic::analyze_resolved(&expansion_program).map_err(semantic_failure)?.model;
         decisions.push(crate::semantic::ReceiverDecisions::of(&model));
         recorded.extend(model.generic_instances);
         combined_program.declarations.extend(expansion_program.declarations);

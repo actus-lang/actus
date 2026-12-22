@@ -110,6 +110,7 @@ fn filter_program(program: &Program, target: &TargetSpec) -> Result<Program, Mod
 fn validate_program(program: &Program) -> Result<SemanticModel, ModuleError> {
     let normalized = crate::codegen::normalize_program(program);
     crate::semantic::analyze_resolved(&normalized)
+        .map(|analysis| analysis.model)
         .map_err(|error| ModuleError::Semantic(Box::new(error)))
 }
 

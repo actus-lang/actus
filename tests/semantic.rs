@@ -126,6 +126,8 @@ mod local_arenas;
 mod loop_breaks;
 #[path = "semantic/loop_moves.rs"]
 mod loop_moves;
+#[path = "semantic/made_type_identities.rs"]
+mod made_type_identities;
 #[path = "semantic/message_names.rs"]
 mod message_names;
 #[path = "semantic/method_call_form.rs"]

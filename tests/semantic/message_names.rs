@@ -80,3 +80,28 @@ fn a_repr_c_fault_keeps_the_declaration_wording() {
     assert_eq!(code, "E1134");
     assert!(message.starts_with("invalid `repr(C)` declaration `Header`"), "{message}");
 }
+
+/// A type of the language has the identity of a builtin by whichever of its names a program
+/// writes it, and the fault names the type by that identity. `u7`, `Map`, `Void`,
+/// `SerializationError` and `Region` were printed as names that no declaration has
+/// (`unknown::u7`).
+///
+/// REQ-CG-0049
+#[test]
+fn a_repr_c_fault_names_a_type_of_the_language_by_its_builtin_identity() {
+    for (field, reason) in [
+        ("u7", "uses unsupported C ABI type `builtin::u7`"),
+        ("Map", "uses unsupported C ABI type `builtin::Map`"),
+        ("Void", "uses unsupported C ABI type `builtin::Void`"),
+        ("Region[u8]", "uses unsupported C ABI type `builtin::Region[builtin::u8]`"),
+        (
+            "SerializationError",
+            "uses `builtin::SerializationError` without a concrete repr(C) contract",
+        ),
+    ] {
+        let (code, message) =
+            semantic_error(&format!("meta repr(C) struct P {{ x: {field}, }} verb main() {{ }}"));
+        assert_eq!(code, "E1134", "{field}");
+        assert_eq!(message, format!("invalid `repr(C)` declaration `P`: field `x` {reason}"));
+    }
+}

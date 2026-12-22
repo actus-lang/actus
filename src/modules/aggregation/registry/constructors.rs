@@ -4,7 +4,6 @@
 use crate::ast::{Expr, TypeName};
 
 use super::declarations::DeclarationRegistry;
-use super::resolution::is_builtin_enum_name;
 
 impl DeclarationRegistry {
     /// REQ-TYPE-0015: a dotted call or a field access whose target names an
@@ -75,6 +74,6 @@ impl DeclarationRegistry {
         };
         let spelling = name.split('[').next().unwrap_or(name);
         let member = spelling.rsplit("::").next().unwrap_or(spelling);
-        self.enum_names.contains(member) || is_builtin_enum_name(member)
+        self.enum_names.contains(member) || crate::ast::is_builtin_enum_name(member)
     }
 }

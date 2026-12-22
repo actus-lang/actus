@@ -43,4 +43,9 @@ impl NodeIds {
     pub const fn count(&self) -> usize {
         self.next as usize
     }
+
+    /// The identities given, in the order they were given.
+    pub fn given(&self) -> impl Iterator<Item = NodeId> {
+        (0..self.next).map(NodeId)
+    }
 }

@@ -5,11 +5,15 @@ mod decl;
 mod evaluation_order;
 mod expr;
 mod intrinsic;
+#[cfg(test)]
+mod language_type_tests;
 mod language_types;
 mod leaving_paths;
 mod node_census;
 mod node_id;
+mod node_owners;
 mod node_renumbering;
+mod node_walk;
 mod pattern;
 mod registry;
 mod rewriting;
@@ -33,7 +37,8 @@ pub use decl::{
     VerbContractSection, VerbContractSectionKind, VerbDecl, builtin_enum_definitions,
 };
 pub(crate) use decl::{
-    TypeNameParseMode, copy_source_spans, parse_type_name_key, parse_type_name_with_mode,
+    TypeNameParseMode, copy_source_spans, is_builtin_enum_name, parse_type_name_key,
+    parse_type_name_with_mode, returns_value,
 };
 pub use decl::{decode_type_key, encode_type_key};
 pub use expr::{
@@ -45,8 +50,13 @@ pub use intrinsic::{
     lookup_call_intrinsic, lookup_intrinsic,
 };
 pub use language_types::LanguageEnum;
+pub(crate) use language_types::{
+    is_type_constructor_callee, language_declares_type, names_builtin_type,
+};
 pub use node_census::{NodeIdentityFault, NodeIdentityFaultKind};
 pub use node_id::{NodeId, NodeIds};
+pub use node_owners::{Owner, OwnerBody, OwnerId};
+pub use node_walk::Node;
 pub use pattern::{LiteralPattern, NamedPattern, Pattern, PatternBinding, VariantPayload};
 pub use registry::RegistryStatus;
 pub(crate) use rewriting::Rewriting;

@@ -94,7 +94,7 @@ pub(crate) fn lower_program_to_backend_module_for_target_with_context(
     program.assert_node_identities("before lowering");
     let pointer_width = target.pointer_width;
     let layouts = ProgramLayouts::new(program, namespace, package, module_path, pointer_width);
-    let semantic = crate::semantic::analyze_accepted(program, decisions).map_err(|error| {
+    let analysis = crate::semantic::analyze_accepted(program, decisions).map_err(|error| {
         let diagnostic = crate::diagnostics::semantic_diagnostic(&error);
         unsupported(
             crate::lexer::SourceSpan::new(0, 0),
@@ -105,8 +105,9 @@ pub(crate) fn lower_program_to_backend_module_for_target_with_context(
             ),
         )
     })?;
-    reject_floating_point_on_freestanding(program, &semantic, target, entry_contract)?;
-    reject_implicit_large_aggregate_allocation(&semantic, &layouts, target, entry_contract)?;
+    let semantic = &analysis.model;
+    reject_floating_point_on_freestanding(program, semantic, target, entry_contract)?;
+    reject_implicit_large_aggregate_allocation(semantic, &layouts, target, entry_contract)?;
     let mut module = lower_program_to_backend_module_with_layouts_and_context(
         namespace,
         program,
@@ -317,7 +318,7 @@ fn analyze_after_validation(
     program: &Program,
     decisions: &ReceiverDecisions,
 ) -> Result<crate::semantic::SemanticModel, BackendContractError> {
-    crate::semantic::analyze_accepted(program, decisions).map_err(|error| {
+    let analysis = crate::semantic::analyze_accepted(program, decisions).map_err(|error| {
         let diagnostic = crate::diagnostics::semantic_diagnostic(&error);
         unsupported(
             crate::lexer::SourceSpan::new(0, 0),
@@ -327,7 +328,8 @@ fn analyze_after_validation(
                 diagnostic.message()
             ),
         )
-    })
+    })?;
+    Ok(analysis.model)
 }
 
 fn remove_defined_function_externals(module: &mut BackendModule) {

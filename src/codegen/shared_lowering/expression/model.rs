@@ -271,24 +271,15 @@ impl<'a> SharedExpressionProvider<'a> {
     {
         super::super::scalar_types::slot_types(self.layouts, type_name, false)
     }
+    /// Remembers that `value` has the type `type_name`.
+    /// REQ-CG-0049: a type whose name nothing has resolved is the builtin type of that name when
+    /// the one list of the builtin names has it ([`crate::ast::TypeName::or_builtin_by_name`]).
     pub(in crate::codegen::shared_lowering) fn remember_nominal_type(
         &mut self,
         value: BackendValueId,
         type_name: crate::ast::TypeName,
     ) {
-        let type_name = if type_name.resolved.is_none()
-            && crate::ast::lookup_builtin_type(&type_name.name).is_some()
-        {
-            crate::ast::TypeName::builtin(
-                type_name.name.clone(),
-                type_name.arguments.clone(),
-                type_name.reference_role.clone(),
-                type_name.span,
-            )
-        } else {
-            type_name
-        };
-        self.nominal_types.insert(value, type_name);
+        self.nominal_types.insert(value, type_name.or_builtin_by_name());
     }
     pub(in crate::codegen::shared_lowering) fn remember_array_endianness(
         &mut self,

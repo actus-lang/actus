@@ -15,6 +15,9 @@ impl Analyzer {
         Ok(())
     }
 
+    /// Writes the value of each array capacity in `type_name` that names a constant. REQ-CG-0049:
+    /// the capacity then is that value, so it takes the identity of the value with its spelling
+    /// and never keeps the identity of the name it was written with.
     pub(super) fn normalize_array_capacities(
         &self,
         type_name: &mut TypeName,
@@ -32,6 +35,8 @@ impl Analyzer {
                 )
             {
                 capacity.name = value.to_string();
+                capacity.resolved =
+                    TypeName::constant(&capacity.name, &capacity.name, capacity.span).resolved;
             }
             return Ok(());
         }

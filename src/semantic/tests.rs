@@ -236,3 +236,63 @@ fn the_rewriting_before_analysis_gives_every_node_an_identity_of_its_own() {
     assert!(nodes(&normalized) > nodes(&program), "the rewriting adds nodes to `main`");
     assert_eq!(normalized.node_identity_faults(), Vec::new());
 }
+
+/// REQ-CG-0049
+///
+/// A capacity that the analysis rewrites to the value of the constant it names
+/// is that value: the array is the type that writes the value as a literal.
+#[test]
+fn a_capacity_rewritten_to_the_value_of_a_constant_has_the_identity_of_the_value() {
+    use crate::ast::{DeclarationIdentity, HeldType, NodeIds, TypeName};
+    let span = crate::lexer::SourceSpan::new(0, 0);
+    let builtin = |name: &str, arguments| TypeName::builtin(name, arguments, None, span);
+    let mut analyzer = super::analyzer::Analyzer::default();
+    analyzer.constants.insert("SLOTS".to_owned(), builtin("Usize", Vec::new()));
+    analyzer.constant_initializers.insert(
+        "SLOTS".to_owned(),
+        Expr::Integer { value: "4".to_owned(), suffix: None, span, id: NodeIds::default().fresh() },
+    );
+    let named = DeclarationIdentity::Unknown { spelling: "SLOTS".to_owned() };
+    let capacity = TypeName::resolved(named, "SLOTS", Vec::new(), None, span);
+    let mut array = builtin("Array", vec![builtin("Int", Vec::new()), capacity]);
+    let literal = TypeName::constant("4", "4", span);
+    let written = builtin("Array", vec![builtin("Int", Vec::new()), literal]);
+
+    analyzer.normalize_array_capacities(&mut array).expect("the capacity names a constant");
+
+    assert_eq!(array.arguments[1].name, "4");
+    assert_eq!(array, written);
+    assert_eq!(HeldType::of(&array), HeldType::of(&written));
+}
+
+/// The owners that the analysis declares in the body of the last verb of `program`.
+fn owners_made_by_the_analysis(program: &crate::ast::Program) -> usize {
+    let Some(TopLevelDecl::Verb(verb)) = program.declarations.last() else {
+        panic!("the last declaration is a verb");
+    };
+    let made = |statement: &&Stmt| {
+        matches!(statement, Stmt::OwnerDecl { origin: crate::ast::BindingOrigin::Analysis, .. })
+    };
+    verb.body.statements.iter().filter(made).count()
+}
+
+/// REQ-CG-0053
+///
+/// The program that comes back with the records is the one the analysis
+/// judged: it holds the nodes that the rewrites of the analysis added, which
+/// the program given to the analysis does not have.
+#[test]
+fn the_analysis_returns_the_program_it_judged_after_its_rewrites() {
+    let written = parse_source(
+        "verb parse() -> Result[Int, Int] { return Ok(1); } \
+         verb main() -> Result[Int, Int] { erg sum: Int = parse()? + parse()?; return Ok(sum); }",
+    );
+    let analysis = super::analyze_program(&written).expect("the program is accepted");
+
+    let mut resolved = written.clone();
+    crate::modules::DeclarationRegistry::resolve_standalone(&mut resolved);
+    assert_eq!(analysis.program, normalize_program(&resolved));
+    assert_eq!(owners_made_by_the_analysis(&resolved), 0);
+    assert_eq!(owners_made_by_the_analysis(&analysis.program), 2);
+    assert_eq!(super::analyze(&written), Ok(analysis.model));
+}

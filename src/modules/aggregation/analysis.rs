@@ -38,7 +38,9 @@ pub fn analyze_module_with_overlays(
         overlays,
         module_path,
     )?;
-    analyze_resolved(&program).map_err(|error| ModuleError::Semantic(Box::new(error)))
+    analyze_resolved(&program)
+        .map(|analysis| analysis.model)
+        .map_err(|error| ModuleError::Semantic(Box::new(error)))
 }
 
 pub fn analyze_module_with_overlays_for_target(
@@ -57,7 +59,9 @@ pub fn analyze_module_with_overlays_for_target(
     )?;
     let program = filter_program_for_target_checked(&program, target)
         .map_err(|error| ModuleError::Semantic(Box::new(error)))?;
-    analyze_resolved(&program).map_err(|error| ModuleError::Semantic(Box::new(error)))
+    analyze_resolved(&program)
+        .map(|analysis| analysis.model)
+        .map_err(|error| ModuleError::Semantic(Box::new(error)))
 }
 
 pub fn analyze_with_imports(
@@ -67,7 +71,9 @@ pub fn analyze_with_imports(
     let plan = build_compilation_plan(program, resolver)?;
     analyze_imported_units(&plan, resolver, &HashMap::new())?;
     let expanded = plan.caller().clone();
-    analyze_resolved(&expanded).map_err(|error| ModuleError::Semantic(Box::new(error)))
+    analyze_resolved(&expanded)
+        .map(|analysis| analysis.model)
+        .map_err(|error| ModuleError::Semantic(Box::new(error)))
 }
 
 pub fn analyze_with_imports_for_target(
@@ -80,7 +86,9 @@ pub fn analyze_with_imports_for_target(
     let expanded = plan.caller().clone();
     let filtered = filter_program_for_target_checked(&expanded, target)
         .map_err(|error| ModuleError::Semantic(Box::new(error)))?;
-    analyze_resolved(&filtered).map_err(|error| ModuleError::Semantic(Box::new(error)))
+    analyze_resolved(&filtered)
+        .map(|analysis| analysis.model)
+        .map_err(|error| ModuleError::Semantic(Box::new(error)))
 }
 
 pub fn analyze_with_imports_with_overlays_for_target(
@@ -94,7 +102,9 @@ pub fn analyze_with_imports_with_overlays_for_target(
     let expanded = plan.caller().clone();
     let filtered = filter_program_for_target_checked(&expanded, target)
         .map_err(|error| ModuleError::Semantic(Box::new(error)))?;
-    analyze_resolved(&filtered).map_err(|error| ModuleError::Semantic(Box::new(error)))
+    analyze_resolved(&filtered)
+        .map(|analysis| analysis.model)
+        .map_err(|error| ModuleError::Semantic(Box::new(error)))
 }
 
 fn analyze_imported_units(

@@ -17,6 +17,7 @@ mod dynamic;
 mod enums;
 mod errors;
 mod evaluation_steps;
+mod expression_types;
 mod facts;
 mod fix_suggestions;
 mod generated_locals;
@@ -54,8 +55,8 @@ mod volatile;
 mod written_names;
 mod zeroed_elements;
 
-pub use analyzer::analyze;
 pub(crate) use analyzer::validate_bounded_recursion;
+pub use analyzer::{Analysis, analyze, analyze_program};
 pub(crate) use analyzer::{analyze_accepted, analyze_decided, analyze_resolved};
 pub(crate) use analyzer::{
     validate_stack_limit_dynamic_dispatch, validate_stack_limit_native_claims,
@@ -75,6 +76,9 @@ pub use errors::{
     RealtimeError, RoleMethodError, ScalarViewTypeError, SemanticError, SemanticErrorKind,
     UnhandledCarrier, UnhandledValue, UnusedBinding, ValueFieldMove, ZeroedElementsError,
     ZeroedPart,
+};
+pub use expression_types::{
+    Agreement, BodyTypes, NodeYield, ProgramTypes, TypeFault, TypeFaultKind,
 };
 pub use facts::{
     BindingFact, DeclarationFact, FactsUnavailable, IndexedTypeFact, PackFact, PackFieldFact,

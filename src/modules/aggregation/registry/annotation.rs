@@ -127,10 +127,12 @@ impl DeclarationRegistry {
                 }
             }
             Stmt::Loop(block) | Stmt::Block(block) => self.annotate_block(scope, block),
-            Stmt::ForRange { start, end, body, .. } => {
+            Stmt::ForRange { binding, start, end, body, .. } => {
+                self.annotate_for_binding(scope, binding);
                 self.annotate_for_range(scope, start, end, body)
             }
-            Stmt::ForArray { collection, body, .. } => {
+            Stmt::ForArray { binding, collection, body, .. } => {
+                self.annotate_for_binding(scope, binding);
                 self.annotate_for_array(scope, collection, body)
             }
             Stmt::Drop { .. } | Stmt::Break { .. } | Stmt::Continue { .. } => {}
@@ -149,6 +151,24 @@ impl DeclarationRegistry {
         if let Some(branch) = else_branch {
             self.annotate_if_branch(scope, branch);
         }
+    }
+
+    /// REQ-CG-0049: the type that a loop binding declares names its declaration, as the declared
+    /// type of an owner does. The spelling `ty` says which type it is, since it may have been
+    /// rewritten after the parser read it; the type the parser carried gives the source spans.
+    fn annotate_for_binding(&self, scope: Scope<'_>, binding: &mut crate::ast::ForBinding) {
+        if binding.written_type.as_ref().is_some_and(|written| written.resolved.is_some()) {
+            return;
+        }
+        let Some(spelling) = &binding.ty else { return };
+        let Some(mut type_name) = crate::ast::parse_type_name_key(spelling, binding.span) else {
+            return;
+        };
+        if let Some(carried) = &binding.written_type {
+            crate::ast::copy_source_spans(carried, &mut type_name);
+        }
+        self.resolve_scoped_type_name(scope, &mut type_name);
+        binding.written_type = Some(type_name);
     }
 
     fn annotate_for_range(

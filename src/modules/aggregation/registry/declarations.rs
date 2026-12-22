@@ -1,8 +1,6 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, RwLock};
 
-use super::resolution;
-
 use crate::ast::{DeclarationId, DeclarationIdentity, DeclarationPath, Program, TopLevelDecl};
 
 use super::super::plan::ModuleCompilationPlan;
@@ -148,6 +146,10 @@ impl DeclarationRegistry {
         resolved
     }
 
+    /// What `spelling` names in `module_path`: the declaration that the module declares, imports
+    /// or holds a copy of. REQ-CG-0049: a name that no declaration takes is builtin when the one
+    /// list of the builtin names has it, so a type that the compiler makes by that name is the
+    /// type a program names by writing it; every other name is unknown.
     fn resolve_uncached(&self, module_path: &str, spelling: &str) -> Option<DeclarationIdentity> {
         let (prefix, short_name) =
             spelling.rsplit_once("::").map_or((None, spelling), |(p, n)| (Some(p), n));
@@ -168,7 +170,7 @@ impl DeclarationRegistry {
         }
         if qualified.is_empty()
             && prefix.is_none()
-            && !resolution::names_a_language_type(short_name)
+            && !crate::ast::language_declares_type(short_name)
             && let Some(provider) =
                 self.copies.get(&(module_path.to_owned(), short_name.to_owned()))
         {
@@ -186,7 +188,7 @@ impl DeclarationRegistry {
             {
                 Some(first.clone())
             }
-            [] if resolution::is_builtin_name(spelling) => {
+            [] if crate::ast::names_builtin_type(spelling) => {
                 Some(DeclarationIdentity::Builtin { name: spelling.to_owned() })
             }
             [] => Some(DeclarationIdentity::Unknown { spelling: spelling.to_owned() }),

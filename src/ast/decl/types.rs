@@ -143,6 +143,14 @@ impl TypeName {
         Self { name: spelling.into(), arguments, reference_role, span, resolved: Some(identity) }
     }
 
+    /// The type `name` of the language, applied to `arguments`.
+    /// REQ-CG-0049: only a name that [`names_builtin_type`] has names a builtin
+    /// type. In a build with debug assertions, making a builtin type of any
+    /// other name stops the compiler: the caller holds a declared type, a type
+    /// parameter or a name that no declaration has, and says so with
+    /// [`TypeName::resolved`] or [`TypeName::unresolved`].
+    ///
+    /// [`names_builtin_type`]: crate::ast::names_builtin_type
     pub fn builtin(
         name: impl Into<String>,
         arguments: Vec<TypeName>,
@@ -150,6 +158,11 @@ impl TypeName {
         span: SourceSpan,
     ) -> Self {
         let name = name.into();
+        debug_assert!(
+            crate::ast::names_builtin_type(&name),
+            "REQ-CG-0049 does not hold: a builtin type is made of `{name}`, and the language \
+             declares no type of that name"
+        );
         Self::resolved(
             DeclarationIdentity::Builtin { name: name.clone() },
             name,
@@ -364,11 +377,13 @@ impl TypeName {
 
 #[cfg(test)]
 mod tests {
-    use super::{Role, TypeIdentity, TypeName};
+    use super::{DeclarationIdentity, Role, TypeIdentity, TypeName};
     use crate::lexer::SourceSpan;
 
     fn type_name(name: &str, arguments: Vec<TypeName>, span: usize) -> TypeName {
-        TypeName::builtin(name, arguments, None, SourceSpan::new(span, span + name.len()))
+        let identity = DeclarationIdentity::Builtin { name: name.to_owned() };
+        let span = SourceSpan::new(span, span + name.len());
+        TypeName::resolved(identity, name, arguments, None, span)
     }
 
     #[test]
@@ -444,6 +459,14 @@ pub struct ReturnType {
     pub access: ReturnAccess,
     pub ty: TypeName,
     pub span: SourceSpan,
+}
+
+/// REQ-OWN-0106: whether an action whose signature declares the result type `result` returns a
+/// value. A signature that declares no result, or `Void`, returns nothing; with any other type
+/// the action hands a value of that type to its caller. The parser, the analysis and the
+/// lowering of a body all ask here, so the answer is the same for every type.
+pub(crate) fn returns_value(result: Option<&TypeName>) -> bool {
+    result.is_some_and(|result| result.name != "Void")
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

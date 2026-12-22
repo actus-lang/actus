@@ -52,6 +52,10 @@ pub enum UninternedType {
     /// The name, of the type or of one of its arguments, was not resolved to a
     /// declaration.
     Unresolved { name: String, span: SourceSpan },
+    /// The name, of the type or of one of its arguments, names no declaration:
+    /// it was looked for and no declaration in scope has it, or it was made
+    /// builtin and the language declares no type of that name.
+    NamesNoDeclaration { name: String, span: SourceSpan },
     /// `erg` or `dat` is written before the type or one of its arguments: a
     /// slot owns, observes or is lent a value and never acts or hands over.
     RoleOfAnAction { role: Role, span: SourceSpan },
@@ -124,8 +128,10 @@ impl TypeId {
 
 impl HeldType {
     /// REQ-CG-0049: the type that `written` names and how it is held. Every
-    /// name in it must be resolved to a declaration; the path, the spelling and
-    /// the spans of `written` do not take part.
+    /// name in it must be resolved to a declaration, at any depth: a name that
+    /// was never looked for, a name that no declaration has and a builtin of
+    /// a name that the language declares no type for are all refused. The
+    /// path, the spelling and the spans of `written` do not take part.
     pub fn of(written: &TypeName) -> Result<Self, UninternedType> {
         let holding = match &written.reference_role {
             None => Holding::Owned,
@@ -144,6 +150,12 @@ impl HeldType {
                 span: written.span,
             });
         };
+        if !declaration.identity().names_a_declaration() {
+            return Err(UninternedType::NamesNoDeclaration {
+                name: declared_name(declaration).to_owned(),
+                span: written.span,
+            });
+        }
         let arguments = written.arguments.iter().map(Self::of).collect::<Result<Vec<_>, _>>()?;
         Ok(Self { ty: TypeId::intern(declaration, &arguments), holding })
     }

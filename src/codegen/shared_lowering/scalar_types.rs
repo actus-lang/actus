@@ -12,28 +12,31 @@ pub(super) fn parse_integer(value: &str) -> Option<u64> {
 }
 
 pub(super) fn scalar_integer_type(type_name: &TypeName) -> Option<(bool, u8)> {
-    match crate::ast::primitive_type(&type_name.name) {
+    scalar_integer_type_name(&type_name.name)
+}
+
+fn scalar_integer_type_name(name: &str) -> Option<(bool, u8)> {
+    match crate::ast::primitive_type(name) {
         Some(crate::ast::PrimitiveType::Integer { signed, width }) if width <= 64 => {
             Some((signed, width))
         }
-        _ if type_name.name == "Int" => Some((true, 32)),
+        _ if name == "Int" => Some((true, 32)),
         _ => None,
     }
 }
 
 pub(super) fn scalar_backend_type(type_name: &TypeName) -> Option<super::super::BackendValueType> {
-    if let Some(crate::ast::PrimitiveType::Float { width }) =
-        crate::ast::primitive_type(&type_name.name)
-    {
-        return Some(super::super::BackendValueType::Float { width });
-    }
-    let (signed, width) = scalar_integer_type(type_name)?;
-    Some(super::super::BackendValueType::Integer { signed, width })
+    scalar_backend_type_name(&type_name.name)
 }
 
+/// How the back end holds a value of the integer or float type of the language that `name`
+/// spells; `None` for every other name. The name alone decides, so no type is made of it.
 pub(super) fn scalar_backend_type_name(name: &str) -> Option<super::super::BackendValueType> {
-    let type_name = TypeName::builtin(name, Vec::new(), None, crate::lexer::SourceSpan::new(0, 0));
-    scalar_backend_type(&type_name)
+    if let Some(crate::ast::PrimitiveType::Float { width }) = crate::ast::primitive_type(name) {
+        return Some(super::super::BackendValueType::Float { width });
+    }
+    let (signed, width) = scalar_integer_type_name(name)?;
+    Some(super::super::BackendValueType::Integer { signed, width })
 }
 
 pub(super) fn backend_value_type(

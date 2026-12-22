@@ -49,8 +49,13 @@ pub(super) fn identifier(name: &str, span: SourceSpan, ids: &mut NodeIds) -> Exp
     Expr::Identifier { name: name.to_owned(), span, id: ids.fresh() }
 }
 
+/// REQ-CG-0049: the builtin type `name` that a generated verb names. It is a name of the one list
+/// of the builtin names, so it is the type a program names by writing `name`.
 pub(super) fn type_name(name: &str, span: SourceSpan) -> TypeName {
-    assert!(is_builtin(name), "internal compiler error: generated type `{name}` is not builtin");
+    assert!(
+        crate::ast::names_builtin_type(name),
+        "internal compiler error: generated type `{name}` is not builtin"
+    );
     TypeName::builtin(name, Vec::new(), None, span)
 }
 
@@ -80,30 +85,6 @@ pub(super) fn result_type_with_value(value: &TypeName, span: SourceSpan) -> Type
         vec![value.clone(), type_name("SerializationError", span)],
         None,
         span,
-    )
-}
-
-fn is_builtin(name: &str) -> bool {
-    matches!(
-        name,
-        "Result"
-            | "Option"
-            | "Box"
-            | "Array"
-            | "Buffer"
-            | "Int"
-            | "Bool"
-            | "String"
-            | "Usize"
-            | "SerializationError"
-            | "u8"
-            | "u16"
-            | "u32"
-            | "u64"
-            | "i8"
-            | "i16"
-            | "i32"
-            | "i64"
     )
 }
 

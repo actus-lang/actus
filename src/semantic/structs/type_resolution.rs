@@ -3,14 +3,21 @@ use crate::ast::{Expr, TypeName};
 use super::super::analyzer::Analyzer;
 
 impl Analyzer {
+    /// The type of `expression`, with the identity of what its name names.
+    /// REQ-CG-0049: a literal has the builtin type that its form names. Parentheses are not a
+    /// literal: they have the type of what they hold, with the identity it has there.
     pub(crate) fn resolved_type_name(&self, expression: &Expr) -> Option<TypeName> {
         if let Some(tail) = self.branch_tail(expression) {
             return tail.resolved.clone();
         }
-        if let Some(name) = self.literal_type_name(expression) {
+        let literal = match expression {
+            Expr::Grouping { .. } => None,
+            literal => self.literal_type_name(literal),
+        };
+        if let Some(name) = literal {
             Some(TypeName::builtin(name, Vec::new(), None, literal_span(expression)))
         } else if let Expr::Call { callee, resolved_type: Some(type_name), .. } = expression
-            && is_type_constructor_callee(callee)
+            && crate::ast::is_type_constructor_callee(callee)
         {
             Some(type_name.clone())
         } else if let Some(type_name) = self.inferred_call_type(expression) {
@@ -85,11 +92,6 @@ impl Analyzer {
             _ => None,
         }
     }
-}
-
-fn is_type_constructor_callee(callee: &str) -> bool {
-    let Some((name, _)) = callee.split_once('[') else { return false };
-    matches!(name, "Array" | "Arena" | "Buffer" | "Box" | "Map" | "Option" | "Result")
 }
 
 fn literal_span(expression: &Expr) -> crate::lexer::SourceSpan {

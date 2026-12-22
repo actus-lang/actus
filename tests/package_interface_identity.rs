@@ -157,6 +157,36 @@ fn the_receiver_of_a_role_declaration_is_written_self() {
     );
 }
 
+/// A builtin type has its builtin identity where an open verb writes it, so
+/// the interface names it and a publication of the package is not refused.
+/// `f64` and the other names below were unknown where a program wrote them
+/// and the interface was refused: "the type `f64` resolves to no declaration".
+///
+/// REQ-CG-0049, REQ-PKG-0048
+#[test]
+fn a_builtin_type_that_an_open_verb_writes_is_named_by_its_builtin_identity() {
+    let wire = "open verb half(erg value: f64, erg ratio: f32, erg bits: u7) -> f64 { return value; }\n\
+        open verb fail(abs error: SerializationError) -> Int { return 0; }\n";
+    let interface = greeting(wire).interface("greeting").unwrap_or_else(|error| panic!("{error}"));
+    let expected = "actus-interface 2\n\
+        verb wire::fail(abs error: builtin::SerializationError) -> builtin::Int\n\
+        verb wire::half(erg value: builtin::f64, erg ratio: builtin::f32, erg bits: builtin::u7) -> builtin::f64\n";
+    assert_eq!(interface.text(), expected);
+}
+
+/// A name that is no builtin type and that no declaration has still has no
+/// identity, so the interface is not read.
+///
+/// REQ-CG-0049, REQ-PKG-0048
+#[test]
+fn a_type_that_no_declaration_has_is_not_named_by_an_interface() {
+    let wire = "open role Scale {\n    verb scale(abs self: Self, erg by: Float) -> Int;\n}\n";
+    let error = greeting(wire).interface("greeting").expect_err("`Float` names nothing");
+    let message = error.to_string();
+    assert_eq!(error.gate(), "interface");
+    assert!(message.contains("the type `Float` resolves to no declaration"), "{message}");
+}
+
 /// REQ-EFF-0001, REQ-EFF-0003
 #[test]
 fn the_effect_set_read_without_a_plan_is_the_effect_set_of_the_interface() {

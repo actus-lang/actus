@@ -7,6 +7,18 @@ pub fn builtin_enum_definitions() -> Vec<EnumDef> {
     vec![option_definition(), result_definition(), serialization_error_definition()]
 }
 
+/// Whether `name` is an enum that the language declares itself (`Option`,
+/// `Result`, `SerializationError`), so a program does not declare it.
+pub(crate) fn is_builtin_enum_name(name: &str) -> bool {
+    static NAMES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    NAMES
+        .get_or_init(|| {
+            builtin_enum_definitions().into_iter().map(|definition| definition.name).collect()
+        })
+        .iter()
+        .any(|builtin| builtin == name)
+}
+
 fn serialization_error_definition() -> EnumDef {
     EnumDef {
         is_open: false,

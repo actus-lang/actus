@@ -354,12 +354,205 @@ The source does not change: `Option[abs Page]` stays the spelling of an
 `Option` whose payload observes a `Page`. This closes the open question of
 `Option[abs T]` below.
 
+## M1: the type of every node
+
+Today the analysis works out the type of an expression each time a rule asks
+for it, in three forms that disagree (a builtin kind, a spelling, a written
+type), and the answer depends on when it is asked: on the scopes that are open
+and on the type that happens to be expected at that moment. Code generation
+then works the types out again. Step M1 replaces this with one record per
+node, made once.
+
+**What a node hands over.** An action takes participants and hands a value
+to the place it stands in: an argument slot, a binding, a field, an operand.
+What the place receives is one of three things: a value of a type, held in
+some way; nothing, when the action has no result or no place receives it; or
+no control at all, when every path leaves. A record says which.
+
+- [REQ-CG-0050] Every expression and every place of a verb, of a method of a
+  `perform` and of a constant that the analysis accepts has exactly one record
+  under its owner and its identity (REQ-CG-0048): the type of the value it
+  hands to the place it stands in and how that value is held (REQ-CG-0049),
+  that it hands over nothing, or that control leaves. The record is made when
+  the analysis finishes the node and never changes; every later question about
+  the node is answered from it, and no rule works the type out again. A method
+  of a `perform` that the program takes from another module is judged with
+  that module: the analysis of this program makes no record for its nodes.
+- [REQ-CG-0051] A node hands over nothing when its action has no result, or
+  when it is an `if` or a `case` whose value no place receives. Control leaves
+  a node when it leaves on every path through it.
+- [REQ-CG-0052] A value that an action makes is owned. A value taken out of a
+  slot is held the way the slot holds it. The name of a participant is recorded
+  with the type of the participant; the role belongs to the participant and is
+  recorded on the node that introduces it: the statement that declares an
+  owner, a pattern binding or a `for` binding. A scalar is a value (ADR-0126)
+  and is owned.
+- [REQ-CG-0053] The analysis returns the records together with the program
+  whose nodes they name, the one it analysed after its rewrites, so a later
+  phase reads the two together. Records kept for an owner that this program
+  does not have, or for an owner with another number of nodes, are records of
+  another program and are a fault.
+- [REQ-CG-0054] The records agree with the forms of the nodes. A node whose
+  value an action takes does not hand over nothing: an operand, an argument, a
+  field value, a condition, a guard, a subject, an initializer, an assigned
+  value, a bound of a range, the collection of a `for`, the index of a place,
+  and the value of a `return` in a verb that returns a value (REQ-OWN-0106).
+  In a verb that returns nothing a `return` hands the caller nothing, so the
+  `if` or the `case` that it names only leaves through its arms. A view hands
+  over the value it observes, so it has the record of the expression inside
+  it: that the place only observes the value is the role of the place and is
+  not said twice. A cast makes a value: unless control leaves inside it, it
+  hands over an owned value of the type it names. A comparison and a `!` make
+  an owned `Bool`. An `if` or a `case` that hands over a value is one
+  participant for the place that receives it: each arm that stays hands that
+  value to the place, so it has the type of the conditional and is held the
+  same way. An arm that leaves hands the place nothing and is not compared. A
+  program is judged without its parentheses (REQ-PARSE-0006), so they have no
+  record.
+
+The default value of a pack field is not analysed today and has no record;
+REQ-CG-0050 is extended to packs when GitHub issue #218 is done.
+
+A builtin of a name that the list of builtin types does not have names no
+declaration (REQ-CG-0049), like a name that no declaration has: no type is
+interned from it, a record that holds one is a fault, and a package interface
+does not name it. The analysis and the lowering make a builtin type only of a
+name of that list, and the compiler checks it: the constructor of a builtin
+type (`TypeName::builtin`) asserts in builds with debug assertions that the
+name is one of the list, so every test program of the repository checks the
+rule wherever a builtin type is made. Two places make the type of a value
+from the name of its type: the value of an operator in an argument of a
+generic call, and the copy of a value. There a name of the list is the builtin type
+of that name, and any other name is the type of the operand, with the identity
+the operand gives it: a number of a `Numeric` type parameter is a value of the
+parameter, and an operator over a participant of a declared type is reported
+with that type.
+Where a type is read back from a spelling and nothing has resolved one of its
+names, the name is builtin by the same list.
+
+Decided with the owner on 2026-12-21, as part of this step:
+
+- One list names the builtin types, and a written name resolves by it.
+  Before, `f32`, `f64`, `Void`, `Region`, `Map`, the volatile addresses,
+  `SerializationError` and the integers of a width other than 8, 16, 32 and 64
+  were builtin where the compiler made the type and unknown where a program
+  wrote it. A package interface with such a type was refused for that reason
+  alone and is now accepted.
+- Two things follow from the one list and are accepted. A drop contract for
+  a type of the language is `E1169` by any of its names (REQ-CLEAN-0094). A
+  diagnostic prints `builtin::<name>` for every name of the list.
+- `size_of` and `align_of` have the type `u64`, which is the type the analysis
+  records for them. The kind `Int` that one of the three old forms of the type
+  gives them is removed together with those forms.
+
+Decided with the owner on 2026-12-22, as part of this step:
+
+- A region whose element has no fixed size stays rejected (`E1088`) where it
+  is written in a generic declaration and in a type argument (REQ-TYPE-0048 in
+  ADR-0074).
+- The constructor of a builtin type refuses a name that the one list does not
+  have, in builds with debug assertions (REQ-CG-0049).
+
 ## Programs that change
 
-None by intent. Each step is a refactoring with a parity gate. Where the
-parity gate finds a program that the old pipeline accepted and built wrong,
-or rejected only because of a rewrite artifact, the difference is a bug fix
-of its own, shown to the owner with the program before it lands.
+No step changes a program by intent. Each step is a refactoring with a parity
+gate. Where a step finds a program that the old pipeline accepted and built
+wrong, or rejected for a reason that was an artifact, the difference is a fix
+of its own. The owner sees the program before it lands, and the program is
+listed here.
+
+### Step M1
+
+"Before" is release 0.8.0.
+
+**Accepted now, refused before.**
+
+- A package interface that names a type of the language by any of its names.
+  `open verb half(erg value: f64, erg ratio: f32, erg bits: u7) -> f64 { return value; }`
+  was refused: "the type `f64` resolves to no declaration". The interface now
+  reads
+  `verb wire::half(erg value: builtin::f64, erg ratio: builtin::f32, erg bits: builtin::u7) -> builtin::f64`.
+  The name a program writes is the type the compiler makes (REQ-CG-0049).
+
+**Builds now, failed to build before.**
+
+- A role performed for `u7` or `f64` and used through a generic verb of
+  another module. One module has
+  `open role Sized { verb size(abs self: Self) -> Int; }` and
+  `open verb measure[T: Sized](abs value: T) -> Int { return size(self: abs value); }`.
+  The other has
+  `perform Sized for u7 { verb size(abs self: u7) -> Int { return 7; } }` and
+  calls `measure(value: v)` with `erg v = 5u7;`. The check passed before and
+  after. The build stopped with an internal error ("performed method has no
+  static symbol") and now gives a program that prints `7`.
+
+**Rejected now, accepted before.**
+
+- A drop contract for a type of the language.
+  `perform Drop for Map { verb drop(ins self: Map) { } }` is `E1169`, and so
+  is the contract for `SerializationError`, `Region[u8]`, `VolatileAddress[R]`
+  and `VolatileWriteAddress`, with its target or without. The language says
+  how a value of its own type ends (REQ-CLEAN-0094). A contract would be a
+  second last action of the same owner. The rule held for `Buffer` and
+  `Option` already; it now holds for every name of the list.
+- A region whose element has no fixed size, written in a generic declaration
+  or in a type argument (decided with the owner on 2026-12-22).
+  `verb g[T](abs r: Region[Map], abs t: T) -> Int { return 0; }`,
+  `g[Region[Map]](n: 0)` for `verb g[T](abs n: Int) -> Int`,
+  `struct G[T] { r: Region[Map], t: T, }` and
+  `enum H[T] { K(Region[Map]), L(T), }` are
+  ``E1088: type `Map` has no fixed size, which `Region` and `size_of` need``,
+  and so are `Void`, `SerializationError`, `VolatileAddress[V]`,
+  `VolatileWriteAddress[V]` and another region as the element. A region is a
+  window onto elements of one size (REQ-TYPE-0048 in ADR-0074), and no action
+  can hand over a participant of `Region[Map]`. The same type in a plain
+  parameter was `E1088` in release 0.8.0 already; in these four places the
+  check passed.
+
+**Rejected before and after, with another diagnostic.**
+
+- A diagnostic that prints the identity of a type prints `builtin::<name>`
+  for every name of the list. `meta repr(C) struct P { x: u7, }` gave
+  ``E1134 ... unsupported C ABI type `unknown::u7` `` and now gives
+  `` `builtin::u7` ``. The same holds for `Map`, `Void`, `Region[u8]` and
+  `SerializationError`.
+- An operator in an argument of a generic call, over a participant whose type
+  is written with type arguments. With
+  `verb id[X](dat x: X) -> X { return x; }`,
+  `erg s = Array[Int, 2](); erg t = Array[Int, 2](); erg r = id(x: dat s + t);`
+  was ``E1023 unknown type `Array[Int,2]` `` at the call and is
+  ``E1025 type mismatch for `operands` in `addition operator`: expected `integer`, found `Array[Int,2]` ``
+  at the operand. The same holds for `Option[Int]` and for a declared type
+  such as `H[Int]`. With a unary operator, `id(x: -s)` was `E1023` and is
+  ``E1010 invalid dat argument `operator expression` ``. An operator is an
+  action on numbers and `s` is a participant of another type, so the fault is
+  at the operator. The type exists; the old message said it did not. A
+  declared type without type arguments was reported this way already.
+- A type of the language that is not well formed, where a fixed size is
+  needed. `size_of[Map[Int, Int]]()` and `Region[Map[Int, Int]]` were
+  ``E1053 wrong number of type arguments for `Map`: expected 0, found 2`` and
+  are ``E1088 type `Map[Int,Int]` has no fixed size, which `Region` and `size_of` need``.
+  The same holds for `Region` without its element, for `VolatileWriteAddress`
+  without its target, for `SerializationError[Int]` and `f64[Int]`, and for
+  `VolatileAddress[R]` where `R` is not `meta volatile` (it was `E1134`). The
+  size of a type of the language was asked before its form already, for
+  `Option`, `Buffer[8]` and `String[Int]`; it now is for every name of the
+  list.
+- A region of `Map`, `Void`, `SerializationError`, a volatile address or
+  another region, in a program that has a second fault later in the same
+  verb. The size is asked where the type is written, so `E1088` is the fault
+  reported. `verb f(abs r: Region[u32]) -> Int { erg q: Region[Map] = r; return 0; }`
+  was ``E1027 type mismatch for `q`: expected `Region[Map]`, found `Region[u32]` ``
+  and is ``E1088 type `Map` has no fixed size, which `Region` and `size_of` need``
+  at `Map`. The same holds for a result (`-> Region[Map] { return r; }` was
+  `E1026`), a struct literal (`Row[Region[Map]] { v: r, }` was `E1033`), a
+  written type argument (`id[Region[Map]](x: abs n)` was `E1025`) and a
+  constructor (`erg o = Option[Region[Map]].None;` was `E1120`).
+  `verb f() -> Option[Region[Map]] { return Option.None; }` was `E1053` for
+  the `Option.None` and is `E1088` for the result, which is written first.
+- `erg m = id(x: dat Map[Int, Int]());` was
+  ``E1052 type parameter `X` of `id` cannot be inferred`` and is
+  ``E1053 wrong number of type arguments for `Map`: expected 0, found 2``.
 
 ## What changes besides code
 

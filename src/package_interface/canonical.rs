@@ -163,7 +163,7 @@ impl TypeNames<'_> {
     /// when it has one: `abs builtin::Buffer`.
     ///
     /// REQ-PKG-0048
-    fn type_text(&self, ty: &TypeName) -> Result<String, Unresolved> {
+    pub(super) fn type_text(&self, ty: &TypeName) -> Result<String, Unresolved> {
         let canonical = self.canonical_type(ty)?;
         Ok(match &ty.reference_role {
             Some(role) => format!("{} {canonical}", role_text(role)),
@@ -175,19 +175,20 @@ impl TypeNames<'_> {
     /// and of each type argument, in order. A generic parameter is written by
     /// its declared name and a constant argument by its value. A type without
     /// an identity has no canonical form, and the interface is not read.
+    /// REQ-CG-0049: a name that no declaration has gives a type no identity,
+    /// and neither does a builtin of a name that the language declares no
+    /// type for.
     ///
     /// REQ-PKG-0048
     fn canonical_type(&self, ty: &TypeName) -> Result<String, Unresolved> {
+        let declared = ty.resolved.filter(|identity| identity.identity().names_a_declaration());
         // `Self` in a role declaration is the receiver of whatever type performs the role
         // (ADR-0014); it names no declaration and is written as it is.
-        let declared = ty.resolved.is_some_and(|identity| {
-            !matches!(identity.identity(), DeclarationIdentity::Unknown { .. })
-        });
-        if ty.name == "Self" && ty.arguments.is_empty() && !declared {
+        if ty.name == "Self" && ty.arguments.is_empty() && declared.is_none() {
             return Ok("Self".to_owned());
         }
         let unresolved = || format!("the type `{ty}` resolves to no declaration");
-        let identity = ty.resolved.ok_or_else(unresolved)?;
+        let identity = declared.ok_or_else(unresolved)?;
         let name = match identity.identity() {
             DeclarationIdentity::Declaration(path) => self.declaration_path_text(path)?,
             DeclarationIdentity::Builtin { name } => format!("builtin::{name}"),

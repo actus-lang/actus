@@ -46,15 +46,8 @@ impl Analyzer {
         let Some(type_name) = super::super::calls::parse_type_name_key(&type_name, span) else {
             return;
         };
-        if is_inferred_builtin_type(&type_name.name) {
-            let arguments =
-                type_name.arguments.into_iter().map(mark_inferred_builtin_types).collect();
-            let mut type_name = TypeName::builtin(
-                type_name.name,
-                arguments,
-                type_name.reference_role,
-                type_name.span,
-            );
+        if crate::ast::names_builtin_type(&type_name.name) {
+            let mut type_name = builtin_by_name(type_name);
             self.normalize_array_capacities(&mut type_name).ok();
             self.binding_type_names.insert(binding_index, type_name);
             return;
@@ -63,22 +56,11 @@ impl Analyzer {
     }
 }
 
-fn is_inferred_builtin_type(name: &str) -> bool {
-    crate::ast::lookup_builtin_type(name).is_some()
-        || crate::ast::primitive_type(name).is_some()
-        || matches!(name, "Option" | "Result" | "Arena")
-}
-
-fn mark_inferred_builtin_types(mut type_name: TypeName) -> TypeName {
-    let arguments = type_name.arguments.into_iter().map(mark_inferred_builtin_types).collect();
-    if is_inferred_builtin_type(&type_name.name) {
-        return TypeName::builtin(
-            type_name.name,
-            arguments,
-            type_name.reference_role,
-            type_name.span,
-        );
-    }
-    type_name.arguments = arguments;
-    type_name
+/// `type_name`, a type that the analysis spelled and that was read back from the spelling, with
+/// what the names of the language in it name.
+/// REQ-CG-0049: each name of it, at every depth, is the builtin type
+/// of that name when the one list of the builtin names has it ([`TypeName::or_builtin_by_name`]).
+fn builtin_by_name(mut type_name: TypeName) -> TypeName {
+    type_name.arguments = type_name.arguments.into_iter().map(builtin_by_name).collect();
+    type_name.or_builtin_by_name()
 }

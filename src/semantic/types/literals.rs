@@ -31,7 +31,6 @@ impl Analyzer {
         let Expr::Integer { value, suffix: Some(suffix), span, .. } = literal else {
             return Ok(());
         };
-        let expected = TypeName::builtin(suffix, Vec::new(), None, *span);
         if primitive_type(suffix).is_none() {
             return Err(SemanticError {
                 kind: SemanticErrorKind::NumericLiteralOutOfRange {
@@ -41,6 +40,7 @@ impl Analyzer {
                 span: *span,
             });
         }
+        let expected = TypeName::builtin(suffix, Vec::new(), None, *span);
         self.validate_expected_literal(literal, &expected)
     }
 

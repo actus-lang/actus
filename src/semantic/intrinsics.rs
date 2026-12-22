@@ -323,20 +323,40 @@ impl Analyzer {
             };
             return Err(SemanticError { kind, span: expression_span(&argument.expression) });
         }
-        // The copy has the type of its operand, including the type arguments
-        // of a generic `meta copy` declaration.
-        let head = type_name.as_deref().and_then(|name| name.split('[').next()).unwrap_or("");
+        let copied = self.copied_type(&argument.expression, type_name.as_deref(), array_type, span);
+        if let Some(copied) = copied {
+            self.inferred_expression_types.insert(self.expression_cache_key(span), copied);
+        }
+        Ok(true)
+    }
+
+    /// The type of the copy of `operand`, whose type is spelled `name` and is `array` when it is
+    /// an array of copy types: the type of the operand, including the type arguments of a generic
+    /// `meta copy` declaration.
+    /// REQ-CG-0049: a name of the one list is the builtin type of that name. A number of a
+    /// `Numeric` type parameter (REQ-COPY-0032) has the type that the operand has, the parameter,
+    /// also when an operator computes the operand. A name outside the list is never made a
+    /// builtin type.
+    fn copied_type(
+        &self,
+        operand: &Expr,
+        name: Option<&str>,
+        array: Option<TypeName>,
+        span: SourceSpan,
+    ) -> Option<TypeName> {
+        let head = name.and_then(|name| name.split('[').next()).unwrap_or("");
         let aggregate = self.struct_types.contains_key(head)
             || self.enum_types.contains_key(head)
             || self.pack_types.contains_key(head);
-        let result_type = (aggregate.then(|| self.resolved_type_name(&argument.expression)))
-            .flatten()
-            .or(array_type)
-            .or_else(|| type_name.map(|name| TypeName::builtin(name, Vec::new(), None, span)));
-        if let Some(result_type) = result_type {
-            self.inferred_expression_types.insert(self.expression_cache_key(span), result_type);
-        }
-        Ok(true)
+        let declared = aggregate.then(|| self.resolved_type_name(operand)).flatten();
+        declared.or(array).or_else(|| {
+            let name = name?;
+            if crate::ast::names_builtin_type(name) {
+                return Some(TypeName::builtin(name, Vec::new(), None, span));
+            }
+            let held = self.held_type(operand)?;
+            Some(TypeName { reference_role: None, span, ..held })
+        })
     }
 
     fn require_append_byte_type(

@@ -16,6 +16,8 @@ mod extract;
 mod model;
 mod render;
 mod step;
+#[cfg(test)]
+mod tests;
 
 pub use diff::{ChangeKind, InterfaceChange, change_step, compare_interfaces};
 pub use extract::{InterfaceError, package_effect_set, resolved_package_interface};

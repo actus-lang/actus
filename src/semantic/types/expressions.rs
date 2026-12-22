@@ -196,7 +196,7 @@ impl Analyzer {
     fn call_type_name(&self, expression: &Expr) -> Option<String> {
         let span = match expression {
             Expr::Call { callee, resolved_type: Some(type_name), .. }
-                if Self::is_type_constructor_callee(callee) =>
+                if crate::ast::is_type_constructor_callee(callee) =>
             {
                 let mut type_name = type_name.clone();
                 self.normalize_array_capacities(&mut type_name).ok();
@@ -210,11 +210,6 @@ impl Analyzer {
             .cloned()
             .or_else(|| self.called_type(expression))
             .map(|type_name| super::super::analyzer::canonical_type_name(&type_name))
-    }
-
-    fn is_type_constructor_callee(callee: &str) -> bool {
-        let Some((name, _)) = callee.split_once('[') else { return false };
-        matches!(name, "Array" | "Arena" | "Buffer" | "Box" | "Map" | "Option" | "Result")
     }
 
     pub(crate) fn literal_type_name(&self, expression: &Expr) -> Option<String> {
