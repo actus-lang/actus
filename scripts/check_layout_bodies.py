@@ -746,14 +746,22 @@ class Resolver:
     def __init__(self, crate):
         self.crate = crate
 
-    def lookup(self, module, name, depth=0):
+    def lookup(self, module, name, depth=0, final=False):
         scope = self.crate.modules.get(module)
         if depth > MAX_DEPTH:
             return Target("unresolved", (name,))
         if scope is None:
             return Target("external", (name,))
         if scope.defs.get(name):
-            return identity(scope.defs[name])
+            found = identity(scope.defs[name])
+            # A module and a `use` of the same name live in different
+            # namespaces. As the last segment of a path the name is the
+            # imported item when the import is not itself a module.
+            if final and found.kind == "module" and name in scope.uses:
+                imported = self.resolve(module, scope.uses[name], depth + 1)
+                if imported.kind == "item":
+                    return imported
+            return found
         if name in scope.uses:
             return self.resolve(module, scope.uses[name], depth + 1)
         return self.lookup_glob(scope, name, depth)
@@ -780,7 +788,7 @@ class Resolver:
             if step.kind != "module":
                 return Target("path", (), tuple(rest[k + 1:]), step)
             current = step.value
-        return self.lookup(current, rest[-1], depth + 1)
+        return self.lookup(current, rest[-1], depth + 1, final=True)
 
     def anchor(self, module, segments, depth):
         """Starting module and remaining segments, or the final target."""
@@ -1042,7 +1050,9 @@ def mod_candidates(decl, origins, old_decls):
 
 def widened(old_scope, new_scope, images):
     """Narrowest allowed scope when new_scope is wider than allowed, else None."""
-    if old_scope == "external" or (old_scope == "crate" and new_scope != "external"):
+    # The scope `()` is the crate root: an item or module private at the root
+    # has crate reach, so `pub(crate)` on its replacement is not wider.
+    if old_scope == "external" or (old_scope in ("crate", ()) and new_scope != "external"):
         return None
     if new_scope in ("external", "crate"):
         return format_scope(old_scope if new_scope == "external" else allowed(old_scope, images))
