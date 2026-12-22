@@ -200,12 +200,18 @@ impl DeclarationRegistry {
         }
     }
 
+    /// REQ-CG-0049: resolves the names in every index of `place`, also in the
+    /// index of a place that an element of it is taken from
+    /// (`a.rows[i as Usize].cells[j]`), so each type that an index names has
+    /// its identity.
     fn annotate_place(&self, scope: Scope<'_>, place: &mut crate::ast::Place) {
-        if let crate::ast::Place::Index { index, .. } = place {
-            self.annotate_expr(scope, index);
-        }
-        if let crate::ast::Place::Field { object, .. } = place {
-            self.annotate_place(scope, object);
+        match place {
+            crate::ast::Place::Binding { .. } => {}
+            crate::ast::Place::Field { object, .. } => self.annotate_place(scope, object),
+            crate::ast::Place::Index { target, index, .. } => {
+                self.annotate_place(scope, target);
+                self.annotate_expr(scope, index);
+            }
         }
     }
 
