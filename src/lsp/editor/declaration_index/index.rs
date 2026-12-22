@@ -91,7 +91,7 @@ impl DeclarationIndex {
         index
     }
 
-    fn add_entry(&mut self, raw: RawEntry, map: &crate::source_map::SourceMap) {
+    fn add_entry(&mut self, raw: RawEntry, map: &crate::session::SourceMap) {
         let DeclarationIdentity::Declaration(path) = raw.id.identity() else { return };
         let Some((file, start, source)) = map.file_containing(raw.span.start) else { return };
         let local = SourceSpan::new(raw.span.start - start, raw.span.end.saturating_sub(start));

@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use actus::documentation::{DocumentationSection, validate_public_documentation};
+use actus::conformance::{DocumentationSection, validate_public_documentation};
 use actus::lexer::scan;
 use actus::parser::parse;
 
@@ -128,7 +128,7 @@ fn rejects_contradictory_and_misrepresenting_contracts() {
     assert!(issues.iter().any(|issue| issue.code == "E1845"));
 }
 
-fn contract_issues(source: &str) -> Vec<actus::documentation::DocumentationIssue> {
+fn contract_issues(source: &str) -> Vec<actus::conformance::DocumentationIssue> {
     validate_public_documentation(&parse_source(source))
         .into_iter()
         .filter(|issue| issue.code == "E1841")
@@ -180,7 +180,7 @@ fn filler_words_do_not_satisfy_the_return_section() {
     assert!(issues.iter().any(|issue| issue.section == DocumentationSection::Returns));
 }
 
-fn ownership_issues(source: &str) -> Vec<actus::documentation::DocumentationIssue> {
+fn ownership_issues(source: &str) -> Vec<actus::conformance::DocumentationIssue> {
     contract_issues(source)
         .into_iter()
         .filter(|issue| issue.section == DocumentationSection::Ownership)

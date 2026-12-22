@@ -110,7 +110,7 @@ fn documentation_findings(
         Ok(program) => program,
         Err(error) => return frontend_findings(session.source_map(), path, source, &error),
     };
-    let diagnostics = crate::documentation::validate_public_documentation(&program)
+    let diagnostics = crate::conformance::validate_public_documentation(&program)
         .into_iter()
         // Phase 56 goal 5 redesigns the content contract: the keyword checks
         // E1841 (missing contract part) and E1842 (short or restating summary)

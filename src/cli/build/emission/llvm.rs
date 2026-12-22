@@ -7,7 +7,7 @@ pub(super) fn emit_object_llvm(
     plan: &ModuleCompilationPlan,
     symbol: &str,
     configuration: &CompilerConfiguration,
-    check_locations: Option<&crate::SharedSourceMap>,
+    check_locations: Option<&crate::session::SharedSourceMap>,
 ) -> Result<EmittedObject, BackendEmitError> {
     let units = super::shared::built_units(plan, configuration)?;
     let bindings = if plan.has_friend_scope() {

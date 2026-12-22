@@ -111,7 +111,7 @@ fn build_file_with_report(
 /// A resolved build program and the source map its spans point into.
 struct LoadedProgram<'a> {
     plan: &'a crate::modules::ModuleCompilationPlan,
-    source_map: &'a crate::SharedSourceMap,
+    source_map: &'a crate::session::SharedSourceMap,
 }
 
 fn validate_llvm_identity() -> bool {
@@ -186,7 +186,7 @@ pub(crate) fn emit_object(
     plan: &crate::modules::ModuleCompilationPlan,
     symbol: &str,
     configuration: &CompilerConfiguration,
-    check_locations: Option<&crate::SharedSourceMap>,
+    check_locations: Option<&crate::session::SharedSourceMap>,
 ) -> Result<EmittedObject, BackendEmitError> {
     match configuration.native_backend().backend() {
         crate::codegen::BackendKind::Cranelift => {
@@ -213,7 +213,7 @@ fn emit_object_cranelift(
     plan: &crate::modules::ModuleCompilationPlan,
     symbol: &str,
     configuration: &CompilerConfiguration,
-    check_locations: Option<&crate::SharedSourceMap>,
+    check_locations: Option<&crate::session::SharedSourceMap>,
 ) -> Result<EmittedObject, BackendEmitError> {
     let units = super::shared::built_units(plan, configuration)?;
     let bindings =
@@ -226,7 +226,7 @@ fn emit_object_cranelift(
     _plan: &crate::modules::ModuleCompilationPlan,
     _symbol: &str,
     _configuration: &CompilerConfiguration,
-    _check_locations: Option<&crate::SharedSourceMap>,
+    _check_locations: Option<&crate::session::SharedSourceMap>,
 ) -> Result<EmittedObject, BackendEmitError> {
     Err(BackendEmitError(
         "backend `cranelift` is not enabled; rebuild with feature `cranelift`".to_owned(),

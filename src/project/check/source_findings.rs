@@ -1,6 +1,5 @@
 use std::path::Path;
 
-use crate::SharedSourceMap;
 use crate::ast::Program;
 use crate::diagnostics::{
     Diagnostic, lex_diagnostic, parse_diagnostic, parse_error_fixes, semantic_diagnostic,
@@ -10,6 +9,7 @@ use crate::lexer::SourceSpan;
 use crate::parser::ParseError;
 use crate::semantic::SemanticError;
 use crate::session::FrontendError;
+use crate::session::SharedSourceMap;
 
 use super::finding::{Finding, FindingOrigin};
 

@@ -2,8 +2,8 @@
 
 use std::collections::BTreeMap;
 
-use crate::SharedSourceMap;
 use crate::codegen::{BackendModule, RuntimeCheckReporting, runtime_check};
+use crate::session::SharedSourceMap;
 
 /// Reporting for every runtime check in `module`, each located through
 /// `source_map` as `path:line:column`. Paths under the current directory are

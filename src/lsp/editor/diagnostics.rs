@@ -13,7 +13,7 @@ use crate::lexer::{SourceSpan, TokenKind, scan};
 use crate::parser::{ParseError, ParseErrorKind, parse};
 use crate::project::check::OpenSources;
 use crate::semantic::{SemanticError, analyze, filter_program_for_target_checked};
-use crate::source_map::canonical_path;
+use crate::session::canonical_path;
 use crate::target::TargetSpec;
 
 use super::documents::DocumentStore;

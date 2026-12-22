@@ -4,7 +4,6 @@ pub mod codegen;
 pub mod configuration;
 pub mod conformance;
 pub mod diagnostics;
-pub mod documentation;
 pub mod ffi;
 pub mod formatter;
 pub mod lexer;
@@ -17,7 +16,4 @@ pub mod project;
 pub mod runtime;
 pub mod semantic;
 mod session;
-mod source_map;
 pub mod target;
-
-pub(crate) use source_map::SharedSourceMap;

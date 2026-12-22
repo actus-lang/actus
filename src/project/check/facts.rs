@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use crate::modules::{AnalyzedPlan, AnalyzedProgram};
 use crate::semantic::SemanticFacts;
 use crate::session::CompilationSession;
-use crate::source_map::canonical_path;
+use crate::session::canonical_path;
 use crate::target::TargetSpec;
 
 use super::analysis_unit::analyze_input;

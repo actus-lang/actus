@@ -5,16 +5,16 @@ use crate::ast::{
 use super::DocumentationSection;
 
 pub(super) struct Contract {
-    pub(in crate::documentation) roles: Vec<&'static str>,
+    pub(in crate::conformance::documentation) roles: Vec<&'static str>,
     /// The roles whose ownership the documentation must describe: those of
     /// non-scalar declarations, because a scalar has no ownership (ADR-0126).
-    pub(in crate::documentation) ownership_roles: Vec<&'static str>,
-    pub(in crate::documentation) has_return: bool,
-    pub(in crate::documentation) result_return: bool,
-    pub(in crate::documentation) external: bool,
-    pub(in crate::documentation) mutation: bool,
-    pub(in crate::documentation) allocation: bool,
-    pub(in crate::documentation) cleanup: bool,
+    pub(in crate::conformance::documentation) ownership_roles: Vec<&'static str>,
+    pub(in crate::conformance::documentation) has_return: bool,
+    pub(in crate::conformance::documentation) result_return: bool,
+    pub(in crate::conformance::documentation) external: bool,
+    pub(in crate::conformance::documentation) mutation: bool,
+    pub(in crate::conformance::documentation) allocation: bool,
+    pub(in crate::conformance::documentation) cleanup: bool,
 }
 
 impl Contract {

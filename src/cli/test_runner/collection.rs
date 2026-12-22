@@ -1,7 +1,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::SharedSourceMap;
 use crate::ast::{ImportDecl, MetaAttribute, Program, TestFault, TopLevelDecl};
 use crate::configuration::CompilerConfiguration;
 use crate::diagnostics::{
@@ -13,6 +12,7 @@ use crate::modules::{
 };
 use crate::project::check::file_failure_finding;
 use crate::semantic::filter_program_for_target_checked;
+use crate::session::SharedSourceMap;
 use crate::session::{CompilationSession, FrontendError};
 
 use super::super::conformance::{ConformanceMode, validate_source_limits};

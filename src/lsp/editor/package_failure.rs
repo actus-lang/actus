@@ -15,7 +15,7 @@ use crate::diagnostics::{Diagnostic, DiagnosticRelatedLocation, line_column};
 use crate::lexer::SourceSpan;
 use crate::project::check::Finding;
 use crate::session::CompilationSession;
-use crate::source_map::canonical_path;
+use crate::session::canonical_path;
 
 use super::package_analysis::path_components;
 

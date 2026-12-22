@@ -15,7 +15,7 @@ use crate::project::check::{
     document_file_facts,
 };
 use crate::semantic::SemanticFacts;
-use crate::source_map::canonical_path;
+use crate::session::canonical_path;
 use crate::target::TargetSpec;
 
 use super::declaration_index::DeclarationIndex;

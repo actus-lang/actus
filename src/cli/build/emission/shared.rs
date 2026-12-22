@@ -108,7 +108,7 @@ pub(super) fn lower_program(
     configuration: &CompilerConfiguration,
     bindings: &BackendSymbolBindings,
     backend: &str,
-    check_locations: Option<&crate::SharedSourceMap>,
+    check_locations: Option<&crate::session::SharedSourceMap>,
 ) -> Result<LinkedProgram, BackendEmitError> {
     let context = SharedLoweringContext { symbol, configuration, bindings, units, backend };
     let mut modules = (0..units.object_plan.units().len())

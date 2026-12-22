@@ -2,10 +2,10 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use crate::SharedSourceMap;
+use super::source_map::canonical_path;
 use crate::ast::Program;
 use crate::modules::aggregation::registry::DeclarationRegistry;
-use crate::source_map::canonical_path;
+use crate::session::SharedSourceMap;
 
 use super::overlays::SourceOverlays;
 use super::parsed::ParsedSource;

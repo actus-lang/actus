@@ -1,7 +1,9 @@
+mod documentation;
 mod exceptions;
 mod source_limits;
 mod tree_policy;
 
+pub use documentation::{DocumentationIssue, DocumentationSection, validate_public_documentation};
 pub use exceptions::{validate_repository_source_exceptions, validate_source_exception_manifest};
 pub use source_limits::{
     LimitlessApproval, LimitlessApprovalOrigin, SourceLimitPolicy, SourceLimitReport,

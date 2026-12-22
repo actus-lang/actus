@@ -13,7 +13,7 @@ use crate::lexer::SourceSpan;
 use crate::semantic::{
     AccessState, BindingFact, OwnershipCause, OwnershipEventKind, OwnershipState, SemanticFacts,
 };
-use crate::source_map::canonical_path;
+use crate::session::canonical_path;
 
 use super::facts::{FileFacts, ProjectFacts};
 

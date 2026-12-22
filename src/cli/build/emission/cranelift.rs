@@ -8,7 +8,7 @@ pub(super) fn emit_program_object(
     symbol: &str,
     configuration: &CompilerConfiguration,
     bindings: &BackendSymbolBindings,
-    check_locations: Option<&crate::SharedSourceMap>,
+    check_locations: Option<&crate::session::SharedSourceMap>,
 ) -> Result<EmittedObject, BackendEmitError> {
     let program = super::shared::lower_program(
         units,
