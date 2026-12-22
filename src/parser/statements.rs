@@ -1,7 +1,7 @@
 use crate::ast::{Block, CompoundAssignmentOp, Expr, ForBinding, Place, Role, Stmt};
 use crate::lexer::{SourceSpan, Token, TokenKind};
 
-use super::{ParseError, ParseErrorCode, ParseErrorKind, Parser};
+use super::{ParseError, ParseErrorCode, ParseErrorKind, Parser, ReturnSyntaxFault};
 use crate::parser::spans::expression_span;
 use crate::parser::state::identifier_text;
 
@@ -229,7 +229,7 @@ impl Parser {
         {
             return Err(ParseError {
                 code: ParseErrorCode::UnexpectedToken,
-                kind: ParseErrorKind::ValueWithoutReturn,
+                kind: ParseErrorKind::Return(ReturnSyntaxFault::ValueWithoutReturn),
                 span: token.span,
             });
         }
@@ -310,13 +310,29 @@ impl Parser {
         }
     }
 
+    /// Parses `return <expression>;`. REQ-OWN-0108: a `return` names the value that it hands to
+    /// the caller, so one without a value is `E1028` (BUG-0283). REQ-OWN-0107: a verb that
+    /// returns nothing has no `return`, so every `return` in it is `E1172`, reported at the
+    /// keyword before what follows it is read (BUG-0284, BUG-0286).
     fn parse_return_statement(&mut self) -> Result<Stmt, ParseError> {
-        let start = self.previous().span.start;
-        let value = (!self.check_simple(&TokenKind::Semicolon))
-            .then(|| self.parse_expression())
-            .transpose()?;
+        let keyword = self.previous().span;
+        if !self.verb_returns_value {
+            return Err(ParseError {
+                code: ParseErrorCode::ReturnWithoutResult,
+                kind: ParseErrorKind::Return(ReturnSyntaxFault::ReturnWithoutResult),
+                span: keyword,
+            });
+        }
+        if let Some(semicolon) = self.peek().filter(|token| token.kind == TokenKind::Semicolon) {
+            return Err(ParseError {
+                code: ParseErrorCode::ReturnWithoutValue,
+                kind: ParseErrorKind::Return(ReturnSyntaxFault::ReturnWithoutValue),
+                span: SourceSpan::new(keyword.start, semicolon.span.end),
+            });
+        }
+        let value = self.parse_expression()?;
         let end = self.expect_simple(TokenKind::Semicolon, "`;`")?.span.end;
-        Ok(Stmt::Return { value, span: SourceSpan::new(start, end), id: self.node_id() })
+        Ok(Stmt::Return { value, span: SourceSpan::new(keyword.start, end), id: self.node_id() })
     }
 
     fn parse_loop_control_statement(&mut self, is_break: bool) -> Result<Stmt, ParseError> {

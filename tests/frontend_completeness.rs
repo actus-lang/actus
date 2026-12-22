@@ -7,7 +7,9 @@ use actus::diagnostics::{parse_diagnostic, semantic_diagnostic};
 use actus::lexer::scan;
 use actus::modules::{ModuleError, ModuleResolutionError, ModuleResolver, analyze_with_imports};
 use actus::parser::{ParseError, ParseErrorCode, ParseErrorKind, parse};
-use actus::semantic::{RealtimeError, RoleMethodError, SemanticError, SemanticErrorKind, analyze};
+use actus::semantic::{
+    RealtimeError, ReturnFault, RoleMethodError, SemanticError, SemanticErrorKind, analyze,
+};
 
 fn parse_source(source: &str) -> Result<Program, ParseError> {
     let (tokens, errors) = scan(source);
@@ -517,7 +519,7 @@ fn duplicate_and_call_resolution_rules_have_positive_and_negative_fixtures() {
 fn return_and_generic_rules_have_positive_and_negative_fixtures() {
     analyze_source("verb answer() -> Int { return 42; }").expect("complete return path");
     let missing_return = expect_semantic_error("verb answer() -> Int { erg result = 42; }");
-    assert!(matches!(missing_return.kind, SemanticErrorKind::MissingReturnValue));
+    assert!(matches!(missing_return.kind, SemanticErrorKind::Return(ReturnFault::MissingValue)));
 
     analyze_source("role Reader { verb read(abs self: Self); } struct Box[T: Reader] { item: T, }")
         .expect("declared generic bound should pass");
@@ -566,7 +568,7 @@ fn conditional_expression_branches_have_one_value_type() {
 
 #[test]
 fn statement_guards_may_omit_else_when_they_do_not_produce_a_value() {
-    analyze_source("verb main() { if true { return; } }")
+    analyze_source("verb main() { if true { } }")
         .expect("statement-form guards should not require an else branch");
 }
 
@@ -638,7 +640,7 @@ fn module_rules_have_positive_and_negative_fixtures() {
     analyze_with_imports(&program, &ModuleResolver::new(&fixture.root))
         .expect("valid import and facade export should pass");
 
-    let missing = parse_source("import missing; verb main() { return 0; }")
+    let missing = parse_source("import missing; verb main() -> Int { return 0; }")
         .expect("missing import fixture should parse");
     let error = analyze_with_imports(&missing, &ModuleResolver::new(&fixture.root))
         .expect_err("unknown import should fail");

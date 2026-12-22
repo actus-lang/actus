@@ -396,9 +396,7 @@ no control at all, when every path leaves. A record says which.
   value an action takes does not hand over nothing: an operand, an argument, a
   field value, a condition, a guard, a subject, an initializer, an assigned
   value, a bound of a range, the collection of a `for`, the index of a place,
-  and the value of a `return` in a verb that returns a value (REQ-OWN-0106).
-  In a verb that returns nothing a `return` hands the caller nothing, so the
-  `if` or the `case` that it names only leaves through its arms. A view hands
+  and the value of a `return` (REQ-OWN-0108 in ADR-0152). A view hands
   over the value it observes, so it has the record of the expression inside
   it: that the place only observes the value is the role of the place and is
   not said twice. A cast makes a value: unless control leaves inside it, it
@@ -439,15 +437,25 @@ Decided with the owner on 2026-12-21, as part of this step:
   were builtin where the compiler made the type and unknown where a program
   wrote it. A package interface with such a type was refused for that reason
   alone and is now accepted.
-- Two things follow from the one list and are accepted. A drop contract for
+- Three things follow from the one list and are accepted. A drop contract for
   a type of the language is `E1169` by any of its names (REQ-CLEAN-0094). A
-  diagnostic prints `builtin::<name>` for every name of the list.
+  diagnostic prints `builtin::<name>` for every name of the list. A bare
+  `return;` in a verb that returns a value is `E1028` for every type of the
+  result (REQ-OWN-0106 in ADR-0152, BUG-0283, GitHub issue #219): the one list
+  made the old rule uneven, and the rule is now one definition.
 - `size_of` and `align_of` have the type `u64`, which is the type the analysis
   records for them. The kind `Int` that one of the three old forms of the type
   gives them is removed together with those forms.
 
 Decided with the owner on 2026-12-22, as part of this step:
 
+- A `return` hands a value to the caller and names it, and the bare `return;`
+  leaves the language (ADR-0152). A verb that declares no result, or `Void`,
+  has no `return` and ends at the end of its body: every `return` in it is
+  `E1172`, in the entry point too (REQ-OWN-0107, BUG-0284, BUG-0286, GitHub
+  issue #220). In a verb that returns a value, `return;` is `E1028`
+  (REQ-OWN-0108, BUG-0283). `verb main() { return 3; }` built and ended the
+  process with the status 3, and is rejected.
 - A region whose element has no fixed size stays rejected (`E1088`) where it
   is written in a generic declaration and in a type argument (REQ-TYPE-0048 in
   ADR-0074).
@@ -515,6 +523,35 @@ listed here.
   how a value of its own type ends (REQ-CLEAN-0094). A contract would be a
   second last action of the same owner. The rule held for `Buffer` and
   `Option` already; it now holds for every name of the list.
+- A `return` without a value in a verb that returns a value.
+  `verb pick() -> u32 { return; }` is `E1028` at the `return;`, whatever the
+  type of the result (REQ-OWN-0108 in ADR-0152, BUG-0283, GitHub issue #219).
+  In such a verb a `return` is the act that hands the value to the caller, and
+  it names the value. Before, it was rejected only for `Int`, `Bool`,
+  `String`, `Buffer` and `Array`. For every other result the check passed. The
+  build then stopped with an internal error when a path reached the bare
+  `return;`, and the program built and ran when no path did. So three kinds of
+  running programs are rejected now. The bare `return;` is written and no path
+  reaches it: `verb pick() -> u32 { return 7u32; return; }` gave `7`. The verb
+  is never called. The result is a type parameter that a call gives `Void`:
+  `verb pick[T]() -> T { return; }` called as `pick[Void]()`.
+- A `return` in a verb that declares no result, or `Void`.
+  `verb pick() { return; }`, `verb pick() -> Void { return; }` and
+  `verb pick() { return 3; }` are `E1172` at the keyword `return`
+  (REQ-OWN-0107 in ADR-0152, BUG-0284, BUG-0286, GitHub issue #220). The verb
+  hands nothing to its caller, so the act of handing over has no place in it;
+  it ends at the end of its body, and `if`/`else` chooses what runs. Release
+  0.8.0 accepted every form in a verb that declares no result: the bare
+  `return;`, a `return` with a number, an owner such as `Buffer[4]` or an
+  `erg` parameter, a call, a `case` or an `if` with a value, in a method of a
+  `perform`, a generic verb, a test and the entry point, and where no path
+  reaches the `return`. `verb main() { return 3; }` built and ended the
+  process with the status 3; `verb main() -> Int { return 3; }` declares what
+  it hands over. In a verb that declares `Void` release 0.8.0 accepted the
+  bare `return;`.
+  `verb pick(erg f: Bool) { return case f { true => { }, false => { greet(); }, }; }`
+  passed the check and stopped at run time with "a path that leaves goes on"
+  when an arm ended.
 - A region whose element has no fixed size, written in a generic declaration
   or in a type argument (decided with the owner on 2026-12-22).
   `verb g[T](abs r: Region[Map], abs t: T) -> Int { return 0; }`,
@@ -536,6 +573,21 @@ listed here.
   ``E1134 ... unsupported C ABI type `unknown::u7` `` and now gives
   `` `builtin::u7` ``. The same holds for `Map`, `Void`, `Region[u8]` and
   `SerializationError`.
+- `verb pick(erg flag: Bool) -> u32 { if flag { return; } }` was `E1028` at
+  the body and is `E1028` at the `return;`.
+- A `return` in a verb that declares `Void` was `E1026`
+  (``return type mismatch: expected `Void`, found `Int` ``) at the `Void` of
+  the signature and is `E1172` at the keyword `return` (REQ-OWN-0107). The
+  `return` is reported before what follows it is read:
+  `verb pick(abs p: Pair) -> Void { return p; }` and
+  `verb take(dat v: Void) -> Void { return v; }` were `E1026` and are `E1172`,
+  and `verb pick() { return missing; }` was `E1003` and is `E1172`.
+- `verb pick(erg c: Bool) -> u32 { if (if c { return; } else { return; }) { } }`
+  was ``E1063 `if` condition must be `Bool`, found `unknown` `` and is
+  `E1028` at the first `return;`.
+- `verb pick() -> Int { return; }` was `E1028` with the message "verb must
+  return a value on every path" and is `E1028` with the message
+  "`return` without a value; write the value this verb hands to its caller".
 - An operator in an argument of a generic call, over a participant whose type
   is written with type arguments. With
   `verb id[X](dat x: X) -> X { return x; }`,

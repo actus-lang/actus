@@ -3,7 +3,7 @@ use crate::lexer::{LexError, LexErrorKind};
 use crate::parser::ParseErrorCode;
 use crate::semantic::{
     ArenaHolderError, ArrayCopyError, BoxedFormError, ConstantError, IntrinsicDeclarationError,
-    RealtimeError, RoleMethodError, SemanticErrorKind,
+    RealtimeError, ReturnFault, RoleMethodError, SemanticErrorKind,
 };
 
 use super::packing;
@@ -58,6 +58,8 @@ pub(crate) fn parse_code(code: ParseErrorCode) -> DiagnosticCode {
         ParseErrorCode::UnsupportedCapability => DiagnosticCode::PARSE_UNSUPPORTED_CAPABILITY,
         ParseErrorCode::UnknownIntrinsic => DiagnosticCode::PARSE_UNKNOWN_INTRINSIC,
         ParseErrorCode::IntrinsicVerbBody => DiagnosticCode::PARSE_INTRINSIC_VERB_BODY,
+        ParseErrorCode::ReturnWithoutValue => DiagnosticCode::MISSING_RETURN_VALUE,
+        ParseErrorCode::ReturnWithoutResult => DiagnosticCode::RETURN_WITHOUT_RESULT,
         ParseErrorCode::UnsupportedRepresentation => {
             DiagnosticCode::PARSE_UNSUPPORTED_REPRESENTATION
         }
@@ -167,7 +169,7 @@ fn expression_value_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
         }
         SemanticErrorKind::ReturnTypeMismatch { .. } => DiagnosticCode::RETURN_TYPE_MISMATCH,
         SemanticErrorKind::BindingTypeMismatch { .. } => DiagnosticCode::BINDING_TYPE_MISMATCH,
-        SemanticErrorKind::MissingReturnValue => DiagnosticCode::MISSING_RETURN_VALUE,
+        SemanticErrorKind::Return(fault) => return_fault_code(*fault),
         SemanticErrorKind::InvalidFieldAssignmentTarget { .. } => {
             DiagnosticCode::INVALID_FIELD_ASSIGNMENT_TARGET
         }
@@ -410,5 +412,13 @@ fn intrinsic_declaration_code(error: &IntrinsicDeclarationError) -> DiagnosticCo
         IntrinsicDeclarationError::SignatureMismatch { .. } => {
             DiagnosticCode::INTRINSIC_SIGNATURE_MISMATCH
         }
+    }
+}
+
+/// REQ-OWN-0097, REQ-OWN-0107: the code of a verb that ends or returns against its signature.
+fn return_fault_code(fault: ReturnFault) -> DiagnosticCode {
+    match fault {
+        ReturnFault::MissingValue => DiagnosticCode::MISSING_RETURN_VALUE,
+        ReturnFault::InVerbWithoutResult => DiagnosticCode::RETURN_WITHOUT_RESULT,
     }
 }

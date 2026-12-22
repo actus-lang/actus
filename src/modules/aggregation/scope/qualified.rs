@@ -187,8 +187,9 @@ impl Qualifiers<'_> {
                 self.place(target);
                 self.expr(value);
             }
-            Stmt::Expression { expression: value, .. }
-            | Stmt::Return { value: Some(value), .. } => self.expr(value),
+            Stmt::Expression { expression: value, .. } | Stmt::Return { value, .. } => {
+                self.expr(value)
+            }
             Stmt::If { condition, then_branch, else_branch, .. } => {
                 self.conditional(condition, then_branch, else_branch.as_mut())
             }
@@ -204,10 +205,7 @@ impl Qualifiers<'_> {
                 self.expr(collection);
                 self.block(body);
             }
-            Stmt::Return { value: None, .. }
-            | Stmt::Drop { .. }
-            | Stmt::Break { .. }
-            | Stmt::Continue { .. } => {}
+            Stmt::Drop { .. } | Stmt::Break { .. } | Stmt::Continue { .. } => {}
         }
     }
 

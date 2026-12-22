@@ -292,33 +292,30 @@ impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
         Ok(BackendBlock { parameters: Vec::new(), id, instructions })
     }
 
-    /// Lowers a branch of a returned `if` as a block that leaves the verb. REQ-CG-0048: a tail
-    /// that is returned is the same statement, and the `return` that is added after the branch
-    /// takes an identity that follows those of the verb.
+    /// Lowers a branch of a returned `if`, or a branch of an `if` value that leaves, as a block
+    /// that leaves. The branch leaves the verb with a `return` of its own, whose exit list the
+    /// analyzer planned under the branch's span (ADR-0125): its tail value is returned. A branch
+    /// the lowering synthesised has no list and leaves through the `return` statement at `span`.
+    /// In a verb that returns nothing a branch that comes here leaves a loop and is lowered as it
+    /// is written.
+    ///
+    /// REQ-CG-0048: a tail that is returned is the same statement. REQ-OWN-0108: the `return`
+    /// that is made names the tail of the branch as its value.
     fn return_branch(
         &mut self,
         id: BackendBlockId,
         branch: &Block,
         span: SourceSpan,
     ) -> Result<BackendBlock, BackendContractError> {
-        let leaves = branch.always_leaves();
         let mut branch = branch.clone();
         let Some(last) = branch.statements.last_mut() else {
             return Err(unsupported(span, "value-producing if branch is empty"));
         };
-        // The branch leaves the verb with a `return` of its own, whose exit
-        // list the analyzer planned under the branch's span (ADR-0125): its
-        // value is returned, or, in a verb without a result, the branch runs
-        // as statements and then returns. A branch the lowering synthesised
-        // has no list and leaves through the `return` statement at `span`.
         let exit_span = if self.provider.has_return_exit(branch.span) { branch.span } else { span };
-        let exit = Stmt::Return { value: None, span: exit_span, id: self.node_ids.fresh() };
-        match last {
-            Stmt::Expression { expression, id, .. } if !self.returns_unit() => {
-                *last = Stmt::Return { value: Some(expression.clone()), span: exit_span, id: *id };
-            }
-            _ if self.returns_unit() && !leaves => branch.statements.push(exit),
-            _ => {}
+        if let Stmt::Expression { expression, id, .. } = last
+            && !self.returns_unit()
+        {
+            *last = Stmt::Return { value: expression.clone(), span: exit_span, id: *id };
         }
         self.lower_block(id, &branch, None)
     }

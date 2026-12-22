@@ -29,8 +29,7 @@ fn a_contextual_ok_and_err_become_constructors() {
          verb bad() -> Result[Int, Int] { return Err(2); }",
     );
     for (name, variant) in [("good", "Ok"), ("bad", "Err")] {
-        let Some(Stmt::Return { value: Some(value), .. }) =
-            verb_named(&program, name).body.statements.last()
+        let Some(Stmt::Return { value, .. }) = verb_named(&program, name).body.statements.last()
         else {
             panic!("`{name}` returns a value")
         };
@@ -46,7 +45,7 @@ const FRAME: &str = "pack FramePack { erg storage: Array[u8, 8]; layout little; 
     erg word_0: u8 at 0; erg word_1: u8 at 8; erg word_2: u8 at 16; erg word_3: u8 at 24; \
     erg word_4: u8 at 32; erg word_5: u8 at 40; erg word_6: u8 at 48; erg word_7: u8 at 56; } } \
     serialize Frame from FramePack { layout little; version u16 at 0; \
-    payload bytes at 2 length 1; checksum crc32 over 0 .. 3 at 3; } verb main() { return; }";
+    payload bytes at 2 length 1; checksum crc32 over 0 .. 3 at 3; } verb main() { }";
 
 /// ADR-0136: the verbs that the compiler generates for a serialization contract
 /// build their `Result` and `SerializationError` values as constructors, and
@@ -75,7 +74,7 @@ fn arm_constructors(expression: &Expr) -> Vec<String> {
     }
     for statement in blocks.into_iter().flat_map(|block| &block.statements) {
         if let Stmt::Expression { expression: Expr::Constructor { enum_type, .. }, .. }
-        | Stmt::Return { value: Some(Expr::Constructor { enum_type, .. }), .. } = statement
+        | Stmt::Return { value: Expr::Constructor { enum_type, .. }, .. } = statement
         {
             found.push(enum_type.to_string());
         }
@@ -94,7 +93,7 @@ fn the_arms_of_an_if_value_build_constructors_of_its_expected_type() {
          return if c { Ok(5) } else if c { Err(2) } else { Ok(1) }; }",
     );
     let statements = &verb_named(&program, "pick").body.statements;
-    let [Stmt::OwnerDecl { initializer, .. }, Stmt::Return { value: Some(returned), .. }] =
+    let [Stmt::OwnerDecl { initializer, .. }, Stmt::Return { value: returned, .. }] =
         statements.as_slice()
     else {
         panic!("`pick` binds and returns an `if` value: {statements:?}")
@@ -146,7 +145,7 @@ fn a_return_in_a_case_arm_builds_a_constructor_of_the_verbs_type() {
         .iter()
         .filter_map(|branch| match &branch.body {
             crate::ast::CaseBody::Block(block) => match block.statements.last() {
-                Some(Stmt::Return { value: Some(Expr::Constructor { enum_type, .. }), .. }) => {
+                Some(Stmt::Return { value: Expr::Constructor { enum_type, .. }, .. }) => {
                     Some(enum_type.to_string())
                 }
                 _ => None,

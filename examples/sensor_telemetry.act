@@ -7,9 +7,7 @@ enum TelemetryError {
 Return the unit value. It exists so that validation and processing can report success through a
 `Result` with a void payload.
 """
-verb complete() -> Void {
-    return;
-}
+verb complete() -> Void {}
 
 """
 Accept a telemetry frame lent as an immutable `abs` view and report success. The example does not

@@ -86,18 +86,16 @@ Program {
                 body: Block {
                     statements: [
                         Return {
-                            value: Some(
-                                Identifier {
-                                    name: "target",
-                                    span: SourceSpan {
-                                        start: 92,
-                                        end: 98,
-                                    },
-                                    id: NodeId(
-                                        0,
-                                    ),
+                            value: Identifier {
+                                name: "target",
+                                span: SourceSpan {
+                                    start: 92,
+                                    end: 98,
                                 },
-                            ),
+                                id: NodeId(
+                                    0,
+                                ),
+                            },
                             span: SourceSpan {
                                 start: 85,
                                 end: 99,

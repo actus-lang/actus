@@ -189,8 +189,9 @@ impl Collector {
                 self.place(target);
                 self.expr(value);
             }
-            Stmt::Expression { expression: value, .. }
-            | Stmt::Return { value: Some(value), .. } => self.expr(value),
+            Stmt::Expression { expression: value, .. } | Stmt::Return { value, .. } => {
+                self.expr(value)
+            }
             Stmt::If { condition, then_branch, else_branch, .. } => {
                 self.conditional(condition, then_branch, else_branch.as_ref())
             }
@@ -206,10 +207,7 @@ impl Collector {
                 self.expr(collection);
                 self.block(body);
             }
-            Stmt::Return { value: None, .. }
-            | Stmt::Drop { .. }
-            | Stmt::Break { .. }
-            | Stmt::Continue { .. } => {}
+            Stmt::Drop { .. } | Stmt::Break { .. } | Stmt::Continue { .. } => {}
         }
     }
 
@@ -369,7 +367,7 @@ fn collect_block_bindings(block: &Block, bindings: &mut BTreeSet<String>) {
                 collect_block_bindings(then_branch, bindings);
                 collect_branch_bindings(else_branch.as_ref(), bindings);
             }
-            Stmt::Expression { expression, .. } | Stmt::Return { value: Some(expression), .. } => {
+            Stmt::Expression { expression, .. } | Stmt::Return { value: expression, .. } => {
                 collect_expr_bindings(expression, bindings)
             }
             Stmt::Assignment { target, value, .. }
@@ -378,10 +376,7 @@ fn collect_block_bindings(block: &Block, bindings: &mut BTreeSet<String>) {
                     collect_expr_bindings(part, bindings);
                 }
             }
-            Stmt::Return { value: None, .. }
-            | Stmt::Drop { .. }
-            | Stmt::Break { .. }
-            | Stmt::Continue { .. } => {}
+            Stmt::Drop { .. } | Stmt::Break { .. } | Stmt::Continue { .. } => {}
         }
     }
 }

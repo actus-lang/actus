@@ -180,7 +180,7 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
                 }
                 _ => return Ok(false),
             },
-            Stmt::Return { value: Some(value), span, .. } => match value {
+            Stmt::Return { value, span, .. } => match value {
                 Expr::If { .. } => self.lower_if_return_statement(open, value, *span)?,
                 Expr::Case { .. } => self.lower_case_return_statement(open, value, *span)?,
                 Expr::Try { expression, span: at, .. } => {

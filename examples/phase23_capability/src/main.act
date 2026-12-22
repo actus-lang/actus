@@ -17,9 +17,7 @@ Receive an integer notification value and ignore it. The verb exists so the
 example can exercise a call from inside a conditional block with an owned
 scalar argument. It allocates nothing and has no side effects.
 """
-verb notify(erg value: Int) -> Void {
-    return;
-}
+verb notify(erg value: Int) -> Void {}
 
 """
 Mutate the second cell of a two-cell fabric. When the always-true condition

@@ -210,9 +210,7 @@ fn inline_block(block: &mut Block, constants: &Inlining, ids: &mut NodeIds) {
                     }
                 }
             }
-            Stmt::Return { value: Some(expression), .. } => {
-                inline_expression(expression, constants, ids)
-            }
+            Stmt::Return { value: expression, .. } => inline_expression(expression, constants, ids),
             Stmt::Loop(nested) | Stmt::Block(nested) => inline_block(nested, constants, ids),
             Stmt::ForRange { start, end, body, .. } => {
                 inline_expression(start, constants, ids);
@@ -223,10 +221,7 @@ fn inline_block(block: &mut Block, constants: &Inlining, ids: &mut NodeIds) {
                 inline_expression(collection, constants, ids);
                 inline_block(body, constants, ids);
             }
-            Stmt::Return { value: None, .. }
-            | Stmt::Break { .. }
-            | Stmt::Continue { .. }
-            | Stmt::Drop { .. } => {}
+            Stmt::Break { .. } | Stmt::Continue { .. } | Stmt::Drop { .. } => {}
         }
     }
 }

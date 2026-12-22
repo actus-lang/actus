@@ -372,7 +372,7 @@ fn statement_changes(statement: &Stmt, changed: &mut BTreeSet<String>) {
         }
         Stmt::OwnerDecl { initializer: value, .. }
         | Stmt::Expression { expression: value, .. }
-        | Stmt::Return { value: Some(value), .. } => expression_changes(value, changed),
+        | Stmt::Return { value, .. } => expression_changes(value, changed),
         Stmt::If { condition, then_branch, else_branch, .. } => {
             expression_changes(condition, changed);
             block_changes(then_branch, changed);
@@ -391,6 +391,6 @@ fn statement_changes(statement: &Stmt, changed: &mut BTreeSet<String>) {
         Stmt::Drop { name, .. } => {
             changed.insert(name.clone());
         }
-        Stmt::Return { value: None, .. } | Stmt::Break { .. } | Stmt::Continue { .. } => {}
+        Stmt::Break { .. } | Stmt::Continue { .. } => {}
     }
 }

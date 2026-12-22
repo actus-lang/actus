@@ -1,7 +1,7 @@
 use actus::diagnostics::semantic_diagnostic;
 use actus::lexer::scan;
 use actus::parser::parse;
-use actus::semantic::{SemanticErrorKind, analyze};
+use actus::semantic::{ReturnFault, SemanticErrorKind, analyze};
 
 fn analyze_source(
     source: &str,
@@ -17,7 +17,7 @@ fn return_paths_have_positive_and_negative_evidence() {
     analyze_source("verb main() -> Int { return 42; }").expect("complete return path should pass");
     let error = analyze_source("verb main() -> Int { erg answer = 42; }")
         .expect_err("missing result return must fail");
-    assert!(matches!(error.kind, SemanticErrorKind::MissingReturnValue));
+    assert!(matches!(error.kind, SemanticErrorKind::Return(ReturnFault::MissingValue)));
     assert_eq!(semantic_diagnostic(&error).code(), "E1028");
 }
 

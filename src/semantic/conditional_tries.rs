@@ -41,7 +41,7 @@ pub(super) fn value_blocks<'a>(
         Stmt::OwnerDecl { initializer, .. } => {
             nested_arms(observed_conditional(initializer), true, context, &mut blocks)
         }
-        Stmt::Return { value: Some(value), .. } => nested_arms(value, false, context, &mut blocks),
+        Stmt::Return { value, .. } => nested_arms(value, false, context, &mut blocks),
         Stmt::Expression { expression: value, .. } => {
             let linear = observes_an_arm(value);
             nested_arms(value, linear, context, &mut blocks)
@@ -344,7 +344,7 @@ pub(super) fn statement_try_span(statement: &Stmt) -> Option<SourceSpan> {
     match statement {
         Stmt::OwnerDecl { initializer: value, .. }
         | Stmt::Expression { expression: value, .. }
-        | Stmt::Return { value: Some(value), .. } => expression_try_span(value),
+        | Stmt::Return { value, .. } => expression_try_span(value),
         Stmt::Assignment { target, value, .. } | Stmt::CompoundAssignment { target, value, .. } => {
             target.indexes().into_iter().chain([value]).find_map(expression_try_span)
         }
@@ -358,9 +358,6 @@ pub(super) fn statement_try_span(statement: &Stmt) -> Option<SourceSpan> {
         Stmt::ForArray { collection, body, .. } => {
             expression_try_span(collection).or_else(|| block(body))
         }
-        Stmt::Return { value: None, .. }
-        | Stmt::Break { .. }
-        | Stmt::Continue { .. }
-        | Stmt::Drop { .. } => None,
+        Stmt::Break { .. } | Stmt::Continue { .. } | Stmt::Drop { .. } => None,
     }
 }

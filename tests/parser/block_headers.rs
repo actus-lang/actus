@@ -7,7 +7,7 @@ use actus::parser::parse;
 
 /// The first statement of a verb body.
 fn first_statement(body: &str) -> Stmt {
-    let source = format!("verb run() {{ {body} }}");
+    let source = format!("verb run() -> Int {{ {body} }}");
     let (tokens, errors) = scan(&source);
     assert!(errors.is_empty(), "{body}: {errors:?}");
     let program = parse(tokens).unwrap_or_else(|error| panic!("{body}: {error:?}"));
@@ -28,7 +28,7 @@ fn an_element_is_the_subject_of_a_case() {
         let subject = match first_statement(body) {
             Stmt::Expression { expression: Expr::Case { subject, .. }, .. }
             | Stmt::OwnerDecl { initializer: Expr::Case { subject, .. }, .. }
-            | Stmt::Return { value: Some(Expr::Case { subject, .. }), .. } => subject,
+            | Stmt::Return { value: Expr::Case { subject, .. }, .. } => subject,
             other => panic!("{body}: {other:?}"),
         };
         assert!(matches!(*subject, Expr::Index { .. }), "{body}: {subject:?}");

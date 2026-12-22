@@ -483,7 +483,7 @@ pub enum SemanticErrorKind {
         borrow_ids: Vec<usize>,
     },
     ViewOfReplaced(String), // A place assigned a value that may observe its old one (`E1011`).
-    MissingReturnValue,
+    Return(super::ReturnFault), // A verb that ends or returns against its signature.
     PackLayout(PackLayoutError), // A pack whose storage, fields or bit layout is invalid.
     Boxed(super::BoxedFormError), // A form of `Boxed[T]` or `box` (`E1164`, `E1165`, `E1169`).
     ZeroedElements(super::ZeroedElementsError), // An array that has no zeroed elements (`E1166`).

@@ -79,9 +79,7 @@ fn statement_calls(statement: &Stmt, context: &CallContext<'_>) -> Vec<(String, 
             parts.flat_map(|part| expression_calls(part, context)).collect()
         }
         Stmt::Expression { expression, .. } => expression_calls(expression, context),
-        Stmt::Return { value, .. } => {
-            value.as_ref().map_or_else(Vec::new, |value| expression_calls(value, context))
-        }
+        Stmt::Return { value, .. } => expression_calls(value, context),
         Stmt::If { condition, then_branch, else_branch, .. } => {
             conditional_calls(condition, then_branch, else_branch, context)
         }

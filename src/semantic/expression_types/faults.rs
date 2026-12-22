@@ -133,9 +133,7 @@ fn owner_faults(owner: &Owner<'_>, kept: Option<&BodyTypes>) -> Vec<TypeFault> {
     }
     let unrecorded = BodyTypes::default();
     let records = kept.unwrap_or(&unrecorded);
-    let returns_value = returns_value(&owner.body);
-    let mut check =
-        BodyCheck { records, returns_value, recorded_nodes: BTreeSet::new(), found: vec![] };
+    let mut check = BodyCheck { records, recorded_nodes: BTreeSet::new(), found: vec![] };
     owner.for_each_node(|node| check.node(node));
     let found = check.placement(owner).into_iter().chain(check.found);
     found.map(|(node, kind)| fault(Some(node), kind)).collect()
@@ -150,18 +148,6 @@ fn is_judged(owner: &OwnerBody<'_>) -> bool {
         OwnerBody::Verb(_) | OwnerBody::Constant(_) => true,
         OwnerBody::Method { perform, .. } => !perform.module_import,
         OwnerBody::Pack(_) => false,
-    }
-}
-
-/// REQ-OWN-0106: whether a `return` of the owner hands a value to a caller: the
-/// owner is a verb or a method whose signature declares a result other than
-/// `Void`. A constant and a pack have no `return`.
-fn returns_value(owner: &OwnerBody<'_>) -> bool {
-    match owner {
-        OwnerBody::Verb(verb) | OwnerBody::Method { method: verb, .. } => {
-            crate::ast::returns_value(verb.return_type.as_ref().map(|result| &result.ty))
-        }
-        OwnerBody::Constant(_) | OwnerBody::Pack(_) => false,
     }
 }
 
@@ -202,23 +188,19 @@ fn expression_operands(expression: &Expr) -> Vec<&Expr> {
 
 /// REQ-CG-0054: the expressions whose value `statement` takes: the
 /// initializer of an owner, an assigned value, the condition of an `if`, the
-/// bounds of a range, the collection of a `for` and, when the owner
-/// `returns_value`, the value of a `return`. The expression of an expression
-/// statement is not one: the statement drops what it hands over.
-/// REQ-OWN-0106: in a verb that returns nothing a `return` hands nothing to
-/// the caller, so the `if` or the `case` that it names only leaves through
-/// its arms and its value is not taken.
-fn statement_operands(statement: &Stmt, returns_value: bool) -> Vec<&Expr> {
+/// bounds of a range, the collection of a `for` and the value of a `return`
+/// (REQ-OWN-0108). The expression of an expression statement is not one: the
+/// statement drops what it hands over.
+fn statement_operands(statement: &Stmt) -> Vec<&Expr> {
     match statement {
         Stmt::OwnerDecl { initializer: value, .. }
         | Stmt::Assignment { value, .. }
         | Stmt::CompoundAssignment { value, .. }
         | Stmt::If { condition: value, .. }
+        | Stmt::Return { value, .. }
         | Stmt::ForArray { collection: value, .. } => vec![value],
-        Stmt::Return { value: Some(value), .. } if returns_value => vec![value],
         Stmt::ForRange { start, end, .. } => vec![start, end],
         Stmt::Expression { .. }
-        | Stmt::Return { .. }
         | Stmt::Loop(_)
         | Stmt::Break { .. }
         | Stmt::Continue { .. }
@@ -262,9 +244,6 @@ fn arm_values(conditional: &Expr) -> Vec<&Expr> {
 /// The check of the records of one owner while its nodes are met.
 struct BodyCheck<'a> {
     records: &'a BodyTypes,
-    /// Whether a `return` of the owner hands a value to the caller
-    /// (REQ-OWN-0106).
-    returns_value: bool,
     /// The identities of the nodes that have a record by REQ-CG-0050.
     recorded_nodes: BTreeSet<NodeId>,
     /// The faults that the form of a node shows, in the order the nodes are
@@ -285,7 +264,7 @@ impl BodyCheck<'_> {
                 self.agreement(expression);
                 expression_operands(expression)
             }
-            Node::Statement(statement) => statement_operands(statement, self.returns_value),
+            Node::Statement(statement) => statement_operands(statement),
             Node::Place(Place::Index { index, .. }) => vec![index.as_ref()],
             Node::Branch(branch) => branch.guard.iter().map(Box::as_ref).collect(),
             Node::Place(_)

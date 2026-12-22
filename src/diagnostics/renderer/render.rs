@@ -1,6 +1,6 @@
 use crate::diagnostics::DiagnosticCode;
 use crate::lexer::{LexError, LexErrorKind};
-use crate::parser::{ParseError, ParseErrorKind};
+use crate::parser::{ParseError, ParseErrorKind, ReturnSyntaxFault};
 use crate::semantic::SemanticError;
 
 use super::codes::{lex_code, parse_code, semantic_code, semantic_message};
@@ -232,6 +232,21 @@ fn lex_message(error: &LexError) -> String {
 /// Message for a verb body that ends in a value without `return`; it shows the fix.
 const VALUE_WITHOUT_RETURN_MESSAGE: &str = "expected `;` after this expression; a verb returns a value with `return`, as in `return <expression>;`";
 
+/// REQ-OWN-0108: message for a `return` without a value in a verb that returns a value.
+const RETURN_WITHOUT_VALUE_MESSAGE: &str = "`return` without a value; write the value this verb hands to its caller, as in `return <expression>;`";
+
+/// REQ-OWN-0107: message for a `return` in a verb that returns nothing.
+pub(super) const RETURN_WITHOUT_RESULT_MESSAGE: &str = "this verb hands nothing to its caller, so it has no `return`; it ends at the end of its body: remove the `return` and choose what runs with `if` and `else`";
+
+/// What the author writes instead, for each fault in the way a verb hands its value over.
+fn return_syntax_message(fault: ReturnSyntaxFault) -> &'static str {
+    match fault {
+        ReturnSyntaxFault::ValueWithoutReturn => VALUE_WITHOUT_RETURN_MESSAGE,
+        ReturnSyntaxFault::ReturnWithoutValue => RETURN_WITHOUT_VALUE_MESSAGE,
+        ReturnSyntaxFault::ReturnWithoutResult => RETURN_WITHOUT_RESULT_MESSAGE,
+    }
+}
+
 /// The loop forms Actus has, named for a keyword it does not (`while`).
 fn foreign_loop_message(name: &str) -> String {
     format!(
@@ -295,7 +310,7 @@ fn parse_message(error: &ParseError) -> String {
         ParseErrorKind::OpenImportRequiresBlock => {
             "`open` imports are only allowed inside an `import { ... };` block".to_owned()
         }
-        ParseErrorKind::ValueWithoutReturn => VALUE_WITHOUT_RETURN_MESSAGE.to_owned(),
+        ParseErrorKind::Return(fault) => return_syntax_message(*fault).to_owned(),
     }
 }
 

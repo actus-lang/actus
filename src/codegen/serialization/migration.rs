@@ -49,11 +49,7 @@ fn generated_migration(contract: &SerializeDecl, capacity: u64, span: SourceSpan
     append_copy_guards(&mut statements, capacity, span, ids);
     append_version_writes(&mut statements, contract, span, ids);
     append_checksum_write(&mut statements, contract, span, ids);
-    statements.push(Stmt::Return {
-        value: Some(result_ok(capacity, span, ids)),
-        span,
-        id: ids.fresh(),
-    });
+    statements.push(Stmt::Return { value: result_ok(capacity, span, ids), span, id: ids.fresh() });
     VerbDecl {
         is_open: false,
         doc: Some(GENERATED_DOC.to_owned()),
@@ -350,7 +346,7 @@ fn version_value(
 fn return_block(variant: &str, span: SourceSpan, ids: &mut NodeIds) -> Block {
     Block {
         statements: vec![Stmt::Return {
-            value: Some(result_err(variant, span, ids)),
+            value: result_err(variant, span, ids),
             span,
             id: ids.fresh(),
         }],

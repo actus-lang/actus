@@ -89,10 +89,8 @@ impl Analyzer {
         let (mut branch_results, mut origin) = (Vec::new(), ConditionalOrigin::default());
         let mut value = ArmValue::default();
         let (mut seen, mut wildcard_seen) = (BTreeSet::new(), false);
-        // A statement `case` discards the value of its arms, and so does the
-        // `return case` of a verb that returns nothing.
-        let returned_nothing = !self.returns_value() && self.returned_expression == Some(case_span);
-        let value_used = !self.discarded_expression && !returned_nothing;
+        // A statement `case` discards the value of its arms.
+        let value_used = !self.discarded_expression;
         // A `case` that is the tail of an arm whose value is used is that value (`mark_value_tail`).
         let value_tail = self.value_tail_spans.contains(&(case_span.start, case_span.end));
         let mut valueless_arm = false;
@@ -339,7 +337,7 @@ impl Analyzer {
         // A statement `case` discards the value of its arms.
         let value_used = !self.discarded_expression;
         let tail = case_body_tail(&branch.body);
-        let nested = returning && self.returns_value() && {
+        let nested = returning && {
             let tail_if = match &branch.body {
                 CaseBody::Block(block) => match block.statements.last() {
                     Some(Stmt::If { span, .. }) => Some(*span),

@@ -6,9 +6,7 @@ struct Fabric {
     erg columns: Array[Column, 2],
 }
 
-verb notify(erg value: Int) -> Void {
-    return;
-}
+verb notify(erg value: Int) -> Void {}
 
 verb main() -> Int {
     erg fabric: Fabric = Fabric {

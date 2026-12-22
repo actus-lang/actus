@@ -48,7 +48,7 @@ impl Stmt {
         match self {
             Self::OwnerDecl { initializer: value, .. }
             | Self::Expression { expression: value, .. }
-            | Self::Return { value: Some(value), .. } => value.rewrite(rewriting, ids),
+            | Self::Return { value, .. } => value.rewrite(rewriting, ids),
             Self::Assignment { target, value, .. }
             | Self::CompoundAssignment { target, value, .. } => {
                 target.rewrite(rewriting, ids);
@@ -69,10 +69,7 @@ impl Stmt {
                 collection.rewrite(rewriting, ids);
                 body.rewrite(rewriting, ids);
             }
-            Self::Return { value: None, .. }
-            | Self::Break { .. }
-            | Self::Continue { .. }
-            | Self::Drop { .. } => {}
+            Self::Break { .. } | Self::Continue { .. } | Self::Drop { .. } => {}
         }
     }
 }

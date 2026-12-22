@@ -261,11 +261,13 @@ fn a_generated_scalar_local_ends_with_its_call_scope_like_an_explicit_owner() {
         ),
         (
             "return",
-            "if n > 0u32 { read(value: abs (n * 2u32)); return; }",
-            "if n > 0u32 { erg e: u32 = n * 2u32; read(value: abs e); return; }",
+            "if n > 0u32 { read(value: abs (n * 2u32)); return 1; }",
+            "if n > 0u32 { erg e: u32 = n * 2u32; read(value: abs e); return 1; }",
         ),
     ] {
-        let program = |body: &str| format!("{read}verb main() {{ erg n: u32 = 1u32; {body} }}");
+        let program = |body: &str| {
+            format!("{read}verb main() -> Int {{ erg n: u32 = 1u32; {body} return 0; }}")
+        };
         let with_generated = analyze_source(&program(generated)).expect(label);
         let with_explicit = analyze_source(&program(explicit)).expect(label);
         let local = with_generated

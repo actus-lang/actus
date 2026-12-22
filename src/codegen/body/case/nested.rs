@@ -47,8 +47,8 @@ fn normalize_statement<P: BackendExpressionProvider>(
         Hoister::new(provider, ids)
     };
     let rewritten = match statement {
-        Stmt::Return { value: Some(expression), span, id } => {
-            Stmt::Return { value: Some(hoister.whole_value(expression)), span: *span, id: *id }
+        Stmt::Return { value: expression, span, id } => {
+            Stmt::Return { value: hoister.whole_value(expression), span: *span, id: *id }
         }
         Stmt::OwnerDecl { initializer, .. } => {
             let mut declaration = statement.clone();

@@ -201,7 +201,7 @@ fn normalize_statement(
     steps.hold_all(values_mut(statement));
     generated.append(&mut steps.statements);
     match statement {
-        Stmt::OwnerDecl { initializer, .. } | Stmt::Return { value: Some(initializer), .. } => {
+        Stmt::OwnerDecl { initializer, .. } | Stmt::Return { value: initializer, .. } => {
             let (prefix, expression) = normalize_expression(initializer, true, context);
             generated.extend(prefix);
             *initializer = expression;
@@ -227,10 +227,7 @@ fn normalize_statement(
         Stmt::ForArray { collection, body, .. } => {
             normalize_for_array(collection, body, context, generated)
         }
-        Stmt::Return { value: None, .. }
-        | Stmt::Break { .. }
-        | Stmt::Continue { .. }
-        | Stmt::Drop { .. } => {}
+        Stmt::Break { .. } | Stmt::Continue { .. } | Stmt::Drop { .. } => {}
     }
 }
 
@@ -240,7 +237,7 @@ pub(super) fn values_mut(statement: &mut Stmt) -> Vec<&mut Expr> {
     match statement {
         Stmt::OwnerDecl { initializer: value, .. }
         | Stmt::Expression { expression: value, .. }
-        | Stmt::Return { value: Some(value), .. }
+        | Stmt::Return { value, .. }
         | Stmt::If { condition: value, .. }
         | Stmt::ForArray { collection: value, .. } => vec![value],
         Stmt::Assignment { target, value, .. } | Stmt::CompoundAssignment { target, value, .. } => {
@@ -249,8 +246,7 @@ pub(super) fn values_mut(statement: &mut Stmt) -> Vec<&mut Expr> {
             values
         }
         Stmt::ForRange { start, end, .. } => vec![start, end],
-        Stmt::Return { value: None, .. }
-        | Stmt::Loop(_)
+        Stmt::Loop(_)
         | Stmt::Block(_)
         | Stmt::Break { .. }
         | Stmt::Continue { .. }

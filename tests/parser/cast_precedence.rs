@@ -26,12 +26,12 @@ fn shape(expression: &Expr) -> String {
 }
 
 fn returned_shape(expression: &str) -> String {
-    let source = format!("verb main() {{ return {expression}; }}");
+    let source = format!("verb main() -> Int {{ return {expression}; }}");
     let (tokens, errors) = scan(&source);
     assert!(errors.is_empty(), "unexpected lexer errors: {errors:?}");
     let program = parse(tokens).unwrap_or_else(|error| panic!("{expression}: {error:?}"));
     let TopLevelDecl::Verb(verb) = &program.declarations[0] else { panic!("expected verb") };
-    let Stmt::Return { value: Some(value), .. } = &verb.body.statements[0] else {
+    let Stmt::Return { value, .. } = &verb.body.statements[0] else {
         panic!("expected return with a value");
     };
     shape(value)

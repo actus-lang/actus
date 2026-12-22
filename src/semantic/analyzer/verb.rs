@@ -1,7 +1,7 @@
 use crate::ast::{VerbDecl, lookup_builtin_type};
 
 use super::super::analyzer::Analyzer;
-use super::super::errors::{RealtimeError, SemanticError, SemanticErrorKind};
+use super::super::errors::{RealtimeError, ReturnFault, SemanticError, SemanticErrorKind};
 use super::type_contains_float;
 
 impl Analyzer {
@@ -66,14 +66,6 @@ impl Analyzer {
             verb.return_type.as_ref().map(|return_type| return_type.access);
         self.current_return_type_name =
             verb.return_type.as_ref().map(|return_type| return_type.ty.clone());
-        self.current_return_type = self.current_return_type_name.as_ref().and_then(|type_name| {
-            matches!(
-                type_name.resolved.as_ref(),
-                Some(identity) if matches!(identity.identity(), crate::ast::DeclarationIdentity::Builtin { .. })
-            )
-            .then(|| lookup_builtin_type(&type_name.name))
-            .flatten()
-        });
     }
 
     pub(super) fn validate_restricted_float_signature(
@@ -136,7 +128,7 @@ impl Analyzer {
     fn validate_missing_return(&self, verb: &VerbDecl) -> Result<(), SemanticError> {
         if self.returns_value() && !verb.body.always_leaves() {
             return Err(SemanticError {
-                kind: SemanticErrorKind::MissingReturnValue,
+                kind: SemanticErrorKind::Return(ReturnFault::MissingValue),
                 span: verb.body.span,
             });
         }

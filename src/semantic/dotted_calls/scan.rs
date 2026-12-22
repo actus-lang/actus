@@ -84,7 +84,7 @@ impl Scan<'_> {
             Stmt::If { condition, then_branch, else_branch, .. } => {
                 self.conditional(condition, then_branch, else_branch.as_ref())
             }
-            Stmt::Return { value, .. } => value.iter().try_for_each(|value| self.expression(value)),
+            Stmt::Return { value, .. } => self.expression(value),
             Stmt::Loop(block) | Stmt::Block(block) => self.block(block),
             Stmt::ForRange { binding, start, end, body, .. } => {
                 self.expression(start)?;

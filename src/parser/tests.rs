@@ -88,14 +88,12 @@ fn every_owner_gives_its_identities_from_zero() {
     };
     assert_eq!(first.initializer.id().index(), 0);
     assert_eq!(second.initializer.id().index(), 0);
-    let Stmt::Return { value: Some(Expr::Binary { left, .. }), .. } = &one.body.statements[0]
-    else {
+    let Stmt::Return { value: Expr::Binary { left, .. }, .. } = &one.body.statements[0] else {
         panic!("expected a returned sum")
     };
     assert_eq!(left.id().index(), 0);
     // The second verb counts again from zero: its nodes have the identities of the first one's.
-    let Stmt::Return { value: Some(Expr::Binary { left, .. }), .. } = &other.body.statements[0]
-    else {
+    let Stmt::Return { value: Expr::Binary { left, .. }, .. } = &other.body.statements[0] else {
         panic!("expected a returned sum")
     };
     assert_eq!(left.id().index(), 0);

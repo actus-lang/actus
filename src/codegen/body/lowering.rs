@@ -17,6 +17,10 @@ pub fn lower_verb_body(
     let mut legacy = LegacyExpressionProvider { provider };
     lower_verb_body_with_expressions(verb, &mut legacy)
 }
+/// Lowers the body of `verb` to blocks. REQ-OWN-0106, REQ-OWN-0107: a verb that returns nothing
+/// has no `return` statement and ends a path that reaches the end of its body with a return
+/// instruction of no value; a verb that returns a value leaves only through a `return` that
+/// names the value (REQ-OWN-0108).
 pub fn lower_verb_body_with_expressions(
     verb: &VerbDecl,
     provider: &mut impl BackendExpressionProvider,
@@ -31,10 +35,9 @@ pub fn lower_verb_body_with_expressions(
         carried_scopes: Vec::new(),
         open_scopes: Vec::new(),
         node_ids: verb.node_ids.clone(),
-        implicit_unit_return: verb
-            .return_type
-            .as_ref()
-            .is_none_or(|return_type| return_type.ty.name == "Void"),
+        implicit_unit_return: !crate::ast::returns_value(
+            verb.return_type.as_ref().map(|result| &result.ty),
+        ),
     };
     let entry = BackendBlockId(0);
     let entry_block = lowering.lower_block(entry, &verb.body, None)?;
@@ -159,13 +162,7 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
             Stmt::CompoundAssignment { target, operator, value, span, .. } => {
                 self.lower_compound_assignment(target, *operator, value, *span, instructions)?;
             }
-            Stmt::Return { value, span, .. } => {
-                let Some(expression) = value else {
-                    self.provider.emit_return_cleanup(*span, instructions)?;
-                    self.provider.append_parameter_writebacks(instructions);
-                    instructions.push(BackendInstruction::Return { value: None, span: *span });
-                    return Ok(());
-                };
+            Stmt::Return { value: expression, span, .. } => {
                 if let Some(failure) = self.provider.failure_for(expression)? {
                     self.provider.emit_return_cleanup(*span, instructions)?;
                     self.provider.append_parameter_writebacks(instructions);

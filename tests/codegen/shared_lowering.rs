@@ -44,7 +44,7 @@ fn lowers_result_constructor_with_region_payload_layout() {
 
 #[test]
 fn lowers_unit_result_constructor_with_shared_payload_layout() {
-    let source = "verb complete() -> Void { return; } verb main() -> Result[Void, String] { return Result[Void, String].Ok(complete()); }";
+    let source = "verb complete() -> Void { } verb main() -> Result[Void, String] { return Result[Void, String].Ok(complete()); }";
     let (tokens, errors) = actus::lexer::scan(source);
     assert!(errors.is_empty(), "unit Result fixture should lex: {errors:?}");
     let program = actus::parser::parse(tokens).expect("unit Result fixture should parse");
@@ -72,13 +72,13 @@ fn lowers_unit_result_constructor_with_shared_payload_layout() {
 }
 
 #[test]
-fn lowers_unit_return_case_calls_without_a_value_result() {
-    let source = "verb consume() { return; } verb dispatch(erg flag: Bool) { return case flag { true => { consume(); }, _ => { }, }; }";
+fn lowers_statement_case_calls_without_a_value_result() {
+    let source = "verb consume() { } verb dispatch(erg flag: Bool) { case flag { true => { consume(); }, _ => { }, }; }";
     let (tokens, errors) = actus::lexer::scan(source);
     assert!(errors.is_empty(), "unit case fixture should lex: {errors:?}");
     let program = actus::parser::parse(tokens).expect("unit case fixture should parse");
     let module = lower_scalar_program("actus_root", &program, None)
-        .expect("unit return case should lower through the neutral contract");
+        .expect("statement case should lower through the neutral contract");
     let dispatch = module
         .functions
         .iter()
@@ -188,7 +188,7 @@ fn lowers_nested_case_expression_through_a_merge_owner() {
 
 #[test]
 fn derives_nested_struct_layouts_in_the_neutral_signature_contract() {
-    let source = "struct Inner { erg first: u32, abs view: Buffer, } struct Outer { erg inner: Inner, erg tail: u16, } verb inspect(erg value: Outer) { return; }";
+    let source = "struct Inner { erg first: u32, abs view: Buffer, } struct Outer { erg inner: Inner, erg tail: u16, } verb inspect(erg value: Outer) { }";
     let (tokens, errors) = actus::lexer::scan(source);
     assert!(errors.is_empty(), "struct layout fixture should lex: {errors:?}");
     let program = actus::parser::parse(tokens).expect("struct layout fixture should parse");
@@ -211,7 +211,7 @@ fn derives_nested_struct_layouts_in_the_neutral_signature_contract() {
 
 #[test]
 fn records_user_defined_drop_with_a_neutral_performance_bridge_symbol() {
-    let source = "struct Counter { value: Int, } perform Drop for Counter { verb drop(ins self: Counter) { return; } } verb inspect(erg value: Counter) { return; }";
+    let source = "struct Counter { value: Int, } perform Drop for Counter { verb drop(ins self: Counter) { } } verb inspect(erg value: Counter) { }";
     let (tokens, errors) = actus::lexer::scan(source);
     assert!(errors.is_empty(), "Drop performance fixture should lex: {errors:?}");
     let program = actus::parser::parse(tokens).expect("Drop performance fixture should parse");
@@ -239,7 +239,7 @@ fn records_user_defined_drop_with_a_neutral_performance_bridge_symbol() {
 
 #[test]
 fn lowers_aggregate_owner_construction_into_scoped_drop_cleanup() {
-    let source = "struct Counter { value: Int, } perform Drop for Counter { verb drop(ins self: Counter) { return; } } verb main() -> Int { erg counter: Counter = Counter { value: 7, }; return 42; }";
+    let source = "struct Counter { value: Int, } perform Drop for Counter { verb drop(ins self: Counter) { } } verb main() -> Int { erg counter: Counter = Counter { value: 7, }; return 42; }";
     let (tokens, errors) = actus::lexer::scan(source);
     assert!(errors.is_empty(), "aggregate owner fixture should lex: {errors:?}");
     let program = actus::parser::parse(tokens).expect("aggregate owner fixture should parse");

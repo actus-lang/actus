@@ -126,7 +126,7 @@ fn parse_source(source: &str) -> crate::ast::Program {
 #[test]
 fn materializes_pure_scalar_abs_arguments_in_source_order() {
     let program = parse_source(
-        "verb read(abs value: u32) { return; } verb main() { erg index: u32 = 1u32; read(value: abs (index + 1u32)); }",
+        "verb read(abs value: u32) { } verb main() { erg index: u32 = 1u32; read(value: abs (index + 1u32)); }",
     );
     let normalized = normalize_program(&program);
     let TopLevelDecl::Verb(main) = &normalized.declarations[1] else {
@@ -154,7 +154,7 @@ fn materializes_pure_scalar_abs_arguments_in_source_order() {
 #[test]
 fn leaves_calls_outside_the_pure_scalar_boundary_unchanged() {
     let program = parse_source(
-        "verb read(abs value: u32) { return; } verb make() -> u32 { return 1u32; } verb main() { read(value: abs make()); }",
+        "verb read(abs value: u32) { } verb make() -> u32 { return 1u32; } verb main() { read(value: abs make()); }",
     );
     let normalized = normalize_program(&program);
     let TopLevelDecl::Verb(main) = &normalized.declarations[2] else {
@@ -174,13 +174,13 @@ fn leaves_calls_outside_the_pure_scalar_boundary_unchanged() {
 #[test]
 fn leaves_borrowed_and_aggregate_arguments_outside_the_generated_boundary() {
     let borrowed = parse_source(
-        "verb read(abs value: u32) { return; } verb main() { erg source: u32 = 1u32; read(value: abs ref source); }",
+        "verb read(abs value: u32) { } verb main() { erg source: u32 = 1u32; read(value: abs ref source); }",
     );
     assert_eq!(normalize_program(&borrowed), borrowed);
     assert!(crate::semantic::analyze(&borrowed).is_ok());
 
     let aggregate = parse_source(
-        "verb read(abs value: Array[u32, 2]) { return; } verb main() { erg values: Array[u32, 2] = Array[u32, 2](); read(value: abs values); }",
+        "verb read(abs value: Array[u32, 2]) { } verb main() { erg values: Array[u32, 2] = Array[u32, 2](); read(value: abs values); }",
     );
     assert_eq!(normalize_program(&aggregate), aggregate);
     assert!(crate::semantic::analyze(&aggregate).is_ok());
@@ -189,7 +189,7 @@ fn leaves_borrowed_and_aggregate_arguments_outside_the_generated_boundary() {
 #[test]
 fn avoids_source_name_collisions_for_generated_locals() {
     let program = parse_source(
-        "verb read(abs value: u32) { return; } verb main() { erg __actus_generated_0: u32 = 1u32; read(value: abs (1u32 + 1u32)); }",
+        "verb read(abs value: u32) { } verb main() { erg __actus_generated_0: u32 = 1u32; read(value: abs (1u32 + 1u32)); }",
     );
     let normalized = normalize_program(&program);
     let TopLevelDecl::Verb(main) = &normalized.declarations[1] else {
@@ -205,7 +205,7 @@ fn avoids_source_name_collisions_for_generated_locals() {
 #[test]
 fn generated_read_does_not_hide_a_prior_move() {
     let program = parse_source(
-        "verb consume(dat value: Buffer) { return; } verb read(abs value: Int) { return; } verb main() { erg source: Buffer = Buffer[4]; consume(value: dat source); read(value: abs (buffer_length(buffer: abs source) + 1)); }",
+        "verb consume(dat value: Buffer) { } verb read(abs value: Int) { } verb main() { erg source: Buffer = Buffer[4]; consume(value: dat source); read(value: abs (buffer_length(buffer: abs source) + 1)); }",
     );
     assert!(crate::semantic::analyze(&program).is_err());
 }

@@ -51,7 +51,7 @@ struct P { a: f64, erg b: Buffer, c: f32, }
 verb set(ins x: f64) { x = 4.5; }
 verb put(ins x: f64, erg y: f64) { x = y; }
 verb pass(ins x: f64) { put(x: ins x, y: 2.5); }
-verb low(ins x: f32, erg n: Int) { if n > 1 { x = 0.5f32; return; } x = -x; }
+verb low(ins x: f32, erg n: Int) { if n > 1 { x = 0.5f32; } else { x = -x; } }
 verb say(erg v: f64, erg w: f64) -> Int { if v < w { return 1; } if w < v { return 2; } return 0; }
 verb say32(erg v: f32, erg w: f32) -> Int { if v < w { return 1; } if w < v { return 2; } return 0; }
 verb main() -> Int {

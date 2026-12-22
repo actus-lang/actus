@@ -104,7 +104,7 @@ impl Stmt {
             Self::Loop(block) | Self::Block(block) => block.renumber(ids),
             Self::OwnerDecl { initializer: value, id, .. }
             | Self::Expression { expression: value, id, .. }
-            | Self::Return { value: Some(value), id, .. } => {
+            | Self::Return { value, id, .. } => {
                 *id = ids.fresh();
                 value.renumber(ids);
             }
@@ -131,10 +131,9 @@ impl Stmt {
                 collection.renumber(ids);
                 body.renumber(ids);
             }
-            Self::Return { value: None, id, .. }
-            | Self::Break { id, .. }
-            | Self::Continue { id, .. }
-            | Self::Drop { id, .. } => *id = ids.fresh(),
+            Self::Break { id, .. } | Self::Continue { id, .. } | Self::Drop { id, .. } => {
+                *id = ids.fresh()
+            }
         }
     }
 }

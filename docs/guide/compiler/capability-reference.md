@@ -213,7 +213,6 @@ struct Fabric {
 }
 
 verb notify(erg value: u32) -> Void {
-    return;
 }
 
 verb update(erg fabric: Fabric, erg index: Usize, erg slot: u32) -> Void {
@@ -221,7 +220,6 @@ verb update(erg fabric: Fabric, erg index: Usize, erg slot: u32) -> Void {
         fabric.columns[index].link_0 = slot;
         notify(value: fabric.columns[index].link_0);
     }
-    return;
 }
 ```
 

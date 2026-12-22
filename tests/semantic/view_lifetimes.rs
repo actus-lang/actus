@@ -167,14 +167,15 @@ fn a_source_that_lives_as_long_as_its_holder_is_accepted() {
             "erg xs: Array[Option[Hv], 2] = Array[Option[Hv], 2](); erg local: Buffer = Buffer[4]; \
              { xs[0] = Option[Hv].Some(Hv { b: local, }); } println(int: 1);",
         ),
-        (
-            "case dat value kept in the verb",
-            "erg local: Buffer = Buffer[4]; erg w = Option[Hv].Some(Hv { b: local, }); \
-             erg h = case dat w { Option.Some(hv) => hv, Option.None => { return; }, }; println(int: 1);",
-        ),
     ] {
         analyze_main(body).unwrap_or_else(|error| panic!("{label}: {error:?}"));
     }
+    let kept = "verb main() -> Int { erg local: Buffer = Buffer[4]; \
+         erg w = Option[Hv].Some(Hv { b: local, }); \
+         erg h = case dat w { Option.Some(hv) => hv, Option.None => { return 1; }, }; \
+         println(int: 1); return 0; }";
+    analyze_program(kept)
+        .unwrap_or_else(|error| panic!("case dat value kept in the verb: {error:?}"));
 }
 
 /// REQ-VIEW-0023

@@ -99,7 +99,7 @@ fn the_end_of_an_owner_is_a_step_of_a_path() {
                  verb drop(ins self: Node) {\n        b::CALL(n: self.id);\n    }\n}\nMETA\nopen \
                  verb ping(erg n: Int) -> Int {\n    erg node = Node { id: n, };\n    return node.id;\n}\n";
     let ends = "open verb again(erg n: Int) {\n    if n > 0 { again(n: n - 1); }\n}\nopen verb \
-                once(erg n: Int) {\n    if n > 9 { return; }\n}\n";
+                once(erg n: Int) {\n    if n > 9 { }\n}\n";
     for &(contract, code, build) in CONTRACTS {
         for (call, recursive) in [("again", true), ("once", false)] {
             let verbs = format!("import {{ b, }};\n{}", verbs.replace("CALL", call));

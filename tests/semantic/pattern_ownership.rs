@@ -44,7 +44,7 @@ fn nested_abs_cases_restore_the_outer_owner_after_branch_join() {
 #[test]
 fn dat_case_return_unwinds_remaining_payload_once() {
     let model = analyze_source(
-        "enum Message { Data(Buffer), Empty, } verb consume(erg message: Message) { case dat message { Message.Data(payload) => { return; }, Message.Empty => { return; }, }; }",
+        "enum Message { Data(Buffer), Empty, } verb consume(erg message: Message) -> Int { case dat message { Message.Data(payload) => { return 1; }, Message.Empty => { return 0; }, }; }",
     )
     .expect("case return should produce a valid cleanup plan");
 

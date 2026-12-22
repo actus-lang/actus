@@ -172,7 +172,7 @@ impl Walker {
                 self.block(then_branch);
                 self.branch(else_branch.as_ref());
             }
-            Stmt::Return { value, .. } => value.iter().for_each(|value| self.expr(value)),
+            Stmt::Return { value, .. } => self.expr(value),
             Stmt::Loop(block) | Stmt::Block(block) => self.block(block),
             Stmt::ForRange { start, end, body, .. } => {
                 self.expr(start);

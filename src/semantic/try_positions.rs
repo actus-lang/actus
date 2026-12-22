@@ -36,9 +36,7 @@ fn statement_try(statement: &Stmt) -> Option<(SourceSpan, String)> {
     let expression = "an expression";
     match statement {
         Stmt::OwnerDecl { initializer: value, .. } => root_try(value),
-        Stmt::Expression { expression: value, .. } | Stmt::Return { value: Some(value), .. } => {
-            root_try(value)
-        }
+        Stmt::Expression { expression: value, .. } | Stmt::Return { value, .. } => root_try(value),
         Stmt::Assignment { target, value, .. } => place_try(target).or_else(|| root_try(value)),
         Stmt::CompoundAssignment { target, value, .. } => {
             place_try(target).or_else(|| expression_try(value, expression))
@@ -55,10 +53,7 @@ fn statement_try(statement: &Stmt) -> Option<(SourceSpan, String)> {
         Stmt::ForArray { collection, body, .. } => {
             expression_try(collection, expression).or_else(|| block_try(body))
         }
-        Stmt::Return { value: None, .. }
-        | Stmt::Break { .. }
-        | Stmt::Continue { .. }
-        | Stmt::Drop { .. } => None,
+        Stmt::Break { .. } | Stmt::Continue { .. } | Stmt::Drop { .. } => None,
     }
 }
 

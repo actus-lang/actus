@@ -156,9 +156,7 @@ impl Analyzer {
                 self.evaluated_cost(target.indexes().into_iter().chain([value]))
             }
             Stmt::Expression { expression, .. } => self.bounded_expr_cost(expression),
-            Stmt::Return { value, .. } => {
-                value.as_ref().map_or(Ok(empty_cost()), |value| self.bounded_expr_cost(value))
-            }
+            Stmt::Return { value, .. } => self.bounded_expr_cost(value),
             Stmt::Block(block) => self.bounded_block_cost(block),
             Stmt::Drop { .. } | Stmt::Break { .. } | Stmt::Continue { .. } => Ok(empty_cost()),
         }

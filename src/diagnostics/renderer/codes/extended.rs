@@ -1,4 +1,4 @@
-use crate::semantic::{BranchConstruct, RoleMethodError, SemanticErrorKind};
+use crate::semantic::{BranchConstruct, ReturnFault, RoleMethodError, SemanticErrorKind};
 
 use super::{
     arenas, console_form, constants, dotted_call, duplicate_performance, packing, scalar_view,
@@ -354,8 +354,11 @@ fn type_result_message(kind: &SemanticErrorKind) -> Option<String> {
         SemanticErrorKind::ReceiverTypeMismatch { method, expected, found } => {
             format!("receiver type mismatch for `{method}`: expected `{expected}`, found `{found}`")
         }
-        SemanticErrorKind::MissingReturnValue => {
+        SemanticErrorKind::Return(ReturnFault::MissingValue) => {
             "verb must return a value on every path".to_owned()
+        }
+        SemanticErrorKind::Return(ReturnFault::InVerbWithoutResult) => {
+            crate::diagnostics::renderer::render::RETURN_WITHOUT_RESULT_MESSAGE.to_owned()
         }
         _ => return None,
     };

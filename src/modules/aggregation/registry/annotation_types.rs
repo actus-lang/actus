@@ -322,9 +322,8 @@ mod tests {
         let (_, programs) =
             registry_with(&[("left", &provider("Speaker")), ("right", &right)], main);
         let TopLevelDecl::Verb(read) = &programs[2].declarations[2] else { panic!("read") };
-        let crate::ast::Stmt::Return {
-            value: Some(crate::ast::Expr::Case { branches, .. }), ..
-        } = &read.body.statements[0]
+        let crate::ast::Stmt::Return { value: crate::ast::Expr::Case { branches, .. }, .. } =
+            &read.body.statements[0]
         else {
             panic!("a case")
         };

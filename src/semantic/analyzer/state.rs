@@ -68,7 +68,6 @@ pub(crate) struct Analyzer {
     /// The span of the latest move, drop or revival of each binding, for the
     /// diagnostic that reports a change carried into the next loop iteration.
     pub(crate) ownership_change_spans: BTreeMap<usize, SourceSpan>,
-    pub(crate) current_return_type: Option<BuiltinType>,
     pub(crate) current_return_type_name: Option<crate::ast::TypeName>,
     pub(crate) current_return_access: Option<ReturnAccess>,
     /// The `abs` parameters that a view returned by the verb may observe.
@@ -172,8 +171,8 @@ pub(crate) struct Analyzer {
     /// its arms leaves the verb by a `return` of its own, so each arm gets an
     /// exit list of its own (ADR-0125); the `case` or `if` takes it.
     pub(crate) returned_arms: Option<crate::lexer::SourceSpan>,
-    /// The span of the expression of the `return` being analysed, so that a
-    /// `return case` in a verb that returns nothing is known as one.
+    /// The span of the expression of the `return` being analysed, while that expression is
+    /// analysed.
     pub(crate) returned_expression: Option<crate::lexer::SourceSpan>,
     /// The first `E1160` found inside the expression of the `return` being analysed. It is
     /// reported after the checks of the returned value, so that a returned holder of a temporary

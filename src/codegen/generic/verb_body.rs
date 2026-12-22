@@ -61,18 +61,13 @@ fn specialize_statement(statement: &Stmt, substitution: &TypeSubstitution) -> St
             span: *span,
             id: *id,
         },
-        Stmt::Return { value: Some(value), span, id, .. } => Stmt::Return {
-            value: Some(specialize_expression(value, substitution)),
-            span: *span,
-            id: *id,
-        },
+        Stmt::Return { value, span, id } => {
+            Stmt::Return { value: specialize_expression(value, substitution), span: *span, id: *id }
+        }
         Stmt::Loop(block) => Stmt::Loop(specialize_block(block, substitution)),
         Stmt::ForRange { .. } | Stmt::ForArray { .. } => specialize_loop(statement, substitution),
         Stmt::Block(block) => Stmt::Block(specialize_block(block, substitution)),
-        Stmt::Return { value: None, .. }
-        | Stmt::Break { .. }
-        | Stmt::Continue { .. }
-        | Stmt::Drop { .. } => statement.clone(),
+        Stmt::Break { .. } | Stmt::Continue { .. } | Stmt::Drop { .. } => statement.clone(),
     }
 }
 

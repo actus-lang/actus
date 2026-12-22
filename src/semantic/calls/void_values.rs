@@ -1,4 +1,4 @@
-use crate::ast::{Expr, PrimitiveType, Stmt, primitive_type};
+use crate::ast::{Expr, Stmt};
 use crate::lexer::SourceSpan;
 
 use super::VerbSignature;
@@ -7,11 +7,10 @@ use super::dispatch::{is_console_name, print_uses_label};
 use super::errors::{SemanticError, SemanticErrorKind};
 use super::signatures;
 
+/// REQ-OWN-0106: whether a call of `signature` hands nothing to the place it stands in: the
+/// signature declares no result, or `Void`.
 fn returns_nothing(signature: &VerbSignature) -> bool {
-    signature
-        .return_type_name
-        .as_ref()
-        .is_none_or(|return_type| primitive_type(&return_type.name) == Some(PrimitiveType::Void))
+    !crate::ast::returns_value(signature.return_type_name.as_ref())
 }
 
 impl Analyzer {

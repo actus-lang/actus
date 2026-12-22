@@ -30,8 +30,6 @@ impl Analyzer {
                 span: expression_span(condition),
             });
         }
-        let returned = self.returned_arms == Some(expression_span(expression));
-        let returns_nothing = returned && !self.returns_value();
         self.visit_if_branches(expression, then_branch, else_branch.as_ref())?;
         // A statement `if` has no unterminated tail (the parser requires `;`),
         // so this only rejects the value of an `if` expression.
@@ -39,8 +37,7 @@ impl Analyzer {
         if let Some(IfBranch::Block(block)) = else_branch {
             self.reject_void_block_value(block)?;
         }
-        let used = !self.discarded_expression && !returns_nothing;
-        let used = used || self.expected_expression_type.is_some();
+        let used = !self.discarded_expression || self.expected_expression_type.is_some();
         self.validate_if_result(then_branch, else_branch.as_ref(), used, expression)?;
         self.record_if_result_type(then_branch, else_branch.as_ref(), expression)?;
         self.model.conditional_facts.push(super::super::model::ConditionalFact {
@@ -205,7 +202,6 @@ impl Analyzer {
         self.enter_scope(block.span);
         let tail = block.statements.last();
         let nested = returning
-            && self.returns_value()
             && match tail {
                 Some(Stmt::Expression { expression, .. }) => {
                     self.returned_arms = crate::semantic::ownership::returned_arms_span(expression);

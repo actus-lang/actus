@@ -183,7 +183,7 @@ fn a_holder_holds_what_a_turn_before_left_in_it() {
     );
     assert_outcomes(&[
         (
-            "verb f(ins p: P, abs a: T, erg c: Int) { erg o = Option[abs T].None; loop { if c == 1 { p.seen = o; return; } o = some(t: abs a); c = 1; } }",
+            "verb f(ins p: P, abs a: T, erg c: Int) { erg o = Option[abs T].None; loop { if c == 1 { p.seen = o; break; } o = some(t: abs a); c = 1; } }",
             "E1018",
         ),
         (

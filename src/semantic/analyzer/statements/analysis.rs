@@ -70,7 +70,7 @@ impl Analyzer {
                 self.expected_expression_type = expected;
                 result
             }
-            Stmt::Return { value, span, .. } => self.visit_return(value.as_ref(), *span),
+            Stmt::Return { value, span, .. } => self.visit_return(value, *span),
             Stmt::Loop(block) => self.visit_loop(block),
             Stmt::ForRange { binding, start, end, body, span, .. } => {
                 self.visit_for_range(binding, start, end, body, *span)

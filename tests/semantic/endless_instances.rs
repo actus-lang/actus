@@ -46,7 +46,7 @@ fn a_generic_verb_that_calls_itself_with_ever_larger_types_is_rejected() {
         ),
         (
             "inferred",
-            "verb f[T](dat x: T, abs n: Int) { if n > 0 { f(x: dat Box[T] { item: x, }, n: abs n - 1); return; } }",
+            "verb f[T](dat x: T, abs n: Int) -> Int { if n > 0 { return f(x: dat Box[T] { item: x, }, n: abs n - 1); } return 0; }",
             "f(x: dat 1, n: abs 2);",
             "`f` the type `Box[T]`",
         ),

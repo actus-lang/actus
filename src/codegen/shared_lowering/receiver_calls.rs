@@ -133,7 +133,7 @@ impl Namer<'_> {
                 self.expression(condition);
                 self.conditional(then_branch, else_branch.as_mut());
             }
-            Stmt::Return { value: Some(expression), .. } => self.expression(expression),
+            Stmt::Return { value: expression, .. } => self.expression(expression),
             Stmt::Loop(nested) | Stmt::Block(nested) => self.block(nested),
             Stmt::ForRange { start, end, body, .. } => {
                 self.expression(start);
@@ -144,10 +144,7 @@ impl Namer<'_> {
                 self.expression(collection);
                 self.block(body);
             }
-            Stmt::Return { value: None, .. }
-            | Stmt::Break { .. }
-            | Stmt::Continue { .. }
-            | Stmt::Drop { .. } => {}
+            Stmt::Break { .. } | Stmt::Continue { .. } | Stmt::Drop { .. } => {}
         }
     }
 

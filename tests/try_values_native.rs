@@ -17,7 +17,7 @@ struct Saved { last: Result[Int, Int], all: Array[Result[Int, Int], 2], }
 verb node(erg n: Int) -> Result[Node, Int] { if n > 100 { return Err(n); } return Ok(Node { id: n, bytes: Buffer[2], }); }
 verb row(erg n: Int) -> Result[Array[Int, 3], Int] { erg a = Array[Int, 3](); a[1] = n; return Ok(a); }
 verb load(erg n: Int) -> Result[Int, Int] { if n > 100 { return Err(n); } return Ok(n); }
-verb show(abs r: Result[Int, Int]) { println(int: case abs r { Result.Ok(v) => v, Result.Err(e) => 0 - e, }); return; }
+verb show(abs r: Result[Int, Int]) { println(int: case abs r { Result.Ok(v) => v, Result.Err(e) => 0 - e, }); }
 verb read(abs n: Node) -> Int { return n.id; }
 "#;
 

@@ -177,6 +177,16 @@ fn type_name(name: &str, role: Option<Role>) -> TypeName {
     TypeName::unresolved(name, Vec::new(), role, SourceSpan::new(0, name.len()))
 }
 
+/// The value that a `return` of a test body names (REQ-OWN-0108).
+fn returned_integer(node_ids: &mut NodeIds, value: &str) -> Expr {
+    Expr::Integer {
+        value: value.to_owned(),
+        suffix: Some("u32".to_owned()),
+        span: SourceSpan::new(0, 1),
+        id: node_ids.fresh(),
+    }
+}
+
 fn verb_with_signature() -> VerbDecl {
     let mut node_ids = NodeIds::default();
     VerbDecl {
@@ -1152,22 +1162,20 @@ fn validates_functions_and_external_symbols_as_one_neutral_module() {
 #[test]
 fn lowers_return_and_direct_calls_through_a_neutral_body_provider() {
     let mut verb = verb_with_signature();
+    verb.return_type = None;
     verb.body = Block {
-        statements: vec![
-            Stmt::Expression {
-                expression: Expr::Call {
-                    callee: "emit".to_owned(),
-                    resolved_type: None,
-                    generic_arguments: Vec::new(),
-                    arguments: Vec::new(),
-                    span: SourceSpan::new(40, 44),
-                    id: verb.node_ids.fresh(),
-                },
-                span: SourceSpan::new(40, 45),
+        statements: vec![Stmt::Expression {
+            expression: Expr::Call {
+                callee: "emit".to_owned(),
+                resolved_type: None,
+                generic_arguments: Vec::new(),
+                arguments: Vec::new(),
+                span: SourceSpan::new(40, 44),
                 id: verb.node_ids.fresh(),
             },
-            Stmt::Return { value: None, span: SourceSpan::new(46, 52), id: verb.node_ids.fresh() },
-        ],
+            span: SourceSpan::new(40, 45),
+            id: verb.node_ids.fresh(),
+        }],
         span: SourceSpan::new(40, 52),
         id: verb.node_ids.fresh(),
     };
@@ -1189,12 +1197,12 @@ fn lowers_expression_values_into_neutral_instructions() {
     });
     verb.body = Block {
         statements: vec![Stmt::Return {
-            value: Some(Expr::Integer {
+            value: Expr::Integer {
                 value: "42".to_owned(),
                 suffix: Some("u32".to_owned()),
                 span: SourceSpan::new(0, 2),
                 id: verb.node_ids.fresh(),
-            }),
+            },
             span: SourceSpan::new(0, 2),
             id: verb.node_ids.fresh(),
         }],
@@ -1221,7 +1229,7 @@ fn lowers_if_control_flow_with_explicit_value_provider() {
                 },
                 then_branch: Block {
                     statements: vec![Stmt::Return {
-                        value: None,
+                        value: returned_integer(&mut verb.node_ids, "1"),
                         span: SourceSpan::new(5, 11),
                         id: verb.node_ids.fresh(),
                     }],
@@ -1230,7 +1238,7 @@ fn lowers_if_control_flow_with_explicit_value_provider() {
                 },
                 else_branch: Some(actus::ast::IfBranch::Block(Block {
                     statements: vec![Stmt::Return {
-                        value: None,
+                        value: returned_integer(&mut verb.node_ids, "2"),
                         span: SourceSpan::new(12, 18),
                         id: verb.node_ids.fresh(),
                     }],
@@ -1240,7 +1248,11 @@ fn lowers_if_control_flow_with_explicit_value_provider() {
                 span: SourceSpan::new(0, 18),
                 id: verb.node_ids.fresh(),
             },
-            Stmt::Return { value: None, span: SourceSpan::new(19, 25), id: verb.node_ids.fresh() },
+            Stmt::Return {
+                value: returned_integer(&mut verb.node_ids, "3"),
+                span: SourceSpan::new(19, 25),
+                id: verb.node_ids.fresh(),
+            },
         ],
         span: SourceSpan::new(0, 25),
         id: verb.node_ids.fresh(),
@@ -1311,15 +1323,9 @@ fn preserves_fallthrough_continuation_block_when_both_if_branches_jump_to_it() {
 #[test]
 fn integrates_signature_and_body_into_a_valid_neutral_function() {
     let mut verb = verb_with_signature();
-    verb.body = Block {
-        statements: vec![Stmt::Return {
-            value: None,
-            span: SourceSpan::new(0, 6),
-            id: verb.node_ids.fresh(),
-        }],
-        span: SourceSpan::new(0, 6),
-        id: verb.node_ids.fresh(),
-    };
+    verb.return_type = None;
+    verb.body =
+        Block { statements: Vec::new(), span: SourceSpan::new(0, 6), id: verb.node_ids.fresh() };
 
     let function = lower_verb("app", &verb, &TestLayouts, &TestBodyProvider, BackendBlockId(0))
         .expect("signature and body should form a valid function");
@@ -1331,15 +1337,9 @@ fn integrates_signature_and_body_into_a_valid_neutral_function() {
 #[test]
 fn preserves_cleanup_plans_on_the_neutral_function_contract() {
     let mut verb = verb_with_signature();
-    verb.body = Block {
-        statements: vec![Stmt::Return {
-            value: None,
-            span: SourceSpan::new(0, 6),
-            id: verb.node_ids.fresh(),
-        }],
-        span: SourceSpan::new(0, 6),
-        id: verb.node_ids.fresh(),
-    };
+    verb.return_type = None;
+    verb.body =
+        Block { statements: Vec::new(), span: SourceSpan::new(0, 6), id: verb.node_ids.fresh() };
     let cleanup = vec![actus::codegen::BackendCleanupPlan {
         depth: 2,
         span: SourceSpan::new(0, 6),
@@ -1394,14 +1394,14 @@ fn lowers_typed_failures_without_backend_specific_handles() {
     let mut verb = verb_with_signature();
     verb.body = Block {
         statements: vec![Stmt::Return {
-            value: Some(Expr::Call {
+            value: Expr::Call {
                 callee: "Err".to_owned(),
                 resolved_type: None,
                 generic_arguments: Vec::new(),
                 arguments: Vec::new(),
                 span: SourceSpan::new(0, 6),
                 id: verb.node_ids.fresh(),
-            }),
+            },
             span: SourceSpan::new(0, 10),
             id: verb.node_ids.fresh(),
         }],

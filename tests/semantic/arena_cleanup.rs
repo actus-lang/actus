@@ -8,7 +8,12 @@ verb take(dat held: Arena[64]) {} verb lend(ins held: Arena[64]) {} verb view(ab
 verb pass(dat held: Arena[64]) -> Arena[64] { return held; } ";
 
 fn analyze_main(body: &str) -> SemanticModel {
-    let source = format!("{PRELUDE}verb main() {{ {body} }}");
+    analyze_entry("", body)
+}
+
+/// `body` in an entry point whose signature ends in `result`.
+fn analyze_entry(result: &str, body: &str) -> SemanticModel {
+    let source = format!("{PRELUDE}verb main(){result} {{ {body} }}");
     let (tokens, errors) = scan(&source);
     assert!(errors.is_empty(), "unexpected lexer errors: {errors:?}");
     analyze(&parse(tokens).expect("source should parse")).expect("program should be accepted")
@@ -46,8 +51,9 @@ fn resets_a_live_arena_owner_exactly_once() {
 
 #[test]
 fn resets_the_arena_on_the_return_path_while_it_is_still_owned() {
-    let model = analyze_main(
-        "erg arena: Arena[64] = Arena[64](); erg node = place(arena: ins arena, value: Node { value: 1, }); return;",
+    let model = analyze_entry(
+        " -> Int",
+        "erg arena: Arena[64] = Arena[64](); erg node = place(arena: ins arena, value: Node { value: 1, }); return 0;",
     );
     assert_eq!(return_resets(&model, "arena"), 1);
     assert_eq!(scope_resets(&model, "arena"), 1);
@@ -93,8 +99,9 @@ fn does_not_reset_an_arena_that_was_dropped_or_returned_again() {
 
 #[test]
 fn does_not_reset_an_arena_that_was_moved_on_the_return_path() {
-    let model = analyze_main(
-        "erg arena: Arena[64] = Arena[64](); erg node = place(arena: ins arena, value: Node { value: 1, }); take(held: dat arena); return;",
+    let model = analyze_entry(
+        " -> Int",
+        "erg arena: Arena[64] = Arena[64](); erg node = place(arena: ins arena, value: Node { value: 1, }); take(held: dat arena); return 0;",
     );
     assert_eq!(return_resets(&model, "arena"), 0);
     assert_eq!(scope_resets(&model, "arena"), 0);

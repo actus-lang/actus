@@ -29,11 +29,7 @@ impl UseCollector {
                 self.block(then_branch);
                 self.if_branch(else_branch.as_ref());
             }
-            Stmt::Return { value, .. } => {
-                if let Some(value) = value {
-                    self.expression(value);
-                }
-            }
+            Stmt::Return { value, .. } => self.expression(value),
             Stmt::Loop(block) | Stmt::Block(block) => self.block(block),
             Stmt::ForRange { start, end, body, .. } => {
                 self.expression(start);

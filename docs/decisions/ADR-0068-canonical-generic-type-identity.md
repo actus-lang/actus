@@ -171,11 +171,11 @@ instance of `zeroed[T]` with the type `U`, which the build then did not know.
 ### 2026-12-10: the instances of a generic verb come to an end
 
 ```actus
-verb grow[T](dat value: T, abs n: Int) {
+verb grow[T](dat value: T, abs n: Int) -> Int {
     if n > 0 {
-        grow(value: dat Box[T] { item: value, }, n: abs n - 1);
-        return;
+        return grow(value: dat Box[T] { item: value, }, n: abs n - 1);
     }
+    return 0;
 }
 ```
 

@@ -170,8 +170,10 @@ pub enum Stmt {
         span: SourceSpan,
         id: NodeId,
     },
+    /// REQ-OWN-0108: a `return` hands a value to the caller and names it; a `return` without a
+    /// value cannot be written.
     Return {
-        value: Option<Expr>,
+        value: Expr,
         span: SourceSpan,
         id: NodeId,
     },

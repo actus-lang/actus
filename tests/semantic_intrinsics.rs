@@ -4,7 +4,9 @@ use actus::ast::{
 };
 use actus::lexer::scan;
 use actus::parser::parse;
-use actus::semantic::{ConstantError, SemanticErrorKind, SemanticType, TypeRegistry, analyze};
+use actus::semantic::{
+    ConstantError, ReturnFault, SemanticErrorKind, SemanticType, TypeRegistry, analyze,
+};
 
 fn analyze_source(
     source: &str,
@@ -404,11 +406,11 @@ fn validates_typed_constants_and_resolves_constant_references() {
 #[test]
 fn validates_named_pack_offsets_and_rejects_runtime_offsets() {
     analyze_source(
-        "const OFFSET: u16 = 8u16; pack Frame { erg storage: Array[u8, 2]; layout little; fields { erg prefix: u8 at 0; erg marker: u8 at OFFSET; } } verb main() { return; }",
+        "const OFFSET: u16 = 8u16; pack Frame { erg storage: Array[u8, 2]; layout little; fields { erg prefix: u8 at 0; erg marker: u8 at OFFSET; } } verb main() { }",
     )
     .expect("named pack offsets should use compile-time constants");
     let error = analyze_source(
-        "verb runtime_offset() -> u16 { return 8u16; } pack Frame { erg storage: Array[u8, 2]; layout little; fields { erg marker: u8 at runtime_offset; } } verb main() { return; }",
+        "verb runtime_offset() -> u16 { return 8u16; } pack Frame { erg storage: Array[u8, 2]; layout little; fields { erg marker: u8 at runtime_offset; } } verb main() { }",
     )
     .expect_err("runtime offset names must be rejected");
     assert!(
@@ -429,20 +431,18 @@ fn validates_boolean_literals_and_rejects_integer_bindings() {
 
 #[test]
 fn rejects_duplicate_and_overflowing_constants() {
-    let duplicate =
-        analyze_source("const LIMIT: u8 = 4u8; const LIMIT: u8 = 8u8; verb main() { return; }")
-            .expect_err("duplicate constants must be rejected");
+    let duplicate = analyze_source("const LIMIT: u8 = 4u8; const LIMIT: u8 = 8u8; verb main() { }")
+        .expect_err("duplicate constants must be rejected");
     assert!(
         matches!(duplicate.kind, SemanticErrorKind::DuplicateConstantName { name } if name == "LIMIT")
     );
 
-    analyze_source("const LIMIT: u8 = 256u16; verb main() { return; }")
+    analyze_source("const LIMIT: u8 = 256u16; verb main() { }")
         .expect_err("constant overflow must be rejected");
 
-    let cycle = analyze_source(
-        "const FIRST: u8 = SECOND; const SECOND: u8 = FIRST; verb main() { return; }",
-    )
-    .expect_err("constant cycles must be rejected");
+    let cycle =
+        analyze_source("const FIRST: u8 = SECOND; const SECOND: u8 = FIRST; verb main() { }")
+            .expect_err("constant cycles must be rejected");
     assert!(matches!(cycle.kind, SemanticErrorKind::Constant(ConstantError::Cycle { .. })));
 }
 
@@ -457,7 +457,7 @@ fn accepts_forward_referenced_constant_expressions() {
 #[test]
 fn rejects_runtime_dependencies_in_constant_initializers() {
     let error = analyze_source(
-        "verb runtime_value() -> Int { return 41; } const ANSWER: Int = runtime_value(); verb main() { return; }",
+        "verb runtime_value() -> Int { return 41; } const ANSWER: Int = runtime_value(); verb main() { }",
     )
     .expect_err("constants must not depend on runtime calls");
     assert!(
@@ -660,7 +660,7 @@ fn primitive_type_registry_preserves_width_and_signedness() {
 #[test]
 fn accepts_primitive_integer_boundary_literals() {
     analyze_source(
-        "verb main() -> Void { erg a: u3 = 7; erg b: u8 = 255; erg c: i8 = -128; erg d: i8 = 127; erg e: i8 = 0x7F; return; }",
+        "verb main() -> Void { erg a: u3 = 7; erg b: u8 = 255; erg c: i8 = -128; erg d: i8 = 127; erg e: i8 = 0x7F; }",
     )
     .expect("boundary literals should be accepted");
 }
@@ -668,7 +668,7 @@ fn accepts_primitive_integer_boundary_literals() {
 #[test]
 fn accepts_typed_integer_literals_and_preserves_their_type() {
     analyze_source(
-        "verb main() -> Void { erg index = 1u32; erg byte: u8 = 0u8; erg signed: i32 = -1i32; return; }",
+        "verb main() -> Void { erg index = 1u32; erg byte: u8 = 0u8; erg signed: i32 = -1i32; }",
     )
     .expect("typed integer literals should infer and preserve their primitive types");
 }
@@ -780,14 +780,19 @@ fn rejects_mismatched_primitive_calls_and_assignments() {
     ));
 }
 
+/// REQ-OWN-0106, REQ-OWN-0107
 #[test]
-fn validates_void_as_a_zero_value_return_type() {
-    analyze_source("verb main() -> Void { return; }").expect("Void may return without a value");
-    let error = analyze_source("verb main() -> Void { return 0; }")
-        .expect_err("Void must reject value returns");
-    assert!(
-        matches!(error.kind, SemanticErrorKind::ReturnTypeMismatch { expected, .. } if expected == "Void")
-    );
+fn validates_void_as_a_result_that_hands_nothing_over() {
+    analyze_source("verb main() -> Void { }").expect("a Void verb ends at the end of its body");
+    let (tokens, errors) = scan("verb main() -> Void { return 0; }");
+    assert!(errors.is_empty(), "unexpected lexer errors: {errors:?}");
+    let error = parse(tokens).expect_err("a Void verb has no `return`");
+    assert!(matches!(
+        error.kind,
+        actus::parser::ParseErrorKind::Return(
+            actus::parser::ReturnSyntaxFault::ReturnWithoutResult
+        )
+    ));
 }
 
 #[test]
@@ -897,14 +902,14 @@ fn rejects_assignment_that_changes_an_inferred_primitive_type() {
 fn enforces_return_value_contracts() {
     let missing = analyze_source("verb main() -> Int { erg value = 1; }")
         .expect_err("value-returning verbs must return a value");
-    assert!(matches!(missing.kind, SemanticErrorKind::MissingReturnValue));
+    assert!(matches!(missing.kind, SemanticErrorKind::Return(ReturnFault::MissingValue)));
 }
 
 #[test]
 fn rejects_return_paths_broken_by_loop_exit() {
     let error = analyze_source("verb main() -> Int { loop { break; return 42; } }")
         .expect_err("a loop break can bypass the return");
-    assert!(matches!(error.kind, SemanticErrorKind::MissingReturnValue));
+    assert!(matches!(error.kind, SemanticErrorKind::Return(ReturnFault::MissingValue)));
 }
 
 #[test]

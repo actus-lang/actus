@@ -55,7 +55,7 @@ fn build_command_returns_zero_for_a_void_hosted_entry() {
     let root = std::env::temp_dir().join(format!("actus-cli-void-{}", unique_suffix()));
     let input = root.with_extension("act");
     let output = root.with_extension("bin");
-    fs::write(&input, "verb main() -> Void { return; }\n").expect("write source");
+    fs::write(&input, "verb main() -> Void { }\n").expect("write source");
 
     let result = run_with_args(
         vec![

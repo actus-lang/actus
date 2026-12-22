@@ -142,10 +142,13 @@ fn classify(info: &str, section: &str, line: usize) -> Result<Option<Kind>, Stri
 }
 
 /// Whether `body` parses as a source file or, failing that, as the body of a
-/// verb; the error is the one of the source-file reading.
+/// verb: one that returns nothing or, for statements that hold a `return`
+/// (REQ-OWN-0107), one that returns a value. The error is the one of the
+/// source-file reading.
 fn parses(body: &str) -> Result<(), String> {
     let as_file = parse_source(body);
-    if as_file.is_ok() || parse_source(&format!("verb main() {{\n{body}}}\n")).is_ok() {
+    let as_body = |result: &str| parse_source(&format!("verb main(){result} {{\n{body}}}\n"));
+    if as_file.is_ok() || as_body("").is_ok() || as_body(" -> Int").is_ok() {
         return Ok(());
     }
     as_file

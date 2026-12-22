@@ -58,7 +58,7 @@ pub(super) fn hoist_statement(statement: &mut Stmt, steps: &mut Steps<'_, '_>) {
         Stmt::OwnerDecl { initializer: value, .. } => {
             hoist(super::conditional_tries::observed_conditional(value), true, steps)
         }
-        Stmt::Return { value: Some(value), .. } | Stmt::Expression { expression: value, .. } => {
+        Stmt::Return { value, .. } | Stmt::Expression { expression: value, .. } => {
             hoist(value, true, steps)
         }
         Stmt::Assignment { target, value, .. } => {

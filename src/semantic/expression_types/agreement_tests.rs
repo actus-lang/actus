@@ -13,7 +13,7 @@ use super::tests::{
 };
 use super::{Agreement, NodeYield, TypeFaultKind};
 
-const VALUES: &str = "verb quiet() { return; } \
+const VALUES: &str = "verb quiet() { } \
     verb main(abs flag: Bool, ins totals: Array[Int, 2]) -> Int { \
         quiet(); \
         erg total: Int = 1 + 2; \
@@ -248,20 +248,20 @@ fn an_arm_that_holds_its_value_another_way_than_its_conditional_is_reported() {
     }
 }
 
-const QUIET: &str = "verb quiet() { return; } ";
-const RETURNS_NOTHING: &str = "verb leave(abs flag: Bool) { \
-        return case flag { true => { quiet(); }, false => { quiet(); }, }; \
+const QUIET: &str = "verb quiet() { } ";
+const ENDS_AT_ITS_BODY: &str = "verb leave(abs flag: Bool) { \
+        case flag { true => { quiet(); }, false => { quiet(); }, }; \
     }";
 const RETURNS_A_VALUE: &str =
     "verb pick(abs flag: Bool) -> Int { return case flag { true => 1, false => 2, }; }";
 
-/// In a verb that returns nothing a `return` hands nothing to the caller: the `case` that it
-/// names only leaves through its arms, and that it hands over nothing is no fault. In a verb
-/// that returns a value the `return` takes the value of the `case`.
+/// A `return` names the value that it hands to the caller, so it takes the value of the `case`
+/// that it names: a record that says the `case` hands over nothing is a fault. The `case`
+/// that is a statement of a verb that returns nothing hands over nothing, and that is no fault.
 ///
-/// REQ-CG-0054, REQ-OWN-0106
+/// REQ-CG-0054, REQ-OWN-0108
 #[test]
-fn the_value_of_a_return_is_taken_only_in_a_verb_that_returns_a_value() {
+fn a_return_takes_the_value_that_it_names() {
     let special = |node: Node<'_>| match node {
         Node::Expression(Expr::Call { .. }) => Some(Nothing),
         node if named(node, "flag") => Some(owned("Bool")),
@@ -269,10 +269,10 @@ fn the_value_of_a_return_is_taken_only_in_a_verb_that_returns_a_value() {
     };
     let is_case = |found: &Expr| matches!(found, Expr::Case { .. });
 
-    let leaving = program(&format!("{QUIET}{RETURNS_NOTHING}"));
+    let leaving = program(&format!("{QUIET}{ENDS_AT_ITS_BODY}"));
     let leave = owner(&leaving, "leave");
-    let returned = expression(&leave, is_case);
-    let types = records(&leave, special, &[(returned, Some(Nothing))]);
+    let statement = expression(&leave, is_case);
+    let types = records(&leave, special, &[(statement, Some(Nothing))]);
     assert_eq!(types.faults(&leaving), no_fault());
 
     let picking = program(RETURNS_A_VALUE);

@@ -73,13 +73,10 @@ fn collect_statement_ins_argument_names(statement: &Stmt, names: &mut Vec<String
         }
         Stmt::Expression { expression, .. }
         | Stmt::OwnerDecl { initializer: expression, .. }
-        | Stmt::Return { value: Some(expression), .. } => {
+        | Stmt::Return { value: expression, .. } => {
             collect_expression_ins_argument_names(expression, names)
         }
-        Stmt::Return { value: None, .. }
-        | Stmt::Break { .. }
-        | Stmt::Continue { .. }
-        | Stmt::Drop { .. } => {}
+        Stmt::Break { .. } | Stmt::Continue { .. } | Stmt::Drop { .. } => {}
     }
 }
 
@@ -177,13 +174,10 @@ pub(in crate::codegen::body) fn collect_statement_assignment_names(
         }
         Stmt::Expression { expression, .. }
         | Stmt::OwnerDecl { initializer: expression, .. }
-        | Stmt::Return { value: Some(expression), .. } => {
+        | Stmt::Return { value: expression, .. } => {
             collect_expression_assignment_names(expression, names)
         }
-        Stmt::Return { value: None, .. }
-        | Stmt::Break { .. }
-        | Stmt::Continue { .. }
-        | Stmt::Drop { .. } => {}
+        Stmt::Break { .. } | Stmt::Continue { .. } | Stmt::Drop { .. } => {}
     }
 }
 

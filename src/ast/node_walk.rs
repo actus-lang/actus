@@ -95,7 +95,7 @@ impl<'a, F: FnMut(Node<'a>)> Walk<F> {
         match statement {
             Stmt::OwnerDecl { initializer: value, .. }
             | Stmt::Expression { expression: value, .. }
-            | Stmt::Return { value: Some(value), .. } => self.expression(value),
+            | Stmt::Return { value, .. } => self.expression(value),
             Stmt::Assignment { target, value, .. }
             | Stmt::CompoundAssignment { target, value, .. } => {
                 self.place(target);
@@ -115,8 +115,7 @@ impl<'a, F: FnMut(Node<'a>)> Walk<F> {
                 self.expression(collection);
                 self.block(body);
             }
-            Stmt::Return { value: None, .. }
-            | Stmt::Break { .. }
+            Stmt::Break { .. }
             | Stmt::Continue { .. }
             | Stmt::Drop { .. }
             | Stmt::Loop(_)

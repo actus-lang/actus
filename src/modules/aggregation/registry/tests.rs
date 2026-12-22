@@ -332,9 +332,8 @@ fn first_parameter_identity(declaration: &crate::ast::TopLevelDecl) -> &Declarat
 
 #[test]
 fn generic_parameters_belong_to_their_own_declaration() {
-    let program = standalone_program(
-        "verb first[T](abs value: T) { return; } verb second[T](abs value: T) { return; }",
-    );
+    let program =
+        standalone_program("verb first[T](abs value: T) { } verb second[T](abs value: T) { }");
     let first = first_parameter_identity(&program.declarations[0]);
     let second = first_parameter_identity(&program.declarations[1]);
     let DeclarationIdentity::GenericParameter { owner: first_owner, name } = first else {
@@ -351,9 +350,8 @@ fn generic_parameters_belong_to_their_own_declaration() {
 
 #[test]
 fn generic_parameter_does_not_leak_into_other_declarations() {
-    let program = standalone_program(
-        "verb generic[T](abs value: T) { return; } verb plain(abs value: T) { return; }",
-    );
+    let program =
+        standalone_program("verb generic[T](abs value: T) { } verb plain(abs value: T) { }");
     assert!(matches!(
         first_parameter_identity(&program.declarations[0]),
         DeclarationIdentity::GenericParameter { .. }

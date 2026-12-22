@@ -129,13 +129,14 @@ fn check_statements(block: &Block, context: &VisibilityContext<'_>) -> Result<()
                 check_expr_with_context(&target.to_expr(), context)?;
                 check_expr_with_context(value, context)?;
             }
-            Stmt::Expression { expression: value, .. }
-            | Stmt::Return { value: Some(value), .. } => check_expr_with_context(value, context)?,
+            Stmt::Expression { expression: value, .. } | Stmt::Return { value, .. } => {
+                check_expr_with_context(value, context)?
+            }
             Stmt::CompoundAssignment { target, value, .. } => {
                 check_expr_with_context(&target.to_expr(), context)?;
                 check_expr_with_context(value, context)?;
             }
-            Stmt::Return { value: None, .. } | Stmt::Break { .. } | Stmt::Continue { .. } => {}
+            Stmt::Break { .. } | Stmt::Continue { .. } => {}
             Stmt::Loop(nested) | Stmt::Block(nested) => {
                 check_block_with_context(nested, context)?;
             }

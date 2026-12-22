@@ -106,7 +106,7 @@ const DOTTED_PROGRAM: &str = "struct Counter { count: Int, }\nverb main() -> Int
 /// The dotted call that `main` returns in the fixture, as the parser wrote it.
 fn dotted_call(program: &Program) -> Expr {
     match main_verb(program).body.statements.last() {
-        Some(Stmt::Return { value: Some(value @ Expr::DottedCall { .. }), .. }) => value.clone(),
+        Some(Stmt::Return { value: value @ Expr::DottedCall { .. }, .. }) => value.clone(),
         other => panic!("expected a returned dotted call, found {other:?}"),
     }
 }

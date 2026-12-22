@@ -29,7 +29,18 @@ pub enum ParseErrorKind {
     InvalidStackLimit { reason: String },
     MalformedVerbContract { reason: String },
     OpenImportRequiresBlock,
+    Return(ReturnSyntaxFault),
+}
+
+/// A fault in the way a verb is written to hand its value to its caller (ADR-0152).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ReturnSyntaxFault {
+    /// An expression ends the body of a verb that returns a value, without `return`.
     ValueWithoutReturn,
+    /// REQ-OWN-0108 (`E1028`): a `return` without a value in a verb that returns a value.
+    ReturnWithoutValue,
+    /// REQ-OWN-0107 (`E1172`): a `return` in a verb that returns nothing.
+    ReturnWithoutResult,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -57,6 +68,8 @@ pub enum ParseErrorCode {
     InvalidStackLimit,
     MalformedVerbContract,
     OpenImportRequiresBlock,
+    ReturnWithoutValue,
+    ReturnWithoutResult,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -355,6 +368,10 @@ impl Parser {
         }
     }
 
+    /// Parses a verb after its metadata. REQ-OWN-0106: whether the verb returns a value is read
+    /// from its signature, and the body is parsed knowing it: in a verb that returns a value an
+    /// expression that ends a block without a `return` is reported, and in a verb that returns
+    /// nothing every `return` is (REQ-OWN-0107).
     pub(super) fn parse_verb_with_metadata(
         &mut self,
         is_open: bool,
@@ -364,7 +381,7 @@ impl Parser {
         let start = self.expect_keyword(TokenKind::Verb, "`verb`")?.span.start;
         let signature = self.parse_verb_signature()?;
         let returns_value =
-            signature.return_type.as_ref().is_some_and(|return_type| return_type.ty.name != "Void");
+            crate::ast::returns_value(signature.return_type.as_ref().map(|result| &result.ty));
         let outer_returns_value = std::mem::replace(&mut self.verb_returns_value, returns_value);
         let body = self.parse_block();
         self.verb_returns_value = outer_returns_value;

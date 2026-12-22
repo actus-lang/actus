@@ -19,7 +19,7 @@ fn must_use_requires_a_non_empty_reason() {
 
 #[test]
 fn must_use_requires_a_return_value() {
-    let error = parse_error("meta must_use(\"check it\") verb status() { return; }");
+    let error = parse_error("meta must_use(\"check it\") verb status() { }");
     assert_eq!(error.code, ParseErrorCode::MustUseRequiresReturn);
     assert_eq!(parse_diagnostic(&error).code(), "E0018");
     assert!(matches!(error.kind, ParseErrorKind::MustUseRequiresReturn));

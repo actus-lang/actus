@@ -79,7 +79,6 @@ fn rejects_the_result_in_a_comparison_or_condition() {
 #[test]
 fn rejects_returning_the_result() {
     rejects("verb h() -> Int { return greet(); }", "greet", "greet()");
-    rejects("verb h() { return greet(); }", "greet", "greet()");
 }
 
 #[test]
@@ -134,7 +133,7 @@ fn accepts_a_void_call_as_a_statement() {
     accepts("verb main() { loop { greet(); break; } }");
     accepts("verb main() { case 1 { 1 => greet(), _ => greet(), }; }");
     accepts("verb main() { case 1 { 1 => { greet(); }, _ => { greet(); }, }; }");
-    accepts("verb main() { return; }");
+    accepts("verb main() { }");
 }
 
 #[test]
@@ -199,7 +198,6 @@ fn rejects_binding_the_result_of_print() {
 
 #[test]
 fn rejects_returning_the_result_of_print() {
-    rejects("verb h() { return print(int: 1); }", "print", "print(int: 1)");
     rejects("verb h() -> Int { return print(int: 1); }", "print", "print(int: 1)");
 }
 
@@ -220,7 +218,7 @@ fn rejects_print_as_a_conditional_value() {
 #[test]
 fn rejects_the_result_of_eprint() {
     rejects("verb main() { erg y = eprint(string: \"a\"); }", "eprint", "eprint(string: \"a\")");
-    rejects("verb main() { return eprint(int: 1); }", "eprint", "eprint(int: 1)");
+    rejects("verb main() -> Int { return eprint(int: 1); }", "eprint", "eprint(int: 1)");
 }
 
 #[test]

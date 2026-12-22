@@ -22,7 +22,7 @@ pub(crate) use fix_suggestions::missing_token_fix;
 pub use grammar::parse;
 pub(crate) use spans::expression_span;
 use state::identifier_text;
-pub use state::{ParseError, ParseErrorCode, ParseErrorKind, Parser};
+pub use state::{ParseError, ParseErrorCode, ParseErrorKind, Parser, ReturnSyntaxFault};
 
 #[cfg(test)]
 mod tests;

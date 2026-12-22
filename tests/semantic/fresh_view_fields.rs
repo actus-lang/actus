@@ -30,7 +30,15 @@ fn analyze_source(declarations: &str) -> Result<actus::semantic::SemanticModel, 
 
 /// Analyzes `body` as the body of `verb run(erg c: Bool, erg n: Int)`.
 fn analyze_body(body: &str) -> Result<actus::semantic::SemanticModel, SemanticError> {
-    analyze_source(&format!("verb run(erg c: Bool, erg n: Int) {{ {body} }} verb main() {{ }}"))
+    analyze_run("", body)
+}
+
+/// Analyzes `body` as the body of `verb run(erg c: Bool, erg n: Int)` whose signature ends in
+/// `result`.
+fn analyze_run(result: &str, body: &str) -> Result<actus::semantic::SemanticModel, SemanticError> {
+    analyze_source(&format!(
+        "verb run(erg c: Bool, erg n: Int){result} {{ {body} }} verb main() {{ }}"
+    ))
 }
 
 /// Checks that each body is rejected with `E1160` and that the message names `holder` and
@@ -242,12 +250,6 @@ fn a_conditional_lends_the_owners_it_names_to_a_view() {
             ),
         ),
         (
-            "arm that leaves",
-            format!(
-                "{owners} erg h = OuterOwn {{ h: if c {{ p }} else {{ return; }}, }}; erg x = buffer_length(buffer: abs h.h.b);"
-            ),
-        ),
-        (
             "same owner",
             format!(
                 "{owners} {{ erg h = OuterOwn {{ h: if c {{ p }} else {{ p }}, }}; erg x = buffer_length(buffer: abs h.h.b); }} p = made();"
@@ -262,6 +264,10 @@ fn a_conditional_lends_the_owners_it_names_to_a_view() {
     ] {
         analyze_body(&body).unwrap_or_else(|error| panic!("{label}: {error:?}"));
     }
+    let leaving = format!(
+        "{owners} erg h = OuterOwn {{ h: if c {{ p }} else {{ return 0; }}, }}; return buffer_length(buffer: abs h.h.b);"
+    );
+    analyze_run(" -> Int", &leaving).unwrap_or_else(|error| panic!("arm that leaves: {error:?}"));
     for (label, change, code) in
         [("handed over", "erg x = p;", "MoveFrozen"), ("replaced", "q = made();", "MutateFrozen")]
     {

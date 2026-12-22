@@ -126,6 +126,12 @@ hands one to a conditional whose value is used; one that hands none, and an `if`
 without an `else`, is `E1025`. The body of a verb that returns a value leaves; a
 path that ends without a `return` is `E1028`.
 
+Decided with the owner on 2026-12-22 (ADR-0152): a `return` hands a value to
+the caller and names it, and a bare `return;` is not a statement of the
+language. When a verb returns a value (REQ-OWN-0106), that a `return` names its
+value (REQ-OWN-0108), and that a verb that returns nothing has no `return` and
+ends at the end of its body (REQ-OWN-0107) are stated in ADR-0152.
+
 [REQ-CLEAN-0002] Cleanup is emitted exactly once for each remaining owned
 resource.
 

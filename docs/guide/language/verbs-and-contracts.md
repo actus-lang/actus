@@ -47,6 +47,23 @@ a value only inside an expression block, such as the branches of
 rejected, and the message shows the fix. To return a conditional value, write
 `return if v > 10 { 3 } else { 1 };`. See ADR-0118.
 
+A `return` hands a value to the caller, so it always names the value:
+`return count;`. A `return;` without a value is not a statement of the
+language (`E1028` in a verb that returns a value). A verb that declares no
+result, or `Void`, hands nothing over: it has no `return` (`E1172`) and ends at
+the end of its body. To run only part of such a body, choose it with `if` and
+`else`:
+
+```actus
+verb show(erg count: Int) {
+    if count >= 0 {
+        println(int: count);
+    }
+}
+```
+
+See ADR-0152.
+
 ## Declaring a role
 
 A role lists the methods a conforming type must provide. Each method has an

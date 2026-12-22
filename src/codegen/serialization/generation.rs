@@ -112,12 +112,12 @@ fn generated_encoder(
         statements.push(append_guard(index, statement_span(span, statements.len()), ids));
     }
     statements.push(Stmt::Return {
-        value: Some(result_ok(
+        value: result_ok(
             &type_name("u32", span),
             integer(capacity, Some("u32"), span, ids),
             span,
             ids,
-        )),
+        ),
         span,
         id: ids.fresh(),
     });
@@ -155,7 +155,7 @@ fn generated_decoder(
     statements.push(checksum_guard(contract, statement_span(span, statements.len()), ids));
     append_decoder_assignments(&mut statements, capacity, span, ids);
     statements.push(Stmt::Return {
-        value: Some(short_result_constructor("Ok", identifier("decoded", span, ids), span, ids)),
+        value: short_result_constructor("Ok", identifier("decoded", span, ids), span, ids),
         span,
         id: ids.fresh(),
     });
@@ -251,7 +251,7 @@ fn short_input_guard(
         },
         then_branch: Block {
             statements: vec![Stmt::Return {
-                value: Some(result_err(source, "InvalidLayout", span, ids)),
+                value: result_err(source, "InvalidLayout", span, ids),
                 span,
                 id: ids.fresh(),
             }],
@@ -283,7 +283,7 @@ fn version_guard(contract: &SerializeDecl, span: SourceSpan, ids: &mut NodeIds) 
         },
         then_branch: Block {
             statements: vec![Stmt::Return {
-                value: Some(result_err(&contract.source_type, "InvalidVersion", span, ids)),
+                value: result_err(&contract.source_type, "InvalidVersion", span, ids),
                 span,
                 id: ids.fresh(),
             }],
@@ -322,7 +322,7 @@ fn checksum_guard(contract: &SerializeDecl, span: SourceSpan, ids: &mut NodeIds)
         },
         then_branch: Block {
             statements: vec![Stmt::Return {
-                value: Some(result_err(&contract.source_type, "InvalidChecksum", span, ids)),
+                value: result_err(&contract.source_type, "InvalidChecksum", span, ids),
                 span,
                 id: ids.fresh(),
             }],
@@ -431,7 +431,7 @@ fn append_guard(index: u64, span: SourceSpan, ids: &mut NodeIds) -> Stmt {
         },
         then_branch: Block {
             statements: vec![Stmt::Return {
-                value: Some(result_err(&type_name("u32", span), "BufferTooSmall", span, ids)),
+                value: result_err(&type_name("u32", span), "BufferTooSmall", span, ids),
                 span,
                 id: ids.fresh(),
             }],

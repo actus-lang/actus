@@ -73,9 +73,9 @@ pub use errors::{
     ArenaHolderError, ArrayCopyError, BoxedFormError, BranchConstruct, ConsoleFormRewrite,
     ConstantError, DottedCallRewrite, DuplicatePerformance, EndlessInstances, EscapingFieldView,
     FreshViewOwner, IntrinsicDeclarationError, LocalArenaEscape, OversizedValue, PackLayoutError,
-    RealtimeError, RoleMethodError, ScalarViewTypeError, SemanticError, SemanticErrorKind,
-    UnhandledCarrier, UnhandledValue, UnusedBinding, ValueFieldMove, ZeroedElementsError,
-    ZeroedPart,
+    RealtimeError, ReturnFault, RoleMethodError, ScalarViewTypeError, SemanticError,
+    SemanticErrorKind, UnhandledCarrier, UnhandledValue, UnusedBinding, ValueFieldMove,
+    ZeroedElementsError, ZeroedPart,
 };
 pub use expression_types::{
     Agreement, BodyTypes, NodeYield, ProgramTypes, TypeFault, TypeFaultKind,

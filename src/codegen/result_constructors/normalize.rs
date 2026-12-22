@@ -63,7 +63,7 @@ fn generated_validator(contract: &SerializeDecl) -> VerbDecl {
         span,
         id: ids.fresh(),
     };
-    let returned = Stmt::Return { value: Some(call), span, id: ids.fresh() };
+    let returned = Stmt::Return { value: call, span, id: ids.fresh() };
     let body = Block { statements: vec![returned], span, id: ids.fresh() };
     VerbDecl {
         is_open: false,
@@ -217,7 +217,7 @@ pub(super) fn normalize_statement(
             context,
             locals,
         ),
-        Stmt::Return { value: Some(expression), .. } => {
+        Stmt::Return { value: expression, .. } => {
             normalize_expression(expression, return_type, context, locals);
         }
         Stmt::Block(nested) | Stmt::Loop(nested) => {
@@ -232,10 +232,7 @@ pub(super) fn normalize_statement(
             normalize_expression(collection, None, context, locals);
             normalize_block(body, return_type, context, locals);
         }
-        Stmt::Return { value: None, .. }
-        | Stmt::Break { .. }
-        | Stmt::Continue { .. }
-        | Stmt::Drop { .. } => {}
+        Stmt::Break { .. } | Stmt::Continue { .. } | Stmt::Drop { .. } => {}
     }
 }
 

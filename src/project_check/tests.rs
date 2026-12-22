@@ -14,7 +14,7 @@ use crate::semantic::{OwnershipCause, OwnershipEventKind, OwnershipState};
 const MANIFEST: &str =
     "[package]\nname = \"overlaid\"\nversion = \"0.1.0\"\nedition = \"alpha\"\nentry = \"main\"\n";
 const VALID_MAIN: &str = "verb main() {\n}\n";
-const BROKEN_MAIN: &str = "verb main() {\n    return missing;\n}\n";
+const BROKEN_MAIN: &str = "verb main() -> Int {\n    return missing;\n}\n";
 
 fn diagnostic_at(offset: usize) -> Diagnostic {
     Diagnostic::error(STRICT_DOCUMENTATION_MISSING, SourceSpan::new(offset, offset), "no docs")

@@ -168,7 +168,7 @@ fn both_backends_consume_repr_c_payload_enum() {
 
 #[test]
 fn both_backends_emit_user_defined_drop_performance_calls() {
-    let source = "struct Counter { value: Int, } perform Drop for Counter { verb drop(ins self: Counter) { return; } } verb inspect() { erg value: Counter = Counter { value: 7, }; return; }";
+    let source = "struct Counter { value: Int, } perform Drop for Counter { verb drop(ins self: Counter) { } } verb inspect() { erg value: Counter = Counter { value: 7, }; }";
     let (tokens, errors) = scan(source);
     assert!(errors.is_empty(), "Drop performance fixture should lex: {errors:?}");
     let program = parse(tokens).expect("Drop performance fixture should parse");

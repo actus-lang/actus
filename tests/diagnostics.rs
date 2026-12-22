@@ -14,7 +14,7 @@ use actus::semantic::{ConstantError, SemanticErrorKind, analyze};
 
 #[test]
 fn renders_stable_semantic_error_codes_and_locations() {
-    let source = "verb main() {\n    return missing;\n}\n";
+    let source = "verb main() -> Int {\n    return missing;\n}\n";
     let (tokens, errors) = scan(source);
     assert!(errors.is_empty());
     let program = parse(tokens).expect("source should parse");

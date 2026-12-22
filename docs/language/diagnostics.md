@@ -75,6 +75,7 @@ fails the run is an `error`; strict mode makes every finding an error
 | `E1169` | Drop contract performed for a type of the language, such as `Buffer`, `Array[T, N]`, `Option[T]` or `Boxed[T]`: the language says how its value ends, so the contract belongs to a struct that owns the value, or to the contents of the box (REQ-CLEAN-0094, REQ-STD-0025) |
 | `E1170` | Type whose values would take more than 2147483647 bytes, the most that a value can take; the message names the type and its size (REQ-TYPE-0038) |
 | `E1171` | Call in a generic verb that calls the verb again for ever larger types, so the program would need verbs without end (REQ-TYPE-0037) |
+| `E1172` | `return` in a verb that declares no result, or `Void`: the verb hands nothing to its caller and ends at the end of its body; remove the `return` and choose what runs with `if` and `else` (REQ-OWN-0107) |
 | `E1090` | Cast between types that are not both integer types |
 | `E1091` | Integer literal in a cast is outside the range of the target type |
 | `E1116`–`E1118` | Dynamic role dispatch and constant declaration validation |

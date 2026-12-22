@@ -71,7 +71,7 @@ impl Places<'_> {
             }
             Stmt::Return { value, span, .. } => {
                 self.note(Found::Exit, *span);
-                value.iter().for_each(|value| self.expression(value));
+                self.expression(value);
             }
             Stmt::If { condition, then_branch, else_branch, span, .. } => {
                 self.conditional(*span, condition);

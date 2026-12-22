@@ -11,7 +11,15 @@ const PRELUDE: &str = "struct Holder { held: Buffer, } struct Owned { erg held: 
 enum Slot { Full(Buffer), Empty, } verb eat(dat packet: Buffer) { drop(packet); } ";
 
 fn analyze_main(body: &str) -> (String, Result<actus::semantic::SemanticModel, SemanticError>) {
-    let source = format!("{PRELUDE}verb main() {{ {body} }}");
+    analyze_entry("", body)
+}
+
+/// `body` in an entry point whose signature ends in `result`.
+fn analyze_entry(
+    result: &str,
+    body: &str,
+) -> (String, Result<actus::semantic::SemanticModel, SemanticError>) {
+    let source = format!("{PRELUDE}verb main(){result} {{ {body} }}");
     let (tokens, errors) = scan(&source);
     assert!(errors.is_empty(), "unexpected lexer errors: {errors:?}");
     let program = parse(tokens).expect("source should parse");
@@ -83,18 +91,18 @@ fn a_move_followed_by_break_or_return_is_accepted() {
     for (label, body) in [
         ("break", "loop { eat(packet: dat x); break; }"),
         ("if break", "loop { n += 1; if n > 2 { eat(packet: dat x); break; } }"),
-        ("return", "loop { eat(packet: dat x); return; }"),
+        ("return", "loop { eat(packet: dat x); return 1; }"),
         ("nested block", "loop { { eat(packet: dat x); break; } }"),
         (
             "every case arm leaves",
-            "loop { case n { 1 => { eat(packet: dat x); break; }, _ => { eat(packet: dat x); return; }, }; }",
+            "loop { case n { 1 => { eat(packet: dat x); break; }, _ => { eat(packet: dat x); return 1; }, }; }",
         ),
         (
             "both branches leave",
-            "loop { if n > 1 { eat(packet: dat x); break; } else { drop(x); return; } }",
+            "loop { if n > 1 { eat(packet: dat x); break; } else { drop(x); return 1; } }",
         ),
     ] {
-        let (_, result) = analyze_main(&format!("{SOURCE}{body}"));
+        let (_, result) = analyze_entry(" -> Int", &format!("{SOURCE}{body} return 0;"));
         if let Err(error) = result {
             panic!("{label}: a move that leaves the loop is valid: {:?}", error.kind);
         }
@@ -190,9 +198,9 @@ fn a_value_that_a_turn_gives_and_keeps_is_rejected_at_the_assignment() {
         "drop(x); for erg i in 0..3 { x = Buffer[1]; eat(packet: dat x); }",
         "drop(x); loop { x = Buffer[1]; break; } drop(x);",
         "drop(x); x = Buffer[2]; for erg i in 0..3 { x = Buffer[1]; }",
-        "drop(x); for erg i in 0..3 { x = Buffer[1]; return; }",
+        "drop(x); for erg i in 0..3 { x = Buffer[1]; return 1; }",
     ] {
-        let (_, result) = analyze_main(&format!("{SOURCE}{body}"));
+        let (_, result) = analyze_entry(" -> Int", &format!("{SOURCE}{body} return 0;"));
         result.unwrap_or_else(|error| panic!("{body}: {:?}", error.kind));
     }
 }
@@ -203,13 +211,19 @@ fn a_value_that_a_turn_gives_and_keeps_is_rejected_at_the_assignment() {
 /// REQ-OWN-0014
 #[test]
 fn a_binding_is_after_a_for_loop_as_it_was_before() {
-    let (_, result) = analyze_main(&format!(
-        "{SOURCE}for erg i in 0..n {{ eat(packet: dat x); return; }} drop(x);"
-    ));
+    let (_, result) = analyze_entry(
+        " -> Int",
+        &format!(
+            "{SOURCE}for erg i in 0..n {{ eat(packet: dat x); return 1; }} drop(x); return 0;"
+        ),
+    );
     result.expect("the value is there when no turn runs");
-    let (_, result) = analyze_main(&format!(
-        "{SOURCE}drop(x); for erg i in 0..n {{ x = Buffer[1]; return; }} eat(packet: dat x);"
-    ));
+    let (_, result) = analyze_entry(
+        " -> Int",
+        &format!(
+            "{SOURCE}drop(x); for erg i in 0..n {{ x = Buffer[1]; return 1; }} eat(packet: dat x); return 0;"
+        ),
+    );
     let error = result.expect_err("no turn gives the value");
     assert!(matches!(&error.kind, SemanticErrorKind::UseAfterDrop { .. }), "{:?}", error.kind);
 }

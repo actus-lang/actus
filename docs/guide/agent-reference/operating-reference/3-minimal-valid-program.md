@@ -19,15 +19,15 @@ A source file may contain multiple verbs. The configured package entry is
 selected by `Actus.toml`; hosted executable workflows currently require the
 configured entry name to be `main`.
 
-A `Void` verb has no return expression:
+A verb that declares `Void`, or no result, hands nothing to its caller. It has
+no `return` and ends at the end of its body (ADR-0152); a `return` in it is
+`E1172`:
 
 ```act
 verb initialize() -> Void {
-    return;
 }
 ```
 
-For a statement-only helper, omitting the return type is also used by existing
-source and is represented as the language's no-value return form. When adding
-new code, prefer an explicit `-> Void` when the public contract should be
-obvious.
+For a statement-only helper, omitting the return type means the same. When
+adding new code, prefer an explicit `-> Void` when the public contract should
+be obvious. To run only part of the body, choose it with `if` and `else`.

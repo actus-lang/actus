@@ -166,11 +166,3 @@ case dat o { Option.None => { erg a: Int = 1; }, Option.Some(_) => { erg b: Int 
 return 0; }";
     assert_eq!(analyze_source(source), None);
 }
-
-#[test]
-fn a_returned_case_in_a_verb_without_a_result_may_have_arms_without_a_value() {
-    let source = "verb note() { } verb dispatch(erg flag: Bool) { \
-return case flag { true => { note(); }, _ => { erg x: Int = 1; }, }; } \
-verb main() -> Int { return 0; }";
-    assert_eq!(analyze_source(source), None);
-}

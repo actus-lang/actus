@@ -153,9 +153,7 @@ impl Stmt {
 
     fn has_exit(&self, exits: Exits) -> bool {
         match self {
-            Self::Return { value, .. } => {
-                exits.of_the_verb || value.as_ref().is_some_and(|value| value.has_exit(exits))
-            }
+            Self::Return { value, .. } => exits.of_the_verb || value.has_exit(exits),
             Self::Break { .. } => exits.breaks,
             Self::Continue { .. } => exits.continues,
             Self::OwnerDecl { initializer: value, .. }

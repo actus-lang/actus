@@ -56,7 +56,7 @@ impl Formatter<'_> {
                 self.if_expression(condition, then_branch, else_branch.as_ref());
             }
             Stmt::Return { value, .. } => {
-                self.return_statement(value.as_ref());
+                self.return_statement(value);
             }
             Stmt::Loop(block) => {
                 self.output.push_str("loop ");
@@ -160,12 +160,9 @@ impl Formatter<'_> {
         }
     }
 
-    fn return_statement(&mut self, value: Option<&crate::ast::Expr>) {
-        self.output.push_str("return");
-        if let Some(value) = value {
-            self.output.push(' ');
-            self.wrapped_expression(value, 1);
-        }
+    fn return_statement(&mut self, value: &crate::ast::Expr) {
+        self.output.push_str("return ");
+        self.wrapped_expression(value, 1);
         self.output.push(';');
     }
 }

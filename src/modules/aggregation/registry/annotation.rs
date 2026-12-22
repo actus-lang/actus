@@ -121,11 +121,7 @@ impl DeclarationRegistry {
             Stmt::If { condition, then_branch, else_branch, .. } => {
                 self.annotate_conditional_stmt(scope, condition, then_branch, else_branch)
             }
-            Stmt::Return { value, .. } => {
-                if let Some(value) = value {
-                    self.annotate_expr(scope, value);
-                }
-            }
+            Stmt::Return { value, .. } => self.annotate_expr(scope, value),
             Stmt::Loop(block) | Stmt::Block(block) => self.annotate_block(scope, block),
             Stmt::ForRange { binding, start, end, body, .. } => {
                 self.annotate_for_binding(scope, binding);

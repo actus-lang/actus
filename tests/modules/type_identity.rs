@@ -153,7 +153,7 @@ fn a_perform_and_a_variant_pattern_name_the_declaration_they_answer() {
                 assert!(perform.role_type.is_none(), "the compiler's own role has no declaration");
             }
             TopLevelDecl::Verb(verb) if verb.name == "read" => {
-                let Stmt::Return { value: Some(Expr::Case { branches, .. }), .. } =
+                let Stmt::Return { value: Expr::Case { branches, .. }, .. } =
                     &verb.body.statements[0]
                 else {
                     panic!("read returns a case");
