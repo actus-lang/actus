@@ -34,7 +34,7 @@ and the fixes in sources it may not write, the changed files, the diff and the
 remaining findings. It writes the changed `.act` files once, at the end,
 through a temporary file in the same directory, and only inside the project:
 never the standard library, a dependency recorded in `Actus.lock`, the lock or
-the manifest. It never prints; `src/cli/fix.rs` and `src/cli/fix_report.rs`
+the manifest. It never prints; `src/cli/fix/command.rs` and `src/cli/fix/report.rs`
 render the outcome, and `src/project/fix/` depends on `src/project/check/`, not
 on a front end.
 

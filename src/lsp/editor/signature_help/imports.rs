@@ -9,10 +9,10 @@ use crate::modules::ModuleResolver;
 use crate::parser::parse;
 use crate::project::check::OpenSources;
 
-use super::definition::PackageKnowledge;
-use super::hover::contract_documentation;
-use super::signature_help::callable_signature;
-use super::uri::file_uri_to_path;
+use super::lookup::callable_signature;
+use crate::lsp::editor::definition::PackageKnowledge;
+use crate::lsp::editor::hover::contract_documentation;
+use crate::lsp::editor::uri::file_uri_to_path;
 
 /// The signature of the verb `name` that the import bound as `namespace` exports,
 /// written with the module when another declaration of the package has the same

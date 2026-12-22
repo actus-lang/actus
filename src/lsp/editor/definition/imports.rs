@@ -6,8 +6,8 @@ use crate::ast::{Program, TopLevelDecl};
 use crate::modules::ModuleResolver;
 use crate::project::check::OpenSources;
 
-use super::definition::{DefinitionLocation, location, top_level_span};
-use super::uri::path_to_file_uri;
+use super::lookup::{DefinitionLocation, location, top_level_span};
+use crate::lsp::editor::uri::path_to_file_uri;
 
 /// The definitions of `qualified_name` that the imports of the program offer: one
 /// for a name qualified by the binding of an import, and one per `open` import that
@@ -63,7 +63,7 @@ fn import_definition(
         crate::modules::load_module_unit_with_overlays(resolver, module_path, overlays).ok()?;
     for source in unit.sources() {
         let path = source.path();
-        let module_source = super::module_scope::source_for_path(path, overlays)?;
+        let module_source = crate::lsp::editor::module_scope::source_for_path(path, overlays)?;
         if !exports.symbols.iter().any(|symbol| symbol.name == name && symbol.source == path) {
             continue;
         }
@@ -74,7 +74,7 @@ fn import_definition(
                 &module_source,
                 span,
                 documentation_program.as_ref().and_then(|program| {
-                    super::hover::contract_documentation_for_name(program, name)
+                    crate::lsp::editor::hover::contract_documentation_for_name(program, name)
                 }),
             ));
         }
@@ -86,7 +86,7 @@ fn import_definition(
 /// before `::` then names that module, and no declaration of the file itself.
 ///
 /// REQ-DIAG-0019
-pub(super) fn is_import_binding(program: &Program, namespace: &str) -> bool {
+pub(in crate::lsp::editor) fn is_import_binding(program: &Program, namespace: &str) -> bool {
     program.declarations.iter().any(|declaration| {
         let TopLevelDecl::Import(import) = declaration else { return false };
         let binding = import.alias.as_deref().or_else(|| import.path.rsplit("::").next());

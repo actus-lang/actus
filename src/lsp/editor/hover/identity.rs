@@ -5,7 +5,7 @@
 use std::path::Path;
 
 use super::super::declaration_index::DeclarationEntry;
-use super::super::package_analysis::PackageAnalysis;
+use super::super::package::PackageAnalysis;
 use super::formatting::format_markdown;
 use super::model::SymbolInfo;
 

@@ -1,17 +1,17 @@
 use crate::cli::terminal_output::{errln, outln};
 use crate::project::fix::{FixOutcome, FixRequest, run_project_fix};
 
-use super::conformance::{ConformanceMode, parse_strict_option};
-use super::fix_report::print_human_report;
-use super::output_format::{OutputFormat, parse_format_option};
-use super::reporting::ExplainHint;
+use super::report::print_human_report;
+use crate::cli::conformance::{ConformanceMode, parse_strict_option};
+use crate::cli::output_format::{OutputFormat, parse_format_option};
+use crate::cli::reporting::ExplainHint;
 
 /// `actus fix` (REQ-CLI-0001, REQ-CLI-0006): applies the safe fixes of the
 /// program the way `actus check` with the same arguments checks it, and exits
 /// `0` when no diagnostic remains, `1` otherwise, `2` for a usage error. A
 /// failed human report ends its diagnostics with the `actus explain` hint; the
 /// JSON document never gets one.
-pub(super) fn fix_command(mut arguments: impl Iterator<Item = String>) -> i32 {
+pub(in crate::cli) fn fix_command(mut arguments: impl Iterator<Item = String>) -> i32 {
     let options = match parse_fix_options(&mut arguments) {
         Ok(options) => options,
         Err(error) => {
@@ -23,7 +23,7 @@ pub(super) fn fix_command(mut arguments: impl Iterator<Item = String>) -> i32 {
         input: options.input,
         mode: options.mode,
         dry_run: options.dry_run,
-        policy: super::load_policy::require(false),
+        policy: crate::cli::load_policy::require(false),
     });
     match options.format {
         OutputFormat::Human => print_human_report(&outcome, &ExplainHint::default()),
@@ -76,7 +76,7 @@ fn parse_fix_options(mut arguments: impl Iterator<Item = String>) -> Result<FixO
             input = Some(argument);
             continue;
         }
-        return Err(super::input::argument_error("fix", &argument));
+        return Err(crate::cli::input::argument_error("fix", &argument));
     }
     Ok(FixOptions { input, mode, format: format.unwrap_or_default(), dry_run })
 }

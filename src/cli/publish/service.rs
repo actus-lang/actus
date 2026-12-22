@@ -9,8 +9,8 @@ use crate::packages::registry::{
     registry_service, submit_publication, wait_for_outcome,
 };
 
-use super::publish::RemoteOptions;
-use super::publish_remote::{prepare, registry_url};
+use super::command::RemoteOptions;
+use super::remote::{prepare, registry_url};
 
 /// `actus publish --package <owner>/<name>` without `--out`: runs the gates,
 /// sends the publication to the service of the registry and waits for the
@@ -69,7 +69,7 @@ fn send(
 }
 
 /// The registry token of the stored sign-in, if it is still valid.
-pub(super) fn signed_in_token(registry: &str) -> Result<String, String> {
+pub(in crate::cli) fn signed_in_token(registry: &str) -> Result<String, String> {
     let sign_in_hint = format!("run `actus login --registry {registry}`");
     let session = CredentialStore::from_environment()?
         .get(registry)?

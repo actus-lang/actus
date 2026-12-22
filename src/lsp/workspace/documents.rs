@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use super::super::editor::package_analysis::{PackageAnalysis, analyze_package};
+use super::super::editor::package::{PackageAnalysis, analyze_package};
 use super::super::queries::cache::{ParseSnapshot, QueryCache};
 use super::position::{LspRange, byte_range};
 use super::published::PublishedDiagnostics;

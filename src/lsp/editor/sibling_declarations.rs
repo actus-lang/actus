@@ -16,7 +16,7 @@ use crate::parser::parse;
 use crate::project::check::OpenSources;
 
 use super::definition::{identifier_span, top_level_span};
-use super::package_analysis::{PackageAnalysis, same_file};
+use super::package::{PackageAnalysis, same_file};
 
 /// A sibling file with its text, as analyzed or as the overlays hold it.
 pub(super) struct SiblingFile {

@@ -126,7 +126,7 @@ What the code relies on (all at `1ccc03cd`):
   `kind module::name` (`src/packages/interface/model.rs`), so it is unaffected.
   The language server and the MCP `signature` tool find a declaration by
   comparing `name` with the spelling under the cursor
-  (`src/lsp/editor/definition.rs`, `signature_help.rs`,
+  (`src/lsp/editor/definition/lookup.rs`, `signature_help/lookup.rs`,
   `src/mcp/tools/signature.rs`); they do not compare identities.
 
 ### Bug #187 (identical declarations)
@@ -1008,13 +1008,13 @@ Requirements implemented so far, each with its tests and the code that cites it
 | REQ-PKG-0070 | 9: `ast/decl/declaration_path.rs`, `tests/package_symbols_cli.rs`, `tests/path_dependency_key_cli.rs` | `ast/decl/declaration_path.rs`, `configuration/manifest/dependency_source.rs`, `registry/declarations.rs`, `unit.rs`, `modules/package_roots.rs`, `modules/package_sources.rs` |
 | REQ-PKG-0071 | 6: `tests/path_dependency_library_cli.rs` | `configuration/dependencies/path_checks.rs` |
 | REQ-PKG-0072 | 2: `tests/configuration.rs`, `tests/path_dependency_library_cli.rs` | `configuration/dependencies/path_checks.rs` |
-| REQ-DIAG-0016 | 4: `tests/lsp/manifest_failure.rs` | `lsp/editor/package_failure.rs`, `project/check/document_analysis.rs`, `project/check/finding.rs` |
+| REQ-DIAG-0016 | 4: `tests/lsp/manifest_failure.rs` | `lsp/editor/package/failure.rs`, `project/check/document_analysis.rs`, `project/check/finding.rs` |
 | REQ-DIAG-0017 | 1: `tests/lsp/manifest_failure.rs` | `lsp/editor/diagnostics.rs` |
-| REQ-DIAG-0018 | 6: `lsp/editor/declaration_index/tests.rs` | `lsp/editor/declaration_index/entries.rs`, `lsp/editor/declaration_index/index.rs`, `lsp/editor/declaration_index/mod.rs`, `lsp/editor/declaration_index/use_sites.rs`, `lsp/editor/definition.rs`, `lsp/editor/package_analysis.rs` |
-| REQ-DIAG-0019 | 8: `tests/lsp/identity_resolution.rs` | `lsp/editor/definition.rs`, `lsp/editor/definition_imports.rs`, `lsp/editor/hover/identity.rs`, `lsp/editor/hover/imports.rs`, `lsp/editor/hover/lookup.rs`, `lsp/queries/handlers.rs` |
+| REQ-DIAG-0018 | 6: `lsp/editor/declaration_index/tests.rs` | `lsp/editor/declaration_index/entries.rs`, `lsp/editor/declaration_index/index.rs`, `lsp/editor/declaration_index/mod.rs`, `lsp/editor/declaration_index/use_sites.rs`, `lsp/editor/definition/lookup.rs`, `lsp/editor/package/analysis.rs` |
+| REQ-DIAG-0019 | 8: `tests/lsp/identity_resolution.rs` | `lsp/editor/definition/lookup.rs`, `lsp/editor/definition/imports.rs`, `lsp/editor/hover/identity.rs`, `lsp/editor/hover/imports.rs`, `lsp/editor/hover/lookup.rs`, `lsp/queries/handlers.rs` |
 | REQ-DIAG-0020 | 2: `tests/lsp/identity_resolution.rs` | `lsp/editor/declaration_index/index.rs`, `lsp/editor/hover/identity.rs` |
-| REQ-DIAG-0021 | 5: `tests/lsp/identity_resolution.rs` | `lsp/editor/declaration_index/index.rs`, `lsp/editor/signature_imports.rs` |
-| REQ-DIAG-0022 | 5: `tests/lsp/identity_resolution.rs` | `lsp/editor/completion_members.rs`, `lsp/editor/imported_programs.rs` |
+| REQ-DIAG-0021 | 5: `tests/lsp/identity_resolution.rs` | `lsp/editor/declaration_index/index.rs`, `lsp/editor/signature_help/imports.rs` |
+| REQ-DIAG-0022 | 5: `tests/lsp/identity_resolution.rs` | `lsp/editor/completion/members.rs`, `lsp/editor/completion/imported_programs.rs` |
 
 Every rule of D1 to D12 has its identifiers. A change to a rule above is
 complete only with a test that cites it, as AGENTS.md says.

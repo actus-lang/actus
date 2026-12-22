@@ -5,11 +5,11 @@ use crate::lexer::{SourceSpan, Token, TokenKind, scan};
 use crate::parser::parse;
 use crate::project::check::OpenSources;
 
-use super::documents::DocumentStore;
-use super::package_analysis::PackageAnalysis;
-use super::position::{LineIndex, LspPosition, LspRange};
-use super::query_cache::ParseSnapshot;
-use super::uri::{file_uri_to_path, path_to_file_uri};
+use crate::lsp::editor::documents::DocumentStore;
+use crate::lsp::editor::package::PackageAnalysis;
+use crate::lsp::editor::position::{LineIndex, LspPosition, LspRange};
+use crate::lsp::editor::query_cache::ParseSnapshot;
+use crate::lsp::editor::uri::{file_uri_to_path, path_to_file_uri};
 use crate::target::TargetSpec;
 
 #[derive(Clone, Debug)]
@@ -97,7 +97,7 @@ fn indexed_definition(
 ) -> Option<DefinitionLocation> {
     let index = knowledge.current.as_ref()?.declarations()?;
     let entry = index.entry(index.use_at(path, offset)?)?;
-    let source = super::module_scope::source_for_path(&entry.path, overlays)?;
+    let source = crate::lsp::editor::module_scope::source_for_path(&entry.path, overlays)?;
     let documentation = entry.kind.is_verb().then(|| entry.documentation.clone()).flatten();
     Some(location(&path_to_file_uri(&entry.path), &source, entry.name_span, documentation))
 }
@@ -116,9 +116,7 @@ fn declared_in_file(
 ) -> Option<SourceSpan> {
     let (namespace, name) = qualified_name.rsplit_once("::").unzip();
     let name = name.unwrap_or(qualified_name);
-    if namespace
-        .is_some_and(|namespace| super::definition_imports::is_import_binding(program, namespace))
-    {
+    if namespace.is_some_and(|namespace| super::imports::is_import_binding(program, namespace)) {
         return None;
     }
     if current {
@@ -156,20 +154,21 @@ fn resolve_definitions(
     let local =
         declared_in_file(source, &tokens, program, parsed.is_some(), &qualified_name, offset);
     if let Some(span) = local {
-        let documentation = super::hover::contract_documentation_for_name(program, &name);
+        let documentation =
+            crate::lsp::editor::hover::contract_documentation_for_name(program, &name);
         return vec![location(uri, source, span, documentation)];
     }
     if qualified_name == name
-        && let Some(site) = super::sibling_declarations::declaration_site(
+        && let Some(site) = crate::lsp::editor::sibling_declarations::declaration_site(
             &current_path,
             &name,
             overlays,
             knowledge.analysis.as_deref(),
         )
     {
-        let documentation = parse(scan(&site.source).0)
-            .ok()
-            .and_then(|sibling| super::hover::contract_documentation_for_name(&sibling, &name));
+        let documentation = parse(scan(&site.source).0).ok().and_then(|sibling| {
+            crate::lsp::editor::hover::contract_documentation_for_name(&sibling, &name)
+        });
         return vec![location(
             &path_to_file_uri(&site.path),
             &site.source,
@@ -177,12 +176,7 @@ fn resolve_definitions(
             documentation,
         )];
     }
-    super::definition_imports::imported_definitions(
-        &current_path,
-        program,
-        &qualified_name,
-        overlays,
-    )
+    super::imports::imported_definitions(&current_path, program, &qualified_name, overlays)
 }
 
 /// The top-level declaration `name` of the program the document last parsed
@@ -409,7 +403,11 @@ fn collect_block_definitions(
     }
 }
 
-pub(super) fn top_level_span(source: &str, program: &Program, name: &str) -> Option<SourceSpan> {
+pub(in crate::lsp::editor) fn top_level_span(
+    source: &str,
+    program: &Program,
+    name: &str,
+) -> Option<SourceSpan> {
     program.declarations.iter().find_map(|declaration| {
         (top_level_name(declaration) == Some(name))
             .then(|| identifier_span(source, top_level_extent(declaration), name))
@@ -451,7 +449,11 @@ fn qualified_identifier_at(
     Some((path.to_owned(), name))
 }
 
-pub(super) fn identifier_span(source: &str, span: SourceSpan, name: &str) -> Option<SourceSpan> {
+pub(in crate::lsp::editor) fn identifier_span(
+    source: &str,
+    span: SourceSpan,
+    name: &str,
+) -> Option<SourceSpan> {
     let (tokens, _) = scan(source.get(span.start..span.end)?);
     tokens.into_iter().find_map(|token| match token.kind {
         TokenKind::Identifier(identifier) if identifier == name => {

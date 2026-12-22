@@ -17,33 +17,33 @@ use crate::project::check::Finding;
 use crate::session::CompilationSession;
 use crate::session::canonical_path;
 
-use super::package_analysis::path_components;
+use super::analysis::path_components;
 
 /// The diagnostics of one file other than the opened document, with the text
 /// their spans point into.
-pub(super) struct ForeignDiagnostics {
-    pub(super) path: PathBuf,
-    pub(super) source: String,
-    pub(super) diagnostics: Vec<Diagnostic>,
+pub(in crate::lsp::editor) struct ForeignDiagnostics {
+    pub(in crate::lsp::editor) path: PathBuf,
+    pub(in crate::lsp::editor) source: String,
+    pub(in crate::lsp::editor) diagnostics: Vec<Diagnostic>,
 }
 
 /// A failure placed on files: `own` is in the opened document (its spans are
 /// in the document's text), `foreign` is in the files it was found in.
-pub(super) struct PlacedFailure {
-    pub(super) own: Vec<Diagnostic>,
-    pub(super) foreign: Vec<ForeignDiagnostics>,
+pub(in crate::lsp::editor) struct PlacedFailure {
+    pub(in crate::lsp::editor) own: Vec<Diagnostic>,
+    pub(in crate::lsp::editor) foreign: Vec<ForeignDiagnostics>,
 }
 
 /// What the placement of a failure needs to know about the analysis.
-pub(super) struct FailureContext<'a> {
-    pub(super) session: &'a CompilationSession,
-    pub(super) opened: &'a Path,
+pub(in crate::lsp::editor) struct FailureContext<'a> {
+    pub(in crate::lsp::editor) session: &'a CompilationSession,
+    pub(in crate::lsp::editor) opened: &'a Path,
     /// The opened document, parsed alone (its spans are in its own text).
-    pub(super) program: &'a Program,
-    pub(super) project_root: &'a Path,
+    pub(in crate::lsp::editor) program: &'a Program,
+    pub(in crate::lsp::editor) project_root: &'a Path,
     /// The roots whose directories are modules: the package, the runtime and
     /// the dependencies.
-    pub(super) module_roots: &'a [PathBuf],
+    pub(in crate::lsp::editor) module_roots: &'a [PathBuf],
 }
 
 /// Places the findings `actus check` reports for the package on the files
@@ -52,7 +52,10 @@ pub(super) struct FailureContext<'a> {
 /// gets the import-site diagnostic that points at it. The findings are the
 /// ones the check gives, with the fixes it computes from the programs of the
 /// plan (BUG-0181, REQ-DIAG-0014).
-pub(super) fn place_findings(findings: &[Finding], context: &FailureContext<'_>) -> PlacedFailure {
+pub(in crate::lsp::editor) fn place_findings(
+    findings: &[Finding],
+    context: &FailureContext<'_>,
+) -> PlacedFailure {
     let mut placed = PlacedFailure { own: Vec::new(), foreign: Vec::new() };
     for finding in findings {
         let PlacedFailure { own, foreign } = place_finding(finding.clone(), context);

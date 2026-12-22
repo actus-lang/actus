@@ -8,7 +8,7 @@ use crate::project::publication::{
     ProcessGates, PublishError, PublishReport, PublishRequest, publish_package,
 };
 
-use super::publish::RemoteOptions;
+use super::command::RemoteOptions;
 
 /// `actus publish --package <owner>/<name> [--to <registry>] --out <dir>`:
 /// prepares the pull request to the registry's index and sends nothing

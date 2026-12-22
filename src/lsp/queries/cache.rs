@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use super::super::editor::package_analysis::PackageAnalysis;
+use super::super::editor::package::PackageAnalysis;
 use crate::ast::Program;
 use crate::lexer::scan;
 use crate::parser::parse;

@@ -7,7 +7,7 @@ use crate::modules::ModuleResolver;
 use crate::parser::parse;
 use crate::project::check::OpenSources;
 
-use super::uri::file_uri_to_path;
+use crate::lsp::editor::uri::file_uri_to_path;
 
 /// The module resolver of the package that holds the document `uri`.
 pub(super) fn module_resolver(uri: &str, overlays: &OpenSources) -> Option<ModuleResolver> {
@@ -72,9 +72,9 @@ fn module_programs(
             exports.symbols.iter().any(|symbol| symbol.name == name && symbol.source == file.path())
         })
         .filter_map(|file| {
-            let source = super::module_scope::source_for_path(file.path(), overlays)?;
+            let source = crate::lsp::editor::module_scope::source_for_path(file.path(), overlays)?;
             let mut program = parse(scan(&source).0).ok()?;
-            super::completion::resolve_names(&mut program);
+            super::items::resolve_names(&mut program);
             Some(program)
         })
         .collect()

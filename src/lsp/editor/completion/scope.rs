@@ -16,11 +16,11 @@ use std::sync::Arc;
 
 use serde_json::json;
 
-use super::completion::{Context, access_name, ownership_name, role_name};
-use super::package_analysis::PackageAnalysis;
-use super::query_cache::ParseSnapshot;
+use super::items::{Context, access_name, ownership_name, role_name};
 use crate::ast::{Block, Program, Stmt, TopLevelDecl, VerbDecl};
 use crate::lexer::{SourceSpan, scan};
+use crate::lsp::editor::package::PackageAnalysis;
+use crate::lsp::editor::query_cache::ParseSnapshot;
 use crate::parser::parse;
 
 /// The program completion reads, with what is known about its package.
@@ -58,7 +58,7 @@ pub(super) fn scope_at(
             }
         }
     };
-    let program = super::completion::resolved_program(&program, context.target)?;
+    let program = super::items::resolved_program(&program, context.target)?;
     Some(CompletionScope { program, current, analysis })
 }
 
@@ -110,7 +110,7 @@ impl CompletionScope {
                     let type_name = model
                         .binding_type_names
                         .get(&index)
-                        .map(super::completion::format_type_name)
+                        .map(super::items::format_type_name)
                         .or_else(|| binding.ty.map(|ty| ty.spec().name.to_owned()))
                         .unwrap_or_else(|| "inferred".to_owned());
                     binding_item(

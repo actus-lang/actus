@@ -14,7 +14,7 @@ use super::identity;
 use super::imports::imported_infos;
 use super::model::SymbolInfo;
 use super::tokens::{identifier_at, operator_at, qualifier_before, range};
-use crate::lsp::editor::package_analysis::PackageAnalysis;
+use crate::lsp::editor::package::PackageAnalysis;
 use crate::lsp::workspace::position::{LineIndex, LspPosition};
 
 /// `analysis` is the analysis of the current text of the document when its package
@@ -103,9 +103,9 @@ fn declaration_hover(
     // A name written after a module is that module's declaration, never a
     // declaration of the file that has the same name. A declaration of the
     // file is what its name means there, also when the language has the name.
-    let after_module = namespace.as_deref().is_some_and(|namespace| {
-        super::super::definition_imports::is_import_binding(program, namespace)
-    });
+    let after_module = namespace
+        .as_deref()
+        .is_some_and(|namespace| super::super::definition::is_import_binding(program, namespace));
     let local = || (!after_module).then(|| local_info(source, program, name, offset)).flatten();
     let mut info = match local().or_else(|| intrinsic_info(name)) {
         Some(info) => info,

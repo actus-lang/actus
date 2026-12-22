@@ -24,7 +24,7 @@ pub(super) struct RemoteOptions {
     pub(super) no_wait: bool,
 }
 
-pub(super) fn publish_command(arguments: impl Iterator<Item = String>) -> i32 {
+pub(in crate::cli) fn publish_command(arguments: impl Iterator<Item = String>) -> i32 {
     let options = match parse_options(arguments) {
         Ok(options) => options,
         Err(error) => {
@@ -35,14 +35,14 @@ pub(super) fn publish_command(arguments: impl Iterator<Item = String>) -> i32 {
     let manifest = manifest_path(&options.input);
     if options.remote.package.is_some() {
         return if let Some(out) = options.remote.out.clone() {
-            super::publish_remote::publish_to_registry(&manifest, &options.remote, out)
+            super::remote::publish_to_registry(&manifest, &options.remote, out)
         } else {
-            super::publish_service::publish_to_service(&manifest, &options.remote)
+            super::service::publish_to_service(&manifest, &options.remote)
         };
     }
     let configuration = match CompilerConfiguration::from_manifest_with_lockfile_policy(
         &manifest,
-        &super::load_policy::require(false),
+        &crate::cli::load_policy::require(false),
     ) {
         Ok(configuration) => configuration,
         Err(error) => {
@@ -134,11 +134,13 @@ fn parse_options(mut arguments: impl Iterator<Item = String>) -> Result<PublishO
             "--out" => remote.out = Some(next_path(&mut arguments, "--out")?),
             "--no-wait" if remote.no_wait => return Err("duplicate `--no-wait` option".to_owned()),
             "--no-wait" => remote.no_wait = true,
-            _ if super::input::parse_offline_option(&argument, &mut remote.offline)? => {}
-            _ if input == Path::new("Actus.toml") && !super::input::is_option_like(&argument) => {
+            _ if crate::cli::input::parse_offline_option(&argument, &mut remote.offline)? => {}
+            _ if input == Path::new("Actus.toml")
+                && !crate::cli::input::is_option_like(&argument) =>
+            {
                 input = PathBuf::from(argument);
             }
-            _ => return Err(super::input::argument_error("publish", &argument)),
+            _ => return Err(crate::cli::input::argument_error("publish", &argument)),
         }
     }
     check_remote_options(&remote, registry.as_ref(), cache.as_ref())?;

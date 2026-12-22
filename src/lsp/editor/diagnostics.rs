@@ -17,8 +17,10 @@ use crate::session::canonical_path;
 use crate::target::TargetSpec;
 
 use super::documents::DocumentStore;
-use super::package_analysis::{PackageAnalysis, analyze_package};
-use super::package_failure::{FailureContext, ForeignDiagnostics, PlacedFailure, place_findings};
+use super::package::{
+    FailureContext, ForeignDiagnostics, PackageAnalysis, PlacedFailure, analyze_package,
+    place_findings,
+};
 use super::position::{LineIndex, LspRange};
 use super::protocol::{LspDiagnostic, LspLocation, LspRelatedInformation};
 use super::uri::{file_uri_to_path, path_to_file_uri};

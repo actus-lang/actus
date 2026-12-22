@@ -7,7 +7,7 @@ use crate::packages::registry::{
     check_yank_reason, registry_service, submit_yank, wait_for_outcome,
 };
 
-use super::publish_service::signed_in_token;
+use super::publish::signed_in_token;
 
 /// What `actus yank` was asked to do.
 struct YankRequest {

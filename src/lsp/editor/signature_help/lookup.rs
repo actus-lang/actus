@@ -6,13 +6,13 @@ use crate::ast::{GenericParam, IntrinsicKind, Param, TopLevelDecl, TypeName};
 use crate::lexer::{Token, TokenKind, scan};
 use crate::parser::parse;
 
-use super::cancellation::CancellationToken;
-use super::completion::role_name;
-use super::definition::PackageKnowledge;
-use super::documents::DocumentStore;
-use super::hover::contract_documentation;
-use super::position::{LineIndex, LspPosition};
-use super::protocol::ResponseMetadata;
+use crate::lsp::editor::cancellation::CancellationToken;
+use crate::lsp::editor::completion::role_name;
+use crate::lsp::editor::definition::PackageKnowledge;
+use crate::lsp::editor::documents::DocumentStore;
+use crate::lsp::editor::hover::contract_documentation;
+use crate::lsp::editor::position::{LineIndex, LspPosition};
+use crate::lsp::editor::protocol::ResponseMetadata;
 use crate::target::TargetSpec;
 
 pub(in crate::lsp) fn dispatch<W: Write>(
@@ -26,10 +26,16 @@ pub(in crate::lsp) fn dispatch<W: Write>(
 ) -> io::Result<()> {
     if stale_document(&params, store) {
         let metadata = ResponseMetadata { result_state: "stale", ..metadata };
-        return super::server::respond(output, id, Value::Null, metadata, cancellation);
+        return crate::lsp::editor::server::respond(
+            output,
+            id,
+            Value::Null,
+            metadata,
+            cancellation,
+        );
     }
     let result = signature_help(&params, store, target);
-    super::server::respond(output, id, result, metadata, cancellation)
+    crate::lsp::editor::server::respond(output, id, result, metadata, cancellation)
 }
 
 fn stale_document(params: &Value, store: &DocumentStore) -> bool {
@@ -58,7 +64,7 @@ fn signature_help(params: &Value, store: &DocumentStore, target: &TargetSpec) ->
     };
     let imported = namespace.as_deref().and_then(|namespace| {
         let knowledge = PackageKnowledge::of_document(store, uri, target);
-        super::signature_imports::imported_signature(
+        super::imports::imported_signature(
             uri,
             &document.text,
             namespace,

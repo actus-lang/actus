@@ -9,12 +9,12 @@
 
 use serde_json::{Value, json};
 
-use super::completion::role_name;
-use super::completion_scope::CompletionScope;
-use super::position::{LineIndex, LspPosition};
-use super::sibling_declarations::sibling_programs;
-use super::uri::file_uri_to_path;
+use super::items::role_name;
+use super::scope::CompletionScope;
 use crate::ast::{EnumPayload, Program, Stmt, TopLevelDecl, TypeName};
+use crate::lsp::editor::position::{LineIndex, LspPosition};
+use crate::lsp::editor::sibling_declarations::sibling_programs;
+use crate::lsp::editor::uri::file_uri_to_path;
 use crate::project::check::OpenSources;
 
 /// The name written before a dot, and where it starts.

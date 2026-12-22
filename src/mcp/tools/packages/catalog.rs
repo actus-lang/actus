@@ -5,9 +5,9 @@ use serde_json::{Value, json};
 
 use crate::packages::registry::{Catalog, CatalogEntry, read_catalog};
 
-use super::outcome::ToolOutcome;
-use super::schema::object;
-use super::tool_context::ToolContext;
+use crate::mcp::tools::outcome::ToolOutcome;
+use crate::mcp::tools::schema::object;
+use crate::mcp::tools::tool_context::ToolContext;
 
 /// The catalog of the registry of `context`, or the failure the agent reads.
 pub(super) fn catalog_of(context: &ToolContext) -> Result<Catalog, ToolOutcome> {

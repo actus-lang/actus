@@ -18,14 +18,14 @@ use crate::semantic::SemanticFacts;
 use crate::session::canonical_path;
 use crate::target::TargetSpec;
 
-use super::declaration_index::DeclarationIndex;
-use super::uri::file_uri_to_path;
+use crate::lsp::editor::declaration_index::DeclarationIndex;
+use crate::lsp::editor::uri::file_uri_to_path;
 
 /// The analysis of the package of one document, with what is needed to place
 /// a failure on the file that holds it and to read the facts of the document.
 pub(in crate::lsp) struct PackageAnalysis {
-    pub(super) package: DocumentPackage,
-    pub(super) opened: PathBuf,
+    pub(in crate::lsp::editor) package: DocumentPackage,
+    pub(in crate::lsp::editor) opened: PathBuf,
     target: TargetSpec,
     /// The facts of every file of the package, collected on first use.
     files: OnceLock<Option<ProjectFacts>>,
@@ -86,7 +86,7 @@ impl PackageAnalysis {
 }
 
 /// Whether two paths name one file.
-pub(super) fn same_file(first: &Path, second: &Path) -> bool {
+pub(in crate::lsp::editor) fn same_file(first: &Path, second: &Path) -> bool {
     first == second || canonical_path(first) == canonical_path(second)
 }
 

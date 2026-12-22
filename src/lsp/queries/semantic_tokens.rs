@@ -2,7 +2,7 @@ use std::path::Path;
 
 use crate::lexer::{SourceSpan, Token, TokenKind, scan};
 use crate::lsp::editor::declaration_index::DeclarationKind;
-use crate::lsp::editor::package_analysis::PackageAnalysis;
+use crate::lsp::editor::package::PackageAnalysis;
 use crate::target::TargetSpec;
 
 /// The token types of a type and of a verb that the language performs.

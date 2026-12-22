@@ -17,16 +17,16 @@ use crate::packages::registry::{
     DEFAULT_REGISTRY_URL, IndexEntry, IndexError, IndexSource, ReaderIndexSource,
 };
 
-use super::arguments::Arguments;
-use super::outcome::ToolOutcome;
-use super::schema::{object, project_path_property, tool_description};
-use super::tool_context::ToolContext;
+use crate::mcp::tools::arguments::Arguments;
+use crate::mcp::tools::outcome::ToolOutcome;
+use crate::mcp::tools::schema::{object, project_path_property, tool_description};
+use crate::mcp::tools::tool_context::ToolContext;
 
-pub(super) const NAME: &str = "package_add";
+pub(in crate::mcp::tools) const NAME: &str = "package_add";
 
 const DESCRIPTION: &str = "Add one registry dependency to the Actus.toml of the project and lock it, exactly as `actus add <name>[@<requirement>]` does. This is the one tool of the server that writes: it changes Actus.toml and Actus.lock, so the person must confirm each call. `accept_effects` must list, by name, every effect of the version that will be locked (an empty list for a version with none); when it differs from the effects of that version nothing is written and the error result names the effects of that version. Read them with `package_info` first and show them to the person. It never removes, upgrades or replaces a dependency, never selects a yanked version, and refuses a key the manifest already uses; when the lock fails, Actus.toml is as it was. It reads the registry over the network.";
 
-pub(super) fn descriptor() -> Value {
+pub(in crate::mcp::tools) fn descriptor() -> Value {
     let mut description = tool_description(
         NAME,
         "Add a package to the project",
@@ -113,7 +113,10 @@ impl Snapshot {
 /// `accept_effects` after the add, and a difference restores both files.
 ///
 /// REQ-CLI-0030
-pub(super) fn call(context: &ToolContext, arguments: &Value) -> Result<ToolOutcome, RpcError> {
+pub(in crate::mcp::tools) fn call(
+    context: &ToolContext,
+    arguments: &Value,
+) -> Result<ToolOutcome, RpcError> {
     let arguments = Arguments::read(arguments, &["name", "requirement", "accept_effects", "path"])?;
     let request = AddRequest {
         package: arguments.required_string("name")?.to_owned(),

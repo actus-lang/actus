@@ -379,7 +379,7 @@ fn standalone_resolution_stays_at_planless_entry_points() {
     let allowed = [
         "src/modules/aggregation/registry/declarations.rs",
         "src/semantic/analyzer/analysis.rs",
-        "src/lsp/editor/completion.rs",
+        "src/lsp/editor/completion/items.rs",
         "src/codegen/shared_lowering/orchestration.rs",
     ];
     for path in rust_sources(&repository_path("src")) {

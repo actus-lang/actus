@@ -1,12 +1,12 @@
 use serde_json::json;
 
-use super::cancellation::CancellationToken;
-use super::completion_scope::{CompletionScope, scope_at};
-use super::documents::DocumentStore;
-use super::position::{LineIndex, LspPosition};
-use super::uri::file_uri_to_path;
+use super::scope::{CompletionScope, scope_at};
 use crate::ast::TopLevelDecl;
 use crate::lexer::{SourceSpan, TokenKind, scan};
+use crate::lsp::editor::cancellation::CancellationToken;
+use crate::lsp::editor::documents::DocumentStore;
+use crate::lsp::editor::position::{LineIndex, LspPosition};
+use crate::lsp::editor::uri::file_uri_to_path;
 use crate::project::check::OpenSources;
 use crate::target::TargetSpec;
 
@@ -32,8 +32,7 @@ pub(in crate::lsp) fn items(
         .and_then(|(text, value)| LineIndex::new(text).byte_offset(text, value));
     let scope = source.and_then(|text| scope_at(uri, text, offset, &context));
     if let (Some(text), Some(value), Some(scope)) = (source, position, &scope)
-        && let Some(members) =
-            super::completion_members::member_items(uri, text, value, scope, overlays)
+        && let Some(members) = super::members::member_items(uri, text, value, scope, overlays)
     {
         return serde_json::Value::Array(members);
     }
@@ -105,7 +104,7 @@ fn extend_program_items(
 ) {
     let namespace =
         cursor.position.and_then(|position| namespace_before_cursor(cursor.text, position));
-    let imported = super::module_scope::imported_public_symbols(
+    let imported = crate::lsp::editor::module_scope::imported_public_symbols(
         uri,
         &scope.program,
         overlays,
@@ -116,10 +115,13 @@ fn extend_program_items(
         labels.extend(imported);
         return;
     }
-    labels.extend(super::module_scope::internal_symbols(&scope.program));
+    labels.extend(crate::lsp::editor::module_scope::internal_symbols(&scope.program));
     if let Some(path) = file_uri_to_path(uri) {
-        let siblings =
-            super::sibling_declarations::declared_names(&path, overlays, scope.analysis.as_deref());
+        let siblings = crate::lsp::editor::sibling_declarations::declared_names(
+            &path,
+            overlays,
+            scope.analysis.as_deref(),
+        );
         for name in siblings {
             if !labels.contains(&name) {
                 labels.push(name);
@@ -234,7 +236,7 @@ pub(super) fn format_type_name(type_name: &crate::ast::TypeName) -> String {
     )
 }
 
-pub(super) fn role_name(role: &crate::ast::Role) -> &'static str {
+pub(in crate::lsp::editor) fn role_name(role: &crate::ast::Role) -> &'static str {
     match role {
         crate::ast::Role::Erg => "erg",
         crate::ast::Role::Abs => "abs",
@@ -262,7 +264,7 @@ pub(super) fn access_name(state: &crate::semantic::AccessState) -> &'static str 
 
 pub(in crate::lsp) fn resolve_item(
     item: &mut serde_json::Value,
-    store: &super::documents::DocumentStore,
+    store: &crate::lsp::editor::documents::DocumentStore,
     target: &TargetSpec,
 ) -> bool {
     let Some(data) = item.get("data") else { return false };
@@ -280,7 +282,7 @@ pub(in crate::lsp) fn resolve_item(
     }
     let Some(span) = identifier_span(&document.text, symbol) else { return false };
     let position = LineIndex::new(&document.text).position(&document.text, span.start);
-    if let Some(info) = super::hover::find_hover(
+    if let Some(info) = crate::lsp::editor::hover::find_hover(
         uri,
         &document.text,
         &position,

@@ -1,7 +1,7 @@
 use crate::cli::terminal_output::outln;
 use crate::project::fix::{FixOutcome, ListedFix, display_path};
 
-use super::reporting::{ExplainHint, TerminalSink};
+use crate::cli::reporting::{ExplainHint, TerminalSink};
 
 /// Prints the human report of `actus fix` (REQ-CLI-0006, REQ-CLI-0011): the
 /// fixes applied round by round, the diff of a dry run, the fixes left, the
