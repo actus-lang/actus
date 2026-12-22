@@ -1,7 +1,10 @@
 mod bindings;
 mod coverage;
 mod diagnostics;
+mod guard_watch;
 mod moves;
 mod validation;
+
+pub(crate) use guard_watch::GuardWatch;
 
 use crate::semantic::{analyzer, calls, errors, state};

@@ -53,6 +53,17 @@ impl From<Conditional> for BranchConstruct {
     }
 }
 
+/// An `abs` binding of an `if` or `case` value with a branch that makes a fresh owner and
+/// another that yields a view: the binding would hold an owner to release on one path and
+/// nothing on the other (E1061, ADR-0146 [B8], BUG-0207).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct HeldBranchMismatch {
+    /// The binding, as the program writes it.
+    pub name: String,
+    /// The conditional whose branches disagree.
+    pub construct: BranchConstruct,
+}
+
 /// The construct whose paths leave a binding in different states.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BranchConstruct {

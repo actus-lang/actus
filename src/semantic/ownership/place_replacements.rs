@@ -125,7 +125,7 @@ impl Analyzer {
         };
         if restored != self.model.bindings[index].ownership {
             self.ownership_change_spans.insert(index, span);
-            self.model.record_ownership(
+            self.record_ownership(
                 index,
                 restored,
                 Transition::new(

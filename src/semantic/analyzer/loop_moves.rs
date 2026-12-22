@@ -84,7 +84,7 @@ impl Analyzer {
                     OwnershipCause::BranchJoin(BranchConstruct::Loop),
                     end_of(span),
                 );
-                self.model.record_ownership(index, ownership.clone(), joined);
+                self.record_ownership(index, ownership.clone(), joined);
             }
         }
         Ok(())

@@ -200,7 +200,7 @@ impl Analyzer {
                 .iter()
                 .any(|other| self.borrow_owner_indices[other] == owner);
             if !still_borrowed {
-                self.model.record_access(
+                self.record_access(
                     owner,
                     AccessState::Mutable,
                     Transition::new(
@@ -233,14 +233,14 @@ impl Analyzer {
                 end_of(construct_span),
             );
             match self.model.bindings[owner].access.clone() {
-                AccessState::Mutable => self.model.record_access(
+                AccessState::Mutable => self.record_access(
                     owner,
                     AccessState::Frozen { borrow_ids: vec![borrow_id] },
                     refrozen,
                 ),
                 AccessState::Frozen { mut borrow_ids } if !borrow_ids.contains(&borrow_id) => {
                     borrow_ids.push(borrow_id);
-                    self.model.record_access(owner, AccessState::Frozen { borrow_ids }, refrozen);
+                    self.record_access(owner, AccessState::Frozen { borrow_ids }, refrozen);
                 }
                 // The freeze is there, or a loan of the participant ends with its call.
                 AccessState::Frozen { .. } | AccessState::Suspended { .. } => {}

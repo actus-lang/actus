@@ -14,6 +14,7 @@ impl Analyzer {
         value: &Expr,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
+        self.note_guard_assignment(target);
         let binary_operator = operator.binary_operator();
         match target {
             Place::Binding { name, span: target_span, id } => {

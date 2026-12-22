@@ -318,7 +318,7 @@ impl Analyzer {
             .iter()
             .any(|other| self.borrow_owner_indices.get(other) == Some(&owner));
         if !still_borrowed {
-            self.model.record_access(
+            self.record_access(
                 owner,
                 AccessState::Mutable,
                 Transition::new(

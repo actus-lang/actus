@@ -10,7 +10,9 @@ use crate::ast::{
 use crate::lexer::SourceSpan;
 
 use super::analyzer::Analyzer;
-use super::errors::{BranchConstruct, FreshViewOwner, SemanticError, SemanticErrorKind};
+use super::errors::{
+    BranchConstruct, FreshViewOwner, HeldBranchMismatch, SemanticError, SemanticErrorKind,
+};
 use super::ownership::path_prefix;
 
 /// What is known of a value that an arm of an `if` or a `case` yields.
@@ -187,7 +189,8 @@ impl Analyzer {
                 _ => BranchConstruct::If,
             };
             let name = self.written_name(binding_index);
-            let kind = SemanticErrorKind::HeldBranchMismatch { name, construct };
+            let kind =
+                SemanticErrorKind::HeldBranchMismatch(HeldBranchMismatch { name, construct });
             return Err(SemanticError { kind, span: crate::parser::expression_span(value) });
         }
         for (arm, _) in arms {

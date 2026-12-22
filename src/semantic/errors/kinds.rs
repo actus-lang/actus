@@ -452,6 +452,8 @@ pub enum SemanticErrorKind {
     InvalidGuardAccess {
         name: String,
     },
+    /// REQ-OWN-0011 (`E1062`): a guard that does more than observe a participant held outside it.
+    Guard(super::GuardFault),
     GuardTypeMismatch {
         found: String,
     },
@@ -461,13 +463,7 @@ pub enum SemanticErrorKind {
         expected: String,
         found: String,
     },
-    /// An `abs` binding of an `if` or `case` value with a branch that makes a fresh owner and
-    /// another that yields a view: the binding would hold an owner to release on one path and
-    /// nothing on the other (E1061, ADR-0146 [B8], BUG-0207).
-    HeldBranchMismatch {
-        name: String,
-        construct: super::BranchConstruct,
-    },
+    HeldBranchMismatch(super::HeldBranchMismatch), // An `abs` binding that owns on one path only.
     InvalidMutation {
         name: String,
     },

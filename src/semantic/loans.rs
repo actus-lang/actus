@@ -164,7 +164,7 @@ impl Analyzer {
         for (root, loan_id, owner, parameter_index, span) in loans {
             let resumed = self.model.bindings[root].access == AccessState::Suspended { loan_id };
             if resumed {
-                self.model.record_access(
+                self.record_access(
                     root,
                     AccessState::Mutable,
                     Transition::new(
@@ -220,7 +220,7 @@ impl Analyzer {
                 parameter: signature.params[parameter_index].0.clone(),
                 loan_id,
             };
-            self.model.record_access(
+            self.record_access(
                 root,
                 AccessState::Suspended { loan_id },
                 Transition::new(OwnershipEventKind::Loaned, cause, argument_span(argument)),

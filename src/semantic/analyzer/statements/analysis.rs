@@ -91,6 +91,7 @@ impl Analyzer {
         value: &Expr,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
+        self.note_guard_assignment(target);
         match target {
             Place::Binding { name, span: target_span, .. } => {
                 self.reject_constant_assignment(name, *target_span)?;

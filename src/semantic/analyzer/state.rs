@@ -229,6 +229,9 @@ pub(crate) struct Analyzer {
     /// The `erg` bindings of the verb being analysed that hold a `Result` or an `Option`, which
     /// are reported at the end of the verb when nothing used them (REQ-TYPE-0023).
     pub(crate) unhandled_candidates: Vec<super::statements::UnhandledCandidate>,
+    /// The `case` guard that is being analysed, which only observes the participants held
+    /// outside it (REQ-OWN-0011).
+    pub(crate) guard_watch: Option<crate::semantic::patterns::GuardWatch>,
 }
 
 impl Analyzer {

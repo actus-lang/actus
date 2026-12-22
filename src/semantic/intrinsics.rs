@@ -66,6 +66,8 @@ impl Analyzer {
         }
     }
 
+    /// REQ-OWN-0011: `append` takes its buffer with `ins`, which a `case` guard being analysed
+    /// is told.
     fn validate_append(
         &mut self,
         arguments: &[Argument],
@@ -87,6 +89,7 @@ impl Analyzer {
             });
         }
         self.reject_write_to_pending_place(handle, "", expression_span(handle))?;
+        self.note_guard_intrinsic_loan(handle, expression_span(handle));
         self.require_append_byte_type(callee, parameters[1], &arguments[1].expression)?;
         Ok(true)
     }

@@ -73,10 +73,11 @@ pub(crate) use dotted_calls::{dotted_call_reached_analysis, report_dotted_calls}
 pub use errors::{
     ArenaHolderError, ArrayCopyError, BoxedFormError, BranchConstruct, BranchReleaseFault,
     Conditional, ConsoleFormRewrite, ConstantError, DottedCallRewrite, DuplicatePerformance,
-    EndlessInstances, EscapingFieldView, FreshViewOwner, IntrinsicDeclarationError,
-    LocalArenaEscape, OversizedValue, PackLayoutError, RealtimeError, ReturnFault, RoleMethodError,
-    ScalarViewTypeError, SemanticError, SemanticErrorKind, UnhandledCarrier, UnhandledValue,
-    UnusedBinding, ValueFieldMove, ZeroedElementsError, ZeroedPart,
+    EndlessInstances, EscapingFieldView, FreshViewOwner, GuardAction, GuardFault,
+    HeldBranchMismatch, IntrinsicDeclarationError, LocalArenaEscape, OversizedValue,
+    PackLayoutError, RealtimeError, ReturnFault, RoleMethodError, ScalarViewTypeError,
+    SemanticError, SemanticErrorKind, UnhandledCarrier, UnhandledValue, UnusedBinding,
+    ValueFieldMove, ZeroedElementsError, ZeroedPart,
 };
 pub use expression_types::{
     Agreement, BodyTypes, NodeYield, ProgramTypes, TypeFault, TypeFaultKind,

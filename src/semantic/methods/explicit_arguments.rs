@@ -44,6 +44,8 @@ impl Analyzer {
 
     /// REQ-OWN-0081: the role of the participant is written at the call, as for
     /// every argument, and the participant must satisfy it; any other role, or none, is `E1016`.
+    /// REQ-OWN-0011: a participant that satisfies `ins` is lent, which a `case` guard being
+    /// analysed is told.
     pub(super) fn require_written_role(
         &mut self,
         callee: &str,
@@ -57,6 +59,12 @@ impl Analyzer {
                 _ => self.is_readable_owner(&argument.expression),
             };
             if satisfied {
+                if role == Role::Ins {
+                    self.note_guard_intrinsic_loan(
+                        &argument.expression,
+                        expression_span(&argument.expression),
+                    );
+                }
                 return Ok(());
             }
         }

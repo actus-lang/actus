@@ -9,6 +9,7 @@ mod duplicate_performance;
 mod endless_instances;
 mod escaping_field_view;
 mod fresh_view_owner;
+mod guard_fault;
 mod intrinsic_declaration;
 mod kinds;
 mod local_arena;
@@ -27,7 +28,8 @@ pub use arena_holder::ArenaHolderError;
 pub use array_copy::ArrayCopyError;
 pub use boxed_form::BoxedFormError;
 pub use branch_join::{
-    BranchConstruct, BranchReleaseFault, Conditional, describe_branch_state, describe_ownership,
+    BranchConstruct, BranchReleaseFault, Conditional, HeldBranchMismatch, describe_branch_state,
+    describe_ownership,
 };
 pub use console_form::ConsoleFormRewrite;
 pub use constant::ConstantError;
@@ -36,6 +38,7 @@ pub use duplicate_performance::DuplicatePerformance;
 pub use endless_instances::EndlessInstances;
 pub use escaping_field_view::{EscapingFieldView, TEMPORARY_ORIGIN};
 pub use fresh_view_owner::FreshViewOwner;
+pub use guard_fault::{GuardAction, GuardFault};
 pub use intrinsic_declaration::IntrinsicDeclarationError;
 pub use kinds::SemanticErrorKind;
 pub use local_arena::LocalArenaEscape;

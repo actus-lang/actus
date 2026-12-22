@@ -180,11 +180,7 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         match self.model.bindings[index].ownership.clone() {
             OwnershipState::Active => {
-                self.model.record_ownership(
-                    index,
-                    OwnershipState::Moved,
-                    Transition::moved(cause, span),
-                );
+                self.record_ownership(index, OwnershipState::Moved, Transition::moved(cause, span));
                 self.ownership_change_spans.insert(index, span);
             }
             OwnershipState::PartiallyMoved { .. }
@@ -250,7 +246,7 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         match self.model.bindings[index].ownership.clone() {
             OwnershipState::Active => {
-                self.model.record_ownership(
+                self.record_ownership(
                     index,
                     OwnershipState::PartiallyMoved { fields: vec![field_path] },
                     Transition::moved(cause, span),
@@ -284,7 +280,7 @@ impl Analyzer {
         let mut updated = fields;
         updated.push(field_path);
         updated.sort_unstable();
-        self.model.record_ownership(
+        self.record_ownership(
             index,
             OwnershipState::PartiallyMoved { fields: updated },
             Transition::moved(cause, span),

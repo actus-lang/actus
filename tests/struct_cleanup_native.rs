@@ -24,6 +24,8 @@ mod element_copies;
 mod enums;
 #[path = "struct_cleanup_native/exits.rs"]
 mod exits;
+#[path = "struct_cleanup_native/guard_observation.rs"]
+mod guard_observation;
 #[path = "struct_cleanup_native/harness.rs"]
 mod harness;
 #[path = "struct_cleanup_native/large_aggregates.rs"]

@@ -143,7 +143,7 @@ impl Analyzer {
                 self.borrow_owner_indices.get(other).is_some_and(|index| *index == owner_index)
             });
             if !still_borrowed {
-                self.model.record_access(
+                self.record_access(
                     owner_index,
                     AccessState::Mutable,
                     Transition::new(

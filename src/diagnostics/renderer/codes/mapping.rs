@@ -344,13 +344,15 @@ fn type_semantic_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
             DiagnosticCode::UNRESOLVED_RESULT_CONSTRUCTOR
         }
         SemanticErrorKind::InvalidCaseRole { .. } => DiagnosticCode::INVALID_CASE_ROLE,
-        SemanticErrorKind::InvalidGuardAccess { .. } => DiagnosticCode::INVALID_GUARD_ACCESS,
+        SemanticErrorKind::InvalidGuardAccess { .. } | SemanticErrorKind::Guard(_) => {
+            DiagnosticCode::INVALID_GUARD_ACCESS
+        }
         SemanticErrorKind::GuardTypeMismatch { .. }
         | SemanticErrorKind::ConditionTypeMismatch { .. } => {
             DiagnosticCode::GUARD_OR_CONDITION_TYPE_MISMATCH
         }
         SemanticErrorKind::BranchStateMismatch { .. }
-        | SemanticErrorKind::HeldBranchMismatch { .. } => DiagnosticCode::BRANCH_STATE_MISMATCH,
+        | SemanticErrorKind::HeldBranchMismatch(_) => DiagnosticCode::BRANCH_STATE_MISMATCH,
         SemanticErrorKind::DynamicRequiresAbs { .. } => DiagnosticCode::DYNAMIC_REQUIRES_ABS,
         SemanticErrorKind::UnknownDynamicRole { .. } => DiagnosticCode::UNKNOWN_DYNAMIC_ROLE,
         SemanticErrorKind::DynamicRoleMismatch { .. } => DiagnosticCode::DYNAMIC_ROLE_MISMATCH,

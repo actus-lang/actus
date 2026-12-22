@@ -81,6 +81,48 @@ verb main() -> Int {
 }
 ```
 
+A guard only observes. It is the question whether the branch applies, and it
+may fail, so every participant that the verb holds is the same after the guard
+as before it. A guard that hands a participant over, releases it, assigns to
+it or lends it with `ins` is rejected with `E1062`, wherever in the guard that
+is written: a `dat` or an `ins` argument, a field of a value the guard
+constructs, a `drop` or an assignment in a block of a conditional value. The
+message says what the guard does to which participant. What the guard makes
+itself is its own and is released when the guard has been evaluated:
+
+```actus compiles
+struct Holder {
+    erg storage: Buffer,
+    id: Int,
+}
+
+struct Wrapped {
+    erg held: Holder,
+    count: Int,
+}
+
+verb fresh(erg id: Int) -> Holder {
+    return Holder { storage: Buffer[8], id: id, };
+}
+
+verb choose(dat packet: Holder, erg kind: Int) -> Int {
+    case kind {
+        1 if (Wrapped { held: fresh(id: packet.id), count: kind, }).count == 1 => {
+            println(int: 1);
+        },
+        _ => {},
+    };
+    return packet.id;
+}
+
+verb main() {
+}
+```
+
+Placing `packet` itself into the value, `Wrapped { held: packet, count: kind, }`,
+would hand it over in the guard and is rejected. Hand it over in the body of
+the branch instead.
+
 The branch body may be an expression or a block. Branches must satisfy the
 expected type when used as an expression, and a block branch whose block ends
 in a statement has no value (`E1025`, as for an `if`) unless it leaves with

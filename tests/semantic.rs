@@ -106,6 +106,8 @@ mod float_negation;
 mod fresh_view_fields;
 #[path = "semantic/generics.rs"]
 mod generics;
+#[path = "semantic/guard_observation.rs"]
+mod guard_observation;
 #[path = "semantic/held_fresh_owners.rs"]
 mod held_fresh_owners;
 #[path = "semantic/held_views.rs"]

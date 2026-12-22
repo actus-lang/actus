@@ -255,19 +255,19 @@ impl Analyzer {
             span,
         );
         match self.model.bindings[owner_index].access.clone() {
-            AccessState::Mutable => self.model.record_access(
+            AccessState::Mutable => self.record_access(
                 owner_index,
                 AccessState::Frozen { borrow_ids: vec![borrow_id] },
                 frozen,
             ),
             AccessState::Frozen { mut borrow_ids } => {
                 borrow_ids.push(borrow_id);
-                self.model.record_access(owner_index, AccessState::Frozen { borrow_ids }, frozen);
+                self.record_access(owner_index, AccessState::Frozen { borrow_ids }, frozen);
             }
             AccessState::Suspended { .. } => return borrow_id,
         }
         if !self.model.bindings[owner_index].ownership.is_live() {
-            self.model.record_access(
+            self.record_access(
                 owner_index,
                 AccessState::Mutable,
                 Transition::new(

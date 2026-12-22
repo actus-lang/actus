@@ -121,7 +121,7 @@ impl Analyzer {
         if matches!(self.model.bindings[index].ownership, OwnershipState::Active)
             && !self.binding_is_scalar(index)
         {
-            self.model.record_ownership(
+            self.record_ownership(
                 index,
                 OwnershipState::Moved,
                 Transition::moved(OwnershipCause::Return, span),

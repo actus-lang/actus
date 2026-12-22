@@ -65,6 +65,10 @@ fn validate_bool_coverage(branches: &[CaseBranch], span: SourceSpan) -> Result<(
 impl Analyzer {
     /// REQ-TYPE-0001: the guard must have type `Bool`. REQ-OWN-0012: the binding states are
     /// restored after the guard, whatever its result.
+    /// REQ-OWN-0011, BUG-0287: the guard is analysed under a watch, and a guard that handed over,
+    /// released or changed a participant held outside it is rejected before anything that
+    /// follows from the change is reported. What the restore undoes is therefore only what the
+    /// guard observed.
     pub(super) fn validate_case_guard(
         &mut self,
         guard: &Expr,
@@ -77,21 +81,25 @@ impl Analyzer {
             end_of(crate::semantic::analyzer::expression_span(guard)),
         );
         self.validate_guard_access(guard)?;
-        self.visit_consumed_expression(guard)?;
+        let outer = self.begin_guard_watch();
+        let judged = self.visit_consumed_expression(guard);
+        self.end_guard_watch(outer)?;
+        judged?;
         let found = self.expression_type_name(guard).unwrap_or_else(|| "unknown".to_owned());
+        self.restore_binding_states(&state, &guard_end);
         if found != "Bool" {
-            self.restore_binding_states(&state, &guard_end);
             return Err(SemanticError {
                 kind: SemanticErrorKind::GuardTypeMismatch { found },
                 span,
             });
         }
-        self.restore_binding_states(&state, &guard_end);
         Ok(())
     }
 
     /// REQ-OWN-0011, REQ-VIEW-0008: a guard reads bindings only and cannot move or change one.
-    /// A constructor without a payload, such as `Mode.Idle`, names a value and is accepted; one
+    /// This is the judgement of the forms that are written as the guard and as the operands of
+    /// its operators; what the guard does at any depth is judged by the watch of
+    /// `validate_case_guard`. A constructor without a payload, such as `Mode.Idle`, names a value and is accepted; one
     /// with a payload is rejected (BUG-0166). A dotted call in a guard was reported with `E1152`
     /// before the analysis (REQ-TYPE-0016).
     fn validate_guard_access(&self, expression: &Expr) -> Result<(), SemanticError> {

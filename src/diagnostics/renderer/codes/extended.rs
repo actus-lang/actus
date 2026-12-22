@@ -1,4 +1,6 @@
-use crate::semantic::{BranchConstruct, ReturnFault, RoleMethodError, SemanticErrorKind};
+use crate::semantic::{
+    BranchConstruct, HeldBranchMismatch, ReturnFault, RoleMethodError, SemanticErrorKind,
+};
 
 use super::{
     arenas, console_form, constants, dotted_call, duplicate_performance, packing, scalar_view,
@@ -179,10 +181,17 @@ fn enum_pattern_message(kind: &SemanticErrorKind) -> Option<String> {
     Some(message)
 }
 
+/// REQ-OWN-0011: the message of a guard that does more than observe a participant held outside
+/// it says what the guard does to which participant.
 fn guard_semantic_message(kind: &SemanticErrorKind) -> Option<String> {
     let message = match kind {
         SemanticErrorKind::InvalidGuardAccess { name } => format!(
             "case guard `{name}` must be read-only: a guard may read bindings and call verbs whose parameters are all `abs`; bind anything else before the `case`"
+        ),
+        SemanticErrorKind::Guard(fault) => format!(
+            "this guard {}, which is held outside it; a guard only observes: do it before the \
+             `case` or in the arm",
+            fault.action.applied_to(&fault.name)
         ),
         SemanticErrorKind::GuardTypeMismatch { found } => {
             format!("case guard must return `Bool`, found `{found}`")
@@ -196,7 +205,7 @@ fn guard_semantic_message(kind: &SemanticErrorKind) -> Option<String> {
                 construct.paths()
             )
         }
-        SemanticErrorKind::HeldBranchMismatch { name, construct } => format!(
+        SemanticErrorKind::HeldBranchMismatch(HeldBranchMismatch { name, construct }) => format!(
             "{} leave `{name}` in different states: on one path it holds a fresh value that only \
              `{name}` holds and that its scope releases, on another it only observes a value \
              another owner holds; write the difference, for example an `erg` binding that owns \

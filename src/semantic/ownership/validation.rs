@@ -19,7 +19,7 @@ impl Analyzer {
         }
         match self.model.bindings[index].ownership {
             OwnershipState::Active => {
-                self.model.record_ownership(
+                self.record_ownership(
                     index,
                     OwnershipState::Moved,
                     Transition::moved(OwnershipCause::CaseSubject, span),
@@ -104,11 +104,7 @@ impl Analyzer {
         }
         match self.model.bindings[index].ownership {
             OwnershipState::Active => {
-                self.model.record_ownership(
-                    index,
-                    OwnershipState::Moved,
-                    Transition::moved(cause, span),
-                );
+                self.record_ownership(index, OwnershipState::Moved, Transition::moved(cause, span));
                 self.ownership_change_spans.insert(index, span);
             }
             OwnershipState::PartiallyMoved { .. }
@@ -237,13 +233,13 @@ impl Analyzer {
                 span,
                 moved_fields,
             });
-            self.model.record_ownership(
+            self.record_ownership(
                 index,
                 OwnershipState::Active,
                 Transition::new(OwnershipEventKind::Dropped, OwnershipCause::Replacement, span),
             );
         } else if !was_owned {
-            self.model.record_ownership(
+            self.record_ownership(
                 index,
                 OwnershipState::Active,
                 Transition::new(
@@ -441,7 +437,7 @@ impl Analyzer {
     /// Marks the owner `index` dropped by the `drop` at `span` and records
     /// the drop, with the field paths that were already moved out.
     fn apply_explicit_drop(&mut self, index: usize, span: SourceSpan, moved_fields: Vec<String>) {
-        self.model.record_ownership(
+        self.record_ownership(
             index,
             OwnershipState::Dropped,
             Transition::new(OwnershipEventKind::Dropped, OwnershipCause::ExplicitDrop, span),
