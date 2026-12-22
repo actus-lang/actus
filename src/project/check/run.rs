@@ -3,10 +3,10 @@ use std::path::{Path, PathBuf};
 use crate::configuration::{CompilerConfiguration, LoadPolicy};
 use crate::session::{CompilationSession, SourceOverlays};
 
+use super::analysis_unit::{check_input, read_failure_finding};
 use super::configuration_input::{configuration_finding_for_input, entry_path};
 use super::conformance_mode::ConformanceMode;
 use super::finding::Finding;
-use super::program_check::{check_input, read_failure_finding};
 use super::request::{CheckOutcome, CheckRequest, SourceOverlay};
 
 /// Checks the project of `request`: loads its configuration under the

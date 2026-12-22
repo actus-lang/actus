@@ -1,7 +1,7 @@
 //! `actus fix` without a front end: the safe fixes of a whole program,
 //! applied in rounds (ADR-0135).
 //!
-//! [`run_project_fix`] checks the project through [`crate::project_check`],
+//! [`run_project_fix`] checks the project through [`crate::project::check`],
 //! takes the safe fixes of the diagnostics, applies them to overlays and
 //! checks again, until no safe fix is left. Only then are the changed sources
 //! written, each once through a temporary file. How the outcome is shown is
@@ -9,7 +9,7 @@
 //! [`FixOutcome::document`] builds the JSON `fix` document for machines.
 //!
 //! The module never prints and never reads standard input. It depends on
-//! `project_check` and the diagnostics, and on neither `cli`, `lsp` nor `mcp`.
+//! `project::check` and the diagnostics, and on neither `cli`, `lsp` nor `mcp`.
 
 mod atomic_write;
 mod candidates;

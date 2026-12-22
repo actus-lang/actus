@@ -8,7 +8,7 @@ use super::published::PublishedDiagnostics;
 use super::state::{MAX_DOCUMENT_BYTES, MAX_OPEN_DOCUMENTS, WorkspaceModel};
 use crate::ast::Program;
 use crate::configuration::LoadPolicy;
-use crate::project_check::OpenSources;
+use crate::project::check::OpenSources;
 use crate::target::TargetSpec;
 
 #[derive(Clone, Debug)]

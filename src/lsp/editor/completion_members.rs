@@ -15,7 +15,7 @@ use super::position::{LineIndex, LspPosition};
 use super::sibling_declarations::sibling_programs;
 use super::uri::file_uri_to_path;
 use crate::ast::{EnumPayload, Program, Stmt, TopLevelDecl, TypeName};
-use crate::project_check::OpenSources;
+use crate::project::check::OpenSources;
 
 /// The name written before a dot, and where it starts.
 struct DottedName<'a> {

@@ -7,7 +7,7 @@
 //! registry (ADR-0144). The seventh, `package_add`, is the one that writes: it
 //! adds a dependency to `Actus.toml` and `Actus.lock` as `actus add` does. The
 //! server has no analysis of its own: each tool builds a request for
-//! [`crate::project_check`], the diagnostic catalog or the registry and renders
+//! [`crate::project::check`], the diagnostic catalog or the registry and renders
 //! the answer as JSON.
 //!
 //! The server writes only to the writer it is given and never to the process's

@@ -2,7 +2,7 @@ use std::io::Read;
 use std::path::PathBuf;
 
 use crate::cli::terminal_output::{errln, outln};
-use crate::project_check::{CheckOutcome, CheckRequest, SourceOverlay, run_project_check};
+use crate::project::check::{CheckOutcome, CheckRequest, SourceOverlay, run_project_check};
 
 use super::conformance::{ConformanceMode, parse_strict_option};
 use super::output_format::{OutputFormat, parse_format_option};

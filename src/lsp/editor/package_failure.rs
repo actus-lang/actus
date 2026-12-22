@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use crate::ast::{Program, TopLevelDecl};
 use crate::diagnostics::{Diagnostic, DiagnosticRelatedLocation, line_column};
 use crate::lexer::SourceSpan;
-use crate::project_check::Finding;
+use crate::project::check::Finding;
 use crate::session::CompilationSession;
 use crate::source_map::canonical_path;
 

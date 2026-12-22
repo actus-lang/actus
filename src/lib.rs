@@ -1,5 +1,4 @@
 pub mod ast;
-pub mod build_graph;
 pub mod cli;
 pub mod codegen;
 pub mod configuration;
@@ -14,9 +13,7 @@ mod mcp;
 pub mod modules;
 pub mod packages;
 pub mod parser;
-mod project_check;
-mod project_fix;
-pub mod publication;
+pub mod project;
 pub mod runtime;
 pub mod semantic;
 mod session;

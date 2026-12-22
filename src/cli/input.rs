@@ -2,7 +2,7 @@ use std::path::Path;
 
 use crate::configuration::{BackendKind, BuildProfile};
 use crate::configuration::{CompilerConfiguration, LoadPolicy};
-use crate::project_check::configuration_finding_for_input;
+use crate::project::check::configuration_finding_for_input;
 
 use super::conformance::ConformanceMode;
 use super::reporting::{ExplainHint, render_finding};
@@ -29,7 +29,7 @@ pub(super) fn configuration_for_input_with_mode(
     })
 }
 
-pub(super) use crate::project_check::entry_path;
+pub(super) use crate::project::check::entry_path;
 
 /// Prints the refusal of `actus run` or `actus build` (`action`) on a library
 /// package and returns true; false for a program.
@@ -100,7 +100,7 @@ pub(super) fn parse_profile_option(
     Ok(true)
 }
 
-pub(super) use crate::project_check::reject_production_tests;
+pub(super) use crate::project::check::reject_production_tests;
 
 /// Reads `--offline`: no registry is read over the network and no archive is
 /// downloaded. `Ok(true)` when `argument` was the option; a second one is an

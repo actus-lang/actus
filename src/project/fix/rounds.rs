@@ -1,4 +1,4 @@
-use crate::project_check::{CheckOutcome, ProjectSourceRoots, SourceOverlay};
+use crate::project::check::{CheckOutcome, ProjectSourceRoots, SourceOverlay};
 
 use super::outcome::{FixFailure, FixRound, ListedFix};
 use super::round_plan::{RoundPlan, plan_round};

@@ -3,7 +3,7 @@ use std::path::Path;
 use crate::ast::{Program, TopLevelDecl};
 use crate::configuration::CompilerConfiguration;
 use crate::modules::{ModuleResolver, exports_module_with_overlays};
-use crate::project_check::OpenSources;
+use crate::project::check::OpenSources;
 
 use super::uri::file_uri_to_path;
 

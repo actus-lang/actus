@@ -3,7 +3,7 @@
 use crate::configuration::CompilerConfiguration;
 use crate::modules::ModuleResolver;
 use crate::parser::parse;
-use crate::project_check::OpenSources;
+use crate::project::check::OpenSources;
 use crate::target::TargetSpec;
 
 use super::super::uri::file_uri_to_path;

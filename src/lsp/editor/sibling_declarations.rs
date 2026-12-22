@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use crate::ast::Program;
 use crate::lexer::{SourceSpan, scan};
 use crate::parser::parse;
-use crate::project_check::OpenSources;
+use crate::project::check::OpenSources;
 
 use super::definition::{identifier_span, top_level_span};
 use super::package_analysis::{PackageAnalysis, same_file};
@@ -99,7 +99,7 @@ pub(super) fn sibling_programs(
 fn checked_files<'a>(
     current: &Path,
     package: Option<&'a PackageAnalysis>,
-) -> Option<Vec<&'a crate::project_check::FileFacts>> {
+) -> Option<Vec<&'a crate::project::check::FileFacts>> {
     let directory = current.parent()?;
     let files = package.filter(|analysis| analysis.checks())?.package_files()?;
     Some(

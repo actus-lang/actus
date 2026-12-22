@@ -152,7 +152,7 @@ found is reported, as today.
 program-stage diagnostics. They all reach analysis through
 `analyze_compilation_plan` (`build` through `validate_compilation_plan` in
 `src/cli/build/loading.rs`, `test` through `src/cli/test_runner/executable.rs`,
-the LSP through `project_check::analyze_document_package`, MCP through
+the LSP through `project::check::analyze_document_package`, MCP through
 `src/mcp/tools/check.rs`). The search is added there and nowhere else, so all
 five agree.
 

@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use crate::configuration::LoadPolicy;
 use crate::lexer::SourceSpan;
-use crate::project_check::{CheckOutcome, ConformanceMode};
+use crate::project::check::{CheckOutcome, ConformanceMode};
 
 /// What to fix: the same input and mode as `actus check`, and whether to
 /// leave the files alone and report the diff (REQ-CLI-0001, REQ-CLI-0004).

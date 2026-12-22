@@ -3,7 +3,7 @@ use std::path::Path;
 use crate::ast::{Block, Param, Program, Stmt, TopLevelDecl};
 use crate::lexer::{SourceSpan, Token, TokenKind, scan};
 use crate::parser::parse;
-use crate::project_check::OpenSources;
+use crate::project::check::OpenSources;
 
 use super::documents::DocumentStore;
 use super::package_analysis::PackageAnalysis;

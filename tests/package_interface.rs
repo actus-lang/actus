@@ -13,7 +13,7 @@ use actus::packages::interface::{
     release_step, required_step,
 };
 use actus::packages::registry::RegistryContext;
-use actus::publication::published_version_interface;
+use actus::project::publication::published_version_interface;
 
 /// An edit of the text of a source file.
 type Edit = fn(&str) -> String;

@@ -1,4 +1,4 @@
-use crate::project_check::{CheckRequest, ProjectSourceRoots, SourceOverlay, run_project_check};
+use crate::project::check::{CheckRequest, ProjectSourceRoots, SourceOverlay, run_project_check};
 
 use super::atomic_write::write_atomically;
 use super::outcome::{ChangedFile, FixFailure, FixOutcome, FixRequest};

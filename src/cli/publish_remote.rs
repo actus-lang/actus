@@ -4,7 +4,7 @@ use crate::cli::terminal_output::{errln, outln};
 use crate::configuration::publishable_manifest;
 use crate::packages::identity::Version;
 use crate::packages::registry::{DEFAULT_REGISTRY_URL, RegistryContext};
-use crate::publication::{
+use crate::project::publication::{
     ProcessGates, PublishError, PublishReport, PublishRequest, publish_package,
 };
 

@@ -10,7 +10,7 @@ use actus::ast::Effect;
 use actus::packages::integrity::sha256_checksum;
 use actus::packages::interface::{PackageInterface, package_effect_set};
 use actus::packages::registry::RegistryContext;
-use actus::publication::{PublishError, published_version_interface};
+use actus::project::publication::{PublishError, published_version_interface};
 
 /// Packages in the temporary directory, removed at the end.
 struct Packages {

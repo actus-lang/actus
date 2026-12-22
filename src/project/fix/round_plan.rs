@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use crate::diagnostics::FixApplicability;
-use crate::project_check::{CheckOutcome, ProjectSourceRoots};
+use crate::project::check::{CheckOutcome, ProjectSourceRoots};
 
 use super::candidates::{Candidate, candidates};
 use super::outcome::ListedFix;

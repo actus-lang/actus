@@ -1,5 +1,5 @@
 use crate::cli::terminal_output::outln;
-use crate::project_fix::{FixOutcome, ListedFix, display_path};
+use crate::project::fix::{FixOutcome, ListedFix, display_path};
 
 use super::reporting::{ExplainHint, TerminalSink};
 

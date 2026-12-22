@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use crate::ast::Program;
-use crate::project_check::OpenSources;
-use crate::project_check::{
+use crate::project::check::OpenSources;
+use crate::project::check::{
     DocumentPackage, FileFacts, ProjectFacts, analyze_document_package, collect_files,
     document_file_facts,
 };
@@ -91,10 +91,10 @@ pub(super) fn same_file(first: &Path, second: &Path) -> bool {
 }
 
 /// The code and the message of a finding, as a reason a query is unavailable.
-fn failure_reason(finding: &crate::project_check::Finding) -> String {
+fn failure_reason(finding: &crate::project::check::Finding) -> String {
     let diagnostic = match finding {
-        crate::project_check::Finding::Located { diagnostic, .. }
-        | crate::project_check::Finding::Unlocated { diagnostic, .. } => diagnostic,
+        crate::project::check::Finding::Located { diagnostic, .. }
+        | crate::project::check::Finding::Unlocated { diagnostic, .. } => diagnostic,
     };
     format!("the package does not check: {} {}", diagnostic.code(), diagnostic.message())
 }

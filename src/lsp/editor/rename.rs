@@ -78,7 +78,7 @@ fn rename_edits(
     uri: &str,
     source: &str,
     target: &DefinitionLocation,
-    overlays: &crate::project_check::OpenSources,
+    overlays: &crate::project::check::OpenSources,
     new_name: &str,
     edit_count: &mut usize,
 ) -> Vec<Value> {

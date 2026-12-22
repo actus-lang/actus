@@ -2,7 +2,7 @@ use std::path::Path;
 
 use crate::SharedSourceMap;
 use crate::diagnostics::Diagnostic;
-use crate::project_check::{file_findings, frontend_findings, unlocated_finding};
+use crate::project::check::{file_findings, frontend_findings, unlocated_finding};
 use crate::session::FrontendError;
 
 use super::reporting::{ExplainHint, TerminalSink};

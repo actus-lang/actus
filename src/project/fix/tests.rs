@@ -6,7 +6,7 @@ use crate::diagnostics::{
     Diagnostic, DiagnosticFix, FixApplicability, FixEdit, STRICT_DOCUMENTATION_MISSING,
 };
 use crate::lexer::SourceSpan;
-use crate::project_check::{
+use crate::project::check::{
     CheckOutcome, Finding, FindingOrigin, ProjectSourceRoots, SourceOverlay,
 };
 

@@ -1008,7 +1008,7 @@ Requirements implemented so far, each with its tests and the code that cites it
 | REQ-PKG-0070 | 9: `ast/decl/declaration_path.rs`, `tests/package_symbols_cli.rs`, `tests/path_dependency_key_cli.rs` | `ast/decl/declaration_path.rs`, `configuration/dependency_source.rs`, `registry/declarations.rs`, `unit.rs`, `modules/package_roots.rs`, `modules/package_sources.rs` |
 | REQ-PKG-0071 | 6: `tests/path_dependency_library_cli.rs` | `configuration/path_dependency_checks.rs` |
 | REQ-PKG-0072 | 2: `tests/configuration.rs`, `tests/path_dependency_library_cli.rs` | `configuration/path_dependency_checks.rs` |
-| REQ-DIAG-0016 | 4: `tests/lsp/manifest_failure.rs` | `lsp/editor/package_failure.rs`, `project_check/document_analysis.rs`, `project_check/finding.rs` |
+| REQ-DIAG-0016 | 4: `tests/lsp/manifest_failure.rs` | `lsp/editor/package_failure.rs`, `project/check/document_analysis.rs`, `project/check/finding.rs` |
 | REQ-DIAG-0017 | 1: `tests/lsp/manifest_failure.rs` | `lsp/editor/diagnostics.rs` |
 | REQ-DIAG-0018 | 6: `lsp/editor/declaration_index/tests.rs` | `lsp/editor/declaration_index/entries.rs`, `lsp/editor/declaration_index/index.rs`, `lsp/editor/declaration_index/mod.rs`, `lsp/editor/declaration_index/use_sites.rs`, `lsp/editor/definition.rs`, `lsp/editor/package_analysis.rs` |
 | REQ-DIAG-0019 | 8: `tests/lsp/identity_resolution.rs` | `lsp/editor/definition.rs`, `lsp/editor/definition_imports.rs`, `lsp/editor/hover/identity.rs`, `lsp/editor/hover/imports.rs`, `lsp/editor/hover/lookup.rs`, `lsp/queries/handlers.rs` |

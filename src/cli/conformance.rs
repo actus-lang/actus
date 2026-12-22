@@ -7,11 +7,11 @@ use crate::diagnostics::{Diagnostic, DiagnosticSeverity};
 
 use super::diagnostics::{report_diagnostics, report_unlocated_diagnostic};
 use super::reporting::{ExplainHint, TerminalSink};
-use crate::project_check::{
+use crate::project::check::{
     Finding, implied_release_findings, package_source_findings, source_limit_findings,
 };
 
-pub(super) use crate::project_check::ConformanceMode;
+pub(super) use crate::project::check::ConformanceMode;
 
 /// Reports the source-limit findings of one file on the terminal; true when
 /// there are none.

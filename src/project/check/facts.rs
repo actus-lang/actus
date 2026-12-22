@@ -8,9 +8,9 @@ use crate::session::CompilationSession;
 use crate::source_map::canonical_path;
 use crate::target::TargetSpec;
 
+use super::analysis_unit::analyze_input;
 use super::conformance_mode::ConformanceMode;
 use super::finding::Finding;
-use super::program_check::analyze_input;
 use super::request::{CheckOutcome, SourceOverlay};
 use super::run::{LoadedProject, load_project};
 use crate::configuration::LoadPolicy;

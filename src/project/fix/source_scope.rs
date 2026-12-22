@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use crate::project_check::ProjectSourceRoots;
+use crate::project::check::ProjectSourceRoots;
 
 /// Why `actus fix` does not write a source.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

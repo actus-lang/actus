@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 
 use crate::mcp::protocol::RpcError;
-use crate::project_check::{
+use crate::project::check::{
     ConformanceMode, SignatureRequest, VerbSignature, run_project_signatures,
 };
 

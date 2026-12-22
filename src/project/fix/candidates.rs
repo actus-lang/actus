@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use crate::diagnostics::{FixApplicability, line_column};
-use crate::project_check::{CheckOutcome, Finding};
+use crate::project::check::{CheckOutcome, Finding};
 
 use super::outcome::{AppliedEdit, AppliedFix, ListedFix};
 

@@ -7,7 +7,7 @@ use crate::ast::{Program, TopLevelDecl, TypeName, VerbDecl};
 use crate::lexer::scan;
 use crate::modules::ModuleResolver;
 use crate::parser::parse;
-use crate::project_check::OpenSources;
+use crate::project::check::OpenSources;
 
 use super::definition::PackageKnowledge;
 use super::hover::contract_documentation;

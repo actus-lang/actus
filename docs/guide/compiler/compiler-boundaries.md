@@ -16,18 +16,18 @@ contract while the capability is being designed.
 
 ## Project check
 
-The project check lives in `src/project_check/`, independent of any front end.
+The project check lives in `src/project/check/`, independent of any front end.
 It takes a request (the input, strict mode and unsaved files as source
 overlays), loads the configuration under the `Require` lockfile policy, checks
 the entry file or module in a compilation session and, in strict mode, the
 package sources. It returns the findings in report order and can build the JSON
 `check` document. `actus check` renders that outcome for the terminal and
 `actus mcp` will return the document; neither has its own check logic, and
-`src/project_check/` depends on neither `src/cli/` nor `src/mcp/`.
+`src/project/check/` depends on neither `src/cli/` nor `src/mcp/`.
 
 ## Project fix
 
-`actus fix` (ADR-0135) is built the same way. `src/project_fix/` runs the
+`actus fix` (ADR-0135) is built the same way. `src/project/fix/` runs the
 project check in rounds on source overlays, applies the `safe` fixes of each
 round, and returns an outcome: the fixes applied per round, the review fixes
 and the fixes in sources it may not write, the changed files, the diff and the
@@ -35,7 +35,7 @@ remaining findings. It writes the changed `.act` files once, at the end,
 through a temporary file in the same directory, and only inside the project:
 never the standard library, a dependency recorded in `Actus.lock`, the lock or
 the manifest. It never prints; `src/cli/fix.rs` and `src/cli/fix_report.rs`
-render the outcome, and `src/project_fix/` depends on `src/project_check/`, not
+render the outcome, and `src/project/fix/` depends on `src/project/check/`, not
 on a front end.
 
 The same module reads the semantic facts of a whole package. A facts request

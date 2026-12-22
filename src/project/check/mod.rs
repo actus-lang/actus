@@ -12,19 +12,19 @@
 //! plan and the strict package checks. It never prints, never reads standard
 //! input, and depends on neither `cli`, `lsp` nor `mcp`.
 
+mod analysis_unit;
 mod binding_lookup;
 mod configuration_input;
 mod conformance_mode;
 mod document;
 mod document_analysis;
+mod entry_file;
+mod facts;
 mod finding;
 mod implied_release_findings;
 mod module_failure;
 mod open_sources;
 mod package_sources;
-mod program_check;
-mod project_entry;
-mod project_facts;
 mod request;
 mod run;
 mod signature_lookup;
@@ -40,15 +40,15 @@ pub(crate) use configuration_input::{
 };
 pub(crate) use conformance_mode::ConformanceMode;
 pub(crate) use document_analysis::{DocumentPackage, analyze_document_package};
+pub(crate) use entry_file::project_entry;
+pub(crate) use facts::{
+    FactsRequest, FileFacts, ProjectFacts, collect_files, document_file_facts, run_project_facts,
+};
 pub(crate) use finding::{Finding, FindingOrigin};
 pub(crate) use implied_release_findings::implied_release_findings;
 pub(crate) use module_failure::{file_failure_finding, module_failure_finding};
 pub(crate) use open_sources::OpenSources;
 pub(crate) use package_sources::{package_source_findings, source_limit_findings};
-pub(crate) use project_entry::project_entry;
-pub(crate) use project_facts::{
-    FactsRequest, FileFacts, ProjectFacts, collect_files, document_file_facts, run_project_facts,
-};
 pub(crate) use request::{CheckOutcome, CheckRequest, SourceOverlay};
 pub(crate) use run::run_project_check;
 pub(crate) use signature_lookup::{SignatureRequest, VerbSignature, run_project_signatures};

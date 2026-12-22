@@ -4,7 +4,7 @@ use std::path::Path;
 
 use crate::ast::{Program, TopLevelDecl};
 use crate::modules::ModuleResolver;
-use crate::project_check::OpenSources;
+use crate::project::check::OpenSources;
 
 use super::definition::{DefinitionLocation, location, top_level_span};
 use super::uri::path_to_file_uri;

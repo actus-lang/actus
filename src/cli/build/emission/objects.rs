@@ -1,9 +1,9 @@
 use crate::cli::terminal_output::{errln, outln};
 use std::path::{Path, PathBuf};
 
-use crate::build_graph::invalidate_stale_artifact;
 use crate::codegen::BackendEmitError;
 use crate::configuration::{CompilerConfiguration, EntryContract};
+use crate::project::artifact_metadata::invalidate_stale_artifact;
 
 use super::super::super::conformance::{ConformanceMode, validate_build_sources};
 use super::super::super::reporting::ExplainHint;

@@ -15,7 +15,7 @@ use crate::lexer::SourceSpan;
 use crate::modules::aggregation::registry::ROOT_MODULE_PATH;
 use crate::session::CompilationSession;
 
-use super::project_facts::analyze_project;
+use super::facts::analyze_project;
 use super::request::{CheckOutcome, SourceOverlay};
 use crate::configuration::LoadPolicy;
 

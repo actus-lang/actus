@@ -15,7 +15,7 @@ use crate::semantic::{
 };
 use crate::source_map::canonical_path;
 
-use super::project_facts::{FileFacts, ProjectFacts};
+use super::facts::{FileFacts, ProjectFacts};
 
 /// One binding in view at the place asked about.
 #[derive(Clone, Debug, Eq, PartialEq)]

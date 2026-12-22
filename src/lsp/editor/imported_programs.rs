@@ -5,7 +5,7 @@ use crate::ast::Program;
 use crate::lexer::scan;
 use crate::modules::ModuleResolver;
 use crate::parser::parse;
-use crate::project_check::OpenSources;
+use crate::project::check::OpenSources;
 
 use super::uri::file_uri_to_path;
 

@@ -11,7 +11,7 @@ use crate::modules::{
     ModuleCompilationPlan, ModuleError, ModuleResolver, build_compilation_plan,
     check_unique_declarations, load_module_unit, validate_plan_scopes,
 };
-use crate::project_check::file_failure_finding;
+use crate::project::check::file_failure_finding;
 use crate::semantic::filter_program_for_target_checked;
 use crate::session::{CompilationSession, FrontendError};
 

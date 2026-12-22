@@ -1,5 +1,5 @@
 use crate::cli::terminal_output::{errln, outln};
-use crate::project_fix::{FixOutcome, FixRequest, run_project_fix};
+use crate::project::fix::{FixOutcome, FixRequest, run_project_fix};
 
 use super::conformance::{ConformanceMode, parse_strict_option};
 use super::fix_report::print_human_report;

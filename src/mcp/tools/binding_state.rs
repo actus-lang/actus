@@ -4,7 +4,7 @@
 use serde_json::{Value, json};
 
 use crate::mcp::protocol::RpcError;
-use crate::project_check::{BindingLookupError, ConformanceMode, FactsRequest, run_project_facts};
+use crate::project::check::{BindingLookupError, ConformanceMode, FactsRequest, run_project_facts};
 
 use super::arguments::Arguments;
 use super::binding_json::binding_json;
@@ -123,7 +123,7 @@ fn run(context: &ToolContext, request: &BindingStateArguments) -> Result<ToolOut
 fn answer(
     file: &std::path::Path,
     request: &BindingStateArguments,
-    bindings: &[crate::project_check::BindingReport],
+    bindings: &[crate::project::check::BindingReport],
 ) -> Value {
     let mut answer = json!({
         "file": file.display().to_string(),

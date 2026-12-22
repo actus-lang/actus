@@ -16,10 +16,10 @@ use crate::modules::AnalyzedPlan;
 use crate::session::{CompilationSession, SourceOverlays};
 use crate::target::TargetSpec;
 
+use super::analysis_unit::{AnalysisUnit, analyze_unit};
 use super::configuration_input::module_path_for_file;
 use super::finding::Finding;
 use super::open_sources::OpenSources;
-use super::program_check::{AnalysisUnit, analyze_unit};
 
 /// A document analyzed as part of its package (REQ-DIAG-0014).
 pub(crate) struct DocumentPackage {

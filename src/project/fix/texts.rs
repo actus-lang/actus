@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use crate::project_check::SourceOverlay;
+use crate::project::check::SourceOverlay;
 
 use super::outcome::ChangedFile;
 use super::round_plan::Chosen;

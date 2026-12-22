@@ -7,7 +7,7 @@ use super::position::{LineIndex, LspPosition};
 use super::uri::file_uri_to_path;
 use crate::ast::TopLevelDecl;
 use crate::lexer::{SourceSpan, TokenKind, scan};
-use crate::project_check::OpenSources;
+use crate::project::check::OpenSources;
 use crate::target::TargetSpec;
 
 pub(in crate::lsp) struct Context<'a> {

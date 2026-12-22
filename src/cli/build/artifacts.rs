@@ -1,8 +1,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::build_graph::write_metadata;
 use crate::configuration::{CompilerConfiguration, LinkerFlavor};
+use crate::project::artifact_metadata::write_metadata;
 
 use super::options::EmitKind;
 

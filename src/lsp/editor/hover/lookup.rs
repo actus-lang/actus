@@ -1,7 +1,7 @@
 use crate::ast::{GenericParamKind, Program, TopLevelDecl};
 use crate::lexer::{SourceSpan, Token};
 use crate::parser::parse;
-use crate::project_check::OpenSources;
+use crate::project::check::OpenSources;
 use crate::semantic::{AccessState, OwnershipState};
 use crate::target::TargetSpec;
 

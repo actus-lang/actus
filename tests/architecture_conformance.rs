@@ -405,10 +405,10 @@ fn plan_frontend_parses_only_through_the_compilation_session() {
     sources.extend(
         [
             "src/cli/check.rs",
-            "src/project_check/program_check.rs",
-            "src/project_check/run.rs",
-            "src/project_check/package_sources.rs",
-            "src/project_check/module_failure.rs",
+            "src/project/check/analysis_unit.rs",
+            "src/project/check/run.rs",
+            "src/project/check/package_sources.rs",
+            "src/project/check/module_failure.rs",
             "src/cli/build/loading.rs",
             "src/cli/test_runner/collection.rs",
         ]
@@ -501,16 +501,11 @@ fn the_package_interface_and_the_registry_do_not_depend_on_each_other() {
 /// package interface; none of them knows about it, and it does not print.
 #[test]
 fn publication_is_used_by_the_command_line_and_by_nothing_below_it() {
-    for layer in [
-        "src/packages/registry",
-        "src/packages/interface",
-        "src/packages/identity",
-        "src/configuration",
-    ] {
-        assert_layer_excludes(layer, &["crate::publication"]);
+    for layer in ["src/packages", "src/configuration"] {
+        assert_layer_excludes(layer, &["crate::project", "super::project"]);
     }
     assert_layer_excludes(
-        "src/publication",
+        "src/project/publication",
         &["crate::cli", "crate::lsp", "crate::mcp", "println!", "eprintln!", "outln!", "errln!"],
     );
 }
@@ -520,7 +515,7 @@ fn project_check_never_prints_and_does_not_depend_on_front_ends() {
     // ADR-0127: the project check returns its findings; only a front end
     // (the command line, the language server, the agent server) writes them.
     assert_layer_excludes(
-        "src/project_check",
+        "src/project/check",
         &[
             "crate::cli",
             "crate::lsp",

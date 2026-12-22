@@ -11,7 +11,7 @@ use crate::diagnostics::{
 };
 use crate::lexer::{SourceSpan, TokenKind, scan};
 use crate::parser::{ParseError, ParseErrorKind, parse};
-use crate::project_check::OpenSources;
+use crate::project::check::OpenSources;
 use crate::semantic::{SemanticError, analyze, filter_program_for_target_checked};
 use crate::source_map::canonical_path;
 use crate::target::TargetSpec;
@@ -376,7 +376,7 @@ mod tests {
     use crate::diagnostics::{Diagnostic, DiagnosticSeverity};
     use crate::lexer::SourceSpan;
     use crate::lsp::workspace::position::LineIndex;
-    use crate::project_check::OpenSources;
+    use crate::project::check::OpenSources;
 
     #[test]
     fn maps_diagnostic_severity_to_lsp_values() {

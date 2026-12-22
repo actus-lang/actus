@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 
 use crate::mcp::protocol::RpcError;
-use crate::project_check::{CheckRequest, ConformanceMode, run_project_check};
+use crate::project::check::{CheckRequest, ConformanceMode, run_project_check};
 
 use super::arguments::Arguments;
 use super::confinement::Refusal;

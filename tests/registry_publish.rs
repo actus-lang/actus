@@ -15,7 +15,7 @@ use std::process::Command;
 use actus::configuration::{RuntimeProfile, Version};
 use actus::packages::integrity::sha256_checksum;
 use actus::packages::registry::RegistryContext;
-use actus::publication::{
+use actus::project::publication::{
     GateRunner, PublishRequest, publish_package, published_version_interface,
 };
 use publish_world::{FRAME, World, stderr, stdout};
