@@ -12,6 +12,8 @@
 
 #[path = "struct_cleanup_native/arenas.rs"]
 mod arenas;
+#[path = "struct_cleanup_native/arm_values.rs"]
+mod arm_values;
 #[path = "struct_cleanup_native/arrays.rs"]
 mod arrays;
 #[path = "struct_cleanup_native/branch_releases.rs"]
@@ -26,6 +28,8 @@ mod exits;
 mod harness;
 #[path = "struct_cleanup_native/large_aggregates.rs"]
 mod large_aggregates;
+#[path = "struct_cleanup_native/operand_conditionals.rs"]
+mod operand_conditionals;
 #[path = "struct_cleanup_native/place_assignments.rs"]
 mod place_assignments;
 #[path = "struct_cleanup_native/reassignment.rs"]

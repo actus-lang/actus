@@ -163,7 +163,15 @@ callee, parameter, and source span when available.
 ## Invariants
 
 - [REQ-OWN-0054] An `ins` loan never transfers ownership.
-- [REQ-VIEW-0056] An `ins` loan cannot escape its call boundary.
+- [REQ-VIEW-0056] An `ins` loan cannot escape its call boundary. The loan is
+  judged the same way written alone and as the value of an arm of an `if` or a
+  `case`, at any depth and in a block arm or an expression arm: the value of
+  such a conditional is the loan on that path, so a `return`, an `erg`
+  binding, an assignment to an owner, an owning field and an owned payload
+  reject the conditional with the `E1082` of the loan itself (BUG-0287,
+  GitHub issue #228). The participant stays lent: the caller still owns it and
+  releases it, so a second owner made from an arm would release it twice. A
+  scalar is a value and is copied (REQ-COPY-0031).
 - A suspended owner has no readable, writable, movable, droppable, or borrowable access.
 - Sequential loan forwarding is valid and restores the outer loan after the helper returns.
 - One root resource cannot receive overlapping loans in one call.

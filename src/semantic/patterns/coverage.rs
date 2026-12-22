@@ -301,7 +301,8 @@ impl Analyzer {
     /// value is itself a returned `case` or `if`, whose arms get theirs
     /// (ADR-0125). Returns whether the arm left the verb that way, so that it
     /// takes no part in the join.
-    /// REQ-OWN-0017: the value of the arm is moved out before the arm releases its owners.
+    /// REQ-OWN-0017: the value of the arm is moved out before the arm releases its owners, also
+    /// when the `case` is the value of an arm of another conditional (BUG-0287).
     /// REQ-OWN-0111: an `if` statement that ends an arm with a value is that value.
     fn visit_case_arm(
         &mut self,
@@ -350,9 +351,9 @@ impl Analyzer {
             self.reject_discarded_unhandled(expression)?;
             self.record_discarded_value(expression);
         }
-        if (value_used || returning)
-            && let Some((expression, span)) = tail
-        {
+        // The value leaves the arm whenever the arm has one, also when
+        // the `case` is the value of an arm of another conditional.
+        if value_arm && let Some((expression, span)) = tail {
             self.consume_value_tail(expression, span, OwnershipCause::BlockValue)?;
         }
         let leaves = returning && (nested || !branch.body.always_leaves());

@@ -10,6 +10,46 @@ use crate::ast::{Argument, Expr, Role};
 type PendingExclusiveLoan = (usize, usize, String, usize, crate::lexer::SourceSpan);
 
 impl Analyzer {
+    /// REQ-VIEW-0056, BUG-0287: the name of the `ins` loan that a branch value is: an `ins`
+    /// binding of a type that is not a scalar, which is a value (REQ-COPY-0031).
+    pub(super) fn branch_loan_name(&self, value: &Expr) -> Option<String> {
+        let Expr::Identifier { name, span, .. } = value else { return None };
+        let index = self.named_binding(name, *span)?;
+        (self.model.bindings[index].role == Role::Ins && !self.binding_is_scalar(index))
+            .then(|| name.clone())
+    }
+
+    /// REQ-VIEW-0056, BUG-0287: the name of the `ins` loan that an arm of `expression`, an `if` or
+    /// a `case`, yields at any depth, or `None`. The value of such a conditional is the loan on
+    /// that path, so a place that takes an owner judges it as it judges the loan written alone.
+    pub(in crate::semantic) fn loan_of_an_arm(&self, expression: &Expr) -> Option<String> {
+        match expression {
+            Expr::Grouping { expression, .. } => self.loan_of_an_arm(expression),
+            Expr::If { .. } | Expr::Case { .. } => {
+                let mut arms = Vec::new();
+                super::view_values::branch_arms(expression, None, &mut arms);
+                arms.into_iter().find_map(|(value, _)| self.arm_value(value).loan.clone())
+            }
+            _ => None,
+        }
+    }
+
+    /// REQ-VIEW-0056, BUG-0287: an `ins` loan that an arm of a conditional yields does not
+    /// become an owner: the place that takes the value of the conditional as an owner rejects
+    /// it with the `E1082` of the loan written there alone.
+    pub(in crate::semantic) fn reject_loan_of_an_arm(
+        &self,
+        expression: &Expr,
+        span: crate::lexer::SourceSpan,
+    ) -> Result<(), SemanticError> {
+        match self.loan_of_an_arm(expression) {
+            Some(name) => {
+                Err(SemanticError { kind: SemanticErrorKind::EscapingLoan { name }, span })
+            }
+            None => Ok(()),
+        }
+    }
+
     /// REQ-VIEW-0053: one root resource cannot receive overlapping loans in one call; a loan or a
     /// view of the whole binding overlaps every field of it (BUG-0213). A scalar that is observed
     /// is read as a value, which no loan overlaps.

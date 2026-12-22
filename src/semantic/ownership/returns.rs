@@ -78,12 +78,15 @@ impl Analyzer {
     /// result, an `if` or `case` with a branch that yields one), which is rejected with the
     /// `E1018` of a returned `abs` binding (REQ-VIEW-0091, REQ-VIEW-0059, REQ-VIEW-0094,
     /// REQ-OWN-0055). A returned `ref` keeps its own `E1018` for a temporary borrow.
+    /// REQ-VIEW-0056, BUG-0287: an `if` or `case` with an arm that yields an `ins` loan is
+    /// rejected with the `E1082` of the returned loan.
     fn reject_owned_view_return(&self, returned: &Expr) -> Result<(), SemanticError> {
         let span = expression_span(returned);
         self.reject_move_out_of_view(returned, span)?;
         if matches!(returned, Expr::Borrow { .. }) {
             return Ok(());
         }
+        self.reject_loan_of_an_arm(returned, span)?;
         match self.abs_view_result(returned) {
             Some(name) => {
                 Err(SemanticError { kind: SemanticErrorKind::BorrowedReturn { name }, span })

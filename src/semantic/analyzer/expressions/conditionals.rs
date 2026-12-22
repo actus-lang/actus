@@ -58,6 +58,8 @@ impl Analyzer {
     /// joins their states. The value of a returned `if` leaves through each
     /// branch, so such a branch takes no part in the join (ADR-0125).
     /// REQ-OWN-0085: only the bindings declared before the `if` take part in the join.
+    /// REQ-TYPE-0019: an `else if` continues the `if`, so its arms are values or discards as
+    /// the arms of the `if` are; it is no operand.
     fn visit_if_branches(
         &mut self,
         expression: &Expr,
@@ -90,7 +92,9 @@ impl Analyzer {
                 if returning {
                     self.returned_arms = Some(expression_span(nested));
                 }
-                self.visit_consumed_expression(nested)?;
+                // An `else if` is the conditional it continues, not an operand: its arms are
+                // values exactly when the arms of this `if` are.
+                self.visit_expression(nested)?;
                 origin = origin.with(self.conditional_origin(expression_span(nested)));
                 returning
             }
@@ -190,7 +194,8 @@ impl Analyzer {
     /// theirs. Returns whether the branch left the verb that way, so that it
     /// takes no part in the join after the `if`, and what its value observes.
     /// REQ-CLEAN-0003: the branch is a scope of its own. REQ-OWN-0017: the value of the branch
-    /// moves out before the branch releases its owners.
+    /// moves out before the branch releases its owners, also when the branch ends an `if` that
+    /// is the value of the arm it ends (BUG-0287).
     fn visit_branch_block(
         &mut self,
         block: &crate::ast::Block,

@@ -474,6 +474,20 @@ Decided with the owner on 2026-12-22, as part of this step:
   explicit form with `drop` says (ADR-0153, REQ-OWN-0109 to REQ-OWN-0117).
   Such a program was `E1061`. A later use is `E1173`, and `--strict` asks for
   the explicit form with `E1820`.
+- An `ins` loan that an arm of a conditional yields is judged as the loan
+  written alone (REQ-VIEW-0056 in ADR-0020, BUG-0287, GitHub issue #228), and
+  a conditional that is the value of an arm yields the value of its own arms
+  (REQ-OWN-0017 in ADR-0016). `return case flag { true => q, false => q, };`
+  with `q` lent was accepted and the buffer was released twice; it is `E1082`.
+- A conditional that stands as an operand has its value used, whatever
+  statement holds it (REQ-OWN-0017 in ADR-0016, REQ-TYPE-0019 in ADR-0090,
+  BUG-0287): the condition of an `if` or of an `else if`, the subject of a
+  `case`, an index, an operand of an operator, and a field or a payload of a
+  value that an expression statement builds.
+  `if (Box2 { h: case k { 1 => p, _ => mk(n: 5), }, n: 1, }).n == 1 { }` was
+  accepted and released `p` twice; `p` is handed over there, and a later use
+  of it is rejected. An arm of such a conditional that yields no value is
+  `E1025`, and a result that must be used is used there (no `E1120`).
 
 ## Programs that change
 

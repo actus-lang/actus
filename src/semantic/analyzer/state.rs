@@ -170,6 +170,9 @@ pub(crate) struct Analyzer {
     /// that its literal arms are typed by it (ADR-0119).
     pub(crate) if_result_types: BTreeMap<ExpressionCacheKey, crate::ast::TypeName>,
     pub(crate) type_registry: super::super::types::TypeRegistry,
+    /// Whether the expression being visited is the one of an expression statement, or an arm
+    /// of the conditional that such a statement or an `if` statement is: nothing takes its
+    /// value. An operand is never discarded (`visit_expression`, REQ-TYPE-0019).
     pub(crate) discarded_expression: bool,
     /// The byte ranges of the expressions that are the value of an arm of a `case` or an `if` whose value
     /// is used: such a tail is received by the construct, not discarded (REQ-TYPE-0019).

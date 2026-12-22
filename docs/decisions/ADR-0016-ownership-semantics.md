@@ -204,6 +204,19 @@ not run the branch never releases it.
 
 [REQ-OWN-0017] The value of a branch or a `case` arm leaves it, so an owner
 named as that value is moved out before the branch's own release.
+When that value is itself an `if` or a `case`, each of its arms yields the
+value by the same rule, at any depth and whichever place takes the value: an
+arm is judged as the expression it yields is judged when it is written there
+alone. A `case` that ended a branch of a bound `if` left the owner named in
+its arm with the branch as well, and both released it (BUG-0287).
+A conditional that stands as an operand yields its value to the place that
+takes it, whatever statement holds that place: the condition of an `if` or of
+an `else if`, the subject of a `case`, an index, an operand of an operator, an
+argument, and a field or a payload of a value that an expression statement
+builds. The discard of a statement (REQ-TYPE-0019) reaches only the arms of the
+conditional that the statement itself is. A `case` in the condition of an `if`
+statement did not move the owner that its arm named into the value built from
+it, and the value and the verb both released it (BUG-0287).
 
 [REQ-OWN-0018] The right operand of `&&` and `||` runs on one path only and is
 checked like a branch: if it moves or drops an owner of a resource, the path

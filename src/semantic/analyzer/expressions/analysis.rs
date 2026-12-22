@@ -36,16 +36,7 @@ impl Analyzer {
         result
     }
 
-    pub(crate) fn visit_expression(&mut self, expression: &Expr) -> Result<(), SemanticError> {
-        let dropped = std::mem::take(&mut self.drops_next_value);
-        let previous = (self.call_value_dropped, self.conditional_value_dropped);
-        (self.call_value_dropped, self.conditional_value_dropped) = (dropped, dropped);
-        let result = self.visit_expression_node(expression, dropped);
-        (self.call_value_dropped, self.conditional_value_dropped) = previous;
-        result
-    }
-
-    fn visit_expression_node(
+    pub(super) fn visit_expression_node(
         &mut self,
         expression: &Expr,
         dropped: bool,

@@ -20,6 +20,8 @@ pub(crate) struct ArmValue {
     view: Option<String>,
     /// Whether the value makes a fresh owner.
     fresh: bool,
+    /// The name of the `ins` loan that the value is, if it is one.
+    pub(super) loan: Option<String>,
 }
 
 impl Analyzer {
@@ -86,13 +88,14 @@ impl Analyzer {
         let judged = ArmValue {
             view: self.branch_view_name(value),
             fresh: self.arm_makes_fresh_owner(value),
+            loan: self.branch_loan_name(value),
         };
         let key = self.expression_cache_key(crate::parser::expression_span(value));
         self.arm_values.insert(key, judged);
     }
 
     /// What is known of `value`, which an arm of an analysed `if` or `case` yields.
-    fn arm_value(&self, value: &Expr) -> &ArmValue {
+    pub(super) fn arm_value(&self, value: &Expr) -> &ArmValue {
         let span = crate::parser::expression_span(value);
         self.arm_values.get(&self.expression_cache_key(span)).unwrap_or_else(|| {
             panic!(
@@ -133,6 +136,7 @@ impl Analyzer {
         expression: &Expr,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
+        self.reject_loan_of_an_arm(expression, span)?;
         match self.abs_view_result(expression).or_else(|| borrow_name(expression)) {
             Some(name) => Err(SemanticError {
                 kind: SemanticErrorKind::InvalidOwnerInitializer { name },

@@ -4,6 +4,22 @@ use super::super::errors::SemanticError;
 use super::Analyzer;
 
 impl Analyzer {
+    /// REQ-TYPE-0019, REQ-OWN-0017, BUG-0287: the discard of an expression statement belongs to
+    /// the value of that statement alone: the expression itself, the inside of its grouping and
+    /// the arms of the conditional it is. Every other expression is an operand, whose value the
+    /// expression around it takes, so its arms are values.
+    pub(crate) fn visit_expression(&mut self, expression: &Expr) -> Result<(), SemanticError> {
+        let dropped = std::mem::take(&mut self.drops_next_value);
+        let previous = (self.call_value_dropped, self.conditional_value_dropped);
+        (self.call_value_dropped, self.conditional_value_dropped) = (dropped, dropped);
+        let discarded = self.discarded_expression;
+        self.discarded_expression = discarded && passes_discard_on(expression);
+        let result = self.visit_expression_node(expression, dropped);
+        self.discarded_expression = discarded;
+        (self.call_value_dropped, self.conditional_value_dropped) = previous;
+        result
+    }
+
     /// Visits the inside of a grouping, which drops its value exactly when the
     /// grouping does.
     pub(crate) fn visit_grouped_expression(
@@ -15,29 +31,50 @@ impl Analyzer {
         self.visit_expression(expression)
     }
 
+    /// Visits an operand: an expression whose value the expression or the statement around it
+    /// takes. A consumed value is not discarded, so the arms of a conditional that stands
+    /// there are values, whatever statement holds the operand.
+    /// REQ-TYPE-0019, REQ-OWN-0017, BUG-0287
     pub(crate) fn visit_consumed_expression(
         &mut self,
         expression: &Expr,
     ) -> Result<(), SemanticError> {
         let previous = self.expression_value_consumed;
+        let discarded = std::mem::replace(&mut self.discarded_expression, false);
         self.expression_value_consumed = true;
         let result = self.visit_expression(expression);
         self.expression_value_consumed = previous;
+        self.discarded_expression = discarded;
         result
     }
 
     /// Visits an expression whose value is consumed and whose type is the
     /// declared `expected` type, so an unsuffixed integer literal and the
-    /// arms of an `if` or `case` take that type (ADR-0119).
+    /// arms of an `if` or `case` take that type (ADR-0119). It is an operand like the one of
+    /// `visit_consumed_expression`.
+    /// REQ-TYPE-0019, REQ-OWN-0017, BUG-0287
     pub(crate) fn visit_consumed_expression_with_expected(
         &mut self,
         expression: &Expr,
         expected: &crate::ast::TypeName,
     ) -> Result<(), SemanticError> {
         let previous = self.expression_value_consumed;
+        let discarded = std::mem::replace(&mut self.discarded_expression, false);
         self.expression_value_consumed = true;
         let result = self.visit_expression_with_expected(expression, Some(expected));
         self.expression_value_consumed = previous;
+        self.discarded_expression = discarded;
         result
     }
+}
+
+/// Whether the discard of a statement reaches into `expression`: a grouping and a conditional
+/// are the value they hold or choose, and a call judges its own result and clears the discard
+/// for its arguments. Any other expression takes the values of its operands.
+/// REQ-TYPE-0019
+fn passes_discard_on(expression: &Expr) -> bool {
+    matches!(
+        expression,
+        Expr::Grouping { .. } | Expr::If { .. } | Expr::Case { .. } | Expr::Call { .. }
+    )
 }

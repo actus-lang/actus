@@ -10,6 +10,8 @@ mod arena_ends;
 mod arena_holders;
 #[path = "semantic/arenas.rs"]
 mod arenas;
+#[path = "semantic/arm_escapes.rs"]
+mod arm_escapes;
 #[path = "semantic/array_copy.rs"]
 mod array_copy;
 #[path = "semantic/arrays.rs"]
@@ -142,6 +144,8 @@ mod move_only_fields;
 mod move_out_of_view;
 #[path = "semantic/numeric_parameters.rs"]
 mod numeric_parameters;
+#[path = "semantic/operand_conditionals.rs"]
+mod operand_conditionals;
 #[path = "semantic/operator_paths.rs"]
 mod operator_paths;
 #[path = "semantic/origins.rs"]

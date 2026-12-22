@@ -96,7 +96,11 @@ is a statement discards the values of its arms: `E1120` is reported at the
 discarded tail of the arm (the call, binding or constructor that is the tail),
 never at the whole `case` or `if`, so a statement with several arms reports the
 first arm that discards. A statement in the middle of an arm is always a
-discard.
+discard. A conditional is a statement only when nothing takes its value: one
+that stands as an operand of the statement (its condition, the subject of its
+`case`, an index, an operand of an operator, an argument, a field or a payload
+of a value that it builds) has its value used, so the tails of its arms are
+values.
 
 [REQ-TYPE-0020] `drop(value);` is the explicit discard: `drop` accepts a fresh
 value, that is a call result, a constructor, a struct literal or a buffer
