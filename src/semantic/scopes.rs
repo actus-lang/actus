@@ -68,6 +68,23 @@ impl Analyzer {
         Ok(index)
     }
 
+    /// The participant that an expression names when it reads `name`: its binding, or none for a
+    /// constant and a const generic parameter. Those are values that the program computed before
+    /// it runs: no scope owns them, so nothing is moved, frozen or released, and every read gives
+    /// the value again. A name that is none of these is undeclared. An action that moves, observes
+    /// or judges what an expression names asks here, so a constant is a value for all of them.
+    /// REQ-OWN-0119
+    pub(super) fn participant(
+        &self,
+        name: &str,
+        span: SourceSpan,
+    ) -> Result<Option<usize>, SemanticError> {
+        if self.is_constant_name(name) || self.is_const_generic_parameter(name) {
+            return Ok(None);
+        }
+        self.binding(name, span).map(Some)
+    }
+
     /// The binding that `name` names in the scopes that are open. Asking is
     /// no use of the binding: [`Analyzer::binding`] is the read that counts
     /// as one.

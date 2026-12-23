@@ -248,11 +248,10 @@ impl Analyzer {
     }
 
     fn visit_identifier(&self, name: &str, span: SourceSpan) -> Result<(), SemanticError> {
-        if self.is_constant_name(name) || self.is_const_generic_parameter(name) {
-            return Ok(());
+        match self.participant(name, span)? {
+            Some(index) => self.ensure_readable(index, name, span),
+            None => Ok(()),
         }
-        let index = self.binding(name, span)?;
-        self.ensure_readable(index, name, span)
     }
 
     /// REQ-TYPE-0036: the `Bool` that a comparison is to yield is not expected of its operands.

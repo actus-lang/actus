@@ -16,7 +16,9 @@ impl Analyzer {
         let Some((name, subject_span)) = borrow_base(subject) else {
             return Err(invalid_case_role("abs", "non-binding", span));
         };
-        let index = self.binding(name, *subject_span)?;
+        let Some(index) = self.participant(name, *subject_span)? else {
+            return Err(invalid_case_role("abs", "non-binding", span));
+        };
         self.ensure_place_readable(subject, index, name, *subject_span)?;
         if self.model.bindings[index].role != Role::Abs {
             self.add_borrow(name, borrow_field(subject), index, span);
@@ -79,15 +81,16 @@ impl Analyzer {
         self.register_borrow_of(source, span)
     }
 
-    /// REQ-VIEW-0002: `ref x` freezes `x`. A value that is no place is observed once the binding
-    /// that observes it is declared (`observe_in_binding`).
+    /// REQ-VIEW-0002: `ref x` freezes `x`. REQ-OWN-0119: a constant has no owner to freeze. A
+    /// value that is no place is observed once the binding that observes it is declared
+    /// (`observe_in_binding`).
     fn register_borrow_of(
         &mut self,
         expression: &Expr,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
         let Some((name, owner_span)) = borrow_base(expression) else { return Ok(()) };
-        let owner_index = self.binding(name, *owner_span)?;
+        let Some(owner_index) = self.participant(name, *owner_span)? else { return Ok(()) };
         let arena_reference = self.binding_arena_provenance.contains_key(&owner_index);
         let field = borrow_field(expression);
         self.validate_borrow_target(

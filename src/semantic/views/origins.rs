@@ -263,12 +263,9 @@ impl Analyzer {
 
     /// The binding that `name` names; none for a constant, which is the same in every place.
     pub(in crate::semantic) fn named_binding(&self, name: &str, span: SourceSpan) -> Option<usize> {
-        if self.is_constant_name(name) || self.is_const_generic_parameter(name) {
-            return None;
-        }
-        Some(self.binding(name, span).unwrap_or_else(|_| {
+        self.participant(name, span).unwrap_or_else(|_| {
             panic!("internal compiler error: the origin of the unknown binding `{name}` is asked")
-        }))
+        })
     }
 
     /// REQ-VIEW-0060: a scalar argument is a value, and no view observes it.

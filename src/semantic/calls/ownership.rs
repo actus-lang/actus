@@ -138,6 +138,7 @@ impl Analyzer {
 
     /// REQ-COPY-0031: an `abs` or `ins` binding of a scalar type given to a `dat` parameter is a
     /// value; the callee gets a copy and the caller's binding is unchanged (BUG-0268).
+    /// REQ-OWN-0119: so is a constant, which has no owner that could hand it over.
     fn move_dat_binding(
         &mut self,
         name: &str,
@@ -145,7 +146,7 @@ impl Analyzer {
         span: SourceSpan,
         cause: OwnershipCause,
     ) -> Result<(), SemanticError> {
-        let index = self.binding(name, identifier_span)?;
+        let Some(index) = self.participant(name, identifier_span)? else { return Ok(()) };
         self.reject_ins_dat_transfer(index, name, span)?;
         if self.model.bindings[index].role == Role::Abs && !self.binding_is_scalar(index) {
             return Err(SemanticError {

@@ -68,8 +68,9 @@ impl Analyzer {
                 span,
             });
         };
-        let index = self.binding(name, *subject_span)?;
-        if self.model.bindings[index].role == Role::Abs {
+        let participant = self.participant(name, *subject_span)?;
+        let owner = participant.filter(|index| self.model.bindings[*index].role != Role::Abs);
+        let Some(index) = owner else {
             return Err(SemanticError {
                 kind: SemanticErrorKind::InvalidCaseRole {
                     mode: "dat".to_owned(),
@@ -77,7 +78,7 @@ impl Analyzer {
                 },
                 span,
             });
-        }
+        };
         if self.model.bindings[index].access.is_frozen() {
             return Err(SemanticError {
                 kind: SemanticErrorKind::MoveFrozen {
@@ -265,10 +266,7 @@ impl Analyzer {
         let Expr::Identifier { name, span: identifier_span, .. } = expression else {
             return Ok(None);
         };
-        if self.is_constant_name(name) || self.is_const_generic_parameter(name) {
-            return Ok(None);
-        }
-        let index = self.binding(name, *identifier_span)?;
+        let Some(index) = self.participant(name, *identifier_span)? else { return Ok(None) };
         if self.model.bindings[index].role == Role::Ins && !self.binding_is_scalar(index) {
             return Err(SemanticError {
                 kind: SemanticErrorKind::EscapingLoan { name: name.clone() },

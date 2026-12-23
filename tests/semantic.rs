@@ -54,6 +54,8 @@ mod conditional_reads;
 mod conditional_values;
 #[path = "semantic/console_form.rs"]
 mod console_form;
+#[path = "semantic/constant_reads.rs"]
+mod constant_reads;
 #[path = "semantic/constructor_call_graph.rs"]
 mod constructor_call_graph;
 #[path = "semantic/constructor_resolution.rs"]

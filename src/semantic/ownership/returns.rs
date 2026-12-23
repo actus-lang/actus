@@ -101,10 +101,7 @@ impl Analyzer {
     /// REQ-COPY-0031: a returned `abs` binding of a scalar type is a value that is copied, not a
     /// view that escapes (BUG-0268).
     fn move_returned_binding(&mut self, name: &str, span: SourceSpan) -> Result<(), SemanticError> {
-        if self.is_constant_name(name) {
-            return Ok(());
-        }
-        let index = self.binding(name, span)?;
+        let Some(index) = self.participant(name, span)? else { return Ok(()) };
         self.reject_ins_return(index, name, span)?;
         if self.model.bindings[index].role == Role::Abs && !self.binding_is_scalar(index) {
             return Err(SemanticError {
