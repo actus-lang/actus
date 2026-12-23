@@ -210,9 +210,10 @@ pub(super) fn normalize_value_block<P: BackendExpressionProvider>(
     block: &Block,
     ids: &mut NodeIds,
 ) -> Block {
-    let Some((Stmt::Expression { expression, span, id }, before)) =
-        reached(&block.statements).split_last()
-    else {
+    let Some((last, before)) = reached(&block.statements).split_last() else {
+        return normalize_block(provider, block, ids);
+    };
+    let Some((expression, span, id)) = block_value(last, ids) else {
         return normalize_block(provider, block, ids);
     };
     let mut statements = Vec::new();
@@ -220,10 +221,23 @@ pub(super) fn normalize_value_block<P: BackendExpressionProvider>(
         normalize_statement(provider, statement, &mut statements, ids);
     }
     let mut hoister = Hoister::new(provider, ids);
-    let tail = hoister.tail(expression);
+    let tail = hoister.tail(&expression);
     statements.append(&mut hoister.owners);
-    statements.push(Stmt::Expression { expression: tail, span: *span, id: *id });
+    statements.push(Stmt::Expression { expression: tail, span, id });
     Block { statements, span: block.span, id: block.id }
+}
+
+/// The value of a value block that ends in `last`, with the span and the identity of the
+/// statement that hands it over: the expression of an expression statement, or an `if`
+/// statement whose arms hand the value over (REQ-OWN-0111, REQ-TYPE-0055), as the `if` value
+/// that it is. An `if` statement that leaves in every arm hands nothing over.
+/// REQ-CG-0048: the `if` keeps its identity; the statement that reads its value is new.
+fn block_value(last: &Stmt, ids: &mut NodeIds) -> Option<(Expr, SourceSpan, NodeId)> {
+    match last {
+        Stmt::Expression { expression, span, id } => Some((expression.clone(), *span, *id)),
+        Stmt::If { span, .. } => last.if_value().map(|value| (value, *span, ids.fresh())),
+        _ => None,
+    }
 }
 
 /// The `else` of a conditional value. An `else if` whose condition holds a

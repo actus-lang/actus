@@ -300,7 +300,8 @@ impl<P: crate::codegen::body::BackendExpressionProvider> BodyLowering<'_, P> {
     /// is written.
     ///
     /// REQ-CG-0048: a tail that is returned is the same statement. REQ-OWN-0108: the `return`
-    /// that is made names the tail of the branch as its value.
+    /// that is made names the tail of the branch as its value. REQ-OWN-0111: an `if` statement
+    /// that ends the branch hands its value over, so it is the value that is returned.
     fn return_branch(
         &mut self,
         id: BackendBlockId,
@@ -312,10 +313,14 @@ impl<P: crate::codegen::body::BackendExpressionProvider> BodyLowering<'_, P> {
             return Err(unsupported(span, "value-producing if branch is empty"));
         };
         let exit_span = if self.provider.has_return_exit(branch.span) { branch.span } else { span };
-        if let Stmt::Expression { expression, id, .. } = last
-            && !self.returns_unit()
-        {
-            *last = Stmt::Return { value: expression.clone(), span: exit_span, id: *id };
+        let returned = match &*last {
+            _ if self.returns_unit() => None,
+            Stmt::Expression { expression, id, .. } => Some((expression.clone(), *id)),
+            // An `if` statement that hands the value of the branch over.
+            other => other.if_value().map(|value| (value, self.node_ids.fresh())),
+        };
+        if let Some((value, id)) = returned {
+            *last = Stmt::Return { value, span: exit_span, id };
         }
         self.lower_block(id, &branch, None)
     }

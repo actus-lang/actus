@@ -210,6 +210,22 @@ pub enum Stmt {
 }
 
 impl Stmt {
+    /// The `if` value that this `if` statement is where it ends a block as the value of the
+    /// block (REQ-OWN-0111, REQ-TYPE-0055): the same condition, arms, span and identity
+    /// (REQ-CG-0048). `None` for any other statement, and for an `if` that hands no value
+    /// over: one without `else`, or one that leaves in every arm.
+    pub fn if_value(&self) -> Option<Expr> {
+        let Self::If { condition, then_branch, else_branch, span, id } = self else { return None };
+        let value = Expr::If {
+            condition: Box::new(condition.clone()),
+            then_branch: then_branch.clone(),
+            else_branch: else_branch.clone(),
+            span: *span,
+            id: *id,
+        };
+        (else_branch.is_some() && !value.arms_always_leave()).then_some(value)
+    }
+
     /// REQ-CG-0048: the identity of the statement inside its owner. A `loop`
     /// and a block statement are their block and have its identity.
     pub fn id(&self) -> NodeId {

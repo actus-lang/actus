@@ -66,17 +66,8 @@ fn returning_block<P: BackendExpressionProvider>(
     let mut statements = block.statements.clone();
     let value = match statements.last() {
         Some(Stmt::Expression { expression, id, .. }) => Some((expression.clone(), Some(*id))),
-        Some(Stmt::If { condition, then_branch, else_branch, span, id }) => {
-            let value = Expr::If {
-                condition: Box::new(condition.clone()),
-                then_branch: then_branch.clone(),
-                else_branch: else_branch.clone(),
-                span: *span,
-                id: *id,
-            };
-            Some((value, None))
-        }
-        _ => None,
+        Some(tail) => tail.if_value().map(|value| (value, None)),
+        None => None,
     };
     if let Some((value, written)) = value {
         statements.pop();
