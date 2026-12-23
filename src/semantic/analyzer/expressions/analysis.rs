@@ -1,5 +1,5 @@
 use crate::ast::{
-    BinaryOp, CaseBody, EnumPayload, Expr, PrimitiveType, Stmt, TypeName, UnaryOp, primitive_type,
+    BinaryOp, CaseBody, EnumPayload, Expr, PrimitiveType, TypeName, UnaryOp, primitive_type,
 };
 use crate::lexer::SourceSpan;
 
@@ -63,7 +63,7 @@ impl Analyzer {
                 self.settle_literal(expression, Some(target));
                 Ok(())
             }
-            Expr::Borrow { expression, .. } => self.visit_consumed_expression(expression),
+            Expr::Borrow { expression, .. } => self.visit_operand_of_one_type(expression),
             Expr::Try { expression, span, .. } => self.visit_try_expression(expression, *span),
             Expr::Call { .. } => self.visit_call_expression(expression),
             Expr::DottedCall { .. } => crate::semantic::dotted_call_reached_analysis(),
@@ -264,11 +264,11 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         let expected = self.expected_expression_type.clone();
         self.expected_expression_type = expected.clone().filter(|_| !operator.is_comparison());
-        let visited = self.visit_consumed_expression(left).and_then(|()| {
+        let visited = self.visit_operand_of_one_type(left).and_then(|()| {
             if operator.is_logical() {
                 self.visit_conditional_operand(right)
             } else {
-                self.visit_consumed_expression(right)
+                self.visit_operand_of_one_type(right)
             }
         });
         let valid = visited.and_then(|()| self.validate_binary_operator(*operator, left, right));
@@ -463,18 +463,13 @@ impl Analyzer {
     }
 }
 
+/// The type of the value of the arm `body` of a `case`: its expression, or what ends its
+/// block as the value of the block ([`Analyzer::block_value`]).
+/// REQ-TYPE-0019, REQ-OWN-0111
 pub(crate) fn case_branch_type(analyzer: &Analyzer, body: &CaseBody) -> Option<String> {
     match body {
         body if body.always_leaves() => None,
         CaseBody::Expression(expression) => analyzer.expression_type_name(expression),
-        CaseBody::Block(block) => block_tail_type(analyzer, block),
+        CaseBody::Block(block) => analyzer.block_value_type_name(block),
     }
-}
-
-fn block_tail_type(analyzer: &Analyzer, block: &crate::ast::Block) -> Option<String> {
-    let Some(Stmt::Expression { expression, span, .. }) = block.statements.last() else {
-        return None;
-    };
-    (span.end == expression_span(expression).end)
-        .then(|| analyzer.expression_type_name(expression))?
 }

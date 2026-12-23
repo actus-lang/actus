@@ -1,11 +1,12 @@
 use crate::semantic::OwnershipCause;
 use std::collections::BTreeSet;
 
-use crate::ast::{Block, CaseBody, CaseBranch, Expr, IfBranch, Stmt, TypeName, primitive_type};
+use crate::ast::{Block, CaseBody, CaseBranch, Expr, IfBranch, Stmt, primitive_type};
 use crate::lexer::SourceSpan;
 
 use super::analyzer::Analyzer;
 use super::analyzer::arm_joins::ArmEnd;
+use super::arm_values::ArmValue;
 use super::diagnostics::{
     duplicate_pattern, is_wildcard, pattern_name, pattern_span, unreachable_pattern,
 };
@@ -13,38 +14,6 @@ use super::errors::{BranchConstruct, Conditional, SemanticError, SemanticErrorKi
 use super::state::{AccessState, OwnershipState};
 use crate::semantic::history::{OwnershipEventKind, Transition, end_of, start_of};
 use crate::semantic::views::ConditionalOrigin;
-
-/// What the arms of a `case` yield.
-#[derive(Default)]
-pub(super) struct ArmValue {
-    /// The spelling of the type that the arms agree on.
-    pub(super) name: Option<String>,
-    /// That type as the first arm that has it gives it, with the identity of what it names.
-    pub(super) agreed: Option<TypeName>,
-    /// The spelling of the type of the first value, also when the arm writes a `;` after it.
-    pub(super) written: Option<String>,
-    /// That type as its arm gives it, with the identity of what it names.
-    pub(super) first: Option<TypeName>,
-}
-
-impl ArmValue {
-    /// The type of the value of the `case`. A place that declares the type `expected` receives
-    /// a value of that type, held by the role of the place and not by one of the type. Without
-    /// such a place it is the type that the arms agree on, or, when the value is used, the
-    /// type of the first value that an arm writes.
-    /// REQ-CLEAN-0048
-    /// REQ-CG-0049: the type is the one that an arm gave, with the identity of what it names.
-    /// It is never read back from the spelling of the type, so two declarations that are
-    /// spelled alike stay two types.
-    pub(super) fn yielded(self, expected: Option<&TypeName>, value_used: bool) -> Option<TypeName> {
-        match expected {
-            Some(expected) => Some(TypeName { reference_role: None, ..expected.clone() }),
-            None if self.name.is_some() => self.agreed,
-            None if value_used => self.first,
-            None => None,
-        }
-    }
-}
 
 impl Analyzer {
     /// `case abs` freezes its subject for the case scope (REQ-VIEW-0005, REQ-VIEW-0007), `case dat`
@@ -134,7 +103,7 @@ impl Analyzer {
             origin = origin.with(self.case_body_origin(&branch.body)?);
             let leaves = leaves || branch.body.always_leaves();
             self.end_held_views(&mut views, leaves, branch.span);
-            self.merge_arm_type(&mut value, branch, case_span)?;
+            self.merge_arm_type(&mut value, branch, value_used || value_tail, case_span)?;
             self.note_arm_value(&mut value, &branch.body, case_span);
             valueless_arm |=
                 !branch.body.always_leaves() && !case_branch_has_value(self, &branch.body);
@@ -154,71 +123,6 @@ impl Analyzer {
             self.case_result_types.insert(self.expression_cache_key(case_span), type_name);
         }
         Ok(branch_results)
-    }
-
-    /// Notes the type of the value that the arm `body` yields in `value`. It is read while the
-    /// scope of the arm is open: the last expression may name a binding of the arm.
-    /// REQ-CLEAN-0048
-    fn note_arm_value(&self, value: &mut ArmValue, body: &CaseBody, case_span: SourceSpan) {
-        let Some((tail, _)) = case_body_tail(body) else { return };
-        if value.written.is_none() {
-            value.written = self.expression_type_name(tail).filter(|name| name != "Void");
-            value.first = value.written.as_ref().and_then(|_| self.arm_value_type(tail, case_span));
-        }
-    }
-
-    /// The type of `tail`, the value of an arm of the `case` at `case_span`, with the identity
-    /// of what it names: the one that the analysis resolved, or the builtin type of a value
-    /// that has no other, like the number that an intrinsic gives.
-    /// REQ-CG-0049
-    fn arm_value_type(&self, tail: &Expr, case_span: SourceSpan) -> Option<TypeName> {
-        self.resolved_type_name(tail).or_else(|| self.builtin_type_name(tail, case_span))
-    }
-
-    /// Joins the type of the value of `branch` into the type of the `case` at `case_span`;
-    /// an arm of another type is a type mismatch (E1025).
-    fn merge_arm_type(
-        &self,
-        value: &mut ArmValue,
-        branch: &CaseBranch,
-        case_span: SourceSpan,
-    ) -> Result<(), SemanticError> {
-        let Some(candidate) = self
-            .arm_literal_type(&branch.body)
-            .or_else(|| super::analyzer::case_branch_type(self, &branch.body))
-        else {
-            return Ok(());
-        };
-        if let Some(expected) = value.name.as_ref()
-            && expected != &candidate
-        {
-            return Err(SemanticError {
-                kind: SemanticErrorKind::TypeMismatch {
-                    callee: "case".to_owned(),
-                    parameter: "branches".to_owned(),
-                    expected: expected.clone(),
-                    found: candidate,
-                },
-                span: branch.span,
-            });
-        }
-        value.name = Some(candidate);
-        if value.agreed.is_none() {
-            value.agreed = case_body_tail(&branch.body)
-                .and_then(|(tail, _)| self.arm_value_type(tail, case_span));
-        }
-        Ok(())
-    }
-
-    /// The type of an arm whose value is an unsuffixed integer literal: the
-    /// integer type that the `case` is declared to produce, the way the arm
-    /// of an `if` takes it (ADR-0119, BUG-0150).
-    fn arm_literal_type(&self, body: &CaseBody) -> Option<String> {
-        let expected =
-            super::analyzer::canonical_type_name(self.expected_expression_type.as_ref()?);
-        let (tail, _) = case_body_tail(body)?;
-        crate::semantic::calls::shapes::integer_literal_takes_type(&expected, tail)
-            .then_some(expected)
     }
 
     /// REQ-TYPE-0054: rejects a `case` whose value is used while an arm yields none, the
@@ -323,6 +227,9 @@ impl Analyzer {
     /// REQ-OWN-0017: the value of the arm is moved out before the arm releases its owners, also
     /// when the `case` is the value of an arm of another conditional (BUG-0287).
     /// REQ-OWN-0111: an `if` statement that ends an arm with a value is that value.
+    /// REQ-TYPE-0062: the arms of a `case` that ends a valued arm hand their values over, so
+    /// the call of a verb that returns nothing is no arm of it (E1141), as in any `case`
+    /// whose value is taken.
     fn visit_case_arm(
         &mut self,
         branch: &CaseBranch,
@@ -332,14 +239,8 @@ impl Analyzer {
         // A statement `case` discards the value of its arms.
         let value_used = !self.discarded_expression;
         let tail = case_body_tail(&branch.body);
+        let tail_if = if_tail_span(&branch.body);
         let nested = returning && {
-            let tail_if = match &branch.body {
-                CaseBody::Block(block) => match block.statements.last() {
-                    Some(Stmt::If { span, .. }) => Some(*span),
-                    _ => None,
-                },
-                CaseBody::Expression(_) => None,
-            };
             self.returned_arms = tail_if.or_else(|| {
                 tail.and_then(|(expression, _)| {
                     crate::semantic::ownership::returned_arms_span(expression)
@@ -355,16 +256,16 @@ impl Analyzer {
             self.mark_value_tail(expression);
         }
         // An `if` statement that ends such an arm is its value too.
-        if value_arm
-            && let CaseBody::Block(block) = &branch.body
-            && let Some(Stmt::If { span, .. }) = block.statements.last()
-        {
+        if value_arm && let Some(span) = tail_if {
             self.valued_if_tails.insert((span.start, span.end));
         }
-        let discarded = self.discarded_expression;
-        self.discarded_expression = discarded && !value_tail;
+        // A `case` that ends a valued arm hands its value over, although it is written as a
+        // statement: the value of its arms is taken, and none of them is dropped.
+        let dropped = (self.discarded_expression, self.conditional_value_dropped);
+        self.discarded_expression = dropped.0 && !value_tail;
+        self.conditional_value_dropped = dropped.1 && !value_tail;
         let visited = self.visit_case_body(&branch.body);
-        self.discarded_expression = discarded;
+        (self.discarded_expression, self.conditional_value_dropped) = dropped;
         visited?;
         if !value_arm && let CaseBody::Expression(expression) = &branch.body {
             self.reject_discarded_unhandled(expression)?;
@@ -394,9 +295,20 @@ impl Analyzer {
     }
 }
 
+/// The span of the `if` statement that ends the block arm `body`, if it ends with one.
+fn if_tail_span(body: &CaseBody) -> Option<SourceSpan> {
+    match body {
+        CaseBody::Block(block) => match block.statements.last() {
+            Some(Stmt::If { span, .. }) => Some(*span),
+            _ => None,
+        },
+        CaseBody::Expression(_) => None,
+    }
+}
+
 /// The expression whose value an arm produces: an expression arm itself, or
 /// the unterminated tail of a block arm.
-fn case_body_tail(body: &CaseBody) -> Option<(&Expr, SourceSpan)> {
+pub(super) fn case_body_tail(body: &CaseBody) -> Option<(&Expr, SourceSpan)> {
     match body {
         CaseBody::Expression(expression) => {
             Some((expression.as_ref(), crate::parser::expression_span(expression)))

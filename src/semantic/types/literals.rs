@@ -74,7 +74,7 @@ impl Analyzer {
             self.settle(operand);
             return Ok(());
         }
-        self.visit_consumed_expression(operand)
+        self.visit_operand_of_one_type(operand)
     }
 
     /// An unsuffixed integer literal with no expected type is an `Int`; reject values outside it.

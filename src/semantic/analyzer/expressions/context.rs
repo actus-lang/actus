@@ -41,7 +41,31 @@ impl Analyzer {
     /// takes. A consumed value is not discarded, so the arms of a conditional that stands
     /// there are values, whatever statement holds the operand.
     /// REQ-TYPE-0019, REQ-OWN-0017, BUG-0287
+    /// REQ-TYPE-0063: the position that receives a value gives it its type. The operand is
+    /// received here, by a position that names no type, so the type of the place that receives
+    /// the expression around it does not reach the operand: a `case` or an `if` that is the
+    /// operand of a cast, an index, a subject, a condition or `?` is not typed by the binding
+    /// around it. An operand that leaves on every path hands nothing over: the position receives
+    /// nothing, and the operand keeps the type expected of the expression around it.
     pub(crate) fn visit_consumed_expression(
+        &mut self,
+        expression: &Expr,
+    ) -> Result<(), SemanticError> {
+        if expression.always_leaves() {
+            return self.visit_operand_of_one_type(expression);
+        }
+        let expected = self.expected_expression_type.take();
+        let result = self.visit_operand_of_one_type(expression);
+        self.expected_expression_type = expected;
+        result
+    }
+
+    /// Visits an operand that has the type of the expression it is an operand of: an operand
+    /// of an operator that computes a value of the type of its operands, and what a view is
+    /// taken of. The type that the place expects of that expression is expected of the
+    /// operand (REQ-TYPE-0063), so an arm of a conditional that stands there takes it.
+    /// REQ-TYPE-0019, REQ-OWN-0017, BUG-0287
+    pub(crate) fn visit_operand_of_one_type(
         &mut self,
         expression: &Expr,
     ) -> Result<(), SemanticError> {

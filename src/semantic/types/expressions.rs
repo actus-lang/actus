@@ -1,6 +1,6 @@
 use crate::ast::{
-    BuiltinType, CaseBody, Expr, IntrinsicKind, lookup_builtin_type, lookup_call_intrinsic,
-    primitive_type,
+    Block, BuiltinType, CaseBody, Expr, IfBranch, IntrinsicKind, Stmt, lookup_builtin_type,
+    lookup_call_intrinsic, primitive_type,
 };
 
 use super::super::analyzer::Analyzer;
@@ -73,7 +73,7 @@ impl Analyzer {
                 .validate_index_access(target, index)
                 .ok()
                 .and_then(|type_name| lookup_builtin_type(&type_name.name)),
-            Expr::Case { branches, .. } => self.case_expression_type(branches),
+            Expr::Case { branches, span, .. } => self.case_expression_type(branches, *span),
             Expr::If { then_branch, else_branch, .. } => {
                 self.if_expression_type(then_branch, else_branch.as_ref())
             }
@@ -133,10 +133,21 @@ impl Analyzer {
             })
     }
 
-    fn case_expression_type(&self, branches: &[crate::ast::CaseBranch]) -> Option<BuiltinType> {
-        branches.iter().find_map(|branch| match &branch.body {
+    /// The builtin type of the `case` at `span`: the one of an arm that is written as one
+    /// expression, and otherwise the type that the arms were found to agree on.
+    /// REQ-TYPE-0067
+    fn case_expression_type(
+        &self,
+        branches: &[crate::ast::CaseBranch],
+        span: crate::lexer::SourceSpan,
+    ) -> Option<BuiltinType> {
+        let written = branches.iter().find_map(|branch| match &branch.body {
             CaseBody::Expression(expression) => self.expression_type(expression),
             CaseBody::Block(_) => None,
+        });
+        written.or_else(|| {
+            let agreed = self.case_result_types.get(&self.expression_cache_key(span))?;
+            lookup_builtin_type(&agreed.name).filter(|_| agreed.is_language_type(&agreed.name))
         })
     }
 
@@ -145,9 +156,9 @@ impl Analyzer {
         then_branch: &crate::ast::Block,
         else_branch: Option<&crate::ast::IfBranch>,
     ) -> Option<BuiltinType> {
-        let then_type = block_tail_builtin_type(self, then_branch);
+        let then_type = self.block_builtin_type(then_branch);
         let else_type = else_branch.as_ref().and_then(|branch| match branch {
-            crate::ast::IfBranch::Block(block) => block_tail_builtin_type(self, block),
+            crate::ast::IfBranch::Block(block) => self.block_builtin_type(block),
             crate::ast::IfBranch::ElseIf(expression) => self.expression_type(expression),
         });
         if then_branch.always_leaves() {
@@ -157,6 +168,49 @@ impl Analyzer {
             return then_type;
         }
         then_type.filter(|found| else_type.as_ref() == Some(found))
+    }
+
+    /// REQ-TYPE-0019, REQ-OWN-0111: what ends `block` as the value of the block. An expression
+    /// written without `;` is that value. In an arm of an `if` that ends an arm as its value,
+    /// the last expression is the value whether it is written with `;` or without, and an
+    /// `if` statement that ends the arm is the value it chooses.
+    pub(in crate::semantic) fn block_value<'a>(&self, block: &'a Block) -> Option<BlockValue<'a>> {
+        match block.statements.last()? {
+            Stmt::Expression { expression, span, .. } => {
+                let value = expression_span(expression);
+                let valued = self.valued_if_tails.contains(&(value.start, value.end));
+                (valued || span.end == value.end).then_some(BlockValue::Expression(expression))
+            }
+            Stmt::If { then_branch, else_branch, span, .. } => {
+                self.valued_if_tails.contains(&(span.start, span.end)).then_some(BlockValue::If {
+                    then_branch,
+                    else_branch: else_branch.as_ref(),
+                    span: *span,
+                })
+            }
+            _ => None,
+        }
+    }
+
+    /// The spelling of the type of the value that ends `block` ([`Analyzer::block_value`]).
+    /// REQ-TYPE-0019, REQ-OWN-0111
+    pub(in crate::semantic) fn block_value_type_name(&self, block: &Block) -> Option<String> {
+        match self.block_value(block)? {
+            BlockValue::Expression(expression) => self.expression_type_name(expression),
+            BlockValue::If { then_branch, else_branch, span } => {
+                self.if_type_name(then_branch, else_branch, span)
+            }
+        }
+    }
+
+    /// The builtin type of the value that ends `block` ([`Analyzer::block_value`]).
+    fn block_builtin_type(&self, block: &Block) -> Option<BuiltinType> {
+        match self.block_value(block)? {
+            BlockValue::Expression(expression) => self.expression_type(expression),
+            BlockValue::If { then_branch, else_branch, .. } => {
+                self.if_expression_type(then_branch, else_branch)
+            }
+        }
     }
 
     pub(crate) fn expression_type_name(&self, expression: &Expr) -> Option<String> {
@@ -341,38 +395,40 @@ impl Analyzer {
 
     fn expression_if_type_name(&self, expression: &Expr) -> Option<String> {
         let Expr::If { then_branch, else_branch, span, .. } = expression else { return None };
-        if let Some(type_name) = self.if_result_types.get(&self.expression_cache_key(*span)) {
+        self.if_type_name(then_branch, else_branch.as_ref(), *span)
+    }
+
+    /// The spelling of the type of the value of the `if` at `span`: the type that its arms
+    /// that stay agree on. It is asked for an `if` expression and for an `if` statement that
+    /// ends an arm as the value of that arm (REQ-OWN-0111).
+    pub(in crate::semantic) fn if_type_name(
+        &self,
+        then_branch: &Block,
+        else_branch: Option<&IfBranch>,
+        span: crate::lexer::SourceSpan,
+    ) -> Option<String> {
+        if let Some(type_name) = self.if_result_types.get(&self.expression_cache_key(span)) {
             return Some(super::super::analyzer::canonical_type_name(type_name));
         }
-        let then_type = block_tail_type_name(self, then_branch);
-        let else_type = else_branch.as_ref().and_then(|branch| match branch {
-            crate::ast::IfBranch::Block(block) => block_tail_type_name(self, block),
-            crate::ast::IfBranch::ElseIf(expression) => self.expression_type_name(expression),
+        let then_type = self.block_value_type_name(then_branch);
+        let else_type = else_branch.and_then(|branch| match branch {
+            IfBranch::Block(block) => self.block_value_type_name(block),
+            IfBranch::ElseIf(expression) => self.expression_type_name(expression),
         });
         if then_branch.always_leaves() {
             return else_type;
         }
-        if else_branch.as_ref().is_some_and(|branch| branch.always_leaves()) {
+        if else_branch.is_some_and(IfBranch::always_leaves) {
             return then_type;
         }
         then_type.filter(|found| else_type.as_ref() == Some(found))
     }
 }
 
-fn block_tail_builtin_type(analyzer: &Analyzer, block: &crate::ast::Block) -> Option<BuiltinType> {
-    let crate::ast::Stmt::Expression { expression, span, .. } = block.statements.last()? else {
-        return None;
-    };
-    (span.end == expression_span(expression).end)
-        .then(|| analyzer.expression_type(expression))
-        .flatten()
-}
-
-fn block_tail_type_name(analyzer: &Analyzer, block: &crate::ast::Block) -> Option<String> {
-    let crate::ast::Stmt::Expression { expression, span, .. } = block.statements.last()? else {
-        return None;
-    };
-    (span.end == expression_span(expression).end)
-        .then(|| analyzer.expression_type_name(expression))
-        .flatten()
+/// What ends a block as its value ([`Analyzer::block_value`]).
+pub(in crate::semantic) enum BlockValue<'a> {
+    /// The expression that the block ends in.
+    Expression(&'a Expr),
+    /// The `if` statement that the block ends in, which is the value of the block.
+    If { then_branch: &'a Block, else_branch: Option<&'a IfBranch>, span: crate::lexer::SourceSpan },
 }

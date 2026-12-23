@@ -12,6 +12,7 @@ mod table;
 #[cfg(test)]
 mod tests;
 
+pub(in crate::semantic) use faults::staying_arm_ends;
 pub use faults::{Agreement, TypeFault, TypeFaultKind};
 pub(in crate::semantic) use literals::write_float_types;
 pub(crate) use recording::Recording;

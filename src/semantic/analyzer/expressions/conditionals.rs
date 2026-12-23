@@ -10,6 +10,7 @@ use crate::lexer::SourceSpan;
 use crate::semantic::analyzer::canonical_type_name;
 use crate::semantic::analyzer::validation::expression_span;
 use crate::semantic::calls::shapes::integer_literal_takes_type;
+use crate::semantic::types::BlockValue;
 use crate::semantic::views::ConditionalOrigin;
 
 use crate::semantic::analyzer::arm_joins::{ArmEnd, BranchState};
@@ -52,6 +53,33 @@ impl Analyzer {
             }),
         });
         Ok(())
+    }
+
+    /// Visits an `if` statement as the `if` that it is. An `if` statement discards the values
+    /// of its arms.
+    /// REQ-TYPE-0055, REQ-TYPE-0019, REQ-OWN-0111: one that ends an arm as the value of that
+    /// arm hands the values of its arms to the place that receives the arm, so they are
+    /// judged at the type that the place expects, as the arms of an `if` value are.
+    pub(in crate::semantic::analyzer) fn visit_if_statement(
+        &mut self,
+        expression: &Expr,
+    ) -> Result<(), SemanticError> {
+        let expected = self.expected_expression_type.clone();
+        if !self.ends_arm_as_value(expression) {
+            self.expected_expression_type = None;
+        }
+        let discarded = std::mem::replace(&mut self.discarded_expression, true);
+        let result = self.visit_if_expression(expression);
+        self.discarded_expression = discarded;
+        self.expected_expression_type = expected;
+        result
+    }
+
+    /// Whether `conditional` is an `if` statement that ends an arm as the value of that arm
+    /// (REQ-OWN-0111), or an `else if` of one.
+    fn ends_arm_as_value(&self, conditional: &Expr) -> bool {
+        let span = expression_span(conditional);
+        self.valued_if_tails.contains(&(span.start, span.end))
     }
 
     /// Analyses both branches of an `if` from the same starting state and
@@ -120,7 +148,7 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         let skipped = self.snapshot_binding_states();
         let views = self.fork_held_views();
-        self.visit_consumed_expression(right)?;
+        self.visit_operand_of_one_type(right)?;
         self.join_skipped_views(views);
         let acted = self.snapshot_binding_prefix(skipped.len());
         self.reject_conditional_release(&skipped, &acted, expression_span(right))
@@ -306,6 +334,9 @@ impl Analyzer {
         used: bool,
         expression: &Expr,
     ) -> Result<(), SemanticError> {
+        if self.ends_arm_as_value(expression) {
+            return self.validate_arm_value_if(then_branch, else_branch, expression);
+        }
         let Some(else_branch) = else_branch else {
             if used {
                 return Err(self.if_type_mismatch("value", "Void", expression));
@@ -341,8 +372,35 @@ impl Analyzer {
         }
     }
 
-    /// The type of the tail of an `if` arm. An unsuffixed integer literal
-    /// takes the integer type that the `if` is declared to produce (ADR-0119).
+    /// REQ-TYPE-0055: the arms that stay of an `if` statement that ends an arm as the value
+    /// of that arm hand over values of one type (E1025). An arm of it that hands nothing
+    /// over, and an `if` without `else`, is reported by the conditional that receives the
+    /// arm (REQ-TYPE-0054).
+    fn validate_arm_value_if(
+        &self,
+        then_branch: &crate::ast::Block,
+        else_branch: Option<&IfBranch>,
+        expression: &Expr,
+    ) -> Result<(), SemanticError> {
+        let Some(else_branch) = else_branch else { return Ok(()) };
+        if then_branch.always_leaves() || else_branch.always_leaves() {
+            return Ok(());
+        }
+        let then_type = block_tail_type(self, then_branch);
+        let else_type = match else_branch {
+            IfBranch::Block(block) => block_tail_type(self, block),
+            IfBranch::ElseIf(nested) => self.expression_type_name(nested),
+        };
+        match (then_type, else_type) {
+            (Some(then_type), Some(else_type)) if then_type != else_type => {
+                Err(self.if_type_mismatch(&then_type, &else_type, expression))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// The type of the tail of an `if` arm. An unsuffixed literal takes the integer or the
+    /// floating type that the `if` is declared to produce (ADR-0119, REQ-TYPE-0064).
     fn arm_tail_type(&self, expression: &Expr) -> Option<String> {
         if let Some(expected) = self.expected_expression_type.as_ref() {
             let name = canonical_type_name(expected);
@@ -407,11 +465,15 @@ impl Analyzer {
     }
 }
 
+/// The type of the value that ends `block`, an arm of an `if` ([`Analyzer::block_value`]).
+/// REQ-TYPE-0019, REQ-OWN-0111
 fn block_tail_type(analyzer: &Analyzer, block: &crate::ast::Block) -> Option<String> {
-    let Some(Stmt::Expression { expression, span, .. }) = block.statements.last() else {
-        return None;
-    };
-    (span.end == expression_span(expression).end).then(|| analyzer.arm_tail_type(expression))?
+    match analyzer.block_value(block)? {
+        BlockValue::Expression(expression) => analyzer.arm_tail_type(expression),
+        BlockValue::If { then_branch, else_branch, span } => {
+            analyzer.if_type_name(then_branch, else_branch, span)
+        }
+    }
 }
 
 /// The span of the `else` part of an `if`: its block or its nested `if`. An

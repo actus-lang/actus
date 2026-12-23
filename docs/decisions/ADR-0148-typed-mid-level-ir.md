@@ -441,6 +441,135 @@ no control at all, when every path leaves. A record says which.
   takes: `return case c { true => { case c { true => { note(); }, false => {
   note(); }, }; }, false => { return 2u32; }, };` passed the check, and the
   caller owned a value that no arm handed over (BUG-0286, GitHub issue #223).
+- [REQ-TYPE-0055] An `if` statement that ends an arm as the value of that arm
+  (REQ-TYPE-0019 in ADR-0090, REQ-OWN-0111 in ADR-0153) hands one value to
+  the place that receives the conditional it ends, so its arms that stay hand
+  over values of one type: two arms that stay with values of different types
+  are `E1025` at that `if`, at every depth and also for an `else if`, and the
+  type of its value is compared with the other arms of the `case` like the
+  value of any arm (`E1025` at the `case`). The participants are the place
+  that receives and the arms that hand over: the place receives one
+  participant, whichever path ran, so every path hands over a participant of
+  the same type. An arm that stays and hands nothing over is reported at the
+  conditional that receives (REQ-TYPE-0054), an arm that leaves hands
+  nothing over and is not compared, and an `if` whose value nobody takes is
+  not checked. Before, such an `if` was checked as a statement: `erg n: Int =
+  case c { 0 => { if a { "text"; } else { 2; } }, _ => 3, };` passed the
+  check.
+- [REQ-TYPE-0056] An unsuffixed integer literal that is the value of an arm of
+  a `case` that a place receives is settled by that place (REQ-CG-0055): a
+  literal outside the range of the type of the place is `E1068` at the
+  literal. The value of an arm is the one expression the arm is written as,
+  the last expression statement of its block, or the value of an arm of an
+  `if` statement that ends the block, at every depth. The literal is a value
+  and has no role (ADR-0126); the action that receives it gives it its type,
+  and a value that the type cannot hold is not handed over. A literal that is
+  not the value of an arm, and a literal in a `case` whose value nobody
+  takes, is `Int` as before. Before, `erg x: u8 = case c { 0 => { 300; },
+  _ => 3, };` and the same literal at the end of an `if` that ends the arm
+  passed the check.
+
+  The rule does not hold yet for every type that is wider than `Int`. For a
+  place of the type `u32`, `u64`, `i64` or `Usize` and an unsuffixed literal
+  that fits the place and does not fit `Int`, the compiler does this, in
+  release 0.8.0 as well:
+
+  | Form that hands the literal over | Behaviour |
+  |---|---|
+  | written in the place itself (`erg n: u32 = 4294967295;`) | the literal has the type of the place |
+  | `return case c { 0 => 4294967295, _ => 1, };` | the literal has the type of the place |
+  | an arm of a `case` that is one expression, also nested, in a binding or an argument | accepted, and the constant is built as an `Int`: the program aborts at run time or computes with a wrong value |
+  | a block arm, an arm of an `if`, an `if` that ends a block arm | `E1068` against `Int`, although the place can hold the value |
+
+  A literal that fits `Int` is right in every form, and so is a suffixed
+  literal when every arm is one (`4294967295u32`). Step M2 owes the rest: the
+  lowering reads the type of the literal from its record (REQ-CG-0055), which
+  already names the type of the place for an arm that is one expression, and
+  the check of the other forms compares the literal with the type of the place
+  and not with `Int`. Until then a program writes the suffix on every arm.
+- [REQ-TYPE-0059] A `case` that hands over a value has the type that its arms
+  agree on, like an `if`, and the place that receives it judges that type as
+  it judges the type of every expression. A place reports its own code, the
+  one that it reports for a value written there without a conditional, and an
+  `if` and a `case` report alike:
+
+  | Place that receives the conditional | Code |
+  |---|---|
+  | typed binding (`erg n: u8 = …`), assignment to an owner | `E1027` |
+  | `return` | `E1026` |
+  | argument of a verb | `E1016` for a value of another kind (a `String` for a number), `E1025` for another type |
+  | field, given in a literal (`Holder { n: … }`) or assigned (`h.n = …`) | `E1033` |
+  | payload of a constructor (`Option[u8].Some(…)`) | `E1043` |
+  | element of an array that is assigned (`cells[0] = …`) | `E1087` |
+  | operand of an operator | `E1140` for two integer types, `E1025` otherwise |
+
+  Arms that differ among themselves are `E1025` at the conditional, whatever
+  place receives it. The participants are the arms, which hand a value over, and the
+  place, which receives one: the arms settle among themselves which type they
+  hand over (`E1025` at the `case` when they differ), and the place then
+  checks that it can receive a participant of that type. The type of the
+  place still settles an unsuffixed integer literal of an arm (REQ-TYPE-0056)
+  and the instance of a generic type that an arm does not spell out. Before,
+  a `case` took the type of the place that received it whatever its arms
+  held: `erg n: Int = case c { 0 => "t", _ => "u", };` passed the check, and
+  so did the same `case` as an assigned value, an argument, a returned value,
+  a field value and a payload.
+- [REQ-TYPE-0060] The expression that ends a block arm of a `case` that a
+  place receives is the value of that arm also when it is written with a `;`
+  (REQ-TYPE-0019 in ADR-0090), so its type is compared with the other arms
+  like the value of an arm that is one expression: `E1025` at the `case`. A
+  `case` whose value nobody takes is not compared. Before, only the `if` that
+  ends an arm was compared (REQ-TYPE-0055): `erg n: Int = case c { 0 => {
+  "t"; }, _ => 3, };` passed the check.
+- [REQ-TYPE-0061] The type that an arm hands over is the type of the first
+  expression through which it hands a value over: where the arm ends with an
+  `if` statement (REQ-OWN-0111 in ADR-0153), an arm of that `if` that stays.
+  So a `case` without a declared type whose only arm that stays ends with
+  such an `if` gives the binding it initializes the type of that `if`.
+  Before, the binding had no type: `erg x = case c { 0 => { if a { 7; } else
+  { 2; } }, _ => { return 0; }, }; return x + 1;` was `E1025` for the
+  operands of `+`.
+- [REQ-TYPE-0067] A `case` whose arms are all blocks has the type that they
+  agree on (REQ-TYPE-0059) for everyone who receives its value, also for an
+  action of the language that asks for one of its own types, such as
+  `println(string: …)`, `Buffer[…]` or `buffer_length`. What the arms hand over
+  does not depend on how they are written. Before, `erg s = case c { 0 => {
+  "a"; }, _ => { "b"; }, }; println(string: abs s);` was `E1021`, although the
+  same `s` was a `String` for a verb that takes one.
+- [REQ-TYPE-0068] A contextual `Ok` or `Err` that is the value of an arm of an
+  `if` that ends an arm of a `case` (REQ-TYPE-0055) is a value of the type
+  that the place declares, in every place that receives the `case`: a
+  `return`, an owner, an assignment and a field. The place says which `Result`
+  it receives, and every path of the `case` hands it one. Before, the `return`
+  alone did not follow the `if`: `return case c { 0 => { if a { Ok(2); } else
+  { Err("a"); } }, _ => Err("x"), };` was `E1026`. `Option` and an enum of a
+  program write their type in the constructor (`Option[Int].Some(2)`) and were
+  accepted in every place.
+- [REQ-TYPE-0062] The arms of a `case` that ends a valued arm (REQ-TYPE-0054)
+  hand their values to the place that receives the outer conditional, at
+  every depth, so the call of a verb that returns nothing is no arm of it:
+  `E1141` at the call, as in a `case` that is written in the place itself
+  (REQ-OWN-0108 in ADR-0152). Before, the call was checked as a statement:
+  `erg x: Int = case c { 0 => { case c { 1 => note(), _ => 4, }; }, _ => 3,
+  };` passed the check.
+- [REQ-TYPE-0063] The position that receives a value gives it its type. The
+  participants are the operand, which hands a value over, and the position,
+  which receives it. A conditional that is the operand of a cast, of an
+  index, of `?` or of a buffer length, a condition, or the subject of a
+  `case` is received by that position: the position names no type for an
+  arm, and the place that receives the expression around the position
+  receives another value, so the type of that place is not expected of the
+  arms. The arms agree among themselves (REQ-TYPE-0059), an unsuffixed
+  integer literal of an arm is `Int`, and the position judges the type they
+  agree on. An operand of an operator that computes a value of the type of
+  its operands, and what a view is taken of, has the type expected of that
+  expression, so the arms of a conditional that stands there take it. An
+  operand that leaves on every path hands nothing over, so the position
+  receives nothing: such an operand keeps the type expected of the
+  expression around it.
+  Before, the type of the outer place reached the arms of every operand:
+  `erg x: u32 = ((case n { 0 => p, _ => 2, }) as u16) as u32;` with
+  `p: Int` was `E1025`.
 
 The default value of a pack field is not analysed today and has no record;
 REQ-CG-0050 is extended to packs when GitHub issue #218 is done.

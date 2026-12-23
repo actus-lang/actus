@@ -40,6 +40,8 @@ mod case_arm_values;
 mod case_branch_returns;
 #[path = "semantic/case_literal_arms.rs"]
 mod case_literal_arms;
+#[path = "semantic/case_received_types.rs"]
+mod case_received_types;
 #[path = "semantic/case_view_scope.rs"]
 mod case_view_scope;
 #[path = "semantic/casts.rs"]

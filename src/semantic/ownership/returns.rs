@@ -1,4 +1,7 @@
-use crate::ast::{Expr, PrimitiveType, Role, primitive_type};
+use crate::ast::{
+    Block, CaseBody, CaseBranch, Expr, IfBranch, PrimitiveType, Role, Stmt, TypeName,
+    primitive_type,
+};
 use crate::lexer::SourceSpan;
 
 use crate::semantic::analyzer::Analyzer;
@@ -254,30 +257,50 @@ impl Analyzer {
     /// Whether a branch of a returned `case` gives the verb's `Result` type. A branch that is a
     /// block ending in `return` gives the case no value (ADR-0052): its `return` has checked its own
     /// value, under the bindings of the branch (BUG-0258).
-    fn case_branch_returns_result(
-        &self,
-        branch: &crate::ast::CaseBranch,
-        expected: &crate::ast::TypeName,
-    ) -> bool {
-        let expected = super::super::analyzer::canonical_type_name(expected);
+    fn case_branch_returns_result(&self, branch: &CaseBranch, expected: &TypeName) -> bool {
         match &branch.body {
-            crate::ast::CaseBody::Expression(expression) => {
-                let found =
-                    self.expression_type_name(expression).unwrap_or_else(|| "<none>".to_owned());
-                found == expected
-            }
-            crate::ast::CaseBody::Block(block) => {
-                let Some(statement) = block.statements.last() else { return false };
-                let expression = match statement {
-                    crate::ast::Stmt::Expression { expression, .. } => expression,
-                    crate::ast::Stmt::Return { .. } => return true,
-                    _ => return false,
-                };
-                let found =
-                    self.expression_type_name(expression).unwrap_or_else(|| "<none>".to_owned());
-                found == expected
-            }
+            CaseBody::Expression(expression) => self.has_type(expression, expected),
+            CaseBody::Block(block) => self.block_returns_result(block, expected),
         }
+    }
+
+    /// REQ-TYPE-0055, REQ-TYPE-0068: an `if` statement that ends the block is its value, so each
+    /// arm of it gives the `Result` or leaves.
+    fn block_returns_result(&self, block: &Block, expected: &TypeName) -> bool {
+        match block.statements.last() {
+            Some(Stmt::Expression { expression, .. }) => self.has_type(expression, expected),
+            Some(Stmt::Return { .. }) => true,
+            Some(Stmt::If { then_branch, else_branch, .. }) => {
+                self.if_returns_result(then_branch, else_branch.as_ref(), expected)
+            }
+            _ => false,
+        }
+    }
+
+    fn if_returns_result(
+        &self,
+        then_branch: &Block,
+        else_branch: Option<&IfBranch>,
+        expected: &TypeName,
+    ) -> bool {
+        let gives =
+            |block: &Block| block.always_leaves() || self.block_returns_result(block, expected);
+        let otherwise = match else_branch {
+            Some(IfBranch::Block(block)) => gives(block),
+            Some(IfBranch::ElseIf(nested)) => match nested.as_ref() {
+                Expr::If { then_branch, else_branch, .. } => {
+                    self.if_returns_result(then_branch, else_branch.as_ref(), expected)
+                }
+                _ => false,
+            },
+            None => false,
+        };
+        gives(then_branch) && otherwise
+    }
+
+    fn has_type(&self, expression: &Expr, expected: &TypeName) -> bool {
+        let expected = super::super::analyzer::canonical_type_name(expected);
+        self.expression_type_name(expression).as_ref() == Some(&expected)
     }
 }
 

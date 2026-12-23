@@ -1,6 +1,6 @@
 //! Unit tests of the type that a `case` yields.
 
-use super::coverage::ArmValue;
+use super::arm_values::ArmValue;
 use crate::ast::{DeclarationIdentity, HeldType, Role, TypeName};
 use crate::lexer::SourceSpan;
 

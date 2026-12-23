@@ -211,3 +211,140 @@ false => { return 3u32; }, }; }, false => { return 2u32; }, };";
         format!("case c {{ true => {{ {NESTED_ARMS} }}, false => {{ note(); }}, }}; return 1;");
     assert_eq!(analyze_source(&nested("Int", &statement)), None);
 }
+
+fn disagreeing(body: &str) -> String {
+    format!(
+        "verb take(erg n: Int) -> Int {{ return n; }} verb main() -> Int {{ erg c: Int = 0; \
+erg a: Bool = true; erg n: Int = 1; {body} return n; }}"
+    )
+}
+
+fn assert_mismatch(label: &str, body: &str, construct: &str, expected: &str, found: &str) {
+    let source = disagreeing(body);
+    let (code, message) = analyze_source(&source)
+        .unwrap_or_else(|| panic!("{label}: branches of different types must be rejected"));
+    let text = format!(
+        "type mismatch for `branches` in `{construct}`: expected `{expected}`, found `{found}`"
+    );
+    assert_eq!((code.as_str(), message.as_str()), ("E1025", text.as_str()), "{label}: {source}");
+}
+
+const MIXED_IF: &str = "if a { \"t\"; } else { 2; }";
+
+/// REQ-TYPE-0055, REQ-TYPE-0019
+#[test]
+fn an_if_that_ends_an_arm_as_its_value_has_branches_of_one_type() {
+    for (label, body) in [
+        ("binding", format!("erg m: Int = case c {{ 0 => {{ {MIXED_IF} }}, _ => 3, }};")),
+        ("inferred", format!("erg m = case c {{ 0 => {{ {MIXED_IF} }}, _ => 3, }};")),
+        ("assignment", format!("n = case c {{ 0 => {{ {MIXED_IF} }}, _ => 3, }};")),
+        ("argument", format!("n = take(n: case c {{ 0 => {{ {MIXED_IF} }}, _ => 3, }});")),
+        ("returned", format!("return case c {{ 0 => {{ {MIXED_IF} }}, _ => 3, }};")),
+        ("only arm", format!("erg m: Int = case c {{ _ => {{ {MIXED_IF} }}, }};")),
+        (
+            "else if",
+            "erg m: Int = case c { 0 => { if a { \"t\"; } else if c == 4 { 1; } else { 2; } }, \
+_ => 3, };"
+                .to_owned(),
+        ),
+    ] {
+        assert_mismatch(label, &body, "if", "String", "Int");
+    }
+    let integers =
+        "erg w: u8 = 4; erg m: Int = case c { 0 => { if a { w; } else { n; } }, _ => 3, };";
+    assert_mismatch("integer types", integers, "if", "u8", "Int");
+}
+
+/// REQ-TYPE-0055, REQ-TYPE-0019
+#[test]
+fn an_if_that_ends_an_arm_is_checked_at_every_depth() {
+    for (label, body) in [
+        (
+            "if in if in case",
+            format!(
+                "erg m: Int = case c {{ 0 => {{ if a {{ {MIXED_IF} }} else {{ 2; }} }}, _ => 3, }};"
+            ),
+        ),
+        (
+            "if in case in case",
+            format!(
+                "erg m: Int = case c {{ 0 => {{ case c {{ 1 => {{ {MIXED_IF} }}, _ => 2, }}; }}, \
+_ => 3, }};"
+            ),
+        ),
+        (
+            "if in case in if",
+            format!(
+                "erg m: Int = if a {{ case c {{ 1 => {{ {MIXED_IF} }}, _ => 2, }} }} else {{ 3 }};"
+            ),
+        ),
+    ] {
+        assert_mismatch(label, &body, "if", "String", "Int");
+    }
+}
+
+/// REQ-TYPE-0055, REQ-TYPE-0019
+#[test]
+fn the_value_of_an_if_that_ends_an_arm_agrees_with_the_other_arms() {
+    for (label, body, expected, found) in [
+        (
+            "if arm first",
+            "erg m: Int = case c { 0 => { if a { \"t\"; } else { \"u\"; } }, _ => 3, };",
+            "String",
+            "Int",
+        ),
+        (
+            "if arm last",
+            "erg m = case c { 0 => { if a { 1; } else { 2; } }, _ => \"v\", };",
+            "Int",
+            "String",
+        ),
+        (
+            "one branch leaves",
+            "erg m: Int = case c { 0 => { if a { return 4; } else { \"t\"; } }, _ => 3, };",
+            "String",
+            "Int",
+        ),
+        (
+            "case in case",
+            "erg m: Int = case c { 0 => { case c { 1 => \"t\", _ => 2, }; }, _ => 3, };",
+            "String",
+            "Int",
+        ),
+        (
+            "case arm of a case",
+            "erg m: Int = case c { 0 => case c { 1 => \"t\", _ => 2, }, _ => 3, };",
+            "String",
+            "Int",
+        ),
+    ] {
+        assert_mismatch(label, body, "case", expected, found);
+    }
+}
+
+/// REQ-TYPE-0055
+#[test]
+fn an_if_that_ends_an_arm_with_branches_of_one_type_is_accepted() {
+    for (label, body) in [
+        ("integers", "erg m: Int = case c { 0 => { if a { 1; } else { 2; } }, _ => 3, };"),
+        (
+            "strings",
+            "erg s: String = case c { 0 => { if a { \"t\"; } else { \"u\"; } }, _ => \"v\", };",
+        ),
+        (
+            "a branch leaves",
+            "erg m: Int = case c { 0 => { if a { return 4; } else { 2; } }, _ => 3, };",
+        ),
+        (
+            "depth two",
+            "erg m: Int = case c { 0 => { if a { if c == 1 { 5; } else { 4; } } else { 2; } }, _ => 3, };",
+        ),
+        (
+            "an if that is not the tail",
+            "erg m: Int = case c { 0 => { if a { \"t\"; } else { 4; } 7; }, _ => 3, };",
+        ),
+        ("statement case", "case c { 0 => { if a { \"t\"; } else { 4; } }, _ => { 3; }, };"),
+    ] {
+        assert_eq!(analyze_source(&disagreeing(body)), None, "{label}");
+    }
+}

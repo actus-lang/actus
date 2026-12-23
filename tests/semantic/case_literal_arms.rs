@@ -72,3 +72,88 @@ fn a_case_arm_of_another_integer_type_is_still_a_mismatch() {
         assert_eq!(error_code(&source).as_deref(), Some("E1025"), "{label}: {source}");
     }
 }
+
+fn literal_error(body: &str) -> Option<(String, String)> {
+    let source = main_with(body);
+    let (tokens, errors) = scan(&source);
+    assert!(errors.is_empty(), "unexpected lexer errors: {errors:?}");
+    let program = parse(tokens).unwrap_or_else(|error| panic!("{source}: {error:?}"));
+    analyze(&program).err().map(|error| {
+        let rendered = actus::diagnostics::semantic_diagnostic(&error);
+        (rendered.code().to_owned(), rendered.message().to_owned())
+    })
+}
+
+/// REQ-TYPE-0056, REQ-CG-0055
+#[test]
+fn a_literal_arm_outside_the_range_of_the_receiving_type_is_rejected() {
+    for (label, body, literal, receiver) in [
+        ("arm", "erg x: u8 = case c { 0 => 300, _ => 3, };", "300", "u8"),
+        ("block arm", "erg x: u8 = case c { 0 => { 300; }, _ => 3, };", "300", "u8"),
+        ("last arm", "erg x: u8 = case c { 0 => 3, _ => { 256; }, };", "256", "u8"),
+        ("negative", "erg x: u8 = case c { 0 => -1, _ => 3, };", "-1", "u8"),
+        (
+            "if tail",
+            "erg x: u8 = case c { 0 => { if c == 1 { 300; } else { 2; } }, _ => 3, };",
+            "300",
+            "u8",
+        ),
+        (
+            "else branch",
+            "erg x: u8 = case c { 0 => { if c == 1 { 2; } else { 300; } }, _ => 3, };",
+            "300",
+            "u8",
+        ),
+        (
+            "else if",
+            "erg x: u8 = case c { 0 => { if c == 1 { 1; } else if c == 4 { 300; } else { 2; } }, _ => 3, };",
+            "300",
+            "u8",
+        ),
+        (
+            "if in if tail",
+            "erg x: u8 = case c { 0 => { if c == 1 { if c == 2 { 300; } else { 5; } } else { 2; } }, _ => 3, };",
+            "300",
+            "u8",
+        ),
+        (
+            "signed if tail",
+            "erg x: i8 = case c { 0 => { if c == 1 { -129; } else { 2; } }, _ => 3, };",
+            "-129",
+            "i8",
+        ),
+        (
+            "case in case",
+            "erg x: u8 = case c { 0 => { case c { 1 => 300, _ => 4, }; }, _ => 3, };",
+            "300",
+            "u8",
+        ),
+        ("assignment", "erg x: u8 = 1; x = case c { 0 => { 300; }, _ => 3, };", "300", "u8"),
+    ] {
+        let expected = format!("literal `{literal}` is outside the range of `{receiver}`");
+        let found = literal_error(body);
+        let found = found.as_ref().map(|(code, message)| (code.as_str(), message.as_str()));
+        assert_eq!(found, Some(("E1068", expected.as_str())), "{label}: {body}");
+    }
+}
+
+/// REQ-TYPE-0056, REQ-CG-0055
+#[test]
+fn a_literal_arm_inside_the_range_of_the_receiving_type_is_accepted() {
+    for (label, body) in [
+        ("block arm", "erg x: u8 = case c { 0 => { 255; }, _ => 3, };"),
+        ("if tail", "erg x: u8 = case c { 0 => { if c == 1 { 255; } else { 2; } }, _ => 3, };"),
+        (
+            "signed if tail",
+            "erg x: i8 = case c { 0 => { if c == 1 { -128; } else { 2; } }, _ => 3, };",
+        ),
+        ("literal that is not the tail", "erg x: u8 = case c { 0 => { 300; 7; }, _ => 3, };"),
+        (
+            "statement case in an arm",
+            "erg x: u8 = case c { 0 => { case c { 1 => { 300; }, _ => { 4; }, }; 7; }, _ => 3, };",
+        ),
+        ("statement case", "case c { 0 => { 300; }, _ => { 3; }, };"),
+    ] {
+        assert_eq!(literal_error(body), None, "{label}: {body}");
+    }
+}
