@@ -9,7 +9,7 @@ use super::Analyzer;
 use crate::lexer::SourceSpan;
 use crate::semantic::analyzer::canonical_type_name;
 use crate::semantic::analyzer::validation::expression_span;
-use crate::semantic::calls::shapes::integer_literal_takes_type;
+use crate::semantic::calls::shapes::literal_takes_type;
 use crate::semantic::types::BlockValue;
 use crate::semantic::views::ConditionalOrigin;
 
@@ -404,15 +404,15 @@ impl Analyzer {
     fn arm_tail_type(&self, expression: &Expr) -> Option<String> {
         if let Some(expected) = self.expected_expression_type.as_ref() {
             let name = canonical_type_name(expected);
-            if integer_literal_takes_type(&name, expression) {
+            if literal_takes_type(&name, expression) {
                 return Some(name);
             }
         }
         self.expression_type_name(expression)
     }
 
-    /// Remembers the declared integer type of an `if` value when one of its
-    /// arms has it, so the type of the whole `if` is that type and not `Int`.
+    /// Remembers the declared numeric type of an `if` value when one of its
+    /// arms has it, so the type of the whole `if` is that type and not `Int` or `f64`.
     fn record_if_result_type(
         &mut self,
         then_branch: &crate::ast::Block,
@@ -427,7 +427,10 @@ impl Analyzer {
             return Ok(());
         }
         let name = canonical_type_name(&expected);
-        if !matches!(primitive_type(&name), Some(PrimitiveType::Integer { .. })) {
+        if !matches!(
+            primitive_type(&name),
+            Some(PrimitiveType::Integer { .. } | PrimitiveType::Float { .. })
+        ) {
             return Ok(());
         }
         let arms = std::iter::once(then_branch).chain(match else_branch {
@@ -436,7 +439,7 @@ impl Analyzer {
         });
         for arm in arms {
             if let Some(Stmt::Expression { expression: tail, .. }) = arm.statements.last()
-                && integer_literal_takes_type(&name, tail)
+                && literal_takes_type(&name, tail)
             {
                 self.validate_expected_literal(tail, &expected)?;
             }

@@ -3,6 +3,7 @@ use crate::lexer::SourceSpan;
 
 use super::super::analyzer::Analyzer;
 use super::super::errors::{SemanticError, SemanticErrorKind};
+use crate::semantic::calls::shapes::literal_takes_type;
 
 impl Analyzer {
     pub(crate) fn validate_void_expression(
@@ -172,19 +173,7 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         let expected_name = super::super::analyzer::canonical_type_name(expected);
         let found = self.expression_type_name(value).unwrap_or_else(|| "unknown".to_owned());
-        let literal_matches = match primitive_type(&expected.name) {
-            Some(PrimitiveType::Integer { .. }) => {
-                integer_literal(value).is_some()
-                    && integer_literal_suffix(value).is_none_or(|suffix| suffix == expected_name)
-            }
-            Some(PrimitiveType::Float { .. }) => match value {
-                Expr::FloatLiteral { suffix, .. } => {
-                    suffix.as_deref().is_none_or(|found| found == expected.name)
-                }
-                _ => false,
-            },
-            Some(PrimitiveType::Void) | None => false,
-        };
+        let literal_matches = literal_takes_type(&expected.name, value);
         if literal_matches
             || type_names_match(&expected_name, &found)
             || self
@@ -221,28 +210,6 @@ impl Analyzer {
             },
             span,
         })
-    }
-}
-
-fn integer_literal_suffix(expression: &Expr) -> Option<&str> {
-    match expression {
-        Expr::Integer { suffix, .. } => suffix.as_deref(),
-        Expr::Grouping { expression, .. } | Expr::Unary { expression, .. } => {
-            integer_literal_suffix(expression)
-        }
-        _ => None,
-    }
-}
-
-fn integer_literal(expression: &Expr) -> Option<(String, bool)> {
-    match expression {
-        Expr::Integer { value, .. } => Some((value.clone(), false)),
-        Expr::Grouping { expression, .. } => integer_literal(expression),
-        Expr::Unary { operator: crate::ast::UnaryOp::Negate, expression, .. } => {
-            let (value, _) = integer_literal(expression)?;
-            Some((value, true))
-        }
-        _ => None,
     }
 }
 

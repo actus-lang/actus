@@ -1,0 +1,172 @@
+//! A `case` whose value a place receives hands over the value of the arm that
+//! is taken (ADR-0148): the `if` that ends the only arm that stays gives an
+//! inferred owner its type (REQ-TYPE-0061), and the expression that ends a
+//! block arm is the value of the arm when it is written with a `;`
+//! (REQ-TYPE-0060). The program runs on every back end that is built in,
+//! under valgrind.
+#![cfg(unix)]
+
+#[path = "codegen/checked_runs.rs"]
+mod checked_runs;
+#[path = "codegen/cli_objects.rs"]
+mod cli_objects;
+
+use checked_runs::assert_prints;
+
+const RECEIVED: &str = r#"
+verb only(erg c: Int, erg a: Bool) -> Int {
+    erg x = case c { 0 => { if a { 7; } else { 2; } }, _ => { return 50; }, };
+    return x + 1;
+}
+verb last(erg c: Int, erg a: Bool) -> Int {
+    erg x = case c { 0 => { return 60; }, _ => { if a { c; } else { c + c; } }, };
+    return x;
+}
+verb show(abs s: String) { println(string: abs s); }
+verb word(erg c: Int, erg a: Bool) -> Int {
+    erg s = case c { 0 => { if a { "seven"; } else { "to"; } }, _ => { return 70; }, };
+    show(s: abs s);
+    return 0;
+}
+verb tails(erg c: Int) -> Int {
+    erg n: Int = case c { 0 => { c + 4; }, 1 => { 9; }, _ => 6, };
+    return n;
+}
+verb same(erg n: Int) -> Int { return n; }
+verb passed(erg c: Int) -> Int {
+    return same(n: case c { 0 => { 12; }, _ => { c; }, });
+}
+verb main() -> Int {
+    println(int: only(c: 0, a: true) * 100 + only(c: 0, a: false) * 10 + only(c: 1, a: true));
+    println(int: last(c: 0, a: true) + last(c: 3, a: true) + last(c: 3, a: false));
+    println(int: word(c: 0, a: true) + word(c: 0, a: false) + word(c: 4, a: true));
+    println(int: tails(c: 0) * 100 + tails(c: 1) * 10 + tails(c: 5));
+    println(int: passed(c: 0) + passed(c: 5));
+    return 0;
+}
+"#;
+
+/// REQ-TYPE-0060, REQ-TYPE-0061
+#[test]
+fn an_inferred_owner_takes_the_value_of_the_if_that_ends_the_arm_that_stays() {
+    assert_prints("case-received", RECEIVED, "880 69 seven to 70 496 17");
+}
+
+/// Conditionals that stand as the operand of an index, a cast and a subject inside a place
+/// of a narrower type: their arms are `Int` values, whichever way they are written.
+const OPERANDS: &str = r#"
+verb picked(erg n: Int, erg p: Int, erg c: Bool) -> Int {
+    erg row = Array[u8, 400]();
+    row[300] = 7;
+    row[2] = 5;
+    erg block: u8 = row[case n { 0 => { 300; }, _ => { 2; }, }];
+    erg plain: u8 = row[case n { 0 => 300, _ => 2, }];
+    erg chosen: u8 = row[if c { 300 } else { 2 }];
+    erg tail: u8 = row[case n { 0 => { if c { 300; } else { 2; } }, _ => 2, }];
+    erg cast: u32 = ((case n { 0 => { p; }, _ => { 2; }, }) as u16) as u32;
+    erg subject: u8 = case (case n { 0 => { p; }, _ => { 300; }, }) { 300 => 4, _ => 9, };
+    println(int: (block as Int) * 1000 + (plain as Int) * 100 + (chosen as Int) * 10 + (tail as Int));
+    return (cast as Int) + (subject as Int);
+}
+verb main() -> Int {
+    println(int: picked(n: 0, p: 1000, c: true));
+    println(int: picked(n: 1, p: 1000, c: false));
+    return 0;
+}
+"#;
+
+/// REQ-TYPE-0063
+#[test]
+fn an_operand_conditional_hands_over_an_int_inside_a_narrower_place() {
+    assert_prints("case-operands", OPERANDS, "7777 1009 5555 6");
+}
+
+/// Unsuffixed floating literals in places of the type `f32`: as the value itself, which only a
+/// binding converted, and as the value of an arm. `0.1` has another value as an `f64`.
+const FLOATS: &str = r#"
+struct Held { v: f32, }
+verb given(erg k: Int) -> f32 { return case k { 0 => 0.1, 1 => { 2.5; }, _ => { if k == 2 { 3.5; } else { 4.5; } }, }; }
+verb plain() -> f32 { return 0.1; }
+verb same(erg a: f32, erg b: f32) -> Int { if a < b { return 0; } if b < a { return 0; } return 1; }
+verb main() -> Int {
+    println(int: same(a: given(k: 0), b: 0.1f32) + same(a: given(k: 1), b: 2.5) * 10);
+    println(int: same(a: given(k: 2), b: 3.5f32) + same(a: given(k: 3), b: 4.5f32) * 10);
+    println(int: same(a: plain(), b: 0.1));
+    erg f: f32 = 0.5;
+    f = 0.1;
+    println(int: same(a: f, b: if f < 0.05f32 { 9.5 } else { 0.1 }));
+    erg h = Held { v: case 1 { 0 => 1.5, _ => 0.1, }, };
+    erg a = Array[f32, 2]();
+    a[1] = case 0 { 0 => { h.v; }, _ => 7.5, };
+    println(int: same(a: a[1], b: 0.1f32));
+    return 0;
+}
+"#;
+
+/// REQ-TYPE-0064, REQ-CG-0058
+#[test]
+fn a_float_literal_has_the_type_of_the_place_that_receives_it() {
+    assert_prints("float-literals", FLOATS, "11 11 1 1 1");
+}
+
+/// The operator `~` over a literal: over an `Int` in an `Int` place, and over a `u8` where the
+/// literal says so.
+const INVERTED: &str = r#"
+struct Held { v: u8, }
+verb given(erg k: Int) -> u8 { return case k { 0 => ~5u8, _ => { if k == 1 { ~0u8; } else { 7; } }, }; }
+verb wide(erg k: Int) -> Int { return if k == 0 { ~5 } else { -(~5) }; }
+verb main() -> Int {
+    println(int: given(k: 0) as Int);
+    println(int: given(k: 1) as Int);
+    erg h = Held { v: ~1u8, };
+    println(int: h.v as Int);
+    println(int: wide(k: 0));
+    println(int: wide(k: 1));
+    return 0;
+}
+"#;
+
+/// REQ-TYPE-0065
+#[test]
+fn an_inverted_literal_has_the_type_of_its_operand() {
+    assert_prints("inverted-literals", INVERTED, "250 255 254 -6 6");
+}
+
+/// The type of a `case` of block arms, and a returned `Ok` or `Err` in the `if` that ends an arm.
+const AGREED: &str = r#"
+verb word(erg c: Int) {
+    erg s = case c { 0 => { "zero"; }, 1 => { if c == 1 { "one"; } else { "none"; } }, _ => { "many"; }, };
+    println(string: abs s);
+    println(string: case c { 0 => { "z"; }, _ => { "m"; }, });
+}
+verb size(erg c: Int) -> Int {
+    erg b = case c { 0 => { Buffer[4]; }, _ => { Buffer[5]; }, };
+    return buffer_length(buffer: abs b);
+}
+verb checked(erg c: Int, erg a: Bool) -> Result[Int, String] {
+    return case c {
+        0 => { if a { Ok(2); } else if c == 1 { Ok(3); } else { Err("low"); } },
+        1 => { if a { Ok(4); } else { return Err("left"); } },
+        _ => Err("high"),
+    };
+}
+verb shown(erg c: Int, erg a: Bool) -> Int {
+    erg r = checked(c: c, a: a);
+    return case dat r { Result.Ok(n) => n, Result.Err(text) => { println(string: abs text); 0; }, };
+}
+verb main() -> Int {
+    word(c: 0);
+    word(c: 1);
+    word(c: 2);
+    println(int: size(c: 0) * 10 + size(c: 1));
+    println(int: shown(c: 0, a: true) * 10 + shown(c: 1, a: true));
+    println(int: shown(c: 0, a: false) + shown(c: 1, a: false) + shown(c: 2, a: true));
+    return 0;
+}
+"#;
+
+/// REQ-TYPE-0067, REQ-TYPE-0068
+#[test]
+fn a_case_of_block_arms_hands_over_the_type_that_its_arms_agree_on() {
+    assert_prints("case-agreed", AGREED, "zero z one m many m 45 24 low left high 0");
+}

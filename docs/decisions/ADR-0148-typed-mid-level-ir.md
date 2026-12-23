@@ -398,6 +398,15 @@ no control at all, when every path leaves. A record says which.
   that hands a value over, for the literal that ends one of its arms. A literal
   is written as its digits under any number of `-`, and every node of that
   spelling has the record of the literal.
+- [REQ-CG-0058] An unsuffixed floating literal takes the floating type that
+  the place that receives it gives it and is `f64` when that place gives none;
+  the action that receives the literal makes its record. The literal is its
+  digits alone: `-1.5` is the operator `-` over an `f64`. The program that the
+  analysis returns (REQ-CG-0053) holds the literal with the type it was given,
+  as if it were written with that suffix, so code generation makes the
+  constant at that type wherever the literal stands. Before, only a binding
+  converted the constant: `return 1.5;` in a verb `-> f32`, an argument and an
+  assignment passed the check and did not build.
 - [REQ-CG-0053] The analysis returns the records together with the program
   whose nodes they name, the one it analysed after its rewrites, so a later
   phase reads the two together. Records kept for an owner that this program
@@ -576,6 +585,17 @@ no control at all, when every path leaves. A record says which.
   Before, the type of the outer place reached the arms of every operand:
   `erg x: u32 = ((case n { 0 => p, _ => 2, }) as u16) as u32;` with
   `p: Int` was `E1025`.
+- [REQ-TYPE-0064] An unsuffixed floating literal that is the value of an arm
+  of an `if` or a `case` that a place receives is settled by that place, like
+  an integer literal (REQ-TYPE-0056): it takes the floating type `f32` or
+  `f64` that the place declares, whether the arm is one expression, a block or
+  an `if` that ends a block, at every depth. The literal is a value and has no
+  role (ADR-0126); the place that receives it says which type it holds, and an
+  arm that hands over a value of a declared type beside it hands over the same
+  type. A suffixed literal has the type of its suffix, and a place that names
+  no type leaves the literal an `f64`. Before, the arms of an `if` were `f64`
+  whatever the place declared, and `erg f: f32 = case k { 0 => 1.5, _ => 2.5,
+  };` passed the check and did not build.
 
 The default value of a pack field is not analysed today and has no record;
 REQ-CG-0050 is extended to packs when GitHub issue #218 is done.

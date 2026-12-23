@@ -66,6 +66,10 @@ every binary operator: `a - 1 as u8` is `a - (1 as u8)`, and `x as u8 + 1` is
   `!` requires and returns `Bool`.
 - `&`, `|`, `^`, and `~` require integer operands and preserve the validated
   integer width and signedness.
+- The sign `-` is part of an integer literal and every other unary operator is
+  an operator over it (ADR-0119): `~5` is an `Int` in every position, so a `u8`
+  place rejects it like any `Int` value. Write the type at the literal: `~5u8`
+  is `250`.
 - Shifts require an integer left operand and an unsigned integer count. A
   count outside the destination width traps at runtime; a statically known
   invalid count reports `E1093`.

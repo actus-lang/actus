@@ -52,7 +52,11 @@ the right side of `and` or `or` may not be evaluated.
 
 Bitwise operators and shifts work on compatible integer widths. Use explicit
 fixed-width types for masks, registers, and protocol fields. Shift counts are
-checked against the operand width.
+checked against the operand width. A shift has the type of the value that is
+shifted; the count may have any integer type.
+
+Only the sign `-` is part of a literal. `~5` is the operator `~` over an `Int`,
+so it has the type `Int`; write `~5u8` for a `u8`.
 
 ## Division and remainder
 

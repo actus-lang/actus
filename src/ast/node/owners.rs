@@ -73,6 +73,24 @@ impl Program {
         let declarations = self.declarations.iter().enumerate();
         declarations.flat_map(|(place, declaration)| declaration_owners(place, declaration))
     }
+
+    /// REQ-CG-0048: visits every verb and every method of a `perform`, each with the identity
+    /// that [`Program::owners`] gives it, to change its body where it stands.
+    pub(crate) fn for_each_verb_mut(&mut self, mut visit: impl FnMut(OwnerId, &mut VerbDecl)) {
+        for (place, declaration) in self.declarations.iter_mut().enumerate() {
+            match declaration {
+                TopLevelDecl::Verb(verb) => {
+                    visit(OwnerId { declaration: place, method: None }, verb);
+                }
+                TopLevelDecl::Perform(perform) => {
+                    for (position, method) in perform.methods.iter_mut().enumerate() {
+                        visit(OwnerId { declaration: place, method: Some(position) }, method);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
 }
 
 /// REQ-CG-0048: the owners that the declaration at `place` holds: the

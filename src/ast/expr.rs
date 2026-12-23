@@ -218,19 +218,45 @@ pub enum BinaryOp {
 }
 
 impl Expr {
-    /// An unsuffixed integer literal, possibly negated or parenthesized. Such
-    /// an operand takes the integer type of the other operand of an
-    /// arithmetic or bitwise operator (ADR-0119). A cast is not one: it has
-    /// the type it names.
-    pub fn is_plain_integer_literal(&self) -> bool {
+    /// The digits of an integer literal: the literal itself, or what stands under any number of
+    /// `-` and parentheses. The sign is part of the literal and no other operator is: `~5` is
+    /// the operator `~` over an `Int`, and `~5u8` the same operator over a `u8`.
+    /// REQ-CG-0055, REQ-TYPE-0065
+    pub fn integer_literal(&self) -> Option<&Self> {
         match self {
-            Self::Integer { suffix: None, .. } => true,
+            Self::Integer { .. } => Some(self),
             Self::Grouping { expression, .. }
             | Self::Unary { operator: UnaryOp::Negate, expression, .. } => {
-                expression.is_plain_integer_literal()
+                expression.integer_literal()
             }
-            _ => false,
+            _ => None,
         }
+    }
+
+    /// The suffix of an integer literal ([`Expr::integer_literal`]).
+    pub fn integer_literal_suffix(&self) -> Option<&str> {
+        match self.integer_literal()? {
+            Self::Integer { suffix, .. } => suffix.as_deref(),
+            _ => None,
+        }
+    }
+
+    /// An unsuffixed integer literal ([`Expr::integer_literal`]). Such an operand takes the
+    /// integer type of the other operand of an arithmetic or bitwise operator (ADR-0119). A
+    /// cast is not one: it has the type it names.
+    pub fn is_plain_integer_literal(&self) -> bool {
+        self.integer_literal().is_some() && self.integer_literal_suffix().is_none()
+    }
+
+    /// A floating literal without a suffix. It takes the floating type of the place that
+    /// receives it (REQ-CG-0058). A negated one is the operator `-` over an `f64`.
+    pub fn is_plain_float_literal(&self) -> bool {
+        matches!(self, Self::FloatLiteral { suffix: None, .. })
+    }
+
+    /// A numeric literal that takes its type from the place that receives it.
+    pub fn is_plain_numeric_literal(&self) -> bool {
+        self.is_plain_integer_literal() || self.is_plain_float_literal()
     }
 }
 

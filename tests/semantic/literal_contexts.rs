@@ -172,3 +172,69 @@ fn an_if_value_without_a_declared_type_stays_an_int() {
         "E1027",
     );
 }
+
+/// The positions that receive a value of the type `T`, with `VALUE` for the value, and the code
+/// that each gives an `Int` where `T` is another integer type.
+const PLACES: [(&str, &str); 14] = [
+    ("erg x: T = VALUE;", "E1027"),
+    ("erg x: T = 1; x = VALUE;", "E1027"),
+    ("erg r = take(v: VALUE);", "E1025"),
+    ("erg h = Held { v: VALUE, };", "E1033"),
+    ("erg h = Held { v: 1, }; h.v = VALUE;", "E1033"),
+    ("erg e = Kind.One(VALUE);", "E1043"),
+    ("erg o = Option[T].Some(VALUE); drop(o);", "E1043"),
+    ("erg a = Array[T, 2](); a[0] = VALUE;", "E1087"),
+    ("erg x: T = w + (VALUE);", "E1140"),
+    ("erg b = w == (VALUE);", "E1140"),
+    ("erg x: T = if k == 0 { VALUE } else { w };", "E1025"),
+    ("erg x: T = case k { 0 => VALUE, _ => w, };", "E1025"),
+    ("erg x: T = case k { 0 => { VALUE; }, _ => { w; }, };", "E1025"),
+    ("return VALUE;", "E1026"),
+];
+
+/// The code for `value` at `place`, whose type is `ty`.
+fn code_at(place: &str, ty: &str, value: &str) -> Option<String> {
+    let statements = place.replace("VALUE", value).replace('T', ty);
+    error_code(&format!(
+        "struct Held {{ v: {ty}, }} enum Kind {{ One({ty}), None, }} \
+verb take(erg v: {ty}) -> Int {{ return 0; }} \
+verb run(erg k: Int, erg w: {ty}) -> {ty} {{ {statements} return w; }} \
+verb main() -> Int {{ erg r = run(k: 0, w: 1); return 0; }}"
+    ))
+}
+
+/// Only the sign is part of an integer literal. A literal under another unary operator is an
+/// operand of it and an `Int`, and so is the result, in every position alike.
+///
+/// REQ-TYPE-0065
+#[test]
+fn an_operator_over_a_literal_is_an_int_in_every_position() {
+    for value in ["~5", "~(-5)", "-(~5)", "~~5", "-%5", "(~5)", "~300"] {
+        for (place, code) in PLACES {
+            for ty in ["u8", "i8", "i64", "u64", "Usize"] {
+                let found = code_at(place, ty, value);
+                assert_eq!(found.as_deref(), Some(code), "{ty}: {place}: {value}");
+            }
+            assert_eq!(code_at(place, "Int", value), None, "Int: {place}: {value}");
+        }
+    }
+}
+
+/// A suffix gives the operand its type, and the sign keeps the literal a literal: the least
+/// value of a signed type is written with it.
+///
+/// REQ-TYPE-0065, REQ-CG-0055
+#[test]
+fn a_sign_and_a_suffix_keep_the_type_of_a_literal() {
+    let minimums =
+        [("i8", "-128"), ("i16", "-(32768)"), ("i32", "-2147483648"), ("Int", "-2147483648")];
+    for (place, _) in PLACES {
+        for ty in ["u8", "i16", "u64"] {
+            assert_eq!(code_at(place, ty, &format!("~5{ty}")), None, "{ty}: {place}");
+        }
+        for (ty, least) in minimums {
+            assert_eq!(code_at(place, ty, least), None, "{place}: {least}");
+        }
+        assert_eq!(code_at(place, "i8", "-129").as_deref(), Some(OUT_OF_RANGE), "{place}");
+    }
+}

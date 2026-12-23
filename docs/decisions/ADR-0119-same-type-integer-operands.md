@@ -116,3 +116,33 @@ has no suffix and takes no type from its place is an `Int`; the subject of a
 `case` is such a place. Another value is `E1068`.
 
 Newly rejected: such a subject.
+
+## 2026-12-23: an operator over a literal is no literal
+
+`~5` was taken for an unsuffixed literal in an argument, a field value, a
+payload, a `return` and the value of an arm, and for the operator `~` over an
+`Int` in a binding, an assignment, a constant, an element and an operand. In
+the first group the program passed the check, computed the `Int` `-6` and
+stopped at run time where the place held a `u8`.
+
+A literal is a value that the program writes, not one that an action computes.
+The sign is part of how the value is written, so the place that receives the
+literal says which type the whole of it has. Any other operator is an action
+over a value: the value has a type before the action starts, nothing gives the
+literal under it one, and the result has the type of the operand. The place
+receives that result like any computed value.
+
+[REQ-TYPE-0065] Only the sign `-` and parentheses are part of an integer
+literal. A literal under any other unary operator (`~`, `-%`) is an operand of
+that operator: without a suffix it is an `Int`, and so is the result, in every
+position. `~5` in a place of another integer type is the mismatch that the
+place reports for any `Int` value: `E1025` for an argument and for an arm of an
+`if` or a `case` beside a value of another type, `E1026` for a `return`,
+`E1027` for a binding, an assignment and a constant, `E1033` for a field,
+`E1043` for a payload, `E1087` for an element and `E1140` for an operand. A
+suffix gives the operand its type, so `~5u8` is the `u8` `250`.
+
+Newly rejected: an unsuffixed literal under `~` or `-%` as an argument, a field
+value, a payload, a returned value and the value of an arm, where the place
+holds an integer type other than `Int`. Nothing changes where it holds an
+`Int`.
