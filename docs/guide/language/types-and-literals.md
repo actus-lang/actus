@@ -64,6 +64,9 @@ case result {
 };
 ```
 
+A `Result[Void, E]` that succeeds has nothing to hand over, so it is written and
+matched without a payload: `Result[Void, String].Ok()` and `Result.Ok() =>`.
+
 The `?` operator can propagate a compatible `Result` error from a verb whose
 return type permits that error. The action takes the payload, so a binding or
 a field that `?` is written after is handed over: in `erg page = r?;` the

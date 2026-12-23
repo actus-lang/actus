@@ -66,7 +66,15 @@ A participant that only one of the paths hands over is released on the other
 paths, where their arm ends; write `drop(name);` there to show it, as strict
 mode requires (see [Cleanup and scope](../ownership/cleanup-and-scope.md)).
 
-See ADR-0152 and ADR-0153.
+The caller receives what the signature names. A verb that declares `-> Int`
+hands an `Int` over, and a value of another integer type is `E1026`: write the
+conversion, `return wide as Int;`, which checks the value when the program
+runs. A literal without a suffix takes the type of the result.
+
+A verb that can fail and has nothing to hand over declares `Result[Void, E]` and
+ends with `return Ok();`, without an argument (see [enums](enums.md)).
+
+See ADR-0152, ADR-0153 and ADR-0154.
 
 ## Declaring a role
 

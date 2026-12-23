@@ -370,6 +370,36 @@ verb calculate() -> Int {
 `base + 22` is the returned expression. `return` transfers control and `;`
 terminates the statement.
 
+A `return` is an act between two participants: the verb hands a value over and
+the caller receives it. The signature names what the caller receives, so a verb
+that declares `-> Int` returns an `Int`. A value of another integer type is
+converted where the program says so, as in `return wide as Int;`.
+
+Some actions have nothing to hand over. `Void` is the type that holds nothing,
+and there is no participant to write for it. An action that can fail but gives
+nothing back on success returns `Result[Void, String]`:
+
+```actus compiles
+verb check_level(erg level: Int) -> Result[Void, String] {
+    if level > 100 {
+        return Err("too high");
+    }
+    return Ok();
+}
+
+verb main() -> Int {
+    erg outcome = check_level(level: 40);
+    return case dat outcome {
+        Result.Ok() => 0,
+        Result.Err(_) => 1,
+    };
+}
+```
+
+`Ok()` hands nothing over, and the pattern `Result.Ok()` has nothing to observe,
+bind or take. `Err` holds a `String`, so the constructor writes it and the
+pattern has a place for it.
+
 The current loop form is `loop`:
 
 ```actus

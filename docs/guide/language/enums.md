@@ -44,6 +44,38 @@ type. The comparison uses the enum discriminant and is lowered consistently by
 the Cranelift and LLVM backends. Enums with payloads do not support whole-value
 equality; compare their selected payloads explicitly after pattern matching.
 
+## A payload slot that holds nothing
+
+`Void` is the type that holds nothing. An action that either succeeds with
+nothing to hand over or fails with an error has the result `Result[Void, E]`.
+There is no participant for its `Ok` slot: no owner hands anything over, and
+the value holds nothing there. So a constructor writes no argument for the
+slot, and a pattern, which takes the same value apart, writes no sub-pattern:
+
+```actus compiles
+verb store(erg ready: Bool) -> Result[Void, String] {
+    if ready {
+        return Ok();
+    }
+    return Err("not ready");
+}
+
+verb main() -> Int {
+    erg outcome = store(ready: true);
+    return case dat outcome {
+        Result.Ok() => 0,
+        Result.Err(_) => 1,
+    };
+}
+```
+
+`_` stands for a participant that the branch does not name, so `Result.Ok(_)`
+is rejected too (`E1141`). A variant with several slots lists only those that
+hold something: with `Both(Void, Int)` a program writes `Pair.Both(3)` and
+matches `Pair.Both(n)`. In a generic verb the slot of a type parameter `T` holds
+a `T`, so it is written there, also when a caller gives `Void` for `T`. See
+ADR-0154.
+
 ## View payloads
 
 A payload may be an `abs` view of a value that lives elsewhere. The enum value

@@ -81,6 +81,31 @@ for precedence and operand contracts.
 
 ## Case
 
+A `case` whose value is used hands one value to the place that receives it, so
+its arms agree on one type. The value of a block arm is the expression that ends
+it, with or without a `;`, or, when an `if` ends the block, the value of the arm
+of that `if` which ran. An unsuffixed literal takes the type of the place:
+
+```actus compiles
+verb main() -> Int {
+    erg level = 2;
+    erg step: u8 = case level {
+        0 => 1,
+        _ => {
+            if level > 5 {
+                20;
+            } else {
+                10;
+            }
+        },
+    };
+    return step as Int;
+}
+```
+
+A `?` in any of these arms leaves the verb from there and releases what the arm
+and the scopes around it hold.
+
 `case` selects among enum or typed result variants. Each branch must satisfy
 pattern coverage and ownership rules. See [enums](enums.md) and [case and
 branch ownership](../ownership/case-and-branch-ownership.md).
