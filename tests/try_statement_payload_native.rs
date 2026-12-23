@@ -139,6 +139,21 @@ fn the_payload_of_a_try_statement_in_a_value_arm_is_released() {
     assert_clean_run("value-arm", &source, "41\n105\n42\n9\n");
 }
 
+/// A `?` that is an arm of a `case` statement, written with or without a block, hands its payload to
+/// no participant, so the payload is released in the arm.
+/// REQ-CLEAN-0083, REQ-CLEAN-0040
+#[test]
+fn the_payload_of_a_try_that_is_an_arm_of_a_case_statement_is_released() {
+    let source = format!(
+        "{TRACKER}{LOAD}verb run(erg ok: Bool) -> Result[Int, Int] {{ \
+         case ok {{ true => tracked(ok: true, id: 51)?, false => Tracker {{ id: 52, }}, }}; \
+         case ok {{ true => load(ok: true)?, false => {{ load(ok: true)?; }}, }}; \
+         if ok {{ case ok {{ true => tracked(ok: true, id: 53)?, _ => tracked(ok: ok, id: 54)?, }}; }} \
+         println(int: 55); load(ok: ok)?; return Ok(3); }} {MAIN_RUN}"
+    );
+    assert_clean_run("case-arm", &source, "51\n53\n55\n103\n52\n55\n9\n");
+}
+
 /// A payload that is a struct holding a buffer, or an enum whose variant holds one, is released
 /// with every part it owns.
 /// REQ-CLEAN-0083, BUG-0221

@@ -230,6 +230,7 @@ impl Analyzer {
     /// REQ-TYPE-0062: the arms of a `case` that ends a valued arm hand their values over, so
     /// the call of a verb that returns nothing is no arm of it (E1141), as in any `case`
     /// whose value is taken.
+    /// REQ-CLEAN-0083: the payload of a `?` that is an arm of a `case` statement is released.
     fn visit_case_arm(
         &mut self,
         branch: &CaseBranch,
@@ -269,6 +270,10 @@ impl Analyzer {
         visited?;
         if !value_arm && let CaseBody::Expression(expression) = &branch.body {
             self.reject_discarded_unhandled(expression)?;
+        }
+        // Nothing receives the value of such an arm, also where the arm was made a block for the
+        // `?` that it is.
+        if !value_arm && let Some((expression, _)) = tail {
             self.record_discarded_value(expression);
         }
         // The value leaves the arm whenever the arm has one, also when
