@@ -84,6 +84,47 @@ impl Analysis {
     pub fn type_faults(&self) -> Vec<TypeFault> {
         self.types.faults(&self.program)
     }
+
+    /// REQ-CG-0054: the gate of the records. A program that the analysis
+    /// accepts has a record for every node that has one, and the records
+    /// agree with the forms of the nodes; anything else is a fault of the
+    /// compiler, not of the program, and a build with debug assertions stops
+    /// at it and names the owners, the rules and the nodes. Every test of the
+    /// repository that analyses a program checks it this way.
+    /// REQ-CG-0057: the instance of a generic verb is checked as every owner is. The one
+    /// thing that differs is part of the rule itself (`TypeFaultKind::ValueExpected`): a
+    /// node at which the verb, as it is written, hands over a value of a type parameter
+    /// hands over nothing where the instance gives that parameter `Void`.
+    pub(crate) fn assert_records_agree(&self) {
+        if cfg!(debug_assertions) {
+            let faults = self.type_faults();
+            assert!(
+                faults.is_empty(),
+                "the records of what the nodes hand over break their rules (REQ-CG-0054):\n{}",
+                self.described(&faults)
+            );
+        }
+    }
+
+    /// One line for each of `faults`: its owner, the rule that is broken and
+    /// the node as the program holds it.
+    fn described(&self, faults: &[TypeFault]) -> String {
+        let mut lines = Vec::new();
+        for fault in faults.iter().filter(|fault| fault.node.is_none()) {
+            lines.push(format!("{}: {:?}", fault.owner, fault.kind));
+        }
+        for owner in self.program.owners() {
+            let of_owner = |fault: &&TypeFault| fault.owner == owner.name;
+            let of_owner = faults.iter().filter(of_owner).collect::<Vec<_>>();
+            owner.for_each_node(|node| {
+                for fault in of_owner.iter().filter(|fault| fault.node == Some(node.id())) {
+                    let written = format!("{node:?}").chars().take(240).collect::<String>();
+                    lines.push(format!("{}: {:?} of {written}", fault.owner, fault.kind));
+                }
+            });
+        }
+        lines.join("\n")
+    }
 }
 
 /// Analyzes a parsed program that has no compilation plan. Its types are
@@ -167,16 +208,16 @@ fn analyze_with(
     let mut written: Vec<WrittenRelease> = Vec::new();
     // The fault of the program as it stood before the statements written last.
     let mut earlier = None;
-    let model = loop {
+    let (model, types) = loop {
         judged.assert_node_identities("after the rewriting before analysis");
         crate::semantic::assert_distinct_places(&judged);
         let analyzer =
             Analyzer { accepted, receiver_decisions: decisions.clone(), ..Analyzer::new() };
         let (result, short) = analyzer.analyze(&judged);
         earlier = match result {
-            Ok(mut model) if short.releases.is_empty() => {
+            Ok((mut model, types)) if short.releases.is_empty() => {
                 model.implied_releases = written.into_iter().map(|entry| entry.release).collect();
-                break model;
+                break (model, types);
             }
             Ok(_) => None,
             Err(error) if short.releases.is_empty() || earlier.is_some() => {
@@ -198,5 +239,8 @@ fn analyze_with(
             span,
         });
     }
-    Ok(Analysis { program: judged, model, types: ProgramTypes::default() })
+    crate::semantic::expression_types::write_float_types(&mut judged, &types);
+    let analysis = Analysis { program: judged, model, types };
+    analysis.assert_records_agree();
+    Ok(analysis)
 }

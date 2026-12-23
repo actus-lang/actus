@@ -121,6 +121,12 @@ impl ProgramTypes {
         kept.contradictions.extend(body.contradictions);
     }
 
+    /// REQ-CG-0050: every record that is kept, owner by owner in the order of
+    /// the program and node by node in the order the identities were given.
+    pub fn records(&self) -> impl Iterator<Item = NodeYield> + '_ {
+        self.bodies.values().flat_map(|body| body.nodes.iter().copied().flatten())
+    }
+
     /// REQ-CG-0050: what the node `node` of `owner` hands over, read from its
     /// record.
     ///

@@ -7,6 +7,7 @@ use crate::semantic::errors::{SemanticError, SemanticErrorKind};
 impl Analyzer {
     /// REQ-OWN-0065: the range binding must be `erg`. REQ-CLEAN-0071: `break`, `continue` and `return`
     /// use the cleanup plan of the loop.
+    /// REQ-CG-0052: the binding of the loop is recorded as the owner of its number.
     pub(in crate::semantic::analyzer) fn visit_for_range(
         &mut self,
         binding: &ForBinding,
@@ -34,6 +35,8 @@ impl Analyzer {
         self.bind(Role::Erg, binding.name.clone(), binding_type, binding.span)?;
         let index = self.binding(&binding.name, binding.span)?;
         self.binding_type_names.insert(index, type_name.clone());
+        // The binding of the loop is a participant that counts with this type.
+        self.record_participant(binding.id, &Role::Erg, Some(&type_name), false);
         let result = self.visit_block(body);
         let result = self.leave_loop_ownership(body, true, result);
         self.loop_boundaries.pop();

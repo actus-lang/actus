@@ -232,6 +232,9 @@ pub(crate) struct Analyzer {
     /// The `case` guard that is being analysed, which only observes the participants held
     /// outside it (REQ-OWN-0011).
     pub(crate) guard_watch: Option<crate::semantic::patterns::GuardWatch>,
+    /// What the nodes of the program hand over (REQ-CG-0050): the records that the analysis
+    /// makes of each node as it finishes it.
+    pub(crate) recording: crate::semantic::expression_types::Recording,
 }
 
 impl Analyzer {

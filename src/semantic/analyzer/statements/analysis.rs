@@ -15,6 +15,7 @@ impl Analyzer {
         let result = block.statements.iter().try_for_each(|statement| {
             let mark = self.next_borrow_id;
             self.visit_statement(statement)?;
+            self.record_statement(statement);
             if let Stmt::Expression { span, .. } = statement {
                 self.end_temporary_view_borrows(mark, *span);
             }
@@ -466,6 +467,7 @@ impl Analyzer {
         Ok(())
     }
 
+    /// REQ-CG-0055: a literal that is a statement is received by no place and is recorded as an `Int`.
     fn visit_expr_statement(&mut self, expression: &Expr) -> Result<(), SemanticError> {
         let previous = self.discarded_expression;
         let previous_consumed = self.expression_value_consumed;
@@ -481,6 +483,10 @@ impl Analyzer {
         self.reject_discarded_unhandled(expression)?;
         // A bare literal statement, such as the tail of an `if` branch, is an `Int`.
         self.validate_default_integer_literal(expression)?;
+        if !ends_arm {
+            // No place receives the literal. The conditional records the value of an arm.
+            self.settle_literal(expression, None);
+        }
         // The failure exit of a `?` statement is planned under the span of
         // the `?` expression, as every other `?` exit is (ADR-0125).
         self.plan_try_unwind(expression);

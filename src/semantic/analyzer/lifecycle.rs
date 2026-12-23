@@ -16,7 +16,13 @@ impl Analyzer {
     pub(super) fn analyze(
         mut self,
         program: &Program,
-    ) -> (Result<super::super::model::SemanticModel, SemanticError>, ShortForms) {
+    ) -> (
+        Result<
+            (super::super::model::SemanticModel, crate::semantic::expression_types::ProgramTypes),
+            SemanticError,
+        >,
+        ShortForms,
+    ) {
         let judged = self.judge(program);
         let mut value_tails = std::mem::take(&mut self.value_tail_spans);
         value_tails.append(&mut self.valued_if_tails);
@@ -50,13 +56,19 @@ impl Analyzer {
     }
 
     /// The model of a program that `judge` accepted, after the checks of the whole program.
-    fn finish(self) -> Result<super::super::model::SemanticModel, SemanticError> {
+    fn finish(
+        mut self,
+    ) -> Result<
+        (super::super::model::SemanticModel, crate::semantic::expression_types::ProgramTypes),
+        SemanticError,
+    > {
+        let types = std::mem::take(&mut self.recording).into_kept();
         let model = self.finalize_model();
         crate::semantic::check_program([&model.unit_facts])?;
         crate::semantic::reject_zeroed_instances(std::iter::once(&model))?;
         #[cfg(debug_assertions)]
         model.assert_history_agrees();
-        Ok(model)
+        Ok((model, types))
     }
 
     fn finalize_model(mut self) -> super::super::model::SemanticModel {

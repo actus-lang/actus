@@ -1,4 +1,6 @@
-use crate::ast::{DispatchMode, GenericParam, Param, Program, ReturnType, Role, TopLevelDecl};
+use crate::ast::{
+    DispatchMode, GenericParam, OwnerBody, Param, Program, ReturnType, Role, TopLevelDecl,
+};
 
 use super::super::analyzer::{Analyzer, canonical_type_name};
 use super::super::calls::VerbSignature;
@@ -116,36 +118,36 @@ impl Analyzer {
         })
     }
 
+    /// REQ-CG-0050: each verb and each method of a `perform` of this program is judged as the
+    /// owner of its nodes, the verbs first and the methods after them.
     pub(super) fn analyze_verbs(&mut self, program: &Program) -> Result<(), SemanticError> {
-        for declaration in &program.declarations {
-            if let TopLevelDecl::Verb(verb) = declaration {
-                let parameters = verb.generic_parameters.clone();
-                self.current_generic_owner = (!parameters.is_empty()).then(|| verb.name.clone());
-                self.current_generic_owner_verb = verb.identity.filter(|_| !parameters.is_empty());
-                let result = self
-                    .with_generic_scope(&parameters, |analyzer| analyzer.analyze_verb_body(verb));
-                self.current_generic_owner = None;
-                self.current_generic_owner_verb = None;
-                result?;
-            }
+        for owner in program.owners() {
+            let OwnerBody::Verb(verb) = owner.body else { continue };
+            let parameters = verb.generic_parameters.clone();
+            self.current_generic_owner = (!parameters.is_empty()).then(|| verb.name.clone());
+            self.current_generic_owner_verb = verb.identity.filter(|_| !parameters.is_empty());
+            let result = self.judge_owner(&owner, |analyzer| {
+                analyzer
+                    .with_generic_scope(&parameters, |analyzer| analyzer.analyze_verb_body(verb))
+            });
+            self.current_generic_owner = None;
+            self.current_generic_owner_verb = None;
+            result?;
         }
-        for declaration in &program.declarations {
-            if let TopLevelDecl::Perform(perform) = declaration {
-                if perform.module_import {
-                    continue;
-                }
-                self.current_performance_target = Some(canonical_type_name(&perform.target));
-                for method in &perform.methods {
-                    let parameters = method.generic_parameters.clone();
-                    self.current_generic_owner =
-                        (!parameters.is_empty()).then(|| method.name.clone());
-                    self.with_generic_scope(&parameters, |analyzer| {
-                        analyzer.analyze_verb_body(method)
-                    })?;
-                    self.current_generic_owner = None;
-                }
-                self.current_performance_target = None;
+        for owner in program.owners() {
+            let OwnerBody::Method { perform, method } = owner.body else { continue };
+            if perform.module_import {
+                continue;
             }
+            self.current_performance_target = Some(canonical_type_name(&perform.target));
+            let parameters = method.generic_parameters.clone();
+            self.current_generic_owner = (!parameters.is_empty()).then(|| method.name.clone());
+            self.judge_owner(&owner, |analyzer| {
+                analyzer
+                    .with_generic_scope(&parameters, |analyzer| analyzer.analyze_verb_body(method))
+            })?;
+            self.current_generic_owner = None;
+            self.current_performance_target = None;
         }
         Ok(())
     }

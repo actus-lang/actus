@@ -1,13 +1,18 @@
 //! What every node of a program hands over (ADR-0148, step M1,
-//! REQ-CG-0050 to REQ-CG-0054): the records, one per node and written once,
-//! and the check of the records against the nodes.
+//! REQ-CG-0050 to REQ-CG-0055): the records, one per node and written once,
+//! the recording that the analysis does while it judges an owner, and the
+//! check of the records against the nodes.
 
 #[cfg(test)]
 mod agreement_tests;
 mod faults;
+mod literals;
+mod recording;
 mod table;
 #[cfg(test)]
 mod tests;
 
 pub use faults::{Agreement, TypeFault, TypeFaultKind};
+pub(in crate::semantic) use literals::write_float_types;
+pub(crate) use recording::Recording;
 pub use table::{BodyTypes, NodeYield, ProgramTypes};

@@ -48,7 +48,7 @@ impl Analyzer {
         &self,
         expression: &Expr,
     ) -> Result<(), SemanticError> {
-        let Some(suffix) = integer_literal_suffix(expression) else { return Ok(()) };
+        let Some(suffix) = expression.integer_literal_suffix() else { return Ok(()) };
         let span = crate::semantic::analyzer::expression_span(expression);
         let expected = TypeName::builtin(suffix, Vec::new(), None, span);
         self.validate_expected_literal(expression, &expected)
@@ -57,6 +57,7 @@ impl Analyzer {
     /// Visits the operand of a unary operator. `-N` is one value: the literal alone may be out
     /// of range (`128i8`) while `-N` fits, so a typed integer literal under `-` is not checked
     /// by itself; the whole negated literal is checked afterwards.
+    /// REQ-CG-0050: a suffixed literal under `-` is judged here and gets its record here.
     pub(crate) fn visit_unary_operand(
         &mut self,
         operator: crate::ast::UnaryOp,
@@ -69,72 +70,83 @@ impl Analyzer {
             })
         {
             self.record_literal_fact("integer", value, suffix, *span);
+            // The literal is judged here, as a part of `-N`, and gets its record.
+            self.settle(operand);
             return Ok(());
         }
         self.visit_consumed_expression(operand)
     }
 
     /// An unsuffixed integer literal with no expected type is an `Int`; reject values outside it.
+    /// REQ-CG-0055: the check says that the literal fits an `Int` and makes no record: the place
+    /// may still give the literal a type, as the `if` or `case` whose arm it ends does.
     pub(crate) fn validate_default_integer_literal(
         &self,
         expression: &Expr,
     ) -> Result<(), SemanticError> {
-        if integer_literal_suffix(expression).is_some() {
+        if expression.integer_literal_suffix().is_some() {
             return Ok(());
         }
         let span = crate::semantic::analyzer::expression_span(expression);
-        self.validate_expected_literal(
-            expression,
-            &TypeName::builtin("Int", Vec::new(), None, span),
-        )
+        literal_fits(expression, &TypeName::builtin("Int", Vec::new(), None, span))
     }
 
+    /// Checks that the integer literal `expression` fits the integer type `expected`, which the
+    /// place that receives it gives it. A floating literal fits every floating type
+    /// (REQ-CG-0058).
+    /// REQ-CG-0055: the action that receives an unsuffixed literal checks it here against the
+    /// type it takes, and this makes the record of the literal.
     pub(crate) fn validate_expected_literal(
         &self,
         expression: &Expr,
         expected: &TypeName,
     ) -> Result<(), SemanticError> {
-        // `Int` is not a primitive name but has the range of `i32`; it is checked under its own name.
-        let integer = if expected.name == "Int" {
-            Some(PrimitiveType::Integer { signed: true, width: 32 })
+        literal_fits(expression, expected)?;
+        let takes_type = if expression.is_plain_float_literal() {
+            matches!(primitive_type(&expected.name), Some(PrimitiveType::Float { .. }))
         } else {
-            primitive_type(&expected.name)
+            literal_range(expected).is_some()
         };
-        let Some(PrimitiveType::Integer { signed, width }) = integer else { return Ok(()) };
-        let Some((literal, negative)) = integer_literal(expression) else { return Ok(()) };
-        let magnitude = parse_integer_magnitude(&literal).ok_or_else(|| SemanticError {
-            kind: SemanticErrorKind::NumericLiteralOutOfRange {
-                ty: expected.name.clone(),
-                literal: format_literal(&literal, negative),
-            },
-            span: super::super::analyzer::expression_span(expression),
-        })?;
-        let valid = if signed {
-            signed_literal_fits(magnitude, negative, width)
-        } else {
-            !negative && magnitude <= unsigned_maximum(width)
-        };
-        if valid {
-            return Ok(());
+        if takes_type {
+            self.settle_literal(expression, Some(expected));
         }
-        Err(SemanticError {
-            kind: SemanticErrorKind::NumericLiteralOutOfRange {
-                ty: expected.name.clone(),
-                literal: format_literal(&literal, negative),
-            },
-            span: super::super::analyzer::expression_span(expression),
-        })
+        Ok(())
     }
 }
 
-fn integer_literal_suffix(expression: &Expr) -> Option<&str> {
-    match expression {
-        Expr::Integer { suffix, .. } => suffix.as_deref(),
-        Expr::Grouping { expression, .. } | Expr::Unary { expression, .. } => {
-            integer_literal_suffix(expression)
-        }
+/// The sign and the width of the integer type `expected`; `None` for any other type.
+fn literal_range(expected: &TypeName) -> Option<(bool, u8)> {
+    // `Int` is not a primitive name but has the range of `i32`; it is checked under its own name.
+    let integer = if expected.name == "Int" {
+        Some(PrimitiveType::Integer { signed: true, width: 32 })
+    } else {
+        primitive_type(&expected.name)
+    };
+    match integer {
+        Some(PrimitiveType::Integer { signed, width }) => Some((signed, width)),
         _ => None,
     }
+}
+
+/// Whether the integer literal `expression` fits the integer type `expected`; any other
+/// expression and any other type are accepted.
+fn literal_fits(expression: &Expr, expected: &TypeName) -> Result<(), SemanticError> {
+    let Some((signed, width)) = literal_range(expected) else { return Ok(()) };
+    let Some((literal, negative)) = integer_literal(expression) else { return Ok(()) };
+    let out_of_range = || SemanticError {
+        kind: SemanticErrorKind::NumericLiteralOutOfRange {
+            ty: expected.name.clone(),
+            literal: format_literal(&literal, negative),
+        },
+        span: super::super::analyzer::expression_span(expression),
+    };
+    let magnitude = parse_integer_magnitude(&literal).ok_or_else(out_of_range)?;
+    let valid = if signed {
+        signed_literal_fits(magnitude, negative, width)
+    } else {
+        !negative && magnitude <= unsigned_maximum(width)
+    };
+    if valid { Ok(()) } else { Err(out_of_range()) }
 }
 
 fn integer_literal(expression: &Expr) -> Option<(String, bool)> {

@@ -15,6 +15,7 @@ use super::rules::{
 use super::{canonical_type_name, expression_span, try_type_mismatch};
 
 impl Analyzer {
+    /// REQ-CG-0055: a literal that the expected type gave no integer type is recorded as an `Int`.
     pub(crate) fn visit_expression_with_expected(
         &mut self,
         expression: &Expr,
@@ -30,12 +31,15 @@ impl Analyzer {
             } else {
                 self.validate_default_integer_literal(expression)?;
             }
+            // A literal that the place gave no integer type is an `Int`.
+            self.settle_literal(expression, None);
             Ok(())
         });
         self.expected_expression_type = previous;
         result
     }
 
+    /// REQ-CG-0055: a literal that is cast is recorded with the type of the cast.
     pub(super) fn visit_expression_node(
         &mut self,
         expression: &Expr,
@@ -54,7 +58,10 @@ impl Analyzer {
             }
             Expr::Cast { expression, target, span, .. } => {
                 self.visit_consumed_expression(expression)?;
-                self.validate_primitive_cast(expression, target, *span)
+                self.validate_primitive_cast(expression, target, *span)?;
+                // A literal that is cast takes the type of the cast.
+                self.settle_literal(expression, Some(target));
+                Ok(())
             }
             Expr::Borrow { expression, .. } => self.visit_consumed_expression(expression),
             Expr::Try { expression, span, .. } => self.visit_try_expression(expression, *span),
@@ -87,6 +94,7 @@ impl Analyzer {
 
     /// Visits a field read or an element read, and records the release of
     /// the call the path starts from when it is a temporary (bug #128).
+    /// REQ-CG-0050: the parts of the path that are judged with it get their records here.
     fn visit_place_read(&mut self, expression: &Expr) -> Result<(), SemanticError> {
         match expression {
             Expr::FieldAccess { object, field, span, .. } => {
@@ -98,6 +106,10 @@ impl Analyzer {
                 self.validate_index_access(target, index)?;
             }
             _ => return Ok(()),
+        }
+        if let Expr::FieldAccess { object, .. } = expression {
+            // The object was judged as a part of the path that is read.
+            self.record_read_path(object);
         }
         self.release_read_temporary(expression);
         Ok(())

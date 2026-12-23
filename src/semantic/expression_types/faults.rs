@@ -209,33 +209,82 @@ fn statement_operands(statement: &Stmt) -> Vec<&Expr> {
     }
 }
 
-/// The expression through which a block arm hands over its value: its last
-/// statement, when that is an expression. An arm that leaves on every path
-/// hands over no value and has none.
-fn block_value(block: &Block) -> Option<&Expr> {
-    match block.statements.last() {
-        Some(Stmt::Expression { expression, .. }) if !block.always_leaves() => Some(expression),
-        _ => None,
-    }
+/// The arms of a conditional that are asked for the expression that ends
+/// them.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Arms {
+    /// The arms that stay: they hand over the value of the conditional.
+    Staying,
+    /// Every arm, also one that leaves on every path and hands over nothing.
+    Written,
 }
 
 /// REQ-CG-0054: the expressions through which the arms of an `if` or a `case`
 /// that stay hand over their values. Any other expression has no arms.
-fn arm_values(conditional: &Expr) -> Vec<&Expr> {
+pub(super) fn arm_values(conditional: &Expr) -> Vec<&Expr> {
+    arm_ends(conditional, Arms::Staying)
+}
+
+/// The expressions that end the arms `arms` of an `if` or a `case` as their
+/// values. Any other expression has no arms.
+pub(super) fn arm_ends(conditional: &Expr, arms: Arms) -> Vec<&Expr> {
     match conditional {
         Expr::If { then_branch, else_branch, .. } => {
-            let otherwise = else_branch.as_ref().and_then(|branch| match branch {
-                IfBranch::Block(block) => block_value(block),
-                IfBranch::ElseIf(nested) => (!branch.always_leaves()).then_some(nested.as_ref()),
-            });
-            block_value(then_branch).into_iter().chain(otherwise).collect()
+            if_ends(then_branch, else_branch.as_ref(), arms)
         }
         Expr::Case { branches, .. } => {
-            let values = branches.iter().filter_map(|branch| match &branch.body {
-                CaseBody::Expression(value) => (!value.always_leaves()).then_some(value.as_ref()),
-                CaseBody::Block(block) => block_value(block),
-            });
-            values.collect()
+            branches.iter().flat_map(|branch| body_ends(&branch.body, arms)).collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// The expressions that end the arm `body` of a `case` as its values.
+fn body_ends(body: &CaseBody, arms: Arms) -> Vec<&Expr> {
+    match body {
+        CaseBody::Expression(value) if arms == Arms::Staying && value.always_leaves() => Vec::new(),
+        CaseBody::Expression(value) => vec![value.as_ref()],
+        CaseBody::Block(block) => block_ends(block, arms),
+    }
+}
+
+/// REQ-CG-0054: the expressions through which the arm `body` of a `case` hands over its value
+/// when it stays: the arm itself, the expression that ends its block, or the values of the
+/// arms of the `if` statement that ends it (REQ-OWN-0111 in ADR-0153).
+pub(in crate::semantic) fn staying_arm_ends(body: &CaseBody) -> Vec<&Expr> {
+    body_ends(body, Arms::Staying)
+}
+
+/// The expressions that end the arms of an `if` as their values; an
+/// `else if` is the value of the arm it is.
+fn if_ends<'a>(
+    then_branch: &'a Block,
+    otherwise: Option<&'a IfBranch>,
+    arms: Arms,
+) -> Vec<&'a Expr> {
+    let mut ends = block_ends(then_branch, arms);
+    match otherwise {
+        Some(IfBranch::Block(block)) => ends.extend(block_ends(block, arms)),
+        Some(IfBranch::ElseIf(nested)) if arms == Arms::Staying && nested.arms_always_leave() => {}
+        Some(IfBranch::ElseIf(nested)) => ends.push(nested),
+        None => {}
+    }
+    ends
+}
+
+/// The expressions through which a block arm of an `if` or a `case` hands
+/// over its value: its last statement, when that is an expression, or the
+/// values of the arms of the `if` statement that ends it, which is the value
+/// of the arm (REQ-OWN-0111 in ADR-0153). An arm that leaves on every path
+/// hands over none.
+fn block_ends(block: &Block, arms: Arms) -> Vec<&Expr> {
+    if arms == Arms::Staying && block.always_leaves() {
+        return Vec::new();
+    }
+    match block.statements.last() {
+        Some(Stmt::Expression { expression, .. }) => vec![expression],
+        Some(Stmt::If { then_branch, else_branch, .. }) => {
+            if_ends(then_branch, else_branch.as_ref(), arms)
         }
         _ => Vec::new(),
     }

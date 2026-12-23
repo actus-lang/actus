@@ -387,6 +387,17 @@ no control at all, when every path leaves. A record says which.
   recorded on the node that introduces it: the statement that declares an
   owner, a pattern binding or a `for` binding. A scalar is a value (ADR-0126)
   and is owned.
+- [REQ-CG-0055] An unsuffixed integer literal takes the type of the place that
+  receives it (ADR-0119) and is `Int` when that place gives none; the action
+  that receives the literal makes its record. A place gives the literal a type
+  when it has a declared integer type (an owner, a parameter, a field, a
+  payload, a constant, the result of a verb), when it is the other operand of
+  an operator that takes two operands of one type, when it is the count of a
+  shift, which takes the type of the value that is shifted, when it is a cast,
+  which gives the literal its target type, and when it is an `if` or a `case`
+  that hands a value over, for the literal that ends one of its arms. A literal
+  is written as its digits under any number of `-`, and every node of that
+  spelling has the record of the literal.
 - [REQ-CG-0053] The analysis returns the records together with the program
   whose nodes they name, the one it analysed after its rewrites, so a later
   phase reads the two together. Records kept for an owner that this program
@@ -404,9 +415,23 @@ no control at all, when every path leaves. A record says which.
   an owned `Bool`. An `if` or a `case` that hands over a value is one
   participant for the place that receives it: each arm that stays hands that
   value to the place, so it has the type of the conditional and is held the
-  same way. An arm that leaves hands the place nothing and is not compared. A
-  program is judged without its parentheses (REQ-PARSE-0006), so they have no
-  record.
+  same way. An arm that leaves hands the place nothing and is not compared.
+  An `if` statement that ends an arm as the value of that arm (REQ-OWN-0111 in
+  ADR-0153) is no node with a record: the values of its arms are values of
+  the arm it ends, and an `else if` of it hands over the value of the
+  conditional, like any arm. A program is judged without its parentheses
+  (REQ-PARSE-0006), so they have no record. The analysis checks the records
+  of every program it accepts against these rules in a build with debug
+  assertions and stops at a record that breaks one, which is a fault of the
+  compiler and never of the program; a test checks the records of every
+  program of the repository in every build. An instance of a generic verb
+  is checked as every owner is, with one exception that is decided node by
+  node (REQ-CG-0057 in ADR-0154): the analysis of the written verb keeps the
+  nodes that hand over a value of a type parameter, by their identity, and
+  the instance keeps those whose parameter it gives `Void`. Such a node hands
+  over nothing in the instance and is no fault of the records. Every other
+  node of that instance, every node of an instance that gives no `Void`, and
+  every node of an owner that is no instance is held to the rule.
 - [REQ-TYPE-0054] An `if` or a `case` whose value a place receives hands that
   value over through every arm that stays: an arm that stays and hands
   nothing over is `E1025` at the conditional. A `case` that ends an arm as the

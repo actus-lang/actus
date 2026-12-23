@@ -146,6 +146,7 @@ impl Analyzer {
     }
 
     /// REQ-VIEW-0112: a payload that is a view is bound as one, in the role `abs`.
+    /// REQ-CG-0052: the binding is recorded with the type of the payload, held by its role.
     fn bind_pattern_binding(
         &mut self,
         binding: &PatternBinding,
@@ -153,12 +154,18 @@ impl Analyzer {
         mode: crate::ast::CaseMode,
         subject: &Expr,
     ) -> Result<(), SemanticError> {
-        if binding.name == "_" {
-            return Ok(());
-        }
         // A payload that is a view is observed, whatever the `case` does with its subject.
         let views = type_name.reference_role.is_some();
         let type_name = &crate::ast::TypeName { reference_role: None, ..type_name.clone() };
+        let role = match mode {
+            crate::ast::CaseMode::Dat if !views => Role::Dat,
+            _ => Role::Abs,
+        };
+        // The binding receives the payload in this role, also when it has no name.
+        self.record_participant(binding.id, &role, Some(type_name), false);
+        if binding.name == "_" {
+            return Ok(());
+        }
         let is_generic_payload = self.enum_types.values().any(|definition| {
             definition.generic_parameters.iter().any(|parameter| parameter.name == type_name.name)
         });
@@ -166,10 +173,7 @@ impl Analyzer {
             self.validate_type_reference(type_name)?;
         }
         self.bind(
-            match mode {
-                crate::ast::CaseMode::Dat if !views => Role::Dat,
-                _ => Role::Abs,
-            },
+            role,
             binding.name.clone(),
             crate::ast::lookup_builtin_type(&type_name.name),
             binding.span,

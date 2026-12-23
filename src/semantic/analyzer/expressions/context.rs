@@ -8,13 +8,19 @@ impl Analyzer {
     /// the value of that statement alone: the expression itself, the inside of its grouping and
     /// the arms of the conditional it is. Every other expression is an operand, whose value the
     /// expression around it takes, so its arms are values.
+    /// REQ-CG-0050: an expression that is accepted gets its record when its visit ends.
     pub(crate) fn visit_expression(&mut self, expression: &Expr) -> Result<(), SemanticError> {
         let dropped = std::mem::take(&mut self.drops_next_value);
         let previous = (self.call_value_dropped, self.conditional_value_dropped);
         (self.call_value_dropped, self.conditional_value_dropped) = (dropped, dropped);
         let discarded = self.discarded_expression;
         self.discarded_expression = discarded && passes_discard_on(expression);
-        let result = self.visit_expression_node(expression, dropped);
+        let visited = self.visit_expression_node(expression, dropped);
+        let result = visited.and_then(|()| self.reject_void_place_read(expression, dropped));
+        if result.is_ok() {
+            // The node is finished, in the scopes and at the place it stands in.
+            self.settle(expression);
+        }
         self.discarded_expression = discarded;
         (self.call_value_dropped, self.conditional_value_dropped) = previous;
         result

@@ -47,9 +47,9 @@ impl Analyzer {
             self.constants.insert(constant.name.clone(), constant.ty.clone());
             self.constant_initializers.insert(constant.name.clone(), constant.initializer.clone());
         }
-        for declaration in &program.declarations {
-            let TopLevelDecl::Constant(constant) = declaration else { continue };
-            self.validate_constant(constant)?;
+        for owner in program.owners() {
+            let crate::ast::OwnerBody::Constant(constant) = owner.body else { continue };
+            self.judge_owner(&owner, |analyzer| analyzer.validate_constant(constant))?;
         }
         self.reject_constant_cycles(program)
     }

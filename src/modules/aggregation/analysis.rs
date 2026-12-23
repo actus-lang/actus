@@ -3,9 +3,10 @@ use std::path::PathBuf;
 
 use crate::ast::{ExternalVerbDecl, ForeignAbi, Program, TopLevelDecl};
 use crate::semantic::{
-    SemanticModel, analyze, analyze_resolved, filter_program_for_target_checked,
-    validate_bounded_recursion, validate_stack_limit_dynamic_dispatch,
-    validate_stack_limit_native_claims, validate_stack_limit_recursion,
+    Analysis, SemanticModel, analyze, analyze_program, analyze_resolved,
+    filter_program_for_target_checked, validate_bounded_recursion,
+    validate_stack_limit_dynamic_dispatch, validate_stack_limit_native_claims,
+    validate_stack_limit_recursion,
 };
 
 use super::super::resolver::ModuleResolver;
@@ -19,6 +20,16 @@ pub fn analyze_module(
 ) -> Result<SemanticModel, ModuleError> {
     let unit = load_module_unit(resolver, module_path)?;
     analyze_module_unit(&unit)
+}
+
+/// [`analyze_module`], returning the program that was judged and the records
+/// of its nodes together with the model (REQ-CG-0053).
+pub fn analyze_module_program(
+    resolver: &ModuleResolver,
+    module_path: &str,
+) -> Result<Analysis, ModuleError> {
+    let unit = load_module_unit(resolver, module_path)?;
+    analyze_program(unit.implementation()).map_err(|error| ModuleError::Semantic(Box::new(error)))
 }
 
 pub fn analyze_module_unit(unit: &ModuleUnit) -> Result<SemanticModel, ModuleError> {
@@ -68,12 +79,20 @@ pub fn analyze_with_imports(
     program: &Program,
     resolver: &ModuleResolver,
 ) -> Result<SemanticModel, ModuleError> {
+    analyze_program_with_imports(program, resolver).map(Analysis::into_model)
+}
+
+/// [`analyze_with_imports`], returning the program that was judged, which
+/// holds what it imports, and the records of its nodes together with the
+/// model (REQ-CG-0053).
+pub fn analyze_program_with_imports(
+    program: &Program,
+    resolver: &ModuleResolver,
+) -> Result<Analysis, ModuleError> {
     let plan = build_compilation_plan(program, resolver)?;
     analyze_imported_units(&plan, resolver, &HashMap::new())?;
     let expanded = plan.caller().clone();
-    analyze_resolved(&expanded)
-        .map(|analysis| analysis.model)
-        .map_err(|error| ModuleError::Semantic(Box::new(error)))
+    analyze_resolved(&expanded).map_err(|error| ModuleError::Semantic(Box::new(error)))
 }
 
 pub fn analyze_with_imports_for_target(

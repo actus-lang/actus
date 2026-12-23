@@ -60,17 +60,19 @@ impl Analyzer {
 
     /// REQ-TYPE-0023: resolving a name is a mention of the binding, which counts as its use.
     pub(super) fn binding(&self, name: &str, span: SourceSpan) -> Result<usize, SemanticError> {
-        let index = self
-            .scopes
-            .iter()
-            .rev()
-            .find_map(|scope| scope.bindings.get(name).copied())
-            .ok_or_else(|| SemanticError {
-                kind: SemanticErrorKind::UndeclaredIdentifier { name: name.to_owned() },
-                span,
-            })?;
+        let index = self.declared_binding(name).ok_or_else(|| SemanticError {
+            kind: SemanticErrorKind::UndeclaredIdentifier { name: name.to_owned() },
+            span,
+        })?;
         self.used_bindings.borrow_mut().insert(index);
         Ok(index)
+    }
+
+    /// The binding that `name` names in the scopes that are open. Asking is
+    /// no use of the binding: [`Analyzer::binding`] is the read that counts
+    /// as one.
+    pub(super) fn declared_binding(&self, name: &str) -> Option<usize> {
+        self.scopes.iter().rev().find_map(|scope| scope.bindings.get(name).copied())
     }
 
     pub(super) fn enter_scope(&mut self, span: SourceSpan) {
