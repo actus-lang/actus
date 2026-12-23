@@ -128,6 +128,7 @@ fn generated_encoder(
         metadata: Vec::new(),
         name: format!("{}_encode", contract.name.to_ascii_lowercase()),
         generic_parameters: Vec::new(),
+        instance: None,
         params: vec![
             parameter(Role::Abs, "value", pack_type, span),
             parameter(Role::Ins, "output", output_type, span),
@@ -166,6 +167,7 @@ fn generated_decoder(
         metadata: Vec::new(),
         name: format!("{}_decode", contract.name.to_ascii_lowercase()),
         generic_parameters: Vec::new(),
+        instance: None,
         params: vec![
             parameter(Role::Abs, "input", type_name("Buffer", span), span),
             parameter(Role::Abs, "expected_version", type_name("u16", span), span),

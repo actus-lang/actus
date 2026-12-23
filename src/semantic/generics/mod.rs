@@ -5,6 +5,7 @@ mod parameters;
 mod scalar_views;
 pub(super) mod substitution;
 mod types;
+pub(super) mod written_verbs;
 
 use crate::semantic::{analyzer, model, packs};
 

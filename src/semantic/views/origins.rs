@@ -9,8 +9,7 @@
 use std::collections::BTreeSet;
 
 use crate::ast::{
-    Argument, EnumPayload, Expr, Param, ReturnAccess, Role, StructFieldInit, StructFieldRole,
-    TypeName,
+    Argument, Expr, Param, ReturnAccess, Role, StructFieldInit, StructFieldRole, TypeName,
 };
 use crate::lexer::SourceSpan;
 
@@ -19,6 +18,7 @@ use super::returned::is_view_source;
 use crate::semantic::TypeSubstitution;
 use crate::semantic::analyzer::Analyzer;
 use crate::semantic::calls::VerbSignature;
+use crate::semantic::enums::payload_slots;
 
 /// A participant that a view observes.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -358,7 +358,7 @@ impl Analyzer {
             .enumerate()
             .map(|(position, argument)| {
                 let value = &argument.expression;
-                match self.payload_is_view(enum_type, variant, position, argument) {
+                match self.payload_is_view(enum_type, variant, (position, arguments)) {
                     true => self.views_through(value),
                     false => self.views_in(value),
                 }
@@ -366,12 +366,15 @@ impl Analyzer {
             .collect()
     }
 
+    /// Whether the payload slot that the argument at `position` of `arguments` stands for
+    /// ([`payload_slots::slots_stood_for`]) is a view, in the value of `enum_type` that the
+    /// constructor of `variant` makes.
+    /// REQ-TYPE-0057, REQ-VIEW-0018
     pub(in crate::semantic) fn payload_is_view(
         &self,
         enum_type: &TypeName,
         variant: &str,
-        position: usize,
-        argument: &Argument,
+        (position, arguments): (usize, &[Argument]),
     ) -> bool {
         let unknown = || -> ! {
             panic!(
@@ -381,24 +384,24 @@ impl Analyzer {
         };
         let Some(definition) = self.enum_types.get(&enum_type.name) else { unknown() };
         let declared = definition.variants.iter().find(|found| found.name == variant);
-        let slot = match declared.map(|found| &found.payload) {
-            Some(EnumPayload::Tuple(types)) => types.get(position),
-            Some(EnumPayload::Struct(fields)) => {
-                let named = fields.iter().find(|field| argument.name.as_ref() == Some(&field.name));
-                named.map(|field| &field.ty)
-            }
-            Some(EnumPayload::Unit) | None => None,
-        };
-        let Some(slot) = slot else { unknown() };
-        let parameters = &definition.generic_parameters;
+        let Some(declared) = declared else { unknown() };
         let substitution = TypeSubstitution::for_type(
             &enum_type.name,
-            parameters,
+            &definition.generic_parameters,
             &enum_type.arguments,
             enum_type.span,
         );
         let Ok(given) = substitution else { unknown() };
-        given.apply(slot).reference_role.is_some()
+        let slots = payload_slots::declared_slots(&declared.payload);
+        let slots = slots.into_iter().map(|(name, slot)| (name, given.apply(slot)));
+        let slots = slots.collect::<Vec<_>>();
+        let holds = slots.iter().map(|(name, slot)| (name.as_str(), !slot.holds_nothing()));
+        let holds = holds.collect::<Vec<_>>();
+        let names = payload_slots::argument_names(arguments);
+        let by_names = |_| payload_slots::slots_stood_for(names.iter().copied(), &holds);
+        let stood_for = self.judged_slots(&names, &holds).unwrap_or_else(by_names);
+        let Some(slot) = stood_for.get(position).copied().flatten() else { unknown() };
+        slots[slot].1.reference_role.is_some()
     }
 
     /// Whether `value` is a view by its type, as the payload of an `Option[abs T]` is.
@@ -419,7 +422,7 @@ impl Analyzer {
 
     /// The signature that the call at `span`, which was analysed, took: of a verb, a role method,
     /// a C function or the instance of a generic verb. `None` for an action of the language.
-    pub(super) fn call_signature(&self, span: SourceSpan) -> Option<&VerbSignature> {
+    pub(in crate::semantic) fn call_signature(&self, span: SourceSpan) -> Option<&VerbSignature> {
         self.call_signatures.get(&self.expression_cache_key(span))
     }
 }

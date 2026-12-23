@@ -1,4 +1,6 @@
-use crate::ast::{Block, Expr, ForBinding, Param, ReturnType, Stmt};
+use crate::ast::{
+    Block, Expr, ForBinding, NamedPattern, Param, Pattern, ReturnType, Stmt, VariantPayload,
+};
 use crate::semantic::TypeSubstitution;
 
 use super::type_names::canonical_type_name;
@@ -359,14 +361,22 @@ fn split_type_arguments(arguments: &str) -> Vec<&str> {
     result
 }
 
+/// REQ-CG-0057: each argument of a constructor of an instance names the payload slot that it
+/// stands for in the verb as it is written, so the instance is paired as its verb is, whatever
+/// it gives the type parameters.
 fn specialize_constructor(expression: &Expr, substitution: &TypeSubstitution) -> Expr {
     let Expr::Constructor { enum_type, variant, arguments, span, id, .. } = expression else {
         unreachable!()
     };
+    let mut arguments = specialize_arguments(arguments, substitution);
+    let slots = substitution.written_slots(*id).filter(|slots| slots.len() == arguments.len());
+    for (argument, slot) in arguments.iter_mut().zip(slots.into_iter().flatten()) {
+        argument.name = Some(slot.clone());
+    }
     Expr::Constructor {
         enum_type: substitution.apply(enum_type),
         variant: variant.clone(),
-        arguments: specialize_arguments(arguments, substitution),
+        arguments,
         span: *span,
         id: *id,
     }
@@ -419,12 +429,34 @@ fn specialize_case(expression: &Expr, substitution: &TypeSubstitution) -> Expr {
                     .as_ref()
                     .map(|guard| Box::new(specialize_expression(guard, substitution))),
                 body: specialize_case_body(&branch.body, substitution),
+                pattern: specialize_pattern(&branch.pattern, substitution),
                 ..branch.clone()
             })
             .collect(),
         span: *span,
         id: *id,
     }
+}
+
+/// REQ-CG-0057: each sub-pattern of a pattern of an instance names the payload slot that it
+/// stands for in the verb as it is written: a sub-pattern without a name gets the name of its
+/// slot, which for a positional slot is its place.
+fn specialize_pattern(pattern: &Pattern, substitution: &TypeSubstitution) -> Pattern {
+    let Pattern::Variant { payload: VariantPayload::Positional(bindings), id, .. } = pattern else {
+        return pattern.clone();
+    };
+    let slots = substitution.written_slots(*id).filter(|slots| slots.len() == bindings.len());
+    let Some(slots) = slots else { return pattern.clone() };
+    let name = |(binding, slot): (&crate::ast::PatternBinding, &String)| NamedPattern {
+        name: slot.clone(),
+        binding: binding.clone(),
+        span: binding.span,
+    };
+    let mut specialized = pattern.clone();
+    if let Pattern::Variant { payload, .. } = &mut specialized {
+        *payload = VariantPayload::Named(bindings.iter().zip(slots).map(name).collect());
+    }
+    specialized
 }
 
 fn specialize_case_body(

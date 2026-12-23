@@ -694,3 +694,33 @@ verb run() -> Result[Int, BoxedError] {
 "#;
     assert_page_runs("observed", source, "10 -1 12 -1 14 -1 1 -1 8 -1 10 -1 10 -1 14 -1");
 }
+
+/// A struct in a box holds an enum that stores no payload, a `Result[Void, Void]` among them,
+/// as its discriminant: the field is observed, written again and observed in place.
+///
+/// REQ-CG-0056
+#[test]
+fn a_box_holds_an_enum_that_stores_no_payload() {
+    let main = r#"import { open std::boxed, };
+enum Flag { On(Void), Off, }
+struct Holder { outcome: Result[Void, Void], flag: Flag, bytes: Array[u8, 70000], }
+meta effect("allocation")
+verb run() -> Result[Int, BoxedError] {
+    erg holder = box(value: dat Holder {
+        outcome: Result[Void, Void].Ok(),
+        flag: Flag.On(),
+        bytes: Array[u8, 70000](),
+    })?;
+    erg first: Int = case abs holder.outcome { Result.Ok() => 10, Result.Err() => 20, };
+    holder.outcome = Result[Void, Void].Err();
+    erg second: Int = case abs holder.outcome { Result.Ok() => 100, Result.Err() => 200, };
+    erg third: Int = case abs holder.flag { Flag.On() => 1000, Flag.Off => 2000, };
+    holder.flag = Flag.Off;
+    erg fourth: Int = case abs holder.flag { Flag.On() => 10000, Flag.Off => 20000, };
+    println(int: first + second + third + fourth);
+    return Ok(0);
+}
+"#;
+    let main = format!("{main}{MAIN}");
+    assert_project_runs("void-payload", &[("src/main.act", &main)], "21210");
+}

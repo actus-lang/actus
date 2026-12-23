@@ -64,8 +64,8 @@ impl DeclarationIdentity {
     /// The name that a program gave to what the identity names: the name of a declaration or
     /// of a type parameter. `None` for a type of the language, a constant and a name that no
     /// declaration has.
-    /// REQ-TYPE-0053: a message asks here whether a declared type or a type parameter has the
-    /// name of a type of the language, and names it by its identity when it does.
+    /// REQ-TYPE-0053: a message asks here whether a declared type has the name of a type of the
+    /// language, and names it by its identity when it does.
     pub(crate) fn declared_name(&self) -> Option<&str> {
         match self {
             Self::Declaration(path) => Some(path.name()),
@@ -91,6 +91,17 @@ impl TypeName {
     pub fn is_language_type(&self, name: &str) -> bool {
         let package = self.resolved_identity().and_then(DeclarationIdentity::declared_package);
         self.name == name && package.is_none()
+    }
+
+    /// Whether the type is `Void`, the type of the language that holds nothing: a place of this
+    /// type holds no participant, so no argument is written for a payload slot of it and no
+    /// sub-pattern stands for one. What the name names decides, never its spelling: a type or
+    /// a type parameter that a program declares is not the type of the language, whatever its
+    /// name is.
+    /// REQ-CG-0033, REQ-TYPE-0057, REQ-TYPE-0058
+    pub fn holds_nothing(&self) -> bool {
+        let declared = self.resolved_identity().and_then(DeclarationIdentity::declared_name);
+        self.name == "Void" && declared.is_none()
     }
 
     /// The generic enum of the language that the type applies.

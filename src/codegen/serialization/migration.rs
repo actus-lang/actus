@@ -57,6 +57,7 @@ fn generated_migration(contract: &SerializeDecl, capacity: u64, span: SourceSpan
         metadata: Vec::new(),
         name: format!("{}_migrate", contract.name.to_ascii_lowercase()),
         generic_parameters: Vec::new(),
+        instance: None,
         params: vec![
             parameter(Role::Abs, "input", type_name("Buffer", span), span),
             parameter(Role::Abs, "from_version", type_name("u16", span), span),

@@ -196,6 +196,7 @@ fn verb_with_signature() -> VerbDecl {
         metadata: Vec::new(),
         name: "process".to_owned(),
         generic_parameters: Vec::new(),
+        instance: None,
         params: vec![
             Param {
                 role: Role::Abs,

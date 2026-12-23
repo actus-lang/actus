@@ -175,7 +175,8 @@ Rejected before and after, with another diagnostic:
   that returns a value (`E1025`, GitHub issue #223).
 - "No result" and `Void` in the match of a role contract and in the `Drop`
   contract (`E1059`), `meta must_use`, the Returns section of documentation,
-  and `Result[Void, E].Ok(g())` (`E1043`).
+  and `Result[Void, E].Ok(g())` (`E1043`). ADR-0154 decides the last one: a
+  payload slot of the type `Void` takes no argument, and `Ok(g())` is `E1141`.
 - An instance of a generic verb whose result is a type parameter that a call
   gives `Void`: the check passes and the build stops with an internal error,
   as before.

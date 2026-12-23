@@ -5,7 +5,7 @@ use super::super::{
     BackendAggregateField, BackendContractError, BackendEnumLayout, BackendExpressionProvider,
     BackendInstruction, BackendValueId, BackendValueType,
 };
-use super::constructors::lower_payload;
+use super::constructors::{lower_only_slot, lower_payload};
 use super::errors::unsupported;
 use super::expression::SharedExpressionProvider;
 
@@ -33,19 +33,10 @@ pub(super) fn lower_named_enum_constructor(
     let payload_type = payload
         .map(|value| stored_payload_type(provider, type_name, variant, value, span))
         .transpose()?;
-    let result = provider.allocate();
     if layout.payload.is_none() {
-        let value_type = BackendValueType::Integer { signed: false, width: 32 };
-        provider.remember_value(result, value_type);
-        provider.remember_nominal_type(result, type_name.clone());
-        instructions.push(BackendInstruction::Constant {
-            result,
-            ty: value_type,
-            value: u64::from(discriminant),
-            span,
-        });
-        return Ok(result);
+        return Ok(construct_tag_alone(provider, type_name, discriminant, span, instructions));
     }
+    let result = provider.allocate();
     provider.remember_value(result, BackendValueType::Enum { layout });
     provider.remember_nominal_type(result, type_name.clone());
     if let Some(payload_type) = payload_type {
@@ -61,6 +52,30 @@ pub(super) fn lower_named_enum_constructor(
     });
     provider.release_stored_payload(payload, payload_type, span, instructions);
     Ok(result)
+}
+
+/// The value of a variant of an enum type none of whose variants stores a payload: such a type
+/// is its tag, one word, in every place that holds it (a result, a field, a parameter, a local).
+/// REQ-CG-0056: the built-in `Result` whose two payloads have the type `Void` is such a type, as
+/// an enum of a program whose slots all have the type `Void` is.
+pub(super) fn construct_tag_alone(
+    provider: &mut SharedExpressionProvider<'_>,
+    type_name: &TypeName,
+    discriminant: u32,
+    span: SourceSpan,
+    instructions: &mut Vec<BackendInstruction>,
+) -> BackendValueId {
+    let result = provider.allocate();
+    let value_type = BackendValueType::Integer { signed: false, width: 32 };
+    provider.remember_value(result, value_type);
+    provider.remember_nominal_type(result, type_name.clone());
+    instructions.push(BackendInstruction::Constant {
+        result,
+        ty: value_type,
+        value: u64::from(discriminant),
+        span,
+    });
+    result
 }
 
 /// REQ-VIEW-0018: the payload type of a variant whose single payload is an
@@ -96,6 +111,12 @@ fn stored_payload_type(
         .ok_or_else(|| unsupported(span, "named enum payload type is unavailable"))
 }
 
+/// The payload of a constructor of `variant`, made from its arguments.
+/// REQ-CG-0056, REQ-TYPE-0057: a payload slot of the type `Void` holds nothing, so it takes no
+/// argument and has no bytes; a variant whose slots are all of that type has no payload.
+/// REQ-CG-0057: each argument gives its value to the slot it stands for
+/// ([`crate::semantic::slots_stood_for`]). An argument that the instance of a generic verb
+/// keeps for a slot of the type `Void` is evaluated where it stands, and nothing of it is stored.
 fn lower_named_enum_payload(
     provider: &mut SharedExpressionProvider<'_>,
     type_name: &TypeName,
@@ -115,38 +136,50 @@ fn lower_named_enum_payload(
     let Some(fields) = provider.enum_variant_payload_fields(type_name, variant) else {
         return Err(unsupported(span, "named enum payload fields are unavailable"));
     };
-    if fields.len() <= 1 {
-        let [argument] = arguments else {
-            return Err(unsupported(span, "named enum constructors require exactly one payload"));
-        };
-        let declared = fields.first().map(|field| &field.ty);
-        let value = lower_payload(provider, &argument.expression, declared, instructions)?;
-        return Ok(Some(value));
+    if let [field] = fields.as_slice() {
+        let slot = (field.name.as_str(), &field.ty);
+        return lower_only_slot(provider, slot, arguments, span, instructions);
+    }
+    let slots = fields.iter().map(|field| (field.name.as_str(), !field.ty.holds_nothing()));
+    let names = crate::semantic::argument_names(arguments);
+    let stood_for = crate::semantic::slots_stood_for(names, &slots.collect::<Vec<_>>());
+    let mut lowered_fields = Vec::new();
+    // The values are made in the order in which the arguments are written.
+    for (argument, slot) in arguments.iter().zip(stood_for) {
+        let field = slot
+            .and_then(|place| fields.get(place))
+            .ok_or_else(|| unsupported(span, "named enum payload field is unavailable"))?;
+        if field.ty.holds_nothing() {
+            provider.lower_expression(&argument.expression, instructions)?;
+        } else {
+            let part = lower_payload_field(provider, field, argument, span, instructions)?;
+            lowered_fields.push(part);
+        }
+    }
+    if lowered_fields.is_empty() {
+        return Ok(None);
     }
     let payload_layout = layout
         .payload
         .ok_or_else(|| unsupported(span, "named enum payload has no neutral layout"))?;
-    let mut lowered_fields = Vec::new();
-    // The values are made in the order in which the arguments are written.
-    for (index, argument) in arguments.iter().enumerate() {
-        let field = fields
-            .iter()
-            .find(|field| argument.fills_payload(index, &field.name))
-            .ok_or_else(|| unsupported(span, "named enum payload field is unavailable"))?;
-        let declared = Some(&field.ty);
-        let value = lower_payload(provider, &argument.expression, declared, instructions)?;
-        let (ty, value_type) = provider
-            .payload_slot_types(&field.ty)
-            .ok_or_else(|| unsupported(span, "named enum payload field type is unavailable"))?;
-        let value = provider.coerce_value_to_type(value, Some(value_type), span, instructions)?;
-        lowered_fields.push(BackendAggregateField {
-            offset: field.offset,
-            layout: field.layout,
-            value,
-            ty,
-        });
-    }
     Ok(Some(construct_named_payload(provider, payload_layout, lowered_fields, span, instructions)))
+}
+
+/// The value that `argument` gives the payload slot `field`, at the type of the slot.
+fn lower_payload_field(
+    provider: &mut SharedExpressionProvider<'_>,
+    field: &crate::codegen::BackendEnumPayloadField,
+    argument: &crate::ast::Argument,
+    span: SourceSpan,
+    instructions: &mut Vec<BackendInstruction>,
+) -> Result<BackendAggregateField, BackendContractError> {
+    let declared = Some(&field.ty);
+    let value = lower_payload(provider, &argument.expression, declared, instructions)?;
+    let (ty, value_type) = provider
+        .payload_slot_types(&field.ty)
+        .ok_or_else(|| unsupported(span, "named enum payload field type is unavailable"))?;
+    let value = provider.coerce_value_to_type(value, Some(value_type), span, instructions)?;
+    Ok(BackendAggregateField { offset: field.offset, layout: field.layout, value, ty })
 }
 
 /// Builds the payload of a variant with named fields from `fields`, and

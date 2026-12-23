@@ -1,24 +1,12 @@
 use super::*;
 use crate::ast::BinaryOp;
 
-pub(in crate::codegen::shared_lowering) fn lower_unit_call(
-    provider: &mut SharedExpressionProvider<'_>,
-    expression: &Expr,
-    instructions: &mut Vec<BackendInstruction>,
-) -> Result<(), BackendContractError> {
-    calls::lower_unit_call(provider, expression, instructions)
-}
-
 impl SharedExpressionProvider<'_> {
     pub(in crate::codegen::shared_lowering) fn return_type_for(
         &self,
         callee: &str,
     ) -> Option<Option<BackendValueType>> {
         self.return_types.get(callee).copied()
-    }
-
-    pub(in crate::codegen::shared_lowering) fn call_returns_unit(&self, callee: &str) -> bool {
-        self.return_type_for(callee).is_some_and(|return_type| return_type.is_none())
     }
 
     /// Lowers a unary operation. REQ-CG-0048: the negation of an integer literal is lowered as

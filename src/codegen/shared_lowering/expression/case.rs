@@ -20,6 +20,12 @@ pub(super) fn lower_enum_variant_condition_value(
     constructors::lower_enum_variant_condition_value(provider, subject, variant, span, instructions)
 }
 
+/// REQ-CG-0057: each sub-pattern of a pattern receives what the payload slot it stands for
+/// holds ([`crate::semantic::slots_stood_for`]): one that names its slot stands for the slot
+/// of that name, and the ones without a name for the slots that hold something, in the order
+/// of those slots. A pattern has no sub-pattern for a slot of the type `Void`, which has no
+/// bytes to read; the instance of a generic verb names the slot of each sub-pattern its verb
+/// writes.
 pub(super) fn bind_enum_variant_payload(
     provider: &mut SharedExpressionProvider<'_>,
     subject: BackendValueId,
@@ -38,55 +44,61 @@ pub(super) fn bind_enum_variant_payload(
         .nominal_type(subject)
         .and_then(|type_name| provider.enum_variant_payload_fields(type_name, variant))
         .ok_or_else(|| unsupported(span, "enum case payload fields"))?;
-    let bindings = match payload {
-        VariantPayload::Positional(items) => items
-            .iter()
-            .enumerate()
-            .map(|(index, item)| (index.to_string(), item.name.clone()))
-            .collect::<Vec<_>>(),
-        VariantPayload::Named(items) => items
-            .iter()
-            .map(|item| (item.name.clone(), item.binding.name.clone()))
-            .collect::<Vec<_>>(),
-        VariantPayload::Unit => return Ok(()),
-    };
-    if bindings.len() != fields.len() {
+    let slots = fields.iter().map(|field| (field.name.as_str(), !field.ty.holds_nothing()));
+    let written = crate::semantic::sub_patterns(payload);
+    let names = written.iter().map(|item| item.name);
+    let stood_for = crate::semantic::slots_stood_for(names, &slots.collect::<Vec<_>>());
+    if stood_for.contains(&None) {
         return Err(unsupported(span, "enum case payload shape"));
     }
-    for (field_name, binding) in bindings {
+    for (item, field) in written.iter().zip(stood_for.into_iter().flatten()) {
+        let (binding, field) = (item.binding.name.as_str(), &fields[field]);
         if binding == "_" {
             continue;
         }
-        bind_enum_field(
-            provider,
-            subject,
-            layout,
-            &fields,
-            &field_name,
-            &binding,
-            mode,
-            span,
-            instructions,
-        )?;
+        if field.ty.holds_nothing() {
+            bind_nothing(provider, field, binding, span, instructions)?;
+        } else {
+            bind_enum_field(provider, subject, layout, field, binding, mode, span, instructions)?;
+        }
     }
     Ok(())
 }
 
+/// REQ-CG-0057: binds `binding` for the payload slot `field` of the type `Void`, which the
+/// instance of a generic verb keeps where its verb binds a value of a type parameter. The slot
+/// has no bytes, so nothing of the enum value is read: the binding holds a value without bytes.
+fn bind_nothing(
+    provider: &mut SharedExpressionProvider<'_>,
+    field: &super::super::super::BackendEnumPayloadField,
+    binding: &str,
+    span: SourceSpan,
+    instructions: &mut Vec<BackendInstruction>,
+) -> Result<(), BackendContractError> {
+    let layout = field.layout;
+    let result = provider.allocate();
+    provider.remember_value(result, BackendValueType::Aggregate { layout });
+    instructions.push(BackendInstruction::AggregateConstruct {
+        result,
+        layout,
+        fields: Vec::new(),
+        span,
+    });
+    provider.remember_nominal_type(result, field.ty.clone());
+    provider.bind_owner(binding, result, None, span, instructions)
+}
+
+/// Binds `binding` to what the payload slot `field` of the enum value `subject` holds.
 fn bind_enum_field(
     provider: &mut SharedExpressionProvider<'_>,
     subject: BackendValueId,
     layout: super::super::super::BackendEnumLayout,
-    fields: &[super::super::super::BackendEnumPayloadField],
-    field_name: &str,
+    field: &super::super::super::BackendEnumPayloadField,
     binding: &str,
     mode: CaseMode,
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<(), BackendContractError> {
-    let field = fields
-        .iter()
-        .find(|field| field.name == field_name)
-        .ok_or_else(|| unsupported(span, "enum case payload field"))?;
     let (payload_type, value_type) = provider
         .payload_slot_types(&field.ty)
         .ok_or_else(|| unsupported(span, "enum case payload source type"))?;
@@ -163,7 +175,7 @@ fn try_error_payload(
         .ok_or_else(|| unsupported(span, "try Err payload fields"))?;
     let field = match fields.as_slice() {
         [] => return Ok(None),
-        [field] if field.ty.name == "Void" => return Ok(None),
+        [field] if field.ty.holds_nothing() => return Ok(None),
         [field] => field,
         _ => return Err(unsupported(span, "try Err payload shape")),
     };

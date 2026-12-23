@@ -259,7 +259,7 @@ impl ProgramLayouts<'_> {
         let payload = type_name
             .arguments
             .iter()
-            .filter(|argument| argument.name != "Void")
+            .filter(|argument| !argument.holds_nothing())
             .filter_map(|argument| self.payload_storage_layout(argument, visiting))
             .max_by_key(|layout| (layout.size, layout.alignment));
         let payload_offset = match payload.as_ref() {

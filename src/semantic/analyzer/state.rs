@@ -161,6 +161,15 @@ pub(crate) struct Analyzer {
     pub(crate) known_held_types: BTreeSet<(Option<String>, crate::ast::TypeName)>,
     pub(crate) current_generic_owner: Option<String>,
     pub(crate) current_generic_owner_verb: Option<crate::ast::DeclarationId>,
+    /// REQ-CG-0057: whether the verb that is judged is an instance of a generic verb that gives
+    /// `Void` to a type parameter. It keeps what its verb writes for a participant of that
+    /// type parameter, which holds nothing in the instance.
+    pub(crate) instance_gives_void: bool,
+    /// REQ-CG-0054, REQ-CG-0057: what the generic verb that is judged writes, for its
+    /// instances; `None` while the analysis judges an owner without type parameters.
+    pub(crate) written_verb: Option<crate::semantic::WrittenVerb>,
+    /// What the generic verbs of the program write, verb by verb in the order they are judged.
+    pub(crate) written_verbs: Vec<crate::semantic::WrittenVerb>,
     pub(crate) current_expression_scope: usize,
     pub(crate) next_expression_scope: usize,
     pub(crate) expected_expression_type: Option<crate::ast::TypeName>,

@@ -137,7 +137,7 @@ impl<'program> ProgramLayouts<'program> {
         type_name: &TypeName,
         visiting: &mut Vec<String>,
     ) -> Option<BackendLayout> {
-        for argument in type_name.arguments.iter().filter(|argument| argument.name != "Void") {
+        for argument in type_name.arguments.iter().filter(|argument| !argument.holds_nothing()) {
             self.payload_storage_layout(argument, visiting)?;
         }
         self.result_layout(type_name, visiting).map(|layout| layout.layout)

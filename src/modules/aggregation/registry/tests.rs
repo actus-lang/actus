@@ -283,6 +283,7 @@ fn annotates_type_constructor_callee_arguments() {
             metadata: Vec::new(),
             name: "main".to_owned(),
             generic_parameters: Vec::new(),
+            instance: None,
             params: Vec::new(),
             return_type: None,
             body: crate::ast::Block { statements: vec![statement], span, id: node_ids.fresh() },

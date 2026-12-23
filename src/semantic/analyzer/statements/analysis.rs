@@ -462,9 +462,17 @@ impl Analyzer {
     }
 
     /// REQ-CG-0055: a literal that is a statement is received by no place and is recorded as an `Int`.
+    /// REQ-OWN-0118, REQ-DIAG-0033: a statement that ends an arm as the value of that arm is
+    /// handed on by the conditional when its value is taken: a place of the type `Void` is
+    /// nothing to hand on (E1141), in an arm of an `if` as in an arm of a `case`.
     fn visit_expr_statement(&mut self, expression: &Expr) -> Result<(), SemanticError> {
         let previous = self.discarded_expression;
         let previous_consumed = self.expression_value_consumed;
+        let span = expression.span();
+        // A call and a conditional report what they are themselves.
+        let place = !matches!(expression, Expr::Call { .. } | Expr::If { .. } | Expr::Case { .. });
+        let ends_arm = self.value_tail_spans.contains(&(span.start, span.end));
+        let handed_on = place && !self.conditional_value_dropped && ends_arm;
         // The tail of an arm whose value is used is that value, for a verb marked
         // `meta must_use` as for a `Result`; a `case` or an `if` tail checks its own arms.
         self.discarded_expression = !self.is_value_tail_call(expression);
@@ -474,6 +482,9 @@ impl Analyzer {
         self.discarded_expression = previous;
         self.expression_value_consumed = previous_consumed;
         result?;
+        if handed_on {
+            self.reject_void_place_read(expression, false)?;
+        }
         self.reject_discarded_unhandled(expression)?;
         // A bare literal statement, such as the tail of an `if` branch, is an `Int`.
         self.validate_default_integer_literal(expression)?;

@@ -9,6 +9,7 @@ Program {
                 metadata: [],
                 name: "transfer",
                 generic_parameters: [],
+                instance: None,
                 params: [
                     Param {
                         role: Erg,

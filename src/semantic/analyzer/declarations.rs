@@ -126,12 +126,16 @@ impl Analyzer {
             let parameters = verb.generic_parameters.clone();
             self.current_generic_owner = (!parameters.is_empty()).then(|| verb.name.clone());
             self.current_generic_owner_verb = verb.identity.filter(|_| !parameters.is_empty());
+            self.instance_gives_void = verb.gives_void();
+            self.open_written_verb(verb);
             let result = self.judge_owner(&owner, |analyzer| {
                 analyzer
                     .with_generic_scope(&parameters, |analyzer| analyzer.analyze_verb_body(verb))
             });
             self.current_generic_owner = None;
             self.current_generic_owner_verb = None;
+            self.instance_gives_void = false;
+            self.close_written_verb();
             result?;
         }
         for owner in program.owners() {

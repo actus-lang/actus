@@ -143,9 +143,27 @@ fn still_accepts_value_calls_in_every_position() {
     );
 }
 
+/// A payload of the type `Void` holds nothing, and a call of a verb without a result hands nothing
+/// over, so the call is no argument for it.
+/// REQ-TYPE-0057, REQ-OWN-0106
 #[test]
-fn accepts_a_void_call_as_the_unit_payload_of_a_result() {
-    accepts("verb main() -> Result[Void, String] { return Result[Void, String].Ok(explicit()); }");
+fn rejects_a_void_call_written_for_a_payload_of_the_type_void() {
+    rejects(
+        "verb main() -> Result[Void, String] { return Result[Void, String].Ok(explicit()); }",
+        "explicit",
+        "explicit()",
+    );
+    rejects(
+        "verb main() -> Result[Void, String] { return Result[Void, String].Ok(greet()); }",
+        "greet",
+        "greet()",
+    );
+    rejects(
+        "verb main() -> Result[Void, String] { return Ok(explicit()); }",
+        "explicit",
+        "explicit()",
+    );
+    accepts("verb main() -> Result[Void, String] { return Result[Void, String].Ok(); }");
 }
 
 #[test]

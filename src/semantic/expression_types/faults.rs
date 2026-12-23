@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 
 use crate::ast::{
     Block, CaseBody, DeclarationId, DeclarationIdentity, Expr, HeldType, Holding, IfBranch, Node,
-    NodeId, Owner, OwnerBody, Place, Program, Stmt, TypeId, UnaryOp,
+    NodeId, Owner, OwnerBody, Place, Program, Stmt, TypeId, UnaryOp, VerbDecl,
 };
 
 use super::table::{BodyTypes, NodeYield, ProgramTypes};
@@ -46,7 +46,9 @@ pub enum TypeFaultKind {
     /// It keeps `recorded`; `offered` was refused.
     Contradicts { recorded: NodeYield, offered: NodeYield },
     /// REQ-CG-0054: the node stands where an action takes its value, and it
-    /// hands over nothing (REQ-CG-0051).
+    /// hands over nothing (REQ-CG-0051). REQ-CG-0057: no fault in the instance
+    /// of a generic verb at a node where the verb, as it is written, hands
+    /// over a value of a type parameter that the instance gives `Void`.
     ValueExpected,
     /// REQ-CG-0054: the record is not the one that the form of the node
     /// requires.
@@ -133,7 +135,11 @@ fn owner_faults(owner: &Owner<'_>, kept: Option<&BodyTypes>) -> Vec<TypeFault> {
     }
     let unrecorded = BodyTypes::default();
     let records = kept.unwrap_or(&unrecorded);
-    let mut check = BodyCheck { records, recorded_nodes: BTreeSet::new(), found: vec![] };
+    let instance = match owner.body {
+        OwnerBody::Verb(verb) | OwnerBody::Method { method: verb, .. } => Some(verb),
+        OwnerBody::Constant(_) | OwnerBody::Pack(_) => None,
+    };
+    let mut check = BodyCheck { records, instance, recorded_nodes: BTreeSet::new(), found: vec![] };
     owner.for_each_node(|node| check.node(node));
     let found = check.placement(owner).into_iter().chain(check.found);
     found.map(|(node, kind)| fault(Some(node), kind)).collect()
@@ -293,6 +299,10 @@ fn block_ends(block: &Block, arms: Arms) -> Vec<&Expr> {
 /// The check of the records of one owner while its nodes are met.
 struct BodyCheck<'a> {
     records: &'a BodyTypes,
+    /// The verb or the method that owns the nodes: the instance of a generic verb says at
+    /// which nodes its verb hands over a value of a type parameter that it gives `Void`
+    /// (REQ-CG-0057).
+    instance: Option<&'a VerbDecl>,
     /// The identities of the nodes that have a record by REQ-CG-0050.
     recorded_nodes: BTreeSet<NodeId>,
     /// The faults that the form of a node shows, in the order the nodes are
@@ -303,7 +313,10 @@ struct BodyCheck<'a> {
 impl BodyCheck<'_> {
     /// Meets one node: notes whether it has a record, and checks the record
     /// its form requires. REQ-CG-0054: a node whose value it takes may not
-    /// hand over nothing.
+    /// hand over nothing. REQ-CG-0057: in the instance of a generic verb the
+    /// nodes at which the verb, as it is written, hands over a value of a type
+    /// parameter that the instance gives `Void` hand over nothing, and no
+    /// other node may.
     fn node(&mut self, node: Node<'_>) {
         if has_a_record(node) {
             self.recorded_nodes.insert(node.id());
@@ -323,8 +336,11 @@ impl BodyCheck<'_> {
             | Node::PatternBinding(_) => Vec::new(),
         };
         for operand in operands {
-            if self.records.recorded(operand.id()) == Some(NodeYield::Nothing) {
-                self.found.push((operand.id(), TypeFaultKind::ValueExpected));
+            let node = operand.id();
+            let nothing = self.records.recorded(node) == Some(NodeYield::Nothing);
+            let of_parameter = self.instance.is_some_and(|verb| verb.hands_over_void_at(node));
+            if nothing && !of_parameter {
+                self.found.push((node, TypeFaultKind::ValueExpected));
             }
         }
     }

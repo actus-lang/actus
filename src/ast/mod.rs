@@ -23,7 +23,7 @@ pub use decl::{
     PerformDecl, Program, Repr, ReturnAccess, ReturnType, Role, RoleDecl, RoleMethod,
     SerializeDecl, SerializeSection, StackLimitContract, StructDef, StructField, StructFieldRole,
     TestFault, TopLevelDecl, TypeId, TypeIdentity, TypeName, UninternedType, VerbContract,
-    VerbContractSection, VerbContractSectionKind, VerbDecl, builtin_enum_definitions,
+    VerbContractSection, VerbContractSectionKind, VerbDecl, VerbInstance, builtin_enum_definitions,
 };
 pub(crate) use decl::{
     TypeNameParseMode, copy_source_spans, is_builtin_enum_name, parse_type_name_key,

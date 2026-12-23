@@ -2,9 +2,10 @@ use std::collections::BTreeSet;
 
 use crate::ast::{
     ExternalVerbDecl, GenericParam, PerformDecl, Program, TopLevelDecl, TypeName, VerbDecl,
+    VerbInstance,
 };
 use crate::lexer::SourceSpan;
-use crate::semantic::{GenericInstance, TypeSubstitution};
+use crate::semantic::{GenericInstance, TypeSubstitution, WrittenVerb};
 
 use super::instances::{CallBindings, call_bindings};
 use super::type_names::canonical_type_name;
@@ -14,9 +15,12 @@ use crate::codegen::BackendEmitError;
 /// Materializes the generic verbs of `program` for `instances`, which `expand_generic_instances`
 /// gives. The resulting declarations have no generic parameters and can therefore enter a backend
 /// declaration pipeline that consumes specialized programs.
+/// REQ-CG-0054, REQ-CG-0057: `written` holds what each generic verb of `program` writes, as the
+/// analysis of the written program read it; each instance keeps it.
 pub(crate) fn specialize_program(
     program: &Program,
     instances: &[GenericInstance],
+    written: &[WrittenVerb],
 ) -> Result<Program, BackendEmitError> {
     let calls = call_bindings(instances, None);
     let mut declarations = Vec::with_capacity(program.declarations.len());
@@ -27,7 +31,7 @@ pub(crate) fn specialize_program(
             TopLevelDecl::ExternalVerb(verb)
                 if verb.intrinsic().is_some() && !verb.module_import => {}
             TopLevelDecl::Verb(verb) if !verb.generic_parameters.is_empty() => {
-                for specialized in specialize_verbs(verb, instances)? {
+                for specialized in specialize_verbs(verb, instances, written)? {
                     declarations.push(TopLevelDecl::Verb(specialized));
                 }
             }
@@ -145,27 +149,43 @@ pub(super) fn specialize_external_verb(
 fn specialize_verbs(
     verb: &VerbDecl,
     instances: &[GenericInstance],
+    written: &[WrittenVerb],
 ) -> Result<Vec<VerbDecl>, BackendEmitError> {
+    let written = written.iter().find(|written| written.of_verb(verb.identity, &verb.name));
     let mut specialized = Vec::new();
     let mut names = BTreeSet::new();
     for instance in
         instances.iter().filter(|instance| super::identity::matches_verb(instance, verb))
     {
         if names.insert(specialized_local_name(&verb.name, &instance.arguments)) {
-            specialized.push(specialize_verb(verb, instance, instances)?);
+            specialized.push(specialize_verb(verb, instance, instances, written)?);
         }
     }
     Ok(specialized)
 }
 
+/// The instance of the generic verb `verb` for the type arguments of `instance`.
+/// REQ-CG-0057: `written` holds what the verb writes, as the analysis of the written program
+/// read it. The instance names the payload slots that its constructors and its patterns stand
+/// for there. REQ-CG-0054: it keeps the nodes at which the verb hands over a value of a type
+/// parameter that the instance gives `Void`.
 fn specialize_verb(
     verb: &VerbDecl,
     instance: &GenericInstance,
     instances: &[GenericInstance],
+    written: Option<&WrittenVerb>,
 ) -> Result<VerbDecl, BackendEmitError> {
     let calls = call_bindings(instances, Some(&specialized_generic_name(instance)));
-    let substitution = substitution_of(&verb.name, &verb.generic_parameters, &instance.arguments)?
-        .with_call_bindings(calls);
+    let (parameters, arguments) = (&verb.generic_parameters, &instance.arguments);
+    let slots = written.map(|written| written.slots.clone()).unwrap_or_default();
+    let void_values = written.map(|written| written.void_values(parameters, arguments));
+    let substitution = substitution_of(&verb.name, parameters, arguments)?
+        .with_call_bindings(calls)
+        .with_written_slots(slots);
+    let made = VerbInstance {
+        type_arguments: arguments.clone(),
+        void_values: void_values.unwrap_or_default(),
+    };
     Ok(VerbDecl {
         is_open: verb.is_open,
         doc: verb.doc.clone(),
@@ -173,6 +193,7 @@ fn specialize_verb(
         metadata: verb.metadata.clone(),
         name: specialized_local_name(&verb.name, &instance.arguments),
         generic_parameters: Vec::new(),
+        instance: Some(made),
         params: verb.params.iter().map(|param| specialize_param(param, &substitution)).collect(),
         return_type: verb
             .return_type

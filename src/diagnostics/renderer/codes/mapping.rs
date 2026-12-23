@@ -185,6 +185,7 @@ fn expression_pattern_code(kind: &SemanticErrorKind) -> Option<DiagnosticCode> {
         SemanticErrorKind::InvalidReceiver { .. } => DiagnosticCode::INVALID_RECEIVER,
         SemanticErrorKind::ReceiverTypeMismatch { .. } => DiagnosticCode::TYPE_MISMATCH,
         SemanticErrorKind::UnknownEnumVariant { .. } => DiagnosticCode::UNKNOWN_ENUM_VARIANT,
+        SemanticErrorKind::VoidPlace(_) => DiagnosticCode::VOID_VALUE,
         SemanticErrorKind::EnumVariantArgumentCount { .. } => {
             DiagnosticCode::ENUM_VARIANT_ARGUMENT_COUNT
         }

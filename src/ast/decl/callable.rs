@@ -53,6 +53,10 @@ pub struct VerbDecl {
     pub metadata: Vec<MetaAttribute>,
     pub name: String,
     pub generic_parameters: Vec<GenericParam>,
+    /// REQ-CG-0057: what the instance of a generic verb keeps of the verb it is made from;
+    /// `None` for a verb as a program writes it. The specialization makes an instance, and no
+    /// program can write one.
+    pub instance: Option<VerbInstance>,
     pub params: Vec<Param>,
     pub return_type: Option<ReturnType>,
     pub body: Block,
@@ -61,6 +65,34 @@ pub struct VerbDecl {
     pub span: SourceSpan,
     /// Canonical identity of the verb (ADR-0108), set by plan annotation.
     pub identity: Option<super::DeclarationId>,
+}
+
+/// What the instance of a generic verb keeps of the verb it is made from (REQ-CG-0057).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct VerbInstance {
+    /// The types that the instance gives the type parameters of its verb, in the order of
+    /// those parameters.
+    pub type_arguments: Vec<TypeName>,
+    /// REQ-CG-0054: the nodes at which the verb, as it is written, hands over a value of a
+    /// type parameter that the instance gives `Void`, by their identity (REQ-CG-0048). In the
+    /// instance such a node hands over nothing.
+    pub void_values: std::collections::BTreeSet<crate::ast::NodeId>,
+}
+
+impl VerbDecl {
+    /// REQ-CG-0057: whether the verb is the instance of a generic verb that gives `Void` to a
+    /// type parameter. Such an instance keeps what its verb writes for a participant of that
+    /// type parameter, and the participant holds nothing in it.
+    pub fn gives_void(&self) -> bool {
+        let given = self.instance.iter().flat_map(|instance| &instance.type_arguments);
+        given.into_iter().any(TypeName::holds_nothing)
+    }
+
+    /// REQ-CG-0054: whether the verb is an instance in which `node` hands over nothing where
+    /// its generic verb, as it is written, hands over a value of a type parameter.
+    pub fn hands_over_void_at(&self, node: crate::ast::NodeId) -> bool {
+        self.instance.as_ref().is_some_and(|instance| instance.void_values.contains(&node))
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

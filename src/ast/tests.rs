@@ -296,6 +296,20 @@ mod interned_types {
         TypeName::resolved(identity, spelling, Vec::new(), role, span)
     }
 
+    /// A type or a type parameter that a program names `Void` holds something.
+    /// REQ-CG-0033, REQ-TYPE-0057, REQ-TYPE-0058
+    #[test]
+    fn only_the_type_of_the_language_holds_nothing() {
+        assert!(builtin("Void", Vec::new(), None).holds_nothing());
+        assert!(TypeName::unresolved("Void", Vec::new(), None, at(0)).holds_nothing());
+        assert!(!builtin("Int", Vec::new(), None).holds_nothing());
+        let path = DeclarationPath::decoded("pkg", "store", "Void");
+        let declared = DeclarationIdentity::Declaration(path);
+        assert!(!TypeName::resolved(declared, "Void", Vec::new(), None, at(0)).holds_nothing());
+        let parameter = DeclarationIdentity::generic_parameter("f", "Void");
+        assert!(!TypeName::resolved(parameter, "Void", Vec::new(), None, at(0)).holds_nothing());
+    }
+
     /// REQ-CG-0049
     #[test]
     fn one_type_has_one_identity_whatever_spells_it() {

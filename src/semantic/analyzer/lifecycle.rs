@@ -73,6 +73,7 @@ impl Analyzer {
 
     fn finalize_model(mut self) -> super::super::model::SemanticModel {
         self.model.generic_instances = self.generic_instances.into_instances();
+        self.model.written_verbs = std::mem::take(&mut self.written_verbs);
         self.model.reachable_performances = self.reachable_performances.into_iter().collect();
         self.model.reachable_performances.sort_by(|left, right| {
             (&left.target_type, &left.role_name, &left.method_name).cmp(&(

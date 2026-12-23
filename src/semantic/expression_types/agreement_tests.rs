@@ -56,6 +56,25 @@ fn a_node_that_hands_over_nothing_where_a_value_is_taken_is_reported() {
     }
 }
 
+/// An argument of a constructor is a value that the constructor takes; a slot that holds nothing
+/// has no argument, so no argument hands over nothing.
+/// REQ-CG-0054, REQ-TYPE-0057
+#[test]
+fn an_argument_of_a_constructor_that_hands_over_nothing_is_reported() {
+    let program = program(
+        "enum Held { Full(Int), Empty, } \
+         verb main() -> Int { erg held: Held = Held.Full(8); return 0; }",
+    );
+    let main = owner(&program, "main");
+    let special = |_: Node<'_>| None;
+    assert_eq!(records(&main, special, &[]).faults(&program), no_fault());
+
+    let argument = integer(&main, "8");
+    let types = records(&main, special, &[(argument, Some(Nothing))]);
+    let expected = [fault(&main, argument, TypeFaultKind::ValueExpected)];
+    assert_eq!(types.faults(&program), expected);
+}
+
 const FORMS: &str = "verb main(abs count: Int, abs flag: Bool) -> Bool { \
         abs seen: Int = ref count; \
         erg small: u8 = seen as u8; \

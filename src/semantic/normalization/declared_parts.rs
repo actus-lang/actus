@@ -5,9 +5,11 @@
 use std::collections::BTreeMap;
 
 use crate::ast::{
-    Argument, EnumPayload, Expr, Param, Program, ReturnAccess, ReturnType, Role, StructFieldRole,
-    TopLevelDecl, TypeName, lookup_call_intrinsic, primitive_type,
+    Argument, EnumPayload, Expr, GenericParam, Param, Program, ReturnAccess, ReturnType, Role,
+    StructFieldRole, TopLevelDecl, TypeName, lookup_call_intrinsic, primitive_type,
 };
+use crate::semantic::TypeSubstitution;
+use crate::semantic::enums::payload_slots;
 
 use super::evaluation_steps::PartUse;
 
@@ -28,11 +30,18 @@ struct DeclaredVerb {
     gives: Vec<Gives>,
 }
 
+/// The payload of a variant: the type parameters of its enum, and its slots in declaration
+/// order, each with its name (a field name, or its place), its declared type and what it takes.
+struct DeclaredPayload {
+    parameters: Vec<GenericParam>,
+    slots: Vec<(String, TypeName, PartUse)>,
+}
+
 /// The fields of the structs and packs, the payloads of the enums and the
 /// verbs of a program, by name.
 pub(super) struct DeclaredParts {
     fields: BTreeMap<String, BTreeMap<String, PartUse>>,
-    payloads: BTreeMap<(String, String), Vec<(String, PartUse)>>,
+    payloads: BTreeMap<(String, String), DeclaredPayload>,
     verbs: BTreeMap<String, DeclaredVerb>,
 }
 
@@ -63,7 +72,9 @@ impl DeclaredParts {
             TopLevelDecl::Enum(definition) => {
                 for variant in &definition.variants {
                     let key = (definition.name.clone(), variant.name.clone());
-                    self.payloads.insert(key, payload_parts(&variant.payload));
+                    let parameters = definition.generic_parameters.clone();
+                    let slots = payload_parts(&variant.payload);
+                    self.payloads.insert(key, DeclaredPayload { parameters, slots });
                 }
             }
             TopLevelDecl::Verb(verb) => {
@@ -156,6 +167,9 @@ impl DeclaredParts {
         fields.and_then(|fields| fields.get(field)).cloned().unwrap_or(PartUse::Owned(None))
     }
 
+    /// How the payload slot that each of `arguments` of a constructor fills takes its value.
+    /// REQ-TYPE-0057: a slot of the type `Void` takes no argument, so the arguments fill the
+    /// other slots.
     pub(super) fn payload_uses(
         &self,
         enum_type: &TypeName,
@@ -164,18 +178,26 @@ impl DeclaredParts {
     ) -> Vec<PartUse> {
         let holds_view = enum_type.arguments.iter().any(|part| part.reference_role.is_some());
         let payload = self.payloads.get(&(enum_type.name.clone(), variant.to_owned()));
-        arguments
-            .iter()
-            .enumerate()
-            .map(|(index, argument)| {
-                let part = payload.and_then(|parts| {
-                    parts.iter().find(|(name, _)| argument.fills_payload(index, name))
-                });
-                match part {
-                    Some((_, PartUse::Owned(None))) | None if holds_view => PartUse::Participant,
-                    Some((_, part)) => part.clone(),
-                    None => PartUse::Owned(None),
-                }
+        let slots = payload.map_or(&[][..], |payload| &payload.slots);
+        let parameters = payload.map_or(&[][..], |payload| &payload.parameters);
+        let given = TypeSubstitution::for_type(
+            &enum_type.name,
+            parameters,
+            &enum_type.arguments,
+            enum_type.span,
+        );
+        let holds = |slot: &TypeName| match &given {
+            Ok(given) => !given.apply(slot).holds_nothing(),
+            Err(_) => !slot.holds_nothing(),
+        };
+        let named = slots.iter().map(|(name, slot, _)| (name.as_str(), holds(slot)));
+        let names = payload_slots::argument_names(arguments);
+        payload_slots::slots_stood_for(names, &named.collect::<Vec<_>>())
+            .into_iter()
+            .map(|filled| match filled.map(|place| &slots[place].2) {
+                Some(PartUse::Owned(None)) | None if holds_view => PartUse::Participant,
+                Some(part) => part.clone(),
+                None => PartUse::Owned(None),
             })
             .collect()
     }
@@ -202,18 +224,9 @@ impl DeclaredParts {
     }
 }
 
-fn payload_parts(payload: &EnumPayload) -> Vec<(String, PartUse)> {
-    match payload {
-        EnumPayload::Unit => Vec::new(),
-        EnumPayload::Tuple(types) => types
-            .iter()
-            .enumerate()
-            .map(|(index, ty)| (index.to_string(), part_use(ty, false)))
-            .collect(),
-        EnumPayload::Struct(fields) => {
-            fields.iter().map(|field| (field.name.clone(), part_use(&field.ty, false))).collect()
-        }
-    }
+fn payload_parts(payload: &EnumPayload) -> Vec<(String, TypeName, PartUse)> {
+    let slots = payload_slots::declared_slots(payload);
+    slots.into_iter().map(|(name, ty)| (name, ty.clone(), part_use(ty, false))).collect()
 }
 
 /// How a field or a payload of type `ty` takes its value.

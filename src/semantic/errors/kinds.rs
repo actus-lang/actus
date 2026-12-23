@@ -344,6 +344,8 @@ pub enum SemanticErrorKind {
     VoidValue {
         callee: String,
     },
+    /// Something written for, or read from, a place of the type `Void` (E1141).
+    VoidPlace(super::VoidPlaceFault),
     InvalidArenaCapacity {
         capacity: String,
     },

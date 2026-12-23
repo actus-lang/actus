@@ -39,15 +39,3 @@ impl Expr {
         }
     }
 }
-
-impl Argument {
-    /// Whether the argument, at `index` among those of a variant, is written
-    /// for the payload field `name`. A payload field without a name is named
-    /// by its place.
-    pub fn fills_payload(&self, index: usize, name: &str) -> bool {
-        match &self.name {
-            Some(written) => written == name,
-            None => index.to_string() == name,
-        }
-    }
-}

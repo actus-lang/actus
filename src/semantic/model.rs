@@ -299,6 +299,10 @@ pub struct SemanticModel {
     pub return_unwind_plans: Vec<super::cleanup::UnwindPlan>,
     pub loop_unwind_plans: Vec<super::cleanup::LoopUnwindPlan>,
     pub generic_instances: Vec<GenericInstance>,
+    /// REQ-CG-0054, REQ-CG-0057: what each generic verb writes, for the instances of the verb:
+    /// the payload slots of the variants it constructs and matches, and the nodes that hand
+    /// over a value of a type parameter.
+    pub written_verbs: Vec<super::WrittenVerb>,
     /// The type parameters that generic verbs zero, and what calls give for them (ADR-0147).
     pub zeroed_parameters: super::zeroed_elements::ZeroedParameters,
     pub pack_layouts: Vec<PackLayoutContract>,

@@ -187,7 +187,7 @@ verb main() -> Int {
     erg write_value: u32 = 7u32;
     erg result = volatile_write_u32[Registers, 4](address: ins address, value: erg write_value);
     return case dat result {
-        Result.Ok(_) => 0,
+        Result.Ok() => 0,
         Result.Err(_) => 1,
     };
 }

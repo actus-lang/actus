@@ -91,6 +91,9 @@ impl Analyzer {
         Ok(None)
     }
 
+    /// Analyses a contextual `Ok` or `Err`, built at the `Result` type that its place expects.
+    /// REQ-TYPE-0057, REQ-DIAG-0031: a payload of the type `Void` holds nothing and takes no
+    /// argument; one written for it is rejected (E1141).
     fn visit_result_constructor(
         &mut self,
         constructor: &str,
@@ -109,14 +112,38 @@ impl Analyzer {
                 span,
             });
         };
-        if arguments.len() != 1 || arguments[0].name.is_some() {
-            return Err(SemanticError {
-                kind: SemanticErrorKind::WrongArgumentCount { callee: constructor.to_owned() },
-                span,
-            });
-        }
         let payload_type = &result_type.arguments[usize::from(constructor == "Err")];
-        self.validate_result_payload(constructor, &arguments[0], payload_type)?;
+        let holds = !payload_type.holds_nothing();
+        let names = crate::semantic::enums::payload_slots::argument_names(arguments);
+        let stood_for = self.judged_slots(&names, &[("0", holds)]).unwrap_or_default();
+        match (arguments, stood_for.as_slice()) {
+            ([], []) if !holds => {}
+            ([argument], [Some(_)]) if holds => {
+                self.validate_result_payload(constructor, argument, payload_type)?;
+            }
+            ([argument], [Some(_)]) => {
+                self.visit_expression(&argument.expression)?;
+                // The instance of a generic verb: see `validate_variant_argument`.
+                if self.instance_gives_void {
+                    return Ok(());
+                }
+                return Err(SemanticError {
+                    kind: SemanticErrorKind::VoidPlace(
+                        crate::semantic::VoidPlaceFault::SlotArgument {
+                            constructor: format!("Result.{constructor}"),
+                            slot: "0".to_owned(),
+                        },
+                    ),
+                    span: argument_span(argument),
+                });
+            }
+            _ => {
+                return Err(SemanticError {
+                    kind: SemanticErrorKind::WrongArgumentCount { callee: constructor.to_owned() },
+                    span,
+                });
+            }
+        }
         self.inferred_expression_types.insert(self.expression_cache_key(span), result_type);
         Ok(())
     }

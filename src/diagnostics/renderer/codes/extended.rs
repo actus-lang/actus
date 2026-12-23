@@ -1,5 +1,6 @@
 use crate::semantic::{
     BranchConstruct, HeldBranchMismatch, ReturnFault, RoleMethodError, SemanticErrorKind,
+    VoidPlaceFault,
 };
 
 use super::{
@@ -74,6 +75,7 @@ fn operator_semantic_message(kind: &SemanticErrorKind) -> Option<String> {
         SemanticErrorKind::VoidValue { callee } => format!(
             "`{callee}` returns nothing, so its call has no value to bind or use; call it as a statement on its own"
         ),
+        SemanticErrorKind::VoidPlace(fault) => void_place_message(fault),
         _ => return None,
     };
     Some(message)
@@ -442,4 +444,18 @@ pub(super) fn loop_iteration_message(kind: &SemanticErrorKind) -> Option<String>
          {found} at the end of an iteration, so its state after the loop depends on how many \
          iterations run and is not known from the text; {remedy}"
     ))
+}
+
+/// REQ-DIAG-0031, REQ-DIAG-0032, REQ-DIAG-0033: the messages of `E1141` for a place of the
+/// type `Void`, which holds nothing.
+fn void_place_message(fault: &VoidPlaceFault) -> String {
+    match fault {
+        VoidPlaceFault::SlotArgument { constructor, slot } => format!(
+            "payload `{slot}` of `{constructor}` has the type `Void` and holds nothing, so no argument is written for it; remove this argument"
+        ),
+        VoidPlaceFault::SlotPattern { variant, slot } => format!(
+            "payload `{slot}` of `{variant}` has the type `Void` and holds nothing, so a pattern has nothing to observe, bind or take there; remove this sub-pattern"
+        ),
+        VoidPlaceFault::Read => "this place has the type `Void` and holds nothing, so there is no value here to bind, hand over or use".to_owned(),
+    }
 }

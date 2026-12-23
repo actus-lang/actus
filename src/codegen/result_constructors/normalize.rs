@@ -72,6 +72,7 @@ fn generated_validator(contract: &SerializeDecl) -> VerbDecl {
         metadata: Vec::new(),
         name: format!("{}_validate", contract.name.to_ascii_lowercase()),
         generic_parameters: Vec::new(),
+        instance: None,
         params: vec![
             Param {
                 role: Role::Abs,
@@ -375,11 +376,24 @@ fn normalize_call(
         normalize_arguments((callee, generic_arguments), arguments, context, locals);
         return;
     };
-    if !matches!(callee.as_str(), "Ok" | "Err") || arguments.len() != 1 {
+    if !matches!(callee.as_str(), "Ok" | "Err") || !fills_payload(callee, arguments, result_type) {
         normalize_arguments((callee, generic_arguments), arguments, context, locals);
         return;
     }
     rewrite_result_call(expression, result_type, context, locals);
+}
+
+/// REQ-TYPE-0057: whether `arguments` are what the contextual constructor `callee` of
+/// `result_type` is written with: one argument for its payload, and none for a payload of the
+/// type `Void`, which holds nothing.
+/// REQ-DIAG-0031: a call that writes an argument for a payload of the type `Void` is rewritten
+/// too, so the analysis of the constructor rejects that argument where it stands.
+fn fills_payload(callee: &str, arguments: &[crate::ast::Argument], result_type: &TypeName) -> bool {
+    let payload = result_type.arguments.get(usize::from(callee == "Err"));
+    match payload {
+        Some(payload) if payload.holds_nothing() => arguments.len() <= 1,
+        _ => arguments.len() == 1,
+    }
 }
 
 /// REQ-CG-0048: the constructor is the call in another form, so it keeps the identity of the call.
@@ -391,12 +405,10 @@ fn rewrite_result_call(
 ) {
     let Expr::Call { callee, arguments, span, id, .. } = expression else { return };
     let payload_index = usize::from(callee == "Err");
-    normalize_expression(
-        &mut arguments[0].expression,
-        result_type.arguments.get(payload_index),
-        context,
-        locals,
-    );
+    if let Some(argument) = arguments.first_mut() {
+        let payload = result_type.arguments.get(payload_index);
+        normalize_expression(&mut argument.expression, payload, context, locals);
+    }
     let variant = callee.clone();
     let rewritten_arguments = std::mem::take(arguments);
     *expression = Expr::Constructor {

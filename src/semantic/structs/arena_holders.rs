@@ -71,7 +71,7 @@ impl Analyzer {
         };
         let values = arguments.iter().enumerate().filter(|(position, argument)| {
             !is_arena(&argument.expression)
-                && !self.payload_is_view(enum_type, variant, *position, argument)
+                && !self.payload_is_view(enum_type, variant, (*position, arguments))
         });
         values.flat_map(|(_, argument)| self.held_arena_provenances(&argument.expression)).collect()
     }

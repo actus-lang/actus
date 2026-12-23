@@ -4,18 +4,12 @@ enum TelemetryError {
 }
 
 """
-Return the unit value. It exists so that validation and processing can report success through a
-`Result` with a void payload.
-"""
-verb complete() -> Void {}
-
-"""
 Accept a telemetry frame lent as an immutable `abs` view and report success. The example does not
 inspect the bytes; it shows the signature of a validator that cannot modify or retain its input.
 """
 verb validate_frame(abs frame: Buffer) -> Result[Void, String] {
     """The caller lends the frame as an abs view; validation allocates nothing."""
-    return Result[Void, String].Ok(complete());
+    return Result[Void, String].Ok();
 }
 
 """
@@ -25,7 +19,7 @@ immutable `abs` view that is passed on to `validate_frame`.
 verb process_frame(abs frame: Buffer) -> Result[Void, String] {
     """`?` preserves the Result contract and unwinds the current scope on error."""
     validate_frame(frame: abs frame)?;
-    return Result[Void, String].Ok(complete());
+    return Result[Void, String].Ok();
 }
 
 """
@@ -52,7 +46,7 @@ verb main() -> Int {
     append(ins frame, 222);
     erg result = process_frame(frame: abs frame);
     return case dat result {
-        Result.Ok(_) => 0,
+        Result.Ok() => 0,
         Result.Err(_) => 1,
     };
 }

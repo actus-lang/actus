@@ -101,9 +101,12 @@ fn lower_parts(
         Some(WrittenValue::Variant { variant, arguments, .. }) => {
             if let Some(slots) = variant_slots(provider, place, variant) {
                 write_tag(provider, place, variant, parts, expression_span(value), instructions)?;
-                for (index, argument) in arguments.iter().enumerate() {
-                    let slot = slots.iter().find(|(name, _)| argument.fills_payload(index, name));
-                    let (_, slot) = slot.ok_or_else(|| {
+                // Every slot has storage here, so each takes an argument.
+                let named = slots.iter().map(|(name, _)| (name.as_str(), true)).collect::<Vec<_>>();
+                let names = crate::semantic::argument_names(arguments);
+                let filled = crate::semantic::slots_stood_for(names, &named);
+                for (argument, slot) in arguments.iter().zip(filled) {
+                    let (_, slot) = slot.and_then(|place| slots.get(place)).ok_or_else(|| {
                         unsupported(
                             expression_span(value),
                             "internal compiler error: this argument has no payload field",

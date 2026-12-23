@@ -42,15 +42,16 @@ fn lowers_result_constructor_with_region_payload_layout() {
     ));
 }
 
+/// REQ-CG-0056, REQ-TYPE-0057
 #[test]
 fn lowers_unit_result_constructor_with_shared_payload_layout() {
-    let source = "verb complete() -> Void { } verb main() -> Result[Void, String] { return Result[Void, String].Ok(complete()); }";
+    let source = "verb main() -> Result[Void, String] { return Result[Void, String].Ok(); }";
     let (tokens, errors) = actus::lexer::scan(source);
     assert!(errors.is_empty(), "unit Result fixture should lex: {errors:?}");
     let program = actus::parser::parse(tokens).expect("unit Result fixture should parse");
     let module = lower_scalar_program("actus_root", &program, None)
         .expect("unit Result constructor should lower through the neutral contract");
-    let instructions = module.functions[1]
+    let instructions = module.functions[0]
         .blocks
         .iter()
         .flat_map(|block| block.instructions.iter())
@@ -58,7 +59,6 @@ fn lowers_unit_result_constructor_with_shared_payload_layout() {
     assert!(matches!(
         instructions.as_slice(),
         [
-            BackendInstruction::Call { result: None, .. },
             BackendInstruction::EnumConstruct {
                 discriminant: 0,
                 payload: None,

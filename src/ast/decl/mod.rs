@@ -11,7 +11,7 @@ pub(crate) use builtins::is_builtin_enum_name;
 pub use callable::{
     BoundedContract, Capability, DispatchMode, Effect, ExternalVerbDecl, LimitlessScope,
     MetaAttribute, Param, Repr, StackLimitContract, TestFault, VerbContract, VerbContractSection,
-    VerbContractSectionKind, VerbDecl,
+    VerbContractSectionKind, VerbDecl, VerbInstance,
 };
 pub use data::{
     EnumDef, EnumField, EnumPayload, EnumVariant, LayoutEndianness, PackDecl, PackField,

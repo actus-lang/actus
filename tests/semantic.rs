@@ -232,5 +232,9 @@ mod value_field_moves;
 mod view_lifetimes;
 #[path = "semantic/view_origins.rs"]
 mod view_origins;
+#[path = "semantic/void_patterns.rs"]
+mod void_patterns;
+#[path = "semantic/void_slots.rs"]
+mod void_slots;
 #[path = "semantic/void_values.rs"]
 mod void_values;

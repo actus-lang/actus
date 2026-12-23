@@ -57,6 +57,7 @@ pub use cleanup::{
 };
 use distinct_places::assert_distinct_places;
 pub(crate) use dotted_calls::{dotted_call_reached_analysis, report_dotted_calls};
+pub(crate) use enums::payload_slots::{argument_names, slots_stood_for, sub_patterns};
 pub use errors::{
     ArenaHolderError, ArrayCopyError, BoxedFormError, BranchConstruct, BranchReleaseFault,
     Conditional, ConsoleFormRewrite, ConstantError, DottedCallRewrite, DuplicatePerformance,
@@ -64,7 +65,7 @@ pub use errors::{
     HeldBranchMismatch, IntrinsicDeclarationError, LocalArenaEscape, OversizedValue,
     PackLayoutError, RealtimeError, ReturnFault, RoleMethodError, ScalarViewTypeError,
     SemanticError, SemanticErrorKind, UnhandledCarrier, UnhandledValue, UnusedBinding,
-    ValueFieldMove, ZeroedElementsError, ZeroedPart,
+    ValueFieldMove, VoidPlaceFault, ZeroedElementsError, ZeroedPart,
 };
 pub use expression_types::{
     Agreement, BodyTypes, NodeYield, ProgramTypes, TypeFault, TypeFaultKind,
@@ -76,6 +77,7 @@ pub use facts::{
 };
 pub(crate) use fix_suggestions::{SuggestedFix, SuggestionApplicability, suggest_semantic_fixes};
 pub(crate) use generics::substitution::TypeSubstitution;
+pub use generics::written_verbs::WrittenVerb;
 pub use history::{
     HistoryDisagreement, OwnershipCause, OwnershipEvent, OwnershipEventKind, OwnershipHistory,
     PlaceState, state_at,

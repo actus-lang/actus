@@ -71,19 +71,35 @@ pub(in crate::semantic) fn pattern_type_mismatch(
 
 /// The pattern that matches a variant's declared payload, in source syntax:
 /// `Shape.Dot`, `Shape.Circle(_)` or `Shape.Rect(width: _, height: _)`.
+/// REQ-TYPE-0058: `holds` says of each payload slot whether it holds something; the pattern
+/// writes a sub-pattern for those slots only.
 pub(in crate::semantic) fn declared_payload_shape(
     enum_name: &str,
     variant: &str,
     payload: &EnumPayload,
+    holds: &[bool],
 ) -> String {
-    let arguments = match payload {
+    let slots: Vec<String> = match payload {
         EnumPayload::Unit => return format!("{enum_name}.{variant}"),
         EnumPayload::Tuple(types) => vec!["_".to_owned(); types.len()],
         EnumPayload::Struct(fields) => {
             fields.iter().map(|field| format!("{}: _", field.name)).collect()
         }
     };
-    format!("{enum_name}.{variant}({})", arguments.join(", "))
+    let written = slots.into_iter().zip(holds).filter_map(|(slot, holds)| holds.then_some(slot));
+    format!("{enum_name}.{variant}({})", written.collect::<Vec<_>>().join(", "))
+}
+
+/// REQ-DIAG-0032: the fault of a sub-pattern written at `span` for the payload slot `slot`
+/// of the type `Void` (E1141).
+pub(in crate::semantic) fn void_slot_pattern(
+    (enum_name, variant): (&str, &str),
+    slot: &str,
+    span: SourceSpan,
+) -> SemanticError {
+    let variant = format!("{enum_name}.{variant}");
+    let fault = crate::semantic::VoidPlaceFault::SlotPattern { variant, slot: slot.to_owned() };
+    SemanticError { kind: SemanticErrorKind::VoidPlace(fault), span }
 }
 
 /// The payload shape a pattern wrote, in the syntax of

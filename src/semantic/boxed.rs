@@ -8,8 +8,8 @@
 //! contents, and what a call of `box` releases when no block is left.
 
 use crate::ast::{
-    Argument, BOXED_TYPE_NAME, DeclarationIdentity, EnumPayload, Expr, Role, StructFieldRole,
-    TypeName, WrittenValue,
+    Argument, BOXED_TYPE_NAME, DeclarationIdentity, Expr, Role, StructFieldRole, TypeName,
+    WrittenValue,
 };
 use crate::lexer::SourceSpan;
 
@@ -18,6 +18,7 @@ use super::analyzer::{Analyzer, canonical_type_name};
 use super::calls::VerbSignature;
 use super::calls::shapes::expression_span;
 use super::cleanup::{BoxCall, TemporaryRelease};
+use super::enums::payload_slots;
 use super::errors::{BoxedFormError, SemanticError, SemanticErrorKind};
 use super::generics::{ElementSizes, ResolvedType, arity_error};
 
@@ -225,11 +226,19 @@ impl Analyzer {
             }
             Some(WrittenValue::Variant { variant, arguments, .. }) => {
                 let accepted = "a variant that was accepted gives every payload field its value";
-                for (name, declared) in self.owned_payload(type_name, variant).into_iter().rev() {
-                    let mut written = arguments.iter().enumerate();
-                    let written = written.find(|(index, one)| one.fills_payload(*index, &name));
-                    let value = &written.expect(accepted).1.expression;
-                    self.collect_handed_over(value, &declared, call, owners);
+                let fields = self.payload_fields(type_name, variant);
+                let slots =
+                    fields.iter().map(|(name, slot)| (name.as_str(), !slot.holds_nothing()));
+                let names = payload_slots::argument_names(arguments);
+                let filled = payload_slots::slots_stood_for(names, &slots.collect::<Vec<_>>());
+                for (place, (_, declared)) in fields.iter().enumerate().rev() {
+                    let views = matches!(declared.reference_role, Some(Role::Abs | Role::Ins));
+                    if views || declared.holds_nothing() {
+                        continue;
+                    }
+                    let written = filled.iter().position(|slot| *slot == Some(place));
+                    let value = &arguments[written.expect(accepted)].expression;
+                    self.collect_handed_over(value, declared, call, owners);
                 }
             }
             Some(WrittenValue::Literal(_)) | None => {
@@ -262,24 +271,15 @@ impl Analyzer {
             .collect()
     }
 
-    /// The payload fields of `variant` of the enum `type_name` that own their
-    /// values, in declaration order, with the types they have in it. A field
-    /// without a name is named by its place.
-    fn owned_payload(&self, type_name: &TypeName, variant: &str) -> Vec<(String, TypeName)> {
+    /// The payload fields of `variant` of the enum `type_name`, in declaration order, with the
+    /// types they have in it. A field without a name is named by its place.
+    fn payload_fields(&self, type_name: &TypeName, variant: &str) -> Vec<(String, TypeName)> {
         let declared = self.enum_types.get(&type_name.name).and_then(|definition| {
             let found = definition.variants.iter().find(|found| found.name == variant)?;
             Some((definition, &found.payload))
         });
         let (definition, payload) = declared.expect("a constructor names a variant");
-        let fields: Vec<(String, &TypeName)> = match payload {
-            EnumPayload::Unit => Vec::new(),
-            EnumPayload::Tuple(types) => {
-                types.iter().enumerate().map(|(index, ty)| (index.to_string(), ty)).collect()
-            }
-            EnumPayload::Struct(fields) => {
-                fields.iter().map(|field| (field.name.clone(), &field.ty)).collect()
-            }
-        };
+        let fields = payload_slots::declared_slots(payload);
         let substitution = TypeSubstitution::for_type(
             &definition.name,
             &definition.generic_parameters,
@@ -287,11 +287,7 @@ impl Analyzer {
             type_name.span,
         )
         .expect("a type that was accepted gives every type parameter its argument");
-        fields
-            .into_iter()
-            .map(|(name, ty)| (name, substitution.apply(ty)))
-            .filter(|(_, ty)| !matches!(ty.reference_role, Some(Role::Abs | Role::Ins)))
-            .collect()
+        fields.into_iter().map(|(name, ty)| (name, substitution.apply(ty))).collect()
     }
 }
 

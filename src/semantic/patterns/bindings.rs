@@ -1,5 +1,6 @@
 use super::super::TypeSubstitution;
 use super::super::analyzer::Analyzer;
+use super::super::enums::payload_slots;
 use super::super::errors::{SemanticError, SemanticErrorKind};
 use crate::ast::{EnumPayload, Expr, Pattern, PatternBinding, Role, VariantPayload};
 
@@ -42,56 +43,65 @@ impl Analyzer {
                 span,
             });
         };
-        match (candidate.payload.clone(), payload) {
-            (EnumPayload::Tuple(types), VariantPayload::Positional(bindings)) => {
-                self.bind_tuple_pattern(enum_name, types, bindings, mode, subject)
-            }
-            (EnumPayload::Struct(fields), VariantPayload::Named(patterns)) => {
-                self.bind_named_pattern(enum_name, variant, fields, patterns, mode, subject)
-            }
-            _ => Ok(()),
-        }
-    }
-
-    fn bind_tuple_pattern(
-        &mut self,
-        enum_name: &str,
-        types: Vec<crate::ast::TypeName>,
-        bindings: &[crate::ast::PatternBinding],
-        mode: crate::ast::CaseMode,
-        subject: &Expr,
-    ) -> Result<(), SemanticError> {
-        for (binding, ty) in bindings.iter().zip(types) {
-            let type_name = self.specialize_pattern_type(enum_name, &ty, subject)?;
+        let declared = candidate.payload.clone();
+        for (binding, slot) in self.bound_slots(enum_name, &declared, payload, subject)? {
+            let Some(type_name) = slot else {
+                return Err(SemanticError {
+                    kind: SemanticErrorKind::EnumVariantArgumentName {
+                        enum_name: enum_name.to_owned(),
+                        variant: variant.to_owned(),
+                        name: binding.name.clone(),
+                    },
+                    span: binding.span,
+                });
+            };
             self.bind_pattern_binding(binding, &type_name, mode, subject)?;
         }
         Ok(())
     }
 
-    fn bind_named_pattern(
-        &mut self,
+    /// REQ-TYPE-0058, REQ-CG-0057: the binding of each sub-pattern that `written` writes, with
+    /// the type, in the enum of `subject`, of the payload slot of `declared` that the
+    /// sub-pattern stands for ([`payload_slots::slots_stood_for`]); `None` for one that stands
+    /// for no slot.
+    fn bound_slots<'p>(
+        &self,
         enum_name: &str,
-        variant: &str,
-        fields: Vec<crate::ast::EnumField>,
-        patterns: &[crate::ast::NamedPattern],
-        mode: crate::ast::CaseMode,
+        declared: &EnumPayload,
+        written: &'p VariantPayload,
         subject: &Expr,
-    ) -> Result<(), SemanticError> {
-        for pattern in patterns {
-            let Some(field) = fields.iter().find(|field| field.name == pattern.name) else {
-                return Err(SemanticError {
-                    kind: SemanticErrorKind::EnumVariantArgumentName {
-                        enum_name: enum_name.to_owned(),
-                        variant: variant.to_owned(),
-                        name: pattern.name.clone(),
-                    },
-                    span: pattern.span,
-                });
-            };
-            let type_name = self.specialize_pattern_type(enum_name, &field.ty, subject)?;
-            self.bind_pattern_binding(&pattern.binding, &type_name, mode, subject)?;
+    ) -> Result<Vec<(&'p PatternBinding, Option<crate::ast::TypeName>)>, SemanticError> {
+        let mut slots = Vec::new();
+        for (name, slot) in payload_slots::declared_slots(declared) {
+            slots.push((name, self.specialize_pattern_type(enum_name, slot, subject)?));
         }
-        Ok(())
+        let written = payload_slots::sub_patterns(written);
+        let stood_for = self.matched_slots(&written, &slots);
+        let slot_type = |place: Option<usize>| place.map(|place| slots[place].1.clone());
+        Ok(written
+            .iter()
+            .zip(stood_for)
+            .map(|(item, place)| (item.binding, slot_type(place)))
+            .collect())
+    }
+
+    /// REQ-TYPE-0058: for each payload slot that `payload` declares for a variant of
+    /// `enum_name`, whether it holds something in the enum of `subject`. A slot whose type
+    /// there is `Void` holds nothing, and a pattern writes no sub-pattern for it.
+    pub(super) fn payload_slots_hold(
+        &self,
+        enum_name: &str,
+        payload: &EnumPayload,
+        subject: &Expr,
+    ) -> Result<Vec<bool>, SemanticError> {
+        let slots: Vec<&crate::ast::TypeName> = match payload {
+            EnumPayload::Unit => Vec::new(),
+            EnumPayload::Tuple(types) => types.iter().collect(),
+            EnumPayload::Struct(fields) => fields.iter().map(|field| &field.ty).collect(),
+        };
+        let holds =
+            |slot| Ok(!self.specialize_pattern_type(enum_name, slot, subject)?.holds_nothing());
+        slots.into_iter().map(holds).collect()
     }
 
     /// The type of the binding `name` introduced by `pattern` when it matches
@@ -106,19 +116,8 @@ impl Analyzer {
 
         let candidate =
             self.enum_types.get(enum_name)?.variants.iter().find(|item| item.name == *variant)?;
-        let declared = match (&candidate.payload, payload) {
-            (EnumPayload::Tuple(types), VariantPayload::Positional(bindings)) => bindings
-                .iter()
-                .zip(types)
-                .find_map(|(binding, ty)| (binding.name == name).then_some(ty)),
-            (EnumPayload::Struct(fields), VariantPayload::Named(patterns)) => {
-                patterns.iter().find(|item| item.binding.name == name).and_then(|item| {
-                    fields.iter().find(|field| field.name == item.name).map(|field| &field.ty)
-                })
-            }
-            _ => None,
-        }?;
-        self.specialize_pattern_type(enum_name, declared, subject).ok()
+        let bound = self.bound_slots(enum_name, &candidate.payload, payload, subject).ok()?;
+        bound.into_iter().find(|(binding, _)| binding.name == name).and_then(|(_, slot)| slot)
     }
 
     /// REQ-TYPE-0039: the payload type as the enum of `subject` holds it: the enum's arguments stand for its

@@ -66,6 +66,8 @@ pub(super) struct BuiltUnits {
     pub(super) instances: Vec<crate::semantic::GenericInstance>,
     /// What the calls of each unit mean, in the order of the units.
     decisions: Vec<crate::semantic::ReceiverDecisions>,
+    /// What the generic verbs of each unit write, in the order of the units.
+    written_verbs: Vec<Vec<crate::semantic::WrittenVerb>>,
 }
 
 /// The units of `plan` that are built, each analysed as the program that its module writes.
@@ -82,7 +84,7 @@ pub(super) fn built_units(
         ))
     })?;
     let mut recorded = Vec::new();
-    let mut decisions = Vec::new();
+    let (mut decisions, mut written_verbs) = (Vec::new(), Vec::new());
     let mut combined_program =
         crate::ast::Program { file_metadata: Vec::new(), declarations: Vec::new() };
     for unit in object_plan.units() {
@@ -95,11 +97,12 @@ pub(super) fn built_units(
         let model =
             crate::semantic::analyze_resolved(&expansion_program).map_err(semantic_failure)?.model;
         decisions.push(crate::semantic::ReceiverDecisions::of(&model));
+        written_verbs.push(model.written_verbs);
         recorded.extend(model.generic_instances);
         combined_program.declarations.extend(expansion_program.declarations);
     }
     let instances = crate::codegen::expand_generic_instances(&combined_program, &recorded)?;
-    Ok(BuiltUnits { object_plan, instances, decisions })
+    Ok(BuiltUnits { object_plan, instances, decisions, written_verbs })
 }
 
 pub(super) fn lower_program(
@@ -160,7 +163,9 @@ fn lower_unit_module(
     )
     .map_err(semantic_failure)?;
     let targeted = crate::codegen::normalize_program(&targeted_program);
-    let program = crate::codegen::specialize_program(&targeted, &context.units.instances)?;
+    let units = context.units;
+    let written = &units.written_verbs[index];
+    let program = crate::codegen::specialize_program(&targeted, &units.instances, written)?;
     lower_unit_backend_module(index, &object_plan.with_every_type(&program), context)
 }
 

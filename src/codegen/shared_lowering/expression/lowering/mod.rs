@@ -12,5 +12,3 @@ use std::collections::BTreeMap;
 
 mod inherent;
 mod provider;
-
-pub(in crate::codegen::shared_lowering) use inherent::lower_unit_call;

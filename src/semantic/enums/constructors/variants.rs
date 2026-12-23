@@ -61,6 +61,38 @@ pub(super) fn argument_count(
     }
 }
 
+/// The fault of an argument without a name, written for a variant that declares named fields.
+pub(super) fn unnamed_argument(
+    enum_name: &str,
+    variant: &str,
+    argument: &Argument,
+) -> SemanticError {
+    SemanticError {
+        kind: SemanticErrorKind::EnumVariantArgumentUnnamed {
+            enum_name: enum_name.to_owned(),
+            variant: variant.to_owned(),
+        },
+        span: argument_span(argument),
+    }
+}
+
+/// REQ-TYPE-0057, REQ-DIAG-0031: the fault of an argument written for the payload slot `slot`
+/// of the type `Void` (E1141).
+pub(super) fn void_slot_argument(
+    enum_name: &str,
+    variant: &str,
+    slot: &str,
+    argument: &Argument,
+) -> SemanticError {
+    SemanticError {
+        kind: SemanticErrorKind::VoidPlace(crate::semantic::VoidPlaceFault::SlotArgument {
+            constructor: format!("{enum_name}.{variant}"),
+            slot: slot.to_owned(),
+        }),
+        span: argument_span(argument),
+    }
+}
+
 pub(super) fn argument_span(argument: &Argument) -> SourceSpan {
     match &argument.expression {
         Expr::Identifier { span, .. }

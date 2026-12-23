@@ -466,7 +466,7 @@ pub struct ReturnType {
 /// the action hands a value of that type to its caller. The parser, the analysis and the
 /// lowering of a body all ask here, so the answer is the same for every type.
 pub(crate) fn returns_value(result: Option<&TypeName>) -> bool {
-    result.is_some_and(|result| result.name != "Void")
+    result.is_some_and(|result| !result.holds_nothing())
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

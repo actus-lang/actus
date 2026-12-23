@@ -1,6 +1,6 @@
 use crate::ast::Expr;
 
-use super::super::errors::SemanticError;
+use super::super::errors::{SemanticError, SemanticErrorKind};
 use super::Analyzer;
 
 impl Analyzer {
@@ -24,6 +24,29 @@ impl Analyzer {
         self.discarded_expression = discarded;
         (self.call_value_dropped, self.conditional_value_dropped) = previous;
         result
+    }
+
+    /// REQ-OWN-0118, REQ-DIAG-0033: a participant never has the type `Void`. An expression
+    /// whose value an action takes (`dropped` is false) and whose type is `Void` reads a place
+    /// that holds nothing, such as an element of an `Array[Void, N]` or a field of the type
+    /// `Void`: there is nothing to bind, hand over or use (E1141). The call of a verb that
+    /// returns nothing has the message that names the verb (REQ-OWN-0106).
+    /// REQ-CG-0057: the instance of a generic verb that gives `Void` to a type parameter is no
+    /// written program: its verb was held to the rule as it is written, and it is not rejected.
+    pub(in crate::semantic::analyzer) fn reject_void_place_read(
+        &self,
+        expression: &Expr,
+        dropped: bool,
+    ) -> Result<(), SemanticError> {
+        let read = !dropped && !self.instance_gives_void;
+        if read && self.expression_type_name(expression).as_deref() == Some("Void") {
+            let span = crate::parser::expression_span(expression);
+            return Err(SemanticError {
+                kind: SemanticErrorKind::VoidPlace(crate::semantic::VoidPlaceFault::Read),
+                span,
+            });
+        }
+        Ok(())
     }
 
     /// Visits the inside of a grouping, which drops its value exactly when the

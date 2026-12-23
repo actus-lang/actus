@@ -6,7 +6,7 @@ use super::super::{
     BackendContractError, BackendEnumLayout, BackendExpressionProvider, BackendInstruction,
     BackendIntegerCompareOp, BackendValueId, BackendValueType,
 };
-use super::enum_payload::lower_named_enum_constructor;
+use super::enum_payload::{construct_tag_alone, lower_named_enum_constructor};
 use super::errors::{expression_span, unsupported};
 use super::expression::SharedExpressionProvider;
 
@@ -66,6 +66,8 @@ fn lower_option_constructor(
     )
 }
 
+/// REQ-CG-0056, REQ-TYPE-0057: a `Some` whose payload has the type `Void` is written without
+/// an argument and has no payload bytes.
 fn lower_regular_option_constructor(
     provider: &mut SharedExpressionProvider<'_>,
     option_type: &TypeName,
@@ -75,12 +77,11 @@ fn lower_regular_option_constructor(
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<BackendValueId, BackendContractError> {
-    let (discriminant, payload) = match method {
-        "None" if arguments.is_empty() => (OPTION_NONE, None),
-        "Some" if arguments.len() == 1 => {
-            let declared = option_type.arguments.first();
-            let value = &arguments[0].expression;
-            (OPTION_SOME, Some(lower_payload(provider, value, declared, instructions)?))
+    let (discriminant, payload) = match (method, option_type.arguments.as_slice()) {
+        ("None", _) if arguments.is_empty() => (OPTION_NONE, None),
+        // A `Some` of the type `Void` holds nothing: the tag alone says that it is one.
+        ("Some", [held]) => {
+            (OPTION_SOME, lower_only_slot(provider, ("0", held), arguments, span, instructions)?)
         }
         _ => return Err(unsupported(span, "invalid Option constructor")),
     };
@@ -158,6 +159,8 @@ fn lower_niche_option_constructor(
 
 /// REQ-VIEW-0018: a `Result` payload declared as an `abs` view is stored as
 /// the address of the viewed value, not copied.
+/// REQ-CG-0056, REQ-TYPE-0057: a payload of the type `Void` holds nothing, so its constructor
+/// is written without an argument and stores the tag alone.
 fn lower_result_constructor(
     provider: &mut SharedExpressionProvider<'_>,
     result_type: &TypeName,
@@ -171,19 +174,10 @@ fn lower_result_constructor(
         ("Err", [_, declared]) => (RESULT_ERR, declared),
         _ => return Err(unsupported(span, "unknown Result constructor")),
     };
-    let [argument] = arguments else {
-        return Err(unsupported(span, "Result constructors require exactly one payload"));
-    };
-    let unit_payload = matches!(
-        &argument.expression,
-        Expr::Call { callee, .. }
-            if provider.call_returns_unit(callee)
-    );
-    if unit_payload {
-        super::expression::lower_unit_call(provider, &argument.expression, instructions)?;
+    let payload = lower_only_slot(provider, ("0", declared), arguments, span, instructions)?;
+    let Some(payload) = payload else {
         return construct_result_unit(provider, result_type, discriminant, span, instructions);
-    }
-    let payload = lower_payload(provider, &argument.expression, Some(declared), instructions)?;
+    };
     let payload_type = payload_type(provider, declared, payload, span)?;
     lower_result_constructor_payload(
         provider,
@@ -210,6 +204,40 @@ fn payload_type(
         None => provider.value_type(value),
     };
     stored.ok_or_else(|| unsupported(span, "the type of a payload is unavailable"))
+}
+
+/// The value that `arguments` of a constructor give the payload slot `slot` (its name and its
+/// declared type), the only slot of the variant; `None` for a slot of the type `Void`.
+/// REQ-CG-0056, REQ-TYPE-0057: a slot of the type `Void` holds nothing, so it stores nothing.
+/// REQ-CG-0057: the arguments are paired with the slot as everywhere
+/// ([`crate::semantic::slots_stood_for`]). An argument that the instance of a generic verb keeps
+/// for a slot of the type `Void` is evaluated where it stands, and nothing of it is stored.
+pub(super) fn lower_only_slot(
+    provider: &mut SharedExpressionProvider<'_>,
+    (name, declared): (&str, &TypeName),
+    arguments: &[crate::ast::Argument],
+    span: SourceSpan,
+    instructions: &mut Vec<BackendInstruction>,
+) -> Result<Option<BackendValueId>, BackendContractError> {
+    let holds = !declared.holds_nothing();
+    let names = crate::semantic::argument_names(arguments);
+    let stood_for = crate::semantic::slots_stood_for(names, &[(name, holds)]);
+    let mut payload = None;
+    for (argument, slot) in arguments.iter().zip(stood_for) {
+        if slot.is_none() || payload.is_some() {
+            return Err(unsupported(span, "an argument of this constructor has no payload slot"));
+        }
+        let value = &argument.expression;
+        if holds {
+            payload = Some(lower_payload(provider, value, Some(declared), instructions)?);
+        } else {
+            provider.lower_expression(value, instructions)?;
+        }
+    }
+    if holds && payload.is_none() {
+        return Err(unsupported(span, "the payload slot of this constructor has no argument"));
+    }
+    Ok(payload)
 }
 
 /// The value of `expression` as a payload of the declared type `declared`: one that the payload
@@ -274,6 +302,9 @@ pub(super) fn lower_result_constructor_payload(
     Ok(result)
 }
 
+/// The `Ok` or `Err` of a `Result` whose payload of that variant has the type `Void`.
+/// REQ-CG-0056: when the other payload has the type `Void` too, the type stores no payload at
+/// all and its value is the tag alone, in the same form as in every place that holds it.
 fn construct_result_unit(
     provider: &mut SharedExpressionProvider<'_>,
     result_type: &TypeName,
@@ -284,6 +315,9 @@ fn construct_result_unit(
     let layout = provider
         .enum_layout(result_type)
         .ok_or_else(|| unsupported(span, "Result unit payload has no neutral layout"))?;
+    if layout.payload.is_none() {
+        return Ok(construct_tag_alone(provider, result_type, discriminant, span, instructions));
+    }
     let result = provider.allocate();
     provider.remember_value(result, BackendValueType::Enum { layout });
     provider.remember_nominal_type(result, result_type.clone());

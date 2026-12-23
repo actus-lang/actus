@@ -14,6 +14,7 @@ pub(crate) struct TypeSubstitution {
     bindings: BTreeMap<String, TypeName>,
     const_bindings: BTreeMap<String, String>,
     call_bindings: BTreeMap<(String, usize, usize), String>,
+    written_slots: BTreeMap<NodeId, Vec<String>>,
 }
 
 impl TypeSubstitution {
@@ -45,7 +46,8 @@ impl TypeSubstitution {
                 }
             }
         }
-        Ok(Self { bindings, const_bindings, call_bindings: BTreeMap::new() })
+        let (call_bindings, written_slots) = Default::default();
+        Ok(Self { bindings, const_bindings, call_bindings, written_slots })
     }
 
     /// The same substitution with the instance that each generic call of the body reaches, by the
@@ -55,6 +57,20 @@ impl TypeSubstitution {
         call_bindings: BTreeMap<(String, usize, usize), String>,
     ) -> Self {
         Self { call_bindings, ..self }
+    }
+
+    /// REQ-CG-0057: the same substitution with the payload slots that the arguments of each
+    /// constructor and the sub-patterns of each pattern of the verb stand for as the verb is
+    /// written ([`crate::semantic::WrittenVerb`]), by the identity of the node.
+    pub(crate) fn with_written_slots(self, written_slots: BTreeMap<NodeId, Vec<String>>) -> Self {
+        Self { written_slots, ..self }
+    }
+
+    /// REQ-CG-0057: the name of the payload slot that each argument of the constructor, or each
+    /// sub-pattern of the pattern, `node` stands for in the verb as it is written, in the order
+    /// they are written; `None` for a node that writes none.
+    pub(crate) fn written_slots(&self, node: NodeId) -> Option<&[String]> {
+        self.written_slots.get(&node).map(Vec::as_slice)
     }
 
     pub(crate) fn apply_call(&self, name: &str, span: SourceSpan) -> Option<&str> {
