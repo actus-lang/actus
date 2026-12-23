@@ -185,10 +185,9 @@ fn specialize_if_branch(
 
 fn specialize_expression(expression: &Expr, substitution: &TypeSubstitution) -> Expr {
     match expression {
-        Expr::Identifier { name, span, id, .. } => substitution.apply_const(name).map_or_else(
-            || expression.clone(),
-            |value| Expr::Integer { value: value.to_owned(), suffix: None, span: *span, id: *id },
-        ),
+        Expr::Identifier { name, span, id, .. } => {
+            substitution.const_value(name, *span, *id).unwrap_or_else(|| expression.clone())
+        }
         Expr::Grouping { expression: child, span, id, .. } => Expr::Grouping {
             expression: Box::new(specialize_expression(child, substitution)),
             span: *span,

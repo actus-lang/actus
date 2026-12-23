@@ -1,9 +1,17 @@
 use std::collections::BTreeMap;
 
-use crate::ast::{GenericParam, GenericParamKind, TypeName};
+use crate::ast::{Expr, GenericParam, GenericParamKind, NodeId, TypeName};
 use crate::lexer::SourceSpan;
 
 use crate::semantic::errors::{SemanticError, SemanticErrorKind};
+
+/// What an instance puts in place of a const generic parameter: the number, and the type that the
+/// declaration gives the parameter.
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct ConstArgument {
+    value: String,
+    domain: String,
+}
 
 /// A deterministic mapping from declaration parameters to concrete type arguments.
 ///
@@ -12,7 +20,7 @@ use crate::semantic::errors::{SemanticError, SemanticErrorKind};
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct TypeSubstitution {
     bindings: BTreeMap<String, TypeName>,
-    const_bindings: BTreeMap<String, String>,
+    const_bindings: BTreeMap<String, ConstArgument>,
     call_bindings: BTreeMap<(String, usize, usize), String>,
     written_slots: BTreeMap<NodeId, Vec<String>>,
 }
@@ -41,8 +49,9 @@ impl TypeSubstitution {
                 GenericParamKind::Type => {
                     bindings.insert(parameter.name.clone(), argument.clone());
                 }
-                GenericParamKind::Const { .. } => {
-                    const_bindings.insert(parameter.name.clone(), argument.name.clone());
+                GenericParamKind::Const { domain } => {
+                    let (value, domain) = (argument.name.clone(), domain.name.clone());
+                    const_bindings.insert(parameter.name.clone(), ConstArgument { value, domain });
                 }
             }
         }
@@ -78,7 +87,16 @@ impl TypeSubstitution {
     }
 
     pub(crate) fn apply_const(&self, name: &str) -> Option<&str> {
-        self.const_bindings.get(name).map(String::as_str)
+        self.const_bindings.get(name).map(|argument| argument.value.as_str())
+    }
+
+    /// The expression that the read of the const generic parameter `name` is in the instance: the
+    /// number as a literal of the type that the parameter declares.
+    /// REQ-CG-0059: the instance reads a value of the type that its verb read (`N: Usize` gives a
+    /// `Usize`), so the types of the written verb hold for every instance of it.
+    pub(crate) fn const_value(&self, name: &str, span: SourceSpan, id: NodeId) -> Option<Expr> {
+        let ConstArgument { value, domain } = self.const_bindings.get(name)?;
+        Some(Expr::Integer { value: value.clone(), suffix: Some(domain.clone()), span, id })
     }
 
     // Used by the forthcoming monomorphization pass after concrete instances

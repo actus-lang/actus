@@ -403,6 +403,12 @@ no control at all, when every path leaves. A record says which.
   phase reads the two together. Records kept for an owner that this program
   does not have, or for an owner with another number of nodes, are records of
   another program and are a fault.
+- [REQ-CG-0059] The read of a const generic parameter in an instance is the
+  number that the instance is given, as a literal of the type that the
+  declaration gives the parameter (`N: Usize` is a `Usize`), so the types that
+  the analysis found in the written verb hold in every instance of it. Before,
+  the number had no type of its own: `erg n = N; return n;` in a verb
+  `-> Usize` passed the check and stopped the build with an internal error.
 - [REQ-CG-0054] The records agree with the forms of the nodes. A node whose
   value an action takes does not hand over nothing: an operand, an argument, a
   field value, a condition, a guard, a subject, an initializer, an assigned

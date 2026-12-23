@@ -424,3 +424,38 @@ verb main() -> Int {
 ";
     assert_prints("instance-lengths", source, "2 3 5 6");
 }
+
+/// The read of a const generic parameter is a `Usize` in the instance, as in the verb that is
+/// written: held by an owner without a written type, beside another `Usize`, as an operand, a
+/// value of a conditional, an argument and a view.
+///
+/// REQ-CG-0059
+#[test]
+fn a_const_generic_parameter_keeps_its_type_in_an_instance() {
+    let source = "
+const SIZE: Usize = 7u64 as Usize;
+verb same[T](erg v: T) -> T { return v; }
+verb held[N: Usize](abs a: Array[Int, N]) -> Usize { erg n = N; return n; }
+verb chosen[N: Usize](abs a: Array[Int, N], erg c: Int) -> Usize {
+    erg n = case c { 0 => N, 1 => { N; }, _ => SIZE, };
+    return if c == 3 { N } else { n };
+}
+verb computed[N: Usize](abs a: Array[Int, N]) -> Usize { return N * 2 + 1 - N / N; }
+verb large[N: Usize](abs a: Array[Int, N]) -> Usize { return N * 3000000000 / 3000000000; }
+verb observed[N: Usize](abs a: Array[Int, N]) -> Usize { abs w = ref N; return copy(value: abs N) + same(v: N) + w; }
+verb shifted[N: Usize](abs a: Array[Int, N]) -> Int { return 64 >> N; }
+verb main() -> Int {
+    erg a = Array[Int, 4]();
+    erg b = Array[Int, 5]();
+    println(int: held(a: abs a) as Int * 10 + held(a: abs b) as Int);
+    println(int: chosen(a: abs a, c: 0) as Int * 100 + chosen(a: abs b, c: 1) as Int * 10 + chosen(a: abs a, c: 2) as Int);
+    println(int: chosen(a: abs b, c: 3) as Int);
+    println(int: computed(a: abs a) as Int);
+    println(int: large(a: abs b) as Int);
+    println(int: observed(a: abs a) as Int);
+    println(int: shifted(a: abs a) * 10 + shifted(a: abs b));
+    return 0;
+}
+";
+    assert_prints("instance-const-values", source, "45 457 5 8 5 12 42");
+}
