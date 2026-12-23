@@ -281,7 +281,7 @@ fn rejects_uncovered_bits_without_reserved_field() {
 #[test]
 fn accepts_pack_literals_and_erg_field_assignment() {
     analyze_source(
-        "pack Control { erg storage: u8; layout little; fields { erg enabled: u1 at 0; abs _reserved: u7 at 1; } } verb main() -> Int { erg control = Control { storage: 0, }; control.enabled = 1; return control.enabled; }",
+        "pack Control { erg storage: u8; layout little; fields { erg enabled: u1 at 0; abs _reserved: u7 at 1; } } verb main() -> Int { erg control = Control { storage: 0, }; control.enabled = 1; return control.enabled as Int; }",
     )
     .expect("pack storage and erg fields should be usable");
 }

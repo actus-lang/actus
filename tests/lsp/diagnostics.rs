@@ -130,7 +130,7 @@ fn lsp_reports_bounded_contract_diagnostics() {
 #[test]
 fn lsp_accepts_statement_conditionals_and_type_directed_integer_indexing() {
     let uri = "file:///tmp/actus-lsp-ergonomics.act";
-    let source = "verb main() -> Int { erg values: Array[u8, 2] = Array[u8, 2](); erg index: u32 = 0; loop { if index >= 1 { break; } values[index] = 41; index += 1; } return values[0] + 1; }";
+    let source = "verb main() -> Int { erg values: Array[u8, 2] = Array[u8, 2](); erg index: u32 = 0; loop { if index >= 1 { break; } values[index] = 41; index += 1; } return (values[0] + 1) as Int; }";
     let messages = [
         json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}),
         json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":uri,"version":1,"text":source}}}),

@@ -301,6 +301,10 @@ impl Analyzer {
     }
 }
 
+/// Whether the value `expression` of the type `found` is what a verb that declares `expected` hands
+/// over: a value of that type, or a literal that the result settles.
+/// REQ-OWN-0120: a value of another integer type is no `Int`, and neither is a literal whose suffix
+/// names one.
 fn return_value_matches(
     expected: &crate::ast::TypeName,
     expected_name: &str,
@@ -310,28 +314,13 @@ fn return_value_matches(
     if strip_reference_role(expected_name) == strip_reference_role(found) {
         return true;
     }
-    if strip_reference_role(expected_name) == "Int"
-        && matches!(
-            primitive_type(strip_reference_role(found)),
-            Some(PrimitiveType::Integer { .. })
-        )
-    {
-        return true;
-    }
     match primitive_type(&expected.name) {
-        Some(PrimitiveType::Integer { .. }) => is_integer_literal(expression),
+        Some(PrimitiveType::Integer { .. }) if expected.name == "Int" => {
+            expression.is_plain_integer_literal()
+        }
+        Some(PrimitiveType::Integer { .. }) => expression.integer_literal().is_some(),
         Some(PrimitiveType::Float { .. }) => matches!(expression, Expr::FloatLiteral { .. }),
         Some(PrimitiveType::Void) | None => false,
-    }
-}
-
-fn is_integer_literal(expression: &Expr) -> bool {
-    match expression {
-        Expr::Integer { .. } => true,
-        Expr::Grouping { expression, .. } | Expr::Unary { expression, .. } => {
-            is_integer_literal(expression)
-        }
-        _ => false,
     }
 }
 

@@ -75,7 +75,7 @@ fn both_backends_consume_shared_fixed_array_iteration() {
 
 #[test]
 fn llvm_consumes_shared_array_pack_bit_fields() {
-    let source = "pack Register { erg storage: u32; layout little; fields { erg enabled: u1 at 0; abs _reserved: u31 at 1 = 0; } } verb main() -> Int { erg registers: Array[Register, 2] = Array[Register, 2](); registers[1] = Register { storage: 0, }; registers[1].enabled = 1; return registers[1].enabled; }";
+    let source = "pack Register { erg storage: u32; layout little; fields { erg enabled: u1 at 0; abs _reserved: u31 at 1 = 0; } } verb main() -> Int { erg registers: Array[Register, 2] = Array[Register, 2](); registers[1] = Register { storage: 0, }; registers[1].enabled = 1; return registers[1].enabled as Int; }";
     let (tokens, errors) = scan(source);
     assert!(errors.is_empty(), "packed field fixture should lex: {errors:?}");
     let program = parse(tokens).expect("packed field fixture should parse");

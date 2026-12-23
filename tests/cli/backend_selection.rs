@@ -813,7 +813,7 @@ fn llvm_backend_builds_and_runs_array_pack_bit_fields() {
     .expect("write LLVM pack fixture manifest");
     fs::write(
         &input,
-        "pack Register { erg storage: u32; layout little; fields { erg enabled: u1 at 0; abs _reserved: u31 at 1 = 0; } }\n\"\"\"Entry point that stores a Register in an array, sets its enabled field to 1 and returns the field.\"\"\"\nverb main() -> Int { erg registers: Array[Register, 2] = Array[Register, 2](); registers[1] = Register { storage: 0, }; registers[1].enabled = 1; return registers[1].enabled; }\n",
+        "pack Register { erg storage: u32; layout little; fields { erg enabled: u1 at 0; abs _reserved: u31 at 1 = 0; } }\n\"\"\"Entry point that stores a Register in an array, sets its enabled field to 1 and returns the field.\"\"\"\nverb main() -> Int { erg registers: Array[Register, 2] = Array[Register, 2](); registers[1] = Register { storage: 0, }; registers[1].enabled = 1; return registers[1].enabled as Int; }\n",
     )
     .expect("write LLVM pack fixture source");
     let result = run_with_args(

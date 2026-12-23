@@ -2,5 +2,5 @@
 verb main() -> Int {
     erg a: i32 = 100000;
     erg b: i32 = 100000;
-    return a * b;
+    return (a * b) as Int;
 }

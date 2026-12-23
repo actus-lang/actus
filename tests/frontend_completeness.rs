@@ -280,7 +280,7 @@ fn bounded_contract_proves_ranges_and_call_budgets() {
     ));
 
     analyze_source(
-        "meta bounded(max_stack_bytes: 4u64) verb main() -> Int { erg value: u32 = 0u32; return value; }",
+        "meta bounded(max_stack_bytes: 4u64) verb main() -> Int { erg value: u32 = 0u32; return value as Int; }",
     )
     .expect("a known scalar local should satisfy its stack budget");
 

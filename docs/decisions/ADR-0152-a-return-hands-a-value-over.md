@@ -93,6 +93,25 @@ is handed over, so nothing here depends on the type of the result.
   that it ends at the end of its body, and that `if` and `else` choose what
   runs.
 
+- [REQ-OWN-0120] (2026-12-23) A verb that declares `-> Int` hands an `Int`
+  over. A returned value of any other integer type, a binding, a part, a call,
+  a computed value, a constant or the value of an `if` or a `case`, is `E1026`,
+  and so is a literal whose suffix names another type. The program writes the
+  act that makes an `Int` of the value: `return wide as Int;`. An unsuffixed
+  literal names no type and settles to the result, as at any place.
+
+### Why the caller receives the type that the signature names
+
+The signature is the agreement between the verb and its caller: after `->` it
+names what the caller receives when the action ends. Before 2026-12-23 a verb
+that declared `-> Int` handed over a value of any integer type. A value that
+is no `Int` was made one between the two participants, by an act that neither
+the verb nor its caller wrote, and a value that does not fit an `Int` ended
+the program there (`verb size(erg n: u64) -> Int { return n; }`). A participant
+that takes a value (`dat`, a field, a payload) already judged the type that it
+receives, and a caller is such a participant. A conversion is an act of its
+own with a condition that can fail, so the verb writes it where it happens.
+
 ### Where the rule is checked
 
 The parser checks both rules. It reads the signature before the body
@@ -143,6 +162,8 @@ Each program below was accepted by release 0.8.0 and is rejected now.
 | `verb pick(erg f: Bool) { return case f { true => { a(); }, false => { b(); }, }; }` | `E1172` | `verb pick(erg f: Bool) { case f { true => { a(); }, false => { b(); }, }; }` |
 | `verb pick() -> u32 { return; }` | `E1028` at `return;` | `verb pick() -> u32 { return 0u32; }` |
 | `verb pick() -> u32 { return 7u32; return; }` | `E1028` at `return;` | `verb pick() -> u32 { return 7u32; }` |
+| `verb size(erg n: u64) -> Int { return n; }` | `E1026` at `n` | `verb size(erg n: u64) -> Int { return n as Int; }` |
+| `verb size() -> Int { return 7u8; }` | `E1026` at `7u8` | `verb size() -> Int { return 7; }` |
 
 Rejected before and after, with another diagnostic:
 
@@ -158,7 +179,7 @@ Rejected before and after, with another diagnostic:
 ## What does not change
 
 - `return <expression>;` in a verb that returns a value, the check of its
-  type (`E1026`), the rules for what leaves with a returned value, and the
+  type (`E1026`) for every result other than `Int`, the rules for what leaves with a returned value, and the
   exit lists of ADR-0125.
 - REQ-OWN-0097: a path of a verb that returns a value that ends without a
   `return` is `E1028` at the body.

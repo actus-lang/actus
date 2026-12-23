@@ -359,7 +359,7 @@ fn preserves_nominal_type_for_aggregate_array_element_field_access() {
 
 #[test]
 fn lowers_array_pack_bit_fields_into_neutral_instructions() {
-    let source = "pack Register { erg storage: u32; layout little; fields { erg enabled: u1 at 0; abs _reserved: u31 at 1 = 0; } } verb main() -> Int { erg registers: Array[Register, 2] = Array[Register, 2](); registers[1] = Register { storage: 0, }; registers[1].enabled = 1; return registers[1].enabled; }";
+    let source = "pack Register { erg storage: u32; layout little; fields { erg enabled: u1 at 0; abs _reserved: u31 at 1 = 0; } } verb main() -> Int { erg registers: Array[Register, 2] = Array[Register, 2](); registers[1] = Register { storage: 0, }; registers[1].enabled = 1; return registers[1].enabled as Int; }";
     let (tokens, errors) = actus::lexer::scan(source);
     assert!(errors.is_empty(), "pack field fixture should lex: {errors:?}");
     let program = actus::parser::parse(tokens).expect("pack field fixture should parse");

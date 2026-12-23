@@ -107,7 +107,7 @@ verb read_control() -> Int {
     erg control = ControlRegister { storage: 0u32, };
     control.enabled = 1u8;
     control.mode = 2u8;
-    return control.enabled + control.mode + control.ready;
+    return (control.enabled as Int) + (control.mode as Int) + (control.ready as Int);
 }
 ```
 
@@ -121,7 +121,7 @@ inspect fields but cannot mutate them:
 
 ```actus
 verb inspect(abs control: ControlRegister) -> u8 {
-    return control.enabled;
+    return control.enabled as u8;
 }
 ```
 

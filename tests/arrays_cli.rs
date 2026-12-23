@@ -793,7 +793,7 @@ fn executes_buffer_index_compound_assignment() {
 fn reads_first_and_last_buffer_bytes_with_dynamic_indexing() {
     let status = run_array_fixture(
         "buffer-index",
-        "verb main() -> Int { erg bytes: Buffer = Buffer[0]; append(ins bytes, 20); append(ins bytes, 22); erg first = bytes[0]; erg last = bytes[1]; return first + last; }",
+        "verb main() -> Int { erg bytes: Buffer = Buffer[0]; append(ins bytes, 20); append(ins bytes, 22); erg first = bytes[0]; erg last = bytes[1]; return (first + last) as Int; }",
     );
     assert_eq!(status.code(), Some(42));
 }
@@ -854,9 +854,9 @@ fn reports_integer_remainder_by_zero() {
 fn reports_shift_count_out_of_range() {
     assert_check_failure(
         "adr44-shift-range",
-        "verb main() -> Int { erg value: u8 = 1; erg count: u8 = 8; return value << count; }",
+        "verb main() -> Int { erg value: u8 = 1; erg count: u8 = 8; return (value << count) as Int; }",
         "shift count out of range",
-        67,
+        68,
     );
 }
 
@@ -895,7 +895,7 @@ fn lowers_logical_not_as_a_bool_value() {
 fn restores_an_ins_buffer_when_short_circuit_skips_the_rhs() {
     let status = run_array_fixture(
         "adr44-short-circuit-ins-skip",
-        "verb touch(ins bytes: Buffer) -> Bool { append(ins bytes, 7); return 1 < 2; } verb main() -> Int { erg bytes: Buffer = Buffer[0]; erg skipped = (1 > 2) && touch(bytes: ins bytes); append(ins bytes, 42); return bytes[0]; }",
+        "verb touch(ins bytes: Buffer) -> Bool { append(ins bytes, 7); return 1 < 2; } verb main() -> Int { erg bytes: Buffer = Buffer[0]; erg skipped = (1 > 2) && touch(bytes: ins bytes); append(ins bytes, 42); return bytes[0] as Int; }",
     );
     assert_eq!(status.code(), Some(42));
 }
@@ -905,7 +905,7 @@ fn restores_an_ins_buffer_when_short_circuit_skips_the_rhs() {
 fn restores_an_ins_buffer_when_short_circuit_evaluates_the_rhs() {
     let status = run_array_fixture(
         "adr44-short-circuit-ins-run",
-        "verb touch(ins bytes: Buffer) -> Bool { append(ins bytes, 7); return 1 < 2; } verb main() -> Int { erg bytes: Buffer = Buffer[0]; erg evaluated = (1 < 2) && touch(bytes: ins bytes); return bytes[0]; }",
+        "verb touch(ins bytes: Buffer) -> Bool { append(ins bytes, 7); return 1 < 2; } verb main() -> Int { erg bytes: Buffer = Buffer[0]; erg evaluated = (1 < 2) && touch(bytes: ins bytes); return bytes[0] as Int; }",
     );
     assert_eq!(status.code(), Some(7));
 }
@@ -936,7 +936,7 @@ fn preserves_drop_cleanup_inside_an_evaluated_short_circuit_rhs() {
 fn accepts_u8_and_u32_dynamic_indices() {
     let status = run_array_fixture(
         "unsigned-indices",
-        "verb main() -> Int { erg values: Array[u8, 4] = Array[u8, 4](); values[1] = 20; erg array_index: u32 = 1; erg bytes: Buffer = Buffer[0]; append(ins bytes, 22); erg buffer_index: u8 = 0; return values[array_index] + bytes[buffer_index]; }",
+        "verb main() -> Int { erg values: Array[u8, 4] = Array[u8, 4](); values[1] = 20; erg array_index: u32 = 1; erg bytes: Buffer = Buffer[0]; append(ins bytes, 22); erg buffer_index: u8 = 0; return (values[array_index] + bytes[buffer_index]) as Int; }",
     );
     assert_eq!(status.code(), Some(42));
 }
@@ -999,7 +999,7 @@ fn traps_a_cast_of_a_constant_that_was_widened_first() {
 fn reports_a_buffer_index_past_the_end() {
     assert_check_failure(
         "buffer-index-bounds",
-        "verb main() -> Int { erg bytes: Buffer = Buffer[0]; append(ins bytes, 42); return bytes[1]; }",
+        "verb main() -> Int { erg bytes: Buffer = Buffer[0]; append(ins bytes, 42); return bytes[1] as Int; }",
         "index out of bounds",
         83,
     );
@@ -1020,7 +1020,7 @@ fn passes_an_array_as_an_exclusive_in_place_parameter() {
 fn checks_dynamic_values_before_writing_u8_pack_fields() {
     let status = run_array_fixture(
         "pack-u8-range",
-        "pack Byte { erg storage: u8; layout little; fields { erg payload: u8 at 0; } } verb main() -> Int { erg byte = Byte { storage: 0, }; erg input = 41; byte.payload = input; return byte.payload; }",
+        "pack Byte { erg storage: u8; layout little; fields { erg payload: u8 at 0; } } verb main() -> Int { erg byte = Byte { storage: 0, }; erg input = 41; byte.payload = input; return byte.payload as Int; }",
     );
     assert_eq!(status.code(), Some(41));
 }
@@ -1030,7 +1030,7 @@ fn checks_dynamic_values_before_writing_u8_pack_fields() {
 fn reports_a_dynamic_value_that_exceeds_u8_range() {
     assert_check_failure(
         "pack-u8-overflow",
-        "pack Byte { erg storage: u8; layout little; fields { erg payload: u8 at 0; } } verb main() -> Int { erg byte = Byte { storage: 0, }; erg input = 256; byte.payload = input; return byte.payload; }",
+        "pack Byte { erg storage: u8; layout little; fields { erg payload: u8 at 0; } } verb main() -> Int { erg byte = Byte { storage: 0, }; erg input = 256; byte.payload = input; return byte.payload as Int; }",
         "integer value out of range",
         151,
     );
@@ -1104,7 +1104,7 @@ fn places_contiguous_arrays_in_an_arena_without_reallocation() {
 fn mutates_indexed_pack_fields_in_place() {
     let status = run_array_fixture(
         "array-pack",
-        "pack Control { erg storage: u8; layout little; fields { erg enabled: u1 at 0; abs _reserved: u7 at 1; } } verb main() -> Int { erg controls: Array[Control, 2] = Array[Control, 2](); controls[1] = Control { storage: 0, }; controls[1].enabled = 1; return controls[1].enabled; }",
+        "pack Control { erg storage: u8; layout little; fields { erg enabled: u1 at 0; abs _reserved: u7 at 1; } } verb main() -> Int { erg controls: Array[Control, 2] = Array[Control, 2](); controls[1] = Control { storage: 0, }; controls[1].enabled = 1; return controls[1].enabled as Int; }",
     );
     assert_eq!(status.code(), Some(1));
 }

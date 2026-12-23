@@ -60,7 +60,7 @@ verb pack_total() -> Int {
         storage: 0,
     };
     controls[1].enabled = 1;
-    return controls[1].enabled + controls[1].ready;
+    return (controls[1].enabled + controls[1].ready) as Int;
 }
 
 """
