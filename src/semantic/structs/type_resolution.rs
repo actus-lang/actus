@@ -28,12 +28,16 @@ impl Analyzer {
         }
     }
 
+    /// REQ-CG-0049: the read of a constant has the type that the constant declares, with the
+    /// identity of what it names, also when no earlier pass put the value of the constant in
+    /// the place of the read (the program of a test file when it is first judged).
     fn fallback_expression_type(&self, expression: &Expr) -> Option<TypeName> {
         match expression {
             Expr::StructLit { resolved_type, .. } => Some(resolved_type.clone().expect(
                 "internal compiler error: struct literal reached semantic analysis without a resolved type",
             )),
-            Expr::Identifier { name, span, .. } => self.identifier_type_name(name, *span),
+            Expr::Identifier { name, span, .. } => self.identifier_type_name(name, *span)
+                .or_else(|| self.constant_type(name).cloned()),
             Expr::Grouping { expression, .. } | Expr::Borrow { expression, .. } => self.resolved_type_name(expression),
             Expr::Unary { expression: operand, .. } | Expr::Binary { left: operand, .. } => self.computed_type(expression, operand),
             Expr::Cast { target, .. } => Some(target.clone()),

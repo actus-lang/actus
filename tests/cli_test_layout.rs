@@ -444,3 +444,85 @@ fn the_mirror_option_is_removed() {
     assert_eq!(output.status.code(), Some(2));
     assert!(text(&output).1.contains("unknown option `--mirror`"), "{}", text(&output).1);
 }
+
+/// The scalar types of a constant, each with a value of it.
+const SCALAR_CONSTANTS: [(&str, &str); 12] = [
+    ("Bool", "true"),
+    ("Int", "41"),
+    ("Usize", "(42 as Usize)"),
+    ("u8", "43u8"),
+    ("u16", "44u16"),
+    ("u32", "45u32"),
+    ("u64", "46u64"),
+    ("i8", "47i8"),
+    ("i16", "48i16"),
+    ("i32", "49i32"),
+    ("i64", "50i64"),
+    ("u128", "51u128"),
+];
+
+/// The files of a module `sizes` that declares one open constant of every scalar type, and a
+/// test file `path` that imports the module and reads each constant in the way `read` writes
+/// for the constant `NAME` of the type `TYPE`, before it compares what it read with `VALUE`.
+fn constant_reads(path: &'static str, import: &str, read: &str) -> Vec<(&'static str, String)> {
+    let mut values = String::new();
+    let mut verbs = String::new();
+    let mut checks = String::new();
+    for (index, (type_name, value)) in SCALAR_CONSTANTS.iter().enumerate() {
+        let name = format!("LIMIT_{index}");
+        values.push_str(&format!("open const {name}: {type_name} = {value};\n"));
+        verbs.push_str(&format!(
+            "verb seen_{index}(abs value: {type_name}) -> {type_name} {{ return value; }}\n\
+             verb kept_{index}(erg value: {type_name}) -> {type_name} {{ return value; }}\n"
+        ));
+        let read = read
+            .replace("NAME", &name)
+            .replace("TYPE", type_name)
+            .replace("INDEX", &index.to_string());
+        checks.push_str(&format!("    {read}\n    if got_{index} != {value} {{ return 1; }}\n"));
+    }
+    let test =
+        format!("{import}\n{verbs}meta test\nverb reads() -> Int {{\n{checks}    return 0;\n}}\n");
+    vec![
+        ("src/sizes/sizes.act", "open values;\n".to_owned()),
+        ("src/sizes/values.act", values),
+        (path, test),
+    ]
+}
+
+/// The ways a test reads a constant where the analysis has to keep its type: handed over with
+/// `abs` as an argument, bound without a written type, and handed over through that binding.
+const CONSTANT_READS: [&str; 4] = [
+    "erg got_INDEX = seen_INDEX(value: abs NAME);",
+    "erg got_INDEX = NAME;",
+    "erg held_INDEX = NAME; erg got_INDEX = kept_INDEX(value: held_INDEX);",
+    "erg held_INDEX = NAME; erg got_INDEX: TYPE = held_INDEX;",
+];
+
+fn assert_constant_reads_pass(label: &str, path: &'static str, import: &str, qualifier: &str) {
+    for (index, read) in CONSTANT_READS.iter().enumerate() {
+        let read = read.replace("NAME", &format!("{qualifier}NAME"));
+        let files = constant_reads(path, import, &read);
+        let files: Vec<(&str, &str)> =
+            files.iter().map(|(path, source)| (*path, source.as_str())).collect();
+        let root = project(&format!("{label}-{index}"), &files);
+        let stdout = passing(&root, &["test"]);
+        assert!(stdout.contains("reads ... ok"), "{read}\nstdout: {stdout}");
+    }
+}
+
+/// A binding without a written type whose value is a constant has the type of the
+/// constant, also in a test file, where the constant is a declaration of another program.
+///
+/// REQ-CG-0049
+#[test]
+fn a_project_test_reads_an_imported_constant_of_every_scalar_type() {
+    assert_constant_reads_pass("const-open", "tests/reads.act", "import { open sizes };", "");
+    assert_constant_reads_pass("const-qualified", "tests/reads.act", "import sizes;", "sizes::");
+}
+
+/// REQ-CG-0049
+#[test]
+fn a_module_test_reads_a_constant_of_its_module_of_every_scalar_type() {
+    assert_constant_reads_pass("const-module", "src/sizes/tests/reads.act", "", "");
+}
