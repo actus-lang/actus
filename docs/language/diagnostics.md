@@ -33,6 +33,7 @@ fails the run is an `error`; strict mode makes every finding an error
 | `E0010`–`E0023` | Parser target, metadata scope, contract, effect, capability, representation, and limit errors |
 | `E0029` | Unknown name in `meta intrinsic("<name>")`; the language performs no action of that name (REQ-TYPE-0043) |
 | `E0030` | Body on a verb marked `meta intrinsic`; the language performs it, so its declaration ends with `;` (REQ-TYPE-0044) |
+| `E0031` | Type parameter with the name of a type of the language (REQ-TYPE-0066) |
 | `E1001`–`E1028` | Bindings, ownership, calls, types, and returns |
 | `E1029`–`E1033` | Struct declarations and initialization |
 | `E1034`–`E1035` | Struct mutation and field borrow conflicts |

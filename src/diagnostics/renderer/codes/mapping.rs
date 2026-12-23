@@ -58,6 +58,7 @@ pub(crate) fn parse_code(code: ParseErrorCode) -> DiagnosticCode {
         ParseErrorCode::UnsupportedCapability => DiagnosticCode::PARSE_UNSUPPORTED_CAPABILITY,
         ParseErrorCode::UnknownIntrinsic => DiagnosticCode::PARSE_UNKNOWN_INTRINSIC,
         ParseErrorCode::IntrinsicVerbBody => DiagnosticCode::PARSE_INTRINSIC_VERB_BODY,
+        ParseErrorCode::LanguageTypeParameter => DiagnosticCode::PARSE_LANGUAGE_TYPE_PARAMETER,
         ParseErrorCode::ReturnWithoutValue => DiagnosticCode::MISSING_RETURN_VALUE,
         ParseErrorCode::ReturnWithoutResult => DiagnosticCode::RETURN_WITHOUT_RESULT,
         ParseErrorCode::UnsupportedRepresentation => {

@@ -53,23 +53,6 @@ fn a_range_binding_of_a_declared_type_named_like_an_integer_is_rejected() {
     }
 }
 
-/// REQ-TYPE-0053
-#[test]
-fn a_range_binding_of_a_type_parameter_named_like_an_integer_is_rejected() {
-    for name in ["Usize", "Int"] {
-        let found = format!("<standalone>::g::{name}");
-        for bound in ["", ": Numeric"] {
-            for header in [format!("for erg i: {name} in 0..3"), "for erg i in x..x".to_owned()] {
-                let source = format!(
-                    "verb g[{name}{bound}](dat x: {name}) -> {name} {{ {header} {{ }} return x; }} \
-                     verb main() -> u8 {{ return g(x: 1u8); }}"
-                );
-                assert_eq!(fault_and_place(&source), range_fault(&found), "{source}");
-            }
-        }
-    }
-}
-
 /// The start of the range is a participant of the declared type.
 /// REQ-TYPE-0053
 #[test]
@@ -143,9 +126,6 @@ fn a_declared_type_named_like_an_integer_stays_accepted_beside_a_range() {
             assert_eq!(fault_and_place(&source), None, "{source}");
         }
     }
-    let generic = "verb g[Usize](dat x: Usize) -> Usize { for erg i: u8 in 0..3 { } return x; } \
-                   verb main() -> u8 { return g(x: 1u8); }";
-    assert_eq!(fault_and_place(generic), None);
 }
 
 /// A type that is no integer and has no name of one is named as the program spells it.

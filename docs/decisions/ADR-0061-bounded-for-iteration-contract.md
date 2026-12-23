@@ -138,7 +138,9 @@ keywords, and no declaration can take their names):
 - Accepted before, `E1025` at the binding now:
   `verb g[Usize](dat x: Usize) -> Usize { for erg j: Usize in 0..3 { } return x; }`
   and the same loop written `for erg j in x..x`, with or without the bound
-  `Numeric`; the message finds `<standalone>::g::Usize`.
+  `Numeric`; the message finds `<standalone>::g::Usize`. Since REQ-TYPE-0066
+  (ADR-0068) the declaration of such a type parameter is itself rejected, with
+  `E0031`.
 - Rejected before with a message about another place, `E1025` at the binding
   now. A use of the binding as the declared type was
   ``E1025: type mismatch for `value` in `look`: expected `Usize`, found `Usize` ``

@@ -50,6 +50,11 @@ verb make_result[T](erg value: T) -> Result[T, Int] {
 Pattern matching still handles the concrete enum variants and preserves the
 normal ownership rules for the extracted payload.
 
+The name of a type parameter is the name of nothing else in the language:
+`verb larger[Usize](...)` is rejected with `E0031`, because `Usize` in the
+signature would stand for two types at once. This holds for a parameter that
+stands for a constant too.
+
 A type argument may be an `abs` view, as in `Option[abs Buffer]`, only when
 the argument can be viewed. A scalar is a value and has no view, so
 `Option[abs Int]` is rejected with `E1147`; write `Option[Int]`. The same

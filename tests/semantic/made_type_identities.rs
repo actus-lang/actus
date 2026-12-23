@@ -249,20 +249,3 @@ fn an_operator_over_a_participant_is_reported_where_the_operator_stands() {
         assert_eq!(fault_and_place(&source), Some((fault, place.to_owned())), "{bound} {call}");
     }
 }
-
-/// A type parameter may have a name of the one list. Where an operator or a copy makes a value
-/// of that parameter, the name is taken for the type of the language, in both forms alike:
-/// `Boxed` without its contents is `E1053`. Release 0.8.0 does the same.
-///
-/// REQ-CG-0049
-#[test]
-fn a_value_made_over_a_type_parameter_with_a_name_of_the_language_is_taken_by_that_name() {
-    let arity = "E1053 wrong number of type arguments for `Boxed`: expected 1, found 0";
-    for body in ["return id(x: -a);", "erg c = copy(value: a); return id(x: c);"] {
-        let source = format!(
-            "{IDENTITY}verb f[Boxed: Numeric](erg a: Boxed) -> Boxed {{ {body} }} \
-             verb main() -> Int {{ return f(a: 5); }}"
-        );
-        assert_eq!(analyzed(&source).err().as_deref(), Some(arity), "{body}");
-    }
-}

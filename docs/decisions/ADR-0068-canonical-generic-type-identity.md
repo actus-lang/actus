@@ -282,3 +282,42 @@ found a `T` that names no declaration. The type of an operator's value now has
 the identity of its operand wherever it is asked: for a binding, for an arm of
 an `if` or a `case`, and for an argument. REQ-TYPE-0047 names the binding, and
 the programs are listed in ADR-0148.
+
+## 2026-12-23: a type parameter has a name of its own
+
+A signature declares who takes part in the action and as what. A type parameter
+is a name in that signature which the caller fills in. The types of the language
+are names that every signature already reads, and that no caller fills in. In
+`verb f[Usize: Numeric](erg a: Usize, erg n: Usize) -> Usize` one name would
+stand for both, so the signature would not say as what `a` takes part. The
+compiler did not decide it either: in some places the name was the type
+parameter and in others the type of the language. An owner written
+`erg r: Usize` in such a verb was built as the `Usize` of the language, a
+negative `i8` ended the program at the conversion, and with a parameter named
+`Boxed` the verb was rejected with `E1053` (GitHub issue #224). A parameter that
+stands for a constant had the same fault: in `verb f[Int: Usize]() -> Int` the
+result was reported as the unknown type `2` (`E1023`).
+
+- [REQ-TYPE-0066] A type parameter does not have the name of a type of the
+  language, whether it stands for a type or for a constant (`N: Usize`). This
+  holds for every declaration that takes type parameters: a verb, a verb of a
+  `perform`, an external verb, a struct and an enum. The declaration is rejected
+  with `E0031` at the name.
+
+A type of the language is a type that the compiler declares itself and that no
+source file has: the integer types from `u8` to `i128`, `Int`, `Usize`, `f32`,
+`f64`, `Bool`, `String`, `Void`, `Buffer`, `Array`, `Map`, `VolatileAddress`,
+`VolatileWriteAddress`, `Arena`, `Region`, `Boxed`, `Option`, `Result` and
+`SerializationError`. A type that the standard library or the program declares,
+such as `BoxedError`, is not one. The compiler reads this from the one list that
+it has, `language_declares_type`.
+
+The rule is about type parameters only. A struct, an enum or a `pack` may still
+have the name of a type of the language: it is one declaration with one
+meaning, and its identity is its path.
+
+`E0031` is a new code. `E0005` says that a declaration lists one name twice, and
+`E1002` that a participant hides another one of the same body. Neither says that
+a name already belongs to the language. The names that are keywords (`u8`, `f32`,
+`Void`) were rejected before with `E0003`, "expected generic parameter name";
+they have the same fault and now have the same code.

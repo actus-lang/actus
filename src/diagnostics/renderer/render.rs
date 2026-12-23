@@ -272,6 +272,7 @@ fn parse_message(error: &ParseError) -> String {
         ParseErrorKind::UnsupportedCapability { name } => unsupported_message("capability", name),
         ParseErrorKind::UnknownIntrinsic { name } => unknown_intrinsic_message(name),
         ParseErrorKind::IntrinsicVerbBody { name } => intrinsic_body_message(name),
+        ParseErrorKind::LanguageTypeParameter { name } => language_type_parameter_message(name),
         ParseErrorKind::UnsupportedRepresentation { name } => {
             unsupported_message("representation", name)
         }
@@ -284,9 +285,7 @@ fn parse_message(error: &ParseError) -> String {
         ParseErrorKind::MetadataFileScopeNotAllowed => {
             "file-scoped limitless metadata must appear once at the start of the file".to_owned()
         }
-        ParseErrorKind::UnsupportedLimitlessScope { name } => {
-            format!("unsupported limitless scope `{name}`; expected `verb` or `file`")
-        }
+        ParseErrorKind::UnsupportedLimitlessScope { name } => limitless_scope_message(name),
         ParseErrorKind::DuplicateMetadata { name } => {
             format!("duplicate metadata attribute `{name}`")
         }
@@ -312,6 +311,17 @@ fn parse_message(error: &ParseError) -> String {
         }
         ParseErrorKind::Return(fault) => return_syntax_message(*fault).to_owned(),
     }
+}
+
+/// The type parameter `name` has the name of a type of the language.
+fn language_type_parameter_message(name: &str) -> String {
+    format!(
+        "a type parameter cannot have the name `{name}`, which names a type of the language; give the parameter another name"
+    )
+}
+
+fn limitless_scope_message(name: &str) -> String {
+    format!("unsupported limitless scope `{name}`; expected `verb` or `file`")
 }
 
 fn unsupported_message(what: &str, name: &str) -> String {

@@ -1,12 +1,15 @@
 use std::collections::BTreeSet;
 
-use crate::ast::{GenericParam, GenericParamKind, TypeName};
+use crate::ast::{GenericParam, GenericParamKind, TypeName, language_declares_type};
 use crate::lexer::{SourceSpan, TokenKind};
 
 use super::{ParseError, ParseErrorCode, ParseErrorKind, Parser};
 use crate::parser::state::identifier_text;
 
 impl Parser {
+    /// Parses the type parameters of a declaration, or nothing when it has none.
+    /// REQ-TYPE-0066: a parameter, of a type or of a constant, does not have the name of a
+    /// type of the language.
     pub(super) fn parse_generic_parameters(&mut self) -> Result<Vec<GenericParam>, ParseError> {
         if !self.match_simple(TokenKind::LeftBracket) {
             return Ok(Vec::new());
@@ -15,6 +18,7 @@ impl Parser {
         let mut parameters = Vec::new();
         let mut names = BTreeSet::new();
         while !self.check_simple(&TokenKind::RightBracket) {
+            self.reject_language_type_name()?;
             let name_token = self.take_identifier("generic parameter name")?;
             let name = identifier_text(&name_token.kind);
             if !names.insert(name.clone()) {
@@ -50,6 +54,21 @@ impl Parser {
         }
         self.expect_simple(TokenKind::RightBracket, "`]`")?;
         Ok(parameters)
+    }
+
+    /// Rejects a type parameter, at the current token, that has the name of a type of the
+    /// language: the name would stand for two things in the signature that declares it.
+    /// REQ-TYPE-0066
+    fn reject_language_type_name(&self) -> Result<(), ParseError> {
+        let Some(token) = self.peek() else { return Ok(()) };
+        match type_name_text(&token.kind) {
+            Some(name) if language_declares_type(&name) => Err(ParseError {
+                code: ParseErrorCode::LanguageTypeParameter,
+                kind: ParseErrorKind::LanguageTypeParameter { name },
+                span: token.span,
+            }),
+            _ => Ok(()),
+        }
     }
 
     pub(super) fn parse_type_name(&mut self) -> Result<TypeName, ParseError> {
