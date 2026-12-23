@@ -5,8 +5,8 @@ use llvm_sys::LLVMIntPredicate;
 use llvm_sys::core::{
     LLVMBuildAShr, LLVMBuildAdd, LLVMBuildAnd, LLVMBuildICmp, LLVMBuildLShr, LLVMBuildMul,
     LLVMBuildOr, LLVMBuildSDiv, LLVMBuildSExt, LLVMBuildSRem, LLVMBuildSelect, LLVMBuildShl,
-    LLVMBuildSub, LLVMBuildUDiv, LLVMBuildURem, LLVMBuildXor, LLVMBuildZExt, LLVMGetIntTypeWidth,
-    LLVMTypeOf,
+    LLVMBuildSub, LLVMBuildTrunc, LLVMBuildUDiv, LLVMBuildURem, LLVMBuildXor, LLVMBuildZExt,
+    LLVMGetIntTypeWidth, LLVMTypeOf,
 };
 use llvm_sys::prelude::{LLVMBuilderRef, LLVMValueRef};
 
@@ -34,6 +34,12 @@ pub(in crate::codegen::llvm) fn emit_integer_binary(
     let signed =
         matches!(ty, super::super::super::super::BackendValueType::Integer { signed: true, .. });
     let builder = site.builder;
+    let right = match operation {
+        BackendIntegerBinaryOp::ShiftLeft | BackendIntegerBinaryOp::ShiftRight => {
+            shift_count_at_width(builder, left, right)?
+        }
+        _ => right,
+    };
     let (left, right) = normalize_integer_pair(builder, left, right, signed)?;
     let value =
         match super::overflow::emit_checked_arithmetic(site, *operation, signed, left, right) {
@@ -233,6 +239,27 @@ pub(in crate::codegen::llvm) fn emit_integer_compare(
     }
     values.insert(*result, value);
     Ok(false)
+}
+
+/// A shift has the type of the value that is shifted, so a count of a wider type is narrowed to
+/// that type and the value is never widened. The guard before the shift (`TrapIfShiftCountOutOfRange`)
+/// has checked the count at its own type, so the narrowed count is the same number.
+/// REQ-CG-0060
+fn shift_count_at_width(
+    builder: LLVMBuilderRef,
+    shifted: LLVMValueRef,
+    count: LLVMValueRef,
+) -> Result<LLVMValueRef, BackendEmitError> {
+    let shifted_type = unsafe { LLVMTypeOf(shifted) };
+    let count_width = unsafe { LLVMGetIntTypeWidth(LLVMTypeOf(count)) };
+    if count_width <= unsafe { LLVMGetIntTypeWidth(shifted_type) } {
+        return Ok(count);
+    }
+    let narrowed =
+        unsafe { LLVMBuildTrunc(builder, count, shifted_type, c"actus.shift.count".as_ptr()) };
+    (!narrowed.is_null())
+        .then_some(narrowed)
+        .ok_or_else(|| BackendEmitError("LLVM shift count conversion failed".to_owned()))
 }
 
 fn normalize_integer_pair(
