@@ -174,6 +174,36 @@ fn a_binding_of_a_negated_number_is_handed_on_as_a_number() {
     }
 }
 
+/// An owner that a generic verb writes with its type parameter holds, in each instance, a
+/// number of the type of the instance.
+///
+/// REQ-TYPE-0047, REQ-CG-0048
+#[test]
+fn an_owner_written_with_a_type_parameter_has_the_type_of_the_instance() {
+    let program = "
+verb kept[T: Numeric](dat x: T) -> T { erg r: T = x; return r; }
+verb chosen[T: Numeric](dat x: T, erg c: Bool) -> T {
+    erg r: T = if c { -x } else { x };
+    return r;
+}
+verb copied[T: Numeric](abs x: T, erg k: Int) -> T {
+    erg r: T = case k { 0 => copy(value: abs x), _ => copy(value: abs x), };
+    return r;
+}
+verb main() -> Int {
+    erg low: i8 = -7;
+    erg high: u8 = 249;
+    println(int: kept(x: low) as Int);
+    println(int: chosen(x: low, c: false) as Int);
+    println(int: chosen(x: low, c: true) as Int);
+    println(int: copied(x: abs low, k: 0) as Int);
+    println(int: copied(x: abs high, k: 1) as Int);
+    return 0;
+}
+";
+    assert_prints("owners of a type parameter", program, "-7 -7 7 -7 249");
+}
+
 /// A module makes views of what it is given, so no module gives it a number.
 ///
 /// REQ-VIEW-0016

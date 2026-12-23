@@ -39,7 +39,7 @@ impl Analyzer {
             Expr::Identifier { name, span, .. } => self.identifier_type_name(name, *span)
                 .or_else(|| self.constant_type(name).cloned()),
             Expr::Grouping { expression, .. } | Expr::Borrow { expression, .. } => self.resolved_type_name(expression),
-            Expr::Unary { expression: operand, .. } | Expr::Binary { left: operand, .. } => self.computed_type(expression, operand),
+            Expr::Unary { .. } | Expr::Binary { .. } => self.computed_type(expression),
             Expr::Cast { target, .. } => Some(target.clone()),
             Expr::Try { expression, .. } => self.enum_type_application(expression)
                 .and_then(|result| result.arguments.first().cloned()),

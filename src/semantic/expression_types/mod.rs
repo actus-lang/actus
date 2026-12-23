@@ -6,6 +6,8 @@
 #[cfg(test)]
 mod agreement_tests;
 mod faults;
+#[cfg(test)]
+mod judged_tests;
 mod literals;
 mod recording;
 mod table;

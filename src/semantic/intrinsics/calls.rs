@@ -336,10 +336,11 @@ impl Analyzer {
     /// The type of the copy of `operand`, whose type is spelled `name` and is `array` when it is
     /// an array of copy types: the type of the operand, including the type arguments of a generic
     /// `meta copy` declaration.
-    /// REQ-CG-0049: a name of the one list is the builtin type of that name. A number of a
-    /// `Numeric` type parameter (REQ-COPY-0032) has the type that the operand has, the parameter,
-    /// also when an operator computes the operand. A name outside the list is never made a
-    /// builtin type.
+    /// REQ-CG-0049, REQ-TYPE-0047: the copy has the type of the operand with the identity that
+    /// the operand has, so a number of a `Numeric` type parameter (REQ-COPY-0032) is the
+    /// parameter, also when an operator computes the operand. An operand without an identity of that name has the
+    /// builtin type that the name spells when it is in the one list; a name outside the list
+    /// is never made a builtin type.
     fn copied_type(
         &self,
         operand: &Expr,
@@ -354,11 +355,16 @@ impl Analyzer {
         let declared = aggregate.then(|| self.resolved_type_name(operand)).flatten();
         declared.or(array).or_else(|| {
             let name = name?;
-            if crate::ast::names_builtin_type(name) {
-                return Some(TypeName::builtin(name, Vec::new(), None, span));
+            let held = self.resolved_type_name(operand);
+            let same =
+                |held: &TypeName| crate::semantic::analyzer::canonical_type_name(held) == name;
+            match held {
+                Some(held) if same(&held) => Some(TypeName { reference_role: None, span, ..held }),
+                _ if crate::ast::names_builtin_type(name) => {
+                    Some(TypeName::builtin(name, Vec::new(), None, span))
+                }
+                held => held.map(|held| TypeName { reference_role: None, span, ..held }),
             }
-            let held = self.resolved_type_name(operand)?;
-            Some(TypeName { reference_role: None, span, ..held })
         })
     }
 

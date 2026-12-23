@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
 
-use crate::ast::{Argument, Expr, GenericParam, GenericParamKind, Role, TypeIdentity, TypeName};
+use crate::ast::{
+    Argument, BinaryOp, Expr, GenericParam, GenericParamKind, Role, TypeIdentity, TypeName,
+};
 use crate::lexer::SourceSpan;
 
 use super::analyzer::Analyzer;
@@ -131,29 +133,43 @@ impl Analyzer {
         bindings
     }
 
-    /// The type of the number or the `Bool` that `operator` computes; `operand` is the operand
-    /// that gives the operator its type. It is the answer of [`Analyzer::resolved_type_name`]
-    /// for an operator, so a place that keeps the type of a computed value keeps its identity
-    /// (BUG-0285).
-    /// REQ-TYPE-0047
-    /// REQ-CG-0049: a name of the one list is the builtin type of that name. Any other name is
-    /// the type of the operand, with the identity that the operand has: a type parameter or a
-    /// declared type. A name outside the list is never made a builtin type.
-    pub(in crate::semantic) fn computed_type(
-        &self,
-        operator: &Expr,
-        operand: &Expr,
-    ) -> Option<TypeName> {
+    /// The type of the number or the `Bool` that `operator` computes. It is the answer of
+    /// [`Analyzer::resolved_type_name`] for an operator, so a place that keeps the type of a
+    /// computed value keeps its identity (BUG-0285).
+    /// REQ-TYPE-0047, REQ-CG-0049: an operator that compares or joins conditions computes the
+    /// `Bool` of the language. Every other operator computes a value of the type of an operand,
+    /// with the identity that the operand has: a type parameter, a declared type or a type of
+    /// the language. The identity is taken from the operand and never from the spelling of its
+    /// name. Only an operator whose operands are all literals has the type of the language that
+    /// its name spells.
+    pub(in crate::semantic) fn computed_type(&self, operator: &Expr) -> Option<TypeName> {
         let name = self.operator_type_name(operator)?;
         let span = operator.span();
-        if crate::ast::names_builtin_type(&name) {
-            return Some(TypeName::builtin(name, Vec::new(), None, span));
+        let operands: &[&Expr] = match operator {
+            Expr::Unary { operator: crate::ast::UnaryOp::LogicalNot, .. } => &[],
+            Expr::Binary { operator: binary, .. }
+                if binary.is_comparison()
+                    || matches!(binary, BinaryOp::LogicalAnd | BinaryOp::LogicalOr) =>
+            {
+                &[]
+            }
+            Expr::Unary { expression, .. } => &[expression],
+            Expr::Binary { left, right, .. } => &[left, right],
+            _ => &[],
+        };
+        // A literal has no identity to give: it takes the type of the operand beside it.
+        let named = operands.iter().filter(|operand| !operand.is_plain_integer_literal());
+        let held = named.into_iter().find_map(|operand| {
+            let held = self.resolved_type_name(operand)?;
+            (super::analyzer::canonical_type_name(&held) == name).then_some(held)
+        });
+        match held {
+            Some(held) => Some(TypeName { reference_role: None, span, ..held }),
+            None if crate::ast::names_builtin_type(&name) => {
+                Some(TypeName::builtin(name, Vec::new(), None, span))
+            }
+            None => None,
         }
-        let held = self.resolved_type_name(operand)?;
-        if super::analyzer::canonical_type_name(&held) != name {
-            return None;
-        }
-        Some(TypeName { reference_role: None, span, ..held })
     }
 
     /// The type of the value that a call of `signature` gives, with the type arguments `written`

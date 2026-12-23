@@ -126,18 +126,26 @@ fn specialize_place(
     }
 }
 
+/// REQ-CG-0048, REQ-TYPE-0047: the declaration keeps its identity and has the type of the instance.
 fn specialize_owner_declaration(statement: &Stmt, substitution: &TypeSubstitution) -> Stmt {
     let Stmt::OwnerDecl { origin, role, name, ty, resolved_type, span, initializer, id } =
         statement
     else {
         unreachable!()
     };
+    let resolved_type = resolved_type.as_ref().map(|type_name| substitution.apply(type_name));
+    // The owner of an instance is written with the type of the
+    // instance, so no later phase reads the name of a type parameter as a type of that name.
+    let ty = ty.as_ref().map(|written| match &resolved_type {
+        Some(resolved) => canonical_type_name(resolved),
+        None => specialize_type_annotation(written, substitution),
+    });
     Stmt::OwnerDecl {
         origin: *origin,
         role: role.clone(),
         name: name.clone(),
-        ty: ty.as_ref().map(|type_name| specialize_type_annotation(type_name, substitution)),
-        resolved_type: resolved_type.as_ref().map(|type_name| substitution.apply(type_name)),
+        ty,
+        resolved_type,
         initializer: specialize_expression(initializer, substitution),
         span: *span,
         id: *id,
