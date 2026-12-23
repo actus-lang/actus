@@ -195,6 +195,7 @@ fn prepare_arm<'a>(
 /// identity; the declaration of the local and the read of it are new nodes.
 /// REQ-VIEW-0109
 fn bind_tail<'a>(block: &'a mut Block, context: &mut NormalizationContext<'_>) -> &'a mut Block {
+    value_tail(block, &mut context.node_ids);
     if let Some(Stmt::Expression { expression, span, id }) = block.statements.last()
         && (matches!(expression, Expr::Try { .. })
             || super::nested::has_conditional_try(expression)
@@ -217,6 +218,56 @@ fn bind_tail<'a>(block: &'a mut Block, context: &mut NormalizationContext<'_>) -
         block.statements.push(Stmt::Expression { expression: read, span, id: tail });
     }
     block
+}
+
+/// Writes the `if` with a `?` that ends the arm `block` as the value it is: a block arm of a `case`
+/// ends in the statement `if c { load()?; } else { .. }`, and what that `if` yields is what the
+/// arm hands over. An arm that leaves on every path hands nothing over and stays as it is.
+/// REQ-CLEAN-0096
+fn value_tail(block: &mut Block, ids: &mut NodeIds) {
+    let yields = matches!(block.statements.last(), Some(tail @ Stmt::If { .. })
+        if statement_try_span(tail).is_some());
+    if yields && !block.always_leaves() {
+        write_as_value(block, ids);
+    }
+}
+
+/// Writes the statement that ends `block` as the value of the block, in the form that the parser
+/// gives the arms of an `if` expression: an `if` statement becomes an expression whose arms end in
+/// values, and the statement of an expression ends where the expression ends, without its `;`.
+/// REQ-CLEAN-0096
+///
+/// REQ-CG-0048: the `if` keeps its identity as the value; the statement that holds it is a new
+/// node.
+fn write_as_value(block: &mut Block, ids: &mut NodeIds) {
+    let Some(tail) = block.statements.last_mut() else { return };
+    if let Stmt::Expression { expression, span, .. } = tail {
+        *span = super::nested::expression_span(expression);
+        return;
+    }
+    let Stmt::If { condition, mut then_branch, mut else_branch, span, id } = tail.clone() else {
+        return;
+    };
+    write_as_value(&mut then_branch, ids);
+    let mut inner = else_branch.as_mut();
+    while let Some(branch) = inner {
+        inner = match branch {
+            IfBranch::Block(arm) => {
+                write_as_value(arm, ids);
+                None
+            }
+            IfBranch::ElseIf(nested) => match nested.as_mut() {
+                Expr::If { then_branch, else_branch, .. } => {
+                    write_as_value(then_branch, ids);
+                    else_branch.as_mut()
+                }
+                _ => None,
+            },
+        };
+    }
+    let condition = Box::new(condition);
+    let expression = Expr::If { condition, then_branch, else_branch, span, id };
+    *tail = Stmt::Expression { expression, span, id: ids.fresh() };
 }
 
 /// Turns `else if c { .. }` into `else { if c { .. } }` when the inner `if`
@@ -247,9 +298,6 @@ pub(super) fn split_else_if(else_branch: &mut Option<IfBranch>, ids: &mut NodeId
 /// the branches would disagree on their type.
 ///
 /// The same holds for a condition that chooses a value in a step of its own (REQ-CG-0036).
-///
-/// REQ-CG-0048: the inner `if` keeps its identity as the value of the block; the statement that
-/// holds it is a new node.
 fn split_else_if_value(else_branch: &mut Option<IfBranch>, linear: bool, ids: &mut NodeIds) {
     let Some(IfBranch::ElseIf(nested)) = else_branch else { return };
     let Expr::If { condition, .. } = nested.as_ref() else { return };
@@ -258,16 +306,9 @@ fn split_else_if_value(else_branch: &mut Option<IfBranch>, linear: bool, ids: &m
         return;
     }
     split_else_if(else_branch, ids);
-    let Some(IfBranch::Block(block)) = else_branch else { return };
-    let [Stmt::If { .. }] = block.statements.as_slice() else { return };
-    let Some(Stmt::If { condition, then_branch, else_branch: inner, span, id }) =
-        block.statements.pop()
-    else {
-        return;
-    };
-    let expression =
-        Expr::If { condition: Box::new(condition), then_branch, else_branch: inner, span, id };
-    block.statements.push(Stmt::Expression { expression, span, id: ids.fresh() });
+    if let Some(IfBranch::Block(block)) = else_branch {
+        write_as_value(block, ids);
+    }
 }
 
 /// Whether a `?` appears anywhere in `expression`, on any path, including the

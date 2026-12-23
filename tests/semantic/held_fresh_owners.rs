@@ -55,7 +55,7 @@ fn mixed_message(keyword: &str) -> String {
 /// result of a role method make a fresh owner, so beside a branch that yields a view they leave
 /// the binding in different states (bug #216).
 ///
-/// REQ-VIEW-0094, REQ-CLEAN-0082, REQ-CLEAN-0024, REQ-CLEAN-0047, BUG-0216
+/// REQ-VIEW-0094, REQ-CLEAN-0082, REQ-CLEAN-0024, REQ-CLEAN-0047, REQ-CLEAN-0096, BUG-0216
 #[test]
 fn an_abs_binding_of_an_owner_made_in_a_branch_beside_a_view_is_rejected() {
     let cases = [
@@ -64,6 +64,10 @@ fn an_abs_binding_of_an_owner_made_in_a_branch_beside_a_view_is_rejected() {
         ("abs view = ref if flag { make_result()? } else { FIRST };", "if flag"),
         ("abs view = ref case flag { true => make_result()?, false => ref buffer, };", "case flag"),
         ("abs view = ref if flag { produce(self: abs factory) } else { ref buffer };", "if flag"),
+        (
+            "abs view = ref case flag { true => { if flag { make_result()?; } else { make(); } }, false => ref buffer, };",
+            "case flag",
+        ),
     ];
     for (body, construct) in cases {
         let source = in_run(&format!("{body} println(int: view[0]);"));
@@ -78,7 +82,7 @@ fn an_abs_binding_of_an_owner_made_in_a_branch_beside_a_view_is_rejected() {
 /// The owned result of a role method is a fresh owner that the binding's scope releases, alone or
 /// as every branch of an `if` or `case`, and so is a branch that ends with an owner it declares.
 ///
-/// REQ-CLEAN-0082, BUG-0216
+/// REQ-CLEAN-0082, REQ-CLEAN-0096, BUG-0216
 #[test]
 fn an_abs_binding_whose_branches_all_make_fresh_owners_is_accepted() {
     for body in [
@@ -87,6 +91,7 @@ fn an_abs_binding_whose_branches_all_make_fresh_owners_is_accepted() {
         "abs view = ref case flag { true => make(), false => produce(self: abs factory), };",
         "abs view = ref if flag { erg made = make(); made } else { make() };",
         "abs view = ref if flag { make_result()? } else { make() };",
+        "abs view = ref case flag { true => { if flag { make_result()?; } else { make(); } }, false => make(), };",
     ] {
         assert_outcome(body, &in_run(&format!("{body} println(int: view[0]);")), "accepted");
     }

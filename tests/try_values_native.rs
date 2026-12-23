@@ -64,6 +64,41 @@ fn the_value_of_a_conditional_whose_arms_try_has_the_type_of_the_payload() {
     }
 }
 
+/// REQ-CLEAN-0096, REQ-CLEAN-0048, REQ-CLEAN-0050
+#[test]
+fn a_try_in_the_if_that_ends_an_arm_hands_its_payload_over() {
+    let held = "erg held = Buffer[4]; println(int: buffer_length(buffer: abs held));";
+    let arms = [
+        ("both", "if c == 1 { node(n: A)?; } else { node(n: 7)?; }"),
+        ("one", "if c == 1 { node(n: A)?; } else { Node { id: 8, bytes: Buffer[1], }; }"),
+        (
+            "chain",
+            "if c == 2 { node(n: 6)?; } else if load(n: c)? == 1 { node(n: A)?; } else { node(n: 7)?; }",
+        ),
+        (
+            "nested",
+            "erg first = node(n: 3)?; if c == 1 { if first.id == 3 { node(n: A)?; } else { first; } } else { node(n: 7)?; }",
+        ),
+        ("leaving", "if c == 2 { return Err(44); } else { node(n: A)?; }"),
+    ];
+    let places = [
+        ("owner", "erg x = case c { 9 => node(n: 9)?, _ => { ARM } }; println(int: x.id);"),
+        ("view", "abs x = ref case c { 9 => node(n: 9)?, _ => { ARM } }; println(int: x.id);"),
+        (
+            "assigned",
+            "erg x = Node { id: 1, bytes: Buffer[1], }; x = case c { 9 => node(n: 9)?, _ => { ARM } }; println(int: x.id);",
+        ),
+    ];
+    for (place, body) in places {
+        for (arm, text) in arms {
+            for (made, expected) in [("5", "4 5 70"), ("500", "4 500")] {
+                let body = format!("{held} {}", body.replace("ARM", &text.replace('A', made)));
+                assert_run(&format!("arm-if-{place}-{arm}-{made}"), &body, expected);
+            }
+        }
+    }
+}
+
 /// REQ-CLEAN-0088
 #[test]
 fn a_place_takes_an_array_that_a_try_yields() {

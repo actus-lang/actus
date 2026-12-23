@@ -195,6 +195,17 @@ expression becomes a block, an arm whose value is a `?` binds it to a
 generated local (`{ erg v = load()?; v }`), and the block is rewritten like any
 other, so every `?` is a statement of the arm.
 
+[REQ-CLEAN-0096] The `if` statement that ends a block arm of a `case` is the
+value of the arm (REQ-OWN-0111), so with a `?` on one of its paths it is
+written as the value `if` that it is: each of its arms ends in the value that
+it hands over, with or without its `;`, and REQ-CLEAN-0048 holds for it. The
+participant that such an arm makes is handed to the same receiver as the one of
+an arm that is no `if`, and a `?` that fails there ends what the arm and every
+scope around it holds. An arm that leaves on every path hands over nothing and
+stays a statement. Before, the program passed `check` and ended the build in an
+internal error, and behind a `ref` a fresh owner made there was taken for a
+view (`E1061`).
+
 [REQ-CLEAN-0049] An `else if` whose condition or arms hold a `?` becomes an
 `else` block holding the inner `if`, so its condition is evaluated, and its `?`
 returns, only when the earlier conditions failed. In a conditional whose value
