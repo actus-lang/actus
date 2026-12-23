@@ -395,12 +395,28 @@ lives.
   declares, or that the pattern of a `case dat` binds, still leaves the arm as
   its value. A conditional that is given to an `abs` field or payload is
   observed in the same way.
+- [REQ-VIEW-0118] An arm of an observed conditional that is a block observes
+  what the last expression of the block names, as an arm that is one
+  expression does, whether that expression is written with a `;` or without;
+  a block that ends with an `if` statement observes what the arm of that `if`
+  that is taken names (REQ-OWN-0111 in ADR-0153), at every depth. The observer
+  takes part in the action with `ref`: it is lent the owner, and the owner
+  stays active and frozen while the observer lives, and is released at the end
+  of its own scope. How an arm is written does not change who holds the owner.
 
 The other rules of such a value stay: a branch that makes a fresh owner beside
 one that names an owner is rejected with the `E1061` of branches that disagree
 (REQ-VIEW-0094), now with the message about the binding and not about `p`.
 Newly accepted: an `abs` binding and an `abs` field of a conditional whose arms
 name owners.
+
+Before REQ-VIEW-0118 (2026-12-23) a block arm handed its owner over:
+`abs w = ref case k { 1 => { a; }, _ => { b; }, };` took `a` out of the arm,
+although no participant received it, so `a` was never released and `b` was
+released in the arm. Newly accepted are the use of `a` after such a `case`
+(`E1173` before) and a field in a block arm (`1 => { a.t; }`, `E1061` before).
+A `drop` of `a` while `w` lives is still rejected, now with the `E1009` of a
+frozen owner instead of `E1173`.
 
 ## 2026-12-10: a view of any value is the place it observes
 

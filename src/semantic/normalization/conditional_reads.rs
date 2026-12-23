@@ -255,6 +255,9 @@ fn observe_branch(branch: Option<&mut IfBranch>, inner: &mut Vec<String>, ids: &
     }
 }
 
+/// The value of the block is its last expression, written with a `;` or without, or the value of
+/// the `if` statement that ends it: whoever observes the conditional receives it either way.
+/// REQ-VIEW-0118
 fn observe_block(block: &mut Block, inner: &mut Vec<String>, ids: &mut NodeIds) {
     let declared = inner.len();
     inner.extend(block.statements.iter().filter_map(|statement| match statement {
@@ -262,11 +265,7 @@ fn observe_block(block: &mut Block, inner: &mut Vec<String>, ids: &mut NodeIds) 
         _ => None,
     }));
     match block.statements.last_mut() {
-        Some(Stmt::Expression { expression, span, .. })
-            if span.end == expression_span(expression).end =>
-        {
-            observe_value(expression, inner, ids);
-        }
+        Some(Stmt::Expression { expression, .. }) => observe_value(expression, inner, ids),
         Some(Stmt::If { then_branch, else_branch, .. }) => {
             observe_block(then_branch, inner, ids);
             observe_branch(else_branch.as_mut(), inner, ids);

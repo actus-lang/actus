@@ -79,3 +79,31 @@ fn ref_branches_held_by_a_view_or_of_a_scalar_are_accepted() {
         crate::explicit_receiver_parity::assert_outcome(body, &in_run(body), "accepted");
     }
 }
+
+/// An arm that is a block lends its owner like an arm that is one expression: the owner is
+/// frozen while the view lives, a fresh value beside it still disagrees with it, and an owner of
+/// the `case` still takes the value.
+///
+/// REQ-VIEW-0118, REQ-VIEW-0094, REQ-VIEW-0002
+#[test]
+fn a_block_arm_of_an_observed_case_freezes_the_owner_that_it_names() {
+    assert_rejected(&[(
+        "abs view = ref case flag { true => { a; }, false => { b; }, }; drop(a); \
+         println(int: view[0]);",
+        "E1009",
+        "cannot drop frozen binding `a`",
+    )]);
+    for body in [
+        "abs view = ref case flag { true => { a; }, false => { make(); }, }; println(int: view[0]);",
+        "abs view = ref case flag { true => { if n == 4 { a; } else { make(); } }, false => { b; }, }; \
+         println(int: view[0]);",
+    ] {
+        assert_eq!(rejection(&in_run(body)).0, "E1061", "{body}");
+    }
+    let moved =
+        "erg x = case flag { true => { a; }, false => { b; }, }; drop(x); println(int: a[0]);";
+    assert_eq!(rejection(&in_run(moved)).0, "E1173", "{moved}");
+    let used = "{ abs view = ref case flag { true => { a; }, false => { b; }, }; println(int: view[0]); } \
+                drop(a);";
+    crate::explicit_receiver_parity::assert_outcome(used, &in_run(used), "accepted");
+}

@@ -64,3 +64,60 @@ fn a_view_of_a_conditional_observes_the_owner_that_the_arm_names() {
         assert_prints(&format!("observed-{label}"), &source, expected);
     }
 }
+
+const DROPPING: &str = r#"
+struct Sum { count: Int, erg t: Buffer, }
+perform Drop for Sum { verb drop(ins self: Sum) { println(int: 0 - self.count); } }
+verb sum(erg n: Int) -> Sum { return Sum { count: n, t: Buffer[1], }; }
+"#;
+
+/// Each arm is a block, whose value is written with a `;`. The owner that the arm names is only
+/// lent: every owner is released once, in the reverse order of the declarations, after the
+/// verb used it again.
+/// REQ-VIEW-0118, REQ-VIEW-0109
+#[test]
+fn a_view_of_a_case_observes_the_owner_that_a_block_arm_names() {
+    for (label, value, expected) in [
+        ("blocks", "case k { 1 => { a; }, _ => { b; }, }", "4 4 -6 -5 -4"),
+        ("mixed", "case k { 2 => b, _ => { a; }, }", "4 4 -6 -5 -4"),
+        ("statements", "case k { 1 => { println(int: 1); a; }, _ => { b; }, }", "1 4 4 -6 -5 -4"),
+        (
+            "nested",
+            "case k { 1 => { case j { 1 => { b; }, _ => { c; }, }; }, _ => { a; }, }",
+            "6 4 -6 -5 -4",
+        ),
+        (
+            "if-tail",
+            "case k { 1 => { if j == 1 { a; } else if j == 2 { b; } else { c; } }, _ => { a; }, }",
+            "5 4 -6 -5 -4",
+        ),
+        (
+            "leaving",
+            "case k { 1 => { if j == 1 { return 0; } else { c; } }, _ => { a; }, }",
+            "6 4 -6 -5 -4",
+        ),
+        (
+            "in-an-if",
+            "if j == 2 { case k { 1 => { b; }, _ => { a; }, } } else { c }",
+            "5 4 -6 -5 -4",
+        ),
+        (
+            "made",
+            "case k { 1 => { erg d = sum(n: 9); d; }, _ => { sum(n: 8); }, }",
+            "9 -9 4 -6 -5 -4",
+        ),
+    ] {
+        let source = format!(
+            "{DROPPING}verb main() -> Int {{ erg k = 1; erg j = 2; erg a = sum(n: 4); \
+             erg b = sum(n: 5); erg c = sum(n: 6); {{ abs w = ref {value}; println(int: w.count); }} \
+             println(int: a.count); return 0; }}\n"
+        );
+        assert_prints(&format!("observed-block-{label}"), &source, expected);
+    }
+    let field = format!(
+        "{DROPPING}verb main() -> Int {{ erg k = 1; erg a = sum(n: 4); erg b = sum(n: 5); \
+         {{ abs t = ref case k {{ 1 => {{ a.t; }}, _ => {{ b.t; }}, }}; \
+         println(int: buffer_length(buffer: abs t)); }} println(int: a.count); return 0; }}\n"
+    );
+    assert_prints("observed-block-field", &field, "1 4 -5 -4");
+}
