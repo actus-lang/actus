@@ -169,7 +169,7 @@ impl Analyzer {
             definition.generic_parameters.iter().any(|parameter| parameter.name == type_name.name)
         });
         if !self.is_generic_parameter(&type_name.name) && !is_generic_payload {
-            self.validate_type_reference(type_name)?;
+            self.validate_derived_type(type_name)?;
         }
         self.bind(
             role,

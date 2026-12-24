@@ -60,9 +60,9 @@ pub(crate) use dotted_calls::{dotted_call_reached_analysis, report_dotted_calls}
 pub(crate) use enums::payload_slots::{argument_names, slots_stood_for, sub_patterns};
 pub use errors::{
     ArenaHolderError, ArrayCopyError, BoxedFormError, BranchConstruct, BranchReleaseFault,
-    Conditional, ConsoleFormRewrite, ConstantError, DottedCallRewrite, DuplicatePerformance,
-    EndlessInstances, EscapingFieldView, FreshViewOwner, GuardAction, GuardFault,
-    HeldBranchMismatch, IntrinsicDeclarationError, LocalArenaEscape, OversizedValue,
+    Conditional, ConsoleFormRewrite, ConstantError, DeclaredPlace, DottedCallRewrite,
+    DuplicatePerformance, EndlessInstances, EscapingFieldView, FreshViewOwner, GuardAction,
+    GuardFault, HeldBranchMismatch, IntrinsicDeclarationError, LocalArenaEscape, OversizedValue,
     PackLayoutError, RealtimeError, ReturnFault, RoleMethodError, ScalarViewTypeError,
     SemanticError, SemanticErrorKind, UnhandledCarrier, UnhandledValue, UnusedBinding,
     ValueFieldMove, VoidPlaceFault, ZeroedElementsError, ZeroedPart,

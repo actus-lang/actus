@@ -125,7 +125,7 @@ verb main() -> Int {
     erg low = LOW;
     if low == LOW { println(int: 1); }
     erg cells = Array[u8, COUNT]();
-    for erg i in 0 .. COUNT { cells[i] = STEP; }
+    for erg i: Usize in 0 .. COUNT { cells[i] = STEP; }
     println(int: (cells[0] + cells[2]) as Int);
     println(int: (picked(c: 0) as Int) * 1000000 + (picked(c: 1) as Int) * 1000 + (picked(c: 2) as Int));
     return 0;

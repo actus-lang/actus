@@ -62,7 +62,10 @@ impl Analyzer {
             .iter()
             .zip(arguments)
             .filter(|(parameter, _)| !matches!(parameter.kind, GenericParamKind::Const { .. }))
-            .try_for_each(|(_, argument)| self.resolve_type_reference(argument).map(|_| ()))
+            .try_for_each(|(_, argument)| {
+                self.resolve_type_reference(argument)?;
+                self.reject_void_elements(argument)
+            })
     }
 
     fn record_generic_call_instance(
@@ -237,7 +240,7 @@ impl Analyzer {
         let parameters = signature.params.iter().map(|(_, _, type_name)| type_name);
         for type_name in parameters.chain(&signature.return_type_name) {
             // The call makes the type, so it is where a message places it.
-            self.validate_type_reference(&TypeName { span: call, ..type_name.clone() })?;
+            self.validate_derived_type(&TypeName { span: call, ..type_name.clone() })?;
         }
         Ok(())
     }

@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use crate::ast::{ConstantDecl, DeclarationId, Expr, Program, TopLevelDecl};
 
-use super::super::errors::{ConstantError, SemanticError, SemanticErrorKind};
+use super::super::errors::{ConstantError, DeclaredPlace, SemanticError, SemanticErrorKind};
 use super::Analyzer;
 
 impl Analyzer {
@@ -37,6 +37,9 @@ impl Analyzer {
     pub(super) fn register_constants(&mut self, program: &Program) -> Result<(), SemanticError> {
         for declaration in &program.declarations {
             let TopLevelDecl::Constant(constant) = declaration else { continue };
+            self.reject_void_declaration(&constant.ty, || {
+                DeclaredPlace::Constant(declared_name(constant).to_owned())
+            })?;
             self.validate_type_reference(&constant.ty)?;
             if self.constants.contains_key(&constant.name) {
                 return Err(SemanticError {

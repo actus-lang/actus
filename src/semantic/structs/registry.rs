@@ -4,7 +4,7 @@ use crate::ast::{Program, StructDef, TopLevelDecl, TypeName};
 use crate::lexer::SourceSpan;
 
 use super::super::analyzer::Analyzer;
-use super::super::errors::{SemanticError, SemanticErrorKind};
+use super::super::errors::{DeclaredPlace, SemanticError, SemanticErrorKind};
 
 impl Analyzer {
     pub(crate) fn register_structs(&mut self, program: &Program) -> Result<(), SemanticError> {
@@ -47,6 +47,13 @@ impl Analyzer {
                 }
                 analyzer.validate_field_role(&definition.name, field)?;
                 super::arena_holders::validate_arena_field_role(definition, field)?;
+                // A field of a `repr(C)` struct has a rule of its own that names it (`E1134`).
+                if definition.repr().is_none() {
+                    analyzer.reject_void_declaration(&field.ty, || DeclaredPlace::Field {
+                        structure: definition.name.clone(),
+                        field: field.name.clone(),
+                    })?;
+                }
                 analyzer.validate_type_reference(&field.ty)?;
             }
             Ok(())

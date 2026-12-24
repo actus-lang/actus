@@ -16,7 +16,7 @@ The compiler knows these central types:
 | `Buffer` | owned, bounded byte storage with live length and capacity | packets, files, byte-oriented I/O |
 | `Array[T, N]` | fixed-capacity contiguous storage of `N` values of `T` | embedded tables, bounded state, fixed frames |
 | `Map` | registered built-in type name; current native support is limited and must be checked before use | do not assume a full map API |
-| `Void` | no-value return type | procedures and side-effect-only verbs |
+| `Void` | the type that holds nothing | the result of a verb that hands nothing back, and a payload slot that holds nothing (`Result[Void, E]`); no parameter, binding, field, constant or array element has it (`E1141`) |
 | `Usize` | target-sized unsigned index family | array and buffer indexing |
 | `u1` through `u128` | unsigned fixed-width integer families | bit fields, protocol fields, registers |
 | `i1` through `i128` | signed fixed-width integer families | signed bounded arithmetic |

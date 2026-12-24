@@ -8,7 +8,9 @@ use crate::lexer::SourceSpan;
 
 use super::analyzer::{Analyzer, type_contains_float};
 use super::dynamic::role_method_signature;
-use super::errors::{BoxedFormError, RoleMethodError, SemanticError, SemanticErrorKind};
+use super::errors::{
+    BoxedFormError, DeclaredPlace, RoleMethodError, SemanticError, SemanticErrorKind,
+};
 
 impl Analyzer {
     pub(super) fn register_roles(
@@ -121,6 +123,9 @@ impl Analyzer {
             ));
         }
         if parameter.ty.name != "Self" {
+            self.reject_void_declaration(&parameter.ty, || {
+                DeclaredPlace::Parameter(parameter.name.clone())
+            })?;
             self.validate_type_reference(&parameter.ty)?;
         }
         Ok(())

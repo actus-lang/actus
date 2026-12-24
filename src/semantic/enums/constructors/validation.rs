@@ -37,7 +37,11 @@ impl Analyzer {
         let definition = self.enum_types[&enum_name].clone();
         let generic = !definition.generic_parameters.is_empty();
         if generic && !enum_type.arguments.is_empty() {
-            self.validate_type_reference(enum_type)?;
+            self.validate_derived_type(enum_type)?;
+            // The type of a contextual `Ok` or `Err` is the one of its place and is written there.
+            if span.start <= enum_type.span.start && enum_type.span.end <= span.end {
+                self.reject_void_elements(enum_type)?;
+            }
         }
         let substitution = generic
             .then(|| {

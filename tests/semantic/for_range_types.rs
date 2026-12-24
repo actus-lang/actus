@@ -150,3 +150,61 @@ fn a_range_binding_of_another_type_is_named_as_the_program_spells_it() {
         assert_eq!(fault_and_place(source), range_fault(found), "{source}");
     }
 }
+
+/// Each bound is a number of the type that the loop counts with, written or taken from the
+/// start: every other value is reported at the bound with both types.
+/// REQ-TYPE-0070
+#[test]
+fn a_bound_of_another_type_than_the_loop_counts_with_is_rejected_at_the_bound() {
+    let locals = "erg n = 3u8; erg m: Usize = 3; erg b = Buffer[4]; erg s = S { n: 3, };";
+    for (range, bound, side, expected, found) in [
+        ("i in 0..n", "n", "end", "Int", "u8"),
+        ("i in n..9u16", "9u16", "end", "u8", "u16"),
+        ("i in 0..m", "m", "end", "Int", "Usize"),
+        ("i in 0..LIMIT", "LIMIT", "end", "Int", "u8"),
+        ("i in 0..3i32", "3i32", "end", "Int", "i32"),
+        ("i: u8 in 0u8..256u16", "256u16", "end", "u8", "u16"),
+        ("i: u8 in 1u16..3u8", "1u16", "start", "u8", "u16"),
+        ("i: u8 in 0..1 + 2", "1 + 2", "end", "u8", "Int"),
+        ("i in 0..1.5", "1.5", "end", "Int", "f64"),
+        ("i: u8 in 1.5..3", "1.5", "start", "u8", "f64"),
+        ("i in 0..true", "true", "end", "Int", "Bool"),
+        ("i in 0..b", "b", "end", "Int", "Buffer"),
+        ("i in 0..\"abc\"", "\"abc\"", "end", "Int", "String"),
+        ("i in 0..s", "s", "end", "Int", "S"),
+    ] {
+        let source = format!(
+            "struct S {{ n: u8, }} const LIMIT: u8 = 200; \
+verb main() {{ {locals} for erg {range} {{ }} }}"
+        );
+        let fault = format!(
+            "E1025 type mismatch for `range {side}` in `for`: expected `{expected}`, found `{found}`"
+        );
+        assert_eq!(fault_and_place(&source), Some((fault, bound.to_owned())), "{source}");
+    }
+}
+
+/// A literal without a suffix takes the type that the loop counts with, also as the arm of a
+/// conditional, and a bound whose every arm leaves has no value.
+/// REQ-TYPE-0070
+#[test]
+fn a_bound_of_the_counted_type_and_a_plain_literal_are_accepted() {
+    let locals = "erg n = 3u8; erg m: Usize = 3; erg s = S { n: 3, };";
+    for range in [
+        "i: u8 in 0..n",
+        "i in 0u8..n",
+        "i: u8 in 0..s.n",
+        "i: Usize in 0..m",
+        "i: u8 in 0..LIMIT",
+        "i in 0..(n as Int)",
+        "i: i8 in -1..(3)",
+        "i: u8 in 0..if n == 3 { 3 } else { 4 }",
+        "i in 0..if n == 3 { return 1; } else { return 2; }",
+    ] {
+        let source = format!(
+            "struct S {{ n: u8, }} const LIMIT: u8 = 200; \
+verb main() -> Int {{ {locals} for erg {range} {{ }} return 0; }}"
+        );
+        assert_eq!(fault_and_place(&source), None, "{source}");
+    }
+}

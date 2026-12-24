@@ -1,6 +1,6 @@
 use crate::semantic::{
-    BranchConstruct, HeldBranchMismatch, ReturnFault, RoleMethodError, SemanticErrorKind,
-    VoidPlaceFault,
+    BranchConstruct, DeclaredPlace, HeldBranchMismatch, ReturnFault, RoleMethodError,
+    SemanticErrorKind, VoidPlaceFault,
 };
 
 use super::{
@@ -446,10 +446,31 @@ pub(super) fn loop_iteration_message(kind: &SemanticErrorKind) -> Option<String>
     ))
 }
 
-/// REQ-DIAG-0031, REQ-DIAG-0032, REQ-DIAG-0033: the messages of `E1141` for a place of the
-/// type `Void`, which holds nothing.
+/// REQ-DIAG-0031, REQ-DIAG-0032, REQ-DIAG-0033, REQ-DIAG-0034: the messages of `E1141` for a
+/// place of the type `Void`, which holds nothing.
 fn void_place_message(fault: &VoidPlaceFault) -> String {
     match fault {
+        VoidPlaceFault::Declared(place) => {
+            let (place, remedy) = match place {
+                DeclaredPlace::Parameter(name) => {
+                    (format!("parameter `{name}` is"), "remove this parameter")
+                }
+                DeclaredPlace::Binding(name) => {
+                    (format!("binding `{name}` is"), "remove this binding")
+                }
+                DeclaredPlace::Field { structure, field } => {
+                    (format!("field `{field}` of `{structure}` is"), "remove this field")
+                }
+                DeclaredPlace::Constant(name) => {
+                    (format!("constant `{name}` is"), "remove this constant")
+                }
+                DeclaredPlace::Elements => (
+                    "the elements of this array are".to_owned(),
+                    "give the array an element type that holds something",
+                ),
+            };
+            format!("{place} declared with the type `Void`, which holds nothing; {remedy}")
+        }
         VoidPlaceFault::SlotArgument { constructor, slot } => format!(
             "payload `{slot}` of `{constructor}` has the type `Void` and holds nothing, so no argument is written for it; remove this argument"
         ),

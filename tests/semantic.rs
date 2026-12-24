@@ -242,6 +242,8 @@ mod view_lifetimes;
 mod view_origins;
 #[path = "semantic/void_patterns.rs"]
 mod void_patterns;
+#[path = "semantic/void_places.rs"]
+mod void_places;
 #[path = "semantic/void_slots.rs"]
 mod void_slots;
 #[path = "semantic/void_values.rs"]

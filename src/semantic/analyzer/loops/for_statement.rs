@@ -1,7 +1,8 @@
 use crate::ast::{Block, DeclarationIdentity, Expr, ForBinding, Role, TypeName};
 use crate::lexer::SourceSpan;
 
-use crate::semantic::analyzer::{Analyzer, is_integer_type_name};
+use crate::semantic::analyzer::{Analyzer, expression_span, is_integer_type_name};
+use crate::semantic::calls::shapes::literal_takes_type;
 use crate::semantic::errors::{SemanticError, SemanticErrorKind};
 
 impl Analyzer {
@@ -26,8 +27,8 @@ impl Analyzer {
             });
         }
         let type_name = self.for_range_type(binding, start)?;
-        self.visit_expression_with_expected(start, Some(&type_name))?;
-        self.visit_expression_with_expected(end, Some(&type_name))?;
+        self.visit_range_bound(start, "range start", &type_name)?;
+        self.visit_range_bound(end, "range end", &type_name)?;
         self.enter_scope(body.span);
         self.loop_boundaries.push(self.scopes.len() - 1);
         self.enter_loop_ownership(body);
@@ -42,6 +43,33 @@ impl Analyzer {
         self.loop_boundaries.pop();
         self.leave_scope();
         result
+    }
+
+    /// REQ-TYPE-0070: a bound of a range is a number of the type `counted` that the loop counts
+    /// with, or a literal without a suffix, which takes that type. A bound whose every arm leaves
+    /// has no value, and the loop never runs.
+    fn visit_range_bound(
+        &mut self,
+        bound: &Expr,
+        name: &str,
+        counted: &TypeName,
+    ) -> Result<(), SemanticError> {
+        self.visit_expression_with_expected(bound, Some(counted))?;
+        if literal_takes_type(&counted.name, bound)
+            || self.value_has_type(counted, bound)
+            || bound.arms_always_leave()
+        {
+            return Ok(());
+        }
+        Err(SemanticError {
+            kind: SemanticErrorKind::TypeMismatch {
+                callee: "for".to_owned(),
+                parameter: name.to_owned(),
+                expected: counted.name.clone(),
+                found: self.expression_type_name(bound).unwrap_or_else(|| "unknown".to_owned()),
+            },
+            span: expression_span(bound),
+        })
     }
 
     /// The integer type that a range binding counts with: the type that the binding declares,

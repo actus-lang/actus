@@ -49,7 +49,7 @@ fails the run is an `error`; strict mode makes every finding an error
 | `E1139` | `print(int:)`, `eprint(int:)`, or a `format:` print with `int:`, given an integer wider than 64 bits |
 | `E1138` | Trapping `+`, `-`, `*` or `/` on integer literals overflows its type (`/` only for the minimum value divided by `-1`) |
 | `E1140` | Arithmetic, bitwise or comparison operator given operands of different integer types |
-| `E1141` | Call to a verb that returns nothing used where a value is needed (binding, assignment, argument, operand, condition, `return`, conditional value or field initializer); such a call is only valid as a statement of its own. Also an argument or a sub-pattern written for a payload slot of the type `Void`, which holds nothing, and a place of the type `Void` read as a value (ADR-0154) |
+| `E1141` | Call to a verb that returns nothing used where a value is needed (binding, assignment, argument, operand, condition, `return`, conditional value or field initializer); such a call is only valid as a statement of its own. Also an argument or a sub-pattern written for a payload slot of the type `Void`, which holds nothing, a place declared with the type `Void` (parameter, binding, struct field, constant or the elements of an array), and a place of that type read as a value (ADR-0154) |
 | `E1142` | Assignment to a constant (`const`); constants are fixed at compile time, use an `erg` binding for a value that changes |
 | `E1143` | Test layout violation (ADR-0121): a `tests` directory with a facade, a `src/tests` directory, a subdirectory inside a `tests` directory, or an `.act` file in a subdirectory of the project `tests/` |
 | `E1144` | `meta test` verb in a production source file; move it to a file of the module's `tests` directory |

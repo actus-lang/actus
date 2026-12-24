@@ -4,7 +4,7 @@ use crate::ast::{
 
 use super::super::analyzer::{Analyzer, canonical_type_name};
 use super::super::calls::VerbSignature;
-use super::super::errors::{SemanticError, SemanticErrorKind};
+use super::super::errors::{DeclaredPlace, SemanticError, SemanticErrorKind};
 
 struct SignatureRegistration<'a> {
     name: &'a str,
@@ -108,6 +108,9 @@ impl Analyzer {
             for parameter in params {
                 analyzer.validate_dynamic_parameter(parameter)?;
                 if parameter.dispatch == DispatchMode::Static {
+                    analyzer.reject_void_declaration(&parameter.ty, || {
+                        DeclaredPlace::Parameter(parameter.name.clone())
+                    })?;
                     analyzer.validate_type_reference(&parameter.ty)?;
                 }
             }

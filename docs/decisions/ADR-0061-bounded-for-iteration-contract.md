@@ -42,8 +42,9 @@ unbounded iterators, and runtime length discovery are rejected.
 
 Empty and reversed ranges execute zero times because the condition is the
 typed comparison `index < end`. The compiler requires both range expressions
-to match the binding integer type, so a literal that cannot be represented in
-that type is rejected before native lowering. The half-open contract also
+to match the binding integer type (REQ-TYPE-0070), so a literal that cannot be
+represented in that type is rejected before native lowering. The half-open
+contract also
 prevents an increment after the maximum valid endpoint from wrapping into a
 second traversal.
 
@@ -157,3 +158,30 @@ parameter. A declared type named `Int` or `Usize` stays a type like any other
 where it takes part in an action, and a loop beside it counts with numbers
 (`for erg i in 0..3` counts with the `Int` of the language, because a plain
 literal is a number of the language).
+
+### 2026-12-24: both bounds have the type that the loop counts with (GitHub issue #242)
+
+The decision asked for bounds of the type of the binding, and the check did
+not ask for it. A bound of any type was accepted. A bound of another integer
+type was brought to the width of the index, a `Bool` counted differently on
+the two back ends, and a `Buffer` or a `String` gave the loop its address.
+
+From the model: the bounds are numbers, and a number is a value without a role
+(ADR-0126). The loop compares the index with `end` and steps from `start`, so
+the three are numbers of one type, as the operands of a comparison are
+(ADR-0119). A buffer, a text or a struct is a participant. Nothing in the loop
+observes it or takes it over, so it has no part in the action, and its address
+is nothing that a program may see.
+
+- [REQ-TYPE-0070] Both bounds of a range have the type that the loop counts
+  with (REQ-TYPE-0053). An integer literal without a suffix takes that type
+  and has to fit it (`E1068`). A constant has the type that it declares, a
+  const parameter is a `Usize`, and a computed value has the type of its
+  operands. A bound of another type is `E1025` at the bound, and the message
+  names both types: ``type mismatch for `range end` in `for`: expected `Int`,
+  found `u8` ``. A bound whose every arm leaves has no value, and the loop
+  never runs.
+
+A program that counts to a number of another type says so: it declares the
+type of the index (`for erg i: Usize in 0..count`) or writes the conversion,
+which is checked (`for erg i in 0..(count as Int)`).

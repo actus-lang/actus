@@ -1,4 +1,4 @@
-use crate::ast::{BindingOrigin, Block, Expr, Place, Role, Stmt, TypeName};
+use crate::ast::{Block, Expr, Place, Stmt};
 use crate::lexer::SourceSpan;
 use crate::semantic::OwnershipCause;
 
@@ -203,179 +203,6 @@ impl Analyzer {
             })
     }
 
-    /// A local binding cannot have the `ins` role: `ins` is an exclusive loan
-    /// that lasts for one call, so only a parameter and a call-site argument
-    /// can hold it. REQ-VIEW-0090.
-    fn reject_instrument_binding(
-        role: &Role,
-        name: &str,
-        span: SourceSpan,
-    ) -> Result<(), SemanticError> {
-        if *role != Role::Ins {
-            return Ok(());
-        }
-        Err(SemanticError {
-            kind: SemanticErrorKind::InvalidBindingRole {
-                name: name.to_owned(),
-                role: "ins".to_owned(),
-            },
-            span,
-        })
-    }
-
-    fn visit_owner_decl(
-        &mut self,
-        (origin, role, name): (BindingOrigin, &Role, &str),
-        declared_type: Option<&TypeName>,
-        initializer: &Expr,
-        span: SourceSpan,
-    ) -> Result<(), SemanticError> {
-        Self::reject_instrument_binding(role, name, span)?;
-        let mut declared_type_name = declared_type.cloned();
-        if let Some(type_name) = &mut declared_type_name {
-            self.normalize_array_capacities(type_name)?;
-        }
-        self.validate_owner_initializer(initializer, declared_type_name.as_ref())?;
-        let generated = origin == BindingOrigin::Analysis;
-        // A step that takes a view out of an `Option` or a `Result` observes it.
-        let role = if generated && self.is_view_value(initializer) { &Role::Abs } else { role };
-        let binding_type =
-            self.resolve_binding_type(declared_type_name.as_ref(), initializer, span)?;
-        self.validate_owner_binding(role, name, declared_type_name.as_ref(), initializer, span)?;
-        self.initialize_owner_binding(role, initializer, span)?;
-        let binding_index = self.bind_owner_binding(role, name, binding_type, span)?;
-        self.model.bindings[binding_index].origin = origin;
-        if generated {
-            let written = crate::semantic::methods::written_label(initializer);
-            self.written_names.insert(binding_index, written);
-        }
-        self.record_owner_metadata(
-            role,
-            name,
-            declared_type_name.as_ref(),
-            initializer,
-            binding_index,
-            span,
-        )?;
-        self.record_held_value(role, initializer, binding_index)?;
-        self.record_owner_type_links(name, declared_type_name, initializer, span)?;
-        self.register_unhandled_candidate(role, name, binding_index, initializer, span);
-        Ok(())
-    }
-
-    fn validate_owner_initializer(
-        &mut self,
-        initializer: &Expr,
-        declared_type: Option<&crate::ast::TypeName>,
-    ) -> Result<(), SemanticError> {
-        self.visit_expression_with_expected(initializer, declared_type)?;
-        self.plan_try_unwind(initializer);
-        Ok(())
-    }
-
-    /// REQ-STD-0020: an `abs` binding may observe the contents of a box.
-    fn validate_owner_binding(
-        &mut self,
-        role: &Role,
-        name: &str,
-        declared_type: Option<&crate::ast::TypeName>,
-        initializer: &Expr,
-        span: SourceSpan,
-    ) -> Result<(), SemanticError> {
-        let views_box = *role == Role::Abs
-            && declared_type.is_some_and(|ty| self.views_boxed_contents(ty, initializer));
-        if !views_box {
-            self.validate_declared_initializer(name, declared_type, initializer, span)?;
-        }
-        self.validate_arena_provenance_for_binding(name, initializer, span)
-    }
-
-    /// REQ-OWN-0024: binding an owned aggregate to an `erg` binding moves its source.
-    fn initialize_owner_binding(
-        &mut self,
-        role: &Role,
-        initializer: &Expr,
-        span: SourceSpan,
-    ) -> Result<(), SemanticError> {
-        if *role == Role::Erg {
-            // A struct or enum read from a field moves by its field path.
-            self.consume_owned_source(initializer, span, OwnershipCause::Binding)?;
-        }
-        if *role == Role::Abs {
-            self.register_borrow(initializer, span)?;
-        }
-        Ok(())
-    }
-
-    fn bind_owner_binding(
-        &mut self,
-        role: &Role,
-        name: &str,
-        binding_type: Option<crate::ast::BuiltinType>,
-        span: SourceSpan,
-    ) -> Result<usize, SemanticError> {
-        self.bind(role.clone(), name.to_owned(), binding_type, span)?;
-        self.binding(name, span)
-    }
-
-    fn record_owner_metadata(
-        &mut self,
-        role: &Role,
-        name: &str,
-        declared_type: Option<&crate::ast::TypeName>,
-        initializer: &Expr,
-        binding_index: usize,
-        span: SourceSpan,
-    ) -> Result<(), SemanticError> {
-        self.record_binding_type(role, binding_index, declared_type, initializer, span);
-        self.record_binding_provenance(binding_index, initializer)?;
-        self.record_arena_binding(binding_index);
-        self.record_origin_binding(role, name, initializer, span)
-    }
-
-    /// Gives an `Arena` binding a fresh arena provenance, whether its type was
-    /// declared or inferred from the initializer. An arena moved from another
-    /// owner keeps the provenance of that arena.
-    pub(in crate::semantic) fn record_arena_binding(&mut self, index: usize) {
-        if self.binding_holds_arena(index) && !self.binding_arena_provenance.contains_key(&index) {
-            let provenance = self.next_arena_id;
-            self.next_arena_id += 1;
-            self.binding_arena_provenance.insert(index, provenance);
-            self.arena_scope_depth.insert(provenance, self.binding_scope_depth[&index]);
-        }
-    }
-
-    fn record_origin_binding(
-        &mut self,
-        role: &Role,
-        name: &str,
-        initializer: &Expr,
-        span: SourceSpan,
-    ) -> Result<(), SemanticError> {
-        if *role != Role::Abs {
-            return Ok(());
-        }
-        let index = self.binding(name, span)?;
-        self.observe_in_binding(index, initializer, span)
-    }
-
-    fn record_owner_type_links(
-        &mut self,
-        name: &str,
-        declared_type: Option<crate::ast::TypeName>,
-        initializer: &Expr,
-        span: SourceSpan,
-    ) -> Result<(), SemanticError> {
-        self.record_initializer_struct_type(name, initializer, span)?;
-        self.record_initializer_pack_type(name, initializer, span)?;
-        if let Some(type_name) = declared_type {
-            self.record_struct_binding(name, &type_name, span)?;
-            self.record_enum_binding(name, &type_name, span)
-        } else {
-            self.record_initializer_enum_type(name, initializer, span)
-        }
-    }
-
     pub(in crate::semantic) fn plan_try_unwind(&mut self, expression: &Expr) {
         if let Expr::Try { span, .. } = expression {
             self.plan_return_unwind(*span);
@@ -385,7 +212,7 @@ impl Analyzer {
     /// REQ-VIEW-0034: values of two arenas cannot be mixed. REQ-VIEW-0032: an arena-derived value
     /// cannot outlive its arena.
     /// REQ-VIEW-0073: an arena reference cannot be stored in a binding that outlives its arena.
-    fn validate_arena_provenance_for_binding(
+    pub(super) fn validate_arena_provenance_for_binding(
         &self,
         name: &str,
         expression: &Expr,

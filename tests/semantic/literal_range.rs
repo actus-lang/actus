@@ -158,7 +158,6 @@ fn constant_value_must_have_the_declared_type() {
         ("f64", "1.5f32"),
         ("Buffer", "1"),
         ("String", "1"),
-        ("Void", "1"),
         ("Usize", "true"),
         ("Int", "true"),
         ("Int", "1.5"),

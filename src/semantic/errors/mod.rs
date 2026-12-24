@@ -52,5 +52,5 @@ pub use role_method::RoleMethodError;
 pub use scalar_view_type::ScalarViewTypeError;
 pub use unhandled_value::{UnhandledCarrier, UnhandledValue, UnusedBinding};
 pub use value_field_move::ValueFieldMove;
-pub use void_place::VoidPlaceFault;
+pub use void_place::{DeclaredPlace, VoidPlaceFault};
 pub use zeroed_elements::{ZeroedElementsError, ZeroedPart};

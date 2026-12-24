@@ -3,8 +3,8 @@
 - Status: Accepted
 - Date: 2026-12-22
 - Scope: the constructors and the patterns of enum variants, of `Option` and
-  of `Result`, with and without a written type; a place of the type `Void`
-  that is read as a value; the diagnostics `E1141`, `E1041` and `E1043`; the
+  of `Result`, with and without a written type; the declaration of a place of
+  the type `Void`, and such a place that is read as a value; the diagnostics `E1141`, `E1041` and `E1043`; the
   lowering of a constructor and of a pattern
 - Related: ADR-0090, ADR-0126, ADR-0136, ADR-0148, ADR-0152
 
@@ -75,10 +75,21 @@ the name the sub-pattern binds becomes its owner.
   branch.
 
 The same argument covers every place of the type `Void`. An element of an
-`Array[Void, N]`, a field or a parameter of the type `Void` and the payload
-that `?` unwraps from a `Result[Void, E]` hold nothing, like a `Void` slot.
-Reading such a place gives no participant: there is nothing to bind, to hand
-over as an argument or to use as an operand.
+array, a field or a parameter of the type `Void` and the payload that `?`
+unwraps from a `Result[Void, E]` hold nothing, like a `Void` slot. Reading
+such a place gives no participant: there is nothing to bind, to hand over as
+an argument or to use as an operand.
+
+It covers the declaration of such a place first. A declaration names a
+participant and gives it a role: `dat v: Void` says that something is handed
+over, `abs v: Void` that something is observed, `erg v: Void` that an owner
+acts. No action can hand over, observe or own nothing, so the name would
+stand for a participant that no call and no statement can bring. It would be
+neither active nor moved, frozen or suspended, because there is nothing that
+could have a state. The declaration is therefore the fault, not only the
+first read of the place. A result is no place: `-> Void` says that the action
+hands nothing back. A payload slot is a part of the variant and is not named
+by a participant: it is how a variant says that it holds nothing there.
 
 Other languages are a comparison only. Rust writes `Ok(())` with a unit value
 that is a value like any other, and matches it with `Ok(())` or `Ok(_)`.
@@ -159,14 +170,35 @@ nothing.
   receives it: the arm itself, the expression that ends a block arm, and the
   expression that ends an arm of an `if` that ends a block arm. An arm of a
   conditional that is a statement hands nothing on, and a place that ends it
-  is read by nothing. The written forms are the element of an
-  `Array[Void, N]`, a field of the type `Void`, the name of a parameter of
-  the type `Void`, and the payload that `?` unwraps from a `Result[Void, E]`
-  (`erg x = finish()?;`). A statement that reads nothing stays accepted:
-  `finish()?;` propagates the error and takes no payload.
+  is read by nothing. A program reaches such a place as the payload that `?`
+  unwraps from a `Result[Void, E]` (`erg x = finish()?;`), and as a field of
+  a struct or an element of an array that has the type `Void` through a type
+  parameter. A statement that reads nothing stays accepted: `finish()?;`
+  propagates the error and takes no payload.
+- [REQ-OWN-0122] A program declares no place of the type `Void`: no parameter
+  of a verb, of an external verb or of a method of a role, no binding, no
+  field of a struct, no constant, and no element of an array. The elements of
+  an array are declared by every written type `Array[Void, N]`, at any depth
+  and in every position a type is written: a declaration, a result, a payload
+  slot, a type argument, and the constructor of the array. A result `-> Void`,
+  a payload slot of the type `Void` and `Void` as a type argument stay
+  accepted. A field of a `pack`, its `storage` and a field of a `repr(C)`
+  struct have a rule of their own that names the declared place and rejects
+  `Void` (`E1071`, `E1070` and `E1134`). An instance that gives `Void` to a
+  type parameter is no written program and keeps the places of its verb
+  (REQ-CG-0057).
 - [REQ-DIAG-0033] Reading a place of the type `Void` as a value is `E1141`,
   at the expression: ``this place has the type `Void` and holds nothing, so
   there is no value here to bind, hand over or use``.
+- [REQ-DIAG-0034] A place declared with the type `Void` is `E1141`, at the
+  type `Void` in the declaration, or at the constructor for
+  `Array[Void, N]()`, before the initializer of a binding or of a constant is
+  judged. The message names the declared place and says what to
+  do: ``parameter `v` is declared with the type `Void`, which holds nothing;
+  remove this parameter``. A binding, a field and a constant are named the
+  same way, and for an array the message speaks of its elements. The code is
+  the one of the other faults of this decision, because the fault is the
+  same: something stands where nothing takes part.
 - [REQ-CG-0057] The lowering of a pattern pairs the written sub-patterns with
   the slots by the definition of REQ-CG-0056, and a `Void` slot is not read.
   An instance of a generic verb is no written program: the verb writes the
@@ -220,18 +252,24 @@ not hand over nothing.
 - `Result.Ok(_)` and `Result.Ok(x)` over a `Result[Void, E]`, and a
   sub-pattern for a `Void` slot beside other slots (`Pair.Both(_, n)`), were
   accepted and are `E1141`.
-- `erg x = a[0];` with `a: Array[Void, N]`, `erg x = h.v;` with a field
-  `v: Void`, `erg x = finish()?;` over a `Result[Void, E]`, and the same
-  places as an argument or an operand, were accepted by the check and are
-  `E1141`.
+- `erg x = a[0];` with elements of the type `Void`, `erg x = h.v;` with a
+  field `v` of the type `Void`, `erg x = finish()?;` over a
+  `Result[Void, E]`, and the same places as an argument or an operand, were
+  accepted by the check and are `E1141`.
+- `verb f(dat v: Void)`, with any role, `struct H { v: Void }` and a written
+  `Array[Void, N]` were accepted and are `E1141`. A binding and a constant of
+  the type `Void` were rejected for their value (`E1026`, `E1027`) and are
+  `E1141` at the declaration.
 
 ## What does not change
 
-- The declaration of a place of the type `Void`: whether a binding, a field,
-  a parameter, an array `Array[Void, N]` or a type argument `Void` of a
-  generic verb may be written is not decided here. Such a declaration is
-  accepted as before; what this decision rejects is reading the place as a
-  value.
+- A place that has the type `Void` through a type parameter, like the field
+  `v: T` of `Box[Void]` or the elements of the `Array[T, N]` that an instance
+  makes. The declaration names a participant of the type `T`, and it is
+  accepted as before; what this decision rejects there is reading the place
+  as a value.
+- `perform R for Void`. Its receiver `self` stands for the type that performs
+  the role and is written because the role has it.
 - A generic verb. `verb is_ok[T, E](abs r: Result[T, E])` writes
   `Result.Ok(_)` because the slot holds a `T`, and its instance with `Void`
   runs (REQ-CG-0057).

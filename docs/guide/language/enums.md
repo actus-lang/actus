@@ -76,6 +76,10 @@ matches `Pair.Both(n)`. In a generic verb the slot of a type parameter `T` holds
 a `T`, so it is written there, also when a caller gives `Void` for `T`. See
 ADR-0154.
 
+Only a result and a payload slot say that there is nothing. A parameter, a
+binding, a field of a struct, a constant and the elements of an array name a
+participant, so none of them is declared with the type `Void` (`E1141`).
+
 ## View payloads
 
 A payload may be an `abs` view of a value that lives elsewhere. The enum value

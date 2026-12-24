@@ -11,9 +11,9 @@ enum Held[T] { Full(T), Empty, } \
 enum Pair { Both(Void, Int), One(Int), } \
 enum Mid[T] { Three(Int, T, String), Nil, } \
 enum Named { Rec { a: Void, b: Int }, Nil, } \
-struct Hollow { v: Void, n: Int, } \
-verb finish() -> Result[Void, String] { return Ok(); } \
-verb sink(dat v: Void) { } ";
+struct Hollow[T] { v: T, n: Int, } \
+verb cells[T]() -> Array[T, 2] { return Array[T, 2](); } \
+verb finish() -> Result[Void, String] { return Ok(); } ";
 
 /// The code, the message and the source text of the first error of `body` after the prelude,
 /// or `None` if it is accepted.
@@ -312,24 +312,12 @@ if is_full[Void](h: abs h) { return 1; } return 0; }",
 /// REQ-OWN-0118, REQ-DIAG-0033
 #[test]
 fn a_place_of_the_type_void_is_not_read_as_a_value() {
-    let array = "erg a: Array[Void, 2] = Array[Void, 2](); ";
+    let array = "erg a = cells[Void](); ";
     rejects(&main_with(&format!("{array}erg x = a[0];")), "E1141", "a[0]", READ);
     rejects(
-        &format!("verb look(abs h: Hollow) {{ erg x = h.v; }} {}", main_with("")),
+        &format!("verb look(abs h: Hollow[Void]) {{ erg x = h.v; }} {}", main_with("")),
         "E1141",
         "h.v",
-        READ,
-    );
-    rejects(
-        &format!("verb pass(dat w: Void) {{ sink(v: dat w); }} {}", main_with("")),
-        "E1141",
-        "w",
-        READ,
-    );
-    rejects(
-        &format!("verb keep(abs w: Void) {{ erg c = w; }} {}", main_with("")),
-        "E1141",
-        "w",
         READ,
     );
     rejects(
@@ -369,7 +357,7 @@ fn a_place_of_the_type_void_is_not_the_value_of_an_arm() {
             format!("return {conditional};"),
         ] {
             let body =
-                format!("verb look(abs h: Hollow) -> Int {{ {receiver} }} {}", main_with(""));
+                format!("verb look(abs h: Hollow[Void]) -> Int {{ {receiver} }} {}", main_with(""));
             rejects(&body, "E1141", "h.v", READ);
         }
     }
@@ -387,20 +375,20 @@ fn a_place_of_the_type_void_that_ends_an_arm_of_a_statement_is_accepted() {
         "case h.n { 0 => h.v, _ => h.v, };",
     ] {
         accepts(&format!(
-            "verb look(abs h: Hollow) -> Int {{ {statement} return 0; }} {}",
+            "verb look(abs h: Hollow[Void]) -> Int {{ {statement} return 0; }} {}",
             main_with("")
         ));
     }
 }
 
-/// What the rule leaves alone: a declaration that names `Void`, and a `?` statement whose
-/// payload nothing takes.
+/// What the rule leaves alone: a place that has the type `Void` through a type parameter and is
+/// not read, and a `?` statement whose payload nothing takes.
 ///
 /// REQ-OWN-0118
 #[test]
 fn a_place_of_the_type_void_that_nothing_reads_is_accepted() {
-    accepts(&main_with("erg a: Array[Void, 2] = Array[Void, 2]();"));
-    accepts(&format!("verb look(abs h: Hollow) -> Int {{ return h.n; }} {}", main_with("")));
+    accepts(&main_with("erg a = cells[Void]();"));
+    accepts(&format!("verb look(abs h: Hollow[Void]) -> Int {{ return h.n; }} {}", main_with("")));
     accepts(&format!(
         "verb step() -> Result[Int, String] {{ finish()?; return Ok(1); }} {}",
         main_with("")

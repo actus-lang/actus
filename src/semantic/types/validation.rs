@@ -2,10 +2,26 @@ use crate::ast::{BuiltinType, Expr, PrimitiveType, TypeName, lookup_builtin_type
 use crate::lexer::SourceSpan;
 
 use super::super::analyzer::Analyzer;
-use super::super::errors::{SemanticError, SemanticErrorKind};
+use super::super::errors::{DeclaredPlace, SemanticError, SemanticErrorKind, VoidPlaceFault};
 use crate::semantic::calls::shapes::literal_takes_type;
 
 impl Analyzer {
+    /// REQ-OWN-0122, REQ-DIAG-0034: a participant never has the type `Void`, so a program declares
+    /// no place of that type (E1141). REQ-CG-0057: an accepted program that is analysed for its
+    /// lowering holds the instances of its generic verbs, which are not written and keep the
+    /// places that their verbs declare.
+    pub(in crate::semantic) fn reject_void_declaration(
+        &self,
+        type_name: &TypeName,
+        place: impl FnOnce() -> DeclaredPlace,
+    ) -> Result<(), SemanticError> {
+        if self.accepted || !type_name.holds_nothing() {
+            return Ok(());
+        }
+        let kind = SemanticErrorKind::VoidPlace(VoidPlaceFault::Declared(place()));
+        Err(SemanticError { kind, span: type_name.span })
+    }
+
     pub(crate) fn validate_void_expression(
         &self,
         expression: &Expr,
@@ -30,7 +46,7 @@ impl Analyzer {
         _span: SourceSpan,
     ) -> Result<Option<BuiltinType>, SemanticError> {
         if let Some(type_name) = declared_type {
-            self.validate_type_reference(type_name)?;
+            self.validate_derived_type(type_name)?;
             return Ok(lookup_builtin_type(&type_name.name));
         }
         Ok(self.expression_type(initializer))
