@@ -1,6 +1,4 @@
-use crate::ast::{
-    BinaryOp, CaseBody, EnumPayload, Expr, PrimitiveType, TypeName, UnaryOp, primitive_type,
-};
+use crate::ast::{BinaryOp, CaseBody, EnumPayload, Expr, TypeName, UnaryOp, primitive_type};
 use crate::lexer::SourceSpan;
 
 use super::super::errors::{SemanticError, SemanticErrorKind};
@@ -13,6 +11,7 @@ use super::rules::{
     type_names_match, unary_operator_name,
 };
 use super::{canonical_type_name, expression_span, try_type_mismatch};
+use crate::semantic::calls::shapes::integer_literal_takes_type;
 
 impl Analyzer {
     /// REQ-CG-0055: a literal that the expected type gave no integer type is recorded as an `Int`.
@@ -185,6 +184,9 @@ impl Analyzer {
         Ok(target_type.arguments[0].clone())
     }
 
+    /// Checks that `value` has the type of the element at `target[index]`, or is a literal that
+    /// names no type and is settled by the element.
+    /// REQ-TYPE-0069: a cast, a computed value and a literal with a suffix have a type of their own.
     pub(crate) fn validate_index_value(
         &self,
         target: &Expr,
@@ -194,11 +196,7 @@ impl Analyzer {
         let element = self.validate_index_access(target, index)?;
         let found = self.expression_type_name(value).unwrap_or_else(|| "unknown".to_owned());
         let expected = canonical_type_name(&element);
-        if type_names_match(&expected, &found)
-            || (primitive_type(&element.name)
-                .is_some_and(|primitive| matches!(primitive, PrimitiveType::Integer { .. }))
-                && integer_literal(value).is_some())
-        {
+        if type_names_match(&expected, &found) || integer_literal_takes_type(&element.name, value) {
             return self.validate_expected_literal(value, &element);
         }
         Err(SemanticError {

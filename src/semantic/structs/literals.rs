@@ -135,6 +135,9 @@ impl Analyzer {
         Ok(())
     }
 
+    /// Checks that `value` has the type of the field `field`, or is a literal that names no type
+    /// and is settled by the field.
+    /// REQ-TYPE-0069: a computed value and a literal with a suffix have a type of their own.
     pub(crate) fn validate_field_value_type(
         &self,
         struct_name: &str,
@@ -148,10 +151,8 @@ impl Analyzer {
         let found = self.expression_type_name(value).unwrap_or_else(|| "unknown".to_owned());
         let matches = if integer_literal_takes_type(expected, value) {
             true
-        } else if expected_type.arguments.is_empty()
-            && let Some(expected_builtin) = lookup_builtin_type(expected)
-        {
-            self.expression_type(value) == Some(expected_builtin) || found == expected_name
+        } else if expected_type.arguments.is_empty() && lookup_builtin_type(expected).is_some() {
+            self.value_has_type(expected_type, value)
         } else {
             found == expected_name
         };

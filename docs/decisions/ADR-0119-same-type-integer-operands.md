@@ -146,3 +146,33 @@ Newly rejected: an unsuffixed literal under `~` or `-%` as an argument, a field
 value, a payload, a returned value and the value of an arm, where the place
 holds an integer type other than `Int`. Nothing changes where it holds an
 `Int`.
+
+## 2026-12-24: a field and an element judge a value by its own type
+
+Two places did not follow the rule that every other place follows. An `Int`
+field took a computed value and a suffixed literal of any integer type:
+`Holder { n: s + s, }` with `s: u8` passed the check, although
+`Holder { n: s, }` was `E1033`. An element took any suffixed literal and any
+cast of a literal: `cells[0] = 30u16;` and `cells[0] = 1 as u16;` passed for an
+`Array[u8, 2]`, although `cells[0] = wide;` with `wide: u16` was `E1087`. The
+value was converted on the way, and a value that did not fit ended the program
+at a conversion that nobody had written (`s: i64` with `3000000000`).
+
+The participants are the owner that is filled, a struct or an array, and the
+value that a field or an element receives. The value has a type before the
+place receives it: an operator gives its result the type of its operands, a
+cast the type that it names and a suffix the type that it names. Only a literal
+that names no type is settled by the place. A place that received another type
+would have to make a value of its own type out of it, an act that the program
+did not write.
+
+[REQ-TYPE-0069] A field, in a struct literal and in an assignment, and an
+element of an array take a value of their own type, and an integer literal
+without a suffix, which they settle. A computed value, a cast, a literal with a
+suffix and a constant have the type that they have at every other place, so one
+of another integer type is `E1033` for a field and `E1087` for an element. The
+program writes the conversion: `Holder { n: (s + s) as Int, }`.
+
+Newly rejected: in an `Int` field, a computed value and a suffixed literal of
+another integer type; in an element of an integer type, a cast of a literal and
+a suffixed literal that name another integer type.
