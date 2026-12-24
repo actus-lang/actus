@@ -1,10 +1,11 @@
 use crate::ast::{
     Block, CaseBody, CaseBranch, Expr, IfBranch, PrimitiveType, Role, Stmt, TypeName,
-    primitive_type,
+    lookup_builtin_type, primitive_type,
 };
 use crate::lexer::SourceSpan;
 
 use crate::semantic::analyzer::Analyzer;
+use crate::semantic::calls::shapes::literal_takes_type;
 use crate::semantic::errors::{ReturnFault, SemanticError, SemanticErrorKind};
 use crate::semantic::history::{OwnershipCause, Transition};
 use crate::semantic::state::OwnershipState;
@@ -219,18 +220,20 @@ impl Analyzer {
         })
     }
 
+    /// Checks a returned value against a declared `Result`. The `?` of `return f()?;` takes the
+    /// payload out of the `Result` that `f` hands over, and the `return` hands it to the caller as
+    /// the payload of the declared one, so two numeric payloads have one type (REQ-OWN-0120).
     fn validate_result_return_type(
         &self,
         expected: &crate::ast::TypeName,
         expression: &Expr,
     ) -> Result<(), SemanticError> {
-        let valid = if matches!(expression, Expr::Try { .. }) {
-            expected
-                .arguments
-                .first()
-                .and_then(|type_name| crate::ast::lookup_builtin_type(&type_name.name))
-                == self.expression_type(expression)
-        } else if let Expr::Case { branches, .. } = expression {
+        if matches!(expression, Expr::Try { .. })
+            && let Some(payload) = expected.arguments.first()
+        {
+            return self.validate_returned_payload(payload, expression);
+        }
+        let valid = if let Expr::Case { branches, .. } = expression {
             branches.iter().all(|branch| self.case_branch_returns_result(branch, expected))
         } else {
             let found = self.expression_type_name(expression);
@@ -248,6 +251,29 @@ impl Analyzer {
                     .unwrap_or_else(|| "unknown".to_owned()),
             },
             span: expression_span(expression),
+        })
+    }
+
+    /// REQ-OWN-0120: the payload that `?` hands to a `return` has the numeric type of the payload
+    /// that the signature declares.
+    fn validate_returned_payload(
+        &self,
+        declared: &TypeName,
+        returned: &Expr,
+    ) -> Result<(), SemanticError> {
+        let numeric = declared.name == "Int"
+            || primitive_type(&declared.name).is_some_and(|kind| kind != PrimitiveType::Void);
+        if self.value_has_type(declared, returned)
+            || !numeric && lookup_builtin_type(&declared.name) == self.expression_type(returned)
+        {
+            return Ok(());
+        }
+        Err(SemanticError {
+            kind: SemanticErrorKind::ReturnTypeMismatch {
+                expected: super::super::analyzer::canonical_type_name(declared),
+                found: self.expression_type_name(returned).unwrap_or_else(|| "unknown".to_owned()),
+            },
+            span: expression_span(returned),
         })
     }
 
@@ -302,8 +328,8 @@ impl Analyzer {
 }
 
 /// Whether the value `expression` of the type `found` is what a verb that declares `expected` hands
-/// over: a value of that type, or a literal that the result settles.
-/// REQ-OWN-0120: a value of another integer type is no `Int`, and neither is a literal whose suffix
+/// over: a value of that type, or a literal that names no type and is settled by the result.
+/// REQ-OWN-0120: a value of another numeric type is not, and neither is a literal whose suffix
 /// names one.
 fn return_value_matches(
     expected: &crate::ast::TypeName,
@@ -311,17 +337,8 @@ fn return_value_matches(
     found: &str,
     expression: &Expr,
 ) -> bool {
-    if strip_reference_role(expected_name) == strip_reference_role(found) {
-        return true;
-    }
-    match primitive_type(&expected.name) {
-        Some(PrimitiveType::Integer { .. }) if expected.name == "Int" => {
-            expression.is_plain_integer_literal()
-        }
-        Some(PrimitiveType::Integer { .. }) => expression.integer_literal().is_some(),
-        Some(PrimitiveType::Float { .. }) => matches!(expression, Expr::FloatLiteral { .. }),
-        Some(PrimitiveType::Void) | None => false,
-    }
+    strip_reference_role(expected_name) == strip_reference_role(found)
+        || literal_takes_type(&expected.name, expression)
 }
 
 fn strip_reference_role(type_name: &str) -> &str {

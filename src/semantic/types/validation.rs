@@ -171,17 +171,11 @@ impl Analyzer {
         value: &Expr,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        let expected_name = super::super::analyzer::canonical_type_name(expected);
-        let found = self.expression_type_name(value).unwrap_or_else(|| "unknown".to_owned());
-        let literal_matches = literal_takes_type(&expected.name, value);
-        if literal_matches
-            || type_names_match(&expected_name, &found)
-            || self
-                .resolved_type_name(value)
-                .is_some_and(|found| same_declarations(expected, &found))
-        {
+        if literal_takes_type(&expected.name, value) || self.value_has_type(expected, value) {
             return Ok(());
         }
+        let expected_name = super::super::analyzer::canonical_type_name(expected);
+        let found = self.expression_type_name(value).unwrap_or_else(|| "unknown".to_owned());
         Err(SemanticError {
             kind: SemanticErrorKind::BindingTypeMismatch {
                 binding: binding.to_owned(),
@@ -190,6 +184,16 @@ impl Analyzer {
             },
             span,
         })
+    }
+
+    /// Whether `value` has the type `expected`: both have one name, or name one declaration.
+    pub(in crate::semantic) fn value_has_type(&self, expected: &TypeName, value: &Expr) -> bool {
+        let expected_name = super::super::analyzer::canonical_type_name(expected);
+        self.expression_type_name(value)
+            .is_some_and(|found| type_names_match(&expected_name, &found))
+            || self
+                .resolved_type_name(value)
+                .is_some_and(|found| same_declarations(expected, &found))
     }
 
     fn ensure_binding_type(

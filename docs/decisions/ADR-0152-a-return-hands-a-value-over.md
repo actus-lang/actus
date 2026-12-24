@@ -93,12 +93,18 @@ is handed over, so nothing here depends on the type of the result.
   that it ends at the end of its body, and that `if` and `else` choose what
   runs.
 
-- [REQ-OWN-0120] (2026-12-23) A verb that declares `-> Int` hands an `Int`
-  over. A returned value of any other integer type, a binding, a part, a call,
-  a computed value, a constant or the value of an `if` or a `case`, is `E1026`,
-  and so is a literal whose suffix names another type. The program writes the
-  act that makes an `Int` of the value: `return wide as Int;`. An unsuffixed
-  literal names no type and settles to the result, as at any place.
+- [REQ-OWN-0120] (2026-12-23, extended to every numeric result on 2026-12-24)
+  A verb that declares a numeric result (`Int`, `Usize`, a sized integer, `f32`
+  or `f64`) hands a value of that type over. A returned value of any other
+  numeric type, a binding, a part, a call, a computed value, a constant or the
+  value of an `if` or a `case`, is `E1026`, and so is a literal whose suffix
+  names another type. The program writes the act that makes the declared type
+  of the value: `return wide as Int;`. An unsuffixed literal names no type and
+  settles to the result, as at any place. The same holds for the payload of a
+  `Result`: the `?` of `return f()?;` takes the payload out of the `Result`
+  that `f` hands over, and the `return` hands it to the caller as the payload
+  that the signature names, so a payload of another numeric type is `E1026`,
+  and the message names the two payload types.
 
 ### Why the caller receives the type that the signature names
 
@@ -111,6 +117,15 @@ the program there (`verb size(erg n: u64) -> Int { return n; }`). A participant
 that takes a value (`dat`, a field, a payload) already judged the type that it
 receives, and a caller is such a participant. A conversion is an act of its
 own with a condition that can fail, so the verb writes it where it happens.
+
+For the other numeric results the hole was in two forms. A literal was
+accepted whatever its suffix named, so `return 5u16;` passed in a verb
+`-> u8`, and `return 1.5f64;` in a verb `-> f32` passed the check and did not
+build. The payload that `?` takes out was compared by the kind "no builtin
+type", which every sized type shares, and then read as the type of the
+signature: `return f()?;` with a `Result[u16, E]` in a verb
+`-> Result[u8, E]` made the payload `300` the payload `44`. The caller was
+handed a participant that nobody had made.
 
 ### Where the rule is checked
 
@@ -164,6 +179,8 @@ Each program below was accepted by release 0.8.0 and is rejected now.
 | `verb pick() -> u32 { return 7u32; return; }` | `E1028` at `return;` | `verb pick() -> u32 { return 7u32; }` |
 | `verb size(erg n: u64) -> Int { return n; }` | `E1026` at `n` | `verb size(erg n: u64) -> Int { return n as Int; }` |
 | `verb size() -> Int { return 7u8; }` | `E1026` at `7u8` | `verb size() -> Int { return 7; }` |
+| `verb size() -> u8 { return 7u16; }` | `E1026` at `7u16` | `verb size() -> u8 { return 7; }` |
+| `return f()?;` with `f() -> Result[u16, E]` in a verb `-> Result[u8, E]` | `E1026` at `f()?` | `erg wide = f()?; return Ok(wide as u8);` |
 
 Rejected before and after, with another diagnostic:
 
@@ -179,8 +196,8 @@ Rejected before and after, with another diagnostic:
 ## What does not change
 
 - `return <expression>;` in a verb that returns a value, the check of its
-  type (`E1026`) for every result other than `Int`, the rules for what leaves with a returned value, and the
-  exit lists of ADR-0125.
+  type (`E1026`) for a result that is not numeric, the rules for what leaves
+  with a returned value, and the exit lists of ADR-0125.
 - REQ-OWN-0097: a path of a verb that returns a value that ends without a
   `return` is `E1028` at the body.
 - `break` and `continue`.

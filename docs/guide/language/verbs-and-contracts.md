@@ -69,7 +69,9 @@ mode requires (see [Cleanup and scope](../ownership/cleanup-and-scope.md)).
 The caller receives what the signature names. A verb that declares `-> Int`
 hands an `Int` over, and a value of another integer type is `E1026`: write the
 conversion, `return wide as Int;`, which checks the value when the program
-runs. A literal without a suffix takes the type of the result.
+runs. The same holds for every numeric result and for the payload that
+`return f()?;` hands on. A literal without a suffix takes the type of the
+result, and a literal with a suffix has the type that the suffix names.
 
 A verb that can fail and has nothing to hand over declares `Result[Void, E]` and
 ends with `return Ok();`, without an argument (see [enums](enums.md)).
