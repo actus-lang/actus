@@ -137,6 +137,12 @@ fn enum_variant_message(kind: &SemanticErrorKind) -> Option<String> {
                 "wrong argument count for `{enum_name}.{variant}`: expected {expected}, found {found}"
             )
         }
+        SemanticErrorKind::EnumVariantWithoutParentheses { enum_type, variant } => {
+            format!(
+                "variant `{enum_type}.{variant}` has a payload that takes no argument; \
+                 write `{enum_type}.{variant}()`"
+            )
+        }
         SemanticErrorKind::EnumVariantArgumentName { enum_name, variant, name } => {
             format!("unknown field `{name}` for variant `{enum_name}.{variant}`")
         }

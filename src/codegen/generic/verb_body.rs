@@ -372,7 +372,8 @@ fn split_type_arguments(arguments: &str) -> Vec<&str> {
 /// stands for in the verb as it is written, so the instance is paired as its verb is, whatever
 /// it gives the type parameters.
 fn specialize_constructor(expression: &Expr, substitution: &TypeSubstitution) -> Expr {
-    let Expr::Constructor { enum_type, variant, arguments, span, id, .. } = expression else {
+    let Expr::Constructor { enum_type, variant, arguments, parentheses, span, id } = expression
+    else {
         unreachable!()
     };
     let mut arguments = specialize_arguments(arguments, substitution);
@@ -384,6 +385,7 @@ fn specialize_constructor(expression: &Expr, substitution: &TypeSubstitution) ->
         enum_type: substitution.apply(enum_type),
         variant: variant.clone(),
         arguments,
+        parentheses: *parentheses,
         span: *span,
         id: *id,
     }

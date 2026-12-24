@@ -111,6 +111,14 @@ nothing.
   the order of those slots; a named payload leaves the name of a `Void` slot
   out. A constructor with another number of arguments is `E1041`, and the
   expected count is the number of slots that hold something.
+- [REQ-TYPE-0071] A constructor of a variant with a payload is written with
+  parentheses, also when no slot of the payload takes an argument. The
+  parentheses say that the variant has a payload, as they do in the pattern
+  (REQ-TYPE-0058); a variant without a payload is written without them.
+  `Option[Void].Some` is `E1041` at the constructor, and the message gives the
+  form to write: ``variant `Option[Void].Some` has a payload that takes no
+  argument; write `Option[Void].Some()` ``. A variant with a slot that holds
+  something is told the number of its arguments, as before.
 - [REQ-DIAG-0031] An argument written for a slot of the type `Void` is
   `E1141`, at the argument. A constructor has an argument for a `Void` slot
   when it writes one argument for every slot of the variant, or names the

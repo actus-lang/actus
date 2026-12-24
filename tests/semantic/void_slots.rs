@@ -121,6 +121,31 @@ verb main() -> Int { erg h = wrap[Int](t: dat 3); drop(h); return 0; }",
     rejects_count(&main_with("erg h: Held[Int] = Held[Int].Full();"), "Held.Full", 1, 0);
 }
 
+/// A variant with a payload is written with parentheses, also where no slot takes an argument, as
+/// its pattern is; one that takes arguments is told how many, and one without a payload has none.
+/// REQ-TYPE-0071
+#[test]
+fn a_constructor_of_a_void_payload_is_written_with_empty_parentheses() {
+    for (enum_type, variant) in [
+        ("Done", "Yes"),
+        ("Held[Void]", "Full"),
+        ("Option[Void]", "Some"),
+        ("Result[Void, Int]", "Ok"),
+        ("Result[Int, Void]", "Err"),
+    ] {
+        let written = format!("{enum_type}.{variant}");
+        let (code, message, at) = analyze_body(&main_with(&format!("erg d = {written}; drop(d);")))
+            .unwrap_or_else(|| panic!("{written}: must be rejected"));
+        let expected = format!(
+            "variant `{written}` has a payload that takes no argument; write `{written}()`"
+        );
+        assert_eq!((code.as_str(), &message, &at), ("E1041", &expected, &written));
+        accepts(&main_with(&format!("erg d = {written}(); drop(d);")));
+    }
+    rejects_count(&main_with("erg p = Pair.Both; drop(p);"), "Pair.Both", 1, 0);
+    accepts(&main_with("erg d = Done.No; erg o = Option[Void].None; drop(d); drop(o);"));
+}
+
 /// REQ-TYPE-0057, REQ-DIAG-0031
 #[test]
 fn an_argument_written_for_a_void_slot_is_rejected() {

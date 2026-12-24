@@ -415,6 +415,7 @@ fn rewrite_result_call(
         enum_type: result_type.clone(),
         variant,
         arguments: rewritten_arguments,
+        parentheses: true,
         span: *span,
         id: *id,
     };

@@ -25,14 +25,18 @@ struct WrittenPayload<'a> {
 impl Analyzer {
     /// REQ-TYPE-0015: checks a constructor against the variant it names: the
     /// variant exists, the payload has the declared shape and each argument
-    /// has the declared type.
+    /// has the declared type. `written` holds the arguments between the parentheses, `None` where
+    /// the constructor has no parentheses.
+    /// REQ-TYPE-0071: a variant with a payload is written with them, also when no argument stands
+    /// for a slot of it (E1041).
     pub(in crate::semantic) fn validate_enum_constructor(
         &mut self,
         enum_type: &TypeName,
         variant: &str,
-        arguments: &[Argument],
+        written: Option<&[Argument]>,
         (span, node): (SourceSpan, NodeId),
     ) -> Result<(), SemanticError> {
+        let arguments = written.unwrap_or_default();
         let enum_name = enum_type.name.clone();
         let definition = self.enum_types[&enum_name].clone();
         let generic = !definition.generic_parameters.is_empty();
@@ -68,9 +72,12 @@ impl Analyzer {
                 let declared = payload_slots::declared_slots(payload);
                 let slots = declared.into_iter().map(|(name, slot)| (name, apply(slot)));
                 let named = matches!(payload, EnumPayload::Struct(_));
-                let written = WrittenPayload { slots: slots.collect(), named, arguments, span };
+                let payload = WrittenPayload { slots: slots.collect(), named, arguments, span };
                 let stood_for =
-                    analyzer.validate_payload_arguments(&enum_name, variant, written)?;
+                    analyzer.validate_payload_arguments(&enum_name, variant, payload)?;
+                if written.is_none() {
+                    return Err(variants::without_parentheses(enum_type, variant, span));
+                }
                 analyzer.record_written_slots(node, stood_for);
                 Ok(())
             }

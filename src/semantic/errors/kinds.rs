@@ -412,6 +412,12 @@ pub enum SemanticErrorKind {
         expected: usize,
         found: usize,
     },
+    /// REQ-TYPE-0071: a variant with a payload that takes no argument, built without the
+    /// parentheses that say so.
+    EnumVariantWithoutParentheses {
+        enum_type: String,
+        variant: String,
+    },
     EnumVariantArgumentName {
         enum_name: String,
         variant: String,

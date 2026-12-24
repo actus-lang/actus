@@ -193,6 +193,7 @@ pub(super) fn result_err(
             enum_type: TypeName::builtin("SerializationError", Vec::new(), None, span),
             variant: variant.to_owned(),
             arguments: Vec::new(),
+            parentheses: false,
             span,
             id: ids.fresh(),
         },
@@ -233,6 +234,7 @@ pub(super) fn result_constructor(
         ),
         variant: method.to_owned(),
         arguments: vec![argument(None, Role::Erg, value)],
+        parentheses: true,
         span,
         id: ids.fresh(),
     }

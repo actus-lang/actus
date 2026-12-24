@@ -66,8 +66,9 @@ impl Analyzer {
             Expr::Try { expression, span, .. } => self.visit_try_expression(expression, *span),
             Expr::Call { .. } => self.visit_call_expression(expression),
             Expr::DottedCall { .. } => crate::semantic::dotted_call_reached_analysis(),
-            Expr::Constructor { enum_type, variant, arguments, span, id } => {
-                self.validate_enum_constructor(enum_type, variant, arguments, (*span, *id))
+            Expr::Constructor { enum_type, variant, arguments, parentheses, span, id } => {
+                let written = parentheses.then_some(arguments.as_slice());
+                self.validate_enum_constructor(enum_type, variant, written, (*span, *id))
             }
             Expr::StructLit { name, type_arguments, resolved_type, fields, span, .. } => self
                 .visit_struct_literal(name, type_arguments, resolved_type.as_ref(), fields, *span),

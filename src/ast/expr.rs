@@ -114,6 +114,9 @@ pub enum Expr {
         variant: String,
         /// The payload; a variant without one has no arguments.
         arguments: Vec<Argument>,
+        /// REQ-TYPE-0071: whether the constructor is written with parentheses, which say that the
+        /// variant has a payload, also when none of its slots takes an argument.
+        parentheses: bool,
         span: SourceSpan,
         id: NodeId,
     },

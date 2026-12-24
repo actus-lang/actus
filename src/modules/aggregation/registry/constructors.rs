@@ -23,6 +23,7 @@ impl DeclarationRegistry {
                     enum_type: resolved_type.take().expect("checked above"),
                     variant: std::mem::take(field),
                     arguments: Vec::new(),
+                    parentheses: false,
                     span: *span,
                     id: *id,
                 }
@@ -51,6 +52,7 @@ impl DeclarationRegistry {
             enum_type,
             variant: std::mem::take(name),
             arguments: std::mem::take(arguments),
+            parentheses: true,
             span: *span,
             id: *id,
         };

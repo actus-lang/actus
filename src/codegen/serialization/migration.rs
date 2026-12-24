@@ -372,10 +372,12 @@ fn result_err(variant: &str, span: SourceSpan, ids: &mut NodeIds) -> Expr {
                 ),
                 variant: variant.to_owned(),
                 arguments: Vec::new(),
+                parentheses: false,
                 span,
                 id: ids.fresh(),
             },
         )],
+        parentheses: true,
         span,
         id: ids.fresh(),
     }
@@ -386,6 +388,7 @@ fn result_ok(value: u64, span: SourceSpan, ids: &mut NodeIds) -> Expr {
         enum_type: result_type(span),
         variant: "Ok".to_owned(),
         arguments: vec![argument(None, Role::Erg, integer(value, Some("u32"), span, ids))],
+        parentheses: true,
         span,
         id: ids.fresh(),
     }

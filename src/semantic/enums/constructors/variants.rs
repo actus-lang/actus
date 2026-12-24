@@ -1,4 +1,4 @@
-use crate::ast::{Argument, EnumDef, EnumVariant, Expr};
+use crate::ast::{Argument, EnumDef, EnumVariant, Expr, TypeName};
 use crate::lexer::SourceSpan;
 
 use crate::semantic::errors::{SemanticError, SemanticErrorKind};
@@ -56,6 +56,22 @@ pub(super) fn argument_count(
             variant: variant.to_owned(),
             expected,
             found,
+        },
+        span,
+    }
+}
+
+/// REQ-TYPE-0071: the fault of a variant with a payload that is written without parentheses
+/// although none of its slots takes an argument.
+pub(super) fn without_parentheses(
+    enum_type: &TypeName,
+    variant: &str,
+    span: SourceSpan,
+) -> SemanticError {
+    SemanticError {
+        kind: SemanticErrorKind::EnumVariantWithoutParentheses {
+            enum_type: enum_type.spelling(),
+            variant: variant.to_owned(),
         },
         span,
     }
