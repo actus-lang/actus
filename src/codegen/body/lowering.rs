@@ -235,6 +235,9 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
             .collect()
     }
 
+    /// The value is evaluated before the place is taken, which is when an index outside it stops
+    /// the program. What the indexes of the place do was settled before the value.
+    /// REQ-CG-0038, REQ-CG-0039
     fn lower_assignment(
         &mut self,
         target: &Place,
@@ -245,12 +248,14 @@ impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
         if self.provider.refill_arena(target, value, span, instructions)? {
             return Ok(());
         }
+        if let Place::Binding { name, .. } = target
+            && matches!(value, Expr::StructLit { .. })
+        {
+            return self.provider.assign_aggregate_owner(name, value, span, instructions);
+        }
+        let value = self.provider.lower_expression(value, instructions)?;
         match target {
             Place::Binding { name, .. } => {
-                if matches!(value, Expr::StructLit { .. }) {
-                    return self.provider.assign_aggregate_owner(name, value, span, instructions);
-                }
-                let value = self.provider.lower_expression(value, instructions)?;
                 self.provider.assign_owner(name, value, span, instructions)
             }
             Place::Field { object, field, .. } => {

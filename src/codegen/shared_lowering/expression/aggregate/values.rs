@@ -35,7 +35,7 @@ pub(in crate::codegen::shared_lowering::expression) fn lower_array_element_assig
     provider: &mut SharedExpressionProvider<'_>,
     collection: &Expr,
     index: &Expr,
-    value: &Expr,
+    value: BackendValueId,
     span: crate::lexer::SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<(), BackendContractError> {
@@ -44,13 +44,12 @@ pub(in crate::codegen::shared_lowering::expression) fn lower_array_element_assig
 
 pub(in crate::codegen::shared_lowering::expression) fn lower_array_element_location(
     provider: &mut SharedExpressionProvider<'_>,
-    collection: &Expr,
-    index: &Expr,
+    base: BackendValueId,
+    index: BackendValueId,
     span: crate::lexer::SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<ArrayElementLocationParts, BackendContractError> {
-    let location =
-        arrays::lower_array_element_location(provider, collection, index, span, instructions)?;
+    let location = arrays::lower_array_element_location(provider, base, index, span, instructions)?;
     Ok((
         location.base,
         location.index,
@@ -67,7 +66,7 @@ pub(in crate::codegen::shared_lowering::expression) fn lower_field_assignment(
     provider: &mut SharedExpressionProvider<'_>,
     object: &Expr,
     field: &str,
-    value: &Expr,
+    value: BackendValueId,
     span: crate::lexer::SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<(), BackendContractError> {

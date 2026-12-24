@@ -17,12 +17,13 @@ pub(super) fn lower_array_element_compound_assignment(
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<(), BackendContractError> {
-    let base_value = provider.lower_expression(collection, instructions)?;
-    let base_value = super::boxed::contents_place(provider, base_value, span, instructions)?;
-    if provider.nominal_type(base_value).is_some_and(|ty| ty.name == "Buffer") {
+    let base = provider.lower_expression(collection, instructions)?;
+    let base = super::boxed::contents_place(provider, base, span, instructions)?;
+    let index = provider.lower_expression(index, instructions)?;
+    if provider.nominal_type(base).is_some_and(|ty| ty.name == "Buffer") {
         return lower_buffer_element_compound_assignment(
             provider,
-            base_value,
+            base,
             index,
             operator,
             value,
@@ -31,7 +32,7 @@ pub(super) fn lower_array_element_compound_assignment(
         );
     }
     let (base, index, aggregate_layout, element_layout, _, element_type, capacity, big_endian) =
-        lower_array_element_location(provider, collection, index, span, instructions)?;
+        lower_array_element_location(provider, base, index, span, instructions)?;
     lower_lowered_array_element_compound_assignment(
         provider,
         base,
@@ -51,13 +52,12 @@ pub(super) fn lower_array_element_compound_assignment(
 fn lower_buffer_element_compound_assignment(
     provider: &mut SharedExpressionProvider<'_>,
     base: super::super::super::BackendValueId,
-    index: &Expr,
+    index: super::super::super::BackendValueId,
     operator: CompoundAssignmentOp,
     value: &Expr,
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<(), BackendContractError> {
-    let lowered_index = provider.lower_expression(index, instructions)?;
     let current =
         super::buffer::lower_buffer_element_from_base(provider, base, index, span, instructions)?;
     let value = provider.lower_expression(value, instructions)?;
@@ -68,14 +68,7 @@ fn lower_buffer_element_compound_assignment(
         span,
         instructions,
     )?;
-    super::buffer::lower_buffer_element_store(
-        provider,
-        base,
-        lowered_index,
-        result,
-        span,
-        instructions,
-    )
+    super::buffer::lower_buffer_element_store(provider, base, index, result, span, instructions)
 }
 
 fn lower_lowered_array_element_compound_assignment(

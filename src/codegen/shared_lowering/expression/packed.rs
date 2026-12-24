@@ -53,7 +53,7 @@ pub(super) fn lower_field_assignment(
     base: BackendValueId,
     type_name: &TypeName,
     field: &str,
-    value: &Expr,
+    value: BackendValueId,
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<(), BackendContractError> {
@@ -63,7 +63,6 @@ pub(super) fn lower_field_assignment(
         .ok_or_else(|| unsupported(span, "packed field metadata is unavailable"))?;
     let ty = field_type(&metadata)
         .ok_or_else(|| unsupported(span, "packed field type has no neutral scalar type"))?;
-    let value = provider.lower_expression(value, instructions)?;
     let value = super::state::coerce_value_to_type(provider, value, Some(ty), span, instructions)?;
     let aggregate_layout = provider
         .layouts

@@ -85,7 +85,8 @@ pub(in crate::semantic::normalization) fn hoist_statement(
 
 /// `target op= value` reads `target` before it evaluates `value`. When a step
 /// of `value` runs before the statement and changes what `target` is a part
-/// of, the statement is written `target = target op value`, whose parts are
+/// of, or `target` is read through an index, which stops the program outside
+/// the element, the statement is written `target = target op value`, whose parts are
 /// evaluated in that order.
 ///
 /// REQ-CG-0048: the statement, its target and its value keep their identities. The read of the
@@ -95,7 +96,7 @@ pub(in crate::semantic::normalization) fn hoist_statement(
 fn separate_compound_assignment(statement: &mut Stmt, steps: &mut Steps<'_, '_>) {
     let Stmt::CompoundAssignment { target, operator, value, span, id } = statement else { return };
     if !contains_try(value) && !steps.holds_owners(value)
-        || !value.changed_bindings().contains(target.root())
+        || !value.changed_bindings().contains(target.root()) && target.indexes().is_empty()
     {
         return;
     }

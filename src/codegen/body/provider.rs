@@ -278,7 +278,7 @@ pub trait BackendExpressionProvider {
         &mut self,
         _object: &Expr,
         _field: &str,
-        _value: &Expr,
+        _value: BackendValueId,
         span: SourceSpan,
         _instructions: &mut Vec<BackendInstruction>,
     ) -> Result<(), BackendContractError> {
@@ -289,7 +289,7 @@ pub trait BackendExpressionProvider {
         &mut self,
         _target: &Expr,
         _index: &Expr,
-        _value: &Expr,
+        _value: BackendValueId,
         span: SourceSpan,
         _instructions: &mut Vec<BackendInstruction>,
     ) -> Result<(), BackendContractError> {

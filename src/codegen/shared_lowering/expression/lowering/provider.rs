@@ -439,7 +439,7 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
         &mut self,
         object: &Expr,
         field: &str,
-        value: &Expr,
+        value: BackendValueId,
         span: SourceSpan,
         instructions: &mut Vec<BackendInstruction>,
     ) -> Result<(), BackendContractError> {
@@ -450,7 +450,7 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
         &mut self,
         target: &Expr,
         index: &Expr,
-        value: &Expr,
+        value: BackendValueId,
         span: SourceSpan,
         instructions: &mut Vec<BackendInstruction>,
     ) -> Result<(), BackendContractError> {

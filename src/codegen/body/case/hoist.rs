@@ -331,12 +331,16 @@ impl<'a, P: BackendExpressionProvider> Hoister<'a, P> {
 
     /// An assigned place and its value: the indexes of the place are evaluated
     /// before the value, in order, and the place takes the value once it was
-    /// evaluated. A `root` value stays.
+    /// evaluated, so an index outside it stops the program after the value. A `root` value stays.
     /// REQ-CG-0038, REQ-CG-0039
     pub(super) fn assignment(&mut self, target: &Place, value: &Expr, root: bool) -> (Place, Expr) {
         let lends = !root && lends_named_part(target, value);
         let mut settled = target.clone();
-        if lends || needs_step(value) || target.indexes().into_iter().any(needs_step) {
+        let acts = |index: &Expr| !index.is_harmless_value();
+        if needs_step(value)
+            || !value.changed_bindings().is_empty()
+            || target.indexes().into_iter().any(acts)
+        {
             settled = self.settled_place(target);
         }
         let mut value = value.clone();

@@ -127,8 +127,11 @@ fn lower_array_loan(
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<(BackendValueId, Option<ScalarLoanWriteback>), BackendContractError> {
+    let base = provider.lower_expression(target, instructions)?;
+    let base = super::super::boxed::contents_place(provider, base, span, instructions)?;
+    let index = provider.lower_expression(index, instructions)?;
     let (base, index, aggregate_layout, element_layout, _, element_type, capacity, big_endian) =
-        lower_array_element_location(provider, target, index, span, instructions)?;
+        lower_array_element_location(provider, base, index, span, instructions)?;
     let value = provider.allocate();
     provider.remember_value(value, element_type);
     instructions.push(BackendInstruction::ArrayElementLoad {

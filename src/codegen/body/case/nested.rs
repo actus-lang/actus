@@ -85,8 +85,9 @@ fn normalize_statement<P: BackendExpressionProvider>(
 }
 
 /// `target op= value` reads `target` before `value` is evaluated. When a step
-/// that evaluates `value` changes what `target` is a part of, the statement is
-/// `target = target op value`, whose parts are evaluated in that order.
+/// that evaluates `value` changes what `target` is a part of, or `target` is
+/// read through an index, which stops the program outside the element, the
+/// statement is `target = target op value`, whose parts are evaluated in that order.
 ///
 /// REQ-CG-0048: the statement, at `span` with the identity `id`, keeps that identity in either
 /// form. The read of the target is written a second time, so it is a copy with new identities,
@@ -97,8 +98,8 @@ fn normalize_compound_assignment<P: BackendExpressionProvider>(
     (target, operator, value): (&Place, CompoundAssignmentOp, &Expr),
     (span, id): (SourceSpan, NodeId),
 ) -> Stmt {
-    let changed = value.changed_bindings().contains(target.root());
-    if !changed || !(needs_step(value) || lends_named_part(target, value)) {
+    let settles = value.changed_bindings().contains(target.root()) || !target.indexes().is_empty();
+    if !settles || !(needs_step(value) || lends_named_part(target, value)) {
         let (target, value) = hoister.assignment(target, value, false);
         return Stmt::CompoundAssignment { target, operator, value, span, id };
     }

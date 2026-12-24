@@ -9,7 +9,7 @@ mod checked_runs;
 #[path = "codegen/cli_objects.rs"]
 mod cli_objects;
 
-use checked_runs::assert_prints;
+use checked_runs::{assert_prints, assert_stops};
 
 /// `bump` adds 5 to what it borrows and gives it back, `try_bump` the same in
 /// a `Result`, `say` and `yes` print their number.
@@ -160,6 +160,72 @@ fn the_indexes_of_an_assigned_place_are_evaluated_in_order() {
     ] {
         assert_run(&format!("index-{label}"), body, expected);
     }
+}
+
+/// What an assigned element is in each program: its declaration, the place with the index `$`,
+/// and the same place with the index 1.
+const ELEMENTS: [(&str, &str, &str, &str); 5] = [
+    ("array", "erg a = Array[u8, 3]();", "a[$]", "a[1]"),
+    ("buffer", "erg a = Buffer[3];", "a[$]", "a[1]"),
+    ("field", "erg a = Array[Cell, 3]();", "a[$].x", "a[1].x"),
+    ("part", "erg a = Grid { cells: Array[Cell, 3](), };", "a.cells[$].x", "a.cells[1].x"),
+    ("nested", "erg a = Array[Array[u8, 3], 3]();", "a[$][at(n: 5, i: 1)]", "a[1][1]"),
+];
+
+/// The values that an element is given, each of which prints 2 when it is evaluated.
+const VALUES: [(&str, &str); 4] = [
+    ("call", "said(n: 2)"),
+    ("try", "tried(n: 2)?"),
+    ("if", "if k == 1 { said(n: 2) } else { 0 }"),
+    ("case", "case k { 1 => said(n: 2), _ => 0, }"),
+];
+
+/// Makes the values part of the elements with `operator`: a call for each element, and each value
+/// for the elements of an array and of a `Buffer`. The element is 7 then, and with an index
+/// outside it the program stops, after the value when `value_first` holds.
+fn assert_element_order(operator: &str, value_first: bool) {
+    for (place, (element, declared, target, read)) in ELEMENTS.into_iter().enumerate() {
+        for (made, value) in &VALUES[..if place < 2 { VALUES.len() } else { 1 }] {
+            let program = |index: i32| {
+                let target = target.replace('$', &format!("at(n: 1, i: {index})"));
+                format!(
+                    "struct Cell {{ x: u8, }}
+struct Grid {{ cells: Array[Cell, 3], }}
+verb at(erg n: Int, erg i: Int) -> Int {{ println(int: n); return i; }}
+verb said(erg n: u8) -> u8 {{ println(int: n); return n + 5; }}
+verb tried(erg n: u8) -> Result[u8, Int] {{ return Ok(said(n: n)); }}
+verb run(erg k: Int) -> Result[Int, Int] {{
+    {declared} {target} {operator} {value}; println(int: {read}); return Ok(0);
+}}
+verb main() -> Int {{ erg r = run(k: 1); drop(r); return 0; }}
+"
+                )
+            };
+            let label = format!("element-{value_first}-{element}-{made}");
+            let indexes = if element == "nested" { "1 5" } else { "1" };
+            assert_prints(&label, &program(1), &format!("{indexes} 2 7"));
+            let printed = if value_first { format!("{indexes} 2") } else { indexes.to_owned() };
+            assert_stops(&label, &program(3), (&printed, "index out of bounds"));
+        }
+    }
+}
+
+/// The assignment takes its place after the value was evaluated, whatever the value is made
+/// with, and an index outside the element stops the program then.
+/// GitHub issue #279.
+/// REQ-CG-0038, REQ-CG-0039
+#[test]
+fn an_assigned_element_is_taken_after_its_value() {
+    assert_element_order("=", true);
+}
+
+/// A compound assignment reads its element before it evaluates the value, whatever the value is
+/// made with, and evaluates each index of the element once.
+/// GitHub issue #279.
+/// REQ-CG-0038
+#[test]
+fn a_compound_assignment_reads_its_element_before_its_value() {
+    assert_element_order("+=", false);
 }
 
 /// REQ-CG-0038, REQ-CG-0009, REQ-CG-0010

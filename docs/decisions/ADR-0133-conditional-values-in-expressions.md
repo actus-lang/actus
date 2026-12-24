@@ -348,13 +348,14 @@ written, whether the part beside it is a plain value, a conditional value, a
 of a literal, the payload of a constructor, the base and the index of an
 element, the indexes of an assigned place and the value that it takes, the
 bounds of a `for` and the subject of a `case`. A compound assignment reads its
-target before it evaluates its value. What is written before a part that runs
+target before it evaluates its value: an index outside the target stops the
+program before the value is evaluated. What is written before a part that runs
 in a step of its own is settled before that step: a value is held, and a place
 that the step does not change is read where it stands.
 
 [REQ-CG-0039] An action takes the participants that its arguments name when it
 acts, after every part of the statement was evaluated, and an assignment takes
-its place then: `look(p: abs p, n: poke(p: ins p))` observes what `poke` left,
+its place then, which is when an index outside that place stops the program: `look(p: abs p, n: poke(p: ins p))` observes what `poke` left,
 and `two(p: dat p, n: poke(p: ins p))` hands that value over. A part that
 borrows or replaces a participant that an earlier part names is therefore a
 step of its own. The place may be the contents of a box, whose block the
@@ -493,3 +494,13 @@ ones fail, and the right operand of an `&&` or an `||` in it only when the left
 one does not decide. Before, `return if i == 0 { 1 } else if i < n && cells[i]
 == 0 { 2 } else { 3 };` read `cells[i]` for every `i`, and a conditional in such
 a condition was not built (GitHub issue #274). No verdict changes.
+
+## 2026-12-24: when the place of an assignment is checked (GitHub issue #279)
+
+`a[i] = f()` with an `i` outside `a` stopped before `f` ran, and with a `Buffer`, a `?`
+or a conditional as the value it stopped after. The assignment takes its place when it
+acts (REQ-CG-0039), so what the indexes and the value do is done by then, in every form.
+A compound assignment reads its target first (REQ-CG-0038), so it stops before its
+value is evaluated, in every form. It also evaluated the index of a `Buffer` element,
+and the indexes before the last one of a nested element, twice:
+`bytes[next(i: ins i)] += 1` read one element and wrote another one.

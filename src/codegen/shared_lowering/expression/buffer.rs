@@ -1,4 +1,3 @@
-use crate::ast::Expr;
 use crate::lexer::SourceSpan;
 
 use super::super::super::{
@@ -6,7 +5,6 @@ use super::super::super::{
 };
 use super::super::errors::unsupported;
 use super::SharedExpressionProvider;
-use crate::codegen::BackendExpressionProvider;
 
 /// The failure of a buffer access outside the buffer's length: an index, and a view made by
 /// `raw_slice` (REQ-VIEW-0095), trap with the same message.
@@ -15,36 +13,18 @@ pub(super) const BUFFER_INDEX_OUTSIDE_LENGTH: &str = "Buffer index is outside th
 pub(super) fn lower_buffer_element_from_base(
     provider: &mut SharedExpressionProvider<'_>,
     base: BackendValueId,
-    index: &Expr,
+    index: BackendValueId,
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<BackendValueId, BackendContractError> {
-    let index = provider.lower_expression(index, instructions)?;
-    let index_type = provider
-        .value_type(index)
-        .ok_or_else(|| unsupported(span, "Buffer index type is unavailable"))?;
-    let index_i32 = if index_type == (BackendValueType::Integer { signed: true, width: 32 }) {
-        index
-    } else {
-        let converted = provider.allocate();
-        let target_type = BackendValueType::Integer { signed: true, width: 32 };
-        provider.remember_value(converted, target_type);
-        instructions.push(BackendInstruction::IntegerCast {
-            result: converted,
-            source: index,
-            source_type: index_type,
-            target_type,
-            span,
-        });
-        converted
-    };
+    let index = checked_i32(provider, index, span, instructions)?;
     let raw = provider.allocate();
     let raw_type = BackendValueType::Integer { signed: true, width: 32 };
     provider.remember_value(raw, raw_type);
     instructions.push(BackendInstruction::Call {
         callee: crate::codegen::SymbolIdentity::external_raw(crate::runtime::BUFFER_BYTE_AT_SYMBOL)
             .map_err(|error| unsupported(span, error.to_string()))?,
-        arguments: vec![base, index_i32],
+        arguments: vec![base, index],
         result: Some(raw),
         span,
     });
@@ -64,19 +44,6 @@ pub(super) fn lower_buffer_element_from_base(
         span,
     });
     Ok(result)
-}
-
-pub(super) fn lower_buffer_element_assignment_from_base(
-    provider: &mut SharedExpressionProvider<'_>,
-    base: BackendValueId,
-    index: &Expr,
-    value: &Expr,
-    span: SourceSpan,
-    instructions: &mut Vec<BackendInstruction>,
-) -> Result<(), BackendContractError> {
-    let index = provider.lower_expression(index, instructions)?;
-    let value = provider.lower_expression(value, instructions)?;
-    lower_buffer_element_store(provider, base, index, value, span, instructions)
 }
 
 pub(super) fn lower_buffer_element_store(

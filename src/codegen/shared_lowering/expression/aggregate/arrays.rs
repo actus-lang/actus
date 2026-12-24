@@ -16,6 +16,7 @@ pub(super) fn lower_array_element(
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<BackendValueId, BackendContractError> {
     let base = super::fields::lower_object(provider, collection, span, instructions)?;
+    let index = provider.lower_expression(index, instructions)?;
     if provider.nominal_type(base).is_some_and(|type_name| type_name.name == "Buffer") {
         return super::super::buffer::lower_buffer_element_from_base(
             provider,
@@ -25,9 +26,7 @@ pub(super) fn lower_array_element(
             instructions,
         );
     }
-    let index = provider.lower_expression(index, instructions)?;
-    let location =
-        lower_array_element_location_from_values(provider, base, index, span, instructions)?;
+    let location = lower_array_element_location(provider, base, index, span, instructions)?;
     let result = provider.allocate();
     provider.remember_value(result, location.element_type);
     provider.remember_nominal_type(result, location.element_type_name);
@@ -55,30 +54,23 @@ pub(super) fn lower_array_element_assignment(
     provider: &mut SharedExpressionProvider<'_>,
     collection: &Expr,
     index: &Expr,
-    value: &Expr,
+    value: BackendValueId,
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<(), BackendContractError> {
-    let base_value = super::fields::lower_object(provider, collection, span, instructions)?;
-    if provider.nominal_type(base_value).is_some_and(|type_name| type_name.name == "Buffer") {
-        return super::super::buffer::lower_buffer_element_assignment_from_base(
+    let base = super::fields::lower_object(provider, collection, span, instructions)?;
+    let index = provider.lower_expression(index, instructions)?;
+    if provider.nominal_type(base).is_some_and(|type_name| type_name.name == "Buffer") {
+        return super::super::buffer::lower_buffer_element_store(
             provider,
-            base_value,
+            base,
             index,
             value,
             span,
             instructions,
         );
     }
-    let lowered_index = provider.lower_expression(index, instructions)?;
-    let location = lower_array_element_location_from_values(
-        provider,
-        base_value,
-        lowered_index,
-        span,
-        instructions,
-    )?;
-    let value = provider.lower_expression(value, instructions)?;
+    let location = lower_array_element_location(provider, base, index, span, instructions)?;
     let value = super::super::state::coerce_value_to_type(
         provider,
         value,
@@ -140,18 +132,6 @@ fn release_replaced_element(
     super::super::cleanup::emit_place_replacement(provider, span, old, instructions);
 }
 
-pub(super) fn lower_array_element_location(
-    provider: &mut SharedExpressionProvider<'_>,
-    collection: &Expr,
-    index: &Expr,
-    span: SourceSpan,
-    instructions: &mut Vec<BackendInstruction>,
-) -> Result<ArrayElementLocation, BackendContractError> {
-    let base = super::fields::lower_object(provider, collection, span, instructions)?;
-    let index = provider.lower_expression(index, instructions)?;
-    lower_array_element_location_from_values(provider, base, index, span, instructions)
-}
-
 pub(super) struct ArrayElementLocation {
     pub(super) base: BackendValueId,
     pub(super) index: BackendValueId,
@@ -166,7 +146,7 @@ pub(super) struct ArrayElementLocation {
 /// REQ-CG-0003, REQ-CG-0006, REQ-CG-0068: the index is checked against the declared capacity and the address
 /// uses the declared element layout.
 /// REQ-CG-0004: the declared capacity, element type and layout are kept.
-fn lower_array_element_location_from_values(
+pub(super) fn lower_array_element_location(
     provider: &mut SharedExpressionProvider<'_>,
     base: BackendValueId,
     index: BackendValueId,

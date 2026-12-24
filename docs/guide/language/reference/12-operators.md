@@ -82,8 +82,9 @@ erg x = c + bump(x: ins c) * 10;    # bump adds 5: 1 + 6 * 10 = 61
 
 A participant that an argument names takes part when the call acts, after all
 the arguments were evaluated: `look(p: abs p, n: poke(p: ins p))` observes what
-`poke` left. A compound assignment reads its target before it evaluates its
-value.
+`poke` left. An assignment takes its place then as well, so an index outside the
+place stops the program after the value was evaluated. A compound assignment reads
+its target before it evaluates its value, and stops before it.
 
 ### Bitwise and shift operators
 

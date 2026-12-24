@@ -83,7 +83,7 @@ pub(super) fn lower_field_assignment(
     provider: &mut SharedExpressionProvider<'_>,
     object: &Expr,
     field: &str,
-    value: &Expr,
+    value: BackendValueId,
     span: SourceSpan,
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<(), BackendContractError> {
@@ -107,7 +107,6 @@ pub(super) fn lower_field_assignment(
             instructions,
         );
     }
-    let value = provider.lower_expression(value, instructions)?;
     store_field_value(provider, base, &type_name, field, value, span, instructions)
 }
 
