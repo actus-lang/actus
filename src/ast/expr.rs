@@ -149,6 +149,9 @@ pub enum Expr {
         mode: CaseMode,
         subject: Box<Expr>,
         branches: Vec<CaseBranch>,
+        /// REQ-CG-0036: how many steps of a path every arm reads of the participant that it
+        /// chooses, because the conditional was written before that path; 0 as a program writes it.
+        reads: usize,
         span: SourceSpan,
         id: NodeId,
     },
@@ -156,6 +159,8 @@ pub enum Expr {
         condition: Box<Expr>,
         then_branch: Block,
         else_branch: Option<IfBranch>,
+        /// As the `reads` of a `case`.
+        reads: usize,
         span: SourceSpan,
         id: NodeId,
     },

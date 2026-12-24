@@ -148,7 +148,7 @@ fn normalize_if<P: BackendExpressionProvider>(
             (condition, then_branch, else_branch, *span, *id)
         }
         Stmt::Expression {
-            expression: Expr::If { condition, then_branch, else_branch, span, id },
+            expression: Expr::If { condition, then_branch, else_branch, span, id, .. },
             ..
         } => (condition.as_ref(), then_branch, else_branch, *span, *id),
         _ => return statement.clone(),
@@ -216,7 +216,7 @@ pub(super) fn normalize_condition<P: BackendExpressionProvider>(
 /// REQ-CG-0010
 fn else_block(branch: &IfBranch, ids: &mut NodeIds) -> IfBranch {
     let IfBranch::ElseIf(nested) = branch else { return branch.clone() };
-    let Expr::If { condition, then_branch, else_branch, span, id } = nested.as_ref() else {
+    let Expr::If { condition, then_branch, else_branch, span, id, .. } = nested.as_ref() else {
         return branch.clone();
     };
     let statement = Stmt::If {
@@ -288,13 +288,14 @@ pub(super) fn normalize_value_if_branch<P: BackendExpressionProvider>(
             let block = Block { statements: vec![tail], span: *span, id: ids.fresh() };
             IfBranch::Block(normalize_value_block(provider, &block, ids))
         }
-        Expr::If { condition, then_branch, else_branch, span, id } => {
+        Expr::If { condition, then_branch, else_branch, reads, span, id } => {
             IfBranch::ElseIf(Box::new(Expr::If {
                 condition: condition.clone(),
                 then_branch: normalize_value_block(provider, then_branch, ids),
                 else_branch: else_branch
                     .as_ref()
                     .map(|branch| normalize_value_if_branch(provider, branch, ids)),
+                reads: *reads,
                 span: *span,
                 id: *id,
             }))

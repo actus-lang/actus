@@ -3,8 +3,9 @@
 
 use crate::ast::{Expr, Role, TypeName};
 
-use super::values::borrowed_value;
+use super::values::{borrowed_value, branch_arms};
 use crate::semantic::analyzer::Analyzer;
+use crate::semantic::errors::{SemanticError, SemanticErrorKind};
 
 /// What is known of a value that an arm of an `if` or a `case` yields.
 #[derive(Clone, Debug)]
@@ -17,6 +18,9 @@ pub(crate) struct ArmValue {
     owner_depth: Option<usize>,
     /// The type of the value.
     pub(super) ty: Option<TypeName>,
+    /// The type of the value and of every participant on the path that it reads, from the value to
+    /// the participant that the path starts from.
+    path_types: Vec<Option<String>>,
     /// The name of the `ins` loan that the value is, if it is one.
     pub(in crate::semantic) loan: Option<String>,
 }
@@ -31,6 +35,7 @@ impl Analyzer {
             makes_owner: self.yields_fresh_owner(value),
             owner_depth: self.named_owner_depth(value),
             ty: self.resolved_type_name(borrowed_value(value)),
+            path_types: self.path_types(value),
             loan: self.branch_loan_name(value),
         };
         let key = self.expression_cache_key(crate::parser::expression_span(value));
@@ -44,6 +49,54 @@ impl Analyzer {
             panic!(
                 "internal compiler error: the arm that yields the value at {span:?} is not analysed"
             )
+        })
+    }
+
+    /// The types that [`ArmValue::path_types`] holds.
+    fn path_types(&self, value: &Expr) -> Vec<Option<String>> {
+        let mut place = borrowed_value(value);
+        let mut types = vec![self.expression_type_name(place)];
+        while let Expr::FieldAccess { object: from, .. } | Expr::Index { target: from, .. } = place
+        {
+            types.push(self.expression_type_name(from));
+            place = from.ungrouped();
+        }
+        types
+    }
+
+    /// Whether the arms of `conditional` choose among participants of one type, when each arm
+    /// reads the last `reads` steps of a path that the program writes once, after the choice: one
+    /// participant is observed there, and its type does not depend on the arm that is taken.
+    /// GitHub issue #294.
+    /// REQ-TYPE-0059
+    pub(in crate::semantic) fn validate_chosen_types(
+        &self,
+        conditional: &Expr,
+        reads: usize,
+    ) -> Result<(), SemanticError> {
+        if reads == 0 {
+            return Ok(());
+        }
+        let mut arms = Vec::new();
+        branch_arms(conditional, None, &mut arms);
+        let mut chosen = arms.into_iter().filter_map(|(value, _)| {
+            let key = self.expression_cache_key(crate::parser::expression_span(value));
+            let chosen = self.arm_values.get(&key)?.path_types.get(reads)?.as_ref()?;
+            Some((chosen, value))
+        });
+        let Some((expected, _)) = chosen.next() else { return Ok(()) };
+        let Some((found, value)) = chosen.find(|(found, _)| *found != expected) else {
+            return Ok(());
+        };
+        let construct = if matches!(conditional, Expr::If { .. }) { "if" } else { "case" };
+        Err(SemanticError {
+            kind: SemanticErrorKind::TypeMismatch {
+                callee: construct.to_owned(),
+                parameter: "branches".to_owned(),
+                expected: expected.clone(),
+                found: found.clone(),
+            },
+            span: crate::parser::expression_span(value),
         })
     }
 

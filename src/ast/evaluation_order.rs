@@ -114,6 +114,7 @@ impl Expr {
             condition: Box::new(left),
             then_branch,
             else_branch: Some(IfBranch::Block(else_branch)),
+            reads: 0,
             span,
             id,
         }

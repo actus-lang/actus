@@ -573,6 +573,13 @@ no control at all, when every path leaves. A record says which.
   binding, or an arm that leaves with `break` or a `loop`. Until 2026-12-24 it
   judged the arms one by one, and such an arm was `E1026` with a message that
   named the same type twice.
+  A read of a conditional is no exception (GitHub issue #294): `(if a { s } else { q }).n`
+  observes the one participant that the arms choose, so `s` and `q` have one
+  type, and arms of the structs `S` and `Q` are `E1025` although both have a
+  field `n: Int`. The read belongs to the arms (REQ-CG-0036), what they choose
+  is still settled among them. Until 2026-12-24 only the fields were compared,
+  while the same conditional was `E1025` once it was bound first, and once the
+  index of an element acted.
 - [REQ-TYPE-0060] The expression that ends a block arm of a `case` that a
   place receives is the value of that arm also when it is written with a `;`
   (REQ-TYPE-0019 in ADR-0090), so its type is compared with the other arms

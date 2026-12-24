@@ -11,6 +11,7 @@ impl Parser {
             condition: Box::new(condition),
             then_branch,
             else_branch,
+            reads: 0,
             span: SourceSpan::new(start.start, end),
             id: self.node_id(),
         })
@@ -63,6 +64,7 @@ impl Parser {
                 condition: Box::new(condition),
                 then_branch,
                 else_branch,
+                reads: 0,
                 span: SourceSpan::new(start.start, end),
                 id: self.node_id(),
             }))));

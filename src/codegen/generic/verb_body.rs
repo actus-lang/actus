@@ -1,5 +1,6 @@
 use crate::ast::{
-    Block, Expr, ForBinding, NamedPattern, Param, Pattern, ReturnType, Stmt, VariantPayload,
+    Block, CaseBody, Expr, ForBinding, NamedPattern, Param, Pattern, ReturnType, Stmt,
+    VariantPayload,
 };
 use crate::semantic::TypeSubstitution;
 
@@ -247,13 +248,14 @@ fn specialize_index(expression: &Expr, substitution: &TypeSubstitution) -> Expr 
 }
 
 fn specialize_if(expression: &Expr, substitution: &TypeSubstitution) -> Expr {
-    let Expr::If { condition, then_branch, else_branch, span, id, .. } = expression else {
+    let Expr::If { condition, then_branch, else_branch, reads, span, id } = expression else {
         unreachable!()
     };
     Expr::If {
         condition: Box::new(specialize_expression(condition, substitution)),
         then_branch: specialize_block(then_branch, substitution),
         else_branch: else_branch.as_ref().map(|branch| specialize_if_branch(branch, substitution)),
+        reads: *reads,
         span: *span,
         id: *id,
     }
@@ -430,22 +432,23 @@ fn specialize_field_access(expression: &Expr, substitution: &TypeSubstitution) -
 }
 
 fn specialize_case(expression: &Expr, substitution: &TypeSubstitution) -> Expr {
-    let Expr::Case { mode, subject, branches, span, id, .. } = expression else { unreachable!() };
+    let Expr::Case { mode, subject, branches, reads, span, id } = expression else {
+        unreachable!()
+    };
+    let guard = |guard: &Expr| Box::new(specialize_expression(guard, substitution));
     Expr::Case {
         mode: *mode,
         subject: Box::new(specialize_expression(subject, substitution)),
         branches: branches
             .iter()
             .map(|branch| crate::ast::CaseBranch {
-                guard: branch
-                    .guard
-                    .as_ref()
-                    .map(|guard| Box::new(specialize_expression(guard, substitution))),
+                guard: branch.guard.as_deref().map(guard),
                 body: specialize_case_body(&branch.body, substitution),
                 pattern: specialize_pattern(&branch.pattern, substitution),
                 ..branch.clone()
             })
             .collect(),
+        reads: *reads,
         span: *span,
         id: *id,
     }
@@ -472,17 +475,12 @@ fn specialize_pattern(pattern: &Pattern, substitution: &TypeSubstitution) -> Pat
     specialized
 }
 
-fn specialize_case_body(
-    body: &crate::ast::CaseBody,
-    substitution: &TypeSubstitution,
-) -> crate::ast::CaseBody {
+fn specialize_case_body(body: &CaseBody, substitution: &TypeSubstitution) -> CaseBody {
     match body {
-        crate::ast::CaseBody::Expression(value) => {
-            crate::ast::CaseBody::Expression(Box::new(specialize_expression(value, substitution)))
+        CaseBody::Expression(value) => {
+            CaseBody::Expression(Box::new(specialize_expression(value, substitution)))
         }
-        crate::ast::CaseBody::Block(block) => {
-            crate::ast::CaseBody::Block(specialize_block(block, substitution))
-        }
+        CaseBody::Block(block) => CaseBody::Block(specialize_block(block, substitution)),
     }
 }
 

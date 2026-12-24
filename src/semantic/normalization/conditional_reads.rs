@@ -66,6 +66,9 @@ pub(super) fn observes_an_arm(value: &mut Expr) -> bool {
 /// REQ-CG-0048: the conditional and the value of each arm keep their
 /// identities. The read is written once for each arm, so each arm holds a copy
 /// of it, whose nodes take new identities.
+///
+/// REQ-TYPE-0059: the conditional keeps the number of steps that it gave away, so the analysis
+/// finds what every arm chooses and compares the types of that.
 fn distribute(expression: &mut Expr, ids: &mut NodeIds) {
     let whole = expression_span(expression);
     let Some(read) = read_value_mut(expression) else { return };
@@ -81,6 +84,9 @@ fn distribute(expression: &mut Expr, ids: &mut NodeIds) {
         distribute(&mut read, ids);
         *value = read;
     });
+    if let Expr::If { reads, .. } | Expr::Case { reads, .. } = &mut conditional {
+        *reads += 1;
+    }
     *expression = with_span(conditional, whole);
 }
 

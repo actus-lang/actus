@@ -73,10 +73,14 @@ impl Analyzer {
             Expr::StructLit { name, type_arguments, resolved_type, fields, span, .. } => self
                 .visit_struct_literal(name, type_arguments, resolved_type.as_ref(), fields, *span),
             Expr::FieldAccess { .. } | Expr::Index { .. } => self.visit_place_read(expression),
-            Expr::Case { mode, subject, branches, span, .. } => {
-                self.visit_case_expression(*mode, subject, branches, *span)
+            Expr::Case { mode, subject, branches, span, reads, .. } => {
+                self.visit_case_expression(*mode, subject, branches, *span)?;
+                self.validate_chosen_types(expression, *reads)
             }
-            Expr::If { .. } => self.visit_if_expression(expression),
+            Expr::If { reads, .. } => {
+                self.visit_if_expression(expression)?;
+                self.validate_chosen_types(expression, *reads)
+            }
             Expr::Integer { value, suffix, span, .. } => {
                 self.validate_typed_integer_literal(expression)?;
                 self.record_literal_fact("integer", value, suffix, *span);

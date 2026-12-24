@@ -35,6 +35,7 @@ impl Parser {
             mode,
             subject: Box::new(subject),
             branches,
+            reads: 0,
             span: SourceSpan::new(start, end),
             id: self.node_id(),
         })

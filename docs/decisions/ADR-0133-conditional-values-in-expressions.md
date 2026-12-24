@@ -287,7 +287,8 @@ and so is the value of an `if` that ends the block (REQ-OWN-0111 in ADR-0153), s
 the whole value, or took the owner out of the arm. Each arm then follows the rules of a read
 of what the arm names or makes: the read of a scalar only observes an owner, a
 field that is taken moves out of its owner, and a value that the arm makes is a
-temporary of the arm (REQ-CLEAN-0040, REQ-CLEAN-0090).
+temporary of the arm (REQ-CLEAN-0040, REQ-CLEAN-0090). The arms choose one
+participant, so what they name or make has one type (REQ-TYPE-0059 in ADR-0148).
 
 The expression is written that way before the analysis, so no later phase sees
 a read of a conditional. Only the path is written once for each arm: a path

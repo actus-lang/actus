@@ -220,6 +220,7 @@ impl Stmt {
             condition: Box::new(condition.clone()),
             then_branch: then_branch.clone(),
             else_branch: else_branch.clone(),
+            reads: 0,
             span: *span,
             id: *id,
         };

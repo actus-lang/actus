@@ -270,7 +270,7 @@ fn write_as_value(block: &mut Block, ids: &mut NodeIds) {
         };
     }
     let condition = Box::new(condition);
-    let expression = Expr::If { condition, then_branch, else_branch, span, id };
+    let expression = Expr::If { condition, then_branch, else_branch, reads: 0, span, id };
     *tail = Stmt::Expression { expression, span, id: ids.fresh() };
 }
 
@@ -281,7 +281,8 @@ fn write_as_value(block: &mut Block, ids: &mut NodeIds) {
 /// REQ-CG-0048: the inner `if` keeps its identity as a statement; the block is a new node.
 pub(super) fn split_else_if(else_branch: &mut Option<IfBranch>, ids: &mut NodeIds) {
     let Some(IfBranch::ElseIf(nested)) = else_branch else { return };
-    let Expr::If { condition, then_branch, else_branch: inner, span, id } = nested.as_ref().clone()
+    let Expr::If { condition, then_branch, else_branch: inner, span, id, .. } =
+        nested.as_ref().clone()
     else {
         return;
     };

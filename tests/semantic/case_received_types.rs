@@ -416,3 +416,55 @@ fn a_contextual_constructor_in_the_if_that_ends_an_arm_takes_the_type_of_the_pla
         }
     }
 }
+
+/// A read of a conditional observes the one participant that the arms choose, so the arms agree on
+/// its type, not only on the type of the part that is read.
+///
+/// GitHub issue #294.
+/// REQ-TYPE-0059, REQ-CG-0036
+#[test]
+fn the_arms_of_a_conditional_that_is_read_choose_a_participant_of_one_type() {
+    let program = |read: &str| {
+        format!(
+            "struct I {{ n: Int, }} struct S {{ n: Int, i: I, }} struct Q {{ n: Int, i: I, }}
+struct G[T] {{ v: T, n: Int, }}
+verb mk(erg k: Int) -> S {{ return S {{ n: k, i: I {{ n: k, }}, }}; }}
+verb mq(erg k: Int) -> Q {{ return Q {{ n: k, i: I {{ n: k, }}, }}; }}
+verb give(erg a: Bool, erg c: Int, abs v: S) -> Int {{
+    erg s = mk(k: 1); erg q = mq(k: 2);
+    erg two = Array[Int, 2](); erg three = Array[Int, 3]();
+    return {read};
+}}
+verb main() {{ }}"
+        )
+    };
+    for (read, types) in [
+        ("(if a { s } else { q }).n", ("S", "Q")),
+        ("(if a { s } else { q }).i.n", ("S", "Q")),
+        ("(case c { 0 => s, _ => q, }).n", ("S", "Q")),
+        ("(case c { 0 => { s; }, _ => { q; }, }).n", ("S", "Q")),
+        ("(if a { mk(k: 1) } else { mq(k: 1) }).n", ("S", "Q")),
+        ("(if a { s } else if c == 1 { v } else { q }).n", ("S", "Q")),
+        ("(if a { (if c == 1 { s } else { q }).i } else { s.i }).n", ("S", "Q")),
+        ("(if a { (if c == 1 { s } else { v }).i } else { s }).n", ("I", "S")),
+        ("(if a { two } else { three })[0]", ("Array[Int,2]", "Array[Int,3]")),
+        (
+            "(if a { G[Int] { v: 1, n: 2, } } else { G[Bool] { v: true, n: 4, } }).n",
+            ("G[Int]", "G[Bool]"),
+        ),
+    ] {
+        let (code, message) = analyze_body(&program(read)).expect("must be rejected");
+        assert_eq!(code, "E1025", "{read}: {message}");
+        let named = format!("expected `{}`, found `{}`", types.0, types.1);
+        assert!(message.contains(&named), "{read}: {message}");
+    }
+    for read in [
+        "(if a { s } else { v }).n",
+        "(if a { mk(k: 3) } else { return 5; }).n",
+        "(if a { s.i } else { q.i }).n",
+        "(case c { 0 => (if a { s } else { v }), _ => { mk(k: 4); }, }).i.n",
+        "(if a { G[Int] { v: 1, n: 2, } } else { G[Int] { v: 1, n: 4, } }).n",
+    ] {
+        assert_eq!(analyze_body(&program(read)), None, "{read}");
+    }
+}
