@@ -43,7 +43,7 @@ pub(super) fn message(kind: &SemanticErrorKind) -> Option<String> {
         }
         SemanticErrorKind::ArenaHolder(ArenaHolderError::SelfReference { holder, field }) => {
             format!(
-                "field `{field}` of `{holder}` cannot hold a value placed in the arena of `{holder}` or a view of one"
+                "field `{field}` of `{holder}` cannot hold a view of a value placed in the arena of `{holder}`"
             )
         }
         _ => return None,

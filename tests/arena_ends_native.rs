@@ -147,6 +147,68 @@ verb main() -> Int { run(); return 0; }
     );
 }
 
+/// GitHub issue #348: a placed value that a holder takes, from its own arena or from another one, by
+/// name, as a placement, an arm or a payload, in a literal, by an assignment or through an `ins`
+/// holder, is copied into the holder: after the arena is emptied and filled again, the copy reads
+/// what it was given and its `Buffer` is released once.
+///
+/// REQ-OWN-0048, REQ-OWN-0103
+#[test]
+fn a_holder_keeps_the_copy_when_its_arena_is_filled_again() {
+    let source = r#"
+struct Node { erg id: Int, erg bytes: Buffer, }
+struct Kept { erg n: Node, erg a: Arena[64], }
+struct Row { erg xs: Array[Option[Node], 2], erg a: Arena[64], }
+struct Deep { erg n: Option[Node], erg a: Arena[64], }
+perform Drop for Node { verb drop(ins self: Node) { println(int: self.id + 100); } }
+verb node(erg id: Int) -> Node { return Node { id: id, bytes: Buffer[3], }; }
+verb refill(ins a: Arena[64]) { for erg i in 0..2 { erg q = place(arena: ins a, value: dat node(id: 90 + i)); drop(q); } }
+verb lent(ins h: Kept) { erg x = place(arena: ins h.a, value: dat node(id: 7)); h.n = x; }
+verb run(erg k: Int) {
+    erg one = Arena[64]();
+    erg x = place(arena: ins one, value: dat node(id: 1));
+    erg h = Kept { n: x, a: one, };
+    h.a = Arena[64](); refill(a: ins h.a);
+    println(int: h.n.id);
+    h.n = place(arena: ins h.a, value: dat node(id: 2));
+    h.a = Arena[64](); refill(a: ins h.a);
+    println(int: h.n.id);
+    lent(h: ins h);
+    h.a = Arena[64](); refill(a: ins h.a);
+    println(int: h.n.id);
+    erg y = place(arena: ins h.a, value: dat node(id: 3));
+    h.n = if k == 1 { y } else { node(id: 4) };
+    h.a = Arena[64](); refill(a: ins h.a);
+    println(int: h.n.id);
+}
+verb others(erg k: Int) {
+    erg one = Arena[64]();
+    erg x = place(arena: ins one, value: dat node(id: 11));
+    erg h = Kept { n: x, a: Arena[64](), };
+    one = Arena[64](); refill(a: ins one);
+    println(int: h.n.id);
+    erg d = Deep { n: Option[Node].Some(place(arena: ins one, value: dat node(id: 12))), a: one, };
+    d.a = Arena[64](); refill(a: ins d.a);
+    println(int: case abs d.n { Option.Some(n) => n.id, Option.None => 0, });
+    erg two = Arena[64]();
+    erg c = Kept { n: case k { 1 => place(arena: ins two, value: dat node(id: 13)), _ => node(id: 14), }, a: two, };
+    c.a = Arena[64](); refill(a: ins c.a);
+    println(int: c.n.id);
+}
+verb main() -> Int { run(k: 1); run(k: 2); others(k: 1); others(k: 2); return 0; }
+"#;
+    let one_turn = "190 191 1 101 190 191 2 102 190 191 7";
+    let others = "190 191 11 190 191 12 190 191";
+    assert_prints(
+        "kept-by-a-holder",
+        source,
+        &format!(
+            "{one_turn} 107 190 191 3 103 {one_turn} 103 107 190 191 4 104 \
+             {others} 13 113 112 111 {others} 14 114 112 111"
+        ),
+    );
+}
+
 /// An owner that got its arena on one path of a branch places into it after the branch, on both
 /// paths, and what the arenas hold is released once.
 ///

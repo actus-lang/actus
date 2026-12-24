@@ -214,6 +214,7 @@ such a copy reads what it was given, and a moved name reads the new bytes.
 Newly accepted: reading such a copy after its arena was emptied, dropped,
 replaced or given away; returning a struct, an `Option` or a payload that holds
 one from the verb that made the arena; a struct of copies of values of two
-arenas; a field of an `ins` participant given a placed value. A holder field
-that is given a value placed in the holder's own arena stays `E1149`
-(REQ-OWN-0048), and `y = x` into an `ins` binding stays `E1077`.
+arenas; a field of an `ins` participant given a placed value; a field of a holder
+given a value placed in the holder's own arena or in another one. A holder that
+is given a view of a value of its own arena stays `E1149` (REQ-OWN-0048), and
+`y = x` into an `ins` binding stays `E1077`.

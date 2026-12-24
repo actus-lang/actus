@@ -216,7 +216,8 @@ fn a_holder_has_no_leak_and_no_double_free_under_valgrind() {
 }
 
 const REJECT_PRELUDE: &str = "struct Node { value: Int, } struct Hv { erg a: Arena[128], } \
-struct Hv2 { erg a: Arena[128], erg n: Node, } verb take(dat h: Hv) {} ";
+struct Look { erg a: Arena[128], abs seen: Node, } \
+struct Seer { erg a: Arena[128], erg seen: Option[abs Node], } verb take(dat h: Hv) {} ";
 
 /// REQ-OWN-0042
 #[test]
@@ -256,12 +257,12 @@ fn check_rejects_the_misuse_of_a_holder_with_its_code_and_no_internal_error() {
         ),
         (
             "self-reference-in-a-literal",
-            "erg arena: Arena[128] = Arena[128](); erg n = place(arena: ins arena, value: Node { value: 1, }); erg h = Hv2 { a: arena, n: n, };".to_owned(),
+            "erg arena: Arena[128] = Arena[128](); erg n = place(arena: ins arena, value: Node { value: 1, }); erg h = Look { seen: n, a: arena, };".to_owned(),
             "E1149",
         ),
         (
             "self-reference-by-assignment",
-            "erg h = Hv2 { a: Arena[128](), n: Node { value: 0, }, }; erg n = place(arena: ins h.a, value: Node { value: 1, }); h.n = n;".to_owned(),
+            "erg h = Seer { a: Arena[128](), seen: Option[abs Node].None, }; erg n = place(arena: ins h.a, value: Node { value: 1, }); h.seen = Option[abs Node].Some(n);".to_owned(),
             "E1149",
         ),
     ] {

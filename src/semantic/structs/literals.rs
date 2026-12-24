@@ -57,7 +57,7 @@ impl Analyzer {
                 });
             }
         }
-        let mut holder = self.holder_fields(name, fields)?;
+        let mut holder = self.holder_fields(name, fields);
         self.take_parts(|analyzer| {
             let mut held = Origin::none();
             for initializer in fields {

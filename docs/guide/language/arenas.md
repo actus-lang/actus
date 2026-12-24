@@ -311,10 +311,11 @@ rules of the arena apply to the holder:
   into `scene.nodes`, but a value placed there cannot be returned or stored
   into another `ins` parameter (`E1077`). An `abs` holder only reads, so placing
   into its arena is rejected as a mutation through a view (`E1051`).
-- A field of the holder cannot hold a value placed in the holder's own arena,
-  or a view of one: the holder would contain a reference into storage that it
-  releases itself (`E1149`). Place the value outside the holder, or keep a
-  result computed from it.
+- A field of the holder cannot hold a view of a value placed in the holder's own
+  arena: the holder would contain a reference into storage that it releases
+  itself (`E1149`). Hand the value over instead: `scene.first = node` copies it
+  into the field, and the copy stays when the arena is emptied. In a literal,
+  write the field that takes the copy before the one that takes the arena.
 
 Placement works through a field path, so a holder inside a holder places with
 `place(arena: ins outer.inner.nodes, ...)`. The release follows the usual order: the

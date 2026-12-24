@@ -1,6 +1,6 @@
 //! Structs that own an arena (ADR-0130): which types and bindings are
 //! holders, the role of an arena field (E1148), and the rule that a holder
-//! cannot hold a value placed in its own arena (E1149).
+//! cannot hold a view of a value placed in its own arena (E1149).
 
 use std::collections::BTreeSet;
 
@@ -154,8 +154,8 @@ impl Analyzer {
 
     /// The arenas that the values lie in that a place of a holder observes once it is given
     /// `value`: those that the views in `value` observe, and for a place that `observes`, `value`
-    /// itself.
-    /// REQ-OWN-0048
+    /// itself. A placed value that is handed over is copied, and lies in no arena then.
+    /// REQ-OWN-0048, REQ-OWN-0103
     fn arenas_observed(&self, value: &Expr, observes: bool) -> BTreeSet<usize> {
         let observed = self.held_by_part(value, observes).bindings().into_iter();
         let placed = observed.filter(|index| !self.is_arena_owner(*index));
@@ -163,33 +163,21 @@ impl Analyzer {
     }
 
     /// The arenas that a literal of the struct `struct_name` takes from places, read before any of
-    /// them is taken. A place beside them that names a value of one of these arenas is `E1149`, and
-    /// of another arena `E1078`. `None` for a struct that holds no arena.
-    /// REQ-OWN-0048, REQ-OWN-0124. REQ-DIAG-0006: `E1149` at the field initializer.
+    /// them is taken. `None` for a struct that holds no arena.
+    /// REQ-OWN-0048, REQ-OWN-0124
     pub(super) fn holder_fields(
         &self,
         struct_name: &str,
         fields: &[StructFieldInit],
-    ) -> Result<Option<HolderFields>, SemanticError> {
+    ) -> Option<HolderFields> {
         if !self.struct_holds_arena(struct_name) {
-            return Ok(None);
+            return None;
         }
-        let places = fields.iter().filter(|field| self.is_named_place(&field.value));
-        let (held, stored): (Vec<_>, Vec<_>) =
-            places.partition(|field| self.field_holds_arena(struct_name, &field.name));
-        let own = held.iter().flat_map(|field| self.arena_provenances(&field.value));
-        let own = own.collect::<BTreeSet<_>>();
-        for field in stored {
-            let arenas = self.arena_provenances(&field.value);
-            if !arenas.is_disjoint(&own) {
-                return Err(self_reference(struct_name, &field.name, field.span));
-            }
-            if !arenas.is_empty() {
-                let kind = SemanticErrorKind::CrossArenaReference { name: field.name.clone() };
-                return Err(SemanticError { kind, span: field.span });
-            }
-        }
-        Ok(Some(HolderFields { own, stored: Vec::new() }))
+        let held = fields.iter().filter(|field| {
+            self.is_named_place(&field.value) && self.field_holds_arena(struct_name, &field.name)
+        });
+        let own = held.flat_map(|field| self.arena_provenances(&field.value)).collect();
+        Some(HolderFields { own, stored: Vec::new() })
     }
 
     /// Judges the initializer `field` of a holder literal after its analysis: no view that the
@@ -230,9 +218,8 @@ impl Analyzer {
     /// Checks an assignment to a field of a holder. A field that holds an
     /// arena replaces the arena, which a live view forbids (E1079) and which
     /// cannot take a value of another arena; any other field cannot take a
-    /// value of the holder's own arena (E1149).
-    /// REQ-OWN-0048: a holder field cannot be assigned a value of the holder's own arena.
-    /// REQ-DIAG-0006: `E1149` at the assignment.
+    /// view of a value of the holder's own arena (E1149).
+    /// REQ-OWN-0048. REQ-DIAG-0006: `E1149` at the assignment.
     pub(in crate::semantic) fn validate_holder_field_assignment(
         &mut self,
         object: &Expr,
@@ -264,8 +251,8 @@ impl Analyzer {
         self.reject_own_arena((index, holder_arena), field, (value, observes), span)
     }
 
-    /// Rejects `value`, which the part `part` of the binding `index` is given, when it lies in
-    /// `arena`, which the binding holds, or a view in it observes a value there.
+    /// Rejects `value`, which the part `part` of the binding `index` is given, when a view in it
+    /// observes a value in `arena`, which the binding holds.
     /// REQ-OWN-0048
     pub(in crate::semantic) fn reject_own_arena(
         &self,
@@ -277,8 +264,7 @@ impl Analyzer {
         if !self.binding_still_holds(index, &|ty| self.type_holds_arena(ty)) {
             return Ok(());
         }
-        let mut reached = self.arena_provenances(value);
-        reached.extend(self.arenas_observed(value, observes));
+        let reached = self.arenas_observed(value, observes);
         match reached.into_iter().any(|reached| self.lies_in_arena(reached, arena)) {
             true => Err(self_reference(&self.model.bindings[index].name, part, span)),
             false => Ok(()),

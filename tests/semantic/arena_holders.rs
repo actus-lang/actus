@@ -1,7 +1,7 @@
 //! A struct that holds an arena owns it as a struct that holds a `Buffer` owns
 //! the buffer (ADR-0130): values placed through it carry its provenance, it
-//! cannot be given up while a view is live, and it cannot hold a value of its
-//! own arena.
+//! cannot be given up while a view is live, and it cannot hold a view of a
+//! value of its own arena.
 use actus::lexer::scan;
 use actus::parser::parse;
 use actus::semantic::{ArenaHolderError, SemanticErrorKind, analyze};
@@ -244,38 +244,77 @@ fn keeps_the_existing_errors_for_an_ins_arena_field_and_a_copy_struct() {
     );
 }
 
-/// REQ-OWN-0048
+const LOOK: &str = "struct Look1 { erg a: Arena[128], abs seen: Node, } ";
+
+/// REQ-OWN-0048, REQ-DIAG-0006
 #[test]
-fn rejects_a_holder_field_that_holds_a_value_of_the_holders_arena() {
-    for (label, body) in [
-        (
-            "literal",
-            "erg arena: Arena[128] = Arena[128](); erg n = place(arena: ins arena, value: Node { value: 1, }); erg h = Hv2 { a: arena, n: n, };",
-        ),
-        (
-            "literal with a view",
-            "erg arena: Arena[128] = Arena[128](); erg n = place(arena: ins arena, value: Node { value: 1, }); abs v = ref n; erg h = Hv2 { n: v, a: arena, };",
-        ),
-        (
-            "assignment",
-            "erg h = Hv2 { a: Arena[128](), n: Node { value: 0, }, }; erg n = place(arena: ins h.a, value: Node { value: 1, }); h.n = n;",
-        ),
+fn rejects_a_holder_field_that_views_a_value_of_the_holders_arena() {
+    let one = "erg one = Arena[128](); erg n = place(arena: ins one, value: Node { value: 1, }); ";
+    for body in [
+        format!("{one}erg h = Look1 {{ seen: n, a: one, }};"),
+        format!("{one}abs v = ref n; erg h = Look1 {{ seen: v, a: one, }};"),
+        format!("{one}erg m = n; erg h = Look1 {{ seen: m, a: one, }};"),
     ] {
-        let error = analyze_main(body).expect_err(label);
+        let error =
+            analyze_source(&format!("{PRELUDE}{LOOK}verb main() {{ {body} }}")).expect_err(&body);
         assert!(
-            matches!(&error, SemanticErrorKind::ArenaHolder(ArenaHolderError::SelfReference { field, .. }) if field == "n"),
-            "{label}: {error:?}"
+            matches!(&error, SemanticErrorKind::ArenaHolder(ArenaHolderError::SelfReference { holder, field }) if holder == "Look1" && field == "seen"),
+            "{body}: {error:?}"
         );
     }
 }
 
-/// REQ-OWN-0048
+/// A placed value that a holder takes is copied into it, whatever the form of the value is, and a
+/// literal that took the arena before leaves nothing to copy.
+/// REQ-OWN-0048, REQ-OWN-0103, REQ-OWN-0124
 #[test]
-fn rejects_the_self_reference_of_an_ins_holder() {
-    let error = analyze_source(&format!(
-        "{PRELUDE}verb f(ins h: Hv2) {{ erg n = place(arena: ins h.a, value: Node {{ value: 1, }}); h.n = n; }} verb main() {{}}"
+fn a_holder_takes_the_copy_of_a_placed_value() {
+    let node = "place(arena: ins one, value: Node { value: 1, })";
+    let one = format!("erg one = Arena[128](); erg n = {node};");
+    let fresh = "erg h = Hv2 { a: Arena[128](), n: Node { value: 0, }, };";
+    for body in [
+        format!("{one} erg h = Hv2 {{ n: n, a: one, }};"),
+        format!("erg one = Arena[128](); erg h = Hv2 {{ n: {node}, a: one, }};"),
+        format!(
+            "{one} erg h = Hv2 {{ n: if one_is(k: 1) {{ n }} else {{ Node {{ value: 2, }} }}, a: one, }};"
+        ),
+        format!("{one} erg h = Boxes {{ n: Option[Node].Some(n), a: one, }};"),
+        format!("{one} erg h = Deep {{ inner: Inner {{ n: n, }}, a: one, }};"),
+        format!("{one} erg h = Hv2 {{ n: n, a: Arena[128](), }};"),
+        format!("{one} erg h = Hv2 {{ a: Arena[128](), n: n, }};"),
+        format!("{fresh} erg n = place(arena: ins h.a, value: Node {{ value: 1, }}); h.n = n;"),
+        format!("{fresh} h.n = place(arena: ins h.a, value: Node {{ value: 1, }});"),
+        format!("{fresh} {one} h.n = n;"),
+    ] {
+        let source = format!("{PRELUDE}{COPIES}verb main() {{ {body} }}");
+        analyze_source(&source).unwrap_or_else(|error| panic!("{body}: {error:?}"));
+    }
+    let error = analyze_main(&format!("{one} erg h = Hv2 {{ a: one, n: n, }};"))
+        .expect_err("the arena has left when the value is read");
+    assert!(
+        matches!(&error, SemanticErrorKind::ArenaReferenceReleased { arena, reference }
+            if arena == "one" && reference == "n"),
+        "{error:?}"
+    );
+}
+
+const COPIES: &str = "struct Inner { erg n: Node, } \
+struct Boxes { erg n: Option[Node], erg a: Arena[128], } \
+struct Deep { erg inner: Inner, erg a: Arena[128], } \
+verb one_is(erg k: Int) -> Bool { return k == 1; } ";
+
+/// REQ-OWN-0048, REQ-OWN-0103
+#[test]
+fn an_ins_holder_takes_a_copy_and_no_view_of_its_own_value() {
+    let placed = "erg n = place(arena: ins h.a, value: Node { value: 1, });";
+    analyze_source(&format!(
+        "{PRELUDE}verb f(ins h: Hv2) {{ {placed} h.n = n; }} verb main() {{}}"
     ))
-    .expect_err("an ins holder cannot keep a value of its own arena either");
+    .expect("the caller finds a copy in the holder");
+    let error = analyze_source(&format!(
+        "{PRELUDE}{SEER}verb f(ins h: Seer) {{ {placed} h.seen = some(n: abs n); }} verb main() {{}}"
+    ))
+    .expect_err("an ins holder cannot keep a view of a value of its own arena either");
     assert!(matches!(
         error,
         SemanticErrorKind::ArenaHolder(ArenaHolderError::SelfReference { .. })
@@ -289,15 +328,6 @@ fn accepts_a_holder_field_that_holds_a_plain_value() {
         "erg h = Hv2 { a: Arena[128](), n: Node { value: 0, }, }; h.n = Node { value: 2, };",
     )
     .expect("a value that is not placed in the arena may be stored");
-}
-
-#[test]
-fn rejects_a_holder_that_takes_a_value_of_another_arena() {
-    let error = analyze_main(
-        "erg arena: Arena[128] = Arena[128](); erg n = place(arena: ins arena, value: Node { value: 1, }); erg h = Hv2 { a: Arena[128](), n: n, };",
-    )
-    .expect_err("a holder has one provenance");
-    assert!(matches!(error, SemanticErrorKind::CrossArenaReference { name } if name == "n"));
 }
 
 const SEER: &str = "struct Seer { erg a: Arena[128], erg seen: Option[abs Node], } \
@@ -352,6 +382,9 @@ fn a_holder_stores_what_does_not_reach_into_its_own_arena() {
         format!("{ONE}erg h = Seer {{ a: Arena[128](), seen: Option[abs Node].Some(n), }};"),
         format!("{ONE}erg h = Hv2 {{ n: id(n: dat n), a: one, }};"),
         format!("{ONE}erg h = Count {{ n: n.value, a: one, }};"),
+        "erg one = Arena[128](); \
+         erg h = Hv2 { n: place(arena: ins one, value: Node { value: 1, }), a: Arena[128](), };"
+            .to_owned(),
         format!("{SEEN}erg other = h.a; h.seen = Option[abs Node].Some(n);"),
     ] {
         analyze_seer(&body).unwrap_or_else(|error| panic!("{body}: {error:?}"));
