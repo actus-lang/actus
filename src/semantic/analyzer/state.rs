@@ -197,10 +197,11 @@ pub(crate) struct Analyzer {
     /// The spans of the `if`s that are discarded, and of what ends the arms of such a
     /// conditional: a value that is handed over there has no receiver (REQ-CLEAN-0098).
     pub(crate) unreceived_values: std::collections::BTreeSet<(usize, usize)>,
-    /// The span of the `case` or `if` whose value a `return` returns. Each of
-    /// its arms leaves the verb by a `return` of its own, so each arm gets an
-    /// exit list of its own (ADR-0125); the `case` or `if` takes it.
-    pub(crate) returned_arms: Option<crate::lexer::SourceSpan>,
+    /// The byte ranges of the `case`s and `if`s whose value a `return` returns and that are not
+    /// analysed yet. Each of their arms leaves the verb by a `return` of its own, so each arm
+    /// gets an exit list of its own (ADR-0125). A range is noted for one conditional, and the
+    /// conditional takes it: another `return`, in an arm, says nothing about it.
+    pub(crate) returned_conditionals: std::collections::BTreeSet<(usize, usize)>,
     /// The span of the expression of the `return` being analysed, while that expression is
     /// analysed.
     pub(crate) returned_expression: Option<crate::lexer::SourceSpan>,

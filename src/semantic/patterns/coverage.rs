@@ -30,10 +30,7 @@ impl Analyzer {
         let subject_type =
             self.expression_type_name(subject).unwrap_or_else(|| "unknown".to_owned());
         // The value of a returned `case` leaves through each arm (ADR-0125).
-        let returning = self.returned_arms == Some(span);
-        if returning {
-            self.returned_arms = None;
-        }
+        let returning = self.takes_returned_arms(span);
         self.enter_scope(span);
         match mode {
             crate::ast::CaseMode::Plain if is_plain_case_type(&subject_type) => {}
@@ -245,12 +242,11 @@ impl Analyzer {
         let tail = case_body_tail(&branch.body);
         let tail_if = if_tail_span(&branch.body);
         let nested = returning && {
-            self.returned_arms = tail_if.or_else(|| {
+            self.note_returned_arms(tail_if.or_else(|| {
                 tail.and_then(|(expression, _)| {
                     crate::semantic::ownership::returned_arms_span(expression)
                 })
-            });
-            self.returned_arms.is_some()
+            }))
         };
         // The tail of an arm of a `case` whose value is used is the value of the arm; the tail
         // of an arm of a statement `case` is a discard, and an arm written as an expression is

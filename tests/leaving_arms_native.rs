@@ -291,6 +291,7 @@ verb number(erg c: Int) -> Int {
         1 => { { return 5; } },
         2 => if c == 1 { 8 } else { 9 },
         3 => { erg n = node(id: 30); look(n: abs n, k: 1); },
+        5 => { loop { } },
         _ => 2,
     };
 }
@@ -319,4 +320,45 @@ verb main() -> Int {
 fn an_arm_that_ends_with_a_loop_leaves_the_values_of_the_other_arms() {
     let expected = "7592 -30 31 1 -1 -1 11 -11 -1 12 -12 -14 -1 29 -29";
     assert_prints("joined-returns", &format!("{VERBS}{JOINED}"), expected);
+}
+
+/// A `return` in an arm of a returned conditional says nothing about the conditional that ends
+/// the arm: each of its arms still leaves the verb by the exit list of its own. The
+/// owner was released twice where the arm had released it, and never where another arm had.
+///
+/// GitHub issue #299.
+/// REQ-CLEAN-0022, REQ-CLEAN-0025, REQ-CLEAN-0002
+#[test]
+fn a_return_before_the_conditional_that_ends_a_returned_arm_leaves_its_exits() {
+    let tail = "if k == 5 { 3; } else { 4; }";
+    let early = "if k == 1 { return 8; }";
+    for (label, value, expected) in [
+        ("released", format!("case k {{ 0 => {{ {early} drop(d); {tail} }}, _ => 5, }}"), "-2 4"),
+        (
+            "released-elsewhere",
+            format!("case k {{ 0 => {{ {early} {tail} }}, _ => {{ drop(d); 5; }}, }}"),
+            "-2 4",
+        ),
+        ("if", format!("if k < 9 {{ {early} drop(d); {tail} }} else {{ 5 }}"), "-2 4"),
+        (
+            "case-in-a-loop",
+            format!(
+                "case k {{ 0 => {{ loop {{ {early} break; }} drop(d); case k {{ 5 => 3, _ => 4, }}; }}, _ => 5, }}"
+            ),
+            "-2 4",
+        ),
+        (
+            "early-conditional",
+            format!(
+                "case k {{ 0 => {{ if k == 1 {{ return if k == 2 {{ 6 }} else {{ 7 }}; }} drop(d); {tail} }}, _ => 5, }}"
+            ),
+            "-2 4",
+        ),
+    ] {
+        let source = format!(
+            "{VERBS}\nverb run(erg k: Int, dat d: Node) -> Int {{ return {value}; }}\n\
+             verb main() -> Int {{ erg d = node(id: 2); println(int: run(k: 0, d: dat d)); return 0; }}\n"
+        );
+        assert_prints(&format!("early-return-{label}"), &source, expected);
+    }
 }

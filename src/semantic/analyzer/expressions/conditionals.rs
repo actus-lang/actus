@@ -95,10 +95,7 @@ impl Analyzer {
         then_branch: &crate::ast::Block,
         else_branch: Option<&IfBranch>,
     ) -> Result<(), SemanticError> {
-        let returning = self.returned_arms == Some(expression_span(expression));
-        if returning {
-            self.returned_arms = None;
-        }
+        let returning = self.takes_returned_arms(expression_span(expression));
         let span = expression_span(expression);
         if self.discarded_expression && !returning {
             // A statement or an arm of a `case` statement: nothing receives the value.
@@ -123,9 +120,7 @@ impl Analyzer {
                 returns
             }
             Some(IfBranch::ElseIf(nested)) => {
-                if returning {
-                    self.returned_arms = Some(expression_span(nested));
-                }
+                self.note_returned_arms(returning.then(|| expression_span(nested)));
                 // An `else if` is the conditional it continues, not an operand: its arms are
                 // values exactly when the arms of this `if` are.
                 self.visit_expression(nested)?;
@@ -241,14 +236,9 @@ impl Analyzer {
         let tail = block.statements.last();
         let nested = returning
             && match tail {
-                Some(Stmt::Expression { expression, .. }) => {
-                    self.returned_arms = crate::semantic::ownership::returned_arms_span(expression);
-                    self.returned_arms.is_some()
-                }
-                Some(Stmt::If { span, .. }) => {
-                    self.returned_arms = Some(*span);
-                    true
-                }
+                Some(Stmt::Expression { expression, .. }) => self
+                    .note_returned_arms(crate::semantic::ownership::returned_arms_span(expression)),
+                Some(Stmt::If { span, .. }) => self.note_returned_arms(Some(*span)),
                 _ => false,
             };
         // An unterminated tail, any tail of a returned `if`, and the tail of an `if` that is the

@@ -25,12 +25,16 @@ impl Analyzer {
                 span: SourceSpan::new(statement_span.start, keyword),
             });
         }
-        self.returned_arms = returned_arms_span(unwrap_grouping(expression));
-        self.returned_expression = Some(expression_span(unwrap_grouping(expression)));
+        let returned = unwrap_grouping(expression);
+        self.note_returned_arms(returned_arms_span(returned));
+        // An arm of a returned conditional may hold a `return` of its own.
+        let outer = (
+            self.returned_expression.replace(expression_span(returned)),
+            self.deferred_fresh_view_field.take(),
+        );
         let validated = self.validate_return_expression(expression);
-        self.returned_arms = None;
-        self.returned_expression = None;
-        let fresh_view_field = self.deferred_fresh_view_field.take();
+        self.returned_expression = outer.0;
+        let fresh_view_field = std::mem::replace(&mut self.deferred_fresh_view_field, outer.1);
         validated?;
         if let Some(error) = fresh_view_field {
             return Err(error);
@@ -353,6 +357,19 @@ impl Analyzer {
     /// (REQ-OWN-0106).
     pub(crate) fn returns_value(&self) -> bool {
         crate::ast::returns_value(self.current_return_type_name.as_ref())
+    }
+
+    /// Notes that the value of the conditional at `span`, if there is one, is returned: each of
+    /// its arms leaves the verb. Says whether there is one.
+    /// REQ-CLEAN-0022
+    pub(crate) fn note_returned_arms(&mut self, span: Option<SourceSpan>) -> bool {
+        self.returned_conditionals.extend(span.map(|span| (span.start, span.end)));
+        span.is_some()
+    }
+
+    /// Whether the conditional at `span`, which is analysed now, is one whose value is returned.
+    pub(crate) fn takes_returned_arms(&mut self, span: SourceSpan) -> bool {
+        self.returned_conditionals.remove(&(span.start, span.end))
     }
 }
 
