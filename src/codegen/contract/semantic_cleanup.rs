@@ -109,7 +109,7 @@ fn resolve_binding(
         )
     })?;
     Ok(provider
-        .resolve_binding(model.binding_type_names.get(&binding_index), binding.ty)?
+        .resolve_binding(model.released_type(binding_index), binding.ty)?
         .into_iter()
         .collect())
 }

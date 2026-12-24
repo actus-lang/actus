@@ -2,7 +2,7 @@ use crate::ast::{PrimitiveType, Role, TypeName, primitive_type};
 use crate::lexer::SourceSpan;
 
 use super::analyzer::{Analyzer, ScopeFrame};
-use super::model::Binding;
+use super::model::{Binding, SemanticModel};
 use super::state::OwnershipState;
 
 /// One step of an exit list (ADR-0125). Every action names its binding by
@@ -84,6 +84,32 @@ pub struct VerbCleanup {
     pub observing: std::ops::Range<usize>,
     /// The views whose value an `abs` binding keeps, in `copied_views`.
     pub copied: std::ops::Range<usize>,
+    /// The boxes that an `abs` binding holds, in `held_boxes`.
+    pub held: std::ops::Range<usize>,
+}
+
+/// The box that the `abs` binding `binding_index`, declared at `span`, holds because no other
+/// participant does: the binding observes the contents, and its scope releases the box.
+/// REQ-CLEAN-0082, REQ-STD-0020
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct HeldBox {
+    pub binding_index: usize,
+    pub span: SourceSpan,
+    pub type_name: TypeName,
+}
+
+impl SemanticModel {
+    /// The type of the value that the release of the binding `binding_index` ends: the box that
+    /// it holds, or the value of the type of the binding.
+    pub(crate) fn released_type(&self, binding_index: usize) -> Option<&TypeName> {
+        let held = self.held_boxes.iter().find(|held| held.binding_index == binding_index);
+        held.map(|held| &held.type_name).or_else(|| self.binding_type_names.get(&binding_index))
+    }
+
+    /// Whether the binding `binding_index` holds a box and observes its contents.
+    pub(crate) fn holds_box(&self, binding_index: usize) -> bool {
+        self.held_boxes.iter().any(|held| held.binding_index == binding_index)
+    }
 }
 
 /// A value that an expression produces and no binding receives (ADR-0125,
@@ -285,6 +311,7 @@ impl Analyzer {
             viewed: model.viewed_contents.len()..model.viewed_contents.len(),
             observing: model.observing_bindings.len()..model.observing_bindings.len(),
             copied: model.copied_views.len()..model.copied_views.len(),
+            held: model.held_boxes.len()..model.held_boxes.len(),
         };
         self.model.verb_cleanups.push(record);
     }
@@ -316,6 +343,7 @@ impl Analyzer {
             record.viewed.end = self.model.viewed_contents.len();
             record.observing.end = self.model.observing_bindings.len();
             record.copied.end = self.model.copied_views.len();
+            record.held.end = self.model.held_boxes.len();
         }
     }
 

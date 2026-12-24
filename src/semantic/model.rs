@@ -301,6 +301,8 @@ pub struct SemanticModel {
     /// The views in the arms of a conditional whose other arms make the value that the `abs`
     /// binding keeps: the binding keeps a copy of what such an arm observes.
     pub copied_views: Vec<crate::lexer::SourceSpan>,
+    /// The `abs` bindings that hold a box and observe its contents (ADR-0146).
+    pub held_boxes: Vec<super::cleanup::HeldBox>,
     /// Where the exit lists of each analysed verb body lie (ADR-0125).
     pub verb_cleanups: Vec<super::cleanup::VerbCleanup>,
     pub return_unwind_plans: Vec<super::cleanup::UnwindPlan>,

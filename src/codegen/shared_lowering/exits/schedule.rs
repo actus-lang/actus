@@ -1,117 +1,23 @@
-//! The exit lists of the semantic model with every owner resolved into the
-//! bridge calls that release it (ADR-0125): one schedule per program, one set
-//! of exits per verb body.
-//!
-//! The analyzer decides which owners each exit releases; this module only
-//! looks up how each one is released, from the layouts of the program. Code
-//! generation then runs the list of an exit where the exit is lowered and
-//! derives nothing itself.
+//! The exits of the verb bodies of a program, resolved from the exit lists of the semantic model.
 
+use crate::ast::TypeName;
+use crate::codegen::BackendContractError;
 use crate::codegen::model::LoweredCleanupInstruction;
-use crate::codegen::{BackendCleanupResolvedDescriptor, BackendContractError, BackendLayout};
 use crate::lexer::SourceSpan;
 use crate::semantic::{
-    CleanupAction, LoopExitKind, PlaceReplacement, ReplacedPlace, ScopeCleanup, SemanticModel,
-    TemporaryRelease,
+    CleanupAction, HeldBox, LoopExitKind, PlaceReplacement, ReplacedPlace, ScopeCleanup,
+    SemanticModel, TemporaryRelease,
 };
 
-use super::layout::ProgramLayouts;
+use super::super::layout::ProgramLayouts;
+use super::releases::{
+    ArenaRelease, BoxConstruction, CleanupStep, OwnerRelease, PlaceRelease, ScopeRelease,
+};
 
 /// What the lowering of a verb body needs to release owners: the cleanup
 /// plans recorded on each function as metadata, and the exit lists resolved
 /// into the steps that run.
 pub(crate) type CleanupInputs<'a> = (&'a [crate::codegen::BackendCleanupPlan], &'a CleanupSchedule);
-
-/// A test of the variant tag an enum carries at `offset` in a value of the
-/// layout `owner`: the step runs only when the tag of `size` bytes equals
-/// `discriminant`, which selects the variant that owns the payload.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct CleanupGuard {
-    pub(crate) owner: BackendLayout,
-    pub(crate) offset: u32,
-    pub(crate) size: u8,
-    pub(crate) discriminant: u32,
-}
-
-/// One part of the way from the owner's value to the part that a step
-/// releases. `owner` is the layout of the value the offset is relative to.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) enum CleanupHop {
-    /// The variant test that must hold for the rest of the way.
-    Variant(CleanupGuard),
-    /// The block of the box whose pointer, of the layout `pointer`, is at
-    /// `offset`; the rest of the way is relative to the block (REQ-STD-0018).
-    Block { owner: BackendLayout, offset: u32, pointer: BackendLayout },
-}
-
-/// One step of a release, addressed relative to the owner's value, or to the
-/// last block on its `path`, with the variant tests on the path that must all
-/// hold for it to run.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct CleanupStep {
-    pub(crate) release: StepRelease,
-    pub(crate) path: Vec<CleanupHop>,
-}
-
-/// What a step of a release does.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) enum StepRelease {
-    /// Calls a bridge.
-    Bridge(BackendCleanupResolvedDescriptor),
-    /// Releases each of the `count` elements of an array that starts at
-    /// `offset`, the last one first, by `steps` relative to the element.
-    Elements { offset: u32, count: u32, element: BackendLayout, steps: Vec<CleanupStep> },
-}
-
-/// A call of `box` (REQ-STD-0019): the type it builds in a block and, for the
-/// path without a block, the release of each owner handed over for a part of
-/// the value, by the span of the expression that gave it (REQ-STD-0022).
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct BoxConstruction {
-    pub(crate) contents: crate::ast::TypeName,
-    pub(crate) owners: Vec<(SourceSpan, PlaceRelease)>,
-}
-
-/// The release of one owner: the binding by its index (and the name it is
-/// declared with, under which the lowering holds its current value), the
-/// action the instructions record, and the bridge calls in their order.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct OwnerRelease {
-    pub(crate) binding_index: usize,
-    pub(crate) name: String,
-    pub(crate) action: LoweredCleanupInstruction,
-    pub(crate) steps: Vec<CleanupStep>,
-}
-
-/// The release of the value a field or an array element held, run by the
-/// assignment that replaces it (ADR-0125). For a field, the steps address the
-/// field from the value the lowering holds for the field's owner (`c` in
-/// `c.b = ...`); for an element, from the element the lowering loads before
-/// it stores the new one. `action` names the binding the place lies in.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct PlaceRelease {
-    pub(crate) action: LoweredCleanupInstruction,
-    pub(crate) steps: Vec<CleanupStep>,
-}
-
-/// The owners one scope releases, in reverse declaration order.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct ScopeRelease {
-    pub(crate) span: SourceSpan,
-    pub(crate) owners: Vec<OwnerRelease>,
-    /// The arenas the scope releases after its owners (ADR-0030, ADR-0125).
-    pub(crate) arenas: Vec<ArenaRelease>,
-}
-
-/// The release of an arena owner: its placements end in one bulk step that
-/// empties the arena, by setting the offset word of `width` bytes that
-/// follows its `capacity` bytes of storage back to zero.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct ArenaRelease {
-    pub(crate) name: String,
-    pub(crate) capacity: u32,
-    pub(crate) width: u32,
-}
 
 /// Every exit of one verb body with what it releases. A scope end releases
 /// one scope; a `return` and a `break` or `continue` release the scopes they
@@ -132,6 +38,7 @@ pub(crate) struct VerbExits {
     viewed_contents: Vec<SourceSpan>,
     observing_bindings: Vec<SourceSpan>,
     copied_views: Vec<SourceSpan>,
+    held_boxes: Vec<HeldBox>,
 }
 
 impl VerbExits {
@@ -202,6 +109,12 @@ impl VerbExits {
         self.copied_views.contains(&span)
     }
 
+    /// The type of the box that the `abs` binding declared at `span` holds and observes the
+    /// contents of (REQ-CLEAN-0082).
+    pub(crate) fn held_box(&self, span: SourceSpan) -> Option<&TypeName> {
+        self.held_boxes.iter().find(|held| held.span == span).map(|held| &held.type_name)
+    }
+
     /// The release of the temporary produced by the expression at `span`.
     pub(crate) fn temporary(&self, span: SourceSpan) -> Option<&PlaceRelease> {
         self.temporaries.iter().find(|(at, _, _)| *at == span).map(|(_, _, release)| release)
@@ -268,6 +181,7 @@ impl CleanupSchedule {
                 viewed_contents: model.viewed_contents[record.viewed.clone()].to_vec(),
                 observing_bindings: model.observing_bindings[record.observing.clone()].to_vec(),
                 copied_views: model.copied_views[record.copied.clone()].to_vec(),
+                held_boxes: model.held_boxes[record.held.clone()].to_vec(),
             };
             verbs.push((record.name.clone(), record.span, exits));
         }
@@ -279,6 +193,12 @@ impl CleanupSchedule {
         let verb = self.verbs.iter().find(|(found, at, _)| found == name && *at == span);
         verb.map(|(_, _, exits)| exits)
     }
+}
+
+/// The name under which the lowering keeps the box that the `abs` binding `name` holds, beside
+/// the view of its contents. No program can write it.
+pub(crate) fn held_box_name(name: &str) -> String {
+    format!("box held by {name}")
 }
 
 /// The reads of a part of one of the `temporaries`.
@@ -467,7 +387,10 @@ impl Resolver<'_, '_> {
         if steps.is_empty() {
             return Ok(None);
         }
-        let name = self.name(binding_index)?;
+        let mut name = self.name(binding_index)?;
+        if self.model.holds_box(binding_index) {
+            name = held_box_name(&name);
+        }
         Ok(Some(OwnerRelease { binding_index, name, action, steps }))
     }
 
@@ -482,7 +405,7 @@ impl Resolver<'_, '_> {
             ))
         })?;
         self.layouts.release_steps(
-            self.model.binding_type_names.get(&binding_index),
+            self.model.released_type(binding_index),
             binding.ty,
             moved_fields,
         )

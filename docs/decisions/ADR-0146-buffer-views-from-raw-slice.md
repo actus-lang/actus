@@ -469,3 +469,33 @@ tag stays what it is, and an address would tell nothing more.
   is held: in a binding, a parameter, a result, a field or a payload. An `Option`
   or a `Result` of such a view is laid out like one of the enum itself, and
   `None` is told apart from every variant.
+
+## 2026-12-24: a box that an arm makes is a fresh owner
+
+`abs page: Page = ref if c { make(count: 1)? } else { make(count: 2)? };` with
+arms that make a `Boxed[Page]` observes the contents of a box (ADR-0147,
+REQ-STD-0020). The type of the binding is `Page`, so the binding was taken for
+a view that has nothing to release, and nobody released the box (GitHub issue #293). The
+same program written with `case` was rejected with `E1027`.
+
+Who takes part does not depend on what the binding is declared to see. The arm
+makes an owner, the box, and hands it to nobody. The binding observes the
+contents in the role `abs`, and the box needs a holder while it does:
+
+- the binding's scope holds the box and releases it once at every exit: its
+  contents and its block (REQ-CLEAN-0082);
+- an arm that makes a box beside an arm that names one is a mix of a fresh owner
+  and a view, `E1061` (REQ-VIEW-0094);
+- an `abs` field or payload has no scope that could hold the box, `E1160`
+  (REQ-VIEW-0098).
+
+The scope that counts is the one that receives the whole conditional. An owner
+that an arm declares outside a nested conditional which names it ends with that
+arm, so it is as fresh as an owner that the innermost arm declares
+(REQ-CLEAN-0097); before, only the innermost arm was asked.
+
+```text
+abs page: Page = ref if c { make(count: 1)? } else { make(count: 2)? };
+page = abs, observes the contents   box = Active, of the scope of page
+end of the scope, `return`, `?`, `break`, `continue`:   box released once
+```

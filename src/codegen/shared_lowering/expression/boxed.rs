@@ -10,6 +10,7 @@ use crate::codegen::{
 use crate::lexer::SourceSpan;
 
 use super::super::errors::unsupported;
+use super::super::exits::held_box_name;
 use super::super::scalar_types::backend_value_type;
 use super::SharedExpressionProvider;
 
@@ -55,4 +56,25 @@ pub(super) fn contents_view(
         span,
     });
     Ok(place)
+}
+
+/// What the binding `name`, declared at `span` with the value `value`, holds: the value, or a
+/// view of its contents when the value is a box that no other participant holds. That box is
+/// kept beside the view, where the exits of the scope release it.
+/// REQ-CLEAN-0082, REQ-STD-0020
+pub(super) fn held_contents(
+    provider: &mut SharedExpressionProvider<'_>,
+    name: &str,
+    value: BackendValueId,
+    span: SourceSpan,
+    instructions: &mut Vec<BackendInstruction>,
+) -> Result<BackendValueId, BackendContractError> {
+    let Some(type_name) = provider.exits.and_then(|exits| exits.held_box(span)) else {
+        return Ok(value);
+    };
+    provider.remember_nominal_type(value, type_name.clone());
+    if let Some(scope) = provider.locals.last_mut() {
+        scope.insert(held_box_name(name), value);
+    }
+    contents_view(provider, value, span, instructions)
 }

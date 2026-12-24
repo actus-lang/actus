@@ -365,7 +365,12 @@ holds wherever an action observes or borrows the contents:
 - a `for` loop over a box of an array runs over the index space of the array;
 - where a view of `T` is taken, `ref b` observes the contents: an `abs` binding
   (`abs page: Page = ref b`), an `abs` result, and an `abs` field or payload.
-  The view freezes the box, which owns what it observes;
+  The view freezes the box, which owns what it observes.
+  When each arm of the observed `if` or `case` makes a box, the binding holds
+  the box, as it holds every fresh owner (ADR-0146, REQ-CLEAN-0082): its scope
+  releases the contents and the block once, at every exit (GitHub issue #293). An `abs`
+  field or payload has no scope that could hold the box, so it is rejected
+  there (REQ-VIEW-0098, `E1160`);
 - a bare type parameter takes the box, and is inferred as `Boxed[T]`, never as
   `T`; a parameter of a type that applies type parameters (`abs s: Store[T]`)
   takes the contents, and the parameters are inferred from them;

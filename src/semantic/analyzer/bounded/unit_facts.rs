@@ -256,7 +256,11 @@ impl Analyzer {
 
     fn binding_release(&self, index: usize) -> Option<Release> {
         let binding = &self.model.bindings[index];
-        let type_name = self.binding_type_names.get(&index)?.clone();
+        let held = self.model.held_boxes.iter().find(|held| held.binding_index == index);
+        let type_name = match held {
+            Some(held) => held.type_name.clone(),
+            None => self.binding_type_names.get(&index)?.clone(),
+        };
         let generated = self.binding_is_generated(index);
         let name = (!generated).then(|| binding.name.clone());
         Some(Release { type_name, span: binding.span, binding: name })

@@ -3,7 +3,7 @@
 //! through its contents, as it is by an `abs` parameter. The view freezes the
 //! box, which is the owner of the contents.
 
-use crate::ast::{Expr, TypeName};
+use crate::ast::{Block, Expr, TypeName};
 
 use super::values::branch_arms;
 use crate::semantic::analyzer::Analyzer;
@@ -20,13 +20,26 @@ impl Analyzer {
         value: &Expr,
     ) -> bool {
         let mut branches = Vec::new();
-        branch_arms(unborrowed(value), None, &mut branches);
-        let names_box = |(branch, _): &(&Expr, _)| self.names_box_of(expected, branch);
+        let value = unborrowed(value);
+        branch_arms(value, None, &mut branches);
+        let names_box = |(branch, _): &(&Expr, _)| {
+            let found = match value {
+                Expr::If { .. } | Expr::Case { .. } => self.arm_value(branch).ty.clone(),
+                _ => self.resolved_type_name(unborrowed(branch)),
+            };
+            self.names_box_of(expected, branch, found)
+        };
         if !branches.iter().all(names_box) {
             return false;
         }
         let start = self.model.verb_cleanups.last().map_or(0, |record| record.viewed.start);
         for (branch, _) in branches {
+            // What the arm makes has no place: the holder of the view decides who holds it.
+            if matches!(value, Expr::If { .. } | Expr::Case { .. })
+                && self.arm_makes_fresh_owner(branch)
+            {
+                continue;
+            }
             let span = expression_span(unborrowed(branch));
             if !self.model.viewed_contents[start..].contains(&span) {
                 self.model.viewed_contents.push(span);
@@ -37,7 +50,7 @@ impl Analyzer {
 
     /// Whether `value` names a place that holds a box of `expected`. A value
     /// that no place holds is no one's to observe: its box would end with it.
-    fn names_box_of(&self, expected: &TypeName, value: &Expr) -> bool {
+    fn names_box_of(&self, expected: &TypeName, value: &Expr, found: Option<TypeName>) -> bool {
         let place = unborrowed(value);
         let mut root = place;
         while let Expr::FieldAccess { object, .. } | Expr::Index { target: object, .. } = root {
@@ -45,12 +58,27 @@ impl Analyzer {
         }
         let named =
             matches!(root, Expr::Identifier { .. }) || self.abs_view_result(place).is_some();
-        let found = self.resolved_type_name(place).filter(|_| named);
-        found.as_ref().and_then(TypeName::boxed_contents).is_some_and(|contents| {
-            let expected = TypeName { reference_role: None, ..expected.clone() };
-            *contents == expected
-        })
+        named && found.as_ref().is_some_and(|found| holds_contents(found, expected))
     }
+
+    /// The type of the box that an arm of the conditional value with `arms` makes, where a view
+    /// of the contents, which are an `observed`, is taken. No other participant holds that box.
+    /// REQ-CLEAN-0082, REQ-VIEW-0098
+    pub(in crate::semantic) fn made_box(
+        &self,
+        observed: &TypeName,
+        arms: &[(&Expr, Option<&Block>)],
+    ) -> Option<TypeName> {
+        let made = arms.iter().filter(|(arm, _)| self.arm_makes_fresh_owner(arm));
+        let mut types = made.filter_map(|(arm, _)| self.arm_value(arm).ty.as_ref());
+        types.find(|made| holds_contents(made, observed)).cloned()
+    }
+}
+
+/// Whether `found` is a box of the contents `expected`.
+fn holds_contents(found: &TypeName, expected: &TypeName) -> bool {
+    let expected = TypeName { reference_role: None, ..expected.clone() };
+    found.boxed_contents() == Some(&expected)
 }
 
 /// `value` without `ref` and the parentheses around it.

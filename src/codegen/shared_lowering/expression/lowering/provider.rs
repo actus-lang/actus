@@ -242,6 +242,7 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
         span: SourceSpan,
         instructions: &mut Vec<BackendInstruction>,
     ) -> Result<(), BackendContractError> {
+        let value = super::super::boxed::held_contents(self, name, value, span, instructions)?;
         let value = state::coerce_owner_value(self, value, declared_type, span, instructions)?;
         let value = heap_blocks::bound_value(self, value, span, instructions)?;
         if let Some(declared_type) = self.nominal_type(value).cloned()

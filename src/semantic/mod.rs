@@ -52,7 +52,7 @@ pub(crate) use analyzer::{
 };
 pub(crate) use calls::{parse_type_name_key, print_uses_label};
 pub use cleanup::{
-    BoxCall, CleanupAction, LoopExitKind, LoopUnwindPlan, PlaceReplacement, ReplacedPlace,
+    BoxCall, CleanupAction, HeldBox, LoopExitKind, LoopUnwindPlan, PlaceReplacement, ReplacedPlace,
     ScopeCleanup, TemporaryRelease, UnwindPlan, VerbCleanup,
 };
 use distinct_places::assert_distinct_places;
