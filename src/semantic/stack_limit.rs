@@ -26,14 +26,13 @@ fn first_stack_limit_span(program: &crate::ast::Program) -> Option<SourceSpan> {
     })
 }
 
-/// The targets for which the LLVM backend proves a frame size (ADR-0103): hosted
-/// Linux, the primary Cortex-M4F target `thumbv7em-none-eabihf` and the
-/// secondary soft-float target `thumbv7em-none-eabi`.
-const LLVM_STACK_LIMIT_TARGETS: [&str; 3] =
-    ["x86_64-unknown-linux-gnu", "thumbv7em-none-eabihf", "thumbv7em-none-eabi"];
+/// The targets for which the LLVM backend compares the frames of the machine code with the limit
+/// (ADR-0103, stage S3). No target has this proof yet, so none is in the table.
+const LLVM_STACK_LIMIT_TARGETS: [&str; 0] = [];
 
 /// Rejects `meta stack_limit` when the backend cannot prove it for the target.
 /// The error points at the declaration that carries the contract.
+/// REQ-EFF-0012
 pub fn validate_stack_limit_backend_target(
     program: &crate::ast::Program,
     target: &crate::target::TargetSpec,

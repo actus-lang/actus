@@ -7,18 +7,15 @@ use std::path::PathBuf;
 use std::process::Command;
 
 /// The contract, the code that a recursive path of a verb with it is reported by, and the build
-/// section of the project. Only LLVM proves a frame size, for `thumbv7em-none-eabihf` on every host
-/// (ADR-0103), so the `stack_limit` row is checked there and only in a compiler with LLVM.
+/// section of the project. No target has the machine proof of `stack_limit` yet (ADR-0103), so a
+/// verb of that row without a recursive path is reported by [`UNPROVED`].
 const CONTRACTS: &[(&str, &str, &str)] = &[
     ("meta bounded(max_iterations: 9u32)", "E1130", ""),
-    #[cfg(feature = "llvm")]
-    (
-        "meta stack_limit(bytes: 4096u32)",
-        "E1858",
-        "\n[build]\nbackend = \"llvm\"\ntarget = \"thumbv7em-none-eabihf\"\n",
-    ),
+    ("meta stack_limit(bytes: 4096u32)", "E1858", ""),
     ("meta realtime", "E1129", ""),
 ];
+/// The code of a `stack_limit` that no back end proves, which is reported after a recursive path.
+const UNPROVED: &str = "E1863";
 const MAIN: &str = "import { a, };\nverb main() -> Int {\n    return a::ping(n: 3);\n}\n";
 
 /// A directory of a project, removed when the test ends.
@@ -75,7 +72,7 @@ fn chain(end: &str) -> [(&'static str, String); 7] {
     ]
 }
 
-/// REQ-EFF-0006
+/// REQ-EFF-0006, REQ-EFF-0012
 #[test]
 fn a_path_that_returns_from_another_module_is_recursive() {
     for &(contract, code, build) in CONTRACTS {
@@ -83,7 +80,9 @@ fn a_path_that_returns_from_another_module_is_recursive() {
             let files = chain(end);
             let files = files.iter().map(|(path, text)| (*path, text.as_str())).collect::<Vec<_>>();
             let (accepted, errors) = check("chain", (contract, build), &files);
-            assert_eq!(accepted, !recursive, "{contract} {end}: {errors}");
+            let unproved = !recursive && code == "E1858";
+            assert_eq!(accepted, !recursive && !unproved, "{contract} {end}: {errors}");
+            assert_eq!(errors.contains(UNPROVED), unproved, "{contract} {end}: {errors}");
             assert_eq!(errors.contains(code), recursive, "{contract} {end}: {errors}");
         }
     }
@@ -111,7 +110,9 @@ fn the_end_of_an_owner_is_a_step_of_a_path() {
                 ("src/b/verbs.act", ends),
             ];
             let (accepted, errors) = check("ends", (contract, build), &files);
-            assert_eq!(accepted, !recursive, "{contract} {call}: {errors}");
+            let unproved = !recursive && code == "E1858";
+            assert_eq!(accepted, !recursive && !unproved, "{contract} {call}: {errors}");
+            assert_eq!(errors.contains(UNPROVED), unproved, "{contract} {call}: {errors}");
             assert_eq!(errors.contains(code), recursive, "{contract} {call}: {errors}");
         }
     }

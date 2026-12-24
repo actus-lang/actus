@@ -2,7 +2,10 @@
 
 ## Status
 
-Proposed.
+Proposed. The stages S0 to S2 are built: the attribute is parsed and formatted,
+and recursion, an open dynamic dispatch and a call without a claim are errors.
+The machine proof, stage S3, does not exist for any target, so every declaration
+with this attribute is rejected with `E1863` (GitHub issue #333).
 
 ## Date
 
@@ -36,6 +39,16 @@ callee, helper, indirect-call target set, recursion path, or target rule is
 unknown. It must not use a source-level estimate, assume an unknown callee has
 zero stack usage, insert a runtime canary, or move a value to hidden storage
 just to satisfy the limit.
+
+[REQ-EFF-0012] A declaration with `meta stack_limit` is accepted only for a
+target and a back end that compare the frames of the machine code with the
+limit. The attribute is a promise about an action: whoever performs the verb
+relies on the stack that it takes. A promise that nobody checked is worse than
+none, so for every other pair it is `E1863` at the declaration. An error of the
+program itself (`E1858`, `E1861`, `E1862`, `E1864`, `E0023`) is reported first,
+because it holds on every target. No pair has the proof today. Before,
+`x86_64-unknown-linux-gnu` and the two Cortex-M targets were accepted with LLVM
+and no frame was compared.
 
 The initial language contract is:
 

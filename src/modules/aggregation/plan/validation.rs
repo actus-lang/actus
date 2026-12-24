@@ -74,8 +74,6 @@ pub(crate) fn analyze_compilation_plan(
                 &model,
             )?;
         }
-        crate::semantic::validate_stack_limit_backend_target(&targeted, target, backend)
-            .map_err(|error| ModuleError::Semantic(Box::new(error)))?;
         if index != 0 {
             programs.push(AnalyzedProgram { written: unit.program().clone(), targeted, model });
         }
@@ -87,7 +85,23 @@ pub(crate) fn analyze_compilation_plan(
         crate::semantic::analyze_decided(&crate::codegen::normalize_program(&complete), &decisions)
             .map_err(|error| ModuleError::Semantic(Box::new(error)))?;
     }
+    validate_stack_limit_proof(&programs, target, backend)?;
     Ok(AnalyzedPlan { programs })
+}
+
+/// A missing proof is the last thing that is reported about `meta stack_limit`: an error of the
+/// program itself, such as a recursive path through another module, is found on every target.
+/// REQ-EFF-0012
+fn validate_stack_limit_proof(
+    programs: &[AnalyzedProgram],
+    target: &TargetSpec,
+    backend: &str,
+) -> Result<(), ModuleError> {
+    programs.iter().try_for_each(|program| {
+        let targeted = &program.targeted;
+        crate::semantic::validate_stack_limit_backend_target(targeted, target, backend)
+            .map_err(|error| ModuleError::Semantic(Box::new(error)))
+    })
 }
 
 /// ADR-0149: the checks that read every unit of the plan together.

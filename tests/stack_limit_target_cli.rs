@@ -114,13 +114,19 @@ fn e1863_in_an_imported_module_points_into_that_module() {
     assert_unified_e1863(&stderr, "src/shared/api.act", "2:6", UNSUPPORTED_TARGET);
 }
 
+/// No back end compares the frames of the machine code with the limit yet, so the contract is
+/// rejected on the host as on every other target, by the check and by the build.
+///
+/// GitHub issue #333.
+/// REQ-EFF-0012
 #[test]
-fn a_supported_target_still_checks_and_builds_a_stack_limited_program() {
-    let project = Project::new("supported", SUPPORTED_TARGET);
+fn a_target_without_a_machine_proof_rejects_a_stack_limited_program() {
+    let project = Project::new("unproved", SUPPORTED_TARGET);
     project.write("src/main.act", STACK_LIMITED_MAIN);
     for command in ["check", "build"] {
         let (code, stderr) = project.run(command);
-        assert_eq!(code, Some(0), "{command}: {stderr}");
+        assert_eq!(code, Some(1), "{command}: {stderr}");
+        assert_unified_e1863(&stderr, "src/main.act", "5:1", SUPPORTED_TARGET);
     }
 }
 

@@ -45,9 +45,8 @@ duplicated, always by a written `copy(value: abs x)` (ADR-0124).
 performs itself (ADR-0134).
 
 [`meta stack_limit(...)`](stack-limit.md) documents the target-specific
-machine-stack proof contract described in ADR-0103. The frontend contract is
-implemented first; machine-level enforcement requires the staged proof model
-defined by the ADR.
+machine-stack proof contract described in ADR-0103. No target has the proof
+yet, so the attribute is rejected with `E1863`.
 
 ## General rules
 

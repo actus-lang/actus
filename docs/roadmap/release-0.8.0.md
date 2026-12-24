@@ -41,7 +41,8 @@ call (ADR-0151). The plans of [release 0.5.0](release-0.5.0.md) are unchanged.
 
 ## Not in this release
 
-- `meta stack_limit` is proved for ELF targets only (Linux x86-64 and
-  Cortex-M); macOS and Windows follow.
+- The machine proof of `meta stack_limit`. This release accepts the attribute for
+  Linux x86-64 and Cortex-M without comparing a frame with the limit (GitHub
+  issue #333).
 - ADR-0147 steps 3 and 4 (E1161 and the removal of hidden heap blocks).
 - Integers wider than 64 bits.
