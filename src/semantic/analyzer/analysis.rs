@@ -239,7 +239,7 @@ fn analyze_with(
             span,
         });
     }
-    crate::semantic::expression_types::write_float_types(&mut judged, &types);
+    crate::semantic::expression_types::write_literal_types(&mut judged, &types);
     let analysis = Analysis { program: judged, model, types };
     analysis.assert_records_agree();
     Ok(analysis)

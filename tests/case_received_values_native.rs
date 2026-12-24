@@ -109,6 +109,47 @@ fn a_float_literal_has_the_type_of_the_place_that_receives_it() {
     assert_prints("float-literals", FLOATS, "11 11 1 1 1");
 }
 
+/// Unsuffixed integer literals beside values of the declared type of the place, and literals that
+/// the place can hold and an `Int` cannot.
+const INTEGERS: &str = r#"
+verb narrow(erg k: Int, erg w: u8) -> Int {
+    erg one: u8 = case k { 0 => w, _ => 200, };
+    erg block: u8 = case k { 0 => { w; }, _ => { if w > 3 { w; } else { 100; } }, };
+    erg chosen: u8 = if k == 0 { w } else { 3 };
+    return (one as Int) * 1000000 + (block as Int) * 1000 + (chosen as Int);
+}
+verb wide(erg k: Int) {
+    erg count: u32 = case k { 0 => 4294967295, _ => 1, };
+    erg place: i64 = case k { 0 => case k { 0 => -5000000000, _ => 2, }, _ => 9223372036854775807, };
+    println(int: count);
+    println(int: place);
+}
+verb kept[T](dat value: T, erg k: Int, erg w: i8) -> T {
+    erg low: i8 = case k { 0 => -128, _ => w, };
+    println(int: low);
+    return value;
+}
+verb main() -> Int {
+    println(int: narrow(k: 0, w: 7));
+    println(int: narrow(k: 1, w: 2));
+    wide(k: 0);
+    wide(k: 1);
+    println(int: kept(value: 5u8, k: 0, w: 1) as Int);
+    println(int: kept(value: 6, k: 1, w: 1));
+    return 0;
+}
+"#;
+
+/// REQ-CG-0061, REQ-TYPE-0056
+#[test]
+fn an_integer_literal_is_lowered_with_the_type_of_the_place_that_receives_it() {
+    assert_prints(
+        "integer-literals",
+        INTEGERS,
+        "7007007 200100003 4294967295 -5000000000 1 9223372036854775807 -128 5 1 6",
+    );
+}
+
 /// The operator `~` over a literal: over an `Int` in an `Int` place, and over a `u8` where the
 /// literal says so.
 const INVERTED: &str = r#"

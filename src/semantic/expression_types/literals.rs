@@ -93,29 +93,34 @@ impl Analyzer {
     }
 }
 
-/// REQ-CG-0058: writes the type that the place gave it at every unsuffixed
-/// floating literal of a verb or a method of `program` that `types` records as
-/// an `f32`, so the program that is lowered says the type of the literal where
-/// it stands. A literal without a suffix is an `f64` there.
-pub(in crate::semantic) fn write_float_types(program: &mut Program, types: &ProgramTypes) {
+/// REQ-CG-0058, REQ-CG-0061: writes the type that the place gave it at every unsuffixed numeric
+/// literal of a verb or a method of `program`, as `types` records it, so the program that is
+/// lowered says the type of the literal where it stands. A literal without a suffix is an `Int`,
+/// or an `f64`, there.
+pub(in crate::semantic) fn write_literal_types(program: &mut Program, types: &ProgramTypes) {
     program.for_each_verb_mut(|owner, verb| {
         if let Some(records) = types.body(owner) {
-            verb.rewrite_body(&mut FloatTypes { records });
+            verb.rewrite_body(&mut LiteralTypes { records });
         }
     });
 }
 
-/// The records of the owner whose floating literals are written.
-struct FloatTypes<'a> {
+/// The records of the owner whose numeric literals are written.
+struct LiteralTypes<'a> {
     records: &'a BodyTypes,
 }
 
-impl Rewriting for FloatTypes<'_> {
+impl Rewriting for LiteralTypes<'_> {
     fn expression(&mut self, expression: &mut Expr, _ids: &mut NodeIds) {
-        let Expr::FloatLiteral { suffix: suffix @ None, id, .. } = expression else { return };
+        let default = owned_default_name(expression);
+        let (Expr::Integer { suffix: suffix @ None, id, .. }
+        | Expr::FloatLiteral { suffix: suffix @ None, id, .. }) = expression
+        else {
+            return;
+        };
         let Some(NodeYield::Value(held)) = self.records.recorded(*id) else { return };
         if let DeclarationIdentity::Builtin { name } = held.ty.declaration().identity()
-            && name == "f32"
+            && name != default
         {
             *suffix = Some(name.clone());
         }
@@ -125,7 +130,11 @@ impl Rewriting for FloatTypes<'_> {
 /// REQ-CG-0055, REQ-CG-0058: an owned `Int`, or an owned `f64` for a floating
 /// literal: the type of a literal that takes none from its place.
 fn owned_default(literal: &Expr) -> NodeYield {
-    let name = if literal.is_plain_float_literal() { "f64" } else { "Int" };
-    let default = TypeName::builtin(name, Vec::new(), None, literal.span());
+    let default = TypeName::builtin(owned_default_name(literal), Vec::new(), None, literal.span());
     handed_value(&default).expect("`Int` and `f64` are types of the language")
+}
+
+/// The name of the type of `literal` where no place gives it one.
+fn owned_default_name(literal: &Expr) -> &'static str {
+    if literal.is_plain_float_literal() { "f64" } else { "Int" }
 }

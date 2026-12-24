@@ -407,6 +407,17 @@ no control at all, when every path leaves. A record says which.
   constant at that type wherever the literal stands. Before, only a binding
   converted the constant: `return 1.5;` in a verb `-> f32`, an argument and an
   assignment passed the check and did not build.
+- [REQ-CG-0061] The program that the analysis returns (REQ-CG-0053) holds
+  every unsuffixed integer literal with the type that its record names
+  (REQ-CG-0055), as it holds a floating literal (REQ-CG-0058): as if it were
+  written with that suffix, and without one where the type is `Int`. The place
+  that receives the literal said which type it is, so code generation makes the
+  constant at that type wherever the literal stands and does not work the type
+  out from what is beside it. No verdict depends on this: the suffix is written
+  after the program was judged. Before, an arm of a conditional made its
+  constant as an `Int`: `erg x: u8 = case c { 0 => w, _ => 2, };` with `w: u8`
+  passed the check and did not build, and `erg n: u32 = case c { 0 =>
+  4294967295, _ => 1, };` passed the check and aborted at run time.
 - [REQ-CG-0053] The analysis returns the records together with the program
   whose nodes they name, the one it analysed after its rewrites, so a later
   phase reads the two together. Records kept for an owner that this program
@@ -486,22 +497,19 @@ no control at all, when every path leaves. A record says which.
 
   The rule does not hold yet for every type that is wider than `Int`. For a
   place of the type `u32`, `u64`, `i64` or `Usize` and an unsuffixed literal
-  that fits the place and does not fit `Int`, the compiler does this, in
-  release 0.8.0 as well:
+  that fits the place and does not fit `Int`, the compiler does this:
 
   | Form that hands the literal over | Behaviour |
   |---|---|
   | written in the place itself (`erg n: u32 = 4294967295;`) | the literal has the type of the place |
   | `return case c { 0 => 4294967295, _ => 1, };` | the literal has the type of the place |
-  | an arm of a `case` that is one expression, also nested, in a binding or an argument | accepted, and the constant is built as an `Int`: the program aborts at run time or computes with a wrong value |
+  | an arm of a `case` that is one expression, also nested, in a binding or an argument | the literal has the type of the place (REQ-CG-0061); in release 0.8.0 the constant was built as an `Int`, and the program aborted at run time or computed with a wrong value |
   | a block arm, an arm of an `if`, an `if` that ends a block arm | `E1068` against `Int`, although the place can hold the value |
 
   A literal that fits `Int` is right in every form, and so is a suffixed
-  literal when every arm is one (`4294967295u32`). Step M2 owes the rest: the
-  lowering reads the type of the literal from its record (REQ-CG-0055), which
-  already names the type of the place for an arm that is one expression, and
-  the check of the other forms compares the literal with the type of the place
-  and not with `Int`. Until then a program writes the suffix on every arm.
+  literal when every arm is one (`4294967295u32`). Step M2 owes the last row:
+  the check of those forms compares the literal with the type of the place and
+  not with `Int`. Until then a program writes the suffix on every arm there.
 - [REQ-TYPE-0059] A `case` that hands over a value has the type that its arms
   agree on, like an `if`, and the place that receives it judges that type as
   it judges the type of every expression. A place reports its own code, the

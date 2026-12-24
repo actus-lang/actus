@@ -16,6 +16,6 @@ mod tests;
 
 pub(in crate::semantic) use faults::staying_arm_ends;
 pub use faults::{Agreement, TypeFault, TypeFaultKind};
-pub(in crate::semantic) use literals::write_float_types;
+pub(in crate::semantic) use literals::write_literal_types;
 pub(crate) use recording::Recording;
 pub use table::{BodyTypes, NodeYield, ProgramTypes};
