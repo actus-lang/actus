@@ -230,7 +230,7 @@ impl Analyzer {
 
     /// What an `abs` slot that `value` is given to holds: a view of the value, and through it
     /// the views that the value holds.
-    fn views_through(&self, value: &Expr) -> Origin {
+    pub(in crate::semantic) fn views_through(&self, value: &Expr) -> Origin {
         self.viewed_by(value).with(self.views_in(value))
     }
 

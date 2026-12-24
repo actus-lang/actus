@@ -113,6 +113,15 @@ owner that moves to another name or into a holder takes its values along
 it, or a view of one, beside the arena: the verb may end the arena while it
 still has the other participant (`E1079`).
 
+[REQ-VIEW-0119] An action takes its participants when it acts, after its last
+part was evaluated (REQ-CG-0039). A participant that it takes or observes, or
+that is reached through a view that one holds, lies in an arena that still lives
+then; a later argument that ended the arena leaves nothing to take part
+(`E1079`, at the participant). A literal and a payload under construction hold
+the views of their parts: a later part that ends an arena while an earlier part
+observes a value placed in it is rejected as well (`E1079`, at the later part).
+A scalar was read when it was written, and is not judged again.
+
 [REQ-VIEW-0117] A participant that the caller lent with `ins` comes back with
 the arenas it had: the verb may place into them, and does not give it another
 arena (`E1079`). The owner keeps what it placed in the arena during the loan and

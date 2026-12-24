@@ -9,8 +9,11 @@ use crate::lexer::SourceSpan;
 
 use crate::semantic::analyzer::Analyzer;
 use crate::semantic::cleanup::{PlaceReplacement, ReplacedPlace};
+use crate::semantic::errors::SemanticError;
 use crate::semantic::history::{OwnershipCause, OwnershipEventKind, Transition};
+use crate::semantic::loans::loan_place_path;
 use crate::semantic::state::OwnershipState;
+use crate::semantic::structs::root_binding;
 
 impl Analyzer {
     /// Whether the assignment to `object.field` gives a value back to a field
@@ -31,6 +34,34 @@ impl Analyzer {
         };
         let Some(path) = field_path(object, field) else { return false };
         !fields.iter().any(|moved| path.starts_with(&format!("{moved}.")))
+    }
+
+    /// Whether the value that contains an assigned place, or the element that is read, is still
+    /// there when the assignment or the read acts: after the index and the assigned value were
+    /// evaluated, which can hand `container` over or end the arena that it lies in. Another part
+    /// of its owner may have left, and the assigned place itself may have.
+    /// REQ-OWN-0123
+    pub(in crate::semantic) fn ensure_container_held(
+        &self,
+        container: &Expr,
+    ) -> Result<(), SemanticError> {
+        let Some((name, span)) = root_binding(container) else { return Ok(()) };
+        let Some(index) = self.participant(name, span)? else { return Ok(()) };
+        self.ensure_arena_alive(index, name, span)?;
+        self.ensure_observed_arenas_alive(&self.viewed_by(container), span)?;
+        let held = match &self.model.bindings[index].ownership {
+            OwnershipState::Active => true,
+            OwnershipState::PartiallyMoved { fields } => {
+                let path = loan_place_path(container);
+                let left = |moved: &String| {
+                    let inside = path.strip_prefix(moved.as_str());
+                    inside.is_some_and(|inside| inside.is_empty() || inside.starts_with('.'))
+                };
+                !fields.iter().any(left)
+            }
+            OwnershipState::Moved | OwnershipState::Dropped => false,
+        };
+        if held { Ok(()) } else { self.ensure_readable(index, name, span) }
     }
 
     /// Records that the assignment at `span` to the owning field `field` of

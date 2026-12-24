@@ -30,6 +30,7 @@ impl Analyzer {
         Ok(())
     }
 
+    /// REQ-VIEW-0119: the buffer is observed after the bounds were evaluated.
     fn visit_raw_slice_operands(
         &mut self,
         buffer: &Expr,
@@ -58,6 +59,6 @@ impl Analyzer {
                 });
             }
         }
-        Ok(())
+        self.ensure_participants_alive(buffer)
     }
 }

@@ -4,7 +4,7 @@ use crate::lexer::SourceSpan;
 use super::super::analyzer::Analyzer;
 use super::super::errors::{SemanticError, SemanticErrorKind};
 
-pub(super) fn root_binding(expression: &Expr) -> Option<(&str, SourceSpan)> {
+pub(in crate::semantic) fn root_binding(expression: &Expr) -> Option<(&str, SourceSpan)> {
     match expression {
         Expr::Identifier { name, span, .. } => Some((name, *span)),
         Expr::FieldAccess { object, .. } => root_binding(object),

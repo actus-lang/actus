@@ -5,8 +5,9 @@ use crate::lexer::SourceSpan;
 
 use crate::semantic::analyzer::Analyzer;
 use crate::semantic::calls::VerbSignature;
-use crate::semantic::calls::shapes::argument_span;
+use crate::semantic::calls::shapes::{argument_span, expression_span};
 use crate::semantic::errors::{ArenaHolderError, SemanticError, SemanticErrorKind};
+use crate::semantic::views::{Origin, OriginRoot};
 
 /// The arenas that ended before their owner did, each with the name of the owner.
 pub(crate) type EndedArenas = BTreeMap<usize, String>;
@@ -255,6 +256,66 @@ impl Analyzer {
         Ok(())
     }
 
+    /// Rejects an action that takes or observes `value` when an arena that a participant of it
+    /// lies in ended while the parts after `value` were evaluated. A scalar was read when it was
+    /// written.
+    /// REQ-VIEW-0119
+    pub(in crate::semantic) fn ensure_participants_alive(
+        &self,
+        value: &Expr,
+    ) -> Result<(), SemanticError> {
+        if self.is_scalar_value(value) {
+            return Ok(());
+        }
+        let participants = self.participants_of(value);
+        self.ensure_observed_arenas_alive(&participants, expression_span(value))
+    }
+
+    /// The participants that an action reaches through `value`: what a view of it observes, and the
+    /// owner that the place starts from. A part that is itself a view is found through its owner.
+    fn participants_of(&self, value: &Expr) -> Origin {
+        let owner =
+            self.root_binding_index(value).map(|index| Origin::of(OriginRoot::Binding(index)));
+        owner.into_iter().fold(self.views_through(value), Origin::with)
+    }
+
+    /// What the part `value` of a literal or a payload reaches while the parts after it are
+    /// evaluated. The field or the payload `observes` the value, or takes it with its views.
+    /// REQ-VIEW-0119
+    pub(in crate::semantic) fn held_by_part(&self, value: &Expr, observes: bool) -> Origin {
+        if observes { self.participants_of(value) } else { self.views_in(value) }
+    }
+
+    /// [`Analyzer::ensure_arena_alive`] for every participant of `origin`.
+    pub(super) fn ensure_observed_arenas_alive(
+        &self,
+        origin: &Origin,
+        span: SourceSpan,
+    ) -> Result<(), SemanticError> {
+        origin.bindings().into_iter().try_for_each(|index| {
+            self.ensure_arena_alive(index, &self.model.bindings[index].name, span)
+        })
+    }
+
+    /// Rejects the part at `span` of a literal or a payload when it ended an arena that `earlier`,
+    /// what the parts before it observe, lies in: the value under construction holds these views.
+    /// REQ-VIEW-0119
+    pub(in crate::semantic) fn ensure_held_views_alive(
+        &self,
+        earlier: &Origin,
+        span: SourceSpan,
+    ) -> Result<(), SemanticError> {
+        for index in earlier.bindings() {
+            let ended = self.arena_around(index).and_then(|arena| self.released_arena(arena));
+            if let Some(arena) = ended {
+                let reference = self.model.bindings[index].name.clone();
+                let kind = SemanticErrorKind::ArenaReferenceLive { arena, reference };
+                return Err(SemanticError { kind, span });
+            }
+        }
+        Ok(())
+    }
+
     /// Rejects a use of a value placed in an arena once no live owner of that
     /// arena is left in scope, because the arena was moved away or dropped.
     /// REQ-OWN-0044, REQ-OWN-0047: a value placed in an arena cannot be read once no live owner of
@@ -265,19 +326,20 @@ impl Analyzer {
         name: &str,
         span: SourceSpan,
     ) -> Result<(), SemanticError> {
-        let Some(arena_id) = self.binding_arena_provenance.get(&index).copied() else {
-            return Ok(());
-        };
-        if self.is_arena_owner(index) {
-            return Ok(());
-        }
+        let Some(arena) = self.arena_around(index) else { return Ok(()) };
         self.note_turn_read(index, span);
-        let Some(arena) = self.released_arena(arena_id) else { return Ok(()) };
+        let Some(arena) = self.released_arena(arena) else { return Ok(()) };
         let reference = name.to_owned();
         Err(SemanticError {
             kind: SemanticErrorKind::ArenaReferenceReleased { arena, reference },
             span,
         })
+    }
+
+    /// The arena that the value of the binding `index` is placed in; none for an owner of arenas.
+    fn arena_around(&self, index: usize) -> Option<usize> {
+        let arena = self.binding_arena_provenance.get(&index).copied()?;
+        (!self.is_arena_owner(index)).then_some(arena)
     }
 
     /// The name of the owner that `arena` ended with, also when that is one of several owners

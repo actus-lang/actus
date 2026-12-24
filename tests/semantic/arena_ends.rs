@@ -412,3 +412,81 @@ fn an_arena_is_not_placed_in_another() {
         "E1078",
     )]);
 }
+
+/// What an action does after its first participant was named: it ends the arena `a`, or `b`.
+const ENDS: &str = "case c { 1 => { a = Arena[64](); 0; }, _ => 1, }";
+const ENDS_OTHER: &str = "case c { 1 => { b = Arena[64](); 0; }, _ => 1, }";
+
+/// The error of `action` with a value `x` placed in `a`, where `END` stands for a part that ends
+/// an arena.
+fn after_ending(end: &str, action: &str) -> Option<String> {
+    let declared = "struct Pair { abs node: Node, n: Int, } enum Both { Two(abs Node, Int), Nil, } \
+        struct Text { abs bytes: Buffer, erg n: Int, } \
+        verb seen(abs n: Node, erg k: Int) -> Int { return n.value + k; } \
+        verb lent(ins n: Node, erg k: Int) -> Int { return n.value + k; } \
+        verb given(dat n: Node, erg k: Int) -> Int { return n.value + k; } \
+        verb owned(erg n: Node, erg k: Int) -> Int { return n.value + k; } \
+        verb added(erg n: Int, erg k: Int) -> Int { return n + k; } \
+        verb read(abs p: Pair, erg k: Int) -> Int { return p.node.value + k; } ";
+    let main = "erg b = Arena[64](); erg bytes = Buffer[2]; \
+        erg t = place(arena: ins a, value: Text { bytes: bytes, n: 1, });";
+    let body = format!("{PLACED}{main} {}", action.replace("END", end));
+    error_of(&format!(
+        "{PRELUDE}{declared}verb go(erg c: Int) -> Int {{ {body} return 0; }} verb main() {{}}"
+    ))
+}
+
+/// GitHub issue #314: a later argument ended the arena of an earlier participant.
+/// REQ-VIEW-0119, REQ-OWN-0123
+#[test]
+fn a_participant_lies_in_a_living_arena_when_the_action_acts() {
+    for (action, name) in [
+        ("println(int: seen(n: abs x, k: END));", "x"),
+        ("println(int: lent(n: ins x, k: END));", "x"),
+        ("println(int: given(n: dat x, k: END));", "x"),
+        ("println(int: owned(n: erg x, k: END));", "x"),
+        ("println(int: read(p: abs Pair { node: x, n: 1, }, k: END));", "x"),
+        (
+            "abs v = ref raw_slice(buffer: abs t.bytes, start: 0, length: END); println(int: v[0] as Int);",
+            "t",
+        ),
+        ("println(int: t.bytes[END] as Int);", "t"),
+        ("x.value = END;", "x"),
+        ("x.value += END;", "x"),
+    ] {
+        let expected = format!("E1079 `{name}` is used after arena `a`");
+        let found = after_ending(ENDS, action).unwrap_or_else(|| panic!("accepted: {action}"));
+        assert!(found.contains(&expected), "{action}: {found}");
+        assert_eq!(after_ending(ENDS_OTHER, action), None, "{action}");
+    }
+    for action in [
+        "println(int: added(n: x.value, k: END));",
+        "println(int: x.value + END);",
+        "x = node(n: END); println(int: x.value);",
+        "a = Arena[64](); x = node(n: END); println(int: x.value);",
+    ] {
+        assert_eq!(after_ending(ENDS, action), None, "{action}");
+    }
+}
+
+/// GitHub issue #313: no binding holds the views of a value that is still under construction.
+/// REQ-VIEW-0119
+#[test]
+fn a_value_under_construction_keeps_the_arenas_that_its_parts_observe() {
+    let live = |name: &str| format!("E1079 cannot move or drop arena `a` while reference `{name}`");
+    for (action, name) in [
+        ("erg p = Pair { node: x, n: END, };", "x"),
+        ("erg p = Pair { node: look(n: abs x), n: END, };", "x"),
+        ("erg p = Both.Two(x, END);", "x"),
+        ("erg h = Text { bytes: t.bytes, n: END, };", "t"),
+    ] {
+        let found = after_ending(ENDS, action).unwrap_or_else(|| panic!("accepted: {action}"));
+        assert!(found.contains(&live(name)), "{action}: {found}");
+        assert_eq!(after_ending(ENDS_OTHER, action), None, "{action}");
+    }
+    let leaves = "case c { 1 => { a = Arena[64](); return 1; }, _ => 1, }";
+    assert_eq!(after_ending(leaves, "erg p = Pair { node: x, n: END, };"), None);
+    assert_eq!(after_ending(leaves, "println(int: seen(n: abs x, k: END));"), None);
+    let plain = "erg p = Box1 { n: x, k: END, }; println(int: p.n.value);";
+    assert_eq!(after_ending(ENDS, plain), None, "a copy lies in no arena");
+}

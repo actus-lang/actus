@@ -8,6 +8,7 @@ use crate::semantic::TypeSubstitution;
 use crate::semantic::analyzer::Analyzer;
 use crate::semantic::calls::shapes::integer_literal_takes_type;
 use crate::semantic::errors::{SemanticError, SemanticErrorKind};
+use crate::semantic::views::Origin;
 
 use super::super::payload_slots;
 use super::{type_parsing, variants};
@@ -118,6 +119,7 @@ impl Analyzer {
         })?;
         let mut seen = BTreeSet::new();
         let mut filled = Vec::with_capacity(arguments.len());
+        let mut held = Origin::none();
         for (argument, place) in arguments.iter().zip(stood_for) {
             let unnamed = variants::unnamed_argument(enum_name, variant, argument);
             let name = match &argument.name {
@@ -131,6 +133,9 @@ impl Analyzer {
                 return Err(variants::named_argument_error(enum_name, variant, name, argument));
             };
             self.validate_variant_argument(enum_name, variant, slot, expected, argument)?;
+            self.ensure_held_views_alive(&held, variants::argument_span(argument))?;
+            let observes = expected.reference_role == Some(Role::Abs);
+            held = held.with(self.held_by_part(&argument.expression, observes));
             filled.push(slot.clone());
         }
         Ok(filled)

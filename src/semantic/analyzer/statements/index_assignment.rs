@@ -10,6 +10,7 @@ impl Analyzer {
     /// and the value, records the views the value adds to the array's owner
     /// (ADR-0046 2.3), and moves a struct, enum or resource into the element
     /// (ADR-0124).
+    /// REQ-OWN-0123: the array is judged when the assignment acts.
     pub(super) fn visit_index_assignment(
         &mut self,
         target: &Expr,
@@ -41,6 +42,7 @@ impl Analyzer {
                 OwnershipCause::ElementAssignment,
             )?;
         }
+        self.ensure_container_held(target)?;
         self.plan_try_unwind(value);
         self.replace_owned_element(target, &element, span);
         Ok(())

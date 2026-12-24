@@ -1,7 +1,9 @@
 use crate::semantic::OwnershipCause;
 use std::collections::BTreeSet;
 
-use crate::ast::{Expr, StructDef, StructField, StructFieldInit, TypeName, lookup_builtin_type};
+use crate::ast::{
+    Expr, StructDef, StructField, StructFieldInit, StructFieldRole, TypeName, lookup_builtin_type,
+};
 use crate::lexer::SourceSpan;
 
 use super::super::analyzer::Analyzer;
@@ -9,6 +11,7 @@ use super::super::errors::{SemanticError, SemanticErrorKind};
 use super::canonical_type_name;
 use crate::semantic::TypeSubstitution;
 use crate::semantic::calls::shapes::integer_literal_takes_type;
+use crate::semantic::views::Origin;
 
 impl Analyzer {
     pub(crate) fn validate_struct_literal(
@@ -56,9 +59,15 @@ impl Analyzer {
             }
         }
         self.take_parts(|analyzer| {
-            fields.iter().try_for_each(|initializer| {
-                analyzer.validate_struct_initializer(name, substitution, initializer)
-            })
+            let mut held = Origin::none();
+            for initializer in fields {
+                analyzer.validate_struct_initializer(name, substitution, initializer)?;
+                analyzer.ensure_held_views_alive(&held, initializer.span)?;
+                let field = analyzer.struct_field(name, &initializer.name);
+                let observes = field.is_some_and(|field| field.role == StructFieldRole::Abs);
+                held = held.with(analyzer.held_by_part(&initializer.value, observes));
+            }
+            Ok(())
         })?;
         self.validate_missing_struct_fields(name, definition, &initialized, span)
     }
@@ -86,7 +95,7 @@ impl Analyzer {
         self.normalize_array_capacities(&mut expected)?;
         self.visit_consumed_expression_with_expected(&initializer.value, &expected)?;
         // An `abs` field may observe the contents of a box.
-        let views_box = field.role == crate::ast::StructFieldRole::Abs
+        let views_box = field.role == StructFieldRole::Abs
             && self.views_boxed_contents(&expected, &initializer.value);
         if !views_box {
             let (value, span) = (&initializer.value, initializer.span);
@@ -97,8 +106,8 @@ impl Analyzer {
         // part of the new aggregate's move and cleanup plan (ADR-0046 2.1, 3),
         // so the source is consumed as for an `erg` field and cannot stay
         // behind as a second owner of the same store (ADR-0030).
-        let owning = field.role == crate::ast::StructFieldRole::Erg
-            || (field.role == crate::ast::StructFieldRole::Value
+        let owning = field.role == StructFieldRole::Erg
+            || (field.role == StructFieldRole::Value
                 && self.moves_as_owned_value(&initializer.value));
         if owning {
             let cause = OwnershipCause::FieldInitializer {
@@ -106,7 +115,7 @@ impl Analyzer {
                 field: initializer.name.clone(),
             };
             self.take_part(&initializer.value, initializer.span, cause)?;
-        } else if field.role == crate::ast::StructFieldRole::Abs {
+        } else if field.role == StructFieldRole::Abs {
             let holder = format!("the `abs` field `{}` of `{name}`", initializer.name);
             self.reject_fresh_owner_in_view(&expected, &initializer.value, holder)?;
             self.register_view_borrow(&initializer.value, initializer.span)?;

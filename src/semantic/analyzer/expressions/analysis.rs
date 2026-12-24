@@ -98,7 +98,7 @@ impl Analyzer {
 
     /// Visits a field read or an element read, and records the release of
     /// the call the path starts from when it is a temporary (bug #128).
-    /// REQ-CG-0050: the parts of the path that are judged with it get their records here.
+    /// REQ-CG-0050: the parts of the path get their records here. REQ-OWN-0123: so is the base.
     fn visit_place_read(&mut self, expression: &Expr) -> Result<(), SemanticError> {
         match expression {
             Expr::FieldAccess { object, field, span, .. } => {
@@ -107,6 +107,7 @@ impl Analyzer {
             Expr::Index { target, index, .. } => {
                 self.visit_consumed_expression(target)?;
                 self.visit_consumed_expression(index)?;
+                self.ensure_container_held(target)?;
                 self.validate_index_access(target, index)?;
             }
             _ => return Ok(()),

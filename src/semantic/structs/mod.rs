@@ -8,3 +8,4 @@ mod type_resolution;
 mod typing;
 
 pub(crate) use access::canonical_type_name;
+pub(in crate::semantic) use access::root_binding;

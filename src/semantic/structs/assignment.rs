@@ -17,7 +17,7 @@ impl Analyzer {
         let mark = self.next_borrow_id;
         let struct_name = self.validate_assignment_target(object, field, span)?;
         if self.pack_field(&struct_name, field).is_some() {
-            return self.validate_pack_field_assignment(&struct_name, field, value, span);
+            return self.validate_pack_field_assignment((object, &struct_name), field, value, span);
         }
         self.ensure_struct_field_mutable(&struct_name, field, span)?;
         let part =
@@ -120,8 +120,8 @@ impl Analyzer {
 
     /// REQ-TYPE-0002: the value must have the declared field type. REQ-CLEAN-0017: the owned
     /// payload the field held is replaced by `replace_owned_field`. REQ-CLEAN-0088, BUG-0273: the exit
-    /// list of a `?` is planned while the field still holds its old value. Gives the type of the
-    /// field, with its role.
+    /// list of a `?` is planned while the field still holds its old value. REQ-OWN-0123: the object
+    /// is judged when the assignment acts. Gives the type of the field, with its role.
     fn validate_struct_field_assignment(
         &mut self,
         object: &Expr,
@@ -160,6 +160,7 @@ impl Analyzer {
                 OwnershipCause::FieldAssignment { field: field.to_owned() },
             )?;
         }
+        self.ensure_container_held(object)?;
         self.plan_try_unwind(value);
         if matches!(
             struct_field.role,
@@ -173,7 +174,7 @@ impl Analyzer {
 
     fn validate_pack_field_assignment(
         &mut self,
-        pack: &str,
+        (object, pack): (&Expr, &str),
         field: &str,
         value: &Expr,
         span: SourceSpan,
@@ -194,6 +195,7 @@ impl Analyzer {
         }
         self.visit_expression_with_expected(value, Some(&field_definition.ty))?;
         self.validate_pack_value((pack, field), &field_definition.ty, value, span)?;
+        self.ensure_container_held(object)?;
         self.plan_try_unwind(value);
         Ok(())
     }

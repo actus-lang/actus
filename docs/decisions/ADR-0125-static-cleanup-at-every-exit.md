@@ -119,6 +119,13 @@ the ownership state after the assigned expression, like the other lists:
   (`sink(b: dat c.b); c.b = Buffer[4];`, or `c.b = grow(b: dat c.b)`) holds
   nothing, so nothing is released, and the assignment makes the field owned
   again; the owner is whole again once no moved path is left;
+- [REQ-OWN-0123] an assignment to a field or an element, and the read of an
+  element, take part with the value that contains the place when they act, after
+  the index and the assigned value were evaluated. A container that was handed
+  over or released by then holds no place to store into or to read
+  (`b[1] = eat(b: dat b)`, `E1005`; `E1006` for one that was dropped), and so
+  does one whose arena ended (`E1079`). Another part of the owner may have left,
+  and the assigned field itself may have;
 - [REQ-CLEAN-0039] a field of which a part was moved out releases the rest
   without running its own drop contract, as a partially moved owner does, and
   is whole again;

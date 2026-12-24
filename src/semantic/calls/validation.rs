@@ -199,6 +199,7 @@ impl Analyzer {
     /// Analyses a call whose signature is known. `role_method` is the role
     /// method the call resolved to (REQ-TYPE-0012), `None` for a call of a
     /// verb.
+    /// REQ-VIEW-0119
     pub(in crate::semantic) fn visit_call_with_signature(
         &mut self,
         callee: &str,
@@ -219,6 +220,10 @@ impl Analyzer {
         let visited = self.visit_call_arguments(&resolved_arguments, &parameter_indices, signature);
         self.end_pending_call_loans(enclosing);
         visited?;
+        // The call takes its participants when it acts, after its last argument.
+        for argument in &resolved_arguments {
+            self.ensure_participants_alive(&argument.expression)?;
+        }
         for (argument, parameter_index) in resolved_arguments.iter().zip(&parameter_indices) {
             self.validate_call_argument(callee, argument, *parameter_index, signature)?;
             self.record_lent_contents(argument, &signature.params[*parameter_index]);
