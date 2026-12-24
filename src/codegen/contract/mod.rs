@@ -6,6 +6,7 @@ mod errors;
 mod flow;
 mod inputs;
 mod instruction;
+mod integer_bounds;
 mod semantic_cleanup;
 mod types;
 mod validation;

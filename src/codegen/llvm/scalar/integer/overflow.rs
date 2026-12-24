@@ -15,7 +15,7 @@ use llvm_sys::core::{
 };
 use llvm_sys::prelude::{LLVMBuilderRef, LLVMContextRef, LLVMTypeRef, LLVMValueRef};
 
-use super::super::super::super::{BackendEmitError, BackendIntegerBinaryOp};
+use super::super::super::super::{BackendEmitError, BackendIntegerBinaryOp, BackendValueType};
 
 /// The function and builder a runtime check emits into, and the message its
 /// failure reports, or `None` when it traps (ADR-0117).
@@ -118,8 +118,14 @@ fn emit_saturating_multiply(
     let ty = unsafe { LLVMTypeOf(value) };
     let width = unsafe { LLVMGetIntTypeWidth(ty) };
     let bound = if signed {
-        let maximum = unsafe { LLVMConstInt(ty, (1u64 << (width - 1)) - 1, 0) };
-        let minimum = unsafe { LLVMConstInt(ty, 1u64 << (width - 1), 0) };
+        let bounds = u8::try_from(width)
+            .ok()
+            .and_then(|width| BackendValueType::Integer { signed, width }.integer_bounds());
+        let (minimum, maximum) = bounds.ok_or_else(|| {
+            BackendEmitError(format!("LLVM has no saturating multiply of {width} bits"))
+        })?;
+        let maximum = unsafe { LLVMConstInt(ty, maximum, 0) };
+        let minimum = unsafe { LLVMConstInt(ty, minimum.cast_unsigned(), 1) };
         let signs = unsafe { LLVMBuildXor(site.builder, left, right, c"actus.sat.signs".as_ptr()) };
         let negative = unsafe {
             LLVMBuildICmp(

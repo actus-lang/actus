@@ -163,7 +163,7 @@ pub(super) struct ArrayElementLocation {
     pub(super) big_endian: bool,
 }
 
-/// REQ-CG-0003, REQ-CG-0006: the index is checked against the declared capacity and the address
+/// REQ-CG-0003, REQ-CG-0006, REQ-CG-0068: the index is checked against the declared capacity and the address
 /// uses the declared element layout.
 /// REQ-CG-0004: the declared capacity, element type and layout are kept.
 fn lower_array_element_location_from_values(
@@ -186,11 +186,12 @@ fn lower_array_element_location_from_values(
         super::super::super::scalar_types::backend_value_type(provider.layouts, &element_type_name)
             .ok_or_else(|| unsupported(span, "array element has no backend type"))?;
     validate_array_layouts(aggregate_layout, element_layout, capacity, span)?;
-    if !matches!(provider.value_type(index), Some(BackendValueType::Integer { .. })) {
+    let Some(BackendValueType::Integer { signed, .. }) = provider.value_type(index) else {
         return Err(unsupported(span, "array index must be an integer"));
-    }
+    };
     instructions.push(BackendInstruction::TrapIfArrayIndexOutOfBounds {
         index,
+        signed,
         capacity,
         reason: "fixed-array index is outside the declared capacity".to_owned(),
         span,

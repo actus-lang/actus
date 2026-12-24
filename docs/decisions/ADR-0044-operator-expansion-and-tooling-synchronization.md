@@ -63,9 +63,9 @@ The exact invalid-count policy must be represented by stable diagnostics or a
 documented runtime trap before the gate is closed.
 
 - [REQ-CG-0060] A shift gives a value of the type of its left operand, whatever
-  the type of the count. The count is checked against the width of the left
-  operand at the type that the count has, and then used at the width of the
-  left operand; the left operand is never widened. Before (2026-12-23), LLVM
+  the type of the count. The count is an unsigned number. It is checked against
+  the width of the left operand in a type that holds both, and then used at the
+  width of the left operand; the left operand is never widened. Before (2026-12-23), LLVM
   widened it to the type of a wider count: `k << n` with `k: Int` and
   `n: Usize` did not build, and with `k: u8` and `n: u32` the comparison
   `(k << n) == 144` was made at 32 bits, so a bit that leaves a `u8` stayed.

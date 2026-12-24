@@ -2,7 +2,7 @@ use cranelift_codegen::ir::InstBuilder;
 use cranelift_codegen::ir::condcodes::IntCC;
 use cranelift_frontend::FunctionBuilder;
 
-use super::narrow::{integer_bounds, narrow_overflow, narrow_width};
+use super::narrow::{narrow_overflow, narrow_width};
 use crate::codegen::{BackendIntegerBinaryOp, BackendValueType};
 
 /// The wrapped result of an add, subtract or multiply and whether the exact
@@ -57,12 +57,15 @@ pub(in crate::codegen::cranelift) fn saturating_in(
     left: cranelift_codegen::ir::Value,
     right: cranelift_codegen::ir::Value,
 ) -> cranelift_codegen::ir::Value {
-    let BackendValueType::Integer { signed, width } = ty else {
-        unreachable!("saturating arithmetic requires an integer type")
+    let (BackendValueType::Integer { signed, .. }, Some((minimum, maximum))) =
+        (ty, ty.integer_bounds())
+    else {
+        unreachable!("saturating arithmetic requires an integer type of at most 64 bits")
     };
     let (value, overflow) = overflowing_in(builder, operation, ty, left, right);
     let carrier = builder.func.dfg.value_type(value);
-    let (minimum, maximum) = integer_bounds(builder, carrier, signed, width);
+    let minimum = builder.ins().iconst(carrier, minimum);
+    let maximum = builder.ins().iconst(carrier, maximum.cast_signed());
     let bound = if !signed {
         if operation == BackendIntegerBinaryOp::SaturatingSubtract {
             builder.ins().iconst(carrier, 0)

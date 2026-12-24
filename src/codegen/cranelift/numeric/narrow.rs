@@ -72,18 +72,3 @@ pub(super) fn narrow_overflow(
     let outside = builder.ins().icmp(IntCC::NotEqual, canonical, value);
     builder.ins().bor(overflow, outside)
 }
-
-/// The smallest and largest value of an integer type, as carrier constants.
-pub(super) fn integer_bounds(
-    builder: &mut FunctionBuilder<'_>,
-    carrier: Type,
-    signed: bool,
-    width: u8,
-) -> (Value, Value) {
-    let (minimum, maximum) = if signed {
-        (i64::MIN >> (64 - u32::from(width)), i64::MAX >> (64 - u32::from(width)))
-    } else {
-        (0, (u64::MAX >> (64 - u32::from(width))) as i64)
-    };
-    (builder.ins().iconst(carrier, minimum), builder.ins().iconst(carrier, maximum))
-}

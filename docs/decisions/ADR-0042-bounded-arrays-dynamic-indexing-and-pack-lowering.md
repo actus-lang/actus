@@ -283,6 +283,15 @@ casts emit a native runtime range check and trap deterministically on overflow
 or underflow. A cast never changes ownership, creates an allocation, or hides
 an ABI boundary.
 
+[REQ-CG-0067] A cast gives a number of the target type at the width of that
+type, whatever the width, or stops the program: for a number below the smallest
+one of the target as for a number above the largest (`-200i16 as i8`). Both back
+ends take these bounds from one function.
+
+[REQ-CG-0068] An index is compared with the capacity in a type that holds both
+numbers, not in the type of the index: an array of 300 elements takes every `u8`
+index. A negative index is out of bounds.
+
 ## Non-goals
 
 - This ADR does not define an unbounded dynamic array or general allocator.

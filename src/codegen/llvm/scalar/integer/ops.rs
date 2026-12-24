@@ -1,3 +1,4 @@
+use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::ffi::CStr;
 
@@ -241,9 +242,9 @@ pub(in crate::codegen::llvm) fn emit_integer_compare(
     Ok(false)
 }
 
-/// A shift has the type of the value that is shifted, so a count of a wider type is narrowed to
-/// that type and the value is never widened. The guard before the shift (`TrapIfShiftCountOutOfRange`)
-/// has checked the count at its own type, so the narrowed count is the same number.
+/// A shift has the type of the value that is shifted, so the count, an unsigned number, is brought
+/// to that type and the value is never widened. The guard before the shift
+/// (`TrapIfShiftCountOutOfRange`) has checked the count, so it is the same number there.
 /// REQ-CG-0060
 fn shift_count_at_width(
     builder: LLVMBuilderRef,
@@ -251,14 +252,15 @@ fn shift_count_at_width(
     count: LLVMValueRef,
 ) -> Result<LLVMValueRef, BackendEmitError> {
     let shifted_type = unsafe { LLVMTypeOf(shifted) };
-    let count_width = unsafe { LLVMGetIntTypeWidth(LLVMTypeOf(count)) };
-    if count_width <= unsafe { LLVMGetIntTypeWidth(shifted_type) } {
-        return Ok(count);
-    }
-    let narrowed =
-        unsafe { LLVMBuildTrunc(builder, count, shifted_type, c"actus.shift.count".as_ptr()) };
-    (!narrowed.is_null())
-        .then_some(narrowed)
+    let width = unsafe { LLVMGetIntTypeWidth(shifted_type) };
+    let name = c"actus.shift.count".as_ptr();
+    let count = match unsafe { LLVMGetIntTypeWidth(LLVMTypeOf(count)) }.cmp(&width) {
+        Ordering::Less => unsafe { LLVMBuildZExt(builder, count, shifted_type, name) },
+        Ordering::Equal => count,
+        Ordering::Greater => unsafe { LLVMBuildTrunc(builder, count, shifted_type, name) },
+    };
+    (!count.is_null())
+        .then_some(count)
         .ok_or_else(|| BackendEmitError("LLVM shift count conversion failed".to_owned()))
 }
 

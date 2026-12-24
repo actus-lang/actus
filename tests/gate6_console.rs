@@ -161,9 +161,12 @@ fn built_in_eprint_of_a_byte_writes_its_decimal_value_to_stderr() {
 #[cfg(unix)]
 #[test]
 fn negated_literals_at_the_type_minimum_run_as_single_constants() {
-    let source = "verb main() { erg a: i8 = -128i8; println(int: a as Int); erg m: i32 = -2147483648i32; println(int: m as Int); erg n = -2147483648; println(int: n); erg w: i64 = -9223372036854775808i64; println(int: (w + 1i64) as Int); erg big: i64 = -3000000000; println(int: (big / 1000000i64) as Int); }\n";
+    let source = "verb main() { erg a: i8 = -128i8; println(int: a as Int); erg m: i32 = -2147483648i32; println(int: m as Int); erg n = -2147483648; println(int: n); erg w: i64 = -9223372036854775808i64; println(int: w + 1i64); erg big: i64 = -3000000000; println(int: (big / 1000000i64) as Int); }\n";
     for (backend, run) in build_and_run_on_each_backend("negated-minimums", source) {
-        assert_eq!(run.stdout, b"-128\n-2147483648\n-2147483648\n1\n-3000\n", "{backend} stdout");
+        assert_eq!(
+            run.stdout, b"-128\n-2147483648\n-2147483648\n-9223372036854775807\n-3000\n",
+            "{backend} stdout"
+        );
         assert!(run.stderr.is_empty(), "{backend} stderr");
     }
 }

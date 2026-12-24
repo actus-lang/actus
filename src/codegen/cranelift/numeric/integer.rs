@@ -155,45 +155,30 @@ fn widen_integer(
     })
 }
 
+/// Whether `value`, a number of the type `source` at 64 bits, is a number of the type `target`.
 fn cast_validity(
     builder: &mut FunctionBuilder<'_>,
     value: cranelift_codegen::ir::Value,
     source: BackendValueType,
     target: BackendValueType,
 ) -> Result<cranelift_codegen::ir::Value, BackendEmitError> {
-    let source_signed = match source {
-        BackendValueType::Bool => false,
-        BackendValueType::Integer { signed, .. } => signed,
-        _ => return Err(BackendEmitError("integer cast types are invalid".to_owned())),
+    let limits = source
+        .cast_limits(target)
+        .ok_or_else(|| BackendEmitError("integer cast types are invalid".to_owned()))?;
+    let (above, below) = match limits.source_signed {
+        true => (IntCC::SignedGreaterThanOrEqual, IntCC::SignedLessThanOrEqual),
+        false => (IntCC::UnsignedGreaterThanOrEqual, IntCC::UnsignedLessThanOrEqual),
     };
-    let BackendValueType::Integer { signed: target_signed, width: target_width } = target else {
-        return Err(BackendEmitError("integer cast types are invalid".to_owned()));
-    };
-    let zero = builder.ins().iconst(types::I64, 0);
-    let lower = if source_signed && !target_signed {
-        builder.ins().icmp(IntCC::SignedGreaterThanOrEqual, value, zero)
-    } else {
-        builder.ins().iconst(types::I8, 1)
-    };
-    let maximum = if target_signed {
-        if target_width == 64 { i64::MAX } else { (1i64 << (target_width - 1)) - 1 }
-    } else if target_width == 64 {
-        i64::MAX
-    } else {
-        (1i64 << target_width) - 1
-    };
-    let limit = builder.ins().iconst(types::I64, maximum);
-    let upper = if !target_signed && target_width == 64 && !source_signed {
-        builder.ins().iconst(types::I8, 1)
-    } else {
-        let predicate = if source_signed {
-            IntCC::SignedLessThanOrEqual
-        } else {
-            IntCC::UnsignedLessThanOrEqual
-        };
-        builder.ins().icmp(predicate, value, limit)
-    };
-    Ok(builder.ins().band(lower, upper))
+    let bounds = [(above, limits.smallest), (below, limits.largest.map(u64::cast_signed))];
+    let mut valid = builder.ins().iconst(types::I8, 1);
+    for (condition, bound) in bounds {
+        if let Some(bound) = bound {
+            let bound = builder.ins().iconst(types::I64, bound);
+            let holds = builder.ins().icmp(condition, value, bound);
+            valid = builder.ins().band(valid, holds);
+        }
+    }
+    Ok(valid)
 }
 
 fn integer_ir_type(ty: BackendValueType) -> Result<types::Type, BackendEmitError> {
@@ -258,6 +243,8 @@ pub(in crate::codegen::cranelift) fn lower_trap_if_shift_count_out_of_range(
     Ok(())
 }
 
+/// The index and the capacity are compared at 64 bits, which hold both.
+/// REQ-CG-0068
 pub(in crate::codegen::cranelift) fn lower_trap_if_array_index_out_of_bounds(
     builder: &mut FunctionBuilder<'_>,
     instruction: &BackendInstruction,
@@ -265,15 +252,17 @@ pub(in crate::codegen::cranelift) fn lower_trap_if_array_index_out_of_bounds(
     module: &mut ObjectModule,
     failure: Option<&str>,
 ) -> Result<(), BackendEmitError> {
-    let BackendInstruction::TrapIfArrayIndexOutOfBounds { index, capacity, .. } = instruction
+    let BackendInstruction::TrapIfArrayIndexOutOfBounds { index, signed, capacity, .. } =
+        instruction
     else {
         return Err(BackendEmitError("Cranelift array-index guard expected".to_owned()));
     };
     let index = values.get(index).copied().ok_or_else(|| {
         BackendEmitError(format!("Cranelift array-index value {} is unavailable", index.0))
     })?;
-    let index_type = builder.func.dfg.value_type(index);
-    let limit = builder.ins().iconst(index_type, i64::from(*capacity));
+    let index =
+        widen_integer(builder, index, BackendValueType::Integer { signed: *signed, width: 64 })?;
+    let limit = builder.ins().iconst(types::I64, i64::from(*capacity));
     let valid = builder.ins().icmp(IntCC::UnsignedLessThan, index, limit);
     let ok_block = builder.create_block();
     let trap_block = builder.create_block();

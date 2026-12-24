@@ -67,6 +67,7 @@ fn widen_value(
         .ok_or_else(|| BackendEmitError("LLVM failed to widen integer cast source".to_owned()))
 }
 
+/// Whether `value`, a number of the type `source` at 64 bits, is a number of the type `target`.
 fn validity(
     context: llvm_sys::prelude::LLVMContextRef,
     builder: LLVMBuilderRef,
@@ -74,82 +75,41 @@ fn validity(
     source: BackendValueType,
     target: BackendValueType,
 ) -> Result<LLVMValueRef, BackendEmitError> {
-    let source_signed = match source {
-        BackendValueType::Bool => false,
-        BackendValueType::Integer { signed, .. } => signed,
-        _ => return Err(BackendEmitError("LLVM cast types are invalid".to_owned())),
+    let limits = source
+        .cast_limits(target)
+        .ok_or_else(|| BackendEmitError("LLVM cast types are invalid".to_owned()))?;
+    let (above, below) = match limits.source_signed {
+        true => (LLVMIntPredicate::LLVMIntSGE, LLVMIntPredicate::LLVMIntSLE),
+        false => (LLVMIntPredicate::LLVMIntUGE, LLVMIntPredicate::LLVMIntULE),
     };
-    let BackendValueType::Integer { signed: target_signed, width: target_width } = target else {
-        return Err(BackendEmitError("LLVM cast types are invalid".to_owned()));
-    };
-    let zero = unsafe { LLVMConstInt(i64_type(context), 0, 0) };
-    let lower = if source_signed && !target_signed {
-        unsafe {
-            LLVMBuildICmp(
-                builder,
-                LLVMIntPredicate::LLVMIntSGE,
-                value,
-                zero,
-                c"actus.cast.lower".as_ptr(),
-            )
-        }
-    } else {
-        unsafe { LLVMConstInt(bool_type(context), 1, 0) }
-    };
-    let upper = upper_bound(context, builder, value, source_signed, target_signed, target_width);
-    if lower.is_null() || upper.is_null() {
-        return Err(BackendEmitError("LLVM failed to emit integer cast bounds".to_owned()));
+    let bounds = [(above, limits.smallest.map(i64::cast_unsigned)), (below, limits.largest)];
+    let mut valid = unsafe { LLVMConstInt(bool_type(context), 1, 0) };
+    for (predicate, bound) in bounds {
+        let Some(bound) = bound else { continue };
+        valid = unsafe {
+            let bound = LLVMConstInt(i64_type(context), bound, 0);
+            let holds =
+                LLVMBuildICmp(builder, predicate, value, bound, c"actus.cast.bound".as_ptr());
+            LLVMBuildAnd(builder, valid, holds, c"actus.cast.valid".as_ptr())
+        };
     }
-    let valid = unsafe { LLVMBuildAnd(builder, lower, upper, c"actus.cast.valid".as_ptr()) };
     (!valid.is_null())
         .then_some(valid)
-        .ok_or_else(|| BackendEmitError("LLVM failed to combine integer cast bounds".to_owned()))
+        .ok_or_else(|| BackendEmitError("LLVM failed to emit integer cast bounds".to_owned()))
 }
 
-fn upper_bound(
-    context: llvm_sys::prelude::LLVMContextRef,
-    builder: LLVMBuilderRef,
-    value: LLVMValueRef,
-    source_signed: bool,
-    target_signed: bool,
-    target_width: u8,
-) -> LLVMValueRef {
-    if !target_signed && target_width == 64 && !source_signed {
-        return unsafe { LLVMConstInt(bool_type(context), 1, 0) };
-    }
-    let maximum = if target_signed {
-        if target_width == 64 { i64::MAX } else { (1i64 << (target_width - 1)) - 1 }
-    } else if target_width == 64 {
-        i64::MAX
-    } else {
-        (1i64 << target_width) - 1
-    };
-    unsafe {
-        LLVMBuildICmp(
-            builder,
-            if source_signed { LLVMIntPredicate::LLVMIntSLE } else { LLVMIntPredicate::LLVMIntULE },
-            value,
-            LLVMConstInt(i64_type(context), maximum as u64, 0),
-            c"actus.cast.upper".as_ptr(),
-        )
-    }
-}
-
+/// The checked number at the width of its type.
 fn convert_value(
     context: llvm_sys::prelude::LLVMContextRef,
     builder: LLVMBuilderRef,
     value: LLVMValueRef,
     target: BackendValueType,
 ) -> Result<LLVMValueRef, BackendEmitError> {
-    let BackendValueType::Integer { width, .. } = target else {
-        return Err(BackendEmitError("LLVM cast target must be an integer".to_owned()));
-    };
-    if width == 64 {
+    if matches!(target, BackendValueType::Integer { width: 64, .. }) {
         return Ok(value);
     }
-    let converted = unsafe {
-        LLVMBuildTrunc(builder, value, integer_type(context, width), c"actus.cast.trunc".as_ptr())
-    };
+    let target = super::super::super::values::llvm_type(context, target)?;
+    let converted = unsafe { LLVMBuildTrunc(builder, value, target, c"actus.cast.trunc".as_ptr()) };
     (!converted.is_null())
         .then_some(converted)
         .ok_or_else(|| BackendEmitError("LLVM failed to narrow integer cast result".to_owned()))
@@ -179,18 +139,4 @@ fn i64_type(context: llvm_sys::prelude::LLVMContextRef) -> llvm_sys::prelude::LL
 
 fn bool_type(context: llvm_sys::prelude::LLVMContextRef) -> llvm_sys::prelude::LLVMTypeRef {
     unsafe { llvm_sys::core::LLVMInt1TypeInContext(context) }
-}
-
-fn integer_type(
-    context: llvm_sys::prelude::LLVMContextRef,
-    width: u8,
-) -> llvm_sys::prelude::LLVMTypeRef {
-    unsafe {
-        match width {
-            8 => llvm_sys::core::LLVMInt8TypeInContext(context),
-            16 => llvm_sys::core::LLVMInt16TypeInContext(context),
-            32 => llvm_sys::core::LLVMInt32TypeInContext(context),
-            _ => llvm_sys::core::LLVMInt64TypeInContext(context),
-        }
-    }
 }

@@ -76,6 +76,8 @@ pub enum BackendInstruction {
     },
     TrapIfArrayIndexOutOfBounds {
         index: super::BackendValueId,
+        /// Whether the type of the index holds negative numbers, which are out of bounds.
+        signed: bool,
         capacity: u32,
         reason: String,
         span: SourceSpan,

@@ -4,11 +4,12 @@ use llvm_sys::LLVMAttributeFunctionIndex;
 use llvm_sys::LLVMIntPredicate;
 use llvm_sys::core::{
     LLVMAddAttributeAtIndex, LLVMAddFunction, LLVMAppendBasicBlockInContext, LLVMBuildAnd,
-    LLVMBuildCall2, LLVMBuildCondBr, LLVMBuildGlobalString, LLVMBuildICmp, LLVMBuildShl,
-    LLVMBuildUnreachable, LLVMConstAllOnes, LLVMConstInt, LLVMConstNull, LLVMCreateEnumAttribute,
-    LLVMFunctionType, LLVMGetEnumAttributeKindForName, LLVMGetGlobalParent,
-    LLVMGetIntrinsicDeclaration, LLVMGetNamedFunction, LLVMLookupIntrinsicID,
-    LLVMPointerTypeInContext, LLVMPositionBuilderAtEnd, LLVMTypeOf, LLVMVoidTypeInContext,
+    LLVMBuildCall2, LLVMBuildCondBr, LLVMBuildGlobalString, LLVMBuildICmp, LLVMBuildSExt,
+    LLVMBuildShl, LLVMBuildUnreachable, LLVMBuildZExt, LLVMConstAllOnes, LLVMConstInt,
+    LLVMConstNull, LLVMCreateEnumAttribute, LLVMFunctionType, LLVMGetEnumAttributeKindForName,
+    LLVMGetGlobalParent, LLVMGetIntTypeWidth, LLVMGetIntrinsicDeclaration, LLVMGetNamedFunction,
+    LLVMInt64TypeInContext, LLVMLookupIntrinsicID, LLVMPointerTypeInContext,
+    LLVMPositionBuilderAtEnd, LLVMTypeOf, LLVMVoidTypeInContext,
 };
 use llvm_sys::prelude::{LLVMBuilderRef, LLVMValueRef};
 
@@ -141,6 +142,28 @@ pub(super) fn emit_llvm_trap(
     Ok(())
 }
 
+/// `number` in a type that holds it and every limit that a guard compares it with.
+/// REQ-CG-0060, REQ-CG-0068
+fn number_at_64_bits(
+    context: llvm_sys::prelude::LLVMContextRef,
+    builder: LLVMBuilderRef,
+    number: LLVMValueRef,
+    signed: bool,
+) -> Result<LLVMValueRef, BackendEmitError> {
+    let name = c"actus.guard.number".as_ptr();
+    let number = unsafe {
+        let wide = LLVMInt64TypeInContext(context);
+        match (LLVMGetIntTypeWidth(LLVMTypeOf(number)) < 64, signed) {
+            (false, _) => number,
+            (true, true) => LLVMBuildSExt(builder, number, wide, name),
+            (true, false) => LLVMBuildZExt(builder, number, wide, name),
+        }
+    };
+    (!number.is_null())
+        .then_some(number)
+        .ok_or_else(|| BackendEmitError("LLVM failed to widen a guarded number".to_owned()))
+}
+
 pub(super) fn emit_trap_if_shift_count_out_of_range(
     context: llvm_sys::prelude::LLVMContextRef,
     builder: LLVMBuilderRef,
@@ -156,6 +179,7 @@ pub(super) fn emit_trap_if_shift_count_out_of_range(
     let count = values.get(count).copied().ok_or_else(|| {
         BackendEmitError(format!("LLVM shift-count value {} is unavailable", count.0))
     })?;
+    let count = number_at_64_bits(context, builder, count, false)?;
     let limit = unsafe { LLVMConstInt(LLVMTypeOf(count), u64::from(*width), 0) };
     let condition = unsafe {
         LLVMBuildICmp(
@@ -199,11 +223,13 @@ pub(super) fn emit_trap_if_array_index_out_of_bounds(
     values: &BTreeMap<BackendValueId, LLVMValueRef>,
     failure: Option<&str>,
 ) -> Result<bool, BackendEmitError> {
-    let BackendInstruction::TrapIfArrayIndexOutOfBounds { index, capacity, span, .. } = instruction
+    let BackendInstruction::TrapIfArrayIndexOutOfBounds { index, signed, capacity, span, .. } =
+        instruction
     else {
         return Err(BackendEmitError("LLVM array-index guard expected".to_owned()));
     };
     let index = guard_value(values, *index, "array-index value")?;
+    let index = number_at_64_bits(context, builder, index, *signed)?;
     let limit = unsafe { LLVMConstInt(LLVMTypeOf(index), u64::from(*capacity), 0) };
     let condition = unsafe {
         LLVMBuildICmp(
