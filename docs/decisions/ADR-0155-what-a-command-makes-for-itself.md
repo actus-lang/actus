@@ -53,6 +53,10 @@ whichever way it ends. What it hands over, the artifact, is handed over whole.
   program too, because the terminal gives it to both. The program decides what it
   does, and the command waits for its end, then removes its directory and ends as
   the program ended: with its status, or by the signal that ended it.
+- [REQ-CLI-0039] An output that is a symbolic link names the file at the end of
+  the links. The link stays, and `actus build` replaces that file as a whole, or
+  makes it where there is none. The sidecars lie beside the path that the user
+  wrote. Links that lead to one another are an error.
 
 One module, `src/scratch`, makes such a directory and removes it, replaces a
 file, starts a process that the command waits for and hears the signals. No other
@@ -66,7 +70,8 @@ that has the name already, a file, a directory or a link, belongs to somebody
 else, and the next name is taken. What a killed process left can therefore not
 change a later run. The directory is readable by the user alone. A command that
 puts a file in place makes the directory beside it, so the last step is a rename
-on one file system.
+on one file system. For an output that is a symbolic link, that is beside the
+file that the link names, and the sidecars have a directory beside the link.
 
 ### The end
 

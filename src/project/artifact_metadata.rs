@@ -169,7 +169,10 @@ fn invalidate_stale_artifact_at(
     if compatible {
         return Ok(());
     }
-    for path in [artifact, &symbols_path(artifact), &metadata_path(artifact)] {
+    let place = crate::scratch::named_file(artifact).map_err(|error| {
+        BuildGraphError(format!("cannot write `{}`: {error}", artifact.display()))
+    })?;
+    for path in [&place, &symbols_path(artifact), &metadata_path(artifact)] {
         remove_if_present(path)?;
     }
     Ok(())

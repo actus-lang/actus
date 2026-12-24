@@ -21,7 +21,7 @@ pub(crate) use directory::{ScratchDirectory, directory_of, remove_tree};
 pub(crate) use interruption::{
     await_interrupt, end_line, ended_as, leave, listen, status_of, undisturbed,
 };
-pub(crate) use replacement::{FileAccess, replace_file};
+pub(crate) use replacement::{FileAccess, named_file, replace_file};
 
 #[cfg(unix)]
 use unix as platform;
