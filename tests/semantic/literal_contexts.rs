@@ -165,6 +165,17 @@ fn a_case_value_types_its_literal_arms_by_the_declared_type() {
     );
 }
 
+/// Issue #354: a `Buffer` length with an integer suffix is rejected with `E1021`, as an owner of
+/// that type is; an unsuffixed literal is still an `Int` length and is accepted.
+#[test]
+fn buffer_length_literal_with_integer_suffix_is_rejected() {
+    assert_rejected(
+        "verb main() -> Int { erg b = Buffer[4u8]; drop(b); return 0; }",
+        "E1021",
+    );
+    assert_accepted("verb main() -> Int { erg b = Buffer[4]; drop(b); return 0; }");
+}
+
 #[test]
 fn an_if_value_without_a_declared_type_stays_an_int() {
     assert_rejected(

@@ -22,7 +22,9 @@ impl Analyzer {
     }
 
     pub(super) fn require_buffer_length(&self, expression: &Expr) -> Result<(), SemanticError> {
-        if self.expression_type(expression) == Some(BuiltinType::Int) {
+        if self.expression_type(expression) == Some(BuiltinType::Int)
+            && !self.is_suffixed_integer_literal(expression)
+        {
             return self.validate_default_integer_literal(expression);
         }
         Err(SemanticError {
