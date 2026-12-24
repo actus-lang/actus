@@ -44,6 +44,7 @@ src/
 ├── codegen/
 ├── diagnostics/
 ├── modules/
+├── scratch/
 ├── session/
 │   ├── compilation.rs
 │   ├── file_access.rs
