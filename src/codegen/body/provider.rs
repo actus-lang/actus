@@ -429,6 +429,7 @@ pub trait BackendExpressionProvider {
         vec![false; value.evaluated_parts().len()]
     }
 
+    /// Whether a call of `callee` is lowered as an expression, also where nothing takes its value.
     fn call_produces_value(&self, _callee: &str) -> bool {
         false
     }

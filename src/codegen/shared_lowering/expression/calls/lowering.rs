@@ -227,6 +227,17 @@ pub(super) fn remember_return_metadata(
     }
 }
 
+/// REQ-CG-0073: whether a call of `callee` is an expression with a value. Every call is one, also
+/// the call of an action of the language, but for the verb that gives nothing back and for a
+/// method of a dynamic object, whose table alone knows what the method gives.
+pub(in crate::codegen::shared_lowering::expression) fn makes_value(
+    provider: &SharedExpressionProvider<'_>,
+    callee: &str,
+) -> bool {
+    !matches!(provider.return_types.get(callee), Some(None))
+        && dynamic::explicit_method(callee).is_none()
+}
+
 pub(in crate::codegen::shared_lowering::expression) fn lower_unit_call(
     provider: &mut SharedExpressionProvider<'_>,
     expression: &Expr,

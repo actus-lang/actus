@@ -1,6 +1,6 @@
 use super::super::{BackendContractError, BackendInstruction};
 use super::provider::BackendExpressionProvider;
-use crate::ast::{Expr, IntrinsicKind, lookup_call_intrinsic};
+use crate::ast::Expr;
 use crate::lexer::SourceSpan;
 
 pub(super) fn lower_expression_statement(
@@ -15,34 +15,11 @@ pub(super) fn lower_expression_statement(
         return lower_expression_statement(provider, operand, _statement_span, instructions);
     }
     if let Expr::Call { callee, arguments, .. } = expression {
-        if crate::ast::is_flush_call(callee, arguments) {
-            provider.lower_expression(expression, instructions).map(|_| ())?;
-            return Ok(());
-        }
-        if lookup_call_intrinsic(callee).is_some_and(|kind| {
-            matches!(
-                kind,
-                IntrinsicKind::Append
-                    | IntrinsicKind::BufferLength
-                    | IntrinsicKind::Crc32
-                    | IntrinsicKind::Crc32Matches
-                    | IntrinsicKind::ValidateFixedFrame
-                    | IntrinsicKind::Print
-                    | IntrinsicKind::Eprint
-                    | IntrinsicKind::Println
-                    | IntrinsicKind::Eprintln
-            )
-        }) {
-            provider.lower_expression(expression, instructions).map(|_| ())?;
-            return Ok(());
-        }
         if provider.call_produces_value(callee) {
-            provider.lower_expression(expression, instructions).map(|_| ())?;
-            return Ok(());
+            return provider.lower_expression(expression, instructions).map(|_| ());
         }
         let place = (expression.span(), expression.id());
-        provider.lower_unit_call(callee, arguments, place, instructions)?;
-        return Ok(());
+        return provider.lower_unit_call(callee, arguments, place, instructions);
     }
     provider.lower_discarded_expression(expression, instructions)
 }

@@ -165,6 +165,16 @@ that last reads it has been evaluated:
 which it is released; code generation keeps the temporary's value until then
 and runs the release there.
 
+[REQ-CG-0073] A call that is a statement is lowered as the expression that it
+is, whatever performs the action: a verb of the program, a constructor or an
+action of the language (`size_of[T]();`, `Arena[64]();`, `copy(value: abs x);`).
+Only a verb that gives nothing back is lowered without a value. Who performs an
+action does not change what becomes of the participant that it hands over: here
+nobody receives it, so a number is forgotten and an owner ends with the
+statement, an arena at once. (GitHub issue #335: only the verbs of the program
+and a list of names were known to give a value, so every other action passed the
+check and no back end built it.)
+
 [REQ-VIEW-0040] A `case` on a call (`case dat make()`) is rejected (`E1050`), so
 it produces no temporary. (2026-12-11: so was the view of a call,
 `f(x: abs make())`, as `E1016`. REQ-OWN-0105 accepts it.)

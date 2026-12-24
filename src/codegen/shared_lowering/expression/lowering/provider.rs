@@ -420,8 +420,7 @@ impl BackendExpressionProvider for SharedExpressionProvider<'_> {
     }
 
     fn call_produces_value(&self, callee: &str) -> bool {
-        let makes_value = callee == super::super::arena::PLACE || callee.starts_with("Array[");
-        self.return_types.get(callee).map_or(makes_value, Option::is_some)
+        calls::makes_value(self, callee)
     }
 
     fn lower_array_element(
