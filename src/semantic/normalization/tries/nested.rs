@@ -140,9 +140,9 @@ fn hoist_indexes(target: &mut Place, value_steps: bool, steps: &mut Steps<'_, '_
     let last = indexes.iter().rposition(|index| contains_try(index));
     let settled = if value_steps { indexes.len() } else { last.unwrap_or(0) };
     for (position, index) in indexes.into_iter().enumerate() {
-        hoist_inside(index, &PartUse::Scalar(None), steps);
+        hoist_inside(index, &PartUse::Scalar, steps);
         if position < settled {
-            steps.settle(index, &PartUse::Scalar(None));
+            steps.settle(index, &PartUse::Scalar);
         }
     }
 }
@@ -156,13 +156,11 @@ fn hoist_indexes(target: &mut Place, value_steps: bool, steps: &mut Steps<'_, '_
 fn hoist(expression: &mut Expr, keep_root_conditional: bool, steps: &mut Steps<'_, '_>) {
     rewrite_logical_tries(expression, &mut steps.context.node_ids);
     match expression {
-        Expr::Try { expression: operand, .. } => {
-            hoist_inside(operand, &PartUse::Scalar(None), steps)
-        }
+        Expr::Try { expression: operand, .. } => hoist_inside(operand, &PartUse::Scalar, steps),
         Expr::If { .. } | Expr::Case { .. } if keep_root_conditional => {
             hoist_parts(expression, steps)
         }
-        _ => hoist_inside(expression, &PartUse::Scalar(None), steps),
+        _ => hoist_inside(expression, &PartUse::Scalar, steps),
     }
 }
 
@@ -174,7 +172,7 @@ fn hoist_all(mut expressions: Vec<&mut Expr>, steps: &mut Steps<'_, '_>) {
     for expression in &mut expressions {
         rewrite_logical_tries(expression, &mut steps.context.node_ids);
     }
-    let uses = vec![PartUse::Scalar(None); expressions.len()];
+    let uses = vec![PartUse::Scalar; expressions.len()];
     hoist_in_order(expressions, &uses, false, steps);
 }
 
@@ -191,7 +189,7 @@ fn hoist_inside(expression: &mut Expr, part_use: &PartUse, steps: &mut Steps<'_,
     let conditional = has_conditional_try(expression);
     match expression {
         Expr::Try { expression: operand, .. } => {
-            hoist_inside(operand, &PartUse::Scalar(None), steps);
+            hoist_inside(operand, &PartUse::Scalar, steps);
             steps.bind(expression);
         }
         _ => hoist_parts(expression, steps),

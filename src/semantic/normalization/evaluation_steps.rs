@@ -9,22 +9,21 @@
 //! the part that leaves releases the ones that are live there (REQ-CLEAN-0043,
 //! REQ-CLEAN-0091).
 
-use crate::ast::{BindingOrigin, Expr, Role, Stmt, TypeName};
+use crate::ast::{BindingOrigin, Expr, Role, Stmt};
 
 use super::conditional_reads::{is_conditional_value, observe_chosen, reads_chosen_element};
 use super::generated_locals::NormalizationContext;
 use super::tries::expression_span;
 
-/// How a part of an expression takes part in it. The type that a part is
-/// expected at is `None` when the declarations do not give one.
-#[derive(Clone, Debug)]
+/// How a part of an expression takes part in it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum PartUse {
     /// Its value, a scalar, is read where it is written.
-    Scalar(Option<TypeName>),
+    Scalar,
     /// An operand of `==` or `!=`: a scalar, or an enum that stays where it is.
     Compared,
     /// It hands a value over to the field or the payload that takes it.
-    Owned(Option<TypeName>),
+    Owned,
     /// It is observed or lent: a view field, or an argument that names its
     /// participant.
     Participant,
@@ -33,20 +32,9 @@ pub(super) enum PartUse {
     Observed,
     /// A value that a call takes over: the one it makes, or a place, which is
     /// handed over when the call acts.
-    Argument(Option<TypeName>),
+    Argument,
     /// The value or the place that an index reads an element of.
     Base,
-}
-
-impl PartUse {
-    fn expected(&self) -> Option<&TypeName> {
-        match self {
-            Self::Scalar(expected) | Self::Owned(expected) | Self::Argument(expected) => {
-                expected.as_ref()
-            }
-            Self::Compared | Self::Participant | Self::Observed | Self::Base => None,
-        }
-    }
 }
 
 /// The statements that run before the statement being rewritten.
@@ -58,32 +46,30 @@ pub(super) struct Steps<'a, 'context> {
 impl Steps<'_, '_> {
     /// Binds `value` to a new generated `erg` local and leaves the read of it.
     pub(in crate::semantic) fn bind(&mut self, value: &mut Expr) {
-        self.bind_as(value, &PartUse::Scalar(None));
+        self.bind_as(value, &PartUse::Scalar);
     }
 
-    /// [`Steps::bind`] for a value that takes part as `part_use`. The type it
-    /// is expected at gives the literals in the arms of a conditional value
-    /// their type, and the view that a verb gives is observed by an `abs`
-    /// local, as is what a conditional chooses for a view.
+    /// [`Steps::bind`] for a value that takes part as `part_use`: the view that a verb gives is
+    /// observed by an `abs` local, as is what a conditional chooses for a view.
     /// REQ-VIEW-0109
     pub(super) fn bind_as(&mut self, value: &mut Expr, part_use: &PartUse) {
         let observed = matches!(part_use, PartUse::Participant | PartUse::Observed);
         let chosen = observed && is_conditional_value(value);
         let views = chosen || self.context.declared.gives_view(value, part_use);
-        self.bind_in_role(value, part_use.expected(), views);
+        self.bind_in_role(value, views);
     }
 
     /// Binds what `place`, an operand of a comparison, holds to a new generated local, and leaves
     /// the read of it. A comparison reads its operands, so the place keeps its value.
     /// REQ-CG-0071
     fn hold_read(&mut self, place: &mut Expr) {
-        self.declare(place, BindingOrigin::Read, None, false);
+        self.declare(place, BindingOrigin::Read, false);
     }
 
     /// [`Steps::bind_as`] with a local that observes the value when `views`
     /// holds, and owns it otherwise.
-    fn bind_in_role(&mut self, value: &mut Expr, expected: Option<&TypeName>, views: bool) {
-        self.declare(value, BindingOrigin::Analysis, expected, views);
+    fn bind_in_role(&mut self, value: &mut Expr, views: bool) {
+        self.declare(value, BindingOrigin::Analysis, views);
     }
 
     /// Declares the local that holds `value` and leaves the read of it.
@@ -91,13 +77,9 @@ impl Steps<'_, '_> {
     /// REQ-CG-0048: the value keeps its identity as the initializer of the
     /// local; the read of the local, its declaration and the `ref` before a
     /// value that is observed are new nodes.
-    fn declare(
-        &mut self,
-        value: &mut Expr,
-        origin: BindingOrigin,
-        expected: Option<&TypeName>,
-        views: bool,
-    ) {
+    /// REQ-TYPE-0079: the local names no type; the analysis gives the value the type that the
+    /// place it is read at expects.
+    fn declare(&mut self, value: &mut Expr, origin: BindingOrigin, views: bool) {
         let span = expression_span(value);
         let name = self.context.generated_name();
         let read = Expr::Identifier { name: name.clone(), span, id: self.context.node_id() };
@@ -108,14 +90,12 @@ impl Steps<'_, '_> {
             observe_chosen(&mut held, &mut self.context.node_ids);
             held = Expr::Borrow { expression: Box::new(held), span, id: self.context.node_id() };
         }
-        let conditional = matches!(held, Expr::If { .. } | Expr::Case { .. });
-        let expected = expected.filter(|_| conditional);
         self.statements.push(Stmt::OwnerDecl {
             origin,
             role,
             name,
-            ty: expected.map(TypeName::spelling),
-            resolved_type: expected.cloned(),
+            ty: None,
+            resolved_type: None,
             initializer: held,
             span,
             id: self.context.node_id(),
@@ -142,7 +122,7 @@ impl Steps<'_, '_> {
     fn settle_place(&mut self, place: &mut Expr, part_use: &PartUse) {
         match part_use {
             _ if self.context.names_generated_local(place) => {}
-            PartUse::Scalar(_) | PartUse::Owned(_) => self.bind(place),
+            PartUse::Scalar | PartUse::Owned => self.bind(place),
             PartUse::Compared => self.hold_read(place),
             _ => self.settle_place_indexes(place),
         }
@@ -152,7 +132,7 @@ impl Steps<'_, '_> {
         match place {
             Expr::Index { target, index, .. } => {
                 self.settle_place_indexes(target);
-                self.settle(index, &PartUse::Scalar(None));
+                self.settle(index, &PartUse::Scalar);
             }
             Expr::Grouping { expression: object, .. } | Expr::FieldAccess { object, .. } => {
                 self.settle_place_indexes(object)
@@ -191,7 +171,7 @@ impl Steps<'_, '_> {
         for (index, value) in values.into_iter().enumerate().take(last + 1) {
             self.hold_owners(value);
             if index < last {
-                self.settle(value, &PartUse::Scalar(None));
+                self.settle(value, &PartUse::Scalar);
             }
         }
     }
@@ -231,11 +211,11 @@ impl Steps<'_, '_> {
         }
         let makes_owner = self.context.declared.makes_owner(part);
         match part_use {
-            PartUse::Argument(_) | PartUse::Observed => makes_owner,
+            PartUse::Argument | PartUse::Observed => makes_owner,
             PartUse::Base => part.place_root().is_none(),
-            PartUse::Scalar(_) | PartUse::Compared | PartUse::Participant => false,
-            PartUse::Owned(_) if self.context.names_generated_local(part) => false,
-            PartUse::Owned(_) => {
+            PartUse::Scalar | PartUse::Compared | PartUse::Participant => false,
+            PartUse::Owned if self.context.names_generated_local(part) => false,
+            PartUse::Owned => {
                 makes_owner
                     || part.place_root().is_some()
                     || matches!(part, Expr::If { .. } | Expr::Case { .. })
@@ -248,7 +228,7 @@ impl Steps<'_, '_> {
             (Expr::Grouping { expression, .. }, _) => self.hold(expression, part_use),
             // The element of the value that a conditional chooses is only read.
             (part @ (Expr::If { .. } | Expr::Case { .. }), PartUse::Base) => {
-                self.bind_in_role(part, None, true)
+                self.bind_in_role(part, true)
             }
             (part, _) => self.bind_as(part, part_use),
         }
@@ -260,7 +240,7 @@ impl Steps<'_, '_> {
             Expr::Binary { operator, .. } if operator.is_comparison() => {
                 vec![PartUse::Compared; 2]
             }
-            Expr::Index { .. } => vec![PartUse::Base, PartUse::Scalar(None)],
+            Expr::Index { .. } => vec![PartUse::Base, PartUse::Scalar],
             Expr::StructLit { name, fields, .. } => fields
                 .iter()
                 .map(|field| self.context.declared.field_use(name, &field.name))
@@ -273,8 +253,8 @@ impl Steps<'_, '_> {
             {
                 self.context.declared.argument_uses(callee, arguments)
             }
-            Expr::Call { arguments, .. } => vec![PartUse::Owned(None); arguments.len()],
-            _ => vec![PartUse::Scalar(None); expression.evaluated_parts().len()],
+            Expr::Call { arguments, .. } => vec![PartUse::Owned; arguments.len()],
+            _ => vec![PartUse::Scalar; expression.evaluated_parts().len()],
         }
     }
 }

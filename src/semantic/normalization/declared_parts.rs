@@ -66,7 +66,7 @@ impl DeclaredParts {
             }
             TopLevelDecl::Pack(pack) => {
                 let fields = pack.fields.iter();
-                let uses = fields.map(|field| (field.name.clone(), PartUse::Scalar(None)));
+                let uses = fields.map(|field| (field.name.clone(), PartUse::Scalar));
                 self.fields.insert(pack.name.clone(), uses.collect());
             }
             TopLevelDecl::Enum(definition) => {
@@ -164,7 +164,7 @@ impl DeclaredParts {
 
     pub(super) fn field_use(&self, type_name: &str, field: &str) -> PartUse {
         let fields = self.fields.get(type_name);
-        fields.and_then(|fields| fields.get(field)).cloned().unwrap_or(PartUse::Owned(None))
+        fields.and_then(|fields| fields.get(field)).copied().unwrap_or(PartUse::Owned)
     }
 
     /// How the payload slot that each of `arguments` of a constructor fills takes its value.
@@ -195,9 +195,9 @@ impl DeclaredParts {
         payload_slots::slots_stood_for(names, &named.collect::<Vec<_>>())
             .into_iter()
             .map(|filled| match filled.map(|place| &slots[place].2) {
-                Some(PartUse::Owned(None)) | None if holds_view => PartUse::Participant,
-                Some(part) => part.clone(),
-                None => PartUse::Owned(None),
+                Some(PartUse::Owned) | None if holds_view => PartUse::Participant,
+                Some(part) => *part,
+                None => PartUse::Owned,
             })
             .collect()
     }
@@ -209,7 +209,7 @@ impl DeclaredParts {
     /// REQ-CG-0038, REQ-CG-0039
     pub(super) fn argument_uses(&self, callee: &str, arguments: &[Argument]) -> Vec<PartUse> {
         let Some(verb) = self.verb(callee) else {
-            return arguments.iter().map(|argument| argument_use(argument, None)).collect();
+            return arguments.iter().map(argument_use).collect();
         };
         let parameter = |(index, argument): (usize, &Argument)| {
             let label = argument.name.as_ref();
@@ -218,23 +218,21 @@ impl DeclaredParts {
             named.or_else(|| verb.parameters.get(index)).and_then(|(_, ty)| ty.as_ref())
         };
         let takes = |(index, argument)| match parameter((index, argument)) {
-            Some(ty) if is_scalar(ty) && argument.role != Some(Role::Ins) => {
-                PartUse::Scalar(Some(ty.clone()))
-            }
+            Some(ty) if is_scalar(ty) && argument.role != Some(Role::Ins) => PartUse::Scalar,
             // Only a scalar is given to a verb without a role word (ADR-0126).
-            None if argument.role.is_none() => PartUse::Scalar(None),
-            ty => argument_use(argument, ty),
+            None if argument.role.is_none() => PartUse::Scalar,
+            _ => argument_use(argument),
         };
         arguments.iter().enumerate().map(takes).collect()
     }
 }
 
-/// How a parameter of the type `ty`, which takes a participant, takes `argument`.
-fn argument_use(argument: &Argument, ty: Option<&TypeName>) -> PartUse {
+/// How a parameter that takes a participant takes `argument`.
+fn argument_use(argument: &Argument) -> PartUse {
     match argument.role {
         Some(Role::Abs) => PartUse::Observed,
         Some(Role::Ins) => PartUse::Participant,
-        Some(Role::Erg | Role::Dat) | None => PartUse::Argument(ty.cloned()),
+        Some(Role::Erg | Role::Dat) | None => PartUse::Argument,
     }
 }
 
@@ -248,9 +246,9 @@ fn part_use(ty: &TypeName, views: bool) -> PartUse {
     if views || ty.reference_role.is_some() {
         PartUse::Participant
     } else if is_scalar(ty) {
-        PartUse::Scalar(Some(ty.clone()))
+        PartUse::Scalar
     } else {
-        PartUse::Owned(settled(ty))
+        PartUse::Owned
     }
 }
 

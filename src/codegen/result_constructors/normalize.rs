@@ -10,9 +10,12 @@ use std::collections::BTreeMap;
 
 /// Rewrites contextual `Ok` and `Err` calls into the existing enum-constructor
 /// representation before native lowering. The rewrite is compile-time only;
-/// the generated code uses the ordinary `Result` enum layout.
+/// the generated code uses the ordinary `Result` enum layout. A constructor is rewritten where
+/// the program wrote it, at the type of its place there, before a `?` beside it makes steps of
+/// the values around it.
+/// REQ-CG-0015, REQ-TYPE-0079
 pub(crate) fn normalize_program(program: &Program) -> Program {
-    let mut normalized = crate::semantic::normalize_generated_locals(program);
+    let mut normalized = program.clone();
     super::super::serialization::append_builtin_serialization_error(&mut normalized);
     append_generated_serialization_validators(&mut normalized);
     super::super::serialization::append_generated_serialization_encoders(&mut normalized);
@@ -31,6 +34,7 @@ pub(crate) fn normalize_program(program: &Program) -> Program {
             _ => {}
         }
     }
+    let mut normalized = crate::semantic::normalize_generated_locals(&normalized);
     super::super::constants::inline_constants(&mut normalized);
     normalized.assert_node_identities("after the normalization for code generation");
     normalized

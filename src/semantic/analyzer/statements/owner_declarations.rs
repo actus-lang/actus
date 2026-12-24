@@ -4,6 +4,7 @@
 use crate::ast::{BindingOrigin, Expr, Role, TypeName};
 use crate::lexer::SourceSpan;
 use crate::semantic::OwnershipCause;
+use crate::semantic::calls::shapes::literal_takes_type;
 
 use super::super::errors::{DeclaredPlace, SemanticError, SemanticErrorKind};
 use super::Analyzer;
@@ -38,10 +39,24 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         Self::reject_instrument_binding(role, name, span)?;
         let generated = origin.is_generated();
+        // What the place expects of the value of a step (`step_types`).
+        let expected = self.expected_expression_type.take();
+        let chosen = expected.as_ref().filter(|expected| {
+            matches!(initializer, Expr::If { .. } | Expr::Case { .. })
+                || literal_takes_type(&expected.name, initializer)
+        });
         let declared_type_name = declared_type
+            .or(chosen)
             .map(|type_name| self.declared_binding_type(generated, name, type_name))
             .transpose()?;
-        self.validate_owner_initializer(initializer, declared_type_name.as_ref())?;
+        let expected = declared_type_name.as_ref().or(expected.as_ref());
+        self.validate_owner_initializer(initializer, expected)?;
+        // The place of a step gives a type to a value that has none of its own. Another value keeps
+        // its type, such as a box whose contents the place observes, and the place judges it.
+        let declared_type_name = declared_type_name.filter(|place| {
+            let takes = || self.validate_declared_initializer(name, Some(place), initializer, span);
+            declared_type.is_some() || takes().is_ok()
+        });
         // A step that takes a view out of an `Option` or a `Result` observes it.
         let role = if generated && self.is_view_value(initializer) { &Role::Abs } else { role };
         let binding_type =
@@ -93,9 +108,9 @@ impl Analyzer {
     fn validate_owner_initializer(
         &mut self,
         initializer: &Expr,
-        declared_type: Option<&crate::ast::TypeName>,
+        expected_type: Option<&crate::ast::TypeName>,
     ) -> Result<(), SemanticError> {
-        self.visit_expression_with_expected(initializer, declared_type)?;
+        self.visit_expression_with_expected(initializer, expected_type)?;
         self.plan_try_unwind(initializer);
         Ok(())
     }

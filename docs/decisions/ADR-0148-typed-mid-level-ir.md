@@ -653,6 +653,25 @@ no control at all, when every path leaves. A record says which.
   `!`, `-%` and `~` was `E1025`, with the type of the place around the expression or
   with none (GitHub issues #339 and #341). An arm that stays hands its value over,
   and the position judges its type.
+- [REQ-TYPE-0079] A value that is written before a `?` or before an arm that
+  leaves, and a conditional with a `?` in an arm, is a step of its own
+  (REQ-CLEAN-0042, REQ-CLEAN-0047): the statement reads it where the program
+  wrote it. The step is no participant that the program names, and it changes
+  nothing about the position: a number in it without a suffix takes the type
+  that the place which receives the expression has, through the operators around
+  the step, as it does when no part of the expression can leave. The place is a
+  binding with a type, the place of an assignment, a field, a payload, a
+  parameter, the result of the verb, a range that counts with a declared type,
+  or the value of an arm. A number that the place cannot hold is `E1068`.
+  A value that has a type of its own keeps it, such as a box whose contents the
+  place observes (REQ-STD-0020), and the place judges it.
+  `Ok` and `Err` written without their type (REQ-TYPE-0015) take the type of the
+  same place: in `Two { r: Ok(3), b: p(x: 1)?, }` the field `r` says which
+  `Result` the value is, and the `?` in the field after it changes nothing about
+  that. Before, such a literal was `E1067`, while the same literal without the
+  `?` was accepted.
+  Before, `z = z + if c { p(x: 1)? } else { 3 };` with a `z` of type `u8`, and
+  the same with an `if` in the arm of an `if`, were `E1025` (GitHub issue #350).
 - [REQ-TYPE-0064] An unsuffixed floating literal that is the value of an arm
   of an `if` or a `case` that a place receives is settled by that place, like
   an integer literal (REQ-TYPE-0056): it takes the floating type `f32` or
