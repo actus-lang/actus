@@ -90,6 +90,9 @@ Integer arithmetic never wraps silently (ADR-0115):
 Unary `-` also applies to `f32` and `f64`. A negative float literal such as
 `-1.5f64` or `-0.0f64` is one constant, and `-x` on a float binding is IEEE 754
 negation: it flips the sign and never traps. `-%` requires an integer operand.
+The operand of `-` is a number: an integer, a float, or a value of a type
+parameter with the bound `Numeric`. Any other operand, such as a `Bool`, a
+variant of an enum, a buffer or a struct, is `E1025` (ADR-0119, REQ-TYPE-0075).
 
 Wrapping and saturating operators require integer operands. A trapping
 operation whose operands are integer literals and whose result does not fit

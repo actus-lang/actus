@@ -186,3 +186,26 @@ program writes the conversion: `Holder { n: (s + s) as Int, }`.
 Newly rejected: in an `Int` field, a computed value and a suffixed literal of
 another integer type; in an element of an integer type, a cast of a literal and
 a suffixed literal that name another integer type.
+
+## 2026-12-24: the operand of `-` is a number
+
+`-` was accepted over a value of any type (GitHub issue #250). `-on` with `on: Bool`
+stopped at run time as an integer overflow, `-color` gave a variant back, and
+`-data` with a `Buffer` subtracted the address of its bytes from zero or did not
+build. The other operators over one value always named what they take.
+
+`-` is an action over a number and gives a number of the same type. A number is
+a value and takes part without a role (ADR-0126). A `Bool` and a variant of an
+enum are values and no numbers. A buffer, a struct and a value of a type
+parameter without a bound are participants: they have an owner and a state, an
+action over them names a role, and `-data` names none, so nothing would say what
+becomes of `data`.
+
+[REQ-TYPE-0075] The operand of the unary operator `-` is an integer, a float or a
+value of a type parameter with the bound `Numeric`, and the result has the type
+of the operand. Any other operand is `E1025` at the operand, with the expected type
+`numeric`.
+
+Newly rejected: `-` over a `Bool`, a `String`, a `Buffer`, a struct, an enum, a
+view of one of them, and a value of a type parameter without the bound
+`Numeric`.

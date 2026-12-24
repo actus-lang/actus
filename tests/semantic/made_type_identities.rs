@@ -79,18 +79,19 @@ fn the_copy_of_a_number_of_a_type_parameter_is_a_value_of_the_parameter() {
     assert!(every_given_type_names_declarations(&model));
 }
 
-/// An operator over a participant is reported as what it is: the operator does not apply, or
-/// its value is not an owner to hand over. The call is not said to lack a type argument.
+/// An operator over a participant is reported as what it is: the operator does not apply. The
+/// call is not said to lack a type argument.
 ///
-/// REQ-CG-0049, REQ-TYPE-0047
+/// REQ-CG-0049, REQ-TYPE-0047, REQ-TYPE-0075
 #[test]
 fn an_operator_over_a_participant_in_a_generic_call_is_reported_at_the_operator() {
     let bound = "erg p = make(n: 1); erg q = make(n: 2);";
     let addition = "E1025 type mismatch for `operands` in `addition operator`: expected `integer`";
+    let negation = "E1025 type mismatch for `operand` in `negation operator`: expected `numeric`";
     let rejected = [
         (POINT, bound, "id(x: dat p + q)", format!("{addition}, found `P`")),
         (POINT, bound, "id(x: (p + q))", format!("{addition}, found `P`")),
-        (POINT, bound, "id(x: -p)", "E1010 invalid dat argument `operator expression`".to_owned()),
+        (POINT, bound, "id(x: -p)", format!("{negation}, found `P`")),
         (
             "",
             "erg p = Array[Int, 2](); erg q = Array[Int, 2]();",
@@ -199,20 +200,20 @@ fn a_binding_of_a_value_that_an_operator_computes_is_a_value_of_the_parameter() 
 
 /// The fault of an operator over a participant is reported where the operator stands, whatever
 /// the type of the participant is written with: a declared type, a declared type with type
-/// arguments, or a type of the language. An addition points at its first operand, whose type
-/// it names, and a negation at the whole operator expression, which is no owner to hand over.
+/// arguments, or a type of the language. An addition points at its first operand and a negation
+/// at its operand, and each names the type of what it points at.
 /// With type arguments the fault was `E1023`, an unknown type, at the call that takes the
 /// operator's value.
 ///
-/// REQ-CG-0049, REQ-TYPE-0047
+/// REQ-CG-0049, REQ-TYPE-0047, REQ-TYPE-0075
 #[test]
 fn an_operator_over_a_participant_is_reported_where_the_operator_stands() {
     let holder = "struct H[T] { item: T, } ";
     let addition = "E1025 type mismatch for `operands` in `addition operator`: expected `integer`";
-    let handed = "E1010 invalid dat argument `operator expression`".to_owned();
+    let negation = "E1025 type mismatch for `operand` in `negation operator`: expected `numeric`";
     let rejected = [
         (POINT, "erg p = make(n: 1); erg q = make(n: 2);", "id(x: dat p + q)", "p", "`P`"),
-        (POINT, "erg p = make(n: 1);", "id(x: -p)", "-p", ""),
+        (POINT, "erg p = make(n: 1);", "id(x: -p)", "p", "`P`"),
         (
             holder,
             "erg p = H[Int] { item: 1, }; erg q = H[Int] { item: 1, };",
@@ -220,7 +221,7 @@ fn an_operator_over_a_participant_is_reported_where_the_operator_stands() {
             "p",
             "`H[Int]`",
         ),
-        (holder, "erg p = H[Int] { item: 1, };", "id(x: -p)", "-p", ""),
+        (holder, "erg p = H[Int] { item: 1, };", "id(x: -p)", "p", "`H[Int]`"),
         (
             "",
             "erg p = Array[Int, 2](); erg q = Array[Int, 2]();",
@@ -228,7 +229,7 @@ fn an_operator_over_a_participant_is_reported_where_the_operator_stands() {
             "p",
             "`Array[Int,2]`",
         ),
-        ("", "erg p = Array[Int, 2]();", "id(x: -p)", "-p", ""),
+        ("", "erg p = Array[Int, 2]();", "id(x: -p)", "p", "`Array[Int,2]`"),
         (
             "",
             "erg p = Option[Int].Some(1); erg q = Option[Int].None;",
@@ -236,16 +237,14 @@ fn an_operator_over_a_participant_is_reported_where_the_operator_stands() {
             "p",
             "`Option[Int]`",
         ),
-        ("", "erg p = Option[Int].Some(1);", "id(x: -p)", "-p", ""),
+        ("", "erg p = Option[Int].Some(1);", "id(x: -p)", "p", "`Option[Int]`"),
     ];
     for (declared, bound, call, place, found) in rejected {
         let source = format!(
             "{declared}{IDENTITY}verb main() -> Int {{ {bound} erg r = {call}; return 0; }}"
         );
-        let fault = match found {
-            "" => handed.clone(),
-            found => format!("{addition}, found {found}"),
-        };
+        let operation = if call == "id(x: -p)" { negation } else { addition };
+        let fault = format!("{operation}, found {found}");
         assert_eq!(fault_and_place(&source), Some((fault, place.to_owned())), "{bound} {call}");
     }
 }
