@@ -457,6 +457,7 @@ pub enum SemanticErrorKind {
     },
     /// REQ-OWN-0011 (`E1062`): a guard that does more than observe a participant held outside it.
     Guard(super::GuardFault),
+    GuardNeverAnswers(super::SilentGuard),
     GuardTypeMismatch {
         found: String,
     },

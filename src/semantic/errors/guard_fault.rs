@@ -1,5 +1,5 @@
-//! Guard faults: a `case` guard that does more than observe a participant held outside it
-//! (ADR-0016, REQ-OWN-0011).
+//! Guard faults: a `case` guard that does more than observe a participant held outside it, or that
+//! never answers (ADR-0016, REQ-OWN-0011, REQ-OWN-0126).
 
 /// REQ-OWN-0011 (`E1062`): what a guard does to the participant `name`, which was held before
 /// the guard began.
@@ -9,6 +9,13 @@ pub struct GuardFault {
     pub action: GuardAction,
     /// The participant, as the program writes it.
     pub name: String,
+}
+
+/// REQ-OWN-0126 (`E1062`): a guard with a part that leaves on every path, so that it never answers.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SilentGuard {
+    /// The part, an `if` or a `case`.
+    pub construct: &'static str,
 }
 
 /// What a guard does to a participant held outside it instead of observing it.

@@ -66,7 +66,7 @@ pub use errors::{
     DuplicatePerformance, EndlessInstances, EscapingFieldView, FreshViewOwner, GuardAction,
     GuardFault, HeldBranchMismatch, IntrinsicDeclarationError, LocalArenaEscape, OversizedValue,
     PackLayoutError, RealtimeError, ReturnFault, RoleMethodError, ScalarViewTypeError,
-    SemanticError, SemanticErrorKind, UnhandledCarrier, UnhandledValue, UnusedBinding,
+    SemanticError, SemanticErrorKind, SilentGuard, UnhandledCarrier, UnhandledValue, UnusedBinding,
     ValueFieldMove, VoidPlaceFault, ZeroedElementsError, ZeroedPart,
 };
 pub use expression_types::{

@@ -419,3 +419,54 @@ fn a_guard_may_end_and_change_what_it_made_itself() {
         observes(&block(statements, value));
     }
 }
+
+/// What a verb `f` with the guard `guard` is rejected for: the message and the text at the error.
+fn silence_of(guard: &str) -> (String, String) {
+    let source = answering(guard);
+    let error = analysis(&source).err().unwrap_or_else(|| panic!("accepted: {source}"));
+    let shown = actus::diagnostics::semantic_diagnostic(&error);
+    assert_eq!(shown.code(), "E1062", "{source}: {error:?}");
+    (shown.message().to_owned(), source[error.span.start..error.span.end].to_owned())
+}
+
+fn answering(guard: &str) -> String {
+    format!(
+        "struct P {{ value: Bool, }} verb f(erg b: Bool, erg n: Int) -> Bool {{ \
+         return case n {{ 3 if {guard} => true, _ => false, }}; }} verb main() {{}}"
+    )
+}
+
+/// GitHub issue #331.
+/// REQ-OWN-0126
+#[test]
+fn a_guard_that_leaves_on_every_path_never_answers() {
+    let choice = "if b { return true; } else { return false; }";
+    let nested = format!("if b {{ {choice} }} else {{ return false; }}");
+    let arms = "case b { true => { return true; }, false => { return false; }, }";
+    let said = |construct: &str| {
+        format!(
+            "this guard leaves on every path of this `{construct}` and never answers with a `Bool`"
+        )
+    };
+    for (guard, construct, part) in [
+        (format!("copy(value: abs ({choice}))"), "if", choice),
+        (format!("copy(value: abs ({nested}))"), "if", nested.as_str()),
+        (format!("copy(value: abs ({arms}))"), "case", arms),
+        (format!("P {{ value: {choice}, }}.value"), "if", choice),
+    ] {
+        assert_eq!(silence_of(&guard), (said(construct), part.to_owned()), "{guard}");
+    }
+}
+
+/// GitHub issue #331: a guard answers on the paths that do not leave.
+/// REQ-OWN-0126
+#[test]
+fn a_guard_that_leaves_on_some_paths_answers_on_the_others() {
+    for guard in [
+        "P { value: if b { return false; } else { true }, }.value",
+        "P { value: if b { true } else { false }, }.value",
+        "b && P { value: case n { 3 => true, _ => { return false; }, }, }.value",
+    ] {
+        analysis(&answering(guard)).unwrap_or_else(|error| panic!("{guard}: {error:?}"));
+    }
+}

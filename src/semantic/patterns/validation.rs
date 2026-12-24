@@ -6,7 +6,7 @@ use crate::lexer::SourceSpan;
 use super::super::analyzer::Analyzer;
 use super::super::analyzer::cast_literal_fits;
 use super::super::enums::payload_slots;
-use super::super::errors::{SemanticError, SemanticErrorKind};
+use super::super::errors::{SemanticError, SemanticErrorKind, SilentGuard};
 use super::super::history::{OwnershipCause, OwnershipEventKind, Transition, end_of};
 use super::diagnostics::{
     declared_payload_shape, duplicate_pattern, is_wildcard, non_exhaustive, pattern_name,
@@ -64,6 +64,17 @@ fn validate_bool_coverage(branches: &[CaseBranch], span: SourceSpan) -> Result<(
     if missing.is_empty() { Ok(()) } else { Err(non_exhaustive("Bool", missing, span)) }
 }
 
+/// REQ-OWN-0126: a guard answers with a `Bool`. One with a part that leaves the verb or the loop
+/// on every path gives no answer.
+fn reject_silent_guard(guard: &Expr) -> Result<(), SemanticError> {
+    let Some(part) = guard.leaving_part() else { return Ok(()) };
+    let construct = if matches!(part, Expr::If { .. }) { "if" } else { "case" };
+    Err(SemanticError {
+        kind: SemanticErrorKind::GuardNeverAnswers(SilentGuard { construct }),
+        span: crate::semantic::analyzer::expression_span(part),
+    })
+}
+
 impl Analyzer {
     /// REQ-TYPE-0001: the guard must have type `Bool`. REQ-OWN-0012: the binding states are
     /// restored after the guard, whatever its result.
@@ -87,6 +98,7 @@ impl Analyzer {
         let judged = self.visit_consumed_expression(guard);
         self.end_guard_watch(outer)?;
         judged?;
+        reject_silent_guard(guard)?;
         let found = self.expression_type_name(guard).unwrap_or_else(|| "unknown".to_owned());
         self.restore_binding_states(&state, &guard_end);
         if found != "Bool" {

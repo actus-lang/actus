@@ -50,7 +50,16 @@ impl Expr {
     /// Whether evaluating the expression leaves the verb or the loop on every
     /// path: one of its parts is a conditional whose every arm leaves.
     pub fn always_leaves(&self) -> bool {
-        self.arms_always_leave() || self.evaluated_parts().into_iter().any(Self::always_leaves)
+        self.leaving_part().is_some()
+    }
+
+    /// The part at which evaluating the expression leaves the verb or the loop on every path:
+    /// the conditional whose every arm leaves.
+    pub fn leaving_part(&self) -> Option<&Expr> {
+        if self.arms_always_leave() {
+            return Some(self);
+        }
+        self.evaluated_parts().into_iter().find_map(Self::leaving_part)
     }
 
     /// Whether the expression is a conditional that leaves the verb or the

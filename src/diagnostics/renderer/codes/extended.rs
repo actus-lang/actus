@@ -201,6 +201,10 @@ fn guard_semantic_message(kind: &SemanticErrorKind) -> Option<String> {
              `case` or in the arm",
             fault.action.applied_to(&fault.name)
         ),
+        SemanticErrorKind::GuardNeverAnswers(guard) => format!(
+            "this guard leaves on every path of this `{}` and never answers with a `Bool`",
+            guard.construct
+        ),
         SemanticErrorKind::GuardTypeMismatch { found } => {
             format!("case guard must return `Bool`, found `{found}`")
         }

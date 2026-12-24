@@ -146,6 +146,11 @@ as an operand of its operators stay rejected there whatever they do: a call of
 a verb with a parameter that is not `abs`, a struct literal, a constructor
 with a payload, an index, an `if` and a `case`.
 
+[REQ-OWN-0126] A guard answers with a `Bool`. A guard with a part that leaves
+the verb or the loop on every path gives no answer and is `E1062` at that part.
+A guard whose conditional leaves in one arm and yields in another answers on
+the path that yields.
+
 [REQ-OWN-0012] Guard evaluation is isolated from branch body state; a failed
 guard rolls back its temporary access and continues with the next pattern
 without consuming a resource.
@@ -392,6 +397,19 @@ payload or a block of a conditional value, the intrinsics `append` and `place`
 included. Before, such a guard was accepted and changed the participant, or,
 when the loan stood in a conditional value that is a `dat` or an `abs`
 argument, it was rejected with `E1010` or `E1016`. No other program changes.
+
+### A guard that never answers
+
+A guard is the question whether the arm applies. `3 if copy(value: abs (if b {
+return true; } else { return false; })) => ...` never asks it: the verb has
+ended before an arm is chosen, on every path. The bare `if` was rejected as a
+guard already (REQ-VIEW-0008); the same `if` below a copy or in the object of a
+field read was accepted and could not be built, because there is no value to
+test. The participants of the `case` are left as the `return` leaves them, and
+no arm behind the guard can be reached. This is now `E1062` at the conditional
+that leaves (REQ-OWN-0126). A guard that leaves on some paths only, such as
+`(P { value: if b { return false; } else { true }, }).value`, answers on the
+others and stays accepted.
 
 ## Consequences
 

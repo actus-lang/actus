@@ -39,7 +39,7 @@ pub use duplicate_performance::DuplicatePerformance;
 pub use endless_instances::EndlessInstances;
 pub use escaping_field_view::{EscapingFieldView, TEMPORARY_ORIGIN};
 pub use fresh_view_owner::FreshViewOwner;
-pub use guard_fault::{GuardAction, GuardFault};
+pub use guard_fault::{GuardAction, GuardFault, SilentGuard};
 pub use intrinsic_declaration::IntrinsicDeclarationError;
 pub use kinds::SemanticErrorKind;
 pub use local_arena::LocalArenaEscape;
