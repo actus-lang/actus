@@ -97,7 +97,8 @@ variant of an enum, a buffer or a struct, is `E1025` (ADR-0119, REQ-TYPE-0075).
 Wrapping and saturating operators require integer operands. A trapping
 operation whose operands are integer literals and whose result does not fit
 its type is rejected with `E1138` before code generation; for `/` that is the
-minimum signed value divided by `-1`. At run time the same division traps
+minimum signed value divided by `-1`, and a sign before another sign, as in
+`-(-128i8)`, is such an operation too. At run time the same division traps
 with `integer overflow`, while `MIN % -1` is `0` and never traps, on every
 backend and profile.
 

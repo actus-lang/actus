@@ -24,6 +24,7 @@ pub(crate) use expressions::{
     rules::{cast_literal_fits, is_integer_type_name, parse_integer_magnitude},
 };
 pub(in crate::semantic) use loops::{Ended, WaitingCheck};
+pub(in crate::semantic) use operator_validation::constant_sign_error;
 pub(crate) use state::{Analyzer, BranchTail, ScopeFrame};
 pub(crate) use validation::{
     canonical_type_name, expression_span, try_type_mismatch, type_contains_float,

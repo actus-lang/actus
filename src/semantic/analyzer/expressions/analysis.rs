@@ -5,10 +5,9 @@ use super::super::errors::{SemanticError, SemanticErrorKind};
 use super::super::operator_validation::operand_type_error;
 use super::Analyzer;
 use super::rules::{
-    cast_literal_fits, cast_operand_literal, equality_types_match, expected_unary_type,
-    integer_literal, is_cast_integer_type, is_integer_primitive, is_integer_type_name,
-    is_unsigned_integer_type_name, parse_integer_magnitude, relational_types_match,
-    type_names_match, unary_operator_name,
+    equality_types_match, expected_unary_type, integer_literal, is_integer_primitive,
+    is_integer_type_name, is_unsigned_integer_type_name, parse_integer_magnitude,
+    relational_types_match, type_names_match, unary_operator_name,
 };
 use super::{canonical_type_name, expression_span, try_type_mismatch};
 use crate::semantic::calls::shapes::integer_literal_takes_type;
@@ -129,7 +128,7 @@ impl Analyzer {
     ) -> Result<(), SemanticError> {
         self.visit_unary_operand(operator, operand)?;
         self.validate_unary_operator(operator, operand)?;
-        self.validate_typed_integer_expression(unary)
+        self.validate_unary_numbers(unary)
     }
 
     fn visit_bool_literal(&mut self, value: bool, span: SourceSpan) -> Result<(), SemanticError> {
@@ -450,39 +449,6 @@ impl Analyzer {
         };
         if !self.try_is_compatible(expression) {
             return Err(try_type_mismatch(span, expected, &canonical_type_name(&operand)));
-        }
-        Ok(())
-    }
-
-    /// A cast is between integer types, and a written literal fits the target.
-    /// REQ-CG-0066: the operand that an instance is made of is judged where the cast is reached.
-    fn validate_primitive_cast(
-        &self,
-        expression: &Expr,
-        target: &TypeName,
-        span: SourceSpan,
-    ) -> Result<(), SemanticError> {
-        let source = self.expression_type_name(expression).unwrap_or_else(|| "unknown".to_owned());
-        if !is_cast_integer_type(&source) || !is_cast_integer_type(&target.name) {
-            return Err(SemanticError {
-                kind: SemanticErrorKind::InvalidPrimitiveCast {
-                    source,
-                    target: target.name.clone(),
-                },
-                span,
-            });
-        }
-        if !self.accepted
-            && let Some((literal, negative)) = cast_operand_literal(expression)
-            && !cast_literal_fits(&literal, negative, &target.name)
-        {
-            return Err(SemanticError {
-                kind: SemanticErrorKind::PrimitiveCastOutOfRange {
-                    target: target.name.clone(),
-                    literal: if negative { format!("-{literal}") } else { literal },
-                },
-                span: expression_span(expression),
-            });
         }
         Ok(())
     }

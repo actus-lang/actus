@@ -188,6 +188,49 @@ fn a_sign_before_a_constant_is_a_subtraction_from_zero() {
     }
 }
 
+/// A sign that is not the first one of a number is an action, and the check reports the result that
+/// the type does not hold, wherever the numbers are written and whatever gives them their type.
+///
+/// GitHub issue #353: the check accepted each of these. The program stopped with an overflow, and
+/// `-(-300) as i8` was 44.
+/// REQ-CG-0077
+#[test]
+fn a_sign_whose_result_the_type_does_not_hold_is_rejected() {
+    for statement in [
+        "erg z = -(-128i8);",
+        "erg z: i8 = -(-128);",
+        "erg z = -(-(-128i8));",
+        "erg z = -(-2147483648);",
+        "erg z = -(-127i8 - 1i8);",
+        "erg z = -(LIMIT - 1i8);",
+        "erg z = -(-64i8 * 2i8);",
+        "erg z = -(1u8 + 0u8);",
+        "erg z = 1i8 + -(-128);",
+        "erg z = -(-128) as i8;",
+        "erg z = -(-300) as i8;",
+        "erg z = -(-200) as u8;",
+    ] {
+        let found = verdicts(("i8", "-127"), &format!("{statement} return held;"));
+        let expected = Some("E1138".to_owned());
+        assert_eq!(found, [expected.clone(), expected], "{statement}");
+    }
+    let source = "
+const LOW: i8 = -127;
+verb main() -> Int {
+    erg a: i8 = -(-127);
+    println(int: a as Int);
+    println(int: -(-(-128i8 + 1i8)) as Int);
+    println(int: -(LOW + 7i8) as Int);
+    println(int: -(1u8 - 1u8) as Int);
+    erg wide: i64 = -(-2147483648);
+    println(int: wide);
+    println(int: -(-2147483648) as i64);
+    return 0;
+}
+";
+    assert_prints("signs-that-fit", source, "127 -127 120 0 2147483648 2147483648");
+}
+
 /// An action of the language that asks for the type of the value it is given takes a constant as it
 /// takes an owner of that type: the length of a `Buffer`, what `println` writes and the bounds of a
 /// view.

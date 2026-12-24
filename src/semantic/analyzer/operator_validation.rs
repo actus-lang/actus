@@ -3,7 +3,10 @@ use crate::ast::{BinaryOp, Expr, PrimitiveType, TypeName, UnaryOp, primitive_typ
 use crate::lexer::SourceSpan;
 
 use super::super::errors::{ConstantError, SemanticError, SemanticErrorKind};
-use super::expressions::rules::{binary_operator_name, is_integer_type_name};
+use super::expressions::rules::{
+    binary_operator_name, cast_literal_fits, cast_operand_literal, is_cast_integer_type,
+    is_integer_type_name,
+};
 use super::{Analyzer, expression_span};
 
 /// The `E1025` error for operands an operator cannot take. When the left operand is of a type the
@@ -132,6 +135,42 @@ impl Analyzer {
         }
         Ok(())
     }
+
+    /// A cast is between integer types, and a written literal fits the target.
+    /// REQ-CG-0066: the operand that an instance is made of is judged where the cast is reached.
+    pub(super) fn validate_primitive_cast(
+        &self,
+        expression: &Expr,
+        target: &TypeName,
+        span: SourceSpan,
+    ) -> Result<(), SemanticError> {
+        let source = self.expression_type_name(expression).unwrap_or_else(|| "unknown".to_owned());
+        if !is_cast_integer_type(&source) || !is_cast_integer_type(&target.name) {
+            return Err(SemanticError {
+                kind: SemanticErrorKind::InvalidPrimitiveCast {
+                    source,
+                    target: target.name.clone(),
+                },
+                span,
+            });
+        }
+        if !self.accepted
+            && let Some((literal, negative)) = cast_operand_literal(expression)
+            && !cast_literal_fits(&literal, negative, &target.name)
+        {
+            return Err(SemanticError {
+                kind: SemanticErrorKind::PrimitiveCastOutOfRange {
+                    target: target.name.clone(),
+                    literal: if negative { format!("-{literal}") } else { literal },
+                },
+                span: expression_span(expression),
+            });
+        }
+        // A number without a suffix has the type of the cast, and so has every sign before it.
+        let sign_fault = (!self.accepted && expression.is_plain_integer_literal())
+            .then(|| constant_sign_error(expression, &target.name));
+        sign_fault.flatten().map_or(Ok(()), Err)
+    }
 }
 
 fn is_unsuffixed_integer_literal(expression: &Expr) -> bool {
@@ -163,13 +202,42 @@ fn constant_overflow_error(
         return None;
     }
     let value = literal_operation_value(operator, left, right)?;
-    let (minimum, maximum) = integer_range(left_type)?;
+    let span = SourceSpan::new(expression_span(left).start, expression_span(right).end);
+    overflow_error(value, operator, left_type, span)
+}
+
+/// The fault of a sign in `expression`, a value of the integer type `type_name`: `-x` is judged as
+/// `0 - x` is. The innermost fault is the one reported.
+/// REQ-CG-0077
+pub(in crate::semantic) fn constant_sign_error(
+    expression: &Expr,
+    type_name: &str,
+) -> Option<SemanticError> {
+    let (operand, span) = match expression {
+        Expr::Grouping { expression, .. } => return constant_sign_error(expression, type_name),
+        Expr::Unary { operator: UnaryOp::Negate, expression, span, .. } => (expression, *span),
+        _ => return None,
+    };
+    constant_sign_error(operand, type_name).or_else(|| {
+        let value = literal_arithmetic_value(operand)?.checked_neg()?;
+        overflow_error(value, BinaryOp::Subtract, type_name, span)
+    })
+}
+
+/// The fault of an operation whose result `value` does not fit the integer type `type_name`.
+fn overflow_error(
+    value: i128,
+    operator: BinaryOp,
+    type_name: &str,
+    span: SourceSpan,
+) -> Option<SemanticError> {
+    let (minimum, maximum) = integer_range(type_name)?;
     (value < minimum || value > maximum).then(|| SemanticError {
         kind: SemanticErrorKind::Constant(ConstantError::ArithmeticOverflow {
             operator: operator.symbol().to_owned(),
-            ty: left_type.to_owned(),
+            ty: type_name.to_owned(),
         }),
-        span: SourceSpan::new(expression_span(left).start, expression_span(right).end),
+        span,
     })
 }
 

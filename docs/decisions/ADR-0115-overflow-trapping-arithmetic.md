@@ -61,8 +61,22 @@ A trapping `+`, `-`, `*` or `/` whose operands are integer literals, possibly
 nested and negated, and whose result does not fit its type is rejected
 before code generation with the new diagnostic `E1138`:
 `erg x: u8 = 200u8 + 100u8;` does not build. Wrapping and saturating
-operators never report it. An operation on a named constant traps at run
-time like any other operation.
+operators never report it. An operation on a named constant is judged with the
+number that the constant has (REQ-CG-0062 in ADR-0148).
+
+- [REQ-CG-0077] A sign is an action on the value that it stands before, and
+  `-x` is judged as `0 - x` is: a result that the type of the operation does not
+  hold is `E1138` when every number of `x` is known. The first sign before a
+  number is a part of the number, so `-128i8` is a value, and the second one in
+  `-(-128i8)` is an action whose result, 128, no `i8` holds. The type is the one
+  that the value of `x` has; a number without a suffix takes it from its place,
+  as in `erg z: i8 = -(-128);`, or from the cast that it stands under, as in
+  `-(-128) as i8` (GitHub issue #353). Before, the check accepted these, and the
+  program stopped with an overflow; `-(-300) as i8` was even 44.
+
+The numbers are known when `x` is made of integer literals and constants with
+`+`, `-`, `*`, `/`, signs and parentheses, for both forms. An operation on
+another value, and one whose number does not fit an `i128`, traps at run time.
 
 ### Lowering
 

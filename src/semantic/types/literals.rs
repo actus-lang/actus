@@ -1,6 +1,6 @@
 use crate::ast::{Expr, PrimitiveType, TypeName, primitive_type};
 
-use super::super::analyzer::{Analyzer, is_integer_type_name};
+use super::super::analyzer::{Analyzer, constant_sign_error, is_integer_type_name};
 use super::super::errors::{SemanticError, SemanticErrorKind};
 
 impl Analyzer {
@@ -44,10 +44,16 @@ impl Analyzer {
         self.validate_expected_literal(literal, &expected)
     }
 
-    pub(crate) fn validate_typed_integer_expression(
-        &self,
-        expression: &Expr,
-    ) -> Result<(), SemanticError> {
+    /// Judges the unary expression `expression` by the numbers that it is made of. A literal with
+    /// a suffix fits the type of the suffix, and one without is judged by the place that gives it
+    /// a type. The sign before any other value is an action on it, and its result has to fit the
+    /// type of the value (REQ-CG-0077).
+    pub(crate) fn validate_unary_numbers(&self, expression: &Expr) -> Result<(), SemanticError> {
+        if expression.integer_literal().is_none() {
+            let type_name = self.expression_type_name(expression).filter(|_| !self.accepted);
+            let fault = type_name.and_then(|name| constant_sign_error(expression, &name));
+            return fault.map_or(Ok(()), Err);
+        }
         let Some(suffix) = expression.integer_literal_suffix() else { return Ok(()) };
         let span = crate::semantic::analyzer::expression_span(expression);
         let expected = TypeName::builtin(suffix, Vec::new(), None, span);
@@ -153,7 +159,8 @@ fn literal_range(expected: &TypeName) -> Option<(bool, u8)> {
 }
 
 /// Whether the integer literal `expression` fits the integer type `expected`; any other
-/// expression and any other type are accepted.
+/// expression and any other type are accepted. One sign is a part of the literal, and each sign
+/// before that one is an action that has a result in the type (REQ-CG-0077).
 fn literal_fits(expression: &Expr, expected: &TypeName) -> Result<(), SemanticError> {
     let Some((signed, width)) = literal_range(expected) else { return Ok(()) };
     let Some((literal, negative)) = integer_literal(expression) else { return Ok(()) };
@@ -170,7 +177,10 @@ fn literal_fits(expression: &Expr, expected: &TypeName) -> Result<(), SemanticEr
     } else {
         !negative && magnitude <= unsigned_maximum(width)
     };
-    if valid { Ok(()) } else { Err(out_of_range()) }
+    if !valid {
+        return Err(out_of_range());
+    }
+    constant_sign_error(expression, &expected.name).map_or(Ok(()), Err)
 }
 
 fn integer_literal(expression: &Expr) -> Option<(String, bool)> {
