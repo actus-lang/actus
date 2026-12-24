@@ -281,3 +281,42 @@ fn a_try_in_a_statement_of_an_arm_leaves_the_verb() {
         assert_run(&format!("arm-try-{label}"), body, expected);
     }
 }
+
+/// A returned `case` with an arm that ends with a `loop` or a block: the value of every other arm
+/// was lost, and the program stopped where the verb had returned.
+const JOINED: &str = r#"
+verb number(erg c: Int) -> Int {
+    return case c {
+        0 => { loop { return 7; } },
+        1 => { { return 5; } },
+        2 => if c == 1 { 8 } else { 9 },
+        3 => { erg n = node(id: 30); look(n: abs n, k: 1); },
+        _ => 2,
+    };
+}
+verb whole(erg c: Int, dat p: Node) -> Node {
+    return case c {
+        0 => { loop { return p; } },
+        1 => { erg made = node(id: 11); made; },
+        2 => case c { 2 => { erg inner = node(id: 12); loop { return inner; } }, _ => node(id: 13), },
+        _ => { erg other = node(id: 14); node(id: 15 + look(n: abs other, k: 0)); },
+    };
+}
+verb main() -> Int {
+    println(int: number(c: 0) * 1000 + number(c: 1) * 100 + number(c: 2) * 10 + number(c: 4));
+    println(int: number(c: 3));
+    for erg i in 0 .. 4 {
+        erg p = node(id: 1);
+        erg q = whole(c: i, p: dat p);
+        println(int: q.id);
+    }
+    return 0;
+}
+"#;
+
+/// REQ-CG-0063, REQ-CLEAN-0022
+#[test]
+fn an_arm_that_ends_with_a_loop_leaves_the_values_of_the_other_arms() {
+    let expected = "7592 -30 31 1 -1 -1 11 -11 -1 12 -12 -14 -1 29 -29";
+    assert_prints("joined-returns", &format!("{VERBS}{JOINED}"), expected);
+}

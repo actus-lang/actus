@@ -430,3 +430,18 @@ part that uses the owner.
 
 Newly accepted are all of them but the third; newly rejected are
 chains whose paths leave an owner in two states.
+
+## 2026-12-24: a returned `case` with an arm that ends with a `loop` or a block
+
+[REQ-CG-0063] In a returned `case` the arm that is taken hands its value to the
+caller, whatever the other arms end with. `return` takes one participant, the
+value of the arm that is taken, and an arm that leaves by itself hands nothing
+over and takes no part in what the other arms do (REQ-CG-0009). `return case c {
+0 => { loop { return 7; } }, _ => 2, };` passed `check`, and the program
+stopped with "a path that leaves goes on" for every `c` but 0: an arm that ends
+with a `loop` or with a block of its own made code generation lower the whole
+`case` as a statement, whose arms go on after it, so the value of the arm that
+was taken was lost. The same `case` received by an owner, and an `if`, were
+right. Every arm of a returned `case` that hands a value over is now lowered
+with a `return` of its own, as in a `case` without such an arm. No verdict
+changes.

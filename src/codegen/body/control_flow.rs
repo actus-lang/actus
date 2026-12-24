@@ -7,15 +7,15 @@ use crate::ast::{Block, Expr, Stmt};
 use crate::lexer::SourceSpan;
 
 impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
+    /// A returned `case`: each arm that hands a value over returns it by itself, whatever the other
+    /// arms end with.
+    /// REQ-CG-0063
     pub(super) fn lower_case_return_statement(
         &mut self,
         open: &mut OpenBlock,
         expression: &Expr,
         span: SourceSpan,
     ) -> Result<(), BackendContractError> {
-        if case_requires_continuation(expression) {
-            return self.lower_case_expression_statement(open, expression, span);
-        }
         let instructions = std::mem::take(open.instructions());
         let block = self.lower_case_return(open.current.id, expression, span, instructions)?;
         *open.instructions() = block.instructions;
@@ -113,21 +113,4 @@ impl<P: super::BackendExpressionProvider> BodyLowering<'_, P> {
         self.go_on_in(open, continuation, Vec::new(), Vec::new());
         Ok(())
     }
-}
-
-fn case_requires_continuation(expression: &Expr) -> bool {
-    let Expr::Case { branches, .. } = expression else { return false };
-    branches.iter().any(|branch| {
-        let crate::ast::CaseBody::Block(block) = &branch.body else { return false };
-        !block.statements.last().is_some_and(|statement| {
-            matches!(
-                statement,
-                Stmt::Expression { .. }
-                    | Stmt::If { .. }
-                    | Stmt::Return { .. }
-                    | Stmt::Break { .. }
-                    | Stmt::Continue { .. }
-            )
-        })
-    })
 }
