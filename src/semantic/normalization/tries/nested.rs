@@ -38,10 +38,10 @@ use crate::semantic::normalization::evaluation_steps::{PartUse, Steps};
 /// run before it to `steps`. A conditional that is the whole value of the
 /// statement keeps its arms when the statement lowers them as blocks: the
 /// value of an `erg` binding or, behind its `ref`, of an `abs` binding (bug
-/// #216), of a `return` or an expression statement, and a `case` assigned to a
-/// place. The condition of an `if` (with an `else if` that holds a `?` turned
-/// into an `else` block first), the bounds of a `for`, its collection and the
-/// value of a compound assignment are evaluated before anything else of the
+/// #216), of a `return` or an expression statement, and the value that a place
+/// receives by an assignment, compound or not. The condition of an `if` (with an
+/// `else if` that holds a `?` turned into an `else` block first), the bounds of
+/// a `for` and its collection are evaluated before anything else of the
 /// statement, so every `?` in them is bound.
 /// REQ-CLEAN-0042, REQ-CLEAN-0044: settles the operands evaluated before a nested `?`, in
 /// evaluation order.
@@ -64,12 +64,11 @@ pub(in crate::semantic::normalization) fn hoist_statement(
         }
         Stmt::Assignment { target, value, .. } => {
             hoist_indexes(target, contains_any_try(value), steps);
-            let keep = matches!(value, Expr::Case { .. });
-            hoist(value, keep, steps)
+            hoist(value, true, steps)
         }
         Stmt::CompoundAssignment { target, value, .. } => {
             hoist_indexes(target, contains_any_try(value), steps);
-            hoist_all(vec![value], steps)
+            hoist_received(value, steps)
         }
         Stmt::If { condition, else_branch, .. } => {
             super::conditional::split_else_if(else_branch, &mut steps.context.node_ids);
@@ -85,7 +84,8 @@ pub(in crate::semantic::normalization) fn hoist_statement(
 /// of `value` runs before the statement and changes what `target` is a part
 /// of, or `target` is read through an index, which stops the program outside
 /// the element, the statement is written `target = target op value`, whose parts are
-/// evaluated in that order.
+/// evaluated in that order. An arm of the conditional that is the whole value runs in the
+/// statement, whose lowering keeps the same order.
 ///
 /// REQ-CG-0048: the statement, its target and its value keep their identities. The read of the
 /// target is written a second time, so it is a copy with new identities, and the operation is a
@@ -93,7 +93,13 @@ pub(in crate::semantic::normalization) fn hoist_statement(
 /// REQ-CG-0038
 fn separate_compound_assignment(statement: &mut Stmt, steps: &mut Steps<'_, '_>) {
     let Stmt::CompoundAssignment { target, operator, value, span, id } = statement else { return };
-    if !contains_try(value) && !steps.holds_owners(value)
+    let runs_first = match value {
+        Expr::If { .. } | Expr::Case { .. } => {
+            value.evaluated_parts().into_iter().any(contains_try)
+        }
+        _ => contains_try(value),
+    };
+    if !runs_first && !steps.holds_owners(value)
         || !value.changed_bindings().contains(target.root()) && target.indexes().is_empty()
     {
         return;
@@ -109,6 +115,17 @@ fn separate_compound_assignment(statement: &mut Stmt, steps: &mut Steps<'_, '_>)
         id: steps.context.node_id(),
     };
     *statement = Stmt::Assignment { target: target.clone(), value, span: *span, id: *id };
+}
+
+/// Rewrites every `?` of `value`, which the place of a compound assignment receives: a conditional
+/// stays where the program wrote it, so that the place gives a literal in an arm its type, and any
+/// other value is settled before the statement.
+/// REQ-CLEAN-0047, REQ-TYPE-0056
+fn hoist_received(value: &mut Expr, steps: &mut Steps<'_, '_>) {
+    match value {
+        Expr::If { .. } | Expr::Case { .. } => hoist(value, true, steps),
+        _ => hoist_all(vec![value], steps),
+    }
 }
 
 /// Rewrites every `?` in the indexes of the place `target`, which an

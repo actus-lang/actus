@@ -160,3 +160,46 @@ fn a_try_in_the_right_operand_takes_a_result_without_an_owner() {
         assert_run(&format!("operand-{label}"), body, expected);
     }
 }
+
+/// GitHub issue #338: the place that is assigned receives the value of the arm that is taken, so
+/// it gives a literal in another arm its type, also when an arm takes its value out of a `?`.
+///
+/// REQ-CLEAN-0047, REQ-TYPE-0056, REQ-CG-0038
+#[test]
+fn an_assigned_place_gives_the_arms_of_a_conditional_with_a_try_their_type() {
+    let source = |body: &str| {
+        format!(
+            "struct W {{ erg a: u8, }}
+verb p(erg x: Int) -> Result[u8, Int] {{ if x == 0 {{ return Err(5); }} return Ok(7); }}
+verb at(erg i: u32) -> u32 {{ println(string: \"at\"); return i; }}
+verb run(erg c: Bool, erg k: Int) -> Result[Int, Int] {{
+    erg z: u8 = 1;
+    erg w = W {{ a: 1u8, }};
+    erg t = Array[u8, 2]();
+    {body}
+    return Ok(z as Int * 100 + w.a as Int * 10 + t[1u32] as Int);
+}}
+verb show(erg c: Bool, erg k: Int) {{
+    erg r = run(c: c, k: k);
+    println(int: case dat r {{ Result.Ok(n) => n, Result.Err(e) => 0 - e, }});
+}}
+verb main() -> Int {{ show(c: true, k: 1); show(c: true, k: 0); show(c: false, k: 1); return 0; }}
+"
+        )
+    };
+    let chosen = "if c { p(x: k)? } else { 3 }";
+    let matched = "case c { true => p(x: k)?, false => 3, }";
+    for (label, body, expected) in [
+        ("place", format!("z = {chosen};"), "710 -5 310"),
+        ("field", format!("w.a = {chosen};"), "170 -5 130"),
+        ("element", format!("t[1u32] = {chosen};"), "117 -5 113"),
+        ("added", format!("z += {chosen};"), "810 -5 410"),
+        ("matched", format!("z += {matched};"), "810 -5 410"),
+        ("added-field", format!("w.a += {matched};"), "180 -5 140"),
+        ("added-element", format!("t[at(i: 1u32)] += {chosen};"), "at 117 at -5 at 113"),
+        ("before", "z += if c { z = 2; p(x: k)? } else { 3 };".to_owned(), "810 -5 410"),
+        ("last", "z = if c { p(x: k)?; 4 } else { 3 };".to_owned(), "410 -5 310"),
+    ] {
+        assert_prints(&format!("assigned-try-{label}"), &source(&body), expected);
+    }
+}

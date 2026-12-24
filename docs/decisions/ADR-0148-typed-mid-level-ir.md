@@ -516,7 +516,9 @@ no control at all, when every path leaves. A record says which.
 - [REQ-TYPE-0056] An unsuffixed integer literal that is the value of an arm of
   a `case` that a place receives is settled by that place (REQ-CG-0055): a
   literal outside the range of the type of the place is `E1068` at the
-  literal. The value of an arm is the one expression the arm is written as,
+  literal. A place that an assignment gives a value, compound or not, is such a
+  place, also when an arm takes its value out of a `?` (GitHub issue #338). The
+  value of an arm is the one expression the arm is written as,
   the last expression statement of its block, or the value of an arm of an
   `if` statement that ends the block, at every depth. The literal is a value
   and has no role (ADR-0126); the action that receives it gives it its type,
