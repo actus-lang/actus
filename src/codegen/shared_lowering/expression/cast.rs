@@ -12,6 +12,9 @@ use crate::codegen::{
 };
 
 impl SharedExpressionProvider<'_> {
+    /// A number that fits the target is the constant of that type. A number of an instance that
+    /// does not fit stops the program where the cast is reached, like every other value.
+    /// REQ-CG-0066
     pub(super) fn lower_constant_cast(
         &mut self,
         expression: &Expr,
@@ -29,7 +32,7 @@ impl SharedExpressionProvider<'_> {
             return Err(unsupported(span, "cast source is not a valid integer literal"));
         };
         if !integer_value_fits(value, signed, width) {
-            return Err(unsupported(span, "constant integer cast overflows its target type"));
+            return self.lower_runtime_cast(expression, target, span, instructions);
         }
         let result = self.allocate();
         let target_type = BackendValueType::Integer { signed, width };

@@ -86,7 +86,7 @@ impl Analyzer {
             return Ok(());
         }
         let span = crate::semantic::analyzer::expression_span(expression);
-        literal_fits(expression, &TypeName::builtin("Int", Vec::new(), None, span))
+        self.written_literal_fits(expression, &TypeName::builtin("Int", Vec::new(), None, span))
     }
 
     /// Checks that the integer literal `expression` fits the integer type `expected`, which the
@@ -105,6 +105,18 @@ impl Analyzer {
         self.validate_literal_range(expression, expected)
     }
 
+    /// [`literal_fits`] for a literal that the author wrote. A program that was accepted has been
+    /// through it, and the number that an instance has for a const generic parameter is no
+    /// literal of the program.
+    /// REQ-CG-0066
+    fn written_literal_fits(
+        &self,
+        expression: &Expr,
+        expected: &TypeName,
+    ) -> Result<(), SemanticError> {
+        if self.accepted { Ok(()) } else { literal_fits(expression, expected) }
+    }
+
     /// Checks that the integer literal `expression` fits `expected`, whatever suffix it has.
     /// REQ-CG-0055: the action that receives an unsuffixed literal checks it here against the
     /// type it takes, and this makes the record of the literal.
@@ -113,7 +125,7 @@ impl Analyzer {
         expression: &Expr,
         expected: &TypeName,
     ) -> Result<(), SemanticError> {
-        literal_fits(expression, expected)?;
+        self.written_literal_fits(expression, expected)?;
         let takes_type = if expression.is_plain_float_literal() {
             matches!(primitive_type(&expected.name), Some(PrimitiveType::Float { .. }))
         } else {

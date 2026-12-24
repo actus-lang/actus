@@ -92,6 +92,36 @@ fn assert_run(root: &Path, label: &str, build: (&str, &[&str]), expected: &str) 
 
 /// What the program in `root` prints, its lines joined by spaces, when it is built on `backend`.
 pub fn printed(root: &Path, label: &str, (backend, input): (&str, &[&str])) -> String {
+    let output = built_and_run(root, label, (backend, input));
+    let printed = printed_lines(&output);
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{label} on {backend}: {printed}: {errors}");
+    printed
+}
+
+/// Runs `source` on every back end, with checks and optimized: it prints `expected` and is
+/// stopped by the check that reports `message`, with 101.
+pub fn assert_stops(label: &str, source: &str, (expected, message): (&str, &str)) {
+    cli_objects::on_every_backend(|backend| {
+        for input in [&["main.act"][..], &["main.act", "--release"][..]] {
+            let root = fixture_root(label, backend);
+            fs::write(root.join("main.act"), source).expect("write the source");
+            let output = built_and_run(&root, label, (backend, input));
+            let errors = String::from_utf8_lossy(&output.stderr);
+            let run = format!("{label} on {backend} {input:?}: {errors}");
+            assert_eq!(output.status.code(), Some(101), "{run}");
+            assert_eq!(printed_lines(&output), expected, "{run}");
+            assert!(errors.contains(&format!("error: {message} at main.act:")), "{run}");
+        }
+    });
+}
+
+fn printed_lines(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stdout).lines().collect::<Vec<_>>().join(" ")
+}
+
+/// Builds the program in `root` on `backend`, runs it and removes the directory.
+fn built_and_run(root: &Path, label: &str, (backend, input): (&str, &[&str])) -> Output {
     let binary = root.join("program");
     let build = Command::new(env!("CARGO_BIN_EXE_actus"))
         .arg("build")
@@ -105,8 +135,5 @@ pub fn printed(root: &Path, label: &str, (backend, input): (&str, &[&str])) -> S
     assert!(build.status.success(), "{label} on {backend}: {errors}");
     let output = execute(&binary);
     let _ = fs::remove_dir_all(root);
-    let printed = String::from_utf8_lossy(&output.stdout).lines().collect::<Vec<_>>().join(" ");
-    let errors = String::from_utf8_lossy(&output.stderr);
-    assert_eq!(output.status.code(), Some(0), "{label} on {backend}: {printed}: {errors}");
-    printed
+    output
 }

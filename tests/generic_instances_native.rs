@@ -9,7 +9,7 @@ mod checked_runs;
 #[path = "codegen/cli_objects.rs"]
 mod cli_objects;
 
-use checked_runs::assert_prints;
+use checked_runs::{assert_prints, assert_stops};
 
 /// `Small` and `Large` perform `Tell`, and what they tell lies at other places.
 const TELL: &str = "
@@ -458,4 +458,69 @@ verb main() -> Int {
 }
 ";
     assert_prints("instance-const-values", source, "45 457 5 8 5 12 42");
+}
+
+/// An instance is judged by the types of the written verb, not by the numbers that it is made
+/// of: a branch that an instance never enters may hold a difference below zero, an index past
+/// the end, a shift by too many bits or a cast that does not fit.
+///
+/// REQ-CG-0066
+#[test]
+fn a_branch_that_an_instance_never_enters_may_hold_any_number() {
+    let source = "
+verb rest[N: Usize](abs a: Array[Int, N]) -> Int { if N > 2 { return (N - 3) as Int; } return 9; }
+verb last[N: Usize](abs a: Array[Int, N]) -> Int { if N > 2 { return a[2] + a[N - 2]; } return 9; }
+verb case_of[N: Usize](abs a: Array[Int, N]) -> Int {
+    return case N > 2 { true => (N - 3) as Int, false => (3 - N) as Int, };
+}
+verb wide[N: Usize](abs a: Array[Int, N]) -> Int { if N < 2 { return 1 << (N + 29); } return 9; }
+verb narrow[N: Usize](abs a: Array[Int, N]) -> Int { if N < 2 { return (N as u1) as Int; } return 9; }
+verb below[N: Usize](abs a: Array[Int, N]) -> Int { if N > 9 { erg k = -N; return k as Int; } return 9; }
+verb main() -> Int {
+    erg a = Array[Int, 1]();
+    erg b = Array[Int, 4]();
+    b[2] = 7;
+    println(int: rest(a: abs a) * 10 + rest(a: abs b));
+    println(int: last(a: abs a) * 100 + last(a: abs b));
+    println(int: case_of(a: abs a) * 10 + case_of(a: abs b));
+    println(int: wide(a: abs a) / 1000000 + wide(a: abs b));
+    println(int: narrow(a: abs a) * 10 + narrow(a: abs b));
+    println(int: below(a: abs a) * 10 + below(a: abs b));
+    return 0;
+}
+";
+    assert_prints("instance-unreached", source, "91 914 21 1082 19 99");
+}
+
+/// REQ-CG-0066
+#[test]
+fn a_branch_that_an_instance_enters_is_stopped_by_the_check_of_the_run() {
+    let reached = [
+        ("(N - 3) as Int", "integer overflow"),
+        ("(-N) as Int", "integer overflow"),
+        ("a[2]", "index out of bounds"),
+        ("1 << (N * 33)", "shift count out of range"),
+        ("((N + 1) as u1) as Int", "integer value out of range"),
+    ];
+    for (index, (value, message)) in reached.into_iter().enumerate() {
+        let source = format!(
+            "verb reached[N: Usize](abs a: Array[Int, N]) -> Int {{ return {value}; }}\n\
+             verb main() -> Int {{\n    erg a = Array[Int, 1]();\n    println(int: 5);\n    \
+             println(int: reached(a: abs a));\n    return 0;\n}}\n"
+        );
+        assert_stops(&format!("instance-reached-{index}"), &source, ("5", message));
+    }
+}
+
+/// A literal that the author wrote is judged where it stands, in the generic verb as elsewhere.
+///
+/// REQ-CG-0066
+#[test]
+fn a_written_number_of_a_generic_verb_is_judged_in_the_verb() {
+    let error = checked_runs::check_error(&[(
+        "src/main.act",
+        "verb narrow[N: Usize](abs a: Array[Int, N]) -> Int { return (300 as u8) as Int; }\n\
+         verb main() -> Int { erg a = Array[Int, 1](); return narrow(a: abs a); }\n",
+    )]);
+    assert!(error.contains("E1091"), "{error}");
 }

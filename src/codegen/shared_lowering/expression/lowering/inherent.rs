@@ -32,7 +32,8 @@ impl SharedExpressionProvider<'_> {
     }
 
     /// Lowers a unary operation. REQ-CG-0048: the negation of an integer literal is lowered as
-    /// one constant, which is the negation itself and has its identity.
+    /// one constant, which is the negation itself and has its identity. REQ-CG-0066: a number of
+    /// an unsigned type, which only an instance has here, is negated by the run and its check.
     pub(in crate::codegen::shared_lowering::expression) fn lower_unary(
         &mut self,
         expression: &Expr,
@@ -43,6 +44,10 @@ impl SharedExpressionProvider<'_> {
         };
         if let (UnaryOp::Negate, Expr::Integer { value, suffix, span: literal_span, .. }) =
             (operator, expression.as_ref())
+            && matches!(
+                super::super::literals::integer_literal_type(suffix.as_deref()),
+                BackendValueType::Integer { signed: true, .. }
+            )
         {
             // `-N` is one constant, so the type minimum needs no runtime negation.
             let negated = Expr::Integer {

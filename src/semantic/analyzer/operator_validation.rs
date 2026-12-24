@@ -106,6 +106,8 @@ impl Analyzer {
         self.validate_expected_literal(literal, &expected)
     }
 
+    /// Rejects an operator whose written operands show that it cannot give its result.
+    /// REQ-CG-0066: a program that was accepted is not judged again by the numbers it is made of.
     pub(super) fn validate_constant_operator(
         &self,
         operator: BinaryOp,
@@ -113,6 +115,9 @@ impl Analyzer {
         right: &Expr,
         left_type: &str,
     ) -> Result<(), SemanticError> {
+        if self.accepted {
+            return Ok(());
+        }
         if let Some(error) = constant_overflow_error(operator, left, right, left_type) {
             return Err(error);
         }

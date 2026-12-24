@@ -221,11 +221,15 @@ impl Analyzer {
     }
 
     /// REQ-TYPE-0006: a constant index outside the declared capacity is rejected.
+    /// REQ-CG-0066: the index of an instance is judged where it is reached.
     fn validate_constant_index(
         &self,
         index: &Expr,
         capacity: &TypeName,
     ) -> Result<(), SemanticError> {
+        if self.accepted {
+            return Ok(());
+        }
         let Some((literal, negative)) = integer_literal(index) else { return Ok(()) };
         let Some(capacity) = capacity.name.parse::<u128>().ok() else { return Ok(()) };
         let magnitude = parse_integer_magnitude(&literal).unwrap_or(u128::MAX);
@@ -430,6 +434,8 @@ impl Analyzer {
         Ok(())
     }
 
+    /// A cast is between integer types, and a written literal fits the target.
+    /// REQ-CG-0066: the operand that an instance is made of is judged where the cast is reached.
     fn validate_primitive_cast(
         &self,
         expression: &Expr,
@@ -446,7 +452,8 @@ impl Analyzer {
                 span,
             });
         }
-        if let Some((literal, negative)) = cast_operand_literal(expression)
+        if !self.accepted
+            && let Some((literal, negative)) = cast_operand_literal(expression)
             && !cast_literal_fits(&literal, negative, &target.name)
         {
             return Err(SemanticError {

@@ -447,6 +447,14 @@ no control at all, when every path leaves. A record says which.
   the analysis found in the written verb hold in every instance of it. Before,
   the number had no type of its own: `erg n = N; return n;` in a verb
   `-> Usize` passed the check and stopped the build with an internal error.
+- [REQ-CG-0066] The rules for written numbers judge the written program. An
+  instance of an accepted verb is made of the numbers that it is given, and no
+  author wrote them at the place where they stand, so a number that does not
+  fit is no error of the instance: an operation that overflows, an index past
+  the end, a shift count or a cast out of range stops the program when the run
+  reaches it, and a branch that the instance never enters is no action. Before,
+  `if N > 2 { return (N - 3) as Int; }` passed the check and stopped the build
+  of the instance for an array of one element.
 - [REQ-CG-0054] The records agree with the forms of the nodes. A node whose
   value an action takes does not hand over nothing: an operand, an argument, a
   field value, a condition, a guard, a subject, an initializer, an assigned
