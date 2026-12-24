@@ -602,3 +602,25 @@ fn an_owner_keeps_an_arena_for_what_it_still_holds() {
         assert!(found.contains(&format!("while reference `{name}`")), "{left}: {found}");
     }
 }
+
+/// An arena that comes back is ended by what ends it afterwards, and one that was replaced before it
+/// came back has ended.
+///
+/// REQ-CLEAN-0099
+#[test]
+fn an_arena_that_came_back_ends_like_any_other() {
+    let after =
+        |end: &str| in_main(&format!("{PLACED} erg b = Arena[64](); {end} println(int: x.value);"));
+    for end in ["b = a; a = b;", "if c == 1 { b = a; a = b; }", "b = a; a = Arena[64](); a = b;"] {
+        assert_eq!(after(end), None, "{end}");
+    }
+    for end in [
+        "b = a; a = b; a = Arena[64]();",
+        "b = a; a = b; drop(a);",
+        "b = a; b = Arena[64](); a = b;",
+        "b = a; if c == 1 { a = b; }",
+    ] {
+        let found = after(end).unwrap_or_else(|| panic!("accepted: {end}"));
+        assert!(found.starts_with("E1079"), "{end}: {found}");
+    }
+}

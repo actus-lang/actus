@@ -93,7 +93,8 @@ owners: a path that empties the arena and places the value again leaves it alive
 From there on the value ends with each owner that may have its arena (`E1079`).
 An owner that a path gives another arena has one arena after the join, and places
 into it, and so has the value of a conditional whose arms hand over different
-arenas. A turn of a loop finds a value where the turns before it left it. A path
+arenas. An arena that comes back to an owner that had it before (`c = b; b = c;`)
+has had a living owner all the way, so what lies in it lives on. A turn of a loop finds a value where the turns before it left it. A path
 that leaves the verb does not arrive.
 
 ## What ends an arena

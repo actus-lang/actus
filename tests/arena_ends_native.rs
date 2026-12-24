@@ -214,3 +214,28 @@ fn a_holder_literal_takes_the_value_of_a_conditional() {
         "11 12",
     );
 }
+
+/// GitHub issue #340: an arena that comes back to an owner that had it before has had a living
+/// owner the whole time, so what is placed in it lives on.
+///
+/// REQ-CLEAN-0099, REQ-CLEAN-0068
+#[test]
+fn an_arena_that_comes_back_keeps_its_values() {
+    assert_main_prints(
+        "back",
+        "    erg first = Arena[64]();
+    erg second = Arena[64]();
+    erg third = Arena[64]();
+    erg x = place(arena: ins first, value: dat plain(id: 2));
+    second = first;
+    first = second;
+    println(int: x.id);
+    third = first; first = third; second = Arena[64]();
+    erg y = place(arena: ins second, value: dat node(id: 7));
+    third = second; second = first; first = third;
+    erg z = place(arena: ins first, value: dat plain(id: 5));
+    second = case x.id { 2 => second, _ => second, };
+    println(int: x.id * 100 + y.id * 10 + z.id);",
+        "2 275 107",
+    );
+}

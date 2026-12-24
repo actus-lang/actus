@@ -197,11 +197,14 @@ impl Analyzer {
         self.binding_lies_in(index, arena) && !self.is_arena_owner(index)
     }
 
-    /// The owner `index`, which held the arena `replaced`, was given another one: the values
-    /// placed in the old one ended with it, unless it moved to another owner that lives.
-    /// REQ-CLEAN-0068
+    /// The owner `index`, which held the arena `replaced`, was given an arena: the values
+    /// placed in the old one ended with it, unless it moved to another owner that lives, or is the
+    /// one that comes back.
+    /// REQ-CLEAN-0068, REQ-CLEAN-0099
     pub(in crate::semantic) fn replace_arena(&mut self, index: usize, replaced: Option<usize>) {
-        if let Some(arena) = replaced.filter(|arena| !self.arena_lives_on(*arena)) {
+        let given = self.binding_arena_provenance.get(&index).copied();
+        let ends = |arena: &usize| given != Some(*arena) && !self.arena_lives_on(*arena);
+        if let Some(arena) = replaced.filter(ends) {
             self.ended_arenas.insert(arena, self.model.bindings[index].name.clone());
         }
         self.record_arena_binding(index);
