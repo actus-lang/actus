@@ -75,8 +75,9 @@ impl Analyzer {
 
     /// REQ-VIEW-0094, REQ-OWN-0005, BUG-0217: how a diagnostic names a branch value that is a
     /// view, or `None`: a value that is a view by `abs_view_result`, or an `abs` binding of a type
-    /// that is not a scalar, which is a value (ADR-0126). A `ref x` branch observes `x` and leaves it with its owner, so it is a view
-    /// like `abs result of sub`, unless `x` is a scalar, which is a value (ADR-0126).
+    /// that is not a scalar, which is a value (ADR-0126). A `ref x` branch observes `x` and leaves
+    /// it with its owner, so it is a view like `abs result of sub`, unless `x` is a scalar. GitHub issue #295:
+    /// a `String` is a participant as a struct is, so an observer of it is no owner either.
     pub(super) fn branch_view_name(&self, value: &Expr) -> Option<String> {
         if let Some(name) = self.abs_view_result(value) {
             return Some(name);
@@ -86,14 +87,20 @@ impl Analyzer {
                 borrowed_value(expression),
                 Expr::Identifier { .. } | Expr::FieldAccess { .. } | Expr::Index { .. }
             )
-            && self.is_move_only_aggregate(borrowed_value(expression))
+            && self.is_participant_value(borrowed_value(expression))
         {
             return borrow_name(value);
         }
         let Expr::Identifier { name, span, .. } = value else { return None };
         let index = self.named_binding(name, *span)?;
-        (self.model.bindings[index].role == Role::Abs && self.moves_as_owned_value(value))
+        (self.model.bindings[index].role == Role::Abs && self.is_participant_value(value))
             .then(|| name.clone())
+    }
+
+    /// Whether `value` has a type that is not a scalar, so it is a participant and no value
+    /// (ADR-0126).
+    fn is_participant_value(&self, value: &Expr) -> bool {
+        self.expression_type_name(value).is_some_and(|name| !self.type_name_is_scalar(&name))
     }
 
     /// REQ-VIEW-0091, REQ-VIEW-0059, REQ-OWN-0055, REQ-VIEW-0094: a view does not become an owner,

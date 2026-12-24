@@ -89,8 +89,8 @@ rejects it.
 
 [REQ-VIEW-0094] [B7] An `if` or `case` value with a branch that yields a view
 (a `raw_slice` result, a verb's `abs` result, an `abs` binding of a type that
-is not a scalar, or `ref` of a binding, field or element of such a type, bug
-#217) is a view. The action is the choice between the
+is not a scalar, a `String` included (GitHub issue #295), or `ref` of a binding, field
+or element of such a type, bug #217) is a view. The action is the choice between the
 branches, and the value that leaves it is a window onto whatever the taken
 branch observed, so whoever holds it observes every one of those origins.
 Its origins are the origins of all the branches that yield a view. It is
@@ -499,3 +499,12 @@ abs page: Page = ref if c { make(count: 1)? } else { make(count: 2)? };
 page = abs, observes the contents   box = Active, of the scope of page
 end of the scope, `return`, `?`, `break`, `continue`:   box released once
 ```
+
+## 2026-12-24: a branch that observes a `String` is a view (GitHub issue #295)
+
+A `String` is a participant, not a value: a verb that takes it `abs` observes it,
+and its owner keeps it. `erg x = p` is `E1019` for an `abs p: String`, and
+`return p` is `E1018`. The branches of a conditional were asked another
+question, whether the type moves like a struct, and a `String` was missing
+there, so `erg x = if a { p } else { q }` made an owner of what the verb only
+observed. REQ-VIEW-0094 asks for every branch whether its type is a scalar.
