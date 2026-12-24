@@ -362,3 +362,23 @@ fn a_return_before_the_conditional_that_ends_a_returned_arm_leaves_its_exits() {
         assert_prints(&format!("early-return-{label}"), &source, expected);
     }
 }
+
+/// An arm of a `case` that is one expression is an arm like a block: what a literal, a
+/// constructor or a call in it has made by then is released when a later part of it leaves
+///. It was never released.
+///
+/// GitHub issue #300.
+/// REQ-CLEAN-0091, REQ-CLEAN-0048
+#[test]
+fn a_bare_arm_releases_what_it_made_when_a_part_of_it_leaves() {
+    let some = "Option[Node].Some(node(id: 5))";
+    for (label, value) in [
+        ("literal", format!("erg q = case c {{ 3 => Pair {{ left: node(id: 4), n: 0, right: {some}, }}, _ => Pair {{ left: node(id: 2), n: EXIT, right: Option[Node].None, }}, }};")),
+        ("constructor", "erg q = case c { 3 => E.None, _ => E.Both(node(id: 2), EXIT), };".to_owned()),
+        ("call", "erg q = case c { 3 => 1, _ => eat(n: dat node(id: 2), k: EXIT), };".to_owned()),
+        ("statement", "case c { 3 => 1, _ => eat(n: dat node(id: 2), k: EXIT), };".to_owned()),
+        ("case-operand", "erg q = case c { 3 => 1, _ => eat(n: dat node(id: 2), k: case c { 1 => { return Ok(60); }, _ => 4, }), };".to_owned()),
+    ] {
+        assert_run(&format!("bare-{label}"), &value.replace("EXIT", EXIT), "-2 -1 60 -2 -1 70");
+    }
+}

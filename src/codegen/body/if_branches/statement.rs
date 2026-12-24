@@ -3,10 +3,6 @@
 use crate::ast::{Block, Expr, IfBranch};
 use crate::codegen::body::contract::{ensure_jump, terminates_without_continuation, unsupported};
 use crate::codegen::body::loops;
-use crate::codegen::body::loops::carried::{
-    collect_assignment_names, collect_else_assignment_names, collect_else_ins_argument_names,
-    collect_ins_argument_names,
-};
 use crate::codegen::body::{
     BackendBlock, BackendBlockId, BackendBlockParameter, BackendContractError, BackendEdgeArgument,
     BackendInstruction, BackendValueId, BodyLowering,
@@ -28,7 +24,7 @@ impl<P: crate::codegen::body::BackendExpressionProvider> BodyLowering<'_, P> {
         let else_id = self.allocate_block();
         // The branches start from the state that the condition leaves.
         self.lower_condition(condition, then_id, else_id, span, instructions)?;
-        let carried = self.collect_if_carried_bindings(then_branch, else_branch)?;
+        let carried = self.if_carried(then_branch, else_branch);
         let initial = carried
             .iter()
             .filter_map(|binding| {
@@ -64,11 +60,8 @@ impl<P: crate::codegen::body::BackendExpressionProvider> BodyLowering<'_, P> {
         span: SourceSpan,
     ) -> Result<(BackendBlock, BTreeMap<String, BackendValueId>, bool), BackendContractError> {
         let branch_start = self.blocks.len();
-        let carries_outer_state = !self.loop_targets.is_empty();
-        self.push_carried_scope(carried, carries_outer_state);
-        let result = self.lower_if_then_branch(id, branch, continuation_id, carried, span);
-        self.pop_carried_scope(carries_outer_state);
-        let (mut then_block, values, terminates) = result?;
+        let (mut then_block, values, terminates) =
+            self.lower_if_then_branch(id, branch, continuation_id, carried, span)?;
         let exit = self.block_exit_bindings.get(&then_block.id).cloned();
         replace_if_edge_arguments(
             &mut then_block,
@@ -91,34 +84,10 @@ impl<P: crate::codegen::body::BackendExpressionProvider> BodyLowering<'_, P> {
         span: SourceSpan,
     ) -> Result<(usize, BackendBlock, BTreeMap<String, BackendValueId>), BackendContractError> {
         let else_start = self.blocks.len();
-        let carries_outer_state = !self.loop_targets.is_empty();
-        self.push_carried_scope(carried, carries_outer_state);
-        let result = self.lower_if_else_block(id, branch, continuation_id, carried, span);
-        self.pop_carried_scope(carries_outer_state);
-        let else_block = result?;
+        let else_block = self.lower_if_else_block(id, branch, continuation_id, carried, span)?;
         let values = self.current_carried_values(carried);
         self.replace_generated_if_edges(else_start, continuation_id, carried, &values, span);
         Ok((else_start, else_block, values))
-    }
-
-    fn push_carried_scope(&mut self, carried: &[loops::CarriedBinding], enabled: bool) {
-        if enabled {
-            self.carried_scopes.push(
-                carried
-                    .iter()
-                    .filter(|binding| {
-                        is_scalar_carried(binding.ty) || self.is_one_word(binding.value)
-                    })
-                    .map(|binding| binding.name.clone())
-                    .collect(),
-            );
-        }
-    }
-
-    fn pop_carried_scope(&mut self, enabled: bool) {
-        if enabled {
-            self.carried_scopes.pop();
-        }
     }
 
     pub(in crate::codegen::body) fn reset_bindings(
@@ -297,39 +266,11 @@ impl<P: crate::codegen::body::BackendExpressionProvider> BodyLowering<'_, P> {
         }
     }
 
-    /// The scalars and other participants that a branch of an `if` statement
-    /// assigns or lends as `ins`, which its continuation block carries.
-    /// REQ-CG-0010, BUG-0147
-    fn collect_if_carried_bindings(
-        &mut self,
-        then_branch: &Block,
-        else_branch: Option<&IfBranch>,
-    ) -> Result<Vec<loops::CarriedBinding>, BackendContractError> {
-        let mut names = Vec::new();
-        collect_assignment_names(then_branch, &mut names);
-        collect_else_assignment_names(else_branch, &mut names);
-        let mut lent = Vec::new();
-        collect_ins_argument_names(then_branch, &mut lent);
-        collect_else_ins_argument_names(else_branch, &mut lent);
-        names.extend(self.scalar_names(lent));
-        for scope in &self.carried_scopes {
-            names.extend(scope.iter().cloned());
-        }
-        Ok(self.carried_bindings(names))
-    }
-
     pub(in crate::codegen::body) fn allocate_block(&mut self) -> BackendBlockId {
         let id = BackendBlockId(self.next_block);
         self.next_block += 1;
         id
     }
-}
-
-fn is_scalar_carried(ty: crate::codegen::BackendValueType) -> bool {
-    matches!(
-        ty,
-        crate::codegen::BackendValueType::Bool | crate::codegen::BackendValueType::Integer { .. }
-    )
 }
 
 fn generated_blocks_reach_continuation(

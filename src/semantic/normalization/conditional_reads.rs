@@ -222,21 +222,33 @@ fn with_span(mut expression: Expr, at: SourceSpan) -> Expr {
     expression
 }
 
+/// A name that an arm declares, or that its pattern binds.
+struct Inner {
+    name: String,
+    /// The pattern of a `case` that observes its subject binds the name: it is no owner, and a
+    /// part of it stays with the owner of the subject.
+    observes: bool,
+}
+
 /// Writes `ref` before the value of every arm of `conditional` that names an
-/// owner declared outside the arm, or a part of a value that nothing holds. An
-/// owner that the arm itself declares, or that its pattern binds (`inner`),
-/// leaves the arm as its value.
+/// owner declared outside the arm, a part of what the pattern of a `case` that
+/// observes binds, or a part of a value that nothing holds. An owner that the
+/// arm itself declares, or that the pattern of a `case dat` binds, leaves the
+/// arm as its value.
+/// GitHub issue #303.
 /// REQ-VIEW-0109
-fn observe_arms(conditional: &mut Expr, inner: &mut Vec<String>, ids: &mut NodeIds) {
+fn observe_arms(conditional: &mut Expr, inner: &mut Vec<Inner>, ids: &mut NodeIds) {
     match conditional {
         Expr::If { then_branch, else_branch, .. } => {
             observe_block(then_branch, inner, ids);
             observe_branch(else_branch.as_mut(), inner, ids);
         }
-        Expr::Case { branches, .. } => {
+        Expr::Case { mode, branches, .. } => {
+            let observes = *mode != crate::ast::CaseMode::Dat;
             for branch in branches {
                 let declared = inner.len();
-                inner.extend(branch.pattern.binding_names().map(str::to_owned));
+                let bound = branch.pattern.binding_names();
+                inner.extend(bound.map(|name| Inner { name: name.to_owned(), observes }));
                 match &mut branch.body {
                     CaseBody::Expression(value) => observe_value(value, inner, ids),
                     CaseBody::Block(block) => observe_block(block, inner, ids),
@@ -248,7 +260,7 @@ fn observe_arms(conditional: &mut Expr, inner: &mut Vec<String>, ids: &mut NodeI
     }
 }
 
-fn observe_branch(branch: Option<&mut IfBranch>, inner: &mut Vec<String>, ids: &mut NodeIds) {
+fn observe_branch(branch: Option<&mut IfBranch>, inner: &mut Vec<Inner>, ids: &mut NodeIds) {
     match branch {
         Some(IfBranch::Block(block)) => observe_block(block, inner, ids),
         Some(IfBranch::ElseIf(nested)) => observe_arms(nested, inner, ids),
@@ -259,10 +271,10 @@ fn observe_branch(branch: Option<&mut IfBranch>, inner: &mut Vec<String>, ids: &
 /// The value of the block is its last expression, written with a `;` or without, or the value of
 /// the `if` statement that ends it: whoever observes the conditional receives it either way.
 /// REQ-VIEW-0118
-fn observe_block(block: &mut Block, inner: &mut Vec<String>, ids: &mut NodeIds) {
+fn observe_block(block: &mut Block, inner: &mut Vec<Inner>, ids: &mut NodeIds) {
     let declared = inner.len();
     inner.extend(block.statements.iter().filter_map(|statement| match statement {
-        Stmt::OwnerDecl { name, .. } => Some(name.clone()),
+        Stmt::OwnerDecl { name, .. } => Some(Inner { name: name.clone(), observes: false }),
         _ => None,
     }));
     match block.statements.last_mut() {
@@ -276,13 +288,16 @@ fn observe_block(block: &mut Block, inner: &mut Vec<String>, ids: &mut NodeIds) 
     inner.truncate(declared);
 }
 
-fn observe_value(value: &mut Expr, inner: &mut Vec<String>, ids: &mut NodeIds) {
+fn observe_value(value: &mut Expr, inner: &mut Vec<Inner>, ids: &mut NodeIds) {
     if is_conditional_value(value) {
         return observe_arms(value, inner, ids);
     }
-    let observed = match value.place_root() {
-        Some(root) => !inner.iter().any(|name| name == root),
-        None => matches!(value.ungrouped(), Expr::FieldAccess { .. } | Expr::Index { .. }),
+    let is_part = matches!(value.ungrouped(), Expr::FieldAccess { .. } | Expr::Index { .. });
+    let bound = value.place_root().map(|root| inner.iter().rev().find(|one| one.name == root));
+    let observed = match bound {
+        Some(Some(inner)) => inner.observes && is_part,
+        Some(None) => true,
+        None => is_part,
     };
     if !observed {
         return;

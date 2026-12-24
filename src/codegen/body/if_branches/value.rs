@@ -45,7 +45,7 @@ impl<P: crate::codegen::body::BackendExpressionProvider> BodyLowering<'_, P> {
         let then_id = self.allocate_block();
         let else_id = self.allocate_block();
         append_if_owner_branch(open.instructions(), condition, then_id, else_id, *span);
-        let carried = self.if_value_carried(then_branch, else_branch.as_ref());
+        let carried = self.if_carried(then_branch, else_branch.as_ref());
         let (mut arms, mut valueless) = (Vec::new(), Vec::new());
         let lowered = (&mut arms, &mut valueless);
         self.lower_owner_arm(then_id, then_branch, *span, &carried, lowered)?;
@@ -275,7 +275,7 @@ impl<P: crate::codegen::body::BackendExpressionProvider> BodyLowering<'_, P> {
         });
         // Each branch returns on its own, and starts from the state of the
         // scalars before the conditional.
-        let carried = self.if_value_carried(then_branch, else_branch.as_ref());
+        let carried = self.if_carried(then_branch, else_branch.as_ref());
         let (then_block, _) = self.lower_arm_with_state(&carried, |lowering| {
             lowering.return_branch(then_id, then_branch, span)
         })?;

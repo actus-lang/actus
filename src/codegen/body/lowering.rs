@@ -32,7 +32,6 @@ pub fn lower_verb_body_with_expressions(
         block_bindings: BTreeMap::new(),
         block_exit_bindings: BTreeMap::new(),
         loop_targets: Vec::new(),
-        carried_scopes: Vec::new(),
         open_scopes: Vec::new(),
         node_ids: verb.node_ids.clone(),
         implicit_unit_return: !crate::ast::returns_value(
@@ -75,7 +74,6 @@ pub(in crate::codegen) struct BodyLowering<'a, P> {
     /// arguments its edge must carry for each name (if joins).
     pub(super) block_exit_bindings: BTreeMap<BackendBlockId, BTreeMap<String, BackendValueId>>,
     pub(super) loop_targets: Vec<LoopTargets>,
-    pub(super) carried_scopes: Vec<Vec<String>>,
     /// The open lexical scopes, innermost last, each with the block its
     /// fallthrough path jumps to (`None` for the verb body, which returns).
     /// Falling through to that block leaves the scope, so that is where its

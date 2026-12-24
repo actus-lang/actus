@@ -9,8 +9,8 @@
 use std::collections::BTreeSet;
 
 use crate::ast::{
-    Block, CaseBody, Expr, IfBranch, Node, NodeIds, Program, Rewriting, Stmt, TopLevelDecl,
-    VerbDecl,
+    BindingOrigin, Block, CaseBody, Expr, IfBranch, Node, NodeIds, Program, Rewriting, Stmt,
+    TopLevelDecl, VerbDecl,
 };
 use crate::lexer::SourceSpan;
 
@@ -33,6 +33,8 @@ pub(super) struct ArmRelease {
     /// not; of a `case`, the position of the arm.
     pub(super) arm: usize,
     pub(super) name: String,
+    /// The place of the owner in the order of the declarations of the program.
+    pub(super) declared: usize,
 }
 
 /// What an analysis found of the short forms of a program, also when it rejected the program:
@@ -48,12 +50,22 @@ pub(super) struct ShortForms {
 pub(super) struct WrittenRelease {
     pub(super) release: ImpliedRelease,
     pub(super) span: SourceSpan,
+    /// [`ArmRelease::declared`] of the owner.
+    declared: usize,
 }
 
 /// REQ-OWN-0111, REQ-OWN-0112: writes `drop(name);` for every one of `releases` into the arm
-/// of `program` that it names and returns the statements written.
-pub(super) fn write_releases(program: &mut Program, short: &ShortForms) -> Vec<WrittenRelease> {
-    let mut written = Vec::new();
+/// of `program` that it names and adds the statements to `written`, which holds the ones that
+/// were written before.
+///
+/// The program was normalized, and the statements stand where the program as it is written says:
+/// what the normalization made of an arm is seen as the arm (`split_else_if`, `bare_arm`,
+/// `value_start`).
+pub(super) fn write_releases(
+    program: &mut Program,
+    short: &ShortForms,
+    written: &mut Vec<WrittenRelease>,
+) {
     let value_tails = &short.value_tails;
     let mut write_in_verb = |verb: &mut VerbDecl| {
         let releases = short
@@ -63,7 +75,7 @@ pub(super) fn write_releases(program: &mut Program, short: &ShortForms) -> Vec<W
             .collect::<Vec<_>>();
         if !releases.is_empty() {
             let used = used_spans(&verb.body);
-            verb.rewrite_body(&mut Writer { releases, value_tails, used, written: &mut written });
+            verb.rewrite_body(&mut Writer { releases, value_tails, used, written: &mut *written });
         }
     };
     for declaration in &mut program.declarations {
@@ -75,7 +87,65 @@ pub(super) fn write_releases(program: &mut Program, short: &ShortForms) -> Vec<W
             _ => {}
         }
     }
-    written
+}
+
+/// The `else if` that the block `block` of an `else` part is: the normalization makes a block
+/// of an `else if` that holds a `?`, with the span of its `if`, and binds what the condition
+/// makes in front of the `if`. A block that the program wrote has braces around its statements.
+/// REQ-OWN-0111, REQ-CLEAN-0049
+fn split_else_if(block: &mut Block) -> Option<&mut Stmt> {
+    let of_block = block.span;
+    block.statements.last_mut().filter(|last| match last {
+        Stmt::If { span, .. } => *span == of_block,
+        Stmt::Expression { expression: expression @ Expr::If { .. }, .. } => {
+            expression.span() == of_block
+        }
+        _ => false,
+    })
+}
+
+/// The `if` statement with a `?` that the block `block` of an arm of a `case` ends in: the
+/// normalization writes it as the value it is, which it binds when an arm of it is a `?`. Any
+/// other expression that ends such a block has its `;`.
+/// REQ-OWN-0111, REQ-CLEAN-0096
+fn written_if(block: &mut Block) -> Option<&mut Expr> {
+    if bare_arm(block) {
+        return None;
+    }
+    let mut last = block.statements.iter_mut().rev();
+    let Some(Stmt::Expression { expression, span, .. }) = last.next() else { return None };
+    let of_if = |value: &Expr| matches!(value, Expr::If { span: of_if, .. } if of_if == span);
+    if of_if(expression) {
+        return Some(expression);
+    }
+    match last.next() {
+        Some(Stmt::OwnerDecl { origin: BindingOrigin::Analysis, initializer, .. })
+            if of_if(initializer) =>
+        {
+            Some(initializer)
+        }
+        _ => None,
+    }
+}
+
+/// Whether the normalization made the block `block` of an arm of a `case` that is written as
+/// one expression: it has the span of the expression.
+/// REQ-OWN-0111, REQ-CLEAN-0048
+fn bare_arm(block: &Block) -> bool {
+    let is_arm = |statement: &Stmt| matches!(statement, Stmt::Expression { expression, .. } if expression.span() == block.span);
+    block.statements.iter().any(is_arm)
+}
+
+/// Where the value that the statements `statements` end in begins: what the normalization binds
+/// of a value, a `?` or a part that it makes before one that leaves, stands in front of the
+/// statement of the value and belongs to it. REQ-OWN-0112: a release before the value is a
+/// release before all of it.
+fn value_start(statements: &[Stmt]) -> usize {
+    let made = |statement: &&Stmt| {
+        matches!(statement, Stmt::OwnerDecl { origin: BindingOrigin::Analysis, .. })
+    };
+    let value = statements.len() - 1;
+    value - statements[..value].iter().rev().take_while(made).count()
 }
 
 /// The spans of the nodes of `body` that a fact of the analysis is looked up by (REQ-CG-0044).
@@ -111,14 +181,29 @@ struct Writer<'a> {
 }
 
 impl Writer<'_> {
-    /// The releases of the arm `arm` of the conditional at `span`, last declared first
-    /// (REQ-OWN-0111).
+    /// The releases of the arm `arm` of the conditional at `span`.
     fn of_arm(&self, span: SourceSpan, arm: usize) -> Vec<ArmRelease> {
-        let of_arm = self.releases.iter().rev();
+        let of_arm = self.releases.iter();
         of_arm
             .filter(|release| release.conditional == span && release.arm == arm)
             .map(|release| (*release).clone())
             .collect()
+    }
+
+    /// Where in `statements`, before `end`, a release of the owner declared at `declared`
+    /// stands: several owners that are released in one arm are released last declared first,
+    /// whichever conditional around the arm asks for each of them. The statements that were
+    /// written there already are the ones directly before `end`.
+    /// REQ-OWN-0111
+    fn place_among(&self, statements: &[Stmt], end: usize, declared: usize) -> usize {
+        let declared_at = |statement: &Stmt| match statement {
+            Stmt::Drop { span, .. } => {
+                self.written.iter().find(|entry| entry.span == *span).map(|entry| entry.declared)
+            }
+            _ => None,
+        };
+        let earlier = statements[..end].iter().rev();
+        end - earlier.take_while(|one| declared_at(one).is_some_and(|at| at < declared)).count()
     }
 
     /// A span that no place of the body has (REQ-CG-0044): the shortest unused one that ends at
@@ -137,20 +222,38 @@ impl Writer<'_> {
         }
     }
 
-    /// REQ-OWN-0111, REQ-OWN-0112: the `drop` statements of `releases`, in that order, for the
-    /// place `place` of the part of the source at `at`. Each gets a span of its own that ends
-    /// at `anchor` and is recorded as written.
-    fn drops(
+    /// The span of the statement of the expression at `expression`, which is written at
+    /// `statement`: it ends after the expression, as the parser gives it for an expression and
+    /// its `;`. An arm that is one expression has no `;` of its own.
+    fn terminated(&mut self, expression: SourceSpan, statement: SourceSpan) -> SourceSpan {
+        if statement.end > expression.end {
+            return statement;
+        }
+        let mut span = SourceSpan::new(expression.start, expression.end + 1);
+        while !self.used.insert(span) {
+            span = SourceSpan::new(span.start, span.end + 1);
+        }
+        span
+    }
+
+    /// REQ-OWN-0111, REQ-OWN-0112: writes the `drop` statements of `releases` into `statements`
+    /// before the one at `end`, for the place `place` of the part of the source at `at`. Each gets
+    /// a span of its own that ends at `anchor` and is recorded as written.
+    fn write(
         &mut self,
+        statements: &mut Vec<Stmt>,
         releases: &[ArmRelease],
-        anchor: usize,
+        (mut end, anchor): (usize, usize),
         (place, at): (ReleasePlace, SourceSpan),
         ids: &mut NodeIds,
-    ) -> Vec<Stmt> {
-        let mut statements = Vec::new();
+    ) {
         for release in releases {
             let span = self.fresh_span(anchor);
-            let release = ImpliedRelease {
+            let position = self.place_among(statements, end, release.declared);
+            let statement = Stmt::Drop { name: release.name.clone(), span, id: ids.fresh() };
+            statements.insert(position, statement);
+            end += 1;
+            let written = ImpliedRelease {
                 body: release.body.clone(),
                 construct: release.construct,
                 conditional: release.conditional,
@@ -159,38 +262,61 @@ impl Writer<'_> {
                 place,
                 at,
             };
-            statements.push(Stmt::Drop { name: release.name.clone(), span, id: ids.fresh() });
-            self.written.push(WrittenRelease { release, span });
+            let declared = release.declared;
+            self.written.push(WrittenRelease { release: written, span, declared });
         }
-        statements
     }
 
-    /// Writes the statements as the last ones of `block`, before the value of the block when it
-    /// ends in one (REQ-OWN-0111).
+    /// Writes the statements as the last ones of the block `block` of an `if`, before the value
+    /// of the block when it ends in one (REQ-OWN-0111).
     ///
     /// A block ends in its value when its last statement is an expression that is written
-    /// without `;`, or that the analysis found to be the value (REQ-TYPE-0019). An `if`
-    /// statement that is the value hands it over through its arms: the statements are written
-    /// in each of its arms that stay.
+    /// without `;`, or that the analysis found to be the value (REQ-TYPE-0019).
     fn release_in_block(&mut self, block: &mut Block, releases: &[ArmRelease], ids: &mut NodeIds) {
+        let without_terminator = matches!(block.statements.last(),
+            Some(Stmt::Expression { expression, span, .. }) if span.end == expression.span().end);
+        self.release_before_value(block, without_terminator, releases, ids);
+    }
+
+    /// Writes the statements into `block`, which ends in its value when `ends_in_value` holds or
+    /// the analysis found it. An `if` statement that is the value hands it over through its
+    /// arms: the statements are written in each of its arms that stay.
+    /// REQ-OWN-0111
+    fn release_before_value(
+        &mut self,
+        block: &mut Block,
+        ends_in_value: bool,
+        releases: &[ArmRelease],
+        ids: &mut NodeIds,
+    ) {
         if releases.is_empty() {
             return;
         }
         let tails = self.value_tails;
         let is_value = |span: SourceSpan| tails.contains(&(span.start, span.end));
         let before_value = match block.statements.last_mut() {
-            Some(Stmt::Expression { expression, span, .. }) => {
-                span.end == expression.span().end || is_value(expression.span())
+            Some(Stmt::Expression { expression, .. }) => {
+                ends_in_value || is_value(expression.span())
             }
             Some(Stmt::If { then_branch, else_branch, span, .. }) if is_value(*span) => {
                 return self.release_in_arms(*span, then_branch, else_branch, releases, ids);
             }
             _ => false,
         };
-        let at = block.statements.len() - usize::from(before_value);
-        let place = if before_value { ReleasePlace::BeforeValue } else { ReleasePlace::EndOfBlock };
-        let drops = self.drops(releases, block.span.end, (place, block.span), ids);
-        block.statements.splice(at..at, drops);
+        let place = match (bare_arm(block), before_value) {
+            (true, true) => ReleasePlace::BeforeArmValue,
+            (true, false) => ReleasePlace::AfterArmExpression,
+            (false, true) => ReleasePlace::BeforeValue,
+            (false, false) => ReleasePlace::EndOfBlock,
+        };
+        let statements = &mut block.statements;
+        if let (false, Some(Stmt::Expression { expression, span, .. })) =
+            (before_value, statements.last_mut())
+        {
+            *span = self.terminated(expression.span(), *span);
+        }
+        let end = if before_value { value_start(statements) } else { statements.len() };
+        self.write(statements, releases, (end, block.span.end), (place, block.span), ids);
     }
 
     /// Writes the statements into each arm that stays of the `if` at `span` (REQ-OWN-0111):
@@ -225,7 +351,16 @@ impl Writer<'_> {
         }
         match else_branch {
             Some(branch) if branch.always_leaves() => {}
-            Some(IfBranch::Block(block)) => self.release_in_block(block, releases, ids),
+            Some(IfBranch::Block(block)) => match split_else_if(block) {
+                Some(
+                    Stmt::If { then_branch, else_branch, span, .. }
+                    | Stmt::Expression {
+                        expression: Expr::If { then_branch, else_branch, span, .. },
+                        ..
+                    },
+                ) => self.release_in_arms(*span, then_branch, else_branch, releases, ids),
+                _ => self.release_in_block(block, releases, ids),
+            },
             Some(IfBranch::ElseIf(nested)) => {
                 let Expr::If { then_branch, else_branch, span, .. } = nested.as_mut() else {
                     unreachable!("an `else if` is an `if`")
@@ -233,8 +368,8 @@ impl Writer<'_> {
                 self.release_in_arms(*span, then_branch, else_branch, releases, ids);
             }
             None => {
-                let place = (ReleasePlace::NewElse, span);
-                let statements = self.drops(releases, then_branch.span.end, place, ids);
+                let (place, mut statements) = ((ReleasePlace::NewElse, span), Vec::new());
+                self.write(&mut statements, releases, (0, then_branch.span.end), place, ids);
                 let span = self.fresh_span(then_branch.span.end);
                 *else_branch = Some(IfBranch::Block(Block { statements, span, id: ids.fresh() }));
             }
@@ -265,7 +400,12 @@ impl Writer<'_> {
             return;
         }
         match body {
-            CaseBody::Block(block) => self.release_in_block(block, releases, ids),
+            CaseBody::Block(block) => match written_if(block) {
+                Some(Expr::If { then_branch, else_branch, span, .. }) => {
+                    self.release_in_arms(*span, then_branch, else_branch, releases, ids);
+                }
+                _ => self.release_before_value(block, false, releases, ids),
+            },
             CaseBody::Expression(written) => {
                 let at = written.span();
                 let is_value = self.value_tails.contains(&(at.start, at.end));
@@ -274,16 +414,12 @@ impl Writer<'_> {
                 } else {
                     ReleasePlace::AfterArmExpression
                 };
-                let mut statements = self.drops(releases, at.end, (place, at), ids);
                 let expression = (**written).clone();
-                // The statement of an expression in an arm block is the expression and its
-                // `;`: a span that ends after the expression, as the parser gives it.
-                let mut span = SourceSpan::new(at.start, at.end + 1);
-                while !self.used.insert(span) {
-                    span = SourceSpan::new(span.start, span.end + 1);
-                }
+                let span = self.terminated(at, at);
                 let statement = Stmt::Expression { expression, span, id: ids.fresh() };
-                statements.insert(if is_value { statements.len() } else { 0 }, statement);
+                let mut statements = vec![statement];
+                let end = usize::from(!is_value);
+                self.write(&mut statements, releases, (end, at.end), (place, at), ids);
                 let span = self.fresh_span(at.end);
                 *body = CaseBody::Block(Block { statements, span, id: ids.fresh() });
             }

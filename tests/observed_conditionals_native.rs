@@ -121,3 +121,31 @@ fn a_view_of_a_case_observes_the_owner_that_a_block_arm_names() {
     );
     assert_prints("observed-block-field", &field, "1 4 -5 -4");
 }
+
+/// The pattern of a `case` that observes its subject binds observers, so an arm that names a part
+/// of one observes that part, as it does with `ref`; the subject keeps the part. The
+/// pattern of a `case dat` binds owners, and a part of one leaves the arm.
+///
+/// GitHub issue #303.
+/// REQ-VIEW-0109, REQ-VIEW-0118
+#[test]
+fn an_arm_observes_the_part_of_a_payload_that_it_names() {
+    let program = r#"
+struct Pair { erg left: Row, erg right: Row, n: Int, }
+struct Shown { abs row: Row, }
+perform Drop for Row { verb drop(ins self: Row) { println(int: 0 - self.count); } }
+verb pair(erg n: Int) -> Result[Pair, Int] { if n > 90 { return Err(n); } return Ok(Pair { left: row(n: n), right: row(n: n + 1), n: n, }); }
+verb main() -> Int {
+    erg other = row(n: 9);
+    erg r = pair(n: 5);
+    { abs v = ref case abs r { Result.Ok(t) => t.left, Result.Err(_) => other, }; println(int: v.count); }
+    { abs v = ref case r { Result.Ok(t) => { if t.n == 5 { t.right; } else { t.left; } }, Result.Err(_) => other, }; println(int: v.count); }
+    { erg s = Shown { row: case abs r { Result.Ok(t) => t.right, Result.Err(_) => other, }, }; println(int: s.row.count); }
+    { abs v = ref case abs r { Result.Ok(t) => t.n, Result.Err(_) => 4, }; println(int: v); }
+    { abs v = ref case dat r { Result.Ok(t) => t.left, Result.Err(_) => row(n: 1), }; println(int: v.count); }
+    println(int: 100);
+    return 0;
+}
+"#;
+    assert_prints("payload-parts", &format!("{VERBS}{program}"), "5 6 6 5 -6 5 -5 100 -9");
+}

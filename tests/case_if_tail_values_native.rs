@@ -149,7 +149,7 @@ fn an_if_that_ends_a_case_arm_hands_over_an_owner_and_releases_the_rest() {
     assert_prints(
         "if-tail-owners",
         OWNERS,
-        "2 3 51 1 90 0 1 3 52 2 90 0 2 1 54 4 90 0 2 5 6 71 1 90 0 1 5 72 2 90 0 5 2 1 99 0 2 1 75 5 90",
+        "2 3 51 1 90 0 1 3 52 2 90 0 2 1 54 4 90 0 5 2 6 71 1 90 0 5 1 72 2 90 0 5 2 1 99 0 2 1 75 5 90",
     );
 }
 

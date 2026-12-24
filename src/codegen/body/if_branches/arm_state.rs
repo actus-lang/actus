@@ -27,11 +27,16 @@ use crate::lexer::SourceSpan;
 pub(super) type ArmState = Vec<BackendValueId>;
 
 impl<P: BackendExpressionProvider> BodyLowering<'_, P> {
-    /// The participants declared outside the `if` value that one of its
-    /// branches assigns, and the scalars and boxes that one lends as `ins`, in
-    /// name order. The branches of an `else if` chain are all searched.
-    /// REQ-CG-0010, BUG-0276: these are the names the merge block carries.
-    pub(super) fn if_value_carried(
+    /// The participants declared outside the `if` that one of its branches
+    /// assigns, and the scalars and boxes that one lends as `ins`, in name
+    /// order. The branches of an `else if` chain are all searched, and what is
+    /// written inside a branch at any depth. The rule is one for an `if`
+    /// statement and an `if` value, inside a loop and outside: a name that no
+    /// branch writes keeps the value that it has before the `if`, so a
+    /// conditional around this one, which carries what its own arms write,
+    /// never misses a name that this one binds anew (GitHub issue #302).
+    /// REQ-CG-0010, BUG-0276, BUG-0147: these are the names the merge block carries.
+    pub(super) fn if_carried(
         &self,
         then_branch: &Block,
         else_branch: Option<&IfBranch>,

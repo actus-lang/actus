@@ -16,6 +16,7 @@ use crate::ast::{Argument, Block, CaseBody, CaseBranch, Expr, IfBranch, NodeIds,
 use crate::lexer::SourceSpan;
 
 use crate::semantic::normalization::conditional_reads::{chooses_before_index, observes_an_arm};
+use crate::semantic::normalization::evaluation_steps::Steps;
 use crate::semantic::normalization::generated_locals::NormalizationContext;
 
 /// The blocks of the conditional values in the expressions of `statement`,
@@ -148,8 +149,10 @@ fn conditional_arms<'a>(
 }
 
 /// The blocks of one arm of a `case`. An arm written as an expression that
-/// holds a `?` becomes a block.
+/// holds a `?` becomes a block, and so does one that has made an owner when a
+/// part of it leaves (GitHub issue #300): the owner is bound in the arm that makes it.
 ///
+/// REQ-CLEAN-0048, REQ-CLEAN-0091
 /// REQ-CG-0048: the value of the arm keeps its identity; the block and its
 /// statement are new nodes.
 fn case_arm<'a>(
@@ -161,7 +164,8 @@ fn case_arm<'a>(
     if let CaseBody::Expression(value) = &mut branch.body {
         let conditional = matches!(value.as_ref(), Expr::If { .. } | Expr::Case { .. });
         let tries = expression_has_try(value) && (linear || !conditional);
-        if tries || chooses_before_index(value) {
+        let leaves = Steps { context: &mut *context, statements: Vec::new() }.holds_owners(value);
+        if tries || leaves || chooses_before_index(value) {
             let span = super::nested::expression_span(value);
             let expression = value.as_ref().clone();
             let statement = Stmt::Expression { expression, span, id: context.node_id() };

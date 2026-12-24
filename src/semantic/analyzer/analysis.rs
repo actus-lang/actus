@@ -226,10 +226,10 @@ fn analyze_with(
             Err(error) if written.is_empty() => Some(error),
             Err(error) => return Err(rejected_release(error, &written)),
         };
-        let statements = write_releases(&mut judged, &short);
+        let before = written.len();
+        write_releases(&mut judged, &short, &mut written);
         // Every release names an arm of a conditional of the program that was judged.
-        assert!(!statements.is_empty(), "no arm for the releases {:?}", short.releases);
-        written.extend(statements);
+        assert!(written.len() > before, "no arm for the releases {:?}", short.releases);
     };
     // A `?` that no rule above rejected and that is not a statement of its
     // own would not return early when lowered (bug #130).

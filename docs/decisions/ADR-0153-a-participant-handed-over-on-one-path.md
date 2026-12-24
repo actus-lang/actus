@@ -119,6 +119,10 @@ a statement that says so.
   stands, before the owners that the arm declared are released at the end of
   the arm. Nothing is released at the end of the verb for such an owner, and
   no flag is kept.
+  The place of a statement is found in the program as it is written: a `?`, or
+  a part that is made before one that leaves, is part of the value or of the
+  expression that holds it, also where the analysis makes a statement of its
+  own of it, and an `else if` with a `?` is the conditional it is.
 - [REQ-OWN-0113] Every rule of an explicit `drop` holds for the statement the
   compiler writes, so the short form never accepts a program whose explicit
   form is rejected. Where `drop(name);` at that place is rejected, the

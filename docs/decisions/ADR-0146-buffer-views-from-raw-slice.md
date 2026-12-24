@@ -402,8 +402,10 @@ lives.
   taken names: `ref case k { 1 => p, _ => q, }` is
   `ref case k { 1 => ref p, _ => ref q, }`. An owner that the arm itself
   declares, or that the pattern of a `case dat` binds, still leaves the arm as
-  its value. A conditional that is given to an `abs` field or payload is
-  observed in the same way.
+  its value. The pattern of a `case` or a `case abs` binds observers, so an arm
+  that names a part of one (`Result.Ok(t) => t.left`) observes the part, and
+  the subject keeps it. A conditional that is given to an `abs` field or
+  payload is observed in the same way.
 - [REQ-VIEW-0118] An arm of an observed conditional that is a block observes
   what the last expression of the block names, as an arm that is one
   expression does, whether that expression is written with a `;` or without;

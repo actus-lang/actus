@@ -236,6 +236,7 @@ impl Analyzer {
                 conditional: span,
                 arm: arms[*holder].arm,
                 name: self.model.bindings[index].name.clone(),
+                declared: index,
             });
         }
     }

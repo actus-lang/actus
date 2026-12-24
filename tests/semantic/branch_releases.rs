@@ -444,3 +444,38 @@ fn nothing_is_written_into_an_arm_that_leaves() {
         assert_eq!(written(&accepted(body)), [], "{body}");
     }
 }
+
+/// The operand of a `?` that is the value of an arm is evaluated after the release that stands
+/// before the value, so it cannot read the owner: the short form is rejected like the explicit
+/// one, and like the same arm without a `?`.
+/// REQ-OWN-0113
+#[test]
+fn a_try_in_the_value_of_an_arm_cannot_read_the_owner_that_is_released() {
+    let verbs = "verb tried(erg n: Int) -> Result[Int, Int] { return Ok(n); } \
+                 verb outer(erg k: Int, dat data: Buffer) -> Result[Int, Int] { ";
+    let value = "peek(b: abs data)";
+    for (body, code) in [
+        (
+            format!(
+                "erg n = case k {{ 1 => {{ eat(b: dat data); 1; }}, _ => tried(n: {value})?, }};"
+            ),
+            "E1061",
+        ),
+        (
+            format!("erg n = if k == 1 {{ eat(b: dat data); 1 }} else {{ tried(n: {value})? }};"),
+            "E1061",
+        ),
+        (format!("erg n = if k == 1 {{ eat(b: dat data); 1 }} else {{ {value} }};"), "E1061"),
+        (
+            format!(
+                "erg n = if k == 1 {{ eat(b: dat data); 1 }} else {{ drop(data); tried(n: {value})? }};"
+            ),
+            "E1006",
+        ),
+    ] {
+        let source = format!("{PRELUDE}{verbs}{body} return Ok(n); }} verb main() {{}}");
+        let (tokens, _) = scan(&source);
+        let error = analyze_program(&parse(tokens).unwrap()).expect_err(&body);
+        assert_eq!(actus::diagnostics::semantic_diagnostic(&error).code(), code, "{body}");
+    }
+}
