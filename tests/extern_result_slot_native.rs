@@ -39,6 +39,11 @@ struct Seen { abs bytes: Buffer, n: Int, }
 unsafe extern "C" verb fixture_seen(abs bytes: Buffer, erg wanted: Int) -> Option[abs Buffer];
 unsafe extern "C" verb fixture_holder(abs bytes: Buffer, erg n: Int) -> Seen;
 unsafe extern "C" verb fixture_count(abs seen: Seen) -> Int;
+
+enum Reading { Wide(u64), Three { a: Int, b: Int, c: Int, }, }
+unsafe extern "C" verb fixture_reading(erg wide: Int) -> Reading;
+unsafe extern "C" verb fixture_sum(abs reading: Reading) -> u64;
+unsafe extern "C" verb fixture_mode(erg wanted: Int) -> Option[abs Fault];
 "#;
 
 /// REQ-FFI-0001, REQ-CG-0032
@@ -149,6 +154,56 @@ verb main() -> Int {
 }
 "#;
     expect_success_on_every_backend("views", source);
+}
+
+/// GitHub issue #276.
+/// REQ-CG-0032
+#[test]
+fn a_c_function_shares_the_place_of_every_payload_of_an_enum() {
+    let source = r#"
+verb sum(abs reading: Reading) -> u64 {
+    return case abs reading {
+        Reading.Wide(n) => n,
+        Reading.Three { a: a, b: b, c: c } => (a * 100 + b * 10 + c) as u64,
+    };
+}
+
+verb main() -> Int {
+    erg wide = fixture_reading(wide: 1);
+    if sum(reading: abs wide) != 18446744073709551615u64 { return 1; }
+    erg three = fixture_reading(wide: 0);
+    if sum(reading: abs three) != 123u64 { return 2; }
+    erg own = Reading.Three(a: 4, b: 5, c: 6);
+    if fixture_sum(reading: abs own) != 456u64 { return 3; }
+    erg number = Reading.Wide(18446744073709551614u64);
+    if fixture_sum(reading: abs number) != 18446744073709551614u64 { return 4; }
+    return 0;
+}
+"#;
+    expect_success_on_every_backend("payloads", source);
+}
+
+/// GitHub issue #326.
+/// REQ-CG-0069
+#[test]
+fn a_c_function_returns_the_tag_that_a_view_of_an_enum_without_payloads_is() {
+    let source = r#"
+verb seen(erg wanted: Int) -> Int {
+    erg found = fixture_mode(wanted: wanted);
+    return case abs found {
+        Option.Some(fault) => case fault { Fault.Odd => 1, Fault.Negative => 2, },
+        Option.None => 3,
+    };
+}
+
+verb main() -> Int {
+    if seen(wanted: 0) != 1 { return 1; }
+    if seen(wanted: 1) != 2 { return 2; }
+    if seen(wanted: 2) != 3 { return 3; }
+    return 0;
+}
+"#;
+    expect_success_on_every_backend("tags", source);
 }
 
 fn expect_success_on_every_backend(label: &str, body: &str) {

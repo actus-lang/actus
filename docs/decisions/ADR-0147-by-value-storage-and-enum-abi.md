@@ -144,11 +144,13 @@ Data that does not need a single contiguous owner continues to use
 ### One enum ABI
 
 [REQ-CG-0032] A declared enum, `Option[T]` and `Result[T, E]` is laid out by
-REQ-CG-0022 (a `u32` tag at offset 0, the largest payload at its own
-alignment, the size rounded up to the larger of 4 and that alignment) and is
+REQ-CG-0022 (a `u32` tag at offset 0, behind it the bytes of the largest payload
+at the largest alignment that any payload needs, the size rounded up to the
+larger of 4 and that alignment) and is
 stored like any by-value participant (REQ-CG-0031). `Option[abs T]` and
 `Option[ins T]` are one pointer, null for `None`; a view of a `Buffer` is its
-header instead (REQ-CG-0045). No enum value is ever held
+header instead (REQ-CG-0045), and a view of an enum without payloads is its tag
+(REQ-CG-0069). No enum value is ever held
 in a block that no owner names.
 
 [REQ-CG-0033] The tag of `Option.None` is 0 and of `Option.Some` 1; the tag of
@@ -198,6 +200,12 @@ returned, and a program that received one as a parameter did not build. A C func
 no place to point at. The components of a path are such values, so `std::path`
 returns `Option[PathComponent]`: the component is a value, and it is its field
 `source` that observes the path.
+
+2026-12-24, on REQ-CG-0032: the payloads of one enum take turns in the same
+bytes, so the place suits every one of them. The alignment was that of the largest
+payload alone: in `enum Msg { Wide(u64), Three(Int, Int, Int), }` the `u64` lay
+at offset 4, where a C function that shares the type has it at offset 8, and an
+enum with a `Buffer` beside three `Int` did not build.
 
 2026-12-11, on REQ-CG-0032: two values that a verb returns on different paths
 are two participants, and only one of them leaves the verb. The Cranelift back end

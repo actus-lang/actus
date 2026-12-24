@@ -245,11 +245,25 @@ impl<'program> ProgramLayouts<'program> {
         substitution: Option<&crate::semantic::TypeSubstitution>,
         visiting: &mut Vec<String>,
     ) -> Option<BackendLayout> {
-        definition
-            .variants
-            .iter()
-            .filter_map(|variant| self.enum_variant_payload_layout(variant, substitution, visiting))
-            .max_by_key(|layout| (layout.size, layout.alignment))
+        let variants = definition.variants.iter();
+        Self::payload_area(variants.filter_map(|variant| {
+            self.enum_variant_payload_layout(variant, substitution, visiting)
+        }))
+    }
+
+    /// The bytes that hold the payload of any one variant, as a union of C has them: as many as
+    /// the largest payload takes, at an alignment that suits every payload. `None` for an enum
+    /// that stores no payload.
+    /// GitHub issue #276.
+    /// REQ-CG-0032
+    pub(super) fn payload_area(
+        payloads: impl Iterator<Item = BackendLayout>,
+    ) -> Option<BackendLayout> {
+        let area = payloads.reduce(|area, payload| BackendLayout {
+            size: area.size.max(payload.size),
+            alignment: area.alignment.max(payload.alignment),
+        })?;
+        Some(BackendLayout { size: Self::align_up(area.size, area.alignment)?, ..area })
     }
 
     fn enum_variant_payload_layout(
@@ -303,10 +317,14 @@ impl<'program> ProgramLayouts<'program> {
     }
 
     /// The storage of a view of a value of type `viewed`: the address of the
-    /// viewed value, whatever its size, and for a `Buffer` the header of the
-    /// view, which belongs to the participant that holds it.
-    /// REQ-VIEW-0018, REQ-CG-0045
+    /// viewed value, whatever its size; for a `Buffer` the header of the view,
+    /// which belongs to the participant that holds it; for an enum without
+    /// payloads its tag.
+    /// REQ-VIEW-0018, REQ-CG-0045, REQ-CG-0069
     fn view_layout(&self, viewed: &TypeName) -> BackendLayout {
+        if self.is_tag(viewed) {
+            return Self::scalar_layout(4);
+        }
         let word = self.pointer_layout();
         match viewed.is_language_type("Buffer") {
             true => BackendLayout { size: word.size * 3, alignment: word.alignment },

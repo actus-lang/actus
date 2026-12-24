@@ -482,8 +482,8 @@ another `Result` stopped the build the same way.
 [REQ-CG-0022] Every type that analysis accepts as a value stored by value has a
 neutral layout, whether it is a binding, a struct field, an array element or an
 enum payload. `Option[T]` and `Result[T, E]` are laid out like a declared enum:
-a 4-byte discriminant at offset 0, then the largest payload at its own
-alignment, the whole rounded up to the larger of 4 and that alignment. A layout
+a 4-byte discriminant at offset 0, then the bytes of the largest payload at the
+largest alignment that any payload needs (REQ-CG-0032), the whole rounded up to the larger of 4 and that alignment. A layout
 is computed with the declarations whose layout is already being computed, so a
 struct that holds itself by value through an `Option` or a `Result` field has
 no layout and the build stops with an error instead of recursing without end.

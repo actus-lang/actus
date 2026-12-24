@@ -103,6 +103,9 @@ impl Sizes<'_> {
         if views_buffer(type_name) {
             return Size::HEADER;
         }
+        if type_name.reference_role.is_some() && self.is_tag(type_name) {
+            return Size::TAG;
+        }
         if type_name.reference_role.is_some() || type_name.boxed_contents().is_some() {
             return Size::POINTER;
         }
@@ -124,7 +127,9 @@ impl Sizes<'_> {
         let arguments = type_name.arguments.as_slice();
         match type_name.language_enum() {
             Some(LanguageEnum::Option)
-                if arguments[0].reference_role.is_some() && !views_buffer(&arguments[0]) =>
+                if arguments[0].reference_role.is_some()
+                    && !views_buffer(&arguments[0])
+                    && !self.is_tag(&arguments[0]) =>
             {
                 return Size::POINTER;
             }
@@ -154,6 +159,23 @@ impl Sizes<'_> {
         }
     }
 
+    /// Whether `type_name` is an enum whose variants store no payload, so that a value of it, and
+    /// a view of one, is a tag.
+    /// REQ-CG-0069
+    fn is_tag(&self, type_name: &TypeName) -> bool {
+        match type_name.language_enum() {
+            Some(LanguageEnum::Option) => false,
+            Some(LanguageEnum::Result) => type_name.arguments.iter().all(TypeName::holds_nothing),
+            None => {
+                let shape = self.program.types.get(declaration_key(type_name).as_str());
+                shape.is_some_and(|shape| match &shape.storage {
+                    Storage::Variants(variants) => variants.iter().all(Vec::is_empty),
+                    Storage::Fields { .. } => false,
+                })
+            }
+        }
+    }
+
     fn storage_size(&mut self, storage: &Storage, substitution: &TypeSubstitution) -> Size {
         match storage {
             Storage::Fields { parts, packed: true, .. } => {
@@ -178,13 +200,15 @@ impl Sizes<'_> {
     }
 }
 
-/// The size of an enum with these payloads: a tag, and the largest payload after it.
+/// The size of an enum with these payloads: a tag, and after it the bytes that hold any one of
+/// them, as many as the largest takes, at an alignment that suits every one.
+/// REQ-CG-0032
 fn enum_size(payloads: Vec<Size>) -> Size {
-    let payloads = payloads.into_iter().map(|payload| Size::TAG.then(payload).whole());
-    payloads.fold(Size::TAG, |largest, one| Size {
-        bytes: largest.bytes.max(one.bytes),
-        alignment: largest.alignment.max(one.alignment),
-    })
+    let area = payloads.into_iter().fold(Size::NONE, |area, payload| Size {
+        bytes: area.bytes.max(payload.bytes),
+        alignment: area.alignment.max(payload.alignment),
+    });
+    Size::TAG.then(area.whole()).whole()
 }
 
 /// The number that `capacity` is: none yet for the parameter of a generic declaration.

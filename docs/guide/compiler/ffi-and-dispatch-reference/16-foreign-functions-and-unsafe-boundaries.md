@@ -39,16 +39,17 @@ C boundary depends on its type:
 | scalar (`Int`, `u8` to `u64`, `Bool`, floats) | returned directly |
 | handle (`Buffer`, `Region[T]`, `String`, `Boxed[T]`) | one pointer, returned directly |
 | `-> abs Buffer` view | the view's handle, returned directly |
-| `-> abs T` view of a struct, an enum, a pack or an array | one pointer, the address of the `T` it observes |
-| `Option[abs T]`, `Option[ins T]`, unless `T` is `Buffer` | one pointer, null for `None` |
-| declared enum, `Option[T]` with any other payload, `Result[T, E]`, array, pack, struct | written into the caller's slot; returns `void` |
+| `-> abs T` view of a struct, an enum with a payload, a pack or an array | one pointer, the address of the `T` it observes |
+| enum without payloads, or a view of one | its `u32` tag, returned directly |
+| `Option[abs T]`, `Option[ins T]`, unless `T` is `Buffer` or an enum without payloads | one pointer, null for `None` |
+| declared enum with a payload, `Option[T]` with any other payload, `Result[T, E]`, array, pack, struct | written into the caller's slot; returns `void` |
 
 For the last row the caller lends a slot of the value's layout and passes its
 address as a hidden first argument. The C function writes the value there and
 returns nothing, so no block is allocated between the two sides and the C side
 never releases anything. The layout of an enum, `Option[T]` and `Result[T, E]`
 is REQ-CG-0022: a `u32` tag at offset 0, and the payload of every variant at one
-offset, the alignment of the largest payload and never
+offset, the largest alignment that any payload needs and never
 below 4. The slot is as large as that offset plus the largest payload, rounded
 up to the alignment. The C function writes the tag and the payload of the
 variant it returns and no byte outside the slot.

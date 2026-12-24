@@ -44,7 +44,8 @@ pub(super) fn backend_value_type(
     type_name: &TypeName,
 ) -> Option<super::super::BackendValueType> {
     if type_name.reference_role.is_some() {
-        return Some(super::super::BackendValueType::Pointer);
+        let tag = view_as_tag(layouts, type_name);
+        return Some(tag.unwrap_or(super::super::BackendValueType::Pointer));
     }
     if type_name.name == "Bool" {
         return Some(super::super::BackendValueType::Bool);
@@ -70,7 +71,7 @@ pub(super) fn backend_value_type(
                 layout: layout.layout,
             });
         }
-        if layout.payload.is_none() {
+        if layout.is_tag() {
             return Some(super::super::BackendValueType::Integer { signed: false, width: 32 });
         }
         return Some(super::super::BackendValueType::Enum { layout });
@@ -81,8 +82,9 @@ pub(super) fn backend_value_type(
 /// How a field or a payload of type `ty` stores its value, and what the value is when it is read.
 /// A view (`indirect` for an `abs` field) is stored as the address of the place it observes, and
 /// read as the value in that place; a view of a `Buffer` is stored as its header, and read as the
-/// address of that.
-/// REQ-CG-0043, REQ-CG-0045, REQ-VIEW-0018
+/// address of that; a view of an enum without payloads is its tag, which cannot change while the
+/// enum is observed.
+/// REQ-CG-0043, REQ-CG-0045, REQ-CG-0069, REQ-VIEW-0018
 pub(super) fn slot_types(
     layouts: &(impl super::super::BackendLayoutProvider + ?Sized),
     ty: &TypeName,
@@ -91,6 +93,9 @@ pub(super) fn slot_types(
     use super::super::BackendValueType::{Aggregate, Enum, NichePointerOption, Pointer};
     if !indirect && ty.reference_role.is_none() {
         return backend_value_type(layouts, ty).map(|declared| (declared, declared));
+    }
+    if let Some(tag) = view_as_tag(layouts, ty) {
+        return Some((tag, tag));
     }
     if ty.is_language_type("Buffer") {
         let layout = super::super::signature::view_header_layout(layouts)?;
@@ -103,6 +108,17 @@ pub(super) fn slot_types(
         declared @ (Aggregate { .. } | Enum { .. }) => (Pointer, declared),
         _ => (Pointer, Pointer),
     })
+}
+
+/// The tag that a view of a value of type `viewed` is, for an enum without payloads.
+/// REQ-CG-0069
+fn view_as_tag(
+    layouts: &(impl super::super::BackendLayoutProvider + ?Sized),
+    viewed: &TypeName,
+) -> Option<super::super::BackendValueType> {
+    let layout = layouts.enum_layout_for(&TypeName { reference_role: None, ..viewed.clone() })?;
+    let tag = super::super::BackendValueType::Integer { signed: false, width: 32 };
+    layout.is_tag().then_some(tag)
 }
 
 pub(super) fn integer_value_fits(value: u64, signed: bool, width: u8) -> bool {

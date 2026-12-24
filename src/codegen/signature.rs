@@ -249,7 +249,7 @@ pub(crate) fn lower_parameter(
 fn is_word_receiver(parameter: &Param, layouts: &impl BackendLayoutProvider) -> bool {
     parameter.name == "self"
         && parameter.role == Role::Abs
-        && layouts.enum_layout_for(&parameter.ty).is_some_and(|layout| layout.payload.is_none())
+        && layouts.enum_layout_for(&parameter.ty).is_some_and(|layout| layout.is_tag())
 }
 
 /// How a verb hands its result to its caller.
@@ -362,7 +362,7 @@ fn lower_type(
             // A view or none is one pointer, passed and returned as a value, like a box.
             return Ok((BackendValueType::NichePointerOption { layout: layout.layout }, None));
         }
-        if layout.payload.is_none() {
+        if layout.is_tag() {
             return Ok((BackendValueType::Integer { signed: false, width: 32 }, None));
         }
         return Ok((BackendValueType::Enum { layout }, Some(layout.layout)));

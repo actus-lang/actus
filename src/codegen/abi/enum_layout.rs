@@ -13,6 +13,11 @@ pub struct BackendEnumLayout {
 }
 
 impl BackendEnumLayout {
+    /// Whether a value of the enum is its tag and nothing else: no variant stores a payload.
+    pub fn is_tag(self) -> bool {
+        self.payload.is_none() && !self.niche_pointer
+    }
+
     pub fn validate(self) -> Result<(), BackendContractError> {
         self.layout.validate()?;
         if !matches!(self.discriminant_size, 1 | 2 | 4 | 8) {

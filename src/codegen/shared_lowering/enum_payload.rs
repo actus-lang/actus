@@ -33,7 +33,7 @@ pub(super) fn lower_named_enum_constructor(
     let payload_type = payload
         .map(|value| stored_payload_type(provider, type_name, variant, value, span))
         .transpose()?;
-    if layout.payload.is_none() {
+    if layout.is_tag() {
         return Ok(construct_tag_alone(provider, type_name, discriminant, span, instructions));
     }
     let result = provider.allocate();

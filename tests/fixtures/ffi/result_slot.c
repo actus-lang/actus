@@ -85,3 +85,43 @@ void fixture_holder(struct seen *result, const struct view *bytes, int32_t n) {
 int32_t fixture_count(const struct seen *seen) {
     return (int32_t)seen->bytes.length + seen->n;
 }
+
+/* enum Reading { Wide(u64), Three { a: Int, b: Int, c: Int } }: a C compiler lays it out. */
+struct reading {
+    uint32_t tag;
+    union {
+        uint64_t wide;
+        int32_t three[3];
+    } payload;
+};
+
+void fixture_reading(struct reading *result, int32_t wide) {
+    if (wide) {
+        result->tag = 0;
+        result->payload.wide = UINT64_MAX;
+        return;
+    }
+    result->tag = 1;
+    result->payload.three[0] = 1;
+    result->payload.three[1] = 2;
+    result->payload.three[2] = 3;
+}
+
+uint64_t fixture_sum(const struct reading *reading) {
+    const int32_t *three = reading->payload.three;
+    if (reading->tag == 0) {
+        return reading->payload.wide;
+    }
+    return (uint64_t)(three[0] * 100 + three[1] * 10 + three[2]);
+}
+
+/* Option[abs Fault]: u32 tag at 0, and at 4 the tag of the Fault (REQ-CG-0069). */
+struct option_fault {
+    uint32_t tag;
+    uint32_t fault;
+};
+
+void fixture_mode(struct option_fault *result, int32_t wanted) {
+    result->tag = wanted < 2 ? 1 : 0;
+    result->fault = wanted < 2 ? (uint32_t)wanted : 0;
+}

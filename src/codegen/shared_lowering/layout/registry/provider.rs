@@ -256,12 +256,10 @@ impl ProgramLayouts<'_> {
         type_name: &TypeName,
         visiting: &mut Vec<String>,
     ) -> Option<super::super::super::super::abi::BackendEnumLayout> {
-        let payload = type_name
-            .arguments
-            .iter()
-            .filter(|argument| !argument.holds_nothing())
-            .filter_map(|argument| self.payload_storage_layout(argument, visiting))
-            .max_by_key(|layout| (layout.size, layout.alignment));
+        let payloads = type_name.arguments.iter().filter(|argument| !argument.holds_nothing());
+        let payload = Self::payload_area(
+            payloads.filter_map(|argument| self.payload_storage_layout(argument, visiting)),
+        );
         let payload_offset = match payload.as_ref() {
             Some(layout) => Self::align_up(4, layout.alignment)?,
             None => 4,

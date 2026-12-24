@@ -458,3 +458,14 @@ that was gone or written again.
   header, three words, and so does an `Option` or a `Result` of such a view. What
   reads the view observes that header, and what stores it copies the header and
   never the bytes.
+
+An enum whose variants carry no payload is one word, its tag, in every binding,
+parameter and result. A field or a payload that observed one took that word for
+the address of a place: the program read memory that nobody owns, or took the
+first variant for a `None`. The participant is frozen while it is observed, so its
+tag stays what it is, and an address would tell nothing more.
+
+- [REQ-CG-0069] A view of an enum without payloads is its tag, wherever the view
+  is held: in a binding, a parameter, a result, a field or a payload. An `Option`
+  or a `Result` of such a view is laid out like one of the enum itself, and
+  `None` is told apart from every variant.

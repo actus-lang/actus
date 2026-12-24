@@ -343,6 +343,25 @@ fn maps_repr_c_explicit_alignment_into_the_aggregate_layout() {
     assert_eq!(aggregate.fields[0].offset, 0);
 }
 
+/// GitHub issue #276.
+/// REQ-CG-0032
+#[test]
+fn the_payload_of_a_tagged_union_has_the_largest_alignment_of_its_variants() {
+    let program = parse_program(
+        "meta repr(C) enum Reading { Wide(u64), Three { a: Int, b: Int, c: Int, }, } verb inspect(erg reading: Reading) -> Int { return 0; }",
+    );
+    let actus::ast::TopLevelDecl::Verb(verb) = &program.declarations[1] else {
+        panic!("expected ordinary verb")
+    };
+    let signature =
+        c_abi_signature_in_program(&program, verb).expect("payload enum should map to a union");
+    let CAbiType::TaggedUnion(union) = &signature.parameters[0].ty else {
+        panic!("expected tagged-union parameter")
+    };
+    assert_eq!(union.payload_offset, 8);
+    assert_eq!(union.layout, CAbiLayout { size: 24, alignment: 8 });
+}
+
 #[test]
 fn maps_repr_c_payload_enum_as_a_checked_tagged_union() {
     let program = parse_program(

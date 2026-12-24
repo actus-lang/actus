@@ -70,3 +70,85 @@ verb main() -> Int {
 ";
     assert_prints("gate-objects", source, "22 8 11 4 33 11");
 }
+
+/// What the programs below share: an enum of tags, and a verb that tells the variants apart.
+const MODE: &str = "
+enum Mode { Idle, Busy, Off, }
+verb code(abs m: Mode) -> Int { return case m { Mode.Idle => 1, Mode.Busy => 2, Mode.Off => 3, }; }
+";
+
+/// GitHub issue #275.
+/// REQ-CG-0069
+#[test]
+fn a_field_that_observes_an_enum_without_payloads_holds_its_tag() {
+    let source = "
+struct H { a: u8, abs m: Mode, b: u8, abs n: Mode, }
+struct G[T] { abs v: T, n: u8, }
+struct Row { m: Mode, h: H, }
+role Code { verb coded(abs self: Self) -> Int; }
+perform Code for Mode { verb coded(abs self: Mode) -> Int { return code(m: abs self) + 4; } }
+verb hold(abs m: Mode, abs n: Mode) -> H { return H { a: 200u8, m: m, b: 100u8, n: n, }; }
+verb main() -> Int {
+    erg p = Mode.Idle;
+    erg q = Mode.Off;
+    erg h = hold(m: abs p, n: abs q);
+    println(int: h.a as Int + h.b as Int);
+    println(int: code(m: abs h.m) * 10 + code(m: abs h.n));
+    println(int: coded(self: abs h.n));
+    if h.m == Mode.Idle { println(int: 5); }
+    erg g = G[Mode] { v: ref q, n: 9u8, };
+    println(int: g.n as Int * 10 + code(m: abs g.v));
+    erg cells = Array[Mode, 2]();
+    cells[1] = Mode.Busy;
+    erg row = Row { m: Mode.Busy, h: hold(m: abs cells[1], n: abs p), };
+    println(int: code(m: abs row.h.m) * 10 + code(m: abs row.h.n));
+    return 0;
+}
+";
+    assert_prints("tag-fields", &format!("{MODE}{source}"), "300 13 7 5 93 21");
+}
+
+/// GitHub issue #326.
+/// REQ-CG-0069, REQ-CG-0032
+#[test]
+fn a_payload_that_observes_an_enum_without_payloads_holds_its_tag() {
+    let source = "
+enum E { N { a: u8, m: abs Mode, }, T(abs Mode, u16, abs Mode), One(abs Mode), Z, }
+verb some[T](abs t: T) -> Option[abs T] { return Option[abs T].Some(t); }
+verb see(abs o: Option[abs Mode]) -> Int {
+    return case o { Option.Some(m) => code(m: abs m), Option.None => 9, };
+}
+verb told(abs r: Result[abs Mode, abs Mode]) -> Int {
+    return case r { Result.Ok(m) => code(m: abs m), Result.Err(m) => 10 * code(m: abs m), };
+}
+verb all(abs e: E) -> Int {
+    return case e {
+        E.N { a: a, m: m } => a as Int * 10 + code(m: abs m),
+        E.T(x, n, y) => n as Int + code(m: abs x) * 10 + code(m: abs y),
+        E.One(m) => code(m: abs m),
+        E.Z => 0,
+    };
+}
+verb main() -> Int {
+    erg p = Mode.Idle;
+    erg q = Mode.Off;
+    erg none = Option[abs Mode].None;
+    println(int: see(o: abs none));
+    erg first = some(t: abs p);
+    println(int: see(o: abs first));
+    erg last = Option[abs Mode].Some(ref q);
+    println(int: see(o: abs last));
+    erg ok = Result[abs Mode, abs Mode].Ok(ref p);
+    erg err = Result[abs Mode, abs Mode].Err(ref q);
+    println(int: told(r: abs ok) + told(r: abs err));
+    erg n = E.N(a: 7u8, m: ref q);
+    erg t = E.T(ref p, 200u16, ref q);
+    erg one = E.One(ref p);
+    println(int: all(e: abs n));
+    println(int: all(e: abs t));
+    println(int: all(e: abs one));
+    return 0;
+}
+";
+    assert_prints("tag-payloads", &format!("{MODE}{source}"), "9 1 3 31 73 213 1");
+}

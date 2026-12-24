@@ -89,6 +89,12 @@ fn a_type_whose_values_are_too_large_is_rejected_where_it_is_written() {
             "Cell[Array[u8,2147483647]]",
             "2147483652",
         ),
+        (
+            "enum Msg { Wide(u64), Three(Int, Int, Int), }\nstruct Many { a: Array[Msg, 100000000], }\nverb main() {}\n",
+            "2:1",
+            "Many",
+            "2400000000",
+        ),
     ] {
         let (accepted, errors) = check(main);
         assert!(!accepted, "{main}");
