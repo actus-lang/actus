@@ -1,4 +1,4 @@
-use crate::ast::{Block, CaseBody, CaseBranch, Expr, IfBranch, Role, Stmt, TypeName};
+use crate::ast::{Expr, Role, TypeName};
 use crate::lexer::SourceSpan;
 
 use crate::semantic::analyzer::Analyzer;
@@ -220,6 +220,8 @@ impl Analyzer {
     /// Checks a returned value against a declared `Result`. The `?` of `return f()?;` takes the
     /// payload out of the `Result` that `f` hands over, and the `return` hands it to the caller as
     /// the payload of the declared one, so the two payloads have one type (REQ-OWN-0121).
+    /// REQ-TYPE-0059: a returned `case` has the type that its arms agree on, and the `return` judges
+    /// that type as every place does.
     fn validate_result_return_type(
         &self,
         expected: &crate::ast::TypeName,
@@ -230,23 +232,13 @@ impl Analyzer {
         {
             return self.validate_returned_payload(payload, expression);
         }
-        let valid = if let Expr::Case { branches, .. } = expression {
-            branches.iter().all(|branch| self.case_branch_returns_result(branch, expected))
-        } else {
-            let found = self.expression_type_name(expression);
-            found.as_deref() == Some(super::super::analyzer::canonical_type_name(expected).as_str())
-                || found.as_deref() == Some("Result")
-        };
-        if valid {
+        let expected = super::super::analyzer::canonical_type_name(expected);
+        let found = self.expression_type_name(expression).unwrap_or_else(|| "unknown".to_owned());
+        if found == expected || found == "Result" {
             return Ok(());
         }
         Err(SemanticError {
-            kind: SemanticErrorKind::ReturnTypeMismatch {
-                expected: super::super::analyzer::canonical_type_name(expected),
-                found: self
-                    .expression_type_name(expression)
-                    .unwrap_or_else(|| "unknown".to_owned()),
-            },
+            kind: SemanticErrorKind::ReturnTypeMismatch { expected, found },
             span: expression_span(expression),
         })
     }
@@ -268,55 +260,6 @@ impl Analyzer {
             },
             span: expression_span(returned),
         })
-    }
-
-    /// Whether a branch of a returned `case` gives the verb's `Result` type. A branch that is a
-    /// block ending in `return` gives the case no value (ADR-0052): its `return` has checked its own
-    /// value, under the bindings of the branch (BUG-0258).
-    fn case_branch_returns_result(&self, branch: &CaseBranch, expected: &TypeName) -> bool {
-        match &branch.body {
-            CaseBody::Expression(expression) => self.has_type(expression, expected),
-            CaseBody::Block(block) => self.block_returns_result(block, expected),
-        }
-    }
-
-    /// REQ-TYPE-0055, REQ-TYPE-0068: an `if` statement that ends the block is its value, so each
-    /// arm of it gives the `Result` or leaves.
-    fn block_returns_result(&self, block: &Block, expected: &TypeName) -> bool {
-        match block.statements.last() {
-            Some(Stmt::Expression { expression, .. }) => self.has_type(expression, expected),
-            Some(Stmt::Return { .. }) => true,
-            Some(Stmt::If { then_branch, else_branch, .. }) => {
-                self.if_returns_result(then_branch, else_branch.as_ref(), expected)
-            }
-            _ => false,
-        }
-    }
-
-    fn if_returns_result(
-        &self,
-        then_branch: &Block,
-        else_branch: Option<&IfBranch>,
-        expected: &TypeName,
-    ) -> bool {
-        let gives =
-            |block: &Block| block.always_leaves() || self.block_returns_result(block, expected);
-        let otherwise = match else_branch {
-            Some(IfBranch::Block(block)) => gives(block),
-            Some(IfBranch::ElseIf(nested)) => match nested.as_ref() {
-                Expr::If { then_branch, else_branch, .. } => {
-                    self.if_returns_result(then_branch, else_branch.as_ref(), expected)
-                }
-                _ => false,
-            },
-            None => false,
-        };
-        gives(then_branch) && otherwise
-    }
-
-    fn has_type(&self, expression: &Expr, expected: &TypeName) -> bool {
-        let expected = super::super::analyzer::canonical_type_name(expected);
-        self.expression_type_name(expression).as_ref() == Some(&expected)
     }
 }
 

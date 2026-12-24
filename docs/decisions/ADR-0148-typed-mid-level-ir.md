@@ -555,6 +555,11 @@ no control at all, when every path leaves. A record says which.
   held: `erg n: Int = case c { 0 => "t", _ => "u", };` passed the check, and
   so did the same `case` as an assigned value, an argument, a returned value,
   a field value and a payload.
+  A `return` in a verb that returns a `Result` judges the `case` in the same
+  way: an arm may be the binding of a pattern, a block that ends with a
+  binding, or an arm that leaves with `break` or a `loop`. Until 2026-12-24 it
+  judged the arms one by one, and such an arm was `E1026` with a message that
+  named the same type twice.
 - [REQ-TYPE-0060] The expression that ends a block arm of a `case` that a
   place receives is the value of that arm also when it is written with a `;`
   (REQ-TYPE-0019 in ADR-0090), so its type is compared with the other arms

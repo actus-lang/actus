@@ -52,6 +52,39 @@ fn a_returned_case_branch_that_returns_a_wrong_type_is_reported_at_its_return() 
     );
 }
 
+/// The arms of a returned `case` agree on one type, whatever an arm is written as, and the `return`
+/// judges that type. An arm that leaves hands nothing over.
+///
+/// REQ-TYPE-0059
+#[test]
+fn a_returned_case_of_a_result_has_the_type_that_its_arms_agree_on() {
+    let verb = |arm: &str| {
+        format!(
+            "enum Fault {{ Lost, }} enum Slot {{ Held(Result[Int, Fault]), Bare(Int), Empty, }} \
+             verb pick(erg flag: Bool, dat slot: Slot) -> Result[Int, Fault] {{ loop {{ \
+             return case dat slot {{ Slot.Held(kept) => {arm}, Slot.Bare(bare) => Ok(bare), \
+             Slot.Empty => {{ return Err(Fault.Lost); }}, }}; }} return Ok(1); }}"
+        )
+    };
+    for arm in [
+        "kept",
+        "{ kept; }",
+        "{ erg result: Result[Int, Fault] = Ok(3); result; }",
+        "{ if flag { kept; } else { Ok(4); } }",
+        "case flag { true => { kept; }, false => Err(Fault.Lost), }",
+        "{ break; }",
+        "{ loop { return Ok(7); } }",
+        "{ { return kept; } }",
+    ] {
+        assert_eq!(analyze_source(&verb(arm)), None, "{arm}");
+    }
+    let source = "enum Fault { Lost, } enum Slot { Held(Result[Bool, Fault]), Empty(Result[Bool, Fault]), } \
+                  verb pick(dat slot: Slot) -> Result[Int, Fault] { \
+                  return case dat slot { Slot.Held(kept) => kept, Slot.Empty(other) => { other; }, }; }";
+    let message = "return type mismatch: expected `Result[Int,Fault]`, found `Result[Bool,Fault]`";
+    assert_eq!(analyze_source(source), Some(("E1026".to_owned(), message.to_owned())));
+}
+
 /// BUG-0258
 #[test]
 fn a_statement_case_whose_every_branch_returns_returns_on_every_path() {
