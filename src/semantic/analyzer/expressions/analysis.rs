@@ -328,12 +328,16 @@ impl Analyzer {
         })
     }
 
-    /// REQ-TYPE-0075: `-` acts on a number, and an operand that leaves hands nothing over.
+    /// REQ-TYPE-0075: `-` acts on a number. REQ-TYPE-0077: an operand that leaves hands nothing
+    /// over.
     fn validate_unary_operator(
         &self,
         operator: UnaryOp,
         expression: &Expr,
     ) -> Result<(), SemanticError> {
+        if expression.always_leaves() {
+            return Ok(());
+        }
         let operand_type =
             self.expression_type_name(expression).unwrap_or_else(|| "unknown".to_owned());
         let valid = match operator {
@@ -341,7 +345,6 @@ impl Analyzer {
                 is_integer_type_name(&operand_type)
                     || matches!(operand_type.as_str(), "f32" | "f64")
                     || self.is_numeric_parameter(&operand_type)
-                    || expression.always_leaves()
             }
             UnaryOp::WrappingNegate => is_integer_type_name(&operand_type),
             UnaryOp::LogicalNot => operand_type == "Bool",

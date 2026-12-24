@@ -392,3 +392,22 @@ fn the_arms_of_an_operand_are_values_for_every_rule() {
         assert_eq!(value_code(body), "E1120", "{body}");
     }
 }
+
+/// The arm of a condition or an operand that stays hands a value over, which is judged as before.
+///
+/// REQ-TYPE-0077
+#[test]
+fn a_condition_and_an_operand_with_an_arm_that_stays_have_its_type() {
+    for (body, expected) in [
+        ("erg r: Int = if (if k == 1 { 1 } else { return 3; }) { 4 } else { 5 };", "E1063"),
+        ("erg r = !(if k == 1 { 1 } else { return 3; });", "E1025"),
+        ("erg r = ~(if k == 1 { true } else { return 3; });", "E1025"),
+        ("erg r = -%(if k == 1 { return 3; } else { true });", "E1025"),
+        (
+            "erg r: Int = if (if k == 1 { return 1; } else { return 3; }) { 4 } else { true };",
+            "E1025",
+        ),
+    ] {
+        assert_eq!(value_code(body), expected, "{body}");
+    }
+}

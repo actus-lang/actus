@@ -382,3 +382,31 @@ fn a_bare_arm_releases_what_it_made_when_a_part_of_it_leaves() {
         assert_run(&format!("bare-{label}"), &value.replace("EXIT", EXIT), "-2 -1 60 -2 -1 70");
     }
 }
+
+/// GitHub issues #339 and #341: a condition and an operand of `!`, `-`, `-%` and `~` whose every
+/// arm leaves hand nothing over, so there is no value whose type could be wrong, whatever the
+/// place around them expects.
+///
+/// REQ-TYPE-0077
+#[test]
+fn a_condition_and_an_operand_that_leave_have_no_type() {
+    let leaves = "(if c == 1 { return Ok(60); } else { return Ok(61); })";
+    let matched = "(case c { 1 => { return Ok(60); }, _ => { return Ok(61); }, })";
+    for (label, body) in [
+        ("typed", format!("erg r: Int = if {leaves} {{ 4 }} else {{ 5 }};")),
+        ("untyped", format!("erg r = if {matched} {{ 4 }} else {{ 5 }};")),
+        ("assigned", format!("erg r = 1; r = if {leaves} {{ 4 }} else {{ 5 }};")),
+        (
+            "else-if",
+            format!("erg r: Int = if c == 9 {{ 4 }} else if {leaves} {{ 6 }} else {{ 5 }};"),
+        ),
+        ("statement", format!("if {leaves} {{ drop(p); return Ok(62); }}")),
+        ("not", format!("erg r = !{leaves};")),
+        ("negated", format!("erg r = -{matched};")),
+        ("wrapped", format!("erg r = -%{leaves};")),
+        ("complement", format!("erg r = ~{leaves};")),
+        ("condition", format!("if !{leaves} {{ return Ok(62); }}")),
+    ] {
+        assert_run(&format!("typeless-{label}"), &body, "-1 60 -1 61");
+    }
+}

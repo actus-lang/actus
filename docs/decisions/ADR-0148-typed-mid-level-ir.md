@@ -644,6 +644,13 @@ no control at all, when every path leaves. A record says which.
   Before, the type of the outer place reached the arms of every operand:
   `erg x: u32 = ((case n { 0 => p, _ => 2, }) as u16) as u32;` with
   `p: Int` was `E1025`.
+- [REQ-TYPE-0077] A condition, and the operand of `!`, `-`, `-%` and `~`, whose
+  every arm leaves hands nothing over (REQ-OWN-0097). No participant and no value
+  arrives at the position, so there is nothing whose type could be wrong, and the
+  position judges none. Before, such a condition was `E1063` and such an operand of
+  `!`, `-%` and `~` was `E1025`, with the type of the place around the expression or
+  with none (GitHub issues #339 and #341). An arm that stays hands its value over,
+  and the position judges its type.
 - [REQ-TYPE-0064] An unsuffixed floating literal that is the value of an arm
   of an `if` or a `case` that a place receives is settled by that place, like
   an integer literal (REQ-TYPE-0056): it takes the floating type `f32` or

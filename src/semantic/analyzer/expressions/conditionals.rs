@@ -16,6 +16,8 @@ use crate::semantic::views::ConditionalOrigin;
 use crate::semantic::analyzer::arm_joins::{ArmEnd, BranchState};
 
 impl Analyzer {
+    /// REQ-TYPE-0077: the condition hands over a `Bool`, and one that leaves on every path hands
+    /// nothing over.
     pub(in crate::semantic::analyzer) fn visit_if_expression(
         &mut self,
         expression: &Expr,
@@ -26,7 +28,7 @@ impl Analyzer {
         self.visit_consumed_expression(condition)?;
         let condition_type =
             self.expression_type_name(condition).unwrap_or_else(|| "unknown".to_owned());
-        if condition_type != "Bool" {
+        if condition_type != "Bool" && !condition.always_leaves() {
             return Err(SemanticError {
                 kind: SemanticErrorKind::ConditionTypeMismatch { found: condition_type },
                 span: expression_span(condition),
