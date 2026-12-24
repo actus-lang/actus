@@ -91,6 +91,7 @@ impl Analyzer {
     /// `arenas`.
     fn record_arenas_of_binding(&mut self, binding_index: usize, arenas: &BTreeSet<usize>) {
         self.binding_arena_provenance.remove(&binding_index);
+        self.turn_places.retain(|value, _| !value.is_kept_by(binding_index));
         if let Some(arena) = arenas.first().filter(|_| arenas.len() == 1)
             && !self.binding_is_scalar(binding_index)
         {

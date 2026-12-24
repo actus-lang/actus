@@ -108,33 +108,31 @@ impl Analyzer {
         let mut views = self.fork_held_views();
         let (then_returns, mut origin) = self.visit_branch_block(then_branch, returning)?;
         let leaves = then_returns || then_branch.always_leaves();
-        self.end_held_views(&mut views, leaves, then_branch.span);
+        self.end_held_views(&mut views, leaves, &origin.arenas, then_branch.span);
         let then_end = (self.arm_end(0, binding_count), leaves);
         let else_span = else_span(then_branch, else_branch);
         self.restore_for_else(&initial_state, else_span);
         self.ended_apart.clone_from(&initial_apart);
-        let else_returns = match else_branch {
-            Some(IfBranch::Block(block)) => {
-                let (returns, yields) = self.visit_branch_block(block, returning)?;
-                origin = origin.with(yields);
-                returns
-            }
+        let (else_returns, yields) = match else_branch {
+            Some(IfBranch::Block(block)) => self.visit_branch_block(block, returning)?,
             Some(IfBranch::ElseIf(nested)) => {
                 self.note_returned_arms(returning.then(|| expression_span(nested)));
                 // An `else if` is the conditional it continues, not an operand: its arms are
                 // values exactly when the arms of this `if` are.
                 self.visit_expression(nested)?;
-                origin = origin.with(self.conditional_origin(expression_span(nested)));
-                returning
+                (returning, self.conditional_origin(expression_span(nested)))
             }
-            None => false,
+            None => (false, ConditionalOrigin::default()),
         };
         let leaves = else_returns || else_branch.is_some_and(IfBranch::always_leaves);
-        self.end_held_views(&mut views, leaves, else_span);
-        self.join_held_views(views);
+        self.end_held_views(&mut views, leaves, &yields.arenas, else_span);
+        let arenas = self.join_held_views(views);
+        origin = origin.with(yields);
         self.record_conditional_origin(expression_span(expression), origin);
         let else_end = (self.arm_end(1, binding_count), leaves);
-        self.join_if_states((&initial_state, initial_apart), then_end, else_end, expression)
+        self.join_if_states((&initial_state, initial_apart), then_end, else_end, expression)?;
+        self.join_arenas(arenas, Some(span));
+        Ok(())
     }
 
     /// The right operand of `&&` and `||` runs on one path only, so it is a

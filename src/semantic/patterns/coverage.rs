@@ -13,6 +13,7 @@ use super::diagnostics::{
 use super::errors::{BranchConstruct, Conditional, SemanticError, SemanticErrorKind};
 use super::state::{AccessState, OwnershipState};
 use crate::semantic::history::{OwnershipEventKind, Transition, end_of, start_of};
+use crate::semantic::ownership::ArenaBranches;
 use crate::semantic::views::ConditionalOrigin;
 
 impl Analyzer {
@@ -40,7 +41,7 @@ impl Analyzer {
         }
         let branch_state = self.snapshot_binding_states();
         let branch_count = branch_state.len();
-        let branch_results = self.validate_case_branches(
+        let (branch_results, arenas) = self.validate_case_branches(
             (mode, returning),
             subject,
             branches,
@@ -57,6 +58,7 @@ impl Analyzer {
             );
             self.restore_binding_states(&joined_state, &joined);
         }
+        self.join_arenas(arenas, Some(span));
         self.leave_scope();
         self.refreeze_holder_borrows(span);
         Ok(())
@@ -74,7 +76,7 @@ impl Analyzer {
         branch_state: &[(OwnershipState, AccessState)],
         branch_count: usize,
         case_span: SourceSpan,
-    ) -> Result<Vec<ArmEnd>, SemanticError> {
+    ) -> Result<(Vec<ArmEnd>, ArenaBranches), SemanticError> {
         let (mut branch_results, mut origin) = (Vec::new(), ConditionalOrigin::default());
         let initial_apart = self.ended_apart.clone();
         let mut value = ArmValue::default();
@@ -97,19 +99,18 @@ impl Analyzer {
             self.enter_case_arm(branch, mode, subject)?;
             self.note_unreceived_arm(&branch.body, case_span);
             let leaves = self.visit_case_arm(branch, returning, value_tail)?;
-            origin = origin.with(self.case_body_origin(&branch.body)?);
+            let yields = self.case_body_origin(&branch.body)?;
             let leaves = leaves || branch.body.always_leaves();
-            self.end_held_views(&mut views, leaves, branch.span);
+            self.end_held_views(&mut views, leaves, &yields.arenas, branch.span);
+            origin = origin.with(yields);
             self.merge_arm_type(&mut value, branch, value_used || value_tail, case_span)?;
             self.note_arm_value(&mut value, &branch.body, case_span);
             valueless_arm |=
                 !branch.body.always_leaves() && !case_branch_has_value(self, &branch.body);
             self.leave_scope();
-            if !leaves {
-                branch_results.push(self.arm_end(arm, branch_count));
-            }
+            branch_results.extend((!leaves).then(|| self.arm_end(arm, branch_count)));
         }
-        self.join_held_views(views);
+        let arenas = self.join_held_views(views);
         // A `case` that ends a valued arm is that value.
         if (value_used || value_tail) && valueless_arm {
             self.reject_valueless_arm(value.name.as_deref(), case_span)?;
@@ -119,7 +120,7 @@ impl Analyzer {
         if let Some(type_name) = yielded {
             self.case_result_types.insert(self.expression_cache_key(case_span), type_name);
         }
-        Ok(branch_results)
+        Ok((branch_results, arenas))
     }
 
     /// REQ-TYPE-0054: rejects a `case` whose value is used while an arm yields none, the

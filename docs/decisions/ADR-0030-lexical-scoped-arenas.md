@@ -83,6 +83,17 @@ that was placed in the released arena ended with it, so it is not read any more
 (`E1079`): not after the assignment, nor after an `if` with a path that
 assigns, nor in the next turn of a loop.
 
+[REQ-CLEAN-0099] Which owner has an arena, and in which arena a value lies, are
+facts of the path. Where the paths of an `if`, a `case`, `&&`, `||` or a loop
+meet, a value lives on if, on every path that arrives, the arena in which it lies
+on that path has a living owner. These can be different arenas and different
+owners: a path that empties the arena and places the value again leaves it alive.
+From there on the value ends with each owner that may have its arena (`E1079`).
+An owner that a path gives another arena has one arena after the join, and places
+into it, and so has the value of a conditional whose arms hand over different
+arenas. A turn of a loop finds a value where the turns before it left it. A path
+that leaves the verb does not arrive.
+
 ## What ends an arena
 
 The owner of an arena takes part in an action with its arena and everything

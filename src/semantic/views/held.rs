@@ -7,23 +7,22 @@
 //! operand of `&&`, the binding may hold what any of them left in it. Loops
 //! are joined in `analyzer::loop_views`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::origins::Origin;
 use crate::lexer::SourceSpan;
 use crate::semantic::analyzer::Analyzer;
 
-use crate::semantic::ownership::EndedArenas;
+use crate::semantic::ownership::ArenaBranches;
 
 /// What each binding holds of views on one path.
 pub(crate) type HeldViews = BTreeMap<usize, Origin>;
 
-/// What the bindings hold on the paths that a branch takes, and the arenas that these end.
+/// What the bindings hold on the paths that a branch takes, and the arenas that they have.
 pub(in crate::semantic) struct BranchViews {
     before: HeldViews,
     reached: Vec<HeldViews>,
-    ended_before: EndedArenas,
-    ended_reached: EndedArenas,
+    arenas: ArenaBranches,
     /// The first borrow that the current path can have made.
     first_borrow: usize,
 }
@@ -34,39 +33,39 @@ impl Analyzer {
         BranchViews {
             before: self.binding_held_views.clone(),
             reached: Vec::new(),
-            ended_before: self.ended_arenas.clone(),
-            ended_reached: self.ended_arenas.clone(),
+            arenas: self.fork_arenas(),
             first_borrow: self.next_borrow_id,
         }
     }
 
     /// Ends the path of the branch at `span`, which takes part in the join unless it `leaves`
-    /// the verb or the loop, and starts the next one.
+    /// the verb or the loop, and starts the next one. The value of the path brings the arenas
+    /// `given`.
     pub(in crate::semantic) fn end_held_views(
         &mut self,
         views: &mut BranchViews,
         leaves: bool,
+        given: &BTreeSet<usize>,
         span: SourceSpan,
     ) {
         let left = std::mem::replace(&mut self.binding_held_views, views.before.clone());
-        let ended = std::mem::replace(&mut self.ended_arenas, views.ended_before.clone());
+        self.end_arena_path(&mut views.arenas, leaves, given);
         if leaves {
             self.end_leaving_holder_borrows(views.first_borrow, span);
         } else {
             views.reached.push(left);
-            views.ended_reached.extend(ended);
         }
         views.first_borrow = self.next_borrow_id;
     }
 
-    /// Joins the paths: a binding may hold what any of them left in it, and an arena that one
-    /// of them ended is ended.
-    /// REQ-VIEW-0110, REQ-CLEAN-0068
-    pub(in crate::semantic) fn join_held_views(&mut self, views: BranchViews) {
-        self.ended_arenas = views.ended_reached;
+    /// Joins the paths: a binding may hold what any of them left in it. The arenas of the paths
+    /// are joined after the states of their owners (`join_arenas`).
+    /// REQ-VIEW-0110
+    pub(in crate::semantic) fn join_held_views(&mut self, views: BranchViews) -> ArenaBranches {
         if !views.reached.is_empty() {
             self.binding_held_views = union(views.reached);
         }
+        views.arenas
     }
 
     /// Joins the path that evaluates the right operand of `&&` or `||` with the one that skips it.
@@ -74,6 +73,7 @@ impl Analyzer {
     pub(in crate::semantic) fn join_skipped_views(&mut self, views: BranchViews) {
         let acted = std::mem::take(&mut self.binding_held_views);
         self.binding_held_views = union([views.before, acted]);
+        self.join_skipped_arenas(views.arenas);
     }
 }
 

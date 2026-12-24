@@ -165,10 +165,8 @@ impl Analyzer {
     /// owner keeps the provenance of that arena.
     pub(in crate::semantic) fn record_arena_binding(&mut self, index: usize) {
         if self.binding_holds_arena(index) && !self.binding_arena_provenance.contains_key(&index) {
-            let provenance = self.next_arena_id;
-            self.next_arena_id += 1;
+            let provenance = self.new_arena(self.binding_scope_depth[&index]);
             self.binding_arena_provenance.insert(index, provenance);
-            self.arena_scope_depth.insert(provenance, self.binding_scope_depth[&index]);
         }
     }
 

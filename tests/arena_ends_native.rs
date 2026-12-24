@@ -145,3 +145,30 @@ verb main() -> Int { run(); return 0; }
         "150 160 109 109 109 109 109 109 1 2 3 4 18 107 106 105 104 103 102 101",
     );
 }
+
+/// An owner that got its arena on one path of a branch places into it after the branch, on both
+/// paths, and what the arenas hold is released once.
+///
+/// REQ-CLEAN-0099
+#[test]
+fn an_owner_places_into_the_arena_that_its_path_gave() {
+    let source = format!(
+        r#"{TYPES}
+verb run(erg k: Int) {{
+    erg one = Arena[64]();
+    erg x = place(arena: ins one, value: dat node(id: k));
+    erg a = Arena[64]();
+    if k == 1 {{ erg t = a; a = one; one = t; }}
+    erg y = place(arena: ins a, value: dat node(id: k + 10));
+    println(int: x.id + y.id);
+    drop(x);
+    drop(y);
+    erg b = case k {{ 1 => one, _ => {{ one = Arena[64](); Arena[64](); }}, }};
+    erg z = place(arena: ins b, value: dat node(id: k + 20));
+    println(int: z.id);
+}}
+verb main() -> Int {{ run(k: 1); run(k: 2); return 0; }}
+"#
+    );
+    assert_prints("path-arenas", &source, "12 101 111 21 121 14 102 112 22 122");
+}

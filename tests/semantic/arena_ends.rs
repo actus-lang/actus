@@ -153,6 +153,116 @@ fn a_turn_of_a_loop_ends_the_arena_for_the_next_one() {
     ]);
 }
 
+/// REQ-CLEAN-0099
+#[test]
+fn an_arena_lives_after_a_branch_when_every_path_keeps_an_owner() {
+    let two = |body: &str| {
+        format!(
+            "erg k = 1; erg one = Arena[64](); erg x = place(arena: ins one, value: dat node(n: 1)); \
+             erg a = Arena[64](); {body}"
+        )
+    };
+    let read = "println(int: x.value);";
+    for body in [
+        "if k == 2 { a = one; } else { one = Arena[64](); }",
+        "if k == 2 { a = one; } else { drop(one); }",
+        "if k == 2 { a = one; } else { take(a: dat one); }",
+        "if k == 2 { a = one; }",
+        "case k { 2 => { a = one; }, _ => { drop(one); }, };",
+        "erg b = case k { 2 => one, _ => { drop(one); Arena[64](); }, };",
+        "if k == 2 { erg t = a; a = one; one = t; } drop(one);",
+        "if k == 2 { erg t = a; a = one; one = t; } drop(a);",
+        "if k == 2 { x = place(arena: ins a, value: dat node(n: 2)); } drop(a);",
+        "if k == 1 { } else { x = place(arena: ins a, value: dat node(n: 2)); } drop(one);",
+    ] {
+        rejects(&[(&two(&format!("{body} {read}")), "E1079 `x`")]);
+    }
+    for body in [
+        "if k == 2 { a = one; } else { a = one; }",
+        "if k == 2 { erg t = a; a = one; one = t; }",
+        "if k == 2 { x = place(arena: ins a, value: dat node(n: 2)); }",
+        "erg b = case k { 2 => one, _ => one, };",
+        "loop { x = place(arena: ins a, value: dat node(n: 2)); break; } drop(one);",
+    ] {
+        accepts(&[&two(&format!("{body} {read}"))]);
+    }
+    accepts(&[&two("if k == 2 { a = one; } else { drop(one); } \
+         erg y = place(arena: ins a, value: dat node(n: 2)); println(int: y.value);")]);
+    let leaves = format!(
+        "{PRELUDE}verb main() -> Int {{ {} }}",
+        two("if k == 2 { a = one; return 3; } println(int: x.value); return 0;")
+    );
+    assert_eq!(error_of(&leaves), None);
+}
+
+/// A value lives after the join where the arena that it lies in on each path has an owner, also
+/// when that is another arena on every path: one that is emptied and filled again.
+///
+/// REQ-CLEAN-0099
+#[test]
+fn a_value_that_a_path_places_again_lives_with_its_new_arena() {
+    let refill = "a = Arena[64](); x = place(arena: ins a, value: dat node(n: 2));";
+    for branch in [
+        format!("if c == 2 {{ {refill} }}"),
+        format!("if c == 2 {{ }} else {{ {refill} }}"),
+        format!("case c {{ 2 => {{ {refill} }}, _ => {{ }}, }};"),
+        format!("for erg i: Int in 0..3 {{ if i == c {{ {refill} }} }}"),
+        format!("for erg i: Int in 0..3 {{ if i == c {{ {refill} break; }} }}"),
+        format!(
+            "for erg i: Int in 0..3 {{ if i == c {{ {refill} continue; }} println(int: x.value); }}"
+        ),
+        format!("loop {{ {refill} if c == 1 {{ break; }} }}"),
+    ] {
+        accepts(&[
+            &format!("{PLACED}{branch} println(int: x.value);"),
+            &format!("{PLACED}{branch} abs v = ref x; println(int: v.value);"),
+        ]);
+        rejects(&[
+            (&format!("{PLACED}{branch} a = Arena[64](); println(int: x.value);"), "E1079 `x`"),
+            (&format!("{PLACED}{branch} drop(a); println(int: x.value);"), "E1079 `x`"),
+        ]);
+    }
+}
+
+/// What a turn finds is what the turns before it left: a value lies in an arena that this turn or
+/// an earlier one ended, although the first turn finds it in another.
+///
+/// REQ-CLEAN-0099, REQ-CLEAN-0068
+#[test]
+fn a_later_turn_finds_a_value_where_an_earlier_one_placed_it() {
+    let two = |body: &str| format!("{PLACED}erg b = Arena[64](); {body}");
+    let place = "x = place(arena: ins b, value: dat node(n: 2));";
+    rejects(&[
+        (
+            &two(&format!(
+                "for erg i: Int in 0..3 {{ b = Arena[64](); println(int: x.value); {place} }}"
+            )),
+            "E1079 `x`",
+        ),
+        (
+            &two(&format!(
+                "for erg i: Int in 0..3 {{ b = Arena[64](); if c == 2 {{ {place} }} }} println(int: x.value);"
+            )),
+            "E1079 `x`",
+        ),
+        (
+            &two(&format!(
+                "loop {{ b = Arena[64](); if c == 2 {{ break; }} {place} }} println(int: x.value);"
+            )),
+            "E1079 `x`",
+        ),
+    ]);
+    accepts(&[
+        &two(&format!(
+            "for erg i: Int in 0..3 {{ println(int: x.value); b = Arena[64](); {place} }} println(int: x.value);"
+        )),
+        &two(&format!(
+            "for erg i: Int in 0..3 {{ b = Arena[64](); {place} for erg j: Int in 0..2 {{ continue; }} println(int: x.value); }}"
+        )),
+        &two(&format!("loop {{ {place} break; }} drop(a); println(int: x.value);")),
+    ]);
+}
+
 /// REQ-VIEW-0041, REQ-VIEW-0075
 #[test]
 fn every_view_of_a_placed_value_keeps_its_arena() {

@@ -5,7 +5,7 @@ use crate::lexer::SourceSpan;
 use crate::semantic::OwnershipCause;
 
 use super::super::model::SemanticModel;
-use super::super::ownership::{EndedArenas, LoopArenas};
+use super::super::ownership::{ArenaParts, EndedArenas, LoopArenas, PlacedValue};
 use super::super::program_facts::ForeignViewCheck;
 use super::super::views::ArmValue;
 use super::super::views::ConditionalOrigin;
@@ -138,6 +138,11 @@ pub(crate) struct Analyzer {
     /// The arenas that ended while their owner lives on, because it was given another one, on
     /// the path that is analysed (REQ-CLEAN-0068).
     pub(crate) ended_arenas: EndedArenas,
+    /// What the arenas depend on that owners had before paths with different ones met.
+    pub(crate) arena_parts: BTreeMap<usize, ArenaParts>,
+    /// The arenas of the values that the path that is analysed keeps from the start of the turn of
+    /// the innermost loop.
+    pub(crate) turn_places: BTreeMap<PlacedValue, usize>,
     /// For each enclosing loop, the arenas that ended before it and on the paths out of it.
     pub(crate) loop_arenas: Vec<LoopArenas>,
     /// `erg` and `dat` arena parameters assigned an arena that the verb created.

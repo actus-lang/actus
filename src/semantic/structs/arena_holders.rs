@@ -206,7 +206,7 @@ impl Analyzer {
             }
             return Ok(());
         }
-        if !arenas.contains(&holder_arena) {
+        if !arenas.iter().any(|arena| self.lies_in_arena(*arena, holder_arena)) {
             return Ok(());
         }
         Err(SemanticError {

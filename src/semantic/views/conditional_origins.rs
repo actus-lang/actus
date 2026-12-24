@@ -114,6 +114,13 @@ impl Analyzer {
         self.conditional_origins.insert(self.expression_cache_key(span), origin);
     }
 
+    /// The value of the `if` or `case` at `span` brings `arena` along.
+    pub(in crate::semantic) fn give_conditional_arena(&mut self, span: SourceSpan, arena: usize) {
+        if let Some(origin) = self.conditional_origins.get_mut(&self.expression_cache_key(span)) {
+            origin.arenas = BTreeSet::from([arena]);
+        }
+    }
+
     /// What the `if` or `case` at `span`, which was analysed, observes and holds.
     pub(in crate::semantic) fn conditional_origin(&self, span: SourceSpan) -> ConditionalOrigin {
         self.conditional_origins.get(&self.expression_cache_key(span)).cloned().unwrap_or_else(

@@ -8,7 +8,6 @@ use crate::semantic::errors::{
     BranchConstruct, SemanticError, SemanticErrorKind, describe_ownership,
 };
 use crate::semantic::history::{OwnershipCause, OwnershipEventKind, Transition, end_of};
-use crate::semantic::ownership::LoopArenas;
 use crate::semantic::state::OwnershipState;
 
 impl Analyzer {
@@ -20,7 +19,7 @@ impl Analyzer {
         self.loop_entry_ownership.push(entry);
         self.loop_break_ownership.push(Vec::new());
         self.loop_names.push(LoopNames::of(body));
-        self.loop_arenas.push(LoopArenas::at(&self.ended_arenas));
+        self.enter_loop_arenas();
         self.enter_loop_views();
     }
 
@@ -30,7 +29,7 @@ impl Analyzer {
     /// REQ-OWN-0015: a `break` belongs to its innermost loop and a `return` is never recorded.
     pub(in crate::semantic::analyzer) fn record_loop_break(&mut self) {
         self.break_loop_views();
-        self.leave_turn_with_arenas();
+        self.end_turn_arenas(true);
         let Some(entry) = self.loop_entry_ownership.last() else { return };
         let state = self.model.bindings[..entry.len()]
             .iter()
@@ -107,20 +106,23 @@ impl Analyzer {
                 Ok(())
             } else {
                 self.carry_loop_views();
+                self.end_turn_arenas(false);
                 self.reject_moves_into_next_iteration()
             }
         });
         let kept = self.leave_loop_views(normal_exit);
         let entry = self.loop_entry_ownership.pop().unwrap_or_default();
         self.loop_names.pop();
-        if let Some(arenas) = self.loop_arenas.pop() {
-            arenas.join(&mut self.ended_arenas);
-        }
+        let arenas = self.loop_arenas.pop();
         result?;
         let kept = kept?;
         self.reject_changes_of_carried_views(body, &kept)?;
         self.keep_loop_views(kept, body.span);
-        self.join_loop_exits(entry, normal_exit, body.span)
+        self.join_loop_exits(entry, normal_exit, body.span)?;
+        match arenas {
+            Some(arenas) => self.join_loop_arenas(arenas, normal_exit),
+            None => Ok(()),
+        }
     }
 
     /// A binding declared before the loop and live when the loop was entered
@@ -139,7 +141,6 @@ impl Analyzer {
     pub(in crate::semantic::analyzer) fn reject_moves_into_next_iteration(
         &self,
     ) -> Result<(), SemanticError> {
-        self.reject_values_of_ended_arenas()?;
         let Some(entry) = self.loop_entry_ownership.last() else { return Ok(()) };
         for (index, before) in entry.iter().enumerate() {
             let now = &self.model.bindings[index].ownership;
@@ -177,15 +178,13 @@ impl Analyzer {
     }
 }
 
-/// The names that the body of a loop uses.
+/// The names that the body of a loop assigns whole before it uses them.
 pub(crate) struct LoopNames {
-    named: BTreeSet<String>,
     assigned_first: BTreeSet<String>,
-    pub(crate) span: SourceSpan,
 }
 
 impl LoopNames {
-    /// The names that `body` uses, and of them the ones that it assigns whole,
+    /// Of the names that `body` uses, the ones that it assigns whole,
     /// with a value that does not name them, before any other statement names
     /// them. A move of such a binding is never used by the next iteration,
     /// which gives it a new value first; the loop is still rejected, because
@@ -209,17 +208,11 @@ impl LoopNames {
             }
             crate::semantic::written_names::statement_names(statement, &mut named);
         }
-        Self { named, assigned_first, span: body.span }
+        Self { assigned_first }
     }
 
     fn assigned_first(&self, name: &str) -> bool {
         self.assigned_first.contains(name)
-    }
-
-    /// Whether a turn can read what an earlier one, or the code before the
-    /// loop, left in `name`.
-    pub(crate) fn reads_from_before(&self, name: &str) -> bool {
-        self.named.contains(name) && !self.assigned_first.contains(name)
     }
 }
 
