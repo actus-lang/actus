@@ -15,12 +15,13 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use crate::ast::{MetaAttribute, TopLevelDecl};
+use crate::ast::{MetaAttribute, ReturnAccess, TopLevelDecl, VerbDecl, returns_value};
 use crate::configuration::{CompilerConfiguration, EntryContract};
+use crate::diagnostics::{Diagnostic, DiagnosticCode};
 
 use super::super::reporting::ExplainHint;
 use super::TestOptions;
-use super::collection::{DiscoveredTest, TestCollection};
+use super::collection::{DiscoveredTest, TestCollection, TestGroup};
 use super::executable::{TestExecutable, build_executable, remove_artifacts};
 use super::failure::TestFailure;
 use super::output::TestOutputStyle;
@@ -83,7 +84,7 @@ fn execute_tests(
     let schedule = Schedule::new(collection, configuration);
     let (sender, receiver) = mpsc::channel();
     for (flat, defect) in &schedule.defects {
-        let _ = sender.send((*flat, Err(defect.clone().into()), Duration::ZERO));
+        let _ = sender.send((*flat, Err(defect.clone()), Duration::ZERO));
     }
     let context = Context::new(collection, configuration, schedule);
     let reported = std::thread::scope(|scope| {
@@ -150,7 +151,7 @@ struct Schedule {
     /// Canonical index of every test, by group and position.
     flat: Vec<Vec<usize>>,
     /// Tests that cannot run at all, by canonical index, with the reason.
-    defects: Vec<(usize, String)>,
+    defects: Vec<(usize, TestFailure)>,
 }
 
 impl Schedule {
@@ -167,7 +168,7 @@ impl Schedule {
         // Units follow the canonical order so early results arrive early.
         for (index, (group, position)) in collection.order.iter().enumerate() {
             let test = collection.test((*group, *position));
-            if let Some(defect) = test_defect(&collection.groups[*group].program, test) {
+            if let Some(defect) = test_defect(&collection.groups[*group], test) {
                 defects.push((index, defect));
             } else if let (true, Some(unit)) = (hosted, group_unit[*group]) {
                 units[unit].positions.push(*position);
@@ -189,8 +190,9 @@ impl Schedule {
 
 /// Why a test cannot be run, if it cannot. Such a test is left out of its
 /// executable and fails alone.
-fn test_defect(program: &crate::ast::Program, test: &DiscoveredTest) -> Option<String> {
-    let verb = program.declarations.iter().find_map(|declaration| match declaration {
+/// REQ-CLI-0034
+fn test_defect(group: &TestGroup, test: &DiscoveredTest) -> Option<TestFailure> {
+    let verb = group.program.declarations.iter().find_map(|declaration| match declaration {
         TopLevelDecl::Verb(verb)
             if verb.name == test.name && verb.metadata.contains(&MetaAttribute::Test) =>
         {
@@ -199,10 +201,13 @@ fn test_defect(program: &crate::ast::Program, test: &DiscoveredTest) -> Option<S
         _ => None,
     });
     let Some(verb) = verb else {
-        return Some("test verb disappeared during collection".to_owned());
+        return Some("test verb disappeared during collection".to_owned().into());
     };
     if !verb.params.is_empty() {
-        return Some("meta test verbs must not have parameters".to_owned());
+        return Some("meta test verbs must not have parameters".to_owned().into());
+    }
+    if let Some(diagnostic) = result_defect(verb) {
+        return Some(group.failure(test, &diagnostic));
     }
     #[cfg(not(feature = "test-fault-injection"))]
     if let Some(fault) = test.fault {
@@ -210,9 +215,29 @@ fn test_defect(program: &crate::ast::Program, test: &DiscoveredTest) -> Option<S
             "test `{}` declares fault `{}`; rebuild Actus with `--features test-fault-injection`",
             test.name,
             fault.name()
-        ));
+        )
+        .into());
     }
     None
+}
+
+/// Why the result of the test `verb` tells the runner nothing: the runner is the caller of a
+/// test and receives one value from it, the exit status, which is an `Int`.
+/// REQ-CLI-0034
+fn result_defect(verb: &VerbDecl) -> Option<Diagnostic> {
+    let declared = match &verb.return_type {
+        Some(result) if returns_value(Some(&result.ty)) => match result.access {
+            ReturnAccess::Owned if result.ty.to_string() == "Int" => return None,
+            ReturnAccess::Owned => format!("returns `{}`", result.ty),
+            ReturnAccess::Abs => format!("returns `abs {}`", result.ty),
+        },
+        _ => "returns nothing".to_owned(),
+    };
+    let message = format!(
+        "a `meta test` verb returns `Int`, the exit status that `actus test` reads; `{}` {declared}",
+        verb.name
+    );
+    Some(Diagnostic::error(DiagnosticCode::RETURN_TYPE_MISMATCH.as_str(), verb.span, message))
 }
 
 enum Job {

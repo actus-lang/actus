@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use crate::codegen::link_objects;
 use crate::configuration::{CompilerConfiguration, EntryContract};
-use crate::diagnostics::{render_diagnostic, render_unlocated_diagnostic, semantic_diagnostic};
+use crate::diagnostics::semantic_diagnostic;
 
 use super::collection::{DiscoveredTest, TestGroup};
 use super::dispatcher::append_entry;
@@ -35,23 +35,8 @@ fn emit_unit_object(
     dispatch: bool,
     configuration: &CompilerConfiguration,
 ) -> Result<Vec<u8>, TestFailure> {
-    let diagnostic = |diagnostic: crate::diagnostics::Diagnostic| {
-        let line = group
-            .source_map
-            .lock()
-            .localize(&diagnostic)
-            .map(|(path, source, diagnostic)| {
-                format!("{}: {}", path.display(), render_diagnostic(&source, &diagnostic))
-            })
-            .unwrap_or_else(|| {
-                format!(
-                    "{}: {}",
-                    tests[0].1.path.display(),
-                    render_unlocated_diagnostic(&diagnostic)
-                )
-            });
-        TestFailure::coded(line, diagnostic.code())
-    };
+    let diagnostic =
+        |diagnostic: crate::diagnostics::Diagnostic| group.failure(tests[0].1, &diagnostic);
     let mut program = group.program.clone();
     append_entry(&mut program, tests, dispatch)?;
     let plan = group.compilation_plan.with_caller_program(program);

@@ -124,6 +124,19 @@ source locations (ADR-0117). A freestanding target has no process environment
 to select a test with, so its tests keep one executable each and an entry that
 calls the test directly.
 
+**The result of a test (2026-12-24, GitHub issue #243).** The runner is the caller of a
+test, and one value comes back to it when the test ends: the exit status, where
+0 says that the test passed. A verb that returns nothing leaves its caller
+without a status to judge, and a `Bool` or a `u8` is a value with another
+meaning, which only the test knows.
+
+- [REQ-CLI-0034] A `meta test` verb returns `Int`. A test that declares another
+  result, `Void`, or none fails alone, like a test with parameters: it is left
+  out of the executable, its line reports `E1026` at the declaration of the
+  test with a message about the test, and the other tests of the directory run.
+  Before, the generated entry returned the call of the test, so the entry was
+  rejected, without a line, and with it every test of the directory.
+
 **Failures and cleanup.** If an executable fails to build, its diagnostic is
 reported once, with the first of its tests in canonical order, and every other
 selected test of the directory fails with a line that points to it; other

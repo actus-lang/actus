@@ -44,6 +44,24 @@ pub(super) struct TestGroup {
     pub(super) tests: Vec<DiscoveredTest>,
 }
 
+impl TestGroup {
+    /// The failure of `test` that renders `diagnostic` at the place it names in the sources of
+    /// the directory.
+    pub(super) fn failure(
+        &self,
+        test: &DiscoveredTest,
+        diagnostic: &crate::diagnostics::Diagnostic,
+    ) -> TestFailure {
+        let line = self.source_map.lock().localize(diagnostic).map_or_else(
+            || format!("{}: {}", test.path.display(), render_unlocated_diagnostic(diagnostic)),
+            |(path, source, diagnostic)| {
+                format!("{}: {}", path.display(), render_diagnostic(&source, &diagnostic))
+            },
+        );
+        TestFailure::coded(line, diagnostic.code())
+    }
+}
+
 pub(super) struct TestCollection {
     pub(super) groups: Vec<TestGroup>,
     /// Every selected test as `(group, position in group)`, in canonical

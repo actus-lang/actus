@@ -36,6 +36,11 @@ ignored as test data), is never a module (a `tests/tests.act` facade is
 `E1143`), and `actus build`, `actus run` and `actus check` ignore it. `actus fmt`
 formats it.
 
+The runner is the caller of a test and receives its exit status, so a test takes
+no parameters and returns `Int`: 0 says that it passed. A test with parameters,
+or with another result, fails alone (`E1026` for the result), and the other
+tests of its directory run.
+
 A `meta test` verb in any other source file is `E1144`, and an `.act` file in a
 subdirectory of `tests/` (the old mirror layout) is `E1143`; both messages name
 the module `tests` directory the test belongs in. The `--mirror` option no
