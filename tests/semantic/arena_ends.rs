@@ -529,3 +529,76 @@ fn a_view_of_an_earlier_turn_keeps_its_arena() {
         assert_eq!(turns("x", action), None, "{action}");
     }
 }
+
+/// GitHub issue #312: the value of a placement ended the arena that it is placed in.
+/// REQ-OWN-0125
+#[test]
+fn a_placement_finds_the_arena_that_it_was_lent() {
+    let placing = |place: &str, end: &str| {
+        in_main(&format!(
+            "erg a = Arena[64](); erg b = Arena[64](); erg h = Hv {{ a: Arena[64](), }}; \
+             erg x = place(arena: ins {place}, value: node(n: case c {{ 1 => {{ {end} 1; }}, _ => 2, }})); \
+             println(int: x.value);"
+        ))
+    };
+    for (place, end, code) in [
+        ("a", "a = Arena[64]();", "E1065"),
+        ("a", "if c == 1 { a = Arena[64](); }", "E1065"),
+        ("a", "drop(a); a = Arena[64]();", "E1065"),
+        ("h.a", "h.a = Arena[64]();", "E1065"),
+        ("h.a", "h = Hv { a: Arena[64](), };", "E1065"),
+        ("a", "drop(a);", "E1016"),
+        ("a", "take(a: dat a);", "E1016"),
+        ("a", "erg other = a;", "E1016"),
+        ("h.a", "drop(h);", "E1016"),
+    ] {
+        let found = placing(place, end).unwrap_or_else(|| panic!("accepted: {place} {end}"));
+        assert!(found.starts_with(code), "{place} {end}: {found}");
+    }
+    for end in [
+        "b = Arena[64]();",
+        "drop(h);",
+        "lend(a: ins a);",
+        "erg y = place(arena: ins a, value: node(n: 3)); println(int: y.value);",
+        "erg t = Arena[64](); erg y = place(arena: ins t, value: node(n: 3)); println(int: y.value);",
+    ] {
+        assert_eq!(placing("a", end), None, "{end}");
+    }
+    accepts(&["erg a = Arena[64](); loop { erg x = place(arena: ins a, value: node(n: case c { \
+         1 => { a = Arena[64](); break; }, _ => 2, })); println(int: x.value); break; }"]);
+}
+
+/// GitHub issue #318: an owner whose resource has left still kept the arena of its value alive.
+/// REQ-OWN-0100
+#[test]
+fn an_owner_keeps_an_arena_for_what_it_still_holds() {
+    let ends = |left: &str| {
+        let declared = "struct Two { erg p: Owner, erg q: Owner, n: Int, } \
+            struct Pair[T] { erg one: T, n: Int, } \
+            verb both() -> Two { return Two { p: owner(n: 1), q: owner(n: 2), n: 3, }; }";
+        error_of(&format!(
+            "{PRELUDE}{declared} verb main() {{ erg a = Arena[64](); \
+             erg o = place(arena: ins a, value: dat owner(n: 1)); \
+             erg t = place(arena: ins a, value: dat both()); \
+             erg g = place(arena: ins a, value: dat Pair[Buffer] {{ one: Buffer[1], n: 1, }}); \
+             {left} a = Arena[64](); }}"
+        ))
+    };
+    let given = "erg b1 = o.bytes; erg b2 = g.one;";
+    for left in [
+        format!("{given} erg p = t.p; erg q = t.q;"),
+        format!("{given} erg p = t.p.bytes; erg q = t.q.bytes;"),
+        format!("{given} drop(t);"),
+    ] {
+        assert_eq!(ends(&left), None, "{left}");
+    }
+    for (left, name) in [
+        ("erg b2 = g.one; drop(t);".to_owned(), "o"),
+        ("erg b1 = o.bytes; drop(t);".to_owned(), "g"),
+        (format!("{given} erg p = t.p;"), "t"),
+        (format!("{given} erg p = t.p; erg q = t.q.n;"), "t"),
+    ] {
+        let found = ends(&left).unwrap_or_else(|| panic!("accepted: {left}"));
+        assert!(found.contains(&format!("while reference `{name}`")), "{left}: {found}");
+    }
+}

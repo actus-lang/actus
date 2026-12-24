@@ -183,7 +183,7 @@ impl Analyzer {
                 .first()
                 .map_or_else(Origin::none, |buffer| self.viewed_by(&buffer.expression));
         }
-        if callee == "place" {
+        if self.is_placement(callee) {
             return arguments
                 .first()
                 .map_or_else(Origin::none, |arena| self.viewed_by(&arena.expression));
@@ -313,6 +313,11 @@ impl Analyzer {
     /// its buffer argument; a verb the program declares under that name is an ordinary call.
     pub(super) fn makes_raw_slice_view(&self, callee: &str) -> bool {
         callee == "raw_slice" && !self.signatures.contains_key(callee)
+    }
+
+    /// Whether `callee` is the action of the language that places a value in an arena.
+    pub(super) fn is_placement(&self, callee: &str) -> bool {
+        callee == "place" && !self.signatures.contains_key(callee)
     }
 
     /// The signature that the call at `span`, which was analysed, took: of a verb, a role method,

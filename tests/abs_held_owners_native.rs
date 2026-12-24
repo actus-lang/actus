@@ -296,3 +296,49 @@ fn a_part_of_an_owner_that_an_arm_declares_is_released_once() {
          return 0; }\n";
     assert_clean_run("part-of-an-arm-owner", source, "35\n46\n");
 }
+
+/// GitHub issue #317: a placed value that only an `abs` binding or an `abs` argument observes was
+/// never released.
+/// REQ-CLEAN-0082, REQ-VIEW-0098
+#[test]
+fn a_placed_value_held_by_an_abs_binding_is_released_once() {
+    let types = "struct Node { erg bytes: Buffer, erg id: Int, } \
+        perform Drop for Node { verb drop(ins self: Node) { println(int: 0 - self.id); } } \
+        verb see(abs n: Node) -> Int { return n.id; } ";
+    let node = |id: &str| format!("Node {{ bytes: Buffer[3], id: {id}, }}");
+    for (label, body, expected) in [
+        (
+            "placed",
+            format!("abs v = ref place(arena: ins one, value: {}); println(int: v.id);", node("1")),
+            "1\n-1\n",
+        ),
+        (
+            "placed-in-turns",
+            format!(
+                "for erg k: Int in 1..3 {{ abs v = ref place(arena: ins one, value: {}); \
+                 println(int: v.id); }} println(int: 9);",
+                node("k")
+            ),
+            "1\n-1\n2\n-2\n9\n",
+        ),
+        (
+            "placed-argument",
+            format!("println(int: see(n: abs place(arena: ins one, value: {})));", node("4")),
+            "-4\n4\n",
+        ),
+        (
+            "placed-in-arms",
+            format!(
+                "erg k = 1; abs v = ref case k {{ 1 => place(arena: ins one, value: {}), _ => {}, }}; \
+                 println(int: v.id);",
+                node("5"),
+                node("6")
+            ),
+            "5\n-5\n",
+        ),
+    ] {
+        let source =
+            format!("{types}verb main() -> Int {{ erg one = Arena[256](); {body} return 0; }}\n");
+        assert_clean_run(label, &source, expected);
+    }
+}

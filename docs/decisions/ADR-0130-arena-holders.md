@@ -81,9 +81,16 @@ The arena field is released in one bulk step (ADR-0030).
 ### 5. No self-reference
 
 [REQ-OWN-0048] A field of a holder cannot hold a value placed in the same
-holder's arena, or a view of such a value: the holder would contain a
-reference into storage it releases itself, and the release order of rule 4
-could not keep both valid.
+holder's arena, or a view of such a value, whatever the form of the view: a
+payload, a part of a literal, an element, an arm, or what a verb returned. The
+holder would contain a reference into storage it releases itself, and the
+release order of rule 4 could not keep both valid. The arena is the one that the
+holder holds then: once its arena has left, the holder may observe a value that
+lies in it.
+
+[REQ-OWN-0124] A view that a literal of a holder stores is judged when it was
+evaluated, against the arenas that the arena fields of the literal take, in
+either order of the fields.
 
 [REQ-DIAG-0006] This is E1149 and points at the field initializer or the
 assignment that stores it.

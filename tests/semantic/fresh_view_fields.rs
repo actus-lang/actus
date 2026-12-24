@@ -282,3 +282,37 @@ fn a_conditional_lends_the_owners_it_names_to_a_view() {
         "the call to `made`",
     )]);
 }
+
+/// GitHub issue #317: a placement makes an owner that a field or a payload would hand to nobody.
+/// The arms of a conditional agree on who releases the value.
+/// REQ-VIEW-0098, REQ-CLEAN-0082
+#[test]
+fn a_placement_is_a_fresh_owner_in_a_view_slot() {
+    let arena = "erg a = Arena[64](); ";
+    let bare = "place(arena: ins a, value: made())";
+    let placed = format!("ref {bare}");
+    for body in [
+        format!("{arena}erg h = OuterOwn {{ h: {placed}, }};"),
+        format!("{arena}erg s = Option[abs Own].Some({placed});"),
+    ] {
+        let error = analyze_body(&body).expect_err(&body);
+        assert!(
+            matches!(&error.kind, SemanticErrorKind::FreshOwnerInViewField(_)),
+            "{body}: {error:?}"
+        );
+    }
+    let mixed = format!("{arena}erg own = made(); abs v = ref if c {{ {bare} }} else {{ own }};");
+    let error = analyze_body(&mixed).expect_err("one arm names an owner");
+    assert_eq!(actus::diagnostics::semantic_diagnostic(&error).code(), "E1061", "{error:?}");
+    for body in [
+        format!(
+            "{arena}erg p = ViewPlain {{ held: ref place(arena: ins a, value: Plain {{ number: 1, }}), }};"
+        ),
+        format!(
+            "{arena}erg own = place(arena: ins a, value: made()); erg h = OuterOwn {{ h: ref own, }};"
+        ),
+        format!("{arena}abs v = ref if c {{ {bare} }} else {{ made() }};"),
+    ] {
+        analyze_body(&body).unwrap_or_else(|error| panic!("{body}: {error:?}"));
+    }
+}

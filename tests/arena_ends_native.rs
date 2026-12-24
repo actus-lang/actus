@@ -11,6 +11,7 @@ use checked_runs::assert_prints;
 const TYPES: &str = r#"
 struct Node { erg id: Int, erg bytes: Buffer, }
 struct Plain { id: Int, pad: Int, }
+struct Both { erg node: Node, erg number: Int, }
 struct Scene { erg nodes: Arena[64], erg number: Int, }
 
 perform Drop for Node { verb drop(ins self: Node) { println(int: self.id + 100); } }
@@ -171,4 +172,45 @@ verb main() -> Int {{ run(k: 1); run(k: 2); return 0; }}
 "#
     );
     assert_prints("path-arenas", &source, "12 101 111 21 121 14 102 112 22 122");
+}
+
+/// GitHub issue #318: what has left a placed value is released by its new owner, once, after the
+/// arena ended.
+/// REQ-OWN-0100
+#[test]
+fn a_part_that_left_a_placed_value_outlives_the_arena() {
+    assert_main_prints(
+        "left-part",
+        "    erg arena = Arena[64]();
+    for erg turn: Int in 0..2 {
+        erg held = place(arena: ins arena, value: dat Option[Node].Some(node(id: turn)));
+        erg kept = held;
+        println(int: 7);
+        drop(kept);
+        arena = Arena[64]();
+    }
+    erg pair = place(arena: ins arena, value: dat Both { node: node(id: 5), number: 1, });
+    erg left = pair.node;
+    arena = Arena[64]();
+    println(int: left.id);",
+        "7 100 7 101 5 105",
+    );
+}
+
+/// GitHub issue #316: a holder of an arena takes the value of a conditional.
+/// REQ-OWN-0124
+#[test]
+fn a_holder_literal_takes_the_value_of_a_conditional() {
+    assert_main_prints(
+        "holder-conditional",
+        "    for erg turn: Int in 0..2 {
+        erg scene = Scene {
+            nodes: case turn { 0 => Arena[64](), _ => Arena[64](), },
+            number: if turn == 0 { 2 } else { 3 },
+        };
+        erg x = place(arena: ins scene.nodes, value: dat plain(id: 9));
+        println(int: scene.number + x.id);
+    }",
+        "11 12",
+    );
 }

@@ -143,9 +143,10 @@ impl Analyzer {
                 SemanticErrorKind::MoveFrozen { name: name(owner), borrow_ids }
             }
             Ended::Arena { arena, owner, placed }
-                if origin.bindings().iter().any(|index| {
-                    placed.contains(index) || self.arena_around(*index) == Some(arena)
-                }) =>
+                if origin
+                    .bindings()
+                    .iter()
+                    .any(|index| placed.contains(index) || self.is_placed_in(*index, arena)) =>
             {
                 SemanticErrorKind::ArenaReferenceLive {
                     arena: name(owner),

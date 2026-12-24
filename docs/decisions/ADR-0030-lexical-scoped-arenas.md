@@ -109,7 +109,16 @@ it, while the owner of a value placed in it still has something to release: a
 `Buffer`, a box, a drop contract. The release of that value would read the
 arena after its end. It is `E1079`; `drop` the value first, or hand it on. An
 owner that moves to another name or into a holder takes its values along
-(REQ-OWN-0045) and ends nothing.
+(REQ-OWN-0045) and ends nothing. Only what the owner still holds counts: a part
+that has left is released by its new owner, and nothing here reads it.
+
+[REQ-OWN-0125] `place` takes its arena when it acts, after its value was
+evaluated (REQ-CG-0039). A value that hands the arena over, drops it or takes it
+out of its holder leaves nothing to place in (`E1016`), and one that gives the
+participant another arena changes what the placement was lent (`E1065`). Both
+point at the arena. A part of the value that lends the same arena with `ins`
+gives it back whole (REQ-VIEW-0117) before `place` acts, so a placement may stand
+inside the value of another one.
 
 [REQ-OWN-0101] A verb that takes an arena over does not get a value placed in
 it, or a view of one, beside the arena: the verb may end the arena while it

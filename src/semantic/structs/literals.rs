@@ -32,7 +32,6 @@ impl Analyzer {
             "internal compiler error: struct literal reached semantic validation without a resolved type",
         );
         self.validate_type_reference(declared_type)?;
-        self.reject_holder_literal_self_reference(name, fields)?;
         let substitution =
             TypeSubstitution::for_type(name, &definition.generic_parameters, type_arguments, span)?;
         self.validate_struct_initializers(name, &definition, &substitution, fields, span)
@@ -58,13 +57,17 @@ impl Analyzer {
                 });
             }
         }
+        let mut holder = self.holder_fields(name, fields)?;
         self.take_parts(|analyzer| {
             let mut held = Origin::none();
             for initializer in fields {
-                analyzer.validate_struct_initializer(name, substitution, initializer)?;
-                analyzer.ensure_held_views_alive(&held, initializer.span)?;
                 let field = analyzer.struct_field(name, &initializer.name);
                 let observes = field.is_some_and(|field| field.role == StructFieldRole::Abs);
+                analyzer.validate_struct_initializer(name, substitution, initializer)?;
+                if let Some(holder) = &mut holder {
+                    analyzer.judge_holder_field(name, initializer, observes, holder)?;
+                }
+                analyzer.ensure_held_views_alive(&held, initializer.span)?;
                 held = held.with(analyzer.held_by_part(&initializer.value, observes));
             }
             Ok(())

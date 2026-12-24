@@ -299,3 +299,84 @@ fn rejects_a_holder_that_takes_a_value_of_another_arena() {
     .expect_err("a holder has one provenance");
     assert!(matches!(error, SemanticErrorKind::CrossArenaReference { name } if name == "n"));
 }
+
+const SEER: &str = "struct Seer { erg a: Arena[128], erg seen: Option[abs Node], } \
+struct Rows { erg a: Arena[128], erg xs: Array[Option[abs Node], 2], } \
+struct Count { erg a: Arena[128], erg n: Int, } struct Look { abs n: Node, } \
+struct Direct { erg a: Arena[128], erg look: Look, } \
+verb some(abs n: Node) -> Option[abs Node] { return Option[abs Node].Some(n); } \
+verb id(dat n: Node) -> Node { return n; } ";
+
+fn analyze_seer(body: &str) -> Result<actus::semantic::SemanticModel, SemanticErrorKind> {
+    analyze_source(&format!(
+        "{PRELUDE}{SEER}verb go(erg k: Int) -> Int {{ {body} return 0; }} verb main() {{}}"
+    ))
+}
+
+const SEEN: &str = "erg h = Seer { a: Arena[128](), seen: Option[abs Node].None, }; \
+     erg n = place(arena: ins h.a, value: Node { value: 1, }); ";
+const ONE: &str =
+    "erg one = Arena[128](); erg n = place(arena: ins one, value: Node { value: 1, }); ";
+
+/// GitHub issue #315: a view inside another value reached into the arena of its holder.
+/// REQ-OWN-0048
+#[test]
+fn a_holder_stores_no_value_that_observes_its_own_arena() {
+    for body in [
+        format!("{SEEN}h.seen = Option[abs Node].Some(n);"),
+        format!("{SEEN}h.seen = some(n: abs n);"),
+        format!("{SEEN}h.seen = if k == 1 {{ Option[abs Node].Some(n) }} else {{ Option[abs Node].None }};"),
+        format!("{SEEN}if k == 1 {{ abs v = ref n; h.seen = Option[abs Node].Some(v); }}"),
+        "erg xs = Array[Option[abs Node], 2](); erg h = Rows { a: Arena[128](), xs: xs, }; \
+         erg n = place(arena: ins h.a, value: Node { value: 1, }); h.xs[0] = Option[abs Node].Some(n);"
+            .to_owned(),
+        format!("{ONE}erg h = Seer {{ seen: Option[abs Node].Some(n), a: one, }};"),
+        format!("{ONE}erg h = Seer {{ seen: some(n: abs n), a: one, }};"),
+        format!("{ONE}erg h = Direct {{ look: Look {{ n: n, }}, a: one, }};"),
+        format!("{ONE}erg h = Seer {{ seen: if k == 1 {{ some(n: abs n) }} else {{ Option[abs Node].None }}, a: one, }};"),
+    ] {
+        let error = analyze_seer(&body).expect_err(&body);
+        assert!(
+            matches!(&error, SemanticErrorKind::ArenaHolder(ArenaHolderError::SelfReference { .. })),
+            "{body}: {error:?}"
+        );
+    }
+}
+
+/// REQ-OWN-0048
+#[test]
+fn a_holder_stores_what_does_not_reach_into_its_own_arena() {
+    for body in [
+        format!("{SEEN}h.seen = Option[abs Node].None;"),
+        format!("{SEEN}erg o = Node {{ value: 2, }}; h.seen = Option[abs Node].Some(o);"),
+        format!("{ONE}erg h = Seer {{ a: Arena[128](), seen: Option[abs Node].Some(n), }};"),
+        format!("{ONE}erg h = Hv2 {{ n: id(n: dat n), a: one, }};"),
+        format!("{ONE}erg h = Count {{ n: n.value, a: one, }};"),
+        format!("{SEEN}erg other = h.a; h.seen = Option[abs Node].Some(n);"),
+    ] {
+        analyze_seer(&body).unwrap_or_else(|error| panic!("{body}: {error:?}"));
+    }
+}
+
+/// GitHub issue #316: a conditional and an unknown name in a literal of a holder stopped the
+/// compiler.
+/// REQ-OWN-0124
+#[test]
+fn a_field_of_a_holder_literal_is_judged_after_its_analysis() {
+    for body in [
+        "erg h = Count { a: Arena[128](), n: if k == 1 { 2 } else { 3 }, };",
+        "erg h = Count { n: case k { 1 => 2, _ => 3, }, a: Arena[128](), };",
+        "erg h = Count { a: case k { 1 => Arena[128](), _ => Arena[128](), }, n: 4, };",
+    ] {
+        analyze_seer(body).unwrap_or_else(|error| panic!("{body}: {error:?}"));
+    }
+    for body in
+        ["erg h = Count { a: Arena[128](), n: nope, };", "erg h = Count { a: nope, n: 1, };"]
+    {
+        let error = analyze_seer(body).expect_err(body);
+        assert!(
+            matches!(&error, SemanticErrorKind::UndeclaredIdentifier { name } if name == "nope"),
+            "{body}: {error:?}"
+        );
+    }
+}

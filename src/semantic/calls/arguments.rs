@@ -373,14 +373,18 @@ impl Analyzer {
     /// lent when another one has left (REQ-OWN-0096).
     /// REQ-VIEW-0054, REQ-VIEW-0047
     pub(in crate::semantic) fn can_be_lent(&self, expression: &Expr, index: usize) -> bool {
-        let binding = &self.model.bindings[index];
-        let held = match &binding.ownership {
+        self.holds_place(expression, index) && !self.model.bindings[index].access.is_frozen()
+    }
+
+    /// Whether the binding `index` holds the place `expression` of it: neither the binding nor a
+    /// part of the place has left.
+    pub(in crate::semantic) fn holds_place(&self, expression: &Expr, index: usize) -> bool {
+        match &self.model.bindings[index].ownership {
             OwnershipState::Active => true,
             OwnershipState::PartiallyMoved { fields } => lent_path(expression)
                 .is_some_and(|path| fields.iter().all(|moved| !paths_overlap(moved, &path))),
             OwnershipState::Moved | OwnershipState::Dropped => false,
-        };
-        held && !binding.access.is_frozen()
+        }
     }
 
     pub(in crate::semantic) fn root_binding_index(&self, expression: &Expr) -> Option<usize> {

@@ -7,6 +7,7 @@ use crate::ast::{
 
 use crate::semantic::TypeSubstitution;
 use crate::semantic::analyzer::Analyzer;
+use crate::semantic::state::OwnershipState;
 
 /// The types a search has entered. A type that is met again adds nothing: what it holds was
 /// searched, or is being searched, so a declaration that holds a view of itself ends the search.
@@ -99,6 +100,51 @@ impl Analyzer {
     /// release; type arguments count only where a field or payload that is not a view holds them.
     pub(in crate::semantic) fn type_owns_released_resource(&self, type_name: &TypeName) -> bool {
         self.type_owns_released_resource_within(type_name, &mut Searched::new())
+    }
+
+    /// Whether the binding `index` holds a part of a type that `holds` accepts, now that some of
+    /// its parts may have left. A part that is a view holds nothing.
+    /// REQ-OWN-0100
+    pub(in crate::semantic) fn binding_still_holds(
+        &self,
+        index: usize,
+        holds: &dyn Fn(&TypeName) -> bool,
+    ) -> bool {
+        let Some(type_name) = self.binding_type_names.get(&index) else { return false };
+        match &self.model.bindings[index].ownership {
+            OwnershipState::Active => holds(type_name),
+            OwnershipState::PartiallyMoved { fields } => {
+                let moved = fields.iter().map(String::as_str).collect::<Vec<_>>();
+                self.holds_without(type_name, &moved, holds)
+            }
+            OwnershipState::Moved | OwnershipState::Dropped => false,
+        }
+    }
+
+    /// [`Analyzer::binding_still_holds`] for a value of `type_name` without the parts at the
+    /// paths `moved`.
+    fn holds_without(
+        &self,
+        type_name: &TypeName,
+        moved: &[&str],
+        holds: &dyn Fn(&TypeName) -> bool,
+    ) -> bool {
+        let definition = self.struct_types.get(&type_name.name).filter(|_| !moved.is_empty());
+        let Some(definition) = definition else { return holds(type_name) };
+        let (name, parameters) = (&type_name.name, &definition.generic_parameters);
+        let Ok(types) =
+            TypeSubstitution::for_type(name, parameters, &type_name.arguments, type_name.span)
+        else {
+            return holds(type_name);
+        };
+        definition.fields.iter().any(|field| {
+            let below = moved.iter().filter_map(|path| path.strip_prefix(field.name.as_str()));
+            let below = below.filter(|rest| rest.is_empty() || rest.starts_with('.'));
+            let below = below.map(|rest| rest.trim_start_matches('.')).collect::<Vec<_>>();
+            !matches!(field.role, StructFieldRole::Abs | StructFieldRole::Ins)
+                && !below.contains(&"")
+                && self.holds_without(&types.apply(&field.ty), &below, holds)
+        })
     }
 
     fn type_owns_released_resource_within(

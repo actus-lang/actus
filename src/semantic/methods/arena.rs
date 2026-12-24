@@ -52,6 +52,7 @@ impl Analyzer {
         self.visit_consumed_expression(receiver)?;
         let argument = &value.expression;
         self.visit_consumed_expression(argument)?;
+        self.ensure_place_arena_kept(receiver, arena_id)?;
         self.validate_default_integer_literal(argument)?;
         let source_arenas = self.arena_provenances(argument);
         let holds_arena =
@@ -71,6 +72,27 @@ impl Analyzer {
         self.inferred_expression_types.insert(self.expression_cache_key(span), type_name.clone());
         self.expression_arena_provenance.insert(self.expression_cache_key(span), arena_id);
         Ok(type_name)
+    }
+
+    /// Rejects a placement whose value took the arena away before the placement acts: the arena
+    /// was handed over or dropped (`E1016`), or `arena`, which `receiver` had when it was named,
+    /// was replaced by another one (`E1065`).
+    /// REQ-OWN-0125
+    fn ensure_place_arena_kept(&self, receiver: &Expr, arena: usize) -> Result<(), SemanticError> {
+        let Some(index) = self.root_binding_index(receiver) else { return Ok(()) };
+        let kind = if !self.holds_place(receiver, index) {
+            SemanticErrorKind::InvalidArgumentRole {
+                callee: "place".to_owned(),
+                parameter: "arena".to_owned(),
+            }
+        } else if self.arena_provenance(receiver) != Some(arena)
+            || self.ended_arenas.contains_key(&arena)
+        {
+            SemanticErrorKind::ExclusiveLoanAlias { name: self.model.bindings[index].name.clone() }
+        } else {
+            return Ok(());
+        };
+        Err(SemanticError { kind, span: expression_span(receiver) })
     }
 
     pub(super) fn arena_provenance(&self, expression: &Expr) -> Option<usize> {

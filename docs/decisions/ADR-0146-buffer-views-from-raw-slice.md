@@ -145,7 +145,9 @@ other participant can reach it. So the binding stays a view and is never
 dropped ([B1], REQ-CLEAN-0063), and the owner it observes is released exactly
 once where an owner declared in the binding's place would be: at the end of
 the binding's scope and on every `return`, `?`, `break` and `continue` that
-leaves it. When the value is an `if` or `case` ([B7]), every branch must make
+leaves it. A placement makes a fresh owner as well: the arena tells where the
+value lies, not who owns it (REQ-OWN-0098), so `abs x = ref place(..)` releases
+what the value holds at the end of the scope of `x`, before the arena ends. When the value is an `if` or `case` ([B7]), every branch must make
 a fresh owner, and then the whole value is the owner on every path (bug
 #202), or every branch must yield a view, and then there is nothing to
 release. Branches that mix fresh owners and views are rejected with `E1061`

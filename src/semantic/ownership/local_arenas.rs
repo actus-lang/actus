@@ -12,6 +12,7 @@ use crate::semantic::analyzer::{Analyzer, canonical_type_name};
 use crate::semantic::errors::{
     ArenaHolderError, LocalArenaEscape, SemanticError, SemanticErrorKind,
 };
+use crate::semantic::loans::loan_place_path;
 use crate::semantic::state::OwnershipState;
 
 /// A verb-local arena found in an expression, and the value that holds it.
@@ -142,6 +143,17 @@ impl Analyzer {
         let Some(index) = self.root_binding_index(target) else { return Ok(()) };
         let name = self.model.bindings[index].name.clone();
         if !self.type_holds_arena(element) {
+            if let Some(arena) = self.binding_arena_provenance.get(&index)
+                && self.binding_holds_arena(index)
+            {
+                let observes = element.reference_role.is_some();
+                self.reject_own_arena(
+                    (index, *arena),
+                    &loan_place_path(target),
+                    (value, observes),
+                    span,
+                )?;
+            }
             return self.validate_arena_provenance_target(index, &name, value, span);
         }
         self.reject_replaced_loan(index, element, span)?;

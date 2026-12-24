@@ -429,7 +429,7 @@ is rejected as the value of an `abs` field of a struct literal or of an `abs`
 enum payload, with `E1160`. Such values are:
 
 - a buffer literal;
-- the owned result of a verb or a role method;
+- the owned result of a verb or a role method, and the value of a placement;
 - a struct literal or an enum constructor;
 - a field or an element read out of a value that nothing holds
   (`make_pair().left`, REQ-CLEAN-0090);

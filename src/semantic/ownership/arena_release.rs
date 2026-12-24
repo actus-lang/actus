@@ -42,10 +42,7 @@ impl Analyzer {
         let live_view = live.into_iter().find(|index| self.views_placed_value(*index, arena_id));
         let Some(view_index) = live_view else {
             let indices = self.binding_arena_provenance.keys().copied();
-            let placed = indices.filter(|index| {
-                self.binding_lies_in(*index, arena_id) && !self.is_arena_owner(*index)
-            });
-            let placed = placed.collect();
+            let placed = indices.filter(|index| self.is_placed_in(*index, arena_id)).collect();
             let ended = Ended::Arena { arena: arena_id, owner: arena_index, placed };
             self.end_carried(&ended, span);
             return Ok(());
@@ -101,15 +98,12 @@ impl Analyzer {
         }
     }
 
-    /// Whether the binding `index` is an owner with something to release.
+    /// Whether the binding `index` is an owner with something to release. A part that has left is
+    /// released by its new owner.
+    /// REQ-OWN-0100
     fn still_releases(&self, index: usize) -> bool {
-        let binding = &self.model.bindings[index];
-        matches!(binding.role, Role::Erg | Role::Dat)
-            && binding.ownership.is_live()
-            && self
-                .binding_type_names
-                .get(&index)
-                .is_some_and(|type_name| self.type_owns_released_resource(type_name))
+        matches!(self.model.bindings[index].role, Role::Erg | Role::Dat)
+            && self.binding_still_holds(index, &|ty| self.type_owns_released_resource(ty))
     }
 
     fn arena_in_use(&self, arena: usize, reference: usize, span: SourceSpan) -> SemanticError {
@@ -189,15 +183,18 @@ impl Analyzer {
         let mut reached = self.viewed_by(value).bindings();
         reached.extend(self.views_in(value).bindings());
         reached.extend(value.place_root().and_then(|_| self.root_binding_index(value)));
-        reached
-            .into_iter()
-            .find(|index| self.binding_lies_in(*index, arena) && !self.is_arena_owner(*index))
+        reached.into_iter().find(|index| self.is_placed_in(*index, arena))
     }
 
     /// Whether the value of the binding `index` lies in or holds `arena`, on some path.
     fn binding_lies_in(&self, index: usize, arena: usize) -> bool {
         let place = self.binding_arena_provenance.get(&index);
         place.is_some_and(|place| self.lies_in_arena(*place, arena))
+    }
+
+    /// Whether the value of the binding `index`, which owns no arena, lies in `arena`, on some path.
+    pub(in crate::semantic) fn is_placed_in(&self, index: usize, arena: usize) -> bool {
+        self.binding_lies_in(index, arena) && !self.is_arena_owner(index)
     }
 
     /// The owner `index`, which held the arena `replaced`, was given another one: the values
@@ -346,7 +343,7 @@ impl Analyzer {
     }
 
     /// The arena that the value of the binding `index` is placed in; none for an owner of arenas.
-    pub(in crate::semantic) fn arena_around(&self, index: usize) -> Option<usize> {
+    fn arena_around(&self, index: usize) -> Option<usize> {
         let arena = self.binding_arena_provenance.get(&index).copied()?;
         (!self.is_arena_owner(index)).then_some(arena)
     }
@@ -403,7 +400,7 @@ impl Analyzer {
 
     /// Whether `index` is an `erg` or `dat` binding of an arena or of a holder
     /// of one (ADR-0130): the binding that releases the arena.
-    pub(super) fn is_arena_owner(&self, index: usize) -> bool {
+    pub(in crate::semantic) fn is_arena_owner(&self, index: usize) -> bool {
         matches!(self.model.bindings[index].role, Role::Erg | Role::Dat)
             && self.binding_holds_arena(index)
     }
