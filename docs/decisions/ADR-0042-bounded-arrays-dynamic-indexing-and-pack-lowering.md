@@ -346,8 +346,15 @@ receives it, a number of another integer type included; arms of two types are
 `E1025`. The program converts such a number with `as`, which stops it when the type
 does not hold the number. An array field and an array `storage` take an array of
 their own type. A value of a type parameter is not known to be a number of the
-field, so a generic verb does not write one there. A default that the declaration
-writes for a field is a number.
+field, so a generic verb does not write one there.
+
+A default that the declaration writes for a field is judged as a value that the
+field receives: a literal out of range is `E1068`, a name that nothing declares is
+`E1003`, and a number of another integer type is `E1033`, each at the default. The
+default takes no part in an action. It states the value that the bits are meant to
+hold, and the `storage` that a literal hands over decides every bit, so a program
+that gives another number there reads that number. A default that calls a verb is
+only told from what is no number (GitHub issue #342).
 
 Before, a pack took a number of every integer type and checked its range when it
 was written, which narrowed a value without a word in the source:

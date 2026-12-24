@@ -663,7 +663,8 @@ no control at all, when every path leaves. A record says which.
   whatever the place declared, and `erg f: f32 = case k { 0 => 1.5, _ => 2.5,
   };` passed the check and did not build.
 
-The default value of a pack field is not analysed today and has no record;
+The default value of a pack field is judged as a value of the field
+(REQ-TYPE-0076 in ADR-0042), but it hands nothing over and has no record;
 REQ-CG-0050 is extended to packs when GitHub issue #218 is done.
 
 A builtin of a name that the list of builtin types does not have names no

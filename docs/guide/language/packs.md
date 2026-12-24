@@ -63,7 +63,8 @@ The compiler validates the complete layout before native lowering:
 - fields may not overlap;
 - all storage bits must be covered;
 - uncovered space must be represented by an explicit reserved field;
-- the reserved field's default can document and initialize unused bits;
+- the default of a field states the value that its bits are meant to hold and
+  writes no bit: the `storage` that the literal gives decides all of them;
 - runtime values cannot determine storage capacity or field offsets.
 
 For example, this layout covers all eight bits and makes the unused region
@@ -120,8 +121,9 @@ of the field and is checked against its range: `control.mode = 9;` into the `u2`
 is `E1068`. A number of another integer type is converted where the field receives
 it: `control.mode = n as u2;` stops the program when `n` does not fit, and
 `control.mode = n;` with an `Int` is `E1033`. So is a `Bool`, a `String` or a
-`Buffer`. The same holds for an integer `storage`. A default in the declaration is
-a number too. An array field and an array `storage` take an array
+`Buffer`. The same holds for an integer `storage`, and for a default in the
+declaration: `erg a: u4 at 0 = 16` is `E1068`, and a default that names nothing is
+`E1003`. An array field and an array `storage` take an array
 of their own type. Arithmetic on a field is done at its declared width, so a
 `u3` that holds 5 stops the program at `field += 4`.
 
@@ -227,7 +229,7 @@ in the filesystem layer rather than hiding I/O inside pack field access.
 | --- | --- | --- |
 | Field out of bounds | The field end is past the backing capacity. | Reduce the field width/offset or enlarge fixed storage. |
 | Field overlap | Two bit ranges claim the same storage. | Move one field or redesign the layout. |
-| Uncovered bits | A storage region is not represented by a field. | Add an explicit reserved field with a documented default. |
+| Uncovered bits | A storage region is not represented by a field. | Add an explicit reserved field, with the value that its bits are meant to hold as its default. |
 | Invalid storage | The backing type is unsupported or has runtime extent. | Use a supported fixed integer or byte array. |
 | Read-only mutation | An `abs` pack or field is written. | Use an owned mutable value or an `ins` loan. |
 | Use after move | A pack was stored or passed and then read. | Declare `meta copy` and write `copy(value: abs pack)`. |

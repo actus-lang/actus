@@ -443,3 +443,40 @@ fn a_default_and_a_value_of_a_type_parameter_are_no_numbers_of_a_field() {
         }
     }
 }
+
+/// GitHub issue #342: a default is judged as a value that the field receives, at the default. A
+/// default that calls a verb is only told from what is no number.
+///
+/// REQ-TYPE-0076
+#[test]
+fn a_default_is_a_value_that_the_field_receives() {
+    let code = |ty: &str, rest: &str, default: &str| {
+        let source = format!(
+            "const K: u8 = 3; const W: Int = 3; verb five() -> u8 {{ return 5u8; }} \
+             pack P {{ erg storage: u16; layout little; \
+             fields {{ erg a: {ty} at 0 = {default}; abs _reserved: {rest} = 0; }} }}"
+        );
+        let (tokens, errors) = actus::lexer::scan(&source);
+        assert!(errors.is_empty(), "unexpected lexer errors: {errors:?}");
+        let program = actus::parser::parse(tokens).expect("the pack parses");
+        actus::semantic::analyze(&program).err().map(|error| {
+            assert_eq!(error.span.start, source.find(&format!("= {default};")).unwrap() + 2);
+            actus::diagnostics::semantic_diagnostic(&error).code().to_owned()
+        })
+    };
+    let byte = |default: &str| code("u8", "u8 at 8", default);
+    for default in
+        ["9", "255", "9u8", "K", "K + 1", "W as u8", "five()", "if true { 1 } else { K }"]
+    {
+        assert_eq!(byte(default), None, "{default}");
+    }
+    for (default, expected) in
+        [("300", "E1068"), ("-1", "E1068"), ("missing", "E1003"), ("9u16", "E1033"), ("W", "E1033")]
+    {
+        assert_eq!(byte(default).as_deref(), Some(expected), "{default}");
+    }
+    assert_eq!(code("u4", "u12 at 4", "15"), None);
+    assert_eq!(code("u4", "u12 at 4", "16").as_deref(), Some("E1068"));
+    assert_eq!(code("i8", "u8 at 8", "-128"), None);
+    assert_eq!(code("Array[u4, 2]", "u8 at 8", "0").as_deref(), Some("E1033"));
+}

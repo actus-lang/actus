@@ -1,12 +1,12 @@
 use std::collections::BTreeMap;
 
-use super::analyzer::{Analyzer, canonical_type_name, is_integer_type_name};
+use super::analyzer::{Analyzer, canonical_type_name, expression_span, is_integer_type_name};
 use super::calls::shapes::integer_literal_takes_type;
 use super::errors::{ConstantError, PackLayoutError, SemanticError, SemanticErrorKind};
 use super::model::{PackFieldContract, PackLayoutContract};
 use crate::ast::{
-    Expr, PackDecl, PackField, PackStorage, PrimitiveType, Program, Role, TopLevelDecl, TypeName,
-    primitive_type,
+    Expr, Node, PackDecl, PackField, PackStorage, PrimitiveType, Program, Role, TopLevelDecl,
+    TypeName, primitive_type,
 };
 use crate::lexer::SourceSpan;
 
@@ -77,15 +77,22 @@ impl Analyzer {
         Err(pack_value_mismatch((pack, field), expected_name, found, span))
     }
 
-    /// The value that a declaration writes at a field is a number, too.
+    /// Judges the default that the declaration of a field writes as a value that the field
+    /// receives. The verbs and the structs of the program are not known here, so a default that uses
+    /// one is only told from what is no number. The default hands nothing over, so its nodes get no records.
     /// REQ-TYPE-0076
-    fn validate_pack_defaults(&self, pack: &PackDecl) -> Result<(), SemanticError> {
+    fn validate_pack_defaults(&mut self, pack: &PackDecl) -> Result<(), SemanticError> {
         for field in &pack.fields {
             let Some(value) = &field.default_value else { continue };
+            let place = (pack.name.as_str(), field.name.as_str());
+            if !needs_declarations(value) {
+                self.visit_expression_with_expected(value, Some(&field.ty))?;
+                self.validate_pack_value(place, &field.ty, value, expression_span(value))?;
+                continue;
+            }
             let Some(found) = self.expression_type_name(value) else { continue };
             if !is_integer_type_name(&found) {
                 let expected = canonical_type_name(&field.ty);
-                let place = (pack.name.as_str(), field.name.as_str());
                 return Err(pack_value_mismatch(place, expected, found, field.span));
             }
         }
@@ -354,6 +361,23 @@ fn field_width(pack: &PackDecl, field: &PackField) -> Result<u16, SemanticError>
             .ok_or_else(|| invalid_pack_field_type(pack, field));
     }
     Err(invalid_pack_field_type(pack, field))
+}
+
+/// Whether a part of `value` is a call, whatever it performs, or a value of a declared struct.
+fn needs_declarations(value: &Expr) -> bool {
+    let mut needs = false;
+    value.for_each_node(|node| {
+        needs |= matches!(
+            node,
+            Node::Expression(
+                Expr::Call { .. }
+                    | Expr::DottedCall { .. }
+                    | Expr::Constructor { .. }
+                    | Expr::StructLit { .. }
+            )
+        );
+    });
+    needs
 }
 
 fn indexed_field_count(field: &PackField) -> Option<u32> {

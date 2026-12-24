@@ -161,7 +161,7 @@ fn owner_faults(owner: &Owner<'_>, kept: Option<&BodyTypes>) -> Vec<TypeFault> {
 /// REQ-CG-0050: whether the analysis judges the nodes of the owner, so each
 /// expression and place of it has a record. The methods of a `perform` of
 /// another module are judged with that module, and the default value of a
-/// pack field is not analysed (ADR-0148, "M1: the type of every node").
+/// pack field hands nothing over (ADR-0148, "M1: the type of every node").
 fn is_judged(owner: &OwnerBody<'_>) -> bool {
     match owner {
         OwnerBody::Verb(_) | OwnerBody::Constant(_) => true,

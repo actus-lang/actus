@@ -75,6 +75,14 @@ impl Block {
     }
 }
 
+impl Expr {
+    /// REQ-CG-0048: [`Owner::for_each_node`] for the expression and the nodes
+    /// written inside it.
+    pub(crate) fn for_each_node<'a>(&'a self, visit: impl FnMut(Node<'a>)) {
+        Walk { visit }.expression(self);
+    }
+}
+
 /// Meets the nodes of a part of an owner in the order they are written.
 struct Walk<F> {
     visit: F,
