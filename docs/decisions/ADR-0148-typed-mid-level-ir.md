@@ -464,7 +464,12 @@ no control at all, when every path leaves. A record says which.
   ADR-0153) is no node with a record: the values of its arms are values of
   the arm it ends, and an `else if` of it hands over the value of the
   conditional, like any arm. A program is judged without its parentheses
-  (REQ-PARSE-0006), so they have no record. The analysis checks the records
+  (REQ-PARSE-0006), so they have no record. A place and the value that it
+  receives have one type: the value of an owner has the type of the binding,
+  each bound of a range that of the numbers the loop counts, and an assigned
+  value that of the place it is written to. Two places receive a value of
+  another type: a binding that observes the contents of a box (REQ-STD-0020)
+  and a packed field, which fits an integer to its width (ADR-0042). The analysis checks the records
   of every program it accepts against these rules in a build with debug
   assertions and stops at a record that breaks one, which is a fault of the
   compiler and never of the program; a test checks the records of every

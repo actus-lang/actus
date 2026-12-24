@@ -68,7 +68,8 @@ impl Analyzer {
         if !self.ends_arm_as_value(expression) {
             self.expected_expression_type = None;
         }
-        let discarded = std::mem::replace(&mut self.discarded_expression, true);
+        let dropped = !self.ends_arm_as_value(expression);
+        let discarded = std::mem::replace(&mut self.discarded_expression, dropped);
         let result = self.visit_if_expression(expression);
         self.discarded_expression = discarded;
         self.expected_expression_type = expected;
@@ -98,7 +99,12 @@ impl Analyzer {
         if returning {
             self.returned_arms = None;
         }
-        self.note_valued_arms(expression_span(expression), then_branch, else_branch);
+        let span = expression_span(expression);
+        if self.discarded_expression && !returning {
+            // A statement or an arm of a `case` statement: nothing receives the value.
+            self.unreceived_values.insert((span.start, span.end));
+        }
+        self.note_valued_arms(span, then_branch, else_branch);
         let initial_state = self.snapshot_binding_states();
         let binding_count = initial_state.len();
         let initial_apart = self.ended_apart.clone();
@@ -224,6 +230,8 @@ impl Analyzer {
     /// REQ-CLEAN-0003: the branch is a scope of its own. REQ-OWN-0017: the value of the branch
     /// moves out before the branch releases its owners, also when the branch ends an `if` that
     /// is the value of the arm it ends (BUG-0287).
+    /// REQ-CLEAN-0098, REQ-TYPE-0019: a value that nothing receives is a discard, which is
+    /// checked as one and released there.
     fn visit_branch_block(
         &mut self,
         block: &crate::ast::Block,
@@ -254,12 +262,16 @@ impl Analyzer {
             }
             _ => None,
         };
-        if let Some((expression, _)) = value {
+        // Nothing takes the value of an arm whose conditional has no receiver: it is a discard.
+        if let Some((expression, _)) = value
+            && !self.is_unreceived(expression)
+        {
             self.mark_value_tail(expression);
         }
         self.visit_block(block)?;
         if let Some((expression, span)) = value {
             self.consume_value_tail(expression, span, OwnershipCause::BlockValue)?;
+            self.release_unreceived(expression);
         }
         let leaves = returning && (nested || !block.always_leaves());
         if leaves && !nested {

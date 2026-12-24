@@ -301,6 +301,24 @@ verb main() -> Int { return 0; }",
     assert_eq!(judged.participant("g", "r"), parameter);
 }
 
+/// A literal in an arm that has left is received by no place, and a view of a conditional is
+/// what the conditional is.
+/// REQ-CG-0050, REQ-CG-0054, REQ-CG-0055, REQ-OWN-0097
+#[test]
+fn an_unreached_literal_is_typed_by_itself_and_a_view_by_what_it_observes() {
+    let judged = judged(
+        "verb unreached(erg a: Bool) -> Int { \
+            erg v = if a { return 1; 5 } else { true }; return 0; } \
+         verb main() -> Int { erg a = true; \
+            abs seen: u8 = ref (if a { 3 } else { 4 }); return 0; }",
+    );
+    assert_eq!(judged.handed("unreached", "5"), owned("Int"));
+    assert_eq!(judged.participant("unreached", "v"), owned("Bool"));
+    assert_eq!(judged.handed("main", "3"), owned("u8"));
+    assert_eq!(judged.handed("main", "if a { 3 } else { 4 }"), owned("u8"));
+    judged.analysis.assert_records_agree();
+}
+
 /// REQ-CG-0054
 #[test]
 #[cfg(debug_assertions)]

@@ -450,3 +450,39 @@ was taken was lost. The same `case` received by an owner, and an `if`, were
 right. Every arm of a returned `case` that hands a value over is now lowered
 with a `return` of its own, as in a `case` without such an arm. No verdict
 changes.
+
+## 2026-12-24: a conditional that nothing receives, and the type of an `if` with an arm that leaves
+
+[REQ-CG-0065] A conditional whose value nothing receives is lowered as the
+statement it is: the arm that is taken runs, and no participant leaves it. An
+`if` written as an arm of a `case` statement is one: `case k { 1 => if q == 1 {
+a.n } else { b.n }, _ => a.n, };`. The action of such a `case` has no place that
+takes a value, so there is nothing for the arms of the `if` to meet at. Before,
+code generation looked for the place of the value, found none, and the program
+passed `check` and was not built (GitHub issue #237). What the arms hand over is
+released where they end (REQ-CLEAN-0098 in ADR-0125).
+
+An `&&` or an `||` written as a statement is such an `if` too (REQ-CG-0009):
+`ready && start(n: 1);` runs `start` only when `ready` holds, and
+`start(n: 1) || start(n: 2);` runs the second action only when the first one
+gives `false`, wherever the statement stands. It is made that `if` before the
+statement is lowered. Before, it was made one too late, inside a statement that
+takes a value, and the program was not built either (the same issue).
+
+The type of an `if` is the type of the arms that stay. An arm that has left
+hands nothing over (REQ-OWN-0097), whatever is written after the `return`, so
+`if a { return 0; Node { .. } } else { Twin { .. } }` is a `Twin`. Before, one
+reader of the type of a block did not ask whether the block leaves and took the
+value that is never reached: the `Twin` was released as a `Node`, which crashed
+(GitHub issue #277), or the `if` had a type that no arm hands over. An `else if`
+is the `if` that it continues, so its arms are values exactly when the arms of
+that `if` are, at every depth, and an `if` without an `else` that ends an arm of
+a value is `E1025` (REQ-TYPE-0054; it passed `check` and was not built, GitHub
+issue #278). Where every arm leaves, nothing after the `if` is reached, and the
+values written after the arms have left still type the uses that are written
+there.
+
+Newly accepted: an `if` whose arm that has left ends in a value of another type
+or in the call of a verb that returns nothing. Newly rejected: an `if` without
+an `else` as the value of an arm, and a use of the type of a value that is never
+reached.

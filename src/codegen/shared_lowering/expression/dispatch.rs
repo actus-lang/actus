@@ -276,20 +276,10 @@ fn lower_borrow(
     instructions: &mut Vec<BackendInstruction>,
 ) -> Result<BackendValueId, BackendContractError> {
     let value = lower_expression(provider, expression, instructions)?;
-    if matches!(
-        provider.value_type(value),
-        Some(
-            BackendValueType::Bool
-                | BackendValueType::Integer { .. }
-                | BackendValueType::Pointer
-                | BackendValueType::Aggregate { .. }
-                | BackendValueType::Enum { .. }
-                | BackendValueType::Region { .. }
-                | BackendValueType::NichePointerOption { .. },
-        )
-    ) {
-        Ok(value)
-    } else {
-        Err(unsupported(span, "borrow requires a pointer-valued expression"))
+    match provider.value_type(value) {
+        Some(BackendValueType::Unit) | None => {
+            Err(unsupported(span, "borrow requires an expression with a value"))
+        }
+        Some(_) => Ok(value),
     }
 }

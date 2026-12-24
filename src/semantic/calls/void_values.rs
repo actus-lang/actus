@@ -109,14 +109,14 @@ impl Analyzer {
 
     /// Rejects the unterminated last statement of a block that supplies the
     /// value of an `if` or `case` expression when it calls a verb returning
-    /// nothing.
+    /// nothing. REQ-OWN-0097: a block that leaves on every path supplies none.
     pub(in crate::semantic) fn reject_void_block_value(
         &self,
         block: &crate::ast::Block,
     ) -> Result<(), SemanticError> {
         match block.statements.last() {
             Some(Stmt::Expression { expression, span, .. })
-                if span.end == expression_span(expression).end =>
+                if !block.always_leaves() && span.end == expression_span(expression).end =>
             {
                 self.reject_void_value(expression)
             }

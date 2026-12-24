@@ -15,6 +15,7 @@ use crate::ast::{
 use crate::semantic::analyzer::Analyzer;
 use crate::semantic::errors::SemanticError;
 
+use super::faults::arm_values;
 use super::table::{BodyTypes, NodeYield, ProgramTypes};
 
 /// The records that an analysis makes: those of the owner it is judging, and
@@ -110,7 +111,9 @@ impl Analyzer {
 
     /// REQ-CG-0050 to REQ-CG-0052: what `expression` hands to the place it
     /// stands in, as the analysis has just judged it; `None` when the
-    /// analysis has no type with an identity for it.
+    /// analysis has no type with an identity for it. A view hands over what the
+    /// expression inside it does (REQ-CG-0054): `ref (if a { 3 } else { 4 })` in a place of the
+    /// type `u8` observes the `u8` that the `if` is.
     fn handed_over(&self, expression: &Expr) -> Option<NodeYield> {
         if expression.always_leaves() {
             return Some(NodeYield::Leaves);
@@ -118,6 +121,9 @@ impl Analyzer {
         match expression {
             Expr::If { .. } | Expr::Case { .. } => self.conditional_yield(expression),
             Expr::Call { .. } => self.call_yield(expression),
+            Expr::Borrow { expression: inner, .. } if self.recorded(inner.id()).is_some() => {
+                self.recorded(inner.id())
+            }
             Expr::Identifier { name, .. } => {
                 let constant = || match self.declared_binding(name) {
                     Some(_) => None,
@@ -179,7 +185,21 @@ impl Analyzer {
             Expr::If { .. } => self.if_result_types.get(&self.expression_cache_key(span)).cloned(),
             _ => None,
         };
-        match declared.or_else(|| self.judged_type(conditional)) {
+        let resolved = declared.or_else(|| self.resolved_type_name(conditional));
+        if let Some(found) = resolved {
+            return handed_value(&found);
+        }
+        // The arms have their records: a value whose type names no declaration that the
+        // conditional could be asked for, like the number of an intrinsic, is what an arm holds.
+        let arm =
+            arm_values(conditional).into_iter().find_map(|arm| match self.recorded(arm.id()) {
+                Some(NodeYield::Value(held)) => Some(held.ty),
+                _ => None,
+            });
+        if let Some(ty) = arm {
+            return Some(NodeYield::Value(HeldType { ty, holding: Holding::Owned }));
+        }
+        match self.builtin_type_name(conditional, span) {
             Some(found) => handed_value(&found),
             None if self.valued_if_tails.contains(&(span.start, span.end)) => None,
             None => Some(NodeYield::Nothing),

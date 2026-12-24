@@ -301,8 +301,8 @@ impl Analyzer {
         let ends_arm = self.value_tail_spans.contains(&(span.start, span.end));
         let handed_on = place && !self.conditional_value_dropped && ends_arm;
         // The tail of an arm whose value is used is that value, for a verb marked
-        // `meta must_use` as for a `Result`; a `case` or an `if` tail checks its own arms.
-        self.discarded_expression = !self.is_value_tail_call(expression);
+        // `meta must_use` as for a `Result`, and for a `case` or an `if`, which checks its own arms.
+        self.discarded_expression = !ends_arm;
         self.expression_value_consumed = false;
         self.drops_next_value = true;
         let result = self.visit_expression(expression);

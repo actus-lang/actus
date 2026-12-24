@@ -66,10 +66,10 @@ fn normalize_statement<P: BackendExpressionProvider>(
         Stmt::CompoundAssignment { target, operator, value, span, id } => {
             normalize_compound_assignment(&mut hoister, (target, *operator, value), (*span, *id))
         }
-        Stmt::Expression { expression, span, id } => {
-            Stmt::Expression { expression: hoister.whole_value(expression), span: *span, id: *id }
-        }
         Stmt::If { .. } => normalize_if(statement, &mut hoister),
+        Stmt::Expression { expression, span, id } => {
+            normalize_discarded(expression, (*span, *id), &mut hoister)
+        }
         Stmt::ForRange { .. } => normalize_range(statement, &mut hoister),
         Stmt::ForArray { binding, collection, body, span, id } => Stmt::ForArray {
             binding: binding.clone(),
@@ -116,21 +116,48 @@ fn normalize_compound_assignment<P: BackendExpressionProvider>(
     Stmt::Assignment { target, value, span, id }
 }
 
+/// An expression whose value nothing receives, at `span` with the identity `id`. An `&&` or an
+/// `||` is the `if` that evaluates its right operand only when the left one does not decide, so
+/// it is made that `if` first, and is then the statement that every discarded `if` is.
+/// REQ-CG-0009, REQ-CG-0065
+fn normalize_discarded<P: BackendExpressionProvider>(
+    expression: &Expr,
+    (span, id): (SourceSpan, NodeId),
+    hoister: &mut Hoister<'_, P>,
+) -> Stmt {
+    let mut expression = expression.clone();
+    hoister.branch_on_operator(&mut expression, true);
+    if matches!(expression, Expr::If { .. }) {
+        return normalize_if(&Stmt::Expression { expression, span, id }, hoister);
+    }
+    Stmt::Expression { expression: hoister.whole_value(&expression), span, id }
+}
+
 /// An `if` statement, with the conditional values of its condition hoisted and its `else if`
-/// made an `else` block.
+/// made an `else` block. An `if` value that nothing receives, as in an arm of a `case`
+/// statement, is the statement it is: each arm runs its own statements, and what its last one
+/// gives is discarded there.
+/// REQ-CG-0065
 fn normalize_if<P: BackendExpressionProvider>(
     statement: &Stmt,
     hoister: &mut Hoister<'_, P>,
 ) -> Stmt {
-    let Stmt::If { condition, then_branch, else_branch, span, id } = statement else {
-        return statement.clone();
+    let (condition, then_branch, else_branch, span, id) = match statement {
+        Stmt::If { condition, then_branch, else_branch, span, id } => {
+            (condition, then_branch, else_branch, *span, *id)
+        }
+        Stmt::Expression {
+            expression: Expr::If { condition, then_branch, else_branch, span, id },
+            ..
+        } => (condition.as_ref(), then_branch, else_branch, *span, *id),
+        _ => return statement.clone(),
     };
     Stmt::If {
         condition: normalize_condition(condition, hoister),
         then_branch: then_branch.clone(),
         else_branch: else_branch.as_ref().map(|branch| else_block(branch, hoister.ids)),
-        span: *span,
-        id: *id,
+        span,
+        id,
     }
 }
 

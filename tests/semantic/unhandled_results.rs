@@ -330,3 +330,38 @@ fn a_statement_in_a_statement_block_is_still_a_discard() {
         assert_ignored(&error, UnhandledCarrier::Result, Some("step"));
     }
 }
+
+/// An `if` whose value no place takes discards what its arms end in, whether it stands in
+/// parentheses as a statement or ends an arm of a `case` statement, at every depth.
+/// REQ-TYPE-0019
+#[test]
+fn an_if_that_nothing_receives_discards_the_value_of_each_arm() {
+    let arms = |value: &str| format!("if n > 2 {{ {value} }} else {{ {value} }}");
+    for (value, carrier, callee) in [
+        ("parse(x: dat 1)", UnhandledCarrier::Result, Some("parse")),
+        ("first(dat 1)", UnhandledCarrier::Option, Some("first")),
+        ("Option[Int].None", UnhandledCarrier::Option, None),
+        ("held", UnhandledCarrier::Result, None),
+    ] {
+        let value = value.replace("first(dat 1)", "first(x: dat 1)");
+        let plain = arms(&value);
+        for discarded in [
+            format!("({plain});"),
+            format!("case n {{ 3 => {plain}, _ => {{ }}, }};"),
+            format!("case n {{ 3 => {{ ({plain}); }}, _ => {{ }}, }};"),
+            format!("(if n > 5 {{ ({plain}) }} else {{ ({plain}) }});"),
+            format!("(if n > 5 {{ {value} }} else {plain});"),
+        ] {
+            let body = format!("erg n = 3; erg held = parse(x: dat 4); {discarded}");
+            assert_ignored(&rejected("", &body), carrier, callee);
+        }
+        let owner = if value == "held" { "" } else { "drop(held); " };
+        let used = format!(
+            "erg n = 3; erg held = parse(x: dat 4); {owner}erg kept = {plain}; drop(kept);"
+        );
+        analyze_body("", &used).unwrap_or_else(|error| panic!("{used}: {error:?}"));
+    }
+    let marked = rejected("", &format!("erg n = 3; ({});", arms("status()")));
+    assert_eq!(semantic_diagnostic(&marked).code(), "E1120");
+    analyze_body("", &format!("erg n = 3; ({});", arms("n + 1"))).expect("a number may be dropped");
+}

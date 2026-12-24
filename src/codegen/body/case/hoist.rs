@@ -80,9 +80,12 @@ impl<'a, P: BackendExpressionProvider> Hoister<'a, P> {
         rewritten
     }
 
-    /// REQ-CG-0048: an `&&` or an `||` that becomes an `if` keeps its
-    /// identity, and its operands keep theirs.
-    fn rewrite(&mut self, expression: &mut Expr, root: bool) {
+    /// Makes an `&&` or an `||` the `if` that evaluates the right operand only when the left one
+    /// does not decide, unless it is not the `root` of its statement and evaluating the right
+    /// operand on both paths changes nothing. Any other expression stays as it is.
+    /// REQ-CG-0048: the operator keeps its identity as the `if`, and its operands keep theirs.
+    /// REQ-CG-0009
+    pub(super) fn branch_on_operator(&mut self, expression: &mut Expr, root: bool) {
         if let Expr::Binary { left, operator, right, span, id } = expression
             && operator.is_logical()
             && (root || !right.is_harmless_value())
@@ -90,6 +93,10 @@ impl<'a, P: BackendExpressionProvider> Hoister<'a, P> {
             let operation = (left.take(), *operator, right.take());
             *expression = Expr::short_circuit(operation, (*span, *id), self.ids);
         }
+    }
+
+    fn rewrite(&mut self, expression: &mut Expr, root: bool) {
+        self.branch_on_operator(expression, root);
         if matches!(expression, Expr::If { .. } | Expr::Case { .. }) {
             self.conditional_value(expression, root);
             return;

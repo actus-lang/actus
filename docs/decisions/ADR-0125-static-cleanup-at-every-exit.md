@@ -145,7 +145,14 @@ that last reads it has been evaluated:
 - [REQ-CLEAN-0083] the `Ok` payload of a `?` that a statement discards
   (`load()?;`, also in a loop, a nested block, the arm of a conditional value
   or as an arm of a `case` that is a statement) is released at the end of that statement, on the `Ok` path only: the
-  `Err` path hands the error on and has no payload to release.
+  `Err` path hands the error on and has no payload to release;
+- [REQ-CLEAN-0098] the value that an arm of an `if` hands over is released where
+  the arm ends when nothing receives the value of the `if`, as in an arm of a
+  `case` that is a statement: `case k { 0 => if c { page } else { make() }, _ =>
+  other(), };`. The arm hands its participant over, as every arm of an `if` value
+  does (REQ-OWN-0017), so `page` has left its binding, and no place takes it: it
+  is released once on every path. The same holds for the arms of a conditional
+  that ends such an arm, at every depth.
 
 [REQ-CLEAN-0041] The analyzer records each temporary with the expression after
 which it is released; code generation keeps the temporary's value until then

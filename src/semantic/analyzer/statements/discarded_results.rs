@@ -58,12 +58,6 @@ impl Analyzer {
                 == canonical_type_name(&operand.arguments[1])
     }
 
-    /// Whether `expression` is a call that is the value of its block (REQ-TYPE-0019).
-    pub(in crate::semantic) fn is_value_tail_call(&self, expression: &Expr) -> bool {
-        matches!(expression, Expr::Call { .. })
-            && self.value_tail_spans.contains(&span_key(expression))
-    }
-
     /// Records that the expression `tail` is the value of its block (REQ-TYPE-0019).
     pub(in crate::semantic) fn mark_value_tail(&mut self, tail: &Expr) {
         self.value_tail_spans.insert(span_key(tail));

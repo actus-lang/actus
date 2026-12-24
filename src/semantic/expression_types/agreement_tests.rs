@@ -301,3 +301,29 @@ fn a_return_takes_the_value_that_it_names() {
     let expected = [fault(&pick, returned, TypeFaultKind::ValueExpected)];
     assert_eq!(types.faults(&picking), expected);
 }
+
+const PLACES: &str = "verb main(ins totals: Array[Int, 2]) -> Int { \
+    erg total: Int = 1; totals[0] = 2; for erg step: Int in 3..4 { erg seen: Int = step; } \
+    return 0; }";
+
+/// The value of an owner, an assigned value and both bounds of a range.
+/// REQ-CG-0054
+#[test]
+fn a_value_of_another_type_than_the_place_that_receives_it_is_reported() {
+    let program = program(PLACES);
+    let main = owner(&program, "main");
+    let totals = parameter(&program, "totals");
+    let special = |node: Node<'_>| match node {
+        Node::Place(Place::Binding { .. }) => Some(totals),
+        _ => None,
+    };
+    assert_eq!(records(&main, special, &[]).faults(&program), no_fault());
+
+    let (int, wide) = (owned("Int"), owned("u64"));
+    for literal in ["1", "2", "3", "4"] {
+        let received = integer(&main, literal);
+        let types = records(&main, special, &[(received, Some(wide))]);
+        let kind = disagreement(Agreement::Place, wide, int);
+        assert_eq!(types.faults(&program), [fault(&main, received, kind)]);
+    }
+}

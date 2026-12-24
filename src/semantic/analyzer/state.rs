@@ -194,6 +194,9 @@ pub(crate) struct Analyzer {
     /// `if` statements that end their arms. A release of the short form of a conditional is
     /// written before such a value (REQ-OWN-0111).
     pub(crate) valued_if_tails: std::collections::BTreeSet<(usize, usize)>,
+    /// The spans of the `if`s that are discarded, and of what ends the arms of such a
+    /// conditional: a value that is handed over there has no receiver (REQ-CLEAN-0098).
+    pub(crate) unreceived_values: std::collections::BTreeSet<(usize, usize)>,
     /// The span of the `case` or `if` whose value a `return` returns. Each of
     /// its arms leaves the verb by a `return` of its own, so each arm gets an
     /// exit list of its own (ADR-0125); the `case` or `if` takes it.

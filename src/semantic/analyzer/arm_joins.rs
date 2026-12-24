@@ -175,13 +175,18 @@ impl Analyzer {
     /// REQ-OWN-0111: when the `if` at `span` is the value of the block it ends, each of its
     /// arms ends in its value too: the expression, the `if` statement or the `else if` that
     /// ends it. A release is written before such a value.
+    /// REQ-CLEAN-0098: when nothing receives the value of the `if`, nothing receives the values
+    /// of its arms.
     pub(in crate::semantic) fn note_valued_arms(
         &mut self,
         span: SourceSpan,
         then_branch: &Block,
         else_branch: Option<&IfBranch>,
     ) {
-        if !self.valued_if_tails.contains(&(span.start, span.end)) {
+        let conditional = (span.start, span.end);
+        let valued = self.valued_if_tails.contains(&conditional);
+        let unreceived = self.unreceived_values.contains(&conditional);
+        if !valued && !unreceived {
             return;
         }
         let blocks = [
@@ -203,7 +208,13 @@ impl Analyzer {
         if let Some(IfBranch::ElseIf(nested)) = else_branch {
             tails.push(nested.span());
         }
-        self.valued_if_tails.extend(tails.into_iter().map(|tail| (tail.start, tail.end)));
+        let tails = tails.into_iter().map(|tail| (tail.start, tail.end)).collect::<Vec<_>>();
+        if valued {
+            self.valued_if_tails.extend(tails.iter().copied());
+        }
+        if unreceived {
+            self.unreceived_values.extend(tails);
+        }
     }
 
     /// REQ-OWN-0111: records that the owner `index` is released at the end of each of the arms

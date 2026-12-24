@@ -79,6 +79,8 @@ impl Analyzer {
     /// rejected, also when they have the name of an integer type; the message then names the
     /// found type by its identity, which tells it from the type of the language. A start that
     /// has no value, because every arm of it leaves, counts with `Int`: the loop never runs.
+    /// REQ-TYPE-0063: the start is received by the loop, so the type that the place around the
+    /// loop expects does not reach it.
     fn for_range_type(
         &mut self,
         binding: &ForBinding,
@@ -87,7 +89,7 @@ impl Analyzer {
         let counted = match &binding.written_type {
             Some(written) => written.clone(),
             None => {
-                self.visit_expression(start)?;
+                self.visit_consumed_expression(start)?;
                 self.resolved_type_name(start)
                     .or_else(|| self.builtin_type_name(start, binding.span))
                     .unwrap_or_else(|| TypeName::builtin("Int", Vec::new(), None, binding.span))

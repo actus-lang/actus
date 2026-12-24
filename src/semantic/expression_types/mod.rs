@@ -9,6 +9,7 @@ mod faults;
 #[cfg(test)]
 mod judged_tests;
 mod literals;
+mod places;
 mod recording;
 mod table;
 #[cfg(test)]

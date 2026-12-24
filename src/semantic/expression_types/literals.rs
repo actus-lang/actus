@@ -6,12 +6,14 @@
 //! (`-1`), and every node of the chain has the record of the literal. A
 //! floating literal is its digits alone.
 
+use std::collections::BTreeSet;
+
 use crate::ast::{
     DeclarationIdentity, Expr, HeldType, Holding, NodeIds, Program, Rewriting, TypeName,
 };
 use crate::semantic::analyzer::Analyzer;
 
-use super::faults::{Arms, arm_ends};
+use super::faults::{Arms, arm_ends, arm_values};
 use super::recording::handed_value;
 use super::table::{BodyTypes, NodeYield, ProgramTypes};
 
@@ -84,17 +86,32 @@ impl Analyzer {
             }
             _ => None,
         };
+        let staying = arm_values(conditional).into_iter().map(Expr::id).collect::<BTreeSet<_>>();
         for value in arm_ends(conditional, Arms::Written) {
             if self.recorded(value.id()).is_some() {
                 continue;
             }
+            // An arm that leaves receives nothing from the conditional, so what it is written
+            // with after it has left is judged by itself.
+            let received = received.filter(|_| staying.contains(&value.id()));
             if value.is_plain_numeric_literal() {
+                let taken = taken.filter(|_| received.is_some());
                 self.record_literal_chain(value, taken.unwrap_or_else(|| owned_default(value)));
-            } else if let (Expr::If { .. }, Some(handed)) = (value, received) {
+            } else if let Expr::If { .. } = value {
+                let handed = received.unwrap_or_else(|| self.unreached_yield(value));
                 self.record(value.id(), handed);
-                self.hand_to_arms(value, received);
+                self.settle_arm_values(value);
             }
         }
+    }
+
+    /// What the `if` `unreached`, which stands after its arm has left, would hand over: the value
+    /// of the type that its own arms have, or nothing.
+    /// REQ-CG-0050
+    fn unreached_yield(&self, unreached: &Expr) -> NodeYield {
+        self.judged_type(unreached)
+            .and_then(|found| handed_value(&found))
+            .unwrap_or(NodeYield::Nothing)
     }
 }
 

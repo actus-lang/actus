@@ -9,6 +9,7 @@ use crate::ast::{
     NodeId, Owner, OwnerBody, Place, Program, Stmt, TypeId, UnaryOp, VerbDecl,
 };
 
+use super::places::place_faults;
 use super::table::{BodyTypes, NodeYield, ProgramTypes};
 
 /// A node whose record breaks REQ-CG-0049, REQ-CG-0050 or REQ-CG-0054, or an
@@ -82,6 +83,9 @@ pub enum Agreement {
     Bool,
     /// The value of an arm that stays is the value of its `if` or `case`.
     Conditional,
+    /// The value that an owner is declared with and the bounds of a range have the type of the
+    /// binding that receives them, and an assigned value has the type of its place.
+    Place,
 }
 
 impl ProgramTypes {
@@ -126,7 +130,8 @@ impl ProgramTypes {
 /// not have or with a type that names no declaration, by identity; then the
 /// refused records, in the order they were offered; then the nodes that hand
 /// over nothing where a value is taken and the records that do not agree, in
-/// the order the nodes are written.
+/// the order the nodes are written. A node without any of these faults is last
+/// held to the place that receives it (`place_faults`).
 fn owner_faults(owner: &Owner<'_>, kept: Option<&BodyTypes>) -> Vec<TypeFault> {
     let fault = |node, kind| TypeFault { owner: owner.name.to_string(), node, kind };
     let given = owner.node_ids.count();
@@ -141,8 +146,16 @@ fn owner_faults(owner: &Owner<'_>, kept: Option<&BodyTypes>) -> Vec<TypeFault> {
     };
     let mut check = BodyCheck { records, instance, recorded_nodes: BTreeSet::new(), found: vec![] };
     owner.for_each_node(|node| check.node(node));
-    let found = check.placement(owner).into_iter().chain(check.found);
-    found.map(|(node, kind)| fault(Some(node), kind)).collect()
+    let mut found = check.placement(owner);
+    found.append(&mut check.found);
+    owner.for_each_node(|node| {
+        for (node, kind) in place_faults(records, node) {
+            if found.iter().all(|(faulty, _)| *faulty != node) {
+                found.push((node, kind));
+            }
+        }
+    });
+    found.into_iter().map(|(node, kind)| fault(Some(node), kind)).collect()
 }
 
 /// REQ-CG-0050: whether the analysis judges the nodes of the owner, so each

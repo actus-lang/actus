@@ -50,6 +50,8 @@ mod casts;
 mod conditional_assignment_values;
 #[path = "semantic/conditional_reads.rs"]
 mod conditional_reads;
+#[path = "semantic/conditional_types.rs"]
+mod conditional_types;
 #[path = "semantic/conditional_values.rs"]
 mod conditional_values;
 #[path = "semantic/console_form.rs"]

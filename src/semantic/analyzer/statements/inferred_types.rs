@@ -40,8 +40,8 @@ impl Analyzer {
             self.binding_type_names.insert(binding_index, type_name);
             return;
         }
-        if initializer.arms_always_leave() {
-            // No arm hands the binding a value, so it holds none and nothing is released.
+        if initializer.always_leaves() {
+            // Nothing hands the binding a value, so it holds none and nothing is released.
             let nothing = TypeName::builtin("Void", Vec::new(), None, span);
             self.binding_type_names.insert(binding_index, nothing);
             return;

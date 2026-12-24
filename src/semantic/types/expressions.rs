@@ -155,25 +155,51 @@ impl Analyzer {
         then_branch: &crate::ast::Block,
         else_branch: Option<&crate::ast::IfBranch>,
     ) -> Option<BuiltinType> {
-        let then_type = self.block_builtin_type(then_branch);
-        let else_type = else_branch.as_ref().and_then(|branch| match branch {
-            crate::ast::IfBranch::Block(block) => self.block_builtin_type(block),
-            crate::ast::IfBranch::ElseIf(expression) => self.expression_type(expression),
-        });
-        if then_branch.always_leaves() {
-            return else_type;
-        }
-        if else_branch.as_ref().is_some_and(|branch| branch.always_leaves()) {
-            return then_type;
-        }
-        then_type.filter(|found| else_type.as_ref() == Some(found))
+        agreed(self.if_ends(then_branch, else_branch).map(|end| match end? {
+            BlockValue::Expression(expression) => self.expression_type(expression),
+            BlockValue::If { then_branch, else_branch, .. } => {
+                self.if_expression_type(then_branch, else_branch)
+            }
+        }))
+    }
+
+    /// What ends each arm of an `if` that hands a value over, `None` for an arm that stays and
+    /// ends in no value and for the missing `else`. An arm that leaves hands nothing over
+    /// (REQ-OWN-0097) and gives the `if` no type. Where every arm leaves nothing after the `if`
+    /// is reached, and the values that are written after the arms have left type the unreached
+    /// uses.
+    /// REQ-TYPE-0019, REQ-OWN-0111
+    pub(in crate::semantic) fn if_ends<'a>(
+        &self,
+        then_branch: &'a Block,
+        else_branch: Option<&'a IfBranch>,
+    ) -> impl Iterator<Item = Option<BlockValue<'a>>> {
+        let unreached =
+            then_branch.always_leaves() && else_branch.is_some_and(IfBranch::always_leaves);
+        let end = |block: &'a Block| match unreached || !block.always_leaves() {
+            true => Some(self.block_end(block)),
+            false => None,
+        };
+        let otherwise = match else_branch {
+            Some(IfBranch::Block(block)) => end(block),
+            Some(IfBranch::ElseIf(nested)) => (unreached || !nested.arms_always_leave())
+                .then_some(Some(BlockValue::Expression(nested))),
+            None => Some(None),
+        };
+        [end(then_branch), otherwise].into_iter().flatten()
     }
 
     /// REQ-TYPE-0019, REQ-OWN-0111: what ends `block` as the value of the block. An expression
     /// written without `;` is that value. In an arm of an `if` that ends an arm as its value,
     /// the last expression is the value whether it is written with `;` or without, and an
     /// `if` statement that ends the arm is the value it chooses.
+    /// REQ-OWN-0097: a block that leaves on every path hands no value over, whatever it ends in.
     pub(in crate::semantic) fn block_value<'a>(&self, block: &'a Block) -> Option<BlockValue<'a>> {
+        if block.always_leaves() { None } else { self.block_end(block) }
+    }
+
+    /// What `block` is written with as its value, reached or not ([`Analyzer::block_value`]).
+    fn block_end<'a>(&self, block: &'a Block) -> Option<BlockValue<'a>> {
         match block.statements.last()? {
             Stmt::Expression { expression, span, .. } => {
                 let value = expression_span(expression);
@@ -194,20 +220,14 @@ impl Analyzer {
     /// The spelling of the type of the value that ends `block` ([`Analyzer::block_value`]).
     /// REQ-TYPE-0019, REQ-OWN-0111
     pub(in crate::semantic) fn block_value_type_name(&self, block: &Block) -> Option<String> {
-        match self.block_value(block)? {
+        self.value_type_name(self.block_value(block)?)
+    }
+
+    fn value_type_name(&self, value: BlockValue<'_>) -> Option<String> {
+        match value {
             BlockValue::Expression(expression) => self.expression_type_name(expression),
             BlockValue::If { then_branch, else_branch, span } => {
                 self.if_type_name(then_branch, else_branch, span)
-            }
-        }
-    }
-
-    /// The builtin type of the value that ends `block` ([`Analyzer::block_value`]).
-    fn block_builtin_type(&self, block: &Block) -> Option<BuiltinType> {
-        match self.block_value(block)? {
-            BlockValue::Expression(expression) => self.expression_type(expression),
-            BlockValue::If { then_branch, else_branch, .. } => {
-                self.if_expression_type(then_branch, else_branch)
             }
         }
     }
@@ -404,19 +424,15 @@ impl Analyzer {
         if let Some(type_name) = self.if_result_types.get(&self.expression_cache_key(span)) {
             return Some(super::super::analyzer::canonical_type_name(type_name));
         }
-        let then_type = self.block_value_type_name(then_branch);
-        let else_type = else_branch.and_then(|branch| match branch {
-            IfBranch::Block(block) => self.block_value_type_name(block),
-            IfBranch::ElseIf(expression) => self.expression_type_name(expression),
-        });
-        if then_branch.always_leaves() {
-            return else_type;
-        }
-        if else_branch.is_some_and(IfBranch::always_leaves) {
-            return then_type;
-        }
-        then_type.filter(|found| else_type.as_ref() == Some(found))
+        let ends = self.if_ends(then_branch, else_branch);
+        agreed(ends.map(|end| self.value_type_name(end?)))
     }
+}
+
+/// The type of an `if` whose arms have the types `arms`: the one that all of them have.
+fn agreed<T: PartialEq>(mut arms: impl Iterator<Item = Option<T>>) -> Option<T> {
+    let first = arms.next()??;
+    arms.all(|arm| arm.as_ref() == Some(&first)).then_some(first)
 }
 
 /// What ends a block as its value ([`Analyzer::block_value`]).

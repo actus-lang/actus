@@ -13,7 +13,7 @@ use crate::semantic::calls::shapes::expression_span;
 use crate::semantic::cleanup::TemporaryRelease;
 use crate::semantic::errors::SemanticError;
 use crate::semantic::history::{OwnershipCause, OwnershipEventKind, Transition, end_of};
-use crate::semantic::state::AccessState;
+use crate::semantic::state::{AccessState, OwnershipState};
 
 impl Analyzer {
     /// Records the release of the value of the expression statement
@@ -42,6 +42,34 @@ impl Analyzer {
         } else if let Some(read) = TemporaryRead::of(expression) {
             // The field that the statement reads is discarded with the rest.
             self.record_temporary(read.value, read.spans(expression), None);
+        }
+    }
+
+    /// Whether `tail` ends an arm of a conditional whose value nothing receives (REQ-CLEAN-0098).
+    pub(in crate::semantic) fn is_unreceived(&self, tail: &Expr) -> bool {
+        let span = expression_span(tail);
+        self.unreceived_values.contains(&(span.start, span.end))
+    }
+
+    /// REQ-CLEAN-0098: records the release of `tail`, the value that an arm of a conditional has
+    /// handed over, when nothing receives the value of the conditional: the value it makes, or
+    /// the owner that it names and that has left its binding for it.
+    pub(in crate::semantic) fn release_unreceived(&mut self, tail: &Expr) {
+        if !self.is_unreceived(tail) {
+            return;
+        }
+        let span = expression_span(tail);
+        let handed_over = match tail {
+            Expr::Identifier { name, .. } => self
+                .binding(name, span)
+                .is_ok_and(|index| self.model.bindings[index].ownership == OwnershipState::Moved),
+            Expr::FieldAccess { .. } if !Self::reads_temporary(tail) => {
+                self.moves_as_owned_value(tail) && !self.reads_view_field(tail)
+            }
+            _ => return self.record_discarded_value(tail),
+        };
+        if handed_over {
+            self.release_after(tail, span);
         }
     }
 

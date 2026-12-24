@@ -86,8 +86,7 @@ impl Analyzer {
         let value_used = !self.discarded_expression;
         // A `case` that is the tail of an arm whose value is used is that value (`mark_value_tail`).
         let value_tail = self.value_tail_spans.contains(&(case_span.start, case_span.end));
-        let mut valueless_arm = false;
-        let mut views = self.fork_held_views();
+        let (mut valueless_arm, mut views) = (false, self.fork_held_views());
         for (arm, branch) in branches.iter().enumerate() {
             let arm_start = Transition::new(
                 OwnershipEventKind::Restored,
@@ -99,6 +98,7 @@ impl Analyzer {
             self.validate_branch_order(&mut seen, &mut wildcard_seen, branch, subject_type)?;
             self.validate_pattern(&branch.pattern, subject_type, subject)?;
             self.enter_case_arm(branch, mode, subject)?;
+            self.note_unreceived_arm(&branch.body, case_span);
             let leaves = self.visit_case_arm(branch, returning, value_tail)?;
             origin = origin.with(self.case_body_origin(&branch.body)?);
             let leaves = leaves || branch.body.always_leaves();
@@ -283,12 +283,23 @@ impl Analyzer {
         // the `case` is the value of an arm of another conditional.
         if value_arm && let Some((expression, span)) = tail {
             self.consume_value_tail(expression, span, OwnershipCause::BlockValue)?;
+            self.release_unreceived(expression);
         }
         let leaves = returning && (nested || !branch.body.always_leaves());
         if leaves && !nested {
             self.plan_return_unwind(branch.span);
         }
         Ok(leaves)
+    }
+
+    /// REQ-CLEAN-0098: records that nothing receives what ends the arm `body` when nothing
+    /// receives the value of the `case` at `case_span`.
+    fn note_unreceived_arm(&mut self, body: &CaseBody, case_span: SourceSpan) {
+        if self.unreceived_values.contains(&(case_span.start, case_span.end)) {
+            let tail = case_body_tail(body).map(|(expression, _)| expression.span());
+            let end = tail.or_else(|| if_tail_span(body));
+            self.unreceived_values.extend(end.map(|span| (span.start, span.end)));
+        }
     }
 
     fn visit_case_body(&mut self, body: &CaseBody) -> Result<(), SemanticError> {
