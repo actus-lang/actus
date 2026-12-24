@@ -159,6 +159,35 @@ verb main() -> Int {
     }
 }
 
+/// The sign before a constant is judged as `0 - LIMIT` is, for a signed type as for an unsigned one:
+/// the check reports a result that the type does not hold, also inside a larger expression and for a
+/// constant whose value is computed.
+///
+/// GitHub issue #346.
+/// REQ-CG-0062
+#[test]
+fn a_sign_before_a_constant_is_a_subtraction_from_zero() {
+    for (type_name, value, overflows) in [
+        ("i8", "-128", true),
+        ("i8", "-127", false),
+        ("i8", "127", false),
+        ("i8", "-100i8 - 28i8", true),
+        ("u8", "100u8 + 28u8", true),
+        ("u8", "3u8 - 3u8", false),
+        ("Int", "-2147483648", true),
+        ("i64", "-9223372036854775808", true),
+        ("i3", "-4", true),
+    ] {
+        let expected = overflows.then(|| "E1138".to_owned());
+        for value_of_limit in ["-LIMIT", "-(LIMIT)", "(-LIMIT) / 2", "2 / (1 + -LIMIT / 2)"] {
+            let statements = format!("erg x = {value_of_limit}; return held;");
+            let found = verdicts((type_name, value), &statements);
+            let label = format!("{value_of_limit} of a {type_name} with {value}");
+            assert_eq!(found, [expected.clone(), expected.clone()], "{label}");
+        }
+    }
+}
+
 /// REQ-CG-0062, REQ-CG-0061
 #[test]
 fn a_constant_runs_with_the_type_that_it_declares() {

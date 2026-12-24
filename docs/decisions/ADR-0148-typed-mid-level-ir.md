@@ -432,8 +432,10 @@ no control at all, when every path leaves. A record says which.
   one verdict. A capacity (`Array[u8, LIMIT]`) reads the number and takes a
   constant of every integer type, as before. The sign before a number is a part
   of the literal, and before the name of a constant it is an action on the value
-  of the constant: `-K` of an unsigned type is `0 - K`, which is 0 for 0 and `E1138`
-  for any other number. Before, `const K: u8 = 200;` was
+  of the constant: `-K` of an integer type is `0 - K`, so the check judges the two
+  in one way. In an unsigned type it is 0 for 0 and `E1138` for any other number, and
+  in a signed one it is `E1138` for the smallest number, whose opposite the type does
+  not hold (GitHub issue #346). Before, `const K: u8 = 200;` was
   accepted by a `return` in a verb `-> Int` or `-> u16` and rejected in a test
   file, and `const K: f32 = 1.5;` in a field of the type `f32` was `E1033`.
 - [REQ-CG-0053] The analysis returns the records together with the program

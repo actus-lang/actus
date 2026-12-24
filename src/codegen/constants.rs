@@ -10,11 +10,12 @@ use crate::ast::{
 };
 use crate::lexer::SourceSpan;
 
-/// The constants of a program. `expanding` holds the ones whose values are being inlined, outermost
-/// first.
+/// The constants of a program. `integers` has the declared type of each one that is an integer, and
+/// `expanding` holds the ones whose values are being inlined, outermost first.
 #[derive(Clone)]
 struct Inlining {
     values: BTreeMap<String, Expr>,
+    integers: BTreeMap<String, String>,
     expanding: RefCell<Vec<String>>,
 }
 
@@ -46,17 +47,21 @@ impl Deref for Inlining {
 /// codegen preparation makes that contract explicit while leaving semantic
 /// validation in the semantic phase.
 pub(super) fn inline_constants(program: &mut Program) {
-    let constants = program
-        .declarations
-        .iter()
-        .filter_map(|declaration| match declaration {
-            TopLevelDecl::Constant(constant) => {
-                Some((constant.name.clone(), typed_value(constant)))
-            }
+    let declared = || {
+        program.declarations.iter().filter_map(|declaration| match declaration {
+            TopLevelDecl::Constant(constant) => Some(constant),
             _ => None,
         })
-        .collect::<BTreeMap<_, _>>();
-    let constants = Inlining { values: constants, expanding: RefCell::default() };
+    };
+    let values = declared().map(|constant| (constant.name.clone(), typed_value(constant)));
+    let integers = declared()
+        .filter(|constant| is_integer(&constant.ty.name))
+        .map(|constant| (constant.name.clone(), constant.ty.name.clone()));
+    let constants = Inlining {
+        values: values.collect(),
+        integers: integers.collect(),
+        expanding: RefCell::default(),
+    };
     for declaration in &mut program.declarations {
         inline_declaration_types(declaration, &constants);
         match declaration {
@@ -108,6 +113,10 @@ fn numeric_literal_suffix(literal: &mut Expr) -> Option<&mut Option<String>> {
         }
         _ => None,
     }
+}
+
+fn is_integer(type_name: &str) -> bool {
+    type_name == "Int" || matches!(primitive_type(type_name), Some(PrimitiveType::Integer { .. }))
 }
 
 fn inline_declaration_types(declaration: &mut TopLevelDecl, constants: &Inlining) {
@@ -287,25 +296,25 @@ fn inline_expression(expression: &mut Expr, constants: &Inlining, ids: &mut Node
     inline_expression_node(expression, constants, ids);
 }
 
-/// Inlines the operand of the unary operation `expression`. `-K` of a constant `K` with an unsigned
+/// Inlines the operand of the unary operation `expression`. `-K` of a constant `K` with an integer
 /// type becomes `0 - K`: the sign before a number is a part of the literal, and before the name of
-/// a constant it is an action on the value that the constant has. 0 stays 0, and any other number
-/// has no result in the type (E1138).
+/// a constant it is an action on the value that the constant has. So the two are judged in one way:
+/// a result that the type does not hold is E1138, and `-K` of an unsigned 0 is 0.
 /// REQ-CG-0062
 fn inline_unary(expression: &mut Expr, constants: &Inlining, ids: &mut NodeIds) {
     let Expr::Unary { operator, expression: operand, span, id } = expression else { return };
-    let named = matches!(operand.ungrouped(), Expr::Identifier { name, .. } if constants.contains_key(name));
+    let integer = match operand.ungrouped() {
+        Expr::Identifier { name, .. } if *operator == UnaryOp::Negate => {
+            constants.integers.get(name).filter(|_| constants.contains_key(name)).cloned()
+        }
+        _ => None,
+    };
     inline_expression(operand, constants, ids);
-    let suffix = operand.integer_literal_suffix();
-    let unsigned = matches!(
-        suffix.and_then(primitive_type),
-        Some(PrimitiveType::Integer { signed: false, .. })
-    );
-    if !named || !unsigned || *operator != UnaryOp::Negate {
+    if integer.is_none() {
         return;
     }
-    let suffix = suffix.map(str::to_owned);
-    let zero = Expr::Integer { value: "0".to_owned(), suffix, span: *span, id: ids.fresh() };
+    let zero =
+        Expr::Integer { value: "0".to_owned(), suffix: integer, span: *span, id: ids.fresh() };
     let (left, right) = (Box::new(zero), operand.clone());
     *expression = Expr::Binary { left, operator: BinaryOp::Subtract, right, span: *span, id: *id };
 }
