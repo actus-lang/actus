@@ -231,7 +231,7 @@ fn statement_operands(statement: &Stmt) -> Vec<&Expr> {
 /// The arms of a conditional that are asked for the expression that ends
 /// them.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Arms {
+pub(in crate::semantic) enum Arms {
     /// The arms that stay: they hand over the value of the conditional.
     Staying,
     /// Every arm, also one that leaves on every path and hands over nothing.
@@ -259,7 +259,7 @@ pub(super) fn arm_ends(conditional: &Expr, arms: Arms) -> Vec<&Expr> {
 }
 
 /// The expressions that end the arm `body` of a `case` as its values.
-fn body_ends(body: &CaseBody, arms: Arms) -> Vec<&Expr> {
+pub(in crate::semantic) fn body_ends(body: &CaseBody, arms: Arms) -> Vec<&Expr> {
     match body {
         CaseBody::Expression(value) if arms == Arms::Staying && value.always_leaves() => Vec::new(),
         CaseBody::Expression(value) => vec![value.as_ref()],

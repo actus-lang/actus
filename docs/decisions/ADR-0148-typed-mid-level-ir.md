@@ -587,7 +587,10 @@ no control at all, when every path leaves. A record says which.
   such an `if` gives the binding it initializes the type of that `if`.
   Before, the binding had no type: `erg x = case c { 0 => { if a { 7; } else
   { 2; } }, _ => { return 0; }, }; return x + 1;` was `E1025` for the
-  operands of `+`.
+  operands of `+`. A type parameter is inferred from the same type, and an arm
+  stays or leaves by what its statements do on every path (REQ-OWN-0097), not by
+  the last of them: `loop { }`, a nested block and an earlier `return` leave too
+  (GitHub issues #296 and #297).
 - [REQ-TYPE-0067] A `case` whose arms are all blocks has the type that they
   agree on (REQ-TYPE-0059) for everyone who receives its value, also for an
   action of the language that asks for one of its own types, such as
@@ -625,7 +628,10 @@ no control at all, when every path leaves. A record says which.
   expression, so the arms of a conditional that stands there take it. An
   operand that leaves on every path hands nothing over, so the position
   receives nothing: such an operand keeps the type expected of the
-  expression around it.
+  expression around it. A place receives of an arm its value alone, so a
+  statement before that value has the type that its own position gives it
+  (GitHub issue #286): `println(int: if a { w } else { 7 });` in an arm of a `u8` value
+  prints an `Int`, as it does outside the arm.
   Before, the type of the outer place reached the arms of every operand:
   `erg x: u32 = ((case n { 0 => p, _ => 2, }) as u16) as u32;` with
   `p: Int` was `E1025`.

@@ -10,10 +10,17 @@ impl Analyzer {
     /// statements of a block never inherit the enclosing statement's discard; each statement
     /// that discards a value sets it again for its own expression.
     /// REQ-VIEW-0099: a view held by a value that an expression statement discards ends with it.
+    /// REQ-TYPE-0063: the place that receives the value of an arm receives nothing of the
+    /// statements before it, so its type reaches the statement that is that value alone.
     pub(crate) fn visit_block(&mut self, block: &Block) -> Result<(), SemanticError> {
         let discarded = std::mem::replace(&mut self.discarded_expression, false);
-        let result = block.statements.iter().try_for_each(|statement| {
+        let expected = self.expected_expression_type.take();
+        let last = block.statements.len().saturating_sub(1);
+        let result = block.statements.iter().enumerate().try_for_each(|(index, statement)| {
             let mark = self.next_borrow_id;
+            if index == last && self.is_arm_value(statement) {
+                self.expected_expression_type.clone_from(&expected);
+            }
             self.visit_statement(statement)?;
             self.record_statement(statement);
             if let Stmt::Expression { span, .. } = statement {
@@ -22,7 +29,21 @@ impl Analyzer {
             Ok(())
         });
         self.discarded_expression = discarded;
+        self.expected_expression_type = expected;
         result
+    }
+
+    /// Whether `statement`, which ends an arm, is the value of that arm.
+    /// REQ-TYPE-0019, REQ-OWN-0111
+    fn is_arm_value(&self, statement: &Stmt) -> bool {
+        match statement {
+            Stmt::Expression { expression, .. } => {
+                let span = expression.span();
+                self.value_tail_spans.contains(&(span.start, span.end))
+            }
+            Stmt::If { span, .. } => self.valued_if_tails.contains(&(span.start, span.end)),
+            _ => false,
+        }
     }
 
     /// REQ-CG-0048: an `if` statement is visited as the `if` expression it is, with its identity.

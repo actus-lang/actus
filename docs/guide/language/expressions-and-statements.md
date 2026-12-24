@@ -83,8 +83,9 @@ for precedence and operand contracts.
 
 A `case` whose value is used hands one value to the place that receives it, so
 its arms agree on one type. The value of a block arm is the expression that ends
-it, with or without a `;`, or, when an `if` ends the block, the value of the arm
-of that `if` which ran. An unsuffixed literal takes the type of the place:
+it, which is written with a `;` like every statement of the block, or, when an
+`if` ends the block, the value of the arm of that `if` which ran. Only the
+blocks of an `if` expression may write their last expression without a `;`. An unsuffixed literal takes the type of the place:
 
 ```actus compiles
 verb main() -> Int {

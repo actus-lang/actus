@@ -109,7 +109,9 @@ the `std::io` duplicates.
   in step B (`print(text:)` gets its byte-identical form there).
 - [REQ-STD-0009] `print(byte:)` and `println(byte:)` write the decimal number of
   the `u8` value, as `print(int:)` does for an integer; the byte is not a
-  character.
+  character. The position names the type `u8`, so it settles an unsuffixed literal
+  that it receives, alone or as the value of an arm (REQ-TYPE-0063 in ADR-0148;
+  before 2026-12-24 a conditional of literals was `E1021`, GitHub issue #298).
 
 `E1154` is an error, so a program does not build until it is migrated; the
 fix is `safe` for every call that does not use a `Result`, and `actus fix`

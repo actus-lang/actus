@@ -268,3 +268,43 @@ verb main() -> Int {
 fn a_case_of_block_arms_hands_over_the_type_that_its_arms_agree_on() {
     assert_prints("case-agreed", AGREED, "zero z one m many m 45 24 low left high 0");
 }
+
+/// What stands beside the value of an arm: a statement before it, an arm that leaves in the middle
+/// of its block, and the position that receives the whole.
+const BESIDE_THE_VALUE: &str = r#"
+verb size[T](erg v: T) -> Int { drop(v); return size_of[T]() as Int; }
+verb note() { }
+verb narrow(erg a: Bool, erg w: Int) -> Int {
+    erg x: u8 = if a { println(int: if a { w } else { 7 }); 5 } else { 6 };
+    return x as Int;
+}
+verb leaves(erg c: Int, erg a: Bool) -> Int {
+    erg x: Int = case c {
+        0 => { if a { 1; } else { return 7; note(); } },
+        1 => { if a { 2; } else { { return 8; } } },
+        2 => { if a { 3; } else { loop { return 9; } } },
+        _ => 4,
+    };
+    return x;
+}
+verb sized(erg c: Int, erg p: u8) -> Int {
+    return size(v: case c { 0 => { if p == 1u8 { p; } else { p; } }, _ => { return 9; }, });
+}
+verb main() -> Int {
+    println(int: narrow(a: true, w: 300) * 10 + narrow(a: false, w: 300));
+    println(int: leaves(c: 0, a: true) * 100 + leaves(c: 1, a: true) * 10 + leaves(c: 2, a: true));
+    println(int: leaves(c: 0, a: false) * 100 + leaves(c: 1, a: false) * 10 + leaves(c: 2, a: false));
+    println(int: sized(c: 0, p: 1) * 10 + sized(c: 1, p: 1));
+    erg a = true;
+    println(byte: if a { 3 } else { 4 });
+    println(byte: case a { true => { 5; }, _ => 6, });
+    return 0;
+}
+"#;
+
+/// GitHub issues #286, #296, #297 and #298.
+/// REQ-TYPE-0063, REQ-TYPE-0054, REQ-TYPE-0061, REQ-STD-0009
+#[test]
+fn an_arm_hands_over_its_value_alone() {
+    assert_prints("beside-the-value", BESIDE_THE_VALUE, "300 56 123 789 19 3 5");
+}

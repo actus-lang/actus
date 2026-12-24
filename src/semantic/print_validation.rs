@@ -1,4 +1,4 @@
-use crate::ast::{Argument, BuiltinType, Expr, PrimitiveType, Role, primitive_type};
+use crate::ast::{Argument, BuiltinType, Expr, PrimitiveType, Role, TypeName, primitive_type};
 use crate::lexer::SourceSpan;
 
 use super::analyzer::{Analyzer, expression_span};
@@ -7,7 +7,8 @@ use super::errors::{SemanticError, SemanticErrorKind};
 impl Analyzer {
     /// REQ-STD-0004: `print`, `eprint`, `println` and `eprintln` check the label against the
     /// type of the value alike; REQ-STD-0003: the call has no value; REQ-STD-0009: `byte:`
-    /// takes a `u8` value and the call writes its decimal number.
+    /// takes a `u8` value and the call writes its decimal number, so the position settles an
+    /// unsuffixed literal that it receives (REQ-TYPE-0063).
     pub(crate) fn validate_print(
         &mut self,
         callee: &str,
@@ -37,28 +38,23 @@ impl Analyzer {
                 span: expression_span(&argument.expression),
             });
         }
-        self.visit_expression(&argument.expression)?;
+        // `byte:` names the type of the value it receives.
+        let byte = (label == Some("byte")).then(|| {
+            TypeName::builtin("u8", Vec::new(), None, expression_span(&argument.expression))
+        });
+        self.visit_expression_with_expected(&argument.expression, byte.as_ref())?;
         self.check_written_output_role(callee, argument)?;
         if label.is_some() && argument.expression.ungrouped().arms_always_leave() {
             // Every arm leaves, so the call is never made.
             return Ok(true);
         }
         if label == Some("byte") {
-            // `byte:` takes a `u8` value; only a bare integer literal is
-            // accepted without that type.
+            let written = matches!(argument.expression, Expr::Integer { suffix: None, .. });
             let is_u8 = self.expression_type_name(&argument.expression).as_deref() == Some("u8");
-            let is_bare_literal = matches!(argument.expression, Expr::Integer { suffix: None, .. });
-            if is_u8 {
-                return Ok(true);
-            }
-            if !is_bare_literal {
-                return Err(invalid_print_argument(callee, "byte", &argument.expression));
-            }
-            let span = expression_span(&argument.expression);
-            let byte = crate::ast::TypeName::builtin("u8", Vec::new(), None, span);
-            self.validate_expected_literal(&argument.expression, &byte)?;
-        } else {
-            self.validate_default_integer_literal(&argument.expression)?;
+            return match written || is_u8 {
+                true => Ok(true),
+                false => Err(invalid_print_argument(callee, "byte", &argument.expression)),
+            };
         }
         if label == Some("int") {
             return self.validate_print_integer(callee, &argument.expression);

@@ -355,13 +355,14 @@ fn case_branch_has_value(analyzer: &Analyzer, body: &CaseBody) -> bool {
 
 /// Whether an `if` at the end of an arm yields a value: it needs an `else`
 /// and every branch, through `else if` chains, must yield one or leave.
+/// REQ-TYPE-0054, REQ-OWN-0097
 fn if_yields_value(
     analyzer: &Analyzer,
     then_branch: &Block,
     else_branch: Option<&IfBranch>,
 ) -> bool {
     let block_yields = |block: &Block| match block.statements.last() {
-        Some(Stmt::Return { .. } | Stmt::Break { .. } | Stmt::Continue { .. }) => true,
+        _ if block.always_leaves() => true,
         Some(Stmt::If { then_branch, else_branch, .. }) => {
             if_yields_value(analyzer, then_branch, else_branch.as_ref())
         }

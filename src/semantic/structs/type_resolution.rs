@@ -1,4 +1,5 @@
-use crate::ast::{Block, Expr, IfBranch, TypeName};
+use crate::ast::{Block, CaseBranch, Expr, IfBranch, TypeName};
+use crate::semantic::expression_types::{Arms, body_ends};
 use crate::semantic::types::BlockValue;
 
 use super::super::analyzer::Analyzer;
@@ -46,21 +47,7 @@ impl Analyzer {
                 .and_then(|result| result.arguments.first().cloned()),
             Expr::Call { .. } => self.called_type(expression),
             Expr::Case { span, .. } if let Some(named) = self.named_case_type(*span) => Some(named),
-            Expr::Case { subject, branches, .. } => branches.iter().find_map(|branch| match &branch.body {
-                crate::ast::CaseBody::Expression(expression)
-                    if let Expr::Identifier { name, .. } = expression.as_ref()
-                        && let Some(type_name) = self.pattern_binding_type(&branch.pattern, name, subject) =>
-                {
-                    Some(type_name)
-                }
-                crate::ast::CaseBody::Expression(expression) => self.resolved_type_name(expression),
-                // A `return` leaves the verb; only a tail expression is the
-                // value of a block branch.
-                crate::ast::CaseBody::Block(block) => match block.statements.last() {
-                    Some(crate::ast::Stmt::Expression { expression, .. }) => self.resolved_type_name(expression),
-                    _ => None,
-                },
-            }),
+            Expr::Case { subject, branches, .. } => self.case_value_type(subject, branches),
             Expr::Constructor { enum_type, .. } => Some(enum_type.clone()),
             Expr::FieldAccess { object, field, .. } => self.resolved_type_name(object)
                 .and_then(|type_name| self.specialized_field_type(&type_name, field)),
@@ -77,6 +64,23 @@ impl Analyzer {
     fn named_case_type(&self, span: crate::lexer::SourceSpan) -> Option<TypeName> {
         let recorded = self.case_result_types.get(&self.expression_cache_key(span))?;
         recorded.resolved.is_some().then(|| recorded.clone())
+    }
+
+    /// The type of the value of a `case`: that of the first arm that hands one over, which is an
+    /// arm of the `if` statement that ends the arm where the arm ends with one. Where every arm
+    /// leaves, the value that is written after them types the uses that nothing reaches.
+    /// REQ-TYPE-0061, REQ-OWN-0111, REQ-OWN-0097
+    fn case_value_type(&self, subject: &Expr, branches: &[CaseBranch]) -> Option<TypeName> {
+        let leaves = |branch: &CaseBranch| branch.body.always_leaves();
+        let arms = if branches.iter().all(leaves) { Arms::Written } else { Arms::Staying };
+        branches.iter().find_map(|branch| {
+            body_ends(&branch.body, arms).into_iter().find_map(|end| match end {
+                Expr::Identifier { name, .. } => self
+                    .pattern_binding_type(&branch.pattern, name, subject)
+                    .or_else(|| self.resolved_type_name(end)),
+                _ => self.resolved_type_name(end),
+            })
+        })
     }
 
     /// The type of the value of an `if`: that of the first arm that hands one over
