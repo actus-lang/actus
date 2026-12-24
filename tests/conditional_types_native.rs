@@ -246,3 +246,45 @@ fn an_owner_that_a_discarded_conditional_names_is_released_once() {
                 return Ok(50);";
     assert_run("named", body, "-6 50 7 -6 50 -3 -6 50");
 }
+
+/// The condition of an `else if` of a returned `if` ran the right operand of an `&&` or an `||`
+/// always, and was not built when it held a conditional.
+/// REQ-CG-0009, REQ-CG-0011, REQ-CG-0040
+#[test]
+fn the_condition_of_an_else_if_that_is_returned_is_a_condition_like_the_first() {
+    let table = "erg cells = Array[Int, 2](); cells[0] = 4; cells[1] = 5; ";
+    for (label, body, expected) in [
+        (
+            "and",
+            "return if k == 0 { 1 } else if k == 1 && seven() == 7 { 2 } else { 3 };",
+            "1 7 2 3",
+        ),
+        (
+            "or",
+            "return if k == 0 { 1 } else if k == 1 || seven() == 8 { 2 } else { 3 };",
+            "1 2 7 3",
+        ),
+        (
+            "index",
+            "return if k == 0 { 1 } else if k < 2 && cells[k] == 5 { 2 } else { 3 };",
+            "1 2 3",
+        ),
+        (
+            "case",
+            "return if k == 0 { 1 } else if (case k { 1 => true, _ => seven() == 8, }) { 2 } else { 3 };",
+            "1 2 7 3",
+        ),
+        (
+            "arm",
+            "return case k { 0 => { if k == 1 { 1; } else if k == 2 && seven() == 7 { 2; } else { 3; } }, \
+             _ => if k == 0 { 4 } else if (if k == 1 { seven() == 7 } else { false }) { 5 } else { 6 }, };",
+            "3 7 5 6",
+        ),
+    ] {
+        let source = format!(
+            "{VERBS}\nverb pick(erg k: Int) -> Int {{ {table}{body} }}\n\
+             verb main() -> Int {{ for erg k in 0 .. 3 {{ println(int: pick(k: k)); }} return 0; }}\n"
+        );
+        assert_prints(&format!("else-if-{label}"), &source, expected);
+    }
+}

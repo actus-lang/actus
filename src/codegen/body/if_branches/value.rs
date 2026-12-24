@@ -284,12 +284,26 @@ impl<P: crate::codegen::body::BackendExpressionProvider> BodyLowering<'_, P> {
             self.lower_arm_with_state(&carried, |lowering| match else_branch {
                 Some(IfBranch::Block(block)) => lowering.return_branch(else_id, block, span),
                 Some(IfBranch::ElseIf(nested)) => {
-                    lowering.lower_if_return(else_id, nested, span, Vec::new())
+                    let block = lowering.else_if_block(nested);
+                    lowering.return_branch(else_id, &block, span)
                 }
                 None => Err(unsupported(span, "value-producing if requires an else branch")),
             })?;
         self.blocks.push(else_block);
         Ok(BackendBlock { parameters: Vec::new(), id, instructions })
+    }
+
+    /// The `else` block that the `else if` `nested` of a returned `if` is: its value is `nested`,
+    /// which is returned by a statement of its own. The condition is a condition like the first
+    /// one: what it needs is bound in the block, so it runs only when the earlier ones fail, and
+    /// the right operand of an `&&` or an `||` only when the left one does not decide.
+    /// REQ-CG-0009, REQ-CG-0011, REQ-CG-0040
+    /// REQ-CG-0048: the `if` keeps its identity; the statement and the block are new nodes.
+    fn else_if_block(&mut self, nested: &Expr) -> Block {
+        let span = nested.span();
+        let value =
+            Stmt::Expression { expression: nested.clone(), span, id: self.node_ids.fresh() };
+        Block { statements: vec![value], span, id: self.node_ids.fresh() }
     }
 
     /// Lowers a branch of a returned `if`, or a branch of an `if` value that leaves, as a block

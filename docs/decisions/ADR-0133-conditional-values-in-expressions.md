@@ -486,3 +486,10 @@ Newly accepted: an `if` whose arm that has left ends in a value of another type
 or in the call of a verb that returns nothing. Newly rejected: an `if` without
 an `else` as the value of an arm, and a use of the type of a value that is never
 reached.
+
+The condition of an `else if` of a returned `if` is a condition like the first
+one (REQ-CG-0009, REQ-CG-0011, REQ-CG-0040): it is evaluated when the earlier
+ones fail, and the right operand of an `&&` or an `||` in it only when the left
+one does not decide. Before, `return if i == 0 { 1 } else if i < n && cells[i]
+== 0 { 2 } else { 3 };` read `cells[i]` for every `i`, and a conditional in such
+a condition was not built (GitHub issue #274). No verdict changes.
